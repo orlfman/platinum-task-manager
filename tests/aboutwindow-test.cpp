@@ -13,6 +13,7 @@
 #include <QMenuBar>
 #include <QMessageBox>
 #include <QProcess>
+#include <QScrollBar>
 #include <QStandardPaths>
 #include <QScopeGuard>
 #include <QTemporaryDir>
@@ -155,6 +156,40 @@ private Q_SLOTS:
         window.setFont(originalFont);
         QTRY_COMPARE(window.minimumWidth(), floor);
         QCOMPARE(window.width(), wideWidth);
+    }
+
+    void columnsFollowScrollbar()
+    {
+        // fitColumns(true) blocks the header's signals on viewport resizes.
+        // The columns must still fill the viewport exactly when the vertical
+        // scroll bar appears or disappears without the window width changing.
+        Fixture fixture;
+        fixture.write(u"proc/meminfo"_s, "MemTotal: 8000000 kB\nMemAvailable: 4000000 kB\n");
+        for (int i = 0; i < 40; ++i) {
+            fixture.app(u"app%1"_s.arg(i), 200 + i, "App " + QByteArray::number(i));
+            fixture.pss(200 + i, 1000 + i);
+        }
+        About::AboutWindow window(fixture.paths);
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        auto *view = window.findChild<QTreeView *>();
+        auto *header = view->header();
+        const auto filled = [&] {
+            return header->sectionSize(0) + header->sectionSize(1) + header->sectionSize(2) == view->viewport()->width()
+                && header->length() == view->viewport()->width();
+        };
+        QTRY_VERIFY(view->model()->rowCount() >= 40);
+        QTRY_VERIFY(view->verticalScrollBar()->isVisible());
+        QTRY_VERIFY(filled());
+        const int width = window.width();
+
+        window.resize(width, 2000);
+        QTRY_VERIFY(!view->verticalScrollBar()->isVisible());
+        QTRY_VERIFY(filled());
+        window.resize(width, 330);
+        QTRY_VERIFY(view->verticalScrollBar()->isVisible());
+        QTRY_VERIFY(filled());
+        QCOMPARE(window.width(), width);
     }
 
     void screenshotSaves()

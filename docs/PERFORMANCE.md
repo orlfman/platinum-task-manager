@@ -90,3 +90,28 @@ the next thing to look at (`PLAN.md`).
 
 Limits: offscreen and nested KWin, not the user's session; synthetic
 client-side resizes, not compositor-driven drags; one run of the idle test.
+
+## 2026-12-02, Claude Code (Claude Opus 5.5) — layout split (#3)
+
+Same session, same state for both builds: Core Ultra 7 270K Plus, P-core 2,
+`powersave`, no scx scheduler, Qt 6.12.1, KWin 6.8.3. HEAD = `d966de2`, fix =
+working tree. Absolute numbers differ from the earlier entry (HEAD vertical
+404 µs here vs 368 µs then for the same code): machine state, so compare
+within an entry only.
+
+| Build | Platform | Vertical | Horizontal | Diagonal |
+| --- | --- | --- | --- | --- |
+| d966de2 | offscreen | 403 µs | 465 µs | 483 µs |
+| fix | offscreen | 403 µs | 441 µs | 460 µs |
+| d966de2 | Wayland | 665 µs | 707 µs | 784 µs |
+| fix | Wayland | 667 µs | 681 µs | 761 µs |
+
+(Offscreen: median of 7 × 2000 steps, two rounds; Wayland: 5 × 1000, two
+rounds, averaged.) `updateLayout()` at HEAD was 22.2 µs per horizontal step
+(metrics 10.7, `activate()` 2.1, banner and elision 9.2); the fix leaves the
+text fitting only. Paints per step unchanged: one per widget.
+
+Idle, 60 s, side by side: HEAD 3.22 and 3.30%, fix 3.32 and 3.35%; with
+cores swapped, fix 3.77% vs HEAD 3.75%. No difference beyond run-to-run noise
+(about ±0.5% between rounds); the saving per 2 s sample (about 11 µs) is
+below what this test resolves. Private memory equal (about 10,970 KiB).

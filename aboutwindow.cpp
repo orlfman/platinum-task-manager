@@ -741,7 +741,9 @@ bool AboutWindow::eventFilter(QObject *watched, QEvent *ev)
         if (ev->type() == QEvent::Resize) {
             fitColumns(true);
         }
-    } else if (ev->type() == QEvent::Resize || ev->type() == QEvent::DevicePixelRatioChange) {
+    } else if (ev->type() == QEvent::Resize) {
+        scheduleLayout(false); // A label's width changed: refit its text only.
+    } else if (ev->type() == QEvent::DevicePixelRatioChange) {
         scheduleLayout();
     }
     return QWidget::eventFilter(watched, ev);
@@ -792,8 +794,9 @@ void AboutWindow::fitColumns(bool viewportResized)
     header->resizeSection(Application, width);
 }
 
-void AboutWindow::scheduleLayout()
+void AboutWindow::scheduleLayout(bool metrics)
 {
+    m_metricsDirty = m_metricsDirty || metrics;
     if (!m_layoutPending) {
         m_layoutPending = true;
         QTimer::singleShot(0, this, &AboutWindow::updateLayout);
@@ -803,6 +806,17 @@ void AboutWindow::scheduleLayout()
 void AboutWindow::updateLayout()
 {
     m_layoutPending = false;
+    // New sample text can raise the layout's minimum (cached by QLayout, so
+    // this check is cheap); the window minimum must follow it.
+    if (m_metricsDirty || layout()->minimumSize().width() > minimumWidth()) {
+        m_metricsDirty = false;
+        updateMetrics();
+    }
+    fitText();
+}
+
+void AboutWindow::updateMetrics()
+{
     QFont bold = font();
     bold.setBold(true);
     for (auto *label : {m_total, m_available, m_swap}) {
@@ -831,16 +845,26 @@ void AboutWindow::updateLayout()
         m_penguin->setPixmap(windowIcon().pixmap(QSize(48, 48), ratio));
     }
     layout()->activate();
+    m_bannerBaseWidth = -1;
+}
+
+// Width-dependent only: runs on every label resize and every sample, so it
+// reuses the banner font and text width that updateMetrics() invalidates.
+void AboutWindow::fitText()
+{
     if (m_machine) {
-        QFont bannerFont = font();
-        bannerFont.setFamily(u"serif"_s);
-        bannerFont.setStyleHint(QFont::Serif);
-        bannerFont.setPointSizeF(std::max(20.0, bannerFont.pointSizeF() + 9));
-        bannerFont.setStretch(QFont::SemiCondensed);
+        if (m_bannerBaseWidth < 0) {
+            m_bannerBaseFont = font();
+            m_bannerBaseFont.setFamily(u"serif"_s);
+            m_bannerBaseFont.setStyleHint(QFont::Serif);
+            m_bannerBaseFont.setPointSizeF(std::max(20.0, m_bannerBaseFont.pointSizeF() + 9));
+            m_bannerBaseFont.setStretch(QFont::SemiCondensed);
+            m_bannerBaseWidth = QFontMetrics(m_bannerBaseFont).horizontalAdvance(m_machine->bannerName);
+        }
+        QFont bannerFont = m_bannerBaseFont;
         const int available = m_banner->contentsRect().width();
-        const int textWidth = QFontMetrics(bannerFont).horizontalAdvance(m_machine->bannerName);
-        if (textWidth > available && available > 0) {
-            bannerFont.setStretch(std::max(1, bannerFont.stretch() * available / textWidth));
+        if (m_bannerBaseWidth > available && available > 0) {
+            bannerFont.setStretch(std::max(1, bannerFont.stretch() * available / m_bannerBaseWidth));
         }
         if (m_banner->font() != bannerFont) {
             m_banner->setFont(bannerFont);
@@ -919,6 +943,6 @@ void AboutWindow::updateDisplay()
     if (m_tasks) {
         updateApplicationActions();
     }
-    scheduleLayout();
+    scheduleLayout(false); // New text only; fitText() catches a grown layout minimum.
 }
 }

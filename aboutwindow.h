@@ -2,6 +2,7 @@
 
 #include "systemdata.h"
 
+#include <QFont>
 #include <QFutureWatcher>
 #include <QModelIndex>
 #include <QWidget>
@@ -52,9 +53,13 @@ private:
     void confirmEndTask(const QString &name, std::shared_ptr<const EndTargets> targets);
     void refresh();
     void updateSampling();
-    void scheduleLayout();
+    // metrics: fonts, column widths, minimum width (font, style, DPR, menu
+    // changes). Without it only the width-dependent text fitting reruns.
+    void scheduleLayout(bool metrics = true);
     void fitColumns(bool viewportResized = false);
     void updateLayout();
+    void updateMetrics();
+    void fitText();
     void updateDisplay();
 
     const SystemPaths m_paths;
@@ -64,6 +69,9 @@ private:
     QFutureWatcher<Refresh> m_watcher;
     bool m_refreshActive = false;
     bool m_layoutPending = false;
+    bool m_metricsDirty = true;
+    QFont m_bannerBaseFont;
+    int m_bannerBaseWidth = -1; // bannerName in m_bannerBaseFont; -1 = recompute
     QMenuBar *m_menuBar = nullptr;
     QList<QAction *> m_menus;
     bool m_menuShown = true;
