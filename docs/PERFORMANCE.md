@@ -22,6 +22,12 @@ entry. A full sampling and painting baseline is still pending (`PLAN.md`).
   builds side by side, give each its own `WAYLAND_DISPLAY=<unique>`; the
   single-instance D-Bus name is derived from it, otherwise later launches hand
   off to the first and exit.
+- **Always clean up test instances** (`trap 'kill …' EXIT` in scripts, and
+  check `pgrep -af platinum-task-manager` afterwards). On 2026-12-02 a failed
+  measurement script left an offscreen instance running under the real
+  session's D-Bus name; the user's launches then handed off to that invisible
+  window and exited, so the app "didn't load". Never run a test instance
+  without a unique `WAYLAND_DISPLAY` unless it is meant to be the user's.
 
 
 ## 2026-12-02, Codex (GPT-6)

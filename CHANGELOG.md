@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-12-02, Claude Code (Claude Opus 5.5) — leftover test instance blocked launches
+
+- User report: the app didn't open. Cause: my first idle-measurement run
+  failed partway and left an offscreen `platinum-task-manager` (scratch
+  build) running for about 6 minutes under the session's real D-Bus name, so
+  every launch handed off to that invisible window and exited. Killed it;
+  the name is free. Not an app bug.
+- `docs/PERFORMANCE.md`: cleanup rule for test instances.
+
 ## 2026-12-02, Claude Code (Claude Opus 5.5) — resize cost measured and cut (#2)
 
 - Added `tools/resize-bench.cpp` (CMake option `PTM_BENCHMARKS`, off by
