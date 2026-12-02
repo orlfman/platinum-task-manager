@@ -6,6 +6,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QFontInfo>
 #include <QHeaderView>
 #include <QIcon>
 #include <QLabel>
@@ -131,13 +132,29 @@ private Q_SLOTS:
 
         auto *header = window.findChild<QTreeView *>()->header();
         const int applicationColumn = header->sectionSize(0);
+        const int memoryColumn = header->sectionSize(1);
+        const int shareColumn = header->sectionSize(2);
         window.resize(floor + 300, window.height());
         QTRY_COMPARE(window.width(), floor + 300);
         QTRY_COMPARE(header->sectionSize(0), applicationColumn + 300);
+        QCOMPARE(header->sectionSize(1), memoryColumn);
+        QCOMPARE(header->sectionSize(2), shareColumn);
 
         window.resize(floor - 100, window.height());
         QTRY_COMPARE(window.width(), floor);
         QTRY_COMPARE(header->sectionSize(0), applicationColumn);
+
+        const QFont originalFont = window.font();
+        QFont largerFont = originalFont;
+        largerFont.setPixelSize(QFontInfo(originalFont).pixelSize() + 30);
+        window.setFont(largerFont);
+        QTRY_VERIFY(window.minimumWidth() > floor);
+        QCOMPARE(window.width(), window.minimumWidth());
+        const int wideWidth = window.minimumWidth() + 100;
+        window.resize(wideWidth, window.height());
+        window.setFont(originalFont);
+        QTRY_COMPARE(window.minimumWidth(), floor);
+        QCOMPARE(window.width(), wideWidth);
     }
 
     void screenshotSaves()
@@ -363,6 +380,14 @@ private Q_SLOTS:
         QVERIFY(identity->fontMetrics().horizontalAdvance(identity->text()) <= identity->contentsRect().width());
 
         const int width = window.width();
+        const QString systemText = plainTooltip(identity->toolTip());
+        const int textWidth = identity->fontMetrics().horizontalAdvance(systemText);
+        const int extraWidth = textWidth - identity->contentsRect().width();
+        window.resize(width + extraWidth + 16, window.height());
+        QTRY_COMPARE(identity->text(), systemText);
+        window.resize(width, window.height());
+        QTRY_VERIFY(identity->text().endsWith(u'…'));
+
         auto font = window.font();
         font.setPointSize(24);
         window.setFont(font);
