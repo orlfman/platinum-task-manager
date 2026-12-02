@@ -74,6 +74,9 @@ if(BUILD_TESTING)
     add_dependencies(about-window-test platinum-task-manager-tasks)
     qt_add_resources(about-window-test tux PREFIX "/" FILES tux/sit3-shine.7.gif)
     add_test(NAME about-window COMMAND about-window-test -platform offscreen)
+    # Leak checking stays on in sanitizer builds; see tests/lsan.supp.
+    set_tests_properties(about-system-data about-window PROPERTIES
+        ENVIRONMENT "LSAN_OPTIONS=suppressions=${CMAKE_CURRENT_SOURCE_DIR}/tests/lsan.supp:print_suppressions=1")
 endif()
 
 option(PTM_BENCHMARKS "Build benchmarks in tools/" OFF)

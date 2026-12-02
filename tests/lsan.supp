@@ -1,0 +1,10 @@
+# LeakSanitizer suppressions for the test suite (CTest sets LSAN_OPTIONS).
+#
+# Qt's PNG writer allocates one row pointer per image row (8 bytes x height)
+# and loses that array when libpng longjmps out of a failed write (disk full,
+# quota, RLIMIT_FSIZE). screenshotSaves() forces such a failure on purpose.
+# Qt-internal, not fixable here; accepted by the user 2026-12-02. AUDIT.md #4.
+#
+# This hides any leak allocated under QImage::save(). Our code only passes a
+# QImage and a QFile into it today; revisit if the screenshot code changes.
+leak:QImage::save

@@ -103,7 +103,8 @@ appcontrol.{h,cpp}       Close Application / End Task target checks
 windowtasks.{h,cpp}      LibTaskManager plugin (MODULE), loaded on demand
 io.github.orlfman.PlatinumTaskManager.desktop.in  launcher template (@EXEC@)
 cmake/uninstall.cmake    `uninstall` target: removes what install_manifest.txt lists
-tests/                   systemdata-test (fixtures), aboutwindow-test (offscreen)
+tests/                   systemdata-test (fixtures), aboutwindow-test (offscreen),
+                         lsan.supp (accepted third-party leaks, see Checks)
 tools/resize-bench.cpp   resize benchmark (-DPTM_BENCHMARKS=ON), see docs/PERFORMANCE.md
 tux/                     Larry Ewing's Tux + CREDITS.md
 docs/                    PERFORMANCE.md, one file per larger plan
@@ -366,7 +367,11 @@ ctest --test-dir build/release --output-on-failure
   rules), or the CHANGELOG and `PLAN.md` say plainly that it wasn't.
 - Run the tests and one launch under ASan/UBSan
   (`-DCMAKE_CXX_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer"`
-  in `build/asan`).
+  in `build/asan`) **with leak checking on**: plain
+  `ctest --test-dir build/asan`, never `ASAN_OPTIONS=detect_leaks=0`. CTest
+  passes `tests/lsan.supp`, which holds only accepted third-party leaks (#4,
+  Qt's PNG writer). A new suppression needs an `AUDIT.md` finding proving the
+  leak isn't ours and the user's OK; never suppress our own code.
 - Hot path changed: performance numbers recorded (Performance rules).
 - `.desktop` output passes `desktop-file-validate`.
 - Install changes: `DESTDIR=<scratch> cmake --install` then the `uninstall`
