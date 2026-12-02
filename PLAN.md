@@ -2,6 +2,10 @@
 
 ## Status
 
+**System Information handed to Gemini, 2026-12-02 (Claude Code, Claude Opus 5.5).**
+`docs/HANDOFF-SYSTEM-INFORMATION.md` points at the plan, the work order,
+the audit traps (#7–#15) and Gemini's sandbox limits.
+
 **Favored-core audits reviewed, plan revised, 2026-12-02 (Claude Code, Claude Opus 5.5).**
 #14 and #15 verified and addressed: favored cores only from a verified
 group of like cores with complete CPPC readings (Intel for now); the

@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-02, Claude Code (Claude Opus 5.5) — System Information hand-off to Gemini
+
+- `docs/HANDOFF-SYSTEM-INFORMATION.md`: what to build (with this machine's
+  expected row), order of work and claims, the traps from #7–#15, what
+  Gemini's sandbox can't measure and how to record that, and what done
+  means. `PLAN.md` status points at it. No code changed.
+
 ## 2026-12-02, Claude Code (Claude Opus 5.5) — favored-core plan fixes (#14, #15)
 
 - Reviewed Gemini's and Codex's audits of `7206680`; #14 and #15 verified
