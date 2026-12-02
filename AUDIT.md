@@ -5,6 +5,25 @@ Status: open P1: 0, P2: 0, P3: 0.
 Findings are numbered from 1 in this project. Earlier findings for this code
 (#382–#414) are in the macos9-theme repo's `AUDIT.md`.
 
+## 2026-12-02, Codex (GPT-6) — idle PSS sampling at `2e825ec`
+
+- **#5 (P2, addressed in the working tree).** The pristine Release build
+  used 3.47% of one core across 120 s offscreen. In a separate 20 s trace,
+  fresh `smaps_rollup` reads represented 95.52% of traced syscall time.
+  The approved 4 s cadence cut paired idle CPU by 35–42% while preserving
+  the PSS metric and keeping app inventory, RAM and swap on the 2 s tick.
+- Fixture tests cover exact and cached ticks, fresh System calculation,
+  PID reuse, joining and leaving a group, forced refresh and unreadable
+  PSS. The window suite verifies the label, and the existing hide and
+  minimize checks pass. Both CTest suites passed in Release and ASan/UBSan
+  with leak checking on. The leak-checked app launch and graceful quit
+  passed on nested KWin, where the label was visible.
+- Fully covering the window in nested KWin still left it sampling. In a
+  controlled shared mapping, PSS changed by 32 MiB with identical PID start
+  time, CPU counters and RSS. The per-process reuse candidates were only
+  replayed. The measured workloads, commands and display latency scope are
+  in `docs/PERFORMANCE.md`. Regular desktop review is pending.
+
 ## 2026-12-02, Codex (GPT-6) — window resize audit of `cc976bf`
 
 - **#1 (P3, fixed in the working tree).** The resize test checked the outer
@@ -191,6 +210,55 @@ Findings are numbered from 1 in this project. Earlier findings for this code
 - Limits: offscreen only in this audit; Wayland drag numbers rely on
   `docs/PERFORMANCE.md` and user on-screen review is still pending.
 
+## 2026-12-02, Antigravity (Gemini 4 Neon) — audit of Codex's idle CPU work (working tree on `2e825ec`, #5)
+
+- Audited Codex's uncommitted 4 s PSS cadence changes in `systemdata.{h,cpp}`,
+  `aboutwindow.{h,cpp}`, `tests/systemdata-test.cpp`,
+  `tests/aboutwindow-test.cpp`, and `docs/PERFORMANCE.md`. **No new findings.**
+- Correctness & edge cases verified by code review:
+  - `m_recentPss` is swapped with `nextPss` at the end of each completed
+    `MemoryCollector::read()` and reused groups are not copied into `nextPss`,
+    so each group's PSS is reused at most once (and never if
+    `sampleStarted - m_previousSample >= PssInterval`, e.g. after a stall or
+    suspend). Cancelled reads return before swapping `m_recentPss`.
+  - `processStartTime()` parses `/proc/<pid>/stat` field 22 after the last `)`,
+    returns `std::nullopt` for `Z`/`X`/`x` states (preventing cache reuse on
+    zombies), and `read()` re-checks `processStartTime()` after reading
+    `smaps_rollup` so a PID replaced mid-sample never seeds the cache or
+    contributes another process's PSS.
+  - Reused ticks still verify `smaps_rollup` opens cleanly without triggering a
+    page-table walk, falling back to a fresh read on permission/race errors.
+  - `AboutWindow::updateSampling()` sets `m_refreshPssOnNextSample = true` when
+    resuming from hidden/minimized/unexposed, and `refresh()` consumes it only
+    after the `m_refreshActive` guard, handling hide-and-show while a worker is
+    in flight.
+  - `updateMetrics()` sizes the `Memory` column to the max of `"Memory (4 s)"`
+    and `"Unavailable"` + 24 px so neither header nor cell text elides.
+  - Small non-blocking note: `processStartTime()` uses `readFile()` (one
+    `QByteArray` allocation per call, twice per PID on fresh ticks) rather than
+    reusing `m_readBuffer` via `readFileInto()`; negligible next to kernel
+    `smaps_rollup` time, worth tidying if touching `systemdata.cpp` again.
+- Performance & checks run:
+  - Reviewed paired idle measurements in `docs/PERFORMANCE.md` (3.76% → 2.18%
+    and 3.40% → 2.21% of one core, swapped P-cores, RSS/PSS_Anon unchanged) and
+    replay methodology.
+  - Clean Release build with `-Wall -Wextra -DPTM_BENCHMARKS=ON`: 0 warnings.
+  - `ctest --test-dir build/release`: 2/2 passed.
+  - Plain `ctest --test-dir build/asan --output-on-failure -V` (leak checking
+    ON): 2/2 passed (42/42 `SystemDataTest` incl. `appPssCadence`, 12/12
+    `AboutWindowTest`); LSan reported 1 expected suppression (`2640` bytes in
+    `QImage::save`) and 0 other leaks.
+  - `desktop-file-validate`: clean.
+  - `taskset -c 2 build/release/ptm-resize-bench -platform offscreen 1000 5`:
+    vertical 411.1 µs/step, horizontal 459.9 µs/step, diagonal 493.7 µs/step,
+    none 1.3 µs/step; 1.00 paints/step per widget (no resize regression from
+    the wider `Memory (4 s)` header).
+  - Confirmed no leftover `platinum-task-manager` or benchmark processes.
+- Limits: did not re-run `tools/idle-cpu.sh` live in this sandbox (sandboxed
+  `/proc` has only a few processes and `QT_QPA_PLATFORM=offscreen` hangs
+  `plasmashell --version` in the sandbox); idle CPU reduction relies on Codex's
+  paired runs in `docs/PERFORMANCE.md`. Regular desktop review is pending.
+
 ## 2026-12-02, Claude Code (Claude Opus 5.5) — review of Gemini's verification audit
 
 - Gemini's verification of `e81de9b` (#3) and `fb2242f` (#4) holds: the
@@ -209,3 +277,37 @@ Findings are numbered from 1 in this project. Earlier findings for this code
   Comparing against another session's numbers happened to work here but isn't
   reliable; compare builds within one session.
 - No new findings. Open: none.
+
+## 2026-12-02, Claude Code (Claude Opus 5.5) — review of Codex's idle CPU work (#5) and Gemini's audit
+
+- Codex's 4 s PSS cadence holds up on review: each group's PSS is reused at
+  most once (2 s old at most, 4 s age bound), never after a gap of 4 s or
+  more, never across a PID with a different start time, never from a
+  partial reading; hide/show forces fresh PSS; cancelled reads don't touch
+  the cache. Gemini's audit agrees and found nothing new; I agree with it,
+  with one exception below.
+- **#6 (P3, fixed in the working tree).** Exit race in the post-read PID
+  check: after a successful `smaps_rollup` read, `read()` re-reads the start
+  time to catch a PID replaced mid-sample. If the process exited or became a
+  zombie in between, `processStartTime()` returns nothing and the code
+  treated that as "replaced": it dropped a valid reading and marked the row
+  partial for one tick. Before #5, exited processes were never flagged
+  partial. Now only a different start time counts as replaced; a vanished
+  process keeps its reading (as before #5) and just isn't cached. Not covered
+  by a unit test: the fixture tree can't change between the two reads inside
+  one `read()` call.
+- Gemini's tidy-up note applied: `processStartTime()` reads into the
+  collector's reusable buffer instead of allocating a `QByteArray` per call
+  (about 94 calls per tick, twice per PID on fresh ticks).
+- Independent idle measurement (Gemini couldn't run it in its sandbox),
+  `tools/idle-cpu.sh`, side by side, cores swapped, 60 s: `2e825ec` vs
+  Codex's tree 6.55% → 3.73% (heavy load from an ffmpeg encode) and 3.82% →
+  2.15% (−43% both rounds). Codex's tree vs this fix: 2.07% vs 2.11% and
+  2.07% vs 2.06%, no difference beyond noise.
+- Checks: Release `-Wall -Wextra` clean; ctest 2/2 Release and ASan/UBSan
+  with leak checking on (42/42, 12/12, one expected `QImage::save`
+  suppression). Reinstalled to `~/.local`. No leftover test instances.
+- Noted from Codex's report for later: KWin doesn't tell the app when its
+  window is fully covered, so sampling continues behind other windows; and
+  Codex's extra "reuse unchanged processes" option (about 0.4–0.5 points
+  more) is still a user decision.

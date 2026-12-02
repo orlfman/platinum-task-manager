@@ -2,6 +2,19 @@
 
 ## Status
 
+**Codex's idle CPU work reviewed, 2026-12-02 (Claude Code, Claude Opus 5.5).**
+Idle CPU −43% confirmed independently (3.82% → 2.15% in a quiet round).
+Fixed #6, an exit race that could mark a row partial for one tick. Installed
+copy updated, committed and pushed. Waiting on the
+user: whether to add Codex's extra reuse of unchanged processes.
+
+**Approved 4 s PSS cadence installed, 2026-12-02 (Codex, GPT-6).**
+Paired idle measurements fell from 3.40–3.76% to 2.18–2.21% of one core.
+The Memory heading shows `4 s`. The app list, RAM summary and swap refresh
+every 2 s, and a membership change refreshes that group's PSS on the next
+sample. Release and leak-checked ASan/UBSan passed 2/2 each. The source and
+measurement notes are uncommitted. Regular desktop review is pending.
+
 **Gemini's audit reviewed, #3 fixed, 2026-12-02 (Claude Code, Claude Opus 5.5).**
 Text fitting split from the metrics pass: horizontal drag −5% offscreen, −4%
 on Wayland; idle unchanged. New scroll bar regression test. #4 (2.6 KB leak
@@ -43,11 +56,11 @@ the rename. No performance baseline has been recorded in this project yet.
 Waiting on the user: an on-screen look at the renamed app; a license before the
 repo goes public; the order of the first features below.
 
-Next work: idle cost, handed to Codex in `docs/HANDOFF-IDLE-CPU.md` (3–5% of
-a core, almost all kernel time reading `/proc/<pid>/smaps_rollup` in the
-sampler); then the full baseline and the CPU view.
+Next work: user decision on the optional per-process cache measured in
+`docs/PERFORMANCE.md`, then the full baseline and the CPU view.
 
-Suites: `ctest --test-dir build/release` and ASan/UBSan 2/2 each (2026-12-02, window resize audit).
+Suites: `ctest --test-dir build/release` and leak-checked ASan/UBSan passed
+2/2 each (2026-12-02, idle CPU work).
 
 ### Claims
 

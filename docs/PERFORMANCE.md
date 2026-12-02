@@ -137,3 +137,152 @@ apps on top at 2–5.5 ms each). Hand-off with directions:
 Correction: earlier per-thread attempts read `/proc/<pid>/task/*/stat` with a
 plain split, which `Thread (pooled)` (a space in the name) shifts by one field;
 `tools/idle-cpu.sh` parses after the last `)`.
+
+## 2026-12-02, Codex (GPT-6) — idle sampler baseline and accuracy tradeoffs
+
+`2e825ec`, Release `-Wall -Wextra`, Qt 6.12.1, kernel 7.3.6-3-cachyos, Core
+Ultra 7 270K Plus pinned to P-core 2, `powersave`. Firefox, ChatGPT, Claude,
+Antigravity, Steam and FFmpeg Converter were open. Load averages around
+0.9–1.2 (one minute), 565 processes in the baseline. All probes had separate
+session names. Raw results and commands are under `build/idle-audit/`.
+
+- `tools/idle-cpu.sh "$PWD/build/idle-audit/baseline/platinum-task-manager" 120 2`
+  measured **3.47% of one core** offscreen at the default 2 s cadence (0.09%
+  user, 3.38% kernel). GUI thread 0.04%, sampler 3.45% (3.37% kernel).
+  At 103 s, RSS 68,564 KiB and PSS 19,956 KiB. PSS_Anon at the end was
+  10,944 KiB. The `/proc` CPU counters round independently per thread.
+- `strace -f -T -yy -s 0 -e trace=openat,read,pread64,close,getdents64` over
+  20 s attributed **95.52%** of measured syscall wall time to 948 positive
+  reads of `smaps_rollup` (650.7 ms, about 95 PIDs per sample). Open, close
+  and EOF handling for those files accounted for another 5.5 ms in total.
+- An isolated Release copy logged the existing collector's exact PSS/Pss_File
+  plus cheap PID and cgroup counters for 180 s. Over 89 steady 2 s samples,
+  the median was 94 PIDs in seven groups. PSS reads averaged 66.22 ms of
+  worker CPU per sample (69.13 ms at p95). The probe took 70.97 ms wall time
+  on average (75.03 ms at p95), including the extra counter reads and logs.
+  This is collector latency. The probe did not time delivery to the screen.
+- A read-mode microbenchmark on a sleeping child, pinned to P-core 3, compared
+  the same reader with and without Qt buffering. Both returned the same bytes.
+  Across 28 alternating pairs of 1,500 reads, the paired median saving was
+  72 ns per read, equivalent to about 7 µs per sample at 94 PIDs.
+
+The table replays candidates against the same fresh reference snapshots.
+Estimated CPU includes the measured cost of the reads each candidate would
+keep, PID or cgroup metadata and remaining sampler work. Error is absolute
+against fresh PSS and the existing System formula for the same tick. These
+are estimates from an idle workload, with results for the collector only.
+
+| Policy | Estimated CPU (one core) | App error p95 / max | System error p95 / max |
+| --- | ---: | ---: | ---: |
+| Fresh PSS at 2 s (whole-process baseline measured directly) | 3.47% | 0 | 0 |
+| Fresh PSS at 4 s | 2.01% | 1.62 / 14.30 MiB | 6.39 / 14.30 MiB |
+| Fresh PSS at 6 s | 1.48% | 2.74 / 34.67 MiB | 15.08 / 34.48 MiB |
+| Fresh PSS at 10 s | 1.08% | 4.53 / 33.99 MiB | 22.31 / 35.52 MiB |
+| Reuse at unchanged RSS/CPU counters, force refresh at 6 s | 2.30% | 0.01 / 0.64 MiB | 0.00 / 0.01 MiB |
+| Reuse at unchanged RSS/CPU counters, force refresh at 10 s | 2.08% | 0.02 / 1.62 MiB | 0.01 / 0.01 MiB |
+| Cgroup `anon + file_mapped`, fresh PSS fallback | 0.81% | 289.16 / 290.44 MiB | 1514.54 / 1514.70 MiB |
+
+Cadence and reuse refresh immediately on detected app membership changes and
+bypass the cache for incomplete readings in the replay. Meminfo, swap and
+app inventory still refresh on each 2 s tick. Fixed cadence cuts average
+CPU cost. Ticks with full collection still took about 73–74 ms at p95 in
+the estimates. The errors above are observations and can grow under load.
+
+Reuse compared PID start time, user and kernel CPU ticks and RSS. In a
+controlled 64 MiB shared mapping, a second process faulted in the same pages
+and the first process's PSS dropped from 64 to 32 MiB while all four cache
+keys stayed identical. Even apparent process inactivity gives no PSS bound.
+
+Cgroup figures used `anon + shmem` for the System row's non-file subtraction
+and fresh PSS for incompletely scoped apps. 534 of 623 app snapshots had
+complete scope coverage. `anon + file` was also tested and overcounted Steam
+by about 36 GiB. The kernel includes filesystem cache in `file` and accounts
+cgroup charges differently from proportional ownership. See the
+[kernel cgroup v2 memory documentation](https://docs.kernel.org/admin-guide/cgroup-v2.html#memory-interface-files).
+
+In isolated KWin 6.8.3 on native Wayland, the same baseline used 3.27% of
+one core while exposed, 3.33% while fully covered by an opaque fullscreen
+window, and 3.40% after uncovering (15 s per phase). A screenshot verified
+that the cover filled the output. KWin sent a deactivation configure and
+the app kept sampling. Rows outside the viewport also still contribute to
+the visible System estimate.
+
+### Unchanged-process reuse on top of the approved 4 s cadence
+
+Replayed the same 89 samples, with the same group checks as the 4 s policy.
+On otherwise due ticks, reuse required equal PID start time, separate user
+and kernel CPU counters, and resident pages from `statm`. Group members
+changing, incomplete data, or the age of the last actual PSS read hitting
+8 s or 12 s triggered a fresh read. Estimates use the measured cost of the
+skipped calls and charge the full measured PID metadata cost on due ticks.
+The 8 s bound skipped 1,487 additional PSS reads and saved an estimated
+0.374 percentage points of one core. The 12 s bound skipped 1,982 reads and
+saved 0.497 points. These candidates remain measurement-only.
+
+Maximum observed absolute difference in MiB and as a percentage of the
+comparison row's size. The first column of differences compares the approved
+4 s cadence with the old fresh 2 s result. The other columns isolate the
+extra error from process reuse by comparing it with the 4 s result. Largest
+MiB and percent differences can come from different ticks.
+
+| Row | 4 s vs fresh 2 s | Extra with 8 s bound | Extra with 12 s bound |
+| --- | ---: | ---: | ---: |
+| Antigravity | 1.492 MiB / 0.15718% | 0.022 MiB / 0.00236% | 0.027 MiB / 0.00288% |
+| ChatGPT | 8.895 MiB / 0.52412% | 0.013 MiB / 0.00075% | 0.013 MiB / 0.00075% |
+| Claude | 2.582 MiB / 0.16606% | 0.024 MiB / 0.00157% | 0.039 MiB / 0.00251% |
+| Dolphin | 0.024 MiB / 0.03088% | 0.012 MiB / 0.01483% | 0.036 MiB / 0.04570% |
+| FFmpeg Converter | 0.099 MiB / 0.03393% | 0.052 MiB / 0.01781% | 0.099 MiB / 0.03393% |
+| Firefox | 14.301 MiB / 0.46487% | 0.830 MiB / 0.02504% | 0.571 MiB / 0.01723% |
+| Steam | 0.262 MiB / 0.01626% | 0.217 MiB / 0.01346% | 0.217 MiB / 0.01346% |
+| System | 14.301 MiB / 0.34428% | 0.005 MiB / 0.00012% | 0.009 MiB / 0.00021% |
+
+The different bounds can take real PSS reads on different ticks, so the
+12 s bound can happen to have a smaller observed error than the 8 s bound
+for a particular app. The controlled shared mapping above shows that stable
+RSS and CPU counters can still miss a 32 MiB change. The forced limit bounds
+age, with no corresponding bound on error magnitude. The full replay, with
+p95 values and total error against fresh PSS for both candidates, is in
+`build/idle-audit/reuse-on-top.txt`.
+
+### Approved 4 s cadence, measured in the running app
+
+Release `2e825ec` versus the working tree, offscreen. The builds ran side by
+side with unique session names and swapped P-cores between rounds. One-minute
+load averages ranged from 1.01 to 2.65 and about 594–596 processes were open.
+
+| Round | Fresh PSS at 2 s | Fresh PSS at 4 s | Reduction |
+| --- | ---: | ---: | ---: |
+| 120 s, baseline on CPU 2, change on CPU 3 | 3.76% | 2.18% | 42.0% |
+| 60 s, baseline on CPU 3, change on CPU 2 | 3.40% | 2.21% | 35.0% |
+
+At about 110 s in the first round, RSS/PSS were 68,488/17,228 KiB on the
+baseline and 68,300/17,139 KiB with the change. The two processes shared Qt
+libraries. Their anonymous PSS was 10,960 and 10,976 KiB respectively.
+GUI-thread CPU was 0.02% in every run. All percentages are of one core.
+
+In separate paired instrumented Release builds, 22 steady samples per
+build averaged 67.35 → 43.13 ms of worker CPU (p95 71.12 → 67.30 ms).
+From dispatch to first table viewport paint, mean time was 67.83 → 43.47 ms
+and p95 was 71.62 → 67.68 ms. This measures paint beginning offscreen, so it
+excludes presentation by the desktop compositor. Full PSS ticks still paid
+for the page-table walks. Between those ticks, the collector found updated
+app membership and refreshed any affected group immediately.
+
+For the new column heading, the offscreen horizontal resize benchmark at
+1,000 steps × 5 runs gave 507.0 and 507.4 µs/step on the baseline versus
+507.5 and 507.8 µs/step with the label. The within-run ranges overlapped.
+Both versions measured about 6.09% GUI CPU at 120 resize steps/s.
+
+## 2026-12-02, Claude Code (Claude Opus 5.5) — review of the 4 s cadence
+
+`tools/idle-cpu.sh`, 60 s, side by side on P-cores 2 and 3 then swapped,
+offscreen, about 590 processes, the user's usual apps open.
+
+| Pair | Round 1 | Round 2 |
+| --- | --- | --- |
+| `2e825ec` vs Codex's tree | 6.55% vs 3.73% (load 5–8, ffmpeg encode running) | 3.82% vs 2.15% |
+| Codex's tree vs #6 fix | 2.07% vs 2.11% (load under 1) | 2.07% vs 2.06% |
+
+The 4 s cadence cuts idle CPU by 43% in both rounds; the #6 exit-race fix
+and buffer reuse are neutral. The remaining cost is still kernel time in the
+sampler (user time about 0.1%).

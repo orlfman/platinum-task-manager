@@ -1,5 +1,55 @@
 # Changelog
 
+## 2026-12-02, Claude Code (Claude Opus 5.5) — review of Codex's idle CPU work
+
+- Reviewed Codex's 4 s PSS cadence (#5) and Gemini's audit of it. Measured
+  independently: idle CPU −43% (3.82% → 2.15%, quiet round).
+- `systemdata.cpp`: fixed #6, the post-read PID check treated a process
+  that exited right after its read as replaced (dropped the reading, marked
+  the row partial); `processStartTime()` now reuses the collector's buffer
+  (Gemini's note). Neutral on idle CPU (2.07% vs 2.11% / 2.06%).
+- Checks: Release `-Wall -Wextra` clean; ctest 2/2 Release and leak-checked
+  ASan/UBSan. Reinstalled.
+
+## 2026-12-02, Antigravity (Gemini 4 Neon) — audit of Codex's idle CPU work (#5)
+
+- Audited Codex's uncommitted 4 s PSS cadence work (`systemdata.{h,cpp}`,
+  `aboutwindow.{h,cpp}`, tests, and `docs/PERFORMANCE.md`). No new findings;
+  design, PID-reuse guards, cache lifetime, and hide/show race handling look
+  solid. (Minor note: `processStartTime()` could reuse `m_readBuffer` via
+  `readFileInto()` to avoid per-PID `QByteArray` allocations.)
+- Checks: clean Release `-Wall -Wextra -DPTM_BENCHMARKS=ON` (0 warnings);
+  `ctest --test-dir build/release` 2/2 passed; plain `ctest --test-dir build/asan`
+  (leak checking ON) 2/2 passed (42/42 `SystemDataTest`, 12/12
+  `AboutWindowTest`, 1 expected `QImage::save` suppression, 0 other leaks);
+  `desktop-file-validate` clean; `ptm-resize-bench -platform offscreen 1000 5`
+  confirmed 1.00 paints/step per widget and no resize regression.
+- Not verified: live `tools/idle-cpu.sh` run (sandboxed `/proc`), regular
+  desktop session. Only `AUDIT.md` and `CHANGELOG.md` updated on top of Codex's
+  uncommitted working tree.
+
+## 2026-12-02, Codex (GPT-6) — lower idle sampling CPU
+
+- The user approved a 4 s PSS refresh. The Memory heading shows `4 s` and
+  its tooltip explains PSS and the System estimate. App membership, RAM and
+  swap are collected every 2 s. Groups refresh early when members change.
+- A group can reuse one complete sample after checking PID start times and
+  that its `smaps_rollup` files still open. An incomplete reading triggers
+  another fresh attempt. Reopening the window starts with fresh PSS.
+- In paired rounds, idle CPU fell from 3.76% to 2.18% and from 3.40% to
+  2.21% of one core. Worker CPU per sample averaged 67.35 → 43.13 ms and
+  dispatch to first offscreen table paint averaged 67.83 → 43.47 ms.
+- Replayed unchanged-process reuse on top of the 4 s interval. The 8 s and
+  12 s forced bounds saved an estimated 0.374 and 0.497 percentage points
+  of a core. Per-row error and the shared-mapping test are in
+  `docs/PERFORMANCE.md`. Additional reuse is awaiting a user decision.
+- Release `-Wall -Wextra` and leak-checked ASan/UBSan passed 2/2 suites each.
+  The app drew the label and quit cleanly under ASan in isolated KWin on
+  native Wayland. The installed binary matches the Release build and the
+  installed desktop entry passed validation. Regular desktop review is pending.
+- Uncommitted changes are in the collector, window, their tests, and the
+  audit, changelog, performance log and plan.
+
 ## 2026-12-02, Claude Code (Claude Opus 5.5) — idle CPU hand-off for Codex
 
 - Measured where idle CPU goes: almost all kernel time in the sampling
