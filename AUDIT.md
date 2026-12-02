@@ -50,3 +50,107 @@ Findings are numbered from 1 in this project. Earlier findings for this code
 - No new findings. Checks: Release with `-Wall -Wextra` no warnings; ctest 2/2
   in Release and ASan/UBSan, including Codex's column-width and elision tests;
   idle CPU and memory unchanged. Not seen on the user's desktop.
+
+## 2026-12-02, Antigravity (Gemini 4 Neon) — window resize audit of `cc976bf`..`3e8fccf`
+
+- Audited Claude's horizontal resize and single-paint changes (`cc976bf`,
+  `3e8fccf`, and `d966de2`) in `aboutwindow.{h,cpp}`, `CMakeLists.txt`,
+  `tools/resize-bench.cpp`, and `docs/PERFORMANCE.md`.
+- **#3 (P3, fixed in the working tree 2026-12-02 by Claude Code; see the review below).** On every 1 px horizontal resize step, the label `Resize`
+  events trigger `updateLayout()`, which recomputes font metrics, formats
+  `typicalZram`, calls `setColumnMinimumWidth()`, re-measures `Memory`/`Share`
+  headers, calls `fitColumns()` again, and calls `layout()->activate()`, even
+  though only label elision/banner stretch depends on width. Offscreen
+  (`ptm-resize-bench -platform offscreen 1000 5`, pinned to P-core 2):
+  horizontal is 298.4 µs/step vs 241.8 µs/step vertical (+56.6 µs/step, matching
+  the +58 µs offscreen / +38 µs Wayland delta in `docs/PERFORMANCE.md`). Not a
+  regression from `3e8fccf` (which cut horizontal cost roughly in half and
+  verified 1.00 paints/step per widget), just leftover per-step work to split
+  from font/DPR/style updates when optimizing `updateLayout()` / idle cost.
+- Edge-case verification (offscreen probe against `3e8fccf`):
+  - `Qt::WA_StaticContents` is false on both `m_apps->viewport()` and
+    `header->viewport()`, and a +1 px widen repaints the full viewport rect
+    (`515×88`) once (`vpPaints=1`, `hdrPaints=1`), so blocking `header` signals
+    in `fitColumns(true)` does not cause partial-repaint smearing of `Memory`
+    or `Share of RAM`.
+  - Vertical scrollbar appearing without a window resize (+30 rows, 14 px
+    scrollbar) and disappearing on a tall resize both keep
+    `Application + Memory + Share == viewport->width() == header->length()`
+    (`501` with scrollbar, `515` without). (Consider adding a regression test
+    for scrollbar toggle in `tests/aboutwindow-test.cpp`.)
+  - Banner font stretch un-stretches cleanly when widened (48 → 87) and
+    re-stretches when narrowed (→ 47); column viewport positions align to the
+    exact pixel (`0`, `446`, `536`, total `700 == vp.width`).
+- Checks run:
+  - Clean Release build with `-Wall -Wextra` and `-DPTM_BENCHMARKS=ON`: 0
+    warnings.
+  - `ctest --test-dir build/release`: 2/2 passed.
+  - `ASAN_OPTIONS=detect_leaks=0 ctest --test-dir build/asan`: 2/2 passed
+    (with leak detection enabled, `about-window-test` reports a pre-existing
+    2640-byte `QImage::save`/libpng leak in `screenshotSaves()`'s
+    `RLIMIT_FSIZE` test, unrelated to resize).
+  - `desktop-file-validate build/release/io.github.orlfman.PlatinumTaskManager.desktop`:
+    clean.
+  - `taskset -c 2 build/release/ptm-resize-bench -platform offscreen 1000 5`:
+    vertical 241.8 µs/step, horizontal 298.4 µs/step, diagonal 317.6 µs/step,
+    none 1.3 µs/step; all widgets 1.00 paints/step.
+  - Confirmed no leftover `platinum-task-manager` or benchmark processes.
+- Limits: offscreen only in the sandbox (no nested KWin / live Wayland desktop
+  run in this audit; Wayland drag numbers rely on `docs/PERFORMANCE.md` and
+  user on-screen review is still pending).
+
+## 2026-12-02, Claude Code (Claude Opus 5.5) — review of Gemini's audit; #3 fixed
+
+- **#3 verified, smaller than reported, fixed.** Instrumented `updateLayout()`
+  at `d966de2` (offscreen, P-core 2, 2000 × 5): one call per horizontal step,
+  22.2 µs total = 10.7 µs width-independent metrics (fonts, zram column
+  minimum, header sections, minimum width, penguin pixmap) + 2.1 µs
+  `activate()` + 9.2 µs banner and elision. Gemini attributed the whole
+  horizontal-minus-vertical delta (+56.6 µs) to `updateLayout()`; the rest of
+  that delta is painting a wider window. The same full pass also ran after
+  every 2 s sample. Fix: `updateLayout()` split into `updateMetrics()` (font,
+  style, DPR, menu, show) and `fitText()` (label resizes and samples), with
+  the banner base font and text width cached until the next metrics pass; a
+  cheap check reruns the metrics pass if new sample text ever raises the
+  layout minimum. Result (same session, HEAD vs fix): horizontal 465 → 441 µs
+  offscreen, 707 → 681 µs on nested-KWin Wayland; vertical unchanged; paints
+  per step unchanged (1 per widget); idle CPU unchanged within noise.
+- **Scroll bar edge case verified and now under test.** New test
+  `columnsFollowScrollbar` (40 apps, scroll bar appears, disappears on a tall
+  window, reappears; columns and header length equal the viewport width each
+  time). It fails when the viewport-resize `fitColumns(true)` call is
+  removed, so it guards the blocked-signal path.
+- **#4 (P3, accepted by the user 2026-12-02: suppressed in tests, not worked around in the app; see below).** Gemini's leak note verified: with
+  `detect_leaks=1`, `screenshotSaves` leaks 2,640 bytes from `new[]` inside
+  `libQt6Gui` under `QImage::save()`, on the test's forced write-failure path
+  (`RLIMIT_FSIZE`). Third-party (Qt's PNG writer on libpng's error path), not
+  our code; present since `a5ff2fa`. In use it would leak once per failed
+  screenshot. Mechanism confirmed with a standalone ASan program saving
+  incompressible PNGs into a file capped by `RLIMIT_FSIZE`: the leak is
+  exactly 8 bytes × image height (330 → 2,640, 500 → 4,000, 1000 → 8,000
+  bytes), i.e. Qt's per-row pointer array, which libpng's `longjmp` on the
+  write error skips freeing. Any failed PNG write does it (disk full, quota,
+  I/O error), not only this limit. Options: accept, or add an LSan suppression for the test so leak
+  checking can be on for the rest of the suite.
+- Process notes: Gemini's numbers (vertical 241.8 µs) can't be compared with
+  earlier sessions' (368–407 µs for the same code) because machine state
+  wasn't recorded; compare builds within one session only. Gemini's other
+  checks (desktop entry, no leftover processes, Release and ASan/UBSan) agree
+  with mine.
+- Checks: Release `-Wall -Wextra` no warnings; ctest 2/2 Release and
+  ASan/UBSan (3 resize-related tests now); bench and idle numbers above; no
+  leftover processes or D-Bus names afterwards.
+
+## 2026-12-02, Claude Code (Claude Opus 5.5) — #4 accepted and suppressed in tests
+
+- User decision: accept the Qt PNG leak in the app (it only happens when a
+  save fails and can't be fixed in our code), suppress it in tests so leak
+  checking can stay on. `tests/lsan.supp` (`leak:QImage::save`, with the
+  reason) is passed by CTest through `LSAN_OPTIONS` for both tests.
+- Verified: the ASan suite passes 2/2 with leak checking on and the
+  suppression used exactly once (1 allocation, 2,640 bytes); without the
+  suppression `screenshotSaves` reports the leak; a planted leak in
+  `AboutWindow::fitText()` failed the suite with a stack into our code, then
+  was removed and the suite passed again. Until now every agent ran the ASan
+  suite with `detect_leaks=0`, so this is the first leak-checked run of the
+  whole suite: no other leaks.

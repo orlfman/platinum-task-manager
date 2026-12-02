@@ -1,5 +1,48 @@
 # Changelog
 
+## 2026-12-02, Claude Code (Claude Opus 5.5) — review of Gemini's audit, #3 fixed
+
+- Verified Gemini's #3 by instrumenting `updateLayout()`: 22 µs per
+  horizontal step, not the 57 µs reported (the rest is painting). Fixed:
+  `aboutwindow.{h,cpp}` split `updateLayout()` into `updateMetrics()` and
+  `fitText()`; label resizes and samples (`updateDisplay`) schedule text
+  fitting only; banner base font and width cached; metrics rerun if the layout
+  minimum grows. Numbers in `docs/PERFORMANCE.md`: horizontal 465 → 441 µs
+  offscreen, 707 → 681 µs Wayland; idle unchanged.
+- `tests/aboutwindow-test.cpp`: `columnsFollowScrollbar` (Gemini's
+  suggestion); mutation-checked against removing `fitColumns(true)`.
+- Verified Gemini's leak note (#4): Qt's per-row pointer array, 8 bytes ×
+  image height, lost when libpng longjmps out of a failed PNG write
+  (standalone ASan repro at heights 330/500/1000). User accepted it:
+  `tests/lsan.supp` suppresses only `QImage::save` leaks, CTest passes it, and
+  the ASan suite now runs with leak checking on (clean; a planted leak in our
+  code still fails it). `AGENTS.md` Checks: never `detect_leaks=0`; new
+  suppressions need a finding and the user's OK.
+- Checks: Release `-Wall -Wextra` clean; ctest 2/2 Release and ASan/UBSan.
+  Reinstalled to `~/.local`. All test instances cleaned up (trap in the idle
+  script; checked with `pgrep` and `busctl`).
+- Not verified: on the user's desktop.
+
+## 2026-12-02, Antigravity (Gemini 4 Neon) — audit of window resizing (`cc976bf`..`3e8fccf`)
+
+- Audited Claude's window resizing changes (`cc976bf`, `3e8fccf`, `d966de2`)
+  for correctness, Qt paint/signal edge cases, and performance. No P1 or P2
+  findings; `AUDIT.md` #3 (P3) logged for redundant font/layout work inside
+  `updateLayout()` on every horizontal resize step (+56.6 µs/step over
+  vertical offscreen).
+- Verified via an offscreen probe that `fitColumns(true)` with `QSignalBlocker`
+  still repaints the full viewport once per step (`WA_StaticContents` is false),
+  keeps columns aligned when a vertical scrollbar appears/disappears without a
+  window resize, and un-stretches the banner cleanly on widen.
+- Checks: clean Release `-Wall -Wextra` with `-DPTM_BENCHMARKS=ON` (0 warnings);
+  ctest 2/2 in Release and ASan/UBSan (`ASAN_OPTIONS=detect_leaks=0`);
+  `desktop-file-validate` clean; `ptm-resize-bench -platform offscreen 1000 5`
+  confirmed 1.00 paints/step per widget (vertical 241.8 µs, horizontal 298.4 µs,
+  diagonal 317.6 µs).
+- Not verified: live Wayland / nested KWin resize in this session; user
+  on-screen review still pending. Only `AUDIT.md` and `CHANGELOG.md` edited
+  (uncommitted).
+
 ## 2026-12-02, Claude Code (Claude Opus 5.5) — leftover test instance blocked launches
 
 - User report: the app didn't open. Cause: my first idle-measurement run

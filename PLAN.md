@@ -2,6 +2,13 @@
 
 ## Status
 
+**Gemini's audit reviewed, #3 fixed, 2026-12-02 (Claude Code, Claude Opus 5.5).**
+Text fitting split from the metrics pass: horizontal drag −5% offscreen, −4%
+on Wayland; idle unchanged. New scroll bar regression test. #4 (2.6 KB leak
+inside Qt's PNG writer on a failed save) accepted and suppressed in tests;
+the ASan suite now runs with leak checking on and is clean. Committed and
+pushed. Installed copy updated.
+
 **#2 closed: resize cost measured and cut, 2026-12-02 (Claude Code, Claude Opus 5.5).**
 A horizontal drag step on Wayland went from 1283 µs (`cc976bf`) to 671 µs,
 and vertical from 679 to 633 µs. Idle cost is unchanged at about 3% CPU,
