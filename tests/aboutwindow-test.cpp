@@ -336,6 +336,8 @@ private Q_SLOTS:
         auto *view = window.findChild<QTreeView *>();
         auto *model = view->model();
         QTRY_COMPARE(model->rowCount(), 2);
+        QCOMPARE(model->headerData(1, Qt::Horizontal).toString(), u"Memory (4 s)"_s);
+        QVERIFY(model->headerData(1, Qt::Horizontal, Qt::ToolTipRole).toString().contains(u"PSS"_s));
         QVERIFY(!view->hasFocus());
         const QPersistentModelIndex original(model->index(0, 0));
         QCOMPARE(original.data().toString(), u"Files & Folders"_s);

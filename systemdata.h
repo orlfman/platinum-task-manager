@@ -6,6 +6,7 @@
 #include <QSet>
 #include <QStringList>
 
+#include <chrono>
 #include <optional>
 #include <stop_token>
 
@@ -61,8 +62,12 @@ MemorySnapshot readMemory(const SystemPaths &paths, const QString &prettyName, s
 class MemoryCollector
 {
 public:
+    enum class PssMode { Uncached, Refresh, Scheduled };
+    static constexpr auto SampleInterval = std::chrono::seconds(2);
+    static constexpr auto PssInterval = 2 * SampleInterval;
+
     explicit MemoryCollector(SystemPaths paths) : m_paths(std::move(paths)) {}
-    MemorySnapshot read(const QString &prettyName, std::stop_token stop = {});
+    MemorySnapshot read(const QString &prettyName, std::stop_token stop = {}, PssMode pssMode = PssMode::Uncached);
 
 private:
     struct DesktopEntry {
@@ -95,6 +100,12 @@ private:
         bool hasFile;
     };
 
+    struct CachedPss {
+        QHash<QString, quint64> startTimes;
+        quint64 kib;
+        quint64 nonFileKib;
+    };
+
     bool desktopFilesChanged() const;
     void refreshDesktopFiles();
     void refreshDesktopEntry(const QString &id, const QByteArray &nativePath);
@@ -108,6 +119,8 @@ private:
     QHash<QString, QSet<QString>> m_launchers;
     QHash<QString, QSet<QString>> m_wrapperDirs;
     QByteArray m_readBuffer;
+    QHash<QString, CachedPss> m_recentPss;
+    std::chrono::steady_clock::time_point m_previousSample;
     bool m_filesLoaded = false;
     bool m_indexValid = false;
 };

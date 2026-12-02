@@ -68,6 +68,7 @@ private:
     std::stop_source m_stop;
     QFutureWatcher<Refresh> m_watcher;
     bool m_refreshActive = false;
+    bool m_refreshPssOnNextSample = true;
     bool m_layoutPending = false;
     bool m_metricsDirty = true;
     QFont m_bannerBaseFont;

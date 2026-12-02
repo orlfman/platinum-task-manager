@@ -39,6 +39,7 @@
 #include <algorithm>
 #include <limits>
 #include <numeric>
+#include <utility>
 #include <unistd.h>
 
 using namespace Qt::StringLiterals;
@@ -187,12 +188,17 @@ public:
         if (role == Qt::TextAlignmentRole && section == Memory) {
             return int(Qt::AlignRight | Qt::AlignVCenter);
         }
+        if (role == Qt::ToolTipRole && section == Memory) {
+            return tr("App memory is proportional set size (PSS). It normally refreshes every %1 seconds "
+                      "and refreshes sooner when the app's processes change. The system estimate uses the latest app readings.")
+                .arg(MemoryCollector::PssInterval.count());
+        }
         if (role != Qt::DisplayRole) {
             return {};
         }
         switch (section) {
         case Application: return tr("Application");
-        case Memory: return tr("Memory");
+        case Memory: return tr("Memory (%1 s)").arg(MemoryCollector::PssInterval.count());
         case Share: return tr("Share of RAM");
         default: return {};
         }
@@ -424,7 +430,7 @@ AboutWindow::AboutWindow(SystemPaths paths)
 
     connect(&m_watcher, &QFutureWatcher<Refresh>::finished, this, &AboutWindow::updateDisplay);
     m_timer = new QTimer(this);
-    m_timer->setInterval(2000);
+    m_timer->setInterval(MemoryCollector::SampleInterval);
     connect(m_timer, &QTimer::timeout, this, &AboutWindow::refresh);
     for (auto *label : {m_banner, m_system, m_swap}) {
         label->installEventFilter(this);
@@ -764,6 +770,7 @@ void AboutWindow::updateSampling()
     const bool exposed = !handle || handle->isExposed();
     if (isVisible() && !isMinimized() && exposed) {
         if (!m_timer->isActive()) {
+            m_refreshPssOnNextSample = true;
             m_timer->start();
             updateApplicationActions();
             refresh();
@@ -828,7 +835,9 @@ void AboutWindow::updateMetrics()
     m_fields->setColumnMinimumWidth(2, QFontMetrics(bold).horizontalAdvance(typicalZram) + 2);
     auto *header = m_apps->header();
     const QFontMetrics metrics(header->font());
-    header->resizeSection(Memory, metrics.horizontalAdvance(tr("Unavailable")) + 24);
+    const auto memoryHeading = m_model->headerData(Memory, Qt::Horizontal, Qt::DisplayRole).toString();
+    header->resizeSection(Memory, std::max(metrics.horizontalAdvance(memoryHeading),
+                                           metrics.horizontalAdvance(tr("Unavailable"))) + 24);
     header->resizeSection(Share, std::max(164, metrics.horizontalAdvance(tr("Share of RAM")) + 24));
     fitColumns();
     const int neededWidth = std::max({548, layout()->minimumSize().width(),
@@ -884,9 +893,11 @@ void AboutWindow::refresh()
     }
     m_refreshActive = true;
     m_stop = std::stop_source();
-    m_watcher.setFuture(QtConcurrent::run([this, current = m_machine, stop = m_stop.get_token()] {
+    const auto pssMode = std::exchange(m_refreshPssOnNextSample, false)
+        ? MemoryCollector::PssMode::Refresh : MemoryCollector::PssMode::Scheduled;
+    m_watcher.setFuture(QtConcurrent::run([this, pssMode, current = m_machine, stop = m_stop.get_token()] {
         auto machine = current ? *current : readMachineInfo(m_paths, stop);
-        auto memory = stop.stop_requested() ? MemorySnapshot{} : m_collector.read(machine.prettyName, stop);
+        auto memory = stop.stop_requested() ? MemorySnapshot{} : m_collector.read(machine.prettyName, stop, pssMode);
         return Refresh{std::move(machine), std::move(memory)};
     }));
 }

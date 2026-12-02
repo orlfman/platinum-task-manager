@@ -77,6 +77,7 @@ private Q_SLOTS:
     void launcherPrefixes_data();
     void launcherPrefixes();
     void splitApplication();
+    void appPssCadence();
     void sharedExecutableAttribution();
     void excludesDbusSubtree_data();
     void excludesDbusSubtree();
@@ -90,6 +91,62 @@ private Q_SLOTS:
     void unavailableMemory();
     void plasmaFallback();
 };
+
+void SystemDataTest::appPssCadence()
+{
+    using Mode = MemoryCollector::PssMode;
+    Fixture fixture;
+    const auto setAvailable = [&](int kib) {
+        fixture.file(u"proc/meminfo"_s, "MemTotal: 1000 kB\nMemAvailable: " + QByteArray::number(kib) + " kB\n");
+    };
+    const auto setStart = [&](int pid, int start) {
+        fixture.file(u"proc/%1/stat"_s.arg(pid), QByteArray::number(pid) + " (test ) process) S"
+                     + QByteArray(" 0").repeated(18) + ' ' + QByteArray::number(start) + " 0\n");
+    };
+    setAvailable(500);
+    fixture.desktop(u"editor"_s, "Editor");
+    fixture.cgroup(u"app-editor-123.scope"_s, "42\n");
+    setStart(42, 101);
+    fixture.pss(42, 100);
+    MemoryCollector collector(fixture.paths);
+    const auto check = [&](Mode mode, int appKib, int systemKib) {
+        const auto result = collector.read(u"System"_s, {}, mode);
+        QCOMPARE(result.apps.size(), 2);
+        QCOMPARE(result.apps[0].id, u"editor"_s);
+        QCOMPARE(result.apps[0].kib, std::optional<quint64>(appKib));
+        QCOMPARE(result.apps[1].kib, std::optional<quint64>(systemKib));
+        QVERIFY(!result.apps[0].partial);
+    };
+    check(Mode::Refresh, 100, 490);
+    fixture.pss(42, 150);
+    setAvailable(450);
+    check(Mode::Scheduled, 100, 540);
+    check(Mode::Scheduled, 150, 490);
+
+    setStart(42, 201); // A replacement process has the same PID.
+    fixture.pss(42, 225);
+    check(Mode::Scheduled, 225, 415);
+    fixture.cgroup(u"app-editor-123.scope"_s, "42\n43\n");
+    setStart(43, 301);
+    fixture.pss(42, 320);
+    fixture.pss(43, 100);
+    check(Mode::Scheduled, 420, 310);
+
+    fixture.pss(43, 120);
+    check(Mode::Refresh, 440, 290); // An exposed window starts with fresh PSS.
+    QVERIFY(QFile::remove(fixture.dir.filePath(u"proc/43/smaps_rollup"_s)));
+    const auto partial = collector.read(u"System"_s, {}, Mode::Scheduled);
+    QCOMPARE(partial.apps.size(), 2);
+    QCOMPARE(partial.apps[0].kib, std::optional<quint64>(320));
+    QVERIFY(partial.apps[0].partial);
+    QVERIFY(partial.apps[1].partial);
+
+    fixture.pss(43, 110);
+    check(Mode::Scheduled, 430, 300); // Partial samples never seed the cache.
+    fixture.cgroup(u"app-editor-123.scope"_s, "42\n");
+    fixture.pss(42, 190);
+    check(Mode::Scheduled, 190, 450);
+}
 
 void SystemDataTest::distro_data()
 {

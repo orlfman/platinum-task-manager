@@ -367,6 +367,34 @@ ProcessStat processStat(const QDir &process)
     return endOfName >= 0 && parts.size() >= 2 ? ProcessStat{parts[0], QString::fromLatin1(parts[1])} : ProcessStat{};
 }
 
+std::optional<quint64> processStartTime(const QDir &process)
+{
+    const auto stat = readFile(process.filePath(u"stat"_s));
+    if (!stat) {
+        return std::nullopt;
+    }
+    const auto endOfName = stat->lastIndexOf(')');
+    if (endOfName < 0) {
+        return std::nullopt;
+    }
+    // Field 22 is start time in clock ticks. The first field after comm is 3.
+    auto tail = QByteArrayView(*stat).sliced(endOfName + 1).trimmed();
+    if (tail.isEmpty() || tail[0] == 'Z' || tail[0] == 'X' || tail[0] == 'x') {
+        return std::nullopt;
+    }
+    for (int field = 3; field < 22; ++field) {
+        const auto end = tail.indexOf(' ');
+        if (end < 0) {
+            return std::nullopt;
+        }
+        tail = tail.sliced(end + 1).trimmed();
+    }
+    const auto end = tail.indexOf(' ');
+    bool ok = false;
+    const auto start = (end < 0 ? tail : tail.first(end)).toULongLong(&ok);
+    return ok ? std::optional(start) : std::nullopt;
+}
+
 QString processExe(const QDir &process)
 {
     return normalizedProcessExe(QFileInfo(process.filePath(u"exe"_s)).symLinkTarget());
@@ -724,12 +752,16 @@ bool MemoryCollector::ensureProcessIndex(std::stop_token stop)
     return true;
 }
 
-MemorySnapshot MemoryCollector::read(const QString &prettyName, std::stop_token stop)
+MemorySnapshot MemoryCollector::read(const QString &prettyName, std::stop_token stop, PssMode pssMode)
 {
     if (stop.stop_requested()) {
         return {};
     }
     const auto &paths = m_paths;
+    const auto sampleStarted = std::chrono::steady_clock::now();
+    const bool trackPss = pssMode != PssMode::Uncached;
+    const bool mayReusePss = pssMode == PssMode::Scheduled && sampleStarted - m_previousSample < PssInterval;
+    QHash<QString, CachedPss> nextPss;
     if (m_readBuffer.capacity() < 4096) {
         m_readBuffer.reserve(4096);
     }
@@ -784,6 +816,7 @@ MemorySnapshot MemoryCollector::read(const QString &prettyName, std::stop_token 
             && m_launchers.value(entry->exe).size() == 1;
         const bool uniqueDirectory = uniqueLauncher && !entry->wrapperDir.isEmpty()
             && m_wrapperDirs.value(entry->wrapperDir).size() == 1;
+        QHash<QString, quint64> startTimes;
         for (const auto &pid : *group) {
             if (stop.stop_requested()) {
                 return {};
@@ -804,22 +837,68 @@ MemorySnapshot MemoryCollector::read(const QString &prettyName, std::stop_token 
                     row.controlExecutables.insert(pid, executable);
                 }
             }
-            const auto pss = readFileInto(process.filePath(u"smaps_rollup"_s), m_readBuffer)
-                ? parsePss(m_readBuffer) : PssReading{};
-            if (pss.pss) {
-                row.kib = row.kib.value_or(0) + *pss.pss;
-                const auto fileKib = pss.pssFile.value_or(0);
-                appNonFileTotal += *pss.pss - std::min(*pss.pss, fileKib);
-            } else if (process.exists()) {
-                const auto state = processStat(process).state;
-                if (state != "Z" && state != "X" && state != "x" && process.exists()) {
-                    row.partial = true;
+            if (trackPss) {
+                if (const auto start = processStartTime(process)) {
+                    startTimes.insert(pid, *start);
                 }
             }
         }
+        if (row.pids.isEmpty()) {
+            continue;
+        }
+        const bool completeIdentity = startTimes.size() == row.pids.size();
+        const auto previous = m_recentPss.constFind(group.key());
+        if (mayReusePss && completeIdentity && previous != m_recentPss.cend()
+            && previous->startTimes == startTimes
+            && std::ranges::all_of(row.pids, [&](const QString &pid) {
+                // Opening the file checks that it is still accessible, without
+                // triggering the kernel's page-table walk.
+                return QFile(paths.path(u"proc/%1/smaps_rollup"_s.arg(pid))).open(QIODevice::ReadOnly);
+            })) {
+            row.kib = previous->kib;
+            appNonFileTotal += previous->nonFileKib;
+            result.apps.append(std::move(row));
+            // Reuse an exact result once. The next tick collects fresh PSS.
+            continue;
+        }
+
+        quint64 nonFileKib = 0;
+        bool cacheable = trackPss && completeIdentity;
+        for (const auto &pid : row.pids) {
+            if (stop.stop_requested()) {
+                return {};
+            }
+            const QDir process(paths.path(u"proc/"_s + pid));
+            const auto pss = readFileInto(process.filePath(u"smaps_rollup"_s), m_readBuffer)
+                ? parsePss(m_readBuffer) : PssReading{};
+            if (pss.pss) {
+                const auto start = startTimes.constFind(pid);
+                // A PID replaced during collection must never seed the cache.
+                if (start != startTimes.cend() && processStartTime(process) != *start) {
+                    cacheable = false;
+                    row.partial |= process.exists();
+                    continue;
+                }
+                row.kib = row.kib.value_or(0) + *pss.pss;
+                const auto fileKib = pss.pssFile.value_or(0);
+                nonFileKib += *pss.pss - std::min(*pss.pss, fileKib);
+            } else {
+                cacheable = false;
+                if (process.exists()) {
+                    const auto state = processStat(process).state;
+                    if (state != "Z" && state != "X" && state != "x" && process.exists()) {
+                        row.partial = true;
+                    }
+                }
+            }
+        }
+        appNonFileTotal += nonFileKib;
+        if (cacheable && row.kib) {
+            nextPss.insert(group.key(), {std::move(startTimes), *row.kib, nonFileKib});
+        }
         if (row.kib || row.partial) {
             partial |= row.partial;
-            result.apps.append(row);
+            result.apps.append(std::move(row));
         }
     }
     std::optional<quint64> system;
@@ -832,6 +911,11 @@ MemorySnapshot MemoryCollector::read(const QString &prettyName, std::stop_token 
         const int order = QString::localeAwareCompare(left.name, right.name);
         return order == 0 ? left.id < right.id : order < 0;
     });
+    if (stop.stop_requested()) {
+        return {};
+    }
+    m_recentPss.swap(nextPss);
+    m_previousSample = sampleStarted;
     return result;
 }
 }
