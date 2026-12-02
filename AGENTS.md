@@ -8,9 +8,10 @@ it here, in `PLAN.md`, or in `docs/`.
 
 ## What this is
 
-**Platinum Task Manager**: a fast, lightweight system information app and
-(eventually) task manager for Linux desktops, written in C++ with Qt 6 Widgets
-and KDE Frameworks. It started as the About This Computer window of the user's
+**Platinum Task Manager**: a high-performance, well-optimized task manager for
+Linux desktops, written in C++ with Qt 6 Widgets and KDE Frameworks. Today it
+is a system information window; it grows into a full task manager step by
+step. **Performance is the primary goal of this project** (see Goals). It started as the About This Computer window of the user's
 Mac OS 9 Plasma theme (`~/Files/Archive/projects/macos9-theme`,
 `apps/about-this-computer/`), was copied out on 2026-12-02, and was renamed the
 same day (user's choice of name and folder). It no longer belongs to the theme
@@ -37,16 +38,35 @@ What it does today:
 
 ## Goals
 
-Set by the user, 2026-12-02:
+Set by the user, 2026-12-02.
+
+### Primary goal: a high-performance, well-optimized task manager
+
+This is the reason the project exists, and it outranks every feature. The
+user's words: stability, correctness, accuracy, performance, latency, and CPU
+and memory usage optimization. In practice:
+
+- **Never trade away stability, correctness, or accuracy for speed.** A fast
+  task manager that crashes, shows wrong numbers, or signals the wrong process
+  is useless. Within those limits, the fastest and leanest design wins.
+- **Performance beats features and polish.** A feature that costs noticeable
+  CPU, memory, wakeups, or latency waits, gets redesigned, or is opt-in, and
+  the user decides. Say what it costs when proposing it.
+- **No change is too small to measure.** A one-line layout change counts. The
+  resize fix `cc976bf` shipped with tests and sanitizers but no performance
+  numbers, and the user called that out: that's the mistake this rule exists
+  to prevent. See Performance rules.
+- **A task manager that shows up in its own process list as a heavy user has
+  failed.** Idle cost (window open, nothing changing) matters as much as cost
+  under load.
+
+### Features, in service of the primary goal
 
 1. **Show CPU and GPU.** Model, usage, frequency, temperature, power, and for
    the GPU also VRAM, read from the kernel the cheapest way available.
 2. **Grow it, step by step, into a task manager**: bars and graphs for CPU
    usage and the like, per-process and per-application details, and the
    controls that go with them.
-3. **Performance first.** Speed, low latency, and low CPU and memory use are
-   the main requirements, not polish. A task manager that shows up in its own
-   process list as a heavy user has failed. See Performance rules.
 
 Order and scope of each step are in `PLAN.md`. The user decides what comes next
 and anything that changes how the app looks or behaves.
@@ -84,6 +104,7 @@ windowtasks.{h,cpp}      LibTaskManager plugin (MODULE), loaded on demand
 io.github.orlfman.PlatinumTaskManager.desktop.in  launcher template (@EXEC@)
 cmake/uninstall.cmake    `uninstall` target: removes what install_manifest.txt lists
 tests/                   systemdata-test (fixtures), aboutwindow-test (offscreen)
+tools/resize-bench.cpp   resize benchmark (-DPTM_BENCHMARKS=ON), see docs/PERFORMANCE.md
 tux/                     Larry Ewing's Tux + CREDITS.md
 docs/                    PERFORMANCE.md, one file per larger plan
 build/                   local builds (ignored)
@@ -194,28 +215,47 @@ doesn't give you the right to edit an area you haven't claimed.
   status:
   - P1: broken (crash, wrong process killed or signalled, data shown for the
     wrong process, hang, runaway CPU or memory).
-  - P2: wrong values, a real usability problem, or a measurable performance
-    regression.
+  - P2: wrong values, a real usability problem, a measurable performance
+    regression, or a change shipped without performance numbers.
   - P3: small inaccuracies, polish, docs.
   - Status: open, fixed (commit), verified (by whom), accepted or deferred
     (user decision).
 - A performance finding gives the numbers, the machine state, and the command
   that reproduces it.
+- Every audit checks performance of what it audits, not only correctness:
+  measure it, or check the author's numbers in `docs/PERFORMANCE.md`. A change
+  with no numbers is a P2 finding. If the audit itself couldn't measure, it
+  says so as a limit of the test.
 - When another agent reports a finding against your work and you verify it, fix
   it in the same session if you hold the claim. If you disagree, say why in
   `AUDIT.md` and leave it for the user.
 
 ## Performance rules
 
-These are requirements, not suggestions.
+These are requirements, not suggestions. They serve the primary goal.
 
-- **Measure, don't assume.** Any change to sampling, parsing, models, or
-  painting records before and after numbers in `docs/PERFORMANCE.md`: CPU time
-  per sample, the app's own average CPU % at the default interval, RSS and PSS
-  after a few minutes, and sample-to-screen latency. Use `perf stat`,
-  `/proc/self/stat` and `smaps_rollup`, or a benchmark in `tools/`. Release
-  builds only for numbers. A regression needs a reason in the CHANGELOG and,
-  if it is noticeable, the user's OK.
+- **Measure, don't assume.** Every code change records before and after
+  numbers in `docs/PERFORMANCE.md`, however small: sampling, parsing, models,
+  painting, layout, event handling (resize, scroll, mouse, timers), startup,
+  and anything else that runs while the app is open. Measure what the change
+  touches, at least: CPU time per sample or per event, the app's own average
+  CPU % idle and at the default interval, RSS and PSS after a few minutes,
+  sample-to-screen latency, and, for interactive paths, the cost during the
+  interaction (e.g. CPU % and frame time while dragging the window edge). Use
+  `perf stat`, `/proc/self/stat` and `smaps_rollup`, or a benchmark in
+  `tools/`. Release builds only for numbers, with the machine state noted.
+- **Unmeasured is not done.** A change without numbers can't be called done,
+  finished, or fixed, even with tests passing. If it can't be measured in the
+  session, the CHANGELOG entry and `PLAN.md` status say "performance not
+  measured" plainly and it stays open as next work. Never present untested
+  performance as fine.
+- **Regressions.** Any measurable regression needs a reason in the CHANGELOG
+  and the user's OK before commit. Prefer the design that does no new work
+  over one that does cheap new work.
+- **Cheap per-event work.** Handlers for frequent events (paint, resize,
+  mouse move, scroll, timers) do the minimum: coalesce, cache font metrics
+  and other derived values, skip work when the input didn't change, and never
+  allocate or touch the filesystem per event.
 - **Nothing on the GUI thread that touches the filesystem.** Collect on a
   worker; hand the GUI a finished snapshot. Never block painting on a read.
 - **Do no work nobody sees.** Pause sampling while hidden, minimized, or not
@@ -322,6 +362,8 @@ ctest --test-dir build/release --output-on-failure
 ```
 
 - Builds with no warnings (also with `-Wall -Wextra`), and the tests pass.
+- Performance measured and recorded in `docs/PERFORMANCE.md` (Performance
+  rules), or the CHANGELOG and `PLAN.md` say plainly that it wasn't.
 - Run the tests and one launch under ASan/UBSan
   (`-DCMAKE_CXX_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer"`
   in `build/asan`).
