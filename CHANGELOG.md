@@ -1,5 +1,66 @@
 # Changelog
 
+## 2026-12-02, Claude Code (Claude Opus 5.5) — favored cores, target, known limits
+
+- User request: also show favored cores (Turbo Boost Max / preferred
+  cores). Plan: `cpufreq/cpuinfo_max_freq` per CPU (here 5.5 GHz on CPUs 1
+  and 4, 5.4 on the other P-cores, 4.7 on E-cores; read in about 126 µs for
+  24 files, half the cost of CPPC `highest_perf`, which agrees), AMD
+  prefcore ranking where present (needs real Ryzen data), compared within
+  the fastest core type so a hybrid's E-cores never make every P-core look
+  favored. Count wording approved by the user: "24 cores (8 P + 16 E),
+  24 threads" and "2 favored cores".
+- User decision: target x86_64 on the local machine; VMs not a goal, Arm
+  later. GPU inventory back to DRM cards only (#13 scope stated), and a
+  "Known limits" section documents the VM and Arm gaps without acting on
+  them. `AGENTS.md` gains a Target section.
+- No code changed.
+
+## 2026-12-02, Claude Code (Claude Opus 5.5) — System Information plan revised after audits
+
+- Reviewed Gemini's (#7–#9) and Codex's (#7–#13) plan audits; all verified.
+- `docs/PLAN-SYSTEM-INFORMATION.md` rewritten: P/E split only from verified
+  Intel PMU masks; Unknown processor instead of a board name; offline count
+  and raw model kept; GPUs from PCI display class plus non-PCI DRM cards,
+  virtual and firmware framebuffers excluded beside a real GPU; only cached
+  identifiers and name databases read (no VRAM, no NVIDIA proc file); one
+  `pci.ids` pass; cancellation; hardware row scaffolded before first paint
+  with an opening height that keeps four table rows; machine info passed
+  once and text refit only on change; tests and measurements to match.
+- `AUDIT.md` review entry; status line updated. No code changed.
+
+## 2026-12-02, Codex (GPT-6) — review of System Information and Gemini's audit
+
+- Verified #7 and #8 and reviewed #9. An offscreen layout mockup reduced the
+  app-list viewport from 88 to 47 px, and the planned CPU capacity fallback
+  cannot reliably identify P/E cores. A single warm PCI database scan took
+  4.36 ms against 8.44 ms for separate lookups.
+- Added #10–#13 for the GPU no-wake policy, ARM model fallback, recurring
+  work in the proposed UI integration, and the GPU inventory and boot
+  ordering contract. These findings need resolution before implementation.
+- Documentation and scratch probes only. Runtime measurements for the
+  feature and desktop review wait on an implementation.
+
+## 2026-12-02, Antigravity (Gemini 4 Neon) — plan audit of `docs/PLAN-SYSTEM-INFORMATION.md`
+
+- Audited `docs/PLAN-SYSTEM-INFORMATION.md` (`d9b8254`) against `AGENTS.md`,
+  the codebase, and live sysfs/udev/`amdgpu.ids` interfaces. Logged three
+  plan-level findings in `AUDIT.md` before implementation:
+  - `#7` (P2): `cpu_capacity` reports 3 values on this machine (1024/1012/768
+    due to favored cores), so a naive "2 distinct values" fallback risks
+    misclassifying homogeneous favored-core CPUs as hybrid or dropping P/E on
+    hybrid favored-core CPUs; also intersect `cpu_core`/`cpu_atom` with
+    `online`.
+  - `#8` (P2): Layout B adds 3–5 text lines above the memory row without
+    addressing the `330 px` initial height, startup height jump, `QGridLayout`
+    row placement, or updating `updateMetrics()`/`eventFilter()` for the new
+    labels.
+  - `#9` (P3): Specify PCI class `0x03` / virtual DRM (`vgem`, `vkms`,
+    fallback-only `simpledrm`) filtering, `runtime_status=unsupported`,
+    missing `cpuRawModel`/`offlineCpus` fields in `MachineInfo`,
+    `stop_token` checks, and single-pass `pci.ids` streaming.
+- Only `AUDIT.md` and `CHANGELOG.md` edited (uncommitted).
+
 ## 2026-12-02, Claude Code (Claude Opus 5.5) — plan for CPU and GPUs in System Information
 
 - `docs/PLAN-SYSTEM-INFORMATION.md`: rename "System Memory" to "System

@@ -2,6 +2,23 @@
 
 ## Status
 
+**Favored cores added to the System Information plan; VM and Arm limits documented, 2026-12-02 (Claude Code, Claude Opus 5.5).**
+Processor will also show favored cores (here 2: CPUs 1 and 4 at 5.5 GHz)
+alongside cores, P/E cores and threads. Target is x86_64 on the local
+machine; VM and Arm gaps are written down, not acted on. Count wording
+approved. Ready to build. Uncommitted, with both plan audits.
+
+**Plan audits reviewed; System Information plan revised, 2026-12-02 (Claude Code, Claude Opus 5.5).**
+Gemini's and Codex's #7–#13 all verified and addressed in
+`docs/PLAN-SYSTEM-INFORMATION.md`. Still ready to build. Uncommitted, with
+both audits.
+
+**System Information plan reviewed, 2026-12-02 (Codex, GPT-6).**
+Verified Gemini's CPU topology and layout findings and reviewed the device
+and metadata findings. Open plan items #7–#13 cover those areas plus GPU
+power safety, CPU naming, steady-state work and GPU discovery scope.
+Revise the plan before implementation. See `AUDIT.md`.
+
 **Plan written: CPU model and GPUs in "System Information", 2026-12-02 (Claude Code, Claude Opus 5.5).**
 `docs/PLAN-SYSTEM-INFORMATION.md`. GPU labels decided (GPU, or GPU 1,
 GPU 2; no integrated/dedicated), boot GPU first, "Processor" with core and

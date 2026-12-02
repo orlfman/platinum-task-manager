@@ -1,6 +1,6 @@
 # Audit log
 
-Status: open P1: 0, P2: 0, P3: 0.
+Status: open P1: 0, P2: 0, P3: 0. (#7–#13 addressed in the plan, working tree.)
 
 Findings are numbered from 1 in this project. Earlier findings for this code
 (#382–#414) are in the macos9-theme repo's `AUDIT.md`.
@@ -354,3 +354,182 @@ Findings are numbered from 1 in this project. Earlier findings for this code
   `git archive`). `.text`, `.data`, `.data.rel.ro`, `.init_array`, `.dynsym`
   and `.dynstr` are identical, so `32cbd79` builds the same code Codex tested.
 - No findings open.
+
+## 2026-12-02, Antigravity (Gemini 4 Neon) — plan audit of `docs/PLAN-SYSTEM-INFORMATION.md` (`d9b8254`)
+
+- Audited `docs/PLAN-SYSTEM-INFORMATION.md` against `AGENTS.md`, the current
+  codebase (`systemdata.{h,cpp}`, `aboutwindow.{h,cpp}`), and live sysfs /
+  udev / `amdgpu.ids` files on this machine. Overall architecture (one-shot
+  reads in `readMachineInfo()` on the worker thread, zero per-sample cost,
+  no new libraries, `boot_vga` ordering, `amdgpu.ids` → NVIDIA proc → udev →
+  streamed `pci.ids` fallback, power-safe PCI attributes) is solid. Three
+  plan-level findings before implementation:
+- **#7 (P2, open).** `cpu_capacity` hybrid fallback can misclassify CPUs with
+  favored/preferred cores. Verified on this machine: `cpu1` and `cpu4` report
+  `cpu_capacity = 1024`, `cpu0/2/3/5/6/7` report `1012`, and `cpu8–23` report
+  `768` — three distinct values, not two. On non-Intel CPUs (or kernels/VMs
+  without `cpu_core`/`cpu_atom` PMU masks), a naive "exactly 2 distinct
+  `cpu_capacity` values = P and E" rule would falsely label a homogeneous CPU
+  with favored cores (e.g., 1024 vs 1012, a 1.2% boost delta) as hybrid P/E,
+  or fail to detect a real hybrid CPU that also has favored P-cores. Fix:
+  cluster/threshold `cpu_capacity` (e.g., require a meaningful gap such as
+  `<= 85%` of max between P and E tiers, grouping values near the top
+  together), and explicitly intersect `cpu_core/cpus` and `cpu_atom/cpus`
+  with `online` (PMU masks can include offline CPUs).
+- **#8 (P2, open).** Layout B UI integration gaps: `AboutWindow` opens at
+  `330 px` height (`aboutwindow.cpp:434`), and `m_fields` places the memory
+  row at grid rows 0–1. Adding Processor + core-count subtitle + GPU row(s)
+  above the memory row without adjusting initial height will squeeze the
+  `Running Applications` table to ~2–3 visible rows; inserting labels
+  dynamically only in `updateDisplay()` (after the async worker completes)
+  will cause a vertical jump on startup and needs explicit handling for
+  `QGridLayout` row placement (separate hardware sub-grid or pre-created
+  placeholder row), `updateMetrics()` font updates (currently hardcoded to
+  `{m_total, m_available, m_swap}`), and `eventFilter()` registration for
+  `fitText()` elision. Also worth caching full text widths per label in
+  `fitText()` if the 6–8 extra labels raise `ptm-resize-bench` cost.
+- **#9 (P3, open).** Plan completeness / device-filtering and struct details:
+  - Plan lists reading `device/class`, `subsystem_vendor`, and
+    `subsystem_device` without stating how they are used: filter PCI cards to
+    display class `0x03` (`(class >> 16) == 0x03`), exclude virtual/non-GPU
+    DRM drivers (`vgem`, `vkms`), skip `simpledrm` when a real GPU is
+    present, drop unused `subsystem_*` reads, gate `amdgpu.ids` lookup on AMD
+    vendor `0x1002` (case-insensitive hex), and allow `power/runtime_status`
+    = `unsupported` alongside `active`/missing.
+  - `MachineInfo` (plan lines 184–188) omits `cpuRawModel` and `offlineCpus`
+    even though the Processor tooltip requires both; specify offline count
+    from `present` minus `online` (or `offline` intersected with `present`),
+    not `possible` (which includes non-present hotplug slots).
+  - Check `stop.stop_requested()` inside `readCpuModel()`/`readGpus()`
+    (especially the `pci.ids` fallback), and stream `pci.ids` once across all
+    unmatched GPUs rather than once per GPU.
+- Checks run (read-only): verified `/sys/devices/system/cpu/{online,present,possible}`,
+  `/sys/devices/cpu_{core,atom}/cpus`, all 24 `cpuN/cpu_capacity` files,
+  `/sys/class/drm/card{1,2}/device/{vendor,device,revision,class,boot_vga,power/runtime_status}`,
+  `/usr/share/libdrm/amdgpu.ids`, and `/run/udev/data/+pci:0000:{00:02.0,04:00.0}`.
+- Limits: plan-only audit (no code written or benchmarked yet).
+
+## 2026-12-02, Codex (GPT-6) — review of the System Information plan and #7–#9
+
+- **#7 verified (P2).** Current capacity groups are 1024 on two P-cores,
+  1012 on six P-cores and 768 on sixteen E-cores. The Intel PMU masks give
+  the expected 8/16 split. Accept a split only when the online masks are
+  disjoint, cover every online CPU and agree among SMT siblings. The Linux
+  scheduler's capacity can differ due to maximum frequency alone, so an
+  85% threshold still cannot establish physical core types. Use aggregate
+  core and thread counts on unrecognized topology. Use the sibling-mask
+  alias if present and represent unavailable counts explicitly when the
+  topology files are missing or invalid.
+  [Linux CPU capacity documentation](https://docs.kernel.org/scheduler/sched-capacity.html)
+  and [sibling mask exports](https://github.com/torvalds/linux/blob/master/drivers/base/topology.c).
+- **#8 verified (P2).** A Release offscreen mockup using the existing group
+  box reduced the table viewport from 88 px (four full 19 px rows) to
+  47 px (two full rows). The window grew after insertion from 330 to 348 px
+  with two GPUs and from there to 390 px with five. Plan the hardware
+  scaffold and default height before display from layout size hints, preserve
+  table space, and avoid overriding a user resize when the worker finishes.
+  Include the core-count subtitle in width fitting and retain full text in
+  accessible metadata. Exercise zero, one, two and several GPUs.
+- **#9 verified in part (P3).** Carry raw CPU model and a known or unknown
+  offline count from `present - online`, drop unused subsystem reads,
+  distinguish firmware/test display backends from guest GPUs such as virtio,
+  check cancellation and scan `pci.ids` once for outstanding IDs. A warm
+  two-hit/one-miss lookup took 4.36 ms in one pass versus 8.44 ms in
+  separate scans. The proposed `unsupported` runtime status exception
+  needs the same source-specific verification as the missing-status case
+  below. Treat PCI class as a filter only for confirmed PCI devices.
+- **#10 (P2, open).** The no-wake policy is broader than its evidence.
+  Missing or `unsupported` runtime status does not establish that hardware
+  is awake. NVIDIA's current information proc handler performs a PCI
+  capability query in addition to the model lookup. Reading the first line
+  in userspace does not limit what its kernel handler runs. Keep the first
+  pass to cached identifiers and name databases unless a particular driver
+  source is known to be safe. Upstream AMDGPU's `mem_info_vram_total`
+  currently returns a cached size in bytes and can be assessed on those
+  specific terms. Instrument the suspended-device fixture to detect a
+  driver-specific open attempt. An unreadable fixture alone also passes if
+  the collector attempts a read and ignores its failure. NVIDIA behavior
+  was checked in source, without live NVIDIA hardware.
+  [Linux runtime status](https://github.com/torvalds/linux/blob/master/drivers/base/power/sysfs.c),
+  [NVIDIA proc handler](https://github.com/NVIDIA/open-gpu-kernel-modules/blob/main/kernel-open/nvidia/nv-procfs.c)
+  and [AMDGPU VRAM attribute](https://github.com/torvalds/linux/blob/master/drivers/gpu/drm/amd/amdgpu/amdgpu_vram_mgr.c).
+- **#11 (P2, open).** The ARM model fallback can put a board model in the
+  Processor field. The devicetree root `model` identifies the system board.
+  A generic `Processor` or `Hardware` line can also lack a CPU identity.
+  Prefer a verified CPU model source and use “Unknown processor” when that
+  identity is unavailable. Add a fixture with a board name and a CPU with
+  no usable model.
+  [Devicetree root properties](https://devicetree-specification.readthedocs.io/en/stable/devicenodes.html#root-node).
+- **#12 (P2, open).** The proposed wiring adds steady-state work despite
+  the one-shot collection rule. `refresh()` copies all of `MachineInfo`
+  through the worker on every poll, and `updateDisplay()` schedules
+  `fitText()` on every memory result. Move hardware metadata through the
+  worker once. Later polls need only the distro name. Refit static labels
+  when their content, width or font metrics change. Use a steady-state
+  call counter and the idle/resize comparisons in the plan. There is no
+  implemented CPU/GPU feature to benchmark yet.
+- **#13 (P3, open).** Specify the inventory and ordering contract. A
+  `cardN` walk lists GPUs with a registered DRM card, so an unbound or
+  passthrough PCI GPU is outside that inventory. State this scope or
+  supplement it with cached PCI display-class IDs if the requirement is
+  all detected GPUs. `boot_vga` is a boot VGA hint and cannot identify the
+  desktop's current display GPU. Preserve the approved boot-first ordering,
+  then specify a tie-breaker for multiple flags and a stable path order
+  for platform cards without BDFs.
+  [Linux boot VGA attribute](https://github.com/torvalds/linux/blob/master/drivers/pci/pci-sysfs.c).
+
+Read-only checks also confirmed the two DRM PCI addresses, local udev names
+and the AMD `7550/C0` database match. The geometry probe and I/O measurements
+are recorded in `docs/PERFORMANCE.md`. The iGPU reported active during the
+live check. Review covers the plan, a mock layout and current kernel sources.
+
+## 2026-12-02, Claude Code (Claude Opus 5.5) — review of the plan audits (#7–#13)
+
+All seven findings verified against the plan text, the code and this
+machine; all addressed in a revised `docs/PLAN-SYSTEM-INFORMATION.md`
+(working tree), each change tagged with its finding number. They're plan
+fixes; the code doesn't exist yet, so "addressed in the plan" is their
+status until implementation verifies them.
+
+- **#7 (P2) verified, addressed.** Capacities here are 1024 (CPUs 1, 4),
+  1012 (six P-cores), 768 (E-cores). I side with Codex over Gemini's 85%
+  threshold: capacity follows maximum frequency, so it can't establish core
+  types. The plan now splits P/E only from Intel's `cpu_core`/`cpu_atom`
+  masks after intersecting with `online` and checking they're disjoint,
+  cover every online CPU and keep SMT siblings together; otherwise plain
+  cores and threads; unknown counts are left out rather than guessed.
+- **#8 (P2) verified, addressed.** The window opens at 330 px
+  (`aboutwindow.cpp`); Codex's mockup showed the table falling from four rows
+  to two. The plan now creates the hardware row before the first paint,
+  sizes the opening height from size hints for at least four table rows,
+  grows only an unresized window when more GPUs arrive, and covers fonts,
+  elision and the core-count line.
+- **#9 (P3) verified, addressed.** Raw CPU model and offline count
+  (`present` minus `online`) in `MachineInfo`; `subsystem_*` reads dropped;
+  virtual DRM and firmware framebuffers excluded only next to a real GPU,
+  `virtio-gpu` kept; cancellation checks; one `pci.ids` pass for all IDs.
+  The `unsupported` runtime-status exception is dropped with #10.
+- **#10 (P2) verified, addressed.** The plan allowed driver-specific reads
+  when `runtime_status` was missing, which proves nothing. This step now
+  reads only cached PCI identifiers and name databases: no VRAM, no NVIDIA
+  proc file (its handler runs a PCI capability query, per Codex's source
+  check; not verifiable here, no NVIDIA hardware, but dropping it is safe
+  either way). The power test uses inotify `IN_OPEN` on the fixture so a
+  read attempt that fails and is ignored still fails the test.
+- **#11 (P2) verified, addressed.** The devicetree `model` names the board.
+  Without `model name` the plan now shows Unknown processor.
+- **#12 (P2) verified in the code, addressed.** `refresh()` passes
+  `current = m_machine` into every poll and returns it, and `updateDisplay()`
+  calls `scheduleLayout(false)` after every sample, so `fitText()` runs every
+  2 s today. The plan moves machine info through the worker once and refits
+  only labels whose text, width or font changed, with test counters.
+- **#13 (P3) verified, addressed.** The inventory is now PCI display-class
+  devices (cached `class`; the same two here) plus non-PCI DRM cards, so
+  GPUs without a driver or on `vfio-pci` are listed; `boot_vga` is
+  documented as a boot hint (the user's ordering stands), with PCI order
+  for ties and DRM path order for non-PCI cards.
+- No new findings. Limits: plan review only; nothing built or measured.
+- Update the same day: by the user's decision (target x86_64 on the local
+  machine, VMs not a goal) #13 is resolved by stating the scope instead:
+  the inventory stays DRM cards only, and GPUs without a driver or on
+  `vfio-pci` are documented under "Known limits" in the plan, not listed.

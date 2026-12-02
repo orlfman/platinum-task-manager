@@ -68,6 +68,15 @@ and memory usage optimization. In practice:
    usage and the like, per-process and per-application details, and the
    controls that go with them.
 
+### Target
+
+User's decision, 2026-12-02: **x86_64 on the local machine** first. Arm
+matters and comes later; virtual machines (passthrough GPUs, guest
+hardware) are not a goal. Don't build Arm- or VM-specific handling yet, but
+don't break those systems either: fall back to something honest ("Unknown
+processor", plain counts) and write the gap down in the plan's known limits
+(see `docs/PLAN-SYSTEM-INFORMATION.md`).
+
 Order and scope of each step are in `PLAN.md`. The user decides what comes next
 and anything that changes how the app looks or behaves.
 

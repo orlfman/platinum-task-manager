@@ -1,11 +1,13 @@
 # Plan: CPU and GPUs in "System Information"
 
 Written 2026-12-02 by Claude Code (Claude Opus 5.5) at the user's request:
-show the host's CPU model and its GPUs (dedicated and integrated) in the
-box now titled "System Memory", and rename that box to "System
-Information". This is the first step of `PLAN.md` goals 2 and 3 (CPU and
-GPU). Live usage, clocks, temperatures and graphs come later and are not
-part of this plan.
+show the host's CPU model and its GPUs in the box now titled "System
+Memory", and rename that box to "System Information". First step of
+`PLAN.md` goals 2 and 3 (CPU and GPU). Live usage, clocks, temperatures and
+graphs come later and are not part of this plan.
+
+Revised the same day after plan audits by Gemini and Codex (`AUDIT.md`
+#7–#13); each change below names its finding.
 
 Read `AGENTS.md` first: performance is the primary goal, and nothing here
 may cost anything per sample.
@@ -13,254 +15,351 @@ may cost anything per sample.
 ## What changes
 
 - The group box title becomes **System Information**.
-- It gains a **Processor** line (CPU model) and one line per GPU, labeled
-  **GPU** when the system has one, or **GPU 1**, **GPU 2**, … when it has
-  several. No integrated/dedicated labels (user's decision, 2026-12-02:
-  simpler).
+- A new caption row above the memory row: **Processor** (CPU model, with
+  core and thread counts under it) and one column per GPU, **GPU** when
+  there is one, **GPU 1**, **GPU 2**, … when there are several.
 - RAM, available RAM and swap stay as they are.
-- Everything new is read **once**, on the worker thread, as part of
-  `readMachineInfo()` (which already runs once per launch). No reads per
-  sample, no new timers, no new threads.
+- Hardware facts are read **once**, on the worker thread, as part of
+  `readMachineInfo()`, and handed to the window once (#12). Nothing new
+  runs per sample: no reads, no copies, no text refits.
 
-## Data sources (verified on the user's machine, 2026-12-02)
+## Data sources (checked on the user's machine, 2026-12-02)
 
 All paths go through `SystemPaths::path()`, so tests can use fixture trees.
+Every reader checks `stop.stop_requested()` between files and returns what
+it has (#9).
 
 ### CPU model
 
-- `/proc/cpuinfo`, first `model name` line. Here:
-  `Intel(R) Core(TM) Ultra 7 270K Plus`.
-- Read only until the first match. The kernel builds the file per CPU, and
-  on x86 each CPU's block includes a frequency query; stopping after the
-  first block avoids generating all 24. Measure both (whole file against
-  first block).
-- No `model name` (many ARM systems): fall back to `Processor`/`Hardware`
-  lines or `/sys/firmware/devicetree/base/model`, else "Unknown processor".
-  Never fail the window over it.
-- Core and thread counts (user's decision, below), all cheap sysfs reads
-  done once:
-  - **Threads** = CPUs in `/sys/devices/system/cpu/online` (here `0-23`, 24).
-  - **Cores** = distinct `topology/core_cpus_list` sets among online CPUs
-    (SMT siblings share one; here every CPU is its own core, so 24: Arrow
-    Lake has no Hyper-Threading).
-  - **Hybrid (P- and E-cores)**: Intel lists them as `/sys/devices/cpu_core/cpus`
-    (P) and `/sys/devices/cpu_atom/cpus` (E), here `0-7` and `8-23`; count
-    distinct cores in each, since P-cores can have two threads (Alder and
-    Raptor Lake). Elsewhere, `cpuN/cpu_capacity` groups (here 1012–1024 on
-    P, 768 on E; Arm big.LITTLE uses the same file): two capacity tiers mean
-    performance and efficiency cores. More than two tiers, or none, means no
-    P/E split is shown. AMD "c" cores (Zen 4c/5c) report the same capacity
-    as full cores in many kernels; they then show as regular cores, which is
-    accurate enough.
-  - Offline CPUs are left out of every count; the tooltip says if any are
-    offline.
+- `/proc/cpuinfo`, first `model name` line, reading only until that line
+  (the kernel builds the file per CPU, with a frequency query per CPU on
+  x86). Here: `Intel(R) Core(TM) Ultra 7 270K Plus`.
+- No `model name`: **Unknown processor** (#11). Not the devicetree `model`
+  (that names the board, not the CPU), and not generic `Processor` or
+  `Hardware` lines such as `AArch64 Processor rev 4`, which carry no CPU
+  identity. Naming Arm cores from their MIDR part numbers can come later
+  with a verified table.
+- `MachineInfo` keeps the raw string for the tooltip (#9).
 
-### GPUs: which devices
+### Core and thread counts
 
-- Walk `/sys/class/drm/card<N>` (digits only: skip connector entries such as
-  `card1-DP-1`, and `renderD*`). Here: `card1` = `0000:00:02.0` (i915) and
-  `card2` = `0000:04:00.0` (amdgpu).
-- Use only attributes the PCI core caches: `device/vendor`, `device`,
-  `revision`, `subsystem_vendor`, `subsystem_device`, `class`, the `driver`
-  symlink, and the PCI address from the `device` symlink.
-- **Never wake a sleeping GPU.** Verified: reading those attributes left the
-  runtime-suspended iGPU `suspended`. Anything driver-specific (for example
-  amdgpu's `mem_info_vram_total`) is read only if `power/runtime_status` is
-  `active` or missing, and is optional. Platform devices without PCI (some
-  ARM SoCs, `simpledrm`) get the driver name and no vendor lookup.
+All from sysfs, once, intersected with `/sys/devices/system/cpu/online`:
 
-### GPU names, in order of preference
+- **Threads** = online CPUs (here `0-23`, 24).
+- **Cores** = distinct `topology/core_cpus_list` sets among online CPUs
+  (older kernels: `thread_siblings_list`, the same mask under its previous
+  name) (#7). Here every CPU is its own core: 24.
+- **P- and E-cores** only from Intel's per-type PMU masks,
+  `/sys/devices/cpu_core/cpus` (P) and `/sys/devices/cpu_atom/cpus` (E),
+  here `0-7` and `8-23` (#7). The split is used only when, after
+  intersecting each mask with `online`: the two are disjoint, together they
+  cover every online CPU, and every core's SMT siblings fall in the same
+  mask. P- and E-core counts are distinct cores within each mask (P-cores
+  can have two threads, as on Alder and Raptor Lake).
+- **Not `cpu_capacity`** (#7). Here it has three values: 1024 on the two
+  favored P-cores (CPUs 1 and 4), 1012 on the other six, 768 on E-cores.
+  Capacity follows maximum frequency, so favored cores on a regular CPU
+  would look hybrid, and no threshold can tell core types apart. Anything
+  that isn't the verified Intel masks shows plain cores and threads.
+- **Offline CPUs** = `present` minus `online` (not `possible`, which
+  includes empty hotplug slots) (#9). Shown in the tooltip when non-zero.
+- Missing or malformed topology files: the counts are unknown and the line
+  under the processor is left out, rather than showing a wrong number.
 
-1. **AMD:** libdrm's `/usr/share/libdrm/amdgpu.ids` (`device, revision,
-   name`; 25 KB). Here `7550, C0` gives **AMD Radeon RX 9070 XT**, which
-   the generic databases can't tell apart from the 9070 and 9070 GRE.
-2. **NVIDIA proprietary driver:** `/proc/driver/nvidia/gpus/<bdf>/information`,
-   `Model:` line (not present here; fixture-test it).
-3. **Everything else:** udev's database, `/run/udev/data/+pci:<bdf>`,
-   lines `E:ID_VENDOR_FROM_DATABASE=` and `E:ID_MODEL_FROM_DATABASE=`. udev
-   already resolved `pci.ids` at boot, so this is a tiny read. Here: `Intel
-   Corporation` / `Arrow Lake-S [Intel Graphics]` and `Advanced Micro
-   Devices, Inc. [AMD/ATI]` / `Navi 48 [Radeon RX 9070/9070 XT/9070 GRE]`.
-4. **No udev database** (non-systemd without eudev, containers):
-   `pci.ids` from `/usr/share/hwdata`, `/usr/share/misc` or `/usr/share/pci.ids`,
-   streamed line by line, stopping at the match, never loaded whole (1.6 MB
-   here). Measure its cost; it's the slow path.
-5. Last resort: `Graphics device 1002:7550 (amdgpu)`.
+### Favored cores (user's request, 2026-12-02)
 
-### Cleaned names (user's decision, 2026-12-02)
+The cores the CPU can clock highest, which the scheduler prefers for its
+busiest threads (Intel Turbo Boost Max 3.0 / ITMT, AMD preferred cores).
+The user knows of no other tool that reports them (fastfetch and other task
+managers don't), so it's a distinguishing feature.
 
-Shown names are cleaned; the tooltip keeps the raw strings plus PCI
-address, driver, IDs and, if readable without waking, VRAM. Rules, each
-covered by a fixture test:
+- **Source:** `cpuN/cpufreq/cpuinfo_max_freq`, the cpufreq driver's cached
+  hardware limit per CPU, available with `intel_pstate`, `amd-pstate` and
+  `acpi-cpufreq`. Here: 5.5 GHz on CPUs 1 and 4, 5.4 GHz on the other six
+  P-cores, 4.7 GHz on E-cores. ACPI CPPC `acpi_cppc/highest_perf` agrees
+  (88, 87, 66) but costs about twice as much to read (237 µs against 126 µs
+  for all 24 files, best of 200 runs, timed from Python), so it is only a
+  cross-check in tests. `cpu_capacity` also tracks it (1024, 1012, 768),
+  but it's a scheduler value and not used (#7).
+- **AMD:** when `cpufreq/amd_pstate_prefcore_ranking` exists, use the
+  ranking instead: AMD fuses one boost clock for all cores but ranks them.
+  Not verifiable on this machine (Intel only); needs fixture data from a
+  real Ryzen before it ships, else AMD shows no favored count.
+- **Rule:** compare within one core type. On a verified Intel hybrid,
+  that's the P-cores (E-cores clock lower by design and must not make all P
+  cores look favored); otherwise all online cores. Favored = distinct cores
+  (not threads) of that type at the type's highest value, shown only when
+  some cores of that type are below it. So a hybrid without Turbo Boost Max
+  (all P-cores equal) and a CPU where every core reaches the same maximum
+  show none. Here: 2 of the 8 P-cores, **2 favored cores**.
+- Not on Arm for now: without verified core-type masks, big.LITTLE's
+  cluster maximums would read as favored cores (see Known limits).
+- Counted once at launch. If turbo is disabled in firmware or by the user,
+  the maximums can flatten and no favored count appears; that is accurate
+  for that configuration.
+
+### GPUs: which devices (#13)
+
+- **DRM cards:** `/sys/class/drm/card<N>` (digits only; skip connector
+  entries such as `card1-DP-1`, and `renderD*`), i.e. GPUs with a loaded
+  display driver. Here: `card1` = `0000:00:02.0` (i915), `card2` =
+  `0000:04:00.0` (amdgpu). For PCI devices the cached `class` must be a
+  display controller (`(class >> 16) == 0x03`). Non-PCI cards (Arm SoC GPUs)
+  are listed by driver name, without a vendor lookup.
+- **Scope:** the local machine's GPUs as the desktop uses them. A GPU with
+  no driver, or handed to a virtual machine (`vfio-pci`), has no DRM card
+  and isn't listed. See "Known limits" (user's decision: local host use is
+  the goal; not acted on).
+- **Excluded:** virtual DRM drivers (`vgem`, `vkms`) and firmware
+  framebuffers (`simpledrm`, `efidrm`, `ofdrm`) whenever any real GPU is
+  present. Guest GPUs such as `virtio-gpu` are real GPUs in a VM and stay
+  (#9).
+- **Read only cached identifiers** (#10): `vendor`, `device`, `revision`,
+  `class`, the `driver` symlink and the device path. The PCI core keeps
+  these in memory, and reading them left the runtime-suspended iGPU
+  `suspended` (verified). No `subsystem_*` reads: nothing uses them (#9).
+- **No driver-specific files in this step** (#10): no VRAM size, no
+  `/proc/driver/nvidia`, and `power/runtime_status` is not consulted. A
+  missing or `unsupported` status doesn't prove a device is awake, and
+  NVIDIA's information file runs a PCI capability query in its kernel
+  handler. VRAM and other driver data come with the live GPU work, per
+  driver, with evidence that each read is safe.
+
+### GPU names
+
+1. **AMD** (vendor `0x1002`, compared case-insensitively): libdrm's
+   `/usr/share/libdrm/amdgpu.ids` (`device, revision, name`; 25 KB). Here
+   `7550, C0` gives **AMD Radeon RX 9070 XT**, which the generic databases
+   can't tell from the 9070 and 9070 GRE.
+2. **Everyone else, and AMD without an entry:** udev's database,
+   `/run/udev/data/+pci:<bdf>`, lines `E:ID_VENDOR_FROM_DATABASE=` and
+   `E:ID_MODEL_FROM_DATABASE=`. udev resolved `pci.ids` at boot, so this is a
+   tiny read. Here: `Intel Corporation` / `Arrow Lake-S [Intel Graphics]`.
+3. **No udev entry** (no udev, containers): one streamed pass over
+   `pci.ids` (`/usr/share/hwdata`, `/usr/share/misc`, `/usr/share/pci.ids`)
+   for all outstanding IDs at once, stopping when all are found, never
+   loading the 1.6 MB file whole (#9). Codex measured a warm two-hit,
+   one-miss lookup at 4.36 ms in one pass against 8.44 ms in separate scans.
+4. Last resort: `Graphics device 1002:7550 (amdgpu)`.
+
+### Cleaned names (user's decision)
+
+Shown names are cleaned; the tooltip keeps the raw strings plus PCI address,
+driver and IDs. Each rule has a fixture test:
 
 - CPU: drop `(R)`, `(TM)`, `(tm)`; drop a trailing ` CPU @ 3.60GHz` or
   ` @ 3.60GHz`; drop AMD's ` N-Core Processor` and a trailing ` Processor`;
   drop ` w/ Radeon … Graphics` and ` with Radeon Graphics` (the GPU has its
-  own line); collapse repeated spaces. `Intel(R) Core(TM) Ultra 7 270K Plus`
-  → `Intel Core Ultra 7 270K Plus`; `AMD Ryzen 9 5950X 16-Core Processor`
-  → `AMD Ryzen 9 5950X`; `Intel(R) Core(TM) i7-8700 CPU @ 3.20GHz` →
-  `Intel Core i7-8700`.
-- GPU from `amdgpu.ids` or the NVIDIA proc file: used as is (`AMD Radeon RX
-  9070 XT`), with `NVIDIA` prefixed if missing.
-- GPU from udev or `pci.ids`, which look like `Codename [Marketing name]`:
-  show `Marketing name (Codename)`, with a short vendor prefixed if the
-  marketing name doesn't start with it. Short vendors by PCI ID: `1002` AMD,
-  `10de` NVIDIA, `8086` Intel; others use the database vendor without
-  `Corporation`, `Inc.`, `Ltd.` and `[…]`. `Arrow Lake-S [Intel Graphics]` →
-  `Intel Graphics (Arrow Lake-S)`; `GA102 [GeForce RTX 3090]` → `NVIDIA
-  GeForce RTX 3090 (GA102)`. A name with several models in brackets (`Navi 48
-  [Radeon RX 9070/9070 XT/9070 GRE]`) only reaches this rule when
-  `amdgpu.ids` has no entry; it is shown as is, with `AMD` prefixed.
+  own column); collapse repeated spaces. `Intel(R) Core(TM) Ultra 7 270K
+  Plus` → `Intel Core Ultra 7 270K Plus`; `AMD Ryzen 9 5950X 16-Core
+  Processor` → `AMD Ryzen 9 5950X`; `Intel(R) Core(TM) i7-8700 CPU @
+  3.20GHz` → `Intel Core i7-8700`.
+- GPU from `amdgpu.ids`: used as is (`AMD Radeon RX 9070 XT`).
+- GPU from udev or `pci.ids` (`Codename [Marketing name]`): `Marketing name
+  (Codename)`, with a short vendor prefixed if the name doesn't start with
+  it. Short vendors by PCI ID: `1002` AMD, `10de` NVIDIA, `8086` Intel;
+  others use the database vendor without `Corporation`, `Inc.`, `Ltd.` and
+  `[…]`. `Arrow Lake-S [Intel Graphics]` → `Intel Graphics (Arrow Lake-S)`;
+  `GA102 [GeForce RTX 3090]` → `NVIDIA GeForce RTX 3090 (GA102)`. A bracket
+  with several models (`Navi 48 [Radeon RX 9070/9070 XT/9070 GRE]`, only
+  when `amdgpu.ids` has no entry) is shown as is, with `AMD` prefixed.
 - No brackets: vendor prefix if missing, otherwise unchanged.
 
-### Labels: GPU, GPU 1, GPU 2
+### Labels and order (user's decisions)
 
-User's decision (2026-12-02): no integrated or dedicated labels. One GPU is
-labeled **GPU**; with several, **GPU 1**, **GPU 2** and so on. That also
-removes the need to tell AMD APU graphics from Radeon cards, which has no
-reliable sysfs signal.
+- One GPU: **GPU**. Several: **GPU 1**, **GPU 2**, …. No integrated or
+  dedicated labels.
+- **Order:** the boot GPU first, then the rest. The boot GPU is the PCI
+  device with `boot_vga` = 1: the GPU the firmware used at boot, which
+  normally drives the displays, as here (the Radeon). It is a boot hint,
+  not proof of which GPU drives the desktop now (#13); the user chose this
+  ordering knowing that. Ties and the rest: PCI address order. Non-PCI
+  cards: after PCI devices, in DRM path order. So here GPU 1 = AMD Radeon
+  RX 9070 XT, GPU 2 = Intel Graphics (Arrow Lake-S).
 
-**Order (user's decision):** the GPU the system booted on first
-(`device/boot_vga` = 1, the one driving the displays; here the Radeon, so
-GPU 1 = AMD Radeon RX 9070 XT, GPU 2 = Intel Graphics), then the rest in PCI
-address order. No `boot_vga` anywhere (some ARM and virtual machines): PCI
-order.
+## Layout: B, caption rows (user's decision)
 
-## Layout: B, caption rows (user's decision, 2026-12-02)
+Chosen after mockups of a spec-sheet layout (A) and this one (B) were shown
+to the user.
 
-Option B was chosen after mockups of both were shown to the user. The new
-row uses the same caption-over-bold-value style and the same three grid
-columns as the memory row, above it:
+- The hardware row uses the memory row's style (caption over bold value)
+  and its three columns: **Processor**, then GPU columns. One GPU:
+  Processor, GPU, empty third column. More than two GPUs: further rows of
+  three (GPU 3, GPU 4, …), so the box never widens.
+- Under the processor name, smaller secondary lines with the counts
+  ("Count wording" in Decisions): here "24 cores (8 P + 16 E), 24 threads"
+  and "2 favored cores".
+- Each value gets a third of the box width; long names shorten with "…",
+  and the tooltip has the full name and details.
 
-- Columns: **Processor**, then the GPUs (GPU 1, GPU 2). One GPU: Processor,
-  GPU, and an empty third column. More than two GPUs: they continue in a
-  second caption row of the same three columns (GPU 3, GPU 4, …), so the
-  box never gets wider.
-- Under the processor name, a smaller secondary line with the core counts
-  ("8 P-cores, 16 E-cores, 24 threads", or "8 cores, 16 threads").
-- Each value gets a third of the box width, so long names shorten with "…"
-  and the tooltip has the full name and details (as below).
+### No jumps, no lost table rows (#8)
 
-Both options, as shown to the user, for the record:
+Codex's offscreen mockup: adding the row to today's 330 px window cut the
+table from four visible rows (88 px) to two (47 px), and the window grew to
+348 px with two GPUs and 390 px with five once data arrived.
 
-Today the box is one row of three captions over three bold values. Two ways
-to add the new lines, with the same box width:
-
-A. Label-value lines above the memory row:
-
-```
-┌ System Information ─────────────────────────────────────────┐
-│ Processor   Intel Core Ultra 7 270K Plus                    │
-│ GPU 1       AMD Radeon RX 9070 XT                           │
-│ GPU 2       Intel Graphics (Arrow Lake-S)                   │
-│                                                             │
-│ Total RAM            Available RAM        Virtual Memory    │
-│ 62.1 GB              50.1 GB              78.1 GB on 2 dev… │
-└─────────────────────────────────────────────────────────────┘
-```
-
-B. A second caption-over-value row in the existing grid:
-
-```
-┌ System Information ─────────────────────────────────────────┐
-│ Processor            GPU 1                GPU 2             │
-│ Intel Core Ultra 7…  AMD Radeon RX 9070…  Intel Graphics (… │
-│ Total RAM            Available RAM        Virtual Memory    │
-│ 62.1 GB              50.1 GB              78.1 GB on 2 dev… │
-└─────────────────────────────────────────────────────────────┘
-```
-
-A reads like a spec sheet and handles long names better; B is more compact
-and matches the current caption style, but names get short columns and a
-third GPU would need a wider row. Either way, long values shorten with
-"…" and the tooltip shows them in full, like the swap line does today. New
-labels use the existing `Ignored` horizontal size policy, so long names
-never raise the window's minimum width. Both get checked in stock light,
-stock dark and the user's Platinum theme (`tools/preview-plasma*.sh
---screenshot`) before the user picks.
+- **Scaffold before the first paint.** The constructor creates the
+  hardware row (captions, "Reading…" values, the core-count line) with one
+  GPU column, so the first frame already has its final shape for one- and
+  two-GPU systems. The memory row moves down; it keeps its widgets.
+- **Opening height from size hints**, not the fixed 330: the group box's
+  size hint plus room for at least four table rows. Measure what that is in
+  stock light, stock dark and Platinum.
+- **When data arrives,** add GPU columns and rows as needed. If the window
+  is still at its opening size, grow it to keep four table rows; if the
+  user has resized it, keep their size.
+- `updateMetrics()` applies the bold value font to the new value labels
+  too; the event filter covers the new labels for elision; the core-count
+  line is part of width fitting; full text stays in accessible names and
+  tooltips.
 
 ## Code
 
-- `systemdata.h`: `MachineInfo` gains `QString cpuModel`, `int cpuCores`,
-  `int cpuThreads`, `int performanceCores`, `int efficiencyCores` (0 when
-  not hybrid) and `QList<GpuInfo> gpus` (`name`, `vendor`,
-  `rawName`, `pciAddress`, `driver`, `vendorId`, `deviceId`, `revision`,
-  `bootVga`, optional VRAM). No integrated/dedicated field.
-- `systemdata.cpp`: `readCpuModel(paths)`, `readGpus(paths)`, both called
-  from `readMachineInfo()`; small parsers for `amdgpu.ids`, the udev
-  database lines and streamed `pci.ids`, each with a cap on bytes read.
-- `aboutwindow.cpp`: rename the box; add the new labels in `updateDisplay()`
-  when `m_machine` is first set (it already fills the banner there); add
-  them to `fitText()` elision; accessible names for screen readers.
-- No new libraries or KDE Frameworks (no libpci, libdrm, Solid or OpenGL:
-  an OpenGL context alone would cost more memory than the whole app).
+- `systemdata.h`: `MachineInfo` gains `cpuModel`, `cpuRawModel`, optional
+  counts (`cpuCores`, `cpuThreads`, `performanceCores`, `efficiencyCores`,
+  `offlineCpus`; empty when unknown, P/E empty when not hybrid) and
+  `favoredCores` (empty when no favored distinction) and
+  `QList<GpuInfo> gpus` (`name`, `rawName`, `vendor`, `driver`,
+  `pciAddress` or DRM path, `vendorId`, `deviceId`, `revision`, `bootVga`).
+- `systemdata.cpp`: `readCpu(paths, stop)` and `readGpus(paths, stop)`,
+  called from `readMachineInfo()`; parsers for `amdgpu.ids`, udev database
+  lines and one streamed `pci.ids` pass, each with a byte cap.
+- **Steady state (#12).** Today `refresh()` copies `m_machine` into every
+  poll and `updateDisplay()` schedules `fitText()` after every sample.
+  Change both: the worker reads `MachineInfo` on the first poll only and
+  later polls carry just what they need (the distro name for the System
+  row); `fitText()` refits a label only when its text, width or font
+  changed, so a sample that changes nothing refits nothing. Add a test-only
+  counter of refits and machine-info copies per sample to prove it.
+- `aboutwindow.cpp`: rename the box; the scaffold, growth and resize rules
+  above; accessible names.
+- No new libraries or frameworks (no libpci, libdrm, Solid or OpenGL).
 
 ## Tests
 
 `tests/systemdata-test.cpp` fixtures, each a fake root:
 
-- cpuinfo: Intel hybrid, AMD Ryzen, ARM without `model name`, a
-  `model name` with odd spacing and `(R)`/`(TM)`, missing file.
-- Topology: this machine (8 P + 16 E, 24 threads); Alder Lake style (8 P
-  with two threads each + 8 E = 16 cores, 24 threads); plain SMT (8 cores,
-  16 threads); no SMT (8 cores, 8 threads); Arm big.LITTLE by
-  `cpu_capacity`; three capacity tiers (no split shown); offline CPUs.
-- DRM: this machine's two cards (i915 at `00:02.0` and amdgpu at
-  `04:00.0`) with connector and render entries to skip; amdgpu with and
-  without a matching `amdgpu.ids` line; NVIDIA with `/proc/driver/nvidia`;
-  unknown vendor; a platform device without PCI; no GPUs at all.
-- Names: udev database present, absent with `pci.ids` fallback, both
-  absent; malformed lines and long files capped.
-- Order: the GPU list comes back in the decision-4 order.
-- Power: a fixture card with `runtime_status=suspended` must have no
-  driver-specific file read (make that file unreadable in the fixture, so
-  a read would show up as a failure).
-- `tests/aboutwindow-test.cpp`: the box title, the new labels and their
-  accessible names, "GPU" with one GPU and "GPU 1"/"GPU 2" with two, elision and tooltips, no change to minimum width with
-  a 200-character GPU name.
+- cpuinfo: Intel hybrid, AMD Ryzen, Arm with no `model name` but a board
+  `model` in the devicetree and a generic `Processor` line (must say
+  Unknown processor), odd spacing and marks, missing file, cancellation
+  part-way.
+- Favored cores: this machine (2: CPUs 1 and 4 at 5.5 GHz); a hybrid with
+  all P-cores equal and lower E-cores (none, not 8); a CPU with equal
+  maximums (none shown); favored cores with two threads (counted as
+  cores); AMD with a prefcore ranking (from real Ryzen data before
+  shipping); missing cpufreq (none shown); turbo disabled (flat, none).
+- Topology: this machine (8 P + 16 E, 24 threads, capacities 1024/1012/768);
+  Alder Lake style (8 P with two threads each + 8 E: 16 cores, 24 threads);
+  plain SMT (8 cores, 16 threads); no SMT (8, 8); a regular CPU with
+  favored cores in `cpu_capacity` and no PMU masks (no P/E split); PMU masks
+  that overlap, miss a CPU, or split SMT siblings (no split); offline CPUs
+  (`present` minus `online`); missing topology files (counts unknown).
+- GPUs: this machine's two, with connector and render entries to skip;
+  `vgem`, `vkms` and `simpledrm` next to a real GPU (excluded) and
+  `simpledrm` alone (listed); a non-PCI DRM card; no GPUs at all.
+- Names: `amdgpu.ids` hit and miss (vendor ID in either case); udev present;
+  udev absent with one `pci.ids` pass for several IDs; both absent;
+  malformed and oversized files capped.
+- Order: boot GPU first, two `boot_vga` flags (PCI order), none (PCI order),
+  non-PCI cards last.
+- **No driver-specific reads (#10):** watch the fixture's GPU directories
+  with inotify (`IN_OPEN`) during collection and assert that only the
+  allowed attribute files were opened. An unreadable file alone isn't
+  enough: a collector that tried to read it and ignored the error would
+  still pass.
+- `tests/aboutwindow-test.cpp`: box title; scaffold present before data;
+  zero, one, two and five GPUs ("GPU", "GPU 1"/"GPU 2", extra rows); at
+  least four table rows at the opening size; a user-resized window keeps
+  its size when data arrives; elision, tooltips and accessible names; a
+  200-character GPU name doesn't raise the minimum width; steady-state
+  counters show no machine-info copies and no refits on unchanged samples.
 
 ## Performance
 
 Before and after, in one session, per `AGENTS.md`:
 
-- Cost of the new `readMachineInfo()` work (worker thread time, a few runs)
-  and time from launch to first painted data.
-- Idle CPU with `tools/idle-cpu.sh`: must be unchanged, since nothing runs
-  per sample.
+- `readMachineInfo()` worker time (a few runs) and time from launch to the
+  first painted data; `/proc/cpuinfo` first-block versus whole-file read.
+- Idle CPU with `tools/idle-cpu.sh`: unchanged or lower (#12 removes
+  per-sample copies and refits).
 - RSS and PSS after a minute.
-- Resize drag (`tools/resize-bench.cpp`): unchanged, or explained if the
-  taller box changes it.
-- The `pci.ids` slow path timed separately on a fixture without udev data.
+- Resize drag (`tools/resize-bench.cpp`) with the taller box and the extra
+  labels; if text fitting cost rises, cache full text widths per label.
+- The `pci.ids` slow path on a fixture without udev data.
 
 ## Order of work
 
-1. Decisions: all made (see Decisions).
-2. Data layer and fixture tests (CPU, GPUs, names, order), measured.
-3. Window: rename, new lines, elision, tooltips; screenshots in stock
-   light, stock dark and Platinum.
-4. Performance before and after; audit; user's look on screen.
+1. Data layer and fixture tests (CPU, topology, GPUs, names, order, no
+   driver reads), measured.
+2. Steady-state changes (#12) with their counters, measured.
+3. Window: rename, scaffold, rows, sizing, elision, tooltips; screenshots
+   in stock light, stock dark and Platinum.
+4. Performance before and after; audit; the user's look on screen.
 
-Claims: `data` for step 2, `ui` for step 3.
+Claims: `data` for steps 1–2, `ui` for step 3.
 
 ## Decisions
 
 Made by the user, 2026-12-02:
 
 - GPU labels: "GPU" for one, "GPU 1", "GPU 2", … for several; no
-  integrated/dedicated labels.
-- GPU order: the boot GPU (driving the displays) first.
-- The CPU line keeps the caption **Processor**.
-- Core and thread counts are shown. Regular CPUs: "8 cores, 16 threads".
-  Hybrid CPUs: P- and E-cores plus threads, here "8 P-cores, 16 E-cores,
-  24 threads" (a 12700K: "8 P-cores, 4 E-cores, 20 threads").
-- Layout: B, caption rows (see Layout).
+  integrated or dedicated labels.
+- GPU order: the boot GPU first.
+- The CPU caption is **Processor**.
+- Core and thread counts are shown, with P- and E-cores on hybrids and
+  favored cores; exact wording under "Count wording" below.
+- Layout B, caption rows.
+- Names are cleaned.
 
-- Names are cleaned (rules under "Cleaned names").
+- Favored cores are shown too (user's request; see "Favored cores").
+- Target: **x86_64 on the local machine.** Virtual machines are not a goal;
+  Arm matters but comes later. Their issues are documented under "Known
+  limits" and not acted on now (user's decision).
+
+Follow from the audit, within those decisions: P/E split only on verified
+Intel PMU masks (#7); Unknown processor rather than a board name (#11);
+DRM cards only, scope stated (#13).
+
+- **Count wording** (user's OK, 2026-12-02): two small lines under the
+  processor name, leaving out any part that's unknown or zero:
+  - Hybrid with favored cores (here): "24 cores (8 P + 16 E), 24 threads"
+    and "2 favored cores".
+  - Regular CPU with favored cores: "8 cores, 16 threads" and "2 favored
+    cores".
+  - No favored distinction: just the first line.
 
 Nothing is open. The plan is ready to build.
 
+## Known limits (documented, not acted on now)
+
+User's decision, 2026-12-02: the target is x86_64 on the local machine.
+
+**Virtual machines.** Not a goal.
+- A GPU passed through to a VM (`vfio-pci`) or with no driver loaded has no
+  DRM card, so it isn't listed. Listing it would mean enumerating PCI
+  display-class devices instead (#13; the same two GPUs here).
+- Inside a VM, the guest GPU (`virtio-gpu`, `vmwgfx`, `qxl`) shows as a
+  plain GPU with the database name; the CPU model is whatever the
+  hypervisor reports, and favored cores and P/E splits usually aren't
+  exposed.
+
+**Arm.** Wanted later; x86_64 first.
+- `/proc/cpuinfo` on Arm usually has no `model name`, so the Processor
+  shows Unknown processor (#11). The devicetree `model` names the board,
+  not the CPU, and generic `Processor`/`Hardware` lines carry no identity.
+  A real fix maps MIDR implementer/part numbers (`CPU implementer`, `CPU
+  part`) to core names (Cortex-A76, …) with a verified table, and SoC names
+  from other sources.
+- big.LITTLE has no `cpu_core`/`cpu_atom` masks, so no P/E split is shown;
+  Arm's per-core-type PMUs (`armv8_cortex_*` with `cpus` lists) are the
+  likely equivalent and need verifying on real hardware.
+- Favored cores: Arm cores usually report per-cluster maximums, which the
+  favored rule would read as P/E-style tiers; check before enabling there.
+- SoC GPUs are non-PCI DRM cards with no vendor database entry, so they
+  show their driver name (for example `panfrost`, `msm`).
+
 ## Not in this plan
 
-Live CPU/GPU usage, clocks, temperatures, power, VRAM in use, graphs,
-hotplugged eGPUs (the list is read at launch; a re-read on demand can come
-with the live GPU work).
+Live CPU/GPU usage, clocks, temperatures, power, VRAM (size or in use),
+graphs, hotplugged eGPUs (the list is read at launch; a re-read on demand
+can come with the live GPU work).

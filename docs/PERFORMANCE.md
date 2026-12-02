@@ -286,3 +286,27 @@ offscreen, about 590 processes, the user's usual apps open.
 The 4 s cadence cuts idle CPU by 43% in both rounds; the #6 exit-race fix
 and buffer reuse are neutral. The remaining cost is still kernel time in the
 sampler (user time about 0.1%).
+
+## 2026-12-02, Codex (GPT-6) — System Information plan review
+
+CachyOS 7.3.6-3-cachyos, Core Ultra 7 270K Plus, P-core 2 for the read
+probes. Each number is the median of 11 timed batches of warm reads, using
+Python's thread CPU clock. The probes are cost checks of the proposed data
+sources, with no implementation of the collector.
+
+| Probe | Work | Thread CPU per attempt |
+| --- | --- | ---: |
+| `/proc/cpuinfo`, full read | 43,132 bytes | 114.57 µs |
+| `/proc/cpuinfo`, single 16 KiB request | 3,588 bytes returned | 11.66 µs |
+| `/proc/cpuinfo`, single 512-byte request | first model matched | 5.51 µs |
+| `pci.ids`, one buffered scan | two local IDs plus one miss | 4.36 ms |
+| `pci.ids`, separate scans | same IDs | 8.44 ms |
+
+The Release offscreen probe `plannedSystemInfoGeometry` under
+`build/system-info-review/qt-probe` inserted mock hardware labels into the
+existing grid after the worker's first result. Window and table viewport
+heights were 330/88 px before insertion, 348/47 with two GPUs, and 390/47
+with five. A table row was 19 px. This is a geometry check. Idle CPU, label
+fitting, resize cost and first paint need before/after measurements on the
+implementation. The current code paths would refit hardware text and copy
+metadata on steady-state ticks if used as written in the plan.
