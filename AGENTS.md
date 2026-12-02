@@ -107,6 +107,8 @@ tests/                   systemdata-test (fixtures), aboutwindow-test (offscreen
                          lsan.supp (accepted third-party leaks, see Checks)
 tools/resize-bench.cpp   resize benchmark (-DPTM_BENCHMARKS=ON), see docs/PERFORMANCE.md
 tools/idle-cpu.sh        idle CPU per process and thread, user vs kernel time
+tools/preview-plasma*.sh the app in a nested KWin window: stock Plasma light,
+                         dark, or the user's current theme (--screenshot FILE)
 docs/HANDOFF-*.md        task hand-offs between agents
 tux/                     Larry Ewing's Tux + CREDITS.md
 docs/                    PERFORMANCE.md, one file per larger plan
@@ -378,6 +380,9 @@ ctest --test-dir build/release --output-on-failure
 - `.desktop` output passes `desktop-file-validate`.
 - Install changes: `DESTDIR=<scratch> cmake --install` then the `uninstall`
   target leaves nothing of ours behind.
+- Visual changes: check them in stock Plasma light and dark
+  (`tools/preview-plasma-light.sh`, `tools/preview-plasma-dark.sh`, with
+  `--screenshot FILE`), not only in the user's own theme (Platinum).
 - A change isn't "done" until the user has seen it on screen. Offscreen and
   nested-KWin tests don't count; say plainly when they haven't.
 

@@ -1,5 +1,22 @@
 # Changelog
 
+## 2026-12-02, Claude Code (Claude Opus 5.5) — stock Plasma preview scripts
+
+- `tools/preview-plasma.sh` (`--theme light|dark|current`, `--installed`,
+  `--binary`, `--size`, `--screenshot`) plus `preview-plasma-light.sh` and
+  `preview-plasma-dark.sh`: the app in a nested KWin window on the user's
+  desktop, on a private D-Bus session. light/dark use a temporary empty
+  config and drop `~/.config/kdedefaults` from `XDG_CONFIG_DIRS` (it holds
+  the global theme's defaults, which made the first attempt render
+  Platinum); dark applies BreezeDark with `plasma-apply-colorscheme` and
+  breeze-dark icons into that temporary config only.
+- Tested all three modes with screenshots and closing the nested KWin:
+  exit 0, no leftover KWin, app, sockets or temp dirs; the user's
+  `kdeglobals` and `kwinrc` hashes unchanged.
+- `AGENTS.md`: layout entry, and visual changes must be checked in stock
+  light and dark. `README.md`: short "Seeing it with other Plasma themes".
+- No app code changed.
+
 ## 2026-12-02, Claude Code (Claude Opus 5.5) — Gemini's #6 audit reviewed, build installed
 
 - Gemini's audit of `e175492` (#6) verified. Removed my stray `-` file

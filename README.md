@@ -45,6 +45,21 @@ cmake --build build --target uninstall
 For a system-wide install, use `-DCMAKE_INSTALL_PREFIX=/usr` and run the
 install with sudo.
 
+## Seeing it with other Plasma themes
+
+To check how it looks with stock KDE Plasma, whatever theme you use
+yourself, run one of these from the source folder. Each opens the app in a
+separate window running its own small KWin, and leaves your desktop
+settings alone. Close that window when you're done.
+
+```bash
+tools/preview-plasma-light.sh
+tools/preview-plasma-dark.sh
+```
+
+`tools/preview-plasma.sh --help` lists the options, such as `--installed` to
+show the installed copy or `--screenshot file.png` to save a picture.
+
 ## Credits
 
 Tux by Larry Ewing (lewing@isc.tamu.edu), created with The GIMP. See
