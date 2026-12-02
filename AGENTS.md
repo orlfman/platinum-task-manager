@@ -1,0 +1,341 @@
+# Platinum Task Manager: agent guide
+
+Shared instructions for every AI agent working on this project. Codex reads this
+file directly; Claude Code reads it through `CLAUDE.md`, Gemini through
+`GEMINI.md`. Anything an agent needs to know lives in this folder, never only in
+one agent's private memory. If you learn something the next agent needs, write
+it here, in `PLAN.md`, or in `docs/`.
+
+## What this is
+
+**Platinum Task Manager**: a fast, lightweight system information app and
+(eventually) task manager for Linux desktops, written in C++ with Qt 6 Widgets
+and KDE Frameworks. It started as the About This Computer window of the user's
+Mac OS 9 Plasma theme (`~/Files/Archive/projects/macos9-theme`,
+`apps/about-this-computer/`), was copied out on 2026-12-02, and was renamed the
+same day (user's choice of name and folder). It no longer belongs to the theme
+and has no Mac OS 9 fidelity rules: it uses whatever widget style and window
+decoration the desktop has.
+
+Project folder: `/home/pieman/Files/Archive/projects/platinum-task-manager/platinum-tm`.
+
+What it does today:
+
+- Banner with Tux and the distribution's name, `PRETTY_NAME`, kernel release,
+  and Plasma version.
+- Total memory, available memory, and swap (devices, files, zram).
+- Running applications grouped by systemd app cgroup (or process ancestry on
+  non-systemd systems), each with icon, name, PSS memory, and a memory bar,
+  plus one row for the system itself.
+- Menus (File, Edit, View, Help), PNG screenshot of the window, Ctrl+M to hide
+  the menu bar, Close Application and End Task through an on-demand
+  LibTaskManager plugin (`windowtasks.*`, loaded only when needed).
+- One window per graphical session (session-scoped D-Bus name; a second launch
+  raises the first window).
+- Sampling on a worker thread every 2 s, paused while the window is hidden,
+  minimized, or not exposed.
+
+## Goals
+
+Set by the user, 2026-12-02:
+
+1. **Show CPU and GPU.** Model, usage, frequency, temperature, power, and for
+   the GPU also VRAM, read from the kernel the cheapest way available.
+2. **Grow it, step by step, into a task manager**: bars and graphs for CPU
+   usage and the like, per-process and per-application details, and the
+   controls that go with them.
+3. **Performance first.** Speed, low latency, and low CPU and memory use are
+   the main requirements, not polish. A task manager that shows up in its own
+   process list as a heavy user has failed. See Performance rules.
+
+Order and scope of each step are in `PLAN.md`. The user decides what comes next
+and anything that changes how the app looks or behaves.
+
+## Read first
+
+1. `PLAN.md`, its **status block** first: where things stand, what waits on
+   the user, the next work, the suites to run, and the Claims table.
+2. The newest entries in `CHANGELOG.md`: what the last session did and what's
+   next.
+3. The status lines at the top of `AUDIT.md`: open findings.
+4. `docs/PERFORMANCE.md` before changing anything on the sampling or painting
+   path: the current measured numbers and how to measure them.
+
+`PLAN.md`, `CHANGELOG.md`, and `AUDIT.md` were started on 2026-12-02 with
+the move out of the theme. `docs/PERFORMANCE.md` doesn't exist yet: the first
+session that touches the sampling or painting path creates it and records the
+current baseline before changing code. History up to 2026-12-02 is in the theme
+repo: `docs/ABOUT-THIS-COMPUTER-PLAN.md` and
+`docs/ABOUT-THIS-COMPUTER-MENU-PLAN.md` (data sources and design decisions),
+`AUDIT.md` findings #382–#414, and `CHANGELOG.md`. Read them there; don't copy
+them wholesale.
+
+## Layout
+
+```
+AGENTS.md  CLAUDE.md  GEMINI.md  PLAN.md  CHANGELOG.md  AUDIT.md  README.md
+CMakeLists.txt
+main.cpp                 entry point, single-instance D-Bus activation
+systemdata.{h,cpp}       data layer: os-release, meminfo, swaps, cgroups, PSS,
+                         desktop entries (plain functions + MemoryCollector)
+aboutwindow.{h,cpp}      main window, menus, application table, sampling timer
+appcontrol.{h,cpp}       Close Application / End Task target checks
+windowtasks.{h,cpp}      LibTaskManager plugin (MODULE), loaded on demand
+io.github.orlfman.PlatinumTaskManager.desktop.in  launcher template (@EXEC@)
+tests/                   systemdata-test (fixtures), aboutwindow-test (offscreen)
+tux/                     Larry Ewing's Tux + CREDITS.md
+docs/                    PERFORMANCE.md, one file per larger plan
+build/                   local builds (ignored)
+```
+
+Create new folders (`src/`, `tools/`, `docs/`) when a step needs them, not
+ahead of time. If the source tree is reorganized, update this section in the
+same session.
+
+## Relationship to the Mac OS 9 theme
+
+- This is a separate project. The theme keeps its own copy in
+  `apps/about-this-computer/` and its installer still builds and installs it
+  as `platinum-about`. **No automatic sync in either direction.** Don't edit
+  the theme repo from here; porting a change back is a separate task the user
+  starts.
+- **Both must install and run side by side, at the same time, without
+  conflicting** (user's requirement, 2026-12-02). Every external name is
+  distinct from the theme's copy:
+
+  | What | Platinum Task Manager | Theme's About This Computer |
+  | --- | --- | --- |
+  | App ID, desktop file, Wayland app_id | `io.github.orlfman.PlatinumTaskManager` (`.desktop`) | `platinum.about` |
+  | D-Bus service (plus `.session_<hash>`) and interface | `io.github.orlfman.PlatinumTaskManager` | `org.platinum.AboutThisComputer` |
+  | D-Bus object path | `/io/github/orlfman/PlatinumTaskManager` | `/AboutThisComputer` |
+  | Executable | `platinum-task-manager` | `about-this-computer`, installed as `platinum-about` |
+  | Window-task plugin | `libplatinum-task-manager-tasks.so` | `libplatinum-about-tasks.so` |
+  | Plugin interface ID | `io.github.orlfman.PlatinumTaskManager.WindowTasks/1` | `org.platinum.About.WindowTasks/1` |
+  | Qt application name (config and cache dirs) | `platinum-task-manager` | `about-this-computer` |
+  | Screenshot file prefix | `Platinum Task Manager` | `About This Computer` |
+
+  Any new external name (config file, cache folder, socket, D-Bus object,
+  icon, install path, package name) uses the `platinum-task-manager` or
+  `io.github.orlfman.PlatinumTaskManager` prefix, never `platinum-about`,
+  `platinum.about`, `org.platinum`, or `macos9-theme`. The theme's copy shows
+  up in this app as an ordinary application and may be ended like one.
+- Internal C++ names (`namespace About`, `AboutWindow`, `about-system-data`,
+  file names like `aboutwindow.cpp`) are still the old ones. They don't
+  conflict with anything; rename them when that code is reworked anyway, not
+  as a separate churn commit.
+- The Help menu's GitHub Repository item opens this project's repo
+  (https://github.com/orlfman/platinum-task-manager), not the theme's.
+- Prior work to learn from (the user's own code, read-only from here):
+  `~/Files/Archive/projects/htop-gpu` (patched htop 3.5.3: AMD GPU usage, VRAM,
+  fan, temperature; Intel iGPU through i915 and xe; CPU package power through
+  RAPL powercap, MSR, and MMIO; its `AGENTS.md`, `PLAN.md`, and `CHANGELOG.md`
+  record what worked and which kernel interfaces were unreliable). Reuse its
+  findings; check its license before copying code (htop is GPLv2+).
+
+## Working together (multiple agents)
+
+Agents on this project: Codex, Claude Code, Gemini (Antigravity), sometimes more
+than one session of each, and subagents started by any of them.
+
+### Claims
+
+`PLAN.md` starts with a status block containing a **Claims** table: one row per
+area (`data` = data layer and collectors, `ui` = windows, widgets, graphs,
+`control` = process actions, `packaging`) plus a `shared` row for project-wide
+files.
+
+- Before starting, read the Claims table. If the area you need is claimed by
+  someone else, stop and ask the user. Don't take over a claim on your own,
+  even if it looks stale.
+- When starting, put your claim in the row:
+  `<agent> (<model>), <session or short task>, <date>`.
+- Only edit files inside your claimed area. A problem found elsewhere becomes
+  an `AUDIT.md` finding instead of a fix.
+- `shared` covers `AGENTS.md`, `PLAN.md` outside the status block,
+  `CMakeLists.txt`, `docs/PERFORMANCE.md` outside its measurement log, `tools/`,
+  and `.gitignore`. Without the claim, any agent may add its own CHANGELOG
+  entry, edit its own Claims row, append a finding, or append a measurement.
+- Default is **one agent at a time**. Parallel work only when the user started
+  it, and only on areas with disjoint files.
+- Subagents work under their parent's claim and report back to the parent.
+  They don't edit `PLAN.md`, `CHANGELOG.md`, or `AUDIT.md`.
+
+### Finishing a session
+
+When finishing or stopping, even partway:
+
+1. Add a dated entry at the top of `CHANGELOG.md`.
+2. Update `PLAN.md`'s status block and clear your Claims row (`nobody`).
+3. If you audited, re-tested, or measured anything, update `AUDIT.md` and
+   `docs/PERFORMANCE.md`.
+4. Describe uncommitted or half-done work in the CHANGELOG entry: which files,
+   what state, what's next. The next agent must be able to continue without
+   asking you.
+
+### CHANGELOG entries
+
+Newest first. Heading: `## YYYY-MM-DD, <Agent> (<model>) — <short title>`
+
+Body: what changed (files and why), check results with numbers, performance
+before and after when the hot path changed, what wasn't verified, what's left.
+No marketing tone. Dates and times in America/Phoenix.
+
+## Audits
+
+`AUDIT.md` is the shared review log. Any agent may audit anything; auditing
+doesn't give you the right to edit an area you haven't claimed.
+
+- Record every audit or re-test without being asked: date, auditor (agent +
+  model), what was audited (git commit or "working tree"), findings or
+  explicitly "none", checks run with results, and the limits of the test.
+- Findings get a running number that starts at 1 in this project and is never
+  reused (the theme's #382–#414 stay in the theme's AUDIT), a severity, and a
+  status:
+  - P1: broken (crash, wrong process killed or signalled, data shown for the
+    wrong process, hang, runaway CPU or memory).
+  - P2: wrong values, a real usability problem, or a measurable performance
+    regression.
+  - P3: small inaccuracies, polish, docs.
+  - Status: open, fixed (commit), verified (by whom), accepted or deferred
+    (user decision).
+- A performance finding gives the numbers, the machine state, and the command
+  that reproduces it.
+- When another agent reports a finding against your work and you verify it, fix
+  it in the same session if you hold the claim. If you disagree, say why in
+  `AUDIT.md` and leave it for the user.
+
+## Performance rules
+
+These are requirements, not suggestions.
+
+- **Measure, don't assume.** Any change to sampling, parsing, models, or
+  painting records before and after numbers in `docs/PERFORMANCE.md`: CPU time
+  per sample, the app's own average CPU % at the default interval, RSS and PSS
+  after a few minutes, and sample-to-screen latency. Use `perf stat`,
+  `/proc/self/stat` and `smaps_rollup`, or a benchmark in `tools/`. Release
+  builds only for numbers. A regression needs a reason in the CHANGELOG and,
+  if it is noticeable, the user's OK.
+- **Nothing on the GUI thread that touches the filesystem.** Collect on a
+  worker; hand the GUI a finished snapshot. Never block painting on a read.
+- **Do no work nobody sees.** Pause sampling while hidden, minimized, or not
+  exposed (already done; keep it working for every new view). Collect only
+  what the visible tabs and columns need. Expensive sources (per-process
+  `smaps_rollup`, GPU fdinfo walks) are sampled only while their view is open.
+- **Cheap reads.** Keep `/proc` and `/sys` files that are read every sample
+  open and `pread` them from offset 0. Parse in place without per-line
+  allocations (the existing zero-allocation parser is the model). Cache
+  anything that rarely changes (desktop entries, CPU topology, GPU model,
+  device paths) and invalidate it on a cheap signal, not on a timer.
+- **No surprises from hardware.** Never wake a sleeping device to read it:
+  some sysfs reads resume a runtime-suspended GPU (seen with amdgpu and xe; see
+  htop-gpu's notes). Check `power/runtime_status` first and show the device as
+  idle instead. No root, no setuid helpers, no polkit for read-only data; show
+  "unavailable" when something needs privileges.
+- **Graphs.** History lives in fixed-size ring buffers allocated once. Paint
+  with `QPainter` on a plain widget, repaint only what changed, no animation
+  timers when nothing changed. Don't add QtCharts, QML, or a web view for
+  graphs without the user's OK; they cost far more than they show here.
+- **Dependencies.** Each new library or KDE Framework is justified in
+  `PLAN.md` by what it saves. Prefer reading the kernel interface directly.
+- **Startup.** Window on screen fast, data filled in after. Don't load what the
+  first view doesn't need (the on-demand task plugin is the model).
+
+## Accuracy rules
+
+- Every value names its source (file and field) in `PLAN.md` or a code comment,
+  and its unit. Memory is PSS unless stated otherwise; the reasons are in the
+  theme's `docs/ABOUT-THIS-COMPUTER-PLAN.md`.
+- CPU usage comes from deltas between samples of `/proc/stat` and
+  `/proc/<pid>/stat`, never from a single sample. Handle CPUs going offline,
+  counter wrap, and PID reuse (check the start time).
+- Process controls (End Task and later kill, priority, affinity) act only on
+  processes the user owns and re-verify the target right before acting (PID
+  plus start time, or a pidfd). The current End Task checks in `appcontrol.cpp`
+  are the minimum. Signalling the wrong process is a P1.
+- Test new parsers against fixture trees under `tests/` (the data layer takes a
+  root directory for this), including missing files, odd values, and
+  non-systemd and non-KDE systems.
+
+## Legal
+
+- Tux is Larry Ewing's, created with The GIMP. Keep `tux/CREDITS.md` and the
+  credit in the README.
+- No Apple material, names, or artwork; this app no longer imitates Mac OS.
+- Third-party code only with a compatible license recorded next to it.
+
+## README
+
+`README.md` is for people who want to install and use the app, not for
+developers or agents. Plain and short: what it does, how to build and install
+it, how to remove it. No internals, finding numbers, or measurement logs. Don't
+make it sound AI-written: no stacked headings for one paragraph, no
+"seamlessly", "robust", "ensure", "leverage", no em dashes, no bold on every
+other phrase.
+
+## General rules
+
+- This folder is its own git repo, branch `main`, remote `origin` =
+  https://github.com/orlfman/platinum-task-manager (**private**, created
+  2026-12-02 at the user's request "for the time being"). The `gh` CLI is
+  logged in as `orlfman` and git uses it for github.com over HTTPS. Never
+  create, delete, or change GitHub repos or their visibility without asking.
+- Commit and push only when the user asks. Small commits with an area prefix
+  (`data: read amdgpu busy percent`) and a body explaining why. Every
+  AI-assisted commit ends with a `Co-Authored-By:` trailer naming the agent
+  and model, e.g. `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>` or
+  `Co-Authored-By: Gemini <176961590+gemini-code-assist[bot]@users.noreply.github.com>`.
+  Git identity is set per repo (`orlfman` with the GitHub noreply address).
+  Don't change it.
+- No license yet (the theme has none either); the user picks one before the
+  repo goes public.
+- Build into `build/` (or another ignored folder), never into the source tree.
+- Never install into `~/.local` or `/usr`, register launchers, or change the
+  user's desktop configuration without the user's OK.
+- Ask before installing packages or changing system configuration. Commands
+  that need root go to the user, to run in the app's Terminal panel.
+- Commands handed to the user use absolute paths (their terminal opens in `~`).
+- Never kill, signal, or renice the user's real processes while testing. Test
+  process controls on processes the test started.
+
+## Checks
+
+Before finishing any session that changed code:
+
+```bash
+cd /home/pieman/Files/Archive/projects/platinum-task-manager/platinum-tm
+cmake -S . -B build/release -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build build/release
+ctest --test-dir build/release --output-on-failure
+```
+
+- Builds with no warnings (also with `-Wall -Wextra`), and the tests pass.
+- Run the tests and one launch under ASan/UBSan
+  (`-DCMAKE_CXX_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer"`
+  in `build/asan`).
+- Hot path changed: performance numbers recorded (Performance rules).
+- `.desktop` output passes `desktop-file-validate`.
+- A change isn't "done" until the user has seen it on screen. Offscreen and
+  nested-KWin tests don't count; say plainly when they haven't.
+
+## Machine facts
+
+The user's machine (checked 2026-12-02 unless noted); the app must still work
+on other hardware and distros.
+
+- CachyOS, kernel 7.3.x (linux-cachyos), KDE Plasma 6.8.3 on Wayland, Qt 6.12,
+  KF6. fish is the login shell.
+- CPU: Intel Core Ultra 7 270K Plus, hybrid: P-cores = CPUs 0–7 (favored 1 and
+  4), E-cores = CPUs 8–23. A CPU view should show P and E cores apart.
+- GPUs: AMD Radeon RX 9070 XT 16 GB (RDNA 4, amdgpu, PCI 0000:04:00.0) drives
+  the displays; the Intel iGPU is `renderD128` and idles. Don't assume card0
+  or renderD128 is the main GPU: find devices by PCI path and driver.
+  `amdgpu.runpm=0` is set here, so the dGPU never runtime-suspends on this
+  machine, but other machines do.
+- 64 GB DDR5; swap is zram only (about 62 GB, `/dev/zram0`) as of 2026-12-02.
+- iGPU driver is i915 (PCI 0000:00:02.0). Sensors with hwmon drivers:
+  `coretemp`, `amdgpu`, `nvme` (×6), `spd5118` (DIMMs), `asus`, `acpitz`.
+- Two 3840×2160 displays at 120 Hz, scale 1 (the 32" is sometimes scaled up).
+  Graphs must stay sharp and cheap at 4K and at fractional scales.
+- Board sensors (Nuvoton NCT6701D, ASUS EC) have no working kernel driver yet;
+  `lm_sensors` is unconfigured. CPU temperature comes from `coretemp`, GPU from
+  amdgpu's hwmon.
