@@ -425,7 +425,7 @@ AboutWindow::AboutWindow(SystemPaths paths)
         label->installEventFilter(this);
     }
     updateLayout();
-    resize(width(), 330);
+    resize(minimumWidth(), 330); // Opens at its natural width; the user can widen it.
 }
 
 void AboutWindow::createMenus()
@@ -785,8 +785,11 @@ void AboutWindow::updateLayout()
     const int neededWidth = std::max({548, layout()->minimumSize().width(),
                                     header->sectionSize(Memory) + header->sectionSize(Share)
                                         + metrics.horizontalAdvance(tr("Application")) * 2 + 40});
+    // A floor, not a fixed width: the window can grow sideways and the
+    // Application column takes the extra room. Qt widens the window itself
+    // when the floor rises above the current width (e.g. a bigger font).
     if (minimumWidth() != neededWidth) {
-        setFixedWidth(neededWidth);
+        setMinimumWidth(neededWidth);
     }
     const qreal ratio = windowHandle() ? windowHandle()->devicePixelRatio() : devicePixelRatioF();
     if (m_penguin->pixmap().isNull() || !qFuzzyCompare(m_penguin->pixmap().devicePixelRatio(), ratio)) {

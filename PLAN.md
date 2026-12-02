@@ -2,6 +2,10 @@
 
 ## Status
 
+**Window resizes sideways, 2026-12-02 (Claude Code, Claude Opus 5.5).**
+Minimum width instead of a fixed width; new test passes. Installed copy
+updated and committed. Waiting on the user: a look on screen.
+
 **Install step added and installed for the user, 2026-12-02 (Claude Code, Claude Opus 5.5).**
 `cmake --install` puts the app in `~/.local` with its menu entry; the
 `uninstall` target removes it. The portal warning is gone. Waiting on the

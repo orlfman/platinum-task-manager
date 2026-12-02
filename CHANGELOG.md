@@ -1,5 +1,22 @@
 # Changelog
 
+## 2026-12-02, Claude Code (Claude Opus 5.5) — window resizes sideways
+
+- User report (screen recording `~/Videos/Screencasts/Screencast_20261202_115713.webm`):
+  the window only grew vertically.
+- Cause: `AboutWindow::updateLayout()` called `setFixedWidth()`. Now
+  `setMinimumWidth()`: the computed width is a floor, the window can be made
+  wider, and the stretching Application column takes the extra room (Memory
+  and Share of RAM stay fixed). Elided banner, system and swap text re-layout
+  on resize as before. The window still opens at its natural width
+  (`resize(minimumWidth(), 330)`); without that it opened at Qt's default
+  640 px.
+- New test `resizesHorizontally`: max width unlimited, opens at the floor,
+  +300 px goes to the Application column, can't shrink below the floor.
+- Checks: Release `-Wall -Wextra` no warnings; ctest 2/2 Release and
+  ASan/UBSan. Reinstalled to `~/.local`.
+- Not verified: resizing on the real desktop.
+
 ## 2026-12-02, Claude Code (Claude Opus 5.5) — install step and user install
 
 - Why: launching gave "Could not register app ID: App info not found" from the

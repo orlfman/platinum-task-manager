@@ -6,6 +6,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QHeaderView>
 #include <QIcon>
 #include <QLabel>
 #include <QMenuBar>
@@ -115,6 +116,28 @@ private Q_SLOTS:
         QVERIFY(view->selectionModel()->selectedRows().isEmpty());
         file[1]->trigger();
         QTRY_VERIFY(!window.isVisible());
+    }
+
+    void resizesHorizontally()
+    {
+        Fixture fixture;
+        About::AboutWindow window(fixture.paths);
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        const int floor = window.minimumWidth();
+        QVERIFY(floor > 0);
+        QCOMPARE(window.maximumWidth(), QWIDGETSIZE_MAX);
+        QCOMPARE(window.width(), floor);
+
+        auto *header = window.findChild<QTreeView *>()->header();
+        const int applicationColumn = header->sectionSize(0);
+        window.resize(floor + 300, window.height());
+        QTRY_COMPARE(window.width(), floor + 300);
+        QTRY_COMPARE(header->sectionSize(0), applicationColumn + 300);
+
+        window.resize(floor - 100, window.height());
+        QTRY_COMPARE(window.width(), floor);
+        QTRY_COMPARE(header->sectionSize(0), applicationColumn);
     }
 
     void screenshotSaves()
