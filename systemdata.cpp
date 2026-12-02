@@ -367,18 +367,19 @@ ProcessStat processStat(const QDir &process)
     return endOfName >= 0 && parts.size() >= 2 ? ProcessStat{parts[0], QString::fromLatin1(parts[1])} : ProcessStat{};
 }
 
-std::optional<quint64> processStartTime(const QDir &process)
+// Reads into the caller's buffer (the collector's reusable one), so the
+// per-PID calls on every tick don't allocate.
+std::optional<quint64> processStartTime(const QDir &process, QByteArray &buffer)
 {
-    const auto stat = readFile(process.filePath(u"stat"_s));
-    if (!stat) {
+    if (!readFileInto(process.filePath(u"stat"_s), buffer)) {
         return std::nullopt;
     }
-    const auto endOfName = stat->lastIndexOf(')');
+    const auto endOfName = buffer.lastIndexOf(')');
     if (endOfName < 0) {
         return std::nullopt;
     }
     // Field 22 is start time in clock ticks. The first field after comm is 3.
-    auto tail = QByteArrayView(*stat).sliced(endOfName + 1).trimmed();
+    auto tail = QByteArrayView(buffer).sliced(endOfName + 1).trimmed();
     if (tail.isEmpty() || tail[0] == 'Z' || tail[0] == 'X' || tail[0] == 'x') {
         return std::nullopt;
     }
@@ -838,7 +839,7 @@ MemorySnapshot MemoryCollector::read(const QString &prettyName, std::stop_token 
                 }
             }
             if (trackPss) {
-                if (const auto start = processStartTime(process)) {
+                if (const auto start = processStartTime(process, m_readBuffer)) {
                     startTimes.insert(pid, *start);
                 }
             }
@@ -873,11 +874,21 @@ MemorySnapshot MemoryCollector::read(const QString &prettyName, std::stop_token 
                 ? parsePss(m_readBuffer) : PssReading{};
             if (pss.pss) {
                 const auto start = startTimes.constFind(pid);
-                // A PID replaced during collection must never seed the cache.
-                if (start != startTimes.cend() && processStartTime(process) != *start) {
-                    cacheable = false;
-                    row.partial |= process.exists();
-                    continue;
+                if (start != startTimes.cend()) {
+                    const auto now = processStartTime(process, m_readBuffer);
+                    if (now && *now != *start) {
+                        // The PID now belongs to another process: drop the
+                        // reading, never cache it.
+                        cacheable = false;
+                        row.partial = true;
+                        continue;
+                    }
+                    if (!now) {
+                        // Exited or became a zombie right after the read. The
+                        // reading is still that process's (as before caching);
+                        // just don't cache it.
+                        cacheable = false;
+                    }
                 }
                 row.kib = row.kib.value_or(0) + *pss.pss;
                 const auto fileKib = pss.pssFile.value_or(0);
