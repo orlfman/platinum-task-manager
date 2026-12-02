@@ -106,6 +106,8 @@ cmake/uninstall.cmake    `uninstall` target: removes what install_manifest.txt l
 tests/                   systemdata-test (fixtures), aboutwindow-test (offscreen),
                          lsan.supp (accepted third-party leaks, see Checks)
 tools/resize-bench.cpp   resize benchmark (-DPTM_BENCHMARKS=ON), see docs/PERFORMANCE.md
+tools/idle-cpu.sh        idle CPU per process and thread, user vs kernel time
+docs/HANDOFF-*.md        task hand-offs between agents
 tux/                     Larry Ewing's Tux + CREDITS.md
 docs/                    PERFORMANCE.md, one file per larger plan
 build/                   local builds (ignored)

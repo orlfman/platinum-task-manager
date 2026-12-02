@@ -115,3 +115,25 @@ Idle, 60 s, side by side: HEAD 3.22 and 3.30%, fix 3.32 and 3.35%; with
 cores swapped, fix 3.77% vs HEAD 3.75%. No difference beyond run-to-run noise
 (about ±0.5% between rounds); the saving per 2 s sample (about 11 µs) is
 below what this test resolves. Private memory equal (about 10,970 KiB).
+
+## 2026-12-02, Claude Code (Claude Opus 5.5) — where idle CPU goes
+
+`111a88a`, Release, offscreen, 2 s sampling, about 580 processes, the user's
+usual apps open. `tools/idle-cpu.sh` (new; per thread, user vs kernel):
+
+| Run | Process | GUI thread | Sampling worker |
+| --- | --- | --- | --- |
+| 60 s | 5.25% (user 0.08, sys 5.25) | 0.02% | user 0.05, sys 5.23 |
+| 30 s | 3.50% (user 0.07, sys 3.43) | 0.03% | user 0.07, sys 3.40 |
+
+Painting and layout are negligible at idle; the cost is kernel time in the
+sampler, and it moves with what's open. Under `strace -f -T` (launched under
+strace, since `ptrace_scope` is 1): `read` of `/proc/<pid>/smaps_rollup` is
+95.3% of traced syscall time, about 97 PIDs and 68 ms per sample under
+strace, scaling with each process's memory (Firefox processes and Electron
+apps on top at 2–5.5 ms each). Hand-off with directions:
+`docs/HANDOFF-IDLE-CPU.md`.
+
+Correction: earlier per-thread attempts read `/proc/<pid>/task/*/stat` with a
+plain split, which `Thread (pooled)` (a space in the name) shifts by one field;
+`tools/idle-cpu.sh` parses after the last `)`.

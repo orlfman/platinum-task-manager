@@ -43,9 +43,9 @@ the rename. No performance baseline has been recorded in this project yet.
 Waiting on the user: an on-screen look at the renamed app; a license before the
 repo goes public; the order of the first features below.
 
-Next work: idle cost (about 3% of a core with the window open and 2 s
-sampling, `docs/PERFORMANCE.md`): profile one sample and the repaint it
-causes, then cut it; then the full baseline and the CPU view.
+Next work: idle cost, handed to Codex in `docs/HANDOFF-IDLE-CPU.md` (3–5% of
+a core, almost all kernel time reading `/proc/<pid>/smaps_rollup` in the
+sampler); then the full baseline and the CPU view.
 
 Suites: `ctest --test-dir build/release` and ASan/UBSan 2/2 each (2026-12-02, window resize audit).
 

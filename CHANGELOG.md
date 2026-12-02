@@ -1,5 +1,17 @@
 # Changelog
 
+## 2026-12-02, Claude Code (Claude Opus 5.5) — idle CPU hand-off for Codex
+
+- Measured where idle CPU goes: almost all kernel time in the sampling
+  worker (3.4–5.2% sys vs 0.02% for the GUI thread); `strace` puts 95% of it
+  on `/proc/<pid>/smaps_rollup` reads, about 97 PIDs per sample, scaling with
+  process memory. Numbers in `docs/PERFORMANCE.md`.
+- Added `tools/idle-cpu.sh` (per-thread user/kernel split, unique
+  `WAYLAND_DISPLAY`, cleanup trap) and `docs/HANDOFF-IDLE-CPU.md` (problem,
+  data, directions to evaluate, constraints, method, definition of done).
+- `PLAN.md` next work and `AGENTS.md` layout point at both. No app code
+  changed.
+
 ## 2026-12-02, Claude Code (Claude Opus 5.5) — review of Gemini's verification audit
 
 - Gemini's audit of `e81de9b` and `fb2242f` verified; no new findings.
