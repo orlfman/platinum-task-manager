@@ -2,6 +2,11 @@
 
 ## Status
 
+**Install step added and installed for the user, 2026-12-02 (Claude Code, Claude Opus 5.5).**
+`cmake --install` puts the app in `~/.local` with its menu entry; the
+`uninstall` target removes it. The portal warning is gone. Waiting on the
+user: nothing (committed and pushed).
+
 **Moved out of the theme and renamed, 2026-12-02 (Claude Code, Claude Opus 5.5).**
 The app builds and both test suites pass. It runs alongside the theme's About
 This Computer without sharing any name. Nobody has looked at it on screen since
@@ -12,7 +17,7 @@ repo goes public; the order of the first features below.
 
 Next work: record the baseline in `docs/PERFORMANCE.md`, then the CPU view.
 
-Suites: `ctest --test-dir build/release` 2/2 passed (2026-12-02).
+Suites: `ctest --test-dir build/release` 2/2 passed, ASan/UBSan 2/2 (2026-12-02, after the install step).
 
 ### Claims
 
@@ -38,7 +43,7 @@ manager with bars and graphs, with speed and low resource use above all.
    xe; idle devices are never woken.
 4. History graphs for CPU, GPU, and memory.
 5. Process view: per-process CPU and memory, sorting, process controls.
-6. Install step and packaging.
+6. Packaging (install step done 2026-12-02).
 
 ## Decisions
 
@@ -49,3 +54,5 @@ manager with bars and graphs, with speed and low resource use above all.
    `io.github.orlfman.PlatinumTaskManager`, executable `platinum-task-manager`
    (Claude Code, following the name).
 3. 2026-12-02: private GitHub repo orlfman/platinum-task-manager (user).
+4. 2026-12-02: CMake install step with an `uninstall` target, installed for
+   the user under `~/.local` (user OK'd). Menu category System;Monitor.

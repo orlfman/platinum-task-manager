@@ -4,4 +4,4 @@ Name=Platinum Task Manager
 Comment=View system information and memory usage
 Exec=@EXEC@
 Icon=computer
-Categories=System;
+Categories=System;Monitor;

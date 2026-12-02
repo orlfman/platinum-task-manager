@@ -13,6 +13,10 @@ find_package(KF6IconThemes REQUIRED)
 find_package(KF6WindowSystem REQUIRED)
 find_package(LibTaskManager REQUIRED)
 
+include(GNUInstallDirs)
+set(PTM_ID io.github.orlfman.PlatinumTaskManager)
+set(PTM_PLUGIN_INSTALL_DIR "${CMAKE_INSTALL_LIBDIR}/platinum-task-manager")
+
 add_library(about-system-data STATIC systemdata.cpp)
 target_include_directories(about-system-data PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(about-system-data PUBLIC Qt6::Core PRIVATE KF6::ConfigCore KF6::CoreAddons)
@@ -25,6 +29,38 @@ target_link_libraries(platinum-task-manager PRIVATE about-system-data
     Qt6::Concurrent Qt6::DBus Qt6::Widgets KF6::IconThemes KF6::WindowSystem)
 add_dependencies(platinum-task-manager platinum-task-manager-tasks)
 qt_add_resources(platinum-task-manager tux PREFIX "/" FILES tux/sit3-shine.7.gif)
+
+# The installed executable finds the plugin relative to itself, so the install
+# can be moved as a whole (prefix ~/.local, /usr, a DESTDIR staging folder).
+file(RELATIVE_PATH ptm_plugin_reldir "${CMAKE_INSTALL_FULL_BINDIR}"
+    "${CMAKE_INSTALL_PREFIX}/${PTM_PLUGIN_INSTALL_DIR}")
+target_compile_definitions(platinum-task-manager PRIVATE PTM_PLUGIN_RELDIR="${ptm_plugin_reldir}")
+
+# Launcher: Exec is the installed executable, quoted per the Desktop Entry
+# spec when the path needs it.
+set(ptm_exec "${CMAKE_INSTALL_FULL_BINDIR}/platinum-task-manager")
+if(ptm_exec MATCHES "[^A-Za-z0-9/._+-]")
+    string(REPLACE "\\" "\\\\" ptm_exec "${ptm_exec}")
+    string(REPLACE "\"" "\\\"" ptm_exec "${ptm_exec}")
+    string(REPLACE "`" "\\`" ptm_exec "${ptm_exec}")
+    string(REPLACE "$" "\\$" ptm_exec "${ptm_exec}")
+    set(ptm_exec "\"${ptm_exec}\"")
+    string(REPLACE "\\" "\\\\" ptm_exec "${ptm_exec}")
+endif()
+string(REPLACE "%" "%%" ptm_exec "${ptm_exec}")
+set(EXEC "${ptm_exec}")
+configure_file(${PTM_ID}.desktop.in "${CMAKE_CURRENT_BINARY_DIR}/${PTM_ID}.desktop" @ONLY)
+
+install(TARGETS platinum-task-manager RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}")
+install(TARGETS platinum-task-manager-tasks LIBRARY DESTINATION "${PTM_PLUGIN_INSTALL_DIR}")
+install(FILES "${CMAKE_CURRENT_BINARY_DIR}/${PTM_ID}.desktop"
+    DESTINATION "${CMAKE_INSTALL_DATADIR}/applications")
+
+add_custom_target(uninstall
+    COMMAND "${CMAKE_COMMAND}" "-DMANIFEST=${CMAKE_CURRENT_BINARY_DIR}/install_manifest.txt"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/uninstall.cmake"
+    COMMENT "Removing installed Platinum Task Manager files"
+    VERBATIM)
 
 include(CTest)
 if(BUILD_TESTING)

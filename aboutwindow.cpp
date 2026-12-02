@@ -564,7 +564,17 @@ void AboutWindow::updateApplicationActions()
     }
     if (app && !m_tasks) {
         if (!m_taskPlugin) {
-            QPluginLoader loader(QCoreApplication::applicationDirPath() + u"/libplatinum-task-manager-tasks.so"_s);
+            // Installed: <bindir>/../<libdir>/platinum-task-manager. Build tree: next to the executable.
+            const auto appDir = QCoreApplication::applicationDirPath();
+            const auto fileName = u"/libplatinum-task-manager-tasks.so"_s;
+            auto pluginPath = appDir + fileName;
+#ifdef PTM_PLUGIN_RELDIR
+            const auto installed = QDir::cleanPath(appDir + u'/' + QString::fromUtf8(PTM_PLUGIN_RELDIR)) + fileName;
+            if (QFileInfo::exists(installed)) {
+                pluginPath = installed;
+            }
+#endif
+            QPluginLoader loader(pluginPath);
             m_taskPlugin = qobject_cast<WindowTasks *>(loader.instance());
             if (!m_taskPlugin) {
                 qWarning() << loader.errorString();

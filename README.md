@@ -19,15 +19,31 @@ You need CMake, Ninja, Qt 6, and a few KDE Frameworks. On Arch or CachyOS:
 sudo pacman -S --needed cmake ninja qt6-base kconfig kcoreaddons kiconthemes kwindowsystem plasma-workspace
 ```
 
-Then build and run it from the source folder:
+Then build it from the source folder:
 
 ```bash
-cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=$HOME/.local
 cmake --build build
-./build/platinum-task-manager
 ```
 
-There is no install step yet. To remove it, delete the folder.
+You can run it straight from there with `./build/platinum-task-manager`, or
+install it for your user so it shows up in the app menu under System:
+
+```bash
+cmake --install build
+```
+
+That puts the program in `~/.local/bin`, a small helper in
+`~/.local/lib/platinum-task-manager`, and the menu entry in
+`~/.local/share/applications`. To remove all of it again, from the same build
+folder:
+
+```bash
+cmake --build build --target uninstall
+```
+
+For a system-wide install, use `-DCMAKE_INSTALL_PREFIX=/usr` and run the
+install with sudo.
 
 ## Credits
 

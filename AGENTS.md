@@ -82,6 +82,7 @@ aboutwindow.{h,cpp}      main window, menus, application table, sampling timer
 appcontrol.{h,cpp}       Close Application / End Task target checks
 windowtasks.{h,cpp}      LibTaskManager plugin (MODULE), loaded on demand
 io.github.orlfman.PlatinumTaskManager.desktop.in  launcher template (@EXEC@)
+cmake/uninstall.cmake    `uninstall` target: removes what install_manifest.txt lists
 tests/                   systemdata-test (fixtures), aboutwindow-test (offscreen)
 tux/                     Larry Ewing's Tux + CREDITS.md
 docs/                    PERFORMANCE.md, one file per larger plan
@@ -290,7 +291,19 @@ other phrase.
   repo goes public.
 - Build into `build/` (or another ignored folder), never into the source tree.
 - Never install into `~/.local` or `/usr`, register launchers, or change the
-  user's desktop configuration without the user's OK.
+  user's desktop configuration without the user's OK. The user installed the
+  app for their user on 2026-12-02 (`cmake --install build/release`, prefix
+  `~/.local`: `bin/platinum-task-manager`,
+  `lib/platinum-task-manager/libplatinum-task-manager-tasks.so`,
+  `share/applications/io.github.orlfman.PlatinumTaskManager.desktop`). Updating
+  that install needs no new OK; anything else installed does. Test installs go
+  to a `DESTDIR` in a scratch folder.
+- Install layout: the executable finds the plugin at
+  `<bindir>/<PTM_PLUGIN_RELDIR>` (relative path set by CMake), falling back to
+  its own folder for the build tree. The launcher is generated at configure
+  time with `Exec=` set to the installed executable, quoted per the Desktop
+  Entry spec when needed. Without the launcher installed, Qt logs a harmless
+  portal warning ("App info not found").
 - Ask before installing packages or changing system configuration. Commands
   that need root go to the user, to run in the app's Terminal panel.
 - Commands handed to the user use absolute paths (their terminal opens in `~`).
@@ -314,6 +327,8 @@ ctest --test-dir build/release --output-on-failure
   in `build/asan`).
 - Hot path changed: performance numbers recorded (Performance rules).
 - `.desktop` output passes `desktop-file-validate`.
+- Install changes: `DESTDIR=<scratch> cmake --install` then the `uninstall`
+  target leaves nothing of ours behind.
 - A change isn't "done" until the user has seen it on screen. Offscreen and
   nested-KWin tests don't count; say plainly when they haven't.
 
