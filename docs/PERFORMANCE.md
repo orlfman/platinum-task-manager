@@ -1,0 +1,86 @@
+# Performance
+
+Measurement log, newest last. Release builds only; machine state with each
+entry. A full sampling and painting baseline is still pending (`PLAN.md`).
+
+## How to measure
+
+- **Resize drag:** `tools/resize-bench.cpp`, built with `-DPTM_BENCHMARKS=ON`.
+  `ptm-resize-bench [steps] [runs] [case]` resizes by 1 px per step and
+  drains layout and paint work, timing the GUI thread only
+  (`CLOCK_THREAD_CPUTIME_ID`), and prints paint events per widget per step.
+  Run offscreen (`QT_QPA_PLATFORM=offscreen`) and on real Wayland in a nested
+  KWin: `kwin_wayland --virtual --no-lockscreen --width 1600 --height 1000
+  --socket ptm-bench-kwin &`, then `WAYLAND_DISPLAY=ptm-bench-kwin
+  QT_QPA_PLATFORM=wayland`. Pin to one P-core (`taskset -c 2`).
+- **Profiles:** `perf_event_paranoid` is 2 here, so user space only:
+  `perf record -e cycles:u --user-callchains --call-graph dwarf,32768 -F 2000`.
+  Without `--user-callchains`, call-graph recording fails to open any event.
+  Qt libraries are stripped, but exported Qt symbols resolve.
+- **Idle and sampling:** run the app offscreen for 60 s after a 5 s warmup and
+  read `utime+stime` from `/proc/<pid>/stat` and `smaps_rollup`. To run several
+  builds side by side, give each its own `WAYLAND_DISPLAY=<unique>`; the
+  single-instance D-Bus name is derived from it, otherwise later launches hand
+  off to the first and exit.
+
+
+## 2026-12-02, Codex (GPT-6)
+
+The resize audit of `cc976bf` checked window geometry at 100% and 150% scale
+in nested KWin. It changed regression tests only. See `AUDIT.md` for the
+observed dimensions.
+
+## 2026-12-02, Claude Code (Claude Opus 5.5) — resize drag, closes #2
+
+Machine: Core Ultra 7 270K Plus, pinned to P-core 2, `powersave` governor,
+no scx scheduler, Qt 6.12.1, KWin 6.8.3, load ~1.5. Builds: `a5ff2fa` (before
+horizontal resizing), `cc976bf` (horizontal resizing as committed), working
+tree (fix). Median of 7 runs × 2000 steps offscreen, 5 × 1000 on Wayland;
+spread under 1% except where noted.
+
+GUI-thread CPU per 1 px resize step (and as % of one core at 120 steps/s):
+
+| Build | Platform | Vertical | Horizontal | Diagonal |
+| --- | --- | --- | --- | --- |
+| a5ff2fa | offscreen | 407 µs (4.9%) | width fixed | 406 µs |
+| cc976bf | offscreen | 407 µs (4.9%) | 666 µs (8.0%) | 689 µs |
+| fix | offscreen | 368 µs (4.4%) | 426 µs (5.1%) | 445 µs |
+| a5ff2fa | Wayland | 670 µs (8.0%) | width fixed | 672 µs |
+| cc976bf | Wayland | 679 µs (8.2%) | 1283 µs (15.4%) | 1457 µs |
+| fix | Wayland | 633 µs (7.6%) | 671 µs (8.1%) | 752 µs |
+
+Cause in `cc976bf`, found with the paint counter and perf: on every width
+change the table viewport and header painted twice. `QHeaderView::Stretch`
+resizes the stretched section on a 0 ms timer, and `QTreeView::columnResized`
+schedules another 0 ms-timer repaint, so the first paint used old column
+widths. Separately, `updateLayout()` ran twice per width step and once per
+height step, because the event filter also listened to the platform window's
+Resize, which arrives after the labels' resize has already triggered the pass.
+
+Fix: the Application column is sized in the viewport's Resize event, before
+the queued paint, with the header's signals blocked for that one call (the
+viewport repaint covers it; the view recomputes scroll ranges in its own
+`resizeEvent` afterwards). The window filter no longer reacts to Resize
+(Expose and DPR changes still). Result: one paint per widget per step, one
+`updateLayout()` per width step, none per height step.
+
+Remaining per-step cost is ordinary painting: every resize repaints the whole
+window (9 labels, group box, header, table), mostly text shaping (HarfBuzz)
+and the Share of RAM bars. Not addressed here.
+
+Idle, window open and exposed, 2 s sampling, offscreen, 60 s, the three
+builds side by side on P-cores 2, 3 and 5:
+
+| Build | CPU | RSS | PSS | PSS_Anon |
+| --- | --- | --- | --- | --- |
+| a5ff2fa | 3.25% | 73,708 KiB | 16,315 KiB | 10,964 KiB |
+| cc976bf | 3.28% | 73,600 KiB | 17,099 KiB | 10,964 KiB |
+| fix | 3.08% | 73,524 KiB | 18,297 KiB | 10,964 KiB |
+
+Same within noise; sampling code is unchanged. PSS differences come from
+shared libraries split among the three processes; private memory is
+identical. About 3% of a core while idle is high for a task manager and is
+the next thing to look at (`PLAN.md`).
+
+Limits: offscreen and nested KWin, not the user's session; synthetic
+client-side resizes, not compositor-driven drags; one run of the idle test.

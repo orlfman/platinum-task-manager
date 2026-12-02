@@ -4,6 +4,7 @@
 #include <KIconLoader>
 #include "windowtasks.h"
 #include <QPluginLoader>
+#include <QSignalBlocker>
 #include <QUuid>
 
 #include <QAbstractTableModel>
@@ -406,7 +407,11 @@ AboutWindow::AboutWindow(SystemPaths paths)
     m_apps->setItemDelegateForColumn(Share, new ShareDelegate(m_apps));
     auto *header = m_apps->header();
     header->setStretchLastSection(false);
-    header->setSectionResizeMode(Application, QHeaderView::Stretch);
+    // Application fills the rest of the row, sized by fitColumns() when the
+    // viewport resizes. QHeaderView::Stretch does the same through a 0 ms
+    // timer, so every width change painted the table twice (old, then new
+    // column widths). See docs/PERFORMANCE.md, 2026-12-02.
+    header->setSectionResizeMode(Application, QHeaderView::Fixed);
     header->setSectionResizeMode(Memory, QHeaderView::Fixed);
     header->setSectionResizeMode(Share, QHeaderView::Fixed);
     body->addWidget(m_apps, 1);
@@ -424,6 +429,7 @@ AboutWindow::AboutWindow(SystemPaths paths)
     for (auto *label : {m_banner, m_system, m_swap}) {
         label->installEventFilter(this);
     }
+    m_apps->viewport()->installEventFilter(this);
     updateLayout();
     resize(minimumWidth(), 330); // Opens at its natural width; the user can widen it.
 }
@@ -722,8 +728,19 @@ bool AboutWindow::event(QEvent *ev)
 
 bool AboutWindow::eventFilter(QObject *watched, QEvent *ev)
 {
-    if (watched == windowHandle() && ev->type() == QEvent::Expose) {
-        updateSampling();
+    if (watched == windowHandle()) {
+        // The window's own Resize is not needed: the labels report every width
+        // change that matters, and listening here ran a second, redundant
+        // layout pass on every resize step (height-only drags included).
+        if (ev->type() == QEvent::Expose) {
+            updateSampling();
+        } else if (ev->type() == QEvent::DevicePixelRatioChange) {
+            scheduleLayout();
+        }
+    } else if (watched == m_apps->viewport()) {
+        if (ev->type() == QEvent::Resize) {
+            fitColumns(true);
+        }
     } else if (ev->type() == QEvent::Resize || ev->type() == QEvent::DevicePixelRatioChange) {
         scheduleLayout();
     }
@@ -758,6 +775,23 @@ void AboutWindow::updateSampling()
     }
 }
 
+void AboutWindow::fitColumns(bool viewportResized)
+{
+    auto *header = m_apps->header();
+    const int rest = m_apps->viewport()->width() - header->sectionSize(Memory) - header->sectionSize(Share);
+    const int width = std::max(header->minimumSectionSize(), rest);
+    if (header->sectionSize(Application) == width) {
+        return;
+    }
+    // On a viewport resize this runs before the paint that resize queued, and
+    // that paint covers the whole viewport. QTreeView would otherwise answer
+    // sectionResized with a second, 0 ms-timer repaint of the same rows. The
+    // view recomputes its scroll ranges in its own resizeEvent, which runs
+    // after this. Other callers (font changes) keep the normal signal.
+    const QSignalBlocker blocker(viewportResized ? header : nullptr);
+    header->resizeSection(Application, width);
+}
+
 void AboutWindow::scheduleLayout()
 {
     if (!m_layoutPending) {
@@ -782,6 +816,7 @@ void AboutWindow::updateLayout()
     const QFontMetrics metrics(header->font());
     header->resizeSection(Memory, metrics.horizontalAdvance(tr("Unavailable")) + 24);
     header->resizeSection(Share, std::max(164, metrics.horizontalAdvance(tr("Share of RAM")) + 24));
+    fitColumns();
     const int neededWidth = std::max({548, layout()->minimumSize().width(),
                                     header->sectionSize(Memory) + header->sectionSize(Share)
                                         + metrics.horizontalAdvance(tr("Application")) * 2 + 40});

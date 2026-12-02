@@ -2,6 +2,23 @@
 
 ## Status
 
+**#2 closed: resize cost measured and cut, 2026-12-02 (Claude Code, Claude Opus 5.5).**
+A horizontal drag step on Wayland went from 1283 µs (`cc976bf`) to 671 µs,
+and vertical from 679 to 633 µs. Idle cost is unchanged at about 3% CPU,
+which is the next target. Installed copy updated, committed and pushed.
+Waiting on the user: a look on screen.
+
+**Performance made the primary goal, 2026-12-02 (Claude Code, Claude Opus 5.5).**
+`AGENTS.md` now ranks a high-performance, well-optimized task manager above
+every feature, and requires numbers for every change, however small. Opened
+#2: the resize fix shipped unmeasured.
+
+**Window resize audited, 2026-12-02 (Codex, GPT-6).**
+Native Wayland frame and grip drags passed in nested KWin at 100% and 150%.
+Regression coverage expanded for the fixed columns, label reflow and width
+retention after a font change.
+Waiting on the user: a look in the regular desktop session.
+
 **Window resizes sideways, 2026-12-02 (Claude Code, Claude Opus 5.5).**
 Minimum width instead of a fixed width; new test passes. Installed copy
 updated and committed. Waiting on the user: a look on screen.
@@ -19,9 +36,11 @@ the rename. No performance baseline has been recorded in this project yet.
 Waiting on the user: an on-screen look at the renamed app; a license before the
 repo goes public; the order of the first features below.
 
-Next work: record the baseline in `docs/PERFORMANCE.md`, then the CPU view.
+Next work: idle cost (about 3% of a core with the window open and 2 s
+sampling, `docs/PERFORMANCE.md`): profile one sample and the repaint it
+causes, then cut it; then the full baseline and the CPU view.
 
-Suites: `ctest --test-dir build/release` 2/2 passed, ASan/UBSan 2/2 (2026-12-02, after the install step).
+Suites: `ctest --test-dir build/release` and ASan/UBSan 2/2 each (2026-12-02, window resize audit).
 
 ### Claims
 

@@ -53,6 +53,7 @@ private:
     void refresh();
     void updateSampling();
     void scheduleLayout();
+    void fitColumns(bool viewportResized = false);
     void updateLayout();
     void updateDisplay();
 

@@ -75,3 +75,11 @@ if(BUILD_TESTING)
     qt_add_resources(about-window-test tux PREFIX "/" FILES tux/sit3-shine.7.gif)
     add_test(NAME about-window COMMAND about-window-test -platform offscreen)
 endif()
+
+option(PTM_BENCHMARKS "Build benchmarks in tools/" OFF)
+if(PTM_BENCHMARKS)
+    add_executable(ptm-resize-bench tools/resize-bench.cpp aboutwindow.cpp appcontrol.cpp)
+    target_link_libraries(ptm-resize-bench PRIVATE about-system-data
+        Qt6::Concurrent Qt6::Widgets KF6::IconThemes)
+    qt_add_resources(ptm-resize-bench tux PREFIX "/" FILES tux/sit3-shine.7.gif)
+endif()
