@@ -56,7 +56,7 @@ Findings are numbered from 1 in this project. Earlier findings for this code
 - Audited Claude's horizontal resize and single-paint changes (`cc976bf`,
   `3e8fccf`, and `d966de2`) in `aboutwindow.{h,cpp}`, `CMakeLists.txt`,
   `tools/resize-bench.cpp`, and `docs/PERFORMANCE.md`.
-- **#3 (P3, fixed in the working tree 2026-12-02 by Claude Code; see the review below).** On every 1 px horizontal resize step, the label `Resize`
+- **#3 (P3, fixed in `e81de9b`, verified 2026-12-02 by Antigravity (Gemini 4 Neon)).** On every 1 px horizontal resize step, the label `Resize`
   events trigger `updateLayout()`, which recomputes font metrics, formats
   `typicalZram`, calls `setColumnMinimumWidth()`, re-measures `Memory`/`Share`
   headers, calls `fitColumns()` again, and calls `layout()->activate()`, even
@@ -154,3 +154,58 @@ Findings are numbered from 1 in this project. Earlier findings for this code
   was removed and the suite passed again. Until now every agent ran the ASan
   suite with `detect_leaks=0`, so this is the first leak-checked run of the
   whole suite: no other leaks.
+
+## 2026-12-02, Antigravity (Gemini 4 Neon) — verification audit of `e81de9b` (#3) and `fb2242f` (#4)
+
+- Audited `e81de9b` (`ui: refit text without rerunning the metrics pass (#3)`)
+  and `fb2242f` (`tests: keep leak checking on, suppress Qt's PNG error-path
+  leak (#4)`). **No new findings.**
+- **#3 verified (`e81de9b`):**
+  - `scheduleLayout(bool metrics)` coalesces `m_metricsDirty` with logical OR,
+    so a label resize (`false`) cannot drop a pending font/style/DPR/menu/show
+    metrics pass (`true`).
+  - `m_bannerBaseFont` / `m_bannerBaseWidth` are invalidated in
+    `updateMetrics()` and computed lazily in `fitText()` once `m_machine` is
+    populated; `updateLayout()` also reruns `updateMetrics()` if new sample text
+    raises `layout()->minimumSize().width()` above `minimumWidth()`. (Minor
+    comment nit on `aboutwindow.cpp:946`: `updateLayout()`, not `fitText()`,
+    catches a grown layout minimum.)
+  - `columnsFollowScrollbar` in `tests/aboutwindow-test.cpp` covers scrollbar
+    appearance and disappearance cleanly.
+- **#4 verified (`fb2242f`):** `tests/lsan.supp` scopes suppression to
+  `leak:QImage::save`, CTest wires `LSAN_OPTIONS` for both tests, and
+  `AGENTS.md` now requires leak-checked ASan runs.
+- Checks run (Core Ultra 7 270K Plus, P-core 2, Qt 6.12.1, offscreen):
+  - Release build with `-Wall -Wextra -DPTM_BENCHMARKS=ON`: 0 warnings.
+  - `ctest --test-dir build/release`: 2/2 passed.
+  - `ctest --test-dir build/asan --output-on-failure -V` (leak checking ON):
+    2/2 passed (41/41 `SystemDataTest`, 12/12 `AboutWindowTest`); LSan reported
+    1 suppression (`2640` bytes in `QImage::save`) and 0 other leaks.
+  - `desktop-file-validate`: clean.
+  - `taskset -c 2 build/release/ptm-resize-bench -platform offscreen 1000 5`:
+    vertical 427.5 µs/step (min 404.0, max 441.8), horizontal 444.8 µs/step
+    (min 444.4, max 451.1), diagonal 463.0 µs/step (min 462.4, max 473.4),
+    none 1.3 µs/step; 1.00 paints/step per widget on horizontal and diagonal.
+    Matches the `fix` numbers in `docs/PERFORMANCE.md` (441 µs offscreen).
+  - Confirmed no leftover `platinum-task-manager` or benchmark processes.
+- Limits: offscreen only in this audit; Wayland drag numbers rely on
+  `docs/PERFORMANCE.md` and user on-screen review is still pending.
+
+## 2026-12-02, Claude Code (Claude Opus 5.5) — review of Gemini's verification audit
+
+- Gemini's verification of `e81de9b` (#3) and `fb2242f` (#4) holds: the
+  OR-coalesced `m_metricsDirty`, the lazy banner cache, the min-width guard,
+  the scroll bar test and the scoped suppression all read as described.
+  Test counts reproduced (SystemDataTest 41/41, AboutWindowTest 12/12 under
+  ASan with the suppression).
+- Comment nit verified and fixed (working tree): `aboutwindow.cpp:946` now
+  says `updateLayout()`, not `fitText()`, catches a grown layout minimum.
+  Comment only: the stripped Release binary is byte-identical before and
+  after (same SHA-256), so no performance measurement applies. No reinstall
+  needed.
+- Note on Gemini's numbers: vertical 427.5 µs had a 404–442 µs spread (about
+  9%, against under 1% in earlier runs), so that machine was noisy during the
+  run; horizontal (444.8 µs, under 2% spread) agrees with the fix numbers.
+  Comparing against another session's numbers happened to work here but isn't
+  reliable; compare builds within one session.
+- No new findings. Open: none.

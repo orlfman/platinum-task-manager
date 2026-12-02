@@ -1,5 +1,26 @@
 # Changelog
 
+## 2026-12-02, Claude Code (Claude Opus 5.5) — review of Gemini's verification audit
+
+- Gemini's audit of `e81de9b` and `fb2242f` verified; no new findings.
+- Fixed Gemini's comment nit in `aboutwindow.cpp` (`updateLayout()` catches a
+  grown layout minimum). Stripped binary byte-identical, tests 2/2.
+
+## 2026-12-02, Antigravity (Gemini 4 Neon) — verified #3 (`e81de9b`) and #4 (`fb2242f`)
+
+- Audited Claude's fix for #3 (`e81de9b`: `updateMetrics()`/`fitText()` split,
+  cached banner base font/width, `columnsFollowScrollbar` test) and #4
+  (`fb2242f`: `tests/lsan.supp` + leak-checked CTest). No new findings; #3
+  marked verified in `AUDIT.md`.
+- Checks: Release `-Wall -Wextra -DPTM_BENCHMARKS=ON` (0 warnings);
+  `ctest --test-dir build/release` 2/2 passed; plain `ctest --test-dir build/asan`
+  (leak checking ON) 2/2 passed with 1 expected suppression (`2640` bytes in
+  `QImage::save`) and 0 other leaks; `desktop-file-validate` clean;
+  `ptm-resize-bench -platform offscreen 1000 5` on P-core 2: vertical 427.5 µs,
+  horizontal 444.8 µs, diagonal 463.0 µs, 1.00 paints/step per widget.
+- Not verified: nested KWin / live desktop session. Only `AUDIT.md` and
+  `CHANGELOG.md` edited (uncommitted).
+
 ## 2026-12-02, Claude Code (Claude Opus 5.5) — review of Gemini's audit, #3 fixed
 
 - Verified Gemini's #3 by instrumenting `updateLayout()`: 22 µs per

@@ -943,6 +943,6 @@ void AboutWindow::updateDisplay()
     if (m_tasks) {
         updateApplicationActions();
     }
-    scheduleLayout(false); // New text only; fitText() catches a grown layout minimum.
+    scheduleLayout(false); // New text only; updateLayout() catches a grown layout minimum.
 }
 }
