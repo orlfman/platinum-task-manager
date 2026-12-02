@@ -1,5 +1,28 @@
 # Changelog
 
+## 2026-12-02, Claude Code (Claude Opus 5.5) — plan for CPU and GPUs in System Information
+
+- `docs/PLAN-SYSTEM-INFORMATION.md`: rename "System Memory" to "System
+  Information" and add the CPU model and GPUs, read once at launch. Data
+  sources verified on this machine: `/proc/cpuinfo` model name; DRM cards
+  via cached PCI attributes (reading them left the suspended iGPU
+  suspended); names from libdrm `amdgpu.ids` (exact "AMD Radeon RX 9070 XT"
+  from 7550 rev C0), the NVIDIA proc file, udev's database, streamed
+  `pci.ids` as fallback. Layout options, tests, performance checks and four
+  user decisions listed. `PLAN.md` points at it. No code changed.
+- User decision: GPUs are labeled "GPU" (one) or "GPU 1", "GPU 2" (several),
+  with no integrated/dedicated label; the plan drops that classification.
+- User decisions: boot GPU first; keep "Processor"; show cores and threads,
+  with P- and E-cores on hybrid CPUs. The plan now says how to count them
+  (online CPUs, `core_cpus_list`, Intel `cpu_core`/`cpu_atom`, or two
+  `cpu_capacity` tiers), checked on this machine (8 P + 16 E, 24 threads).
+- User chose layout B (caption rows) after mockups of A and B; the plan
+  defines one GPU, two, and three or more (wrapping to a second row).
+- User: hybrid CPUs also show threads ("8 P-cores, 16 E-cores, 24 threads").
+- User: cleaned names. The plan lists the cleanup rules (CPU suffixes and
+  marks, GPU `Codename [Name]` → `Name (Codename)` with a short vendor).
+  All decisions made; the plan is ready to build.
+
 ## 2026-12-02, Claude Code (Claude Opus 5.5) — stock Plasma preview scripts
 
 - `tools/preview-plasma.sh` (`--theme light|dark|current`, `--installed`,

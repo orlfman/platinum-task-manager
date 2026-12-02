@@ -2,6 +2,12 @@
 
 ## Status
 
+**Plan written: CPU model and GPUs in "System Information", 2026-12-02 (Claude Code, Claude Opus 5.5).**
+`docs/PLAN-SYSTEM-INFORMATION.md`. GPU labels decided (GPU, or GPU 1,
+GPU 2; no integrated/dedicated), boot GPU first, "Processor" with core and
+thread counts (P/E split on hybrids, threads shown), layout B (caption
+rows), cleaned names. All decisions made; ready to build. No code changed.
+
 **Gemini verified #6; current build installed for the user's test, 2026-12-02 (Claude Code, Claude Opus 5.5).**
 Idle CPU about 2.1% (was 3.4–3.8%). No open findings. Waiting on the user:
 a look on the desktop (memory column, resizing, idle).
@@ -85,7 +91,9 @@ manager with bars and graphs, with speed and low resource use above all.
 
 1. Performance baseline of the current app (`docs/PERFORMANCE.md`).
 2. CPU: model, topology (P and E cores), total and per-core usage, frequency,
-   temperature, package power.
+   temperature, package power. First step: CPU model and GPUs in a renamed
+   "System Information" box, `docs/PLAN-SYSTEM-INFORMATION.md` (all
+   decisions made, ready to build).
 3. GPU: model, usage, VRAM, clock, temperature, power, for amdgpu, i915, and
    xe; idle devices are never woken.
 4. History graphs for CPU, GPU, and memory.
