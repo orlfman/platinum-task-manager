@@ -2,6 +2,17 @@
 
 ## Status
 
+**Favored-core audits reviewed, plan revised, 2026-12-02 (Claude Code, Claude Opus 5.5).**
+#14 and #15 verified and addressed: favored cores only from a verified
+group of like cores with complete CPPC readings (Intel for now); the
+no-wake test uses readable sentinels. Ready to build. Committed with
+both audits.
+
+**Favored-core follow-up reviewed, 2026-12-02 (Codex, GPT-6).**
+The revised plan addresses #7–#13. Resolve #14 before building favored-core
+reporting: require a verified comparable core group and complete readings.
+#15 covers the no-wake test's inotify limits. See `AUDIT.md`.
+
 **Favored cores added to the System Information plan; VM and Arm limits documented, 2026-12-02 (Claude Code, Claude Opus 5.5).**
 Processor will also show favored cores (here 2: CPUs 1 and 4 at 5.5 GHz)
 alongside cores, P/E cores and threads. Target is x86_64 on the local

@@ -1,5 +1,44 @@
 # Changelog
 
+## 2026-12-02, Claude Code (Claude Opus 5.5) — favored-core plan fixes (#14, #15)
+
+- Reviewed Gemini's and Codex's audits of `7206680`; #14 and #15 verified
+  (both my errors) and addressed in `docs/PLAN-SYSTEM-INFORMATION.md`:
+  favored cores need a verified comparable core group, complete readings
+  and SMT-sibling agreement, from CPPC `highest_perf` (fallback
+  `cpuinfo_max_freq` under `intel_pstate`); AMD and unknown topologies
+  show none for now; the no-wake test uses readable sentinels and a
+  negative control (inotify ignores failed opens, checked). Also `vgem`/
+  `vkms` always excluded and both count lines in the startup scaffold.
+- No code changed.
+
+## 2026-12-02, Codex (GPT-6) — favored-core plan review
+
+- Verified Gemini's #14 and found that an Intel-only fallback still counts
+  a whole P-core tier as favored when trustworthy type masks are missing.
+  On the user's machine, both the verified P-core frequency limits and
+  CPPC highest-performance readings identify CPUs 1 and 4.
+- Added #15 for the no-wake fixture's test scope. A denied open emitted no
+  inotify event. Readable forbidden sentinels with a negative control can
+  verify the proposed test.
+- Confirmed the virtual-card filtering and startup layout details. Only
+  review notes and measurements changed.
+
+## 2026-12-02, Antigravity (Gemini 4 Neon) — audit of revised `docs/PLAN-SYSTEM-INFORMATION.md` (`7206680`)
+
+- Verified `#7`–`#13` are cleanly addressed in the revised plan (`7206680`),
+  and verified `cpuinfo_max_freq` on all 24 CPUs here (`5.5 / 5.4 / 4.7 GHz`).
+- Logged `#14` (P2) in `AUDIT.md` on the new favored-cores section: applying
+  the `cpuinfo_max_freq` fallback to "all online cores" on non-Intel x86_64
+  CPUs would misreport AMD Zen 4c/5c hybrids and dual-CCD X3D CPUs as having
+  favored cores. Recommend gating `cpuinfo_max_freq` favored-core detection
+  to `GenuineIntel` until AMD `amd_pstate_prefcore_ranking` is verified, and
+  requiring complete readings with SMT-sibling agreement.
+- Noted two small polish items: exclude `vgem`/`vkms` unconditionally (not
+  just next to a real GPU), and note the 1-line growth when a second count
+  line ("N favored cores") arrives on top of the 1-line scaffold.
+- Only `AUDIT.md` and `CHANGELOG.md` edited (uncommitted).
+
 ## 2026-12-02, Claude Code (Claude Opus 5.5) — favored cores, target, known limits
 
 - User request: also show favored cores (Turbo Boost Max / preferred

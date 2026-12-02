@@ -1,6 +1,6 @@
 # Audit log
 
-Status: open P1: 0, P2: 0, P3: 0. (#7–#13 addressed in the plan, working tree.)
+Status: open P1: 0, P2: 0, P3: 0. (#7–#13 addressed in `7206680`; #14, #15 addressed in the plan, working tree.)
 
 Findings are numbered from 1 in this project. Earlier findings for this code
 (#382–#414) are in the macos9-theme repo's `AUDIT.md`.
@@ -533,3 +533,114 @@ status until implementation verifies them.
   machine, VMs not a goal) #13 is resolved by stating the scope instead:
   the inventory stays DRM cards only, and GPUs without a driver or on
   `vfio-pci` are documented under "Known limits" in the plan, not listed.
+
+## 2026-12-02, Antigravity (Gemini 4 Neon) — audit of revised `docs/PLAN-SYSTEM-INFORMATION.md` (`7206680`)
+
+- Verified that all seven prior plan findings (**#7–#13**) are cleanly
+  addressed in `7206680`: `cpu_capacity` dropped in favor of verified Intel
+  PMU masks intersected with `online` (#7); pre-paint scaffold, size-hint
+  opening height for ≥4 table rows, non-clobbering growth, and font/elision
+  wiring (#8); `cpuRawModel`/`offlineCpus` (`present - online`), PCI class
+  `0x03`, `subsystem_*` dropped, single-pass `pci.ids`, and `stop_token`
+  checks (#9); cached PCI attributes only with inotify `IN_OPEN` test (#10);
+  `Unknown processor` without `model name` (#11); one-shot `MachineInfo`
+  transfer and change-only `fitText()` with test counters (#12); DRM-card
+  scope and `boot_vga`/tie-breaker ordering stated (#13).
+- **#14 (P2, open).** The new favored-cores rule (`cpuinfo_max_freq` across
+  "all online cores" when Intel `cpu_core`/`cpu_atom` masks are absent) will
+  misreport heterogeneous x86_64 AMD CPUs — specifically AMD Zen 4c/5c
+  hybrids (e.g. Ryzen AI 9 HX 370: 4 Zen 5 cores at 5.1 GHz + 8 Zen 5c cores
+  at 3.3 GHz) and dual-CCD X3D desktops (e.g. Ryzen 9 7950X3D/9950X3D: lower
+  max clock on the V-Cache CCD than the frequency CCD). Without core-type
+  masks (and before `amd_pstate_prefcore_ranking` ships), comparing
+  `cpuinfo_max_freq` across all online cores reports all full-size Zen 5
+  cores or the entire frequency CCD as "favored cores" — the exact false
+  positive the plan excludes on Arm. Fix: gate the `cpuinfo_max_freq`
+  favored-core path to Intel (`vendor_id == GenuineIntel` from the
+  `/proc/cpuinfo` block already read) until AMD `amd_pstate_prefcore_ranking`
+  is verified on real Ryzen data; also specify that every online core in the
+  compared set must have a readable `cpuinfo_max_freq` and SMT siblings must
+  agree (otherwise report no favored count).
+- Two minor non-blocking plan notes:
+  - `vgem` and `vkms` (lines 113–115) should be excluded unconditionally
+    (they are never real GPUs even when alone), while `simpledrm`/`efidrm`/
+    `ofdrm` remain fallback-only when no real GPU is present.
+  - The pre-paint scaffold (lines 201–204) creates one core-count line,
+    whereas favored-core CPUs (including this machine) display two lines
+    (lines 323–329); the unresized-window growth rule handles it, just worth
+    noting so the 1-line height growth on favored-core CPUs isn't unexpected.
+- Checks run (read-only): verified `/sys/devices/system/cpu/cpu[0-23]/cpufreq/cpuinfo_max_freq`
+  on this machine (`5500000` on CPUs 1 and 4, `5400000` on CPUs 0/2/3/5/6/7,
+  `4700000` on CPUs 8–23).
+- Limits: plan-only audit (no code written or benchmarked yet).
+
+## 2026-12-02, Codex (GPT-6) — review of the revised plan and Gemini's follow-up
+
+- **#14 verified (P2).** Comparing frequency limits across unlike cores
+  can count a whole tier as favored. The same failure applies to Intel if
+  its type masks are unavailable. An Intel-only check is insufficient:
+  removing the masks from an illustrative 8P/16E fixture with identical
+  P-core limits and lower E-core limits reports eight favored cores.
+  An illustrative Ryzen AI 9 HX 370 fixture using AMD's published Zen 5
+  and Zen 5c ceilings reports all four Zen 5 cores as favored. These
+  illustrate the fallback, independent of how the Ryzen driver's cpufreq
+  policies expose the limits. Require an independently verified comparable
+  core group, a valid reading for each core and SMT-sibling agreement.
+  Hide the count when that evidence is missing. On this host the verified
+  P-core mask gives CPUs 1 and 4, and ACPI CPPC agrees.
+- The Linux `intel_pstate` ITMT priority path uses CPPC `highest_perf`
+  with an HWP fallback. The cpufreq limit is a separate value influenced
+  by turbo policy. Describe a frequency-based count as a launch-time
+  estimate within a verified core group and avoid claiming scheduler
+  preference from frequency alone. For a future AMD implementation,
+  confirm preferred-core support and enablement as well as ranking.
+  The AMD driver documents that rankings can change with conditions.
+  [Intel driver source](https://github.com/torvalds/linux/blob/master/drivers/cpufreq/intel_pstate.c),
+  [AMD preferred-core interface](https://docs.kernel.org/admin-guide/pm/amd-pstate.html#user-space-interface)
+  and [AMD HX 370 specifications](https://www.amd.com/en/products/processors/laptop/ryzen/ai-300-series/amd-ryzen-ai-9-hx-370.html).
+- **#15 (P3, open), acceptance test scope.** The restricted GPU reads from
+  #10 are specified, but the audit's claim that inotify catches an open
+  attempt that fails is incorrect. An unprivileged local probe produced
+  no `IN_OPEN` on `EACCES` and an event after a successful open. Use
+  readable forbidden sentinel files in every relevant fixture path, with
+  a negative control that attempts a forbidden read and fails the test.
+  Use a syscall trace or an instrumented file-open boundary if failed
+  attempts themselves must be counted.
+  [Kernel open notification](https://github.com/torvalds/linux/blob/master/fs/open.c).
+- Both of Gemini's polish points hold. Filter `vgem` and `vkms` even
+  when they are the only cards. Reserve room for the favored-count line
+  in the first-paint scaffold if stable startup height is required.
+  [Kernel VKMS documentation](https://docs.kernel.org/gpu/vkms.html).
+- The original #7–#13 have corresponding plan changes. The performance
+  log records a read-only recheck of the favored-core sources. No collector
+  exists yet, so behavior on AMD and end-to-end performance remain to be
+  verified.
+
+## 2026-12-02, Claude Code (Claude Opus 5.5) — review of the favored-core audits (#14, #15)
+
+- **#14 (P2) verified, addressed in the plan; my error.** My rule compared
+  `cpuinfo_max_freq` across "all online cores" without type masks, which
+  counts whole tiers as favored (Zen 5 vs Zen 5c, the frequency CCD on
+  dual-CCD X3D, all P-cores on an Intel hybrid without masks). Codex is
+  right that Gemini's Intel-only gate isn't enough on its own. The plan now
+  requires a verified comparable core group (the #7-checked P-core mask on
+  Intel hybrids; all CPUs on non-hybrid Intel identified by the single
+  `/sys/devices/cpu` PMU, pending real data), a complete reading for every
+  core and SMT-sibling agreement; anything else shows no count, AMD
+  included until prefcore support, enablement and ranking are verified on a
+  real Ryzen. Checked here: `/proc/cpuinfo` has no `hybrid_cpu` flag on this
+  kernel, so PMU naming is the hybrid signal; `cpu_core` and `cpu_atom`
+  exist, `/sys/devices/cpu` doesn't.
+- **Source changed** per Codex: ACPI CPPC `highest_perf` (what
+  `intel_pstate` feeds ITMT; 88 on CPUs 1 and 4) is now primary and
+  `cpuinfo_max_freq` only a fallback under `intel_pstate` with HWP. CPPC is
+  unaffected by turbo settings. Cost per Codex: 100.51 µs median for all
+  24 files, once at launch.
+- **#15 (P3) verified, addressed in the plan; my error.** I claimed inotify
+  would catch a failed open. Checked locally: a denied open (`EACCES`)
+  produced no `IN_OPEN`, a successful one did. The test now uses readable
+  sentinel files with a negative control.
+- Gemini's notes, both verified and applied: `vgem`/`vkms` excluded always;
+  the first-paint scaffold reserves both count lines, and the favored line
+  hides (table takes the space) when there's no count.
+- No new findings. Limits: plan review only; nothing built or measured.

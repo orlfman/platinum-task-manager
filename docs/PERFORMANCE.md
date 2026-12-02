@@ -310,3 +310,14 @@ with five. A table row was 19 px. This is a geometry check. Idle CPU, label
 fitting, resize cost and first paint need before/after measurements on the
 implementation. The current code paths would refit hardware text and copy
 metadata on steady-state ticks if used as written in the plan.
+
+## 2026-12-02, Codex (GPT-6) — favored-core source check
+
+CachyOS 7.3.6-3-cachyos, Core Ultra 7 270K Plus, `intel_pstate`,
+`no_turbo=0`. P-core 2, Python thread CPU clock, 15 timed batches of 100
+sweeps of all 24 CPUs. Each sweep opened and read the 24 warm files and
+closed them. The median sweep was 45.79 µs for `cpuinfo_max_freq` and
+100.51 µs for `acpi_cppc/highest_perf`. The sources identify the same
+two cores in the verified P-core group, CPUs 1 and 4 (5,500,000 kHz and
+CPPC 88). These measurements cover one-time source reads. The plan's
+startup and steady-state impact still need measurements of the feature.

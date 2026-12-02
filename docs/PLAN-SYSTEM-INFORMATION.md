@@ -66,37 +66,54 @@ All from sysfs, once, intersected with `/sys/devices/system/cpu/online`:
 - Missing or malformed topology files: the counts are unknown and the line
   under the processor is left out, rather than showing a wrong number.
 
-### Favored cores (user's request, 2026-12-02)
+### Favored cores (user's request, 2026-12-02; revised for #14)
 
-The cores the CPU can clock highest, which the scheduler prefers for its
-busiest threads (Intel Turbo Boost Max 3.0 / ITMT, AMD preferred cores).
-The user knows of no other tool that reports them (fastfetch and other task
-managers don't), so it's a distinguishing feature.
+The cores the scheduler prefers for its busiest threads (Intel Turbo Boost
+Max 3.0 / ITMT). The user knows of no other tool that reports them
+(fastfetch and other task managers don't), so it's a distinguishing
+feature. Shown only when the evidence is complete; otherwise the line is
+left out (#14).
 
-- **Source:** `cpuN/cpufreq/cpuinfo_max_freq`, the cpufreq driver's cached
-  hardware limit per CPU, available with `intel_pstate`, `amd-pstate` and
-  `acpi-cpufreq`. Here: 5.5 GHz on CPUs 1 and 4, 5.4 GHz on the other six
-  P-cores, 4.7 GHz on E-cores. ACPI CPPC `acpi_cppc/highest_perf` agrees
-  (88, 87, 66) but costs about twice as much to read (237 µs against 126 µs
-  for all 24 files, best of 200 runs, timed from Python), so it is only a
-  cross-check in tests. `cpu_capacity` also tracks it (1024, 1012, 768),
-  but it's a scheduler value and not used (#7).
-- **AMD:** when `cpufreq/amd_pstate_prefcore_ranking` exists, use the
-  ranking instead: AMD fuses one boost clock for all cores but ranks them.
-  Not verifiable on this machine (Intel only); needs fixture data from a
-  real Ryzen before it ships, else AMD shows no favored count.
-- **Rule:** compare within one core type. On a verified Intel hybrid,
-  that's the P-cores (E-cores clock lower by design and must not make all P
-  cores look favored); otherwise all online cores. Favored = distinct cores
-  (not threads) of that type at the type's highest value, shown only when
-  some cores of that type are below it. So a hybrid without Turbo Boost Max
-  (all P-cores equal) and a CPU where every core reaches the same maximum
-  show none. Here: 2 of the 8 P-cores, **2 favored cores**.
-- Not on Arm for now: without verified core-type masks, big.LITTLE's
-  cluster maximums would read as favored cores (see Known limits).
-- Counted once at launch. If turbo is disabled in firmware or by the user,
-  the maximums can flatten and no favored count appears; that is accurate
-  for that configuration.
+- **Comparable core group first.** Favored cores only make sense among
+  cores of the same kind, so the count needs a verified group:
+  - Intel hybrid: the P-core mask from `/sys/devices/cpu_core/cpus`, valid
+    under the #7 checks (here CPUs 0–7).
+  - Intel, not hybrid: all online CPUs, but only when the kernel's perf PMU
+    is the single `/sys/devices/cpu` (non-hybrid naming) and there is no
+    `cpu_core`/`cpu_atom` pair. (`/proc/cpuinfo` has no `hybrid_cpu` flag
+    on this kernel, checked, so the PMU naming is the signal.) Needs fixture
+    data from a real non-hybrid Intel system before it ships.
+  - Anything else (AMD, Intel with the masks missing or failing the #7
+    checks, unknown vendors): **no favored count**. Comparing across unlike
+    cores counts a whole tier as favored: all Zen 5 cores on a Ryzen AI 9 HX
+    370 (Zen 5 + Zen 5c), the frequency CCD on a dual-CCD X3D, all eight
+    P-cores on an Intel hybrid without its masks (#14).
+- **Source: ACPI CPPC `cpuN/acpi_cppc/highest_perf`**, the value
+  `intel_pstate` uses for ITMT priority (Codex, from the driver source).
+  Here 88 on CPUs 1 and 4, 87 on the other P-cores, 66 on E-cores. It
+  doesn't change with turbo settings. Read once at launch: Codex measured a
+  median 100.51 µs for all 24 files (45.79 µs for `cpuinfo_max_freq`). The
+  kernel may read it through an MSR on each CPU; once per launch that's
+  negligible.
+- **Fallback:** only under `intel_pstate` with HWP, `cpufreq/
+  cpuinfo_max_freq` (the driver derives it from each core's HWP highest
+  performance, the same value ITMT falls back to). Here 5.5 GHz on CPUs 1
+  and 4, 5.4 on the other P-cores. Not with `acpi-cpufreq` (its limit is
+  per policy, not per core). It can flatten if turbo is off; then no count.
+- **Complete evidence:** every core in the group has a readable, parseable
+  value, and SMT siblings agree. Anything missing: no count.
+- **Rule:** favored = distinct cores (not threads) in the group at the
+  group's highest value, shown only when some cores in the group are below
+  it. Here: 2 of the 8 P-cores, **2 favored cores**. A hybrid whose P-cores
+  are all equal, or a CPU whose cores all match, shows none.
+- **Tooltip:** which CPUs and why, for example "Favored: CPUs 1 and 4
+  (CPPC highest performance 88, other P-cores 87)".
+- **AMD later:** preferred cores need `amd-pstate` with prefcore support
+  and enabled (`amd_pstate_prefcore`), plus `amd_pstate_prefcore_ranking`,
+  which AMD documents can change with conditions. Verify on a real Ryzen,
+  including what a "favored" count should mean for a ranking, before
+  enabling. Until then AMD shows no favored count.
+- Not on Arm for now (see Known limits).
 
 ### GPUs: which devices (#13)
 
@@ -110,9 +127,9 @@ managers don't), so it's a distinguishing feature.
   no driver, or handed to a virtual machine (`vfio-pci`), has no DRM card
   and isn't listed. See "Known limits" (user's decision: local host use is
   the goal; not acted on).
-- **Excluded:** virtual DRM drivers (`vgem`, `vkms`) and firmware
-  framebuffers (`simpledrm`, `efidrm`, `ofdrm`) whenever any real GPU is
-  present. Guest GPUs such as `virtio-gpu` are real GPUs in a VM and stay
+- **Excluded:** virtual DRM drivers (`vgem`, `vkms`) always: they are never
+  GPUs, even when they're the only cards. Firmware framebuffers
+  (`simpledrm`, `efidrm`, `ofdrm`) whenever any real GPU is present. Guest GPUs such as `virtio-gpu` are real GPUs in a VM and stay
   (#9).
 - **Read only cached identifiers** (#10): `vendor`, `device`, `revision`,
   `class`, the `driver` symlink and the device path. The PCI core keeps
@@ -199,13 +216,15 @@ table from four visible rows (88 px) to two (47 px), and the window grew to
 348 px with two GPUs and 390 px with five once data arrived.
 
 - **Scaffold before the first paint.** The constructor creates the
-  hardware row (captions, "Reading…" values, the core-count line) with one
-  GPU column, so the first frame already has its final shape for one- and
+  hardware row (captions, "Reading…" values, both count lines: counts and
+  favored cores) with one GPU column, so the first frame already has its final shape for one- and
   two-GPU systems. The memory row moves down; it keeps its widgets.
 - **Opening height from size hints**, not the fixed 330: the group box's
   size hint plus room for at least four table rows. Measure what that is in
   stock light, stock dark and Platinum.
-- **When data arrives,** add GPU columns and rows as needed. If the window
+- **When data arrives,** add GPU columns and rows as needed. With no
+  favored count, the second count line is hidden and the table takes its
+  space; the window size doesn't change. If the window
   is still at its opening size, grow it to keep four table rows; if the
   user has resized it, keep their size.
 - `updateMetrics()` applies the bold value font to the new value labels
@@ -218,7 +237,8 @@ table from four visible rows (88 px) to two (47 px), and the window grew to
 - `systemdata.h`: `MachineInfo` gains `cpuModel`, `cpuRawModel`, optional
   counts (`cpuCores`, `cpuThreads`, `performanceCores`, `efficiencyCores`,
   `offlineCpus`; empty when unknown, P/E empty when not hybrid) and
-  `favoredCores` (empty when no favored distinction) and
+  `favoredCores` and the favored CPU list with its values for the tooltip
+  (empty when there's no verified count) and
   `QList<GpuInfo> gpus` (`name`, `rawName`, `vendor`, `driver`,
   `pciAddress` or DRM path, `vendorId`, `deviceId`, `revision`, `bootVga`).
 - `systemdata.cpp`: `readCpu(paths, stop)` and `readGpus(paths, stop)`,
@@ -243,11 +263,13 @@ table from four visible rows (88 px) to two (47 px), and the window grew to
   `model` in the devicetree and a generic `Processor` line (must say
   Unknown processor), odd spacing and marks, missing file, cancellation
   part-way.
-- Favored cores: this machine (2: CPUs 1 and 4 at 5.5 GHz); a hybrid with
-  all P-cores equal and lower E-cores (none, not 8); a CPU with equal
-  maximums (none shown); favored cores with two threads (counted as
-  cores); AMD with a prefcore ranking (from real Ryzen data before
-  shipping); missing cpufreq (none shown); turbo disabled (flat, none).
+- Favored cores: this machine (2: CPUs 1 and 4, CPPC 88); the same values
+  from `cpuinfo_max_freq` when CPPC is missing; a hybrid with all P-cores
+  equal (none, not 8); Intel hybrid with the masks removed (none); a Zen 5 +
+  Zen 5c and a dual-CCD X3D fixture (none); non-hybrid Intel with favored
+  cores (counted; real data needed); one core's value missing or SMT
+  siblings disagreeing (none); favored cores with two threads (counted as
+  cores); `acpi-cpufreq` without CPPC (none).
 - Topology: this machine (8 P + 16 E, 24 threads, capacities 1024/1012/768);
   Alder Lake style (8 P with two threads each + 8 E: 16 cores, 24 threads);
   plain SMT (8 cores, 16 threads); no SMT (8, 8); a regular CPU with
@@ -262,11 +284,14 @@ table from four visible rows (88 px) to two (47 px), and the window grew to
   malformed and oversized files capped.
 - Order: boot GPU first, two `boot_vga` flags (PCI order), none (PCI order),
   non-PCI cards last.
-- **No driver-specific reads (#10):** watch the fixture's GPU directories
-  with inotify (`IN_OPEN`) during collection and assert that only the
-  allowed attribute files were opened. An unreadable file alone isn't
-  enough: a collector that tried to read it and ignored the error would
-  still pass.
+- **No driver-specific reads (#10, #15):** every forbidden path in the
+  fixture (driver files such as `mem_info_vram_total`, `power/*`,
+  `/proc/driver/nvidia/...`) is a *readable* sentinel file. Watch the
+  fixture with inotify `IN_OPEN` during collection and fail on any event
+  for a sentinel. Readable matters: inotify reports successful opens only,
+  so an unreadable file would hide a failed attempt (checked:
+  `EACCES` produced no event). A negative control in the same test
+  deliberately opens one sentinel and must fail, proving the watch works.
 - `tests/aboutwindow-test.cpp`: box title; scaffold present before data;
   zero, one, two and five GPUs ("GPU", "GPU 1"/"GPU 2", extra rows); at
   least four table rows at the opening size; a user-resized window keeps
@@ -311,7 +336,8 @@ Made by the user, 2026-12-02:
 - Layout B, caption rows.
 - Names are cleaned.
 
-- Favored cores are shown too (user's request; see "Favored cores").
+- Favored cores are shown too (user's request; see "Favored cores"), only
+  from a verified comparable core group (#14): Intel for now.
 - Target: **x86_64 on the local machine.** Virtual machines are not a goal;
   Arm matters but comes later. Their issues are documented under "Known
   limits" and not acted on now (user's decision).
