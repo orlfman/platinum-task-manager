@@ -286,7 +286,7 @@ Findings are numbered from 1 in this project. Earlier findings for this code
   partial reading; hide/show forces fresh PSS; cancelled reads don't touch
   the cache. Gemini's audit agrees and found nothing new; I agree with it,
   with one exception below.
-- **#6 (P3, fixed in the working tree).** Exit race in the post-read PID
+- **#6 (P3, fixed in `e175492`, verified 2026-12-02 by Antigravity (Gemini 4 Neon)).** Exit race in the post-read PID
   check: after a successful `smaps_rollup` read, `read()` re-reads the start
   time to catch a PID replaced mid-sample. If the process exited or became a
   zombie in between, `processStartTime()` returns nothing and the code
@@ -311,3 +311,46 @@ Findings are numbered from 1 in this project. Earlier findings for this code
   window is fully covered, so sampling continues behind other windows; and
   Codex's extra "reuse unchanged processes" option (about 0.4–0.5 points
   more) is still a user decision.
+
+## 2026-12-02, Antigravity (Gemini 4 Neon) — verification audit of `e175492` (#6)
+
+- Audited Claude's fix `e175492` (`data: keep readings of processes that exit
+  mid-sample (#6)`) in `systemdata.cpp`. **No code findings; #6 verified.**
+- Verified:
+  - Post-read PID check (`systemdata.cpp:877-892`) now distinguishes a replaced
+    PID (`now && *now != *start`: drop reading, `cacheable = false`,
+    `row.partial = true`) from a vanished/zombie process (`!now`: keep the
+    valid reading, `cacheable = false`, do not falsely mark partial).
+  - `processStartTime(process, m_readBuffer)` reuses `m_readBuffer` via
+    `readFileInto()`, which truncates to 0 while keeping capacity; neither call
+    site holds a view into `m_readBuffer` across the call (`parsePss` returns
+    `PssReading` by value before the second call).
+- Stray file spotted in repo root: untracked 416 KiB stripped ELF binary
+  `platinum-tm/-` (likely left by a `strip -o -` check); left untouched for
+  cleanup (`rm -- ./-`).
+- Checks run:
+  - Clean Release build (`-Wall -Wextra -DPTM_BENCHMARKS=ON`): 0 warnings.
+  - `ctest --test-dir build/release`: 2/2 passed.
+  - Plain `ctest --test-dir build/asan --output-on-failure -V` (leak checking
+    ON): 2/2 passed (42/42 `SystemDataTest`, 12/12 `AboutWindowTest`), 1
+    expected `QImage::save` suppression (`2640` bytes), 0 other leaks.
+  - `desktop-file-validate`: clean.
+  - Confirmed no leftover `platinum-task-manager` or benchmark processes.
+- Limits: idle CPU neutrality (`2.07%` vs `2.11%`/`2.06%`) relies on Claude's
+  paired runs in `AUDIT.md`/`docs/PERFORMANCE.md` (sandboxed `/proc` here);
+  regular desktop review is still pending.
+
+## 2026-12-02, Claude Code (Claude Opus 5.5) — review of Gemini's #6 audit; a correction
+
+- Gemini's verification of #6 (`e175492`) holds.
+- Gemini's stray-file note was right, and it was mine: the untracked `-` in
+  the repo root came from my `strip -o - … | sha256sum` check after
+  committing `32cbd79`. `strip` wrote a file named `-` instead of stdout, so
+  both checksums were of empty input and my statement that `32cbd79` "matches
+  Codex's tested binary" was **not actually verified**. Deleted the file and
+  redid the check properly: the stripped binaries differ in the build ID and
+  in 4 bytes of `.rodata`, which decode to the Tux GIF's modification time
+  that `rcc` embeds (26 Nov in the working tree, the commit time under
+  `git archive`). `.text`, `.data`, `.data.rel.ro`, `.init_array`, `.dynsym`
+  and `.dynstr` are identical, so `32cbd79` builds the same code Codex tested.
+- No findings open.

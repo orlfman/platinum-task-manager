@@ -1,5 +1,31 @@
 # Changelog
 
+## 2026-12-02, Claude Code (Claude Opus 5.5) — Gemini's #6 audit reviewed, build installed
+
+- Gemini's audit of `e175492` (#6) verified. Removed my stray `-` file
+  (from a `strip -o -` mistake) and corrected my earlier unverified binary
+  claim in `AUDIT.md`: `32cbd79` builds identical code to Codex's tested
+  binary; only the embedded Tux GIF timestamp differs.
+- User decision recorded (`PLAN.md` decision 5): no extra PSS reuse for
+  processes that look unchanged.
+- Rebuilt from `e4b061d` plus these notes, tests 2/2 Release and
+  leak-checked ASan/UBSan, installed to `~/.local` for the user's test.
+
+## 2026-12-02, Antigravity (Gemini 4 Neon) — verified #6 (`e175492`)
+
+- Audited Claude's fix `e175492` in `systemdata.cpp` (exit-race handling in
+  post-read PID check and `m_readBuffer` reuse in `processStartTime()`). No
+  code findings; #6 marked verified in `AUDIT.md`.
+- Flagged stray untracked stripped binary `platinum-tm/-` in the repo root for
+  removal.
+- Checks: clean Release `-Wall -Wextra -DPTM_BENCHMARKS=ON` (0 warnings);
+  `ctest --test-dir build/release` 2/2 passed; plain `ctest --test-dir build/asan`
+  (leak checking ON) 2/2 passed (42/42, 12/12, 1 expected `QImage::save`
+  suppression, 0 other leaks); `desktop-file-validate` clean; no leftover
+  processes.
+- Not verified: live idle-CPU measurement (sandboxed `/proc`); regular desktop
+  review pending. Only `AUDIT.md` and `CHANGELOG.md` edited (uncommitted).
+
 ## 2026-12-02, Claude Code (Claude Opus 5.5) — review of Codex's idle CPU work
 
 - Reviewed Codex's 4 s PSS cadence (#5) and Gemini's audit of it. Measured

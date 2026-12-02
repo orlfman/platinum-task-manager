@@ -2,11 +2,15 @@
 
 ## Status
 
+**Gemini verified #6; current build installed for the user's test, 2026-12-02 (Claude Code, Claude Opus 5.5).**
+Idle CPU about 2.1% (was 3.4–3.8%). No open findings. Waiting on the user:
+a look on the desktop (memory column, resizing, idle).
+
 **Codex's idle CPU work reviewed, 2026-12-02 (Claude Code, Claude Opus 5.5).**
 Idle CPU −43% confirmed independently (3.82% → 2.15% in a quiet round).
 Fixed #6, an exit race that could mark a row partial for one tick. Installed
-copy updated, committed and pushed. Waiting on the
-user: whether to add Codex's extra reuse of unchanged processes.
+copy updated, committed and pushed. Codex's extra reuse of unchanged
+processes: declined by the user (decision 5).
 
 **Approved 4 s PSS cadence installed, 2026-12-02 (Codex, GPT-6).**
 Paired idle measurements fell from 3.40–3.76% to 2.18–2.21% of one core.
@@ -99,3 +103,8 @@ manager with bars and graphs, with speed and low resource use above all.
 3. 2026-12-02: private GitHub repo orlfman/platinum-task-manager (user).
 4. 2026-12-02: CMake install step with an `uninstall` target, installed for
    the user under `~/.local` (user OK'd). Menu category System;Monitor.
+5. 2026-12-02: app PSS refreshes every 4 s, the rest every 2 s, labeled
+   "Memory (4 s)" (user). No further reuse of PSS for processes that look
+   unchanged (Codex's 8 s / 12 s candidates): declined by the user, since
+   unchanged counters give no bound on PSS error (a 32 MiB change was
+   reproduced with identical keys).
