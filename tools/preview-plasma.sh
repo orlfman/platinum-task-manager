@@ -14,6 +14,7 @@
 #   --installed             run ~/.local/bin/platinum-task-manager instead of
 #                           the build in build/release.
 #   --binary PATH           run this executable instead.
+#   -- [ARG ...]            pass arguments to the binary (e.g. -- this --per-core).
 #   --size WxH              nested window size (default 1000x700).
 #   --screenshot FILE       save a PNG of the nested screen after 6 s.
 #   -h, --help              show this help.
@@ -25,15 +26,17 @@ set -euo pipefail
 
 here=$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)
 
-usage() { sed -n '2,23p' "$0" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,24p' "$0" | sed 's/^# \{0,1\}//'; }
 
 preview_args=("$@")
 theme=light
 binary=$here/build/release/platinum-task-manager
 size=1000x700
 shot=
+binary_args=()
 while [ $# -gt 0 ]; do
     case $1 in
+    --) shift; binary_args=("$@"); break ;;
     --theme) theme=${2:-}; shift 2 ;;
     --installed) binary=$HOME/.local/bin/platinum-task-manager; shift ;;
     --binary) binary=$(readlink -f -- "${2:-}"); shift 2 ;;
@@ -160,7 +163,7 @@ if [ ! -S "$XDG_RUNTIME_DIR/$socket" ]; then
     exit 1
 fi
 
-WAYLAND_DISPLAY=$socket QT_QPA_PLATFORM=wayland QT_QPA_PLATFORMTHEME=kde "$binary" >"$tmp/app.log" 2>&1 &
+WAYLAND_DISPLAY=$socket QT_QPA_PLATFORM=wayland QT_QPA_PLATFORMTHEME=kde "$binary" "${binary_args[@]}" >"$tmp/app.log" 2>&1 &
 app=$!
 echo "Platinum Task Manager ($theme Plasma theme) is open in a nested KWin window."
 echo "Close that window or press Ctrl+C here to stop."

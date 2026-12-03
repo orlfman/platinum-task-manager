@@ -1,5 +1,6 @@
 #include "aboutwindow.h"
 #include "appcontrol.h"
+#include "cpupage.h"
 
 #include <KIconLoader>
 #include "windowtasks.h"
@@ -15,7 +16,9 @@
 #include <QDir>
 #include <QEvent>
 #include <QFileInfo>
+#include <QFontDatabase>
 #include <QFontMetrics>
+#include <QThread>
 #include <QGridLayout>
 #include <QGroupBox>
 #include <QHeaderView>
@@ -884,6 +887,7 @@ AboutWindow::AboutWindow(SystemPaths paths)
     setWindowTitle(tr("Platinum Task Manager"));
     setWindowIcon(tuxIcon());
 
+    m_cpuColumns = std::max(1, QThread::idealThreadCount());
     auto *body = new QHBoxLayout(this);
     body->setContentsMargins(16, 12, 16, 6);
     body->setSpacing(0);
@@ -1039,7 +1043,7 @@ AboutWindow::AboutWindow(SystemPaths paths)
 void AboutWindow::selectPage(int row)
 {
     if (row == 1 && m_pages->count() == 1) {
-        m_pages->addWidget(new QWidget);
+        m_pages->addWidget(new CpuPage);
     }
     m_pages->setCurrentIndex(row);
     const QSignalBlocker blocker(m_rail->list);
@@ -1555,6 +1559,11 @@ void AboutWindow::updateLayout()
         m_metricsDirty = false;
         updateMetrics();
     }
+    // A Wayland configure for the pre-sample estimate can arrive after
+    // setMinimumWidth(). Repair it in the already queued layout pass.
+    if (width() < minimumWidth()) {
+        resize(minimumWidth(), height());
+    }
     fitText();
 }
 
@@ -1652,7 +1661,10 @@ void AboutWindow::updateMetrics()
     m_pages->layout()->invalidate();
     m_pages->updateGeometry();
     m_pageLayout->invalidate();
-    const int pageWidth = std::max({548, m_pageLayout->minimumSize().width() + margins.left() + margins.right(),
+    const QFont cpuSmall = QFontDatabase::systemFont(QFontDatabase::SmallestReadableFont);
+    const int cpuWidth = CpuPage::requiredWidth(font(), cpuSmall, m_cpuColumns);
+    const int pageWidth = std::max({548, cpuWidth + margins.left() + margins.right(),
+                                    m_pageLayout->minimumSize().width() + margins.left() + margins.right(),
                                     header->sectionSize(Cpu) + header->sectionSize(Memory) + header->sectionSize(Share)
                                         + metrics.horizontalAdvance(tr("Application")) * 2 + 40});
     // A floor, not a fixed width: the window can grow sideways and the
@@ -1663,10 +1675,14 @@ void AboutWindow::updateMetrics()
     const int floor = pageWidth + m_rail->foldedWidth;
     if (minimumWidth() != floor) {
         setMinimumWidth(floor);
-        if (atOpeningSize && floor > m_openingSize.width()) {
+        if (atOpeningSize && (floor > m_openingSize.width() || m_correctOpeningWidth)) {
+            if (width() != floor) {
+                resize(floor, height());
+            }
             m_openingSize.setWidth(floor);
         }
     }
+    m_correctOpeningWidth = false;
     if (!m_openingSize.isEmpty()) {
         fitRail();
     }
@@ -1881,6 +1897,14 @@ void AboutWindow::updateDisplay()
             m_bannerDirty = true;
             setElidedText(m_system, m_systemText);
             populateHardware();
+            if (m_machine->cpuThreads && *m_machine->cpuThreads > 0
+                && *m_machine->cpuThreads != m_cpuColumns) {
+                m_cpuColumns = *m_machine->cpuThreads;
+                if (atOpeningSize) {
+                    m_correctOpeningWidth = true;
+                }
+                scheduleLayout(true);
+            }
             textChanged = true;
         }
     }

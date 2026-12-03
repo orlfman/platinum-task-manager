@@ -1,5 +1,119 @@
 # Changelog
 
+## 2026-12-03, Antigravity (Gemini 4 Neon) — fix #60–#64 (CPU page step 2) and single-instance RSS/PSS check
+
+- `cpupage.cpp`, `aboutwindow.cpp`, `tests/cpupage-test.cpp`: fixed all five
+  open step 2 findings (`AUDIT.md` `#60`–`#64`) with failing-before /
+  passing-after regression tests:
+  - `#60`: `CpuGraph::colors()`, `CpuCoresView` (`pColor`/`eColor`), and
+    `CpuPage::apply()` (`legendPMark`/`legendEMark`) now read
+    `QPalette::Active` `Highlight` so legend, graph, and bars match and stay
+    consistent when inactive.
+  - `#61`: `AboutWindow::updateDisplay()` always updates `m_cpuColumns` from
+    `MachineInfo::cpuThreads` and schedules the metrics pass; only
+    `m_correctOpeningWidth` remains gated on `atOpeningSize`.
+  - `#62`: P/E divider draws clear of `"E-cores"` (`x + 4`) with group-clipped
+    titles; `tip()` guards `col < columns`; offline CPU 0 no longer dims unit
+    labels; `ColumnMetrics` sizes cells for the widest real CPU ID with the
+    favored dot (`"255•"` for 256 CPUs).
+  - `#63`: no `(package, core)` suffix after unavailable temperature; `Max clock`
+    tooltip follows `docs/PLAN-CPU-TAB.md` 1.3 without duplicate max lines;
+    single favored CPU formats as `"CPU 1"`.
+  - `#64`: wrapped per-core rows (`rows > 1`) get a minimum bar height of
+    `2 * normalHeight`; single-row (24/32-CPU) minimum and opening height are
+    unchanged.
+- Checks: Release (`-Wall -Wextra`, 0 warnings) `ctest` 4/4, leak-checked
+  ASan/UBSan `ctest` 4/4, `desktop-file-validate` clean, 13 nested KWin
+  captures in `build/step2/screens-fixes/` (`current`, `light`, `dark` for
+  `this`, `this --per-core`, `many-256 --per-core`, `missing`, plus 1400×700
+  `many-256`), zero leftover processes.
+- Performance (`docs/PERFORMANCE.md`):
+  - Paired offscreen `ptm-resize-bench 600 5 cpu` (CPU 2) before vs after: all
+    drag cases within −0.3% to −0.6%, `this cores` `setView`/paint 179.0/132.1
+    → 179.5/132.6 µs, `many-128 cores` 270.0/144.4 → 226.7/101.6 µs, `many-256
+    cores` 533.2/314.0 → 527.6/310.2 µs (101/101 paints).
+  - Sequential single-instance 180 s offscreen RSS/PSS (`d837aa8` vs working
+    tree, CPU 2): RSS 76,872 → 78,264 KiB (+1,392 KiB), PSS 24,371 → 25,546 KiB
+    (+1,175 KiB: `Pss_Anon` +976 KiB from the +295 px offscreen backing store
+    and DejaVu 12 pt font caches, `Pss_File` +199 KiB), idle CPU 1.861% →
+    1.794%.
+- Uncommitted; `ui` claim cleared; installed `~/.local` binary untouched. Wayland
+  resize bench not re-run; live desktop review and user OK on step 2 costs
+  pending.
+
+## 2026-12-03, Antigravity (Gemini 4 Neon) — audit of CPU page step 2
+
+- Audit only (no code changed; updated `AUDIT.md`, `PLAN.md`, `CHANGELOG.md`).
+  Reviewed Codex's uncommitted step 2 working tree on `cfd472b` and screenshots
+  in `build/step2/screens-final/`.
+- Logged 4 open findings in `AUDIT.md`:
+  - **#60 (P2):** Legend swatches (`■ P-cores ■ E-cores`) read
+    `QPalette::Inactive` Highlight during `showEvent()` before window activation
+    and permanently bake it into all color groups, mismatching the bright graph;
+    `CpuCoresView` P/E bars also diverge when inactive.
+  - **#61 (P2):** `m_cpuColumns` in `AboutWindow::updateDisplay()` is gated on
+    `atOpeningSize`, so resizing before the first sample leaves `minimumWidth()`
+    and `m_foldThreshold` permanently stuck on the `idealThreadCount()` estimate.
+  - **#62 (P3):** `CpuCoresView` P/E divider touches `"E-cores"`, `tip()` lacks
+    a `col < columns` guard, offline CPU 0 dims the unit labels, `cell` measures
+    `"31•"` rather than 3-digit IDs, and `"CPUs"` repeats on wrapped rows.
+  - **#63 (P3):** Minor tooltip/label formatting (`(package, core)` appended
+    after unavailable temp, duplicate max/favored max lines, `"CPUs 1"`).
+- Checks: Release (`-Wall -Wextra`, 0 warnings) `ctest` 4/4, leak-checked
+  ASan/UBSan `ctest` 4/4, `desktop-file-validate` clean, no mockup strings in
+  `platinum-task-manager`, Claims cleared, zero leftover processes.
+- Performance: offscreen `ptm-resize-bench -platform offscreen 600 5 cpu` on
+  CPU 2 confirmed Codex's CPU drag and `setView`/paint timings within ~1–5%
+  (`cpu-total-folded-horizontal` 291.6 µs/step, `cpu-cores-folded-horizontal`
+  369.5 µs/step, `this` Total/Cores 67.3/34.7 and 178.6/132.0 µs, `many-256`
+  Cores 530.2/315.4 µs, 101/101 paints). Wayland/idle benchmarks not re-run;
+  live desktop review pending.
+
+## 2026-12-03, Codex (GPT-6) — CPU layout mockup, step 2
+
+- `cpupage.{h,cpp}` adds the GUI snapshot, timestamped stacked graph,
+  single painted per-core view, tooltip ownership, accessible values and
+  details. The app opens an empty CPU page on first selection in
+  `aboutwindow.{h,cpp}`. Affinity supplies the initial width estimate
+  until the existing worker returns its first machine snapshot.
+- `tools/cpu-mockup.cpp`, `tools/cpu-presets.h`, `tools/resize-bench.cpp` and
+  `CMakeLists.txt` provide development-only presets and timings.
+  `tools/preview-plasma.sh` passes arguments after `--` to the selected
+  executable. The production target has no mockup preset entry point.
+  `tests/cpupage-test.cpp` covers formatting, graph gaps, scrolling,
+  first-snapshot sizing, tooltips, accessibility and view switching.
+  `AGENTS.md` lists the new files.
+- 24 CPUs on Platinum, SF Pro Text 10/8: **581 × 385 → 649 × 385 px**.
+  C1 needs **584 px** of page width. Stock Breeze: **588 → 631 px**.
+  See `AUDIT.md` #58–#59 for stale Wayland opening geometry and the
+  shortest-height scrollbar loop, both fixed during this step.
+- Release `-Wall -Wextra` and ASan/UBSan passed **4/4** with 51 data,
+  20 existing window and 9 CPU-page QTest results, plus the preview
+  shell suite. Leak checking was enabled. The ASan launch exited cleanly
+  and `desktop-file-validate` passed. No sampling sources or timers were
+  added.
+- Against `d837aa8`, 180 s idle CPU was **0.333 → 0.317%** of one core on
+  Applications and **0.317%** on each empty CPU view. Applications RSS/PSS
+  grew **1,644/1,015 KiB** in the concurrent offscreen run. The wider backing
+  store and additional font resources contribute to this comparison.
+  First paint was **26.92 → 29.28 ms**. The first small-font width
+  calculation cost **1.92 ms** in a separate probe. Folded horizontal
+  Applications resize cost was **461.2 → 481.4 µs (+4.4%)**
+  offscreen and **1272.7 → 1338.7 µs (+5.2%)** on stock
+  Wayland. The larger table viewport increases paint work. Opening the
+  real CPU page also costs more than opening the step 1 placeholder.
+  All cases, including isolated renderer and end-to-end update costs, are in
+  `docs/PERFORMANCE.md`. These regressions need the user's OK before commit.
+- 78 nested KWin PNGs at 100% and 150% in `build/step2/screens-final/`.
+  Files follow `THEME-SCALE-PRESET[-expanded][-per-core].png`. Themes
+  are `light`, `dark` and `current` (Platinum). Examples include
+  `current-1-this.png`, `current-1-this-per-core.png`,
+  `light-1.5-many-128-per-core.png`, `dark-1.5-many-256-per-core.png`
+  and `current-1-empty.png`. Each was captured with the corresponding
+  project preview script in a disconnected compositor. Live desktop review
+  is pending. The work is uncommitted and the installed application was
+  untouched.
+
 ## 2026-12-03, Claude Code (Claude Opus 5.5) — CPU step 2 hand-off, decision 22
 
 - `docs/HANDOFF-CPU-STEP2.md`: step 2 (layout mockup) for Codex: new

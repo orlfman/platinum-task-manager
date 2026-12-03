@@ -4,7 +4,7 @@
 //   QT_QPA_PLATFORM=offscreen build/release/ptm-resize-bench [steps] [runs] [case]
 //
 // case: expanded-{vertical,horizontal,diagonal}, folded-{vertical,horizontal,diagonal},
-// crossing, transitions or none (default: all), e.g. to run one
+// crossing, transitions, cpu, or none (default: all), e.g. to run one
 // case under `perf record -e cycles:u --user-callchains --call-graph dwarf`.
 //
 // The window opens collapsed; expanded cases open the rail first.
@@ -16,6 +16,10 @@
 // and the GUI CPU % that cost would be at 120 resize steps per second (a drag
 // on a 120 Hz display).
 #include "aboutwindow.h"
+#include "cpu-presets.h"
+#include <QPushButton>
+#include <QAbstractScrollArea>
+#include <QFontDatabase>
 
 #include <QApplication>
 #include <QHash>
@@ -38,6 +42,27 @@ double threadCpuUs()
     clock_gettime(CLOCK_THREAD_CPUTIME_ID, &t);
     return t.tv_sec * 1e6 + t.tv_nsec / 1e3;
 }
+
+// Observe actual delivered paints, so the setView measurement can report
+// the renderer separately from formatting, event delivery and composition.
+class BenchApplication final : public QApplication
+{
+public:
+    using QApplication::QApplication;
+    QWidget *timedWidget = nullptr;
+    double paintUs = 0;
+    int paintCount = 0;
+    bool notify(QObject *receiver, QEvent *event) override
+    {
+        if (receiver != timedWidget || event->type() != QEvent::Paint)
+            return QApplication::notify(receiver, event);
+        const double start = threadCpuUs();
+        const bool result = QApplication::notify(receiver, event);
+        paintUs += threadCpuUs() - start;
+        ++paintCount;
+        return result;
+    }
+};
 
 void settle(int ms)
 {
@@ -103,7 +128,7 @@ Result drag(QWidget &window, int dx, int dy, int steps, int runs)
 
 int main(int argc, char *argv[])
 {
-    QApplication app(argc, argv);
+    BenchApplication app(argc, argv);
     const int steps = argc > 1 ? std::max(1, atoi(argv[1])) : 2000;
     const int runs = argc > 2 ? std::max(1, atoi(argv[2])) : 7;
     const QByteArray only = argc > 3 ? QByteArray(argv[3]) : QByteArray();
@@ -117,6 +142,11 @@ int main(int argc, char *argv[])
     // rail docked to learn the fold threshold (page minimum + expanded rail).
     const int opening = window.width();
     const int floor = window.minimumWidth();
+    if (opening != floor || window.steadyStateCounters().machineInfoTransfers != 1) {
+        std::fprintf(stderr, "Opening geometry has not settled: width %d, minimum %d, machine samples %d\n",
+                     opening, floor, window.steadyStateCounters().machineInfoTransfers);
+        return 1;
+    }
     auto *toggle = window.findChild<QToolButton *>();
     auto *rail = toggle->parentWidget()->parentWidget();
     window.resize(floor + 400, 400);
@@ -191,6 +221,74 @@ int main(int argc, char *argv[])
                 apps = action;
         }
         pair("CPU + Applications", [&] { cpu->trigger(); }, [&] { apps->trigger(); });
+    }
+    if (only.isEmpty() || only == "cpu") {
+        window.resize(floor, 400);
+        flush();
+        const double start = threadCpuUs();
+        auto *page = About::Mockup::open(window);
+        flush();
+        std::printf("Open CPU page %.1f us (includes first build in cpu-only run)\n", threadCpuUs() - start);
+        const auto buttons = page->findChildren<QPushButton *>();
+        auto view = About::Mockup::preset("this");
+        page->setView(view);
+        flush();
+        const double switchStart = threadCpuUs();
+        buttons[1]->click();
+        flush();
+        std::printf("First Total to Per core %.1f us\n", threadCpuUs() - switchStart);
+        for (bool folded : { false, true }) {
+            window.resize(folded ? floor : threshold + 17, 400);
+            flush();
+            if ((rail->width() == rail->minimumSizeHint().width()) != folded)
+                toggle->click();
+            flush();
+            for (int i = 0; i < 2; ++i) {
+                buttons[i]->click();
+                flush();
+                const QByteArray name
+                    = QByteArray("cpu-") + (i ? "cores-" : "total-") + (folded ? "folded-" : "expanded-");
+                for (const QByteArray axis : { "vertical", "horizontal", "diagonal" })
+                    measure(name + axis, axis != "vertical", axis != "horizontal");
+            }
+        }
+        // Time delivery through the next visible paint. The simulation changes
+        // a graph point and all columns on every iteration.
+        for (const QString &preset : { QString("this"), QString("many-128"), QString("many-256") }) {
+            view = About::Mockup::preset(preset);
+            const int need = About::CpuPage::requiredWidth(
+                page->font(), QFontDatabase::systemFont(QFontDatabase::SmallestReadableFont), view.cpus.size());
+            window.resize(std::max(floor, window.width() - page->width() + need), window.height());
+            flush();
+            for (int i = 0; i < 2; ++i) {
+                buttons[i]->click();
+                page->setView(view);
+                flush();
+                std::vector<double> costs, paintCosts;
+                app.timedWidget = i ? page->findChild<QAbstractScrollArea *>()->viewport()
+                                    : page->findChild<QWidget *>("cpuGraph");
+                app.paintCount = 0;
+                for (int j = 0; j < 101; ++j) {
+                    const double usage = 20 + (j % 16);
+                    view.usage = usage;
+                    view.history.last().p = usage;
+                    for (auto &cpu : view.cpus)
+                        cpu.usage = usage;
+                    app.paintUs = 0;
+                    const double tick = threadCpuUs();
+                    page->setView(view);
+                    flush();
+                    costs.push_back(threadCpuUs() - tick);
+                    paintCosts.push_back(app.paintUs);
+                }
+                std::sort(costs.begin(), costs.end());
+                std::sort(paintCosts.begin(), paintCosts.end());
+                std::printf(
+                    "%s %s setView through paint %.1f us, widget paint %.1f us (%d paints / 101 updates)\n",
+                    qPrintable(preset), i ? "cores" : "total", costs[50], paintCosts[50], app.paintCount);
+                app.timedWidget = nullptr;
+            }
+        }
     }
     return 0;
 }

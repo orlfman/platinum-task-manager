@@ -1112,3 +1112,203 @@ Paint counts identical. Destructor-only change (`disconnect(m_overlayFocus)` in
 `~AboutWindow()`): zero steady-state, sampling, or resize overhead. Wayland not
 re-measured.
 
+## 2026-12-03, Codex (GPT-6) — CPU page step 2
+
+Release with `-Wall -Wextra`, compared with a local archive of `d837aa8`.
+Core Ultra 7 270K Plus, kernel 7.3.6-3-cachyos, powersave, Qt 6.12.1.
+The Applications collector and its default interval were active. Offscreen
+runs saw host procfs; virtual KWin used a private PID namespace, D-Bus,
+runtime directory and network namespace. No live desktop session was used.
+One-minute load averages during the comparison were approximately 1.8–3.7.
+Numbers below are client measurements. Nested compositor-driven mouse drags
+and live desktop review are outside these measurements.
+
+### Opening geometry
+
+| 24 threads, logical px | Step 1 client width | Step 2 client width | CPU page width | Four-row client height |
+| --- | ---: | ---: | ---: | ---: |
+| Platinum, SF Pro Text 10/8 | 581 | 649 (+68) | 584 | 385 |
+| Breeze, Noto Sans 10/8 | 588 | 631 (+43) | 559 | 413–417 |
+| Qt offscreen Fusion, default fonts | 580 | 875 (+295) | 811 | 404 |
+
+The Qt offscreen platform without KDE returned DejaVu LGC Sans 12 pt for
+`SmallestReadableFont`. Its width increase is specific to that font. The
+initial affinity estimate under `taskset -c 2` is one CPU. The step 2
+benchmark checks that the first machine snapshot has arrived and the
+window is at its updated floor before timing. The C1 layout caps each row
+at 32 logical CPUs. At the opening height the 128- and 256-CPU presets
+scroll inside the graph area. The details stay visible.
+
+On Platinum the populated page minimum was 226 px in a 259 px page area.
+On stock Breeze it was 270 px, with 279–283 px available. The opening
+height rule is still based on the Applications table. At the shortest
+permitted offscreen height, a 103 px C1 row keeps all number rows visible.
+Screenshots are under `build/step2/screens-final/`.
+
+### Applications and rail
+
+GUI thread µs per resize step or action. Each resize figure averages two
+run medians, each from 600 steps × 5 repetitions, pinned to CPU 2.
+Transition figures use the same two runs, with 51 pairs per run.
+
+| Action | Offscreen, step 1 → step 2 | Wayland, step 1 → step 2 |
+| --- | ---: | ---: |
+| Expanded vertical | 420.6 → 456.5 (+8.5%) | 1391.5 → 1453.5 (+4.5%) |
+| Expanded horizontal | 479.1 → 499.3 (+4.2%) | 1380.1 → 1449.9 (+5.1%) |
+| Expanded diagonal | 474.9 → 500.4 (+5.4%) | 1607.1 → 1679.9 (+4.5%) |
+| Folded vertical | 402.6 → 426.2 (+5.9%) | 1267.8 → 1297.5 (+2.3%) |
+| Folded horizontal | 461.2 → 481.4 (+4.4%) | 1272.7 → 1338.7 (+5.2%) |
+| Folded diagonal | 455.1 → 479.9 (+5.4%) | 1479.2 → 1553.2 (+5.0%) |
+| Cross threshold | 470.1 → 489.7 (+4.2%) | 1288.6 → 1352.6 (+5.0%) |
+| No resize | 1.3 → 1.3 (+0.0%) | 1.4 → 1.4 (+0.0%) |
+| Manual fold | 446.5 → 437.2 (-2.1%) | 578.9 → 589.1 (+1.8%) |
+| Manual unfold | 482.6 → 466.3 (-3.4%) | 614.8 → 620.6 (+0.9%) |
+| Open overlay | 472.6 → 496.8 (+5.1%) | 451.2 → 462.4 (+2.5%) |
+| Close overlay | 431.6 → 457.5 (+6.0%) | 417.4 → 427.5 (+2.4%) |
+| Show CPU (warm) | 41.8 → 144.7 (+246.2%) | 64.8 → 208.4 (+221.3%) |
+| Return to Applications | 359.4 → 390.3 (+8.6%) | 352.0 → 386.1 (+9.7%) |
+
+The window opens wider and the Applications viewport and table rows span
+more pixels on each repaint. Step 2 adds no page construction on the
+Applications drag path. The warm CPU switch now shows the real layout.
+In a same-width control, folded horizontal drags took 481.7 → 483.5 µs
+offscreen at 875 px and 1301.5 → 1321.4 µs on Wayland at 631 px. The
+remaining differences were +0.4% and +1.5% in these single matched runs.
+This supports the larger viewport as a contributor. The residual cost
+was not isolated. The empty step 1 placeholder supplies the comparison
+for CPU-page drags.
+
+### CPU-page drags
+
+GUI thread µs/step. Step 1 uses its empty CPU page. Step 2 uses the 24-CPU `this` view.
+
+| Drag | Offscreen step 1 | Total | Per core | Wayland step 1 | Total | Per core |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Expanded vertical | 107.2 | 329.9 | 377.5 | 446.4 | 767.3 | 825.9 |
+| Expanded horizontal | 108.2 | 299.4 | 372.6 | 430.2 | 701.7 | 785.5 |
+| Expanded diagonal | 129.8 | 370.6 | 418.7 | 533.5 | 852.2 | 906.0 |
+| Folded vertical | 88.9 | 306.7 | 352.1 | 419.4 | 680.8 | 732.6 |
+| Folded horizontal | 90.5 | 287.9 | 362.2 | 395.5 | 660.9 | 743.5 |
+| Folded diagonal | 109.8 | 356.8 | 406.1 | 478.4 | 795.6 | 851.5 |
+
+### Snapshot delivery and paint
+
+Median GUI thread µs across 101 changed snapshots in each run, averaged
+across the two run medians. Each cell gives `setView()` through event
+delivery and paint, followed by the visible graph widget’s paint alone.
+The benchmark observed 101 widget paints for 101 updates in every case.
+The 24-CPU preset draws two graph layers. The larger presets draw one.
+The Total view defers per-CPU formatting. Per core formats its snapshot
+and paints only visible rows.
+
+| Logical CPUs | Offscreen Total | Offscreen Per core | Wayland Total | Wayland Per core |
+| --- | ---: | ---: | ---: | ---: |
+| 24 | 65.8 / 34.2 | 171.8 / 128.6 | 65.8 / 29.2 | 182.6 / 135.9 |
+| 128 | 54.3 / 19.9 | 249.4 / 140.4 | 52.7 / 16.3 | 245.2 / 138.6 |
+| 256 | 55.0 / 20.5 | 493.6 / 307.4 | 55.5 / 16.8 | 500.4 / 322.3 |
+
+### Startup, first page show and idle
+
+Offscreen process start to first painted window, 16 alternated launches per
+build pinned to CPU 2. Median 26.92 → 29.28 ms (+2.36 ms).
+Ranges 25.13–28.97 and 27.42–30.87 ms. A separate
+timestamped scratch build measured 1.92 ms in the first small-font lookup
+and CPU width calculation, and 0.09 ms in its next metrics pass.
+The CPU widgets themselves are built on first show.
+
+First CPU-page activation through paint, median GUI thread µs over three
+fresh launches after a 3 s settling period. The last column is the first
+Total → Per core switch on the empty production view.
+
+| Platform | Step 1 first show | Step 2 first show | Step 2 switch |
+| --- | ---: | ---: | ---: |
+| Offscreen | 763.2 | 7867.9 | 76.2 |
+| Breeze Wayland | 852.5 | 6300.7 | 193.1 |
+| Platinum Wayland | 2565.2 | 5467.6 | 264.8 |
+
+Offscreen, five concurrent instances on separate P-cores, 7 s warm-up and
+180 s timed with the default sampler. Each had a unique display name. CPU
+is a percentage of one core from user + system ticks. RSS and PSS are KiB
+from `smaps_rollup` at the end. Shared-library PSS depends on the other
+instances running. All CPU-page values here were empty.
+
+| Window state | CPU | RSS KiB | PSS KiB |
+| --- | ---: | ---: | ---: |
+| Step 1 Applications | 0.333% | 71,192 | 15,757 |
+| Step 1 CPU | 0.317% | 71,108 | 15,723 |
+| Step 2 Applications | 0.317% | 72,836 | 16,772 |
+| Step 2 CPU | 0.317% | 73,084 | 16,791 |
+| Step 2 Per core | 0.317% | 72,952 | 16,767 |
+
+A separate 28 s offscreen sampling check timestamped the end of the worker
+snapshot and completion of the next Applications viewport paint. First
+sample to paint took 7.85 → 8.57 ms.
+Subsequent medians were 591 → 569 µs
+(13 and 13 paints). Median worker CPU after the first sample was
+5.91 → 5.94 ms.
+The two instances sampled live processes on cores 2 and 3. The worker code
+is identical in both builds.
+
+Raw logs and scratch probes live in `build/step2/`. Use the existing
+disconnected `build/step1/isolated` wrapper for offscreen and
+`build/step1/nested build/step2/stock` for stock Wayland. The timed
+command was `taskset -c 2 <build>/ptm-resize-bench 600 5`. The scratch
+`placeholder` binary selects the CPU page before the original step 1
+drag loop. `measure.py launch` and `measure.py idle` use instrumented
+copies of the normal entry point. The mockup binary and benchmark are
+enabled by `-DPTM_BENCHMARKS=ON`. Example preview:
+
+```sh
+tools/preview-plasma.sh --theme current --binary build/release/ptm-cpu-mockup -- this --per-core
+```
+
+## 2026-12-03, Antigravity (Gemini 4 Neon) — CPU step 2 fixes (#60–#64) & single-instance RSS/PSS
+
+Release with `-Wall -Wextra`, Core Ultra 7 270K Plus, kernel 7.3.6-3-cachyos,
+Qt 6.12.1, pinned to P-core 2 (`taskset -c 2`).
+
+### Pre-fix vs post-fix CPU paint and resize (offscreen)
+
+Paired runs of `taskset -c 2 <bench> -platform offscreen 600 5 cpu` (saved
+pre-fix binary `build/step2/ptm-resize-bench-pre60` vs `build/release/ptm-resize-bench`;
+opening width 875, min width 875, threshold 948, identical paint counts):
+
+| Case | Pre-fix | Post-fix | Delta |
+| --- | ---: | ---: | ---: |
+| `cpu-total-expanded-horizontal` (µs/step) | 303.9 | 302.7 | -0.4% |
+| `cpu-total-folded-horizontal` (µs/step) | 292.7 | 291.0 | -0.6% |
+| `cpu-cores-expanded-horizontal` (µs/step) | 380.5 | 379.5 | -0.3% |
+| `cpu-cores-folded-horizontal` (µs/step) | 369.8 | 368.1 | -0.5% |
+| `cpu-cores-folded-vertical` (µs/step) | 358.3 | 357.3 | -0.3% |
+| `cpu-cores-folded-diagonal` (µs/step) | 414.0 | 412.1 | -0.5% |
+| `this` Total `setView` / widget paint (µs) | 67.8 / 34.4 | 67.1 / 34.7 | -0.7 / +0.3 µs |
+| `this` Per core `setView` / widget paint (µs) | 179.0 / 132.1 | 179.5 / 132.6 | +0.5 / +0.5 µs |
+| `many-128` Per core `setView` / widget paint (µs) | 270.0 / 144.4 | 226.7 / 101.6 | -16.0% / -29.6% |
+| `many-256` Per core `setView` / widget paint (µs) | 533.2 / 314.0 | 527.6 / 310.2 | -1.1% / -1.2% |
+
+`many-128` per-core paint dropped because taller wrapped rows (`#64`) show fewer
+rows in the viewport at once. All 101 updates produced 101 paints in every case.
+
+### Single-instance Applications RSS/PSS (`d837aa8` vs working tree)
+
+Sequential single-instance runs (one binary at a time, `dbus-run-session`,
+`QT_QPA_PLATFORM=offscreen`, `taskset -c 2`, 7 s warm-up + 180 s timed, live
+host `/proc`, Applications page shown, CPU page never opened). Load average
+1.53 → 0.48 during step 1, 0.48 → 0.43 during step 2.
+
+| Metric (KiB from `/proc/<pid>/smaps_rollup`) | Step 1 (`d837aa8`) | Step 2 (working tree) | Delta |
+| --- | ---: | ---: | ---: |
+| Idle CPU (180 s, host `/proc`) | 1.861% | 1.794% | -0.067 pp |
+| `Rss` | 76,872 | 78,264 | +1,392 |
+| `Pss` | 24,371 | 25,546 | +1,175 |
+| `Pss_Anon` (`Private_Dirty`) | 11,332 | 12,308 | +976 |
+| `Pss_File` | 13,039 | 13,238 | +199 |
+| `Private_Clean` | 7,420 | 7,576 | +156 |
+| `Shared_Clean` | 58,120 | 58,380 | +260 |
+
+The single-instance comparison confirms Codex's ~1.0–1.2 MiB PSS growth on the
+offscreen platform and isolates it to `Private_Dirty` (+976 KiB) plus `Pss_File`
+(+199 KiB). Offscreen's fallback `SmallestReadableFont` (DejaVu LGC Sans 12 pt)
+widens the opening window by +295 px (580×404 → 875×404, +466 KiB per 32-bit
+backing store plus glyph caches), alongside the larger binary (`cpupage.o`). On
+Plasma (Platinum +68 px, Breeze +43 px), the backing-store delta is 4–7× smaller.

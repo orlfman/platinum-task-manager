@@ -115,6 +115,8 @@ private:
     QWidget *m_overlay;
     QStackedWidget *m_pages;
     QVBoxLayout *m_pageLayout;
+    int m_cpuColumns;
+    bool m_correctOpeningWidth = false;
     int m_foldThreshold = 0;
     bool m_manualFold = false;
     QMetaObject::Connection m_overlayFocus;

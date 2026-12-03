@@ -1,0 +1,473 @@
+#include "aboutwindow.h"
+#include "tools/cpu-presets.h"
+
+#include <QAbstractScrollArea>
+#include <QAccessible>
+#include <QDir>
+#include <QTemporaryDir>
+#include <sched.h>
+#include <QFontDatabase>
+#include <QHelpEvent>
+#include <QLabel>
+#include <QPushButton>
+#include <QScrollBar>
+#include <QStyle>
+#include <QToolTip>
+#include <QtTest>
+
+using namespace About;
+namespace
+{
+QLabel *valueLabel(CpuPage &page, const QString &name)
+{
+    for (auto *label : page.findChildren<QLabel *>())
+        if (label->accessibleName() == name)
+            return label;
+    return nullptr;
+}
+void tip(QWidget *widget, QPoint p)
+{
+    QHelpEvent e(QEvent::ToolTip, p, widget->mapToGlobal(p));
+    QApplication::sendEvent(widget, &e);
+}
+}
+class CpuPageTest final : public QObject
+{
+    Q_OBJECT
+private slots:
+    void startup()
+    {
+        const auto normal = qApp->font();
+        const auto reset = qScopeGuard([&] { qApp->setFont(normal); });
+        AboutWindow w(systemPaths());
+        QVERIFY(!w.findChild<CpuPage *>());
+        const auto small = QFontDatabase::systemFont(QFontDatabase::SmallestReadableFont);
+        const int need = CpuPage::requiredWidth(normal, small, QThread::idealThreadCount());
+        QVERIFY(w.minimumWidth() >= need);
+        QCOMPARE(w.width(), w.minimumWidth());
+        auto bigger = normal;
+        bigger.setPixelSize(QFontInfo(normal).pixelSize() + 12);
+        int before = w.minimumWidth();
+        qApp->setFont(bigger);
+        QTRY_VERIFY(w.minimumWidth() > before);
+        int appMinimum = w.minimumWidth();
+        bigger.setPixelSize(bigger.pixelSize() + 12);
+        w.setFont(bigger);
+        QTRY_VERIFY(w.minimumWidth() > appMinimum);
+        QVERIFY(!w.findChild<CpuPage *>());
+    }
+    void emptyAndSwitch()
+    {
+        for (int i = 0; i < 2; ++i) {
+            AboutWindow w(systemPaths());
+            w.show();
+            w.activateWindow();
+            QVERIFY(QTest::qWaitForWindowActive(&w));
+            auto *page = Mockup::open(w);
+            QVERIFY(page);
+            auto buttons = page->findChildren<QPushButton *>();
+            QVERIFY(buttons[0]->isChecked());
+            for (auto name :
+                { "Processor", "Usage", "Speed", "Temperature", "Power", "Cores", "Threads", "Load average" })
+                QCOMPARE(valueLabel(*page, name)->text(), QString("—"));
+            buttons[1]->click();
+            QVERIFY(page->findChild<QAbstractScrollArea *>()->isVisible());
+            QTest::keyClick(&w, Qt::Key_1, Qt::ControlModifier);
+            QTRY_VERIFY(!page->isVisible());
+            QTest::keyClick(&w, Qt::Key_2, Qt::ControlModifier);
+            QTRY_VERIFY(page->isVisible());
+        }
+    }
+    void firstSampleCorrectsOpeningWidth()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString cpuDir = dir.filePath("sys/devices/system/cpu");
+        QVERIFY(QDir().mkpath(cpuDir));
+        QFile online(cpuDir + "/online");
+        QVERIFY(online.open(QIODevice::WriteOnly));
+        QCOMPARE(online.write("0-23"), 4);
+        online.close();
+
+        cpu_set_t original, single;
+        QVERIFY(sched_getaffinity(0, sizeof(original), &original) == 0);
+        CPU_ZERO(&single);
+        int cpu = sched_getcpu();
+        QVERIFY(cpu >= 0 && cpu < CPU_SETSIZE);
+        CPU_SET(cpu, &single);
+        QVERIFY(sched_setaffinity(0, sizeof(single), &single) == 0);
+        const auto restore = qScopeGuard([&] { sched_setaffinity(0, sizeof(original), &original); });
+        SystemPaths paths;
+        paths.root = dir.path();
+        AboutWindow window(paths);
+        window.show();
+        QTRY_COMPARE(window.steadyStateCounters().machineInfoTransfers, 1);
+        const int need = CpuPage::requiredWidth(
+            window.font(), QFontDatabase::systemFont(QFontDatabase::SmallestReadableFont), 24);
+        auto *stack = window.findChild<QStackedWidget *>();
+        QTRY_VERIFY(stack->width() >= need);
+        QCOMPARE(window.width(), window.minimumWidth());
+        QVERIFY(!window.findChild<CpuPage *>());
+        const int openingHeight = window.height();
+        auto *page = Mockup::open(window);
+        page->setView(Mockup::preset("this"));
+        page->findChildren<QPushButton *>().at(1)->click();
+        auto *area = page->findChild<QAbstractScrollArea *>();
+        QTRY_VERIFY(area->property("numberRowsVisible").toBool());
+        QCOMPARE(area->property("columnsPerRow").toInt(), 24);
+        QCOMPARE(window.height(), openingHeight);
+    }
+    void columns()
+    {
+        CpuPage page;
+        auto small = QFontDatabase::systemFont(QFontDatabase::SmallestReadableFont);
+        auto *area = page.findChild<QAbstractScrollArea *>();
+        page.show();
+        page.findChildren<QPushButton *>().at(1)->click();
+        for (auto preset : { "this", "many-128", "many-256" }) {
+            auto view = Mockup::preset(preset);
+            int n = view.cpus.size();
+            page.resize(CpuPage::requiredWidth(page.font(), small, n), 320);
+            page.setView(view);
+            QTRY_COMPARE(area->property("columnsPerRow").toInt(), std::min(n, 32));
+            QTRY_VERIFY(area->property("numberRowsVisible").toBool());
+            if (n == 24) {
+                page.resize(page.width(), page.minimumSizeHint().height());
+                for (int i = 0; i < 10; ++i) {
+                    QCoreApplication::processEvents();
+                    QVERIFY(area->property("numberRowsVisible").toBool());
+                    QCOMPARE(area->verticalScrollBar()->maximum(), 0);
+                }
+            }
+            if (n > 32) {
+                QTRY_VERIFY(area->verticalScrollBar()->maximum() > 0);
+                area->verticalScrollBar()->setValue(area->verticalScrollBar()->maximum());
+                QVERIFY(area->verticalScrollBar()->value() > 0);
+            }
+        }
+        auto view = Mockup::preset("this");
+        page.setView(view);
+        area->setFixedWidth(332);
+        QTRY_VERIFY(!area->property("numberRowsVisible").toBool());
+        area->setFixedWidth(CpuPage::requiredWidth(page.font(), small, 24));
+        QTRY_VERIFY(area->property("numberRowsVisible").toBool());
+    }
+    void topologyAndHiddenUpdates()
+    {
+        CpuPage page;
+        page.resize(CpuPage::requiredWidth(
+                        page.font(), QFontDatabase::systemFont(QFontDatabase::SmallestReadableFont), 32),
+            320);
+        page.show();
+        page.findChildren<QPushButton *>().at(1)->click();
+        auto *area = page.findChild<QAbstractScrollArea *>();
+        auto v = Mockup::preset("amd-32");
+        page.setView(v);
+        auto *accessible = QAccessible::queryAccessibleInterface(area);
+        QVERIFY(accessible);
+        auto rows = accessible->text(QAccessible::Description).split(u'\n');
+        QCOMPARE(rows.size(), 32);
+        QVERIFY(rows[0].startsWith("CPU 0,"));
+        QVERIFY(rows[1].startsWith("CPU 16,"));
+        QVERIFY(rows[2].startsWith("CPU 1,"));
+        v.cpus[0].online = false;
+        page.setView(v);
+        QVERIFY(accessible->text(QAccessible::Description).startsWith("CPU 0, offline"));
+        auto *speed = valueLabel(page, "Speed");
+        const auto old = speed->text();
+        page.hide();
+        v.speedMHz = 2923;
+        page.setView(v);
+        QCOMPARE(speed->text(), old);
+        page.show();
+        QCOMPARE(speed->text(), QString("2.92 GHz"));
+    }
+    void stringsAndOwnership()
+    {
+        const auto previous = QLocale();
+        QLocale::setDefault(QLocale("en_US"));
+        const auto reset = qScopeGuard([&] {
+            QLocale::setDefault(previous);
+            QToolTip::hideText();
+        });
+        CpuPage page;
+        page.resize(850, 330);
+        page.show();
+        auto v = Mockup::preset("this");
+        page.setView(v);
+        auto *speed = valueLabel(page, "Speed");
+        QCOMPARE(speed->text(), QString("4.12 GHz"));
+        QCOMPARE(valueLabel(page, "Load average")->text(), QString("1.21 · 0.98 · 0.87"));
+        auto *area = page.findChild<QAbstractScrollArea *>();
+        page.findChildren<QPushButton *>().at(1)->click();
+        QCoreApplication::processEvents();
+        auto *vp = area->viewport();
+        int origin = QFontMetrics(QFontDatabase::systemFont(QFontDatabase::SmallestReadableFont))
+                         .horizontalAdvance("GHz")
+            + 10;
+        int col = (vp->width() - origin) / 24;
+        tip(vp, QPoint(origin + col + col / 2, 30));
+        QVERIFY2(QToolTip::text().contains("Clock: 4,327 MHz (max 5,500 MHz)"), qPrintable(QToolTip::text()));
+        QCOMPARE(QToolTip::text(),QString("CPU 1 · P-core · favored\nUsage: 41.3%\nClock: 4,327 MHz (max 5,500 MHz)\nTemperature: 52 °C (package 0, core 1)"));
+        const int right=(2*origin+(vp->width()-origin)/24+(vp->width()-origin)*2/24+vp->fontMetrics().horizontalAdvance("1•"))/2;
+        const int smallHeight=QFontMetrics(QFontDatabase::systemFont(QFontDatabase::SmallestReadableFont)).height();
+        tip(vp,QPoint(right-1,vp->height()-2-3*smallHeight-vp->fontMetrics().height()/2));
+        QCOMPARE(QToolTip::text(),QString("favored core: the scheduler prefers it for the busiest threads"));
+        tip(vp,QPoint(origin+col+col/2,30));
+        v.cpus[1].clockMHz = 4222;
+        v.speedMHz = 4765;
+        page.setView(v);
+        QVERIFY(QToolTip::text().contains("4,222 MHz"));
+        // Change owner without a Leave, as can happen on a layout change.
+        struct Counter final : QObject {
+            int tips=0;
+            bool eventFilter(QObject *,QEvent *event) override {
+                if(event->type()==QEvent::ToolTip) ++tips;
+                return false;
+            }
+        } oldOwner;
+        vp->installEventFilter(&oldOwner);
+        tip(speed, QPoint(2, 2));
+        QVERIFY(QToolTip::text().contains("4,765 MHz"));
+        v.speedMHz = 4567;
+        v.cpus[1].clockMHz = 4000;
+        page.setView(v);
+        QVERIFY(QToolTip::text().contains("4,567 MHz"));
+        QCOMPARE(oldOwner.tips,0);
+        page.setView(Mockup::preset("missing"));
+        QCOMPARE(valueLabel(page, "Power")->text(),
+            QString("Unavailable (needs read access to RAPL energy counters)"));
+        QCOMPARE(speed->text(), QString("Unavailable"));
+        page.setView(Mockup::preset("plain-8"));
+        QVERIFY(valueLabel(page, "Favored")->isHidden());
+        QLocale::setDefault(QLocale("de_DE"));
+        page.setView(v);
+        QCOMPARE(speed->text(), QString("4,57 GHz"));
+        QCOMPARE(valueLabel(page, "Load average")->text(), QString("1,21 · 0,98 · 0,87"));
+    }
+    void graphGaps()
+    {
+        CpuPage page;
+        page.resize(700, 400);
+        page.show();
+        auto v = Mockup::preset("plain-8");
+        v.history = { { 0, 55., { }, false }, { 40000, 55., { }, false }, { 80000, 55., { }, true },
+            { 120000, 55., { }, false } };
+        page.setView(v);
+        QCoreApplication::processEvents();
+        auto *graph = page.findChild<QWidget *>("cpuGraph");
+        const auto plain = graph->grab().toImage();
+        auto pixel = [](const QImage &im, double x, double y) {
+            return im.pixelColor(int(im.width() * x), int(im.height() * y));
+        };
+        QVERIFY(pixel(plain, .2, .89) != pixel(plain, .5, .89));
+        QCOMPARE(pixel(plain, .2, .89), pixel(plain, .8, .89));
+        auto *legend = page.findChildren<QLabel *>().value(0);
+        for (auto *label : page.findChildren<QLabel *>())
+            if (label->text() == "E-cores")
+                legend = label;
+        QVERIFY(legend && legend->isHidden());
+        v.pCapacity = .33;
+        for (auto &pt : v.history)
+            pt.e = 5;
+        page.setView(v);
+        QVERIFY(legend->isVisible());
+        const auto hybrid = graph->grab().toImage();
+        const int line = qRound(.67 * (hybrid.height() - 1));
+        int different = 0;
+        for (int x = plain.width() * 0.4; x < plain.width() * 0.6; ++x)
+            different += plain.pixel(x, line) != hybrid.pixel(x, line);
+        QVERIFY(different > 0);
+        QVERIFY(graph->accessibleDescription().contains("maximum 60"));
+    }
+    void activePaletteColors()
+    {
+        CpuPage page;
+        QPalette pal = page.palette();
+        const QColor active(0x00, 0x88, 0xff);
+        const QColor inactive(0xcc, 0xcc, 0xcc);
+        pal.setColor(QPalette::Active, QPalette::Highlight, active);
+        pal.setColor(QPalette::Inactive, QPalette::Highlight, inactive);
+        pal.setCurrentColorGroup(QPalette::Inactive);
+        page.setPalette(pal);
+        page.resize(700, 360);
+        page.show();
+        page.setView(Mockup::preset("this"));
+        QCoreApplication::processEvents();
+        QLabel *mark = nullptr;
+        for (auto *label : page.findChildren<QLabel *>()) {
+            if (label->text() == QStringLiteral("■")) {
+                mark = label;
+                break;
+            }
+        }
+        QVERIFY(mark);
+        QCOMPARE(mark->palette().color(QPalette::Active, QPalette::WindowText), active);
+        page.findChildren<QPushButton *>().at(1)->click();
+        QCoreApplication::processEvents();
+        auto *area = page.findChild<QAbstractScrollArea *>();
+        QPalette vpPal = area->viewport()->palette();
+        vpPal.setColor(QPalette::Active, QPalette::Highlight, active);
+        vpPal.setColor(QPalette::Inactive, QPalette::Highlight, inactive);
+        vpPal.setCurrentColorGroup(QPalette::Inactive);
+        area->viewport()->setPalette(vpPal);
+        const QImage img = area->viewport()->grab().toImage();
+        bool foundActive = false;
+        for (int y = 0; y < img.height() && !foundActive; ++y)
+            for (int x = 0; x < img.width(); ++x)
+                if (img.pixelColor(x, y) == active) {
+                    foundActive = true;
+                    break;
+                }
+        QVERIFY2(foundActive, "Per-core P-core bar should use Active Highlight even when palette is Inactive");
+    }
+    void resizedBeforeFirstSampleUpdatesMinimum()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString cpuDir = dir.filePath("sys/devices/system/cpu");
+        QVERIFY(QDir().mkpath(cpuDir));
+        QFile online(cpuDir + "/online");
+        QVERIFY(online.open(QIODevice::WriteOnly));
+        QCOMPARE(online.write("0-23"), 4);
+        online.close();
+
+        cpu_set_t original, single;
+        QVERIFY(sched_getaffinity(0, sizeof(original), &original) == 0);
+        CPU_ZERO(&single);
+        int cpu = sched_getcpu();
+        QVERIFY(cpu >= 0 && cpu < CPU_SETSIZE);
+        CPU_SET(cpu, &single);
+        QVERIFY(sched_setaffinity(0, sizeof(single), &single) == 0);
+        const auto restore = qScopeGuard([&] { sched_setaffinity(0, sizeof(original), &original); });
+
+        SystemPaths paths;
+        paths.root = dir.path();
+        AboutWindow window(paths);
+        window.show();
+        // Resize away from the opening size before the first sample arrives.
+        window.resize(window.width() + 20, window.height());
+        QTRY_COMPARE(window.steadyStateCounters().machineInfoTransfers, 1);
+        const int need = CpuPage::requiredWidth(
+            window.font(), QFontDatabase::systemFont(QFontDatabase::SmallestReadableFont), 24);
+        QTRY_VERIFY2(window.minimumWidth() >= need,
+                     qPrintable(QString("minimumWidth %1 < requiredWidth %2").arg(window.minimumWidth()).arg(need)));
+    }
+    void perCorePolishAndWrappedBars()
+    {
+        CpuPage page;
+        QPalette pal = page.palette();
+        pal.setColor(QPalette::Base, Qt::white);
+        pal.setColor(QPalette::Window, Qt::white);
+        pal.setColor(QPalette::Text, Qt::black);
+        pal.setColor(QPalette::PlaceholderText, QColor(0xcc, 0x00, 0x00));
+        pal.setColor(QPalette::Mid, QColor(0x00, 0xaa, 0x00));
+        page.setPalette(pal);
+        page.resize(850, 340);
+        page.show();
+        page.findChildren<QPushButton *>().at(1)->click();
+        auto *area = page.findChild<QAbstractScrollArea *>();
+        auto v = Mockup::preset("this");
+        v.cpus[0].online = false;
+        page.setView(v);
+        QCoreApplication::processEvents();
+        const QImage img = area->viewport()->grab().toImage();
+        // #62 item 1: divider (green Mid) must have clear background pixels before "E-cores" text (black).
+        int dividerX = -1;
+        for (int x = 1; x < img.width(); ++x) {
+            if (img.pixelColor(x, 2) == QColor(0x00, 0xaa, 0x00)) {
+                dividerX = x;
+                break;
+            }
+        }
+        QVERIFY2(dividerX > 0, "Could not locate P/E divider line");
+        const int nh = page.fontMetrics().height();
+        int touching = 0;
+        for (int y = 0; y < nh; ++y) {
+            const QColor c = img.pixelColor(dividerX + 1, y);
+            if (c.red() < 200 || c.green() < 200 || c.blue() < 200)
+                ++touching;
+        }
+        QCOMPARE(touching, 0);
+        // #62 item 3: offline CPU 0 must not dim the unit labels (leftmost column) with PlaceholderText (red).
+        const int unitW = QFontMetrics(QFontDatabase::systemFont(QFontDatabase::SmallestReadableFont))
+                              .horizontalAdvance("GHz")
+            + 4;
+        int blackUnitPixels = 0, redUnitPixels = 0;
+        for (int y = nh; y < img.height(); ++y) {
+            for (int x = 0; x < unitW; ++x) {
+                const QColor c = img.pixelColor(x, y);
+                if (c.red() > 150 && c.green() < 60 && c.blue() < 60)
+                    ++redUnitPixels;
+                else if (c.red() < 80 && c.green() < 80 && c.blue() < 80)
+                    ++blackUnitPixels;
+            }
+        }
+        QVERIFY2(blackUnitPixels > 0, "Expected unit labels in normal Text color");
+        QCOMPARE(redUnitPixels, 0);
+        // #62 item 4: requiredWidth for 256 CPUs accounts for 3-digit IDs ("255•") when normal font is wider.
+        QFont bigNormal = page.font();
+        bigNormal.setPixelSize(18);
+        QFont tinySmall = page.font();
+        tinySmall.setPixelSize(8);
+        const int w32 = CpuPage::requiredWidth(bigNormal, tinySmall, 32);
+        const int w256 = CpuPage::requiredWidth(bigNormal, tinySmall, 256);
+        const int sb = QApplication::style()->pixelMetric(QStyle::PM_ScrollBarExtent);
+        QVERIFY2(w256 - sb > w32,
+                 qPrintable(QString("Expected 256-CPU cell width > 32-CPU cell width (w32=%1, w256-sb=%2)")
+                                .arg(w32)
+                                .arg(w256 - sb)));
+        // #64: wrapped rows (128/256 CPUs) get a minimum bar height of at least 2 text lines.
+        auto v256 = Mockup::preset("many-256");
+        page.setView(v256);
+        QCoreApplication::processEvents();
+        QVERIFY2(area->property("barHeight").toInt() >= 2 * page.fontMetrics().height(),
+                 qPrintable(QString("Wrapped barHeight %1 < 2 * normalHeight %2")
+                                .arg(area->property("barHeight").toInt())
+                                .arg(2 * page.fontMetrics().height())));
+    }
+    void tooltipAndLabelFormatting()
+    {
+        const auto previous = QLocale();
+        QLocale::setDefault(QLocale("en_US"));
+        const auto reset = qScopeGuard([&] {
+            QLocale::setDefault(previous);
+            QToolTip::hideText();
+        });
+        CpuPage page;
+        page.resize(850, 340);
+        page.show();
+        // #63 item 2: Max clock tooltip has no duplicate 5,500 MHz line on hybrid with favored cores.
+        auto v = Mockup::preset("this");
+        page.setView(v);
+        QCoreApplication::processEvents();
+        auto *maxClock = valueLabel(page, "Max clock");
+        QVERIFY(maxClock);
+        tip(maxClock, QPoint(2, 2));
+        QCOMPARE(QToolTip::text().count("5,500 MHz"), 1);
+        QVERIFY(QToolTip::text().contains("5,400 MHz"));
+        QVERIFY(QToolTip::text().contains("4,700 MHz"));
+        QVERIFY(QToolTip::text().contains("3,700 MHz"));
+        QVERIFY(QToolTip::text().contains("3,200 MHz"));
+        // #63 item 3: single favored CPU formats as "CPU 1", not "CPUs 1".
+        v.favored = { 1 };
+        page.setView(v);
+        QCOMPARE(valueLabel(page, "Favored")->text(), QString("CPU 1"));
+        // #63 item 1: unavailable temperature has no "(package, core)" suffix.
+        page.setView(Mockup::preset("missing"));
+        page.findChildren<QPushButton *>().at(1)->click();
+        QCoreApplication::processEvents();
+        auto *area = page.findChild<QAbstractScrollArea *>();
+        auto *vp = area->viewport();
+        int origin = QFontMetrics(QFontDatabase::systemFont(QFontDatabase::SmallestReadableFont))
+                         .horizontalAdvance("GHz")
+            + 10;
+        int col = (vp->width() - origin) / 24;
+        tip(vp, QPoint(origin + col / 2, 30));
+        QVERIFY2(QToolTip::text().contains("Temperature: unavailable (no coretemp sensor)"),
+                 qPrintable(QToolTip::text()));
+        QVERIFY2(!QToolTip::text().contains("(package"), qPrintable(QToolTip::text()));
+    }
+};
+QTEST_MAIN(CpuPageTest)
+#include "cpupage-test.moc"

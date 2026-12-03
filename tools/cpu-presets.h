@@ -1,0 +1,105 @@
+#pragma once
+
+// Development executables only. Production receives CpuPageView from its caller.
+#include "cpupage.h"
+
+#include <QAction>
+#include <QStackedWidget>
+#include <cmath>
+
+namespace About::Mockup
+{
+inline const QStringList presets
+    = { "this", "plain-8", "smt-hybrid", "amd-32", "many-128", "many-256", "missing", "long-name", "empty" };
+
+inline CpuPageView preset(const QString &name)
+{
+    CpuPageView v;
+    if (name == "empty")
+        return v;
+    const bool smt = name == "smt-hybrid" || name == "amd-32";
+    const bool hybrid = name != "plain-8" && name != "amd-32" && !name.startsWith("many-");
+    const bool missing = name == "missing";
+    const int threads = name == "plain-8" ? 8
+        : smt                             ? 32
+        : name == "many-128"              ? 128
+        : name == "many-256"              ? 256
+                                          : 24;
+    const int pThreads = smt ? 16 : 8;
+    v.processor = hybrid ? "Intel Core Ultra 7 270K Plus" : QString("Example %1-thread processor").arg(threads);
+    if (name == "smt-hybrid")
+        v.processor = "Example 8P + 16E SMT processor";
+    if (name == "long-name")
+        v.processor
+            = QString("Very long processor model name with additional vendor and model details ").repeated(5);
+    v.threads = threads - (missing ? 1 : 0);
+    v.cores = hybrid ? 24 : smt ? 16 : threads;
+    v.usage = 21.6;
+    v.load = std::array { 1.21, 0.98, 0.87 };
+    if (hybrid) {
+        v.pCores = 8;
+        v.eCores = 16;
+        v.favored = { 1, 4 };
+        v.pCapacity = double(pThreads) / *v.threads;
+    }
+    if (missing) {
+        v.noClocks = true;
+        v.offline = { threads - 1 };
+        v.powerReason = "needs read access to RAPL energy counters";
+    } else {
+        v.speedMHz = 4120;
+        v.busiest = CpuClock { 1, 4327 };
+        v.fastest = CpuClock { 4, 5500 };
+        v.plainMeanMHz = 2811;
+        v.packages = { { 0, 41 } };
+        v.watts = 18.3;
+        v.maxMHz = 5500;
+        v.basePMHz = 3700;
+        if (hybrid) {
+            v.maxEMHz = 4700;
+            v.otherPMHz = 5400;
+            v.baseEMHz = 3200;
+        }
+    }
+    for (int i = 0; i < threads; ++i) {
+        CpuColumn c;
+        c.cpu = i;
+        c.type = !hybrid ? CpuType::Plain : i < pThreads ? CpuType::Performance : CpuType::Efficiency;
+        c.core = smt && (i < 16 || !hybrid) ? (hybrid ? i % 8 : i % 16)
+            : hybrid && i >= pThreads       ? 24 + i - pThreads
+                                            : i;
+        c.sibling = smt && (hybrid ? i >= 8 && i < 16 : i >= 16) ? 1 : 0;
+        c.favored = hybrid && c.type == CpuType::Performance && (c.core == 1 || c.core == 4);
+        c.online = !missing || i != threads - 1;
+        if (c.online) {
+            c.usage = i == 1 ? 41.3 : ((i * 73 + 81) % 430) / 10.;
+            if (!missing) {
+                c.clockMHz = i == 1 ? 4327 : i == 4 ? 5500 : 800 + (i * 173) % 3100;
+                c.maxMHz = c.type == CpuType::Efficiency ? 4700 : c.favored ? 5500 : 5400;
+                c.temperature = c.core == 1 ? 52 : 34 + c.core % 13;
+            }
+        }
+        v.cpus.append(c);
+    }
+    v.endTimeMs = 120000;
+    for (int i = 0; i <= 60; ++i) {
+        const double p = 8 + std::abs(std::sin(i * .43)) * 11 + ((i % 17) == 0 ? 10 : 0);
+        const double e = 1 + std::abs(std::cos(i * .32)) * 8;
+        if (i >= 17 && i <= 19)
+            continue;
+        v.history.append({ i * 2000, hybrid ? p : p + e, hybrid ? std::optional(e) : std::nullopt, i == 20 });
+    }
+    v.history.last().p = hybrid ? 14.2 : 21.6;
+    if (hybrid)
+        v.history.last().e = 7.4;
+    return v;
+}
+inline CpuPage *open(QWidget &window)
+{
+    for (auto *action : window.actions()) {
+        if (action->shortcut() == QKeySequence("Ctrl+2"))
+            action->trigger();
+    }
+    return window.findChild<CpuPage *>();
+}
+}

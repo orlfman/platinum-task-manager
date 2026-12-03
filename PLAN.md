@@ -2,6 +2,58 @@
 
 ## Status
 
+**CPU page step 2 accepted and committed, 2026-12-03 (Claude Code, Claude Opus 5.5).**
+Codex's layout mockup with Gemini's #58–#64 fixes, verified by Claude. The
+user accepted the measured costs (opening width +68 px on Platinum, +4–5%
+Applications sideways drag, +2.4 ms first paint, 6–8 ms first CPU page
+show, about +1.2 MB PSS). Not installed. No open findings. Next: step 3
+(data layer).
+
+**CPU page step 2 findings #60–#64 fixed, 2026-12-03 (Antigravity, Gemini 4 Neon).**
+Uncommitted working tree on `cfd472b` (`cpupage.cpp`, `aboutwindow.cpp`,
+`tests/cpupage-test.cpp`): fixed `#60` (Active Highlight for graph, bars, and
+legend swatches), `#61` (`m_cpuColumns` always updated from `MachineInfo`),
+`#62` (divider gap before `"E-cores"`, unit-label pen, widest real CPU ID
+`"255•"`), `#63` (tooltips and singular `"CPU 1"`), and `#64` (2-line minimum
+bar height on wrapped rows, preserving single-row minimum/opening height).
+All 4 new regression tests failed before and pass after. Release (`-Wall -Wextra`,
+0 warnings) and leak-checked ASan/UBSan `ctest` 4/4, `desktop-file-validate`
+clean, 13 nested KWin captures in `build/step2/screens-fixes/`, zero leftover
+processes. Offscreen CPU paint/resize unchanged or faster; single-instance 180 s
+offscreen RSS/PSS (`d837aa8` vs working tree) measured +1,392/+1,175 KiB
+(`Pss_Anon` +976 KiB, `Pss_File` +199 KiB; idle CPU 1.861% → 1.794%). No open
+findings; `ui` claim cleared. Next: user visual review and OK on step 2 costs,
+then commit.
+
+**CPU page step 2 audited, 2026-12-03 (Antigravity, Gemini 4 Neon).**
+Audit only (no code changed). Verified Release (`-Wall -Wextra`, 0 warnings) and
+leak-checked ASan/UBSan 4/4, `desktop-file-validate`, zero mockup data in the
+production binary, and offscreen CPU paint/resize numbers (matching Codex within
+~1–5%). Logged **#60–#61 (P2)** and **#62–#63 (P3)** in `AUDIT.md`: legend
+swatches (`■ P-cores ■ E-cores`) bake `QPalette::Inactive` Highlight on first
+show and mismatch the graph (#60); `m_cpuColumns` is not updated from
+`MachineInfo::cpuThreads` if resized before the first sample (#61); P/E divider
+overlaps `"E-cores"` plus minor `CpuCoresView` and tooltip polish (#62–#63).
+Codex's reported opening-width regressions still await the user's OK. Next: fix
+#60–#61 (and #62–#63 if desired), user visual review, then commit.
+
+**CPU page step 2 ready for review, 2026-12-03 (Codex, GPT-6).**
+The production page opens lazily in Total with empty values. Ctrl+2 opens it.
+`ptm-cpu-mockup` supplies static snapshots to the same page for review.
+On Platinum with SF Pro Text 10/8 the 24-column C1 page needs **584 px**.
+The folded client opens at **649 × 385**, formerly **581 × 385**. Stock Breeze
+opens 43 px wider. The **32-column cap** keeps an 8P×2 + 16E machine on one
+row and bounds the window width for larger systems. The 128- and 256-thread
+presets wrap into four and eight rows at their minimum widths.
+
+Release and leak-checked ASan/UBSan passed 4/4. The launcher validates.
+See `docs/PERFORMANCE.md` for launch, idle, memory, paint and resize costs
+against `d837aa8`. First paint took 26.92 → 29.28 ms offscreen.
+Folded horizontal Applications drags on Wayland took 1272.7 → 1338.7 µs (+5.2%).
+The user's visual review and acceptance of the measured costs are pending.
+The 78 captures are in `build/step2/screens-final/`. The step 2 changes
+are uncommitted. Steps 3–5 have not started.
+
 **CPU page step 2 handed to Codex, 2026-12-03 (Claude Code, Claude Opus 5.5).**
 `docs/HANDOFF-CPU-STEP2.md`: layout mockup (`cpupage.*`, fake values only
 through tests and a `ptm-cpu-mockup` tool). New decision 22: the minimum

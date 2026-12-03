@@ -110,14 +110,16 @@ main.cpp                 entry point, single-instance D-Bus activation
 systemdata.{h,cpp}       data layer: os-release, meminfo, swaps, cgroups, PSS,
                          desktop entries (plain functions + MemoryCollector)
 aboutwindow.{h,cpp}      main window, menus, application table, sampling timer
+cpupage.{h,cpp}          lazy CPU page, display snapshot and custom graph widgets
 appcontrol.{h,cpp}       Close Application / End Task target checks
 windowtasks.{h,cpp}      LibTaskManager plugin (MODULE), loaded on demand
 io.github.orlfman.PlatinumTaskManager.desktop.in  launcher template (@EXEC@)
 cmake/uninstall.cmake    `uninstall` target: removes what install_manifest.txt lists
-tests/                   systemdata-test (fixtures), aboutwindow-test (offscreen),
+tests/                   systemdata-test (fixtures), aboutwindow-test and cpu-page-test (offscreen),
                          preview-plasma-test.sh (preview startup and shutdown),
                          lsan.supp (accepted third-party leaks, see Checks)
 tools/resize-bench.cpp   resize benchmark (-DPTM_BENCHMARKS=ON), see docs/PERFORMANCE.md
+tools/cpu-mockup.cpp     CPU layout preview (PTM_BENCHMARKS); cpu-presets.h is dev/test only
 tools/idle-cpu.sh        idle CPU per process and thread, user vs kernel time
 tools/preview-plasma*.sh the app in a nested KWin window: stock Plasma light,
                          dark, or the user's current theme (--screenshot FILE)
