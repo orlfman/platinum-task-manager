@@ -492,3 +492,12 @@ Idle CPU was measured for 120 s after a 5 s warmup in isolated offscreen
 instances on P-cores 2 and 3, with the normal 2 s sample and 4 s PSS
 cadences. Memory came from `smaps_rollup` at the end of that interval.
 System load averages were 41.58 at the beginning and 25.19 at the end.
+
+## 2026-12-02, Codex (GPT-6) — preview teardown review (#25–#27)
+
+Compared `5e8f315` and `b386a67` on P-core 2 using eight interleaved
+mock preview launches per variant. Median wall time from command spawn
+to normal exit was 31.94 → 32.52 ms. The service survived 8/8 runs before
+the fix and 0/8 after. This times script startup and teardown with mock
+services. The commits do not change the application binary or sampling
+path. Scratch replay and results are in `build/preview-teardown-review/`.

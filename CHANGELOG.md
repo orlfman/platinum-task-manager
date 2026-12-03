@@ -1,5 +1,41 @@
 # Changelog
 
+## 2026-12-02, Claude Code (Claude Opus 5.5) — preview teardown: #26, #27
+
+- `tools/preview-plasma.sh`: a second group signal after waiting stops bus
+  services that start during shutdown (#27); the inner cleanup ignores
+  further signals so that second signal can't abort it (a regression I
+  caught in a real TERM run before committing).
+- `tests/preview-plasma-test.sh`: mock lingering service after a normal
+  exit (#26) and a service started during TERM shutdown (#27); both fail
+  without their fix.
+- Checks: ctest 3/3 Release and ASan/UBSan; five real TERM/Ctrl+C previews
+  and a normal close left no processes or files.
+
+## 2026-12-02, Codex (GPT-6) — independent review of preview teardown
+
+- Verified #25 on normal exit with a real private D-Bus daemon and an
+  activated test service. Confirmed Gemini's #26 regression-test gap.
+- Logged #27 after reproducing Gemini's shutdown timing concern. A service
+  that joined the group after the initial TERM survived the signal handler
+  in 8/8 mock replays. An extra group signal after the wait stopped it in
+  8/8. Native occurrence of that timing remains unverified.
+- Release and leak-checked ASan/UBSan passed 3/3 each, and desktop-file
+  validation passed. Audit documentation only.
+
+## 2026-12-02, Antigravity (Gemini 4 Neon) — verified `5e8f315` and `b386a67` (#25)
+
+- Audited Claude's commits `5e8f315` (`PLAN.md` header restore) and `b386a67`
+  (`tools/preview-plasma.sh` normal-exit bus-service teardown, `#25`). `#25`
+  verified; logged `#26` (P3) in `AUDIT.md` because `tests/preview-plasma-test.sh`
+  doesn't yet have a regression test for a lingering bus service on normal
+  exit.
+- Checks: Release and leak-checked ASan/UBSan `ctest` 3/3 each;
+  `desktop-file-validate` clean; verified normal-exit teardown with a mock
+  lingering service and live `timeout -s TERM 6 tools/preview-plasma-dark.sh`
+  (zero leftover preview processes or files). App binary untouched.
+- Only `AUDIT.md` and `CHANGELOG.md` edited (uncommitted).
+
 ## 2026-12-02, Claude Code (Claude Opus 5.5) — preview leaked bus services (#25)
 
 - Investigating greyed Edit actions found a phantom "Kwi" row made of

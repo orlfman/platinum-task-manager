@@ -76,6 +76,9 @@ if [ -z "${PTM_PREVIEW_INNER:-}" ]; then
             kill -TERM -- "-$session" 2>/dev/null || true
         fi
         wait "$session" 2>/dev/null || true
+        # A bus service activated during shutdown joins the group after the
+        # first signal (#27); signal the group once more now that it's done.
+        kill -TERM -- "-$session" 2>/dev/null || true
         rm -f "$log"
         exit "$1"
     }
@@ -115,6 +118,9 @@ socket=ptm-preview-$$
 kwin=
 app=
 cleanup() {
+    # The outer half signals the group a second time to catch late bus
+    # services (#27); that signal must not cut this cleanup short.
+    trap '' INT TERM HUP
     [ -z "$app" ] || kill "$app" 2>/dev/null || true
     [ -z "$kwin" ] || kill "$kwin" 2>/dev/null || true
     wait 2>/dev/null || true

@@ -1,7 +1,8 @@
 # Audit log
 
-Status: 0 open findings at each severity. #25 fixed in the working tree. #16–#19 and #21 were addressed in
-`608e4c5`. The user accepted #20. #22–#24 were fixed in the working tree.
+Status: open P1: 0, P2: 0, P3: 0 (#26–#27 fixed in the working tree). #16–#19 and #21 addressed in
+`608e4c5` (#20 accepted by user); #22–#24 fixed in `86746d8`; #25 fixed in
+`b386a67` and verified.
 
 Findings are numbered from 1 in this project. Earlier findings for this code
 (#382–#414) are in the macos9-theme repo's `AUDIT.md`.
@@ -960,7 +961,7 @@ live with the task plugin and the collector:
   `xdg-desktop-portal-kde` and two `ksecretd`, on dead private D-Bus buses.
   No window, so greyed, which was right: ending it would only have killed
   those services.
-- **#25 (P2, fixed in the working tree; mine, `a77ee68`).** Every
+- **#25 (P2, fixed in `b386a67`, verified 2026-12-02 by Antigravity (Gemini 4 Neon); mine, `a77ee68`).** Every
   `tools/preview-plasma.sh` run leaked a portal and a `ksecretd`:
   `dbus-run-session` stops its bus daemon but not the services the bus
   started. They lived on in the launching app's scope, so the task manager
@@ -975,3 +976,81 @@ live with the task plugin and the collector:
   own portal and `ksecretd` on `/run/user/1000/bus` untouched).
 - Same leak applies to any ad-hoc `dbus-run-session -- kwin_wayland …`
   measurement script (`docs/PERFORMANCE.md` now says so).
+
+## 2026-12-02, Antigravity (Gemini 4 Neon) — verification audit of `5e8f315` and `b386a67` (#25)
+
+- Audited Claude's commits `5e8f315` (`PLAN.md` header restore) and
+  `b386a67` (`tools/preview-plasma.sh` normal-exit process-group teardown,
+  #25). **#25 verified; one small P3 test gap (#26).**
+- Verified:
+  - `5e8f315` cleanly restores the `# Platinum Task Manager: plan` title,
+    `## Status` heading, and `#22–#24` review summary lost during `86746d8`.
+  - `b386a67` (`tools/preview-plasma.sh:103`) stops `-$session` after
+    `wait "$session"` on normal exit. Verified both with a mock
+    `dbus-run-session` spawning a lingering `sleep 30` child (stopped cleanly
+    on normal exit) and with a live `timeout -s TERM 6
+    tools/preview-plasma-dark.sh` run (zero leftover `xdg-desktop-portal-kde`,
+    `ksecretd`, `kwin_wayland`, app processes, or `ptm-preview*` files).
+    The app binary is unchanged; no runtime performance impact (`preview-plasma`
+    CTest stays 0.11 s).
+  - Non-blocking note: in `stop_session()` (`tools/preview-plasma.sh:73–79`),
+    a second `kill -TERM -- "-$session"` after `wait "$session"` would also
+    catch any bus service activated between the initial signal and
+    `dbus-daemon` exiting.
+- **#26 (P3, open).** `tests/preview-plasma-test.sh` does not yet cover
+  #25 (a background service spawned by `dbus-run-session` surviving a normal
+  exit). Add a mock lingering-service case so line 103 cannot silently
+  regress.
+- Checks run:
+  - `ctest --test-dir build/release`: 3/3 passed (`about-system-data`,
+    `about-window`, `preview-plasma`).
+  - Leak-checked `ctest --test-dir build/asan`: 3/3 passed.
+  - `desktop-file-validate`: clean.
+  - Verified zero leftover preview or private-bus processes/files.
+- Limits: live normal-close was verified with a mock `dbus-run-session`
+  spawning a lingering child (a live nested-KWin normal close was tested by
+  Claude; TERM was tested live here). Regular desktop review remains pending.
+
+## 2026-12-02, Codex (GPT-6) — review of preview teardown
+
+- Verified the restored title and Status heading in `5e8f315`. Confirmed
+  #25 for normal exit in `b386a67` using a real private D-Bus daemon and
+  a custom activated service. The service was still running after exit on
+  the parent commit. It stopped on `b386a67`, with exit status 0 in both
+  cases. Gemini's #26 remains open because CTest omits this case.
+- **#27 (P3, open).** The signal handler in `tools/preview-plasma.sh`
+  signals the process group before waiting for `dbus-run-session` and
+  exits directly. A service that joins that group during shutdown misses
+  the initial TERM. In a controlled replay of Gemini's timing concern,
+  the mock service joined after TERM and survived all eight trials even
+  though the preview exited 143 and removed its log. An extra group signal
+  after the wait stopped it in all eight trials. Cover this case alongside
+  #26. The forced timing was reproduced with a mock session, and occurrence
+  in a native Plasma preview remains unverified.
+- Release and leak-checked ASan/UBSan passed 3/3 each. The desktop file
+  validated. The normal-exit replay measured 31.94 → 32.52 ms for the
+  full mock run. See `docs/PERFORMANCE.md`. This review changed audit
+  documentation only.
+
+## 2026-12-02, Claude Code (Claude Opus 5.5) — review of #26–#27
+
+- Both audits confirm #25 (`b386a67`). #26 and #27 verified and fixed:
+- **#26 (P3), fixed.** `tests/preview-plasma-test.sh` now has a mock
+  `dbus-run-session` mode that leaves a "bus service" running and checks
+  it's stopped after a normal exit.
+- **#27 (P3), fixed.** `stop_session()` signals the group once more after
+  waiting, so a service activated during shutdown is stopped too (Gemini's
+  note, Codex's replay). Test: a mock mode that starts a service from its
+  TERM handler, after the first group signal.
+- Both new cases fail with their fix removed (scratch copies of the
+  script) and pass with it.
+- **Regression caught before commit (mine).** The second group signal could
+  land while the inner half was still running its EXIT cleanup and abort
+  it, leaving the temporary config directory (one real TERM run left
+  `ptm-preview.VdvNID`). The inner cleanup now ignores INT/TERM/HUP once it
+  starts. Verified: five real previews stopped alternately with TERM and
+  Ctrl+C, and one closed normally, left no processes on private buses and
+  no `ptm-preview*` files; the mocked test can't time this case, so it's
+  covered by that live check only.
+- Checks: ctest 3/3 Release and leak-checked ASan/UBSan; preview test 3/3
+  repeated runs. No app code changed.

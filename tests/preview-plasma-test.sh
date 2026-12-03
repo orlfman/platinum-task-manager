@@ -11,6 +11,9 @@ cleanup() {
         kill -TERM -- "$preview_pid" 2>/dev/null || true
         wait "$preview_pid" 2>/dev/null || true
     fi
+    for f in "$scratch"/service-pid "$scratch"/late-pid; do
+        [ -s "$f" ] && kill -TERM -- "$(cat "$f")" 2>/dev/null || true
+    done
     rm -rf -- "$scratch"
 }
 trap cleanup EXIT
@@ -29,6 +32,20 @@ cat >"$scratch/bin/dbus-run-session" <<'MOCK'
 #!/bin/bash
 [ "$1" = -- ] || exit 2
 shift
+case "${PTM_MOCK_SERVICE:-}" in
+    normal)
+        # A bus-activated service that outlives the session (#25, #26).
+        sleep 300 &
+        printf '%s\n' "$!" >"$PTM_TEST_ROOT/service-pid"
+        ;;
+    late)
+        # A service activated while the session shuts down: it starts after
+        # the first TERM reached the group (#27).
+        trap 'sleep 300 & printf "%s\n" "$!" >"$PTM_TEST_ROOT/late-pid"; sleep 0.2; exit 143' TERM
+        : >"$PTM_TEST_ROOT/ready"
+        while :; do sleep 0.05; done
+        ;;
+esac
 exec "$@"
 MOCK
 cat >"$scratch/bin/kwin_wayland" <<'MOCK'
@@ -78,4 +95,32 @@ child_pid=$(cat "$scratch/child-pid")
 kill -0 "$child_pid" 2>/dev/null && fail "Preview left its pre-setsid child running"
 if compgen -G "$XDG_RUNTIME_DIR/ptm-preview*" >/dev/null; then
     fail "Interrupted preview left temporary files"
+fi
+
+alive() { [ -s "$1" ] && kill -0 "$(cat "$1")" 2>/dev/null; }
+
+# #26: a service left by the private bus is stopped after a normal exit.
+status=0
+PTM_MOCK_SERVICE=normal "$preview" --binary "$binary" 2>/dev/null || status=$?
+[ "$status" = 1 ] || fail "Expected the mock KWin startup failure, got $status"
+[ -s "$scratch/service-pid" ] || fail "Mock service did not start"
+for _ in {1..50}; do alive "$scratch/service-pid" || break; sleep 0.02; done
+alive "$scratch/service-pid" && fail "Bus service survived a normal preview exit (#25)"
+rm -f -- "$XDG_RUNTIME_DIR"/ptm-preview-log.*
+
+# #27: a service that joins during TERM shutdown is stopped too.
+PTM_MOCK_SERVICE=late "$preview" --binary "$binary" &
+preview_pid=$!
+for _ in {1..100}; do [ -e "$scratch/ready" ] && break; sleep 0.02; done
+[ -e "$scratch/ready" ] || fail "Mock session did not start"
+kill -TERM -- "$preview_pid"
+status=0
+wait "$preview_pid" || status=$?
+preview_pid=
+[ "$status" = 143 ] || fail "Expected exit 143 after TERM, got $status"
+[ -s "$scratch/late-pid" ] || fail "Late mock service did not start"
+for _ in {1..50}; do alive "$scratch/late-pid" || break; sleep 0.02; done
+alive "$scratch/late-pid" && fail "Service activated during shutdown survived TERM (#27)"
+if compgen -G "$XDG_RUNTIME_DIR/ptm-preview*" >/dev/null; then
+    fail "TERM during shutdown left temporary files"
 fi

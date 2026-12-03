@@ -2,6 +2,9 @@
 
 ## Status
 
+**#26–#27 (preview teardown tests and late services) fixed, 2026-12-02 (Claude Code, Claude Opus 5.5).**
+No open findings. Committed with both audits.
+
 **#25 fixed: previews no longer leak D-Bus services, 2026-12-02 (Claude Code, Claude Opus 5.5).**
 Every preview run left a portal and `ksecretd` behind (28 processes today,
 cleaned up). Committed. Open question for the user: rows launched from a
