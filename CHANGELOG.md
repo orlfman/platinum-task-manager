@@ -1,5 +1,18 @@
 # Changelog
 
+## 2026-12-02, Claude Code (Claude Opus 5.5) — CPU plan: Speed is a weighted average
+
+- User asked whether "busiest CPU's clock" was a good choice. Weak spots:
+  on an idle desktop the busiest CPU changes every sample (Speed jumps
+  between E- and P-core clocks, the CPU number flickers), and under
+  all-core load the pick is random. **User switched to a usage-weighted
+  average clock**: Σ(busy × clock) / Σ busy over the last interval.
+- `docs/PLAN-CPU-TAB.md` 1.3 rewritten (formula, no-load and first-sample
+  cases, tooltip with busiest, fastest and plain average); data sources
+  and section 5 updated; PLAN decision 17 rewritten.
+- No code changed; nothing measured. Uncommitted. Next: plan audit, then
+  step 1.
+
 ## 2026-12-02, Claude Code (Claude Opus 5.5) — CPU tab plan drafted
 
 - New `docs/PLAN-CPU-TAB.md` (draft, not audited): layout choices first

@@ -6,9 +6,10 @@
 `docs/PLAN-CPU-TAB.md` (decisions 12–17): collapsible icon rail on the
 left (Applications, CPU); CPU page "graph first" with a Total / Per core
 switch; Total graph 2 minutes stacked P / E ("G3"); Per core = usage
-columns with GHz and °C rows ("C1"); Speed = busiest CPU's clock;
+columns with GHz and °C rows ("C1"); Speed = usage-weighted average clock;
 Applications sampling pauses on the CPU page. Next: plan audit, then
-step 1 (rail skeleton). No code changed. Uncommitted.
+step 1 (rail skeleton). No code changed. Plan committed in `53f3e53`;
+the Speed switch is uncommitted.
 
 **Sorting audit: #41 and #43 fixed, #42 for the user, 2026-12-02 (Claude Code, Claude Opus 5.5).**
 New edge-case test (real clicks, unavailable rows, ties, locale change);
@@ -374,7 +375,8 @@ manager with bars and graphs, with speed and low resource use above all.
     sampling pauses (process walk, PSS, meminfo, swaps). Switching back
     samples at once; the CPU column shows "—" until the second sample
     2 s later (user; `docs/PLAN-CPU-TAB.md` 3).
-17. 2026-12-02: the CPU page's Speed value is the current clock of the
-    CPU with the highest usage over the last interval, with its number in
-    the caption; fastest and average clocks in the tooltip (user;
+17. 2026-12-02: the CPU page's Speed value is the usage-weighted average
+    clock (each CPU's clock weighted by its busy time over the last
+    interval); busiest, fastest and plain average in the tooltip. First
+    chosen as the busiest CPU's clock, switched the same day (user;
     `docs/PLAN-CPU-TAB.md` 1.3).

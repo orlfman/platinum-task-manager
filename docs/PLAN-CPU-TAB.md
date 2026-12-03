@@ -187,21 +187,31 @@ then two columns of details.
    Temperature, Power. Caption over a larger number. Missing sources show
    "Unavailable" with the reason in the tooltip (for example power without
    RAPL read access).
-   - **Speed = the clock of the busiest CPU (user, 2026-12-02).** The CPU
-     with the highest usage over the last sample interval; its current
-     clock is shown, with the CPU number in the caption ("Speed · CPU 1")
-     so it's clear which core it is. Ties go to the lower CPU number.
-     It moves between cores as load moves; that's honest and wanted, no
-     smoothing or hysteresis.
-   - Tooltip: "Clock of CPU 1, the busiest CPU over the last 2 s (41.3%
-     usage): 4,327 MHz", then "Fastest now: CPU 4, 5,412 MHz" and
-     "Average of all CPUs: 1,840 MHz" for context (all already read).
+   - **Speed = usage-weighted average clock (user, 2026-12-02).** Each
+     CPU's current clock counts in proportion to how busy it was over the
+     last sample interval:
+     `Speed = Σ(busy_i × clock_i) / Σ busy_i`, where `busy_i` is CPU i's
+     busy ticks from the `/proc/stat` delta and `clock_i` its
+     `scaling_cur_freq`. In effect, the clock the actual work ran at.
+     Single-thread load: close to the busy core's clock. All-core load: a
+     realistic P/E blend. Quiet desktop: calm, no jumping between cores.
+     Caption is plain "Speed"; no CPU number.
+   - CPUs with no clock reading are left out of both sums. If no CPU was
+     busy at all, Speed shows the plain mean of all CPUs' clocks and the
+     tooltip says so. First sample after the page opens (no delta yet):
+     "—".
+   - Tooltip: "Average clock weighted by each CPU's load over the last
+     2 s: 4,327 MHz", then "Busiest: CPU 1 (41.3%), 5,412 MHz", "Fastest
+     now: CPU 4, 5,498 MHz" and "Average of all CPUs: 1,840 MHz" for
+     context (all from values already read). Ties for busiest go to the
+     lower CPU number.
    - Limit, said in the tooltip's source note: usage is a 2 s average, the
-     clock is a recent reading (see 2), so on bursty load the shown clock
-     may come from a quieter moment of that core. Exact per-interval
-     clocks need APERF/MPERF MSRs, which need root; not planned.
-   - Idle desktop: still the busiest CPU, even at 1%. Its clock then says
-     little, and the tooltip shows its usage so that's visible.
+     clock is a recent reading (see 2), so on bursty load a core's clock
+     may come from a quieter moment. Exact per-interval clocks need
+     APERF/MPERF MSRs, which need root; not planned.
+   - Earlier the same day the user chose the busiest CPU's clock; switched
+     after weighing its flicker on an idle desktop and its random pick
+     under all-core load.
 5. **Details, right column**: label/value pairs, mostly static: Cores
    (with the P + E split), Threads, Favored, Max clock per core type, and
    Load average (live, `/proc/loadavg`). This is where PLAN decision 10's
@@ -353,7 +363,7 @@ All reads on the worker thread, files kept open and `pread` from offset 0
 | --- | --- | --- |
 | Total and per-CPU usage | `/proc/stat` `cpu` and `cpuN` lines | Already read for the table's aggregate; the per-CPU lines are in the same read, so no new syscall. Deltas; handle offline CPUs (line missing) and counter rollback as the aggregate does. |
 | P / E split for the graph | same per-CPU lines, summed per group with the P/E masks | No extra reads. |
-| Per-CPU clock | `cpufreq/scaling_cur_freq` (kHz), one fd per CPU | `intel_pstate` here (`powersave`, EPP). Also exists: `cpuinfo_avg_freq` (APERF/MPERF average since the last tick, kernel 6.14+). Measure both: cost per read, and whether idle CPUs report a stale or real value. The Speed value uses the busiest CPU's clock (1.3). |
+| Per-CPU clock | `cpufreq/scaling_cur_freq` (kHz), one fd per CPU | `intel_pstate` here (`powersave`, EPP). Also exists: `cpuinfo_avg_freq` (APERF/MPERF average since the last tick, kernel 6.14+). Measure both: cost per read, and whether idle CPUs report a stale or real value. The Speed value is the usage-weighted average of these (1.3). |
 | Max clock per core type | `cpuinfo_max_freq` | Once. Here 5.4 GHz (P), 4.7 GHz (E); favored cores from the existing CPPC logic. |
 | Core temperature | `coretemp` hwmon, `tempN_input` (m°C) where `tempN_label` = `Core <core_id>` | Find the hwmon by `name`, never by index. Labels use `topology/core_id`, not the CPU number (here CPU 8 = `Core 8`, CPU 23 = `Core 39`). Map once, from topology. |
 | Package temperature | `coretemp` `Package id <n>` | One per package. AMD (`k10temp` `Tctl`/`Tccd`) later, per Target. |
@@ -448,7 +458,7 @@ user look before the next starts.
 4. Graph span: **decided 2026-12-02, 2 minutes**.
 5. Per-process walk on the CPU page: **decided 2026-12-02, paused**; "—"
    in the CPU column for one interval after switching back (3).
-6. Speed value: **decided 2026-12-02, clock of the busiest CPU** (1.3).
+6. Speed value: **decided 2026-12-02, usage-weighted average clock** (1.3).
 
 All layout and behavior decisions in this plan are made. Next: a plan
 audit, then step 1.
