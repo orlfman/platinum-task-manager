@@ -2,11 +2,11 @@
 
 ## Status
 
-**CPU page handed to Codex, 2026-12-02 (Claude Code, Claude Opus 5.5).**
-`docs/HANDOFF-CPU-PAGE.md`: step 0 (plan audit), then steps 1–5 of
-`docs/PLAN-CPU-TAB.md`, one at a time with a hand-back to the user after
-each. Plan decisions 12–17 committed (`53f3e53`, `d6fee4c`). Plan not
-audited yet. No code changed.
+**CPU page: plan review by Gemini next, 2026-12-03 (Claude Code, Claude Opus 5.5).**
+The user scrapped the Codex hand-off for now (`docs/HANDOFF-CPU-PAGE.md`
+removed; it stays in git at `feffd93` if wanted later). Next: Gemini
+reviews `docs/PLAN-CPU-TAB.md` (decisions 12–17) and records the review
+in `AUDIT.md`. Who builds it is decided after the review. No code changed.
 
 **Sorting audit: #41 and #43 fixed, #42 for the user, 2026-12-02 (Claude Code, Claude Opus 5.5).**
 New edge-case test (real clicks, unavailable rows, ties, locale change);

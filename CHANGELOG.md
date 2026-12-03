@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-03, Claude Code (Claude Opus 5.5) — Codex hand-off scrapped for now
+
+- User: Gemini reviews the CPU page plan first. Removed
+  `docs/HANDOFF-CPU-PAGE.md` (restore from `feffd93` if wanted). `PLAN.md`
+  status points at the review as the next step.
+- No code changed. Uncommitted.
+
 ## 2026-12-02, Claude Code (Claude Opus 5.5) — CPU page hand-off to Codex
 
 - New `docs/HANDOFF-CPU-PAGE.md` for Codex (GPT-6.2 Astra, medium):
