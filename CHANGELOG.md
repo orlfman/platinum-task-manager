@@ -1,5 +1,43 @@
 # Changelog
 
+## 2026-12-02, Claude Code (Claude Opus 5.5) — CPU tab plan drafted
+
+- New `docs/PLAN-CPU-TAB.md` (draft, not audited): layout choices first
+  (where the tabs go, `QTabWidget`, what the CPU tab shows, per-core rows,
+  theming, window size), then data sources checked on this machine
+  (coretemp labels use `core_id`, RAPL `energy_uj` readable only through
+  the user's udev rule), sampling rules, steps, and six decisions for the
+  user.
+- Same day: mockups of top tabs, per-core styles and four left-side
+  designs shown to the user. **User chose a collapsible icon rail on the
+  left** (option 2). Plan sections 1.1, 1.2, 1.6, 4 and 5 rewritten for
+  it; top-tab options kept as "not chosen". New sub-decisions 5.1a (remember
+  fold state and last page) and 5.1b (auto-fold when narrow). 5.1a decided
+  by the user: nothing remembered, always opens expanded on Applications.
+  5.1b decided by the user: auto-fold when narrow (derived threshold,
+  hysteresis, manual choice wins; rules in plan 1.1).
+- Four whole-page CPU mockups shown; **user chose design 3, "graph
+  first"**. Plan 1.3 (layout), 1.4 (what Per core shows, still open),
+  1.6, sampling rules and steps rewritten for it; PLAN decision 13.
+- Per-core mockups (A–E, then C1–C4) shown; **user chose C1**: usage
+  columns with GHz and °C number rows. Tooltips show full precision
+  (whole MHz from `scaling_cur_freq`, whole °C, locale-formatted), built
+  only on hover. Plan 1.4 rewritten; PLAN decision 14.
+- Graph mockups (G1–G4, 1/2/5 min) shown; **user chose G3, 2 minutes**:
+  usage stacked by P-cores and E-cores. Plan 1.3.1 added; PLAN decision
+  15. Also fixed a stale line in plan 1.3 that still called the Per core
+  view undecided.
+- **User chose to pause Applications sampling on the CPU page.** Plan 3
+  now covers the immediate sample on switching back, "—" in the CPU
+  column for one interval, dropping per-process CPU baselines while
+  paused, and disabling Close/End Task on the CPU page. PLAN decision 16.
+- **User chose Speed = clock of the busiest CPU** (asked whether it could
+  show the most loaded core's speed). Plan 1.3 has the rule, tooltip and
+  its limit (2 s usage vs a recent clock reading); PLAN decision 17. All
+  plan decisions are now made; next is a plan audit, then step 1.
+- No code changed; nothing measured. Uncommitted. Next: a plan audit,
+  then step 1.
+
 ## 2026-12-02, Claude Code (Claude Opus 5.5) — sorting audit fixes
 
 - #41: `tableSortingEdges` test (real clicks, unavailable rows last both

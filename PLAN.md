@@ -2,6 +2,14 @@
 
 ## Status
 
+**CPU tab plan: all decisions made, 2026-12-02 (Claude Code, Claude Opus 5.5).**
+`docs/PLAN-CPU-TAB.md` (decisions 12–17): collapsible icon rail on the
+left (Applications, CPU); CPU page "graph first" with a Total / Per core
+switch; Total graph 2 minutes stacked P / E ("G3"); Per core = usage
+columns with GHz and °C rows ("C1"); Speed = busiest CPU's clock;
+Applications sampling pauses on the CPU page. Next: plan audit, then
+step 1 (rail skeleton). No code changed. Uncommitted.
+
 **Sorting audit: #41 and #43 fixed, #42 for the user, 2026-12-02 (Claude Code, Claude Opus 5.5).**
 New edge-case test (real clicks, unavailable rows, ties, locale change);
 sortable columns keep room for the sort arrow in translated UIs. #42 (CPU
@@ -341,3 +349,32 @@ manager with bars and graphs, with speed and low resource use above all.
     RAM ↔ CPU instead of sorting (user). CPU sort's extra repainting while
     values change (about 0.84 ms per changing sample, #42) is accepted
     (user).
+12. 2026-12-02: pages are chosen from a collapsible icon rail on the left
+    (icons with names, a button folds it to icons only), not tabs across
+    the top (user; `docs/PLAN-CPU-TAB.md` 1.1). Nothing about it is
+    remembered: every launch opens expanded on Applications, no state
+    file (user). The rail folds on its own when the window gets too
+    narrow for the expanded rail and unfolds when it's wide again; a
+    manual fold or unfold wins until the next threshold crossing (user).
+13. 2026-12-02: the CPU page is "graph first" (like Windows 11): a big
+    total usage graph, a Total / Per core switch under it (Total at every
+    launch, not remembered), then live values (usage, speed, temperature,
+    power) and CPU facts in two columns (user; `docs/PLAN-CPU-TAB.md`
+    1.3).
+14. 2026-12-02: Per core shows one vertical usage column per CPU (P and E
+    groups side by side, favored dot) with two number rows under it,
+    clock in GHz (one decimal) and temperature in °C; tooltips give full
+    precision, e.g. "4,327 MHz", locale-formatted. Number rows hide on
+    narrow windows instead of clipping (user; `docs/PLAN-CPU-TAB.md` 1.4).
+15. 2026-12-02: the Total graph covers 2 minutes and is stacked by core
+    type: P-cores at the bottom, E-cores on top, a dashed line where the
+    P-cores are full; plain total on CPUs that aren't hybrid (user;
+    `docs/PLAN-CPU-TAB.md` 1.3.1).
+16. 2026-12-02: while the CPU page is shown, the Applications page's
+    sampling pauses (process walk, PSS, meminfo, swaps). Switching back
+    samples at once; the CPU column shows "—" until the second sample
+    2 s later (user; `docs/PLAN-CPU-TAB.md` 3).
+17. 2026-12-02: the CPU page's Speed value is the current clock of the
+    CPU with the highest usage over the last interval, with its number in
+    the caption; fastest and average clocks in the tooltip (user;
+    `docs/PLAN-CPU-TAB.md` 1.3).
