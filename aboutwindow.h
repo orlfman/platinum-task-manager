@@ -11,9 +11,11 @@
 
 class QAction;
 class QGridLayout;
+class QGroupBox;
 class QLabel;
 class QMenuBar;
 class QShowEvent;
+class QSizeGrip;
 class QTimer;
 class QTreeView;
 
@@ -28,8 +30,16 @@ struct EndTargets;
 class AboutWindow : public QWidget
 {
 public:
+    struct SteadyStateCounters {
+        int machineInfoTransfers = 0;
+        int textRefits = 0;
+    };
+
     explicit AboutWindow(SystemPaths paths);
     ~AboutWindow() override;
+
+    SteadyStateCounters steadyStateCounters() const { return m_counters; }
+    void resetSteadyStateCounters() { m_counters = {}; }
 
 protected:
     bool event(QEvent *event) override;
@@ -38,8 +48,17 @@ protected:
 
 private:
     struct Refresh {
-        MachineInfo machine;
+        std::optional<MachineInfo> machine; // Populated on the first poll only (#12).
         MemorySnapshot memory;
+    };
+
+    struct ElidedLabel {
+        QLabel *label = nullptr;
+        QString fullText;
+        int lastWidth = -1;
+        int fullWidth = -1;
+        quint64 fontGen = 0;
+        bool dirty = true;
     };
 
     void createMenus();
@@ -60,6 +79,11 @@ private:
     void updateLayout();
     void updateMetrics();
     void fitText();
+    void fitElidedLabel(ElidedLabel &entry);
+    void populateHardware();
+    void setElidedText(QLabel *label, const QString &text);
+    void registerElidedLabel(QLabel *label, const QString &initialText = {});
+    int targetHeightForFourRows() const;
     void updateDisplay();
 
     const SystemPaths m_paths;
@@ -71,8 +95,14 @@ private:
     bool m_refreshPssOnNextSample = true;
     bool m_layoutPending = false;
     bool m_metricsDirty = true;
+    quint64 m_fontGeneration = 1;
     QFont m_bannerBaseFont;
     int m_bannerBaseWidth = -1; // bannerName in m_bannerBaseFont; -1 = recompute
+    int m_bannerLastWidth = -1;
+    quint64 m_bannerFontGen = 0;
+    bool m_bannerDirty = true;
+    QSize m_openingSize;
+    SteadyStateCounters m_counters;
     QMenuBar *m_menuBar = nullptr;
     QList<QAction *> m_menus;
     bool m_menuShown = true;
@@ -83,7 +113,19 @@ private:
     bool m_endingTask = false;
     QTimer *m_timer = nullptr;
     QLabel *m_penguin;
+    QGroupBox *m_systemInfo;
     QGridLayout *m_fields;
+    QSizeGrip *m_sizeGrip;
+    QLabel *m_cpuCaption;
+    QLabel *m_cpuValue;
+    QLabel *m_cpuCounts;
+    QLabel *m_cpuFavored;
+    QList<QLabel *> m_gpuCaptions;
+    QList<QLabel *> m_gpuValues;
+    QList<QLabel *> m_memoryCaptions;
+    QList<QLabel *> m_boldLabels;
+    QList<ElidedLabel> m_elidedLabels;
+    int m_memoryRow = 3;
     QString m_systemText;
     QString m_swapText;
     QLabel *m_banner;

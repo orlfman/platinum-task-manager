@@ -321,3 +321,124 @@ closed them. The median sweep was 45.79 µs for `cpuinfo_max_freq` and
 two cores in the verified P-core group, CPUs 1 and 4 (5,500,000 kHz and
 CPPC 88). These measurements cover one-time source reads. The plan's
 startup and steady-state impact still need measurements of the feature.
+
+## 2026-12-02, Antigravity (Gemini 4 Neon) — System Information (CPU + GPUs) & steady state (#12)
+
+Same session, Release `-Wall -Wextra`, Core Ultra 7 270K Plus, kernel
+7.3.6-3-cachyos, Qt 6.12.1, KWin 6.8.3, pinned to P-core 2 (and P-core 3
+for paired side-by-side runs). Baseline = `7c6c157`, Change = working tree.
+
+### One-shot collection & startup (P-core 2)
+
+| Measurement | Baseline (`7c6c157`) | Change (working tree) | Notes |
+| --- | ---: | ---: | --- |
+| `readMachineInfo()` (host, no `plasmashell`, 50 runs) | 22.2 µs (21.3–24.0) | 304.3 µs (292.2–471.6) | +0.28 ms once at launch (CPU, 24-CPU topology, P/E, CPPC favored, 2 GPUs) |
+| `/proc/cpuinfo` first-block (2048 B) vs whole-file (200 runs) | 113.3 µs (whole) | 7.9 µs (first block) | 14.3× faster; avoids generating CPUs 1–23 |
+| `pci.ids` slow path (real 1.6 MB file, 2 GPUs, 1 pass, 20 runs) | — | 1415.1 µs (1404.4–1456.2) | Used only when udev database is absent |
+| Launch to first painted data (offscreen, 5 runs) | 115.65 ms (114.21–116.01) | 115.60 ms (114.83–118.02) | Unchanged within noise; opening size `548×330` → `548×434` |
+
+### Idle CPU & memory (60 s offscreen, paired side by side, ~607–610 processes)
+
+| Round / Metric | Baseline (`7c6c157`) | Change (working tree) |
+| --- | ---: | ---: |
+| Round 1 (base CPU 2, change CPU 3, 60 s) | 2.32% (0.10 u / 2.22 s) | 2.31% (0.08 u / 2.23 s) |
+| Round 2 swapped (base CPU 3, change CPU 2, 60 s) | 2.32% (0.12 u / 2.20 s) | 2.32% (0.10 u / 2.22 s) |
+| Memory after 60 s: RSS / PSS / `PSS_Anon` | 74,124 / 17,124 / 10,984 KiB | 74,536 / 17,642 / 11,312 KiB |
+
+Idle CPU is unchanged (`2.32%` vs `2.31%`/`2.32%`, user CPU slightly lower
+from #12's one-shot `MachineInfo` transfer and zero steady-state text
+refits). Private memory rose +328 KiB from the taller opening backing store
+(`548×434` vs `548×330`) and 8 extra `QLabel` widgets.
+
+### Resize drag (`ptm-resize-bench`, P-core 2)
+
+Offscreen `1000 × 5`, nested-KWin Wayland `500 × 5` (`window 548×400`):
+
+| Build | Platform | Vertical | Horizontal | Diagonal |
+| --- | --- | ---: | ---: | ---: |
+| `7c6c157` | offscreen | 402.3 µs | 440.4 µs | 459.1 µs |
+| working tree | offscreen | 451.2 µs | 438.3 µs | 510.0 µs |
+| `7c6c157` | Wayland | 661.6 µs | 676.6 µs | 749.3 µs |
+| working tree | Wayland | 755.1 µs | 765.8 µs | 859.1 µs |
+
+Explanation of the resize delta: the System Information box now paints 17
+`QLabel`s per resize step instead of 9, and because `ptm-resize-bench`
+forces a 400 px window height, the taller box brings the vertical scrollbar
+into view (`QScrollBar 1.00` horizontal, `0.18–0.35` vertical), which adds
+`QScrollBar` painting and a second `QTreeView::viewport` paint inside Qt.
+Fitting single-line elided labels synchronously in their `Resize` event
+filter (instead of on the 0 ms timer) kept `QGroupBox` and `QWidget` at
+`1.00` paints/step and cut Wayland horizontal drag from 814.4 to 765.8 µs
+(−48.6 µs/step).
+
+Limits: offscreen and nested KWin, not the regular desktop session;
+synthetic client-side resizes, not compositor-driven drags; non-hybrid
+Intel and AMD Ryzen favored-core fixtures not verified on real hardware.
+
+## 2026-12-02, Codex (GPT-6) — independent System Information implementation measurements
+
+Release `-Wall -Wextra`, baseline `7c6c157`, working-tree implementation
+snapshot with code-and-tests diff SHA-256 beginning `d7cd44b60a2a`.
+Core Ultra 7 270K Plus, kernel 7.3.6-3-cachyos, Qt 6.12.1 and KWin 6.8.3.
+Scratch probes, fixture roots, traces and outputs are under
+`build/system-info-impl-audit/`.
+
+- `probe-base` and `probe-release` ran `readMachineInfo()` 121 times on
+  P-core 4, with no plasmashell version subprocess. Median thread CPU was
+  **9.19 → 245.62 µs**. An offscreen startup probe pinned to P-core 2
+  measured start of main to first table viewport paint with data over
+  seven interleaved launches. Median wall time was **96.52 → 98.52 ms**.
+  This starts before QApplication construction and ends at paint entry,
+  excluding the launcher, loader and compositor presentation.
+- Paired `tools/idle-cpu.sh` 60 s rounds, baseline on CPU 2 and then CPU 3,
+  gave **1.90% → 1.90%** and **1.93% → 1.90%** of one core. System process
+  counts were 623 and 606. At about 57 s in round one, RSS/PSS/PSS_Anon
+  was **68,360/16,225/10,976 → 68,612/16,685/11,320 KiB**. The paired
+  instances shared libraries. Each instance used an isolated session name.
+- Seven seconds of offscreen file tracing returned four `meminfo` opens,
+  one `cpuinfo` open and one DRM directory open. The collector-only trace
+  used cached PCI identifiers and name databases. The iGPU remained active
+  over the probe, so there was no live suspended-device wake check.
+
+GUI-thread CPU in µs per synthetic 1 px step, baseline → change. Fixed
+height runs use the existing `ptm-resize-bench`. Opening-size runs use
+the same benchmark with its forced 400 px resize removed. Offscreen used
+1,000 steps × 5 and nested KWin 600 × 5. P-core 2 except for the offscreen
+opening-size run (P-core 4).
+
+| Platform and starting size | Vertical | Horizontal | Diagonal |
+| --- | ---: | ---: | ---: |
+| Offscreen 548×400, two runs | 422–422 → 468–470 | 497–498 → 431–432 | 482–483 → 525–526 |
+| Offscreen opening 548×330 → 548×434 | 419 → 493 | 382 → 493 | 475 → 542 |
+| Wayland 548×400 | 694 → 743 | 701 → 692 | 804 → 860 |
+| Wayland opening 548×330 → 548×439 | 639 → 783 | 588 → 764 | 740 → 911 |
+
+The new opening geometry and eight added labels contribute to the measured
+resize cost. In the opening-size Wayland comparison vertical and diagonal
+viewport paints decreased slightly, so extra viewport paints do not explain
+that regression. At fixed height they increased for those directions.
+The independent preview in isolated KWin showed the expected hardware labels
+and six full app-list rows. The benchmarks do not exercise compositor-driven
+edge drags or the regular desktop.
+
+## 2026-12-02, Claude Code (Claude Opus 5.5) — System Information resize cost (#20)
+
+HEAD `7c6c157` against the reviewed working tree, same session, P-core 2,
+`ptm-resize-bench` at the same 548×400 outer size. Offscreen 5 × 2000
+steps, two rounds; nested-KWin Wayland 5 × 1000, two rounds.
+
+| Platform | Direction | HEAD | Tree | Change |
+| --- | --- | --- | --- | --- |
+| offscreen | vertical | 429 µs | 473 µs | +10% |
+| offscreen | horizontal | 507 µs | 437 µs | −14% |
+| offscreen | diagonal | 490 µs | 531 µs | +8% |
+| Wayland | vertical | 740 µs | 828 µs | +12% |
+| Wayland | horizontal | 781 µs | 809 µs | +4% |
+| Wayland | diagonal | 859 µs | 962 µs | +12% |
+
+perf (offscreen, vertical): label paints per step 9 → 17; `QLabel::paintEvent`
+9.8% of 443 µs (43 µs) → 18.4% of 488 µs (90 µs), which is the whole
+difference; text shaping (HarfBuzz) dominates it. Horizontal improves
+because #12 stops refitting unchanged text. The tree also opens taller
+(four table rows, #8), so comparisons at each build's opening size show
+larger numbers (Codex: +23–30%).

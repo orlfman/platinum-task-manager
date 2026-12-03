@@ -1,6 +1,6 @@
 # Audit log
 
-Status: open P1: 0, P2: 0, P3: 0. (#7–#13 addressed in `7206680`; #14, #15 addressed in the plan, working tree.)
+Status: open P1: 0, P2: 0, P3: 0. (#16–#19, #21 fixed in the working tree; #20 accepted by the user.)
 
 Findings are numbered from 1 in this project. Earlier findings for this code
 (#382–#414) are in the macos9-theme repo's `AUDIT.md`.
@@ -529,10 +529,6 @@ status until implementation verifies them.
   documented as a boot hint (the user's ordering stands), with PCI order
   for ties and DRM path order for non-PCI cards.
 - No new findings. Limits: plan review only; nothing built or measured.
-- Update the same day: by the user's decision (target x86_64 on the local
-  machine, VMs not a goal) #13 is resolved by stating the scope instead:
-  the inventory stays DRM cards only, and GPUs without a driver or on
-  `vfio-pci` are documented under "Known limits" in the plan, not listed.
 
 ## 2026-12-02, Antigravity (Gemini 4 Neon) — audit of revised `docs/PLAN-SYSTEM-INFORMATION.md` (`7206680`)
 
@@ -644,3 +640,139 @@ status until implementation verifies them.
   the first-paint scaffold reserves both count lines, and the favored line
   hides (table takes the space) when there's no count.
 - No new findings. Limits: plan review only; nothing built or measured.
+
+## 2026-12-02, Codex (GPT-6) — audit of Gemini's System Information implementation
+
+Working tree over `7c6c157`, code-and-tests diff SHA-256 beginning
+`d7cd44b60a2a`. Built and tested a separate source snapshot.
+
+- **#16 (P2, open).** Favored-core selection can manufacture an Intel
+  ranking (`systemdata.cpp:512–551`). CPPC `255` beat valid values
+  `87` and `88` in a fixture, naming the CPU at 255 as favored. Intel's
+  driver uses HWP instead when CPPC reports `0xff`. Also, if only the
+  second SMT sibling of each core has a CPPC file, the loop breaks before
+  seeing any of them. A two-core fixture with CPPC only on CPU 1 and 3
+  returned a max-frequency ranking for CPUs 2 and 3, even though the plan
+  requires suppressing the count for incomplete CPPC data. Inspect every
+  sibling before deciding the source is absent and handle the CPPC sentinel
+  without mixing units between cores.
+  [Linux Intel P-state source](https://github.com/torvalds/linux/blob/master/drivers/cpufreq/intel_pstate.c).
+- **#17 (P2, open).** The firmware framebuffer filter compares DRM driver
+  names with platform driver symlink targets (`systemdata.cpp:847–858`).
+  Linux binds simpledrm to `simple-framebuffer`, efidrm to
+  `efi-framebuffer`, and ofdrm to `of-display`. A fixture with the real
+  `simple-framebuffer` binding and an i915 card showed two GPUs. Use the
+  platform binding names in the fallback filter and fixtures.
+  [Simpledrm platform binding](https://github.com/torvalds/linux/blob/master/drivers/gpu/drm/sysfb/simpledrm.c).
+- **#18 (P3, open).** An unreadable or invalid PCI revision becomes
+  `00` (`systemdata.cpp:875–881`), which is a valid AMD database key.
+  With the host's `amdgpu.ids` and a missing revision, the
+  `1002:9830` fixture took the exact revision-00 name and bypassed its
+  udev fallback. The tooltip also displays the invented revision.
+  Represent the revision as optional and only match a revision-specific
+  name when the revision was read.
+- **#19 (P2, open).** The manual-resize guard does not prevent Qt from
+  raising the minimum when the grid gains GPU rows
+  (`aboutwindow.cpp:1199–1213` and `1244–1248`). With a delayed worker
+  and five GPUs, shrinking before the result to 548×357 still yielded
+  548×369 and a 47 px table viewport. With the same user resize and two
+  GPUs, the window stayed at 548×357. The submitted test covers a larger
+  user size. Exercise the small-window case and define how additional
+  rows fit when there is no room.
+- **#20 (P2, open).** Resize regression at normal opening sizes.
+  Nested KWin horizontal steps rose from 588.1 to 764.0 µs (+30%),
+  vertical from 638.5 to 783.2 µs (+23%), and diagonal from 739.9 to
+  911.4 µs (+23%). The two builds opened at 548×330 and 548×439.
+  At the same outer size of 548×400, horizontal improved slightly while
+  vertical and diagonal still rose about 7%. The fixed-height benchmark
+  alone misses much of the cost at normal opening sizes. Idle CPU was
+  unchanged within the paired runs. The paint counts and measurements are
+  in `docs/PERFORMANCE.md`. The measured regression needs a user decision
+  before commit under `AGENTS.md`.
+- **#21 (P3, open).** The no-wake test uses readable sentinels and the
+  negative control works for the AMD fixture. Its NVIDIA proc sentinel
+  uses that AMD card's BDF (`tests/systemdata-test.cpp:1197–1217`), so
+  a regression gated on NVIDIA vendor/driver could pass. Give the NVIDIA
+  sentinel a matching NVIDIA card in the same test or its own case.
+
+Passes: clean Release with `-Wall -Wextra`, both CTest suites in Release
+and leak-checked ASan/UBSan, desktop entry validation, native Wayland
+preview and the host's expected 24 cores (8 P + 16 E), 24 threads,
+favored CPUs 1 and 4, and boot-first Radeon/Intel names. During a 7 s app
+trace the CPU identity and DRM directory were read once each, while
+`meminfo` was read four times. The trace and a separate collector-only
+trace found no driver-specific GPU reads from the new collector. The
+iGPU was active during this check. Other configurations were exercised
+with fixtures. Regular-desktop review and live non-hybrid Intel data
+remain pending.
+- Update the same day: by the user's decision (target x86_64 on the local
+  machine, VMs not a goal) #13 is resolved by stating the scope instead:
+  the inventory stays DRM cards only, and GPUs without a driver or on
+  `vfio-pci` are documented under "Known limits" in the plan, not listed.
+
+## 2026-12-02, Claude Code (Claude Opus 5.5) — review of Gemini's System Information build and Codex's audit (#16–#21)
+
+Gemini's implementation follows the plan closely: one-shot `MachineInfo`,
+change-only refits, cached PCI identifiers only, the verified P-core group,
+CPPC first, the scaffold and sizing rules, tests for most of the plan's
+cases. All six of Codex's findings verified.
+
+- **#16 (P2) verified, fixed.** In `readCpu()` the CPPC loop broke out of a
+  core at the first sibling without a file, so CPPC present only on second
+  threads was never seen and the code fell to `cpuinfo_max_freq`; and 255
+  (CPPC's "not provided", for which `intel_pstate` uses HWP) won as the
+  highest value. Now every thread of every core is classified first; CPPC
+  is used only when complete and agreeing; 255 anywhere switches the whole
+  group to the `cpuinfo_max_freq` fallback (one unit for all cores, as the
+  driver's HWP path implies); partial CPPC gives no count. Tests 11 and 12
+  in `favoredCores`.
+- **#17 (P2) verified, fixed.** The device's `driver` link names the
+  platform driver: `simple-framebuffer`, `efi-framebuffer`, `of-display`,
+  not `simpledrm`/`efidrm`/`ofdrm`. Matching both now; the fixtures use the
+  real bindings (and an `efi-framebuffer` card).
+- **#18 (P3) verified, fixed.** `GpuInfo::revision` is now optional; an
+  unread revision never matches a revision-specific `amdgpu.ids` line and
+  the tooltip says "revision unknown". New fixture: `1002:9830` with no
+  revision file and a `9830, 00` entry is named from udev.
+- **#19 (P2) verified; resolved by rule and test.** Qt's layout minimum is a
+  hard floor, so a window the user shrank to its minimum must grow when a
+  third GPU row arrives. Rule: the user's size wins, the window grows only
+  to the new minimum, never to the four-row target, and the table gives up
+  rows first. New test 5b in `systemInformationLayout`.
+- **#20 (P2) verified, open: needs the user's decision.** Same 548×400 size,
+  same session: offscreen vertical 429 → 473 µs (+10%), horizontal 507 →
+  437 µs (−14%, from #12's change-only refits), diagonal 490 → 531 µs (+8%);
+  nested-KWin Wayland vertical 740 → 828 µs (+12%), horizontal 781 → 809 µs
+  (+4%), diagonal 859 → 962 µs (+12%). perf: label painting is the whole
+  difference: 9 → 17 label paints per step, 43 → 90 µs, mostly re-shaping
+  text that never changes. Options in `PLAN.md`.
+- **#21 (P3) verified, fixed.** The no-wake test now has an NVIDIA card at
+  `0000:01:00.0` with its own proc and power sentinels next to the AMD one.
+- New tests proven: the #16–#18 cases fail against Gemini's original code
+  (rebuilt in a scratch copy) and pass with the fixes.
+- Host check through the real collector: "Intel Core Ultra 7 270K Plus", 24
+  cores (8 P + 16 E), 24 threads, favored CPUs 1 and 4 (CPPC 88 vs 87),
+  GPU 1 "AMD Radeon RX 9070 XT" (rev c0, boot), GPU 2 "Intel Graphics
+  (Arrow Lake-S)"; the iGPU still `suspended` afterwards.
+- Screenshots (stock light, dark, Platinum): layout correct, at least four
+  table rows. Design note for the user: at the default width none of this
+  machine's names fit (CPU, both GPUs and the counts line are cut with
+  "…").
+- `tools/preview-plasma.sh` (mine, `a77ee68`) left its log behind when
+  stopped by a signal (six stale logs from earlier runs): bash holds traps
+  while a foreground child runs, and under `set -e` the trap's `wait`
+  returned 143 and ended the script before `rm`. Now the session runs in its
+  own process group in the background and the trap stops the whole group;
+  TERM, Ctrl+C and closing the window all leave nothing behind (checked).
+- Process slip, mine: I ran `git stash` in the shared tree to compare
+  against the original code, which briefly stashed everyone's uncommitted
+  work. It popped back intact (checked); I used a scratch copy afterwards.
+- Checks: Release `-Wall -Wextra` clean; ctest 2/2 Release and leak-checked
+  ASan/UBSan (47/47, 14/14); no leftover instances.
+- **#20 accepted by the user, 2026-12-02.** The 10–12% slower height drags
+  (about 0.09 ms per resize step, roughly 1% of one core while dragging) only
+  apply while the window edge is being dragged; idle, sampling and normal
+  use are unchanged. The user judged the fixes (cached label text with
+  `QStaticText`, or static contents on resize) not worth their complexity
+  and theme/glitch risk. Don't reopen without a new reason, such as resizing
+  becoming a real pain point or labels repainting often for another reason.

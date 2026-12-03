@@ -2,6 +2,38 @@
 
 ## Status
 
+**Gemini's System Information build reviewed; #16–#19, #21 fixed, 2026-12-02 (Claude Code, Claude Opus 5.5).**
+Works on this machine (CPU, 8 P + 16 E, favored CPUs 1 and 4, both GPUs).
+Decisions made by the user before commit:
+1. #20 (10–12% slower height drags from the 8 new labels): accepted by
+   the user; fixes not worth their complexity.
+2. Names cut with "…" at the default width: kept as is (user). Model names
+   have no knowable maximum length; the user can widen the window, and the
+   tooltips and accessible names carry the full text.
+Committed and pushed; not installed.
+
+**System Information implementation audited, 2026-12-02 (Codex, GPT-6).**
+Host values, startup preview, leak-checked suites and idle CPU verified.
+Open #16–#21 cover favored-core inputs, firmware filtering, revision
+fallback, late layout growth, resize cost and NVIDIA no-wake test coverage.
+See `AUDIT.md` and `docs/PERFORMANCE.md`. Implementation remains uncommitted.
+
+**System Information (CPU + GPUs) and steady-state #12 built and measured, 2026-12-02 (Antigravity, Gemini 4 Neon).**
+Implemented `docs/PLAN-SYSTEM-INFORMATION.md` per the hand-off: `readCpu()`
+and `readGpus()` in `systemdata.{h,cpp}` (Intel Core Ultra 7 270K Plus, 24
+cores 8 P + 16 E / 24 threads, 2 favored CPPC cores CPUs 1 & 4, AMD Radeon
+RX 9070 XT + Intel Graphics Arrow Lake-S verified on this host; no-wake
+inotify sentinel test); one-shot `MachineInfo` and change-only elision (#12);
+renamed "System Information" box with pre-paint scaffold, size-hint opening
+height for ≥4 table rows, non-clobbering growth, tooltips, and accessible
+names. Clean Release `-Wall -Wextra` and leak-checked ASan/UBSan passed 2/2
+each (47/47 `SystemDataTest`, 14/14 `AboutWindowTest`). Paired idle CPU
+unchanged (`2.32%` vs `2.31%`/`2.32%`), launch-to-first-paint unchanged
+(`115.65 ms` vs `115.60 ms`), `readMachineInfo()` +0.28 ms once at launch
+(`22.2 → 304.3 µs`); resize numbers and screenshots (`build/sysinfo-preview/{light,dark,platinum}.png`)
+recorded. Uncommitted, not installed over `~/.local`; ready for audit and
+regular desktop review.
+
 **System Information handed to Gemini, 2026-12-02 (Claude Code, Claude Opus 5.5).**
 `docs/HANDOFF-SYSTEM-INFORMATION.md` points at the plan, the work order,
 the audit traps (#7–#15) and Gemini's sandbox limits.
@@ -102,7 +134,7 @@ Next work: user decision on the optional per-process cache measured in
 `docs/PERFORMANCE.md`, then the full baseline and the CPU view.
 
 Suites: `ctest --test-dir build/release` and leak-checked ASan/UBSan passed
-2/2 each (2026-12-02, idle CPU work).
+2/2 each (47/47 `SystemDataTest`, 14/14 `AboutWindowTest`, 2026-12-02, System Information).
 
 ### Claims
 

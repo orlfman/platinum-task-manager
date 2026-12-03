@@ -22,11 +22,45 @@ struct SystemPaths {
     QString path(const QString &relative) const;
 };
 
+struct GpuInfo {
+    QString name;
+    QString rawName;
+    QString vendor;
+    QString driver;
+    QString pciAddress;
+    QString drmCard;
+    quint16 vendorId = 0;
+    quint16 deviceId = 0;
+    std::optional<quint8> revision; // Unset when unreadable: never guess 00 (#18).
+    bool hasPciIds = false;
+    bool bootVga = false;
+};
+
+struct FavoredCpuInfo {
+    enum class Source { Cppc, MaxFreq };
+
+    int count = 0;
+    QList<int> cpus;
+    Source source = Source::Cppc;
+    quint64 highestValue = 0;
+    quint64 otherMaxValue = 0;
+    bool fromPerformanceCores = false;
+};
+
 struct MachineInfo {
     QString bannerName;
     QString prettyName;
     QString kernelRelease;
     QString plasmaVersion;
+    QString cpuModel;
+    QString cpuRawModel;
+    std::optional<int> cpuCores;
+    std::optional<int> cpuThreads;
+    std::optional<int> performanceCores;
+    std::optional<int> efficiencyCores;
+    std::optional<int> offlineCpus;
+    std::optional<FavoredCpuInfo> favoredCores;
+    QList<GpuInfo> gpus;
 };
 
 struct SwapDevice {

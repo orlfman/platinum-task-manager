@@ -7,6 +7,7 @@
 #include <QtTest>
 
 #include <algorithm>
+#include <sys/inotify.h>
 #include <thread>
 #include <unistd.h>
 
@@ -90,6 +91,11 @@ private Q_SLOTS:
     void cancelVersion();
     void unavailableMemory();
     void plasmaFallback();
+    void cpuModel();
+    void cpuTopology();
+    void favoredCores();
+    void gpusAndNames();
+    void gpuNoWakeSentinels();
 };
 
 void SystemDataTest::appPssCadence()
@@ -667,6 +673,679 @@ void SystemDataTest::plasmaFallback()
     fixture.paths.plasmaShell = fixture.dir.filePath(path);
     QVERIFY(QFile::setPermissions(fixture.paths.plasmaShell, QFileDevice::ReadOwner | QFileDevice::ExeOwner));
     QCOMPARE(readMachineInfo(fixture.paths).plasmaVersion, u"6.8.3"_s);
+}
+
+void SystemDataTest::cpuModel()
+{
+    {
+        Fixture f;
+        f.file(u"proc/cpuinfo"_s,
+               "processor\t: 0\nvendor_id\t: GenuineIntel\nmodel name\t: Intel(R) Core(TM) Ultra 7 270K Plus\n\n"
+               "processor\t: 1\nmodel name\t: Should Not Be Read\n");
+        const auto info = readMachineInfo(f.paths);
+        QCOMPARE(info.cpuModel, u"Intel Core Ultra 7 270K Plus"_s);
+        QCOMPARE(info.cpuRawModel, u"Intel(R) Core(TM) Ultra 7 270K Plus"_s);
+    }
+    {
+        Fixture f;
+        f.file(u"proc/cpuinfo"_s, "processor\t: 0\nmodel name\t: AMD Ryzen 9 5950X 16-Core Processor\n");
+        QCOMPARE(readMachineInfo(f.paths).cpuModel, u"AMD Ryzen 9 5950X"_s);
+    }
+    {
+        Fixture f;
+        f.file(u"proc/cpuinfo"_s, "processor\t: 0\nmodel name\t: Intel(R) Core(TM) i7-8700 CPU @ 3.20GHz\n");
+        QCOMPARE(readMachineInfo(f.paths).cpuModel, u"Intel Core i7-8700"_s);
+    }
+    {
+        Fixture f;
+        f.file(u"proc/cpuinfo"_s, "processor\t: 0\nmodel name\t: AMD Ryzen 7 5700G with Radeon Graphics\n");
+        QCOMPARE(readMachineInfo(f.paths).cpuModel, u"AMD Ryzen 7 5700G"_s);
+    }
+    {
+        Fixture f;
+        f.file(u"proc/cpuinfo"_s, "processor\t: 0\nmodel name\t: AMD Ryzen 5 4600H w/ Radeon Vega Graphics\n");
+        QCOMPARE(readMachineInfo(f.paths).cpuModel, u"AMD Ryzen 5 4600H"_s);
+    }
+    {
+        Fixture f;
+        f.file(u"proc/cpuinfo"_s, "processor\t: 0\nmodel name\t:   Intel(R)   Core(tm)  i5-12400   Processor  \n");
+        QCOMPARE(readMachineInfo(f.paths).cpuModel, u"Intel Core i5-12400"_s);
+    }
+    {
+        // Arm without model name: never fall back to devicetree board model or generic Processor/Hardware (#11).
+        Fixture f;
+        f.file(u"proc/cpuinfo"_s,
+               "Processor\t: AArch64 Processor rev 4 (aarch64)\n"
+               "CPU implementer\t: 0x41\n"
+               "Hardware\t: BCM2712\n");
+        f.file(u"sys/firmware/devicetree/base/model"_s, "Raspberry Pi 5 Model B Rev 1.0\0");
+        const auto info = readMachineInfo(f.paths);
+        QCOMPARE(info.cpuModel, u"Unknown processor"_s);
+        QVERIFY(info.cpuRawModel.isEmpty());
+    }
+    {
+        // Missing cpuinfo.
+        Fixture f;
+        const auto info = readMachineInfo(f.paths);
+        QCOMPARE(info.cpuModel, u"Unknown processor"_s);
+        QVERIFY(info.cpuRawModel.isEmpty());
+    }
+    {
+        // Pre-cancelled stop token stops reading early.
+        Fixture f;
+        f.file(u"proc/cpuinfo"_s, "processor\t: 0\nmodel name\t: Intel(R) Core(TM) Ultra 7 270K Plus\n");
+        f.file(u"sys/devices/system/cpu/online"_s, "0-3\n");
+        std::stop_source stop;
+        stop.request_stop();
+        const auto info = readMachineInfo(f.paths, stop.get_token());
+        QVERIFY(info.cpuRawModel.isEmpty());
+        QVERIFY(!info.cpuThreads);
+        QVERIFY(info.gpus.isEmpty());
+    }
+}
+
+void SystemDataTest::cpuTopology()
+{
+    const auto writeFlatCores = [](Fixture &f, int count, const QString &file = u"core_cpus_list"_s) {
+        f.file(u"sys/devices/system/cpu/online"_s, QByteArray("0-") + QByteArray::number(count - 1) + "\n");
+        f.file(u"sys/devices/system/cpu/present"_s, QByteArray("0-") + QByteArray::number(count - 1) + "\n");
+        for (int i = 0; i < count; ++i) {
+            f.file(u"sys/devices/system/cpu/cpu%1/topology/%2"_s.arg(i).arg(file),
+                   QByteArray::number(i) + "\n");
+        }
+    };
+
+    // 1. This machine: 8 P + 16 E, 24 threads, capacities 1024/1012/768.
+    {
+        Fixture f;
+        writeFlatCores(f, 24);
+        f.file(u"sys/devices/cpu_core/cpus"_s, "0-7\n");
+        f.file(u"sys/devices/cpu_atom/cpus"_s, "8-23\n");
+        for (int i = 0; i < 24; ++i) {
+            const QByteArray cap = (i == 1 || i == 4) ? "1024\n" : (i < 8 ? "1012\n" : "768\n");
+            f.file(u"sys/devices/system/cpu/cpu%1/cpu_capacity"_s.arg(i), cap);
+        }
+        const auto info = readMachineInfo(f.paths);
+        QCOMPARE(info.cpuCores, std::optional<int>(24));
+        QCOMPARE(info.cpuThreads, std::optional<int>(24));
+        QCOMPARE(info.performanceCores, std::optional<int>(8));
+        QCOMPARE(info.efficiencyCores, std::optional<int>(16));
+        QCOMPARE(info.offlineCpus, std::optional<int>(0));
+    }
+
+    // 2. Alder Lake style: 8 P (2 threads each: 0-15) + 8 E (16-23) = 16 cores, 24 threads.
+    {
+        Fixture f;
+        f.file(u"sys/devices/system/cpu/online"_s, "0-23\n");
+        f.file(u"sys/devices/system/cpu/present"_s, "0-23\n");
+        for (int p = 0; p < 8; ++p) {
+            const auto pair = QByteArray::number(2 * p) + "," + QByteArray::number(2 * p + 1) + "\n";
+            f.file(u"sys/devices/system/cpu/cpu%1/topology/core_cpus_list"_s.arg(2 * p), pair);
+            f.file(u"sys/devices/system/cpu/cpu%1/topology/core_cpus_list"_s.arg(2 * p + 1), pair);
+        }
+        for (int e = 16; e < 24; ++e) {
+            f.file(u"sys/devices/system/cpu/cpu%1/topology/core_cpus_list"_s.arg(e), QByteArray::number(e) + "\n");
+        }
+        f.file(u"sys/devices/cpu_core/cpus"_s, "0-15\n");
+        f.file(u"sys/devices/cpu_atom/cpus"_s, "16-23\n");
+        const auto info = readMachineInfo(f.paths);
+        QCOMPARE(info.cpuCores, std::optional<int>(16));
+        QCOMPARE(info.cpuThreads, std::optional<int>(24));
+        QCOMPARE(info.performanceCores, std::optional<int>(8));
+        QCOMPARE(info.efficiencyCores, std::optional<int>(8));
+    }
+
+    // 3. Plain SMT (8 cores, 16 threads) using legacy thread_siblings_list fallback.
+    {
+        Fixture f;
+        f.file(u"sys/devices/system/cpu/online"_s, "0-15\n");
+        for (int c = 0; c < 8; ++c) {
+            const auto pair = QByteArray::number(c) + "," + QByteArray::number(c + 8) + "\n";
+            f.file(u"sys/devices/system/cpu/cpu%1/topology/thread_siblings_list"_s.arg(c), pair);
+            f.file(u"sys/devices/system/cpu/cpu%1/topology/thread_siblings_list"_s.arg(c + 8), pair);
+        }
+        const auto info = readMachineInfo(f.paths);
+        QCOMPARE(info.cpuCores, std::optional<int>(8));
+        QCOMPARE(info.cpuThreads, std::optional<int>(16));
+        QVERIFY(!info.performanceCores);
+        QVERIFY(!info.efficiencyCores);
+    }
+
+    // 4. No SMT (8 cores, 8 threads) with favored capacities (1024/1012) and no PMU masks -> no P/E split (#7).
+    {
+        Fixture f;
+        writeFlatCores(f, 8);
+        for (int i = 0; i < 8; ++i) {
+            f.file(u"sys/devices/system/cpu/cpu%1/cpu_capacity"_s.arg(i), i < 2 ? "1024\n" : "1012\n");
+        }
+        const auto info = readMachineInfo(f.paths);
+        QCOMPARE(info.cpuCores, std::optional<int>(8));
+        QCOMPARE(info.cpuThreads, std::optional<int>(8));
+        QVERIFY(!info.performanceCores);
+        QVERIFY(!info.efficiencyCores);
+    }
+
+    // 5. Invalid PMU masks: overlap, missing CPU, and splitting SMT siblings -> no P/E split.
+    for (int mode = 0; mode < 3; ++mode) {
+        Fixture f;
+        f.file(u"sys/devices/system/cpu/online"_s, "0-3\n");
+        f.file(u"sys/devices/system/cpu/cpu0/topology/core_cpus_list"_s, "0,1\n");
+        f.file(u"sys/devices/system/cpu/cpu1/topology/core_cpus_list"_s, "0,1\n");
+        f.file(u"sys/devices/system/cpu/cpu2/topology/core_cpus_list"_s, "2\n");
+        f.file(u"sys/devices/system/cpu/cpu3/topology/core_cpus_list"_s, "3\n");
+        if (mode == 0) { // overlap
+            f.file(u"sys/devices/cpu_core/cpus"_s, "0-2\n");
+            f.file(u"sys/devices/cpu_atom/cpus"_s, "2-3\n");
+        } else if (mode == 1) { // miss CPU 3
+            f.file(u"sys/devices/cpu_core/cpus"_s, "0-1\n");
+            f.file(u"sys/devices/cpu_atom/cpus"_s, "2\n");
+        } else { // split SMT siblings 0 and 1
+            f.file(u"sys/devices/cpu_core/cpus"_s, "0,2\n");
+            f.file(u"sys/devices/cpu_atom/cpus"_s, "1,3\n");
+        }
+        const auto info = readMachineInfo(f.paths);
+        QCOMPARE(info.cpuCores, std::optional<int>(3));
+        QCOMPARE(info.cpuThreads, std::optional<int>(4));
+        QVERIFY(!info.performanceCores);
+        QVERIFY(!info.efficiencyCores);
+    }
+
+    // 6. Offline CPUs = present - online (not possible); PMU masks intersected with online.
+    {
+        Fixture f;
+        f.file(u"sys/devices/system/cpu/possible"_s, "0-63\n");
+        f.file(u"sys/devices/system/cpu/present"_s, "0-7\n");
+        f.file(u"sys/devices/system/cpu/online"_s, "0-5\n");
+        for (int i = 0; i < 6; ++i) {
+            f.file(u"sys/devices/system/cpu/cpu%1/topology/core_cpus_list"_s.arg(i), QByteArray::number(i) + "\n");
+        }
+        f.file(u"sys/devices/cpu_core/cpus"_s, "0-3\n");
+        f.file(u"sys/devices/cpu_atom/cpus"_s, "4-7\n");
+        const auto info = readMachineInfo(f.paths);
+        QCOMPARE(info.cpuCores, std::optional<int>(6));
+        QCOMPARE(info.cpuThreads, std::optional<int>(6));
+        QCOMPARE(info.performanceCores, std::optional<int>(4));
+        QCOMPARE(info.efficiencyCores, std::optional<int>(2));
+        QCOMPARE(info.offlineCpus, std::optional<int>(2));
+    }
+
+    // 7. Missing topology files -> core count unknown.
+    {
+        Fixture f;
+        f.file(u"sys/devices/system/cpu/online"_s, "0-3\n");
+        const auto info = readMachineInfo(f.paths);
+        QCOMPARE(info.cpuThreads, std::optional<int>(4));
+        QVERIFY(!info.cpuCores);
+    }
+}
+
+void SystemDataTest::favoredCores()
+{
+    const auto makeIntelHybrid = [](Fixture &f) {
+        f.file(u"proc/cpuinfo"_s,
+               "processor\t: 0\nvendor_id\t: GenuineIntel\n"
+               "model name\t: Intel(R) Core(TM) Ultra 7 270K Plus\n"
+               "flags\t\t: fpu sse hwp hwp_epp\n");
+        f.file(u"sys/devices/system/cpu/online"_s, "0-23\n");
+        f.file(u"sys/devices/system/cpu/present"_s, "0-23\n");
+        for (int i = 0; i < 24; ++i) {
+            f.file(u"sys/devices/system/cpu/cpu%1/topology/core_cpus_list"_s.arg(i), QByteArray::number(i) + "\n");
+        }
+        f.file(u"sys/devices/cpu_core/cpus"_s, "0-7\n");
+        f.file(u"sys/devices/cpu_atom/cpus"_s, "8-23\n");
+    };
+
+    // 1. This machine: CPPC highest_perf 88 on CPUs 1 & 4, 87 on other P-cores, 66 on E-cores.
+    {
+        Fixture f;
+        makeIntelHybrid(f);
+        for (int i = 0; i < 24; ++i) {
+            const QByteArray perf = (i == 1 || i == 4) ? "88\n" : (i < 8 ? "87\n" : "66\n");
+            f.file(u"sys/devices/system/cpu/cpu%1/acpi_cppc/highest_perf"_s.arg(i), perf);
+        }
+        const auto info = readMachineInfo(f.paths);
+        QVERIFY(info.favoredCores.has_value());
+        QCOMPARE(info.favoredCores->count, 2);
+        QCOMPARE(info.favoredCores->cpus, (QList<int>{1, 4}));
+        QCOMPARE(info.favoredCores->source, FavoredCpuInfo::Source::Cppc);
+        QCOMPARE(info.favoredCores->highestValue, quint64(88));
+        QCOMPARE(info.favoredCores->otherMaxValue, quint64(87));
+        QVERIFY(info.favoredCores->fromPerformanceCores);
+    }
+
+    // 2. Fallback to cpuinfo_max_freq under intel_pstate + HWP when CPPC is absent.
+    {
+        Fixture f;
+        makeIntelHybrid(f);
+        for (int i = 0; i < 24; ++i) {
+            f.file(u"sys/devices/system/cpu/cpu%1/cpufreq/scaling_driver"_s.arg(i), "intel_pstate\n");
+            const QByteArray freq = (i == 1 || i == 4) ? "5500000\n" : (i < 8 ? "5400000\n" : "4700000\n");
+            f.file(u"sys/devices/system/cpu/cpu%1/cpufreq/cpuinfo_max_freq"_s.arg(i), freq);
+        }
+        const auto info = readMachineInfo(f.paths);
+        QVERIFY(info.favoredCores.has_value());
+        QCOMPARE(info.favoredCores->count, 2);
+        QCOMPARE(info.favoredCores->cpus, (QList<int>{1, 4}));
+        QCOMPARE(info.favoredCores->source, FavoredCpuInfo::Source::MaxFreq);
+        QCOMPARE(info.favoredCores->highestValue, quint64(5500000));
+        QCOMPARE(info.favoredCores->otherMaxValue, quint64(5400000));
+    }
+
+    // 3. Hybrid with all P-cores equal (87) and lower E-cores (66) -> none, not 8!
+    {
+        Fixture f;
+        makeIntelHybrid(f);
+        for (int i = 0; i < 24; ++i) {
+            f.file(u"sys/devices/system/cpu/cpu%1/acpi_cppc/highest_perf"_s.arg(i), i < 8 ? "87\n" : "66\n");
+        }
+        QVERIFY(!readMachineInfo(f.paths).favoredCores.has_value());
+    }
+
+    // 4. Intel hybrid with PMU masks removed (and no /sys/devices/cpu) -> none!
+    {
+        Fixture f;
+        makeIntelHybrid(f);
+        QVERIFY(QFile::remove(f.dir.filePath(u"sys/devices/cpu_core/cpus"_s)));
+        QVERIFY(QFile::remove(f.dir.filePath(u"sys/devices/cpu_atom/cpus"_s)));
+        QVERIFY(QDir(f.dir.filePath(u"sys/devices/cpu_core"_s)).removeRecursively());
+        QVERIFY(QDir(f.dir.filePath(u"sys/devices/cpu_atom"_s)).removeRecursively());
+        for (int i = 0; i < 24; ++i) {
+            f.file(u"sys/devices/system/cpu/cpu%1/acpi_cppc/highest_perf"_s.arg(i), i < 8 ? "87\n" : "66\n");
+        }
+        QVERIFY(!readMachineInfo(f.paths).favoredCores.has_value());
+    }
+
+    // 5. AMD Zen 5 + Zen 5c and dual-CCD X3D -> none (#14).
+    for (const bool x3d : {false, true}) {
+        Fixture f;
+        f.file(u"proc/cpuinfo"_s,
+               x3d ? "processor\t: 0\nvendor_id\t: AuthenticAMD\nmodel name\t: AMD Ryzen 9 9950X3D 16-Core Processor\n"
+                   : "processor\t: 0\nvendor_id\t: AuthenticAMD\nmodel name\t: AMD Ryzen AI 9 HX 370 w/ Radeon 890M\n");
+        const int n = x3d ? 16 : 12;
+        f.file(u"sys/devices/system/cpu/online"_s, QByteArray("0-") + QByteArray::number(n - 1) + "\n");
+        QVERIFY(QDir().mkpath(f.dir.filePath(u"sys/devices/cpu"_s)));
+        for (int i = 0; i < n; ++i) {
+            f.file(u"sys/devices/system/cpu/cpu%1/topology/core_cpus_list"_s.arg(i), QByteArray::number(i) + "\n");
+            const bool fast = x3d ? (i < 8) : (i < 4);
+            f.file(u"sys/devices/system/cpu/cpu%1/acpi_cppc/highest_perf"_s.arg(i), fast ? "196\n" : "130\n");
+            f.file(u"sys/devices/system/cpu/cpu%1/cpufreq/scaling_driver"_s.arg(i), "amd-pstate-epp\n");
+            f.file(u"sys/devices/system/cpu/cpu%1/cpufreq/cpuinfo_max_freq"_s.arg(i), fast ? "5750000\n" : "3300000\n");
+        }
+        QVERIFY(!readMachineInfo(f.paths).favoredCores.has_value());
+    }
+
+    // 6. Non-hybrid Intel (/sys/devices/cpu exists, no cpu_core/cpu_atom) with SMT favored cores -> counted as cores!
+    {
+        Fixture f;
+        f.file(u"proc/cpuinfo"_s,
+               "processor\t: 0\nvendor_id\t: GenuineIntel\nmodel name\t: Intel(R) Core(TM) i9-10900K CPU @ 3.70GHz\n"
+               "flags\t\t: fpu hwp\n");
+        f.file(u"sys/devices/system/cpu/online"_s, "0-7\n");
+        QVERIFY(QDir().mkpath(f.dir.filePath(u"sys/devices/cpu"_s)));
+        for (int c = 0; c < 4; ++c) {
+            const auto pair = QByteArray::number(2 * c) + "," + QByteArray::number(2 * c + 1) + "\n";
+            const QByteArray perf = (c < 2) ? "53\n" : "51\n";
+            for (int t : {2 * c, 2 * c + 1}) {
+                f.file(u"sys/devices/system/cpu/cpu%1/topology/core_cpus_list"_s.arg(t), pair);
+                f.file(u"sys/devices/system/cpu/cpu%1/acpi_cppc/highest_perf"_s.arg(t), perf);
+            }
+        }
+        const auto info = readMachineInfo(f.paths);
+        QVERIFY(info.favoredCores.has_value());
+        QCOMPARE(info.favoredCores->count, 2);
+        QCOMPARE(info.favoredCores->cpus, (QList<int>{0, 1, 2, 3}));
+        QVERIFY(!info.favoredCores->fromPerformanceCores);
+    }
+
+    // 7. Missing CPPC on one core -> none (and must not fall back to cpuinfo_max_freq!).
+    {
+        Fixture f;
+        makeIntelHybrid(f);
+        for (int i = 0; i < 8; ++i) {
+            f.file(u"sys/devices/system/cpu/cpu%1/cpufreq/scaling_driver"_s.arg(i), "intel_pstate\n");
+            f.file(u"sys/devices/system/cpu/cpu%1/cpufreq/cpuinfo_max_freq"_s.arg(i), i == 1 ? "5500000\n" : "5400000\n");
+            if (i != 3) {
+                f.file(u"sys/devices/system/cpu/cpu%1/acpi_cppc/highest_perf"_s.arg(i), i == 1 ? "88\n" : "87\n");
+            }
+        }
+        QVERIFY(!readMachineInfo(f.paths).favoredCores.has_value());
+    }
+
+    // 8. SMT siblings disagreeing -> none.
+    {
+        Fixture f;
+        f.file(u"proc/cpuinfo"_s, "processor\t: 0\nvendor_id\t: GenuineIntel\nflags\t\t: hwp\n");
+        f.file(u"sys/devices/system/cpu/online"_s, "0-3\n");
+        QVERIFY(QDir().mkpath(f.dir.filePath(u"sys/devices/cpu"_s)));
+        f.file(u"sys/devices/system/cpu/cpu0/topology/core_cpus_list"_s, "0,1\n");
+        f.file(u"sys/devices/system/cpu/cpu1/topology/core_cpus_list"_s, "0,1\n");
+        f.file(u"sys/devices/system/cpu/cpu2/topology/core_cpus_list"_s, "2,3\n");
+        f.file(u"sys/devices/system/cpu/cpu3/topology/core_cpus_list"_s, "2,3\n");
+        f.file(u"sys/devices/system/cpu/cpu0/acpi_cppc/highest_perf"_s, "88\n");
+        f.file(u"sys/devices/system/cpu/cpu1/acpi_cppc/highest_perf"_s, "87\n");
+        f.file(u"sys/devices/system/cpu/cpu2/acpi_cppc/highest_perf"_s, "87\n");
+        f.file(u"sys/devices/system/cpu/cpu3/acpi_cppc/highest_perf"_s, "87\n");
+        QVERIFY(!readMachineInfo(f.paths).favoredCores.has_value());
+    }
+
+    // 9. acpi-cpufreq without CPPC -> none.
+    {
+        Fixture f;
+        makeIntelHybrid(f);
+        for (int i = 0; i < 8; ++i) {
+            f.file(u"sys/devices/system/cpu/cpu%1/cpufreq/scaling_driver"_s.arg(i), "acpi-cpufreq\n");
+            f.file(u"sys/devices/system/cpu/cpu%1/cpufreq/cpuinfo_max_freq"_s.arg(i), i == 1 ? "5500000\n" : "5400000\n");
+        }
+        QVERIFY(!readMachineInfo(f.paths).favoredCores.has_value());
+    }
+
+    // 10. Flat turbo-disabled cpuinfo_max_freq -> none.
+    {
+        Fixture f;
+        makeIntelHybrid(f);
+        for (int i = 0; i < 8; ++i) {
+            f.file(u"sys/devices/system/cpu/cpu%1/cpufreq/scaling_driver"_s.arg(i), "intel_pstate\n");
+            f.file(u"sys/devices/system/cpu/cpu%1/cpufreq/cpuinfo_max_freq"_s.arg(i), "3600000\n");
+        }
+        QVERIFY(!readMachineInfo(f.paths).favoredCores.has_value());
+    }
+
+    // 11. CPPC 255 (0xff, "not provided") on a favored core (#16): never ranked
+    //     as a number; intel_pstate uses HWP, so cpuinfo_max_freq ranks all cores.
+    {
+        Fixture f;
+        makeIntelHybrid(f);
+        for (int i = 0; i < 24; ++i) {
+            f.file(u"sys/devices/system/cpu/cpu%1/acpi_cppc/highest_perf"_s.arg(i),
+                   i == 4 ? "255\n" : (i == 1 ? "88\n" : (i < 8 ? "87\n" : "66\n")));
+            f.file(u"sys/devices/system/cpu/cpu%1/cpufreq/scaling_driver"_s.arg(i), "intel_pstate\n");
+            const QByteArray freq = (i == 1 || i == 4) ? "5500000\n" : (i < 8 ? "5400000\n" : "4700000\n");
+            f.file(u"sys/devices/system/cpu/cpu%1/cpufreq/cpuinfo_max_freq"_s.arg(i), freq);
+        }
+        const auto info = readMachineInfo(f.paths);
+        QVERIFY(info.favoredCores.has_value());
+        QCOMPARE(info.favoredCores->source, FavoredCpuInfo::Source::MaxFreq);
+        QCOMPARE(info.favoredCores->cpus, (QList<int>{1, 4}));
+    }
+    // ... and with 255 but no usable fallback: none, never "the 255 core".
+    {
+        Fixture f;
+        makeIntelHybrid(f);
+        for (int i = 0; i < 24; ++i) {
+            f.file(u"sys/devices/system/cpu/cpu%1/acpi_cppc/highest_perf"_s.arg(i),
+                   i == 2 ? "255\n" : (i < 8 ? "87\n" : "66\n"));
+        }
+        QVERIFY(!readMachineInfo(f.paths).favoredCores.has_value());
+    }
+
+    // 12. CPPC only on each core's second thread (#16): incomplete CPPC, so no
+    //     count, and no silent switch to cpuinfo_max_freq.
+    {
+        Fixture f;
+        f.file(u"proc/cpuinfo"_s, "processor\t: 0\nvendor_id\t: GenuineIntel\nflags\t\t: hwp\n");
+        f.file(u"sys/devices/system/cpu/online"_s, "0-3\n");
+        QVERIFY(QDir().mkpath(f.dir.filePath(u"sys/devices/cpu"_s)));
+        for (int t = 0; t < 4; ++t) {
+            f.file(u"sys/devices/system/cpu/cpu%1/topology/core_cpus_list"_s.arg(t), t < 2 ? "0,1\n" : "2,3\n");
+            f.file(u"sys/devices/system/cpu/cpu%1/cpufreq/scaling_driver"_s.arg(t), "intel_pstate\n");
+            f.file(u"sys/devices/system/cpu/cpu%1/cpufreq/cpuinfo_max_freq"_s.arg(t), t < 2 ? "5300000\n" : "5100000\n");
+        }
+        f.file(u"sys/devices/system/cpu/cpu1/acpi_cppc/highest_perf"_s, "53\n");
+        f.file(u"sys/devices/system/cpu/cpu3/acpi_cppc/highest_perf"_s, "51\n");
+        QVERIFY(!readMachineInfo(f.paths).favoredCores.has_value());
+    }
+}
+
+void SystemDataTest::gpusAndNames()
+{
+    const auto addPciCard = [](Fixture &f, const QString &card, const QString &bdf, const QString &driver,
+                               const QByteArray &vendor, const QByteArray &device, const QByteArray &rev,
+                               const QByteArray &pciClass = "0x030000\n", const QByteArray &bootVga = "0\n") {
+        const auto devRel = u"sys/devices/pci/%1"_s.arg(bdf);
+        f.file(devRel + u"/vendor"_s, vendor);
+        f.file(devRel + u"/device"_s, device);
+        if (!rev.isEmpty()) { // Empty: no revision file (#18).
+            f.file(devRel + u"/revision"_s, rev);
+        }
+        f.file(devRel + u"/class"_s, pciClass);
+        f.file(devRel + u"/boot_vga"_s, bootVga);
+        if (!driver.isEmpty()) {
+            const auto drvDir = f.dir.filePath(u"sys/bus/pci/drivers/"_s + driver);
+            QVERIFY(QDir().mkpath(drvDir));
+            QVERIFY(QFile::link(drvDir, f.dir.filePath(devRel + u"/driver"_s)));
+        }
+        const auto cardDir = f.dir.filePath(u"sys/class/drm/"_s + card);
+        QVERIFY(QDir().mkpath(cardDir));
+        QVERIFY(QFile::link(f.dir.filePath(devRel), cardDir + u"/device"_s));
+    };
+    const auto addPlatformCard = [](Fixture &f, const QString &card, const QString &devName, const QString &driver) {
+        const auto devRel = u"sys/devices/platform/"_s + devName;
+        QVERIFY(QDir().mkpath(f.dir.filePath(devRel)));
+        if (!driver.isEmpty()) {
+            const auto drvDir = f.dir.filePath(u"sys/bus/platform/drivers/"_s + driver);
+            QVERIFY(QDir().mkpath(drvDir));
+            QVERIFY(QFile::link(drvDir, f.dir.filePath(devRel + u"/driver"_s)));
+        }
+        const auto cardDir = f.dir.filePath(u"sys/class/drm/"_s + card);
+        QVERIFY(QDir().mkpath(cardDir));
+        QVERIFY(QFile::link(f.dir.filePath(devRel), cardDir + u"/device"_s));
+    };
+
+    // 1. This machine's two cards + connectors/renderD/vgem/vkms/simpledrm to skip.
+    {
+        Fixture f;
+        addPciCard(f, u"card1"_s, u"0000:00:02.0"_s, u"i915"_s, "0x8086\n", "0x7d67\n", "0x06\n", "0x030000\n", "0\n");
+        addPciCard(f, u"card2"_s, u"0000:04:00.0"_s, u"amdgpu"_s, "0X1002\n", "0x7550\n", "0xc0\n", "0x030000\n", "1\n");
+        addPlatformCard(f, u"card3"_s, u"vgem"_s, u"vgem"_s);
+        addPlatformCard(f, u"card4"_s, u"vkms"_s, u"vkms"_s);
+        // Real bindings (#17): simpledrm -> simple-framebuffer, efidrm -> efi-framebuffer.
+        addPlatformCard(f, u"card5"_s, u"simple-framebuffer.0"_s, u"simple-framebuffer"_s);
+        addPlatformCard(f, u"card7"_s, u"efi-framebuffer.0"_s, u"efi-framebuffer"_s);
+        addPciCard(f, u"card6"_s, u"0000:00:10.0"_s, u"other"_s, "0x8086\n", "0x1234\n", "0x00\n", "0x060000\n", "0\n");
+        QVERIFY(QDir().mkpath(f.dir.filePath(u"sys/class/drm/card1-DP-1"_s)));
+        QVERIFY(QDir().mkpath(f.dir.filePath(u"sys/class/drm/renderD128"_s)));
+        f.file(u"usr/share/libdrm/amdgpu.ids"_s, "# comment\n1.0.0\n7550,\tC0,\tAMD Radeon RX 9070 XT\n");
+        f.file(u"run/udev/data/+pci:0000:00:02.0"_s,
+               "E:ID_VENDOR_FROM_DATABASE=Intel Corporation\n"
+               "E:ID_MODEL_FROM_DATABASE=Arrow Lake-S [Intel Graphics]\n");
+        f.file(u"run/udev/data/+pci:0000:04:00.0"_s,
+               "E:ID_VENDOR_FROM_DATABASE=Advanced Micro Devices, Inc. [AMD/ATI]\n"
+               "E:ID_MODEL_FROM_DATABASE=Navi 48 [Radeon RX 9070/9070 XT/9070 GRE]\n");
+
+        const auto gpus = readMachineInfo(f.paths).gpus;
+        QCOMPARE(gpus.size(), 2);
+        QCOMPARE(gpus[0].name, u"AMD Radeon RX 9070 XT"_s);
+        QCOMPARE(gpus[0].pciAddress, u"0000:04:00.0"_s);
+        QVERIFY(gpus[0].bootVga);
+        QCOMPARE(gpus[1].name, u"Intel Graphics (Arrow Lake-S)"_s);
+        QCOMPARE(gpus[1].rawName, u"Arrow Lake-S [Intel Graphics]"_s);
+        QCOMPARE(gpus[1].pciAddress, u"0000:00:02.0"_s);
+        QVERIFY(!gpus[1].bootVga);
+    }
+
+    // 2. vgem/vkms alone -> excluded (0 GPUs); simpledrm alone -> listed!
+    {
+        Fixture f;
+        addPlatformCard(f, u"card0"_s, u"vgem"_s, u"vgem"_s);
+        addPlatformCard(f, u"card1"_s, u"vkms"_s, u"vkms"_s);
+        QVERIFY(readMachineInfo(f.paths).gpus.isEmpty());
+    }
+    {
+        Fixture f;
+        addPlatformCard(f, u"card0"_s, u"simple-framebuffer.0"_s, u"simple-framebuffer"_s);
+        const auto gpus = readMachineInfo(f.paths).gpus;
+        QCOMPARE(gpus.size(), 1);
+        QCOMPARE(gpus[0].name, u"simple-framebuffer"_s);
+        QVERIFY(!gpus[0].hasPciIds);
+    }
+
+    // 3. No GPUs at all.
+    {
+        Fixture f;
+        QVERIFY(readMachineInfo(f.paths).gpus.isEmpty());
+    }
+
+    // 3b. Missing revision (#18): never treated as 00, so a revision-00 amdgpu.ids
+    //     entry for the same device must not match; udev names it instead.
+    {
+        Fixture f;
+        addPciCard(f, u"card0"_s, u"0000:05:00.0"_s, u"amdgpu"_s, "0x1002\n", "0x9830\n", {});
+        f.file(u"usr/share/libdrm/amdgpu.ids"_s, "9830,\t00,\tAMD Radeon HD 8400 / R3 Series\n");
+        f.file(u"run/udev/data/+pci:0000:05:00.0"_s,
+               "E:ID_VENDOR_FROM_DATABASE=Advanced Micro Devices, Inc. [AMD/ATI]\n"
+               "E:ID_MODEL_FROM_DATABASE=Kabini [Radeon HD 8400 / R3 Series]\n");
+        const auto gpus = readMachineInfo(f.paths).gpus;
+        QCOMPARE(gpus.size(), 1);
+        QVERIFY(!gpus[0].revision.has_value());
+        QCOMPARE(gpus[0].rawName, u"Kabini [Radeon HD 8400 / R3 Series]"_s);
+        // "/" in the bracket reads as several models, so it stays as is (plan rule).
+        QCOMPARE(gpus[0].name, u"AMD Kabini [Radeon HD 8400 / R3 Series]"_s);
+    }
+
+    // 4. amdgpu.ids miss (multi-model bracket), NVIDIA udev, pci.ids single-pass fallback, last resort, non-PCI ordering.
+    {
+        Fixture f;
+        // Two boot_vga=1 cards tie-broken by PCI order; non-PCI cards last in numeric card order.
+        addPciCard(f, u"card0"_s, u"0000:05:00.0"_s, u"amdgpu"_s, "0x1002\n", "0x7550\n", "0xc3\n", "0x030000\n", "1\n");
+        addPciCard(f, u"card1"_s, u"0000:01:00.0"_s, u"nvidia"_s, "0x10de\n", "0x2204\n", "0xa1\n", "0x030000\n", "1\n");
+        addPciCard(f, u"card2"_s, u"0000:03:00.0"_s, u"nouveau"_s, "0x1234\n", "0x5678\n", "0x01\n", "0x030200\n", "0\n");
+        addPciCard(f, u"card3"_s, u"0000:06:00.0"_s, u"amdgpu"_s, "0x1002\n", "0x9999\n", "0x00\n", "0x030000\n", "0\n");
+        addPlatformCard(f, u"card10"_s, u"gpu-b"_s, u"msm"_s);
+        addPlatformCard(f, u"card4"_s, u"gpu-a"_s, u"panfrost"_s);
+        f.file(u"usr/share/libdrm/amdgpu.ids"_s, "7550,\tC0,\tAMD Radeon RX 9070 XT\n"); // C3 misses
+        f.file(u"run/udev/data/+pci:0000:01:00.0"_s,
+               "E:ID_VENDOR_FROM_DATABASE=NVIDIA Corporation\n"
+               "E:ID_MODEL_FROM_DATABASE=GA102 [GeForce RTX 3090]\n");
+        f.file(u"usr/share/hwdata/pci.ids"_s,
+               "# pci.ids test\n"
+               "1002  Advanced Micro Devices, Inc. [AMD/ATI]\n"
+               "\t7550  Navi 48 [Radeon RX 9070/9070 XT/9070 GRE]\n"
+               "\t\t1043 057f  Subsystem Ignored\n"
+               "1234  Acme Graphics Corporation, Inc. [Test]\n"
+               "\t5678  WonderChip [Turbo 3D]\n"
+               "C 00  Unclassified device\n");
+
+        const auto gpus = readMachineInfo(f.paths).gpus;
+        QCOMPARE(gpus.size(), 6);
+        // Boot GPUs first, in PCI order: 01:00.0 then 05:00.0.
+        QCOMPARE(gpus[0].pciAddress, u"0000:01:00.0"_s);
+        QCOMPARE(gpus[0].name, u"NVIDIA GeForce RTX 3090 (GA102)"_s);
+        QCOMPARE(gpus[1].pciAddress, u"0000:05:00.0"_s);
+        QCOMPARE(gpus[1].name, u"AMD Navi 48 [Radeon RX 9070/9070 XT/9070 GRE]"_s);
+        // Non-boot PCI GPUs in PCI order: 03:00.0 then 06:00.0.
+        QCOMPARE(gpus[2].pciAddress, u"0000:03:00.0"_s);
+        QCOMPARE(gpus[2].name, u"Acme Graphics Turbo 3D (WonderChip)"_s);
+        QCOMPARE(gpus[3].pciAddress, u"0000:06:00.0"_s);
+        QCOMPARE(gpus[3].name, u"Graphics device 1002:9999 (amdgpu)"_s);
+        // Non-PCI cards last, in numeric card order: card4 before card10.
+        QCOMPARE(gpus[4].drmCard, u"card4"_s);
+        QCOMPARE(gpus[4].name, u"panfrost"_s);
+        QCOMPARE(gpus[5].drmCard, u"card10"_s);
+        QCOMPARE(gpus[5].name, u"msm"_s);
+    }
+
+    // 5. Malformed and oversized amdgpu.ids / pci.ids are capped and don't crash.
+    {
+        Fixture f;
+        addPciCard(f, u"card0"_s, u"0000:04:00.0"_s, u"amdgpu"_s, "0x1002\n", "0x7550\n", "0xc0\n");
+        f.file(u"usr/share/libdrm/amdgpu.ids"_s, QByteArray("garbage line\n").repeated(50000));
+        f.file(u"usr/share/pci.ids"_s, QByteArray("bad\n").repeated(20000));
+        const auto gpus = readMachineInfo(f.paths).gpus;
+        QCOMPARE(gpus.size(), 1);
+        QCOMPARE(gpus[0].name, u"Graphics device 1002:7550 (amdgpu)"_s);
+    }
+}
+
+void SystemDataTest::gpuNoWakeSentinels()
+{
+    // Every forbidden driver/power path is a READABLE sentinel watched with inotify IN_OPEN (#10, #15).
+    Fixture f;
+    const auto devRel = u"sys/devices/pci/0000:04:00.0"_s;
+    f.file(devRel + u"/vendor"_s, "0x1002\n");
+    f.file(devRel + u"/device"_s, "0x7550\n");
+    f.file(devRel + u"/revision"_s, "0xc0\n");
+    f.file(devRel + u"/class"_s, "0x030000\n");
+    f.file(devRel + u"/boot_vga"_s, "1\n");
+    const auto drvDir = f.dir.filePath(u"sys/bus/pci/drivers/amdgpu"_s);
+    QVERIFY(QDir().mkpath(drvDir));
+    QVERIFY(QFile::link(drvDir, f.dir.filePath(devRel + u"/driver"_s)));
+    const auto cardDir = f.dir.filePath(u"sys/class/drm/card2"_s);
+    QVERIFY(QDir().mkpath(cardDir));
+    QVERIFY(QFile::link(f.dir.filePath(devRel), cardDir + u"/device"_s));
+    f.file(u"usr/share/libdrm/amdgpu.ids"_s, "7550,\tC0,\tAMD Radeon RX 9070 XT\n");
+    // An NVIDIA card on the proprietary driver, so the NVIDIA proc sentinel sits
+    // at a matching BDF and a vendor/driver-gated read would be caught (#21).
+    const auto nvRel = u"sys/devices/pci/0000:01:00.0"_s;
+    f.file(nvRel + u"/vendor"_s, "0x10de\n");
+    f.file(nvRel + u"/device"_s, "0x2204\n");
+    f.file(nvRel + u"/revision"_s, "0xa1\n");
+    f.file(nvRel + u"/class"_s, "0x030000\n");
+    f.file(nvRel + u"/boot_vga"_s, "0\n");
+    const auto nvDrv = f.dir.filePath(u"sys/bus/pci/drivers/nvidia"_s);
+    QVERIFY(QDir().mkpath(nvDrv));
+    QVERIFY(QFile::link(nvDrv, f.dir.filePath(nvRel + u"/driver"_s)));
+    const auto nvCard = f.dir.filePath(u"sys/class/drm/card1"_s);
+    QVERIFY(QDir().mkpath(nvCard));
+    QVERIFY(QFile::link(f.dir.filePath(nvRel), nvCard + u"/device"_s));
+    f.file(u"run/udev/data/+pci:0000:01:00.0"_s,
+           "E:ID_VENDOR_FROM_DATABASE=NVIDIA Corporation\nE:ID_MODEL_FROM_DATABASE=GA102 [GeForce RTX 3090]\n");
+
+    const QStringList sentinels = {
+        nvRel + u"/power/runtime_status"_s,
+        devRel + u"/mem_info_vram_total"_s,
+        devRel + u"/subsystem_vendor"_s,
+        devRel + u"/subsystem_device"_s,
+        devRel + u"/power/runtime_status"_s,
+        devRel + u"/power/control"_s,
+        u"proc/driver/nvidia/gpus/0000:01:00.0/information"_s,
+        u"proc/driver/nvidia/gpus/0000:04:00.0/information"_s,
+    };
+    for (const auto &rel : sentinels) {
+        f.file(rel, "sentinel\n");
+    }
+
+    const int inotifyFd = ::inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
+    QVERIFY(inotifyFd >= 0);
+    const auto closeFd = qScopeGuard([inotifyFd] { ::close(inotifyFd); });
+    QHash<int, QString> watches;
+    for (const auto &rel : sentinels) {
+        const QByteArray path = QFile::encodeName(f.dir.filePath(rel));
+        const int wd = ::inotify_add_watch(inotifyFd, path.constData(), IN_OPEN);
+        QVERIFY2(wd >= 0, path.constData());
+        watches.insert(wd, rel);
+    }
+
+    const auto drainOpened = [&] {
+        QStringList opened;
+        alignas(inotify_event) char buf[4096];
+        for (;;) {
+            const ssize_t n = ::read(inotifyFd, buf, sizeof(buf));
+            if (n <= 0) {
+                break;
+            }
+            for (ssize_t off = 0; off < n;) {
+                const auto *ev = reinterpret_cast<const inotify_event *>(buf + off);
+                if (ev->mask & IN_OPEN) {
+                    opened.append(watches.value(ev->wd));
+                }
+                off += ssize_t(sizeof(inotify_event) + ev->len);
+            }
+        }
+        return opened;
+    };
+
+    const auto info = readMachineInfo(f.paths);
+    QCOMPARE(info.gpus.size(), 2);
+    QCOMPARE(info.gpus[0].name, u"AMD Radeon RX 9070 XT"_s);
+    QCOMPARE(info.gpus[1].name, u"NVIDIA GeForce RTX 3090 (GA102)"_s);
+    QCOMPARE(drainOpened(), QStringList());
+
+    // Negative control: deliberately opening a sentinel MUST trigger IN_OPEN.
+    QFile probe(f.dir.filePath(sentinels.front()));
+    QVERIFY(probe.open(QIODevice::ReadOnly));
+    probe.close();
+    const auto triggered = drainOpened();
+    QVERIFY(triggered.contains(sentinels.front()));
 }
 
 QTEST_GUILESS_MAIN(SystemDataTest)

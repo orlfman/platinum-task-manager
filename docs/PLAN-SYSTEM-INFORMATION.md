@@ -208,6 +208,10 @@ to the user.
   and "2 favored cores".
 - Each value gets a third of the box width; long names shorten with "…",
   and the tooltip has the full name and details.
+- The window does not open wider to fit names (user's decision, after
+  seeing them cut on this machine): model names have no knowable maximum
+  length; widening the window shows more, and tooltips and accessible names
+  always have the full text.
 
 ### No jumps, no lost table rows (#8)
 

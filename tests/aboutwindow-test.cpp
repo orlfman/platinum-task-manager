@@ -7,6 +7,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QFontInfo>
+#include <QGroupBox>
 #include <QHeaderView>
 #include <QIcon>
 #include <QLabel>
@@ -553,6 +554,279 @@ private Q_SLOTS:
         QTRY_VERIFY(swap->text().contains(u"GB"_s));
         QVERIFY(!swap->text().startsWith(u"0.1 MB"_s));
         QVERIFY(swap->text().contains(u"on 2"_s));
+    }
+
+    void systemInformationLayout()
+    {
+        const auto addPciGpu = [](Fixture &f, const QString &card, const QString &bdf, const QString &driver,
+                                  const QByteArray &vendor, const QByteArray &device, const QByteArray &rev,
+                                  const QByteArray &bootVga, const QByteArray &udevModel = {}) {
+            const auto devRel = u"sys/devices/pci/"_s + bdf;
+            f.write(devRel + u"/vendor"_s, vendor);
+            f.write(devRel + u"/device"_s, device);
+            f.write(devRel + u"/revision"_s, rev);
+            f.write(devRel + u"/class"_s, "0x030000\n");
+            f.write(devRel + u"/boot_vga"_s, bootVga);
+            const auto drvDir = f.dir.filePath(u"sys/bus/pci/drivers/"_s + driver);
+            QVERIFY(QDir().mkpath(drvDir));
+            QVERIFY(QFile::link(drvDir, f.dir.filePath(devRel + u"/driver"_s)));
+            const auto cardDir = f.dir.filePath(u"sys/class/drm/"_s + card);
+            QVERIFY(QDir().mkpath(cardDir));
+            QVERIFY(QFile::link(f.dir.filePath(devRel), cardDir + u"/device"_s));
+            if (!udevModel.isEmpty()) {
+                f.write(u"run/udev/data/+pci:"_s + bdf,
+                        "E:ID_VENDOR_FROM_DATABASE=Vendor Corp\nE:ID_MODEL_FROM_DATABASE=" + udevModel + "\n");
+            }
+        };
+        const auto addApps = [](Fixture &f, int count) {
+            f.write(u"proc/meminfo"_s, "MemTotal: 67108864 kB\nMemAvailable: 50000000 kB\n");
+            for (int i = 0; i < count; ++i) {
+                f.app(u"app%1"_s.arg(i, 2, 10, QChar(u'0')), 200 + i, QByteArray("App ") + QByteArray::number(i));
+                f.pss(200 + i, 1024 * (i + 1));
+            }
+        };
+        const auto labelByText = [](const QWidget &w, const QString &text) -> QLabel * {
+            for (auto *label : w.findChildren<QLabel *>()) {
+                if (label->text() == text) {
+                    return label;
+                }
+            }
+            return nullptr;
+        };
+        const auto labelByAccessiblePrefix = [](const QWidget &w, const QString &prefix) -> QLabel * {
+            for (auto *label : w.findChildren<QLabel *>()) {
+                if (label->accessibleName().startsWith(prefix)) {
+                    return label;
+                }
+            }
+            return nullptr;
+        };
+        const auto hasFourVisibleRows = [](QTreeView *view) {
+            if (view->model()->rowCount() < 4) {
+                return false;
+            }
+            const int rowH = view->visualRect(view->model()->index(0, 0)).height();
+            return rowH > 0 && view->viewport()->height() >= 4 * rowH;
+        };
+
+        // 1. Box title, pre-paint scaffold, and 0 GPUs.
+        int baselineMinWidth = 0;
+        {
+            Fixture f;
+            addApps(f, 8);
+            About::AboutWindow window(f.paths);
+            auto *box = window.findChild<QGroupBox *>();
+            QVERIFY(box);
+            QCOMPARE(box->title(), u"System Information"_s);
+            // Scaffold present before show / before worker data arrives (#8).
+            QVERIFY(labelByText(window, u"Processor"_s) != nullptr);
+            QVERIFY(labelByText(window, u"GPU"_s) != nullptr);
+            baselineMinWidth = window.minimumWidth();
+
+            window.show();
+            QVERIFY(QTest::qWaitForWindowExposed(&window));
+            auto *view = window.findChild<QTreeView *>();
+            QTRY_COMPARE(view->model()->rowCount(), 9);
+            auto *cpuVal = labelByAccessiblePrefix(window, u"Processor: "_s);
+            QVERIFY(cpuVal);
+            QCOMPARE(cpuVal->accessibleName(), u"Processor: Unknown processor"_s);
+            auto *gpuCap = labelByText(window, u"GPU"_s);
+            QVERIFY(gpuCap);
+            QVERIFY(gpuCap->isHidden());
+            QVERIFY(hasFourVisibleRows(view));
+        }
+
+        // 2. One GPU: labeled "GPU", at least 4 table rows at opening size.
+        {
+            Fixture f;
+            addApps(f, 8);
+            f.write(u"proc/cpuinfo"_s, "processor\t: 0\nvendor_id\t: AuthenticAMD\nmodel name\t: AMD Ryzen 9 5950X 16-Core Processor\n");
+            addPciGpu(f, u"card0"_s, u"0000:04:00.0"_s, u"amdgpu"_s, "0x1002\n", "0x7550\n", "0xc0\n", "1\n");
+            f.write(u"usr/share/libdrm/amdgpu.ids"_s, "7550,\tC0,\tAMD Radeon RX 9070 XT\n");
+
+            About::AboutWindow window(f.paths);
+            window.show();
+            QVERIFY(QTest::qWaitForWindowExposed(&window));
+            auto *view = window.findChild<QTreeView *>();
+            QTRY_COMPARE(view->model()->rowCount(), 9);
+            auto *gpuCap = labelByText(window, u"GPU"_s);
+            QVERIFY(gpuCap && !gpuCap->isHidden());
+            QVERIFY(labelByText(window, u"GPU 1"_s) == nullptr);
+            auto *gpuVal = labelByAccessiblePrefix(window, u"GPU: "_s);
+            QVERIFY(gpuVal);
+            QCOMPARE(gpuVal->accessibleName(), u"GPU: AMD Radeon RX 9070 XT"_s);
+            QVERIFY(plainTooltip(gpuVal->toolTip()).contains(u"0000:04:00.0"_s));
+            QVERIFY(hasFourVisibleRows(view));
+        }
+
+        // 3. Two GPUs + Intel hybrid with favored cores (this machine's shape).
+        {
+            Fixture f;
+            addApps(f, 8);
+            f.write(u"proc/cpuinfo"_s,
+                    "processor\t: 0\nvendor_id\t: GenuineIntel\n"
+                    "model name\t: Intel(R) Core(TM) Ultra 7 270K Plus\n"
+                    "flags\t\t: fpu hwp\n");
+            f.write(u"sys/devices/system/cpu/online"_s, "0-23\n");
+            f.write(u"sys/devices/system/cpu/present"_s, "0-23\n");
+            f.write(u"sys/devices/cpu_core/cpus"_s, "0-7\n");
+            f.write(u"sys/devices/cpu_atom/cpus"_s, "8-23\n");
+            for (int i = 0; i < 24; ++i) {
+                f.write(u"sys/devices/system/cpu/cpu%1/topology/core_cpus_list"_s.arg(i), QByteArray::number(i) + "\n");
+                const QByteArray perf = (i == 1 || i == 4) ? "88\n" : (i < 8 ? "87\n" : "66\n");
+                f.write(u"sys/devices/system/cpu/cpu%1/acpi_cppc/highest_perf"_s.arg(i), perf);
+            }
+            addPciGpu(f, u"card1"_s, u"0000:00:02.0"_s, u"i915"_s, "0x8086\n", "0x7d67\n", "0x06\n", "0\n",
+                      "Arrow Lake-S [Intel Graphics]");
+            addPciGpu(f, u"card2"_s, u"0000:04:00.0"_s, u"amdgpu"_s, "0x1002\n", "0x7550\n", "0xc0\n", "1\n");
+            f.write(u"usr/share/libdrm/amdgpu.ids"_s, "7550,\tC0,\tAMD Radeon RX 9070 XT\n");
+
+            About::AboutWindow window(f.paths);
+            window.show();
+            QVERIFY(QTest::qWaitForWindowExposed(&window));
+            auto *view = window.findChild<QTreeView *>();
+            QTRY_COMPARE(view->model()->rowCount(), 9);
+            auto *cpuVal = labelByAccessiblePrefix(window, u"Processor: "_s);
+            QVERIFY(cpuVal);
+            QCOMPARE(cpuVal->accessibleName(), u"Processor: Intel Core Ultra 7 270K Plus"_s);
+            const QString cpuTip = plainTooltip(cpuVal->toolTip());
+            QVERIFY(cpuTip.contains(u"Intel(R) Core(TM) Ultra 7 270K Plus"_s));
+            QVERIFY(cpuTip.contains(u"Favored: CPUs 1 and 4 (CPPC highest performance 88, other P-cores 87)"_s));
+            QVERIFY(labelByAccessiblePrefix(window, u"24 cores (8 P + 16 E), 24 threads"_s) != nullptr);
+            QVERIFY(labelByAccessiblePrefix(window, u"2 favored cores"_s) != nullptr);
+            QVERIFY(labelByText(window, u"GPU 1"_s) != nullptr);
+            QVERIFY(labelByText(window, u"GPU 2"_s) != nullptr);
+            auto *gpu1 = labelByAccessiblePrefix(window, u"GPU 1: "_s);
+            auto *gpu2 = labelByAccessiblePrefix(window, u"GPU 2: "_s);
+            QVERIFY(gpu1 && gpu2);
+            QCOMPARE(gpu1->accessibleName(), u"GPU 1: AMD Radeon RX 9070 XT"_s);
+            QCOMPARE(gpu2->accessibleName(), u"GPU 2: Intel Graphics (Arrow Lake-S)"_s);
+            QVERIFY(hasFourVisibleRows(view));
+        }
+
+        // 4. Five GPUs: extra row added, opening window grows to keep at least 4 table rows.
+        {
+            Fixture f;
+            addApps(f, 8);
+            f.write(u"proc/cpuinfo"_s, "processor\t: 0\nvendor_id\t: GenuineIntel\nmodel name\t: Intel(R) Core(TM) Ultra 7 270K Plus\n");
+            f.write(u"sys/devices/system/cpu/online"_s, "0-7\n");
+            for (int i = 0; i < 8; ++i) {
+                f.write(u"sys/devices/system/cpu/cpu%1/topology/core_cpus_list"_s.arg(i), QByteArray::number(i) + "\n");
+            }
+            for (int i = 0; i < 5; ++i) {
+                addPciGpu(f, u"card%1"_s.arg(i), u"0000:0%1:00.0"_s.arg(i + 1), u"amdgpu"_s,
+                          "0x1002\n", "0x7550\n", "0xc0\n", i == 0 ? "1\n" : "0\n");
+            }
+            f.write(u"usr/share/libdrm/amdgpu.ids"_s, "7550,\tC0,\tAMD Radeon RX 9070 XT\n");
+
+            About::AboutWindow window(f.paths);
+            const int openHeight = window.height();
+            window.show();
+            QVERIFY(QTest::qWaitForWindowExposed(&window));
+            auto *view = window.findChild<QTreeView *>();
+            QTRY_COMPARE(view->model()->rowCount(), 9);
+            for (int i = 1; i <= 5; ++i) {
+                auto *cap = labelByText(window, u"GPU %1"_s.arg(i));
+                QVERIFY(cap && cap->isVisible());
+            }
+            QVERIFY(window.height() > openHeight);
+            QVERIFY(hasFourVisibleRows(view));
+        }
+
+        // 5. User-resized window keeps its size when 5-GPU data arrives (#8).
+        {
+            Fixture f;
+            addApps(f, 8);
+            for (int i = 0; i < 5; ++i) {
+                addPciGpu(f, u"card%1"_s.arg(i), u"0000:0%1:00.0"_s.arg(i + 1), u"amdgpu"_s,
+                          "0x1002\n", "0x7550\n", "0xc0\n", i == 0 ? "1\n" : "0\n");
+            }
+            f.write(u"usr/share/libdrm/amdgpu.ids"_s, "7550,\tC0,\tAMD Radeon RX 9070 XT\n");
+
+            About::AboutWindow window(f.paths);
+            const QSize chosen(window.minimumWidth() + 120, window.height() + 90);
+            window.resize(chosen);
+            window.show();
+            QVERIFY(QTest::qWaitForWindowExposed(&window));
+            auto *view = window.findChild<QTreeView *>();
+            QTRY_COMPARE(view->model()->rowCount(), 9);
+            QVERIFY(labelByText(window, u"GPU 5"_s) != nullptr);
+            QCOMPARE(window.size(), chosen);
+        }
+
+        // 5b. User shrank the window as far as it goes before 5-GPU data arrives
+        //     (#19). Rule: the user's size wins; the window grows only to the
+        //     layout's new minimum (Qt's floor) and never to the four-row target,
+        //     with the table giving up rows first.
+        {
+            Fixture f;
+            addApps(f, 8);
+            for (int i = 0; i < 5; ++i) {
+                addPciGpu(f, u"card%1"_s.arg(i), u"0000:0%1:00.0"_s.arg(i + 1), u"amdgpu"_s,
+                          "0x1002\n", "0x7550\n", "0xc0\n", i == 0 ? "1\n" : "0\n");
+            }
+            f.write(u"usr/share/libdrm/amdgpu.ids"_s, "7550,\tC0,\tAMD Radeon RX 9070 XT\n");
+
+            About::AboutWindow window(f.paths);
+            window.resize(window.minimumWidth(), window.minimumSizeHint().height());
+            const QSize chosen = window.size();
+            window.show();
+            QVERIFY(QTest::qWaitForWindowExposed(&window));
+            auto *view = window.findChild<QTreeView *>();
+            QTRY_COMPARE(view->model()->rowCount(), 9);
+            QTRY_VERIFY(labelByText(window, u"GPU 5"_s) != nullptr);
+            QTRY_COMPARE(window.height(), std::max(chosen.height(), window.minimumSizeHint().height()));
+            QCOMPARE(window.width(), chosen.width());
+            QVERIFY(!hasFourVisibleRows(view));
+        }
+
+        // 6. 200-character GPU name: does not raise minimum width, elides, keeps full accessible name & tooltip.
+        {
+            Fixture f;
+            addApps(f, 4);
+            const QByteArray longName = "AMD " + QByteArray(196, 'X');
+            addPciGpu(f, u"card0"_s, u"0000:04:00.0"_s, u"amdgpu"_s, "0x1002\n", "0x7550\n", "0xc0\n", "1\n");
+            f.write(u"usr/share/libdrm/amdgpu.ids"_s, "7550,\tC0,\t" + longName + "\n");
+
+            About::AboutWindow window(f.paths);
+            window.show();
+            QVERIFY(QTest::qWaitForWindowExposed(&window));
+            auto *view = window.findChild<QTreeView *>();
+            QTRY_COMPARE(view->model()->rowCount(), 5);
+            auto *gpuVal = labelByAccessiblePrefix(window, u"GPU: "_s);
+            QVERIFY(gpuVal);
+            QTRY_VERIFY(gpuVal->text().endsWith(u'…'));
+            QCOMPARE(window.minimumWidth(), baselineMinWidth);
+            QCOMPARE(gpuVal->accessibleName(), u"GPU: "_s + QString::fromLatin1(longName));
+            QVERIFY(plainTooltip(gpuVal->toolTip()).contains(QString::fromLatin1(longName)));
+        }
+    }
+
+    void steadyStateZeroRefitsAndCopies()
+    {
+        QLocale::setDefault(QLocale::c());
+        Fixture f;
+        f.write(u"proc/meminfo"_s, "MemTotal: 67108864 kB\nMemAvailable: 50000000 kB\n");
+        f.write(u"proc/swaps"_s, "Filename Type Size Used Priority\n/dev/zram0 partition 65000000 0 10\n");
+        f.write(u"proc/cpuinfo"_s,
+                "processor\t: 0\nvendor_id\t: GenuineIntel\nmodel name\t: Intel(R) Core(TM) Ultra 7 270K Plus\n");
+        f.app(u"editor"_s, 101, "Editor");
+        f.pss(101, 262144);
+
+        About::AboutWindow window(f.paths);
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        auto *view = window.findChild<QTreeView *>();
+        QTRY_COMPARE(view->model()->rowCount(), 2);
+        QTRY_COMPARE(window.steadyStateCounters().machineInfoTransfers, 1);
+        QTest::qWait(100); // Drain any initial layout pass.
+
+        window.resetSteadyStateCounters();
+        // Wait across a full 2 s sampling tick with unchanged inputs (#12).
+        QTest::qWait(2400);
+        const auto after = window.steadyStateCounters();
+        QCOMPARE(after.machineInfoTransfers, 0);
+        QCOMPARE(after.textRefits, 0);
     }
 };
 

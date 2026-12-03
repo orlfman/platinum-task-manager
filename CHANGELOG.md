@@ -1,5 +1,100 @@
 # Changelog
 
+## 2026-12-02, Claude Code (Claude Opus 5.5) — review of Gemini's System Information build
+
+- Verified Codex's #16–#21. Fixed in `systemdata.{h,cpp}`: CPPC classified
+  over every thread, 255 handled as "not provided" (#16); firmware
+  framebuffers matched by platform driver names (#17); optional PCI
+  revision (#18). `aboutwindow.cpp` tooltip for unknown revisions. Tests:
+  favored cases 11–12, real framebuffer bindings, missing revision,
+  small-window five-GPU rule (#19), NVIDIA no-wake sentinel (#21); the
+  data cases fail on the original code.
+- #20 measured (`docs/PERFORMANCE.md`): label painting makes height drags
+  10–12% slower; the user accepted it (fixes not worth the complexity).
+- Default width unchanged by the user's choice: long CPU/GPU names may be
+  cut with "…"; widening the window or the tooltip shows them in full.
+- `tools/preview-plasma.sh`: no leftover log or session when stopped by
+  TERM or Ctrl+C (process group + `set -e`-safe trap).
+- Checks: Release `-Wall -Wextra` clean, ctest 2/2 Release and leak-checked
+  ASan/UBSan; host values verified; screenshots light/dark/Platinum.
+- Uncommitted with Gemini's and Codex's work; not installed.
+
+## 2026-12-02, Codex (GPT-6) — System Information implementation audit
+
+- Independently checked live hardware labels, the one-shot discovery path,
+  paired idle CPU and native Wayland preview. Both Release and leak-checked
+  ASan/UBSan suites passed. Idle averaged about 1.9% of one core in both
+  builds.
+- Logged #16–#21 with isolated reproductions for CPPC selection, a firmware
+  framebuffer listed beside a GPU, missing revision naming and late
+  window growth. Measured the resize cost at both a fixed outer size and
+  the builds' normal opening sizes. Added a note on the NVIDIA test gap.
+- Audit documentation only. Source changes are uncommitted and regular
+  desktop review is pending.
+
+## 2026-12-02, Antigravity (Gemini 4 Neon) — System Information (CPU + GPUs) and steady state (#12)
+
+- Implemented `docs/PLAN-SYSTEM-INFORMATION.md` following
+  `docs/HANDOFF-SYSTEM-INFORMATION.md` (claimed `data` for step 1, then `ui`
+  for steps 2–3, cleared both on completion).
+- `systemdata.{h,cpp}`:
+  - Added `GpuInfo`, `FavoredCpuInfo`, and CPU/topology/GPU fields on
+    `MachineInfo`.
+  - `readCpu()`: unbuffered 2048 B first-block `/proc/cpuinfo` read (7.9 µs
+    vs 113.3 µs whole-file), model-name cleaning, "Unknown processor" when
+    `model name` is absent (#11), `online`/`present` offline count (#9),
+    `core_cpus_list`/`thread_siblings_list` physical core count, verified
+    Intel `cpu_core`/`cpu_atom` P/E split (#7), and favored-core detection
+    within verified comparable Intel core groups using CPPC `highest_perf`
+    with `intel_pstate`+HWP `cpuinfo_max_freq` fallback (#14).
+  - `readGpus()`: `/sys/class/drm/card<N>` walk using `::readlink` and cached
+    PCI attributes only (`class` `0x03`, `vendor`, `device`, `revision`,
+    `boot_vga`; zero driver/power/`subsystem_*` reads, #10), `vgem`/`vkms`
+    always excluded and `simpledrm`/`efidrm`/`ofdrm` excluded next to real
+    GPUs, boot-first / PCI-address / numeric-card ordering (#13), name lookup
+    via `amdgpu.ids` → `/run/udev/data/+pci:<bdf>` → single streamed
+    `pci.ids` pass (#9) → fallback.
+  - Verified on real host: `Intel Core Ultra 7 270K Plus`, 24 cores (8 P +
+    16 E), 24 threads, 2 favored CPPC cores (CPUs 1 and 4, 88 vs 87),
+    `GPU 1` = `AMD Radeon RX 9070 XT` (`0000:04:00.0`, `boot_vga=1`),
+    `GPU 2` = `Intel Graphics (Arrow Lake-S)` (`0000:00:02.0`).
+- `aboutwindow.{h,cpp}`:
+  - Steady state (#12): worker reads and transfers `MachineInfo` once;
+    `fitText()` caches per-label width/font generation and full text width,
+    and fits single-line elided labels synchronously on `Resize` to avoid
+    deferred group-box repaints; added `SteadyStateCounters`.
+  - Renamed group box to "System Information"; added pre-paint hardware
+    scaffold (Processor, both count lines, first GPU column) above the memory
+    row; opening height computed from size hints for ≥4 visible table rows;
+    non-clobbering growth when extra GPU rows arrive; tooltips and full-text
+    accessible names (#8).
+- `tests/systemdata-test.cpp` & `tests/aboutwindow-test.cpp`: added `cpuModel`,
+  `cpuTopology`, `favoredCores`, `gpusAndNames`, `gpuNoWakeSentinels`
+  (readable sentinels watched with inotify `IN_OPEN` + negative control,
+  #10/#15), `systemInformationLayout` (box title, scaffold, 0/1/2/5 GPUs,
+  ≥4 table rows, preserved user resize, 200-char GPU name), and
+  `steadyStateZeroRefitsAndCopies` (#12).
+- Checks & measurements (`docs/PERFORMANCE.md`):
+  - Clean Release `-Wall -Wextra -DPTM_BENCHMARKS=ON`: 0 warnings;
+    `ctest --test-dir build/release` 2/2 passed (47/47, 14/14).
+  - Leak-checked ASan/UBSan (`ctest --test-dir build/asan`): 2/2 passed
+    (1 expected `QImage::save` suppression of 3,472 bytes, 0 other leaks),
+    plus clean 6 s offscreen ASan launch.
+  - `desktop-file-validate`: clean; no leftover test processes.
+  - `readMachineInfo()`: `22.2 → 304.3 µs` (+0.28 ms once at launch);
+    `pci.ids` slow path `1.42 ms`; launch-to-first-data unchanged
+    (`115.65 → 115.60 ms`); paired 60 s idle CPU unchanged (`2.32%` vs
+    `2.31%`/`2.32%`), `PSS_Anon` `10,984 → 11,312 KiB` (+328 KiB); resize
+    offscreen `440.4 → 438.3 µs` horizontal (`402.3 → 451.2 µs` vertical),
+    nested-KWin Wayland `676.6 → 765.8 µs` horizontal (`661.6 → 755.1 µs`
+    vertical, explained by 17 vs 9 labels and forced-400 px scrollbar).
+  - Screenshots captured and visually inspected in nested KWin:
+    `build/sysinfo-preview/{light,dark,platinum}.png` (all show ≥4 unclipped
+    table rows).
+- Not verified: regular desktop session (user review pending); non-hybrid
+  Intel and AMD Ryzen favored-core paths on real hardware. Uncommitted, not
+  installed over `~/.local`; ready for audit.
+
 ## 2026-12-02, Claude Code (Claude Opus 5.5) — System Information hand-off to Gemini
 
 - `docs/HANDOFF-SYSTEM-INFORMATION.md`: what to build (with this machine's

@@ -93,16 +93,144 @@ QLabel *plainLabel(const QString &text)
     return label;
 }
 
-QLabel *memoryField(QGridLayout *layout, int column, const QString &caption)
+QFont secondaryFont(const QFont &base)
+{
+    QFont smaller = base;
+    if (smaller.pointSizeF() > 0) {
+        smaller.setPointSizeF(std::max(7.0, smaller.pointSizeF() - 1.5));
+    } else if (smaller.pixelSize() > 0) {
+        smaller.setPixelSize(std::max(9, smaller.pixelSize() - 2));
+    }
+    return smaller;
+}
+
+QString formatCpuIdList(const QList<int> &cpus)
+{
+    if (cpus.isEmpty()) {
+        return {};
+    }
+    if (cpus.size() == 1) {
+        return QObject::tr("CPU %1").arg(cpus.front());
+    }
+    QStringList parts;
+    parts.reserve(cpus.size() - 1);
+    for (qsizetype i = 0; i < cpus.size() - 1; ++i) {
+        parts.append(QString::number(cpus[i]));
+    }
+    return QObject::tr("CPUs %1 and %2").arg(parts.join(u", "_s), QString::number(cpus.back()));
+}
+
+QString formatProcessorCounts(const MachineInfo &machine)
+{
+    const auto threadsText = [](int n) {
+        return n == 1 ? QObject::tr("1 thread") : QObject::tr("%1 threads").arg(n);
+    };
+    const auto coresText = [](int n) {
+        return n == 1 ? QObject::tr("1 core") : QObject::tr("%1 cores").arg(n);
+    };
+    if (machine.cpuCores && machine.cpuThreads) {
+        if (machine.performanceCores && machine.efficiencyCores) {
+            return QObject::tr("%1 (%2 P + %3 E), %4")
+                .arg(coresText(*machine.cpuCores))
+                .arg(*machine.performanceCores)
+                .arg(*machine.efficiencyCores)
+                .arg(threadsText(*machine.cpuThreads));
+        }
+        return QObject::tr("%1, %2").arg(coresText(*machine.cpuCores), threadsText(*machine.cpuThreads));
+    }
+    if (machine.cpuThreads) {
+        return threadsText(*machine.cpuThreads);
+    }
+    return {};
+}
+
+QString formatFavoredLine(const FavoredCpuInfo &favored)
+{
+    return favored.count == 1 ? QObject::tr("1 favored core") : QObject::tr("%1 favored cores").arg(favored.count);
+}
+
+QString formatLinesTooltip(const QStringList &lines)
+{
+    QStringList escaped;
+    escaped.reserve(lines.size());
+    for (const auto &line : lines) {
+        escaped.append(line.toHtmlEscaped());
+    }
+    return u"<qt>"_s + escaped.join(u"<br>"_s) + u"</qt>"_s;
+}
+
+QString formatProcessorTooltip(const MachineInfo &machine, const QString &countsLine)
+{
+    QStringList lines;
+    lines.append(!machine.cpuRawModel.isEmpty() ? machine.cpuRawModel : machine.cpuModel);
+    if (!countsLine.isEmpty()) {
+        lines.append(countsLine);
+    }
+    if (machine.offlineCpus && *machine.offlineCpus > 0) {
+        lines.append(QObject::tr("Offline CPUs: %1").arg(*machine.offlineCpus));
+    }
+    if (machine.favoredCores) {
+        const auto &f = *machine.favoredCores;
+        const QString cpuList = formatCpuIdList(f.cpus);
+        const QString others = f.fromPerformanceCores ? QObject::tr("other P-cores") : QObject::tr("other cores");
+        if (f.source == FavoredCpuInfo::Source::Cppc) {
+            lines.append(QObject::tr("Favored: %1 (CPPC highest performance %2, %3 %4)")
+                             .arg(cpuList)
+                             .arg(f.highestValue)
+                             .arg(others)
+                             .arg(f.otherMaxValue));
+        } else {
+            lines.append(QObject::tr("Favored: %1 (max clock %2 GHz, %3 %4 GHz)")
+                             .arg(cpuList,
+                                  QLocale().toString(f.highestValue / 1e6, 'f', 2),
+                                  others,
+                                  QLocale().toString(f.otherMaxValue / 1e6, 'f', 2)));
+        }
+    }
+    return formatLinesTooltip(lines);
+}
+
+QString formatGpuTooltip(const GpuInfo &gpu)
+{
+    QStringList lines;
+    lines.append(gpu.name);
+    if (!gpu.rawName.isEmpty() && gpu.rawName != gpu.name) {
+        lines.append(gpu.rawName);
+    }
+    if (!gpu.vendor.isEmpty()) {
+        lines.append(QObject::tr("Vendor: %1").arg(gpu.vendor));
+    }
+    if (!gpu.pciAddress.isEmpty()) {
+        lines.append(QObject::tr("PCI address: %1").arg(gpu.pciAddress));
+    } else if (!gpu.drmCard.isEmpty()) {
+        lines.append(QObject::tr("Device: %1").arg(gpu.drmCard));
+    }
+    if (!gpu.driver.isEmpty()) {
+        lines.append(QObject::tr("Driver: %1").arg(gpu.driver));
+    }
+    if (gpu.hasPciIds) {
+        const auto ids = u"%1:%2"_s.arg(gpu.vendorId, 4, 16, QChar(u'0')).arg(gpu.deviceId, 4, 16, QChar(u'0'));
+        lines.append(gpu.revision ? QObject::tr("PCI ID: %1 (rev %2)").arg(ids).arg(*gpu.revision, 2, 16, QChar(u'0'))
+                                  : QObject::tr("PCI ID: %1 (revision unknown)").arg(ids));
+    }
+    if (gpu.bootVga) {
+        lines.append(QObject::tr("Boot display device"));
+    }
+    return formatLinesTooltip(lines);
+}
+
+QLabel *memoryField(QGridLayout *layout, int row, int column, const QString &caption, QList<QLabel *> &captions)
 {
     layout->setColumnStretch(column, 1);
-    layout->addWidget(plainLabel(caption), 0, column);
+    auto *captionLabel = plainLabel(caption);
+    captions.append(captionLabel);
+    layout->addWidget(captionLabel, row, column);
     auto *value = plainLabel(QObject::tr("Reading…"));
     value->setAccessibleName(caption);
     QFont font = value->font();
     font.setBold(true);
     value->setFont(font);
-    layout->addWidget(value, 1, column);
+    layout->addWidget(value, row + 1, column);
     return value;
 }
 
@@ -387,15 +515,50 @@ AboutWindow::AboutWindow(SystemPaths paths)
     banner->addLayout(identity, 1);
     body->addLayout(banner);
 
-    auto *systemMemory = new QGroupBox(tr("System Memory"));
-    m_fields = new QGridLayout(systemMemory);
+    m_systemInfo = new QGroupBox(tr("System Information"));
+    m_fields = new QGridLayout(m_systemInfo);
     m_fields->setHorizontalSpacing(16);
     m_fields->setVerticalSpacing(4);
-    m_total = memoryField(m_fields, 0, tr("Total RAM"));
-    m_available = memoryField(m_fields, 1, tr("Available RAM"));
-    m_swap = memoryField(m_fields, 2, tr("Virtual Memory"));
+    for (int col = 0; col < 3; ++col) {
+        m_fields->setColumnStretch(col, 1);
+    }
+
+    // Hardware scaffold before the first paint (#8): Processor (with both count
+    // lines reserved) + one GPU column, above the memory row.
+    m_cpuCaption = plainLabel(tr("Processor"));
+    m_fields->addWidget(m_cpuCaption, 0, 0);
+    auto *cpuCell = new QVBoxLayout;
+    cpuCell->setContentsMargins(0, 0, 0, 0);
+    cpuCell->setSpacing(1);
+    m_cpuValue = plainLabel(tr("Reading…"));
+    m_cpuValue->setAccessibleName(tr("Processor"));
+    m_cpuValue->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+    m_cpuCounts = plainLabel(tr("Reading…"));
+    m_cpuCounts->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+    m_cpuFavored = plainLabel(u" "_s);
+    m_cpuFavored->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+    cpuCell->addWidget(m_cpuValue);
+    cpuCell->addWidget(m_cpuCounts);
+    cpuCell->addWidget(m_cpuFavored);
+    m_fields->addLayout(cpuCell, 1, 0, Qt::AlignTop);
+
+    auto *firstGpuCaption = plainLabel(tr("GPU"));
+    auto *firstGpuValue = plainLabel(tr("Reading…"));
+    firstGpuValue->setAccessibleName(tr("GPU"));
+    firstGpuValue->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+    m_fields->addWidget(firstGpuCaption, 0, 1);
+    m_fields->addWidget(firstGpuValue, 1, 1, Qt::AlignTop);
+    m_gpuCaptions.append(firstGpuCaption);
+    m_gpuValues.append(firstGpuValue);
+
+    m_fields->setRowMinimumHeight(2, 4);
+    m_memoryRow = 3;
+    m_total = memoryField(m_fields, m_memoryRow, 0, tr("Total RAM"), m_memoryCaptions);
+    m_available = memoryField(m_fields, m_memoryRow, 1, tr("Available RAM"), m_memoryCaptions);
+    m_swap = memoryField(m_fields, m_memoryRow, 2, tr("Virtual Memory"), m_memoryCaptions);
     m_swap->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
-    body->addWidget(systemMemory);
+    m_boldLabels = {m_total, m_available, m_swap, m_cpuValue, firstGpuValue};
+    body->addWidget(m_systemInfo);
 
     m_apps = new QTreeView;
     m_apps->setAccessibleName(tr("Running Applications"));
@@ -421,7 +584,8 @@ AboutWindow::AboutWindow(SystemPaths paths)
     header->setSectionResizeMode(Memory, QHeaderView::Fixed);
     header->setSectionResizeMode(Share, QHeaderView::Fixed);
     body->addWidget(m_apps, 1);
-    body->addWidget(new QSizeGrip(this), 0, Qt::AlignTrailing);
+    m_sizeGrip = new QSizeGrip(this);
+    body->addWidget(m_sizeGrip, 0, Qt::AlignTrailing);
     createMenus();
     connect(m_apps->selectionModel(), &QItemSelectionModel::selectionChanged,
             this, &AboutWindow::updateApplicationActions);
@@ -432,12 +596,17 @@ AboutWindow::AboutWindow(SystemPaths paths)
     m_timer = new QTimer(this);
     m_timer->setInterval(MemoryCollector::SampleInterval);
     connect(m_timer, &QTimer::timeout, this, &AboutWindow::refresh);
-    for (auto *label : {m_banner, m_system, m_swap}) {
-        label->installEventFilter(this);
-    }
+    m_banner->installEventFilter(this);
+    registerElidedLabel(m_system);
+    registerElidedLabel(m_swap);
+    registerElidedLabel(m_cpuValue, tr("Reading…"));
+    registerElidedLabel(m_cpuCounts, tr("Reading…"));
+    registerElidedLabel(m_cpuFavored, u" "_s);
+    registerElidedLabel(firstGpuValue, tr("Reading…"));
     m_apps->viewport()->installEventFilter(this);
     updateLayout();
-    resize(minimumWidth(), 330); // Opens at its natural width; the user can widen it.
+    m_openingSize = QSize(minimumWidth(), targetHeightForFourRows());
+    resize(m_openingSize); // Opens at natural width with room for at least four table rows.
 }
 
 void AboutWindow::createMenus()
@@ -748,7 +917,16 @@ bool AboutWindow::eventFilter(QObject *watched, QEvent *ev)
             fitColumns(true);
         }
     } else if (ev->type() == QEvent::Resize) {
-        scheduleLayout(false); // A label's width changed: refit its text only.
+        // Fit single-line elided labels directly on their Resize event, before
+        // the queued paint, so un-eliding during a horizontal drag does not
+        // trigger a second paint of the group box on a 0 ms timer.
+        for (auto &entry : m_elidedLabels) {
+            if (watched == entry.label) {
+                fitElidedLabel(entry);
+                return QWidget::eventFilter(watched, ev);
+            }
+        }
+        scheduleLayout(false); // Banner uses dynamic font stretch; defer it.
     } else if (ev->type() == QEvent::DevicePixelRatioChange) {
         scheduleLayout();
     }
@@ -822,13 +1000,69 @@ void AboutWindow::updateLayout()
     fitText();
 }
 
+void AboutWindow::registerElidedLabel(QLabel *label, const QString &initialText)
+{
+    label->installEventFilter(this);
+    m_elidedLabels.append({label, initialText, -1, -1, 0, !initialText.isEmpty()});
+}
+
+void AboutWindow::setElidedText(QLabel *label, const QString &text)
+{
+    for (auto &entry : m_elidedLabels) {
+        if (entry.label == label) {
+            if (entry.fullText != text) {
+                entry.fullText = text;
+                entry.fullWidth = -1;
+                entry.dirty = true;
+            }
+            return;
+        }
+    }
+}
+
+int AboutWindow::targetHeightForFourRows() const
+{
+    const auto *body = qobject_cast<QVBoxLayout *>(layout());
+    int rowHeight = std::max(m_apps->fontMetrics().height() + 10, IconSize + 10);
+    if (m_model->rowCount() > 0) {
+        const int actual = m_apps->visualRect(m_model->index(0, 0)).height();
+        if (actual > 0) {
+            rowHeight = std::max(rowHeight, actual);
+        }
+    }
+    const int headerHeight = std::max(m_apps->header()->sizeHint().height(),
+                                      m_apps->header()->fontMetrics().height() + 12);
+    const int tableHeight = headerHeight + m_apps->frameWidth() * 2 + 4 * rowHeight + 8;
+    const int menuHeight = (m_menuBar && m_menuShown) ? m_menuBar->sizeHint().height() : 0;
+    const int margins = body ? body->contentsMargins().top() + body->contentsMargins().bottom() : 18;
+    const int spacing = body ? body->spacing() * 3 : 24;
+    const int bannerHeight = std::max(48, m_banner->sizeHint().height() + m_system->sizeHint().height() + 2);
+    const int groupHeight = m_systemInfo->sizeHint().height();
+    const int gripHeight = m_sizeGrip->sizeHint().height();
+    int target = std::max(330, menuHeight + margins + spacing + bannerHeight + groupHeight + tableHeight + gripHeight);
+    if (isVisible() && m_apps->viewport()->height() > 0) {
+        const int wantViewport = 4 * rowHeight + 4;
+        if (m_apps->viewport()->height() < wantViewport) {
+            target = std::max(target, height() + (wantViewport - m_apps->viewport()->height()));
+        }
+    }
+    return target;
+}
+
 void AboutWindow::updateMetrics()
 {
+    ++m_fontGeneration;
     QFont bold = font();
     bold.setBold(true);
-    for (auto *label : {m_total, m_available, m_swap}) {
+    for (auto *label : m_boldLabels) {
         if (label->font() != bold) {
             label->setFont(bold);
+        }
+    }
+    const QFont small = secondaryFont(font());
+    for (auto *label : {m_cpuCounts, m_cpuFavored}) {
+        if (label->font() != small) {
+            label->setFont(small);
         }
     }
     const auto typicalZram = tr("%1 compressed (zram)").arg(readableSize(999ULL * 1024 * 1024));
@@ -846,8 +1080,12 @@ void AboutWindow::updateMetrics()
     // A floor, not a fixed width: the window can grow sideways and the
     // Application column takes the extra room. Qt widens the window itself
     // when the floor rises above the current width (e.g. a bigger font).
+    const bool atOpeningSize = !m_openingSize.isEmpty() && size() == m_openingSize;
     if (minimumWidth() != neededWidth) {
         setMinimumWidth(neededWidth);
+        if (atOpeningSize && neededWidth > m_openingSize.width()) {
+            m_openingSize.setWidth(neededWidth);
+        }
     }
     const qreal ratio = windowHandle() ? windowHandle()->devicePixelRatio() : devicePixelRatioF();
     if (m_penguin->pixmap().isNull() || !qFuzzyCompare(m_penguin->pixmap().devicePixelRatio(), ratio)) {
@@ -855,35 +1093,158 @@ void AboutWindow::updateMetrics()
     }
     layout()->activate();
     m_bannerBaseWidth = -1;
+    m_bannerDirty = true;
 }
 
-// Width-dependent only: runs on every label resize and every sample, so it
-// reuses the banner font and text width that updateMetrics() invalidates.
+void AboutWindow::fitElidedLabel(ElidedLabel &entry)
+{
+    if (entry.fullText.isEmpty() || !entry.label->isVisibleTo(this)) {
+        return;
+    }
+    const int width = entry.label->contentsRect().width();
+    if (!entry.dirty && entry.lastWidth == width && entry.fontGen == m_fontGeneration) {
+        return;
+    }
+    if (entry.fullWidth < 0 || entry.fontGen != m_fontGeneration) {
+        entry.fullWidth = entry.label->fontMetrics().horizontalAdvance(entry.fullText);
+    }
+    const QString fitted = (width > 0 && entry.fullWidth <= width)
+        ? entry.fullText
+        : entry.label->fontMetrics().elidedText(entry.fullText, Qt::ElideRight, width);
+    if (entry.label->text() != fitted) {
+        entry.label->setText(fitted);
+    }
+    entry.lastWidth = width;
+    entry.fontGen = m_fontGeneration;
+    entry.dirty = false;
+    ++m_counters.textRefits;
+}
+
+// Width-dependent only: runs on label resizes and changed text, skipping any
+// label whose text, width and font metrics have not changed (#12).
 void AboutWindow::fitText()
 {
     if (m_machine) {
-        if (m_bannerBaseWidth < 0) {
-            m_bannerBaseFont = font();
-            m_bannerBaseFont.setFamily(u"serif"_s);
-            m_bannerBaseFont.setStyleHint(QFont::Serif);
-            m_bannerBaseFont.setPointSizeF(std::max(20.0, m_bannerBaseFont.pointSizeF() + 9));
-            m_bannerBaseFont.setStretch(QFont::SemiCondensed);
-            m_bannerBaseWidth = QFontMetrics(m_bannerBaseFont).horizontalAdvance(m_machine->bannerName);
-        }
-        QFont bannerFont = m_bannerBaseFont;
         const int available = m_banner->contentsRect().width();
-        if (m_bannerBaseWidth > available && available > 0) {
-            bannerFont.setStretch(std::max(1, bannerFont.stretch() * available / m_bannerBaseWidth));
+        if (m_bannerDirty || m_bannerLastWidth != available || m_bannerFontGen != m_fontGeneration) {
+            if (m_bannerBaseWidth < 0) {
+                m_bannerBaseFont = font();
+                m_bannerBaseFont.setFamily(u"serif"_s);
+                m_bannerBaseFont.setStyleHint(QFont::Serif);
+                m_bannerBaseFont.setPointSizeF(std::max(20.0, m_bannerBaseFont.pointSizeF() + 9));
+                m_bannerBaseFont.setStretch(QFont::SemiCondensed);
+                m_bannerBaseWidth = QFontMetrics(m_bannerBaseFont).horizontalAdvance(m_machine->bannerName);
+            }
+            QFont bannerFont = m_bannerBaseFont;
+            if (m_bannerBaseWidth > available && available > 0) {
+                bannerFont.setStretch(std::max(1, bannerFont.stretch() * available / m_bannerBaseWidth));
+            }
+            if (m_banner->font() != bannerFont) {
+                m_banner->setFont(bannerFont);
+            }
+            const QString fitted = (m_bannerBaseWidth <= available && bannerFont == m_bannerBaseFont)
+                ? m_machine->bannerName
+                : m_banner->fontMetrics().elidedText(m_machine->bannerName, Qt::ElideRight, available);
+            m_banner->setText(fitted);
+            m_bannerLastWidth = available;
+            m_bannerFontGen = m_fontGeneration;
+            m_bannerDirty = false;
+            ++m_counters.textRefits;
         }
-        if (m_banner->font() != bannerFont) {
-            m_banner->setFont(bannerFont);
+    }
+    for (auto &entry : m_elidedLabels) {
+        fitElidedLabel(entry);
+    }
+}
+
+void AboutWindow::populateHardware()
+{
+    const auto &machine = *m_machine;
+
+    const QString cpuName = machine.cpuModel.isEmpty() ? tr("Unknown processor") : machine.cpuModel;
+    const QString countsLine = formatProcessorCounts(machine);
+    const QString cpuTooltip = formatProcessorTooltip(machine, countsLine);
+
+    setElidedText(m_cpuValue, cpuName);
+    m_cpuValue->setAccessibleName(tr("Processor: %1").arg(cpuName));
+    m_cpuValue->setToolTip(cpuTooltip);
+
+    if (!countsLine.isEmpty()) {
+        setElidedText(m_cpuCounts, countsLine);
+        m_cpuCounts->setAccessibleName(countsLine);
+        m_cpuCounts->setToolTip(cpuTooltip);
+        m_cpuCounts->show();
+    } else {
+        m_cpuCounts->hide();
+    }
+
+    if (machine.favoredCores) {
+        const QString favoredLine = formatFavoredLine(*machine.favoredCores);
+        setElidedText(m_cpuFavored, favoredLine);
+        m_cpuFavored->setAccessibleName(favoredLine);
+        m_cpuFavored->setToolTip(cpuTooltip);
+        m_cpuFavored->show();
+    } else {
+        // No favored distinction: hide the second count line; the table takes
+        // its space without shrinking the window (#8).
+        m_cpuFavored->hide();
+    }
+
+    const auto &gpus = machine.gpus;
+    if (gpus.isEmpty()) {
+        m_gpuCaptions[0]->hide();
+        m_gpuValues[0]->hide();
+    } else {
+        // Move the memory row down if more than two GPUs need extra rows of three.
+        const int extraGpuRows = gpus.size() > 2 ? int((gpus.size() - 2 + 2) / 3) : 0;
+        const int gapRow = 2 + extraGpuRows * 2;
+        const int newMemoryRow = gapRow + 1;
+        if (newMemoryRow != m_memoryRow) {
+            m_fields->setRowMinimumHeight(m_memoryRow - 1, 0);
+            m_fields->setRowMinimumHeight(gapRow, 4);
+            QLabel *const memValues[3] = {m_total, m_available, m_swap};
+            for (int col = 0; col < 3; ++col) {
+                m_fields->removeWidget(m_memoryCaptions[col]);
+                m_fields->removeWidget(memValues[col]);
+                m_fields->addWidget(m_memoryCaptions[col], newMemoryRow, col);
+                m_fields->addWidget(memValues[col], newMemoryRow + 1, col);
+            }
+            m_memoryRow = newMemoryRow;
         }
-        m_banner->setText(m_banner->fontMetrics().elidedText(m_machine->bannerName, Qt::ElideRight, available));
-        m_system->setText(m_system->fontMetrics().elidedText(m_systemText, Qt::ElideRight, m_system->contentsRect().width()));
+
+        QFont bold = font();
+        bold.setBold(true);
+        for (qsizetype i = 0; i < gpus.size(); ++i) {
+            const QString caption = gpus.size() == 1 ? tr("GPU") : tr("GPU %1").arg(i + 1);
+            if (i >= m_gpuValues.size()) {
+                auto *capLabel = plainLabel(caption);
+                auto *valLabel = plainLabel(gpus[i].name);
+                valLabel->setFont(bold);
+                valLabel->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+                const int row = i == 1 ? 0 : 2 + int((i - 2) / 3) * 2;
+                const int col = i == 1 ? 2 : int((i - 2) % 3);
+                m_fields->addWidget(capLabel, row, col);
+                m_fields->addWidget(valLabel, row + 1, col, Qt::AlignTop);
+                m_gpuCaptions.append(capLabel);
+                m_gpuValues.append(valLabel);
+                m_boldLabels.append(valLabel);
+                registerElidedLabel(valLabel);
+            } else {
+                m_gpuCaptions[i]->setText(caption);
+            }
+            m_gpuCaptions[i]->show();
+            m_gpuValues[i]->show();
+            setElidedText(m_gpuValues[i], gpus[i].name);
+            m_gpuValues[i]->setAccessibleName(tr("%1: %2").arg(caption, gpus[i].name));
+            m_gpuValues[i]->setToolTip(formatGpuTooltip(gpus[i]));
+        }
     }
-    if (!m_swapText.isEmpty()) {
-        m_swap->setText(m_swap->fontMetrics().elidedText(m_swapText, Qt::ElideRight, m_swap->contentsRect().width()));
-    }
+
+    m_fields->invalidate();
+    m_fields->activate();
+    m_systemInfo->updateGeometry();
+    layout()->invalidate();
+    layout()->activate();
 }
 
 void AboutWindow::refresh()
@@ -895,9 +1256,15 @@ void AboutWindow::refresh()
     m_stop = std::stop_source();
     const auto pssMode = std::exchange(m_refreshPssOnNextSample, false)
         ? MemoryCollector::PssMode::Refresh : MemoryCollector::PssMode::Scheduled;
-    m_watcher.setFuture(QtConcurrent::run([this, pssMode, current = m_machine, stop = m_stop.get_token()] {
-        auto machine = current ? *current : readMachineInfo(m_paths, stop);
-        auto memory = stop.stop_requested() ? MemorySnapshot{} : m_collector.read(machine.prettyName, stop, pssMode);
+    const bool needMachine = !m_machine.has_value();
+    const QString prettyName = m_machine ? m_machine->prettyName : QString();
+    m_watcher.setFuture(QtConcurrent::run([this, pssMode, needMachine, prettyName, stop = m_stop.get_token()] {
+        std::optional<MachineInfo> machine;
+        if (needMachine) {
+            machine = readMachineInfo(m_paths, stop);
+        }
+        const QString &systemName = machine ? machine->prettyName : prettyName;
+        auto memory = stop.stop_requested() ? MemorySnapshot{} : m_collector.read(systemName, stop, pssMode);
         return Refresh{std::move(machine), std::move(memory)};
     }));
 }
@@ -910,25 +1277,45 @@ void AboutWindow::updateDisplay()
         refresh();
         return;
     }
-    if (!m_machine) {
-        m_machine = result.machine;
-        const auto kernel = m_machine->kernelRelease.isEmpty() ? tr("Linux")
-                                                               : tr("Linux %1").arg(m_machine->kernelRelease);
-        m_systemText = m_machine->plasmaVersion.isEmpty() ? kernel
-            : tr("%1   •   KDE Plasma %2").arg(kernel, m_machine->plasmaVersion);
-        m_banner->setToolTip(textTooltip(m_machine->bannerName));
-        m_system->setToolTip(textTooltip(m_systemText));
+    bool textChanged = false;
+    bool firstMachine = false;
+    const bool atOpeningSize = !m_openingSize.isEmpty() && size() == m_openingSize;
+    if (result.machine) {
+        ++m_counters.machineInfoTransfers;
+        if (!m_machine) {
+            firstMachine = true;
+            m_machine = std::move(*result.machine);
+            const auto kernel = m_machine->kernelRelease.isEmpty() ? tr("Linux")
+                                                                   : tr("Linux %1").arg(m_machine->kernelRelease);
+            m_systemText = m_machine->plasmaVersion.isEmpty() ? kernel
+                : tr("%1   •   KDE Plasma %2").arg(kernel, m_machine->plasmaVersion);
+            m_banner->setToolTip(textTooltip(m_machine->bannerName));
+            m_system->setToolTip(textTooltip(m_systemText));
+            m_bannerDirty = true;
+            setElidedText(m_system, m_systemText);
+            populateHardware();
+            textChanged = true;
+        }
     }
     const auto &memory = result.memory;
-    m_total->setText(memory.total ? readableSize(*memory.total) : tr("Unavailable"));
-    m_available->setText(memory.available ? readableSize(*memory.available) : tr("Unavailable"));
+    const QString totalText = memory.total ? readableSize(*memory.total) : tr("Unavailable");
+    const QString availableText = memory.available ? readableSize(*memory.available) : tr("Unavailable");
+    if (m_total->text() != totalText) {
+        m_total->setText(totalText);
+        textChanged = true;
+    }
+    if (m_available->text() != availableText) {
+        m_available->setText(availableText);
+        textChanged = true;
+    }
     QString swapDetails;
+    QString newSwapText;
     if (!memory.swaps) {
-        m_swapText = tr("Unavailable");
+        newSwapText = tr("Unavailable");
     } else if (memory.swaps->isEmpty()) {
-        m_swapText = tr("Off");
+        newSwapText = tr("Off");
     } else if (memory.swaps->size() == 1) {
-        m_swapText = swapDescription(memory.swaps->front());
+        newSwapText = swapDescription(memory.swaps->front());
         swapDetails = textTooltip(memory.swaps->front().path);
     } else {
         const quint64 total = std::accumulate(memory.swaps->cbegin(), memory.swaps->cend(), quint64(0),
@@ -940,13 +1327,27 @@ void AboutWindow::updateDisplay()
         for (const auto &swap : *memory.swaps) {
             breakdown.append(tr("%1 · %2").arg(swap.path, swapDescription(swap)).toHtmlEscaped());
         }
-        m_swapText = tr("%1 on %n devices", nullptr, int(memory.swaps->size())).arg(readableSize(total));
+        newSwapText = tr("%1 on %n devices", nullptr, int(memory.swaps->size())).arg(readableSize(total));
         swapDetails = u"<qt>"_s + breakdown.join(u"<br>"_s) + u"</qt>"_s;
     }
-    m_swap->setToolTip(swapDetails);
+    if (m_swap->toolTip() != swapDetails) {
+        m_swap->setToolTip(swapDetails);
+    }
+    if (m_swapText != newSwapText) {
+        m_swapText = newSwapText;
+        setElidedText(m_swap, m_swapText);
+        textChanged = true;
+    }
     const auto selected = m_apps->selectionModel()->selectedRows();
     const QPersistentModelIndex previous = selected.isEmpty() ? QModelIndex() : selected.front();
     m_model->update(std::move(result.memory.apps), memory.total);
+    if (firstMachine && atOpeningSize) {
+        const int neededHeight = targetHeightForFourRows();
+        if (neededHeight > height()) {
+            resize(width(), neededHeight);
+            m_openingSize = size();
+        }
+    }
     if (!selected.isEmpty() && !previous.isValid()) {
         // The view can advance to the next row when the selected app exits.
         m_apps->selectionModel()->clearSelection();
@@ -954,6 +1355,8 @@ void AboutWindow::updateDisplay()
     if (m_tasks) {
         updateApplicationActions();
     }
-    scheduleLayout(false); // New text only; updateLayout() catches a grown layout minimum.
+    if (textChanged) {
+        scheduleLayout(false); // Changed text only; updateLayout() catches a grown layout minimum (#12).
+    }
 }
 }
