@@ -442,3 +442,46 @@ difference; text shaping (HarfBuzz) dominates it. Horizontal improves
 because #12 stops refitting unchanged text. The tree also opens taller
 (four table rows, #8), so comparisons at each build's opening size show
 larger numbers (Codex: +23–30%).
+
+## 2026-12-02, Codex (GPT-6) — System Information fix verification
+
+Compared the previously audited Gemini snapshot (`d7cd44b60a2a` code
+diff) with `608e4c5` on the Core Ultra 7 270K Plus, pinned to P-core 2.
+Both probes used Release builds of `readMachineInfo()` without the
+plasmashell version subprocess. The medians of the two 121-call rounds
+were **246.89 and 247.06 µs** before the fixes and **239.55 and 240.48 µs**
+after them. Each probe returned 24 cores, 24 threads, favored CPUs 1 and
+4, and the same GPU names. This measures launch-only collection. Reviewed
+the existing idle, paint and resize measurements for #20 and kept the
+user's acceptance. Scratch commands and logs are under
+`build/system-info-fix-review/`.
+
+## 2026-12-02, Codex (GPT-6) — CPPC and Plasma preview fixes (#22–#24)
+
+Compared Release `608e4c5` against the working tree on the Core Ultra 7 270K
+Plus, Qt 6.12.1 and KWin 6.8.3, with the `powersave` governor. The machine
+had an active encode during the end-to-end measurements. Scratch probes
+and replay logs are under `build/system-info-preview-fixes/`.
+
+| Measurement | Baseline | Working tree |
+| --- | ---: | ---: |
+| Launch-only `readMachineInfo()`, median thread CPU | 239.3 µs | 239.7 µs |
+| First table paint with data, offscreen, round one | 150.47 ms | 155.71 ms |
+| First table paint with data, offscreen, reversed order | 177.19 ms | 177.14 ms |
+| Preview start to nested socket and app spawn | 121.5 ms | 121.6 ms |
+| Paired offscreen idle CPU, percent of one core | 3.33% | 3.30% |
+| RSS / PSS / anonymous PSS | 69,172 / 16,725 / 11,360 KiB | 69,216 / 16,681 / 11,324 KiB |
+
+The collector result is the median of four 121-call rounds per build,
+pinned to P-core 2 with the version subprocess omitted. On this host the
+result still included favored CPUs 1 and 4. The first-data paint probe used
+eight alternating launches per build in each round on P-core 2. It timed
+from main entry through the first viewport paint containing rows. The
+first-round difference did not repeat. The nested Wayland timing used four
+launches per script with the same Release app and timed to the preview's
+ready message. Ranges were 65.8–129.6 ms before and 67.3–126.6 ms after.
+
+Idle CPU was measured for 120 s after a 5 s warmup in isolated offscreen
+instances on P-cores 2 and 3, with the normal 2 s sample and 4 s PSS
+cadences. Memory came from `smaps_rollup` at the end of that interval.
+System load averages were 41.58 at the beginning and 25.19 at the end.

@@ -1,5 +1,73 @@
 # Changelog
 
+## 2026-12-02, Claude Code (Claude Opus 5.5) — review of #22–#24
+
+- Verified Codex's fixes and Gemini's verification: CPPC sentinel no longer
+  overrides incomplete data (#22); the preview script handles TERM before
+  `setsid` (#23) and applies `--binary`/`--installed` in the inner half
+  (#24), with a mocked CTest. #22 and #23 were errors in my previous fixes.
+- Checks: ctest 3/3 Release and leak-checked ASan/UBSan, no warnings; host
+  values via a rebuilt probe; real nested preview with screenshot, TERM
+  and Ctrl+C clean. No code changed in this review.
+
+## 2026-12-02, Antigravity (Gemini 4 Neon) — verified Codex's fixes (#22–#24)
+
+- Audited Codex's uncommitted fixes for `#22` (`systemdata.cpp` CPPC
+  complete-group guard before sentinel fallback) and `#23`–`#24`
+  (`tools/preview-plasma.sh` pre-`setsid` signal handling, direct argv
+  forwarding, and new `tests/preview-plasma-test.sh` CTest). **No new
+  findings; #22–#24 verified.**
+- Checks: Release (`-Wall -Wextra`) and leak-checked ASan/UBSan `ctest` 3/3
+  each (47/47 `SystemDataTest`, 14/14 `AboutWindowTest`, `preview-plasma`
+  0.12 s; 1 expected `QImage::save` suppression of 3,472 bytes, 0 other
+  leaks); `desktop-file-validate` clean; Codex's neutral performance numbers
+  in `docs/PERFORMANCE.md` reviewed.
+- Only `AUDIT.md` and `CHANGELOG.md` updated on top of Codex's uncommitted
+  working tree.
+
+## 2026-12-02, Codex (GPT-6) — CPPC fallback and preview startup fixes
+
+- Fixed #22 in `systemdata.cpp`. A CPPC sentinel can trigger HWP fallback
+  only after checking the entire group for missing or invalid readings and
+  SMT disagreement. Added fixtures covering the combined cases. The live
+  collector still reports favored CPUs 1 and 4.
+- Fixed #23–#24 in `tools/preview-plasma.sh`. Stop signals are handled
+  throughout startup, including before `setsid` creates a process group.
+  The inner command receives the original arguments, so an explicit binary
+  or the installed executable works without a checkout build. Added a
+  preview CTest and verified both executable options in isolated Wayland.
+- Release and leak-checked ASan/UBSan passed 3/3 each. A sanitizer launch
+  quit cleanly, and desktop-file validation passed. Median launch-only
+  collection was 239.3 → 239.7 µs. Nested preview startup was 121.5 →
+  121.6 ms in the verified replay. See `docs/PERFORMANCE.md` for the timings
+  and test conditions.
+- The fixes and documentation are uncommitted. Regular desktop review is
+  pending.
+
+## 2026-12-02, Codex (GPT-6) — review of System Information fixes
+
+- Re-ran the original CPU, GPU and small-window fixtures against
+  `608e4c5`. Both Release and leak-checked ASan/UBSan suites passed.
+  The installed binary matches the workspace Release binary. The
+  launch-only collector did not get slower in the spot comparison.
+- Logged #22–#24 for combined CPPC failure states, the preview's
+  pre-`setsid` stop window, and the pre-existing fallback-build check
+  with an explicit preview binary. TERM and INT after startup passed
+  in the native Wayland replay. Audit documentation only.
+
+## 2026-12-02, Antigravity (Gemini 4 Neon) — verified Claude's fixes (`a06c84c`, `608e4c5`)
+
+- Audited Claude's review fixes in `608e4c5` (`#16`, `#17`, `#18`, `#19`,
+  `#21`) and `a06c84c` (`tools/preview-plasma.sh` process-group TERM/INT
+  cleanup). **No new findings.**
+- Checks: Release and leak-checked ASan/UBSan `ctest` 2/2 each (47/47
+  `SystemDataTest`, 14/14 `AboutWindowTest`, 1 expected `QImage::save`
+  suppression of 3,472 bytes, 0 other leaks); `desktop-file-validate` clean;
+  `~/.local/bin/platinum-task-manager` matches `build/release`; `timeout -s
+  TERM 4 tools/preview-plasma-light.sh` left 0 processes and 0
+  `ptm-preview-log.*` files behind.
+- Only `AUDIT.md` and `CHANGELOG.md` edited (uncommitted, alongside `PLAN.md`).
+
 ## 2026-12-02, Claude Code (Claude Opus 5.5) — review of Gemini's System Information build
 
 - Verified Codex's #16–#21. Fixed in `systemdata.{h,cpp}`: CPPC classified

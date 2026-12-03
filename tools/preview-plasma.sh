@@ -27,6 +27,7 @@ here=$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)
 
 usage() { sed -n '2,23p' "$0" | sed 's/^# \{0,1\}//'; }
 
+preview_args=("$@")
 theme=light
 binary=$here/build/release/platinum-task-manager
 size=1000x700
@@ -50,7 +51,7 @@ width=${BASH_REMATCH[1]} height=${BASH_REMATCH[2]}
     exit 1
 }
 [ -n "${WAYLAND_DISPLAY:-}" ] || { echo "Run this from your Plasma Wayland session." >&2; exit 1; }
-tools=(kwin_wayland dbus-run-session)
+tools=(kwin_wayland dbus-run-session setsid)
 [ "$theme" != dark ] || tools+=(plasma-apply-colorscheme kwriteconfig6)
 for tool in "${tools[@]}"; do
     command -v "$tool" >/dev/null || { echo "Missing $tool." >&2; exit 1; }
@@ -61,21 +62,38 @@ done
 # The bus daemon and the portals it starts are chatty, so their output goes
 # to a log that is only kept if something fails.
 if [ -z "${PTM_PREVIEW_INNER:-}" ]; then
-    log=$(mktemp "${XDG_RUNTIME_DIR:-/tmp}/ptm-preview-log.XXXXXX")
-    # The session runs in its own process group (setsid), in the background,
-    # so this shell can react to signals while it runs (bash holds traps until
-    # a foreground child exits) and stop the whole group: bus, KWin, app.
-    PTM_PREVIEW_INNER=1 PTM_PREVIEW_ARGS="$theme|$binary|$width|$height|$shot" \
-        setsid dbus-run-session -- "$0" 2>"$log" &
-    session=$!
+    session=
+    stop_status=0
     stop_session() {
-        kill -TERM -- "-$session" 2>/dev/null || true
-        wait "$session" 2>/dev/null || true # 143 here would end the script under set -e
+        if [ -z "$session" ]; then
+            stop_status=$1
+            return
+        fi
+        trap '' INT TERM HUP
+        if ! kill -TERM -- "-$session" 2>/dev/null; then
+            # The child may still be on its way into setsid, or just entering it.
+            kill -TERM -- "$session" 2>/dev/null || true
+            kill -TERM -- "-$session" 2>/dev/null || true
+        fi
+        wait "$session" 2>/dev/null || true
         rm -f "$log"
         exit "$1"
     }
     trap 'stop_session 130' INT
     trap 'stop_session 143' TERM HUP
+    log=$(mktemp "${XDG_RUNTIME_DIR:-/tmp}/ptm-preview-log.XXXXXX")
+    if [ "$stop_status" -ne 0 ]; then
+        rm -f "$log"
+        exit "$stop_status"
+    fi
+    # Keep job control off so setsid can use the tracked PID without forking.
+    # Running in the background lets this shell handle signals while waiting.
+    set +m
+    PTM_PREVIEW_INNER=1 setsid dbus-run-session -- "$0" "${preview_args[@]}" 2>"$log" &
+    session=$!
+    if [ "$stop_status" -ne 0 ]; then
+        stop_session "$stop_status"
+    fi
     status=0
     wait "$session" || status=$?
     if [ "$status" -ne 0 ] && [ "$status" -ne 130 ]; then
@@ -87,7 +105,6 @@ if [ -z "${PTM_PREVIEW_INNER:-}" ]; then
 fi
 
 # Inner half: runs on the private bus.
-IFS='|' read -r theme binary width height shot <<<"$PTM_PREVIEW_ARGS"
 tmp=$(mktemp -d "${XDG_RUNTIME_DIR:-/tmp}/ptm-preview.XXXXXX")
 socket=ptm-preview-$$
 kwin=

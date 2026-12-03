@@ -551,11 +551,12 @@ void readCpu(const SystemPaths &paths, MachineInfo &info, std::stop_token stop)
             cppcValues.append(*coreVal);
         }
     }
+    if (cppcPresent > 0 && (cppcAbsent > 0 || cppcInvalid || cppcSiblingsDisagree)) {
+        // A sentinel permits HWP fallback only when the CPPC group is complete.
+        return;
+    }
     if (cppcPresent > 0 && !cppcSentinel) {
-        // CPPC is the source. Any gap, bad value or sibling disagreement means
-        // incomplete evidence: no count, and no mixing with another source.
-        if (cppcAbsent == 0 && !cppcInvalid && !cppcSiblingsDisagree
-            && cppcValues.size() == comparable->size()) {
+        if (cppcValues.size() == comparable->size()) {
             info.favoredCores = computeFavoredCores(*comparable, cppcValues, FavoredCpuInfo::Source::Cppc,
                                                     fromPerformanceCores);
         }

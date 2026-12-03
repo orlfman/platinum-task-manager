@@ -74,6 +74,10 @@ if(BUILD_TESTING)
     add_dependencies(about-window-test platinum-task-manager-tasks)
     qt_add_resources(about-window-test tux PREFIX "/" FILES tux/sit3-shine.7.gif)
     add_test(NAME about-window COMMAND about-window-test -platform offscreen)
+    add_test(NAME preview-plasma COMMAND /bin/bash
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/preview-plasma-test.sh"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tools/preview-plasma.sh")
+    set_tests_properties(preview-plasma PROPERTIES TIMEOUT 10)
     # Leak checking stays on in sanitizer builds; see tests/lsan.supp.
     set_tests_properties(about-system-data about-window PROPERTIES
         ENVIRONMENT "LSAN_OPTIONS=suppressions=${CMAKE_CURRENT_SOURCE_DIR}/tests/lsan.supp:print_suppressions=1")

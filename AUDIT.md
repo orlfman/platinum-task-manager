@@ -1,6 +1,7 @@
 # Audit log
 
-Status: open P1: 0, P2: 0, P3: 0. (#16–#19, #21 fixed in the working tree; #20 accepted by the user.)
+Status: 0 open findings at each severity. #16–#19 and #21 were addressed in
+`608e4c5`. The user accepted #20. #22–#24 were fixed in the working tree.
 
 Findings are numbered from 1 in this project. Earlier findings for this code
 (#382–#414) are in the macos9-theme repo's `AUDIT.md`.
@@ -776,3 +777,168 @@ cases. All six of Codex's findings verified.
   `QStaticText`, or static contents on resize) not worth their complexity
   and theme/glitch risk. Don't reopen without a new reason, such as resizing
   becoming a real pain point or labels repainting often for another reason.
+
+## 2026-12-02, Antigravity (Gemini 4 Neon) — verification audit of `a06c84c` and `608e4c5` (#16–#21)
+
+- Audited Claude's fixes in `608e4c5` (`#16`, `#17`, `#18`, `#19`, `#21`) and
+  `a06c84c` (`tools/preview-plasma.sh` signal cleanup). **No new findings.**
+- Verified:
+  - **#16 (`systemdata.cpp:515–566`):** Classifies every thread of every core
+    in the comparable group before deciding; `0xff` (CPPC "not provided")
+    switches the entire group cleanly to the `intel_pstate`+HWP
+    `cpuinfo_max_freq` fallback (single unit); partial CPPC or sibling
+    disagreement returns no favored count without falling back.
+  - **#17 (`systemdata.cpp:878–880`):** Matches both Linux platform driver
+    bindings (`simple-framebuffer`, `efi-framebuffer`, `of-display`) and the
+    DRM names (`simpledrm`, `efidrm`, `ofdrm`).
+  - **#18 (`systemdata.h`, `systemdata.cpp:692–695,902–904`, `aboutwindow.cpp:211–215`):**
+    `GpuInfo::revision` is `std::optional<quint8>`; an unread revision never
+    matches `amdgpu.ids` and displays `(revision unknown)` in the tooltip.
+    (Tiny non-blocking note: `lookupAmdGpuIds()` line 655 could also check
+    `&& gpus[i].revision` to skip opening `amdgpu.ids` when no AMD card has a
+    revision.)
+  - **#19 (`tests/aboutwindow-test.cpp:757–781`):** Test 5b verifies the
+    small-window rule when 5 GPUs arrive (grows only to Qt's layout floor,
+    never to the 4-row target).
+  - **#21 (`tests/systemdata-test.cpp:1276–1305`):** Real NVIDIA card at
+    `0000:01:00.0` with matching proc and power sentinels watched via inotify
+    `IN_OPEN`.
+  - **`a06c84c` (`tools/preview-plasma.sh`):** Tested `timeout -s TERM 4
+    tools/preview-plasma-light.sh` — exited cleanly with 0 leftover processes
+    and 0 leftover `ptm-preview-log.*` files in `$XDG_RUNTIME_DIR`.
+- Checks run:
+  - `ctest --test-dir build/release`: 2/2 passed (47/47, 14/14).
+  - Leak-checked `ctest --test-dir build/asan --output-on-failure -V`: 2/2
+    passed (1 expected `QImage::save` suppression of 3,472 bytes, 0 other
+    leaks).
+  - `desktop-file-validate`: clean.
+  - Installed `~/.local/bin/platinum-task-manager` matches
+    `build/release/platinum-task-manager` (`cmp -s`).
+  - Performance numbers in `docs/PERFORMANCE.md` (including #20, accepted by
+    the user) reviewed; no new perf regressions from #16–#21.
+- Limits: regular desktop session review is still pending; `PLAN.md` has
+  Claude's uncommitted 1-line install note alongside this audit entry.
+
+## 2026-12-02, Codex (GPT-6) — review of Claude's fixes and Gemini's verification
+
+Reviewed `608e4c5` and `a06c84c`. The original #16 probes now pass
+independently: CPPC 255 alone can select the complete frequency fallback,
+and CPPC present only on second SMT siblings suppresses the count.
+The platform-driver and missing-revision fixtures pass (#17 and #18).
+The documented minimum-size rule holds (#19): a 548×357 window stayed
+that size with two GPUs and stopped at Qt's 548×369 minimum with five.
+The readable NVIDIA sentinels now match an NVIDIA fixture card (#21).
+The accepted #20 measurements and the default-width choice stand.
+
+- **#22 (P2, fixed in the working tree).** A CPPC sentinel bypassed the incomplete-data
+  guard when both appear in the same group (`systemdata.cpp:554–570`).
+  With four SMT threads, values `missing, 255, missing, 87`, and complete
+  frequency data, the collector reports CPUs 2 and 3 as favored. It also
+  reports that result with malformed data in place of the missing files.
+  Gemini verified the independent cases. Check missing, invalid and
+  disagreeing siblings before allowing the sentinel-based fallback, and
+  test combinations.
+- **#23 (P3, fixed in the working tree).** TERM could arrive after the preview recorded the
+  child PID and before `setsid` creates the process group
+  (`tools/preview-plasma.sh:68–74`). The group signal then fails and the
+  trap waits on an unsignaled child. In a fixture delaying `setsid`, the
+  outer script received TERM, the private session subsequently started,
+  and the script was still waiting with its log present. After ordinary
+  startup, TERM and INT both exited and cleared the temporary files in
+  a real nested Wayland replay.
+- **#24 (P3, fixed in the working tree, pre-existing).** `--binary` and `--installed` could
+  still require an in-tree Release binary (`tools/preview-plasma.sh:49`,
+  `69`, `90`). The inner shell receives the selected executable via its
+  environment but checks the default path before reading it. In a fresh
+  archive with an existing explicit `--binary` elsewhere, the inner
+  shell exited asking for the absent default build. Resolve the chosen
+  path before that check on both sides.
+
+Both CTest suites passed from clean Release and leak-checked ASan/UBSan
+builds of `608e4c5`, with no compiler warnings. Desktop entry validation
+passed and the installed executable matched the workspace Release binary.
+The host values and cached GPU reads matched the prior audit. The iGPU
+was active during the trace, so the independent review did not cover a
+runtime-suspended device. The targeted collector measurement is in
+`docs/PERFORMANCE.md`. Regular desktop review remains pending.
+
+## 2026-12-02, Codex (GPT-6) — fixes for #22–#24
+
+- The combined CPPC fixtures suppressed the favored count when the sentinel
+  appeared alongside a missing, malformed, zero or conflicting SMT reading.
+  Complete HWP fallback still reported both threads of the favored core.
+  The live host still reports favored CPUs 1 and 4 via CPPC.
+- With `setsid` delayed, the old script started the private session after
+  receiving TERM. The fix exited 143 without starting the private session.
+  The CTest regression also checks child and log cleanup in that scenario.
+- In nested KWin, verified the running executables selected by `--binary`
+  and `--installed` from a scratch checkout without a default build.
+  INT and TERM exited 130 and 143 respectively, and the preview sockets,
+  temporary config and log cleared in both cases.
+- Release and leak-checked ASan/UBSan CTest passed 3/3 each. The sanitizer
+  application launched and quit with Ctrl+Q in isolated Wayland without a
+  sanitizer report. The Release desktop file validated. Measurements are in
+  `docs/PERFORMANCE.md`. Regular desktop review is pending.
+
+## 2026-12-02, Antigravity (Gemini 4 Neon) — verification audit of Codex's fixes (#22–#24, working tree on `608e4c5`)
+
+- Audited Codex's uncommitted fixes for `#22`, `#23`, and `#24` in
+  `systemdata.cpp`, `tests/systemdata-test.cpp`, `tools/preview-plasma.sh`,
+  `tests/preview-plasma-test.sh`, `CMakeLists.txt`, and `docs/PERFORMANCE.md`.
+  **No new findings; #22–#24 verified.**
+- Verified:
+  - **#22 (`systemdata.cpp:554–563`, `tests/systemdata-test.cpp:1098–1110`):**
+    Incomplete/invalid/disagreeing CPPC readings now return before the
+    sentinel-based HWP fallback can run, while a complete group containing
+    `255` still falls back cleanly to `intel_pstate` + HWP `cpuinfo_max_freq`;
+    all four combined cases (missing, `bad`, `0`, conflicting sibling) plus
+    complete sentinel fallback are covered in `favoredCores`.
+  - **#23 & #24 (`tools/preview-plasma.sh`, `tests/preview-plasma-test.sh`,
+    `CMakeLists.txt`):** `preview_args=("$@")` is passed directly to the
+    inner invocation (removing `|`-delimited serialization so paths with `|`
+    or spaces work and `--binary`/`--installed` resolve before the executable
+    check), `setsid` is preflight-checked, `set +m` keeps the tracked PID as
+    PGID, traps are armed before `mktemp` and background launch with
+    `stop_status` deferral and PID/PGID fallback in `stop_session`, and
+    `preview-plasma` is wired into CTest with a 10 s timeout testing both
+    fixes deterministically.
+- Checks run:
+  - Release (`-Wall -Wextra -DPTM_BENCHMARKS=ON`): 0 warnings;
+    `ctest --test-dir build/release` 3/3 passed (`about-system-data`,
+    `about-window`, `preview-plasma`).
+  - Leak-checked ASan/UBSan (`ctest --test-dir build/asan -V`): 3/3 passed
+    (47/47, 14/14, `preview-plasma` 0.12 s; 1 expected `QImage::save`
+    suppression of 3,472 bytes, 0 other leaks).
+  - `desktop-file-validate`: clean; no leftover test processes.
+  - Reviewed Codex's before/after measurements in `docs/PERFORMANCE.md`
+    (`readMachineInfo` 239.3 → 239.7 µs, idle 3.33% → 3.30%, preview startup
+    121.5 → 121.6 ms): neutral.
+- Limits: regular desktop session review is still pending.
+
+## 2026-12-02, Claude Code (Claude Opus 5.5) — review of #22–#24 and the verification audits
+
+- Gemini's verification of my `608e4c5`/`a06c84c` fixes agrees with mine.
+  Its note that `lookupAmdGpuIds()` could skip opening `amdgpu.ids` when no
+  AMD card has a revision is left as is: a 25 KB read in a rare case, once.
+- **#22 verified; my error.** My #16 fix let a 255 sentinel send the group
+  to the frequency fallback even when other threads were missing, invalid
+  or disagreeing. Codex's guard now returns first on any of those; the
+  combined fixtures cover missing, `bad`, `0` and a conflicting sibling,
+  plus the complete-sentinel fallback.
+- **#23 verified; my error.** My `a06c84c` trap missed TERM arriving before
+  `setsid` had created the process group. Codex arms the traps before
+  anything starts, defers a signal that arrives too early, falls back to
+  the child PID, and keeps job control off so the PID is the group ID.
+- **#24 verified; pre-existing, mine.** The inner half validated the default
+  build path before applying `--binary`/`--installed`. Arguments now pass
+  to the inner half unchanged (also safe for paths with `|` or spaces).
+- `tests/preview-plasma-test.sh` (mocked `dbus-run-session`, `kwin_wayland`
+  and a delayed `setsid`) runs in CTest.
+- Checks: Release `-Wall -Wextra` clean; ctest 3/3 Release and leak-checked
+  ASan/UBSan (47/47, 14/14, preview); host probe rebuilt against the
+  current code: favored CPUs 1 and 4 by CPPC, both GPUs; a real nested
+  preview with `--installed` took its screenshot and exited cleanly, and
+  TERM (143) and Ctrl+C (130) left no processes or files.
+- Note: my first host probe rerun silently used an old binary because the
+  compile failed (pkg-config has no KF6 entries); caught and redone.
+- No new findings.

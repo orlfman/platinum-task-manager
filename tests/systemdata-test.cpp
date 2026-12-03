@@ -1079,7 +1079,8 @@ void SystemDataTest::favoredCores()
     }
 
     // 12. CPPC only on each core's second thread (#16): incomplete CPPC, so no
-    //     count, and no silent switch to cpuinfo_max_freq.
+    //     count, and no silent switch to cpuinfo_max_freq. A sentinel does not
+    //     override missing, invalid or conflicting readings elsewhere (#22).
     {
         Fixture f;
         f.file(u"proc/cpuinfo"_s, "processor\t: 0\nvendor_id\t: GenuineIntel\nflags\t\t: hwp\n");
@@ -1093,6 +1094,20 @@ void SystemDataTest::favoredCores()
         f.file(u"sys/devices/system/cpu/cpu1/acpi_cppc/highest_perf"_s, "53\n");
         f.file(u"sys/devices/system/cpu/cpu3/acpi_cppc/highest_perf"_s, "51\n");
         QVERIFY(!readMachineInfo(f.paths).favoredCores.has_value());
+
+        f.file(u"sys/devices/system/cpu/cpu1/acpi_cppc/highest_perf"_s, "255\n");
+        QVERIFY(!readMachineInfo(f.paths).favoredCores.has_value());
+        f.file(u"sys/devices/system/cpu/cpu0/acpi_cppc/highest_perf"_s, "53\n");
+        const auto secondCoreSibling = u"sys/devices/system/cpu/cpu2/acpi_cppc/highest_perf"_s;
+        for (const char *reading : {"bad\n", "0\n", "52\n"}) {
+            f.file(secondCoreSibling, reading);
+            QVERIFY2(!readMachineInfo(f.paths).favoredCores.has_value(), reading);
+        }
+        f.file(secondCoreSibling, "51\n");
+        const auto info = readMachineInfo(f.paths);
+        QVERIFY(info.favoredCores.has_value());
+        QCOMPARE(info.favoredCores->source, FavoredCpuInfo::Source::MaxFreq);
+        QCOMPARE(info.favoredCores->cpus, (QList<int>{0, 1}));
     }
 }
 
