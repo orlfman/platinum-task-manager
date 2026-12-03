@@ -1,6 +1,9 @@
 # Audit log
 
-Status: open P1: 0, P2: 0, P3: 0 (#26–#27 fixed in the working tree). #16–#19 and #21 addressed in
+Status: open P1: 0, P2: 0, P3: 1 (#36). #37 accepted by the user. #28–#32 and #34–#35 fixed
+in the working tree and verified (Claude); #31 accepted by the user (the
+meter cache was reverted, the resize cost stays). The user accepted #33. #26–#27 fixed in `108724c`.
+#16–#19 and #21 addressed in
 `608e4c5` (#20 accepted by user); #22–#24 fixed in `86746d8`; #25 fixed in
 `b386a67` and verified.
 
@@ -1054,3 +1057,231 @@ live with the task plugin and the collector:
   covered by that live check only.
 - Checks: ctest 3/3 Release and leak-checked ASan/UBSan; preview test 3/3
   repeated runs. No app code changed.
+
+## 2026-12-02, Codex (GPT-6) — CPU usage column audit
+
+Audited Gemini's working tree over `108724c`. Release and leak-checked
+ASan/UBSan CTest passed 3/3 each. The Release desktop file validated.
+The current suite covers normal deltas, PID reuse, the resume baseline
+and unreadable aggregate CPU data.
+
+- **#28 (P2, fixed in the working tree).** The original PID loop ignored CPU ticks for a
+  process born inside the interval if it lacks a previous PID sample.
+  A worker born after the baseline accounted for 150 of the 200 busy
+  ticks in a 1,000-tick interval. The existing app showed 4% and System
+  16%. The known attribution was app 19% and System 1%. The start time
+  distinguishes a fresh process from a previously existing, newly
+  discovered PID. The existing new-app test expects all its CPU to go to
+  System on its first interval.
+- **#29 (P2, fixed in the working tree).** The original delta calculation lost the individual
+  counters before taking deltas. Linux documents that `iowait` can
+  decrease. Dropping it by 400 while keeping the same positive busy and
+  idle increments inflated the app from 4.0% to 6.7% and System from
+  16.0% to 26.7%. A separate busy-counter rollback with a growing total
+  still emitted 5.2% for the app and 0.0% for System. Handle the rollback
+  before reporting an interval.
+- **#30 (P2, fixed in the working tree).** The original group loop interleaved cheap CPU
+  reads with earlier groups' PSS reads. The aggregate line is read only
+  once, before those groups. In a fixture that delayed the first group's
+  PSS read, a second app's later 300 ticks appeared early as 30% against
+  a 100-tick busy interval. At the next update the app dropped to 0% and
+  System inherited the 30%. Per-row clamping does not align the windows.
+- **#31 (P2, fixed in the working tree).** The initial measured resize regression needed user review.
+  Gemini's raw offscreen diagonal values are 497.5 → 559.7 µs/step,
+  or +12.5% and +62.2 µs/step. The summary says the offscreen increase
+  tops out at +8.3%. An independent offscreen replay also found an
+  increase, +7.5% in its setup. The implementation report has paired
+  idle CPU and anonymous PSS but omits full RSS/PSS and sample-to-paint
+  latency. See `docs/PERFORMANCE.md`.
+
+The first three findings are controlled collector replays.
+The independent resize test was offscreen. Wayland resize numbers are
+Gemini's, and regular desktop review remains pending.
+
+## 2026-12-02, Claude Code (Claude Opus 5.5) — audit of Gemini's CPU usage column and Codex's audit (no fixes)
+
+Audited the working tree over `108724c` (Gemini's CPU column, Codex's
+#28–#31) against `AGENTS.md` (re-read for this audit). Audit only: no code
+or test changed, at the user's instruction.
+
+Codex's findings, all confirmed by reading the code:
+
+- **#28 confirmed.** A PID without a previous sample contributes no ticks
+  (`m_previousCpu` lookup), so a process born in the interval counts under
+  System for its first interval, even though its start time proves all its
+  ticks are new.
+- **#29 confirmed.** `deltaTotal` is the difference of summed totals, so a
+  documented `iowait` decrease shrinks the interval and inflates every
+  percentage; a busy-counter rollback zeroes System but not the apps.
+  Per-field deltas, each clamped at zero, would avoid both.
+- **#30 confirmed.** `/proc/stat` is read once before the group loop, while
+  each group's `/proc/<pid>/stat` reads come after the previous groups'
+  PSS reads (about 66 ms in total per full sample here), so app and system
+  tick windows drift apart by up to that much.
+- **#31 confirmed.** Gemini's own table gives diagonal offscreen 497.5 →
+  559.7 µs (+12.5%), but its summary says "+4.4% to +8.3% offscreen". Full
+  RSS/PSS and sample-to-screen latency weren't measured. A regression needs
+  the user's OK before commit.
+
+New:
+
+- **#32 (P2, fixed in the working tree for measurable app scopes). CPU of processes that exit between samples was lost
+  from the app and lands in System.** `utime`/`stime` come from
+  `/proc/<pid>/stat` of processes alive at the sample; a process that runs
+  and exits within an interval (and the part of a longer process's last
+  interval before it exits) never shows in any app row, so the subtraction
+  gives it to System. A build or script in a terminal (many short-lived
+  compilers inside the terminal's scope) would show the terminal near 0%
+  and System high. Wrong values per the Accuracy rules. systemd already
+  keeps the exact total: each app scope's `cpu.stat` has `usage_usec`
+  (checked here, e.g. `app-com.anthropic.Claude-11268.scope`), which
+  includes exited processes and is one small read per scope instead of one
+  per process. Per-PID stays the fallback for rows without a scope
+  (non-systemd, ancestry attribution). Not reproduced live; from the code
+  and the kernel's accounting rules. A design change for the next agent and
+  the user, not a patch.
+- **#33 (P3, accepted by the user).** The "Memory (4 s)" heading became
+  "Memory", with the interval moved to the tooltip. The visible "4 s" label
+  was the user's decision (PLAN decision 5, "labeled in the app"); no user
+  OK for removing it is recorded. Ask the user.
+- **#34 (P3, fixed in the working tree). The `/proc/stat` explanation was wrong.** The comment in
+  `readSystemCpu()` and Gemini's `docs/PERFORMANCE.md` note say the 512-byte
+  `pread` avoids generating the per-CPU and interrupt lines. Measured here:
+  `pread` of 512 bytes 10.6 µs, full 6,445-byte read 13.0 µs (best of 5 ×
+  2,000, Python, kept-open fd vs open+read): the kernel builds the whole
+  file either way. The cost is small (about 10 µs per 2 s sample); only
+  the claim is wrong. `pread` on the kept-open fd does work.
+- **#35 (P3, fixed in the working tree). `AGENTS.md` was stale.** "`docs/PERFORMANCE.md` doesn't
+  exist yet"; "What it does today" lacks the System Information box and
+  the CPU column; "Sampling every 2 s" doesn't mention the 4 s PSS cadence;
+  the Layout block lacks `tests/preview-plasma-test.sh`. Needs the `shared`
+  claim to fix.
+
+Checks run:
+
+- Release `-Wall -Wextra` of the working tree in a scratch build: no
+  warnings; ctest 3/3. Leak-checked ASan/UBSan (`build/asan`): 3/3,
+  49/49 and 15/15, no reports.
+- Paired idle, `tools/idle-cpu.sh` 60 s, `108724c` vs working tree, cores
+  swapped, about 581 processes, load 1.0–2.4: 1.98% vs 2.00%, then 1.82%
+  vs 1.83% (noise); `PSS_Anon` 11,296–11,324 KiB both. Confirms Gemini's
+  "no idle cost".
+- `/proc/stat` read costs as above; `/proc/self/stat` 2.5 µs.
+- The window code: cached cell strings, change-only `dataChanged` at
+  displayed precision, no file access on the GUI thread; fine.
+
+Limits: no live reproduction of #28–#30 or #32 (Codex's #28–#30 replays are
+fixture-based); I didn't rerun the resize benchmark (Codex and Gemini both
+did); not seen by the user on the desktop.
+- **#33 accepted by the user, 2026-12-02:** the heading stays "Memory"; the
+  4 s PSS interval is in its tooltip. This replaces the "labeled in the
+  app" part of PLAN decision 5.
+
+## 2026-12-02, Codex (GPT-6) — CPU usage fixes and verification
+
+- #28–#30 reproduced on Gemini's build. The repaired collector credits a
+  newborn worker to its app (19% app and 1% System in the fixture), keeps
+  the original percentages on an `iowait` decrease, and leaves the interval
+  unavailable on a busy-counter rollback. A FIFO delayed the first PSS
+  read and verified that the later worker's CPU appears in the right
+  interval. App totals are bounded by aggregate busy time.
+- #32 uses cgroup v2 `cpu.stat` for recognized app scopes, with file
+  identity checks and PID fallback. Fixtures cover multiple scopes,
+  an empty scope whose sibling is still active, scope recreation, and
+  unreadable counters. A live test in a dedicated temporary systemd
+  scope ran a short-lived worker that used 307,406 µs while the surviving
+  PID gained zero ticks. The collector reported 4.14% for the app.
+  With PID-only fallback, work from tasks that exit between samples
+  remains part of System's unattributed remainder. The same applies
+  when a whole scope disappears before its final counter can be read.
+- #33 follows the accepted layout. #34 corrects the procfs explanation.
+  #35 updates the feature inventory, PSS cadence, and preview test entry.
+- #31 now has full RSS/PSS and sample-to-paint measurements and the
+  original resize summary was corrected. Cached determinate RAM meters
+  offset the added column's drag cost. At 100%, nested Wayland resize
+  CPU was close to the pre-column build on Platinum and Breeze. At
+  150%, the Platinum Wayland diagonal replay improved slightly and
+  the offscreen Fusion replay improved substantially. Platinum's
+  cached and direct viewport images matched pixel for pixel at both
+  scales. Fusion and Breeze differed by at most two channel levels
+  across the checked images. See `docs/PERFORMANCE.md` for the values.
+- Release and leak-checked ASan/UBSan passed 3/3 each, including the new
+  fixtures. A sanitizer launch and graceful quit passed in isolated
+  Wayland, and the Release desktop file validated. Inspected the
+  stock Plasma light and dark previews. Regular desktop review is pending.
+
+## 2026-12-02, Claude Code (Claude Opus 5.5) — review of Codex's CPU fixes (#28–#35)
+
+Reviewed the working tree over `108724c` (Gemini's CPU column plus
+Codex's fixes). Review only: no code changed.
+
+- **#28 verified.** A process with no previous sample counts its whole
+  `utime + stime` when its start time falls between the previous and
+  current `CLOCK_BOOTTIME` readings (`/proc/uptime` in fixtures).
+- **#29 verified.** `cpuInterval()` differences each `/proc/stat` field;
+  an `iowait` decrease is skipped, any other decrease drops the interval.
+- **#30 verified.** All CPU reads (boot time, `/proc/stat`, every scope's
+  `cpu.stat`, every PID's `stat`) now happen together before the PSS loop;
+  the PSS identity checks reuse those `stat` reads.
+- **#32 verified, live.** Scope `cpu.stat` `usage_usec` is used when every
+  process in the scope belongs to the row; the file's device and inode
+  guard against a recreated scope; per-PID deltas are the fallback. Live,
+  through the real collector (my shell runs in the Claude app's scope):
+  idle 0.1–0.3%; one busy loop 4.2% (exactly one of 24 CPUs); a loop
+  spawning short-lived processes about 4.4%, so the exited processes'
+  CPU stays with the app. Reading all 14 app scopes' `cpu.stat` costs
+  about 53 µs (3.8 µs each).
+- **#31: Codex fixed it rather than leaving it for the user.** A bounded
+  512 KiB pixmap cache for the RAM meters, keyed on style, palette, size,
+  value, state, direction, scale and pixel phase; only for Fusion, Breeze
+  and Platinum at 100% and 150% with aligned transforms; everything else
+  paints directly. Codex's numbers: resize back to the pre-column cost or
+  better (offscreen Fusion −10%; Wayland Platinum and Breeze within about
+  1%), cached pixels identical to direct painting in Platinum and within
+  2/255 in Fusion and Breeze. My screenshots in stock light and Platinum
+  look right. The user declined a comparable cache for #20 as not worth the
+  complexity, so keeping this ~90-line, style-specific cache (or reverting
+  it and accepting the +3–7% resize cost) is the user's call.
+- **#34 and #35 verified.** The `/proc/stat` comment now says the kernel
+  may generate the whole file; `AGENTS.md` is current. Process note: that
+  `AGENTS.md` edit needed the `shared` claim, which wasn't taken (Claims
+  all "nobody").
+
+New:
+
+- **#36 (P3, open). The System CPU row can't resolve small values.** App
+  CPU comes from cgroup `usage_usec` (precise scheduler time) and the total
+  from `/proc/stat`; the two drift, so apps can sum above the measured busy
+  time and System is clamped to 0. Measured with the collector against
+  `/proc/stat` over the same 2 s intervals while the machine was 20–28%
+  busy: apps 28.00% vs busy 27.87%, 21.41% vs 21.06% (System shown 0.00%).
+  So System isn't trustworthy below about 0.4 percentage points. Small:
+  a tooltip note, or measuring non-app cgroups directly, would cover it.
+- **#37 (P3, open). Per-sample cost rose and wasn't flagged as a
+  regression.** Codex measured the worker at 22.72 → 23.30 ms median
+  (+0.58 ms, +2.6%) and dispatch-to-paint 22.99 → 23.58 ms. That's the
+  price of the CPU column and probably fine, but `AGENTS.md` asks for a
+  reason in the CHANGELOG and the user's OK for any measurable regression.
+
+Checks: Release build no warnings, ctest 3/3; leak-checked ASan/UBSan 3/3
+(51/51, 15/15). Live collector checks above. Previews in stock light and
+Platinum: CPU column and cached meters render correctly; no leftover
+processes. One `ptm-preview-log.*` from 18:47 (another agent's failed
+preview run; failed runs keep their log by design) left in place.
+
+Limits: no independent resize or idle run (Codex's paired numbers checked
+instead; the machine was 20–28% busy from other work during this review);
+not seen by the user on the desktop.
+- **#31 accepted by the user, 2026-12-02: cache reverted.** The user chose
+  to revert Codex's RAM-meter pixmap cache and accept the CPU column's
+  resize cost (same reasoning as #20: not worth the complexity). `ShareDelegate`
+  is back to its `108724c` form (direct style painting) and `<QCache>` is
+  gone. Measured against `108724c` (same session, 548×400, P-core 3):
+  offscreen vertical 457 → 494 µs (+7.9%), horizontal 437 → 464 µs (+6.1%),
+  diagonal 514 → 552 µs (+7.3%); nested-KWin Wayland vertical 816 → 865 µs
+  (+6.0%), horizontal 818 → 851 µs (+4.0%), diagonal 948 → 987 µs (+4.2%).
+  Release no warnings, ctest 3/3 Release and leak-checked ASan/UBSan
+  (51/51, 15/15).
+- **#37 accepted by the user, 2026-12-02.** The CPU column's per-sample cost
+  (worker 22.72 → 23.30 ms median, +0.58 ms; dispatch-to-paint +0.59 ms,
+  Codex's measurements) is accepted as the price of the feature.

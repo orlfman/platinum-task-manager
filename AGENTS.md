@@ -24,17 +24,20 @@ What it does today:
 
 - Banner with Tux and the distribution's name, `PRETTY_NAME`, kernel release,
   and Plasma version.
-- Total memory, available memory, and swap (devices, files, zram).
+- System Information shows the processor, core and thread counts, GPU
+  names, total and available memory, and swap (devices, files, zram).
 - Running applications grouped by systemd app cgroup (or process ancestry on
   non-systemd systems), each with icon, name, PSS memory, and a memory bar,
-  plus one row for the system itself.
+  plus one row for the system itself. The CPU column shows each row's
+  percentage of total machine CPU capacity.
 - Menus (File, Edit, View, Help), PNG screenshot of the window, Ctrl+M to hide
   the menu bar, Close Application and End Task through an on-demand
   LibTaskManager plugin (`windowtasks.*`, loaded only when needed).
 - One window per graphical session (session-scoped D-Bus name; a second launch
   raises the first window).
-- Sampling on a worker thread every 2 s, paused while the window is hidden,
-  minimized, or not exposed.
+- Sampling on a worker thread every 2 s, with exact PSS normally refreshed
+  every 4 s. Sampling pauses while the window is hidden, minimized, or not
+  exposed.
 
 ## Goals
 
@@ -91,9 +94,8 @@ and anything that changes how the app looks or behaves.
    path: the current measured numbers and how to measure them.
 
 `PLAN.md`, `CHANGELOG.md`, and `AUDIT.md` were started on 2026-12-02 with
-the move out of the theme. `docs/PERFORMANCE.md` doesn't exist yet: the first
-session that touches the sampling or painting path creates it and records the
-current baseline before changing code. History up to 2026-12-02 is in the theme
+the move out of the theme. Record sampling and painting baselines in
+`docs/PERFORMANCE.md` before changing code. Earlier history is in the theme
 repo: `docs/ABOUT-THIS-COMPUTER-PLAN.md` and
 `docs/ABOUT-THIS-COMPUTER-MENU-PLAN.md` (data sources and design decisions),
 `AUDIT.md` findings #382–#414, and `CHANGELOG.md`. Read them there; don't copy
@@ -113,6 +115,7 @@ windowtasks.{h,cpp}      LibTaskManager plugin (MODULE), loaded on demand
 io.github.orlfman.PlatinumTaskManager.desktop.in  launcher template (@EXEC@)
 cmake/uninstall.cmake    `uninstall` target: removes what install_manifest.txt lists
 tests/                   systemdata-test (fixtures), aboutwindow-test (offscreen),
+                         preview-plasma-test.sh (preview startup and shutdown),
                          lsan.supp (accepted third-party leaks, see Checks)
 tools/resize-bench.cpp   resize benchmark (-DPTM_BENCHMARKS=ON), see docs/PERFORMANCE.md
 tools/idle-cpu.sh        idle CPU per process and thread, user vs kernel time
@@ -300,9 +303,11 @@ These are requirements, not suggestions. They serve the primary goal.
 - Every value names its source (file and field) in `PLAN.md` or a code comment,
   and its unit. Memory is PSS unless stated otherwise; the reasons are in the
   theme's `docs/ABOUT-THIS-COMPUTER-PLAN.md`.
-- CPU usage comes from deltas between samples of `/proc/stat` and
-  `/proc/<pid>/stat`, never from a single sample. Handle CPUs going offline,
-  counter wrap, and PID reuse (check the start time).
+- CPU usage comes from deltas of the aggregate `/proc/stat` counters and
+  either cgroup v2 `cpu.stat` usage or `/proc/<pid>/stat` process ticks. A
+  process born within a measured interval can contribute its lifetime ticks
+  because its start time places all of them in the interval. Handle CPUs
+  going offline, counter rollback, cgroup recreation, and PID reuse.
 - Process controls (End Task and later kill, priority, affinity) act only on
   processes the user owns and re-verify the target right before acting (PID
   plus start time, or a pidfd). The current End Task checks in `appcontrol.cpp`

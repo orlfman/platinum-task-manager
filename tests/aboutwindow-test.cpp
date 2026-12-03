@@ -133,14 +133,17 @@ private Q_SLOTS:
         QCOMPARE(window.width(), floor);
 
         auto *header = window.findChild<QTreeView *>()->header();
+        QCOMPARE(header->count(), 4);
         const int applicationColumn = header->sectionSize(0);
-        const int memoryColumn = header->sectionSize(1);
-        const int shareColumn = header->sectionSize(2);
+        const int cpuColumn = header->sectionSize(1);
+        const int memoryColumn = header->sectionSize(2);
+        const int shareColumn = header->sectionSize(3);
         window.resize(floor + 300, window.height());
         QTRY_COMPARE(window.width(), floor + 300);
         QTRY_COMPARE(header->sectionSize(0), applicationColumn + 300);
-        QCOMPARE(header->sectionSize(1), memoryColumn);
-        QCOMPARE(header->sectionSize(2), shareColumn);
+        QCOMPARE(header->sectionSize(1), cpuColumn);
+        QCOMPARE(header->sectionSize(2), memoryColumn);
+        QCOMPARE(header->sectionSize(3), shareColumn);
 
         window.resize(floor - 100, window.height());
         QTRY_COMPARE(window.width(), floor);
@@ -176,7 +179,8 @@ private Q_SLOTS:
         auto *view = window.findChild<QTreeView *>();
         auto *header = view->header();
         const auto filled = [&] {
-            return header->sectionSize(0) + header->sectionSize(1) + header->sectionSize(2) == view->viewport()->width()
+            return header->sectionSize(0) + header->sectionSize(1) + header->sectionSize(2) + header->sectionSize(3)
+                == view->viewport()->width()
                 && header->length() == view->viewport()->width();
         };
         QTRY_VERIFY(view->model()->rowCount() >= 40);
@@ -337,13 +341,19 @@ private Q_SLOTS:
         auto *view = window.findChild<QTreeView *>();
         auto *model = view->model();
         QTRY_COMPARE(model->rowCount(), 2);
-        QCOMPARE(model->headerData(1, Qt::Horizontal).toString(), u"Memory (4 s)"_s);
-        QVERIFY(model->headerData(1, Qt::Horizontal, Qt::ToolTipRole).toString().contains(u"PSS"_s));
+        QCOMPARE(model->columnCount(), 4);
+        QCOMPARE(model->headerData(0, Qt::Horizontal).toString(), u"Application"_s);
+        QCOMPARE(model->headerData(1, Qt::Horizontal).toString(), u"CPU"_s);
+        QVERIFY(model->headerData(1, Qt::Horizontal, Qt::ToolTipRole).toString().contains(u"CPU"_s));
+        QCOMPARE(model->headerData(2, Qt::Horizontal).toString(), u"Memory"_s);
+        QVERIFY(model->headerData(2, Qt::Horizontal, Qt::ToolTipRole).toString().contains(u"PSS"_s));
+        QCOMPARE(model->headerData(3, Qt::Horizontal).toString(), u"Share of RAM"_s);
         QVERIFY(!view->hasFocus());
         const QPersistentModelIndex original(model->index(0, 0));
         QCOMPARE(original.data().toString(), u"Files & Folders"_s);
         QCOMPARE(plainTooltip(original.data(Qt::ToolTipRole).toString()), u"Files & Folders"_s);
-        QCOMPARE(model->index(0, 1).data().toString(), u"1.0 GB"_s);
+        QCOMPARE(model->index(0, 1).data().toString(), u"—"_s);
+        QCOMPARE(model->index(0, 2).data().toString(), u"1.0 GB"_s);
         const auto iconKey = original.data(Qt::DecorationRole).value<QIcon>().cacheKey();
         QVERIFY(iconKey != 0);
         QSignalSpy changes(model, &QAbstractItemModel::dataChanged);
@@ -365,15 +375,15 @@ private Q_SLOTS:
         QCOMPARE(original.row(), 1);
         QCOMPARE(view->currentIndex(), QModelIndex(original));
         QCOMPARE(original.data(Qt::DecorationRole).value<QIcon>().cacheKey(), iconKey);
-        QCOMPARE(model->index(original.row(), 1).data().toString(), u"2.0 GB"_s);
+        QCOMPARE(model->index(original.row(), 2).data().toString(), u"2.0 GB"_s);
         QCOMPARE(reset.size(), 0);
 
         window.showMinimized();
         fixture.pss(100, 4 * 1048576);
         QTest::qWait(2200);
-        QCOMPARE(model->index(original.row(), 1).data().toString(), u"2.0 GB"_s);
+        QCOMPARE(model->index(original.row(), 2).data().toString(), u"2.0 GB"_s);
         window.showNormal();
-        QTRY_COMPARE(model->index(original.row(), 1).data().toString(), u"4.0 GB"_s);
+        QTRY_COMPARE(model->index(original.row(), 2).data().toString(), u"4.0 GB"_s);
         window.hide();
         QVERIFY(QFile::remove(fixture.dir.filePath(u"usr/share/applications/editor.desktop"_s)));
         window.show();
@@ -827,6 +837,64 @@ private Q_SLOTS:
         const auto after = window.steadyStateCounters();
         QCOMPARE(after.machineInfoTransfers, 0);
         QCOMPARE(after.textRefits, 0);
+    }
+
+    void cpuColumnDisplayAndSteadyState()
+    {
+        QLocale::setDefault(QLocale::c());
+        Fixture f;
+        const auto setProcStat = [&](quint64 user, quint64 idle) {
+            f.write(u"proc/stat"_s,
+                    "cpu  " + QByteArray::number(user) + " 0 0 " + QByteArray::number(idle) + " 0 0 0 0 0 0\n");
+        };
+        const auto setPidStat = [&](int pid, quint64 utime, quint64 stime, quint64 startTime) {
+            f.write(u"proc/%1/stat"_s.arg(pid),
+                    QByteArray::number(pid) + " (editor) S" + QByteArray(" 0").repeated(10) + ' '
+                        + QByteArray::number(utime) + ' ' + QByteArray::number(stime)
+                        + QByteArray(" 0").repeated(6) + ' ' + QByteArray::number(startTime) + " 0\n");
+        };
+
+        f.write(u"proc/meminfo"_s, "MemTotal: 67108864 kB\nMemAvailable: 50000000 kB\n");
+        f.app(u"editor"_s, 101, "Editor");
+        f.pss(101, 262144);
+        setProcStat(1000, 9000);
+        setPidStat(101, 200, 50, 500);
+
+        About::AboutWindow window(f.paths);
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        auto *view = window.findChild<QTreeView *>();
+        auto *model = view->model();
+        QTRY_COMPARE(model->rowCount(), 2);
+
+        // First sample has no prior baseline: placeholder shown, right-aligned.
+        QCOMPARE(model->headerData(1, Qt::Horizontal, Qt::TextAlignmentRole).toInt(),
+                 int(Qt::AlignRight | Qt::AlignVCenter));
+        QCOMPARE(model->index(0, 1).data(Qt::TextAlignmentRole).toInt(),
+                 int(Qt::AlignRight | Qt::AlignVCenter));
+        QCOMPARE(model->index(0, 1).data().toString(), u"—"_s);
+        QCOMPARE(model->index(1, 1).data().toString(), u"—"_s);
+        QCOMPARE(model->index(0, 1).data(Qt::AccessibleTextRole).toString(), u"Unavailable"_s);
+
+        // Advance counters for the next 2 s tick: deltaTotal=10000, deltaBusy=3500 (35.0%).
+        // Editor: +1250 ticks -> 12.5%; System: 3500 - 1250 = 2250 -> 22.5%.
+        setProcStat(4500, 15500);
+        setPidStat(101, 1200, 300, 500);
+        QTRY_COMPARE_WITH_TIMEOUT(model->index(0, 1).data().toString(), u"12.5%"_s, 4000);
+        QCOMPARE(model->index(1, 1).data().toString(), u"22.5%"_s);
+        QCOMPARE(model->index(0, 1).data(Qt::AccessibleTextRole).toString(), u"12.5% CPU"_s);
+        QVERIFY(plainTooltip(model->index(0, 1).data(Qt::ToolTipRole).toString()).contains(u"12.5%"_s));
+        QVERIFY(model->index(1, 1).data(Qt::ToolTipRole).toString().contains(u"system CPU"_s));
+
+        // Sub-display change (+1254 / 10000 = 12.54%, still rounds to 12.5%;
+        // System: (3504 - 1254) / 10000 = 22.5%) must not emit spurious dataChanged.
+        QSignalSpy changes(model, &QAbstractItemModel::dataChanged);
+        setProcStat(8004, 21996);
+        setPidStat(101, 2454, 300, 500);
+        QTest::qWait(2400);
+        QCOMPARE(model->index(0, 1).data().toString(), u"12.5%"_s);
+        QCOMPARE(model->index(1, 1).data().toString(), u"22.5%"_s);
+        QVERIFY(changes.isEmpty());
     }
 };
 

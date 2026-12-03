@@ -6,6 +6,7 @@
 #include <QSet>
 #include <QStringList>
 
+#include <array>
 #include <chrono>
 #include <optional>
 #include <stop_token>
@@ -74,6 +75,9 @@ struct AppMemory {
     QString name;
     QString icon;
     std::optional<quint64> kib;
+    // Percentage (0-100) of total online CPU capacity over the previous sample interval.
+    // Uses aggregate /proc/stat and either cgroup cpu.stat usage_usec or /proc/<pid>/stat utime + stime.
+    std::optional<double> cpuPercent;
     bool partial = false;
     QSet<QString> pids;
     QHash<QString, QString> scopes;
@@ -101,6 +105,9 @@ public:
     static constexpr auto PssInterval = 2 * SampleInterval;
 
     explicit MemoryCollector(SystemPaths paths) : m_paths(std::move(paths)) {}
+    ~MemoryCollector();
+    MemoryCollector(const MemoryCollector &) = delete;
+    MemoryCollector &operator=(const MemoryCollector &) = delete;
     MemorySnapshot read(const QString &prettyName, std::stop_token stop = {}, PssMode pssMode = PssMode::Uncached);
 
 private:
@@ -140,10 +147,26 @@ private:
         quint64 nonFileKib;
     };
 
+    using SystemCpuSample = std::array<quint64, 8>;
+
+    struct CachedCpuTime {
+        quint64 startTime = 0;
+        quint64 ticks = 0; // utime + stime in clock ticks
+        QString owner;     // cgroup path, or desktop ID for unscoped processes
+    };
+
+    struct ScopeCpuTime {
+        quint64 device;
+        quint64 inode;
+        quint64 usageUsec;
+    };
+
     bool desktopFilesChanged() const;
     void refreshDesktopFiles();
     void refreshDesktopEntry(const QString &id, const QByteArray &nativePath);
     bool ensureProcessIndex(std::stop_token stop);
+    std::optional<SystemCpuSample> readSystemCpu();
+    std::optional<ScopeCpuTime> readScopeCpu(const QString &path);
 
     SystemPaths m_paths;
     QList<WatchedDir> m_watchedDirs;
@@ -153,7 +176,12 @@ private:
     QHash<QString, QSet<QString>> m_launchers;
     QHash<QString, QSet<QString>> m_wrapperDirs;
     QByteArray m_readBuffer;
+    int m_procStatFd = -1;
     QHash<QString, CachedPss> m_recentPss;
+    std::optional<SystemCpuSample> m_previousSystemCpu;
+    std::optional<quint64> m_previousCpuBootTicks;
+    QHash<QString, CachedCpuTime> m_previousCpu;
+    QHash<QString, ScopeCpuTime> m_previousScopeCpu;
     std::chrono::steady_clock::time_point m_previousSample;
     bool m_filesLoaded = false;
     bool m_indexValid = false;

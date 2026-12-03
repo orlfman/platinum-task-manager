@@ -7,7 +7,10 @@
 #include <QtTest>
 
 #include <algorithm>
+#include <fcntl.h>
+#include <poll.h>
 #include <sys/inotify.h>
+#include <sys/stat.h>
 #include <thread>
 #include <unistd.h>
 
@@ -96,6 +99,10 @@ private Q_SLOTS:
     void favoredCores();
     void gpusAndNames();
     void gpuNoWakeSentinels();
+    void appCpuDeltaAndSystem();
+    void appCpuEdgeCases();
+    void appCpuScopeAccounting();
+    void appCpuSampleBeforePss();
 };
 
 void SystemDataTest::appPssCadence()
@@ -1361,6 +1368,355 @@ void SystemDataTest::gpuNoWakeSentinels()
     probe.close();
     const auto triggered = drainOpened();
     QVERIFY(triggered.contains(sentinels.front()));
+}
+
+void SystemDataTest::appCpuDeltaAndSystem()
+{
+    using Mode = MemoryCollector::PssMode;
+    Fixture fixture;
+    const auto setProcStat = [&](quint64 user, quint64 nice, quint64 sys, quint64 idle,
+                                 quint64 iowait, quint64 irq, quint64 softirq, quint64 steal,
+                                 quint64 guest = 0, quint64 guestNice = 0) {
+        fixture.file(u"proc/stat"_s,
+                     QByteArray("cpu  ")
+                         + QByteArray::number(user) + ' ' + QByteArray::number(nice) + ' '
+                         + QByteArray::number(sys) + ' ' + QByteArray::number(idle) + ' '
+                         + QByteArray::number(iowait) + ' ' + QByteArray::number(irq) + ' '
+                         + QByteArray::number(softirq) + ' ' + QByteArray::number(steal) + ' '
+                         + QByteArray::number(guest) + ' ' + QByteArray::number(guestNice) + "\n"
+                         + "cpu0 100 0 100 1000 0 0 0 0 0 0\n");
+    };
+    const auto setPidStat = [&](int pid, const QByteArray &comm, quint64 utime, quint64 stime, quint64 startTime) {
+        // Fields: 1=pid 2=(comm) 3=state 4..13=(10 zeros) 14=utime 15=stime 16..21=(6 zeros) 22=starttime
+        fixture.file(u"proc/%1/stat"_s.arg(pid),
+                     QByteArray::number(pid) + " (" + comm + ") S"
+                         + QByteArray(" 0").repeated(10) + ' '
+                         + QByteArray::number(utime) + ' ' + QByteArray::number(stime)
+                         + QByteArray(" 0").repeated(6) + ' '
+                         + QByteArray::number(startTime) + " 0\n");
+    };
+
+    fixture.file(u"proc/meminfo"_s, "MemTotal: 10000 kB\nMemAvailable: 5000 kB\n");
+    fixture.desktop(u"browser"_s, "Browser");
+    fixture.desktop(u"idle"_s, "Idle App");
+    fixture.cgroup(u"app-browser-1.scope"_s, "10\n11\n");
+    fixture.cgroup(u"app-idle-2.scope"_s, "20\n");
+    fixture.pss(10, 400);
+    fixture.pss(11, 200);
+    fixture.pss(20, 100);
+
+    // Sample 1: baseline only — CPU % must never come from a single sample.
+    setProcStat(1000, 100, 500, 8000, 200, 50, 50, 100, /*guest=*/500, /*guestNice=*/50);
+    setPidStat(10, "Web ) Content", 300, 50, 1001);
+    setPidStat(11, "browser", 100, 20, 1002);
+    setPidStat(20, "idle", 500, 100, 1003);
+
+    MemoryCollector collector(fixture.paths);
+    const auto first = collector.read(u"System"_s, {}, Mode::Refresh);
+    QCOMPARE(first.apps.size(), 3);
+    for (const auto &app : first.apps) {
+        QVERIFY(!app.cpuPercent.has_value());
+    }
+
+    // Sample 2 (Scheduled, hits cached PSS fast path):
+    // deltaTotal = 1000 (user+200, nice+0, sys+100, idle+600, iowait+50, irq+20, softirq+20, steal+10).
+    // guest (+100) and guest_nice (+10) are already included in user/nice and must NOT inflate total.
+    // deltaBusy = 200 + 0 + 100 + 20 + 20 + 10 = 350 (35.0% total CPU).
+    // Browser: PID 10 (+120u +30s = 150) + PID 11 (+40u +10s = 50) = 200 ticks -> 20.0%.
+    // Idle App: PID 20 (+0) -> 0.0%.
+    // System: 350 - 200 = 150 ticks -> 15.0%.
+    setProcStat(1200, 100, 600, 8600, 250, 70, 70, 110, /*guest=*/600, /*guestNice=*/60);
+    setPidStat(10, "Web ) Content", 420, 80, 1001);
+    setPidStat(11, "browser", 140, 30, 1002);
+    setPidStat(20, "idle", 500, 100, 1003);
+
+    const auto second = collector.read(u"System"_s, {}, Mode::Scheduled);
+    QCOMPARE(second.apps.size(), 3);
+    QCOMPARE(second.apps[0].id, u"browser"_s);
+    QVERIFY(second.apps[0].cpuPercent.has_value());
+    QCOMPARE(*second.apps[0].cpuPercent, 20.0);
+    QCOMPARE(second.apps[1].id, u"idle"_s);
+    QVERIFY(second.apps[1].cpuPercent.has_value());
+    QCOMPARE(*second.apps[1].cpuPercent, 0.0);
+    QVERIFY(second.apps[2].id.isEmpty());
+    QVERIFY(second.apps[2].cpuPercent.has_value());
+    QCOMPARE(*second.apps[2].cpuPercent, 15.0);
+
+    // Sample 3 with PssMode::Refresh (resume after hide/minimize) resets the CPU baseline.
+    setProcStat(2200, 100, 600, 9600, 250, 70, 70, 110);
+    setPidStat(10, "Web ) Content", 920, 80, 1001);
+    const auto resumed = collector.read(u"System"_s, {}, Mode::Refresh);
+    QCOMPARE(resumed.apps.size(), 3);
+    for (const auto &app : resumed.apps) {
+        QVERIFY(!app.cpuPercent.has_value());
+    }
+
+    // Sample 4 after resume computes a fresh delta from Sample 3 (not Sample 2).
+    // deltaTotal = 500 (user+50, idle+450), deltaBusy = 50 (10.0%).
+    // Browser: PID 10 (+25) -> 5.0%, Idle: 0.0%, System: 5.0%.
+    setProcStat(2250, 100, 600, 10050, 250, 70, 70, 110);
+    setPidStat(10, "Web ) Content", 945, 80, 1001);
+    const auto afterResume = collector.read(u"System"_s, {}, Mode::Scheduled);
+    QCOMPARE(*afterResume.apps[0].cpuPercent, 5.0);
+    QCOMPARE(*afterResume.apps[1].cpuPercent, 0.0);
+    QCOMPARE(*afterResume.apps[2].cpuPercent, 5.0);
+}
+
+void SystemDataTest::appCpuEdgeCases()
+{
+    Fixture fixture;
+    const auto setProcStat = [&](const QByteArray &line) {
+        fixture.file(u"proc/stat"_s, line + '\n');
+    };
+    const auto setPidStat = [&](int pid, quint64 utime, quint64 stime, quint64 startTime, char state = 'S') {
+        fixture.file(u"proc/%1/stat"_s.arg(pid),
+                     QByteArray::number(pid) + " (app) " + state
+                         + QByteArray(" 0").repeated(10) + ' '
+                         + QByteArray::number(utime) + ' ' + QByteArray::number(stime)
+                         + QByteArray(" 0").repeated(6) + ' '
+                         + QByteArray::number(startTime) + " 0\n");
+    };
+
+    fixture.file(u"proc/meminfo"_s, "MemTotal: 10000 kB\nMemAvailable: 5000 kB\n");
+    fixture.desktop(u"editor"_s, "Editor", "Exec=/fixture/editor\n");
+    // No systemd user@uid.service: exercise process-fallback path too.
+    fixture.proc(42, 1, u"/fixture/editor"_s);
+    fixture.pss(42, 300);
+
+    // 1. Baseline + PID reuse (starttime changes) must NOT emit a bogus delta.
+    setProcStat("cpu  100 0 100 800 0 0 0 0");
+    setPidStat(42, 500, 50, 1000);
+    MemoryCollector collector(fixture.paths);
+    const auto s1 = collector.read(u"System"_s);
+    QCOMPARE(s1.apps.size(), 2);
+    QVERIFY(!s1.apps[0].cpuPercent.has_value());
+    QVERIFY(!s1.apps[1].cpuPercent.has_value());
+
+    setProcStat("cpu  200 0 100 1700 0 0 0 0"); // deltaTotal=1000, deltaBusy=100
+    setPidStat(42, 10, 0, 2000); // New starttime (PID reused)
+    const auto s2 = collector.read(u"System"_s);
+    QVERIFY(!s2.apps[0].cpuPercent.has_value());
+    QCOMPARE(*s2.apps[1].cpuPercent, 10.0);
+
+    // Next sample uses the reused PID's new baseline accurately.
+    setProcStat("cpu  250 0 100 2150 0 0 0 0"); // deltaTotal=500, deltaBusy=50
+    setPidStat(42, 35, 0, 2000); // +25 ticks -> 5.0%
+    const auto s3 = collector.read(u"System"_s);
+    QCOMPARE(*s3.apps[0].cpuPercent, 5.0);
+    QCOMPARE(*s3.apps[1].cpuPercent, 5.0);
+
+    // 2. Per-PID counter wrap / backward jump -> nullopt (never wrap to huge %), recovers next tick.
+    setProcStat("cpu  300 0 100 2600 0 0 0 0"); // deltaTotal=500, deltaBusy=50
+    setPidStat(42, 5, 0, 2000); // Backward from 35 to 5
+    const auto s4 = collector.read(u"System"_s);
+    QVERIFY(!s4.apps[0].cpuPercent.has_value());
+    QCOMPARE(*s4.apps[1].cpuPercent, 10.0);
+
+    // 3. System /proc/stat zero delta and counter wrap -> all nullopt, then recovers cleanly.
+    const auto s5 = collector.read(u"System"_s); // Same /proc/stat -> deltaTotal=0
+    QVERIFY(!s5.apps[0].cpuPercent.has_value());
+    QVERIFY(!s5.apps[1].cpuPercent.has_value());
+
+    setProcStat("cpu  10 0 10 80 0 0 0 0"); // Wrapped backward below previous total=3000
+    setPidStat(42, 20, 0, 2000);
+    const auto s6 = collector.read(u"System"_s);
+    QVERIFY(!s6.apps[0].cpuPercent.has_value());
+    QVERIFY(!s6.apps[1].cpuPercent.has_value());
+
+    // 4. CPUs going offline (smaller interval) and read skew (app ticks > busy ticks).
+    setProcStat("cpu  60 0 10 130 0 0 0 0"); // deltaTotal=100 (e.g., fewer online CPUs), deltaBusy=50
+    setPidStat(42, 170, 0, 2000); // +150 exceeds the entire system's 50 busy ticks.
+    const auto s7 = collector.read(u"System"_s);
+    QCOMPARE(*s7.apps[0].cpuPercent, 50.0);
+    QCOMPARE(*s7.apps[1].cpuPercent, 0.0);
+
+    // 5. Missing / malformed /proc/stat invalidates baseline so recovery doesn't diff against stale sample.
+    setProcStat("not-cpu 1 2 3 4");
+    const auto s8 = collector.read(u"System"_s);
+    QVERIFY(!s8.apps[0].cpuPercent.has_value());
+    QVERIFY(!s8.apps[1].cpuPercent.has_value());
+
+    setProcStat("cpu  1000 0 0 9000 0 0 0 0");
+    setPidStat(42, 200, 0, 2000);
+    fixture.file(u"proc/uptime"_s, "30.00 120.00\n");
+    const auto s9 = collector.read(u"System"_s); // Fresh baseline after outage
+    QVERIFY(!s9.apps[0].cpuPercent.has_value());
+    QVERIFY(!s9.apps[1].cpuPercent.has_value());
+
+    // 6. A proven newborn app gets its lifetime ticks. An older PID newly
+    //    discovered during this interval does not get lifetime ticks.
+    fixture.desktop(u"music"_s, "Music", "Exec=/fixture/music\n");
+    fixture.proc(43, 1, u"/fixture/music"_s);
+    fixture.pss(43, 200);
+    fixture.desktop(u"old"_s, "Old App", "Exec=/fixture/old\n");
+    fixture.proc(44, 1, u"/fixture/old"_s);
+    fixture.pss(44, 200);
+    setProcStat("cpu  1200 0 0 9800 0 0 0 0"); // deltaTotal=1000, deltaBusy=200
+    const auto hz = quint64(::sysconf(_SC_CLK_TCK));
+    fixture.file(u"proc/uptime"_s, "32.00 128.00\n");
+    setPidStat(42, 250, 0, 2000); // +50 -> 5.0%
+    setPidStat(43, 80, 0, 31 * hz); // Born between the two samples: 8.0%.
+    setPidStat(44, 800, 0, 15 * hz); // Predates the baseline.
+    const auto s10 = collector.read(u"System"_s);
+    QCOMPARE(s10.apps.size(), 4);
+    QCOMPARE(s10.apps[0].id, u"editor"_s);
+    QCOMPARE(*s10.apps[0].cpuPercent, 5.0);
+    QCOMPARE(s10.apps[1].id, u"music"_s);
+    QCOMPARE(*s10.apps[1].cpuPercent, 8.0);
+    QVERIFY(!s10.apps[2].cpuPercent.has_value());
+    QCOMPARE(*s10.apps[3].cpuPercent, 7.0);
+
+    setProcStat("cpu  1400 0 0 10600 0 0 0 0"); // deltaTotal=1000, deltaBusy=200
+    setPidStat(42, 300, 0, 2000); // +50 -> 5.0%
+    setPidStat(43, 180, 0, 31 * hz); // +100 -> 10.0%
+    const auto s11 = collector.read(u"System"_s);
+    QCOMPARE(*s11.apps[0].cpuPercent, 5.0);
+    QCOMPARE(*s11.apps[1].cpuPercent, 10.0);
+    QCOMPARE(*s11.apps[2].cpuPercent, 0.0);
+    QCOMPARE(*s11.apps[3].cpuPercent, 5.0);
+
+    setProcStat("cpu 1400 0 0 10600 500 0 0 0");
+    collector.read(u"System"_s);
+    setProcStat("cpu 1600 0 0 11400 100 0 0 0"); // Ignore the negative iowait delta.
+    setPidStat(42, 340, 0, 2000);
+    const auto iowait = collector.read(u"System"_s);
+    QCOMPARE(*iowait.apps[0].cpuPercent, 4.0);
+    QCOMPARE(*iowait.apps[3].cpuPercent, 16.0);
+
+    setProcStat("cpu 1590 0 0 12400 100 0 0 0"); // Busy rolled back even though total grew.
+    const auto rollback = collector.read(u"System"_s);
+    for (const auto &app : rollback.apps) {
+        QVERIFY(!app.cpuPercent.has_value());
+    }
+}
+
+void SystemDataTest::appCpuScopeAccounting()
+{
+    Fixture fixture;
+    const auto proc = [&](int pid, int ticks) {
+        fixture.file(u"proc/%1/stat"_s.arg(pid),
+                     QByteArray::number(pid) + " (app) S" + QByteArray(" 0").repeated(10)
+                         + ' ' + QByteArray::number(ticks) + " 0" + QByteArray(" 0").repeated(6) + " 10\n");
+        fixture.pss(pid, 100);
+    };
+    const auto scopeFile = [&](const QString &unit) {
+        return u"sys/fs/cgroup/user.slice/user-%1.slice/user@%1.service/app.slice/%2/cpu.stat"_s
+            .arg(fixture.paths.uid).arg(unit);
+    };
+    const auto primary = u"app-browser-1.scope"_s;
+    const auto secondary = u"app-browser-2.scope"_s;
+    const auto stat = [&](const QString &unit, quint64 ticks) {
+        const auto usec = ticks * 1000000 / quint64(::sysconf(_SC_CLK_TCK));
+        fixture.file(scopeFile(unit), "usage_usec " + QByteArray::number(usec) + "\nuser_usec 12\n");
+    };
+
+    fixture.desktop(u"browser"_s, "Browser");
+    fixture.cgroup(primary, "10\n");
+    fixture.cgroup(secondary, "11\n");
+    proc(10, 100);
+    proc(11, 200);
+    stat(primary, 500);
+    stat(secondary, 500);
+    fixture.file(u"proc/stat"_s, "cpu 1000 0 0 8000 0 0 0 0\n");
+    MemoryCollector collector(fixture.paths);
+    collector.read(u"System"_s, {}, MemoryCollector::PssMode::Refresh);
+
+    // The second scope is empty after its last worker exits. Both scopes'
+    // deltas belong to Browser, even though only PID 10 is still visible.
+    fixture.cgroup(secondary, "");
+    proc(10, 140);
+    stat(primary, 600); // Includes 60 ticks from an exited worker.
+    stat(secondary, 550); // Includes 50 ticks from the last worker.
+    fixture.file(u"proc/stat"_s, "cpu 1200 0 0 8800 0 0 0 0\n");
+    const auto scoped = collector.read(u"System"_s);
+    QCOMPARE(scoped.apps.size(), 2);
+    QCOMPARE(scoped.apps[0].pids, QSet<QString>{u"10"_s});
+    QCOMPARE(*scoped.apps[0].cpuPercent, 15.0);
+    QCOMPARE(*scoped.apps[1].cpuPercent, 5.0);
+
+    // Replacing cpu.stat at the same path is a different scope generation.
+    // Use the PID delta, plus the unchanged secondary scope's valid delta.
+    const auto oldPath = fixture.dir.filePath(scopeFile(primary));
+    QVERIFY(QFile::rename(oldPath, oldPath + u".old"_s));
+    proc(10, 180);
+    stat(primary, 1100);
+    stat(secondary, 560);
+    fixture.file(u"proc/stat"_s, "cpu 1400 0 0 9600 0 0 0 0\n");
+    const auto recreated = collector.read(u"System"_s);
+    QCOMPARE(*recreated.apps[0].cpuPercent, 5.0);
+    QCOMPARE(*recreated.apps[1].cpuPercent, 15.0);
+
+    fixture.file(scopeFile(primary), "usage_usec unavailable\n");
+    proc(10, 210);
+    fixture.file(u"proc/stat"_s, "cpu 1600 0 0 10400 0 0 0 0\n");
+    const auto unreadable = collector.read(u"System"_s);
+    QCOMPARE(*unreadable.apps[0].cpuPercent, 3.0);
+    QCOMPARE(*unreadable.apps[1].cpuPercent, 17.0);
+}
+
+void SystemDataTest::appCpuSampleBeforePss()
+{
+    Fixture fixture;
+    const auto stat = [&](int pid, int ticks) {
+        fixture.file(u"proc/%1/stat"_s.arg(pid),
+                     QByteArray::number(pid) + " (app) S" + QByteArray(" 0").repeated(10)
+                         + ' ' + QByteArray::number(ticks) + " 0" + QByteArray(" 0").repeated(6) + " 10\n");
+    };
+    for (const auto &id : {u"blocker"_s, u"worker"_s}) {
+        const int pid = id == u"blocker"_s ? 10 : 20;
+        fixture.desktop(id, id.toUtf8());
+        fixture.cgroup(u"app-%1-1.scope"_s.arg(id), QByteArray::number(pid) + '\n');
+        stat(pid, 0);
+        fixture.pss(pid, 200);
+    }
+    fixture.file(u"proc/stat"_s, "cpu 1000 0 0 5000 0 0 0 0\n");
+    MemoryCollector collector(fixture.paths);
+    collector.read(u"System"_s);
+    fixture.file(u"proc/stat"_s, "cpu 1100 0 0 5900 0 0 0 0\n");
+
+    const auto fifo = QFile::encodeName(fixture.dir.filePath(u"proc/10/smaps_rollup"_s));
+    QVERIFY(QFile::remove(QFile::decodeName(fifo)));
+    QCOMPARE(::mkfifo(fifo, 0600), 0);
+    const int writer = ::open(fifo, O_RDWR | O_CLOEXEC);
+    QVERIFY(writer >= 0);
+    auto closeWriter = qScopeGuard([writer] { ::close(writer); });
+    const int watch = ::inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
+    QVERIFY(watch >= 0);
+    const auto closeWatch = qScopeGuard([watch] { ::close(watch); });
+    QVERIFY(::inotify_add_watch(watch, fifo, IN_OPEN) >= 0);
+
+    MemorySnapshot first;
+    std::jthread reader([&] { first = collector.read(u"System"_s); });
+    pollfd events{watch, POLLIN, 0};
+    const bool reachedPss = ::poll(&events, 1, 3000) == 1 && (events.revents & POLLIN);
+    if (reachedPss) {
+        // Worker runs after Blocker's PSS read begins. Its ticks belong to the next interval.
+        stat(20, 300);
+        fixture.file(u"proc/stat"_s, "cpu 1400 0 0 6600 0 0 0 0\n");
+    }
+    const QByteArray contents = "Pss: 200 kB\n";
+    const auto written = ::write(writer, contents.constData(), contents.size());
+    if (!reachedPss) {
+        ::unlink(fifo);
+    }
+    closeWriter.dismiss();
+    ::close(writer);
+    reader.join();
+    QVERIFY(reachedPss);
+    QCOMPARE(written, contents.size());
+    const auto cpu = [](const MemorySnapshot &sample, const QString &id) {
+        const auto row = std::ranges::find(sample.apps, id, &AppMemory::id);
+        return row != sample.apps.end() ? row->cpuPercent.value_or(-1) : -1;
+    };
+    QCOMPARE(first.apps.size(), 3);
+    QCOMPARE(cpu(first, {}), 10.0);
+    QCOMPARE(cpu(first, u"worker"_s), 0.0);
+
+    QVERIFY(QFile::remove(QFile::decodeName(fifo)));
+    fixture.pss(10, 200);
+    const auto next = collector.read(u"System"_s);
+    QCOMPARE(cpu(next, {}), 0.0);
+    QCOMPARE(cpu(next, u"worker"_s), 30.0);
 }
 
 QTEST_GUILESS_MAIN(SystemDataTest)

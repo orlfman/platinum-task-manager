@@ -501,3 +501,184 @@ to normal exit was 31.94 → 32.52 ms. The service survived 8/8 runs before
 the fix and 0/8 after. This times script startup and teardown with mock
 services. The commits do not change the application binary or sampling
 path. Scratch replay and results are in `build/preview-teardown-review/`.
+
+## 2026-12-02, Antigravity (Gemini 4 Neon) — CPU usage column in Running Applications
+
+Machine: Core Ultra 7 270K Plus, kernel `7.3.6-3-cachyos`, `powersave` governor,
+`scx` disabled, Qt 6.12.1, KWin 6.8.3, load ~0.5–1.6, 535–537 processes.
+Builds: Release `108724c` (before) vs Release working tree (after), built with
+`-Wall -Wextra -DPTM_BENCHMARKS=ON`.
+
+Paired 60 s offscreen idle CPU (`tools/idle-cpu.sh`, 5 s warmup, swapped
+P-cores 2 and 3):
+
+| Round | Build | Core | User | Sys | Total (1 core) | `PSS_Anon` |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 1 | `108724c` | 2 | 0.13% | 1.48% | 1.61% | 11,284 KiB |
+| 1 | working tree | 3 | 0.13% | 1.48% | 1.61% | 11,268 KiB |
+| 2 (swapped) | working tree | 2 | 0.13% | 1.47% | 1.60% | 11,280 KiB |
+| 2 (swapped) | `108724c` | 3 | 0.13% | 1.47% | 1.60% | 11,248 KiB |
+
+Added idle CPU is 0.00%: CPU ticks are parsed in a single pass from the same
+per-PID `/proc/<pid>/stat` read already done for PID start times, `/proc/stat`
+uses a kept-open descriptor with a 512-byte `pread` at offset 0 (a small
+userspace copy), and the model diffs displayed tenths of a percent so
+sub-display jitter emits no `dataChanged`.
+
+Resize drag (`ptm-resize-bench`, pinned to P-core 2; median of 7 × 2000 steps
+offscreen, 5 × 1000 steps in nested KWin Wayland):
+
+| Build | Platform | Vertical | Horizontal | Diagonal | None |
+| --- | --- | ---: | ---: | ---: | ---: |
+| `108724c` | offscreen | 435.3 µs (5.22%) | 448.0 µs (5.38%) | 497.5 µs (5.97%) | 1.3 µs |
+| working tree | offscreen | 471.4 µs (5.66%) | 467.7 µs (5.61%) | 559.7 µs (6.72%) | 1.3 µs |
+| `108724c` | Wayland | 745.3 µs (8.94%) | 781.8 µs (9.38%) | 860.8 µs (10.33%) | 1.4 µs |
+| working tree | Wayland | 803.4 µs (9.64%) | 833.5 µs (10.00%) | 913.3 µs (10.96%) | 1.4 µs |
+
+Paint counts per step are unchanged (`QHeaderView::viewport 1.00`,
+`QTreeView::viewport 1.26/2.00` offscreen and `1.07/2.00` Wayland, `QLabel 17.00`).
+Caching the formatted CPU and Memory cell strings in `ApplicationMemoryModel`
+trimmed offscreen horizontal drag from 476.2 µs (+8.6%) down to 467.7 µs (+4.4%)
+by removing per-paint `QLocale` formatting. The remaining cost was +20–62
+µs/step (+4.4% to +12.5% offscreen and +6.1% to +7.8% Wayland). Diagonal
+offscreen also saw 0.35 vs
+0.26 scrollbar paints/step. The fourth column adds cell painting across
+visible rows.
+
+## 2026-12-02, Codex (GPT-6) — CPU usage audit
+
+Recomputed Gemini's resize deltas from the reported raw measurements.
+The largest recorded offscreen change is diagonal, 497.5 → 559.7
+µs/step (+62.2 µs or +12.5%). The reported Wayland range is +6.1–7.8%.
+The two paired idle runs each show the same displayed CPU percentage.
+The implementation measurements cover anonymous PSS. Full RSS/PSS and
+sample-to-paint latency remain unmeasured for this change.
+
+The independent offscreen replay used Release, Qt 6.12.1, P-core 2,
+load average 0.99 at the start, and a fixed 548×400 opening size. Two
+interleaved rounds of `ptm-resize-bench 1000 5 diagonal` measured baseline
+509.3 and 509.1 µs/step and working-tree 547.0 and 547.5 µs/step (+7.5%).
+The comparable baseline is the existing `608e4c5` benchmark build, whose
+resize and painting code matches `108724c`. The intervening collector
+change affects startup CPPC classification. Paint counts matched between
+builds in the replay. Raw results and correctness probes are under
+`build/cpu-usage-audit/`.
+
+## 2026-12-02, Claude Code (Claude Opus 5.5) — CPU column audit checks
+
+Paired `tools/idle-cpu.sh` 60 s, `108724c` vs working tree (Release),
+P-cores 2/3 then swapped, about 581 processes, load 1.0–2.4: 1.98% vs
+2.00%, 1.82% vs 1.83%; `PSS_Anon` 11,296–11,324 KiB. No idle cost.
+
+`/proc/stat` (6,445 bytes here): 512-byte `pread` on a kept-open fd 10.6 µs,
+open + full read 13.0 µs, best of 5 × 2,000 from Python. The kernel builds
+nearly the whole file on any read, so the small `pread` saves little; the
+earlier note that it avoids per-CPU output is wrong (#34). `/proc/self/stat`:
+2.5 µs.
+
+## 2026-12-02, Codex (GPT-6) — CPU usage fixes and complete measurements
+
+Release `108724c` (pre-column), Gemini's snapshot and the corrected
+collector. Core Ultra 7 270K Plus, Qt 6.12.1 and KWin 6.8.3. Logs and
+probes are under `build/cpu-usage-fixes/`.
+
+Two 60 s paired offscreen idle runs after a 5 s warmup used rotating
+P-cores 3, 4 and 5. At the start and end of the first run the 1-minute
+load averages were 1.10 and 1.95. The second went from 1.95 to 1.77.
+
+| Round | Build | CPU (% of one core) | RSS / PSS / PSS_Anon (KiB) |
+| --- | --- | ---: | ---: |
+| 1 | Pre-column | 1.88 | 69,192 / 16,186 / 11,308 |
+| 1 | Gemini | 1.82 | 69,364 / 16,217 / 11,296 |
+| 1 | Corrected | 1.90 | 69,132 / 16,209 / 11,316 |
+| 2 | Pre-column | 2.08 | 68,900 / 16,475 / 11,284 |
+| 2 | Gemini | 2.03 | 69,108 / 16,548 / 11,312 |
+| 2 | Corrected | 2.00 | 69,360 / 16,592 / 11,300 |
+
+Instrumented Release runs on offscreen P-cores 6 and 7, swapped in the
+second round, timed 26 samples per build after excluding the startup
+sample. The baseline to corrected median worker-thread CPU was
+**21.09 → 21.17 ms**. Dispatch to first table viewport paint with the
+updated sample was **21.36 → 21.71 ms**. The ranges were 2.36–75.32 and
+2.39–75.28 ms respectively. This ends at paint, before presentation.
+The tested role-lookup experiment changed the code used for paint by
+less than the run-to-run spread in its own benchmark and was removed.
+
+Resize values before caching the RAM meters are means of two interleaved per-build
+medians, five runs of 650 synthetic 1 px steps at 548×400. Offscreen was
+pinned to P-core 3 and nested Wayland to P-core 2. The 1-minute Wayland load
+average was 1.09 at the start.
+
+| Platform | Direction | Pre-column | Corrected | Change |
+| --- | --- | ---: | ---: | ---: |
+| Offscreen | Vertical | 461.7 µs | 491.3 µs | +6.4% |
+| Offscreen | Horizontal | 433.1 µs | 460.9 µs | +6.4% |
+| Offscreen | Diagonal | 519.9 µs | 546.4 µs | +5.1% |
+| Nested Wayland | Vertical | 748.9 µs | 799.4 µs | +6.7% |
+| Nested Wayland | Horizontal | 697.4 µs | 716.1 µs | +2.7% |
+| Nested Wayland | Diagonal | 862.7 µs | 895.0 µs | +3.8% |
+
+The CPU column still adds 18.7–50.5 µs per step in these runs. The matching
+three-way replay, with Gemini's snapshot included, showed comparable
+resize costs before and after the collector fixes. The meter cache was
+measured separately below.
+
+### Resize after caching the RAM meters
+
+Compared Release `108724c` with the working tree at 548×400. The
+rendered-meter cache is bounded to 512 KiB per view and keyed by style,
+palette, state, dimensions, fill, scale and pixel phase. Custom styles
+outside the tested set, other scales and unsupported transforms use
+direct style painting. The 150% replay set the client scale with
+`QT_SCALE_FACTOR`. The values below are means of the two interleaved
+per-build medians. An individual median represents five runs of
+650 one-pixel synthetic steps. Offscreen 100% and Wayland Breeze ran
+on P-core 3, Wayland Platinum on P-core 2 and offscreen 150% on P-core 1.
+
+| Platform and style | Scale | Vertical (before → after) | Horizontal (before → after) | Diagonal (before → after) |
+| --- | ---: | ---: | ---: | ---: |
+| Offscreen Fusion | 100% | 455.6 → 409.4 µs | 435.4 → 402.6 µs | 513.7 → 463.9 µs |
+| Wayland Platinum | 100% | 753.5 → 749.5 µs | 706.2 → 706.2 µs | 881.0 → 870.9 µs |
+| Wayland Breeze | 100% | 1487.8 → 1466.5 µs | 1377.5 → 1388.3 µs | 1732.2 → 1705.5 µs |
+| Offscreen Fusion | 150% | — | — | 961.4 → 703.2 µs |
+| Wayland Platinum | 150% | — | — | 1564.9 → 1548.4 µs |
+
+The Platinum 100% diagonal value is the focused replay after adding
+the 150% path. The remaining 100% cells are from the full direction
+replay. The 150% offscreen replay had wider run-to-run spread, and
+both corrected runs were faster than both baseline runs. Breeze's
+horizontal median rose 0.8%, while its other two directions improved.
+Platinum fixture renders matched direct style painting exactly at both
+scales, including after changing the palette and selection. The
+maximum absolute channel difference in the equivalent Fusion and
+Breeze checks was two levels out of 255.
+
+The final-cache 90 s paired offscreen idle replay measured 1.99%,
+2.02% and 2.07% of one core across the pre-column, Gemini and corrected
+builds. Their RSS/PSS/PSS_Anon was 68,884/16,545/11,292,
+68,764/16,613/11,316 and 68,828/16,642/11,324 KiB respectively. The
+repeat paint probe on P-cores 0 and 7 measured 26 steady samples per
+build. Median worker CPU was 22.72 → 23.30 ms. Median dispatch to
+viewport paint was 22.99 → 23.58 ms, with ranges 2.05–75.47 and
+2.38–74.01 ms. This does not time compositor presentation.
+The regular desktop and compositor-driven edge drags remain unverified.
+
+## 2026-12-02, Claude Code (Claude Opus 5.5) — RAM meter cache reverted (#31)
+
+The user chose to revert the meter cache and accept the CPU column's resize
+cost. Release `108724c` (pre-column) vs the working tree after the revert,
+`ptm-resize-bench` at 548×400, P-core 3, two interleaved rounds (offscreen
+5 × 1500 steps, nested-KWin Wayland 5 × 800 steps), averaged. Load 1.2 at
+the start (3–4 a few minutes earlier from other work).
+
+| Platform | Direction | `108724c` | Reverted tree | Change |
+| --- | --- | ---: | ---: | ---: |
+| offscreen | vertical | 457.6 µs | 494.1 µs | +7.9% |
+| offscreen | horizontal | 437.5 µs | 464.1 µs | +6.1% |
+| offscreen | diagonal | 514.5 µs | 552.2 µs | +7.3% |
+| Wayland | vertical | 816.2 µs | 864.6 µs | +6.0% |
+| Wayland | horizontal | 818.3 µs | 850.6 µs | +4.0% |
+| Wayland | diagonal | 947.6 µs | 987.4 µs | +4.2% |
+
+Idle and per-sample costs are unaffected by the revert (the cache only
+changed painting); see Codex's entry above for those.

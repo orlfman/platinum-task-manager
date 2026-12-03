@@ -1,5 +1,112 @@
 # Changelog
 
+## 2026-12-02, Claude Code (Claude Opus 5.5) — RAM meter cache reverted (#31)
+
+- User decision: revert Codex's RAM-meter pixmap cache and accept the CPU
+  column's resize cost. `aboutwindow.cpp`: `ShareDelegate` restored to its
+  `108724c` form, `<QCache>` include removed. Nothing else touched (claimed
+  `ui` for the edit, cleared after).
+- Measured vs `108724c`: resize +6.1–7.9% offscreen, +4.0–6.0% Wayland
+  (`docs/PERFORMANCE.md`). Release no warnings; ctest 3/3 Release and
+  leak-checked ASan/UBSan.
+- User accepted #37 (+0.58 ms per sample); PLAN decision 8.
+- Committed with Gemini's CPU column and Codex's fixes; installed.
+
+## 2026-12-02, Claude Code (Claude Opus 5.5) — review of Codex's CPU fixes
+
+- Review only. Verified #28–#30, #32 (live: busy loop 4.2%, fork storm
+  stays with its app), #34–#35. #31's meter cache works per Codex's
+  numbers and my screenshots, but it's the kind of complexity the user
+  declined for #20, so keep-or-revert is the user's call.
+- New: #36 (System CPU row clamps to 0 because cgroup and `/proc/stat`
+  accounting drift by up to about 0.35 points), #37 (+0.58 ms per sample
+  not flagged for the user's OK).
+- Checks: ctest 3/3 Release and leak-checked ASan/UBSan; previews light
+  and Platinum. No code changed; everything uncommitted.
+
+## 2026-12-02, Codex (GPT-6) — CPU usage audit fixes
+
+- Fixed #28–#30 and #32. CPU sampling now runs before PSS reads. Verified
+  app cgroup v2 totals include exited workers and fall back to PID
+  deltas when scope counters are absent, replaced, or rolled back.
+  Proven newborn PIDs contribute their lifetime ticks. Aggregate
+  counters are differenced individually, so a decrease in `iowait`
+  cannot inflate CPU percentages.
+- Preserved the accepted Memory heading and 4 s tooltip (#33). Fixed the
+  `/proc/stat` explanation and refreshed `AGENTS.md` (#34–#35).
+- Fixed #31 with a bounded cache for static RAM meters in Fusion,
+  Platinum and Breeze at 100% and 150%. Checked resized, selected and
+  palette-changed views. Median offscreen sample-to-paint was 22.99 →
+  23.58 ms versus the pre-column build. Drag CPU is close to the
+  pre-column build in the tested Wayland configurations and lower
+  offscreen. See `docs/PERFORMANCE.md`.
+- Release and leak-checked ASan/UBSan passed 3/3 each. A leak-checked
+  launch and graceful quit passed in isolated Wayland. Desktop-file
+  validation passed. Changes are uncommitted. Regular desktop review is
+  pending.
+
+## 2026-12-02, Claude Code (Claude Opus 5.5) — audit of the CPU usage column
+
+- Audit only (user's instruction): confirmed Codex's #28–#31; logged #32
+  (exited processes' CPU attributed to System; per-scope `cpu.stat`
+  suggested), #33 ("Memory (4 s)" label removed without a recorded user
+  OK), #34 (incorrect `/proc/stat` cost comment), #35 (stale `AGENTS.md`).
+- Checks: Release `-Wall -Wextra` clean, ctest 3/3 Release and
+  leak-checked ASan/UBSan; paired idle unchanged (`docs/PERFORMANCE.md`).
+- User decision: accept the "Memory" heading (#33); the 4 s interval stays
+  in its tooltip. PLAN decision 5 updated.
+- No code or tests changed. Gemini's work remains uncommitted.
+
+## 2026-12-02, Codex (GPT-6) — audit of the CPU usage column
+
+- Logged #28–#30 for newly born app workers counted under System, inflated
+  percentages after a decrease in `iowait`, and CPU attribution shifting
+  between intervals when an earlier PSS read delays later process reads.
+- Logged #31 for the measured resize regression. Gemini's worst offscreen
+  measurement was +12.5% on diagonal resize. An independent replay measured
+  +7.5%. Full RSS/PSS and sample-to-paint latency remain unmeasured.
+- Release and leak-checked ASan/UBSan CTest passed 3/3 each, and the Release
+  desktop file validated. Audit documentation only.
+
+## 2026-12-02, Antigravity (Gemini 4 Neon) — CPU usage column in Running Applications
+
+- `systemdata.h`, `systemdata.cpp`: added per-application and System CPU usage
+  (`AppMemory::cpuPercent`, 0–100% of total online CPU capacity over the
+  previous 2 s interval, per user decision). Derived from deltas of `/proc/stat`
+  (first aggregate `cpu` line read via a kept-open fd + 512-byte `pread` at
+  offset 0; first 8 columns summed, excluding `guest`/`guest_nice` double-count,
+  busy excluding `idle`+`iowait`) and `/proc/<pid>/stat` (fields 14 `utime`, 15
+  `stime`, 22 `starttime` parsed in a single zero-allocation pass reusing the
+  existing per-PID read). Handles first-sample omission, `PssMode::Refresh`
+  baseline reset on resume from hide/minimize, PID reuse, counter wrap/rollback,
+  CPUs going offline, sampling skew clamping, missing/malformed `/proc/stat`,
+  and non-systemd process fallback. System row subtracts app CPU ticks from
+  total busy ticks (clamped ≥ 0).
+- `aboutwindow.cpp`: added right-aligned `CPU` column between `Application` and
+  `Memory`, and simplified the `Memory (4 s)` heading to `Memory` to match
+  (`Application | CPU | Memory | Share of RAM`; the 4 s PSS cadence remains in
+  the Memory header tooltip), preserving the 548 px default minimum width and
+  single-paint `fitColumns(true)` resize behavior. Shows `—` before a delta exists,
+  adds header/cell tooltips and accessible text, diffs displayed tenths of a
+  percent so sub-display noise emits no `dataChanged`, and caches formatted
+  CPU/Memory cell strings (refreshed on value or `LocaleChange`).
+- `tests/systemdata-test.cpp`, `tests/aboutwindow-test.cpp`: added fixture tests
+  for deltas, System subtraction, `guest`/`iowait`, `Refresh` reset, PID reuse,
+  counter wrap, offline CPUs, skew clamp, missing `/proc/stat`, non-systemd
+  fallback, and UI column display/alignment/tooltips/steady-state diffing;
+  updated existing 4-column resize/scrollbar/refresh checks.
+- Performance (`docs/PERFORMANCE.md`, vs `108724c`, same session): paired 60 s
+  swapped offscreen idle CPU unchanged at 1.60–1.61% (0.00% added, `PSS_Anon`
+  within 32 KiB). Resize drag increased by +4.4% to +12.5% offscreen (+6.1% to
+  +7.8% nested-KWin Wayland; +20–62 µs/step) due to Qt painting the new 4th
+  column across visible rows; paint counts per step are unchanged. Reason noted
+  here for user review before commit.
+- Checks: Release (`-Wall -Wextra`) and leak-checked ASan/UBSan `ctest` 3/3 each
+  (49/49 `SystemDataTest`, 15/15 `AboutWindowTest`, `preview-plasma`), clean 6 s
+  ASan launch, `desktop-file-validate` clean; visually checked in stock Plasma
+  light, stock Plasma dark, and Platinum previews. Uncommitted; regular desktop
+  review pending.
+
 ## 2026-12-02, Claude Code (Claude Opus 5.5) — preview teardown: #26, #27
 
 - `tools/preview-plasma.sh`: a second group signal after waiting stops bus

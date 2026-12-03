@@ -19,8 +19,12 @@
 #include <QStandardPaths>
 
 #include <algorithm>
+#include <cerrno>
+#include <cstring>
 #include <fcntl.h>
+#include <limits>
 #include <sys/stat.h>
+#include <time.h>
 #include <unistd.h>
 
 using namespace Qt::StringLiterals;
@@ -1047,6 +1051,127 @@ PssReading parsePss(QByteArrayView bytes)
     return reading;
 }
 
+bool checkedAdd(quint64 &sum, quint64 value)
+{
+    if (value > std::numeric_limits<quint64>::max() - sum) {
+        return false;
+    }
+    sum += value;
+    return true;
+}
+
+// Aggregate CPU ticks from /proc/stat's first "cpu" line:
+//   cpu user nice system idle iowait irq softirq steal [guest guest_nice]
+// Per Linux proc_stat(5), guest and guest_nice are already included in user
+// and nice, so only the first 8 columns are summed. Busy excludes idle and
+// iowait. Using the aggregate line across samples automatically accounts for
+// CPUs going offline or online during the interval.
+std::optional<std::array<quint64, 8>> parseSystemCpu(QByteArrayView bytes)
+{
+    const qsizetype lineEnd = bytes.indexOf('\n');
+    auto line = lineEnd < 0 ? bytes : bytes.first(lineEnd);
+    if (!line.isEmpty() && line.back() == '\r') {
+        line.chop(1);
+    }
+    if (line.size() <= 3 || !line.startsWith("cpu") || (line[3] != ' ' && line[3] != '\t')) {
+        return std::nullopt;
+    }
+    std::array<quint64, 8> fields{};
+    int count = 0;
+    qsizetype pos = 3;
+    while (count < 8) {
+        while (pos < line.size() && (line[pos] == ' ' || line[pos] == '\t')) {
+            ++pos;
+        }
+        if (pos >= line.size()) {
+            break;
+        }
+        const qsizetype start = pos;
+        while (pos < line.size() && line[pos] != ' ' && line[pos] != '\t') {
+            ++pos;
+        }
+        bool ok = false;
+        const quint64 value = line.sliced(start, pos - start).toULongLong(&ok);
+        if (!ok) {
+            return std::nullopt;
+        }
+        fields[count++] = value;
+    }
+    if (count < 4) {
+        return std::nullopt;
+    }
+    return fields;
+}
+
+struct CpuInterval {
+    quint64 total = 0;
+    quint64 busy = 0;
+};
+
+std::optional<CpuInterval> cpuInterval(const std::array<quint64, 8> &previous,
+                                       const std::array<quint64, 8> &current)
+{
+    constexpr size_t idle = 3;
+    constexpr size_t iowait = 4;
+    CpuInterval interval;
+    for (size_t i = 0; i < current.size(); ++i) {
+        if (current[i] < previous[i]) {
+            // Linux can revise iowait downward. Other rollbacks invalidate the interval.
+            if (i == iowait) {
+                continue;
+            }
+            return std::nullopt;
+        }
+        const auto delta = current[i] - previous[i];
+        if (!checkedAdd(interval.total, delta)) {
+            return std::nullopt;
+        }
+        if (i != idle && i != iowait) {
+            interval.busy += delta;
+        }
+    }
+    return interval.total > 0 ? std::optional(interval) : std::nullopt;
+}
+
+quint64 userHz()
+{
+    static const long ticksPerSecond = ::sysconf(_SC_CLK_TCK);
+    return ticksPerSecond > 0 ? quint64(ticksPerSecond) : 0;
+}
+
+// /proc/<pid>/stat starttime uses clock ticks since boot, including suspend.
+std::optional<quint64> readBootTicks(const SystemPaths &paths, QByteArray &buffer)
+{
+    const auto hz = userHz();
+    if (hz == 0) {
+        return std::nullopt;
+    }
+    if (paths.root == u"/"_s) {
+        timespec now{};
+        if (::clock_gettime(CLOCK_BOOTTIME, &now) == 0 && now.tv_sec >= 0) {
+            return quint64(now.tv_sec) * hz + quint64(now.tv_nsec) * hz / 1000000000;
+        }
+        return std::nullopt;
+    }
+    if (!readFileInto(paths.path(u"proc/uptime"_s), buffer)) {
+        return std::nullopt;
+    }
+    const auto separator = buffer.indexOf(' ');
+    const auto uptime = QByteArrayView(buffer).first(separator < 0 ? buffer.size() : separator).trimmed();
+    const auto point = uptime.indexOf('.');
+    if (point <= 0 || uptime.size() - point != 3) {
+        return std::nullopt;
+    }
+    bool secondsOk = false;
+    bool fractionOk = false;
+    const auto seconds = uptime.first(point).toULongLong(&secondsOk);
+    const auto hundredths = uptime.sliced(point + 1).toULongLong(&fractionOk);
+    if (!secondsOk || !fractionOk || hundredths >= 100 || seconds > (std::numeric_limits<quint64>::max() - hz) / hz) {
+        return std::nullopt;
+    }
+    return seconds * hz + hundredths * hz / 100;
+}
+
 QString decodeSwapPath(const QByteArray &encoded)
 {
     QByteArray decoded;
@@ -1094,6 +1219,12 @@ std::optional<QList<SwapDevice>> readSwaps(const QString &path)
 
 using DesktopFiles = QMap<QString, QByteArray>;
 using ProcessGroups = QMap<QString, QSet<QString>>;
+
+struct AppScope {
+    QString app;
+    QSet<QString> pids;
+};
+using AppScopes = QHash<QString, AppScope>;
 
 bool visibleApp(const KDesktopFile &file, const QStringList &desktops)
 {
@@ -1183,13 +1314,13 @@ void collectPids(const QString &path, QSet<QString> &pids)
 
 void cgroupApps(const QDir &slice, const DesktopFiles &files, ProcessGroups &groups,
                 QSet<QString> &unmatched, QSet<QString> &excluded,
-                QHash<QString, QString> &scopes, const QString &cgroupRoot)
+                QHash<QString, QString> &scopes, AppScopes &appScopes, const QString &cgroupRoot)
 {
     for (const auto &unit : slice.entryList(QDir::Dirs | QDir::NoDotAndDotDot | QDir::NoSymLinks)) {
         const auto root = slice.filePath(unit);
         const bool ignored = excludedUnit(unit);
         if (!ignored && unit.endsWith(u".slice"_s)) {
-            cgroupApps(QDir(root), files, groups, unmatched, excluded, scopes, cgroupRoot);
+            cgroupApps(QDir(root), files, groups, unmatched, excluded, scopes, appScopes, cgroupRoot);
             continue;
         }
         const auto id = ignored ? std::nullopt : appId(unit, files);
@@ -1214,6 +1345,7 @@ void cgroupApps(const QDir &slice, const DesktopFiles &files, ProcessGroups &gro
                 }
             }
             groups[*id].unite(pids);
+            appScopes.insert(scope, {*id, std::move(pids)});
         }
     }
 }
@@ -1261,9 +1393,19 @@ ProcessStat processStat(const QDir &process)
     return endOfName >= 0 && parts.size() >= 2 ? ProcessStat{parts[0], QString::fromLatin1(parts[1])} : ProcessStat{};
 }
 
-// Reads into the caller's buffer (the collector's reusable one), so the
-// per-PID calls on every tick don't allocate.
-std::optional<quint64> processStartTime(const QDir &process, QByteArray &buffer)
+struct ProcessStatSample {
+    quint64 startTime = 0;
+    quint64 cpuTicks = 0; // utime + stime in clock ticks (USER_HZ)
+};
+
+// Single-pass parse of /proc/<pid>/stat into the caller's reusable buffer so
+// per-PID reads on every 2 s tick do not allocate:
+//   field 3  (first after comm's closing ')'): state
+//   field 14: utime (clock ticks in user mode)
+//   field 15: stime (clock ticks in kernel mode)
+//   field 22: starttime (clock ticks since boot; guards against PID reuse)
+// Zombies and dead states ('Z', 'X', 'x') return std::nullopt.
+std::optional<ProcessStatSample> processStatSample(const QDir &process, QByteArray &buffer)
 {
     if (!readFileInto(process.filePath(u"stat"_s), buffer)) {
         return std::nullopt;
@@ -1272,22 +1414,51 @@ std::optional<quint64> processStartTime(const QDir &process, QByteArray &buffer)
     if (endOfName < 0) {
         return std::nullopt;
     }
-    // Field 22 is start time in clock ticks. The first field after comm is 3.
-    auto tail = QByteArrayView(buffer).sliced(endOfName + 1).trimmed();
-    if (tail.isEmpty() || tail[0] == 'Z' || tail[0] == 'X' || tail[0] == 'x') {
+    const QByteArrayView bytes(buffer);
+    qsizetype pos = endOfName + 1;
+    const auto nextToken = [&]() -> QByteArrayView {
+        while (pos < bytes.size() && (bytes[pos] == ' ' || bytes[pos] == '\t')) {
+            ++pos;
+        }
+        const qsizetype start = pos;
+        while (pos < bytes.size() && bytes[pos] != ' ' && bytes[pos] != '\t'
+               && bytes[pos] != '\n' && bytes[pos] != '\r') {
+            ++pos;
+        }
+        return bytes.sliced(start, pos - start);
+    };
+
+    const auto state = nextToken(); // field 3
+    if (state.isEmpty() || state[0] == 'Z' || state[0] == 'X' || state[0] == 'x') {
         return std::nullopt;
     }
-    for (int field = 3; field < 22; ++field) {
-        const auto end = tail.indexOf(' ');
-        if (end < 0) {
+    quint64 utime = 0;
+    quint64 stime = 0;
+    quint64 startTime = 0;
+    for (int field = 4; field <= 22; ++field) {
+        const auto token = nextToken();
+        if (token.isEmpty()) {
             return std::nullopt;
         }
-        tail = tail.sliced(end + 1).trimmed();
+        if (field == 14 || field == 15 || field == 22) {
+            bool ok = false;
+            const quint64 value = token.toULongLong(&ok);
+            if (!ok) {
+                return std::nullopt;
+            }
+            if (field == 14) {
+                utime = value;
+            } else if (field == 15) {
+                stime = value;
+            } else {
+                startTime = value;
+            }
+        }
     }
-    const auto end = tail.indexOf(' ');
-    bool ok = false;
-    const auto start = (end < 0 ? tail : tail.first(end)).toULongLong(&ok);
-    return ok ? std::optional(start) : std::nullopt;
+    if (utime > std::numeric_limits<quint64>::max() - stime) {
+        return std::nullopt;
+    }
+    return ProcessStatSample{startTime, utime + stime};
 }
 
 QString processExe(const QDir &process)
@@ -1651,6 +1822,77 @@ bool MemoryCollector::ensureProcessIndex(std::stop_token stop)
     return true;
 }
 
+MemoryCollector::~MemoryCollector()
+{
+    if (m_procStatFd >= 0) {
+        ::close(m_procStatFd);
+    }
+}
+
+std::optional<MemoryCollector::SystemCpuSample> MemoryCollector::readSystemCpu()
+{
+    if (m_paths.root == u"/"_s) {
+        if (m_procStatFd < 0) {
+            m_procStatFd = ::open("/proc/stat", O_RDONLY | O_CLOEXEC);
+        }
+        if (m_procStatFd >= 0) {
+            // Reuse the fd and copy only the prefix needed for the aggregate line.
+            // The kernel may generate the rest of /proc/stat in the same read.
+            char buf[512];
+            ssize_t n = 0;
+            do {
+                n = ::pread(m_procStatFd, buf, sizeof(buf), 0);
+            } while (n < 0 && errno == EINTR);
+            if (n > 0) {
+                if (std::memchr(buf, '\n', size_t(n)) != nullptr || size_t(n) < sizeof(buf)) {
+                    return parseSystemCpu(QByteArrayView(buf, qsizetype(n)));
+                }
+            } else {
+                ::close(m_procStatFd);
+                m_procStatFd = -1;
+            }
+        }
+    }
+    if (!readFileInto(m_paths.path(u"proc/stat"_s), m_readBuffer)) {
+        return std::nullopt;
+    }
+    return parseSystemCpu(m_readBuffer);
+}
+
+std::optional<MemoryCollector::ScopeCpuTime> MemoryCollector::readScopeCpu(const QString &path)
+{
+    // Start with cgroup v2's first few fields. usage_usec includes descendant
+    // cgroups and tasks that have exited. Identify the file generation via fd.
+    QFile file(path);
+    struct stat info{};
+    if (!file.open(QIODevice::ReadOnly | QIODevice::Unbuffered) || ::fstat(file.handle(), &info) != 0) {
+        return std::nullopt;
+    }
+    char buffer[256];
+    const auto bytes = file.read(buffer, sizeof(buffer));
+    if (bytes <= 0) {
+        return std::nullopt;
+    }
+    auto text = QByteArrayView(buffer, bytes);
+    if (bytes == sizeof(buffer)) {
+        text = text.first(text.lastIndexOf('\n') + 1);
+    }
+    std::optional<ScopeCpuTime> sample;
+    forEachLine(text, [&](QByteArrayView line) {
+        constexpr QByteArrayView prefix("usage_usec ");
+        if (line.startsWith(prefix)) {
+            bool ok = false;
+            const auto usage = line.sliced(prefix.size()).trimmed().toULongLong(&ok);
+            if (ok) {
+                sample = ScopeCpuTime{quint64(info.st_dev), quint64(info.st_ino), usage};
+            }
+            return false;
+        }
+        return true;
+    });
+    return sample;
+}
+
 MemorySnapshot MemoryCollector::read(const QString &prettyName, std::stop_token stop, PssMode pssMode)
 {
     if (stop.stop_requested()) {
@@ -1659,6 +1901,7 @@ MemorySnapshot MemoryCollector::read(const QString &prettyName, std::stop_token 
     const auto &paths = m_paths;
     const auto sampleStarted = std::chrono::steady_clock::now();
     const bool trackPss = pssMode != PssMode::Uncached;
+    const bool resetCpuBaseline = pssMode == PssMode::Refresh;
     const bool mayReusePss = pssMode == PssMode::Scheduled && sampleStarted - m_previousSample < PssInterval;
     QHash<QString, CachedPss> nextPss;
     if (m_readBuffer.capacity() < 4096) {
@@ -1680,8 +1923,10 @@ MemorySnapshot MemoryCollector::read(const QString &prettyName, std::stop_token 
     QSet<QString> excluded;
     ProcessGroups groups;
     QHash<QString, QString> scopes;
+    AppScopes appScopes;
+    const auto cgroupRoot = paths.path(u"sys/fs/cgroup"_s);
     cgroupApps(QDir(userManager.filePath(u"app.slice"_s)), m_files, groups, unmatched, excluded,
-               scopes, paths.path(u"sys/fs/cgroup"_s));
+               scopes, appScopes, cgroupRoot);
     const bool needsProcessIndex = fallback || !unmatched.isEmpty();
     if (needsProcessIndex && !ensureProcessIndex(stop)) {
         return {};
@@ -1701,6 +1946,72 @@ MemorySnapshot MemoryCollector::read(const QString &prettyName, std::stop_token 
     if (needsProcessIndex) {
         attributeProcesses(paths, m_launchers, m_wrapperDirs, unmatched, excluded, fallback, groups, stop);
     }
+
+    // Take CPU snapshots together, before any PSS page walks. Keep the same
+    // process stat reads for PSS identity checks.
+    const auto bootTicks = readBootTicks(paths, m_readBuffer);
+    const auto systemCpuSample = readSystemCpu();
+    const auto interval = !resetCpuBaseline && systemCpuSample && m_previousSystemCpu
+        ? cpuInterval(*m_previousSystemCpu, *systemCpuSample) : std::nullopt;
+    QHash<QString, double> appCpuTicks;
+    QHash<QString, ScopeCpuTime> nextScopeCpu;
+    QSet<QString> measuredScopes;
+    const double ticksPerUsec = double(userHz()) / 1000000;
+    for (auto scope = appScopes.cbegin(); scope != appScopes.cend(); ++scope) {
+        if (stop.stop_requested()) {
+            return {};
+        }
+        if (ticksPerUsec == 0 || !groups.contains(scope->app)
+            || std::ranges::any_of(scope->pids, [&](const QString &pid) {
+                   return excluded.contains(pid) || scopes.value(pid) != scope.key();
+               })) {
+            continue;
+        }
+        const auto sample = readScopeCpu(cgroupRoot + scope.key() + u"/cpu.stat"_s);
+        if (!sample) {
+            continue;
+        }
+        nextScopeCpu.insert(scope.key(), *sample);
+        const auto previous = m_previousScopeCpu.constFind(scope.key());
+        if (interval && previous != m_previousScopeCpu.cend() && previous->device == sample->device
+            && previous->inode == sample->inode && sample->usageUsec >= previous->usageUsec) {
+            appCpuTicks[scope->app] += double(sample->usageUsec - previous->usageUsec) * ticksPerUsec;
+            measuredScopes.insert(scope.key());
+        }
+    }
+
+    QHash<QString, CachedCpuTime> nextCpu;
+    nextCpu.reserve(m_previousCpu.size());
+    for (auto group = groups.cbegin(); group != groups.cend(); ++group) {
+        for (const auto &pid : *group) {
+            if (stop.stop_requested()) {
+                return {};
+            }
+            if (excluded.contains(pid) || nextCpu.contains(pid)) {
+                continue;
+            }
+            const auto stat = processStatSample(QDir(paths.path(u"proc/"_s + pid)), m_readBuffer);
+            if (!stat) {
+                continue;
+            }
+            const auto scope = scopes.value(pid);
+            const auto &owner = scope.isEmpty() ? group.key() : scope;
+            nextCpu.insert(pid, {stat->startTime, stat->cpuTicks, owner});
+            if (!interval || measuredScopes.contains(scope)) {
+                continue;
+            }
+            const auto previous = m_previousCpu.constFind(pid);
+            if (previous != m_previousCpu.cend() && previous->startTime == stat->startTime) {
+                if (previous->owner == owner && stat->cpuTicks >= previous->ticks) {
+                    appCpuTicks[group.key()] += double(stat->cpuTicks - previous->ticks);
+                }
+            } else if (m_previousCpuBootTicks && bootTicks
+                       && stat->startTime > *m_previousCpuBootTicks && stat->startTime <= *bootTicks) {
+                appCpuTicks[group.key()] += double(stat->cpuTicks);
+            }
+        }
+    }
+
     QSet<QString> sampled;
     quint64 appNonFileTotal = 0;
     bool partial = false;
@@ -1710,7 +2021,7 @@ MemorySnapshot MemoryCollector::read(const QString &prettyName, std::stop_token 
         if (group->isEmpty() || entry == m_entries.cend() || entry->name.isEmpty()) {
             continue;
         }
-        AppMemory row{group.key(), entry->name, entry->icon, std::nullopt, false, {}, {}, {}};
+        AppMemory row{group.key(), entry->name, entry->icon, std::nullopt, std::nullopt, false, {}, {}, {}};
         const bool uniqueLauncher = needsProcessIndex && QDir::isAbsolutePath(entry->exe)
             && m_launchers.value(entry->exe).size() == 1;
         const bool uniqueDirectory = uniqueLauncher && !entry->wrapperDir.isEmpty()
@@ -1737,8 +2048,9 @@ MemorySnapshot MemoryCollector::read(const QString &prettyName, std::stop_token 
                 }
             }
             if (trackPss) {
-                if (const auto start = processStartTime(process, m_readBuffer)) {
-                    startTimes.insert(pid, *start);
+                const auto stat = nextCpu.constFind(pid);
+                if (stat != nextCpu.cend()) {
+                    startTimes.insert(pid, stat->startTime);
                 }
             }
         }
@@ -1773,8 +2085,8 @@ MemorySnapshot MemoryCollector::read(const QString &prettyName, std::stop_token 
             if (pss.pss) {
                 const auto start = startTimes.constFind(pid);
                 if (start != startTimes.cend()) {
-                    const auto now = processStartTime(process, m_readBuffer);
-                    if (now && *now != *start) {
+                    const auto now = processStatSample(process, m_readBuffer);
+                    if (now && now->startTime != *start) {
                         // The PID now belongs to another process: drop the
                         // reading, never cache it.
                         cacheable = false;
@@ -1815,7 +2127,26 @@ MemorySnapshot MemoryCollector::read(const QString &prettyName, std::stop_token 
         const auto used = *result.total - std::min(*result.total, *result.available);
         system = used - std::min(used, appNonFileTotal);
     }
-    result.apps.append({{}, prettyName, {}, system, partial, {}, {}, {}});
+    std::optional<double> systemCpu;
+    if (interval) {
+        double attributed = 0;
+        for (const auto &row : std::as_const(result.apps)) {
+            attributed += appCpuTicks.value(row.id);
+        }
+        // Account for the remaining sampling skew and differing counter precision
+        // without reporting more app CPU than the entire machine used.
+        const double busy = double(interval->busy);
+        const double scale = attributed > busy ? busy / attributed : 1.0;
+        const double percentPerTick = 100.0 / double(interval->total);
+        for (auto &row : result.apps) {
+            const auto ticks = appCpuTicks.constFind(row.id);
+            if (ticks != appCpuTicks.cend()) {
+                row.cpuPercent = *ticks * scale * percentPerTick;
+            }
+        }
+        systemCpu = (busy - std::min(busy, attributed)) * percentPerTick;
+    }
+    result.apps.append({{}, prettyName, {}, system, systemCpu, partial, {}, {}, {}});
     std::ranges::sort(result.apps, [](const auto &left, const auto &right) {
         const int order = QString::localeAwareCompare(left.name, right.name);
         return order == 0 ? left.id < right.id : order < 0;
@@ -1824,6 +2155,10 @@ MemorySnapshot MemoryCollector::read(const QString &prettyName, std::stop_token 
         return {};
     }
     m_recentPss.swap(nextPss);
+    m_previousCpu.swap(nextCpu);
+    m_previousScopeCpu.swap(nextScopeCpu);
+    m_previousSystemCpu = systemCpuSample;
+    m_previousCpuBootTicks = bootTicks;
     m_previousSample = sampleStarted;
     return result;
 }

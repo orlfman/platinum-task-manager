@@ -2,6 +2,49 @@
 
 ## Status
 
+**Codex's CPU fixes reviewed, 2026-12-02 (Claude Code, Claude Opus 5.5).**
+#28–#30, #32, #34–#35 verified (#32 live: a fork storm stays with its app).
+New P3s: #36 (System row can't show under about 0.4%), #37 (+0.58 ms per
+sample, needs the user's OK). #31: the user chose to revert the RAM meter
+cache and accept the resize cost (+4–8%); reverted and measured. #37
+(+0.58 ms per sample) accepted by the user. Committed, pushed and
+installed to `~/.local`; only #36 (P3) open.
+
+**CPU usage accuracy fixes, 2026-12-02 (Codex, GPT-6).**
+#28–#32 and #34–#35 are fixed in the working tree. The accepted
+`Memory` heading and 4 s tooltip remain. Caching determinate RAM meters
+brought resize cost close to the pre-column build under Platinum and
+Breeze, with a measurable improvement offscreen. Full RSS/PSS and
+sample-to-paint have now been measured.
+Release and leak-checked ASan/UBSan passed 3/3 each. Regular desktop review
+is pending. See `AUDIT.md` and `docs/PERFORMANCE.md`.
+
+**CPU usage column audited (no fixes), 2026-12-02 (Claude Code, Claude Opus 5.5).**
+Codex's #28–#31 confirmed. New: #32 (P2: exited processes' CPU lands in
+System; per-scope `cpu.stat` would fix it), #33 (accepted by the user:
+heading "Memory", interval in the tooltip), #34 (wrong `/proc/stat` comment), #35 (`AGENTS.md`
+stale). Idle cost confirmed zero. Still uncommitted, not ready to commit:
+#28–#32 open, #31 needs the user.
+
+**CPU usage audit, 2026-12-02 (Codex, GPT-6).**
+Findings #28–#30 cover attribution, aggregate counter rollback and sampling
+skew. #31 records the measured resize cost and remaining performance checks.
+Release and leak-checked ASan/UBSan passed 3/3 each. Regular desktop review
+is pending. See `AUDIT.md` and `docs/PERFORMANCE.md`.
+
+**CPU usage column added to Running Applications, 2026-12-02 (Antigravity, Gemini 4 Neon).**
+Added right-aligned `CPU` column and simplified `Memory (4 s)` to `Memory`
+(`Application | CPU | Memory | Share of RAM`; the 4 s PSS cadence stays in the
+Memory header tooltip) showing 0–100% of total online CPU capacity over the 2 s
+sample interval (deltas of `/proc/stat` aggregate `cpu` line and `/proc/<pid>/stat`
+`utime+stime`, keyed by `(pid, starttime)` to guard against PID reuse; System row
+shows remaining busy CPU).
+Paired 60 s idle CPU unchanged (0.00% added: 1.60–1.61% vs `108724c`); resize drag
+is +4.4%–+12.5% offscreen / +6.1%–+7.8% Wayland from painting the 4th column (cached
+formatted cell strings, unchanged paint counts; see `docs/PERFORMANCE.md`). Release
+and leak-checked ASan/UBSan passed 3/3 each; visually checked in light, dark, and
+Platinum previews. Uncommitted; regular desktop review and commit/install OK pending.
+
 **#26–#27 (preview teardown tests and late services) fixed, 2026-12-02 (Claude Code, Claude Opus 5.5).**
 No open findings. Committed with both audits.
 
@@ -155,7 +198,7 @@ Next work: user decision on the optional per-process cache measured in
 `docs/PERFORMANCE.md`, then the full baseline and the CPU view.
 
 Suites: `ctest --test-dir build/release` and leak-checked ASan/UBSan passed
-2/2 each (47/47 `SystemDataTest`, 14/14 `AboutWindowTest`, 2026-12-02, System Information).
+3/3 each (49/49 `SystemDataTest`, 15/15 `AboutWindowTest`, `preview-plasma`, 2026-12-02, CPU column).
 
 ### Claims
 
@@ -196,8 +239,19 @@ manager with bars and graphs, with speed and low resource use above all.
 3. 2026-12-02: private GitHub repo orlfman/platinum-task-manager (user).
 4. 2026-12-02: CMake install step with an `uninstall` target, installed for
    the user under `~/.local` (user OK'd). Menu category System;Monitor.
-5. 2026-12-02: app PSS refreshes every 4 s, the rest every 2 s, labeled
-   "Memory (4 s)" (user). No further reuse of PSS for processes that look
-   unchanged (Codex's 8 s / 12 s candidates): declined by the user, since
+5. 2026-12-02: app PSS refreshes every 4 s, the rest every 2 s (user). The
+   heading was "Memory (4 s)"; since the CPU column (also 2026-12-02) it is
+   "Memory", with the interval in its tooltip (user accepted, #33). No
+   further reuse of PSS for processes that look unchanged (Codex's 8 s /
+   12 s candidates): declined by the user, since
    unchanged counters give no bound on PSS error (a 32 MiB change was
    reproduced with identical keys).
+6. 2026-12-02: Applications table CPU usage column labeled `CPU`, Memory heading
+   shortened from `Memory (4 s)` to `Memory` to match (keeping the 4 s PSS
+   cadence and tooltip), ordered `Application | CPU | Memory | Share of RAM`,
+   using 0–100% of total online CPU capacity so apps + System sum to total load (user).
+7. 2026-12-02: the CPU column's resize cost (+4–8% per drag step, #31) is
+   accepted; Codex's RAM-meter pixmap cache was reverted as not worth its
+   complexity (user, like #20).
+8. 2026-12-02: the CPU column's per-sample cost (+0.58 ms median worker
+   time, #37) is accepted (user).

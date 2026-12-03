@@ -37,6 +37,7 @@
 #include <QtConcurrentRun>
 
 #include <algorithm>
+#include <cmath>
 #include <limits>
 #include <numeric>
 #include <utility>
@@ -49,7 +50,7 @@ namespace About
 namespace
 {
 constexpr int IconSize = 16;
-enum Column { Application, Memory, Share, ColumnCount };
+enum Column { Application, Cpu, Memory, Share, ColumnCount };
 constexpr int ShareRole = Qt::UserRole;
 
 QIcon tuxIcon()
@@ -71,6 +72,22 @@ QString readableSize(quint64 kib)
     return gigabytes
         ? QObject::tr("%1 GB").arg(QLocale().toString(kib / divisor, 'f', 1))
         : QObject::tr("%1 MB").arg(QLocale().toString(kib / divisor, 'f', 1));
+}
+
+// Quantize CPU percentage to displayed tenths of a percent so model diffing
+// and cell formatting agree exactly and ignore sub-display noise.
+std::optional<int> cpuDisplayTenths(const std::optional<double> &percent)
+{
+    if (!percent) {
+        return std::nullopt;
+    }
+    return std::clamp(int(std::lround(*percent * 10.0)), 0, 1000);
+}
+
+QString formatCpuPercent(double percent)
+{
+    const int tenths = *cpuDisplayTenths(percent);
+    return QObject::tr("%1%").arg(QLocale().toString(tenths / 10.0, 'f', 1));
 }
 
 QString swapDescription(const SwapDevice &swap)
@@ -297,7 +314,7 @@ public:
                 }
             }
             for (int row = 0; row < rowCount(); ++row) {
-                if (changed.contains(m_rows[row].icon)) {
+                if (changed.contains(m_rows[row].app.icon)) {
                     const auto cell = index(row, Application);
                     Q_EMIT dataChanged(cell, cell, {Qt::DecorationRole});
                 }
@@ -313,20 +330,28 @@ public:
         if (orientation != Qt::Horizontal) {
             return {};
         }
-        if (role == Qt::TextAlignmentRole && section == Memory) {
+        if (role == Qt::TextAlignmentRole && (section == Cpu || section == Memory)) {
             return int(Qt::AlignRight | Qt::AlignVCenter);
         }
-        if (role == Qt::ToolTipRole && section == Memory) {
-            return tr("App memory is proportional set size (PSS). It normally refreshes every %1 seconds "
-                      "and refreshes sooner when the app's processes change. The system estimate uses the latest app readings.")
-                .arg(MemoryCollector::PssInterval.count());
+        if (role == Qt::ToolTipRole) {
+            if (section == Cpu) {
+                return tr("Share of total CPU capacity (0–100%) over the previous %1-second interval. "
+                          "The system row includes CPU usage that could not be assigned to an application.")
+                    .arg(MemoryCollector::SampleInterval.count());
+            }
+            if (section == Memory) {
+                return tr("App memory is proportional set size (PSS). It normally refreshes every %1 seconds "
+                          "and refreshes sooner when the app's processes change. The system estimate uses the latest app readings.")
+                    .arg(MemoryCollector::PssInterval.count());
+            }
         }
         if (role != Qt::DisplayRole) {
             return {};
         }
         switch (section) {
         case Application: return tr("Application");
-        case Memory: return tr("Memory (%1 s)").arg(MemoryCollector::PssInterval.count());
+        case Cpu: return tr("CPU");
+        case Memory: return tr("Memory");
         case Share: return tr("Share of RAM");
         default: return {};
         }
@@ -337,14 +362,18 @@ public:
         if (!index.isValid() || index.row() >= m_rows.size()) {
             return {};
         }
-        const auto &app = m_rows[index.row()];
+        const auto &entry = m_rows[index.row()];
+        const auto &app = entry.app;
         switch (role) {
         case Qt::DisplayRole:
             if (index.column() == Application) {
                 return app.name;
             }
+            if (index.column() == Cpu) {
+                return entry.cpuText;
+            }
             if (index.column() == Memory) {
-                return app.kib ? readableSize(*app.kib) : tr("Unavailable");
+                return entry.memoryText;
             }
             break;
         case Qt::DecorationRole:
@@ -353,15 +382,25 @@ public:
             }
             break;
         case Qt::TextAlignmentRole:
-            if (index.column() == Memory) {
+            if (index.column() == Cpu || index.column() == Memory) {
                 return int(Qt::AlignRight | Qt::AlignVCenter);
             }
             break;
         case Qt::ToolTipRole:
             if (app.id.isEmpty() && index.column() != Share) {
+                if (index.column() == Cpu) {
+                    return tr("Estimated system CPU usage after subtracting measured application usage.");
+                }
                 return app.partial
                     ? tr("Estimated system memory. Some application processes could not be measured.")
                     : tr("Estimated system memory after subtracting application memory excluding file-backed pages.");
+            }
+            if (index.column() == Cpu) {
+                return entry.cpuTenths
+                    ? textTooltip(tr("%1: %2 of total CPU over the last %3 seconds.")
+                                      .arg(app.name, entry.cpuText)
+                                      .arg(MemoryCollector::SampleInterval.count()))
+                    : textTooltip(tr("%1: CPU usage is measured across two samples.").arg(app.name));
             }
             if (app.partial) {
                 return textTooltip(tr("%1: some processes could not be measured.").arg(app.name));
@@ -371,6 +410,9 @@ public:
             }
             [[fallthrough]];
         case Qt::AccessibleTextRole:
+            if (index.column() == Cpu) {
+                return entry.cpuTenths ? tr("%1 CPU").arg(entry.cpuText) : tr("Unavailable");
+            }
             if (index.column() == Share) {
                 const auto share = shareOfTotal(app);
                 return share ? tr("%1% of RAM").arg(QLocale().toString(100 * *share, 'f', 1)) : tr("Unavailable");
@@ -385,7 +427,7 @@ public:
         return {};
     }
 
-    const AppMemory &appAt(int row) const { return m_rows.at(row); }
+    const AppMemory &appAt(int row) const { return m_rows.at(row).app; }
 
     void update(QList<AppMemory> rows, std::optional<quint64> total)
     {
@@ -405,7 +447,7 @@ public:
         const bool totalChanged = m_total != total;
         m_total = total;
         for (int row = rowCount() - 1; row >= 0; --row) {
-            if (!ids.contains(m_rows[row].id)) {
+            if (!ids.contains(m_rows[row].app.id)) {
                 beginRemoveRows({}, row, row);
                 m_rows.removeAt(row);
                 endRemoveRows();
@@ -414,11 +456,14 @@ public:
         for (int row = 0; row < rows.size(); ++row) {
             auto &incoming = rows[row];
             const auto it = std::find_if(m_rows.cbegin() + row, m_rows.cend(),
-                                         [&](const auto &existing) { return existing.id == incoming.id; });
+                                         [&](const auto &existing) { return existing.app.id == incoming.id; });
             const int oldRow = int(it - m_rows.cbegin());
+            const auto incomingCpuTenths = cpuDisplayTenths(incoming.cpuPercent);
             if (it == m_rows.cend()) {
+                const QString cpuText = formatCpuTenths(incomingCpuTenths);
+                const QString memoryText = formatMemory(incoming.kib);
                 beginInsertRows({}, row, row);
-                m_rows.insert(row, std::move(incoming));
+                m_rows.insert(row, {std::move(incoming), incomingCpuTenths, cpuText, memoryText});
                 endInsertRows();
                 continue;
             }
@@ -427,14 +472,26 @@ public:
                 m_rows.move(oldRow, row);
                 endMoveRows();
             }
-            auto &previous = m_rows[row];
+            auto &entry = m_rows[row];
+            auto &previous = entry.app;
             const bool nameChanged = previous.name != incoming.name;
             const bool iconChanged = previous.icon != incoming.icon;
+            const bool cpuChanged = entry.cpuTenths != incomingCpuTenths;
             const bool memoryChanged = previous.kib != incoming.kib;
             const bool partialChanged = previous.partial != incoming.partial;
             previous = std::move(incoming);
+            if (cpuChanged) {
+                entry.cpuTenths = incomingCpuTenths;
+                entry.cpuText = formatCpuTenths(incomingCpuTenths);
+            }
+            if (memoryChanged) {
+                entry.memoryText = formatMemory(entry.app.kib);
+            }
             if (nameChanged || iconChanged || partialChanged) {
                 Q_EMIT dataChanged(index(row, Application), index(row, Application));
+            }
+            if (cpuChanged) {
+                Q_EMIT dataChanged(index(row, Cpu), index(row, Cpu));
             }
             if (memoryChanged || partialChanged) {
                 Q_EMIT dataChanged(index(row, Memory), index(row, Memory));
@@ -448,8 +505,18 @@ public:
 protected:
     bool eventFilter(QObject *watched, QEvent *event) override
     {
-        if (watched == qApp && event->type() == QEvent::ThemeChange) {
-            scheduleIconReload();
+        if (watched == qApp) {
+            if (event->type() == QEvent::ThemeChange) {
+                scheduleIconReload();
+            } else if (event->type() == QEvent::LocaleChange) {
+                for (auto &entry : m_rows) {
+                    entry.cpuText = formatCpuTenths(entry.cpuTenths);
+                    entry.memoryText = formatMemory(entry.app.kib);
+                }
+                if (!m_rows.isEmpty()) {
+                    Q_EMIT dataChanged(index(0, Cpu), index(rowCount() - 1, Memory), {Qt::DisplayRole});
+                }
+            }
         }
         return QAbstractTableModel::eventFilter(watched, event);
     }
@@ -459,6 +526,23 @@ private:
         QIcon icon;
         bool themed = false;
     };
+
+    struct Row {
+        AppMemory app;
+        std::optional<int> cpuTenths;
+        QString cpuText;
+        QString memoryText;
+    };
+
+    static QString formatCpuTenths(const std::optional<int> &tenths)
+    {
+        return tenths ? QObject::tr("%1%").arg(QLocale().toString(*tenths / 10.0, 'f', 1)) : tr("—");
+    }
+
+    static QString formatMemory(const std::optional<quint64> &kib)
+    {
+        return kib ? readableSize(*kib) : tr("Unavailable");
+    }
 
     CachedIcon loadIcon(const QString &name) const
     {
@@ -485,7 +569,7 @@ private:
     QIcon m_fallbackIcon = QIcon::fromTheme(u"application-x-executable"_s);
     QHash<QString, CachedIcon> m_icons;
     bool m_iconReloadPending = false;
-    QList<AppMemory> m_rows;
+    QList<Row> m_rows;
     std::optional<quint64> m_total;
 };
 
@@ -581,6 +665,7 @@ AboutWindow::AboutWindow(SystemPaths paths)
     // timer, so every width change painted the table twice (old, then new
     // column widths). See docs/PERFORMANCE.md, 2026-12-02.
     header->setSectionResizeMode(Application, QHeaderView::Fixed);
+    header->setSectionResizeMode(Cpu, QHeaderView::Fixed);
     header->setSectionResizeMode(Memory, QHeaderView::Fixed);
     header->setSectionResizeMode(Share, QHeaderView::Fixed);
     body->addWidget(m_apps, 1);
@@ -965,7 +1050,8 @@ void AboutWindow::updateSampling()
 void AboutWindow::fitColumns(bool viewportResized)
 {
     auto *header = m_apps->header();
-    const int rest = m_apps->viewport()->width() - header->sectionSize(Memory) - header->sectionSize(Share);
+    const int rest = m_apps->viewport()->width()
+        - header->sectionSize(Cpu) - header->sectionSize(Memory) - header->sectionSize(Share);
     const int width = std::max(header->minimumSectionSize(), rest);
     if (header->sectionSize(Application) == width) {
         return;
@@ -1069,13 +1155,17 @@ void AboutWindow::updateMetrics()
     m_fields->setColumnMinimumWidth(2, QFontMetrics(bold).horizontalAdvance(typicalZram) + 2);
     auto *header = m_apps->header();
     const QFontMetrics metrics(header->font());
+    const auto cpuHeading = m_model->headerData(Cpu, Qt::Horizontal, Qt::DisplayRole).toString();
+    header->resizeSection(Cpu, std::max({metrics.horizontalAdvance(cpuHeading),
+                                         metrics.horizontalAdvance(formatCpuPercent(100.0)),
+                                         metrics.horizontalAdvance(tr("—"))}) + 24);
     const auto memoryHeading = m_model->headerData(Memory, Qt::Horizontal, Qt::DisplayRole).toString();
     header->resizeSection(Memory, std::max(metrics.horizontalAdvance(memoryHeading),
                                            metrics.horizontalAdvance(tr("Unavailable"))) + 24);
     header->resizeSection(Share, std::max(164, metrics.horizontalAdvance(tr("Share of RAM")) + 24));
     fitColumns();
     const int neededWidth = std::max({548, layout()->minimumSize().width(),
-                                    header->sectionSize(Memory) + header->sectionSize(Share)
+                                    header->sectionSize(Cpu) + header->sectionSize(Memory) + header->sectionSize(Share)
                                         + metrics.horizontalAdvance(tr("Application")) * 2 + 40});
     // A floor, not a fixed width: the window can grow sideways and the
     // Application column takes the extra room. Qt widens the window itself
