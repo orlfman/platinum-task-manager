@@ -1,5 +1,18 @@
 # Changelog
 
+## 2026-12-03, Claude Code (Claude Opus 5.5) — CPU step 4 hand-off
+
+- `docs/HANDOFF-CPU-STEP4.md`: step 4 for Codex: `CpuCollector` on the
+  worker on every regular tick (Usage on Applications; plus clocks,
+  package temperature, power and load on the CPU page), one shared
+  `/proc/stat` read with the Applications CPU column kept aligned with
+  the process reads, Applications sampling and LibTaskManager paused on
+  the CPU page, page switches cancelling and running immediate samples,
+  page-tagged results, graph history from startup without per-tick
+  allocation, the snapshot-to-view adapter including #65 and #66; tests,
+  single-instance before/after numbers and real-app screenshots.
+  Docs only; uncommitted.
+
 ## 2026-12-03, Claude Code (Claude Opus 5.5) — step 3 review fixes #67–#70
 
 - `cpudata.cpp`: a gap, suspend or failed `/proc/stat` read only

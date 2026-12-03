@@ -2,6 +2,14 @@
 
 ## Status
 
+**CPU page step 4 handed to Codex, 2026-12-03 (Claude Code, Claude Opus 5.5).**
+`docs/HANDOFF-CPU-STEP4.md`: wire the data layer into the window (one
+`/proc/stat` read per tick shared with Applications, Applications paused
+on the CPU page, page-tagged results, immediate samples, graph history
+from startup, `CpuSnapshot` → `CpuPageView` adapter with #65/#66). Per
+core stays for step 5. Step 3 is committed (`794ff33`). Next: Codex
+builds step 4.
+
 **CPU page step 3 review fixes, 2026-12-03 (Claude Code, Claude Opus 5.5).**
 Gemini's audit (logged by Claude) and Claude's review found #67–#70 in
 the data layer; all fixed with tests in the working tree. Open: #65–#66
