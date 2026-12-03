@@ -1,474 +1,495 @@
-# Plan: a CPU tab
+# Plan: the CPU page
 
-Draft written 2026-12-02 by Claude Code (Claude Opus 5.5) at the user's
-request: add a tab for CPU metrics, starting with the layout design
-choices. Step 2 of `PLAN.md`'s order of work (CPU: topology, total and
-per-core usage, frequency, temperature, package power) and the first piece
-of step 4 (history graphs). PLAN decision 10 already moved the core,
-thread and favored-core lines here.
+Written 2026-12-02 by Claude Code (Claude Opus 5.5) at the user's request:
+add a page for CPU metrics. Step 2 of `PLAN.md`'s order of work (CPU:
+topology, total and per-core usage, frequency, temperature, package
+power) and the first piece of step 4 (history graphs). PLAN decision 10
+already moved the core, thread and favored-core lines here.
 
-**Status: all decisions made (2026-12-02); not audited yet.** Section 1 lists the layout choices
-with a recommendation for each; the user picks. Sections 2 onward follow
-from the recommendations and change with the answers. Not audited yet.
+**Status:** layout and behavior decided by the user from mockups on
+2026-12-02 (PLAN decisions 12–17). Audited by Gemini on 2026-12-03
+(`AUDIT.md` #44–#49); revised the same day by Claude Code for all six
+findings. The two revisions that change what the user sees were decided
+by the user the same day: manual unfold on a narrow window opens the rail
+as an overlay (#45, 1.1), and C1's number rows use the desktop's small
+font (#48, 1.4). All decisions are made.
 
-Read `AGENTS.md` first. Performance is the primary goal: a hidden tab costs
-nothing, and the CPU tab must not cost more than it shows.
+Read `AGENTS.md` first. Performance is the primary goal: a hidden page
+costs nothing, and the CPU page must not cost more than it shows.
 
-## 1. Layout design choices
+## 1. Layout
 
 ### 1.1 Navigation: collapsible icon rail on the left (decided)
 
-**User's decision, 2026-12-02: option 2 of the left-side designs, a
-collapsible icon rail** (like Windows 11 Task Manager), instead of tabs
-across the top. The top-tab options A–C below are kept for the record
-only.
+**User's decision, 2026-12-02: a collapsible icon rail** (like Windows 11
+Task Manager), picked from four left-side designs (1 icon and label
+sidebar, **2 collapsible icon rail**, 3 sidebar with live mini graphs,
+4 `QTabWidget::West`) after first seeing top-tab designs.
 
 ```
- expanded                              folded
-┌──────────────┬─────────────────────┐ ┌────┬──────────────────────────┐
-│ ≡            │ [Tux] CachyOS · …   │ │ ≡  │ [Tux] CachyOS · …        │
-│ ▦ Applications│                     │ │ ▦  │                          │
-│ ▣ CPU    ◀sel│  CPU page           │ │ ▣◀ │  CPU page                │
-│              │                     │ │    │  (50–70 px wider)        │
-│              │                     │ │    │                          │
-└──────────────┴─────────────────────┘ └────┴──────────────────────────┘
+ expanded                               folded
+┌───────────────┬────────────────────┐ ┌────┬─────────────────────────┐
+│ ≡             │ [Tux] CachyOS · …  │ │ ≡  │ [Tux] CachyOS · …       │
+│ ▦ Applications│                    │ │ ▦  │                         │
+│ ▣ CPU   ◀sel  │  CPU page          │ │ ▣◀ │  CPU page               │
+│               │                    │ │    │                         │
+└───────────────┴────────────────────┘ └────┴─────────────────────────┘
 ```
 
 - **Structure:** window body = `QHBoxLayout`: rail on the left, a
   `QStackedWidget` of pages on the right. The banner stays at the top of
-  the page area on every page. The Applications page holds today's
-  System Information box and table, unchanged.
+  the page area on every page. The Applications page holds today's System
+  Information box and table, unchanged. The size grip stays outside the
+  stack, at the window's bottom right, so both pages have it (#45).
 - **Rail:** a `QListView` (or `QListWidget`) with one row per page: theme
-  icon plus name. A toggle button (`≡`, the theme's
-  `application-menu`/`sidebar-collapse` icon) at the top hides the names
-  and leaves icons only. Folded rows show the name as a tooltip and keep
-  it as the accessible name.
-- **Pages now:** Applications (`view-list-details` or similar), CPU
-  (`cpu`, falling back to `computer`). Later GPU, Memory. Icons from the
-  icon theme only, so Breeze and Platinum both work; exact names are
-  checked against Breeze and the Platinum theme in step 1.
+  icon plus name. A toggle button at the top (`application-menu`, falling
+  back to `sidebar-collapse`) hides the names. Folded rows show the name
+  as a tooltip and keep it as the accessible name.
+- **Pages:** Applications (`view-list-details`), CPU (`cpu`, falling back
+  to `computer`). Later GPU, Memory. All four names exist in Breeze,
+  Breeze Dark and `KDE-Modern-Classic` (checked by Gemini, #49); check the
+  Platinum icon theme in step 1. Icons are reloaded on `ThemeChange`,
+  `StyleChange` and `KIconLoader::iconChanged` (#49).
 - **No new dependency:** plain Qt Widgets. `KPageWidget` (KF6
-  WidgetsAddons) does a similar list-and-pages view but has no folded
-  mode and would be a new direct dependency (Dependencies rule).
-- **Cost model:** the rail repaints only on hover, click and fold. It
-  shows no live values (that was option 3, rejected for its per-sample
-  redraw on every page). A hidden page gets no paint or layout events.
-- **Keyboard:** Ctrl+1 / Ctrl+2 switch pages, also in the View menu;
-  Up/Down in the rail when it has focus. Check the shortcuts don't clash.
-- **Fold state:** not remembered; every launch opens expanded on
-  Applications (user, 5.1a).
-- **Auto-fold** (user, 5.1b): the rail folds on its own when the window
-  gets narrow and unfolds when it gets wide again.
-  - **Threshold, derived, not a magic number:** fold when the window is
-    narrower than the widest page's minimum width plus the expanded
-    rail's width, i.e. when the expanded rail would squeeze a page below
-    its minimum. Recomputed only in the metrics pass (font, style, DPR
-    changes), never per resize event.
-  - **Window width, not page width,** decides, so folding (which widens
-    the page) can't feed back into the test. Plus about 16 px of
-    hysteresis (fold below T, unfold above T + 16) so a drag that hovers
-    at the threshold doesn't flicker.
-  - **Manual choice wins:** if the user folds the rail by hand, widening
-    the window doesn't unfold it. If the user unfolds it by hand while
-    the window is narrow, it stays unfolded (the page gets narrower, down
-    to the window's minimum width) until the window crosses the threshold
-    again. Neither is remembered across launches (5.1a).
-  - **Opening:** the opening width fits the expanded rail (1.6), so a
-    fresh launch never starts folded unless the screen is too narrow.
-  - **Cost:** one integer compare per resize event; a relayout only when
-    the fold state actually changes. Resize drags across the threshold
-    are measured in step 1.
+  WidgetsAddons) has no folded mode and would be a new direct dependency.
+- **Cost:** the rail repaints only on hover, click and fold. It shows no
+  live values. A hidden page gets no paint or layout events.
+- **Keyboard:** Ctrl+1 / Ctrl+2 switch pages. The actions are in the View
+  menu **and** added to the window with `addAction()`, so they keep
+  working while Ctrl+M hides the menu bar (#49). Up/Down move in the rail
+  when it has focus.
+- **Nothing is remembered** (user, 5.1a): every launch opens expanded on
+  Applications. No state file.
 
-#### Earlier top-tab options (not chosen)
+#### Auto-fold (user, 5.1b; revised for #45)
 
-Today the window is one column: banner (Tux, distro, kernel, Plasma),
-System Information box, Running Applications table, size grip. The table
-is the only part that stretches.
+The rail folds on its own when the window gets narrow and unfolds when it
+gets wide again.
 
-**A. Tabs under the System Information box.** Banner and System
-Information stay on screen; only the table area becomes a tab widget
-(`Applications | CPU`).
-
-```
-┌───────────────────────────────────────────┐
-│ [Tux] CachyOS · kernel · Plasma           │
-│ ┌ System Information ───────────────────┐ │
-│ │ Processor      GPU 1        GPU 2     │ │
-│ │ Total RAM  Available RAM  Virtual Mem │ │
-│ └───────────────────────────────────────┘ │
-│ ┌Applications┐┌ CPU ┐                     │
-│ │ … about 6 table rows of room …        │ │
-│ └───────────────────────────────────────┘ │
-└───────────────────────────────────────────┘
-```
-
-- For: smallest change; the hardware summary stays visible everywhere.
-- Against: the CPU tab gets the leftover height (about 6 table rows at the
-  opening size). 24 cores plus a graph don't fit without scrolling or a
-  bigger window. The System Information box repeats the processor name
-  the CPU tab also shows.
-
-**B. Tabs under the banner (was the recommendation).** The System Information box
-moves into the first tab with the table, unchanged. The CPU tab gets the
-whole body.
-
-```
-┌───────────────────────────────────────────┐
-│ [Tux] CachyOS · kernel · Plasma           │
-│ ┌Applications┐┌ CPU ┐                     │
-│ │ ┌ System Information ───────────────┐ │ │
-│ │ └───────────────────────────────────┘ │ │
-│ │ Application │ CPU │ Memory │ Share    │ │
-│ │ …                                     │ │
-│ └───────────────────────────────────────┘ │
-└───────────────────────────────────────────┘
-```
-
-- For: the CPU tab has room for a graph and every core at the opening
-  size. The Applications tab looks as it does today, one tab frame
-  inward. Later GPU and Memory tabs fit the same pattern.
-- Against: RAM and swap totals are only on the first tab (the CPU tab has
-  its own summary, 1.3). One more frame inside the window costs a few
-  pixels and some resize work (to measure).
-
-**C. Tabs above everything, banner on the first tab only.** Most room for
-the CPU tab, but the banner is the app's identity and the cheapest part to
-keep; hiding it gains about 60 px. Not recommended.
+- **Widths.** `W_page` = the widest page's minimum width; `W_folded` and
+  `W_expanded` = the rail's two widths, all from size hints in the
+  metrics pass. The window's minimum width is `W_page + W_folded`, never
+  more (#45). The threshold is `T = W_page + W_expanded`: fold below `T`,
+  unfold above `T + 16` px (hysteresis), using the **window** width so
+  folding can't feed back into the test.
+- **Qt's layout minimum must not override this (#45).** Today
+  `updateLayout()` re-runs `updateMetrics()` whenever
+  `layout()->minimumSize().width()` exceeds `minimumWidth()`
+  (`aboutwindow.cpp:1278`), and `updateMetrics()` floors the window's
+  minimum at `layout()->minimumSize().width()` (`:1370`). With the
+  expanded rail in an `QHBoxLayout` that sum includes `W_expanded`, which
+  would raise the compositor's minimum width and block every drag across
+  `T`. So: the rail reports `W_folded` as its minimum width in all states,
+  the window minimum is computed from `W_page + W_folded` explicitly, and
+  the expanded width is only a size hint. `targetHeightForFourRows()`
+  (`:1307`, casts `layout()` to `QVBoxLayout`) is updated for the new body
+  layout.
+- **Manual choice wins:** folding by hand stays folded when the window
+  widens. Unfolding by hand above `T` stays unfolded until the window
+  crosses `T` going down.
+- **Unfolding by hand below `T` opens an overlay (user, 2026-12-03,
+  #45).** The earlier text ("the page gets narrower") couldn't work: the
+  page can't go below `W_page`. Below `T`, the toggle opens the expanded
+  rail as a panel over the left edge of the page, like Windows 11.
+  Choosing a page, clicking outside, or Esc closes it. The window doesn't
+  resize and nothing else moves; the docked rail stays folded. The panel
+  is a child widget raised over the stack (no separate window, no
+  animation), drawn with the rail's own background so it reads as the
+  rail; focus moves into it and returns to the toggle when it closes.
+  (Not chosen: widening the window by about 76 px.)
+- **Opening:** the opening width fits the expanded rail (1.6), so a fresh
+  launch never starts folded unless the screen is too narrow.
+- **Cost:** one integer compare per resize event; a relayout only when
+  the fold state changes. Step 1 measures expanded, folded and
+  threshold-crossing drags separately: `ptm-resize-bench` today starts at
+  `minimumWidth()` and sweeps +200 px, which would cross `T` twice per
+  cycle (#45).
 
 ### 1.2 Pages
 
-- Page names: **Applications** and **CPU**. Later **GPU**, **Memory**.
-- The CPU page is **built on first show**, not at startup (Startup rule:
-  window on screen fast; most launches never open it).
-- The app always opens on Applications; the last page isn't remembered
-  (user, 5.1a).
-- Left-side designs considered on 2026-12-02 (mockups shown to the
-  user): 1 icon and label sidebar, **2 collapsible icon rail (chosen)**,
-  3 sidebar with live mini graphs (redraws every sample on every page),
-  4 `QTabWidget::West` (sideways text).
+- **Applications** and **CPU** now; later **GPU**, **Memory**.
+- The CPU page's widgets are **built on first show**, not at startup
+  (Startup rule). The graph's history buffers are not part of the page:
+  they exist from startup (3.3), so the graph already has history the
+  first time the page opens.
+- If the CPU page is opened before the first sample has landed, its
+  values show "Reading…" like the rest of the window (#44).
 
 ### 1.3 CPU page layout: graph first (decided)
 
-**User's decision, 2026-12-02: design 3, "graph first"** (like Windows 11),
-picked from four mockups (1 stacked, 2 side by side, 3 graph first,
-4 dense grid). A big graph on top, a Total / Per core switch under it,
-then two columns of details.
+**User's decision, 2026-12-02: "graph first"** (like Windows 11), picked
+from four mockups (1 stacked, 2 side by side, 3 graph first, 4 dense
+grid).
 
 ```
 ┌────┬───────────────────────────────────────────────────────────┐
 │ ≡  │ [Tux] CachyOS · kernel 7.3.6 · Plasma 6.8.3               │
 │ ▦  │ CPU                         Intel Core Ultra 7 270K Plus  │
 │ ▣◀ │ ┌──────────────────────────────────────────────────────┐  │
-│    │ │                ▃▅▃▁                                  │  │
-│    │ │     ▁▂▁                         ▁▂                   │  │
+│    │ │- - - - - - - - - - - - - - - - - - - - - - - - - - - │  │
+│    │ │     ▁▂▁        ▃▅▃▁             ▁▂                   │  │
 │    │ │▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁│  │
 │    │ └──────────────────────────────────────────────────────┘  │
-│    │ % usage over 2 minutes                              100%  │
+│    │ % usage over 2 minutes    ■ P-cores ■ E-cores      100%  │
 │    │ [ Total ] [ Per core ]                                    │
 │    │ Usage      Speed        │ Cores         24 (8 P + 16 E)   │
 │    │ 12.4%      4.12 GHz     │ Threads       24                │
 │    │ Temperature Power       │ Favored       CPUs 1 and 4      │
-│    │ 41 °C      18.3 W       │ Max clock     5.4 GHz P · 4.7 E │
-│    │                         │ Load average  1.21 0.98 0.87    │
+│    │ 41 °C      18.3 W       │ Max clock     5.5 GHz P · 4.7 E │
+│    │                         │ Load average  1.21 · 0.98 · 0.87│
 └────┴───────────────────────────────────────────────────────────┘
 ```
 
-1. **Heading row**: "CPU" on the left, the processor name on the right
-   (elided, full name in the tooltip, as in System Information today).
-2. **Graph area** (stretches; takes the page's spare height): total usage,
-   0–100%, **last 2 minutes**, **split by core type ("G3")**, captions
-   under it ("% usage over 2 minutes", legend, "100%"). See 1.3.1.
-3. **Total / Per core switch** right under the graph: two checkable
-   buttons in a `QButtonGroup` (or a style-drawn segmented pair). **Total**
-   is selected at every launch; the choice isn't remembered (same rule as
-   the rail, 5.1a). **Per core** shows the C1 columns in the graph area
-   (1.4).
-4. **Details, left column**: four live values: Usage, Speed,
-   Temperature, Power. Caption over a larger number. Missing sources show
-   "Unavailable" with the reason in the tooltip (for example power without
-   RAPL read access).
-   - **Speed = usage-weighted average clock (user, 2026-12-02).** Each
-     CPU's current clock counts in proportion to how busy it was over the
-     last sample interval:
-     `Speed = Σ(busy_i × clock_i) / Σ busy_i`, where `busy_i` is CPU i's
-     busy ticks from the `/proc/stat` delta and `clock_i` its
-     `scaling_cur_freq`. In effect, the clock the actual work ran at.
-     Single-thread load: close to the busy core's clock. All-core load: a
-     realistic P/E blend. Quiet desktop: calm, no jumping between cores.
-     Caption is plain "Speed"; no CPU number.
-   - CPUs with no clock reading are left out of both sums. If no CPU was
-     busy at all, Speed shows the plain mean of all CPUs' clocks and the
-     tooltip says so. First sample after the page opens (no delta yet):
-     "—".
-   - Tooltip: "Average clock weighted by each CPU's load over the last
-     2 s: 4,327 MHz", then "Busiest: CPU 1 (41.3%), 5,412 MHz", "Fastest
-     now: CPU 4, 5,498 MHz" and "Average of all CPUs: 1,840 MHz" for
-     context (all from values already read). Ties for busiest go to the
-     lower CPU number.
-   - Limit, said in the tooltip's source note: usage is a 2 s average, the
-     clock is a recent reading (see 2), so on bursty load a core's clock
-     may come from a quieter moment. Exact per-interval clocks need
-     APERF/MPERF MSRs, which need root; not planned.
-   - Earlier the same day the user chose the busiest CPU's clock; switched
-     after weighing its flicker on an idle desktop and its random pick
-     under all-core load.
-5. **Details, right column**: label/value pairs, mostly static: Cores
-   (with the P + E split), Threads, Favored, Max clock per core type, and
-   Load average (live, `/proc/loadavg`). This is where PLAN decision 10's
-   count lines land. Offline CPUs and base clock go in tooltips.
-
-**Cost advantage of this layout:** the per-core view is drawn only while
-Per core is selected. Per-CPU usage comes free with the `/proc/stat`
-read, but per-core temperatures are read only while Per core is shown
-(3). The summary needs only the package temperature.
+1. **Heading row:** "CPU" on the left, the processor name on the right
+   (elided, full name in the tooltip).
+2. **Graph area** (takes the page's spare height): the Total graph
+   (1.3.1) or the Per core view (1.4).
+3. **Total / Per core switch** under the graph: two checkable buttons in a
+   `QButtonGroup`. Total at every launch, not remembered.
+4. **Details, left column:** Usage, Speed, Temperature, Power. Caption over
+   a larger number.
+   - **Usage:** P + E share of all online logical CPUs, one decimal; the
+     same number as the graph's top edge.
+   - **Speed = usage-weighted average clock (user, 2026-12-02):**
+     `Σ(busy_i × clock_i) / Σ busy_i`, `busy_i` = CPU i's busy ticks over
+     the last regular interval, `clock_i` = its latest clock reading.
+     CPUs without a clock reading are left out of both sums. No busy CPU:
+     the plain mean of the clocks, and the tooltip says so. **No CPU has a
+     clock reading: "Unavailable"** (no division by zero, #47). No delta
+     yet: "—". Tooltip: the weighted value in MHz with one line on what it
+     means, then busiest CPU (ties → lower number), fastest CPU, and the
+     plain mean. Source note: usage is a 2 s average and the clock a
+     recent reading, so on bursty load a clock may come from a quieter
+     moment; exact per-interval clocks need root (APERF/MPERF MSRs), not
+     planned. (First chosen as the busiest CPU's clock, switched the same
+     day after its flicker on an idle desktop.)
+   - **Temperature:** the package temperature; with several packages, the
+     hottest, each package in the tooltip (#47). No `Package id` sensor:
+     the hottest core, and the tooltip says so.
+   - **Power:** package power, 1.3.2.
+5. **Details, right column:** Cores (with the P + E split), Threads,
+   Favored, Max clock, Load average.
+   - **Favored** is hidden when there are none, as in System Information
+     (#14), not shown as "None" (#49).
+   - **Max clock** (#47) = the highest `cpuinfo_max_freq` in each group:
+     "5.5 GHz P · 4.7 GHz E" here (favored P-cores 5.5, other P-cores 5.4,
+     E-cores 4.7). Tooltip: favored and other P-core maximums, E-core
+     maximum, base clocks (`base_frequency`, here 3.7 / 3.2 GHz).
+     Not hybrid: one value. No cpufreq: the row is hidden.
+   - **Load average** separated by " · " so comma-decimal locales stay
+     readable (#49). Offline CPUs go in the Threads tooltip.
 
 #### 1.3.1 Total graph: split by P-cores and E-cores, "G3" (decided)
 
-**User's decision, 2026-12-02: G3, 2-minute span.** Picked from four
-mockups (G1 plain total, G2 stacked user / system / I/O wait, G3 split
-P / E, G4 usage plus clock line) and three spans (1, 2, 5 minutes).
+**User's decision, 2026-12-02: G3, 2-minute span**, picked from G1 plain
+total, G2 stacked user / system / I/O wait, G3 split P / E, G4 usage plus
+clock line, and 1 / 2 / 5 minute spans.
 
-- **What it shows:** total usage as a share of all online CPUs, stacked by
-  which cores did the work: P-cores at the bottom, E-cores on top, a thin
-  outline along the total. Each layer is that group's busy time divided by
-  the whole machine's capacity, so the layers add up to the total and to
-  the Usage value. On this machine the P layer can reach at most 33%
-  (8 of 24 CPUs); a faint dashed line at that height marks "P-cores
-  full", which makes it easy to see when work spills onto the E-cores.
-- **Source:** the per-CPU `/proc/stat` lines from the read the app already
-  does, summed per group with the verified P/E masks. No new reads.
-- **Not hybrid** (no verified P/E masks): one layer, the plain total
-  ("G1"), no legend, no dashed line.
-- **Span:** 2 minutes = 60 samples at 2 s. Two ring buffers (P, E) of 60
-  values each, allocated when the CPU page is first built; the total is
-  their sum. History keeps filling while the page is hidden only because
-  the per-CPU lines are read anyway (3); nothing is read for it alone.
-- **Colors:** P = `QPalette::Highlight`; E = a second color derived from
-  Highlight once per palette change (hue turned so the two are clearly
-  apart, same lightness), checked in Breeze light, dark and Platinum
-  before it ships; outline = `Text` at low opacity. No fixed color table,
-  no new dependency (`KColorScheme` would add a framework). Fills are
-  drawn semi-transparent over the grid lines.
-- **Legend:** "■ P-cores ■ E-cores" in the caption row under the graph.
-- **Hover tooltip** (built only on hover, like 1.4): time ago, total,
-  P-cores, E-cores, e.g. "34 s ago: 21.6% (P-cores 14.2%, E-cores 7.4%)".
-- **Accessible description:** current total and its P/E split, plus the
-  minimum and maximum over the span.
+- **What it shows:** usage stacked by which cores did the work: P-cores at
+  the bottom, E-cores on top, a thin outline along the total. Each layer
+  is that group's busy ticks divided by **all online logical CPUs'**
+  ticks, computed from the same set of valid per-CPU deltas, so
+  `P + E == Total` exactly, even when a CPU goes offline or a counter
+  rolls back (#47).
+- **"P-cores full" line:** dashed, at `online P-core logical CPUs ÷ online
+  logical CPUs`. Here 8 ÷ 24 = 33%; on an SMT hybrid such as Raptor Lake
+  (8 P-cores with 2 threads, 16 E-cores) 16 ÷ 32 = 50% (#47).
+- **Not hybrid** (no verified P/E masks): one layer, no legend, no line.
+- **Time axis:** each point keeps its timestamp; the x position comes
+  from the timestamp, not the slot number. Gaps (window hidden,
+  minimized, suspended) are drawn as breaks in the line, never closed up
+  (#44). The hover tooltip's "34 s ago" comes from the timestamp. Points
+  older than 2 minutes drop off the left edge.
+- **Colors:** P = `QPalette::Highlight`. E = Highlight with the hue
+  turned, worked out on `QEvent::PaletteChange`. When Highlight is grey
+  or nearly grey (low saturation), turning the hue does nothing, so E
+  uses a lightness shift instead (#49). Outline = `Text` at low opacity
+  (1.5 now says the same, #49). Fills semi-transparent over the grid
+  lines. Checked in Breeze light, dark and Platinum before it ships.
+- **Legend:** "■ P-cores ■ E-cores" under the graph.
+- **Hover tooltip:** built only on hover: "34 s ago: 21.6% (P-cores
+  14.2%, E-cores 7.4%)". When a new point shifts the graph under a still
+  cursor, the open tooltip is updated or closed (1.5, #49).
+- **Accessible description:** current total and its split, minimum and
+  maximum over the span.
+
+#### 1.3.2 Package power (revised for #46)
+
+- **Discovery, once:** top-level `intel-rapl:<N>` zones whose `name`
+  starts with `package-`. Subzones (`intel-rapl:N:M`, here `core` and
+  `uncore`) are skipped. `intel-rapl-mmio:*` zones report the same
+  package (here `intel-rapl-mmio:0` is also `package-0`) and are used
+  only when no `intel-rapl` package zone exists, never added to it.
+- **Several packages:** the sum. If any discovered package fails a read,
+  the whole value is "Unavailable" for that sample, never a partial sum.
+- **Rate:** energy delta ÷ the measured elapsed time (steady clock), not
+  the nominal 2 s.
+- **Wrap:** when the counter goes down, add `max_energy_range_uj` only if
+  that range is valid and larger than the previous reading; otherwise
+  drop the sample and start a new baseline.
+- **Baselines:** the first CPU-page sample only sets a baseline: "—"
+  (distinct from "Unavailable"). The baseline is cleared when leaving the
+  CPU page and whenever sampling pauses (hidden, minimized). **Suspend:**
+  RAPL counters may restart across suspend while the monotonic clock
+  stops; when `CLOCK_BOOTTIME − CLOCK_MONOTONIC` grew since the last
+  sample, or the gap is more than 3 intervals, drop the sample and start
+  a new baseline.
+- **No access:** `EACCES`/`EPERM` → "Unavailable (needs read access to
+  RAPL energy counters)"; `ENOENT` / no zone → "Unavailable (no RAPL
+  power interface)". Readable here only because of the user's
+  `/etc/udev/rules.d/99-rapl-read.rules`. No helper, no polkit, no MSR.
 
 ### 1.4 Per core view: columns with number rows, "C1" (decided)
 
-**User's decision, 2026-12-02: C1.** Picked from five per-core mockups
-(A rows with bars, B graph grid, C bar columns, D rows with sparklines,
-E heat map), then four variants of C that add clock and temperature
-(C1 number rows, C2 mirrored clock, C3 clock marker, C4 three thin bars).
+**User's decision, 2026-12-02: C1**, picked from A rows with bars, B graph
+grid, C bar columns, D rows with sparklines, E heat map, then C1–C4.
 
 ```
- P-cores                      │ E-cores
- 8% 41%  6%  3% 22%  2%  5%  4%│ 1%  0%  2% …
- ▁  ▆   ▁   ▁   ▃   ▁   ▁   ▁  │ ▁   ▁   ▁  …
- 0  1•  2   3   4•  5   6   7  │ 8   9   10 …
-GHz 3.9 5.5 2.1 1.4 5.4 1.2 3.0 1.6│1.0 0.8 1.2 …
- °C 40  52  38  37  48  36  39  37 │35  34  36  …
+       P-cores                          │ E-cores
+  %    8  41   6   3  22   2   5   4    │  1   0   2 …
+       ▁   ▆   ▁   ▁   ▃   ▁   ▁   ▁    │  ▁   ▁   ▁ …
+       0   1•  2   3   4•  5   6   7    │  8   9  10 …
+GHz  3.9 5.5 2.1 1.4 5.4 1.2 3.0 1.6    │1.0 0.8 1.2 …
+ °C   40  52  38  37  48  36  39  37    │ 35  34  36 …
 ```
 
-- One vertical column per logical CPU, filled from the bottom with usage
-  (0–100%), usage % above, CPU number under it with the favored dot.
-- Two number rows under the columns: clock in GHz with one decimal, and
-  core temperature in whole °C. The units are written once, as row
-  labels on the left ("GHz", "°C"), so each cell needs three characters.
+- One vertical column per logical CPU, filled from the bottom with usage,
+  CPU number under it with the favored dot.
+- **Three number rows, units as row labels** on the left: usage ("%"),
+  clock ("GHz", one decimal), core temperature ("°C", whole degrees).
+  Moving "%" into a row label (#48) means a cell needs at most three
+  characters ("100", "5.5", "52").
 - Groups **P-cores** and **E-cores** side by side with a thin divider on
-  hybrid CPUs; each group's columns share its width, so the P group is
-  narrower in total but has wider columns. One group otherwise. SMT
-  siblings sit next to each other; temperature is per core, so it shows
-  on the first sibling and the second shows "–".
-- **Narrow windows:** when a column is too narrow for three characters
-  (measured with cached font metrics, at resize time only), the number
-  rows are hidden and the values stay in the tooltips; the usage %
-  above follows the same rule. Nothing is ever clipped or elided
-  mid-number. Here, at the opening width with the rail folded, the
-  E-core columns are about 20 px, just enough.
-- One custom `QWidget` paints every column, no child widget per core.
-  No per-core history is kept.
+  hybrid CPUs, one group otherwise.
+- **Order (#48):** by core, then thread: SMT siblings sit next to each
+  other even when their CPU numbers aren't adjacent (CPUs 0 and 16 on
+  many AMD and Xeon parts). Temperature is per core: it shows on the
+  first **online** sibling; the other shows "–".
+- **Fit (#48).** Gemini measured the glyphs: the numbers don't fit at
+  today's opening width. At 9 pt a three-character cell needs about
+  17–24 px; at the opening width the 24 columns get about 18 px each
+  (expanded rail) or 21 px (folded), and the user's desktop font is
+  SF Pro Text 10 pt, wider still.
+  **User's decision, 2026-12-03: the number rows and their unit labels
+  use the desktop's small font** (`QFontDatabase::SmallestReadableFont`,
+  which follows KDE's "Small" font setting: SF Pro Text 8 pt here; it
+  updates on font changes like the other fonts). The opening width grows
+  by what that needs, derived from its metrics in the metrics pass
+  (estimate about 50 px here; measured in step 2). All three rows stay.
+  CPU numbers under the columns stay in the normal font. (Not chosen:
+  normal-font rows with a window about 150–200 px wider; dropping the
+  "%" row.)
+- **Narrow windows:** whatever is chosen, when columns get too narrow for
+  three characters (cached metrics, at resize time only), **all** number
+  rows hide together, in both groups, so the row labels stay aligned
+  (#48); the values stay in the tooltips. Nothing is clipped mid-number.
+- **Many CPUs (#48):** a column never gets narrower than the bar's
+  minimum (about 6 px). Past that (32–128+ threads), the columns wrap
+  into more rows of columns inside the graph area, and the area scrolls
+  vertically if they still don't fit.
+- One custom `QWidget` paints every column. No per-core history.
+- **First view:** per-core temperatures are read only while Per core is
+  shown. Switching Total → Per core starts a sensor-only read at once
+  (temperatures only; it doesn't touch usage, RAPL or the graph), and
+  the °C row shows "—" until it lands, a few milliseconds (#44).
 
 #### Tooltips: full precision (user's question, 2026-12-02)
-
-The cells round; the tooltip shows the value as precisely as the source
-honestly gives it. One tooltip per column, for example:
 
 ```
 CPU 1 · P-core · favored
 Usage: 41.3%
 Clock: 4,327 MHz (max 5,500 MHz)
-Temperature: 52 °C (core 1)
+Temperature: 52 °C (package 0, core 1)
 ```
 
-- **Clock in whole MHz.** `scaling_cur_freq` is in kHz, so MHz is real
-  precision, not padding. kHz digits aren't shown: on `intel_pstate` the
-  value is an APERF/MPERF average over the last scheduler tick, and the
-  last three digits are noise. The max is `cpuinfo_max_freq`, also in
-  MHz.
-- **Temperature in whole °C.** `coretemp` reports millidegrees but
-  changes in steps of 1 °C, so no decimals. The sensor label (core ID,
-  not CPU number, see 2) is shown so it can be checked against
-  `sensors`.
-- **Usage with one decimal**, the same precision as the Applications
-  table.
-- **Numbers follow the locale:** `4,327 MHz` in English, `4.327 MHz` in
-  German (`QLocale`, as everywhere else in the app).
-- **Missing values** say why: "Clock: unavailable (no cpufreq driver)",
-  "Temperature: unavailable (no coretemp sensor)".
-- **Cost:** the text is built only when Qt asks for a tooltip
-  (`QEvent::ToolTip` on the hovered column), never per sample. While a
-  tooltip is open it is refreshed with the next sample's values
-  (`QToolTip::showText` on the same spot), so it never shows stale
-  numbers. Nothing runs when no tooltip is open.
-- The same precision rule applies to the details' Speed value (1.3):
-  "4.12 GHz" on the page, the MHz figure in its tooltip.
+- **Clock in whole MHz** from `scaling_cur_freq` (kHz); the kHz digits
+  are noise on `intel_pstate`. Max from `cpuinfo_max_freq`.
+- **Temperature in whole °C** (coretemp changes in 1 °C steps), with the
+  sensor's package and core ID so it can be checked against `sensors`.
+- **Usage with one decimal.** Numbers follow the locale.
+- **Missing values** say why ("unavailable (no coretemp sensor)").
+- The Speed value follows the same rule: "4.12 GHz" on the page, MHz in
+  its tooltip.
 
-### 1.5 Look and theming
+### 1.5 Look, theming, tooltips
 
-- Colors from the palette only (`QPalette::Highlight` for bars and the
-  graph line, `Mid` for grid lines, `Text`/`PlaceholderText` for labels),
-  so stock Breeze light, dark and Platinum all work without a color table.
-- Graph: no axis numbers inside the plot; a caption gives the span
-  ("% usage over 2 minutes") and 25/50/75% light grid lines. No anti-aliased curves
-  (straight segments, cheap at 4K and fractional scale).
-- Units: usage `12.4%` (one decimal like the table), clock `4.12 GHz`,
-  temperature `41 °C`, power `18.3 W`. Locale-aware numbers.
-- Favored marker: a small filled dot after the CPU number with a tooltip
-  ("favored core: the scheduler prefers it for the busiest threads"). No
-  emoji, no star glyph that depends on the font.
-- Every value has an accessible name; the graph's accessible description
-  gives the current, minimum and maximum over its span.
+- Colors from the palette only: `Highlight` for bars and the P layer,
+  the derived E color (1.3.1), `Mid` for grid lines, `Text` at low
+  opacity for the graph outline, `Text`/`PlaceholderText` for labels.
+- Graph: no axis numbers inside the plot; the caption gives the span;
+  25/50/75% grid lines; straight segments, no anti-aliasing.
+- Units: usage `12.4%`, clock `4.12 GHz`, temperature `41 °C`, power
+  `18.3 W`. Locale-aware numbers.
+- Favored marker: a small filled dot, tooltip "favored core: the
+  scheduler prefers it for the busiest threads".
+- **Tooltips (#49):** text is built on `QEvent::ToolTip` from the last
+  snapshot only (never a file read on the GUI thread). Each widget
+  tracks whether **it** owns the open tooltip (set when it shows one,
+  cleared on `Leave`, `Hide`, `MouseButtonPress`), because
+  `QToolTip::isVisible()` is process-wide. After a sample, only the
+  owner refreshes its tooltip with `QToolTip::showText()`.
+- Every value has an accessible name.
+- Screenshots at 100% and **150% scale** in steps 2, 4 and 5 (#49).
 
 ### 1.6 Window size
 
-The opening height stays as today (Applications page sized for at least
-four table rows). The rail takes width: the expanded rail (about 110 px)
-is added to today's opening width so the Applications table doesn't
-shrink; folded it is about 34 px. The minimum width grows by the folded
-rail's width only. On the CPU page the graph area takes whatever height
-is left after the heading, switch and details; it has a minimum height
-(about 6 text lines) and the details never scroll. Whether Per core's
-24 rows fit that area at the opening size is checked with a mockup
-screenshot before any data code; if not, the per-core view scrolls inside
-the graph area. No minimum-size increase for the CPU page itself.
+- **Height:** as today (Applications page sized for at least four table
+  rows). On the CPU page the graph area takes what's left after the
+  heading, switch and details; minimum about 6 text lines; the details
+  never scroll.
+- **Width:** today's opening width plus `W_expanded`, so the Applications
+  table doesn't shrink, plus what the small-font C1 rows need (#48, 1.4).
+  The minimum width grows by `W_folded` only (1.1).
 
-## 2. Data sources (checked on the user's machine, 2026-12-02)
+## 2. Data sources (checked on the user's machine)
 
-All reads on the worker thread, files kept open and `pread` from offset 0
-(Cheap reads rule), paths through `SystemPaths::path()` for fixtures.
+All reads on the worker thread. Files read every sample are kept open
+and `pread` from 0 on the real root; fixture roots (`SystemPaths::root`
+not `/`) open per read so tests can replace files atomically (#47).
+Gemini's cost probes (2026-12-03, `docs/PERFORMANCE.md`): everything the
+CPU page reads, including 24 core temperatures, is about 185 µs of CPU
+per sample.
 
 | Value | Source | Notes |
 | --- | --- | --- |
-| Total and per-CPU usage | `/proc/stat` `cpu` and `cpuN` lines | Already read for the table's aggregate; the per-CPU lines are in the same read, so no new syscall. Deltas; handle offline CPUs (line missing) and counter rollback as the aggregate does. |
-| P / E split for the graph | same per-CPU lines, summed per group with the P/E masks | No extra reads. |
-| Per-CPU clock | `cpufreq/scaling_cur_freq` (kHz), one fd per CPU | `intel_pstate` here (`powersave`, EPP). Also exists: `cpuinfo_avg_freq` (APERF/MPERF average since the last tick, kernel 6.14+). Measure both: cost per read, and whether idle CPUs report a stale or real value. The Speed value is the usage-weighted average of these (1.3). |
-| Max clock per core type | `cpuinfo_max_freq` | Once. Here 5.4 GHz (P), 4.7 GHz (E); favored cores from the existing CPPC logic. |
-| Core temperature | `coretemp` hwmon, `tempN_input` (m°C) where `tempN_label` = `Core <core_id>` | Find the hwmon by `name`, never by index. Labels use `topology/core_id`, not the CPU number (here CPU 8 = `Core 8`, CPU 23 = `Core 39`). Map once, from topology. |
-| Package temperature | `coretemp` `Package id <n>` | One per package. AMD (`k10temp` `Tctl`/`Tccd`) later, per Target. |
-| Package power | `/sys/class/powercap/intel-rapl:0/energy_uj` delta ÷ time | Readable here only because of the user's `99-rapl-read.rules`; stock kernels make it root-only since CVE-2020-8694. Without read access: "Unavailable", no helper, no polkit (No surprises rule). Wraps at `max_energy_range_uj`. htop-gpu's notes cover the MSR and MMIO paths; those need root and stay out. |
-| Load average, tasks | `/proc/loadavg` | Optional extra for the summary; one small read. |
+| Total and per-CPU usage | `/proc/stat` `cpu` and `cpuN` lines | One read per sample for both pages (3.3). |
+| P / E split | same lines, summed with the P/E masks | From the same valid deltas as the total (#47). |
+| Topology | `topology/core_id`, `physical_package_id`, `core_cpus_list`, the Intel P/E masks | Read once into `MachineInfo`, which today keeps only counts (#47): add per-CPU type, package ID, core ID and sibling group. |
+| Per-CPU clock | `cpufreq/scaling_cur_freq` (kHz) | One fd per CPU. Gemini measured it against `cpuinfo_avg_freq`: same values on 24/24 CPUs, similar cost; keep `scaling_cur_freq` (older kernels have it). |
+| Max and base clock | `cpuinfo_max_freq`, `base_frequency` | Once. Here 5.5 GHz favored P, 5.4 GHz other P, 4.7 GHz E; base 3.7 / 3.2 GHz. |
+| Core temperature | `coretemp` hwmon `tempN_input` where `tempN_label` = `Core <core_id>` | Find hwmons by `name`, never by index. One `coretemp` per package, labelled `Package id <p>`; key cores by `(package_id, core_id)` (#47). Here CPU 23 = `Core 39`. |
+| Package temperature | `coretemp` `Package id <p>` | Hottest package on the page, all in the tooltip. AMD (`k10temp`) later, per Target. |
+| Package power | `intel-rapl:<N>/energy_uj` | 1.3.2. |
+| Load average | `/proc/loadavg` | One small read while the CPU page is shown. |
 
-Not planned: per-core power (no kernel interface without MSRs), C-state
-residency (`cpuidle` per CPU and state: many files per sample, little use
-in a summary), cache sizes (static; could go in the identity tooltip).
+**`/proc/stat` size (#47):** `readSystemCpu()` reads only a 512-byte
+prefix today, enough for the aggregate line. The file is 5.7 KB here
+(`cpu` lines about 1.1 KB) and 20–30+ KB on 128–256-CPU machines. Read
+into the reusable `m_readBuffer`, grow it when the last `cpu` line isn't
+complete, stop parsing at the first line that isn't `cpu…`. One 16 KB
+`pread` costs about the same as the 512-byte one here (Gemini: 10.7 vs
+11.1 µs warm).
 
-## 3. Sampling and cost rules
+**Hotplug (#47):** a CPU missing from `/proc/stat` is offline. Its clock
+and temperature fds are closed on failure and reopened only when the CPU
+reappears in `/proc/stat`; missing drivers are not re-probed every
+sample.
 
-- **Nothing CPU-page-only is read while the page is hidden.** The
-  collector gets the visible page and the Total / Per core state with
-  each request. Per-core temperatures are read only while Per core is
-  shown; per-CPU clocks are needed for the Speed value whenever the CPU
-  page is open.
-- Interval stays 2 s, the same timer as the table (one wakeup, not two).
-  A faster CPU-tab interval (1 s) is a user decision with a measured cost.
-- **Applications work pauses on the CPU page (user, 2026-12-02).** While
-  the CPU page is shown, nothing the Applications page alone needs is
-  read: no process or cgroup walk, no per-process `stat`, no
-  `smaps_rollup` (PSS), no `meminfo` or swaps for the System Information
-  box. Only `/proc/stat` (which the CPU page needs) and the CPU page's own
-  sources run. The CPU page should then cost less than the Applications
-  page; measured in step 4.
-  - **Switching back:** an immediate sample runs at once (not at the next
-    2 s tick), so the app list, memory and System Information are fresh
-    within one sample's time. Rows keep their last values until it
-    lands. The CPU column and Share of CPU show "—" until the second
-    sample, 2 s later, because CPU usage needs two samples; the column's
-    tooltip says "measuring". PSS is refreshed on that first sample, not
-    on the 4 s schedule.
-  - **Correctness:** when the walk pauses, the per-process and per-cgroup
-    CPU baselines (`m_previousCpu`, `m_previousScopeCpu`) are dropped,
-    because the aggregate `/proc/stat` baseline keeps moving on the CPU
-    page and the two intervals would no longer match. The first sample
-    after switching back only sets new baselines. `(pid, starttime)` keys
-    already cover PIDs reused during the pause.
-  - **Edit menu:** Close Selected Application and End Task are disabled
-    while the CPU page is shown, since the selection isn't visible; the
-    selection is kept for when the user returns.
-  - The other pause rules (pause while hidden or minimized) is
-    unchanged and applies to both pages.
-- History lives in fixed-size ring buffers allocated once when the tab is
-  first built (Graphs rule). Total usage history keeps filling while the
-  tab is hidden only if that costs nothing new (the aggregate is read
-  anyway); per-core history isn't kept.
-- Repaint only what changed: summary labels only when the shown text
-  changes (same diffing as the table), the graph and the per-core widget
-  once per sample, nothing between samples.
+Not planned: per-core power, C-state residency, cache sizes.
 
-Targets to measure against (`docs/PERFORMANCE.md`): app idle with the
-Applications tab open unchanged from today; CPU tab open, worker time per
-sample and paint time per sample, idle CPU %, RSS/PSS after a few minutes,
-resize drag on both tabs. Every number recorded before and after each
-step.
+## 3. Sampling (revised for #44)
+
+### 3.1 Ticks and immediate samples
+
+- One 2 s timer for the whole window (one wakeup).
+- **Only regular ticks produce usage numbers and graph points.** An
+  immediate sample after a page switch would be 50–200 ms after the last
+  tick; at `USER_HZ = 100` its deltas are 5–20 ticks per CPU, too coarse
+  (#44). Immediate samples only fill values that need no delta (clocks,
+  temperatures, load average, PSS, meminfo) and set baselines.
+- **Page switch during a sample (#44):** `refresh()` returns early while a
+  sample is in flight (`aboutwindow.cpp:1545`), which would drop the
+  switch's sample. A switch therefore cancels the in-flight sample through
+  `m_stop` (`updateDisplay()` already re-runs `refresh()` when a sample
+  was stopped), restarts the 2 s timer, and asks for the new page's
+  immediate sample.
+- **Results are page-tagged:** a snapshot says which page it was taken
+  for. `updateDisplay()` applies only the parts it carries:
+  `std::optional<MemorySnapshot>` for Applications, an optional CPU part
+  for the CPU page. A CPU-page sample never touches Applications labels
+  or rows (#44).
+
+### 3.2 Applications pauses on the CPU page (user, 2026-12-02)
+
+- While the CPU page is shown, nothing only Applications needs is read:
+  no process or cgroup walk, no per-process `stat`, no `smaps_rollup`,
+  no `meminfo` or swaps.
+- **Switching back:** an immediate sample refreshes the app list, memory
+  and System Information. The CPU column and Share of CPU show "—" (tooltip
+  "measuring") until the next regular tick. The per-process and
+  per-cgroup CPU baselines (`m_previousCpu`, `m_previousScopeCpu`) are
+  dropped when the walk pauses; the existing `PssMode::Refresh` path
+  (`resetCpuBaseline`) does this today, so switching back reuses
+  `m_refreshPssOnNextSample` rather than a new path. Dropping those
+  baselines must not touch the graph's `/proc/stat` baseline (#44).
+- **LibTaskManager (#44):** leaving Applications releases the task model
+  (`m_tasks`), the same teardown `updateApplicationActions()` does when no
+  app is selected, so window events aren't processed for a hidden page.
+  Close Selected Application and End Task are disabled on the CPU page;
+  the selection is kept, and the model is loaded again on return if a row
+  is selected. Step 4 measures the reload.
+- The pause while hidden, minimized or not exposed (`updateSampling()`)
+  is unchanged and covers both pages.
+
+### 3.3 Graph history (#44)
+
+- The two ring buffers (P, E: 60 points each, with timestamps; about
+  1 KB) are allocated **at startup**, not with the page.
+- They fill on **every regular tick on either page** while the window is
+  visible, from the per-CPU lines of the one `/proc/stat` read. That
+  costs parsing about 1.1 KB more per sample on the Applications page
+  (measured in step 3; Gemini's probe shows the read itself costs the
+  same). In return the graph has history the first time it opens and
+  after every switch.
+- While sampling is paused (hidden, minimized, suspended), nothing is
+  added; the timestamps make the gap visible (1.3.1).
+- The graph keeps its own `/proc/stat` baseline, separate from the
+  Applications baselines.
+
+### 3.4 Cost rules
+
+- Repaint only what changed: detail labels only when their text changes,
+  the graph and the per-core widget once per regular tick.
+- Targets (`docs/PERFORMANCE.md`): Applications idle unchanged within
+  noise (the extra per-CPU parse is the only new work); CPU page idle
+  below the Applications page; worker and paint time per sample; RSS/PSS
+  after a few minutes; resize on both pages, expanded, folded and across
+  `T`; the cost of a page switch.
 
 ## 4. Steps
 
-Each step ends with tests, numbers, light/dark/Platinum screenshots and a
-user look before the next starts.
+Each step ends with tests, numbers, screenshots (light, dark, Platinum;
+150% scale from step 2) and a look by the user before the next starts.
 
-1. **Rail skeleton**: icon rail and page stack (1.1), fold button,
-   today's content on the Applications page, an empty CPU page built on
-   first show. Measure idle, startup, resize (expanded and folded) and
-   the cost of folding itself against `9eda6c9`.
-2. **Layout mockup**: CPU page (heading, graph area, Total / Per core
-   switch, details) with static fake values in tests only, to check
-   spacing, columns and scrolling in the previews. No data code yet.
-3. **Data layer**: `CpuSnapshot` from the collector (per-CPU usage, clocks,
-   temperatures, power), fixtures for missing files, offline CPUs, wrapped
-   RAPL counters, unreadable `energy_uj`, non-hybrid and SMT topologies.
-4. **Total graph and details** wired to real data, with the graph's ring
-   buffer.
-5. **Per core view** (5.2) behind the switch.
-6. Extras only on request (none planned).
+1. **Rail skeleton:** rail, page stack, fold button, auto-fold with the
+   #45 width rules, the overlay for manual unfold below `T`, today's content on Applications, empty CPU page built
+   on first show, size grip outside the stack, shortcuts. Update
+   `tests/aboutwindow-test.cpp` where it assumes the old body layout,
+   `window.width() == window.minimumWidth()` or fixed View menu indices
+   (#49), to the new rules without loosening them. Split the resize bench
+   into expanded, folded and threshold-crossing cases.
+2. **Layout mockup:** CPU page with static fake values available only to
+   tests; check spacing, the #48 fit, number-row hiding, wrapping for
+   many CPUs, and scrolling.
+3. **Data layer:** topology in `MachineInfo`, a CPU snapshot, `/proc/stat`
+   sizing, hotplug, RAPL discovery and baselines, multi-package
+   coretemp. Fixtures: missing files, offline and returning CPUs,
+   counter rollback, RAPL wrap, invalid range, suspend gap, unreadable
+   `energy_uj`, MMIO-only RAPL, no coretemp, coretemp without
+   `Package id`, two packages, non-hybrid, SMT hybrid, non-adjacent SMT
+   siblings, 128+ CPUs, no cpufreq.
+4. **Total graph, details, pausing:** wire 1.3, 1.3.1, 1.3.2 and 3.
+5. **Per core view** (1.4) behind the switch.
 
-## 5. Decisions needed from the user
+## 5. Decisions
 
-1. Navigation: **decided 2026-12-02, collapsible icon rail on the left**
-   (1.1). Still open:
-   a. **Decided 2026-12-02 (user): nothing is remembered.** Every launch
-      opens with the rail expanded on Applications. No state file.
-   b. **Decided 2026-12-02 (user): auto-fold when narrow.** Rules in
-      1.1, "Auto-fold".
-2. What Per core shows: **decided 2026-12-02, C1** (bar columns with GHz
-   and °C number rows, full-precision tooltips; 1.4). Page layout: graph
-   first (1.3).
-3. Graph: **decided 2026-12-02, G3**, split by P-cores and E-cores
-   (1.3.1).
-4. Graph span: **decided 2026-12-02, 2 minutes**.
-5. Per-process walk on the CPU page: **decided 2026-12-02, paused**; "—"
-   in the CPU column for one interval after switching back (3).
-6. Speed value: **decided 2026-12-02, usage-weighted average clock** (1.3).
-
-All layout and behavior decisions in this plan are made. Next: a plan
-audit, then step 1.
+1. Navigation: **collapsible icon rail** (2026-12-02). Nothing
+   remembered (a); auto-fold when narrow (b); manual unfold below `T`
+   opens an **overlay** (2026-12-03, #45; 1.1).
+2. Per core: **C1** (2026-12-02), number rows in the **desktop's small
+   font** (2026-12-03, #48; 1.4).
+3. Graph: **G3** (2026-12-02).
+4. Graph span: **2 minutes** (2026-12-02).
+5. Applications sampling on the CPU page: **paused** (2026-12-02).
+6. Speed: **usage-weighted average clock** (2026-12-02).
 
 ## 6. Known limits
 
-- Hybrid split only from Intel's PMU masks (System Information plan);
-  other CPUs show one group.
+- Hybrid split only from Intel's PMU masks; other CPUs show one group.
 - Temperatures need `coretemp` (Intel); AMD `k10temp` has no per-core
-  values and is not mapped yet. Arm and VMs: values that don't exist show
+  values and isn't mapped yet. Arm and VMs: missing values show
   "Unavailable", per `AGENTS.md` Target.
-- Package power is unavailable on stock systems without a udev rule
-  granting read access to `energy_uj`.
+- Package power is unavailable on stock systems without a rule granting
+  read access to `energy_uj`.
+- Multi-socket, AMD, SMT hybrid and fractional-scale behavior can only be
+  checked with fixtures and screenshots here, not on real hardware.

@@ -1,6 +1,6 @@
 # Audit log
 
-Status: open P1: 0, P2: 0, P3: 0. #42 accepted by the user; #41 and #43 fixed in the working tree. #36 is documented in the CPU tooltips,
+Status: open P1: 0, P2: 0, P3: 0. #44–#49 (CPU page plan audit) verified and addressed in the plan (Claude, 2026-12-03); #45 and #48 by the user's choices. #42 accepted by the user; #41 and #43 fixed in `9eda6c9`. #36 is documented in the CPU tooltips,
 #39–#40 are fixed in the working tree and verified (Claude), and the user accepted #37–#38. #28–#32 and #34–#35 fixed
 in `1b03680` and verified (Claude); #31 accepted by the user (the
 meter cache was reverted, the resize cost stays). The user accepted #33. #26–#27 fixed in `108724c`.
@@ -1501,3 +1501,231 @@ All three findings are against my `3fda26b` and verified.
 - **#42 accepted by the user, 2026-12-02.** CPU sort's repainting of moved
   rows while values change (about 0.84 ms per changing sample, 0.04% of one
   core, only while sorted by CPU) is accepted.
+
+## 2026-12-03, Antigravity (Gemini 4 Neon) — CPU page plan audit (`6dca8a3`, `docs/PLAN-CPU-TAB.md`)
+
+Audited `docs/PLAN-CPU-TAB.md` (decisions 12–17 at `6dca8a3`) against
+`aboutwindow.{h,cpp}`, `systemdata.{h,cpp}`, `tests/aboutwindow-test.cpp`,
+`tools/resize-bench.cpp`, `AGENTS.md`, and live kernel/Qt probes on the host
+(Core Ultra 7 270K Plus, kernel `7.3.6-3-cachyos`, Qt 6.12.1; measurements in
+`docs/PERFORMANCE.md`). No code changed.
+
+- **#44 (P2, open). Incomplete page-switch, in-flight worker, and graph-gap
+  state machine (Sections 1.2, 1.3.1, 3).** Section 3 defines switching
+  CPU → Applications in detail, but omits the reverse transition and pause
+  edge cases:
+  1. **In-flight workers on page switch:** `AboutWindow::refresh()` ignores
+     calls while `m_refreshActive` is true (`aboutwindow.cpp:1545`). Switching
+     pages (either direction) during an active ~67–75 ms PSS sample will drop
+     the immediate refresh and leave the new page blank or stale for up to 2 s
+     unless the in-flight worker is cancelled (`m_stop.request_stop()`, which
+     `updateDisplay()` already re-triggers) and the 2 s timer is restarted.
+  2. **Short-interval `/proc/stat` deltas and graph time-axis honesty:** An
+     immediate sample taken 50–200 ms after the previous tick yields coarse
+     quantized `/proc/stat` deltas (5–20 ticks at `USER_HZ=100`) and would push
+     a sub-second bucket into the 60-sample "2 minutes" ring buffer. Likewise,
+     window hide/minimize/unexpose and system suspend pause sampling; appending
+     on resume without clearing or inserting gap markers makes the X-axis and
+     `"34 s ago"` tooltips misreport old samples as recent.
+  3. **Ring-buffer lifetime contradiction:** Sections 1.2/1.3.1/3 say the CPU
+     page and its two 60-sample ring buffers are allocated on first show, yet
+     also say history keeps filling while hidden because `/proc/stat` is read
+     anyway. Pick one model cleanly: either keep the fixed `2 × 60` float
+     buffers (480 bytes, zero heap allocation) from startup so first open
+     already has history, or pause history while hidden and mark/clear gaps on
+     return. Keep the Applications table's `resetCpuBaseline` separate from the
+     CPU graph's `/proc/stat` baseline so returning to Applications does not
+     drop a graph point.
+  4. **Total ↔ Per core switch and hidden-page cleanup:** Per-core temperatures
+     are skipped while Total is shown, so switching to Per core needs a defined
+     first-view rule (`"—"` until next tick, or a sensor-only refresh that does
+     not advance the 2 s usage/RAPL interval or ring buffer). Also handle
+     switching to CPU before the first `m_machine` poll lands (`"Reading…"`),
+     guard `updateDisplay()` with `std::optional<MemorySnapshot>` so CPU-only
+     samples never overwrite Applications labels/rows, and tear down `m_tasks`
+     (`LibTaskManager`) while on the CPU page (not only disable Edit actions)
+     so KWin window updates are not processed unseen.
+- **#45 (P2, open). Auto-fold and manual-unfold width rules conflict with Qt's
+  `QLayout` minimum width (`aboutwindow.cpp`, Sections 1.1 & 1.6).** The plan
+  sets window `minimumWidth = W_page + W_folded` (~582 px), opening width and
+  auto-fold threshold `T = W_page + W_expanded` (~658 px), and states that
+  manually unfolding while narrow keeps the rail unfolded while "the page gets
+  narrower, down to the window's minimum width". Today `updateLayout()` re-runs
+  `updateMetrics()` whenever `layout()->minimumSize().width() > minimumWidth()`
+  (`aboutwindow.cpp:1278`), and `updateMetrics()` floors `neededWidth` at
+  `layout()->minimumSize().width()` (`aboutwindow.cpp:1370`). In a `QHBoxLayout`
+  with an expanded rail, `layout()->minimumSize().width()` includes the
+  expanded rail (`396 + 110 = 506 px` at 9 pt English offscreen, larger with
+  bigger fonts or longer translations like `#43`). Whenever
+  `expandedRail + pageLayoutMin` exceeds `W_page + W_folded` (or `T`), Qt
+  raises the Wayland `xdg_toplevel` minimum width, blocking drags across `T`
+  (preventing auto-fold) and causing manual unfold to forcibly widen the window
+  instead of narrowing the page. Compute window `minimumWidth` with the folded
+  rail width only and decouple the page container's horizontal minimum size
+  hint so the expanded rail never pushes `layout()->minimumSize()` above
+  `W_page + W_folded`. Also update `targetHeightForFourRows()`
+  (`aboutwindow.cpp:1307`, currently casting `layout()` to `QVBoxLayout *`),
+  keep `m_sizeGrip` outside `QStackedWidget` so both pages keep it, and split
+  `ptm-resize-bench` cases so expanded, folded, and threshold-crossing drags
+  are measured separately (today it starts at `minimumWidth()` and sweeps
+  +200 px, crossing `T` twice per cycle).
+- **#46 (P2, open). RAPL package power omits multi-package discovery, MMIO
+  deduplication, baseline reset on pause/suspend, and wraparound guards
+  (Section 2).** Section 2 hardcodes `/sys/class/powercap/intel-rapl:0/energy_uj`.
+  On this host both `intel-rapl:0` and `intel-rapl-mmio:0` report
+  `name=package-0` with readable `energy_uj` (`max_energy_range_uj =
+  262143328850`, wrapping in ~17.5 min at 250 W). Specify before Step 3
+  (matching `htop-gpu`'s RAPL lessons): (1) discover top-level `intel-rapl:<N>`
+  zones whose `name` starts with `package-`, excluding subzones
+  (`intel-rapl:N:M`) and `intel-rapl-mmio:*` duplicates, and invalidate the
+  combined watt reading if any discovered package fails a read; (2) establish a
+  baseline on first CPU-page sample (`"—"`, distinct from `"Unavailable"`, with
+  `EACCES`/`EPERM` vs `ENOENT` in the tooltip) and clear the baseline whenever
+  leaving the CPU page or pausing sampling; (3) detect S3/S4 suspend (comparing
+  `CLOCK_BOOTTIME` vs `CLOCK_MONOTONIC` or rejecting large `dt`, e.g. > 60 s)
+  because hardware RAPL counters reset to 0 across suspend while
+  `CLOCK_MONOTONIC` pauses, and require valid `max_energy_range_uj > prev`
+  before applying wraparound math (otherwise discard and re-baseline).
+- **#47 (P2, open). Data-layer accuracy and hotplug gaps: `Max clock`,
+  multi-socket `coretemp`, kept-open fds on hotplug, and `/proc/stat` sizing
+  (Sections 1.3, 1.3.1, 2).**
+  1. **`Max clock` contradiction:** Lines 171 and 367 cite `"5.4 GHz P · 4.7 E"`
+     on this host, whereas live `cpuinfo_max_freq` is `5500000` kHz (`5.5 GHz`)
+     on favored P-cores (CPUs 1 and 4), `5400000` kHz (`5.4 GHz`) on the other
+     six P-cores, and `4700000` kHz (`4.7 GHz`) on E-cores (`base_frequency`
+     `3.7` / `3.2 GHz`). Define explicitly whether Max clock is
+     `max(cpuinfo_max_freq)` per group (`5.5 GHz P · 4.7 GHz E`, with favored
+     vs non-favored and base clock in the tooltip), plus non-hybrid and
+     no-cpufreq formatting.
+  2. **Multi-socket `coretemp`:** `topology/core_id` is only unique per
+     physical package, not globally; multi-socket Intel hosts have one
+     `coretemp` hwmon per socket (`Package id 0`, `Package id 1`) with
+     overlapping `Core <core_id>` labels. Key core sensors by
+     `(physical_package_id, core_id)` against the hwmon's `Package id <p>`,
+     specify multi-package aggregation for the single `Temperature` value (e.g.
+     max package temp with per-package tooltip), and handle `coretemp` without
+     `Package id`.
+  3. **Topology data and kept-open fds on hotplug/fixtures:** `MachineInfo`
+     currently stores only counts, not P/E CPU masks, SMT sibling groups,
+     `package_id`/`core_id`, or `cpuinfo_max_freq`. When a CPU goes offline,
+     kept-open `cpufreq` and `coretemp` kernfs fds fail permanently even after
+     the CPU returns online; close failed fds and reopen only when a CPU
+     reappears in `/proc/stat` (never re-probe missing drivers every 2 s). Keep
+     `SystemPaths::path()` per-read opening for non-`/` fixture roots so
+     atomic fixture replacements work in tests.
+  4. **`/proc/stat` buffer size, G3 math, and Speed zero-clock guard:**
+     `MemoryCollector::readSystemCpu()` currently uses a 512-byte `pread`,
+     whereas `/proc/stat` is 5,746 bytes here and 20–30+ KiB on 128–256 CPU
+     hosts; grow/loop into `m_readBuffer` (one 16 KiB `pread` reads the whole
+     file here in 10.7 µs warm / 67.5 µs 50 ms-spaced) so high-CPU hosts never
+     truncate. Compute P, E, and Total from the same valid per-CPU deltas so
+     `P + E == Total` even across `iowait` rollbacks or offline CPUs, define
+     the "P-cores full" dashed line as `online P-core logical CPUs / total
+     online logical CPUs` (not core counts, which is wrong on SMT hybrids like
+     Alder/Raptor Lake where 8 P-cores = 16/32 = 50% of threads), and guard
+     Speed when zero CPUs report a clock (`"Unavailable"`, no divide-by-zero).
+- **#48 (P2, open). Per-core view (C1) column-width math fails at opening width
+  on this 24-core host; SMT ordering and high-core-count behavior unspecified
+  (Sections 1.4 & 1.6).** Measured in offscreen 9.0 pt Noto Sans (Plasma Breeze
+  defaults to 10 pt, wider still): `'3.9' = 17 px` (`14 px` at 7.5 pt),
+  `'41%' = 24 px` (`20 px`), `'100%' = 31 px` (`25 px`), `'GHz' = 23 px`
+  (`19 px`). At the expanded opening width (`548 px` page area → ~`516 px`
+  inner, minus ~`25 px` unit labels, ~`12 px` divider, ~`46 px` gaps = ~`433 px`
+  across 24 columns), average column width is ~`18 px` (and `15–17 px` for
+  E-cores if P-cores get wider columns per line 280). Even folded at opening
+  width (~`21 px` avg, `18–20 px` E-cores), `"41%"` and `"100%"` (4 chars, not
+  3 as line 278 states) do not fit, and at 10 pt `"3.9"` will hide on E-cores
+  at expanded opening width. Line 353 also still refers to stale "Per core's 24
+  rows" from option A. Before Step 2: consider moving `"%"` to a left row label
+  alongside `"GHz"` and `"°C"` (saving ~8–10 px per column), specify the font
+  size and all-or-nothing row hiding across groups so row labels stay aligned,
+  specify core-grouped column ordering for non-adjacent SMT siblings (e.g.
+  CPUs `0, 16` on AMD Zen/Xeon, placing temperature on the first *online*
+  sibling), and define a minimum column width with horizontal scroll or wrap
+  for 32/64/128-thread CPUs.
+- **#49 (P3, open). UI/Qt/Wayland polish, theming, and doc nits (Sections 1.1,
+  1.3, 1.3.1, 1.4, 1.5, 4, 5).**
+  1. `Ctrl+1` / `Ctrl+2` actions must also be added via `this->addAction(...)`
+     so they keep working when `Ctrl+M` hides the menu bar
+     (`aboutwindow.cpp:910`).
+  2. Reload rail theme icons on `ThemeChange`, `StyleChange`, and
+     `KIconLoader::global()->iconChanged` (verified on host: `application-menu`,
+     `view-list-details`, and `cpu` exist in Breeze, Breeze Dark, and
+     `KDE-Modern-Classic`; `sidebar-collapse` exists in Breeze/Breeze Dark and
+     is inherited by `KDE-Modern-Classic`).
+  3. `QToolTip::isVisible()` is process-global; track per-widget tooltip
+     ownership (cleared on `Leave`/`Hide`/`MouseButtonPress`) before refreshing
+     via `QToolTip::showText()`, and also refresh/clear the Total graph's hover
+     tooltip when a new sample shifts buckets under a stationary cursor.
+  4. Rotating hue on an achromatic/gray `QPalette::Highlight` yields an
+     identical color for P and E layers; fall back to a lightness/contrast
+     shift when saturation is low. Reconcile graph outline color between line
+     249 (`Text` at low opacity) and line 330 (`Highlight`).
+  5. Specify hiding the `Favored` row when absent (matching
+     `PLAN-SYSTEM-INFORMATION.md` #14, rather than showing `"None"` on AMD),
+     unambiguous `Load average` separators for comma-decimal locales, 150%
+     fractional-scale screenshots plus CPU-page paint/resize benchmarks in
+     Steps 2, 4, and 5, and `tests/aboutwindow-test.cpp` updates where tests
+     assume `window.width() == window.minimumWidth()` or fixed View menu
+     indices. Clean up stale draft text on lines 10–12, 353 ("24 rows"), 371
+     ("Optional extra" for Load average), and 448 ("Still open:").
+
+Checks: read `docs/PLAN-CPU-TAB.md` against `aboutwindow.{h,cpp}`,
+`systemdata.{h,cpp}`, `tests/aboutwindow-test.cpp`, and `tools/resize-bench.cpp`;
+verified live sysfs/procfs/hwmon/powercap/cpufreq files, icon theme entries,
+`pread(fd, ..., 0)` freshness, data-source timings, and offscreen Qt layout /
+font metrics on this host (`docs/PERFORMANCE.md`). Limits: plan-only audit
+(no implementation yet); multi-socket, AMD, SMT hybrid, and fractional-scale
+render checks remain to be verified during Steps 1–5.
+
+## 2026-12-03, Claude Code (Claude Opus 5.5) — review of Gemini's CPU page plan audit (#44–#49)
+
+Checked each finding against the code and this machine; all six verified.
+Plan revised in `docs/PLAN-CPU-TAB.md` (working tree). No code changed.
+
+- **#44 verified, addressed.** `refresh()` does return early while
+  `m_refreshActive` (`aboutwindow.cpp:1545`); `m_tasks` is torn down only
+  when no app is selected (`:1022`). Plan 3.1: usage and graph points come
+  only from regular ticks; a page switch cancels the in-flight sample via
+  `m_stop`, restarts the timer and takes an immediate sample that only
+  fills delta-free values; snapshots are page-tagged with an optional
+  `MemorySnapshot`. 1.3.1: timestamped points, gaps drawn as breaks.
+  3.3: ring buffers from startup, filled on every regular tick on either
+  page, own `/proc/stat` baseline. 1.4: sensor-only read on Total → Per
+  core. 3.2: LibTaskManager model released while on the CPU page.
+- **#45 verified, addressed.** `updateLayout()` (`:1278`) and
+  `updateMetrics()` (`:1370`) do floor the window minimum at the layout's
+  minimum, and `targetHeightForFourRows()` casts to `QVBoxLayout`. Plan
+  1.1: window minimum = `W_page + W_folded` explicitly, the rail's minimum
+  is always `W_folded`, size grip outside the stack, bench split. The
+  user chose an **overlay** for manual unfold below the threshold
+  (instead of widening the window); the earlier "page gets narrower" rule
+  was impossible.
+- **#46 verified, addressed.** `intel-rapl-mmio:0` is also `package-0`
+  here; `intel-rapl:0:0`/`:0:1` are `core`/`uncore` subzones. Plan 1.3.2:
+  package discovery, MMIO only as fallback, all-or-nothing sum, measured
+  `dt`, wrap guard, baseline "—" vs "Unavailable", reset on page leave,
+  pause and suspend (`CLOCK_BOOTTIME − CLOCK_MONOTONIC`).
+- **#47 verified, addressed.** `cpuinfo_max_freq` is 5,500,000 kHz on
+  CPUs 1 and 4, 5,400,000 on CPU 0, 4,700,000 on CPU 8: my "5.4 GHz P" was
+  wrong. Plan 1.3 (Max clock per group with tooltip; Speed "Unavailable"
+  with no clocks), 1.3.1 (P + E from the same deltas; dashed line from
+  logical CPUs), 2 (`(package_id, core_id)` keys, topology in
+  `MachineInfo`, `/proc/stat` grown into `m_readBuffer`, fds reopened only
+  when a CPU returns, per-read opening for fixture roots).
+- **#48 verified, addressed.** My "about 20 px, just enough" ignored the
+  "%" and the opening width staying at 548 px. Plan 1.4: "%" moved to a
+  row label; the user chose the **desktop's small font** for the number
+  rows (SF Pro Text 8 pt here) with the opening width derived from its
+  metrics; all-or-nothing row hiding; core-grouped SMT order with the
+  temperature on the first online sibling; wrapping for many CPUs.
+- **#49 verified, addressed.** Shortcuts also added to the window
+  (Ctrl+M hides the menu bar); icon reloads; per-widget tooltip ownership;
+  grey-Highlight fallback; outline colour reconciled; Favored hidden when
+  absent; " · " load-average separators; 150% screenshots; test updates;
+  stale text removed (the plan was rewritten as a whole).
+
+Limits: review against code and live sysfs only; Gemini's Qt glyph
+measurements were reused, not re-measured (no PyQt here; SF Pro Text
+10 pt is wider than the 9 pt Noto Sans measured, so the 50 px estimate
+is checked in step 2).

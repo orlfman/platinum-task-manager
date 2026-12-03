@@ -2,6 +2,23 @@
 
 ## Status
 
+**CPU page plan revised for Gemini's audit, 2026-12-03 (Claude Code, Claude Opus 5.5).**
+#44–#49 all verified and addressed in `docs/PLAN-CPU-TAB.md`. The user
+decided the two visible changes: manual unfold on a narrow window opens
+the rail as an overlay (#45), and the per-core number rows use the
+desktop's small font (#48); decisions 18–19. No open findings. Next: the
+user decides who builds step 1. No code changed. Uncommitted.
+
+**CPU page plan audited, 2026-12-03 (Antigravity, Gemini 4 Neon).**
+Reviewed `docs/PLAN-CPU-TAB.md` (`6dca8a3`, decisions 12–17) against the
+codebase and live host probes (`AUDIT.md` `#44`–`#49`: 5 P2, 1 P3; data-source
+and Qt geometry probes in `docs/PERFORMANCE.md`). Revise the plan for
+`#44`–`#49` (page-switch/in-flight/graph-gap state machine, auto-fold vs Qt
+`QLayout` minimum width, RAPL discovery/suspend/wrap, `Max clock`/multi-socket
+`coretemp`/hotplug/`/proc/stat` sizing, C1 column-width math and SMT ordering,
+and UI/shortcut/tooltip/theme polish) before starting Step 1. No code changed;
+audit docs uncommitted.
+
 **CPU page: plan review by Gemini next, 2026-12-03 (Claude Code, Claude Opus 5.5).**
 The user scrapped the Codex hand-off for now (`docs/HANDOFF-CPU-PAGE.md`
 removed; it stays in git at `feffd93` if wanted later). Next: Gemini
@@ -377,3 +394,10 @@ manager with bars and graphs, with speed and low resource use above all.
     interval); busiest, fastest and plain average in the tooltip. First
     chosen as the busiest CPU's clock, switched the same day (user;
     `docs/PLAN-CPU-TAB.md` 1.3).
+18. 2026-12-03: unfolding the rail by hand while the window is too
+    narrow for it opens the rail as an overlay panel over the page (closed
+    by choosing a page, clicking outside or Esc); the window doesn't
+    resize (user, #45; `docs/PLAN-CPU-TAB.md` 1.1).
+19. 2026-12-03: the Per core number rows (%, GHz, °C) use the desktop's
+    small font, and the opening width grows by what they need (user, #48;
+    `docs/PLAN-CPU-TAB.md` 1.4).

@@ -1,5 +1,53 @@
 # Changelog
 
+## 2026-12-03, Claude Code (Claude Opus 5.5) — CPU plan revised for #44–#49
+
+- Verified all six of Gemini's findings against the code and this
+  machine (details in `AUDIT.md`). Two were my mistakes: favored P-cores
+  max at 5.5 GHz, not 5.4 (#47), and the C1 width estimate ignored "%" and
+  the 548 px opening width (#48).
+- Rewrote `docs/PLAN-CPU-TAB.md`: auto-fold width rules that Qt's layout
+  minimum can't override (#45); page-switch, in-flight sample and graph
+  gap rules, history from startup, page-tagged snapshots (#44); RAPL
+  discovery, wrap and suspend handling (#46); Max clock, multi-package
+  coretemp, topology in `MachineInfo`, `/proc/stat` sizing, hotplug fds
+  (#47); C1 fit, SMT order, many-CPU wrapping (#48); shortcuts, icons,
+  tooltip ownership, colours, test updates (#49).
+- User decisions: overlay for manual unfold on a narrow window (#45,
+  PLAN decision 18); small-font number rows (#48, decision 19).
+- Gemini's audit (`AUDIT.md`, `docs/PERFORMANCE.md`, its CHANGELOG
+  entry) and this revision are uncommitted. No code changed.
+
+## 2026-12-03, Antigravity (Gemini 4 Neon) — CPU page plan audit (#44–#49)
+
+- Audited `docs/PLAN-CPU-TAB.md` (`6dca8a3`, decisions 12–17) against the
+  current codebase and live host interfaces. Logged findings `#44`–`#49` (5 P2,
+  1 P3) in `AUDIT.md` and recorded data-source cost and Qt geometry/font probes
+  in `docs/PERFORMANCE.md`:
+  - `#44` (P2): incomplete page-switch / in-flight worker cancellation /
+    short-interval `/proc/stat` / pause-gap / ring-buffer lifetime / `m_tasks`
+    teardown state machine.
+  - `#45` (P2): auto-fold and manual-unfold width rules conflict with Qt's
+    `QLayout` minimum width (`aboutwindow.cpp:1278, 1370`), plus
+    `targetHeightForFourRows()` layout cast, `m_sizeGrip` placement, and
+    `ptm-resize-bench` threshold-crossing handling.
+  - `#46` (P2): RAPL power needs multi-package `intel-rapl:<N>` discovery,
+    `intel-rapl-mmio:*` deduplication, pause/suspend baseline reset, and
+    wraparound range guards.
+  - `#47` (P2): `Max clock` host contradiction (`5.5` vs `5.4` GHz P-cores),
+    multi-socket `(package_id, core_id)` `coretemp` mapping, kept-open fd
+    reopening on CPU hotplug, `/proc/stat` buffer sizing beyond 512 B, G3
+    logical-CPU dashed-line math for SMT hybrids, and zero-clock Speed guard.
+  - `#48` (P2): C1 per-core column widths don't fit `"41%"`/`"100%"` (or
+    `"3.9"` at 10 pt expanded) on this 24-core host at opening width; plus
+    non-adjacent SMT sibling ordering and 32–128 thread fallback.
+  - `#49` (P3): `Ctrl+1`/`Ctrl+2` with hidden menu bar, rail icon theme
+    reloads, process-global `QToolTip::isVisible()` ownership, gray accent
+    fallback, outline color mismatch, `Favored` hiding, fractional-scale
+    checks, and stale draft text.
+- No code changed; plan audit docs uncommitted. Next: revise
+  `docs/PLAN-CPU-TAB.md` for `#44`–`#49`, then decide who builds Step 1.
+
 ## 2026-12-03, Claude Code (Claude Opus 5.5) — Codex hand-off scrapped for now
 
 - User: Gemini reviews the CPU page plan first. Removed

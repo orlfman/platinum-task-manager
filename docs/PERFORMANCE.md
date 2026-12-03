@@ -860,3 +860,45 @@ P-core 3, two interleaved rounds, load 0.5–0.9: minimum width 548 px both;
 vertical 451.9 → 448.6 µs, horizontal 485.0 → 484.7 µs, diagonal 505.4 →
 504.7 µs. No change; the width pass runs only on header clicks and
 font/style/scale changes.
+
+## 2026-12-03, Antigravity (Gemini 4 Neon) — CPU page plan review probes (`6dca8a3`)
+
+Machine: Core Ultra 7 270K Plus, kernel `7.3.6-3-cachyos`, `powersave` governor,
+Qt 6.12.1, pinned to P-core 2 (`taskset -c 2`), load ~0.7–0.8. Cost checks of
+the data sources and geometry proposed in `docs/PLAN-CPU-TAB.md` (no
+implementation yet).
+
+Data-source reads using kept-open fds and `pread(..., 0)` from Python. Warm
+runs are median of 11 batches × 50 tight iterations (reflecting kernel jiffy
+caches); spaced runs are median of 15 reads with 50 ms gaps (closer to real
+2 s sampling):
+
+| Probe | Warm thread CPU | 50 ms-spaced CPU | 50 ms-spaced wall (max) |
+| --- | ---: | ---: | ---: |
+| `/proc/stat` `pread(512)` | 11.08 µs | — | — |
+| `/proc/stat` `pread(16384)` (5,746 B) | 10.67 µs | 67.5 µs | 66.8 µs (91.4 µs) |
+| 24× `scaling_cur_freq` `pread(64)` | 5.48 µs | 46.9 µs | 44.2 µs (73.3 µs) |
+| 24× `cpuinfo_avg_freq` `pread(64)` | 5.39 µs | 39.3 µs | 36.7 µs (60.7 µs) |
+| 1× `coretemp` `Package id 0` `pread(64)` | 0.19 µs | 9.4 µs | 7.1 µs (15.9 µs) |
+| 24× `coretemp` `Core *` `pread(64)` | 5.27 µs | 42.1 µs | 39.5 µs (57.2 µs) |
+| 1× `intel-rapl:0/energy_uj` `pread(64)` | 0.91 µs | 19.2 µs | 209.3 µs (320.4 µs) |
+| 1× `/proc/loadavg` `pread(128)` | 0.31 µs | 10.0 µs | 7.4 µs (13.3 µs) |
+
+Notes:
+- Total CPU-page collector read cost (including all 24 core temperatures) is
+  ~185 µs thread CPU (~0.01% of one core at 2 s cadence), ~100× cheaper than
+  the Applications page's PSS sampling.
+- Verified `pread(fd, ..., 0)` returns fresh values matching fresh opens on
+  `/proc/stat`, `intel-rapl:0/energy_uj`, `scaling_cur_freq`, and
+  `cpuinfo_avg_freq`. Over a 2 s check, `scaling_cur_freq` and
+  `cpuinfo_avg_freq` matched on 24/24 CPUs on kernel 7.3 `intel_pstate`.
+- Offscreen Qt probe against Release `6dca8a3` (`Noto Sans` 9.0 pt default):
+  `AboutWindow` opened at `548×404`, `minimumSize = 548×315`,
+  `layout()->minimumSize() = 396×293` (`QGroupBox` `minimumSizeHint = 364×128`),
+  header sections `App=195, Cpu=65, Mem=90, Share=164` (`viewport = 514 px`).
+  Glyph advances for C1 column math: base 9.0 pt (`'3.9'=17`, `'41%'=24`,
+  `'100%'=31`, `'23'=14`, `'GHz'=23`, `'°C'=13`), secondary 7.5 pt (`'3.9'=14`,
+  `'41%'=20`, `'100%'=25`, `'23'=11`, `'GHz'=19`, `'°C'=11`).
+
+Limits: Python syscall probes only (no C++ collector or widget paint timings
+yet); offscreen 9.0 pt font (Plasma Breeze defaults to 10 pt).
