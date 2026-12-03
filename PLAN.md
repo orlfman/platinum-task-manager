@@ -1,10 +1,18 @@
+# Platinum Task Manager: plan
+
+## Status
+
+**#22–#24 (Codex's fixes) reviewed, 2026-12-02 (Claude Code, Claude Opus 5.5).**
+All verified; two were errors in my previous fixes. 3/3 suites pass,
+host values correct. No open findings. Committed (`86746d8`), pushed and
+installed to `~/.local`.
 
 **System Information follow-up fixes, 2026-12-02 (Codex, GPT-6).**
 #22–#24 are fixed in the working tree. CPPC suppresses the favored count when a
 sentinel accompanies incomplete or inconsistent data. The preview handles an
 early stop and starts with `--binary` or `--installed` from a fresh checkout.
-Release and leak-checked ASan/UBSan passed 3/3 each. The fixes are uncommitted,
-and regular desktop review is pending.
+Release and leak-checked ASan/UBSan passed 3/3 each. Committed in
+`86746d8`; regular desktop review is pending.
 
 **Gemini's System Information build reviewed; #16–#19, #21 fixed, 2026-12-02 (Claude Code, Claude Opus 5.5).**
 Works on this machine (CPU, 8 P + 16 E, favored CPUs 1 and 4, both GPUs).
