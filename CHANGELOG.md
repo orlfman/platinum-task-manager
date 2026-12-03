@@ -1,5 +1,18 @@
 # Changelog
 
+## 2026-12-03, Claude Code (Claude Opus 5.5) — CPU step 3 hand-off
+
+- `docs/HANDOFF-CPU-STEP3.md`: step 3 (data layer) for Codex: per-CPU
+  topology in `MachineInfo`; new `cpudata.{h,cpp}` with a pure
+  `/proc/stat` parser (sized for 128–256 CPUs), a worker-only
+  `CpuCollector` (own usage baseline, clocks and weighted Speed, coretemp
+  by package and core, RAPL with wrap, baselines and suspend handling,
+  load average, hotplug) and a `CpuSnapshot` checked against
+  `CpuPageView`; fixtures for the plan's whole list; a sample bench with
+  allocation counting. Not wired into the window (step 4).
+- Rechecked the machine facts it cites (coretemp, RAPL zones, CPU 23 =
+  core 39, `/proc/stat` 6.3 KB). Docs only; uncommitted.
+
 ## 2026-12-03, Antigravity (Gemini 4 Neon) — fix #60–#64 (CPU page step 2) and single-instance RSS/PSS check
 
 - `cpupage.cpp`, `aboutwindow.cpp`, `tests/cpupage-test.cpp`: fixed all five

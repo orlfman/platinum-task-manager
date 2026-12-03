@@ -2,6 +2,14 @@
 
 ## Status
 
+**CPU page step 3 handed to Codex, 2026-12-03 (Claude Code, Claude Opus 5.5).**
+`docs/HANDOFF-CPU-STEP3.md`: data layer only (per-CPU topology in
+`MachineInfo`, `cpudata.*` with `parseProcStat()`, `CpuCollector` and
+`CpuSnapshot`, fixtures, `ptm-cpu-sample-bench`); nothing wired into the
+window. Step 2 (`81180ae`) is installed in `~/.local` (the user ran the
+install after it was committed). No open findings. Next: Codex builds
+step 3.
+
 **CPU page step 2 accepted and committed, 2026-12-03 (Claude Code, Claude Opus 5.5).**
 Codex's layout mockup with Gemini's #58–#64 fixes, verified by Claude. The
 user accepted the measured costs (opening width +68 px on Platinum, +4–5%
