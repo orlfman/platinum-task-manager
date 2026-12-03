@@ -18,6 +18,8 @@ class QShowEvent;
 class QSizeGrip;
 class QTimer;
 class QTreeView;
+class QStackedWidget;
+class QVBoxLayout;
 
 class QAbstractItemModel;
 namespace About { struct WindowTasks; }
@@ -25,6 +27,7 @@ namespace About { struct WindowTasks; }
 namespace About
 {
 class ApplicationMemoryModel;
+class NavigationRail;
 struct EndTargets;
 
 class AboutWindow : public QWidget
@@ -63,6 +66,10 @@ private:
 
     void createMenus();
     void toggleMenuBar();
+    void selectPage(int row);
+    void toggleRail();
+    void fitRail();
+    void closeOverlay(bool restoreFocus = true);
     void toggleShareMetric();
     void headerClicked(int section);
     void takeScreenshot();
@@ -104,6 +111,13 @@ private:
     quint64 m_bannerFontGen = 0;
     bool m_bannerDirty = true;
     QSize m_openingSize;
+    NavigationRail *m_rail;
+    QWidget *m_overlay;
+    QStackedWidget *m_pages;
+    QVBoxLayout *m_pageLayout;
+    int m_foldThreshold = 0;
+    bool m_manualFold = false;
+    QMetaObject::Connection m_overlayFocus;
     SteadyStateCounters m_counters;
     QMenuBar *m_menuBar = nullptr;
     QList<QAction *> m_menus;

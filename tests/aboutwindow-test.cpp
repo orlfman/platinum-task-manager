@@ -12,6 +12,11 @@
 #include <QIcon>
 #include <QLabel>
 #include <QMenuBar>
+#include <QListWidget>
+#include <QStackedWidget>
+#include <QToolButton>
+#include <QSizeGrip>
+#include <QLayout>
 #include <QMessageBox>
 #include <QProcess>
 #include <QScrollBar>
@@ -103,7 +108,13 @@ private Q_SLOTS:
         QTest::keyClick(view, Qt::Key_End);
         QTest::keyClick(view, Qt::Key_Home);
         QCOMPARE(view->selectionModel()->selectedRows().size(), 1);
-        const auto toggle = menus[2]->menu()->actions()[1];
+        const auto actions = menus[2]->menu()->actions();
+        QCOMPARE(actions.size(), 7);
+        QCOMPARE(actions[0]->text(), u"Take Screenshot"_s);
+        QCOMPARE(actions[3]->text(), u"Show Share of CPU"_s);
+        QCOMPARE(actions[5]->shortcut(), QKeySequence("Ctrl+1"));
+        QCOMPARE(actions[6]->shortcut(), QKeySequence("Ctrl+2"));
+        const auto toggle = actions[1];
         QCOMPARE(toggle->text(), u"Hide Menu Bar"_s);
         toggle->trigger();
         QVERIFY(bar->isHidden());
@@ -128,10 +139,19 @@ private Q_SLOTS:
         About::AboutWindow window(fixture.paths);
         window.show();
         QVERIFY(QTest::qWaitForWindowExposed(&window));
+        // Let the first snapshot and the compositor's opening configure land
+        // before measuring a user resize away from that opening geometry.
+        QTRY_COMPARE(window.steadyStateCounters().machineInfoTransfers, 1);
+        QGuiApplication::sync();
         const int floor = window.minimumWidth();
         QVERIFY(floor > 0);
         QCOMPARE(window.maximumWidth(), QWIDGETSIZE_MAX);
-        QCOMPARE(window.width(), floor);
+        const int opening = window.width();
+        auto *rail = window.findChild<QListWidget *>()->parentWidget()->parentWidget();
+        // Opens collapsed at the floor: the page gets the width the window had
+        // before the rail existed.
+        QCOMPARE(opening, floor);
+        QCOMPARE(rail->width(), rail->minimumSizeHint().width());
 
         auto *header = window.findChild<QTreeView *>()->header();
         QCOMPARE(header->count(), 4);
@@ -139,8 +159,8 @@ private Q_SLOTS:
         const int cpuColumn = header->sectionSize(1);
         const int memoryColumn = header->sectionSize(2);
         const int shareColumn = header->sectionSize(3);
-        window.resize(floor + 300, window.height());
-        QTRY_COMPARE(window.width(), floor + 300);
+        window.resize(opening + 300, window.height());
+        QTRY_COMPARE(window.width(), opening + 300);
         QTRY_COMPARE(header->sectionSize(0), applicationColumn + 300);
         QCOMPARE(header->sectionSize(1), cpuColumn);
         QCOMPARE(header->sectionSize(2), memoryColumn);
@@ -161,6 +181,114 @@ private Q_SLOTS:
         window.setFont(originalFont);
         QTRY_COMPARE(window.minimumWidth(), floor);
         QCOMPARE(window.width(), wideWidth);
+    }
+
+    void navigationRail()
+    {
+        Fixture fixture;
+        About::AboutWindow window(fixture.paths);
+        auto *pages = window.findChild<QStackedWidget *>();
+        auto *list = window.findChild<QListWidget *>();
+        auto *toggle = window.findChild<QToolButton *>();
+        auto *panel = list->parentWidget();
+        auto *dock = panel->parentWidget();
+        auto *grip = window.findChild<QSizeGrip *>();
+        QCOMPARE(pages->count(), 1);
+        QCOMPARE(pages->currentIndex(), 0);
+        window.show();
+        window.activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(&window));
+        QTRY_COMPARE(window.steadyStateCounters().machineInfoTransfers, 1);
+        QCoreApplication::processEvents();
+        const auto resizeTo = [&](int width) { window.resize(width, window.height()); };
+        // Opens collapsed at the minimum width, and stays collapsed when
+        // widened: starting collapsed counts as folding by hand.
+        QCOMPARE(window.width(), window.minimumWidth());
+        QCOMPARE(dock->width(), dock->minimumSizeHint().width());
+        QVERIFY(list->item(0)->text().isEmpty());
+        QCOMPARE(list->item(0)->toolTip(), u"Applications"_s);
+        const int pageWidth = window.minimumWidth() - dock->minimumSizeHint().width();
+        resizeTo(window.minimumWidth() + 300);
+        QTRY_COMPARE(window.width(), window.minimumWidth() + 300);
+        QVERIFY(list->item(0)->text().isEmpty());
+        toggle->click(); // wide enough: opens docked
+        QTRY_COMPARE(list->item(0)->text(), u"Applications"_s);
+        QVERIFY(panel->parentWidget() == dock);
+        QTRY_VERIFY(dock->width() > dock->minimumSizeHint().width());
+        const int threshold = pageWidth + dock->width();
+        QCOMPARE(window.minimumWidth(), pageWidth + dock->minimumSizeHint().width());
+        QVERIFY(window.layout()->minimumSize().width() <= window.minimumWidth());
+        QVERIFY(!pages->isAncestorOf(grip));
+        // #51: the rail draws on the window colour and leaves a gap to the page.
+        QVERIFY(!list->viewport()->autoFillBackground());
+        QVERIFY(panel->autoFillBackground());
+        const int gap = dock->width() - panel->width();
+        QVERIFY(gap > 0);
+        QVERIFY(panel->geometry().right() < pages->mapTo(&window, QPoint()).x());
+        const int dockedPanelWidth = panel->width();
+        resizeTo(threshold - 1);
+        QTRY_VERIFY(list->item(0)->text().isEmpty());
+        QCOMPARE(list->item(0)->toolTip(), u"Applications"_s);
+        QCOMPARE(list->item(1)->data(Qt::AccessibleTextRole).toString(), u"CPU"_s);
+        resizeTo(threshold + 16);
+        QVERIFY(list->item(0)->text().isEmpty());
+        resizeTo(threshold + 17);
+        QTRY_COMPARE(list->item(0)->text(), u"Applications"_s);
+        toggle->click();
+        resizeTo(threshold + 300);
+        QVERIFY(list->item(0)->text().isEmpty());
+        toggle->click();
+        QCOMPARE(list->item(0)->text(), u"Applications"_s);
+        resizeTo(window.minimumWidth());
+        QTRY_COMPARE(dock->width(), dock->minimumSizeHint().width());
+        QCOMPARE(window.width(), pageWidth + dock->width());
+        const auto pageRect = pages->geometry();
+        const auto narrowSize = window.size();
+        for (int dismissal = 0; dismissal < 3; ++dismissal) {
+            toggle->click();
+            auto *overlay = panel->parentWidget();
+            QVERIFY(overlay != dock);
+            QTRY_VERIFY(list->hasFocus());
+            QCOMPARE(list->item(0)->text(), u"Applications"_s);
+            QCOMPARE(panel->width(), dockedPanelWidth + 1); // #52: plus its one-pixel edge
+            QCOMPARE(panel->layout()->contentsMargins().right(), 1);
+            QCOMPARE(pages->geometry(), pageRect);
+            if (dismissal == 0)
+                QTest::keyClick(list, Qt::Key_Escape);
+            else if (dismissal == 1)
+                QTest::mouseClick(overlay, Qt::LeftButton, {}, overlay->rect().bottomRight());
+            else
+                QTest::mouseClick(list->viewport(), Qt::LeftButton, {}, list->visualItemRect(list->item(1)).center());
+            QTRY_COMPARE(panel->parentWidget(), dock);
+            QCOMPARE(panel->layout()->contentsMargins().right(), 0);
+            QTRY_VERIFY(toggle->hasFocus());
+            QCOMPARE(window.size(), narrowSize);
+            QCOMPARE(pages->geometry(), pageRect);
+        }
+        QCOMPARE(pages->count(), 2);
+        QCOMPARE(pages->currentIndex(), 1);
+        QVERIFY(grip->isVisible());
+        // #53: focus leaving the open overlay (Tab into the covered page)
+        // closes it and stays where it went.
+        pages->setCurrentIndex(0);
+        list->setCurrentRow(0);
+        toggle->click();
+        QTRY_VERIFY(list->hasFocus());
+        QTest::keyClick(list, Qt::Key_Tab);
+        QTRY_COMPARE(panel->parentWidget(), dock);
+        auto *focused = QApplication::focusWidget();
+        QVERIFY(focused);
+        QVERIFY(pages->isAncestorOf(focused)); // focus went on into the page and stayed there
+        QCOMPARE(window.size(), narrowSize);
+        list->setCurrentRow(1);
+        QCOMPARE(pages->currentIndex(), 1);
+        QTest::keyClick(toggle, Qt::Key_M, Qt::ControlModifier);
+        QTRY_VERIFY(window.findChild<QMenuBar *>()->isHidden());
+        QTest::keyClick(toggle, Qt::Key_1, Qt::ControlModifier);
+        QTRY_COMPARE(pages->currentIndex(), 0);
+        QTest::keyClick(toggle, Qt::Key_2, Qt::ControlModifier);
+        QTRY_COMPARE(pages->currentIndex(), 1);
+        QCOMPARE(pages->count(), 2);
     }
 
     void columnsFollowScrollbar()
@@ -471,6 +599,10 @@ private Q_SLOTS:
         icon(u"first/16x16/apps/application-x-executable.png"_s, Qt::red);
         icon(u"second/16x16/apps/application-x-executable.png"_s, Qt::green);
         icon(u"second/16x16/apps/about-test-theme-icon.png"_s, Qt::blue);
+        for (const auto &name : {"computer", "sidebar-collapse", "view-list-details"})
+            icon(u"first/16x16/apps/%1.png"_s.arg(QLatin1String(name)), Qt::red);
+        for (const auto &name : {"cpu", "application-menu", "view-list-details"})
+            icon(u"second/16x16/apps/%1.png"_s.arg(QLatin1String(name)), Qt::blue);
         icon(u"file.png"_s, Qt::yellow);
 
         QIcon::setThemeSearchPaths({fixture.dir.path()});
@@ -493,6 +625,14 @@ private Q_SLOTS:
         QCOMPARE(color(1), QColor(Qt::red));
         QCOMPARE(color(2), QColor(Qt::yellow));
 
+        const auto checkRailIcons = [&](QColor expected) {
+            auto *list = window.findChild<QListWidget *>();
+            auto *button = window.findChild<QToolButton *>();
+            for (const auto &image : {list->item(0)->icon(), list->item(1)->icon(), button->icon()}) {
+                QCOMPARE(image.pixmap(16).toImage().pixelColor(8, 8), expected);
+            }
+        };
+        checkRailIcons(Qt::red);
         const auto fileKey = decoration(2).cacheKey();
         QSignalSpy changes(model, &QAbstractItemModel::dataChanged);
         QSignalSpy resets(model, &QAbstractItemModel::modelReset);
@@ -502,6 +642,7 @@ private Q_SLOTS:
         QEvent themeChange(QEvent::ThemeChange);
         QCoreApplication::sendEvent(qApp, &themeChange);
         QTRY_COMPARE_WITH_TIMEOUT(color(0), QColor(Qt::blue), 1000);
+        checkRailIcons(Qt::blue);
         QCOMPARE(color(1), QColor(Qt::green));
         QCOMPARE(decoration(2).cacheKey(), fileKey);
         QCOMPARE(view->currentIndex(), QModelIndex(current));
@@ -515,6 +656,7 @@ private Q_SLOTS:
         QEvent styleChange(QEvent::StyleChange);
         QCoreApplication::sendEvent(&window, &styleChange);
         QTRY_COMPARE_WITH_TIMEOUT(color(0), QColor(Qt::red), 1000);
+        checkRailIcons(Qt::red);
         QCOMPARE(color(1), QColor(Qt::red));
         QCOMPARE(decoration(2).cacheKey(), fileKey);
 
@@ -522,6 +664,7 @@ private Q_SLOTS:
         // Exercise the process-local signal without broadcasting to the session.
         Q_EMIT KIconLoader::global()->iconChanged(KIconLoader::Desktop);
         QTRY_COMPARE_WITH_TIMEOUT(color(0), QColor(Qt::blue), 1000);
+        checkRailIcons(Qt::blue);
         QCOMPARE(color(1), QColor(Qt::green));
         QCOMPARE(decoration(2).cacheKey(), fileKey);
     }
@@ -936,7 +1079,7 @@ private Q_SLOTS:
         auto *bar = window.findChild<QMenuBar *>();
         QVERIFY(bar);
         const auto viewActions = bar->actions()[2]->menu()->actions();
-        QCOMPARE(viewActions.size(), 4);
+        QCOMPARE(viewActions.size(), 7);
         QVERIFY(viewActions[2]->isSeparator());
         QAction *shareToggle = viewActions[3];
         QCOMPARE(shareToggle->text(), u"Show Share of CPU"_s);
@@ -1330,7 +1473,7 @@ private Q_SLOTS:
         const auto shareWidth = header->sectionSize(3);
         const auto minimumWidth = window.minimumWidth();
         auto *menuBar = window.findChild<QMenuBar *>();
-        menuBar->actions()[2]->menu()->actions().last()->trigger();
+        menuBar->actions()[2]->menu()->actions()[3]->trigger();
         QCOMPARE(view->model()->headerData(3, Qt::Horizontal).toString(),
                  u"Share of total capacity across all online processors"_s);
         QVERIFY(header->sectionSize(3) >= headingWidth());

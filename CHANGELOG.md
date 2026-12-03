@@ -1,5 +1,90 @@
 # Changelog
 
+## 2026-12-03, Claude Code (Claude Opus 5.5) — rail starts collapsed
+
+- User's request. `aboutwindow.cpp`: the rail is folded in the
+  constructor and counted as a manual fold (`m_manualFold`), so widening
+  doesn't open it; the window opens at its minimum width
+  (`W_page + W_folded`, the pre-rail table width) and the opening width
+  only follows the minimum upward on font changes, as before the rail.
+  `QScreen` include dropped. PLAN decision 21; plan 1.1 and 1.6 updated.
+- `tests/aboutwindow-test.cpp`: opening collapsed at the minimum width,
+  staying collapsed when widened, ≡ opening it docked when wide; the rest
+  of the rail test runs from there.
+- `tools/resize-bench.cpp`: widens and opens the rail itself to find the
+  threshold, since the window no longer opens at it.
+- Release and ASan/UBSan with `-Wall -Wextra`: no warnings, 3/3 each.
+  Resizing in the opening state is about 4–5% cheaper than the old
+  expanded opening (offscreen, same run). Light and dark screenshots of the
+  opening state in `build/step1/screens-collapsed/`. Wayland not
+  re-measured.
+- Uncommitted, with Codex's step 1 and the #51–#53 polish. Claims cleared.
+
+## 2026-12-03, Claude Code (Claude Opus 5.5) — CPU page step 1 polish (#51–#53), #50 accepted
+
+- `aboutwindow.cpp`: the rail's list no longer paints `Base` (white strip
+  gone) and an 8 px gap between rail and page is part of the rail's
+  widths, so the page keeps its width (#51). The floating overlay panel
+  (`RailPanel`) draws a one-pixel edge in the text colour at 20% (#52).
+  Focus moving out of the open overlay closes it (#53); focus moving to
+  the window itself is ignored so the click-outside dismissal still
+  restores focus. `aboutwindow.h`: `closeOverlay(bool restoreFocus)`,
+  `m_overlayFocus`.
+- `tests/aboutwindow-test.cpp`: checks for all three, including a real
+  Tab press out of the overlay.
+- #50 accepted by the user after a profile: the rail's own painting is
+  about 5% of a resize step; most of the cost is the wider window. PLAN
+  decision 20.
+- Release and ASan/UBSan with `-Wall -Wextra`: no warnings, 3/3 each.
+  Offscreen resize and fold/overlay actions within noise of Codex's tree
+  (`docs/PERFORMANCE.md`). Light and dark screenshots in
+  `build/step1/screens-polish/`. Not re-measured on Wayland; Platinum and
+  150% not re-shot.
+- Uncommitted (Codex's step 1 and this polish). `ui` claim cleared.
+
+## 2026-12-03, Claude Code (Claude Opus 5.5) — review of CPU page step 1
+
+- Reviewed Codex's step 1 (working tree) against the plan and hand-off:
+  plan followed, #45 handled and tested, tests updated without loosening.
+  Release and ASan/UBSan with `-Wall -Wextra`: no warnings, 3/3 each.
+- New P3 findings #51 (rail drawn as a white strip, no gap to the page),
+  #52 (overlay panel has no edge), #53 (Tab can leave the overlay). #50
+  confirmed from Codex's numbers; not re-measured.
+- No code changed by me. Everything uncommitted.
+
+## 2026-12-03, Codex (GPT-6) — CPU page step 1 ready for visual review
+
+- `aboutwindow.{h,cpp}` adds the collapsible navigation rail, shared banner,
+  lazy empty CPU page, View shortcuts and narrow-window overlay. The rail
+  keeps its folded minimum in both states. Applications kept its 514×116
+  opening table viewport and 404 px client height in the paired offscreen
+  probe. Sampling continues on both pages.
+- `tests/aboutwindow-test.cpp` checks the fold boundaries, manual choice,
+  focus, three overlay dismissal paths, lazy construction, shortcut and
+  icon behavior, original table sizing and font changes. Release and
+  leak-checked ASan/UBSan passed 3/3 each. Both builds used `-Wall -Wextra`
+  with no compiler warnings. A sanitizer launch switched to CPU and closed
+  cleanly. The generated launcher passed `desktop-file-validate`.
+  The two geometry/navigation cases also passed under isolated KWin after
+  synchronizing the test with the compositor's opening configure.
+- `tools/resize-bench.cpp` separates expanded, folded and crossing drags,
+  and times individual navigation actions. Against `6abc0a3`, Applications
+  idle was 0.200% → 0.205% of one core (CPU page 0.185%). Applications RSS
+  grew by 860 KiB. Launch to paint was 25.71 → 26.26 ms. Wayland expanded
+  vertical/horizontal/diagonal drags cost an extra 217/172/199 µs per step.
+  Qt paints the rail during window resizes. The steady sample-to-paint median
+  rose by 98 µs in a 13-sample run with overlapping ranges. See
+  `docs/PERFORMANCE.md` for the full measurements and `AUDIT.md` #50
+  for the review before commit.
+- Reviewed 32 isolated nested-KWin PNGs in `build/step1/screens/` covering
+  expanded Applications, folded Applications, CPU and overlay at 100% and
+  150%. Captured light, dark and current settings through the requested
+  scripts. Current settings use Breeze, so an additional private session
+  used the Platinum style, decoration and WhiteSur Lavender icons from a
+  local theme fixture. Confirmed all five primary/fallback icon names there.
+- Working tree is uncommitted. Next is the user's on-screen review and
+  decision on the measured resize cost. Both claims released at handback.
+
 ## 2026-12-03, Claude Code (Claude Opus 5.5) — CPU page step 1 hand-off to Codex
 
 - New `docs/HANDOFF-CPU-STEP1.md` for Codex (GPT-6.2 Astra, medium):

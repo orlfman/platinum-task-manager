@@ -58,8 +58,9 @@ sidebar, **2 collapsible icon rail**, 3 sidebar with live mini graphs,
   menu **and** added to the window with `addAction()`, so they keep
   working while Ctrl+M hides the menu bar (#49). Up/Down move in the rail
   when it has focus.
-- **Nothing is remembered** (user, 5.1a): every launch opens expanded on
-  Applications. No state file.
+- **Nothing is remembered** (user, 5.1a): every launch opens on
+  Applications with the rail **collapsed** (user, 2026-12-03, decision 21;
+  it opened expanded before). No state file.
 
 #### Auto-fold (user, 5.1b; revised for #45)
 
@@ -97,8 +98,11 @@ gets wide again.
   animation), drawn with the rail's own background so it reads as the
   rail; focus moves into it and returns to the toggle when it closes.
   (Not chosen: widening the window by about 76 px.)
-- **Opening:** the opening width fits the expanded rail (1.6), so a fresh
-  launch never starts folded unless the screen is too narrow.
+- **Opening (user, 2026-12-03, decision 21):** the rail starts collapsed,
+  counted as folded by hand, so widening the window doesn't open it; ≡
+  does, docked above `T` and as the overlay below it. The window opens at
+  its minimum width `W_page + W_folded` (1.6), below `T`, so ≡ right after
+  launch opens the overlay.
 - **Cost:** one integer compare per resize event; a relayout only when
   the fold state changes. Step 1 measures expanded, folded and
   threshold-crossing drags separately: `ptm-resize-bench` today starts at
@@ -337,9 +341,10 @@ Temperature: 52 °C (package 0, core 1)
   rows). On the CPU page the graph area takes what's left after the
   heading, switch and details; minimum about 6 text lines; the details
   never scroll.
-- **Width:** today's opening width plus `W_expanded`, so the Applications
-  table doesn't shrink, plus what the small-font C1 rows need (#48, 1.4).
-  The minimum width grows by `W_folded` only (1.1).
+- **Width:** the window opens at its minimum, `W_page + W_folded` (user,
+  2026-12-03, decision 21), so the Applications table has the width it had
+  before the rail, plus what the small-font C1 rows need (#48, 1.4). The
+  minimum width grows by `W_folded` only (1.1).
 
 ## 2. Data sources (checked on the user's machine)
 

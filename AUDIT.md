@@ -1,6 +1,6 @@
 # Audit log
 
-Status: open P1: 0, P2: 0, P3: 0. #44–#49 (CPU page plan audit) verified and addressed in the plan (Claude, 2026-12-03); #45 and #48 by the user's choices. #42 accepted by the user; #41 and #43 fixed in `9eda6c9`. #36 is documented in the CPU tooltips,
+Status: open P1: 0, P2: 0, P3: 0. #50 (CPU rail resize cost) accepted by the user; #51–#53 (rail polish) fixed in the working tree (Claude, 2026-12-03). #44–#49 (CPU page plan audit) verified and addressed in the plan (Claude, 2026-12-03); #45 and #48 by the user's choices. #42 accepted by the user; #41 and #43 fixed in `9eda6c9`. #36 is documented in the CPU tooltips,
 #39–#40 are fixed in the working tree and verified (Claude), and the user accepted #37–#38. #28–#32 and #34–#35 fixed
 in `1b03680` and verified (Claude); #31 accepted by the user (the
 meter cache was reverted, the resize cost stays). The user accepted #33. #26–#27 fixed in `108724c`.
@@ -1729,3 +1729,109 @@ Limits: review against code and live sysfs only; Gemini's Qt glyph
 measurements were reused, not re-measured (no PyQt here; SF Pro Text
 10 pt is wider than the 9 pt Noto Sans measured, so the 50 px estimate
 is checked in step 2).
+
+## 2026-12-03, Codex (GPT-6) — CPU rail step 1, working tree
+
+- **#50 (P2, open for user review).** Compared with `6abc0a3`, expanded
+  Wayland resize steps cost 1416/1425/1618 µs vertically/horizontally/
+  diagonally, up from 1199/1253/1419 µs. Folded results are 1307/1311/1492
+  µs. Qt repaints the navigation list and toggle as part of the window
+  paint. Reproduce on P-core 2 in isolated virtual KWin with
+  `taskset -c 2 build/release/ptm-resize-bench 600 5`. Machine state,
+  offscreen comparison, action timings and startup/idle costs are in
+  `docs/PERFORMANCE.md`. User approval is pending before commit.
+- Re-tested the #45 and #49 implementation. Threshold/floor are 645/572
+  offscreen and 660/580 under Breeze Wayland. Checked exact hysteresis
+  boundaries, manual folding, lazy creation, focus restoration, dismissals
+  without resizing, and hidden-menu shortcuts. Existing table/scrollbar and
+  four-row tests pass. Tested primary/fallback rail icons on theme and style
+  changes and the KIconLoader signal. Release and sanitizer suites passed
+  3/3 each. The two geometry/navigation tests also passed under KWin.
+- Inspected all four states with light, dark, current and Platinum settings
+  at 100% and 150%. These were nested sessions. Final live desktop review
+  belongs to the user.
+
+## 2026-12-03, Claude Code (Claude Opus 5.5) — review of Codex's CPU page step 1 (working tree)
+
+Read the full diff (`aboutwindow.{h,cpp}`, tests, bench, docs) against
+`docs/PLAN-CPU-TAB.md` 1.1, 1.2, 1.6 and `docs/HANDOFF-CPU-STEP1.md`.
+Built Release and ASan/UBSan with `-Wall -Wextra`: no warnings; ctest 3/3
+in both, leak checking on. Looked at the light, dark and current
+screenshots in `build/step1/screens/`. No stray test instances running.
+
+The plan is followed. The #45 trap is handled correctly: the rail's
+`minimumSizeHint()` is always the folded width, the window minimum is set
+explicitly to `pageWidth + foldedWidth`, and the test asserts
+`layout()->minimumSize().width() <= minimumWidth()` and drags to the new
+minimum. Hysteresis is tested at exactly `T − 1`, `T + 16` and `T + 17`.
+Manual fold, the overlay's three dismissals without resizing, lazy CPU
+page creation, focus return, size grip outside the stack and Ctrl+1/2
+with the menu bar hidden are all tested. Existing tests were updated to
+the new opening width, not loosened. Sampling is unchanged, as the
+hand-off asked.
+
+- **#50 (P2) confirmed from Codex's numbers, not re-measured.** +172–217
+  µs per Wayland resize step expanded (+14–17%), +59–112 µs folded; idle
+  unchanged within one clock tick; RSS +860 KiB; launch +0.55 ms. Needs
+  the user's OK or an optimization before commit.
+- **#51 (P3, open). The rail paints as a white strip.** `QListWidget`
+  fills its viewport with `Base`, so in Breeze light the rail is a white
+  column on the grey window, running past the bottom of the table to the
+  window edge, with no gap between it and the page (`body->setSpacing(0)`;
+  the selected "Applications" highlight touches the banner's Tux). Fix:
+  draw the list on the `Window` role (no viewport fill) and put the
+  page-area spacing (8 px) between rail and page. Visual, so the user
+  sees it before and after.
+- **#52 (P3, open). The overlay panel has no edge.** Over the page it cuts
+  the banner and table off mid-glyph with nothing marking where the panel
+  ends (`dark-1-overlay.png`). A one-pixel `Mid` line (or the style's
+  frame) on its right edge would make it read as a panel.
+- **#53 (P3, open, from the code, not tested). Tab can leave the overlay.**
+  The overlay is a transparent sibling over the page, not modal, so Tab
+  from the list moves focus to the covered page widgets, which stay
+  visible to the focus chain. Keep focus inside the panel while it's open
+  (close the overlay on focus leaving it, or skip covered widgets).
+
+Limits: no live-desktop look (the user's); performance not re-measured;
+Platinum screenshots not opened.
+
+## 2026-12-03, Claude Code (Claude Opus 5.5) — #50 accepted, #51–#53 fixed (working tree)
+
+- **#50 accepted by the user, 2026-12-03,** on the condition that Codex's
+  rail is as cheap as it reasonably gets. Checked with a profile
+  (`perf record -e cycles:u`, `ptm-resize-bench 600 3 expanded-horizontal`,
+  offscreen, P-core 2): `QListView::paintEvent` is 5.2% of a step (about
+  21 µs of about 400 µs) and `QToolButton` under 1.5%. The table (20%),
+  labels (16%), menu bar, header and group box dominate as before. Most of
+  the Wayland increase is the window being about 112 px wider (more pixels
+  to paint and hand to the compositor), which the plan chose so the
+  Applications table keeps its width. A hand-painted rail would save at
+  most about 15–20 µs of about 1,400 µs on Wayland. Not worth its code.
+- **#51 fixed.** The list's viewport no longer fills with `Base`; the rail
+  draws on the panel's window colour. An 8 px gap (`NavigationRail::Gap`,
+  the page's own spacing) is part of both rail widths, so the page and
+  the Applications table keep their widths. Test: viewport fill off,
+  panel fill on, gap > 0, panel right edge left of the page.
+- **#52 fixed.** The floating panel draws a one-pixel edge in the text
+  colour at 20% (Breeze Dark's `Mid` was nearly invisible, checked in a
+  crop of the dark screenshot); the list keeps one pixel clear of it.
+  Test: floating panel = docked width + 1, layout right margin 1 floating
+  and 0 docked.
+- **#53 fixed.** While the overlay is open, `QApplication::focusChanged`
+  closes it when focus moves to a widget outside the panel, leaving focus
+  there. Focus moving to the window itself is ignored: a click on the
+  overlay gives the window focus first, and that click closes the overlay
+  through the event filter, restoring focus to the toggle (found when the
+  first version broke the click dismissal test). Test: a real Tab press
+  from the list closes it with focus inside the page.
+- **Checks:** Release and ASan/UBSan with `-Wall -Wextra`, no warnings,
+  3/3 each. Offscreen bench, two interleaved rounds against Codex's tree
+  (`build/bench-before`): expanded horizontal 401.9/400.8 → 403.5/402.6
+  µs, expanded vertical 379.8/378.0 → 380.8/382.9, folded horizontal
+  382.8/382.9 → 383.0/382.7; fold/unfold +3–6 µs; overlay open/close
+  +2–3 µs: within noise. Screenshots light and dark (expanded, folded,
+  overlay) in `build/step1/screens-polish/`, via Codex's harness rebuilt
+  against this tree.
+- **Limits:** Wayland not re-measured (the offscreen delta is within
+  noise); Platinum and 150% not re-shot; the user's live look of the
+  polish is pending.

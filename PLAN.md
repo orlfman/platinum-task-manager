@@ -2,6 +2,37 @@
 
 ## Status
 
+**Rail starts collapsed, 2026-12-03 (Claude Code, Claude Opus 5.5).**
+User's request: the window opens with the rail collapsed, at its minimum
+width (the table keeps its pre-rail width), and stays collapsed when
+widened until ≡ is clicked; decision 21. Resize bench updated for it.
+Release and ASan/UBSan 3/3. Codex's step 1, the polish and this are
+uncommitted; next: the user's look, then commit.
+
+**CPU page step 1 polished, 2026-12-03 (Claude Code, Claude Opus 5.5).**
+#51–#53 fixed: the rail draws on the window colour with a gap to the page,
+the overlay has an edge, and Tab out of the overlay closes it. #50
+(resize cost) accepted by the user after a profile showed the rail's own
+painting is about 5% of a step; decision 20. Release and ASan/UBSan 3/3.
+No open findings. Next: the user's look at the polish, then commit.
+Uncommitted.
+
+**CPU page step 1 reviewed, 2026-12-03 (Claude Code, Claude Opus 5.5).**
+Codex's rail follows the plan; the #45 width trap is handled and tested;
+Release and ASan/UBSan 3/3, no warnings. Open: #50 (resize +14–17%
+expanded on Wayland, needs the user's OK) and three small polish items
+#51–#53 (white rail strip with no gap, overlay without an edge, Tab can
+leave the overlay). Next: the user's on-screen look. Uncommitted.
+
+**CPU page step 1 implemented and measured, 2026-12-03 (Codex, GPT-6).**
+The uncommitted rail, overlay and lazy CPU placeholder are ready for the
+user's on-screen review. Release and leak-checked ASan/UBSan passed 3/3
+each. All four states were captured at both scales in light, dark, current
+and Platinum settings (`build/step1/screens/`). Applications idle was
+0.200% → 0.205%. Expanded Wayland resizing added 172–217 µs per step.
+Review this cost before commit (#50, `docs/PERFORMANCE.md`). Step 2
+awaits the user's direction.
+
 **CPU page step 1 handed to Codex, 2026-12-03 (Claude Code, Claude Opus 5.5).**
 `docs/HANDOFF-CPU-STEP1.md`: build the rail skeleton (plan step 1) only,
 measure, hand back. Plan decisions 12–19 committed (`6abc0a3`). No code
@@ -406,3 +437,11 @@ manager with bars and graphs, with speed and low resource use above all.
 19. 2026-12-03: the Per core number rows (%, GHz, °C) use the desktop's
     small font, and the opening width grows by what they need (user, #48;
     `docs/PLAN-CPU-TAB.md` 1.4).
+20. 2026-12-03: the rail's resize cost (#50: +14–17% per Wayland resize
+    step expanded, +9% folded, idle unchanged) is accepted; most of it is
+    the wider window, the rail's own painting is about 5% of a step (user).
+21. 2026-12-03: the rail starts collapsed on every launch, as if folded by
+    hand, and the window opens at its minimum width (the Applications
+    table keeps the width it had before the rail); ≡ opens it docked when
+    there's room, as the overlay otherwise. Replaces "opens expanded" from
+    decision 12 / plan 5.1a (user; `docs/PLAN-CPU-TAB.md` 1.1, 1.6).

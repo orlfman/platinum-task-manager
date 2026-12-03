@@ -21,7 +21,12 @@
 #include <QHeaderView>
 #include <QIcon>
 #include <QLabel>
+#include <QListWidget>
 #include <QLocale>
+#include <QStackedWidget>
+#include <QToolButton>
+#include <QShortcut>
+#include <QResizeEvent>
 #include <QMenuBar>
 #include <QMessageBox>
 #include <QPainter>
@@ -732,6 +737,145 @@ private:
     std::optional<quint64> m_total;
 };
 
+// The rail's panel: the window colour, plus a one-pixel edge (text colour at 20%) on its right
+// while it floats over the page as the overlay (#52).
+class RailPanel final : public QWidget
+{
+public:
+    bool edge = false;
+
+    void setEdge(bool value)
+    {
+        edge = value;
+        layout()->setContentsMargins(0, 0, edge ? 1 : 0, 0); // keep the list off the edge
+        update();
+    }
+
+protected:
+    void paintEvent(QPaintEvent *) override
+    {
+        if (edge) {
+            // Text at 20% over the window colour: visible in light and dark
+            // schemes alike (Breeze Dark's Mid is almost its window colour).
+            QColor line = palette().color(QPalette::WindowText);
+            line.setAlphaF(0.2f);
+            QPainter painter(this);
+            painter.fillRect(width() - 1, 0, 1, height(), line);
+        }
+    }
+};
+
+// The dock advertises the folded minimum in both modes. Its panel can be
+// temporarily parented to the window's overlay without moving the page.
+class NavigationRail final : public QWidget
+{
+public:
+    // Space between the rail and the page, part of the rail's widths so the
+    // page keeps its width (#51). Same as the page's own spacing.
+    static constexpr int Gap = 8;
+
+    NavigationRail()
+    {
+        setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Expanding);
+        panel = new RailPanel;
+        panel->setParent(this);
+        panel->setAutoFillBackground(true);
+        auto *column = new QVBoxLayout(panel);
+        column->setContentsMargins(0, 0, 0, 0);
+        column->setSpacing(0);
+        toggle = new QToolButton;
+        column->addWidget(toggle, 0, Qt::AlignLeft);
+        list = new QListWidget;
+        list->setFrameShape(QFrame::NoFrame);
+        // Draw on the panel's window colour, not the item view's Base (#51).
+        list->viewport()->setAutoFillBackground(false);
+        list->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+        list->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+        list->setIconSize(QSize(IconSize, IconSize));
+        list->setAccessibleName(tr("Pages"));
+        column->addWidget(list);
+        for (const auto &name : {tr("Applications"), tr("CPU")}) {
+            auto *item = new QListWidgetItem(name, list);
+            item->setData(Qt::AccessibleTextRole, name);
+        }
+        list->setCurrentRow(0);
+        showNames(true);
+        reloadIcons();
+    }
+
+    void reloadIcons()
+    {
+        toggle->setIcon(QIcon::fromTheme(u"application-menu"_s, QIcon::fromTheme(u"sidebar-collapse"_s)));
+        list->item(0)->setIcon(QIcon::fromTheme(u"view-list-details"_s));
+        list->item(1)->setIcon(QIcon::fromTheme(u"cpu"_s, QIcon::fromTheme(u"computer"_s)));
+    }
+
+    void updateWidths()
+    {
+        // Measure both item presentations with the active style, including its padding.
+        QStyleOptionViewItem option;
+        option.initFrom(list);
+        option.widget = list;
+        option.decorationSize = list->iconSize();
+        option.features = QStyleOptionViewItem::HasDecoration;
+        const auto rowWidth = [&] {
+            return list->style()->sizeFromContents(QStyle::CT_ItemViewItem, &option, {}, list).width();
+        };
+        foldedWidth = std::max(toggle->sizeHint().width(), rowWidth()) + Gap;
+        option.features |= QStyleOptionViewItem::HasDisplay;
+        expandedWidth = foldedWidth;
+        for (int i = 0; i < list->count(); ++i) {
+            option.text = list->item(i)->data(Qt::AccessibleTextRole).toString();
+            expandedWidth = std::max(expandedWidth, rowWidth() + Gap);
+        }
+        minHeight = toggle->sizeHint().height() + list->sizeHintForRow(0) + list->sizeHintForRow(1);
+        if (panel->parentWidget() != this) {
+            fitPanel();
+        }
+        updateGeometry();
+    }
+
+    void showNames(bool visible)
+    {
+        for (int i = 0; i < list->count(); ++i) {
+            auto *item = list->item(i);
+            const auto name = item->data(Qt::AccessibleTextRole).toString();
+            item->setText(visible ? name : QString());
+            item->setToolTip(visible ? QString() : name);
+        }
+        toggle->setToolTip(visible ? tr("Fold navigation") : tr("Expand navigation"));
+        toggle->setAccessibleName(toggle->toolTip());
+    }
+
+    void setFolded(bool value)
+    {
+        folded = value;
+        showNames(!folded);
+        updateGeometry();
+    }
+    QSize sizeHint() const override { return {folded ? foldedWidth : expandedWidth, minimumSizeHint().height()}; }
+    QSize minimumSizeHint() const override { return {foldedWidth, minHeight}; }
+    void fitPanel()
+    {
+        if (panel->parentWidget() == this) {
+            panel->setGeometry(0, 0, width() - Gap, height());
+        } else {
+            // Floating: the panel plus its edge, still clear of the page's text by the gap.
+            panel->setGeometry(QRect(pos(), QSize(expandedWidth - Gap + 1, height())));
+        }
+    }
+    void resizeEvent(QResizeEvent *) override { fitPanel(); }
+    void moveEvent(QMoveEvent *) override { fitPanel(); }
+
+    RailPanel *panel;
+    QToolButton *toggle;
+    QListWidget *list;
+    bool folded = false;
+    int minHeight = 0;
+    int foldedWidth = 0;
+    int expandedWidth = 0;
+};
+
 AboutWindow::AboutWindow(SystemPaths paths)
     : m_paths(std::move(paths))
     , m_collector(m_paths)
@@ -739,9 +883,24 @@ AboutWindow::AboutWindow(SystemPaths paths)
     setWindowTitle(tr("Platinum Task Manager"));
     setWindowIcon(tuxIcon());
 
-    auto *body = new QVBoxLayout(this);
+    auto *body = new QHBoxLayout(this);
     body->setContentsMargins(16, 12, 16, 6);
-    body->setSpacing(8);
+    body->setSpacing(0);
+    m_rail = new NavigationRail;
+    // Starts collapsed, as if folded by hand: widening the window doesn't
+    // open it; ≡ does (docked above the threshold, as the overlay below it).
+    m_rail->setFolded(true);
+    m_manualFold = true;
+    body->addWidget(m_rail);
+    m_pageLayout = new QVBoxLayout;
+    m_pageLayout->setSpacing(8);
+    body->addLayout(m_pageLayout, 1);
+    m_pages = new QStackedWidget;
+    auto *applications = new QWidget;
+    auto *appLayout = new QVBoxLayout(applications);
+    appLayout->setContentsMargins(0, 0, 0, 0);
+    appLayout->setSpacing(8);
+    m_pages->addWidget(applications);
 
     auto *banner = new QHBoxLayout;
     m_penguin = new QLabel;
@@ -756,7 +915,8 @@ AboutWindow::AboutWindow(SystemPaths paths)
     m_system->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
     identity->addWidget(m_system);
     banner->addLayout(identity, 1);
-    body->addLayout(banner);
+    m_pageLayout->addLayout(banner);
+    m_pageLayout->addWidget(m_pages, 1);
 
     m_systemInfo = new QGroupBox(tr("System Information"));
     m_fields = new QGridLayout(m_systemInfo);
@@ -804,7 +964,7 @@ AboutWindow::AboutWindow(SystemPaths paths)
     m_swap = memoryField(m_fields, m_memoryRow, 2, tr("Virtual Memory"), m_memoryCaptions);
     m_swap->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
     m_boldLabels = {m_total, m_available, m_swap, m_cpuValue, firstGpuValue};
-    body->addWidget(m_systemInfo);
+    appLayout->addWidget(m_systemInfo);
 
     m_apps = new QTreeView;
     m_apps->setAccessibleName(tr("Running Applications"));
@@ -836,9 +996,19 @@ AboutWindow::AboutWindow(SystemPaths paths)
     header->setSortIndicatorShown(true);
     header->setSortIndicator(m_model->sortColumn(), m_model->sortOrder());
     connect(header, &QHeaderView::sectionClicked, this, &AboutWindow::headerClicked);
-    body->addWidget(m_apps, 1);
+    appLayout->addWidget(m_apps, 1);
     m_sizeGrip = new QSizeGrip(this);
-    body->addWidget(m_sizeGrip, 0, Qt::AlignTrailing);
+    m_pageLayout->addWidget(m_sizeGrip, 0, Qt::AlignTrailing);
+    m_overlay = new QWidget(this);
+    m_overlay->hide();
+    m_overlay->installEventFilter(this);
+    auto *escape = new QShortcut(QKeySequence(Qt::Key_Escape), m_overlay);
+    connect(escape, &QShortcut::activated, this, [this] { closeOverlay(); });
+    connect(m_rail->toggle, &QToolButton::clicked, this, &AboutWindow::toggleRail);
+    connect(m_rail->list, &QListWidget::currentRowChanged, this, &AboutWindow::selectPage);
+    connect(m_rail->list, &QListWidget::itemClicked, this, [this] { closeOverlay(); });
+    connect(m_rail->list, &QListWidget::itemActivated, this, [this] { closeOverlay(); });
+    connect(KIconLoader::global(), &KIconLoader::iconChanged, m_rail, &NavigationRail::reloadIcons);
     createMenus();
     connect(m_apps->selectionModel(), &QItemSelectionModel::selectionChanged,
             this, &AboutWindow::updateApplicationActions);
@@ -859,7 +1029,80 @@ AboutWindow::AboutWindow(SystemPaths paths)
     m_apps->viewport()->installEventFilter(this);
     updateLayout();
     m_openingSize = QSize(minimumWidth(), targetHeightForFourRows());
-    resize(m_openingSize); // Opens at natural width with room for at least four table rows.
+    resize(m_openingSize); // Opens collapsed at natural width with room for at least four table rows.
+}
+
+void AboutWindow::selectPage(int row)
+{
+    if (row == 1 && m_pages->count() == 1) {
+        m_pages->addWidget(new QWidget);
+    }
+    m_pages->setCurrentIndex(row);
+    const QSignalBlocker blocker(m_rail->list);
+    m_rail->list->setCurrentRow(row);
+    closeOverlay();
+    if (row == 0) {
+        fitText();
+    }
+}
+
+void AboutWindow::fitRail()
+{
+    if (!m_rail->folded && width() < m_foldThreshold) {
+        m_rail->setFolded(true);
+    } else if (m_rail->folded && !m_manualFold && width() > m_foldThreshold + 16) {
+        closeOverlay();
+        m_rail->setFolded(false);
+    }
+}
+
+void AboutWindow::toggleRail()
+{
+    if (!m_overlay->isHidden()) {
+        closeOverlay();
+    } else if (!m_rail->folded) {
+        m_manualFold = true;
+        m_rail->setFolded(true);
+    } else if (width() >= m_foldThreshold) {
+        m_manualFold = false;
+        m_rail->setFolded(false);
+    } else {
+        m_overlay->setGeometry(rect());
+        m_rail->panel->setParent(m_overlay);
+        m_rail->panel->setEdge(true);
+        m_rail->fitPanel();
+        m_rail->showNames(true);
+        m_rail->panel->show();
+        m_overlay->show();
+        m_overlay->raise();
+        m_rail->list->setFocus();
+        // The overlay isn't modal: Tab would reach the covered page (#53).
+        // Focus moving to a page widget closes it, and focus stays there. A
+        // click on the overlay first gives the window itself focus; that click
+        // closes it through the event filter instead, restoring focus.
+        m_overlayFocus = connect(qApp, &QApplication::focusChanged, this, [this](QWidget *, QWidget *now) {
+            if (now && now != this && !m_rail->panel->isAncestorOf(now)) {
+                closeOverlay(false);
+            }
+        });
+    }
+}
+
+void AboutWindow::closeOverlay(bool restoreFocus)
+{
+    if (m_overlay->isHidden()) {
+        return;
+    }
+    disconnect(m_overlayFocus);
+    m_overlay->hide();
+    m_rail->panel->setParent(m_rail);
+    m_rail->panel->setEdge(false);
+    m_rail->fitPanel();
+    m_rail->showNames(false);
+    m_rail->panel->show();
+    if (restoreFocus) {
+        m_rail->toggle->setFocus();
+    }
 }
 
 void AboutWindow::createMenus()
@@ -887,6 +1130,10 @@ void AboutWindow::createMenus()
     addAction(toggle);
     view->addSeparator();
     m_toggleShareMetric = view->addAction(tr("Show Share of CPU"), this, &AboutWindow::toggleShareMetric);
+
+    view->addSeparator();
+    addAction(view->addAction(tr("Applications"), QKeySequence(Qt::CTRL | Qt::Key_1), this, [this] { selectPage(0); }));
+    addAction(view->addAction(tr("CPU"), QKeySequence(Qt::CTRL | Qt::Key_2), this, [this] { selectPage(1); }));
 
     auto *help = m_menuBar->addMenu(tr("&Help"));
     help->addAction(tr("GitHub Repository"), this, [this] {
@@ -1159,6 +1406,12 @@ bool AboutWindow::event(QEvent *ev)
         return handled;
     }
     switch (ev->type()) {
+    case QEvent::Resize:
+        fitRail();
+        if (!m_overlay->isHidden()) {
+            m_overlay->setGeometry(rect());
+        }
+        break;
     case QEvent::Show:
     case QEvent::Hide:
     case QEvent::WindowStateChange:
@@ -1171,9 +1424,11 @@ bool AboutWindow::event(QEvent *ev)
         break;
     case QEvent::StyleChange:
         scheduleLayout();
+        m_rail->reloadIcons();
         m_model->scheduleIconReload();
         break;
     case QEvent::ThemeChange:
+        m_rail->reloadIcons();
         m_model->scheduleIconReload();
         break;
     default:
@@ -1184,6 +1439,13 @@ bool AboutWindow::event(QEvent *ev)
 
 bool AboutWindow::eventFilter(QObject *watched, QEvent *ev)
 {
+    if (watched == m_overlay) {
+        if (ev->type() == QEvent::MouseButtonPress) {
+            closeOverlay();
+            return true;
+        }
+        return false;
+    }
     if (watched == windowHandle()) {
         // The window's own Resize is not needed: the labels report every width
         // change that matters, and listening here ran a second, redundant
@@ -1304,7 +1566,7 @@ void AboutWindow::setElidedText(QLabel *label, const QString &text)
 
 int AboutWindow::targetHeightForFourRows() const
 {
-    const auto *body = qobject_cast<QVBoxLayout *>(layout());
+    const auto margins = layout()->contentsMargins();
     int rowHeight = std::max(m_apps->fontMetrics().height() + 10, IconSize + 10);
     if (m_model->rowCount() > 0) {
         const int actual = m_apps->visualRect(m_model->index(0, 0)).height();
@@ -1316,12 +1578,11 @@ int AboutWindow::targetHeightForFourRows() const
                                       m_apps->header()->fontMetrics().height() + 12);
     const int tableHeight = headerHeight + m_apps->frameWidth() * 2 + 4 * rowHeight + 8;
     const int menuHeight = (m_menuBar && m_menuShown) ? m_menuBar->sizeHint().height() : 0;
-    const int margins = body ? body->contentsMargins().top() + body->contentsMargins().bottom() : 18;
-    const int spacing = body ? body->spacing() * 3 : 24;
+    const int spacing = m_pageLayout->spacing() * 3;
     const int bannerHeight = std::max(48, m_banner->sizeHint().height() + m_system->sizeHint().height() + 2);
     const int groupHeight = m_systemInfo->sizeHint().height();
     const int gripHeight = m_sizeGrip->sizeHint().height();
-    int target = std::max(330, menuHeight + margins + spacing + bannerHeight + groupHeight + tableHeight + gripHeight);
+    int target = std::max(330, menuHeight + margins.top() + margins.bottom() + spacing + bannerHeight + groupHeight + tableHeight + gripHeight);
     if (isVisible() && m_apps->viewport()->height() > 0) {
         const int wantViewport = 4 * rowHeight + 4;
         if (m_apps->viewport()->height() < wantViewport) {
@@ -1367,18 +1628,33 @@ void AboutWindow::updateMetrics()
                                            metrics.horizontalAdvance(ApplicationMemoryModel::shareHeading(Metric::Ram)) + 24,
                                            metrics.horizontalAdvance(ApplicationMemoryModel::shareHeading(Metric::Cpu)) + 24}));
     fitColumns();
-    const int neededWidth = std::max({548, layout()->minimumSize().width(),
+    m_rail->updateWidths();
+    const auto margins = layout()->contentsMargins();
+    // QStackedLayout caches its pages' minima across font and content changes.
+    m_systemInfo->layout()->activate();
+    m_systemInfo->updateGeometry();
+    m_pages->widget(0)->layout()->invalidate();
+    m_pages->widget(0)->updateGeometry();
+    m_pages->layout()->invalidate();
+    m_pages->updateGeometry();
+    m_pageLayout->invalidate();
+    const int pageWidth = std::max({548, m_pageLayout->minimumSize().width() + margins.left() + margins.right(),
                                     header->sectionSize(Cpu) + header->sectionSize(Memory) + header->sectionSize(Share)
                                         + metrics.horizontalAdvance(tr("Application")) * 2 + 40});
     // A floor, not a fixed width: the window can grow sideways and the
     // Application column takes the extra room. Qt widens the window itself
     // when the floor rises above the current width (e.g. a bigger font).
     const bool atOpeningSize = !m_openingSize.isEmpty() && size() == m_openingSize;
-    if (minimumWidth() != neededWidth) {
-        setMinimumWidth(neededWidth);
-        if (atOpeningSize && neededWidth > m_openingSize.width()) {
-            m_openingSize.setWidth(neededWidth);
+    m_foldThreshold = pageWidth + m_rail->expandedWidth;
+    const int floor = pageWidth + m_rail->foldedWidth;
+    if (minimumWidth() != floor) {
+        setMinimumWidth(floor);
+        if (atOpeningSize && floor > m_openingSize.width()) {
+            m_openingSize.setWidth(floor);
         }
+    }
+    if (!m_openingSize.isEmpty()) {
+        fitRail();
     }
     const qreal ratio = windowHandle() ? windowHandle()->devicePixelRatio() : devicePixelRatioF();
     if (m_penguin->pixmap().isNull() || !qFuzzyCompare(m_penguin->pixmap().devicePixelRatio(), ratio)) {

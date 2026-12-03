@@ -902,3 +902,128 @@ Notes:
 
 Limits: Python syscall probes only (no C++ collector or widget paint timings
 yet); offscreen 9.0 pt font (Plasma Breeze defaults to 10 pt).
+
+## 2026-12-03, Codex (GPT-6) — CPU page step 1
+
+Compared a Release build from a local archive of `6abc0a3` with the
+working tree. Core Ultra 7 270K Plus, CachyOS 7.3.6-3, Qt 6.12.1, powersave.
+All app runs used private display names and a disconnected network namespace.
+Offscreen runs saw host procfs. KWin used a virtual output, private D-Bus,
+runtime directory and PID namespace. It saw a smaller process list. Compare
+within each platform. Load average ranged from about 0.7 to 2.5 over the
+session, which included builds and preview captures.
+
+| GUI thread µs per resize | Before, offscreen | Expanded | Folded | Before, Wayland | Expanded | Folded |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Vertical | 365.3 | 424.8 | 394.2 | 1199.1 | 1416.4 | 1306.5 |
+| Horizontal | 431.8 | 476.6 | 459.0 | 1252.9 | 1425.0 | 1311.4 |
+| Diagonal | 420.3 | 472.7 | 452.1 | 1419.1 | 1618.0 | 1491.7 |
+| Horizontal across T | — | 468.3 | | — | 1354.8 | |
+
+`taskset -c 2 <build>/ptm-resize-bench 600 5`, median of five runs per
+case. Each sawtooth covers 200 logical pixels. Expanded runs start at
+the opening width. Folded runs start at the minimum with manual folding
+locked. Crossing starts at the minimum with automatic folding enabled.
+The crossing figure includes ordinary steps as well as the changes of
+state. These are client-driven resize and paint costs. The benchmark
+does not time display scanout or compositor CPU.
+
+Wayland expanded drags cost an extra 172–217 µs per step. At 120 steps/s that adds 2.1–2.6% of one core while
+dragging. The paint counters show Qt repaints the two-row list viewport
+and button once per step and traverses the new page containers. The wider
+expanded window also has more pixels to paint. A scratch trial marking the
+rail surfaces as static contents did not eliminate those paints. The
+measured regression needs user review before commit (#50).
+
+| Single action, median GUI µs including queued layout and paint | Offscreen | Wayland |
+| --- | ---: | ---: |
+| Manual fold / unfold | 440 / 477 | 630 / 662 |
+| Overlay open / close | 468 / 428 | 499 / 461 |
+| Applications → CPU / CPU → Applications | 39 / 356 | 61 / 387 |
+
+Use `ptm-resize-bench 600 5 transitions` for the last table. Each direction
+has 51 observations. The median page switch is warm. The baseline has no
+navigation actions.
+
+| Offscreen, 195 s after a 5 s warmup | Baseline Applications | New Applications | Empty CPU |
+| --- | ---: | ---: | ---: |
+| CPU, % of one core | 0.200 | 0.205 | 0.185 |
+| RSS, KiB | 65,180 | 66,040 | 65,888 |
+| PSS, KiB | 15,250 | 15,236 | 15,267 |
+| Anonymous PSS, KiB | 11,152 | 11,372 | 11,352 |
+
+Three simultaneous instrumented launches, pinned to P-cores 2, 3 and 5.
+The harness verified the selected page, read process ticks and
+`smaps_rollup`, then terminated its children. The Applications CPU
+difference amounts to one clock tick over the run. RSS grew by 860 KiB
+and anonymous PSS by 220 KiB with the rail and page containers. Total PSS
+varied with other processes sharing Qt and theme libraries.
+
+Warm launch to the end of the first window paint, measured from immediately
+before spawning the process, was **25.71 → 26.26 ms** (12 alternating launches
+per build on core 2, ranges 24.95–30.17 and 25.14–27.03 ms). The extra list,
+icons and page containers are constructed at launch. The CPU widget is lazy.
+Offscreen client size after the first sample was **548×404 → 645×404**.
+Both table viewports measured **514×116**. The new minimum was 572 px and
+T was 645 px. In the Wayland bench the corresponding widths were 580 and 660.
+
+An additional scratch build timestamped the worker's finished snapshot and
+the end of the next Applications table viewport paint (`latency.py`).
+On core 2, at the default interval, the first sample took 6.58 → 6.03 ms
+from snapshot to paint. Across the following 13 samples the median was
+448 → 546 µs (ranges 307–620 and 227–674 µs). This small run includes
+model updates and the new page hierarchy's painting. Worker CPU per sample
+was 5.50 → 4.64 ms median (ranges 1.64–6.28 and 1.61–6.28 ms). Both builds
+sampled live processes and alternated exact PSS collection. The collector
+code is identical.
+
+Local harnesses and raw results are in `build/step1/` (ignored).
+`isolated` starts the disconnected offscreen sandbox. `nested` starts the
+approved virtual KWin. `off-final.log` and `way-final.log` include the
+min/max and paint counts. `measure.py launch`, `idle-run.py` and
+`probes.py` use the same production window and entry point with a timed
+QApplication subclass in scratch binaries. No probe runs in the shipped app.
+
+## 2026-12-03, Claude Code (Claude Opus 5.5) — step 1 polish (#51–#53)
+
+Release, offscreen, `taskset -c 2`, load 1.2. Codex's step 1 tree
+(`build/bench-before`) against it plus #51–#53 (`build/bench-after`),
+`ptm-resize-bench 600 5 <case>`, two interleaved rounds:
+
+| µs per step / action | Before r1 / r2 | After r1 / r2 |
+| --- | ---: | ---: |
+| Expanded horizontal | 401.9 / 400.8 | 403.5 / 402.6 |
+| Expanded vertical | 379.8 / 378.0 | 380.8 / 382.9 |
+| Folded horizontal | 382.8 / 382.9 | 383.0 / 382.7 |
+| Manual fold / unfold | 363.1 / 399.4, 366.0 / 402.8 | 368.4 / 405.0, 368.8 / 405.8 |
+| Overlay open / close | 392.8 / 353.7, 395.8 / 357.0 | 394.9 / 356.9, 398.1 / 357.9 |
+
+Within noise (+0.2–1.3%). Sampling is untouched, so idle and memory are
+as Codex measured. Profile of the expanded horizontal drag (Codex's
+tree): `QTreeView::paintEvent` 20%, `QLabel` 16%, `QMenuBar` 6.4%,
+`QHeaderView` 6.3%, `QListView` (the rail) 5.2%, `QGroupBox` 4.8%,
+`QToolButton` under 1.5%. The rail's own painting is a small part of #50;
+the rest is the wider window.
+
+## 2026-12-03, Claude Code (Claude Opus 5.5) — rail starts collapsed
+
+Release, offscreen, `taskset -c 2`, load 0.8, full
+`ptm-resize-bench 600 5` with the bench updated to open the rail itself
+(the window now opens collapsed): opening width 580 = minimum width,
+threshold 653.
+
+| µs per step | Vertical | Horizontal | Diagonal |
+| --- | ---: | ---: | ---: |
+| Expanded (at `T`) | 413.8 | 440.1 | 469.0 |
+| Collapsed (at the minimum, now the opening state) | 394.1 | 421.9 | 448.2 |
+
+Crossing 432.4; fold/unfold 408.8 / 445.3; overlay open/close 434.9 /
+395.0. Absolute numbers are higher than the earlier polish runs on
+the same machine (more applications running now: the table had four
+rows), so compare within this run: resizing in the opening state is about
+4–5% cheaper than with the old expanded opening, and #50's Wayland cost
+at the opening size drops to the folded figure Codex measured (+9%
+rather than +14–17% over the pre-rail window). Wayland not re-measured.
+Startup builds the same widgets; only the fold state and opening width
+differ.
+
