@@ -96,6 +96,11 @@ if [ -z "${PTM_PREVIEW_INNER:-}" ]; then
     fi
     status=0
     wait "$session" || status=$?
+    # dbus-run-session stops its bus daemon but not the services the bus
+    # started (xdg-desktop-portal-kde, ksecretd): they stay behind on a dead
+    # bus, counted against whatever app launched the preview. They are still
+    # in the session's process group, so stop the group.
+    kill -TERM -- "-$session" 2>/dev/null || true
     if [ "$status" -ne 0 ] && [ "$status" -ne 130 ]; then
         echo "Preview failed (exit $status). Log: $log" >&2
     else

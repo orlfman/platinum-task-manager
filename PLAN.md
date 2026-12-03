@@ -2,6 +2,12 @@
 
 ## Status
 
+**#25 fixed: previews no longer leak D-Bus services, 2026-12-02 (Claude Code, Claude Opus 5.5).**
+Every preview run left a portal and `ksecretd` behind (28 processes today,
+cleaned up). Committed. Open question for the user: rows launched from a
+custom desktop entry (e.g. "mpv (Intel iGPU)") can't be closed or ended,
+because the window's app ID (`mpv`) differs from the entry's ID.
+
 **#22–#24 (Codex's fixes) reviewed, 2026-12-02 (Claude Code, Claude Opus 5.5).**
 All verified; two were errors in my previous fixes. 3/3 suites pass,
 host values correct. No open findings. Committed (`86746d8`), pushed and

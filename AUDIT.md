@@ -1,6 +1,6 @@
 # Audit log
 
-Status: 0 open findings at each severity. #16–#19 and #21 were addressed in
+Status: 0 open findings at each severity. #25 fixed in the working tree. #16–#19 and #21 were addressed in
 `608e4c5`. The user accepted #20. #22–#24 were fixed in the working tree.
 
 Findings are numbered from 1 in this project. Earlier findings for this code
@@ -942,3 +942,36 @@ runtime-suspended device. The targeted collector measurement is in
 - Note: my first host probe rerun silently used an old binary because the
   compile failed (pkg-config has no KF6 entries); caught and redone.
 - No new findings.
+
+## 2026-12-02, Claude Code (Claude Opus 5.5) — greyed Edit actions; preview leaked bus services (#25)
+
+The user asked why Close Selected Application and End Task are greyed for
+some rows (Kwi, "mpv (Intel iGPU)", Platinum Task Manager) and not others.
+The rule (`updateApplicationActions()`): enabled only when Plasma's window
+list has a window whose PID is in the row and whose app ID equals the row's
+desktop ID (End Task also needs a verified scope or executable). Checked
+live with the task plugin and the collector:
+
+- Platinum Task Manager: excluded on purpose.
+- "mpv (Intel iGPU)": launched from the user's `mpv-igpu.desktop`, but mpv
+  names its window `mpv`, so the IDs differ. A plain `mpv` launch (row
+  "mpv Media Player", ID `mpv`) matches.
+- "Kwi": not Kwi. Kwi had exited; its scope held four orphans, two
+  `xdg-desktop-portal-kde` and two `ksecretd`, on dead private D-Bus buses.
+  No window, so greyed, which was right: ending it would only have killed
+  those services.
+- **#25 (P2, fixed in the working tree; mine, `a77ee68`).** Every
+  `tools/preview-plasma.sh` run leaked a portal and a `ksecretd`:
+  `dbus-run-session` stops its bus daemon but not the services the bus
+  started. They lived on in the launching app's scope, so the task manager
+  counted them against it (the Claude row and a phantom Kwi row). Found 14
+  pairs (28 processes) from 14:29 to 17:36, 12 pairs from my runs in the
+  Claude app's scope and 2 in Kwi's. Fix: after the session ends, the outer
+  script also stops the session's process group, where those services
+  still are (checked: PGID = the `setsid` group). Verified: a dark preview
+  closed normally and a light preview stopped with TERM left no processes
+  on private buses; `preview-plasma` CTest passes. Stopped the 28 orphans
+  (only processes whose private bus socket no longer existed; the session's
+  own portal and `ksecretd` on `/run/user/1000/bus` untouched).
+- Same leak applies to any ad-hoc `dbus-run-session -- kwin_wayland …`
+  measurement script (`docs/PERFORMANCE.md` now says so).

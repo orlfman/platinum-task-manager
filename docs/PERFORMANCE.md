@@ -22,6 +22,13 @@ entry. A full sampling and painting baseline is still pending (`PLAN.md`).
   builds side by side, give each its own `WAYLAND_DISPLAY=<unique>`; the
   single-instance D-Bus name is derived from it, otherwise later launches hand
   off to the first and exit.
+- **Private D-Bus sessions leak services.** `dbus-run-session` stops its
+  bus daemon when the child exits, but not the services that bus started
+  (`xdg-desktop-portal-kde`, `ksecretd`); they keep running on a dead bus
+  inside the scope of whatever launched the run, inflating that app's row.
+  Run the session in its own process group (`setsid`) and stop the group
+  afterwards, as `tools/preview-plasma.sh` does, and check with
+  `grep -l DBUS_SESSION_BUS_ADDRESS=unix:path=/tmp/dbus- /proc/*/environ`.
 - **Always clean up test instances** (`trap 'kill …' EXIT` in scripts, and
   check `pgrep -af platinum-task-manager` afterwards). On 2026-12-02 a failed
   measurement script left an offscreen instance running under the real

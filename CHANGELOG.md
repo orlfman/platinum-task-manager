@@ -1,5 +1,17 @@
 # Changelog
 
+## 2026-12-02, Claude Code (Claude Opus 5.5) — preview leaked bus services (#25)
+
+- Investigating greyed Edit actions found a phantom "Kwi" row made of
+  orphaned `xdg-desktop-portal-kde`/`ksecretd` from preview runs.
+  `tools/preview-plasma.sh` now stops the session's process group after a
+  normal exit too; verified no leftovers after normal close and TERM.
+  28 orphans from today stopped. `docs/PERFORMANCE.md` warns about the
+  same leak in ad-hoc `dbus-run-session` measurement scripts.
+- Explained to the user: greyed actions need a matching window; self is
+  excluded; custom desktop entries like `mpv-igpu` don't match mpv's
+  window ID `mpv`.
+
 ## 2026-12-02, Claude Code (Claude Opus 5.5) — review of #22–#24
 
 - Verified Codex's fixes and Gemini's verification: CPPC sentinel no longer
