@@ -346,6 +346,24 @@ private Q_SLOTS:
         QTRY_COMPARE(panel->width(), dockedPanelWidth);
         resizeTo(threshold - 1); // and it folds again like any unfolded rail
         QTRY_VERIFY(list->item(0)->text().isEmpty());
+
+        // #57: closing or destroying the window while the overlay is open must
+        // not deliver focusChanged(..., nullptr) to a destroyed AboutWindow.
+        openOverlay();
+        window.close();
+        QTRY_VERIFY(!window.isVisible());
+        {
+            About::AboutWindow transient(fixture.paths);
+            transient.show();
+            transient.activateWindow();
+            QVERIFY(QTest::qWaitForWindowActive(&transient));
+            auto *transientList = transient.findChild<QListWidget *>();
+            auto *transientPanel = transientList->parentWidget();
+            auto *transientDock = transientPanel->parentWidget();
+            transient.findChild<QToolButton *>()->click();
+            QTRY_VERIFY(transientList->hasFocus());
+            QVERIFY(transientPanel->parentWidget() != transientDock);
+        }
     }
 
     void columnsFollowScrollbar()

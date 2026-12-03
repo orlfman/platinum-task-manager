@@ -1406,6 +1406,9 @@ void AboutWindow::confirmEndTask(const QString &name, std::shared_ptr<const EndT
 
 AboutWindow::~AboutWindow()
 {
+    // QWidget::~QWidget() clears focus while closing the window, after this
+    // destructor finishes; disconnect before focusChanged can touch *this (#57).
+    disconnect(m_overlayFocus);
     m_stop.request_stop();
     m_watcher.waitForFinished();
 }

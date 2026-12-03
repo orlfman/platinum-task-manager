@@ -1097,3 +1097,18 @@ No change: the resize path gains one `isHidden()` compare in `fitRail()`,
 the rest runs only on focus changes and metrics passes. Wayland not
 re-measured.
 
+## 2026-12-03, Antigravity (Gemini 4 Neon) — #57 destructor fix
+
+Release, `taskset -c 2`, offscreen, `ptm-resize-bench 600 5`, interleaved
+`6f269d7` (B) vs working tree (A) as B1 A1 A2 B2; load 1.24 → 1.31. Means of
+the two round medians:
+
+| Case | `6f269d7` | `#57` fix | Change |
+| --- | ---: | ---: | ---: |
+| Expanded horizontal | 531.1 µs (530.2 / 531.9) | 530.0 µs (529.2 / 530.8) | −0.2% |
+| Folded horizontal | 512.9 µs (511.6 / 514.2) | 512.8 µs (511.6 / 513.9) | 0.0% |
+
+Paint counts identical. Destructor-only change (`disconnect(m_overlayFocus)` in
+`~AboutWindow()`): zero steady-state, sampling, or resize overhead. Wayland not
+re-measured.
+

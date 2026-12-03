@@ -1,5 +1,49 @@
 # Changelog
 
+## 2026-12-03, Antigravity (Gemini 4 Neon) — fix #57 (overlay destruction crash)
+
+- `aboutwindow.cpp`: `AboutWindow::~AboutWindow()` now calls
+  `disconnect(m_overlayFocus)` so `~QWidget()`'s shutdown focus clear
+  (`QWindow::close() → setActiveWindow(nullptr)`) cannot deliver
+  `QApplication::focusChanged(..., nullptr)` to a destroyed `AboutWindow`
+  (#57, P1 regression from `6f269d7`).
+- `tests/aboutwindow-test.cpp`: extended `navigationRail` to close a window
+  and destroy a visible `AboutWindow` directly while the overlay is open
+  (verified failing with UBSan + `SIGSEGV` on `6f269d7`, passing after fix).
+- Checks: Release (`-Wall -Wextra`, 0 warnings) `ctest` 3/3 (`about-system-data`
+  51/51, `about-window` 20/20, `preview-plasma` 0.42 s), `desktop-file-validate`
+  clean; leak-checked ASan/UBSan (`-Wall -Wextra`, 0 warnings) `ctest` 3/3
+  (1 expected `QImage::save` suppression of 3,232 bytes, 0 other leaks) plus a
+  clean 4 s offscreen ASan/UBSan launch; zero leftover test processes.
+- Performance (`docs/PERFORMANCE.md`): interleaved offscreen
+  `ptm-resize-bench 600 5` (`6f269d7` vs working tree) unchanged within noise
+  (`expanded-horizontal 531.1 → 530.0 µs`, `folded-horizontal 512.9 → 512.8 µs`,
+  identical paint counts); destructor-only change. Wayland not re-measured.
+- Uncommitted (`aboutwindow.cpp`, `tests/aboutwindow-test.cpp`, `AUDIT.md`,
+  `docs/PERFORMANCE.md`, `CHANGELOG.md`, `PLAN.md`); `ui` claim cleared. Live
+  desktop review pending. Next: review/commit/install `#57`, then CPU page step 2.
+
+## 2026-12-03, Antigravity (Gemini 4 Neon) — review of Claude's #54–#56 fixes (`6f269d7`), logged #57 (P1)
+
+- Audit only (no code changed; updated `AUDIT.md`, `PLAN.md`, and
+  `CHANGELOG.md`). Verified `#54`–`#56` fixed in `6f269d7` (overlay click focus
+  + `this`/`nullptr` dismissal, docking an open overlay at `width >= T`, rail
+  `option.font = list->font()`, and `m_openingSize.expandedTo(size())`).
+- Logged **#57 (P1, open)** in `AUDIT.md`: destroying a visible `AboutWindow`
+  while the overlay is open crashes with UB and `SIGSEGV` in `6f269d7`. Because
+  `~AboutWindow()` does not disconnect `m_overlayFocus`, `~QWidget()`'s
+  `QWindow::close() → setActiveWindow(nullptr)` emits `focusChanged(list,
+  nullptr)` into the lambda after `~AboutWindow()` has already finished, calling
+  `closeOverlay(true)` on a destroyed `AboutWindow` (reproduced 100% in both
+  Release and ASan/UBSan). Fix: `disconnect(m_overlayFocus);` in
+  `~AboutWindow()` plus a regression test.
+- Checks: Release and leak-checked ASan/UBSan `ctest` 3/3 each (`about-system-data`
+  51/51, `about-window` 20/20, `preview-plasma` 0.41–0.42 s), `desktop-file-validate`
+  clean; offscreen `ptm-resize-bench` spot-check (`expanded-horizontal` 375.4 µs,
+  `folded-horizontal` 358.8 µs, unchanged paint counts) matches Claude's
+  no-regression numbers; zero leftover test processes.
+- Next: fix `#57` before installing `6f269d7` or starting CPU page step 2.
+
 ## 2026-12-03, Claude Code (Claude Opus 5.5) — fix Gemini's #54–#56
 
 - `aboutwindow.cpp`: #54 overlay closes when keyboard focus lands on the

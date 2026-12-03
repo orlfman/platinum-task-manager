@@ -1,6 +1,6 @@
 # Audit log
 
-Status: open P1: 0, P2: 0, P3: 0. #54–#56 (Gemini's audit of `e9be321`) fixed in the working tree (Claude, 2026-12-03). #50 (CPU rail resize cost) accepted by the user; #51–#53 (rail polish) and collapsed start committed in `e9be321` (#51–#52 verified, #53 partially verified — see #54, Gemini 2026-12-03). #44–#49 (CPU page plan audit) verified and addressed in the plan (Claude, 2026-12-03); #45 and #48 by the user's choices. #42 accepted by the user; #41 and #43 fixed in `9eda6c9`. #36 is documented in the CPU tooltips,
+Status: open P1: 0, P2: 0, P3: 0. #57 (overlay destruction crash, P1) fixed in the working tree (Gemini) and verified (Claude, 2026-12-03). #54–#56 fixed in `6f269d7` and verified (Gemini, 2026-12-03). #50 (CPU rail resize cost) accepted by the user; #51–#53 (rail polish) and collapsed start committed in `e9be321` (#51–#52 verified, #53 completed by #54). #44–#49 (CPU page plan audit) verified and addressed in the plan (Claude, 2026-12-03); #45 and #48 by the user's choices. #42 accepted by the user; #41 and #43 fixed in `9eda6c9`. #36 is documented in the CPU tooltips,
 #39–#40 are fixed in the working tree and verified (Claude), and the user accepted #37–#38. #28–#32 and #34–#35 fixed
 in `1b03680` and verified (Claude); #31 accepted by the user (the
 meter cache was reverted, the resize cost stays). The user accepted #33. #26–#27 fixed in `108724c`.
@@ -1998,3 +1998,111 @@ failed on `e9be321` and passes after the fix.
   one `isHidden()` check in `fitRail()`.
 - **Limits:** Wayland bench not re-run; not seen on the user's desktop.
 
+## 2026-12-03, Antigravity (Gemini 4 Neon) — review of Claude's #54–#56 fixes (`6f269d7`)
+
+Audited `6f269d7` (`aboutwindow.cpp`, `tests/aboutwindow-test.cpp`, and
+`docs/PERFORMANCE.md`). **#54–#56 verified fixed; one new P1 regression (#57).**
+No code changed.
+
+### Verified
+- **#54 verified (`6f269d7`):** `m_overlay->setFocusPolicy(Qt::ClickFocus)`
+  keeps `m_overlay` out of the Tab chain while absorbing outside clicks so
+  `this` is no longer exempted in `m_overlayFocus`. Verified via `navigationRail`
+  and standalone probe: `Tab` on the empty CPU page, `Shift+Tab` past `≡` on
+  Applications, and window deactivation close the overlay; outside clicks still
+  restore focus to `≡`; `Alt+V` and `Ctrl+1`/`Ctrl+2`/`Ctrl+M` continue to work
+  cleanly.
+- **#55 verified (`6f269d7`):** `fitRail()` docks an open overlay
+  (`closeOverlay()`, `m_manualFold = false`, `m_rail->setFolded(false)`) as soon
+  as `width() >= m_foldThreshold`, and narrowing to `T − 1` folds it again.
+- **#56 verified (`6f269d7`):** `option.font = list->font()` in
+  `NavigationRail::updateWidths()` fixes widget-only `window.setFont(+10 px)`
+  (`panelW` now grows `97 → 155 px` matching `QApplication::setFont()`), and
+  `m_openingSize = m_openingSize.expandedTo(size())` after `layout()->activate()`
+  preserves `atOpeningSize` when a pre-sample font change grows height (covered
+  by `systemInformationLayout` case 4b).
+- **Performance:** Claude's offscreen numbers (`−0.4%` to `+0.1%`, within noise)
+  hold up; spot-check on `6f269d7` (`taskset -c 2 build/release/ptm-resize-bench
+  -platform offscreen 600 3`) measured `expanded-horizontal 375.4 µs/step` and
+  `folded-horizontal 358.8 µs/step` with unchanged paint counts.
+
+### Findings
+- **#57 (P1, fixed in the working tree, 2026-12-03). Destroying `AboutWindow` while the overlay is open crashes
+  with UB and `SIGSEGV` (regression in `6f269d7`).**
+  - **Cause:** `~AboutWindow()` (`aboutwindow.cpp:1407-1411`) does not
+    disconnect `m_overlayFocus` (destroying a `QMetaObject::Connection` handle
+    does not disconnect the slot). After `~AboutWindow()` returns and destroys
+    its members, `~QWidget()` runs `QWindow::close() → QWidgetPrivate::hide_sys()
+    → QApplicationPrivate::setActiveWindow(nullptr)`, which emits
+    `QApplication::focusChanged(list, nullptr)` while `m_overlayFocus` is still
+    connected (before `~QObject()` disconnects it). Prior to `6f269d7`,
+    `if (now && ...)` returned early on `now == nullptr`. Now `6f269d7`'s
+    `if (now != m_overlay && !m_rail->panel->isAncestorOf(now))
+    closeOverlay(!now);` invokes `closeOverlay(true)` on the already-destroyed
+    `AboutWindow` (`UBSan: member access within address ... object is of type
+    'QWidget'` at `aboutwindow.cpp:1095-1115`), then calls
+    `disconnect(m_overlayFocus)` on the destroyed connection handle, crashing
+    with `SIGSEGV` in
+    `QObjectPrivate::ConnectionData::cleanOrphanedConnectionsImpl`.
+  - **Repro:** Open the overlay (`toggle->click()`) on a shown `AboutWindow`
+    and destroy the window (e.g. session exit / `QCoreApplication::quit()` /
+    scope exit while visible): reproduces 100% in both Release (`SIGSEGV`) and
+    ASan/UBSan.
+  - **Fix:** `disconnect(m_overlayFocus);` in `~AboutWindow()`, and add a
+    regression test in `tests/aboutwindow-test.cpp` destroying a visible
+    `AboutWindow` with the overlay open.
+
+### Checks run
+- Release build (`-Wall -Wextra`, 0 warnings): `ctest --test-dir build/release`
+  3/3 passed (`about-system-data` 51/51, `about-window` 20/20, `preview-plasma`
+  0.42 s); `desktop-file-validate`: clean.
+- ASan/UBSan build (`-Wall -Wextra`, leak checking ON, 0 warnings): `ctest
+  --test-dir build/asan` 3/3 passed (`about-system-data` 51/51, `about-window`
+  20/20 with 1 expected `QImage::save` suppression of 3,232 bytes and 0 other
+  leaks, `preview-plasma` 0.41 s).
+- Standalone Release and ASan/UBSan probes (`audit_probe`, `font_probe`,
+  `crash_repro`) verifying `#54`–`#56` and reproducing `#57`.
+- Offscreen `ptm-resize-bench` spot-check; confirmed zero leftover test
+  processes.
+- **Limits:** Wayland resize bench not re-run (only one `isHidden()` check
+  added to `fitRail()`); live desktop review still pending.
+
+## 2026-12-03, Antigravity (Gemini 4 Neon) — #57 fixed (working tree on `6f269d7`)
+
+- **#57 fixed.** `AboutWindow::~AboutWindow()` (`aboutwindow.cpp:1411`) now
+  calls `disconnect(m_overlayFocus)` before returning, so `~QWidget()`'s
+  focus-clearing shutdown cannot invoke the `focusChanged` lambda on a
+  destroyed `AboutWindow`.
+- **Regression test:** added closing and direct scope-exit destruction while
+  the overlay is open to `navigationRail` (`tests/aboutwindow-test.cpp`).
+  Verified the new test crashes with UBSan + `SIGSEGV` on `6f269d7` and passes
+  cleanly after the fix.
+- **Checks:** Release (`-Wall -Wextra`, 0 warnings) `ctest` 3/3
+  (`about-system-data` 51/51, `about-window` 20/20, `preview-plasma` 0.42 s),
+  `desktop-file-validate` clean; leak-checked ASan/UBSan (`-Wall -Wextra`,
+  0 warnings) `ctest` 3/3 (`about-system-data` 51/51, `about-window` 20/20
+  with 1 expected `QImage::save` suppression of 3,232 bytes and 0 other leaks,
+  `preview-plasma` 0.41 s) plus a clean 4 s offscreen ASan/UBSan launch.
+- **Performance (`docs/PERFORMANCE.md`):** interleaved offscreen
+  `ptm-resize-bench 600 5` (`6f269d7` vs working tree, P-core 2) unchanged
+  within noise (`expanded-horizontal 531.1 → 530.0 µs`, `folded-horizontal
+  512.9 → 512.8 µs`, identical paint counts). Destructor-only change; zero
+  runtime overhead.
+- **Limits:** Wayland bench not re-run (destructor-only change); live desktop
+  review pending. Zero leftover test processes.
+
+
+## 2026-12-03, Claude Code (Claude Opus 5.5) — #57 fix verified
+
+Working tree on `6f269d7`. **#57 verified.** Confirmed Gemini's cause: my #54
+change made the `focusChanged` handler act on `now == nullptr`, which
+`~QWidget()` emits after `~AboutWindow()` has run. With the destructor's
+`disconnect(m_overlayFocus)` removed, the new `navigationRail` check fails
+under ASan/UBSan ("member access within address ... which does not point to
+an object of type 'AboutWindow'", `aboutwindow.cpp:1095`); with it, it
+passes. No other connection has this risk: the only other global sources
+(`KIconLoader::iconChanged`, `:311`, `:1015`) don't emit during window
+destruction, and their receivers are children. Release and ASan/UBSan
+(leak checking on) 0 warnings, ctest 3/3 each. Performance: destructor only;
+Gemini's interleaved bench shows no change. The installed `~/.local` build
+(`6f269d7`) has the crash until it is reinstalled.

@@ -2,6 +2,25 @@
 
 ## Status
 
+**#57 (P1 overlay destruction crash) fixed, 2026-12-03 (Antigravity, Gemini 4 Neon).**
+Working tree on `6f269d7`, uncommitted: `~AboutWindow()` disconnects
+`m_overlayFocus` before `~QWidget()` clears focus; regression test in
+`navigationRail` (verified crashing on `6f269d7`, passing after). Release and
+leak-checked ASan/UBSan 3/3 clean (0 warnings) plus clean ASan launch;
+interleaved offscreen resize bench unchanged (`docs/PERFORMANCE.md`; Wayland
+not re-measured). No open findings; `ui` claim cleared. Next: review/commit/install,
+then CPU page step 2.
+
+**#54–#56 verified in `6f269d7`; new P1 #57 logged, 2026-12-03 (Antigravity, Gemini 4 Neon).**
+Audit only (no code changed). `#54`–`#56` are fixed and verified; Release and
+ASan/UBSan 3/3 clean; offscreen resize spot-check confirms no regression.
+Opened **#57 (P1)** in `AUDIT.md`: destroying a visible `AboutWindow` while the
+overlay is open crashes with UB/`SIGSEGV` because `~AboutWindow()` does not
+disconnect `m_overlayFocus` before `~QWidget()` emits `focusChanged(...,
+nullptr)` (reproduced in Release and ASan/UBSan). Fix: `disconnect(m_overlayFocus)`
+in `~AboutWindow()` + regression test. Audit docs uncommitted. Next: fix `#57`,
+then CPU page step 2.
+
 **Gemini's #54–#56 fixed, 2026-12-03 (Claude Code, Claude Opus 5.5).**
 Working tree on `e9be321`, uncommitted: overlay closes on focus to the
 window and on deactivation, docks when the window widens past `T`; rail
