@@ -2,6 +2,15 @@
 
 ## Status
 
+**Table sorting and the Share heading toggle, 2026-12-02 (Claude Code, Claude Opus 5.5).**
+Clicking Application sorts A–Z then Z–A (case-insensitive, locale-aware);
+CPU and Memory sort highest first, then lowest first; rows without a value
+stay at the bottom; selection follows its app. Clicking "Share of …"
+switches RAM ↔ CPU (menu item kept in step). Idle unchanged in both default
+and CPU sort; resize +0.3–0.7% offscreen (the header's sort arrow), Wayland
+within noise (accepted by the user). Tests pass. Committed, pushed and
+installed to `~/.local`.
+
 **Processor count lines hidden, 2026-12-02 (Claude Code, Claude Opus 5.5).**
 User: the core/thread and favored-core lines under the CPU name move to the
 planned CPU tab. Hidden behind `ShowProcessorCounts` in `aboutwindow.cpp`;
@@ -304,3 +313,7 @@ manager with bars and graphs, with speed and low resource use above all.
 10. 2026-12-02: the core/thread and favored-core lines under the processor
     name are hidden; that information goes on the planned CPU tab. Data
     collection, formatting and the Processor tooltip stay (user).
+11. 2026-12-02: the table sorts by clicking its headings: Application A–Z,
+    then Z–A, case-insensitive; CPU and Memory highest first, then lowest
+    first; Application A–Z at launch. Clicking the Share heading switches
+    RAM ↔ CPU instead of sorting (user).

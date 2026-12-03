@@ -1037,6 +1037,121 @@ private Q_SLOTS:
         QCOMPARE(model->index(0, 3).data(Qt::ToolTipRole).toString(), u"50,0% of RAM"_s);
     }
 
+    void tableSorting()
+    {
+        const QLocale previousLocale;
+        const auto restoreLocale = qScopeGuard([&] { QLocale::setDefault(previousLocale); });
+        QLocale::setDefault(QLocale::c());
+        Fixture f;
+        const auto setProcStat = [&](quint64 user, quint64 idle) {
+            f.write(u"proc/stat"_s,
+                    "cpu  " + QByteArray::number(user) + " 0 0 " + QByteArray::number(idle) + " 0 0 0 0 0 0\n");
+        };
+        const auto setPidStat = [&](int pid, quint64 utime, quint64 startTime) {
+            f.write(u"proc/%1/stat"_s.arg(pid),
+                    QByteArray::number(pid) + " (app) S" + QByteArray(" 0").repeated(10) + ' '
+                        + QByteArray::number(utime) + " 0" + QByteArray(" 0").repeated(6) + ' '
+                        + QByteArray::number(startTime) + " 0\n");
+        };
+        f.write(u"proc/meminfo"_s, "MemTotal: 1000000 kB\nMemAvailable: 400000 kB\n");
+        // Byte order would put "Banana" before "apple"; the sort must not.
+        f.app(u"apple"_s, 101, "apple");
+        f.pss(101, 100000);
+        f.app(u"banana"_s, 102, "Banana");
+        f.pss(102, 300000);
+        f.app(u"cherry"_s, 103, "cherry");
+        f.pss(103, 200000);
+        setProcStat(1000, 9000);
+        setPidStat(101, 100, 500);
+        setPidStat(102, 100, 501);
+        setPidStat(103, 100, 502);
+
+        About::AboutWindow window(f.paths);
+        window.resize(window.width(), 600);
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        auto *view = window.findChild<QTreeView *>();
+        auto *header = view->header();
+        auto *model = view->model();
+        QTRY_COMPARE(model->rowCount(), 4);
+        const QStringList apps{u"apple"_s, u"Banana"_s, u"cherry"_s};
+        const auto order = [&] {
+            QStringList names;
+            for (int row = 0; row < model->rowCount(); ++row) {
+                const auto name = model->index(row, 0).data().toString();
+                if (apps.contains(name)) {
+                    names.append(name);
+                }
+            }
+            return names;
+        };
+        const auto click = [&](int section) { Q_EMIT header->sectionClicked(section); };
+
+        // Default: Application A-Z, case-insensitive.
+        QVERIFY(header->isSortIndicatorShown());
+        QCOMPARE(header->sortIndicatorSection(), 0);
+        QCOMPARE(header->sortIndicatorOrder(), Qt::AscendingOrder);
+        QCOMPARE(order(), (QStringList{u"apple"_s, u"Banana"_s, u"cherry"_s}));
+        click(0); // Z-A
+        QCOMPARE(header->sortIndicatorOrder(), Qt::DescendingOrder);
+        QCOMPARE(order(), (QStringList{u"cherry"_s, u"Banana"_s, u"apple"_s}));
+
+        // Memory: highest first, then lowest first.
+        click(2);
+        QCOMPARE(header->sortIndicatorSection(), 2);
+        QCOMPARE(header->sortIndicatorOrder(), Qt::DescendingOrder);
+        QCOMPARE(order(), (QStringList{u"Banana"_s, u"cherry"_s, u"apple"_s}));
+        click(2);
+        QCOMPARE(header->sortIndicatorOrder(), Qt::AscendingOrder);
+        QCOMPARE(order(), (QStringList{u"apple"_s, u"cherry"_s, u"Banana"_s}));
+
+        // The selection follows its application through a re-sort.
+        const auto selectedName = [&] {
+            const auto rows = view->selectionModel()->selectedRows();
+            return rows.isEmpty() ? QString() : rows.front().data().toString();
+        };
+        for (int row = 0; row < model->rowCount(); ++row) {
+            if (model->index(row, 0).data().toString() == u"Banana"_s) {
+                view->setCurrentIndex(model->index(row, 0));
+            }
+        }
+        QCOMPARE(selectedName(), u"Banana"_s);
+
+        // CPU: before the first delta every row is "—" (name order); then
+        // highest first, and lowest first on a second click.
+        click(1);
+        QCOMPARE(header->sortIndicatorSection(), 1);
+        QCOMPARE(header->sortIndicatorOrder(), Qt::DescendingOrder);
+        QCOMPARE(selectedName(), u"Banana"_s);
+        setProcStat(2000, 18000);       // 10,000 ticks
+        setPidStat(101, 150, 500);      // apple +50  -> 0.5%
+        setPidStat(102, 600, 501);      // Banana +500 -> 5.0%
+        setPidStat(103, 300, 502);      // cherry +200 -> 2.0%
+        QTRY_COMPARE_WITH_TIMEOUT(order(), (QStringList{u"Banana"_s, u"cherry"_s, u"apple"_s}), 4000);
+        QCOMPARE(selectedName(), u"Banana"_s);
+        click(1);
+        QCOMPARE(header->sortIndicatorOrder(), Qt::AscendingOrder);
+        QCOMPARE(order(), (QStringList{u"apple"_s, u"cherry"_s, u"Banana"_s}));
+        QCOMPARE(selectedName(), u"Banana"_s);
+
+        // Share heading: switches RAM <-> CPU, keeps the sort and indicator,
+        // and keeps the View menu item in step.
+        auto *bar = window.findChild<QMenuBar *>();
+        QAction *shareToggle = bar->actions()[2]->menu()->actions()[3];
+        QCOMPARE(model->headerData(3, Qt::Horizontal).toString(), u"Share of RAM"_s);
+        QVERIFY(model->headerData(3, Qt::Horizontal, Qt::ToolTipRole).toString().contains(u"Click"_s));
+        click(3);
+        QCOMPARE(model->headerData(3, Qt::Horizontal).toString(), u"Share of CPU"_s);
+        QCOMPARE(shareToggle->text(), u"Show Share of RAM"_s);
+        QCOMPARE(header->sortIndicatorSection(), 1);
+        QCOMPARE(header->sortIndicatorOrder(), Qt::AscendingOrder);
+        QCOMPARE(order(), (QStringList{u"apple"_s, u"cherry"_s, u"Banana"_s}));
+        click(3);
+        QCOMPARE(model->headerData(3, Qt::Horizontal).toString(), u"Share of RAM"_s);
+        QCOMPARE(shareToggle->text(), u"Show Share of CPU"_s);
+        QCOMPARE(header->sortIndicatorSection(), 1);
+    }
+
     void translatedShareColumnWidths()
     {
         class TableTranslator : public QTranslator {

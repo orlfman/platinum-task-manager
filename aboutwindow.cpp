@@ -8,6 +8,7 @@
 #include <QUuid>
 
 #include <QAbstractTableModel>
+#include <QCollator>
 #include <QApplication>
 #include <QDateTime>
 #include <QDesktopServices>
@@ -307,6 +308,27 @@ public:
 
     ShareMetric shareMetric() const { return m_shareMetric; }
 
+    // Sorting (user, 2026-12-02): Application A–Z first (case-insensitive,
+    // locale-aware), CPU and Memory highest first; clicking again reverses.
+    // Rows without a value yet stay at the bottom in both directions.
+    Column sortColumn() const { return m_sortColumn; }
+    Qt::SortOrder sortOrder() const { return m_sortOrder; }
+    static Qt::SortOrder defaultSortOrder(int column)
+    {
+        return column == Application ? Qt::AscendingOrder : Qt::DescendingOrder;
+    }
+
+    void setSort(int column, Qt::SortOrder order)
+    {
+        if ((column != Application && column != Cpu && column != Memory)
+            || (column == m_sortColumn && order == m_sortOrder)) {
+            return;
+        }
+        m_sortColumn = Column(column);
+        m_sortOrder = order;
+        resortRows();
+    }
+
     static QString shareHeading(ShareMetric metric)
     {
         return metric == ShareMetric::Cpu ? tr("Share of CPU") : tr("Share of RAM");
@@ -377,9 +399,10 @@ public:
             }
             if (section == Share) {
                 return m_shareMetric == ShareMetric::Cpu
-                    ? tr("Share of total CPU capacity (0–100%) over the previous %1-second interval.")
+                    ? tr("Share of total CPU capacity (0–100%) over the previous %1-second interval. "
+                         "Click to show RAM instead.")
                           .arg(MemoryCollector::SampleInterval.count())
-                    : tr("Share of total system RAM.");
+                    : tr("Share of total system RAM. Click to show CPU instead.");
             }
         }
         if (role != Qt::DisplayRole) {
@@ -488,6 +511,11 @@ public:
             }
         }
         m_icons = std::move(icons);
+        // Order the sample by the current sort; the pass below then moves
+        // existing rows into place, which keeps selection and scrolling.
+        std::ranges::stable_sort(rows, [this](const AppMemory &left, const AppMemory &right) {
+            return lessThan(left, cpuDisplayTenths(left.cpuPercent), right, cpuDisplayTenths(right.cpuPercent));
+        });
         const bool totalChanged = m_total != total;
         m_total = total;
         for (int row = rowCount() - 1; row >= 0; --row) {
@@ -557,6 +585,7 @@ protected:
             if (event->type() == QEvent::ThemeChange) {
                 scheduleIconReload();
             } else if (event->type() == QEvent::LocaleChange) {
+                m_collator = makeCollator();
                 for (auto &entry : m_rows) {
                     entry.cpuText = formatCpuTenths(entry.cpuTenths);
                     entry.memoryText = formatMemory(entry.app.kib);
@@ -568,6 +597,7 @@ protected:
                     Q_EMIT dataChanged(index(0, Share), index(rowCount() - 1, Share),
                                        {Qt::ToolTipRole, Qt::AccessibleTextRole});
                 }
+                resortRows();
             }
         }
         return QAbstractTableModel::eventFilter(watched, event);
@@ -585,6 +615,73 @@ private:
         QString cpuText;
         QString memoryText;
     };
+
+    static QCollator makeCollator()
+    {
+        QCollator collator; // the default locale, so it follows LocaleChange
+        collator.setCaseSensitivity(Qt::CaseInsensitive);
+        return collator;
+    }
+
+    // CPU sorts by the displayed tenth of a percent, so rows only move when
+    // the number on screen changes. Ties fall back to name order.
+    bool lessThan(const AppMemory &left, const std::optional<int> &leftCpu,
+                  const AppMemory &right, const std::optional<int> &rightCpu) const
+    {
+        const auto byName = [&](bool ascending) {
+            const int order = m_collator.compare(left.name, right.name);
+            if (order != 0) {
+                return ascending ? order < 0 : order > 0;
+            }
+            return ascending ? left.id < right.id : left.id > right.id;
+        };
+        if (m_sortColumn == Application) {
+            return byName(m_sortOrder == Qt::AscendingOrder);
+        }
+        std::optional<quint64> leftValue = left.kib;
+        std::optional<quint64> rightValue = right.kib;
+        if (m_sortColumn == Cpu) {
+            leftValue = leftCpu ? std::optional<quint64>(quint64(*leftCpu)) : std::nullopt;
+            rightValue = rightCpu ? std::optional<quint64>(quint64(*rightCpu)) : std::nullopt;
+        }
+        if (leftValue.has_value() != rightValue.has_value()) {
+            return leftValue.has_value(); // values first, "—"/"Unavailable" last
+        }
+        if (leftValue && *leftValue != *rightValue) {
+            return m_sortOrder == Qt::DescendingOrder ? *leftValue > *rightValue : *leftValue < *rightValue;
+        }
+        return byName(true);
+    }
+
+    // Reorders existing rows after a sort or locale change, keeping
+    // persistent indexes (selection, current row) on their application.
+    void resortRows()
+    {
+        if (m_rows.size() < 2) {
+            return;
+        }
+        Q_EMIT layoutAboutToBeChanged({}, QAbstractItemModel::VerticalSortHint);
+        const auto before = persistentIndexList();
+        QStringList ids;
+        ids.reserve(before.size());
+        for (const auto &index : before) {
+            ids.append(m_rows[index.row()].app.id);
+        }
+        std::ranges::stable_sort(m_rows, [this](const Row &left, const Row &right) {
+            return lessThan(left.app, left.cpuTenths, right.app, right.cpuTenths);
+        });
+        QHash<QString, int> rowOf;
+        for (int row = 0; row < m_rows.size(); ++row) {
+            rowOf.insert(m_rows[row].app.id, row);
+        }
+        QModelIndexList after;
+        after.reserve(before.size());
+        for (qsizetype i = 0; i < before.size(); ++i) {
+            after.append(index(rowOf.value(ids[i]), before[i].column()));
+        }
+        changePersistentIndexList(before, after);
+        Q_EMIT layoutChanged({}, QAbstractItemModel::VerticalSortHint);
+    }
 
     static QString formatCpuTenths(const std::optional<int> &tenths)
     {
@@ -628,6 +725,9 @@ private:
     QHash<QString, CachedIcon> m_icons;
     bool m_iconReloadPending = false;
     ShareMetric m_shareMetric = ShareMetric::Ram;
+    Column m_sortColumn = Application;
+    Qt::SortOrder m_sortOrder = Qt::AscendingOrder;
+    QCollator m_collator = makeCollator();
     QList<Row> m_rows;
     std::optional<quint64> m_total;
 };
@@ -730,6 +830,12 @@ AboutWindow::AboutWindow(SystemPaths paths)
     header->setSectionResizeMode(Cpu, QHeaderView::Fixed);
     header->setSectionResizeMode(Memory, QHeaderView::Fixed);
     header->setSectionResizeMode(Share, QHeaderView::Fixed);
+    // Clicking Application, CPU or Memory sorts; clicking the Share heading
+    // switches it between RAM and CPU (user, 2026-12-02).
+    header->setSectionsClickable(true);
+    header->setSortIndicatorShown(true);
+    header->setSortIndicator(m_model->sortColumn(), m_model->sortOrder());
+    connect(header, &QHeaderView::sectionClicked, this, &AboutWindow::headerClicked);
     body->addWidget(m_apps, 1);
     m_sizeGrip = new QSizeGrip(this);
     body->addWidget(m_sizeGrip, 0, Qt::AlignTrailing);
@@ -806,6 +912,21 @@ void AboutWindow::toggleMenuBar()
     }
     m_menuBar->setVisible(m_menuShown);
     scheduleLayout();
+}
+
+void AboutWindow::headerClicked(int section)
+{
+    if (section == Share) {
+        toggleShareMetric();
+    } else if (section == m_model->sortColumn()) {
+        m_model->setSort(section, m_model->sortOrder() == Qt::AscendingOrder ? Qt::DescendingOrder
+                                                                             : Qt::AscendingOrder);
+    } else {
+        m_model->setSort(section, ApplicationMemoryModel::defaultSortOrder(section));
+    }
+    // QHeaderView flips its own indicator on any click (Share included) before
+    // this runs; put it back on the column that is actually sorted.
+    m_apps->header()->setSortIndicator(m_model->sortColumn(), m_model->sortOrder());
 }
 
 void AboutWindow::toggleShareMetric()

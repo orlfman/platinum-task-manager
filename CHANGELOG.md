@@ -1,5 +1,25 @@
 # Changelog
 
+## 2026-12-02, Claude Code (Claude Opus 5.5) — sort by clicking the table headings
+
+- User request. `aboutwindow.{h,cpp}`: the model sorts each sample by the
+  current key before its incremental row moves (selection and scroll kept);
+  Application uses a case-insensitive `QCollator` (refreshed on locale
+  change), A–Z then Z–A; CPU (by displayed tenths, so rows only move when
+  the number changes) and Memory sort highest first then lowest first;
+  "—"/"Unavailable" rows stay last; ties by name. Clicking the Share heading
+  calls the existing RAM/CPU toggle; the header's sort arrow stays on the
+  sorted column. Share heading tooltip says it can be clicked.
+- `tests/aboutwindow-test.cpp`: `tableSorting` (all orders, case, selection
+  through re-sorts, Share heading toggle and menu text); fails with a
+  case-sensitive collator.
+- Checks: Release no warnings; ctest 3/3 Release and leak-checked
+  ASan/UBSan (51/51, 18/18). Idle unchanged; resize +0.3–0.7% offscreen,
+  Wayland within noise (`docs/PERFORMANCE.md`). Screenshots light, dark,
+  current theme.
+- User accepted the +0.3–0.7% resize cost. Committed and installed; `ui`
+  claim cleared.
+
 ## 2026-12-02, Claude Code (Claude Opus 5.5) — hide the processor count lines
 
 - User request: remove the "24 cores (8 P + 16 E), 24 threads" and "2

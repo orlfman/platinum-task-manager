@@ -64,6 +64,7 @@ private:
     void createMenus();
     void toggleMenuBar();
     void toggleShareMetric();
+    void headerClicked(int section);
     void takeScreenshot();
     void updateApplicationActions();
     const AppMemory *selectedApplication() const;

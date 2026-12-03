@@ -781,3 +781,29 @@ visible rows (a probe built from each version), and a width change repaints
 every visible row. Per visible row it's cheaper. Screenshots in stock
 light, dark and Platinum: the processor shows its name only; four or more
 table rows at the opening size; no leftover preview files or processes.
+
+## 2026-12-02, Claude Code (Claude Opus 5.5) — table sorting
+
+`d6100d4` vs the working tree; machine freshly rebooted, load 0.4–1.2.
+
+Idle, `tools/idle-cpu.sh` 60 s, three builds side by side, cores rotated
+(the CPU-sort build is a scratch copy that starts sorted by CPU, since the
+app always starts in Application order):
+
+| Build | Round 1 | Round 2 | `PSS_Anon` |
+| --- | ---: | ---: | ---: |
+| `d6100d4` | 1.19% | 1.13% | 11,212–11,220 KiB |
+| sorting, default (Application) | 1.19% | 1.14% | 11,208–11,216 KiB |
+| sorting, CPU sort | 1.17% | 1.19% | 11,220–11,288 KiB |
+
+No idle cost in either mode. (At idle few rows change CPU; under changing
+load CPU sort also moves rows each sample, each move repainting like any
+changed row.)
+
+Resize, `ptm-resize-bench` at 548×400, P-core 3, two interleaved rounds:
+offscreen vertical 379.6 → 382.4 µs (+0.7%), horizontal 416.6 → 417.8 µs
+(+0.3%), diagonal 436.3 → 437.5 µs (+0.3%), from the header's sort arrow;
+nested-KWin Wayland vertical 1394.6 → 1390.9 µs, horizontal 1552.3 →
+1560.7 µs, diagonal 1629.7 → 1635.4 µs (within noise; absolute values are
+higher than earlier entries because of the post-reboot state, same for
+both builds).
