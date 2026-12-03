@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-12-03, Claude Code (Claude Opus 5.5) — CPU page step 1 hand-off to Codex
+
+- New `docs/HANDOFF-CPU-STEP1.md` for Codex (GPT-6.2 Astra, medium):
+  step 1 of `docs/PLAN-CPU-TAB.md` only (rail, pages, auto-fold, overlay,
+  shortcuts), with code locations, the #45 layout-minimum trap, opening
+  size, tests to update and add, bench cases, measurements, sandbox
+  limits, and a hard stop after step 1.
+- No code changed. Uncommitted.
+
 ## 2026-12-03, Claude Code (Claude Opus 5.5) — CPU plan revised for #44–#49
 
 - Verified all six of Gemini's findings against the code and this

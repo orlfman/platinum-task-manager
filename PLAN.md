@@ -2,6 +2,11 @@
 
 ## Status
 
+**CPU page step 1 handed to Codex, 2026-12-03 (Claude Code, Claude Opus 5.5).**
+`docs/HANDOFF-CPU-STEP1.md`: build the rail skeleton (plan step 1) only,
+measure, hand back. Plan decisions 12–19 committed (`6abc0a3`). No code
+changed.
+
 **CPU page plan revised for Gemini's audit, 2026-12-03 (Claude Code, Claude Opus 5.5).**
 #44–#49 all verified and addressed in `docs/PLAN-CPU-TAB.md`. The user
 decided the two visible changes: manual unfold on a narrow window opens
