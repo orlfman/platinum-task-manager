@@ -105,6 +105,8 @@ private Q_SLOTS:
     void missingAndStop();
     void usageAndHotplug();
     void usageGaps();
+    void stagedApplicationsUsage();
+    void immediateUsageBaselineAfterSuspend();
     void smtCapacity();
     void speed();
     void unavailableSpeed();
@@ -282,6 +284,7 @@ void CpuDataTest::usageGaps()
     f.slept += 8s;
     out = usage("cpu0 1000 0 0 10\ncpu1 0 0 0 1020\n");
     QVERIFY(!out->totalPercent && !out->breakBefore);
+    QCOMPARE(out->timeMs, 12000);
     f.time += 2s;
     out = usage("cpu0 1000 0 0 30\ncpu1 0 0 0 1040\n");
     QCOMPARE(out->totalPercent, 0.);
@@ -302,6 +305,67 @@ void CpuDataTest::usageGaps()
     out = usage("cpu0 1030 0 0 60\ncpu1 0 0 0 1100\n");
     QCOMPARE(out->totalPercent, 25.);
     QVERIFY(out->breakBefore);
+}
+
+void CpuDataTest::stagedApplicationsUsage()
+{
+    Fixture f;
+    auto collector = f.collector();
+    f.stat("cpu0 100 0 0 900\n");
+    QCOMPARE(collector.captureStat({}), (CpuTicks{1, 2, 3, 4, 5, 6, 7, 8}));
+    QVERIFY(!collector.finishCapturedUsage({})->totalPercent);
+
+    f.time += 1700ms;
+    f.stat("cpu0 650 0 0 1350\n");
+    std::stop_source cancelled;
+    QVERIFY(collector.captureStat(cancelled.get_token()));
+    cancelled.request_stop(); // The later PSS walk was interrupted.
+    QVERIFY(!collector.finishCapturedUsage(cancelled.get_token()));
+
+    f.time += 100ms;
+    QVERIFY(collector.sample(Part::Online));
+    f.time += 200ms;
+    f.stat("cpu0 300 0 0 1700\n");
+    QVERIFY(collector.captureStat({}));
+    const auto *usage = collector.finishCapturedUsage({});
+    QCOMPARE(usage->totalPercent, 20.);
+    QVERIFY(!usage->breakBefore);
+
+    collector.resetUsageBaseline(); // A hide/expose gap shorter than 3 s.
+    f.time += 2s;
+    f.stat("cpu0 500 0 0 2500\n");
+    QVERIFY(collector.captureStat({}));
+    QVERIFY(!collector.finishCapturedUsage({})->totalPercent);
+    f.time += 2s;
+    f.stat("cpu0 800 0 0 3200\n");
+    QVERIFY(collector.captureStat({}));
+    usage = collector.finishCapturedUsage({});
+    QCOMPARE(usage->totalPercent, 30.);
+    QVERIFY(usage->breakBefore);
+}
+
+void CpuDataTest::immediateUsageBaselineAfterSuspend()
+{
+    Fixture f;
+    auto collector = f.collector();
+    f.stat("cpu0 100 0 0 900\n");
+    QVERIFY(!collector.sample(Part::UsageBaseline)->totalPercent);
+    f.time += 2s;
+    f.stat("cpu0 120 0 0 980\n");
+    QCOMPARE(collector.sample(Part::Usage)->totalPercent, 20.);
+
+    f.slept += 1min;
+    f.time += 100ms;
+    f.stat("cpu0 400 0 0 1600\n");
+    const auto *immediate = collector.sample(Part::UsageBaseline);
+    QVERIFY(immediate->usageInterrupted);
+    QVERIFY(!immediate->totalPercent && !immediate->breakBefore);
+    f.time += 2s;
+    f.stat("cpu0 475 0 0 1625\n");
+    const auto *regular = collector.sample(Part::Usage);
+    QCOMPARE(regular->totalPercent, 75.);
+    QVERIFY(regular->breakBefore);
+    QVERIFY(!regular->usageInterrupted);
 }
 
 void CpuDataTest::smtCapacity()

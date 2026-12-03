@@ -284,13 +284,18 @@ struct CpuCollector::Data {
     bool hybrid = false;
     bool pendingBreak = false; // The next point with usage values follows a gap.
     std::optional<CpuSampleTime> usageTime, powerTime;
+    struct StatCapture {
+        CpuSampleTime time;
+        bool valid;
+    };
+    std::optional<StatCapture> capturedStat;
     CpuSnapshot out;
 
     Data(SystemPaths paths, const MachineInfo &machine, Clock clock);
     Cpu makeCpu(const CpuTopology &entry) const;
     bool readStat(std::stop_token stop);
     void updateOnline();
-    void readUsage(const CpuSampleTime &now, bool statValid);
+    void readUsage(const CpuSampleTime &now, bool statValid, bool measure);
     bool readClocks(std::stop_token stop);
     void calculateSpeed();
     void mapTemperatures();
@@ -300,7 +305,8 @@ struct CpuCollector::Data {
     bool discoverRapl(std::stop_token stop);
     bool readPower(const CpuSampleTime &now, std::stop_token stop);
     void readLoad();
-    const CpuSnapshot *sample(CpuSampleParts parts, std::stop_token stop);
+    const CpuSnapshot *sample(CpuSampleParts parts, std::stop_token stop,
+                              std::optional<StatCapture> capture = {});
 };
 
 CpuCollector::Data::Data(SystemPaths systemPaths, const MachineInfo &machine, Clock sampleClock)
@@ -309,7 +315,9 @@ CpuCollector::Data::Data(SystemPaths systemPaths, const MachineInfo &machine, Cl
     , keepOpen(paths.root == SystemPaths{}.root)
     , statFile(paths.path(u"proc/stat"_s))
     , loadFile(paths.path(u"proc/loadavg"_s))
-    , statBuffer(16 * 1024, Qt::Uninitialized)
+    // Allow enough space for all known CPU lines in one read, even on large
+    // systems. Each line has an ID and up to ten uint64 counters.
+    , statBuffer(std::max<qsizetype>(4096, 224 * (machine.cpuTopology.size() + 2)), Qt::Uninitialized)
 {
     cpus.reserve(machine.cpuTopology.size());
     stat.cpus.reserve(machine.cpuTopology.size());
@@ -355,7 +363,6 @@ void CpuCollector::Data::updateOnline()
         changed |= cpu.online != false;
         cpu.online = false;
         cpu.current.reset();
-        cpu.previous.reset();
         cpu.clock.fd.reset();
     };
     auto at = cpus.begin();
@@ -386,14 +393,12 @@ void CpuCollector::Data::updateOnline()
     }
 }
 
-void CpuCollector::Data::readUsage(const CpuSampleTime &now, bool statValid)
+void CpuCollector::Data::readUsage(const CpuSampleTime &now, bool statValid, bool measure)
 {
     if (!statValid) {
-        for (auto &cpu : cpus) {
+        // The next good sample only re-baselines (#67).
+        for (auto &cpu : cpus)
             cpu.previous.reset();
-        }
-        // The next sample only re-baselines; the one after it is the first
-        // point after a missing interval (#67).
         pendingBreak |= usageTime.has_value();
         usageTime.reset();
         return;
@@ -401,9 +406,10 @@ void CpuCollector::Data::readUsage(const CpuSampleTime &now, bool statValid)
 
     // A delta across a pause or suspend would be a long stale average
     // (#70): re-baseline instead, and break the line at the next point.
-    const bool gap = usageTime
-        && (now.monotonic - usageTime->monotonic > 3 * MemoryCollector::SampleInterval / 2
-            || suspended(*usageTime, now));
+    // A page switch deliberately restarts the timer. Its immediate sample
+    // seeds a new interval even when the previous regular tick is old.
+    const bool gap = usageTime && (suspended(*usageTime, now)
+        || (measure && now.monotonic - usageTime->monotonic > 3 * MemoryCollector::SampleInterval / 2));
     usageTime = now;
     pendingBreak |= gap;
     double total = 0, pBusy = 0, eBusy = 0, plainBusy = 0;
@@ -411,6 +417,7 @@ void CpuCollector::Data::readUsage(const CpuSampleTime &now, bool statValid)
     for (size_t i = 0; i < cpus.size(); ++i) {
         auto &cpu = cpus[i];
         if (!cpu.online.value_or(false)) {
+            cpu.previous.reset();
             continue;
         }
         const bool p = cpu.topology.kind == CpuKind::Performance;
@@ -419,7 +426,7 @@ void CpuCollector::Data::readUsage(const CpuSampleTime &now, bool statValid)
         pOnline += p;
         plainOnline += plain;
         const auto previous = std::exchange(cpu.previous, cpu.current);
-        if (gap || !previous || !cpu.current) {
+        if (!measure || gap || !previous || !cpu.current) {
             continue;
         }
         if (const auto delta = difference(*previous, *cpu.current)) {
@@ -639,6 +646,9 @@ bool CpuCollector::Data::readTemperatures(CpuSampleParts parts, std::stop_token 
         out.temperatureCelsius = out.hottestCoreCelsius;
         out.temperatureFromCore = true;
     }
+    if (readPackages && !out.temperatureCelsius) {
+        out.temperatureReason = temperatures.empty() ? CpuTemperatureReason::NoSensor : CpuTemperatureReason::ReadFailed;
+    }
     if (readCores) {
         for (size_t i = 0; i < cpus.size(); ++i) {
             const auto &cpu = cpus[i];
@@ -748,12 +758,13 @@ void CpuCollector::Data::readLoad()
     }
 }
 
-const CpuSnapshot *CpuCollector::Data::sample(CpuSampleParts parts, std::stop_token stop)
+const CpuSnapshot *CpuCollector::Data::sample(CpuSampleParts parts, std::stop_token stop,
+                                              std::optional<StatCapture> capture)
 {
     if (stop.stop_requested()) {
         return nullptr;
     }
-    const auto now = clock();
+    const auto now = capture ? capture->time : clock();
     auto readings = std::move(out.cpus);
     auto packages = std::move(out.packageTemperatures);
     out = {};
@@ -761,11 +772,13 @@ const CpuSnapshot *CpuCollector::Data::sample(CpuSampleParts parts, std::stop_to
     out.packageTemperatures = std::move(packages);
     out.cpus.clear();
     out.packageTemperatures.clear();
-    out.timeMs = duration_cast<milliseconds>(now.monotonic).count();
+    out.timeMs = duration_cast<milliseconds>(now.boottime).count();
+    out.sampleTime = now;
 
     const bool usage = parts.testFlag(CpuSamplePart::Usage);
-    const bool statRequested = usage || parts.testFlag(CpuSamplePart::Online);
-    const bool statValid = statRequested && readStat(stop);
+    const bool seedUsage = parts.testFlag(CpuSamplePart::UsageBaseline);
+    const bool statRequested = usage || seedUsage || parts.testFlag(CpuSamplePart::Online);
+    const bool statValid = capture ? capture->valid : statRequested && readStat(stop);
     if (stop.stop_requested()) {
         return nullptr;
     }
@@ -792,11 +805,22 @@ const CpuSnapshot *CpuCollector::Data::sample(CpuSampleParts parts, std::stop_to
     if (stop.stop_requested() || (parts.testFlag(CpuSamplePart::Power) && !readPower(now, stop))) {
         return nullptr;
     }
-    if (usage) {
-        readUsage(now, statValid);
-        if (clocks) {
+    if (usage || seedUsage) {
+        readUsage(now, statValid, usage);
+        out.usageInterrupted = pendingBreak;
+        if (usage && clocks) {
             calculateSpeed();
         }
+    } else if (statValid && hybrid && !stat.cpus.empty()) {
+        size_t p = 0, plain = 0;
+        for (const auto &cpu : cpus) {
+            if (cpu.online == true) {
+                p += cpu.topology.kind == CpuKind::Performance;
+                plain += cpu.topology.kind == CpuKind::Plain;
+            }
+        }
+        if (plain == 0)
+            out.pCapacity = double(p) / stat.cpus.size();
     }
     return &out;
 }
@@ -810,11 +834,44 @@ CpuCollector::~CpuCollector() = default;
 
 const CpuSnapshot *CpuCollector::sample(CpuSampleParts parts, std::stop_token stop)
 {
+    d->capturedStat.reset();
     return d->sample(parts, stop);
+}
+
+std::optional<CpuTicks> CpuCollector::captureStat(std::stop_token stop)
+{
+    const auto now = d->clock();
+    const bool valid = d->readStat(stop);
+    d->capturedStat = Data::StatCapture{now, valid};
+    return valid ? d->stat.aggregate : std::nullopt;
+}
+
+const CpuSnapshot *CpuCollector::finishCapturedUsage(std::stop_token stop, CpuSamplePart part)
+{
+    const auto captured = std::exchange(d->capturedStat, std::nullopt);
+    return captured ? d->sample(part, stop, captured) : nullptr;
+}
+
+void CpuCollector::resetUsageBaseline()
+{
+    // Use the same re-baseline and pending break as a failed stat read.
+    d->readUsage({}, false, false);
 }
 
 void CpuCollector::resetPowerBaseline()
 {
     d->powerTime.reset();
+}
+
+bool cpuSuspendedSince(const CpuSampleTime &sample)
+{
+    return suspended(sample, liveTime());
+}
+
+qint64 cpuHistoryTimeMs()
+{
+    timespec now{};
+    ::clock_gettime(CLOCK_BOOTTIME, &now);
+    return duration_cast<milliseconds>(seconds(now.tv_sec) + nanoseconds(now.tv_nsec)).count();
 }
 }

@@ -1986,7 +1986,8 @@ std::optional<MemoryCollector::ScopeCpuTime> MemoryCollector::readScopeCpu(const
     return sample;
 }
 
-MemorySnapshot MemoryCollector::read(const QString &prettyName, std::stop_token stop, PssMode pssMode)
+MemorySnapshot MemoryCollector::read(const QString &prettyName, std::stop_token stop, PssMode pssMode,
+                                     const ReadSystemCpu &sharedCpu)
 {
     if (stop.stop_requested()) {
         return {};
@@ -2043,7 +2044,10 @@ MemorySnapshot MemoryCollector::read(const QString &prettyName, std::stop_token 
     // Take CPU snapshots together, before any PSS page walks. Keep the same
     // process stat reads for PSS identity checks.
     const auto bootTicks = readBootTicks(paths, m_readBuffer);
-    const auto systemCpuSample = readSystemCpu();
+    if (stop.stop_requested()) {
+        return {};
+    }
+    const auto systemCpuSample = sharedCpu ? sharedCpu(stop) : readSystemCpu();
     const auto interval = !resetCpuBaseline && systemCpuSample && m_previousSystemCpu
         ? cpuInterval(*m_previousSystemCpu, *systemCpuSample) : std::nullopt;
     QHash<QString, double> appCpuTicks;

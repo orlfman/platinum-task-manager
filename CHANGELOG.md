@@ -1,5 +1,69 @@
 # Changelog
 
+## 2026-12-03, Codex (GPT-6) — CPU step 4 audit fixes #72–#74
+
+- `cpudata.*` and `aboutwindow.*` seed the usage baseline from each
+  immediate sample on either page. The next regular tick measures from
+  that baseline. A page switch leaves history continuous. The first
+  regular tick after startup or show has Usage, and the first point
+  after a pause carries the break. `cpupage.*` keeps the previous speed
+  estimate when it still corresponds to the current Usage point.
+- End Task refreshes the Applications list with Scheduled PSS and keeps
+  the last regular CPU percentages until the next regular tick.
+- Regression tests in `tests/aboutwindow-test.cpp` and
+  `tests/cpudata-test.cpp` cover both switch directions, early and late
+  switches, startup on both pages, show after hiding, simulated suspend,
+  and End Task with a test-owned child. The window regressions failed
+  on the pre-fix tree and passed with the fixes.
+- Against the pre-fix working tree, Applications idle was 2.20% →
+  2.21% of one core and 2.27% → 2.22% in the reverse run. Mean worker
+  CPU was 43.77 → 43.40 ms per sample. The warm Wayland switch medians
+  were 464 → 312 µs to CPU and 2,265 → 2,204 µs to Applications.
+  `docs/PERFORMANCE.md` records the workload, memory and paint figures.
+- Release and leak-checked ASan/UBSan passed 5/5 each with zero build
+  warnings. The sanitizer app opened and exited cleanly. Desktop
+  review is pending. The working tree remains uncommitted.
+
+## 2026-12-03, Codex (GPT-6) — CPU page step 4 Total and sampling
+
+- `aboutwindow.*`, `cpudata.*`, `systemdata.*` and `cpupage.*`
+  connect the real Total page. A 60-point fixed ring starts with the
+  window and records regular samples on both pages. CPU opens with the
+  available history and details. An early open shows “Reading…” until
+  the first worker result arrives. Speed and Power get their first
+  measured values on a regular tick.
+- Applications and LibTaskManager pause on CPU. Returning refreshes PSS
+  and keeps the selection. CPU and Share of CPU show a dash with a
+  measuring tooltip until the next regular tick. The shared aggregate
+  read stays beside the process CPU reads and before the PSS walks.
+  A cancelled walk leaves the graph baseline intact. In fixtures both
+  readers calculate the same CPU column. On live data all eight legacy
+  and shared aggregate counters matched in nine reads.
+- Fixed #65 and the Total cases of #66. Optional package, core, sibling
+  and online state in the per-core columns, per-core temperature
+  reasons, and SMT sibling temperature formatting remain for step 5.
+  `tests/` also covers page tags, the timer restart, one stat read per
+  tick, expiry, failed reads, pauses and power baselines.
+- The 150 s Applications trial measured 2.29% → 2.36% of one core.
+  The 70 s reverse-order trial measured 2.21% → 2.20%. Worker CPU
+  changed sign across the two trials as well. Applications measured
+  +236 to +528 KiB RSS and +171 to +247 KiB PSS. Total used 0.04%
+  of one core.
+  The isolated shared capture and Usage calculation cost +16.4 µs at
+  the median. The ring append took 5.4 ns with zero allocations.
+  The first-paint startup median moved from 21.02 to 21.32 ms within
+  the observed spread. Warm CPU → Applications with a row selected
+  took 0.26 → 2.15 ms for the task-model reload. Live Total resize adds
+  52–61 µs offscreen and 74–118 µs on nested Wayland (#71).
+  `docs/PERFORMANCE.md` contains the measurements, repeat and commands.
+- Release and leak-checked ASan/UBSan passed 5/5. The sanitizer app
+  opened Total and exited cleanly, and the launcher validated.
+  `tools/` includes the live resize case and expanded idle memory
+  reporting. The 36 real-app captures in `build/step4/screens/` cover
+  stock light, stock dark and the current theme at 100% and 150%.
+  The working tree is uncommitted. Desktop review and acceptance of
+  the measured costs are pending.
+
 ## 2026-12-03, Claude Code (Claude Opus 5.5) — CPU step 4 hand-off
 
 - `docs/HANDOFF-CPU-STEP4.md`: step 4 for Codex: `CpuCollector` on the

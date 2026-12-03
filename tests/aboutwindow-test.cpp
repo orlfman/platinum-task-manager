@@ -22,8 +22,11 @@
 #include <QScrollBar>
 #include <QStandardPaths>
 #include <QScopeGuard>
+#include <QSemaphore>
 #include <QTemporaryDir>
 #include <QTextDocument>
+#include <QThreadPool>
+#include <QTimer>
 #include <QTranslator>
 #include <QTreeView>
 #include <QtTest>
@@ -31,6 +34,7 @@
 #include <memory>
 #include <unistd.h>
 #include <csignal>
+#include <sys/inotify.h>
 #include <sys/resource.h>
 
 using namespace Qt::StringLiterals;
@@ -75,6 +79,365 @@ class AboutWindowTest : public QObject
     Q_OBJECT
 
 private Q_SLOTS:
+    void cpuPagePausesApplications()
+    {
+        const QLocale previous;
+        const auto restoreLocale = qScopeGuard([&] { QLocale::setDefault(previous); });
+        QLocale::setDefault(QLocale::c());
+        Fixture f;
+        const auto stat = [&](int user, int idle) {
+            const QByteArray ticks = QByteArray::number(user) + " 0 0 " + QByteArray::number(idle) + " 0 0 0 0 0 0\n";
+            f.write(u"proc/stat"_s, "cpu " + ticks + "cpu0 " + ticks + "intr 0\n");
+        };
+        f.write(u"sys/devices/system/cpu/online"_s, "0\n");
+        f.write(u"sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq"_s, "4299000\n");
+        f.write(u"proc/loadavg"_s, "1.21 0.98 0.87 1/10 100\n");
+        const auto rapl = u"sys/class/powercap/intel-rapl:0/"_s;
+        f.write(rapl + u"name"_s, "package-0\n");
+        f.write(rapl + u"energy_uj"_s, "1000000\n");
+        f.write(u"proc/meminfo"_s, "MemTotal: 1000000 kB\nMemAvailable: 300000 kB\n");
+        f.write(u"proc/swaps"_s, "Filename Type Size Used Priority\n");
+        f.app(u"editor"_s, 101, "Editor");
+        f.pss(101, 262144);
+        stat(100, 900);
+
+        const int events = inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
+        QVERIFY(events >= 0);
+        const auto closeEvents = qScopeGuard([&] { ::close(events); });
+        QVERIFY(inotify_add_watch(events, QFile::encodeName(f.dir.filePath(u"proc/stat"_s)).constData(),
+                                  IN_OPEN | IN_CLOSE_WRITE | IN_CLOSE_NOWRITE) >= 0);
+        const auto reads = [&] {
+            int count = 0;
+            alignas(inotify_event) char buffer[2048];
+            ssize_t length;
+            while ((length = ::read(events, buffer, sizeof buffer)) > 0) {
+                for (ssize_t offset = 0; offset < length;) {
+                    const auto *event = reinterpret_cast<const inotify_event *>(buffer + offset);
+                    // Count read closes. Writer opens and writes are interleaved
+                    // with closes, so distinct file accesses cannot coalesce.
+                    count += bool(event->mask & IN_CLOSE_NOWRITE);
+                    offset += sizeof(inotify_event) + event->len;
+                }
+            }
+            return count;
+        };
+        About::AboutWindow window(f.paths);
+        window.show();
+        window.activateWindow();
+        auto *tree = window.findChild<QTreeView *>();
+        auto *model = tree->model();
+        QTRY_COMPARE(model->rowCount(), 2);
+        QCOMPARE(reads(), 1);
+        auto *stack = window.findChild<QStackedWidget *>();
+        auto *apps = stack->widget(0);
+        const auto appLabel = [&](const QString &name) {
+            for (auto *label : apps->findChildren<QLabel *>())
+                if (label->accessibleName() == name)
+                    return label;
+            return static_cast<QLabel *>(nullptr);
+        };
+        auto *swap = appLabel(u"Virtual Memory"_s);
+        QVERIFY(swap);
+        QCOMPARE(swap->text(), u"Off"_s);
+        const QPersistentModelIndex editor(model->index(0, 0));
+        QCOMPARE(editor.data().toString(), u"Editor"_s);
+        tree->setCurrentIndex(editor);
+        auto *timer = window.findChild<QTimer *>(QString(), Qt::FindDirectChildrenOnly);
+        QVERIFY(timer);
+        QCOMPARE(timer->interval(), 2000);
+
+        // The initial sample opens stat without producing a point. Both
+        // regular ticks have graph and application CPU.
+        stat(300, 1700);
+        QTRY_COMPARE_WITH_TIMEOUT(model->index(1, 1).data().toString(), u"20.0%"_s, 3500);
+        QCOMPARE(reads(), 1);
+        stat(600, 2400);
+        QTRY_COMPARE_WITH_TIMEOUT(model->index(1, 1).data().toString(), u"30.0%"_s, 3500);
+        QCOMPARE(reads(), 1);
+        const auto *edit = window.findChild<QMenuBar *>()->actions()[1]->menu();
+        auto *header = tree->header();
+        QTest::mouseClick(header->viewport(), Qt::LeftButton, Qt::NoModifier,
+                          QPoint(header->sectionViewportPosition(3) + 5, header->height() / 2));
+        QCOMPARE(model->headerData(3, Qt::Horizontal).toString(), u"Share of CPU"_s);
+        QTest::keyClick(&window, Qt::Key_2, Qt::ControlModifier);
+        auto *page = window.findChild<About::CpuPage *>();
+        QVERIFY(page && page->isVisible());
+        const auto value = [&](const QString &name) {
+            for (auto *label : page->findChildren<QLabel *>())
+                if (label->accessibleName() == name)
+                    return label->text();
+            return QString();
+        };
+        QCOMPARE(value(u"Usage"_s), u"30.0%"_s);
+        QCOMPARE(value(u"Speed"_s), u"—"_s);
+        QCOMPARE(value(u"Power"_s), u"—"_s);
+        QTRY_COMPARE(value(u"Load average"_s), u"1.21 · 0.98 · 0.87"_s);
+        QCOMPARE(reads(), 1);
+        QCOMPARE(value(u"Usage"_s), u"30.0%"_s);
+        QVERIFY(!edit->actions()[0]->isEnabled() && !edit->actions()[1]->isEnabled());
+        QCOMPARE(tree->currentIndex(), QModelIndex(editor));
+        window.resetSteadyStateCounters();
+        QSignalSpy changed(model, &QAbstractItemModel::dataChanged);
+
+        // These are visible only after the Applications sample on return.
+        f.app(u"viewer"_s, 102, "Viewer");
+        f.pss(102, 128);
+        f.pss(101, 524288);
+        f.write(u"proc/swaps"_s, "Filename Type Size Used Priority\n/var/swap file 1024 0 -2\n");
+        f.write(rapl + u"energy_uj"_s, "3000000\n");
+        stat(1000, 3000);
+        QTRY_COMPARE_WITH_TIMEOUT(value(u"Usage"_s), u"40.0%"_s, 3500);
+        QCOMPARE(reads(), 1);
+        QCOMPARE(value(u"Speed"_s), u"4.30 GHz"_s);
+        QVERIFY(value(u"Power"_s).endsWith(u" W"_s));
+        QCOMPARE(window.steadyStateCounters().memoryReadRequests, 0);
+        QCOMPARE(changed.size(), 0);
+        QCOMPARE(model->rowCount(), 2);
+        QCOMPARE(swap->text(), u"Off"_s);
+
+        window.hide();
+        f.write(rapl + u"energy_uj"_s, "8000000\n");
+        QVERIFY(!timer->isActive());
+        window.show();
+        QCOMPARE(value(u"Power"_s), u"—"_s);
+        QTRY_COMPARE(value(u"Load average"_s), u"1.21 · 0.98 · 0.87"_s);
+        QCOMPARE(value(u"Power"_s), u"—"_s);
+        QTest::keyClick(&window, Qt::Key_1, Qt::ControlModifier);
+        const auto cpu = [&] { return model->index(editor.row(), 1); };
+        QCOMPARE(cpu().data().toString(), u"—"_s);
+        QCOMPARE(cpu().data(Qt::ToolTipRole).toString(), u"Measuring CPU usage"_s);
+        QCOMPARE(model->index(editor.row(), 3).data().toString(), u"—"_s);
+        QCOMPARE(model->index(editor.row(), 3).data(Qt::AccessibleTextRole).toString(), u"Measuring CPU usage"_s);
+        QTRY_COMPARE(model->rowCount(), 3);
+        QCOMPARE(tree->currentIndex(), QModelIndex(editor));
+        QCOMPARE(model->index(editor.row(), 2).data().toString(), u"512.0 MB"_s);
+        QVERIFY(swap->text() != u"Off"_s);
+        QCOMPARE(cpu().data().toString(), u"—"_s);
+        const auto cpuPageUsage = value(u"Usage"_s);
+        stat(1500, 3500);
+        const auto systemCpu = [&] {
+            for (int row = 0; row < model->rowCount(); ++row)
+                if (model->index(row, 0).data() == u"Linux"_s)
+                    return model->index(row, 1).data().toString();
+            return QString();
+        };
+        QTRY_COMPARE_WITH_TIMEOUT(systemCpu(), u"50.0%"_s, 3500);
+        QCOMPARE(value(u"Usage"_s), cpuPageUsage);
+        QTest::keyClick(&window, Qt::Key_2, Qt::ControlModifier);
+        QCOMPARE(value(u"Power"_s), u"—"_s);
+    }
+
+    void pageSwitchCancelsQueuedSample()
+    {
+        Fixture f;
+        f.write(u"proc/stat"_s, "cpu 100 0 0 900\ncpu0 100 0 0 900\nintr 0\n");
+        f.write(u"proc/loadavg"_s, "2.00 0.00 0.00 1/10 100\n");
+        auto *pool = QThreadPool::globalInstance();
+        const int previous = pool->maxThreadCount();
+        QSemaphore entered, unblock;
+        // The first Applications task is in flight from the window's perspective
+        // while the sole worker slot is held here.
+        pool->setMaxThreadCount(1);
+        pool->start([&] { entered.release(); unblock.acquire(); });
+        About::AboutWindow window(f.paths);
+        const auto release = qScopeGuard([&] {
+            unblock.release();
+            pool->waitForDone();
+            pool->setMaxThreadCount(previous);
+        });
+        QVERIFY(entered.tryAcquire(1, 2000));
+        window.show();
+        window.activateWindow();
+        QTRY_COMPARE(window.steadyStateCounters().memoryReadRequests, 1);
+        auto *timer = window.findChild<QTimer *>(QString(), Qt::FindDirectChildrenOnly);
+        QVERIFY(timer);
+        QTRY_VERIFY(timer->remainingTime() < 1700);
+        QTest::keyClick(&window, Qt::Key_2, Qt::ControlModifier);
+        QVERIFY(timer->remainingTime() > 1750);
+        auto *page = window.findChild<About::CpuPage *>();
+        QVERIFY(page);
+        QCOMPARE(window.steadyStateCounters().machineInfoTransfers, 0);
+        unblock.release();
+        QTRY_COMPARE(window.steadyStateCounters().machineInfoTransfers, 1);
+        auto *graph = page->findChild<QWidget *>(u"cpuGraph"_s);
+        QVERIFY(graph->accessibleDescription().startsWith(u"Current —"_s));
+        QCOMPARE(window.findChild<QTreeView *>()->model()->rowCount(), 0);
+        QCOMPARE(window.steadyStateCounters().memoryReadRequests, 1);
+    }
+
+    void immediatePageSwitchSeedsUsage_data()
+    {
+        QTest::addColumn<int>("delay");
+        QTest::newRow("right-after-tick") << 0;
+        QTest::newRow("late-in-interval") << 1250;
+    }
+
+    void immediatePageSwitchSeedsUsage()
+    {
+        QFETCH(int, delay);
+        Fixture f;
+        const auto stat = [&](int busy, int idle) {
+            const auto counters = QByteArray::number(busy) + " 0 0 " + QByteArray::number(idle) + '\n';
+            f.write(u"proc/stat"_s, "cpu " + counters + "cpu0 " + counters + "intr 0\n");
+        };
+        f.write(u"sys/devices/system/cpu/online"_s, "0\n");
+        f.write(u"sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq"_s, "4200000\n");
+        stat(100, 100);
+        About::AboutWindow window(f.paths);
+        const auto settled = [&] { return !window.m_refreshActive && !window.m_immediateSamplePending; };
+        window.show();
+        QTRY_VERIFY(settled());
+        stat(200, 200);
+        QTRY_COMPARE(window.m_cpuHistory.size(), 1);
+        stat(300, 300);
+        QTRY_COMPARE(window.m_cpuHistory.size(), 2);
+        if (delay)
+            QTest::qWait(delay);
+        stat(400, 400);
+        window.selectPage(1);
+        QTRY_VERIFY(settled());
+        QCOMPARE(window.m_cpuHistory.size(), 2);
+        QCOMPARE(window.m_cpuHistory.last().p, 50.);
+        stat(480, 420);
+        QTRY_COMPARE(window.m_cpuHistory.size(), 3);
+        QCOMPARE(window.m_cpuHistory.last().p, 80.);
+        QVERIFY(!window.m_cpuHistory.last().breakBefore);
+        const auto labels = window.m_cpuPage->findChildren<QLabel *>();
+        const auto speed = std::ranges::find_if(labels, [](QLabel *label) {
+            return label->accessibleName() == u"Speed"_s;
+        });
+        QVERIFY(speed != labels.end());
+        QVERIFY((*speed)->text().endsWith(u" GHz"_s));
+        const auto measuredSpeed = (*speed)->text();
+        window.selectPage(0);
+        QTRY_VERIFY(settled());
+        window.selectPage(1);
+        QTRY_VERIFY(settled());
+        QCOMPARE(window.m_cpuHistory.size(), 3);
+        QCOMPARE((*speed)->text(), measuredSpeed);
+
+        if (delay)
+            QTest::qWait(delay);
+        stat(500, 500);
+        window.selectPage(0);
+        QTRY_VERIFY(settled());
+        QCOMPARE(window.m_cpuHistory.size(), 3);
+        stat(530, 570);
+        QTRY_COMPARE(window.m_cpuHistory.size(), 4);
+        QCOMPARE(window.m_cpuHistory.last().p, 30.);
+        QVERIFY(!window.m_cpuHistory.last().breakBefore);
+    }
+
+    void startupAndResumeSeedFirstTick_data()
+    {
+        QTest::addColumn<bool>("startOnCpu");
+        QTest::newRow("applications-startup") << false;
+        QTest::newRow("cpu-startup") << true;
+    }
+
+    void startupAndResumeSeedFirstTick()
+    {
+        QFETCH(bool, startOnCpu);
+        Fixture f;
+        const auto stat = [&](int busy, int idle) {
+            const auto counters = QByteArray::number(busy) + " 0 0 " + QByteArray::number(idle) + '\n';
+            f.write(u"proc/stat"_s, "cpu " + counters + "cpu0 " + counters + "intr 0\n");
+        };
+        stat(100, 100);
+        About::AboutWindow window(f.paths);
+        if (startOnCpu)
+            window.selectPage(1);
+        window.show();
+        QTRY_VERIFY(!window.m_refreshActive && !window.m_immediateSamplePending);
+        QCOMPARE(window.m_cpuHistory.size(), 0);
+        stat(125, 175);
+        QTRY_COMPARE(window.m_cpuHistory.size(), 1);
+        QCOMPARE(window.m_cpuHistory.last().p, 25.);
+        window.selectPage(1);
+        const auto labels = window.m_cpuPage->findChildren<QLabel *>();
+        const auto usage = std::ranges::find_if(labels, [](QLabel *label) {
+            return label->accessibleName() == u"Usage"_s;
+        });
+        QVERIFY(usage != labels.end());
+        QVERIFY((*usage)->text().endsWith(u"%"_s));
+        window.hide();
+        stat(1000, 2000);
+        window.show();
+        QTRY_VERIFY(!window.m_refreshActive && !window.m_immediateSamplePending);
+        QCOMPARE((*usage)->text(), u"—"_s);
+        QCOMPARE(window.m_cpuHistory.size(), 1);
+        stat(1075, 2025);
+        QTRY_COMPARE(window.m_cpuHistory.size(), 2);
+        QCOMPARE(window.m_cpuHistory.last().p, 75.);
+        QVERIFY(window.m_cpuHistory.last().breakBefore);
+    }
+
+    void endTaskRefreshKeepsCpuValues()
+    {
+        Fixture f;
+        f.app(u"editor"_s, 101, "Editor");
+        f.pss(101, 262144);
+        const auto pidStat = [&](int ticks) {
+            f.write(u"proc/101/stat"_s, "101 (editor) S" + QByteArray(" 0").repeated(10) + ' '
+                + QByteArray::number(ticks) + " 0" + QByteArray(" 0").repeated(6) + " 500 0\n");
+        };
+        pidStat(10);
+        f.write(u"proc/stat"_s, "cpu 100 0 0 100\ncpu0 100 0 0 100\nintr 0\n");
+        About::AboutWindow window(f.paths);
+        window.show();
+        QTRY_VERIFY(!window.m_refreshActive && !window.m_immediateSamplePending);
+        f.write(u"proc/stat"_s, "cpu 150 0 0 150\ncpu0 150 0 0 150\nintr 0\n");
+        pidStat(30);
+        auto *model = window.findChild<QTreeView *>()->model();
+        QTRY_COMPARE(model->index(0, 0).data().toString(), u"Editor"_s);
+        QTRY_COMPARE(model->index(0, 1).data().toString(), u"20.0%"_s);
+        QCOMPARE(model->index(1, 1).data().toString(), u"30.0%"_s);
+
+        // The confirmation targets only this test's own child.
+        QProcess child;
+        const auto executable = QStandardPaths::findExecutable(u"sleep"_s);
+        QVERIFY(!executable.isEmpty());
+        auto env = QProcessEnvironment::systemEnvironment();
+        env.insert(u"DISPLAY"_s, u":74"_s);
+        child.setProcessEnvironment(env);
+        child.start(executable, {u"30"_s});
+        const auto terminateChild = qScopeGuard([&] {
+            if (child.state() != QProcess::NotRunning) {
+                child.kill();
+                child.waitForFinished();
+            }
+        });
+        QVERIFY(child.waitForStarted());
+        const auto pid = QString::number(child.processId());
+        QTRY_VERIFY([&] {
+            QFile environment(u"/proc/%1/environ"_s.arg(pid));
+            return environment.open(QIODevice::ReadOnly)
+                && About::graphicalDisplay("DISPLAY", environment.readAll()) == ":74";
+        }());
+        About::AppMemory app;
+        app.pids.insert(pid);
+        app.controlExecutables.insert(pid, QFileInfo(executable).canonicalFilePath());
+        const auto targets = About::prepareEndTask(app, {pid}, "DISPLAY", ":74");
+        QCOMPARE(About::endTargetCount(*targets), 1);
+        const int requests = window.steadyStateCounters().memoryReadRequests;
+        const int points = window.m_cpuHistory.size();
+        window.confirmEndTask(u"test child"_s, targets);
+        auto *box = window.findChild<QMessageBox *>();
+        QVERIFY(box);
+        for (auto *button : box->buttons())
+            if (box->buttonRole(button) == QMessageBox::DestructiveRole)
+                button->click();
+        QTRY_COMPARE(child.state(), QProcess::NotRunning);
+        QTRY_COMPARE(window.steadyStateCounters().memoryReadRequests, requests + 1);
+        QTRY_VERIFY(!window.m_refreshActive);
+        QCOMPARE(window.m_cpuHistory.size(), points);
+        QCOMPARE(model->index(0, 1).data().toString(), u"20.0%"_s);
+        QCOMPARE(model->index(1, 1).data().toString(), u"30.0%"_s);
+        f.write(u"proc/stat"_s, "cpu 175 0 0 225\ncpu0 175 0 0 225\nintr 0\n");
+        pidStat(55);
+        QTRY_COMPARE(model->index(0, 1).data().toString(), u"25.0%"_s);
+    }
+
     void menuActions()
     {
         Fixture fixture;

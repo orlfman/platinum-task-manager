@@ -1,4 +1,5 @@
 #include "systemdata.h"
+#include "cpudata.h"
 
 #include <QDir>
 #include <QFile>
@@ -100,9 +101,11 @@ private Q_SLOTS:
     void favoredCores();
     void gpusAndNames();
     void gpuNoWakeSentinels();
+    void appCpuDeltaAndSystem_data();
     void appCpuDeltaAndSystem();
     void appCpuEdgeCases();
     void appCpuScopeAccounting();
+    void appCpuSampleBeforePss_data();
     void appCpuSampleBeforePss();
 };
 
@@ -1437,8 +1440,16 @@ void SystemDataTest::gpuNoWakeSentinels()
     QVERIFY(triggered.contains(sentinels.front()));
 }
 
+void SystemDataTest::appCpuDeltaAndSystem_data()
+{
+    QTest::addColumn<bool>("shared");
+    QTest::newRow("own-aggregate") << false;
+    QTest::newRow("shared-aggregate") << true;
+}
+
 void SystemDataTest::appCpuDeltaAndSystem()
 {
+    QFETCH(bool, shared);
     using Mode = MemoryCollector::PssMode;
     Fixture fixture;
     const auto setProcStat = [&](quint64 user, quint64 nice, quint64 sys, quint64 idle,
@@ -1479,7 +1490,11 @@ void SystemDataTest::appCpuDeltaAndSystem()
     setPidStat(20, "idle", 500, 100, 1003);
 
     MemoryCollector collector(fixture.paths);
-    const auto first = collector.read(u"System"_s, {}, Mode::Refresh);
+    CpuCollector cpu(fixture.paths, MachineInfo{});
+    MemoryCollector::ReadSystemCpu source;
+    if (shared)
+        source = [&cpu](std::stop_token stop) { return cpu.captureStat(stop); };
+    const auto first = collector.read(u"System"_s, {}, Mode::Refresh, source);
     QCOMPARE(first.apps.size(), 3);
     for (const auto &app : first.apps) {
         QVERIFY(!app.cpuPercent.has_value());
@@ -1497,7 +1512,7 @@ void SystemDataTest::appCpuDeltaAndSystem()
     setPidStat(11, "browser", 140, 30, 1002);
     setPidStat(20, "idle", 500, 100, 1003);
 
-    const auto second = collector.read(u"System"_s, {}, Mode::Scheduled);
+    const auto second = collector.read(u"System"_s, {}, Mode::Scheduled, source);
     QCOMPARE(second.apps.size(), 3);
     QCOMPARE(second.apps[0].id, u"browser"_s);
     QVERIFY(second.apps[0].cpuPercent.has_value());
@@ -1512,7 +1527,7 @@ void SystemDataTest::appCpuDeltaAndSystem()
     // Sample 3 with PssMode::Refresh (resume after hide/minimize) resets the CPU baseline.
     setProcStat(2200, 100, 600, 9600, 250, 70, 70, 110);
     setPidStat(10, "Web ) Content", 920, 80, 1001);
-    const auto resumed = collector.read(u"System"_s, {}, Mode::Refresh);
+    const auto resumed = collector.read(u"System"_s, {}, Mode::Refresh, source);
     QCOMPARE(resumed.apps.size(), 3);
     for (const auto &app : resumed.apps) {
         QVERIFY(!app.cpuPercent.has_value());
@@ -1523,7 +1538,7 @@ void SystemDataTest::appCpuDeltaAndSystem()
     // Browser: PID 10 (+25) -> 5.0%, Idle: 0.0%, System: 5.0%.
     setProcStat(2250, 100, 600, 10050, 250, 70, 70, 110);
     setPidStat(10, "Web ) Content", 945, 80, 1001);
-    const auto afterResume = collector.read(u"System"_s, {}, Mode::Scheduled);
+    const auto afterResume = collector.read(u"System"_s, {}, Mode::Scheduled, source);
     QCOMPARE(*afterResume.apps[0].cpuPercent, 5.0);
     QCOMPARE(*afterResume.apps[1].cpuPercent, 0.0);
     QCOMPARE(*afterResume.apps[2].cpuPercent, 5.0);
@@ -1721,8 +1736,14 @@ void SystemDataTest::appCpuScopeAccounting()
     QCOMPARE(*unreadable.apps[1].cpuPercent, 17.0);
 }
 
+void SystemDataTest::appCpuSampleBeforePss_data()
+{
+    appCpuDeltaAndSystem_data();
+}
+
 void SystemDataTest::appCpuSampleBeforePss()
 {
+    QFETCH(bool, shared);
     Fixture fixture;
     const auto stat = [&](int pid, int ticks) {
         fixture.file(u"proc/%1/stat"_s.arg(pid),
@@ -1738,7 +1759,12 @@ void SystemDataTest::appCpuSampleBeforePss()
     }
     fixture.file(u"proc/stat"_s, "cpu 1000 0 0 5000 0 0 0 0\n");
     MemoryCollector collector(fixture.paths);
-    collector.read(u"System"_s);
+    CpuCollector cpuCollector(fixture.paths, MachineInfo{});
+    MemoryCollector::ReadSystemCpu source;
+    if (shared)
+        source = [&cpuCollector](std::stop_token stop) { return cpuCollector.captureStat(stop); };
+    const auto read = [&] { return collector.read(u"System"_s, {}, MemoryCollector::PssMode::Uncached, source); };
+    read();
     fixture.file(u"proc/stat"_s, "cpu 1100 0 0 5900 0 0 0 0\n");
 
     const auto fifo = QFile::encodeName(fixture.dir.filePath(u"proc/10/smaps_rollup"_s));
@@ -1753,7 +1779,7 @@ void SystemDataTest::appCpuSampleBeforePss()
     QVERIFY(::inotify_add_watch(watch, fifo, IN_OPEN) >= 0);
 
     MemorySnapshot first;
-    std::jthread reader([&] { first = collector.read(u"System"_s); });
+    std::jthread reader([&] { first = read(); });
     pollfd events{watch, POLLIN, 0};
     const bool reachedPss = ::poll(&events, 1, 3000) == 1 && (events.revents & POLLIN);
     if (reachedPss) {
@@ -1781,7 +1807,7 @@ void SystemDataTest::appCpuSampleBeforePss()
 
     QVERIFY(QFile::remove(QFile::decodeName(fifo)));
     fixture.pss(10, 200);
-    const auto next = collector.read(u"System"_s);
+    const auto next = read();
     QCOMPARE(cpu(next, {}), 0.0);
     QCOMPARE(cpu(next, u"worker"_s), 30.0);
 }

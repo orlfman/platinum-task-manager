@@ -2,6 +2,50 @@
 
 ## Status
 
+**CPU page step 4 accepted and committed, 2026-12-03 (Claude Code, Claude Opus 5.5).**
+Codex's live Total graph, details and paused Applications sampling, with
+#65 and #72–#74 fixed (Codex) and verified (Claude, Gemini's audit). The
+user accepted the costs: #71 live Total resize, Applications PSS +170–250
+KiB, return to Applications with a selected row 0.26 → about 2.2 ms (task
+model reload). Open: the Per core part of #66 (step 5). Not installed.
+Next: step 5 (Per core view). Worth a separate look later: Applications
+idle is about 2% of one core (per-process PSS walk), from before the CPU
+page.
+
+**CPU page step 4 audit fixes #72–#74 verified, 2026-12-03 (Codex, GPT-6).**
+Immediate samples seed the next CPU interval on both pages. Startup
+and show produce Usage on the first regular tick. Real gaps retain
+the break and End Task preserves the Applications CPU column through
+its immediate Scheduled refresh. The user accepted #71. Release and
+leak-checked ASan/UBSan passed 5/5 each with zero build warnings.
+Applications idle was 2.20% → 2.21% of one core in the 90 s pair and
+2.27% → 2.22% in the reverse repeat. Mean worker CPU was 43.77 →
+43.40 ms per tick. Warm Wayland switch medians were 464 → 312 µs
+to CPU and 2,265 → 2,204 µs to Applications. Raw runs and methods
+are in `docs/PERFORMANCE.md`. The changes are uncommitted and the
+claims are cleared. Desktop review awaits the user. Per core still
+belongs to step 5.
+
+**CPU page step 4 implemented and measured, 2026-12-03 (Codex, GPT-6).**
+The uncommitted working tree has the live Total graph and details, one
+shared `/proc/stat` read per tick, page-tagged immediate samples, and
+paused Applications sampling and LibTaskManager on CPU. The fixture
+and live counter checks passed. #65 is fixed and only the Per core
+part of #66 remains. Release and leak-checked ASan/UBSan passed 5/5
+each. The launcher validated and 36 real-app captures are in
+`build/step4/screens/`.
+
+Against `794ff33`, Applications idle measured 2.29% → 2.36% of one
+core in 150 s and 2.21% → 2.20% in a 70 s reverse-order repeat.
+The sampling thread varied in both directions. Total used 0.04%.
+Applications measured +171 to +247 KiB PSS. Live Total resize cost
+52–61 µs more offscreen and 74–118 µs more on nested Wayland (#71).
+Warm return to Applications with a selected row took 0.26 → 2.15 ms
+with the task-model reload. See `docs/PERFORMANCE.md` for startup,
+sampling, paint and other memory figures. Claims cleared. Next is
+user desktop review and acceptance of the measured costs. Step 5
+awaits separate authorization.
+
 **CPU page step 4 handed to Codex, 2026-12-03 (Claude Code, Claude Opus 5.5).**
 `docs/HANDOFF-CPU-STEP4.md`: wire the data layer into the window (one
 `/proc/stat` read per tick shared with Applications, Applications paused

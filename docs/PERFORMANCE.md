@@ -1424,3 +1424,244 @@ The fixes add two branches per usage sample and an fd reset on a failed
 RAPL read; the spread is run-to-run noise (Usage brackets the earlier
 value). App unchanged (the collector isn't wired in yet).
 
+
+## 2026-12-03, Codex (GPT-6) — CPU page step 4 against `794ff33`
+
+Release with `-Wall -Wextra`, Linux 7.3.6-3-cachyos, Core Ultra 7 270K
+Plus, Qt 6.12.1 and Plasma 6.8.3. App and resize benchmark pinned to
+P-core 2 with the `powersave` governor. Each comparison launched one
+build at a time. Raw results and the scratch launch and timing probes
+are in `build/step4/`.
+
+The first offscreen isolation used a private user and network namespace.
+It could read PSS for 1 of 119 visible application processes. The
+offscreen Applications, CPU and startup results below use the ordinary
+process namespace and a seccomp wrapper that denies creating or connecting
+sockets. The wrapper preserved PSS access for 112 of 112 visible
+application processes at the start of the run. The nested KWin runs used
+private Wayland sockets and D-Bus sessions with networking disabled.
+
+### Applications idle and memory
+
+`tools/idle-cpu.sh`, 5 s warmup plus 150 s per build, single instance
+offscreen. The one-minute load average was 1.12 → 1.33 before,
+1.46 → 0.96 after on Applications and 0.88 → 0.81 on Total. The visible
+host process counts reported at completion were 554, 550 and 557.
+
+| Metric | `794ff33` Applications | Step 4 Applications | Step 4 Total |
+| --- | ---: | ---: | ---: |
+| Idle CPU (% of one core) | 2.29% | 2.36% | 0.04% |
+| Sampling thread (% of one core) | 2.28% | 2.35% | 0.01% |
+| Sampling thread per 2 s interval (approx. ms) | 45.6 | 47.0 | 0.2 |
+| RSS (KiB) | 72,716 | 73,244 | 72,772 |
+| PSS (KiB) | 24,035 | 24,282 | 24,043 |
+| Anonymous PSS (KiB) | 12,348 | 12,396 | 12,200 |
+| File-backed PSS (KiB) | 11,687 | 11,886 | 11,843 |
+
+The 70 s repeat reversed the order. Applications idle was 2.21% →
+2.20% and the sampling thread was 2.22% → 2.19%, or about 44.4 →
+43.8 ms per tick from the thread counters. Load was 0.80 → 0.86 on
+the baseline and 1.15 → 0.78 on step 4. Process counts at the end
+were 552 and 553. The sign changed for both whole-process and worker
+CPU. The observed differences are within the variation of these
+single-instance runs.
+
+Applications measured +236 to +528 KiB RSS and +171 to +247 KiB PSS
+across the two pairs, including +48 to +52 KiB anonymous PSS. The
+collector keeps topology, the reusable stat buffer and deltas
+resident. The graph history occupies 2,888 bytes from startup.
+
+`run-local-cost.sh` exercised the actual fixed ring after warmup. The
+median append took 5.4 ns in 31 bursts of 10,000 appends, with zero
+allocations across all 310,000 appends. The same probe compared the old
+256-byte aggregate `pread` plus its parser with the new shared capture
+and Usage completion on live `/proc/stat`. Across 81 alternating-order
+pairs at 50 ms spacing, their median thread CPU costs were 93.59 and
+106.44 µs. The median of paired differences was +16.40 µs. That is
+about 0.0008 percentage points of one core per 2 s tick.
+
+### Worker, paint and startup
+
+Offscreen instrumented builds with the same sampling cadence, live
+cgroups, and readable PSS. The worker clock covers collection through
+result creation. Paint latency starts at dispatch and ends at the first
+resulting Qt widget paint. It measures app delivery through rendering.
+The regular-tick sample counts were 11 for each Applications build and
+10 for live Total.
+
+| Metric | `794ff33` Applications | Step 4 Applications | Step 4 Total |
+| --- | ---: | ---: | ---: |
+| Mean worker CPU (ms/tick) | 39.67 | 41.24 | 0.201 |
+| Worker CPU range (ms/tick) | 2.13–86.53 | 2.16–90.07 | 0.109–0.322 |
+| Median dispatch to first Qt paint (ms) | 16.69 | 11.29 | 0.693 |
+| Dispatch to first Qt paint range (ms) | 2.50–87.23 | 2.60–90.83 | 0.383–1.089 |
+
+Applications had five high-cost ticks in each build. Their medians were
+82.68 and 84.41 ms CPU. The other six took 2.32 and 3.88 ms at the median.
+PSS refreshes and process changes produce a bimodal distribution. The
+short runs alone leave the 1.57 ms/tick mean difference unresolved.
+The longer repeat in reverse order put the worker below baseline
+with noise spanning the measured differences.
+Total regular ticks painted the graph once, with a median 24.3 µs of
+graph CPU and 45.9 µs for detail-label paints. The median was four label
+paints per tick.
+
+Five alternating launches per build gave 21.02 → 21.32 ms from entering
+`main` to the first window paint, and 86.62 → 86.43 ms CPU for the first
+worker task. The first-paint ranges overlap (20.91–21.38 and 21.11–21.44
+ms).
+
+Both aggregate paths produced the same Applications CPU percentages in
+PID fixtures, including the test that blocks a PSS read and moves another
+process's CPU ticks into the next interval. The live comparison ran the
+original and shared aggregate parsers against the same nine kernel
+reads. All eight fields matched on each read. The application and system
+row formulas and their process/cgroup inputs use the existing code in
+both paths.
+
+### Real Total resize
+
+GUI-thread CPU in µs per 1 px update through paint, median of five runs
+of 240 updates. Step 3 shows the empty Total page. The step 4 benchmark
+waits 8.5 s on Total before resizing and uses the live collector.
+Opening width stayed 875 px offscreen and 680 px under the nested theme.
+
+| Rail and axis | Offscreen step 3 → step 4 | Nested Wayland step 3 → step 4 |
+| --- | ---: | ---: |
+| Expanded vertical | 202.4 → 259.9 | 645.8 → 763.9 |
+| Expanded horizontal | 199.2 → 257.8 | 614.9 → 721.0 |
+| Expanded diagonal | 229.9 → 290.6 | 750.5 → 834.2 |
+| Folded vertical | 177.6 → 229.2 | 593.4 → 671.1 |
+| Folded horizontal | 188.7 → 244.8 | 599.2 → 672.7 |
+| Folded diagonal | 215.2 → 275.9 | 695.4 → 779.7 |
+
+Live Total adds 52–61 µs per step offscreen and 74–118 µs on nested
+Wayland. The extra work is the populated graph and detail contents.
+The folded horizontal Wayland cost rises by 0.88 percentage points of
+one core at 120 resize updates per second. The user accepted #71 on
+2026-12-03.
+
+### Page switches with a selected application
+
+Nested Wayland, eleven switches each way in each build, the live table
+with one row selected, and the task model already loaded before the first
+switch. Wall time is from invoking the page action to returning from it.
+This includes the synchronous task-model reload on Applications return.
+
+| Action | Step 3 first / warm median (µs) | Step 4 first / warm median (µs) |
+| --- | ---: | ---: |
+| Applications → CPU | 1,200 / 351 | 2,708 / 361 |
+| CPU → Applications | 609 / 261 | 2,055 / 2,151 |
+
+Cold CPU entry in step 4 builds the page and applies its first live view.
+The warm return costs about 1.89 ms more because it creates a new
+LibTaskManager model. All eleven step 4 entries to CPU released and
+deleted the model, disabled the two actions, and preserved the selected
+row. All eleven returns recreated it. The step 3 build kept its model
+on CPU. Native Wayland connection and model lifetime were exercised on
+the private session. The selected application's own window was outside
+that session.
+
+### Reproduction and screenshots
+
+Use the saved exact baseline from `git archive 794ff33`. The profile
+scripts build scratch binaries with worker and first-paint timers. The
+idle trial uses the ordinary Release binaries and the same startup
+driver for all three cases. Reproduce from the project directory.
+
+```bash
+cd /home/pieman/Files/Archive/projects/platinum-task-manager/platinum-tm
+./build/step4/measure-full.sh
+./build/step4/reverse-idle.sh
+./build/step4/run-local-cost.sh
+./build/step4/switch-real-rows.sh
+./build/step1/isolated taskset -c 2 "$PWD/build/release/ptm-resize-bench" 240 5 cpu-live
+./build/step4/nested-host-proc taskset -c 2 "$PWD/build/release/ptm-resize-bench" 240 5 cpu-live
+```
+
+The 36 real-app images are in `build/step4/screens/`. Each theme and
+scale includes Total after at least 65 s, Speed, Temperature, Power and
+Max clock tooltips, and Applications during its measuring interval
+after switching back. The preview driver triggered the normal page
+actions and captured the real app through the light, dark and current
+preview scripts. These captures were taken under nested KWin. Desktop
+review by the user is pending.
+
+```bash
+cd /home/pieman/Files/Archive/projects/platinum-task-manager/platinum-tm
+for theme in light dark current; do
+  for scale in 1 1.5; do
+    ./build/step4/nested-host-proc "$PWD/build/step4/shots.sh" "$theme" "$scale"
+  done
+done
+```
+
+## 2026-12-03, Codex (GPT-6) — CPU step 4 audit fixes #72–#74
+
+The baseline is the saved uncommitted step 4 tree on `997dc63` from
+before these fixes. Release builds used `-Wall -Wextra` on the same
+Core Ultra 7 270K Plus, pinned to CPU 2. Each run used one app instance.
+The offscreen socket-denying wrapper retained access to PSS for 112 of
+112 visible application processes. The Wayland switch runs used a
+private KWin and D-Bus session with networking disabled. Raw logs are
+in `build/step4-fixes/`.
+
+### Page switches
+
+A live Applications row was selected. Values are synchronous action
+wall time, including task-model teardown and reload. Each warm median
+uses ten switches per direction, with a separate first switch. The
+switch cadence of 400 ms exercises the immediate path repeatedly.
+The baseline and fixed builds both preserved the selected row.
+
+| Switch | Before first / warm median (µs) | Fixed first / warm median (µs) |
+| --- | ---: | ---: |
+| Applications → CPU | 2,771 / 464 | 1,229 / 312 |
+| CPU → Applications | 2,801 / 2,265 | 2,462 / 2,204 |
+
+Warm ranges overlap. They were 313–828 → 266–727 µs to CPU and
+961–2,845 → 487–2,484 µs to Applications. Each first-switch figure
+is a single observation.
+
+### Worker and paint
+
+The scratch timing builds measured ten regular Applications ticks
+each on the live offscreen workload. The worker time covers collection
+through creation of the result. Paint latency runs from dispatch
+through the first resulting Qt widget paint.
+
+| Metric | Before | Fixed |
+| --- | ---: | ---: |
+| Mean worker CPU (ms per sample) | 43.77 | 43.40 |
+| Worker CPU range (ms per sample) | 2.24–83.64 | 2.21–85.45 |
+| Mean dispatch to first Qt paint (ms) | 44.49 | 44.03 |
+| Dispatch to first Qt paint range (ms) | 2.59–84.34 | 2.78–86.15 |
+
+Each run had five high-cost ticks, consistent with fresh PSS. Their
+median worker CPU was 82.66 → 83.53 ms. For the remaining five it was
+4.79 → 3.67 ms. The single startup observations were 21.06 → 21.08 ms
+to first Qt paint and 85.58 → 85.13 ms CPU for the first worker task.
+
+### Applications idle and memory
+
+`tools/idle-cpu.sh` used a 5 s warmup for each process. The first
+pair ran for 90 s per build. The repeat reversed the order and ran
+for 45 s per build.
+
+| Metric | 90 s before → fixed | 45 s before → fixed |
+| --- | ---: | ---: |
+| Idle CPU (% of one core) | 2.20 → 2.21 | 2.27 → 2.22 |
+| Worker CPU (% of one core) | 2.19 → 2.19 | 2.20 → 2.22 |
+| RSS (KiB) | 72,984 → 72,788 | 72,772 → 72,804 |
+| PSS (KiB) | 23,632 → 23,537 | 23,607 → 23,553 |
+
+The one-minute load average changed from 1.23 to 1.10 before and
+1.33 to 1.30 after in the first pair. It changed from 1.85 to 1.33
+before and 1.27 to 1.57 after in the reverse pair. End-of-run process
+counts were 563 → 558 and 549 → 557. Idle and sampling differences
+were within the observed run-to-run variation.
+
+```bash
+cd /home/pieman/Files/Archive/projects/platinum-task-manager/platinum-tm
+./build/step4-fixes/measure.sh
+```

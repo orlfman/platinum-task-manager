@@ -35,6 +35,7 @@ enum class CpuSamplePart {
     PackageTemperatures = 1 << 4,
     Power = 1 << 5,
     Load = 1 << 6,
+    UsageBaseline = 1 << 7, // Immediate ticks. Seeds usage without emitting a delta.
 };
 Q_DECLARE_FLAGS(CpuSampleParts, CpuSamplePart)
 Q_DECLARE_OPERATORS_FOR_FLAGS(CpuSampleParts)
@@ -64,6 +65,7 @@ struct CpuPackageTemperature {
     int celsius;
 };
 
+enum class CpuTemperatureReason { None, NoSensor, ReadFailed };
 enum class CpuPowerState { Baseline, Available, Unavailable };
 enum class CpuPowerReason { None, Access, NoInterface, ReadFailed };
 QString cpuPowerReasonText(CpuPowerReason reason);
@@ -75,17 +77,20 @@ struct CpuPowerReading {
 };
 
 struct CpuSnapshot {
-    qint64 timeMs = 0; // CLOCK_MONOTONIC, in milliseconds.
+    qint64 timeMs = 0; // CLOCK_BOOTTIME, in milliseconds (includes time suspended).
+    CpuSampleTime sampleTime{};
     std::optional<CpuTicks> aggregateTicks; // Raw /proc/stat; sharing input for Applications in step 4.
     std::vector<CpuReading> cpus;
     std::optional<double> totalPercent, pPercent, ePercent, pCapacity;
     bool breakBefore = false;
+    bool usageInterrupted = false; // Awaiting the first valid point after a gap.
     std::optional<double> speedMHz, plainMeanMHz;
     std::optional<CpuClockReading> busiest, fastest;
     bool noClocks = false, idleMean = false;
     std::vector<CpuPackageTemperature> packageTemperatures;
     std::optional<int> temperatureCelsius, hottestCoreCelsius;
     bool temperatureFromCore = false;
+    CpuTemperatureReason temperatureReason = CpuTemperatureReason::None;
     std::optional<CpuPowerReading> power;
     std::optional<std::array<double, 3>> load;
 };
@@ -104,10 +109,18 @@ public:
     // Valid until the next sample or destruction. A cancelled sample returns nullptr.
     // Sensor-only samples use the latest observed online state (or the startup mask).
     const CpuSnapshot *sample(CpuSampleParts parts, std::stop_token stop = {});
+    // Applications captures at the process CPU reads, and finishes Usage only
+    // after its own walk succeeds. Capturing alone does not change baselines.
+    std::optional<CpuTicks> captureStat(std::stop_token stop);
+    const CpuSnapshot *finishCapturedUsage(std::stop_token stop, CpuSamplePart part = CpuSamplePart::Usage);
+    void resetUsageBaseline();
     void resetPowerBaseline();
 
 private:
     struct Data;
     std::unique_ptr<Data> d;
 };
+
+qint64 cpuHistoryTimeMs(); // Same clock as CpuSnapshot::timeMs.
+bool cpuSuspendedSince(const CpuSampleTime &sample);
 }

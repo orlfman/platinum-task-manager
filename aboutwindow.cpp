@@ -432,6 +432,14 @@ public:
         }
         const auto &entry = m_rows[index.row()];
         const auto &app = entry.app;
+        if (m_cpuMeasuring && (index.column() == Cpu || (index.column() == Share && m_shareMetric == ShareMetric::Cpu))) {
+            if (role == Qt::DisplayRole)
+                return cpuPlaceholder();
+            if (role == Qt::TextAlignmentRole && index.column() == Share)
+                return int(Qt::AlignCenter);
+            if (role == Qt::ToolTipRole || role == Qt::AccessibleTextRole)
+                return tr("Measuring CPU usage");
+        }
         switch (role) {
         case Qt::DisplayRole:
             if (index.column() == Application) {
@@ -504,8 +512,29 @@ public:
 
     const AppMemory &appAt(int row) const { return m_rows.at(row).app; }
 
-    void update(QList<AppMemory> rows, std::optional<quint64> total)
+    void setCpuMeasuring(bool measuring)
     {
+        if (m_cpuMeasuring == measuring)
+            return;
+        m_cpuMeasuring = measuring;
+        if (m_rows.isEmpty())
+            return;
+        Q_EMIT dataChanged(index(0, Cpu), index(rowCount() - 1, Cpu));
+        if (m_shareMetric == ShareMetric::Cpu)
+            Q_EMIT dataChanged(index(0, Share), index(rowCount() - 1, Share));
+    }
+
+    void update(QList<AppMemory> rows, std::optional<quint64> total, bool preserveCpu)
+    {
+        if (preserveCpu) {
+            // Keep the last regular interval visible while refreshing the
+            // application list after End Task.
+            for (auto &row : rows) {
+                const auto previous = std::ranges::find_if(std::as_const(m_rows),
+                    [&](const auto &entry) { return entry.app.id == row.id; });
+                row.cpuPercent = previous == m_rows.cend() ? std::nullopt : previous->app.cpuPercent;
+            }
+        }
         QSet<QString> ids;
         QHash<QString, CachedIcon> icons;
         for (auto &row : rows) {
@@ -718,7 +747,7 @@ private:
     std::optional<double> shareValue(const Row &entry) const
     {
         if (m_shareMetric == ShareMetric::Cpu) {
-            if (!entry.cpuTenths) {
+            if (m_cpuMeasuring || !entry.cpuTenths) {
                 return std::nullopt;
             }
             return std::clamp(*entry.cpuTenths / 1000.0, 0.0, 1.0);
@@ -733,6 +762,7 @@ private:
     QHash<QString, CachedIcon> m_icons;
     bool m_iconReloadPending = false;
     ShareMetric m_shareMetric = ShareMetric::Ram;
+    bool m_cpuMeasuring = false;
     Column m_sortColumn = Application;
     Qt::SortOrder m_sortOrder = Qt::AscendingOrder;
     QCollator m_collator = makeCollator();
@@ -1042,12 +1072,26 @@ AboutWindow::AboutWindow(SystemPaths paths)
 
 void AboutWindow::selectPage(int row)
 {
-    if (row == 1 && m_pages->count() == 1) {
-        m_pages->addWidget(new CpuPage);
-    }
-    m_pages->setCurrentIndex(row);
     const QSignalBlocker blocker(m_rail->list);
     m_rail->list->setCurrentRow(row);
+    if (row != m_pages->currentIndex()) {
+        if (row == 1) {
+            m_page = Page::Cpu;
+            if (!m_cpuPage) {
+                m_cpuPage = new CpuPage(nullptr, &m_cpuHistory);
+                m_pages->addWidget(m_cpuPage);
+            }
+        } else {
+            m_page = Page::Applications;
+            m_resetPowerOnNextSample = true;
+            m_model->setCpuMeasuring(true);
+        }
+        m_pages->setCurrentIndex(row);
+        if (m_page == Page::Cpu && isVisible())
+            updateCpuPage(nullptr, false);
+        restartSampling();
+        updateApplicationActions();
+    }
     closeOverlay();
     if (row == 0) {
         fitText();
@@ -1250,6 +1294,8 @@ void AboutWindow::takeScreenshot()
 
 const AppMemory *AboutWindow::selectedApplication() const
 {
+    if (m_page != Page::Applications)
+        return nullptr;
     const auto rows = m_apps->selectionModel()->selectedRows();
     if (rows.isEmpty()) {
         return nullptr;
@@ -1401,7 +1447,8 @@ void AboutWindow::confirmEndTask(const QString &name, std::shared_ptr<const EndT
             }
             m_endingTask = false;
             updateApplicationActions();
-            refresh();
+            if (m_page == Page::Applications)
+                restartSampling(/*refreshPss=*/false);
         });
         watcher->setFuture(QtConcurrent::run([targets] { return endTask(*targets); }));
     });
@@ -1509,17 +1556,33 @@ void AboutWindow::updateSampling()
     const bool exposed = !handle || handle->isExposed();
     if (isVisible() && !isMinimized() && exposed) {
         if (!m_timer->isActive()) {
-            m_refreshPssOnNextSample = true;
+            if (m_page == Page::Cpu)
+                updateCpuPage(nullptr, false);
             m_timer->start();
             updateApplicationActions();
-            refresh();
+            restartSampling();
         }
-    } else {
+    } else if (m_timer->isActive()) {
         m_timer->stop();
+        m_resetPowerOnNextSample = true;
+        m_resetUsageOnNextSample = true;
+        m_currentUsageSample.reset();
         if (m_tasks) {
             updateApplicationActions();
         }
         m_stop.request_stop();
+    }
+}
+
+void AboutWindow::restartSampling(bool refreshPss)
+{
+    m_immediateSamplePending = true;
+    m_refreshPssOnNextSample |= refreshPss;
+    m_stop.request_stop();
+    if (m_timer->isActive()) {
+        if (m_refreshActive)
+            m_timer->start();
+        refresh();
     }
 }
 
@@ -1857,36 +1920,91 @@ void AboutWindow::refresh()
     }
     m_refreshActive = true;
     m_stop = std::stop_source();
-    const auto pssMode = std::exchange(m_refreshPssOnNextSample, false)
+    const Page page = m_page;
+    const bool immediate = std::exchange(m_immediateSamplePending, false);
+    if (immediate)
+        m_timer->start(); // Start the interval when the replacement task can run.
+    const auto pssMode = page == Page::Applications && std::exchange(m_refreshPssOnNextSample, false)
         ? MemoryCollector::PssMode::Refresh : MemoryCollector::PssMode::Scheduled;
+    const bool resetPower = std::exchange(m_resetPowerOnNextSample, false);
+    const bool resetUsage = std::exchange(m_resetUsageOnNextSample, false);
     const bool needMachine = !m_machine.has_value();
     const QString prettyName = m_machine ? m_machine->prettyName : QString();
-    m_watcher.setFuture(QtConcurrent::run([this, pssMode, needMachine, prettyName, stop = m_stop.get_token()] {
-        std::optional<MachineInfo> machine;
+    m_counters.memoryReadRequests += page == Page::Applications;
+    m_watcher.setFuture(QtConcurrent::run([this, page, immediate, pssMode, resetPower, resetUsage, needMachine,
+                                           prettyName, stop = m_stop.get_token()] {
+        Refresh result{};
+        result.page = page;
+        result.immediate = immediate;
         if (needMachine) {
-            machine = readMachineInfo(m_paths, stop);
+            result.machine = readMachineInfo(m_paths, stop);
+            if (stop.stop_requested())
+                return result;
+            m_cpuCollector = std::make_unique<CpuCollector>(m_paths, *result.machine);
         }
-        const QString &systemName = machine ? machine->prettyName : prettyName;
-        auto memory = stop.stop_requested() ? MemorySnapshot{} : m_collector.read(systemName, stop, pssMode);
-        return Refresh{std::move(machine), std::move(memory)};
+        if (resetPower)
+            m_cpuCollector->resetPowerBaseline();
+        if (resetUsage)
+            m_cpuCollector->resetUsageBaseline();
+        const auto part = immediate ? CpuSamplePart::UsageBaseline : CpuSamplePart::Usage;
+        const CpuSnapshot *cpu = nullptr;
+        if (page == Page::Applications) {
+            const QString &systemName = result.machine ? result.machine->prettyName : prettyName;
+            result.memory = m_collector.read(systemName, stop, pssMode, [this](std::stop_token token) {
+                return m_cpuCollector->captureStat(token);
+            });
+            cpu = m_cpuCollector->finishCapturedUsage(stop, part);
+            result.preserveAppCpu = immediate && pssMode == MemoryCollector::PssMode::Scheduled;
+        } else {
+            cpu = m_cpuCollector->sample(part | CpuSamplePart::Clocks | CpuSamplePart::PackageTemperatures
+                                            | CpuSamplePart::Power | CpuSamplePart::Load, stop);
+            if (cpu)
+                result.cpu = *cpu;
+        }
+        if (cpu) {
+            result.usageInterrupted = cpu->usageInterrupted;
+            if (!immediate) {
+                result.graphPoint = CpuPoint{cpu->timeMs, cpu->pPercent ? cpu->pPercent : cpu->totalPercent,
+                                              cpu->ePercent, cpu->breakBefore};
+                result.pCapacity = cpu->pCapacity;
+                if (result.graphPoint->p)
+                    result.usageSample = cpu->sampleTime;
+            }
+        }
+        return result;
     }));
+}
+
+void AboutWindow::updateCpuPage(const CpuSnapshot *sample, bool regular)
+{
+    const qint64 end = sample ? sample->timeMs : cpuHistoryTimeMs();
+    std::optional<double> usage;
+    if (m_currentUsageSample && (sample || !cpuSuspendedSince(*m_currentUsageSample))) {
+        const auto &last = m_cpuHistory.last();
+        if (last.p && last.timeMs >= end - CpuHistory::SpanMs)
+            usage = *last.p + last.e.value_or(0.);
+    }
+    const auto capacity = sample && !regular ? sample->pCapacity : m_pCapacity;
+    auto view = cpuPageView(m_machine ? &*m_machine : nullptr, sample, usage, capacity, regular);
+    view.endTimeMs = end;
+    m_cpuPage->setSampleView(std::move(view), regular || !sample,
+                             !regular && usage.has_value() && m_currentPointHasSpeed);
 }
 
 void AboutWindow::updateDisplay()
 {
     auto result = m_watcher.result();
     m_refreshActive = false;
-    if (m_stop.stop_requested()) {
-        refresh();
+    if (m_stop.stop_requested() || result.page != m_page) {
+        if (m_immediateSamplePending)
+            refresh();
         return;
     }
     bool textChanged = false;
-    bool firstMachine = false;
     const bool atOpeningSize = !m_openingSize.isEmpty() && size() == m_openingSize;
     if (result.machine) {
         ++m_counters.machineInfoTransfers;
         if (!m_machine) {
-            firstMachine = true;
             m_machine = std::move(*result.machine);
             const auto kernel = m_machine->kernelRelease.isEmpty() ? tr("Linux")
                                                                    : tr("Linux %1").arg(m_machine->kernelRelease);
@@ -1896,7 +2014,6 @@ void AboutWindow::updateDisplay()
             m_system->setToolTip(textTooltip(m_systemText));
             m_bannerDirty = true;
             setElidedText(m_system, m_systemText);
-            populateHardware();
             if (m_machine->cpuThreads && *m_machine->cpuThreads > 0
                 && *m_machine->cpuThreads != m_cpuColumns) {
                 m_cpuColumns = *m_machine->cpuThreads;
@@ -1908,7 +2025,29 @@ void AboutWindow::updateDisplay()
             textChanged = true;
         }
     }
-    const auto &memory = result.memory;
+    if (result.graphPoint) {
+        m_cpuHistory.append(*result.graphPoint);
+        m_pCapacity = result.pCapacity;
+        m_currentUsageSample = result.usageSample;
+        m_currentPointHasSpeed = result.cpu.has_value();
+    } else if (result.usageInterrupted) {
+        m_currentUsageSample.reset();
+    }
+    if (result.cpu) {
+        updateCpuPage(&*result.cpu, !result.immediate);
+    }
+    const bool firstAppHardware = result.memory && m_machine && !m_appHardwareApplied;
+    if (firstAppHardware) {
+        m_appHardwareApplied = true;
+        populateHardware();
+        textChanged = true;
+    }
+    if (!result.memory) {
+        if (textChanged)
+            scheduleLayout(false);
+        return;
+    }
+    const auto &memory = *result.memory;
     const QString totalText = memory.total ? readableSize(*memory.total) : tr("Unavailable");
     const QString availableText = memory.available ? readableSize(*memory.available) : tr("Unavailable");
     if (m_total->text() != totalText) {
@@ -1951,8 +2090,10 @@ void AboutWindow::updateDisplay()
     }
     const auto selected = m_apps->selectionModel()->selectedRows();
     const QPersistentModelIndex previous = selected.isEmpty() ? QModelIndex() : selected.front();
-    m_model->update(std::move(result.memory.apps), memory.total);
-    if (firstMachine && atOpeningSize) {
+    if (!result.immediate)
+        m_model->setCpuMeasuring(false);
+    m_model->update(std::move(result.memory->apps), memory.total, result.preserveAppCpu);
+    if (firstAppHardware && atOpeningSize) {
         const int neededHeight = targetHeightForFourRows();
         if (neededHeight > height()) {
             resize(width(), neededHeight);

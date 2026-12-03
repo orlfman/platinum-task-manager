@@ -31,8 +31,10 @@ for t in /proc/$pid/task/*; do
     names[${t##*/}]=$(<"$t/comm")
 done
 read -r pu0 ps0 <<<"$(times /proc/$pid/stat)"
+read -r load0 _ < /proc/loadavg
 sleep "$secs"
 read -r pu1 ps1 <<<"$(times /proc/$pid/stat)"
+read -r load1 _ < /proc/loadavg
 
 pct() { awk -v t="$1" -v k="$tck" -v n="$secs" 'BEGIN { printf "%5.2f%%", 100 * t / k / n }'; }
 printf '%-20s user %s  sys %s\n' "process" "$(pct $((pu1 - pu0)))" "$(pct $((ps1 - ps0)))"
@@ -42,5 +44,5 @@ for t in /proc/$pid/task/*; do
     read -r u0 s0 <<<"${base[$id]:-0 0}"
     printf '  %-18s user %s  sys %s\n' "${names[$id]:-$(<"$t/comm")}" "$(pct $((u1 - u0)))" "$(pct $((s1 - s0)))"
 done
-anon=$(awk '/^Pss_Anon:/ { print $2 }' /proc/$pid/smaps_rollup)
-echo "PSS_Anon ${anon} KiB; processes on system: $(ls /proc | grep -c '^[0-9]')"
+awk '/^(Rss|Pss|Pss_Anon|Pss_File):/ { print $1, $2, $3 }' /proc/$pid/smaps_rollup
+echo "Load $load0 -> $load1; processes on system: $(ls /proc | grep -c '^[0-9]')"

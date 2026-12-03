@@ -53,12 +53,12 @@ inline CpuPageView preset(const QString &name)
         v.plainMeanMHz = 2811;
         v.packages = { { 0, 41 } };
         v.watts = 18.3;
-        v.maxMHz = 5500;
-        v.basePMHz = 3700;
         if (hybrid) {
-            v.maxEMHz = 4700;
-            v.otherPMHz = 5400;
-            v.baseEMHz = 3200;
+            v.favoredPClocks = {5500, 3700};
+            v.otherPClocks = {5400, 3700};
+            v.eClocks = {4700, 3200};
+        } else {
+            v.plainClocks = {5500, 3700};
         }
     }
     for (int i = 0; i < threads; ++i) {

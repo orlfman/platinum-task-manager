@@ -1,6 +1,8 @@
 #pragma once
 
 #include "systemdata.h"
+#include "cpudata.h"
+#include "cpupage.h"
 
 #include <QFont>
 #include <QFutureWatcher>
@@ -10,6 +12,7 @@
 #include <memory>
 
 class QAction;
+class AboutWindowTest;
 class QGridLayout;
 class QGroupBox;
 class QLabel;
@@ -36,6 +39,7 @@ public:
     struct SteadyStateCounters {
         int machineInfoTransfers = 0;
         int textRefits = 0;
+        int memoryReadRequests = 0;
     };
 
     explicit AboutWindow(SystemPaths paths);
@@ -50,9 +54,19 @@ protected:
     void showEvent(QShowEvent *event) override;
 
 private:
+    friend class ::AboutWindowTest;
+    enum class Page { Applications, Cpu };
     struct Refresh {
+        Page page;
+        bool immediate;
         std::optional<MachineInfo> machine; // Populated on the first poll only (#12).
-        MemorySnapshot memory;
+        std::optional<MemorySnapshot> memory;
+        std::optional<CpuSnapshot> cpu;
+        std::optional<CpuPoint> graphPoint;
+        std::optional<double> pCapacity;
+        std::optional<CpuSampleTime> usageSample;
+        bool usageInterrupted = false;
+        bool preserveAppCpu = false;
     };
 
     struct ElidedLabel {
@@ -80,7 +94,9 @@ private:
     void endSelectedApplication();
     void confirmEndTask(const QString &name, std::shared_ptr<const EndTargets> targets);
     void refresh();
+    void restartSampling(bool refreshPss = true);
     void updateSampling();
+    void updateCpuPage(const CpuSnapshot *sample, bool regular);
     // metrics: fonts, column widths, minimum width (font, style, DPR, menu
     // changes). Without it only the width-dependent text fitting reruns.
     void scheduleLayout(bool metrics = true);
@@ -97,11 +113,16 @@ private:
 
     const SystemPaths m_paths;
     MemoryCollector m_collector;
+    std::unique_ptr<CpuCollector> m_cpuCollector; // Accessed by the serialized worker tasks.
     std::optional<MachineInfo> m_machine;
+    bool m_appHardwareApplied = false;
     std::stop_source m_stop;
     QFutureWatcher<Refresh> m_watcher;
     bool m_refreshActive = false;
     bool m_refreshPssOnNextSample = true;
+    bool m_immediateSamplePending = true;
+    bool m_resetPowerOnNextSample = false;
+    bool m_resetUsageOnNextSample = false;
     bool m_layoutPending = false;
     bool m_metricsDirty = true;
     quint64 m_fontGeneration = 1;
@@ -114,6 +135,12 @@ private:
     NavigationRail *m_rail;
     QWidget *m_overlay;
     QStackedWidget *m_pages;
+    Page m_page = Page::Applications;
+    CpuHistory m_cpuHistory;
+    std::optional<CpuSampleTime> m_currentUsageSample;
+    bool m_currentPointHasSpeed = false;
+    std::optional<double> m_pCapacity;
+    CpuPage *m_cpuPage = nullptr;
     QVBoxLayout *m_pageLayout;
     int m_cpuColumns;
     bool m_correctOpeningWidth = false;

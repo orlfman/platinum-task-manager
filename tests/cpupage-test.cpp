@@ -60,16 +60,16 @@ private slots:
     {
         for (int i = 0; i < 2; ++i) {
             AboutWindow w(systemPaths());
-            w.show();
-            w.activateWindow();
-            QVERIFY(QTest::qWaitForWindowActive(&w));
             auto *page = Mockup::open(w);
             QVERIFY(page);
+            w.show();
+            w.activateWindow();
             auto buttons = page->findChildren<QPushButton *>();
             QVERIFY(buttons[0]->isChecked());
             for (auto name :
                 { "Processor", "Usage", "Speed", "Temperature", "Power", "Cores", "Threads", "Load average" })
-                QCOMPARE(valueLabel(*page, name)->text(), QString("—"));
+                QCOMPARE(valueLabel(*page, name)->text(), QString("Reading…"));
+            QVERIFY(QTest::qWaitForWindowActive(&w));
             buttons[1]->click();
             QVERIFY(page->findChild<QAbstractScrollArea *>()->isVisible());
             QTest::keyClick(&w, Qt::Key_1, Qt::ControlModifier);
@@ -77,6 +77,129 @@ private slots:
             QTest::keyClick(&w, Qt::Key_2, Qt::ControlModifier);
             QTRY_VERIFY(page->isVisible());
         }
+    }
+    void liveAdapter()
+    {
+        MachineInfo machine;
+        machine.cpuModel = "Fixture CPU";
+        machine.cpuCores = 3;
+        machine.cpuThreads = 4;
+        machine.performanceCores = 2;
+        machine.efficiencyCores = 1;
+        machine.favoredCores = FavoredCpuInfo{};
+        machine.favoredCores->cpus = {1};
+        machine.favoredPClocks = {5500000, 3700000};
+        machine.otherPClocks = {5400000, 3600000};
+        machine.eClocks = {4700000, 3200000};
+        CpuSnapshot sample;
+        sample.cpus = {{0, true, {}, {}, {}}, {1, false, {}, {}, {}}, {2, {}, {}, {}, {}}};
+        sample.speedMHz = 4120;
+        sample.plainMeanMHz = 2811;
+        sample.idleMean = true;
+        sample.busiest = CpuClockReading{2, {}};
+        sample.fastest = CpuClockReading{0, 5000};
+        sample.packageTemperatures = {{0, 41}, {1, 45}};
+        sample.hottestCoreCelsius = 50; // Package sensors take precedence.
+        sample.power = CpuPowerReading{CpuPowerState::Available, CpuPowerReason::None, 18.3};
+        sample.load = std::array{1.21, 0.98, 0.87};
+
+        auto v = cpuPageView(&machine, &sample, 21.6, 0.5, true);
+        QCOMPARE(v.processor, machine.cpuModel);
+        QCOMPARE(v.usage, 21.6);
+        QCOMPARE(v.pCapacity, 0.5);
+        QCOMPARE(v.cores, 3);
+        QCOMPARE(v.threads, 4);
+        QCOMPARE(v.pCores, 2);
+        QCOMPARE(v.eCores, 1);
+        QCOMPARE(v.favored, QList<int>{1});
+        QCOMPARE(v.offline, QList<int>{1});
+        QVERIFY(v.onlineUnknown);
+        QVERIFY(!v.noClocks && v.idleMean && !v.reading);
+        QCOMPARE(v.speedMHz, 4120);
+        QCOMPARE(v.plainMeanMHz, 2811);
+        QCOMPARE(v.busiest->cpu, 2);
+        QVERIFY(!v.busiest->mhz);
+        QCOMPARE(v.fastest->mhz, 5000);
+        QCOMPARE(v.watts, 18.3);
+        QVERIFY(v.powerReason.isEmpty());
+        QCOMPARE(v.load, sample.load);
+        QCOMPARE(v.packages.size(), 2);
+        QCOMPARE(v.packages[1].package, 1);
+        QCOMPARE(v.packages[1].celsius, 45);
+        QVERIFY(!v.hottestCore && v.temperatureReason.isEmpty());
+        QVERIFY(v.cpus.isEmpty());
+
+        CpuPage page;
+        page.show();
+        page.setView(v);
+        const auto hoverValue = [&](const char *name) {
+            QToolTip::hideText();
+            auto *label = valueLabel(page, name);
+            tip(label, label->rect().center());
+            return QToolTip::text();
+        };
+        QCOMPARE(valueLabel(page, "Temperature")->text(), QString("45 °C"));
+        QVERIFY(hoverValue("Speed").contains("Busiest CPU 2: clock unavailable"));
+        QVERIFY(hoverValue("Threads").contains("Online state unavailable"));
+        QVERIFY(hoverValue("Temperature").contains("Package 1: 45 °C"));
+        QVERIFY(hoverValue("Power").contains("Average package power"));
+        for (quint64 other : {5400000, 5500000, 5600000}) {
+            machine.otherPClocks.maxKHz = other;
+            page.setView(cpuPageView(&machine, &sample, {}, {}, true));
+            QCOMPARE(valueLabel(page, "Max clock")->text(),
+                     other == 5600000 ? QString("5.6 GHz P · 4.7 GHz E") : QString("5.5 GHz P · 4.7 GHz E"));
+            const auto details = hoverValue("Max clock");
+            QVERIFY(details.contains("Favored P-cores:"));
+            QVERIFY(details.contains("Other P-cores:"));
+            QVERIFY(details.contains("E-core base clock:"));
+        }
+        machine.performanceCores.reset();
+        machine.efficiencyCores.reset();
+        machine.favoredPClocks = machine.otherPClocks = machine.eClocks = {};
+        machine.plainClocks = {5200000, 3400000};
+        sample.packageTemperatures.clear();
+        sample.temperatureFromCore = true;
+        sample.noClocks = true;
+        sample.speedMHz.reset();
+        sample.power = CpuPowerReading{CpuPowerState::Unavailable, CpuPowerReason::Access, {}};
+        v = cpuPageView(&machine, &sample, {}, {}, true);
+        QCOMPARE(v.hottestCore, 50);
+        QVERIFY(v.noClocks);
+        QVERIFY(v.powerReason.contains("read access"));
+        page.setView(v);
+        QCOMPARE(valueLabel(page, "Max clock")->text(), QString("5.2 GHz"));
+        QVERIFY(hoverValue("Max clock").contains("Maximum:"));
+        QVERIFY(!hoverValue("Max clock").contains("P-cores"));
+        QVERIFY(hoverValue("Temperature").contains("Hottest core: 50 °C"));
+        QVERIFY(hoverValue("Power").contains("read access"));
+        machine.plainClocks = {};
+        sample.temperatureFromCore = false;
+        sample.temperatureReason = CpuTemperatureReason::ReadFailed;
+        v = cpuPageView(&machine, &sample, 11., {}, false);
+        QCOMPARE(v.usage, 11.);
+        QVERIFY(!v.watts && !v.speedMHz && !v.noClocks && v.powerReason.isEmpty());
+        page.setView(v);
+        QVERIFY(valueLabel(page, "Max clock")->isHidden());
+        QCOMPARE(valueLabel(page, "Temperature")->text(), QString("Unavailable"));
+        QVERIFY(hoverValue("Temperature").contains("could not read CPU temperature"));
+    }
+    void fixedHistory()
+    {
+        CpuHistory history;
+        for (int i = 0; i <= 70; ++i)
+            history.append({2000 * i, double(i), {}, i == 70});
+        QCOMPARE(history.size(), 60);
+        QCOMPARE(history[0].timeMs, 22000);
+        QCOMPARE(history.last().p, 70.);
+        QVERIFY(history.last().breakBefore);
+        history.append({259000, {}, {}, false});
+        QCOMPARE(history.size(), 2);
+        QCOMPARE(history[0].timeMs, 140000);
+        QVERIFY(!history.last().p);
+        history.append({262000, 12., {}, true});
+        QCOMPARE(history.size(), 2);
+        QCOMPARE(history[0].timeMs, 259000);
+        QVERIFY(history.last().breakBefore);
     }
     void firstSampleCorrectsOpeningWidth()
     {

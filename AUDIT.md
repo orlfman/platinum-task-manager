@@ -1,6 +1,6 @@
 # Audit log
 
-Status: open P1: 0, P2: 1, P3: 1. #65–#66 (Codex) are step 4–5 view mapping; #67–#70 fixed in the step 3 working tree (Claude, 2026-12-03). #60–#64 (CPU step 2 audit findings) fixed (Gemini) and verified (Claude, 2026-12-03); step 2's measured costs accepted by the user. #58–#59 (CPU layout) fixed and verified in the step 2 working tree. #57 (overlay destruction crash, P1) fixed in the working tree (Gemini) and verified (Claude, 2026-12-03). #54–#56 fixed in `6f269d7` and verified (Gemini, 2026-12-03). #50 (CPU rail resize cost) accepted by the user; #51–#53 (rail polish) and collapsed start committed in `e9be321` (#51–#52 verified, #53 completed by #54). #44–#49 (CPU page plan audit) verified and addressed in the plan (Claude, 2026-12-03); #45 and #48 by the user's choices. #42 accepted by the user; #41 and #43 fixed in `9eda6c9`. #36 is documented in the CPU tooltips,
+Status: open P1 0, P2 0, P3 1. #72–#74 fixed in the step 4 working tree (Codex) and verified (Claude, 2026-12-03). #71 (live Total resize cost) accepted by the user (2026-12-03). #65 fixed and #66's Total view cases fixed in the step 4 working tree (Codex, 2026-12-03). The Per core part of #66 remains for step 5. #67–#70 fixed in the step 3 working tree (Claude, 2026-12-03). #60–#64 (CPU step 2 audit findings) fixed (Gemini) and verified (Claude, 2026-12-03); step 2's measured costs accepted by the user. #58–#59 (CPU layout) fixed and verified in the step 2 working tree. #57 (overlay destruction crash, P1) fixed in the working tree (Gemini) and verified (Claude, 2026-12-03). #54–#56 fixed in `6f269d7` and verified (Gemini, 2026-12-03). #50 (CPU rail resize cost) accepted by the user; #51–#53 (rail polish) and collapsed start committed in `e9be321` (#51–#52 verified, #53 completed by #54). #44–#49 (CPU page plan audit) verified and addressed in the plan (Claude, 2026-12-03); #45 and #48 by the user's choices. #42 accepted by the user; #41 and #43 fixed in `9eda6c9`. #36 is documented in the CPU tooltips,
 #39–#40 are fixed in the working tree and verified (Claude), and the user accepted #37–#38. #28–#32 and #34–#35 fixed
 in `1b03680` and verified (Claude); #31 accepted by the user (the
 meter cache was reverted, the resize cost stays). The user accepted #33. #26–#27 fixed in `108724c`.
@@ -2338,22 +2338,28 @@ Working tree on `cfd472b` (Codex's step 2 plus Gemini's fixes).
   on an SMT hybrid, RAPL state and failure handling, and package-qualified
   core temperatures. Release and leak-checked ASan/UBSan pass 5/5
   suites. The unprivileged mode-000 RAPL test ran without a skip.
-- **#65 (P2, open). The Max clock view field doubles as the favored
+- **#65 (P2, fixed in the step 4 working tree). The Max clock view field doubles as the favored
   P-core maximum.** When CPPC ranks a CPU as favored and another P-core
   reports a higher `cpuinfo_max_freq`, `CpuPageView::maxMHz` cannot
   supply both the row maximum and its favored tooltip line. A plain CPU
   with favored cores also gets a P-core label in that tooltip.
   `MachineInfo` now supplies plain, favored P, other P, and E limits.
-  Address the view mapping for the package-wide row and the group
-  tooltip in step 4.
-- **#66 (P3, open). Some optional data cannot be expressed in the
+  Step 4 maps them independently to the group tooltip and takes the
+  larger P-group maximum for the row. Fixture cases cover a favored
+  maximum above, equal to and below the other P-core maximum, plus a
+  non-hybrid CPU with favored cores.
+- **#66 (P3, Total cases fixed, Per core open for step 5). Some optional data cannot be expressed in the
   mockup view.** `CpuClock` requires a clock to show the busiest CPU.
   `CpuColumn` requires integer IDs and a boolean online state, and its
   temperature tooltip has a fixed reason for missing readings. The
   data layer retains the busiest CPU ID when its clock is unavailable
-  and preserves unknown topology or online state. Adapt these during
-  CPU-page wiring. Step 5 can use the shared temperature for both SMT
-  siblings in tooltips and the existing first-online-sibling rendering.
+  and preserves unknown topology or online state. Step 4 shows the
+  busiest CPU with an unavailable clock if necessary, reports unknown
+  online state in Threads, and gives the Total temperature fallback or
+  unavailability reason. Step 5 still needs optional package, core,
+  sibling and online state in `CpuColumn`, per-core temperature reasons,
+  and a shared temperature tooltip for both SMT siblings with the
+  number shown on the first online sibling.
 - The real-source benchmark and `readMachineInfo()` comparison are in
   `docs/PERFORMANCE.md`. The scope was data and offscreen verification.
   The page adapter and graph history are later steps.
@@ -2459,3 +2465,212 @@ Claude logged it here, with Claude's verification. No code changed.
   two branches per sample; the spread is run-to-run noise of the spaced
   bench on a desktop that was in use.
 
+
+## 2026-12-03, Codex (GPT-6) — CPU page step 4 working tree against `794ff33`
+
+- **#44 Total sampling verified.** Page-tagged updates, a cancelled in-flight
+  task, the restarted timer and the replacement immediate sample are covered
+  by window fixtures. The window test counts one open of the fixture
+  `proc/stat` per tick on either page. Applications rows and labels stay
+  frozen while CPU samples arrive. On return, PSS is refreshed, selection is
+  kept, and CPU and Share of CPU show a dash through the immediate sample.
+  Per core's sensor-only transition belongs to step 5.
+- **#65 fixed and #66 Total mapping verified.** The adapter and tooltip
+  tests cover grouped clock limits, missing busiest clock and online state,
+  package and hottest-core temperatures, missing sensors, and RAPL reasons.
+- **#67 and #70 verified through the step 4 path.** An Applications capture
+  followed by a cancelled PSS walk leaves the previous graph baseline intact.
+  The history tests cover fixed capacity, age eviction, failed-read breaks,
+  explicit pauses, and a timestamp spanning suspend. The two aggregate
+  readers produce the same PID deltas in fixtures, including a blocked PSS
+  walk that must keep the CPU read in the earlier interval.
+- **#71 (P2, accepted by the user 2026-12-03).** A populated Total graph adds 52–61 µs
+  per resize step offscreen and 74–118 µs on nested Wayland against step 3's
+  empty Total page. The folded horizontal case rose from 188.7 to 244.8 µs
+  offscreen and from 599.2 to 672.7 µs on Wayland. See `docs/PERFORMANCE.md`
+  for all axes and the live data workload.
+- Release and leak-checked ASan/UBSan passed 5/5 each. The real sanitizer
+  app opened Total and exited cleanly. The launcher passed validation.
+  Stock light, stock dark and the current theme were captured at both scales
+  in nested KWin. The user's desktop review is pending.
+- The live Wayland check released the task model on all eleven CPU entries
+  and rebuilt it on all eleven returns with selection intact. Release
+  single-instance Applications CPU varied in both directions against
+  `794ff33`. The shared stat read and Usage calculation added +16.4 µs
+  in isolation. The ring appended 310,000 points without allocating.
+
+## 2026-12-03, Antigravity (Gemini 4 Neon) — audit of CPU page step 4 (working tree on `997dc63`)
+
+Audited Codex's step 4 working tree (`aboutwindow.{h,cpp}`, `cpudata.{h,cpp}`,
+`cpupage.{h,cpp}`, `systemdata.{h,cpp}`, `tests/`, `tools/`, `docs/PERFORMANCE.md`,
+`PLAN.md`, `CHANGELOG.md`, and real-app screenshots in `build/step4/screens/`).
+No code changed.
+
+- **Verified:**
+  - Core architecture matches `docs/HANDOFF-CPU-STEP4.md` and `docs/PLAN-CPU-TAB.md`:
+    one shared `/proc/stat` read per regular tick (`captureStat()` inside
+    `MemoryCollector::read()` before PSS walks, `finishCapturedUsage()` only
+    after the walk succeeds), Applications sampling and `m_tasks` paused on
+    the CPU page with selection preserved and `PssMode::Refresh` + measuring
+    placeholders on return, page-tagged `Refresh` results, 60-point
+    startup-allocated `CpuHistory` ring with zero per-tick allocations,
+    `CpuSnapshot` → `CpuPageView` adapter built only on the GUI thread when
+    visible, `#65` fixed, `#66` Total cases fixed (Per core left for step 5),
+    and all `PLAN.md` Claims cleared.
+  - Real-app screenshots (`build/step4/screens/{current,light,dark}-{1,1.5}/`)
+    checked: Total graph, P/E colors and legend swatches, 33% dashed line,
+    Speed/Temperature/Power/Max clock tooltips, and Applications measuring
+    state render cleanly at both 100% and 150% scale.
+- **#72 (P2, fixed in the step 4 working tree). Switching pages more than 1 s after a regular tick causes a
+  spurious graph break and blanks Usage and Speed for 2 s.**
+  `AboutWindow::selectPage()` calls `restartSampling()` (`aboutwindow.cpp:1083`),
+  which restarts the 2 s timer (`m_timer->start()`, `:1573`), while the
+  immediate sample uses `CpuSamplePart::Online` (not `Usage`), leaving
+  `CpuCollector::Data::usageTime` at the previous regular tick. Whenever the
+  user switches Applications ↔ CPU more than 1.0 s into a 2.0 s interval (~50%
+  of switches), the next regular tick lands > 3.0 s after `usageTime`
+  (`3 * MemoryCollector::SampleInterval / 2`, `cpudata.cpp:410`). `readUsage()`
+  treats that as a pause gap (#70), drops the delta, sets `pendingBreak = true`,
+  and leaves `totalPercent`/`pPercent`/`ePercent` and `busyTicks` (thus
+  `speedMHz`) empty. `aboutwindow.cpp:1950` still appends an empty
+  `CpuPoint{timeMs, nullopt, nullopt, false}` to `m_cpuHistory`, so
+  `updateCpuPage()` blanks Usage to `"—"`, Speed stays `"—"`, and a visible
+  break appears in the graph on the second regular tick (4 s after switching)
+  even though sampling never paused. `AboutWindowTest::cpuPagePausesApplications`
+  missed this because it switches pages immediately after a regular tick
+  completes (~10 ms elapsed).
+- **#73 (P3, fixed in the step 4 working tree). First Usage, Speed, and graph point wait 4 s (two regular
+  ticks) after startup or unhide, and Usage shows a stale pre-pause value for
+  2 s after a short hide (< 2 min).**
+  On startup (`m_immediateSamplePending = true`) and unhide
+  (`m_resetUsageOnNextSample = true` + `restartSampling()`), the t = 0 s
+  immediate sample reads `/proc/stat` (`captureStat()` on Applications,
+  `CpuSamplePart::Online` on CPU) without seeding `CpuCollector`'s usage
+  baseline, unlike Power (which baselines on the immediate sample) and
+  Applications CPU (which baselines on the immediate `MemoryCollector::read()`).
+  The first regular tick at t = 2 s therefore only sets the baseline, and the
+  first Usage/Speed/graph point waits until t = 4 s. On CPU-page unhide after
+  a < 2 min pause, `updateCpuPage()` shows the pre-pause `m_cpuHistory.last()`
+  for 2 s, blanks it to `"—"` at t = 2 s when the re-baselining empty point
+  arrives, and shows live Usage at t = 4 s. Seeding the usage baseline on
+  immediate samples (when unset or on page switch, without emitting usage or a
+  graph point) would address both #73 and #72.
+- **#74 (P3, fixed in the step 4 working tree). `confirmEndTask()` calls `restartSampling()` instead of
+  `refresh()`.**
+  `aboutwindow.cpp:1441` replaced `refresh()` with `restartSampling()` on
+  Applications. That sets `m_refreshPssOnNextSample = true` (dropping all
+  per-app CPU baselines so the CPU column blanks to `"—"` for 2 s after ending
+  a task) and restarts the 2 s timer (which can also trigger #72 if End Task
+  finishes > 1 s into a tick).
+- **Checks and independent measurements:**
+  - Clean Release build (`cmake -S . -B build/step4-audit -G Ninja -DCMAKE_BUILD_TYPE=Release -DPTM_BENCHMARKS=ON -DCMAKE_CXX_FLAGS="-Wall -Wextra"`):
+    0 warnings across 62 targets (temp build dir removed afterward).
+  - `ctest --test-dir build/release --output-on-failure`: 5/5 passed (37.15 s).
+  - `ctest --test-dir build/asan --output-on-failure` (leak checking on): 5/5
+    passed (37.83 s).
+  - `desktop-file-validate build/release/io.github.orlfman.PlatinumTaskManager.desktop`:
+    clean.
+  - Offscreen resize benchmark (`taskset -c 2 env QT_QPA_PLATFORM=offscreen ptm-resize-bench 240 5 cpu-live`):
+    expanded V/H/D 262.5 / 260.8 / 295.1 µs/step, folded V/H/D 232.0 / 246.9 /
+    280.1 µs/step (matches Codex's `docs/PERFORMANCE.md` numbers within 1–2%,
+    confirming #71 offscreen).
+  - Confirmed zero leftover `platinum-task-manager` or `ptm-` processes.
+- **Limits:** Did not re-run the 150 s single-instance idle/memory comparison,
+  nested Wayland resize, or Wayland page-switch timing (relied on Codex's
+  `docs/PERFORMANCE.md` entries for those); user desktop review and acceptance
+  of #71 and step 4's measured costs remain pending.
+
+## 2026-12-03, Claude Code (Claude Opus 5.5) — review of CPU page step 4 and Gemini's #72–#74
+
+Working tree on `997dc63` (Codex's step 4). Read the `aboutwindow.cpp`
+sampler changes (`selectPage()`, `restartSampling()`, `refresh()`,
+`updateDisplay()`, `updateCpuPage()`), the `cpudata.cpp` capture path and
+the real-app screenshots. No code changed.
+
+- **#72 confirmed (P2).** `selectPage()` → `restartSampling()` restarts
+  the 2 s timer, but the immediate sample uses `Online` (CPU page) or
+  `captureStat()` without `finishCapturedUsage()` (Applications), so the
+  usage baseline stays at the last regular tick. A switch more than 1 s
+  into an interval makes the next tick > 3 s after the baseline, which
+  `readUsage()` treats as a pause (#70): no values, an empty point in the
+  history, a visible break and Usage/Speed "—" for a tick. About half of
+  all page switches hit it.
+- **#73 confirmed (P3).** Startup and unhide wait two ticks (4 s) for the
+  first usage, and after a short hide the CPU page shows the pre-pause
+  point as current Usage until the first new tick.
+- **#74 confirmed (P3).** `confirmEndTask()` now calls `restartSampling()`
+  (PSS Refresh: per-app CPU baselines dropped, CPU column "—" for 2 s)
+  where it used to call `refresh()`.
+- **One fix for #72 and #73:** immediate samples (page switch, startup,
+  unhide) seed the CPU collector's usage baseline without producing
+  values or a graph point, on both pages; after a pause the page shows
+  Usage "—" until a point from the new run exists. #74: End Task asks for
+  an immediate Applications sample without PSS Refresh.
+- Also checked: the worker creates `CpuCollector` only after
+  `MachineInfo` and a discarded first result recreates it, so the
+  worker never sees a null collector; `CpuSnapshot` is copied into the
+  result, so the GUI never reads the collector's storage; graph
+  timestamps moved to `CLOCK_BOOTTIME`, so a suspend shows its real
+  length on the time axis. Moving the offline baseline reset from
+  `updateOnline()` to `readUsage()` is harmless: a CPU that was offline
+  between two usage ticks contributes only the ticks it was online.
+- **#71:** a cost for the user to accept or send back (live Total graph
+  resize +52–61 µs offscreen, +74–118 µs Wayland per step, against step
+  3's empty page).
+- **Screenshots** (`build/step4/screens/current-1/`): live values, P/E
+  legend, Speed tooltip correct. MHz shows "5400" without a group
+  separator because the nested session runs in the C locale; the user's
+  locale gets "5,400" (`cpu-page` tests cover it). At idle the graph is a
+  thin line near the bottom, as designed (0–100% scale).
+- **Checks:** Release and ASan/UBSan 0 warnings, ctest 5/5 each; no
+  leftover processes. Performance not re-measured (Codex's single-instance
+  runs and Gemini's offscreen bench agree).
+
+- **#71 accepted** by the user (2026-12-03): the live Total graph's resize
+  cost stays. #72–#74 go back to Codex to fix.
+
+## 2026-12-03, Codex (GPT-6) — verified CPU step 4 fixes #72–#74
+
+- **#72 fixed.** Immediate samples use the shared stat read to seed the
+  collector on either page. They add no point. Fixture switches in both
+  directions, immediately after a regular tick and 1.25 s after one,
+  assert the new 2 s delta and the absence of a break. A quick round trip
+  retains the speed estimate associated with the current point.
+- **#73 fixed.** CPU and Applications startup seed the first regular
+  tick. Hide and unexpose invalidate displayed Usage, and the first
+  regular point after show carries the break. The collector tests cover
+  a simulated suspend followed by an immediate seed and a regular point.
+- **#74 fixed.** End Task requests an immediate Scheduled PSS sample. The
+  UI preserves the last regular percentages for surviving rows until the
+  next regular tick. The confirmation regression uses an owned test
+  child and checks both the application and system rows.
+- Before the fix, the window tests reproduced the wrong early-switch
+  delta, the missing late-switch delta, the missing first startup
+  point, and the erased CPU column after End Task. The corresponding
+  tests pass with the fixes. Performance against the saved pre-fix
+  working tree is in `docs/PERFORMANCE.md`.
+- Release and ASan/UBSan passed 5/5 each with zero build warnings.
+  The sanitizer run and app launch had leak checking enabled.
+
+## 2026-12-03, Claude Code (Claude Opus 5.5) — #72–#74 fixes verified
+
+Working tree on `997dc63` (Codex's step 4 plus its #72–#74 fixes).
+**#72–#74 verified.**
+
+- #72/#73: immediate samples on both pages run `UsageBaseline`
+  (`cpudata.cpp` `sample()`, `readUsage(measure = false)`): the baseline
+  moves to the switch, no values or graph point, so the next regular tick
+  measures a normal interval; only a suspend counts as a gap on a seeding
+  sample. After a pause, `resetUsageBaseline()` leaves a pending break,
+  `usageInterrupted` blanks Usage until the first new point, and that
+  point carries the break. Cost: the part of an interval before a switch
+  isn't plotted (points up to about 4 s apart, no break).
+- #74: End Task calls `restartSampling(false)`: Scheduled PSS, and
+  `preserveAppCpu` keeps the last regular CPU percentages until the next
+  tick.
+- **Checks:** Release and ASan/UBSan 0 warnings, ctest 5/5 each;
+  `about-window` 27/27 three runs in a row (now about 67 s, from tests
+  that wait for late page switches). The fail-before claim for the
+  window regressions is Codex's; not re-run here.
+- Not re-measured; Codex's single-instance numbers show Applications idle
+  and worker time unchanged within noise.

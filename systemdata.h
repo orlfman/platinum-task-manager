@@ -8,6 +8,7 @@
 
 #include <array>
 #include <chrono>
+#include <functional>
 #include <optional>
 #include <stop_token>
 
@@ -119,6 +120,8 @@ class MemoryCollector
 {
 public:
     enum class PssMode { Uncached, Refresh, Scheduled };
+    using SystemCpuSample = std::array<quint64, 8>;
+    using ReadSystemCpu = std::function<std::optional<SystemCpuSample>(std::stop_token)>;
     static constexpr auto SampleInterval = std::chrono::seconds(2);
     static constexpr auto PssInterval = 2 * SampleInterval;
 
@@ -126,7 +129,8 @@ public:
     ~MemoryCollector();
     MemoryCollector(const MemoryCollector &) = delete;
     MemoryCollector &operator=(const MemoryCollector &) = delete;
-    MemorySnapshot read(const QString &prettyName, std::stop_token stop = {}, PssMode pssMode = PssMode::Uncached);
+    MemorySnapshot read(const QString &prettyName, std::stop_token stop = {}, PssMode pssMode = PssMode::Uncached,
+                        const ReadSystemCpu &sharedCpu = {});
 
 private:
     struct DesktopEntry {
@@ -164,8 +168,6 @@ private:
         quint64 kib;
         quint64 nonFileKib;
     };
-
-    using SystemCpuSample = std::array<quint64, 8>;
 
     struct CachedCpuTime {
         quint64 startTime = 0;
