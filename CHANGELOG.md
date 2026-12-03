@@ -1,5 +1,16 @@
 # Changelog
 
+## 2026-12-03, Claude Code (Claude Opus 5.5) — CPU step 5 hand-off
+
+- `docs/HANDOFF-CPU-STEP5.md`: step 5 (Per core view) for Codex: adapter
+  fills `CpuPageView::cpus` from regular ticks and the topology, the Per
+  core part of #66 (optional topology fields, per-column temperature
+  reasons, shared SMT temperature tooltip), core temperatures only while
+  Per core is shown, an immediate sensor-only read on Total → Per core
+  that leaves usage, power, graph and timer untouched; tests,
+  single-instance numbers and real-app screenshots.
+- PLAN status: step 4 installed. Docs only; uncommitted.
+
 ## 2026-12-03, Codex (GPT-6) — CPU step 4 audit fixes #72–#74
 
 - `cpudata.*` and `aboutwindow.*` seed the usage baseline from each

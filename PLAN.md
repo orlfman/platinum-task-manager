@@ -2,6 +2,13 @@
 
 ## Status
 
+**CPU page step 5 handed to Codex, 2026-12-03 (Claude Code, Claude Opus 5.5).**
+`docs/HANDOFF-CPU-STEP5.md`: fill the Per core view from live data
+(per-CPU usage, clocks, temperatures, topology order), core temperatures
+read only while Per core is shown, a sensor-only read on Total → Per core,
+and the Per core part of #66. Step 4 (`a2bef04`) is installed. Next:
+Codex builds step 5, the last CPU page step.
+
 **CPU page step 4 accepted and committed, 2026-12-03 (Claude Code, Claude Opus 5.5).**
 Codex's live Total graph, details and paused Applications sampling, with
 #65 and #72–#74 fixed (Codex) and verified (Claude, Gemini's audit). The
