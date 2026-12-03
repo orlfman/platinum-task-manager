@@ -176,6 +176,14 @@ private Q_SLOTS:
         window.setFont(largerFont);
         QTRY_VERIFY(window.minimumWidth() > floor);
         QCOMPARE(window.width(), window.minimumWidth());
+        // #56: the rail measures its names in the window's font, not only the
+        // application's: opened by hand, "Applications" fits unclipped.
+        auto *list = window.findChild<QListWidget *>();
+        window.findChild<QToolButton *>()->click();
+        QTRY_COMPARE(list->item(0)->text(), u"Applications"_s);
+        QVERIFY(list->viewport()->width() >= list->sizeHintForColumn(0));
+        QTest::keyClick(list, Qt::Key_Escape);
+        QTRY_VERIFY(list->item(0)->text().isEmpty());
         const int wideWidth = window.minimumWidth() + 100;
         window.resize(wideWidth, window.height());
         window.setFont(originalFont);
@@ -289,6 +297,55 @@ private Q_SLOTS:
         QTest::keyClick(toggle, Qt::Key_2, Qt::ControlModifier);
         QTRY_COMPARE(pages->currentIndex(), 1);
         QCOMPARE(pages->count(), 2);
+
+        // #54: keyboard focus landing on the window itself closes the overlay
+        // too: Tab on the empty CPU page, Shift+Tab past ≡ on Applications.
+        const auto openOverlay = [&] {
+            toggle->click();
+            QTRY_VERIFY(list->hasFocus());
+            QVERIFY(panel->parentWidget() != dock);
+        };
+        openOverlay();
+        QTest::keyClick(list, Qt::Key_Tab);
+        QTRY_COMPARE(panel->parentWidget(), dock);
+        QVERIFY(!panel->isAncestorOf(QApplication::focusWidget()));
+        QCOMPARE(pages->currentIndex(), 1);
+        QTest::keyClick(&window, Qt::Key_1, Qt::ControlModifier);
+        QTRY_COMPARE(pages->currentIndex(), 0);
+        openOverlay();
+        QTest::keyClick(list, Qt::Key_Backtab);
+        QTRY_VERIFY(toggle->hasFocus());
+        QVERIFY(panel->parentWidget() != dock); // ≡ is inside the overlay
+        QTest::keyClick(toggle, Qt::Key_Backtab);
+        QTRY_COMPARE(panel->parentWidget(), dock);
+        QVERIFY(!panel->isAncestorOf(QApplication::focusWidget()));
+        // ... and so does the window losing activation; focus comes back to ≡.
+        openOverlay();
+        QWidget other;
+        other.show();
+        other.activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(&other));
+        QTRY_COMPARE(panel->parentWidget(), dock);
+        window.activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(&window));
+        QTRY_VERIFY(toggle->hasFocus());
+        QCOMPARE(window.size(), narrowSize);
+
+        // #55: an overlay opened while folded by hand (as at launch) docks
+        // once the window is wide enough for the rail.
+        resizeTo(threshold + 17);
+        QTRY_COMPARE(list->item(0)->text(), u"Applications"_s);
+        toggle->click(); // fold by hand
+        QVERIFY(list->item(0)->text().isEmpty());
+        resizeTo(window.minimumWidth());
+        QTRY_COMPARE(window.width(), window.minimumWidth());
+        openOverlay();
+        resizeTo(threshold);
+        QTRY_COMPARE(panel->parentWidget(), dock);
+        QCOMPARE(list->item(0)->text(), u"Applications"_s);
+        QTRY_COMPARE(panel->width(), dockedPanelWidth);
+        resizeTo(threshold - 1); // and it folds again like any unfolded rail
+        QTRY_VERIFY(list->item(0)->text().isEmpty());
     }
 
     void columnsFollowScrollbar()
@@ -891,6 +948,32 @@ private Q_SLOTS:
             }
             QVERIFY(window.height() > openHeight);
             QVERIFY(hasFourVisibleRows(view));
+        }
+
+        // 4b. A bigger font before the first sample grows the opening window
+        //     in both directions; it is still the opening size, so 5-GPU data
+        //     still grows it to four rows (#56).
+        {
+            Fixture f;
+            addApps(f, 8);
+            for (int i = 0; i < 5; ++i) {
+                addPciGpu(f, u"card%1"_s.arg(i), u"0000:0%1:00.0"_s.arg(i + 1), u"amdgpu"_s,
+                          "0x1002\n", "0x7550\n", "0xc0\n", i == 0 ? "1\n" : "0\n");
+            }
+            f.write(u"usr/share/libdrm/amdgpu.ids"_s, "7550,\tC0,\tAMD Radeon RX 9070 XT\n");
+
+            About::AboutWindow window(f.paths);
+            const QSize openSize = window.size();
+            QFont largerFont = window.font();
+            largerFont.setPixelSize(QFontInfo(largerFont).pixelSize() + 10);
+            window.setFont(largerFont);
+            QTRY_VERIFY(window.width() > openSize.width());
+            window.show();
+            QVERIFY(QTest::qWaitForWindowExposed(&window));
+            auto *view = window.findChild<QTreeView *>();
+            QTRY_COMPARE(view->model()->rowCount(), 9);
+            QTRY_VERIFY(labelByText(window, u"GPU 5"_s) != nullptr);
+            QTRY_VERIFY(hasFourVisibleRows(view));
         }
 
         // 5. User-resized window keeps its size when 5-GPU data arrives (#8).

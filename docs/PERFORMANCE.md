@@ -1027,3 +1027,73 @@ rather than +14–17% over the pre-rail window). Wayland not re-measured.
 Startup builds the same widgets; only the fold state and opening width
 differ.
 
+## 2026-12-03, Antigravity (Gemini 4 Neon) — audit verification of `e9be321` (#51–#53 + collapsed start)
+
+Machine: Core Ultra 7 270K Plus, kernel `7.3.6-3-cachyos`, `powersave` governor,
+Qt 6.12.1, KWin 6.8.3, pinned to P-core 2 (`taskset -c 2`). Compared Release
+`build/bench-before` (Codex's step 1 before #51–#53 and collapsed start) against
+Release `e9be321` (`build/release`) in two interleaved rounds (`BEFORE R1`,
+`AFTER R1`, `AFTER R2`, `BEFORE R2`) of `ptm-resize-bench 600 5`, both offscreen
+(load 0.71 → 1.72) and on nested KWin Wayland with stock Breeze (load 0.04 →
+1.19). Means of the two round medians:
+
+| Platform | Case | Codex step 1 (`bench-before`) | `e9be321` (polish + collapsed) | Change |
+| --- | --- | ---: | ---: | ---: |
+| Offscreen | Opening / min / T (px) | 645 / 572 / 645 | 580 / 580 / 653 | +8 px gap, opens collapsed |
+| Offscreen | Expanded vertical | 353.5 µs (353.4 / 353.6) | 351.0 µs (350.3 / 351.7) | −0.7% |
+| Offscreen | Expanded horizontal | 375.2 µs (374.7 / 375.8) | 378.3 µs (377.4 / 379.2) | +0.8% |
+| Offscreen | Expanded diagonal | 404.0 µs (403.2 / 404.7) | 405.6 µs (404.1 / 407.0) | +0.4% |
+| Offscreen | Folded vertical | 323.6 µs (323.5 / 323.6) | 333.0 µs (331.3 / 334.6) | +2.9% |
+| Offscreen | Folded horizontal | 356.4 µs (356.1 / 356.7) | 359.9 µs (358.1 / 361.7) | +1.0% |
+| Offscreen | Folded diagonal | 382.2 µs (382.0 / 382.3) | 385.5 µs (384.0 / 386.9) | +0.9% |
+| Offscreen | Crossing | 366.7 µs (366.5 / 366.9) | 368.6 µs (367.1 / 370.1) | +0.5% |
+| Offscreen | Manual fold / unfold | 338.9 / 376.2 µs | 343.6 / 381.1 µs | +4.7 / +4.9 µs |
+| Offscreen | Overlay open / close | 366.7 / 328.7 µs | 372.3 / 332.8 µs | +5.6 / +4.1 µs |
+| Offscreen | CPU / Applications | 37.1 / 253.1 µs | 40.1 / 258.0 µs | +3.0 / +4.9 µs |
+| Wayland | Opening / min / T (px) | 659 / 580 / 659 | 588 / 588 / 667 | +8 px gap, opens collapsed |
+| Wayland | Expanded vertical | 1596.9 µs (1594.7 / 1599.1) | 1600.3 µs (1594.7 / 1605.8) | +0.2% |
+| Wayland | Expanded horizontal | 1586.5 µs (1586.1 / 1586.9) | 1596.3 µs (1592.8 / 1599.8) | +0.6% |
+| Wayland | Expanded diagonal | 1812.4 µs (1808.9 / 1815.9) | 1819.4 µs (1820.7 / 1818.0) | +0.4% |
+| Wayland | Folded vertical | 1484.1 µs (1482.4 / 1485.8) | 1482.7 µs (1481.3 / 1484.1) | −0.1% |
+| Wayland | Folded horizontal | 1485.1 µs (1487.4 / 1482.8) | 1494.7 µs (1496.0 / 1493.3) | +0.6% |
+| Wayland | Folded diagonal | 1689.8 µs (1686.5 / 1693.1) | 1695.3 µs (1699.2 / 1691.3) | +0.3% |
+| Wayland | Crossing | 1496.3 µs (1491.6 / 1501.0) | 1503.8 µs (1511.9 / 1495.7) | +0.5% |
+| Wayland | Manual fold / unfold | 819.8 / 852.5 µs | 823.6 / 861.1 µs | +3.8 / +8.6 µs |
+| Wayland | Overlay open / close | 609.1 / 571.4 µs | 610.1 / 572.9 µs | +1.0 / +1.5 µs |
+| Wayland | CPU / Applications | 63.7 / 501.3 µs | 68.3 / 506.7 µs | +4.6 / +5.4 µs |
+
+Confirms Claude's 2026-12-03 measurements and closes the unmeasured Wayland gap:
+#51–#53 add under 10 µs/step in both offscreen and nested Wayland (making the
+rail list viewport transparent adds `QListWidget 1.00` and increases
+`QWidget::viewport` from `1.00` to `2.00` paints/step), and starting collapsed
+makes opening-state drags **4.1–5.8% cheaper offscreen** and **5.8–7.2% cheaper
+on Wayland** (`1596.9 → 1482.7`, `1586.5 → 1494.7`, `1812.4 → 1695.3 µs`) than
+the old expanded opening. Sampling code is unchanged; idle CPU and memory were
+not re-measured. Limits: synthetic client-side resizes in offscreen and nested
+KWin, not compositor-driven drags in the user's live session.
+
+## 2026-12-03, Claude Code (Claude Opus 5.5) — #54–#56 fixes
+
+Release, `taskset -c 2`, offscreen, `ptm-resize-bench 600 5`, interleaved
+`e9be321` (B) and the working tree (A) as B1 A1 A2 B2; load 1.26 → 1.99.
+The machine ran slower than in Gemini's run (about +35% on every case,
+both builds alike), so compare within this table only. Means of the two
+medians, µs:
+
+| Case | `e9be321` | fix | Change |
+| --- | ---: | ---: | ---: |
+| Expanded vertical | 474.4 | 473.4 | −0.2% |
+| Expanded horizontal | 533.6 | 531.8 | −0.3% |
+| Expanded diagonal | 528.3 | 529.0 | +0.1% |
+| Folded vertical | 455.5 | 455.7 | 0.0% |
+| Folded horizontal | 515.4 | 513.3 | −0.4% |
+| Folded diagonal | 508.0 | 506.8 | −0.2% |
+| Crossing | 524.7 | 523.1 | −0.3% |
+| Manual fold / unfold | 497.6 / 536.2 | 497.0 / 534.9 | within noise |
+| Overlay open / close | 523.7 / 482.7 | 523.4 / 481.0 | within noise |
+| CPU / Applications | 42.7 / 408.7 | 42.5 / 408.3 | within noise |
+
+No change: the resize path gains one `isHidden()` compare in `fitRail()`,
+the rest runs only on focus changes and metrics passes. Wayland not
+re-measured.
+

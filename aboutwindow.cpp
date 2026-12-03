@@ -815,6 +815,7 @@ public:
         // Measure both item presentations with the active style, including its padding.
         QStyleOptionViewItem option;
         option.initFrom(list);
+        option.font = list->font(); // initFrom() sets only the metrics (#56)
         option.widget = list;
         option.decorationSize = list->iconSize();
         option.features = QStyleOptionViewItem::HasDecoration;
@@ -1001,6 +1002,9 @@ AboutWindow::AboutWindow(SystemPaths paths)
     m_pageLayout->addWidget(m_sizeGrip, 0, Qt::AlignTrailing);
     m_overlay = new QWidget(this);
     m_overlay->hide();
+    // Takes the focus a click on it gives, so the window itself (in the Tab
+    // chain for its shortcuts) never gets focus from that click (#54).
+    m_overlay->setFocusPolicy(Qt::ClickFocus);
     m_overlay->installEventFilter(this);
     auto *escape = new QShortcut(QKeySequence(Qt::Key_Escape), m_overlay);
     connect(escape, &QShortcut::activated, this, [this] { closeOverlay(); });
@@ -1050,6 +1054,11 @@ void AboutWindow::fitRail()
 {
     if (!m_rail->folded && width() < m_foldThreshold) {
         m_rail->setFolded(true);
+    } else if (!m_overlay->isHidden() && width() >= m_foldThreshold) {
+        // Opened by hand, so it stays open, docked, once there's room (#55).
+        closeOverlay();
+        m_manualFold = false;
+        m_rail->setFolded(false);
     } else if (m_rail->folded && !m_manualFold && width() > m_foldThreshold + 16) {
         closeOverlay();
         m_rail->setFolded(false);
@@ -1077,12 +1086,14 @@ void AboutWindow::toggleRail()
         m_overlay->raise();
         m_rail->list->setFocus();
         // The overlay isn't modal: Tab would reach the covered page (#53).
-        // Focus moving to a page widget closes it, and focus stays there. A
-        // click on the overlay first gives the window itself focus; that click
-        // closes it through the event filter instead, restoring focus.
+        // Focus going anywhere outside the panel closes it and stays there,
+        // also on the window itself (#54). A click on the overlay focuses
+        // the overlay first; the event filter then closes it, restoring
+        // focus. Losing activation (now == nullptr) closes it with focus
+        // back on the toggle for when the window comes back.
         m_overlayFocus = connect(qApp, &QApplication::focusChanged, this, [this](QWidget *, QWidget *now) {
-            if (now && now != this && !m_rail->panel->isAncestorOf(now)) {
-                closeOverlay(false);
+            if (now != m_overlay && !m_rail->panel->isAncestorOf(now)) {
+                closeOverlay(!now);
             }
         });
     }
@@ -1661,6 +1672,10 @@ void AboutWindow::updateMetrics()
         m_penguin->setPixmap(windowIcon().pixmap(QSize(48, 48), ratio));
     }
     layout()->activate();
+    if (atOpeningSize) {
+        // The bigger minimum can grow the height too; still the opening size (#56).
+        m_openingSize = m_openingSize.expandedTo(size());
+    }
     m_bannerBaseWidth = -1;
     m_bannerDirty = true;
 }

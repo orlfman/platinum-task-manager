@@ -2,6 +2,33 @@
 
 ## Status
 
+**Gemini's #54–#56 fixed, 2026-12-03 (Claude Code, Claude Opus 5.5).**
+Working tree on `e9be321`, uncommitted: overlay closes on focus to the
+window and on deactivation, docks when the window widens past `T`; rail
+widths and opening size follow font changes. Release and ASan/UBSan
+clean, offscreen bench within noise; Wayland not re-measured. No open
+findings. Next: the user looks, commit, then CPU page step 2.
+
+**Claude's rail polish (#51–#53) and collapsed start (`e9be321`) audited, 2026-12-03 (Antigravity, Gemini 4 Neon).**
+Audit only (no code changed). #51–#52 verified at 100% and 150% in Breeze Light,
+Breeze Dark, and Platinum; tests not loosened; Claude's performance numbers
+confirmed offscreen and extended to nested Wayland (polish within −0.1% to
++0.6% on Wayland, collapsed opening 5.8–7.2% cheaper than old expanded opening;
+`docs/PERFORMANCE.md`). Three P3 findings open (`AUDIT.md` `#54`–`#56`):
+overlay stays open when `Shift+Tab` (Applications) or `Tab` (CPU) moves focus
+to `AboutWindow` (`this`) or on window deactivation; widening past `T` while
+the overlay is open leaves it floating under the startup `m_manualFold`; font
+changes before first sample can desync `m_openingSize` height and widget-only
+`setFont()` leaves `NavigationRail::updateWidths()` stale. Release and
+ASan/UBSan clean; audit docs uncommitted. Next: address or accept `#54`–`#56`,
+then CPU page step 2.
+
+**CPU page step 1 committed and installed, 2026-12-03 (Claude Code, Claude Opus 5.5).**
+`e9be321`: Codex's rail, Claude's #51–#53 polish and the collapsed start
+(decision 21); the user installed it to `~/.local`. Next: Gemini audits
+Claude's fixes (#51–#53 and the collapsed start), then step 2. No open
+findings.
+
 **Rail starts collapsed, 2026-12-03 (Claude Code, Claude Opus 5.5).**
 User's request: the window opens with the rail collapsed, at its minimum
 width (the table keeps its pre-rail width), and stays collapsed when

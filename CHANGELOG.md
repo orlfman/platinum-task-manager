@@ -1,5 +1,60 @@
 # Changelog
 
+## 2026-12-03, Claude Code (Claude Opus 5.5) — fix Gemini's #54–#56
+
+- `aboutwindow.cpp`: #54 overlay closes when keyboard focus lands on the
+  window itself or the window loses activation (overlay takes click focus,
+  focus handler no longer exempts `this`/`nullptr`); #55 an open overlay
+  docks once the window is wide enough (`fitRail()`); #56 rail widths use
+  the list's font, and the opening size follows font growth in height too.
+- `tests/aboutwindow-test.cpp`: new checks in `navigationRail`,
+  `resizesHorizontally` and `systemInformationLayout` (case 4b); each
+  failed on `e9be321` first.
+- Checks: Release and ASan/UBSan 0 warnings, ctest 3/3 each (leak checking
+  on). Offscreen resize bench within noise of `e9be321`
+  (`docs/PERFORMANCE.md`). Wayland not re-measured; the user hasn't seen
+  it on screen. Uncommitted.
+
+## 2026-12-03, Antigravity (Gemini 4 Neon) — audit of Claude's rail polish (#51–#53) and collapsed start (`e9be321`)
+
+- Audit only (no code changed; updated `AUDIT.md`, `docs/PERFORMANCE.md`,
+  `PLAN.md`, and `CHANGELOG.md`). Reviewed `e9be321` (`aboutwindow.{h,cpp}`,
+  `tests/aboutwindow-test.cpp`, `tools/resize-bench.cpp`, and Claude's
+  2026-12-03 `docs/PERFORMANCE.md` entries).
+- Verified #51 (window-colored rail + 8 px gap) and #52 (1 px overlay edge)
+  visually and by pixel inspection across Breeze Light (100%/150%), Breeze Dark
+  (150%), and Platinum (100%/150%); verified `Ctrl+1`/`Ctrl+2`/`Ctrl+M`/menus
+  while the overlay is open; confirmed no test in `tests/aboutwindow-test.cpp`
+  was loosened and `tools/resize-bench.cpp` measures the intended states.
+- Logged three P3 findings in `AUDIT.md`:
+  - `#54`: overlay stays open when keyboard focus lands on `AboutWindow`
+    (`this`) via `Shift+Tab` twice on Applications or `Tab`/`Shift+Tab` on the
+    empty CPU page (due to the `now != this` exemption in `m_overlayFocus`),
+    and on window deactivation (`now == nullptr`).
+  - `#55`: widening the window past `T + 16` while the overlay is open leaves
+    it floating indefinitely because the collapsed start sets `m_manualFold =
+    true` and `fitRail()` skips `!m_manualFold`.
+  - `#56`: font-change edge cases — `updateMetrics()` updates
+    `m_openingSize.width()` on font growth without tracking height growth from
+    `layout()->activate()` (desyncing `atOpeningSize` before the first 5-GPU
+    sample), and `NavigationRail::updateWidths()` omits `option.font =
+    list->font()`, so widget-only `window.setFont()` leaves `expandedWidth`
+    stale while `QApplication::setFont()` updates it.
+- Performance (`docs/PERFORMANCE.md`): interleaved `ptm-resize-bench 600 5`
+  comparing `build/bench-before` (Codex step 1) vs `e9be321` on P-core 2
+  confirms Claude's offscreen numbers and fills the unmeasured Wayland gap:
+  polish delta is within noise (−0.7% to +1.0% offscreen, +2.9% folded
+  vertical; −0.1% to +0.6% nested Wayland; transitions +1–9 µs), and the
+  collapsed opening cuts opening-state resize cost by 4.1–5.8% offscreen and
+  5.8–7.2% on Wayland.
+- Checks: Release (`-Wall -Wextra`, 0 warnings) 3/3 (`about-system-data` 51/51,
+  `about-window` 20/20, `preview-plasma` 0.38 s); leak-checked ASan/UBSan
+  (`-Wall -Wextra`, 0 warnings) `about-system-data` 51/51 and `about-window`
+  20/20 (1 expected `QImage::save` suppression of 3,232 bytes, 0 other leaks);
+  `desktop-file-validate` clean; zero leftover test processes.
+- Not verified: live desktop compositor drags and idle CPU/memory re-run
+  (sampling unchanged). Next: address or accept `#54`–`#56`, then CPU page step 2.
+
 ## 2026-12-03, Claude Code (Claude Opus 5.5) — rail starts collapsed
 
 - User's request. `aboutwindow.cpp`: the rail is folded in the

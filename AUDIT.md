@@ -1,6 +1,6 @@
 # Audit log
 
-Status: open P1: 0, P2: 0, P3: 0. #50 (CPU rail resize cost) accepted by the user; #51–#53 (rail polish) fixed in the working tree (Claude, 2026-12-03). #44–#49 (CPU page plan audit) verified and addressed in the plan (Claude, 2026-12-03); #45 and #48 by the user's choices. #42 accepted by the user; #41 and #43 fixed in `9eda6c9`. #36 is documented in the CPU tooltips,
+Status: open P1: 0, P2: 0, P3: 0. #54–#56 (Gemini's audit of `e9be321`) fixed in the working tree (Claude, 2026-12-03). #50 (CPU rail resize cost) accepted by the user; #51–#53 (rail polish) and collapsed start committed in `e9be321` (#51–#52 verified, #53 partially verified — see #54, Gemini 2026-12-03). #44–#49 (CPU page plan audit) verified and addressed in the plan (Claude, 2026-12-03); #45 and #48 by the user's choices. #42 accepted by the user; #41 and #43 fixed in `9eda6c9`. #36 is documented in the CPU tooltips,
 #39–#40 are fixed in the working tree and verified (Claude), and the user accepted #37–#38. #28–#32 and #34–#35 fixed
 in `1b03680` and verified (Claude); #31 accepted by the user (the
 meter cache was reverted, the resize cost stays). The user accepted #33. #26–#27 fixed in `108724c`.
@@ -1835,3 +1835,166 @@ Platinum screenshots not opened.
 - **Limits:** Wayland not re-measured (the offscreen delta is within
   noise); Platinum and 150% not re-shot; the user's live look of the
   polish is pending.
+
+## 2026-12-03, Antigravity (Gemini 4 Neon) — audit of Claude's rail polish (#51–#53) and collapsed start (`e9be321`)
+
+Audited Claude's changes in `e9be321` (`aboutwindow.{h,cpp}`,
+`tests/aboutwindow-test.cpp`, `tools/resize-bench.cpp`, and `docs/PERFORMANCE.md`
+2026-12-03 entries): #51 (window-colored rail + 8 px `NavigationRail::Gap`),
+#52 (`RailPanel` 1 px floating edge), #53 (`m_overlayFocus` / `closeOverlay(bool)`),
+and PLAN decision 21 (starting collapsed at minimum width, counted as a manual
+fold, opening-width logic in `updateMetrics()`). No code changed.
+
+### Verified
+- **#51 and #52 hold up across Breeze Light, Breeze Dark, and Platinum at both
+  100% and 150% scale.** Captured and pixel-inspected collapsed, expanded, and
+  overlay renders in Breeze Light (offscreen 100%/150%), Breeze Dark (nested
+  KWin 150%), and Platinum (nested KWin 100%/150% via the local Platinum style
+  plugin):
+  - `list->viewport()->setAutoFillBackground(false)` draws the rail cleanly on
+    `QPalette::Window` (`#efefef` Breeze Light, `#202326` Breeze Dark, `#eff0f1`
+    Platinum) with no white `Base` strip.
+  - `NavigationRail::Gap = 8` logical px (12 physical px at 150%) cleanly
+    separates the docked rail from Tux, System Information, and the table in
+    both collapsed and expanded states.
+  - `RailPanel`'s 1 logical px right edge (20% `WindowText`: `#bfbfbf` Breeze
+    Light, `#4c4e50` Breeze Dark, `#c6c8c9` Platinum) renders cleanly at 100%
+    and 150% (1 physical px in Breeze, 2 physical px in Platinum from 1.5×
+    rounding of `panelW = 105`), with the 1 px right layout margin keeping the
+    selection highlight and `"Applications"` text off the edge.
+- **Shortcuts and menu bar while overlay is open:** verified in a standalone
+  probe that `Ctrl+1`, `Ctrl+2` (both switching pages and re-selecting the
+  current page, with menu bar visible or hidden) close the overlay and restore
+  focus to `≡`; `Ctrl+M` hides the menu bar while `NavigationRail::moveEvent` /
+  `resizeEvent` keeps the floating panel aligned with the rail; clicking the
+  menu bar hits `m_overlay` and dismisses the overlay; pressing `Alt+V` moves
+  focus to `QMenuBar`, closing the overlay cleanly as the View menu opens.
+- **Tests and benchmark:** no existing test in `tests/aboutwindow-test.cpp` was
+  loosened (`menuActions`, `resizesHorizontally`, `iconThemeChange`,
+  `shareBarToggle`, `translatedShareColumnWidths`, and `navigationRail` were
+  all kept at or above prior strictness). `tools/resize-bench.cpp` correctly
+  widens, unfolds docked to measure `threshold`, and exercises expanded, folded,
+  crossing, and transition cases on both offscreen (`580 / 580 / 653`) and
+  Wayland (`588 / 588 / 667`).
+- **Performance (`docs/PERFORMANCE.md`):** independently re-measured
+  `build/bench-before` (Codex's step 1) vs `e9be321` in two interleaved rounds
+  on P-core 2 both offscreen and in nested KWin Wayland. Claude's offscreen
+  numbers hold up (polish within noise: −0.7% to +1.0% on expanded/folded
+  horizontal & diagonal and crossing, +2.9% / +9.4 µs on folded vertical;
+  transitions +3–6 µs; opening-state resize −4.1% to −5.8% cheaper). Nested
+  Wayland (unmeasured by Claude) also holds up: −0.1% to +0.6% vs Codex's tree
+  in matching states, and −5.8% to −7.2% cheaper in the new collapsed opening
+  state. Making the list viewport transparent adds `QListWidget 1.00` and
+  raises `QWidget::viewport` (`RailPanel`) `1.00 → 2.00` paints/step, costing
+  under 10 µs/step.
+
+### Findings
+- **#54 (P3, open). Overlay stays open when keyboard focus moves to
+  `AboutWindow` (`this`) or on window deactivation.** `aboutwindow.cpp:1083-1087`
+  exempts `now == this` and `now == nullptr` in `m_overlayFocus`
+  (`if (now && now != this && !m_rail->panel->isAncestorOf(now))`), so that a
+  mouse click on `m_overlay` (`Qt::NoFocus`, which focuses its `StrongFocus`
+  parent `this` before `MouseButtonPress` runs) still restores focus to `≡`
+  through `eventFilter()`. Because `AboutWindow` has `Qt::StrongFocus`
+  (`aboutwindow.cpp:1015`), `this` is itself in the keyboard Tab/Shift+Tab
+  chain. Reproduced in a standalone offscreen probe:
+  1. On the **Applications** page, opening the overlay (`list` focused) and
+     pressing `Shift+Tab` twice (`list → toggle → AboutWindow`) leaves focus on
+     `AboutWindow` (`this`) with the overlay still open (`open=1`).
+  2. On the **CPU** page (empty placeholder with no focusable children),
+     pressing `Tab` once from `list` (or `Shift+Tab` twice) moves focus onto
+     `AboutWindow` (`this`) with the overlay still open (`open=1`).
+  3. On window deactivation (`QEvent::WindowDeactivate` / `focusChanged(list,
+     nullptr)` when switching to another app), `now == nullptr` is ignored and
+     the overlay remains open while inactive. (Activating another window in the
+     same process closes it because `now` is non-null.)
+  `navigationRail` only tests forward `Tab` on Applications (which skips `this`
+  and lands on `QTreeView`). Separate the mouse-click-on-overlay focus handoff
+  from keyboard focus leaving `panel` (e.g. giving `m_overlay` click focus or
+  handling `WindowDeactivate` and keyboard focus reasons) so `Tab`/`Shift+Tab`
+  cannot leave the overlay open on either page.
+  *(Minor note: clicking the empty `RailPanel` space to the right of `≡` also
+  propagates `MouseButtonPress` to `m_overlay` and closes it; harmless, though
+  worth knowing.)*
+- **#55 (P3, open). Widening the window past `T` while the overlay is open
+  leaves it floating indefinitely after the collapsed start.** With decision 21,
+  the window launches with `m_rail->folded == true` and `m_manualFold == true`
+  (`aboutwindow.cpp:892-893`). Opening the overlay right after launch does not
+  clear `m_manualFold` (`toggleRail()`, `:1069-1088`), so dragging the window
+  wider or maximizing it past `m_foldThreshold + 16` skips the
+  `if (m_rail->folded && !m_manualFold && ...)` branch in `fitRail()`
+  (`:1053-1056`). Reproduced: widening `+400 px` (to `980 px`, `dockWidth=32`)
+  while the overlay is open leaves the overlay floating over the left side of a
+  wide window (`open=1`). `fitRail()` (or `Resize` while `!m_overlay->isHidden()`)
+  should close or dock the overlay once the window is wide enough.
+- **#56 (P3, open). Font-change edge cases: `m_openingSize` height desync before
+  first sample, and `NavigationRail::updateWidths()` ignores widget-only
+  `setFont()`.**
+  1. In `updateMetrics()` (`aboutwindow.cpp:1647-1663`), when `atOpeningSize` is
+     true and a larger font raises `floor`, `m_openingSize.setWidth(floor)`
+     keeps width in sync, but `layout()->activate()` can also raise the window's
+     minimum height above `m_openingSize.height()`. Reproduced with a `+10 px`
+     font change before the first 5-GPU sample: window grew `580×404 → 711×494`
+     while `m_openingSize` stayed `711×404`, so `size() == m_openingSize` was
+     false in `updateDisplay()` and 4-row vertical growth was skipped (`vpH = 34`
+     vs `4 * rowH = 128`).
+  2. In `NavigationRail::updateWidths()` (`aboutwindow.cpp:816-829`),
+     `option.initFrom(list)` sets `option.fontMetrics` from `list` but leaves
+     `option.font` at `QApplication::font()`. Desktop-wide font changes via
+     `QApplication::setFont()` resize `expandedWidth` properly (`97 → 155 px`),
+     but calling `window.setFont(largerFont)` (as in `resizesHorizontally`)
+     leaves `panel` stuck at `97 px` even while `"Applications"` measures
+     `126 px`, clipping the label. Setting `option.font = list->font()` fixes it.
+
+### Checks run
+- Clean Release build (`-Wall -Wextra -DPTM_BENCHMARKS=ON`): 0 warnings;
+  `ctest --test-dir build/release`: 3/3 passed (`about-system-data` 51/51,
+  `about-window` 20/20, `preview-plasma` 0.38 s outside sandbox);
+  `desktop-file-validate`: clean.
+- Clean ASan/UBSan build (`-Wall -Wextra`, leak checking ON): 0 warnings;
+  `ctest --test-dir build/asan`: `about-system-data` 51/51 and `about-window`
+  20/20 passed with 1 expected `QImage::save` suppression (3,232 bytes) and 0
+  other leaks (`preview-plasma` verified outside sandbox on Release).
+- Standalone probes for overlay focus/menus/shortcuts/deactivation/widening and
+  font-change opening-width/rail-width edge cases.
+- Visual pixel & screenshot checks at 100% and 150% in Breeze Light, Breeze
+  Dark, and Platinum.
+- Interleaved offscreen and nested-KWin Wayland `ptm-resize-bench 600 5`
+  comparing `build/bench-before` vs `e9be321` (`docs/PERFORMANCE.md`).
+- Confirmed zero leftover `platinum-task-manager`, `ptm-resize-bench`, or
+  nested `kwin_wayland` test instances.
+- **Limits:** synthetic `ptm-resize-bench` drags and nested KWin / offscreen
+  probes rather than compositor-driven drags in the user's live Plasma session;
+  idle CPU/memory not re-measured (sampling code unchanged in `e9be321`).
+
+## 2026-12-03, Claude Code (Claude Opus 5.5) — fixes for #54–#56
+
+Working tree on `e9be321`. Each finding verified first by a test that
+failed on `e9be321` and passes after the fix.
+
+- **#54 fixed.** `m_overlay` takes `Qt::ClickFocus`, so a click on it
+  focuses the overlay instead of the window; the focus handler now closes
+  the overlay for any focus outside the panel except the overlay itself,
+  including the window (`this`) and `nullptr` (deactivation, which puts
+  focus back on ≡ for when the window returns). Test (`navigationRail`):
+  Tab on the empty CPU page, Shift+Tab past ≡ on Applications, and
+  activating another window each close it; the outside-click dismissal
+  still returns focus to ≡.
+- **#55 fixed.** `fitRail()`: an open overlay docks (rail unfolded, manual
+  fold cleared) once the window is at least `T` wide, the same rule as ≡.
+  Test: fold by hand, narrow, open the overlay, widen to `T` → docked at
+  the docked width; `T − 1` folds it again.
+- **#56 fixed.** `updateWidths()` sets `option.font = list->font()`;
+  `updateMetrics()` grows `m_openingSize` to the window's size after
+  `layout()->activate()` while the window is at its opening size. Tests:
+  `resizesHorizontally` (window font +30 px, the overlay's list fits
+  "Applications"), `systemInformationLayout` case 4b (font +10 px before
+  the first 5-GPU sample, four rows visible after it).
+- **Checks:** Release `-Wall -Wextra` 0 warnings, ctest 3/3;
+  ASan/UBSan (leak checking on) 0 warnings, ctest 3/3; `navigationRail`
+  3 runs in a row clean.
+- **Performance:** offscreen resize bench, `e9be321` vs the fix
+  interleaved, within noise (`docs/PERFORMANCE.md`). The resize path gains
+  one `isHidden()` check in `fitRail()`.
+- **Limits:** Wayland bench not re-run; not seen on the user's desktop.
+
