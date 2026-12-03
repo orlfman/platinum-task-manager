@@ -807,3 +807,56 @@ nested-KWin Wayland vertical 1394.6 → 1390.9 µs, horizontal 1552.3 →
 1560.7 µs, diagonal 1629.7 → 1635.4 µs (within noise; absolute values are
 higher than earlier entries because of the post-reboot state, same for
 both builds).
+
+## 2026-12-02, Antigravity (Gemini 4 Neon) — independent audit of table sorting (`3fda26b`)
+
+Machine: Core Ultra 7 270K Plus, kernel `7.3.6-3-cachyos`, `powersave` governor,
+`scx` disabled, Qt 6.12.1, KWin 6.8.3, load 0.47–0.86, 533–537 processes.
+Builds: Release `d6100d4` vs `3fda26b` (`-Wall -Wextra -DPTM_BENCHMARKS=ON`).
+
+Paired 60 s offscreen idle CPU (`tools/idle-cpu.sh`, 5 s warmup, swapped
+P-cores 2 and 3):
+
+| Round | Build | Core | User | Sys | Total (1 core) | `PSS_Anon` |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 1 | `d6100d4` | 2 | 0.10% | 1.08% | 1.18% | 11,192 KiB |
+| 1 | `3fda26b` | 3 | 0.10% | 1.08% | 1.18% | 11,196 KiB |
+| 2 (swapped) | `3fda26b` | 2 | 0.12% | 1.12% | 1.24% | 11,200 KiB |
+| 2 (swapped) | `d6100d4` | 3 | 0.13% | 1.07% | 1.20% | 11,280 KiB |
+
+Resize drag (`ptm-resize-bench`, P-core 2; median of 7 × 2000 steps offscreen,
+5 × 1000 steps nested-KWin Wayland):
+
+| Build | Platform | Vertical | Horizontal | Diagonal | None |
+| --- | --- | ---: | ---: | ---: | ---: |
+| `d6100d4` | offscreen | 381.0 µs | 417.4 µs | 438.6 µs | 1.3 µs |
+| `3fda26b` | offscreen | 386.4 µs | 422.2 µs | 443.9 µs | 1.3 µs |
+| `d6100d4` | Wayland | 1358.8 µs | 1535.9 µs | 1596.8 µs | 1.4 µs |
+| `3fda26b` | Wayland | 1352.0 µs | 1531.0 µs | 1596.5 µs | 1.4 µs |
+
+Confirms Claude's numbers: no idle CPU or memory overhead, small offscreen
+resize increase (+1.1% to +1.4%, +4.8–5.4 µs/step) from the header sort arrow,
+Wayland resize within noise (−0.5% to 0.0%), and identical paint counts.
+
+## 2026-12-02, Codex (GPT-6) — active table sorting audit
+
+Compared Application and CPU sorts on the same Release `3fda26b`
+build. Four paired offscreen runs swapped P-cores 2 and 3. The 630×700
+window held 12 application rows plus System, with stable memory and
+alternating CPU ranks at the normal 2 s cadence. Share stayed in RAM
+mode. App ordering added zero row moves per run, and CPU ordering added
+41. Excluding the first paint in each run left 12 viewport paints per
+mode. Median GUI-thread CPU spent inside the paint event was 0.254 ms
+in Application order and 1.098 ms in CPU order. The extra 0.844 ms
+would use about 0.04 percentage points of one core at that cadence.
+This paint measurement excludes model updates and compositor
+presentation. Scratch fixture and raw results are under
+`build/sorting-audit/`.
+
+## 2026-12-02, Claude Code (Claude Opus 5.5) — sorting audit fixes (#41, #43)
+
+`3fda26b` vs the working tree, offscreen `ptm-resize-bench` at 548×400,
+P-core 3, two interleaved rounds, load 0.5–0.9: minimum width 548 px both;
+vertical 451.9 → 448.6 µs, horizontal 485.0 → 484.7 µs, diagonal 505.4 →
+504.7 µs. No change; the width pass runs only on header clicks and
+font/style/scale changes.

@@ -2,6 +2,28 @@
 
 ## Status
 
+**Sorting audit: #41 and #43 fixed, #42 for the user, 2026-12-02 (Claude Code, Claude Opus 5.5).**
+New edge-case test (real clicks, unavailable rows, ties, locale change);
+sortable columns keep room for the sort arrow in translated UIs. #42 (CPU
+sort with changing values repaints moved rows, about 0.84 ms per sample,
+0.04% of one core) accepted by the user. Committed, pushed and installed
+to `~/.local`.
+
+**Table sorting independently reviewed, 2026-12-02 (Codex, GPT-6).**
+The #41 cases passed in a scratch fixture. #42 records the repaint cost
+of changing CPU ranks. #43 records the sorted-column width shortfall for
+a translated heading. Release and leak-checked ASan/UBSan passed 3/3 each.
+See `AUDIT.md` and `docs/PERFORMANCE.md`.
+
+**Table sorting (`3fda26b`) audited, 2026-12-02 (Antigravity, Gemini 4 Neon).**
+No P1 or P2 findings. Implementation (`lessThan`, `resortRows`, incremental
+`update`, Share header click) is sound; independent paired idle (1.18–1.24% vs
+1.18–1.20%), offscreen resize (+1.1%–+1.4%), and Wayland resize (−0.5% to 0.0%)
+confirm Claude's numbers (`docs/PERFORMANCE.md`). Logged `#41` (P3, open) in
+`AUDIT.md` for `tableSorting` test-coverage gaps. Release and leak-checked
+ASan/UBSan passed 3/3 each; light/dark/current previews checked. Audit docs
+uncommitted.
+
 **Table sorting and the Share heading toggle, 2026-12-02 (Claude Code, Claude Opus 5.5).**
 Clicking Application sorts A–Z then Z–A (case-insensitive, locale-aware);
 CPU and Memory sort highest first, then lowest first; rows without a value
@@ -316,4 +338,6 @@ manager with bars and graphs, with speed and low resource use above all.
 11. 2026-12-02: the table sorts by clicking its headings: Application A–Z,
     then Z–A, case-insensitive; CPU and Memory highest first, then lowest
     first; Application A–Z at launch. Clicking the Share heading switches
-    RAM ↔ CPU instead of sorting (user).
+    RAM ↔ CPU instead of sorting (user). CPU sort's extra repainting while
+    values change (about 0.84 ms per changing sample, #42) is accepted
+    (user).

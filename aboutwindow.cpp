@@ -927,6 +927,9 @@ void AboutWindow::headerClicked(int section)
     // QHeaderView flips its own indicator on any click (Share included) before
     // this runs; put it back on the column that is actually sorted.
     m_apps->header()->setSortIndicator(m_model->sortColumn(), m_model->sortOrder());
+    // Some styles size only the sorted section for its arrow (#43): resize
+    // the columns for the new sort. A click is rare, so this costs nothing.
+    scheduleLayout();
 }
 
 void AboutWindow::toggleShareMetric()
@@ -1349,12 +1352,16 @@ void AboutWindow::updateMetrics()
     auto *header = m_apps->header();
     const QFontMetrics metrics(header->font());
     const auto cpuHeading = m_model->headerData(Cpu, Qt::Horizontal, Qt::DisplayRole).toString();
-    header->resizeSection(Cpu, std::max({metrics.horizontalAdvance(cpuHeading),
-                                         metrics.horizontalAdvance(formatCpuPercent(100.0)),
-                                         metrics.horizontalAdvance(ApplicationMemoryModel::cpuPlaceholder())}) + 24);
+    // Sortable columns also need room for the style's sort arrow (#43): Qt's
+    // own section size hint includes it, so never go below that.
+    header->resizeSection(Cpu, std::max({metrics.horizontalAdvance(cpuHeading) + 24,
+                                         metrics.horizontalAdvance(formatCpuPercent(100.0)) + 24,
+                                         metrics.horizontalAdvance(ApplicationMemoryModel::cpuPlaceholder()) + 24,
+                                         header->sectionSizeHint(Cpu)}));
     const auto memoryHeading = m_model->headerData(Memory, Qt::Horizontal, Qt::DisplayRole).toString();
-    header->resizeSection(Memory, std::max(metrics.horizontalAdvance(memoryHeading),
-                                           metrics.horizontalAdvance(ApplicationMemoryModel::unavailableText())) + 24);
+    header->resizeSection(Memory, std::max({metrics.horizontalAdvance(memoryHeading) + 24,
+                                            metrics.horizontalAdvance(ApplicationMemoryModel::unavailableText()) + 24,
+                                            header->sectionSizeHint(Memory)}));
     using Metric = ApplicationMemoryModel::ShareMetric;
     header->resizeSection(Share, std::max({164,
                                            metrics.horizontalAdvance(ApplicationMemoryModel::shareHeading(Metric::Ram)) + 24,

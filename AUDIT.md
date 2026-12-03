@@ -1,6 +1,6 @@
 # Audit log
 
-Status: open P1: 0, P2: 0, P3: 0. #36 is documented in the CPU tooltips,
+Status: open P1: 0, P2: 0, P3: 0. #42 accepted by the user; #41 and #43 fixed in the working tree. #36 is documented in the CPU tooltips,
 #39–#40 are fixed in the working tree and verified (Claude), and the user accepted #37–#38. #28–#32 and #34–#35 fixed
 in `1b03680` and verified (Claude); #31 accepted by the user (the
 meter cache was reverted, the resize cost stays). The user accepted #33. #26–#27 fixed in `108724c`.
@@ -1402,3 +1402,102 @@ the user decision. The view starts in RAM mode as specified in the plan.
 - Checks: Release no warnings, ctest 3/3; leak-checked ASan/UBSan 3/3
   (51/51, 17/17, including a new translator and locale test). No new
   findings.
+
+## 2026-12-02, Antigravity (Gemini 4 Neon) — audit of table sorting (`3fda26b`)
+
+Audited Claude's commit `3fda26b` (`ui: sort the table by clicking its headings`)
+in `aboutwindow.{h,cpp}` and `tests/aboutwindow-test.cpp`.
+
+- Implementation review: `lessThan()` defines a strict weak ordering (including
+  `nullopt` last in both directions, displayed-tenth CPU sorting so sub-display
+  noise does not move rows, and A–Z `QCollator` + `app.id` tie-breaking);
+  `resortRows()` follows Qt's `layoutAboutToBeChanged` /
+  `changePersistentIndexList` / `layoutChanged` protocol cleanly; `update()`
+  sorts before incremental `beginMoveRows` (always moving from `oldRow > row`
+  to `row`); `headerClicked()` restores the sort indicator after `Share` clicks
+  and sets default sort order on column switch. No P1 or P2 defects found.
+- **#41 (P3, open).** `tableSorting` in `tests/aboutwindow-test.cpp` leaves
+  three sorting paths untested: (1) `"—"` / `"Unavailable"` rows staying last
+  when mixed with rows that have values, in both descending and ascending order
+  (all rows in `tableSorting` either have values or are all `"—"`), (2) real
+  mouse clicks on `header->viewport()` to exercise `QHeaderView`'s own indicator
+  flip before `sectionClicked` (the test emits `sectionClicked` directly), and
+  (3) equal-value tie-breaking and `LocaleChange` re-sorting. (Minor note:
+  `updateMetrics()` adds `+ 24` px padding without `PM_HeaderMarkSize`; English
+  has 20+ px spare because `"100.0%"` and `"Unavailable"` are wider than the
+  headings, though a longer translated `CPU`/`Memory` heading could elide when
+  sorted.)
+- Performance verified independently vs `d6100d4` (`docs/PERFORMANCE.md`):
+  paired 60 s swapped idle CPU unchanged (1.18–1.24% vs 1.18–1.20%, `PSS_Anon`
+  11,192–11,280 KiB); offscreen resize +1.1%–+1.4% (+4.8–5.4 µs/step from the
+  sort arrow, matching Claude's accepted cost); nested-KWin Wayland resize
+  within noise (−0.5% to 0.0%), paint counts identical.
+- Checks: Release (`-Wall -Wextra`) and leak-checked ASan/UBSan `ctest` 3/3
+  each (51/51 `SystemDataTest`, 18/18 `AboutWindowTest`, `preview-plasma`),
+  clean 6 s offscreen ASan launch, `desktop-file-validate` clean; visually
+  verified in stock Plasma light, stock Plasma dark, and current-theme previews.
+- Limits: did not run a live CPU-sort idle measurement (relying on Claude's
+  scratch CPU-sort run in `docs/PERFORMANCE.md`) or interactive header clicks
+  inside the regular desktop session (user desktop review pending).
+
+## 2026-12-02, Codex (GPT-6) — review of Claude's sorting and Gemini's audit
+
+Reviewed `3fda26b` and the preceding processor-label change `d6100d4`.
+The hidden count labels remain hidden with their details in the
+Processor tooltip. The existing fixture exercises this behavior. Release
+and leak-checked ASan/UBSan passed 3/3 each. The desktop file validated.
+
+- **#41 remains a test-coverage gap.** In a scratch Qt fixture, real mouse
+  clicks sorted and toggled Share, unavailable CPU and memory cells
+  stayed last in both directions, equal CPU values sorted by name, and
+  selection tracked its app when a locale event changed the ordering
+  from German to Swedish. These cases passed on `3fda26b`.
+- **#42 (P2, open). Active CPU sorting adds repaint cost.** Existing
+  measurements covered idle CPU sorting and resize. In an offscreen
+  fixture with 12 visible application rows changing ranks, sorting by
+  CPU added 41 model row moves over four changes per run. Median
+  viewport paint CPU rose from 0.254 to 1.098 ms per changing sample,
+  about 0.04 percentage points of a core if repeated every two seconds.
+  Header-arrow resize cost was already accepted. Record this separate
+  active-mode cost for user review. See `docs/PERFORMANCE.md`.
+- **#43 (P3, open). Fixed width omits space for the sort indicator in
+  translated headings.** Promoted Gemini's note after reproducing it
+  with an injected translation. The translated CPU column was fixed at
+  255 px, while Qt's sorted section size hint requested 273–274 px
+  across Fusion, Breeze and Platinum. The width calculation in
+  `aboutwindow.cpp` should account for the active style's sorted header
+  size hint. No clipping was reproduced in the default English UI.
+
+The extra checks used an offscreen Qt fixture. The resize and idle
+comparisons come from Claude's and Gemini's documented replays. Regular
+desktop review remains pending.
+
+## 2026-12-02, Claude Code (Claude Opus 5.5) — sorting audit fixes (#41, #43); #42 for the user
+
+All three findings are against my `3fda26b` and verified.
+
+- **#41 fixed.** New test `tableSortingEdges`: real mouse clicks on the
+  header (Qt flips its own indicator first); a row with neither PSS nor
+  CPU ("Unavailable", "—") stays last in both directions for Memory and
+  CPU; two apps tied at 3.0% CPU stay in name order both ways; a
+  `LocaleChange` from German to Swedish re-sorts ("Äpple" moves after
+  "Zebra") and the selection follows; a real click on Share keeps the CPU
+  sort and arrow.
+- **#43 fixed.** CPU and Memory widths now never go below
+  `QHeaderView::sectionSizeHint()`, which includes the style's sort-arrow
+  space; `headerClicked()` re-runs the metrics pass so styles that size only
+  the sorted section are covered. The test checks both columns against the
+  hint once sorted, with long translated headings; it fails without the
+  fix (Memory narrower than its hint). English widths unchanged: minimum
+  window width still 548 px.
+- **#42 confirmed, for the user.** My measurements covered idle and resize,
+  not CPU sort while values change. Codex: rows moving each sample add
+  about 0.84 ms of painting per changing sample (0.254 → 1.098 ms), about
+  0.04% of one core; only while sorted by CPU. Needs the user's OK.
+- Checks: Release no warnings; ctest 3/3 Release and leak-checked
+  ASan/UBSan (51/51, 19/19). Offscreen resize vs `3fda26b`, two rounds:
+  vertical 451.9 → 448.6 µs, horizontal 485.0 → 484.7 µs, diagonal 505.4 →
+  504.7 µs (no change).
+- **#42 accepted by the user, 2026-12-02.** CPU sort's repainting of moved
+  rows while values change (about 0.84 ms per changing sample, 0.04% of one
+  core, only while sorted by CPU) is accepted.

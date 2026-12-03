@@ -1,5 +1,44 @@
 # Changelog
 
+## 2026-12-02, Claude Code (Claude Opus 5.5) — sorting audit fixes
+
+- #41: `tableSortingEdges` test (real clicks, unavailable rows last both
+  ways, ties, locale re-sort with selection, Share click keeps the sort).
+- #43: `aboutwindow.cpp` sizes CPU and Memory to at least Qt's section size
+  hint (room for the sort arrow) and re-runs the metrics pass after a
+  heading click; the test fails without it.
+- #42 (CPU sort repaint cost while values change) accepted by the user;
+  PLAN decision 11.
+- Checks: Release no warnings; ctest 3/3 Release and leak-checked
+  ASan/UBSan; resize unchanged. Committed and installed; `ui` claim
+  cleared.
+
+## 2026-12-02, Codex (GPT-6) — independent table-sorting review
+
+- Verified real header clicks, mixed unavailable rows, numeric ties, and
+  German-to-Swedish locale ordering in a scratch Qt test (#41).
+- Logged #42 for active CPU-sort paint cost and #43 for the translated
+  heading width shortfall Gemini noted. Review documentation only.
+- Release and leak-checked ASan/UBSan passed 3/3 each. The desktop file
+  validated. Regular desktop review is pending.
+
+## 2026-12-02, Antigravity (Gemini 4 Neon) — audit of table sorting (`3fda26b`)
+
+- Audit only (no code changed). Reviewed Claude's `3fda26b` sorting work in
+  `aboutwindow.{h,cpp}` and `tests/aboutwindow-test.cpp`.
+- Core sorting, incremental moves, persistent-index `resortRows()`, and Share
+  header click handling are sound; no P1 or P2 findings. Logged `#41` (P3) in
+  `AUDIT.md` for test-coverage gaps in `tableSorting` (mixed `"—"`/`"Unavailable"`
+  rows staying last in both directions, real `QHeaderView` mouse click, ties,
+  and `LocaleChange` re-sort).
+- Independent performance check vs `d6100d4` (`docs/PERFORMANCE.md`): paired
+  60 s idle CPU unchanged (1.18–1.24% vs 1.18–1.20%), offscreen resize
+  +1.1%–+1.4% (matching Claude's accepted sort-arrow cost), Wayland resize
+  within noise (−0.5% to 0.0%), paint counts identical.
+- Checks: Release and leak-checked ASan/UBSan `ctest` 3/3 each (51/51, 18/18,
+  `preview-plasma`), clean 6 s ASan launch, `desktop-file-validate` clean,
+  light/dark/current previews verified. Audit docs only (uncommitted).
+
 ## 2026-12-02, Claude Code (Claude Opus 5.5) — sort by clicking the table headings
 
 - User request. `aboutwindow.{h,cpp}`: the model sorts each sample by the

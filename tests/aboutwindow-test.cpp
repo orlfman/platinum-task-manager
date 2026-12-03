@@ -1152,6 +1152,143 @@ private Q_SLOTS:
         QCOMPARE(header->sortIndicatorSection(), 1);
     }
 
+    void tableSortingEdges()
+    {
+        // #41: real header clicks, rows without values in both directions,
+        // equal-value ties, re-sorting on a locale change. #43: sortable
+        // columns leave room for the sort arrow with a long translated heading.
+        class LongHeadings : public QTranslator {
+        public:
+            bool isEmpty() const override { return false; }
+            QString translate(const char *context, const char *source, const char *, int) const override
+            {
+                if (QByteArrayView(context) != "QAbstractTableModel") {
+                    return {};
+                }
+                const QByteArrayView text(source);
+                if (text == "CPU") {
+                    return u"Processor usage over the last interval"_s;
+                }
+                if (text == "Memory") {
+                    return u"Proportional memory in use"_s;
+                }
+                return {};
+            }
+        } translator;
+        QVERIFY(QCoreApplication::installTranslator(&translator));
+        const auto removeTranslator = qScopeGuard([&] { QCoreApplication::removeTranslator(&translator); });
+        const QLocale previousLocale;
+        const auto restoreLocale = qScopeGuard([&] { QLocale::setDefault(previousLocale); });
+        QLocale::setDefault(QLocale(QLocale::German, QLocale::Germany));
+
+        Fixture f;
+        const auto setProcStat = [&](quint64 user, quint64 idle) {
+            f.write(u"proc/stat"_s,
+                    "cpu  " + QByteArray::number(user) + " 0 0 " + QByteArray::number(idle) + " 0 0 0 0 0 0\n");
+        };
+        const auto setPidStat = [&](int pid, quint64 utime, quint64 startTime) {
+            f.write(u"proc/%1/stat"_s.arg(pid),
+                    QByteArray::number(pid) + " (app) S" + QByteArray(" 0").repeated(10) + ' '
+                        + QByteArray::number(utime) + " 0" + QByteArray(" 0").repeated(6) + ' '
+                        + QByteArray::number(startTime) + " 0\n");
+        };
+        f.write(u"proc/meminfo"_s, "MemTotal: 1000000 kB\nMemAvailable: 300000 kB\n");
+        f.app(u"zebra"_s, 201, "Zebra");
+        f.pss(201, 300000);
+        f.app(u"apple"_s, 202, "Äpple");
+        f.pss(202, 200000);
+        f.app(u"kiwi"_s, 204, "Kiwi");
+        f.pss(204, 100000);
+        // Mango runs but can't be measured: no PSS, no stat ("Unavailable", "—").
+        f.app(u"mango"_s, 203, "Mango");
+        f.write(u"proc/203/status"_s, "Name:\tmango\n");
+        setProcStat(1000, 9000);
+        setPidStat(201, 100, 500);
+        setPidStat(202, 100, 501);
+        setPidStat(204, 100, 502);
+
+        About::AboutWindow window(f.paths);
+        window.resize(window.width(), 700);
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        auto *view = window.findChild<QTreeView *>();
+        auto *header = view->header();
+        auto *model = view->model();
+        QTRY_COMPARE(model->rowCount(), 5);
+        const QStringList apps{u"Zebra"_s, u"Äpple"_s, u"Kiwi"_s, u"Mango"_s};
+        const auto order = [&] {
+            QStringList names;
+            for (int row = 0; row < model->rowCount(); ++row) {
+                const auto name = model->index(row, 0).data().toString();
+                if (apps.contains(name)) {
+                    names.append(name);
+                }
+            }
+            return names;
+        };
+        const auto click = [&](int section) {
+            const QPoint point(header->sectionViewportPosition(section) + header->sectionSize(section) / 2,
+                               header->height() / 2);
+            QTest::mouseClick(header->viewport(), Qt::LeftButton, Qt::NoModifier, point);
+        };
+        const auto selectedName = [&] {
+            const auto rows = view->selectionModel()->selectedRows();
+            return rows.isEmpty() ? QString() : rows.front().data().toString();
+        };
+        const auto select = [&](const QString &name) {
+            for (int row = 0; row < model->rowCount(); ++row) {
+                if (model->index(row, 0).data().toString() == name) {
+                    view->setCurrentIndex(model->index(row, 0));
+                }
+            }
+        };
+
+        // German collation puts Ä with A.
+        QCOMPARE(order(), (QStringList{u"Äpple"_s, u"Kiwi"_s, u"Mango"_s, u"Zebra"_s}));
+        select(u"Äpple"_s);
+
+        // A locale change re-sorts (Swedish puts Ä after Z) and keeps selection.
+        QLocale::setDefault(QLocale(QLocale::Swedish, QLocale::Sweden));
+        QEvent localeChange(QEvent::LocaleChange);
+        QCoreApplication::sendEvent(qApp, &localeChange);
+        QCOMPARE(order(), (QStringList{u"Kiwi"_s, u"Mango"_s, u"Zebra"_s, u"Äpple"_s}));
+        QCOMPARE(selectedName(), u"Äpple"_s);
+
+        // Memory by real clicks: highest first, then lowest; Mango last both times.
+        click(2);
+        QCOMPARE(header->sortIndicatorSection(), 2);
+        QCOMPARE(header->sortIndicatorOrder(), Qt::DescendingOrder);
+        QCOMPARE(order(), (QStringList{u"Zebra"_s, u"Äpple"_s, u"Kiwi"_s, u"Mango"_s}));
+        QTRY_VERIFY(header->sectionSize(2) >= header->sectionSizeHint(2));
+        click(2);
+        QCOMPARE(header->sortIndicatorOrder(), Qt::AscendingOrder);
+        QCOMPARE(order(), (QStringList{u"Kiwi"_s, u"Äpple"_s, u"Zebra"_s, u"Mango"_s}));
+
+        // CPU: Zebra and Kiwi tie at 3.0%; ties stay in name order in both
+        // directions; Mango ("—") stays last.
+        click(1);
+        QCOMPARE(header->sortIndicatorSection(), 1);
+        QCOMPARE(header->sortIndicatorOrder(), Qt::DescendingOrder);
+        QTRY_VERIFY(header->sectionSize(1) >= header->sectionSizeHint(1));
+        setProcStat(2000, 18000);
+        setPidStat(201, 400, 500); // Zebra +300 -> 3.0%
+        setPidStat(202, 200, 501); // Äpple +100 -> 1.0%
+        setPidStat(204, 400, 502); // Kiwi  +300 -> 3.0%
+        QTRY_COMPARE_WITH_TIMEOUT(order(), (QStringList{u"Kiwi"_s, u"Zebra"_s, u"Äpple"_s, u"Mango"_s}), 4000);
+        QCOMPARE(model->index(0, 1).data().toString().isEmpty(), false);
+        click(1);
+        QCOMPARE(header->sortIndicatorOrder(), Qt::AscendingOrder);
+        QCOMPARE(order(), (QStringList{u"Äpple"_s, u"Kiwi"_s, u"Zebra"_s, u"Mango"_s}));
+        QCOMPARE(selectedName(), u"Äpple"_s);
+
+        // A real click on Share switches it and leaves the CPU sort and arrow alone.
+        click(3);
+        QCOMPARE(header->sortIndicatorSection(), 1);
+        QCOMPARE(header->sortIndicatorOrder(), Qt::AscendingOrder);
+        QCOMPARE(order(), (QStringList{u"Äpple"_s, u"Kiwi"_s, u"Zebra"_s, u"Mango"_s}));
+        QVERIFY(header->sectionSize(1) >= header->sectionSizeHint(1));
+    }
+
     void translatedShareColumnWidths()
     {
         class TableTranslator : public QTranslator {
