@@ -2,13 +2,26 @@
 
 ## Status
 
-**CPU page step 3 handed to Codex, 2026-12-03 (Claude Code, Claude Opus 5.5).**
-`docs/HANDOFF-CPU-STEP3.md`: data layer only (per-CPU topology in
-`MachineInfo`, `cpudata.*` with `parseProcStat()`, `CpuCollector` and
-`CpuSnapshot`, fixtures, `ptm-cpu-sample-bench`); nothing wired into the
-window. Step 2 (`81180ae`) is installed in `~/.local` (the user ran the
-install after it was committed). No open findings. Next: Codex builds
-step 3.
+**CPU page step 3 review fixes, 2026-12-03 (Claude Code, Claude Opus 5.5).**
+Gemini's audit (logged by Claude) and Claude's review found #67–#70 in
+the data layer; all fixed with tests in the working tree. Open: #65–#66
+(view mapping, steps 4–5). Release and ASan/UBSan 5/5. The user
+accepted step 3's startup cost (+0.16 ms CPU / +0.33 ms wall in the
+first worker sample) and it is committed. Next: step 4.
+
+**CPU page step 3 implemented and measured, 2026-12-03 (Codex, GPT-6).**
+Uncommitted data layer with topology, CPU sampling, fixtures, and a Release
+bench. The working sampler still follows the step 2 path. Release and
+leak-checked ASan/UBSan passed 5/5 suites, and the offscreen sanitizer
+launch closed cleanly. Real coretemp, RAPL and cpufreq were measured.
+Everything cost 145.0 µs thread CPU per 50 ms-spaced sample, with 52
+fds and zero steady allocations. Against `81180ae`, first-worker
+`readMachineInfo()` took +163.2 µs CPU and +325.8 µs wall for the added
+topology and clock discovery. In the 180 s single-instance pair, idle was
+2.039% → 1.983% of a core, RSS 72,976 → 72,900 KiB, and PSS 24,110 →
+24,140 KiB with identical anonymous PSS. See `docs/PERFORMANCE.md`.
+Next: user review of the startup cost, then step 4 when authorized. Open
+view adapter findings #65 and #66 are in `AUDIT.md`.
 
 **CPU page step 2 accepted and committed, 2026-12-03 (Claude Code, Claude Opus 5.5).**
 Codex's layout mockup with Gemini's #58–#64 fixes, verified by Claude. The

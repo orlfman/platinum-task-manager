@@ -1,0 +1,113 @@
+#pragma once
+
+#include "systemdata.h"
+
+#include <QByteArrayView>
+#include <QFlags>
+
+#include <functional>
+#include <memory>
+#include <vector>
+
+namespace About
+{
+using CpuTicks = std::array<quint64, 8>;
+
+struct ProcCpu {
+    int cpu;
+    std::optional<CpuTicks> ticks;
+};
+
+struct ProcStat {
+    std::optional<CpuTicks> aggregate;
+    std::vector<ProcCpu> cpus; // Sorted by CPU number. A malformed counter line still names an online CPU.
+};
+
+// Parses the leading cpu/cpuN lines. Returns true if a following non-CPU line
+// was seen, so a reader with a full buffer can tell whether to grow and retry.
+bool parseProcStat(QByteArrayView bytes, ProcStat &result);
+
+enum class CpuSamplePart {
+    Usage = 1 << 0, // Regular ticks. Reads /proc/stat and advances the usage baseline.
+    Online = 1 << 1, // Optional /proc/stat read on immediate ticks, without advancing the baseline.
+    Clocks = 1 << 2,
+    CoreTemperatures = 1 << 3,
+    PackageTemperatures = 1 << 4,
+    Power = 1 << 5,
+    Load = 1 << 6,
+};
+Q_DECLARE_FLAGS(CpuSampleParts, CpuSamplePart)
+Q_DECLARE_OPERATORS_FOR_FLAGS(CpuSampleParts)
+
+struct CpuSampleTime {
+    std::chrono::nanoseconds monotonic;
+    std::chrono::nanoseconds boottime;
+    // The live boottime read was bracketed by two monotonic reads.
+    std::chrono::nanoseconds uncertainty{};
+};
+
+struct CpuReading {
+    int cpu;
+    std::optional<bool> online;
+    std::optional<double> usagePercent;
+    std::optional<double> clockMHz;
+    std::optional<int> coreCelsius;
+};
+
+struct CpuClockReading {
+    int cpu;
+    std::optional<double> mhz;
+};
+
+struct CpuPackageTemperature {
+    int packageId;
+    int celsius;
+};
+
+enum class CpuPowerState { Baseline, Available, Unavailable };
+enum class CpuPowerReason { None, Access, NoInterface, ReadFailed };
+QString cpuPowerReasonText(CpuPowerReason reason);
+
+struct CpuPowerReading {
+    CpuPowerState state;
+    CpuPowerReason reason = CpuPowerReason::None;
+    std::optional<double> watts;
+};
+
+struct CpuSnapshot {
+    qint64 timeMs = 0; // CLOCK_MONOTONIC, in milliseconds.
+    std::optional<CpuTicks> aggregateTicks; // Raw /proc/stat; sharing input for Applications in step 4.
+    std::vector<CpuReading> cpus;
+    std::optional<double> totalPercent, pPercent, ePercent, pCapacity;
+    bool breakBefore = false;
+    std::optional<double> speedMHz, plainMeanMHz;
+    std::optional<CpuClockReading> busiest, fastest;
+    bool noClocks = false, idleMean = false;
+    std::vector<CpuPackageTemperature> packageTemperatures;
+    std::optional<int> temperatureCelsius, hottestCoreCelsius;
+    bool temperatureFromCore = false;
+    std::optional<CpuPowerReading> power;
+    std::optional<std::array<double, 3>> load;
+};
+
+// Worker only. The collector owns its reusable snapshot and file descriptors.
+class CpuCollector
+{
+public:
+    using Clock = std::function<CpuSampleTime()>;
+
+    CpuCollector(SystemPaths paths, const MachineInfo &machine, Clock clock = {});
+    ~CpuCollector();
+    CpuCollector(const CpuCollector &) = delete;
+    CpuCollector &operator=(const CpuCollector &) = delete;
+
+    // Valid until the next sample or destruction. A cancelled sample returns nullptr.
+    // Sensor-only samples use the latest observed online state (or the startup mask).
+    const CpuSnapshot *sample(CpuSampleParts parts, std::stop_token stop = {});
+    void resetPowerBaseline();
+
+private:
+    struct Data;
+    std::unique_ptr<Data> d;
+};
+}

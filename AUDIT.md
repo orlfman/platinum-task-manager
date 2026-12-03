@@ -1,6 +1,6 @@
 # Audit log
 
-Status: open P1: 0, P2: 0, P3: 0. #60–#64 (CPU step 2 audit findings) fixed (Gemini) and verified (Claude, 2026-12-03); step 2's measured costs accepted by the user. #58–#59 (CPU layout) fixed and verified in the step 2 working tree. #57 (overlay destruction crash, P1) fixed in the working tree (Gemini) and verified (Claude, 2026-12-03). #54–#56 fixed in `6f269d7` and verified (Gemini, 2026-12-03). #50 (CPU rail resize cost) accepted by the user; #51–#53 (rail polish) and collapsed start committed in `e9be321` (#51–#52 verified, #53 completed by #54). #44–#49 (CPU page plan audit) verified and addressed in the plan (Claude, 2026-12-03); #45 and #48 by the user's choices. #42 accepted by the user; #41 and #43 fixed in `9eda6c9`. #36 is documented in the CPU tooltips,
+Status: open P1: 0, P2: 1, P3: 1. #65–#66 (Codex) are step 4–5 view mapping; #67–#70 fixed in the step 3 working tree (Claude, 2026-12-03). #60–#64 (CPU step 2 audit findings) fixed (Gemini) and verified (Claude, 2026-12-03); step 2's measured costs accepted by the user. #58–#59 (CPU layout) fixed and verified in the step 2 working tree. #57 (overlay destruction crash, P1) fixed in the working tree (Gemini) and verified (Claude, 2026-12-03). #54–#56 fixed in `6f269d7` and verified (Gemini, 2026-12-03). #50 (CPU rail resize cost) accepted by the user; #51–#53 (rail polish) and collapsed start committed in `e9be321` (#51–#52 verified, #53 completed by #54). #44–#49 (CPU page plan audit) verified and addressed in the plan (Claude, 2026-12-03); #45 and #48 by the user's choices. #42 accepted by the user; #41 and #43 fixed in `9eda6c9`. #36 is documented in the CPU tooltips,
 #39–#40 are fixed in the working tree and verified (Claude), and the user accepted #37–#38. #28–#32 and #34–#35 fixed
 in `1b03680` and verified (Claude); #31 accepted by the user (the
 meter cache was reverted, the resize cost stays). The user accepted #33. #26–#27 fixed in `108724c`.
@@ -2329,3 +2329,133 @@ Working tree on `cfd472b` (Codex's step 2 plus Gemini's fixes).
 - **Limits:** Gemini's `current` captures show Breeze and stock fonts, not
   Platinum with SF Pro Text, so the user's own look (and Wayland resize
   after the fixes) is still unchecked.
+
+## 2026-12-03, Codex (GPT-6) — CPU page step 3, working tree
+
+- Checked #44, #46, and #47 against the data-layer implementation. Usage
+  has its own regular-tick baseline. The tests exercise per-CPU rollback
+  and hotplug, 128- and 256-CPU input above 16 KiB, 50% P-thread capacity
+  on an SMT hybrid, RAPL state and failure handling, and package-qualified
+  core temperatures. Release and leak-checked ASan/UBSan pass 5/5
+  suites. The unprivileged mode-000 RAPL test ran without a skip.
+- **#65 (P2, open). The Max clock view field doubles as the favored
+  P-core maximum.** When CPPC ranks a CPU as favored and another P-core
+  reports a higher `cpuinfo_max_freq`, `CpuPageView::maxMHz` cannot
+  supply both the row maximum and its favored tooltip line. A plain CPU
+  with favored cores also gets a P-core label in that tooltip.
+  `MachineInfo` now supplies plain, favored P, other P, and E limits.
+  Address the view mapping for the package-wide row and the group
+  tooltip in step 4.
+- **#66 (P3, open). Some optional data cannot be expressed in the
+  mockup view.** `CpuClock` requires a clock to show the busiest CPU.
+  `CpuColumn` requires integer IDs and a boolean online state, and its
+  temperature tooltip has a fixed reason for missing readings. The
+  data layer retains the busiest CPU ID when its clock is unavailable
+  and preserves unknown topology or online state. Adapt these during
+  CPU-page wiring. Step 5 can use the shared temperature for both SMT
+  siblings in tooltips and the existing first-online-sibling rendering.
+- The real-source benchmark and `readMachineInfo()` comparison are in
+  `docs/PERFORMANCE.md`. The scope was data and offscreen verification.
+  The page adapter and graph history are later steps.
+
+## 2026-12-03, Claude Code (Claude Opus 5.5) — review of CPU page step 3
+
+Working tree on `07b348a` (Codex's data layer). Read `cpudata.{h,cpp}`,
+the `systemdata.{h,cpp}` topology changes and the bench. No code changed.
+No Gemini audit entry was found in the project for step 3.
+
+- **Matches the hand-off and plan 1.3–3:** own `/proc/stat` baseline;
+  invalid per-CPU deltas (rollback, missing, zero) are left out of every
+  sum, so `P + E == Total`; Speed is weighted, falls back to the plain
+  mean flagged, has no division by zero, ties go to the lower CPU; coretemp
+  found by name and keyed by `(package, core)`, including the single
+  device without `Package id`; RAPL discovery skips subzones and uses MMIO
+  only when no `intel-rapl` package exists, never adds a partial sum,
+  handles wrap only with a valid larger range, baselines on first sample,
+  gap > 3 intervals and suspend; hotplug closes fds and needs two samples
+  before a returning CPU counts. `parseProcStat()` re-parses from scratch
+  after growing the buffer, so a line cut at the buffer end is never
+  kept. The `readCpu()` refactor keeps the old favored-core rules (the
+  dropped `cppcValues.size()` check can't differ: every path that leaves
+  a core without a value returns earlier).
+- **#65, #66 (Codex):** agreed; both are view mapping for steps 4–5.
+- **#67 (P3, open). A failed `/proc/stat` read can hide a graph gap.**
+  `readUsage()` (`cpudata.cpp:390-395`) resets `usageTime` on a failed
+  read, so the sample after it only re-baselines and the next one
+  measures its gap from that baseline (2 s): `breakBefore` stays false
+  although no point was produced for about 6 s. Measure the gap from the
+  last sample that produced usage values instead. Fix with step 4 (it
+  owns how points enter the ring buffer).
+- **Real-machine bench** (`taskset -c 2 ptm-cpu-sample-bench`, Release,
+  14:05): steady per sample Usage 100.7 µs CPU, + clocks 130.9, + core
+  temperatures 165.4, everything 198.8 µs CPU / 426.3 µs wall (RAPL
+  reads wait on another CPU); 52 fds; 0 allocations in steady samples;
+  `parseProcStat()` 0.76 / 9.8 / 19.5 µs at 24 / 128 / 256 CPUs. Codex
+  recorded 145.0 µs for everything; this run is higher but in the plan's
+  range (about 185 µs, #47). Usage alone is mostly the kernel building
+  `/proc/stat`, which the Applications page already pays today; step 4
+  shares one read.
+- **Cost for the user to accept:** `readMachineInfo()` +163 µs CPU,
+  +326 µs wall in the first worker sample (Codex). App idle and memory
+  unchanged in Codex's single-instance run.
+- **Checks:** Release and ASan/UBSan 0 warnings, ctest 5/5 each.
+
+## 2026-12-03, Antigravity (Gemini 4 Neon) — audit of CPU page step 3 (logged by Claude)
+
+Gemini audited the step 3 working tree on `07b348a` and reported in its
+chat without writing to the project; the user pasted the report and
+Claude logged it here, with Claude's verification. No code changed.
+
+- **Gemini's verdict:** no P1 or P2; data layer follows the hand-off and
+  plan, stays in `data` + `shared`, zero steady allocations. Release and
+  ASan/UBSan C++ suites 4/4 (`preview-plasma` failed only inside Gemini's
+  sandbox), `desktop-file-validate` clean. Bench pinned to CPU 2:
+  `parseProcStat()` 0.75 / 9.78 / 19.47 µs (24 / 128 / 256 CPUs), warm
+  back-to-back samples 12.2–24.2 µs across the five flag sets, 52 fds,
+  0 allocations. (Claude's 50 ms-spaced run gave 100.7–198.8 µs; spaced
+  samples see cold caches and the kernel rebuilding `/proc/stat`, which
+  is what the app does every 2 s.) Gemini couldn't verify the
+  `readMachineInfo()` cost or the idle/memory run (sandbox).
+- **#68 (P3, open). `readPower()` keeps a failed RAPL fd open.**
+  `cpudata.cpp:692-698`: on a failed or unparsable read it records the
+  reason and breaks without `package.energy.fd.reset()`, unlike
+  `readStat()`, `readLoad()` and `readSensor()`. A transient error or a
+  recreated sysfs file then stays "could not read" instead of reopening.
+  Verified by reading.
+- **#69 (P3, open). No test for the usage suspend branch.** Only the
+  time-gap branch of `breakBefore` is tested (`cpudata-test.cpp:233-238`);
+  `slept` is used only in the power test (`:420`), so the
+  `suspended(*usageTime, now)` branch in `readUsage()` is untested.
+  Verified.
+- **#70 (P3, open). The first point after a pause or suspend is a stale
+  long average.** `readUsage()` sets `breakBefore` but still computes
+  usage, P/E and Speed from the pre-pause baseline, so after minutes
+  hidden or suspended the first point averages the whole pause and pairs
+  it with current clocks. Verified by reading. Same area as #67; one fix
+  covers both: a gap (> 1.5 intervals or suspend) or a failed read only
+  re-baselines (no values), and a pending break flag goes on the next
+  sample that has values.
+
+## 2026-12-03, Claude Code (Claude Opus 5.5) — #67–#70 fixed (step 3 working tree)
+
+- **#67, #70 fixed** (`cpudata.cpp` `readUsage()`): an interval longer
+  than 1.5 × the 2 s nominal or spanning a suspend only re-baselines (no
+  usage, P/E, Speed); a failed `/proc/stat` read re-baselines on the next
+  good read; in both cases a pending break flag goes on the next sample
+  that has values. The first point after a pause or suspend is now the
+  last 2 s, not an average across the pause.
+- **#68 fixed** (`readPower()`): a failed or unparsable RAPL read closes
+  its kept-open fd, so the next sample reopens it. Not testable with
+  fixture roots (they open per read); verified by reading.
+- **#69 fixed:** new `usageGaps` test covers the usage suspend branch, the
+  stale average and the failed-read break; `usageAndHotplug` now expects
+  the break on the first point after the 4 s gap. Both fail on Codex's
+  `readUsage()` and pass after (cpu-data 22/22).
+- **Checks:** Release and ASan/UBSan 0 warnings, ctest 5/5 each; no
+  leftover processes.
+- **Performance:** `ptm-cpu-sample-bench` twice (`taskset -c 2`): steady
+  Usage 122.4 / 90.1 µs, everything 223.2 / 237.2 µs CPU, 0 allocations,
+  52 fds; the run before the fix gave 100.7 / 198.8 µs. The change adds
+  two branches per sample; the spread is run-to-run noise of the spaced
+  bench on a desktop that was in use.
+

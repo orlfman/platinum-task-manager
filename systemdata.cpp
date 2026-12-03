@@ -20,6 +20,7 @@
 
 #include <algorithm>
 #include <cerrno>
+#include <charconv>
 #include <cstring>
 #include <fcntl.h>
 #include <limits>
@@ -187,7 +188,7 @@ QString cleanCpuModel(const QString &raw)
     return name.isEmpty() ? raw.simplified() : name;
 }
 
-std::optional<QSet<int>> parseCpuList(QByteArrayView bytes)
+std::optional<QSet<int>> parseCpuList(QByteArrayView bytes, QList<int> *order = nullptr)
 {
     const auto trimmed = bytes.trimmed();
     QSet<int> cpus;
@@ -210,6 +211,12 @@ std::optional<QSet<int>> parseCpuList(QByteArrayView bytes)
         }
         return int(value);
     };
+    const auto addCpu = [&](int cpu) {
+        if (order && !cpus.contains(cpu)) {
+            order->append(cpu);
+        }
+        cpus.insert(cpu);
+    };
     qsizetype pos = 0;
     while (pos <= trimmed.size()) {
         const qsizetype comma = trimmed.indexOf(',', pos);
@@ -223,7 +230,7 @@ std::optional<QSet<int>> parseCpuList(QByteArrayView bytes)
             if (!value) {
                 return std::nullopt;
             }
-            cpus.insert(*value);
+            addCpu(*value);
         } else {
             if (part.indexOf('-', dash + 1) >= 0) {
                 return std::nullopt;
@@ -234,7 +241,7 @@ std::optional<QSet<int>> parseCpuList(QByteArrayView bytes)
                 return std::nullopt;
             }
             for (int c = *start; c <= *end; ++c) {
-                cpus.insert(c);
+                addCpu(c);
             }
         }
         if (comma < 0) {
@@ -321,6 +328,169 @@ std::optional<FavoredCpuInfo> computeFavoredCores(const QList<QList<int>> &coreG
     return FavoredCpuInfo{favoredCount, std::move(favoredCpus), source, highest, otherMax, fromPerformanceCores};
 }
 
+std::optional<FavoredCpuInfo> readFavoredCores(const SystemPaths &paths, const QString &vendorId, bool hasHwpFlag,
+                                               bool verifiedIntelHybrid, const QList<QList<int>> &allCores,
+                                               const QList<QList<int>> &pCoreGroups,
+                                               const QList<CpuTopology> &topology, std::stop_token stop)
+{
+    // Favored cores (#14): only within a verified comparable Intel core group.
+    if (vendorId != u"GenuineIntel"_s || stop.stop_requested()) {
+        return std::nullopt;
+    }
+    const QList<QList<int>> *comparable = nullptr;
+    bool fromPerformanceCores = false;
+    if (verifiedIntelHybrid && !pCoreGroups.isEmpty()) {
+        comparable = &pCoreGroups;
+        fromPerformanceCores = true;
+    } else if (!QFileInfo::exists(paths.path(u"sys/devices/cpu_core"_s))
+               && !QFileInfo::exists(paths.path(u"sys/devices/cpu_atom"_s))
+               && QFileInfo(paths.path(u"sys/devices/cpu"_s)).isDir()) {
+        comparable = &allCores;
+        fromPerformanceCores = false;
+    }
+    if (!comparable || comparable->size() < 2) {
+        return std::nullopt;
+    }
+
+    // Primary source: ACPI CPPC highest_perf. Classify every thread of every
+    // core before deciding (#16): a gap on one sibling must not hide values on
+    // the other, and 255 (0xff) is CPPC's "not provided" value, for which
+    // intel_pstate ranks by HWP instead, so it is never compared as a number.
+    int cppcPresent = 0;
+    int cppcAbsent = 0;
+    bool cppcInvalid = false;
+    bool cppcSentinel = false;
+    bool cppcSiblingsDisagree = false;
+    QList<quint64> cppcValues;
+    cppcValues.reserve(comparable->size());
+    for (const auto &core : *comparable) {
+        if (stop.stop_requested()) {
+            return std::nullopt;
+        }
+        std::optional<quint64> coreVal;
+        for (int cpu : core) {
+            const auto path = paths.path(u"sys/devices/system/cpu/cpu%1/acpi_cppc/highest_perf"_s.arg(cpu));
+            const auto val = readUintFile(path);
+            if (!val) {
+                if (QFileInfo::exists(path)) {
+                    ++cppcPresent;
+                    cppcInvalid = true;
+                } else {
+                    ++cppcAbsent;
+                }
+                continue;
+            }
+            ++cppcPresent;
+            if (*val == 0) {
+                cppcInvalid = true;
+            } else if (*val == 0xff) {
+                cppcSentinel = true;
+            } else if (coreVal && *coreVal != *val) {
+                cppcSiblingsDisagree = true;
+            } else {
+                coreVal = *val;
+            }
+        }
+        if (coreVal) {
+            cppcValues.append(*coreVal);
+        }
+    }
+    if (cppcPresent > 0 && (cppcAbsent > 0 || cppcInvalid || cppcSiblingsDisagree)) {
+        // A sentinel permits HWP fallback only when the CPPC group is complete.
+        return std::nullopt;
+    }
+    if (cppcPresent > 0 && !cppcSentinel) {
+        return computeFavoredCores(*comparable, cppcValues, FavoredCpuInfo::Source::Cppc,
+                                   fromPerformanceCores);
+    }
+    if (stop.stop_requested()) {
+        return std::nullopt;
+    }
+
+    // Fallback when CPPC is absent, or reports 255 (intel_pstate then ranks by
+    // HWP, which cpuinfo_max_freq reflects): cpuinfo_max_freq for every core,
+    // only under intel_pstate with HWP, so all values share one unit.
+    const bool hasHwp = hasHwpFlag
+        || QFileInfo::exists(paths.path(u"sys/devices/system/cpu/intel_pstate/hwp_dynamic_boost"_s));
+    if (!hasHwp) {
+        return std::nullopt;
+    }
+    QList<quint64> freqValues;
+    freqValues.reserve(comparable->size());
+    for (const auto &core : *comparable) {
+        if (stop.stop_requested()) {
+            return std::nullopt;
+        }
+        std::optional<quint64> coreVal;
+        for (int cpu : core) {
+            const auto base = paths.path(u"sys/devices/system/cpu/cpu%1/cpufreq/"_s.arg(cpu));
+            const auto driver = readFileCapped(base + u"scaling_driver"_s, 64);
+            if (!driver || QByteArrayView(*driver).trimmed() != "intel_pstate") {
+                return std::nullopt;
+            }
+            const auto entry = std::ranges::lower_bound(topology, cpu, {}, &CpuTopology::cpu);
+            const auto val = entry->maxKHz;
+            if (!val || *val == 0) {
+                return std::nullopt;
+            }
+            if (coreVal && *coreVal != *val) {
+                return std::nullopt;
+            }
+            coreVal = *val;
+        }
+        if (coreVal) {
+            freqValues.append(*coreVal);
+        }
+    }
+    return computeFavoredCores(*comparable, freqValues, FavoredCpuInfo::Source::MaxFreq,
+                               fromPerformanceCores);
+}
+
+void readCpuAttributes(const QString &base, CpuTopology &entry)
+{
+    const auto native = QFile::encodeName(base);
+    const int directory = ::open(native.constData(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+    if (directory < 0) {
+        return;
+    }
+    const auto read = [directory](const char *name) -> std::optional<quint64> {
+        const int fd = ::openat(directory, name, O_RDONLY | O_CLOEXEC);
+        if (fd < 0) {
+            return std::nullopt;
+        }
+        char buf[32];
+        ssize_t size;
+        do {
+            size = ::read(fd, buf, sizeof(buf));
+        } while (size < 0 && errno == EINTR);
+        ::close(fd);
+        if (size <= 0 || size == ssize_t(sizeof(buf))) {
+            return std::nullopt;
+        }
+        const auto bytes = QByteArrayView(buf, size).trimmed();
+        quint64 value;
+        const auto [end, error] = std::from_chars(bytes.begin(), bytes.end(), value);
+        return error == std::errc() && end == bytes.end() ? std::optional(value) : std::nullopt;
+    };
+    const auto package = read("topology/physical_package_id");
+    const auto core = read("topology/core_id");
+    if (package && *package <= std::numeric_limits<int>::max()) {
+        entry.packageId = int(*package);
+    }
+    if (core && *core <= std::numeric_limits<int>::max()) {
+        entry.coreId = int(*core);
+    }
+    entry.maxKHz = read("cpufreq/cpuinfo_max_freq");
+    entry.baseKHz = read("cpufreq/base_frequency");
+    if (entry.maxKHz == 0) {
+        entry.maxKHz.reset();
+    }
+    if (entry.baseKHz == 0) {
+        entry.baseKHz.reset();
+    }
+    ::close(directory);
+}
+
 void readCpu(const SystemPaths &paths, MachineInfo &info, std::stop_token stop)
 {
     info.cpuModel = QObject::tr("Unknown processor");
@@ -366,49 +536,67 @@ void readCpu(const SystemPaths &paths, MachineInfo &info, std::stop_token stop)
 
     const auto onlineBytes = readFileCapped(paths.path(u"sys/devices/system/cpu/online"_s), 4096);
     const auto online = onlineBytes ? parseCpuList(*onlineBytes) : std::nullopt;
-    if (!online || online->isEmpty()) {
-        return;
+    const auto presentBytes = readFileCapped(paths.path(u"sys/devices/system/cpu/present"_s), 4096);
+    const auto present = presentBytes ? parseCpuList(*presentBytes) : std::nullopt;
+    const QSet<int> onlineCpus = online.value_or(QSet<int>());
+    QSet<int> knownCpus = onlineCpus;
+    if (present) {
+        knownCpus.unite(*present);
     }
-    QList<int> onlineList(online->cbegin(), online->cend());
-    std::ranges::sort(onlineList);
-    info.cpuThreads = int(onlineList.size());
-
-    if (const auto presentBytes = readFileCapped(paths.path(u"sys/devices/system/cpu/present"_s), 4096)) {
-        if (const auto present = parseCpuList(*presentBytes)) {
-            int offline = 0;
-            for (int cpu : *present) {
-                if (!online->contains(cpu)) {
-                    ++offline;
-                }
-            }
-            info.offlineCpus = offline;
+    QList<int> cpuList(knownCpus.cbegin(), knownCpus.cend());
+    std::ranges::sort(cpuList);
+    QList<int> onlineList;
+    onlineList.reserve(onlineCpus.size());
+    if (!onlineCpus.isEmpty()) {
+        info.cpuThreads = int(onlineCpus.size());
+        if (present) {
+            info.offlineCpus = int(knownCpus.size() - onlineCpus.size());
         }
     }
 
     QHash<int, QList<int>> siblingsByCpu;
-    bool topologyValid = true;
-    for (int cpu : onlineList) {
+    bool topologyValid = !onlineCpus.isEmpty();
+    info.cpuTopology.reserve(cpuList.size());
+    for (int cpu : cpuList) {
         if (stop.stop_requested()) {
             return;
         }
-        const auto base = paths.path(u"sys/devices/system/cpu/cpu%1/topology/"_s.arg(cpu));
-        auto raw = readFileCapped(base + u"core_cpus_list"_s, 4096);
+        CpuTopology entry;
+        entry.cpu = cpu;
+        if (online) {
+            entry.online = onlineCpus.contains(cpu);
+        }
+        const auto base = paths.path(u"sys/devices/system/cpu/cpu%1/"_s.arg(cpu));
+        const auto topology = base + u"topology/"_s;
+        auto raw = readFileCapped(topology + u"core_cpus_list"_s, 4096);
         if (!raw) {
-            raw = readFileCapped(base + u"thread_siblings_list"_s, 4096);
+            raw = readFileCapped(topology + u"thread_siblings_list"_s, 4096);
         }
-        const auto parsed = raw ? parseCpuList(*raw) : std::nullopt;
-        if (!parsed || !parsed->contains(cpu)) {
-            topologyValid = false;
-            break;
+        QList<int> order;
+        const auto parsed = raw ? parseCpuList(*raw, &order) : std::nullopt;
+        const auto index = order.indexOf(cpu);
+        if (parsed && index >= 0) {
+            entry.siblingIndex = int(index);
+            entry.siblingLeader = order.front();
         }
-        QList<int> members;
-        for (int m : *parsed) {
-            if (online->contains(m)) {
-                members.append(m);
+        readCpuAttributes(base, entry);
+        info.cpuTopology.append(entry);
+
+        if (entry.online.value_or(false)) {
+            onlineList.append(cpu);
+            if (!parsed || index < 0) {
+                topologyValid = false;
+                continue;
             }
+            QList<int> members;
+            for (int member : *parsed) {
+                if (onlineCpus.contains(member)) {
+                    members.append(member);
+                }
+            }
+            std::ranges::sort(members);
+            siblingsByCpu.insert(cpu, std::move(members));
         }
-        std::ranges::sort(members);
-        siblingsByCpu.insert(cpu, std::move(members));
     }
     if (topologyValid) {
         for (int cpu : onlineList) {
@@ -424,20 +612,18 @@ void readCpu(const SystemPaths &paths, MachineInfo &info, std::stop_token stop)
             }
         }
     }
-    if (!topologyValid) {
-        return;
-    }
-
     QList<QList<int>> allCores;
-    QSet<int> seenCoreFirst;
-    for (int cpu : onlineList) {
-        const auto &members = siblingsByCpu[cpu];
-        if (!seenCoreFirst.contains(members.front())) {
-            seenCoreFirst.insert(members.front());
-            allCores.append(members);
+    if (topologyValid) {
+        QSet<int> seenCoreFirst;
+        for (int cpu : onlineList) {
+            const auto &members = siblingsByCpu[cpu];
+            if (!seenCoreFirst.contains(members.front())) {
+                seenCoreFirst.insert(members.front());
+                allCores.append(members);
+            }
         }
+        info.cpuCores = int(allCores.size());
     }
-    info.cpuCores = int(allCores.size());
 
     // Hybrid P- and E-cores: only from Intel's per-type PMU masks, verified.
     bool verifiedIntelHybrid = false;
@@ -447,7 +633,7 @@ void readCpu(const SystemPaths &paths, MachineInfo &info, std::stop_token stop)
     const auto eMaskPath = paths.path(u"sys/devices/cpu_atom/cpus"_s);
     const auto pMaskBytes = readFileCapped(pMaskPath, 4096);
     const auto eMaskBytes = readFileCapped(eMaskPath, 4096);
-    if (pMaskBytes && eMaskBytes) {
+    if (topologyValid && pMaskBytes && eMaskBytes) {
         const auto pMask = parseCpuList(*pMaskBytes);
         const auto eMask = parseCpuList(*eMaskBytes);
         if (pMask && eMask) {
@@ -485,6 +671,13 @@ void readCpu(const SystemPaths &paths, MachineInfo &info, std::stop_token stop)
             }
             if (siblingsAgree) {
                 verifiedIntelHybrid = true;
+                for (auto &entry : info.cpuTopology) {
+                    const bool inP = pMask->contains(entry.cpu);
+                    const bool inE = eMask->contains(entry.cpu);
+                    if (inP != inE) {
+                        entry.kind = inP ? CpuKind::Performance : CpuKind::Efficiency;
+                    }
+                }
                 if (!pCoreGroups.isEmpty() && !eCoreGroups.isEmpty()) {
                     info.performanceCores = int(pCoreGroups.size());
                     info.efficiencyCores = int(eCoreGroups.size());
@@ -493,119 +686,19 @@ void readCpu(const SystemPaths &paths, MachineInfo &info, std::stop_token stop)
         }
     }
 
-    // Favored cores (#14): only within a verified comparable Intel core group.
-    if (vendorId != u"GenuineIntel"_s || stop.stop_requested()) {
-        return;
+    auto &topology = info.cpuTopology;
+    if (topologyValid) {
+        info.favoredCores = readFavoredCores(paths, vendorId, hasHwpFlag, verifiedIntelHybrid,
+                                            allCores, pCoreGroups, topology, stop);
     }
-    const QList<QList<int>> *comparable = nullptr;
-    bool fromPerformanceCores = false;
-    if (verifiedIntelHybrid && !pCoreGroups.isEmpty()) {
-        comparable = &pCoreGroups;
-        fromPerformanceCores = true;
-    } else if (!QFileInfo::exists(paths.path(u"sys/devices/cpu_core"_s))
-               && !QFileInfo::exists(paths.path(u"sys/devices/cpu_atom"_s))
-               && QFileInfo(paths.path(u"sys/devices/cpu"_s)).isDir()) {
-        comparable = &allCores;
-        fromPerformanceCores = false;
+    for (auto &entry : topology) {
+        entry.favored = info.favoredCores && std::ranges::binary_search(info.favoredCores->cpus, entry.cpu);
+        auto &limits = entry.kind == CpuKind::Efficiency ? info.eClocks
+            : entry.kind == CpuKind::Plain ? info.plainClocks
+            : entry.favored ? info.favoredPClocks : info.otherPClocks;
+        limits.maxKHz = std::max(limits.maxKHz, entry.maxKHz);
+        limits.baseKHz = std::max(limits.baseKHz, entry.baseKHz);
     }
-    if (!comparable || comparable->size() < 2) {
-        return;
-    }
-
-    // Primary source: ACPI CPPC highest_perf. Classify every thread of every
-    // core before deciding (#16): a gap on one sibling must not hide values on
-    // the other, and 255 (0xff) is CPPC's "not provided" value, for which
-    // intel_pstate ranks by HWP instead, so it is never compared as a number.
-    int cppcPresent = 0;
-    int cppcAbsent = 0;
-    bool cppcInvalid = false;
-    bool cppcSentinel = false;
-    bool cppcSiblingsDisagree = false;
-    QList<quint64> cppcValues;
-    cppcValues.reserve(comparable->size());
-    for (const auto &core : *comparable) {
-        if (stop.stop_requested()) {
-            return;
-        }
-        std::optional<quint64> coreVal;
-        for (int cpu : core) {
-            const auto path = paths.path(u"sys/devices/system/cpu/cpu%1/acpi_cppc/highest_perf"_s.arg(cpu));
-            const auto val = readUintFile(path);
-            if (!val) {
-                if (QFileInfo::exists(path)) {
-                    ++cppcPresent;
-                    cppcInvalid = true;
-                } else {
-                    ++cppcAbsent;
-                }
-                continue;
-            }
-            ++cppcPresent;
-            if (*val == 0) {
-                cppcInvalid = true;
-            } else if (*val == 0xff) {
-                cppcSentinel = true;
-            } else if (coreVal && *coreVal != *val) {
-                cppcSiblingsDisagree = true;
-            } else {
-                coreVal = *val;
-            }
-        }
-        if (coreVal) {
-            cppcValues.append(*coreVal);
-        }
-    }
-    if (cppcPresent > 0 && (cppcAbsent > 0 || cppcInvalid || cppcSiblingsDisagree)) {
-        // A sentinel permits HWP fallback only when the CPPC group is complete.
-        return;
-    }
-    if (cppcPresent > 0 && !cppcSentinel) {
-        if (cppcValues.size() == comparable->size()) {
-            info.favoredCores = computeFavoredCores(*comparable, cppcValues, FavoredCpuInfo::Source::Cppc,
-                                                    fromPerformanceCores);
-        }
-        return;
-    }
-    if (stop.stop_requested()) {
-        return;
-    }
-
-    // Fallback when CPPC is absent, or reports 255 (intel_pstate then ranks by
-    // HWP, which cpuinfo_max_freq reflects): cpuinfo_max_freq for every core,
-    // only under intel_pstate with HWP, so all values share one unit.
-    const bool hasHwp = hasHwpFlag
-        || QFileInfo::exists(paths.path(u"sys/devices/system/cpu/intel_pstate/hwp_dynamic_boost"_s));
-    if (!hasHwp) {
-        return;
-    }
-    QList<quint64> freqValues;
-    freqValues.reserve(comparable->size());
-    for (const auto &core : *comparable) {
-        if (stop.stop_requested()) {
-            return;
-        }
-        std::optional<quint64> coreVal;
-        for (int cpu : core) {
-            const auto base = paths.path(u"sys/devices/system/cpu/cpu%1/cpufreq/"_s.arg(cpu));
-            const auto driver = readFileCapped(base + u"scaling_driver"_s, 64);
-            if (!driver || QByteArrayView(*driver).trimmed() != "intel_pstate") {
-                return;
-            }
-            const auto val = readUintFile(base + u"cpuinfo_max_freq"_s);
-            if (!val || *val == 0) {
-                return;
-            }
-            if (coreVal && *coreVal != *val) {
-                return;
-            }
-            coreVal = *val;
-        }
-        if (coreVal) {
-            freqValues.append(*coreVal);
-        }
-    }
-    info.favoredCores = computeFavoredCores(*comparable, freqValues, FavoredCpuInfo::Source::MaxFreq,
-                                            fromPerformanceCores);
 }
 
 QString shortVendorName(quint16 vendorId, const QString &databaseVendor)

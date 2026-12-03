@@ -1312,3 +1312,115 @@ offscreen platform and isolates it to `Private_Dirty` (+976 KiB) plus `Pss_File`
 widens the opening window by +295 px (580×404 → 875×404, +466 KiB per 32-bit
 backing store plus glyph caches), alongside the larger binary (`cpupage.o`). On
 Plasma (Platinum +68 px, Breeze +43 px), the backing-store delta is 4–7× smaller.
+
+## 2026-12-03, Codex (GPT-6) — CPU page step 3 data layer
+
+Release with `-Wall -Wextra`, Core Ultra 7 270K Plus, CachyOS
+`7.3.6-3-cachyos`, Qt 6.12.1, `powersave`, pinned to CPU 2. The
+benchmark saw all 24 clocks and 24 coretemp core sensors, one package
+temperature, and readable RAPL. It counted allocator calls on the
+sampling thread through glibc interposition, including calls from Qt
+and C++. The timed section excludes reporting, discovery, and sleeps.
+
+```bash
+cmake -S /home/pieman/Files/Archive/projects/platinum-task-manager/platinum-tm \
+  -B /home/pieman/Files/Archive/projects/platinum-task-manager/platinum-tm/build/release \
+  -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_FLAGS="-Wall -Wextra" -DPTM_BENCHMARKS=ON
+cmake --build /home/pieman/Files/Archive/projects/platinum-task-manager/platinum-tm/build/release --target ptm-cpu-sample-bench
+taskset -c 2 /home/pieman/Files/Archive/projects/platinum-task-manager/platinum-tm/build/release/ptm-cpu-sample-bench 50 50
+taskset -c 2 /home/pieman/Files/Archive/projects/platinum-task-manager/platinum-tm/build/release/ptm-cpu-sample-bench 1000 0
+taskset -c 2 /home/pieman/Files/Archive/projects/platinum-task-manager/platinum-tm/build/release/ptm-cpu-sample-bench --machine 101
+```
+
+### Collector cost
+
+Discovery includes collector construction and the first sample, with
+the topology supplied by `MachineInfo` (11 runs per flag set).
+Each steady column is the median of 50 samples spaced 50 ms apart. The
+warm column is from a second run of 1,000 samples with no deliberate
+spacing. File descriptors are the number held by one collector with the
+given flags. The everything case produced watts in 50/50 spaced samples
+and 1,000/1,000 warm samples.
+
+| Flags | Discovery CPU / wall (µs) | Steady CPU / wall (µs) | Warm CPU (µs) | FDs held | Steady allocations (spaced / warm) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Usage | 21.2 / 21.3 | 71.9 / 74.0 | 12.5 | 1 | 0/50 / 0/1,000 |
+| Usage + clocks | 46.2 / 46.3 | 88.6 / 90.0 | 16.8 | 25 | 0/50 / 0/1,000 |
+| Usage + clocks + core temperatures | 269.0 / 269.9 | 119.2 / 120.3 | 21.7 | 49 | 0/50 / 0/1,000 |
+| Previous flags + power + load | 308.1 / 314.8 | 127.7 / 337.7 | 22.9 | 51 | 0/50 / 0/1,000 |
+| Everything (includes package temperature) | 313.7 / 386.4 | 145.0 / 331.6 | 23.5 | 52 | 0/50 / 0/1,000 |
+
+The 50 ms-spaced everything case uses about 0.007% of one core at the
+planned 2 s cadence if the per-read cost stays comparable. Gemini's
+~185 µs figure was the sum of separate Python probes, so the comparison
+does not isolate a speedup. The steady measurements exclude hotplug,
+which can rediscover sensors and resize storage.
+
+### Parser cost
+
+Leading CPU section only. Median of 11 batches × 2,000 warm parses per
+fixture. The reusable output was primed once. Each size recorded zero
+allocations across all 22,000 parses.
+
+| Logical CPUs | Bytes of CPU lines | CPU time per parse |
+| --- | ---: | ---: |
+| 24 | 1,225 | 0.76 µs |
+| 128 | 19,893 | 9.85 µs |
+| 256 | 39,861 | 19.60 µs |
+
+### First worker sample
+
+Five alternating pairs of 101 calls to `readMachineInfo()` with the same
+timing loop on `81180ae` and the working tree, preceded by a warm-up.
+Numbers are the median of the five run medians, on CPU 2.
+
+| Build | Thread CPU (µs) | Wall (µs) |
+| --- | ---: | ---: |
+| `81180ae` | 257.4 | 299.0 |
+| Step 3 working tree | 420.7 | 624.7 |
+| Delta | +163.2 | +325.8 |
+
+The extra time is in discovery during the first worker sample. It reads
+package and core IDs, maximum and base clocks across the present CPU set,
+and retains the ordered topology. Before switching those new numeric
+reads to short reads relative to the CPU directory fd, an initial run
+measured 511.5 µs thread CPU. The comparison measures the
+`readMachineInfo()` portion of the first sample.
+
+### Applications idle and memory
+
+Sequential single-instance Release runs, Applications visible offscreen,
+with a 7 s warm-up and 180 s timed on CPU 2. Each run used an isolated
+session name with no session bus connection. The one-minute system load
+was 0.82 → 1.17 before and 1.64 → 1.18 after. The process counts at the
+end of each run were 596 and 563, respectively.
+
+| Metric | `81180ae` | Step 3 working tree | Delta |
+| --- | ---: | ---: | ---: |
+| Idle CPU (% of one core) | 2.039% | 1.983% | −0.056 pp |
+| RSS (KiB) | 72,976 | 72,900 | −76 |
+| PSS (KiB) | 24,110 | 24,140 | +30 |
+| Anonymous PSS (KiB) | 12,300 | 12,300 | 0 |
+| File-backed PSS (KiB) | 11,810 | 11,840 | +30 |
+
+The single pair shows similar idle CPU and anonymous memory. The PSS
+increase is entirely file-backed, with differing background process
+counts, so this probe cannot assign the 30 KiB to the code change.
+The Applications sampler is the same during the timed interval.
+Raw results are in `build/step3/`.
+
+## 2026-12-03, Claude Code (Claude Opus 5.5) — step 3 fixes #67–#70
+
+`taskset -c 2 build/release/ptm-cpu-sample-bench`, Release, desktop in
+use. Steady CPU per 50 ms-spaced sample:
+
+| Run | Usage | Everything | Allocations | fds |
+| --- | ---: | ---: | ---: | ---: |
+| Before fixes (Codex's tree, 14:05) | 100.7 µs | 198.8 µs | 0 | 52 |
+| After, run 1 | 122.4 µs | 223.2 µs | 0 | 52 |
+| After, run 2 | 90.1 µs | 237.2 µs | 0 | 52 |
+
+The fixes add two branches per usage sample and an fd reset on a failed
+RAPL read; the spread is run-to-run noise (Usage brackets the earlier
+value). App unchanged (the collector isn't wired in yet).
+

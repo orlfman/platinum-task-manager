@@ -48,6 +48,22 @@ struct FavoredCpuInfo {
     bool fromPerformanceCores = false;
 };
 
+enum class CpuKind { Plain, Performance, Efficiency };
+
+struct CpuTopology {
+    int cpu = 0;
+    std::optional<bool> online; // sysfs online mask at discovery.
+    std::optional<int> packageId, coreId; // sysfs physical_package_id and core_id.
+    std::optional<int> siblingIndex, siblingLeader; // First CPU and thread order in core_cpus_list.
+    CpuKind kind = CpuKind::Plain;
+    bool favored = false;
+    std::optional<quint64> maxKHz, baseKHz; // cpufreq cpuinfo_max_freq and base_frequency.
+};
+
+struct CpuClockLimits {
+    std::optional<quint64> maxKHz, baseKHz; // Highest reported value in this group.
+};
+
 struct MachineInfo {
     QString bannerName;
     QString prettyName;
@@ -62,6 +78,8 @@ struct MachineInfo {
     std::optional<int> offlineCpus;
     std::optional<FavoredCpuInfo> favoredCores;
     QList<GpuInfo> gpus;
+    QList<CpuTopology> cpuTopology; // Present CPUs, sorted by CPU number.
+    CpuClockLimits plainClocks, favoredPClocks, otherPClocks, eClocks;
 };
 
 struct SwapDevice {

@@ -96,6 +96,7 @@ private Q_SLOTS:
     void plasmaFallback();
     void cpuModel();
     void cpuTopology();
+    void cpuTopologyDetails();
     void favoredCores();
     void gpusAndNames();
     void gpuNoWakeSentinels();
@@ -884,6 +885,72 @@ void SystemDataTest::cpuTopology()
         QCOMPARE(info.cpuThreads, std::optional<int>(4));
         QVERIFY(!info.cpuCores);
     }
+}
+
+void SystemDataTest::cpuTopologyDetails()
+{
+    Fixture f;
+    f.file(u"proc/cpuinfo"_s, "vendor_id : GenuineIntel\n");
+    f.file(u"sys/devices/system/cpu/present"_s, "0-31\n");
+    f.file(u"sys/devices/system/cpu/online"_s, "0-30\n");
+    f.file(u"sys/devices/cpu_core/cpus"_s, "0-7,16-23\n");
+    f.file(u"sys/devices/cpu_atom/cpus"_s, "8-15,24-31\n");
+    for (int cpu = 0; cpu < 32; ++cpu) {
+        const auto base = u"sys/devices/system/cpu/cpu%1/"_s.arg(cpu);
+        const int low = cpu % 16;
+        const bool p = low < 8;
+        const bool favored = p && (low == 1 || low == 4);
+        const QByteArray members = p ? QByteArray::number(low + 16) + ',' + QByteArray::number(low)
+                                     : QByteArray::number(cpu);
+        f.file(base + u"topology/core_cpus_list"_s, members + '\n');
+        f.file(base + u"topology/physical_package_id"_s, "0\n");
+        f.file(base + u"topology/core_id"_s, QByteArray::number(p ? low : cpu) + '\n');
+        if (p) {
+            f.file(base + u"acpi_cppc/highest_perf"_s, favored ? "88\n" : "87\n");
+        }
+        if (cpu != 31) {
+            f.file(base + u"cpufreq/cpuinfo_max_freq"_s, favored ? "5500000\n" : p ? "5400000\n" : "4700000\n");
+            f.file(base + u"cpufreq/base_frequency"_s, p ? "3700000\n" : "3200000\n");
+        }
+    }
+    const auto info = readMachineInfo(f.paths);
+    QCOMPARE(info.cpuThreads, 31);
+    QCOMPARE(info.performanceCores, 8);
+    QCOMPARE(info.efficiencyCores, 15);
+    QCOMPARE(info.cpuTopology.size(), 32);
+    const auto &low = info.cpuTopology[1];
+    const auto &high = info.cpuTopology[17];
+    QCOMPARE(low.kind, CpuKind::Performance);
+    QCOMPARE(low.packageId, 0);
+    QCOMPARE(low.coreId, 1);
+    QCOMPARE(low.siblingIndex, 1);
+    QCOMPARE(high.siblingIndex, 0);
+    QCOMPARE(low.siblingLeader, 17);
+    QCOMPARE(high.siblingLeader, 17);
+    QVERIFY(low.favored && high.favored);
+    QCOMPARE(low.maxKHz, 5500000u);
+    QCOMPARE(low.baseKHz, 3700000u);
+    const auto &offline = info.cpuTopology[31];
+    QCOMPARE(offline.cpu, 31);
+    QCOMPARE(offline.online, false);
+    QCOMPARE(offline.kind, CpuKind::Efficiency);
+    QVERIFY(!offline.maxKHz && !offline.baseKHz);
+    QCOMPARE(info.favoredPClocks.maxKHz, 5500000u);
+    QCOMPARE(info.otherPClocks.maxKHz, 5400000u);
+    QCOMPARE(info.eClocks.maxKHz, 4700000u);
+    QCOMPARE(info.eClocks.baseKHz, 3200000u);
+
+    Fixture plain;
+    plain.file(u"sys/devices/system/cpu/present"_s, "0-1\n");
+    plain.file(u"sys/devices/system/cpu/online"_s, "1\n");
+    plain.file(u"sys/devices/system/cpu/cpu1/cpufreq/cpuinfo_max_freq"_s, "4600000\n");
+    const auto missing = readMachineInfo(plain.paths);
+    QCOMPARE(missing.cpuTopology.size(), 2);
+    QCOMPARE(missing.cpuTopology[0].online, false);
+    QCOMPARE(missing.cpuTopology[1].online, true);
+    QCOMPARE(missing.cpuTopology[1].kind, CpuKind::Plain);
+    QVERIFY(!missing.cpuTopology[1].coreId && !missing.cpuTopology[1].siblingIndex);
+    QCOMPARE(missing.plainClocks.maxKHz, 4600000u);
 }
 
 void SystemDataTest::favoredCores()

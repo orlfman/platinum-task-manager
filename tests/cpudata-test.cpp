@@ -1,0 +1,552 @@
+#include "cpudata.h"
+
+#include <QDir>
+#include <QFileInfo>
+#include <QSaveFile>
+#include <QTemporaryDir>
+#include <QtTest>
+
+#include <sys/stat.h>
+#include <unistd.h>
+
+using namespace About;
+using namespace Qt::StringLiterals;
+using namespace std::chrono_literals;
+
+namespace
+{
+using Part = CpuSamplePart;
+using Power = CpuPowerState;
+
+struct Fixture {
+    QTemporaryDir dir;
+    SystemPaths paths;
+    MachineInfo machine;
+    std::chrono::nanoseconds time = 0s, slept = 0s;
+
+    explicit Fixture(std::initializer_list<CpuKind> kinds = {CpuKind::Plain})
+    {
+        paths.root = dir.path();
+        int number = 0;
+        for (const auto kind : kinds) {
+            CpuTopology cpu;
+            cpu.cpu = number;
+            cpu.online = true;
+            cpu.coreId = number;
+            cpu.packageId = 0;
+            cpu.kind = kind;
+            machine.cpuTopology.append(cpu);
+            ++number;
+        }
+    }
+
+    void write(const QString &path, const QByteArray &bytes)
+    {
+        const auto full = paths.path(path);
+        QVERIFY(QDir().mkpath(QFileInfo(full).absolutePath()));
+        QSaveFile file(full);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        QCOMPARE(file.write(bytes), bytes.size());
+        QVERIFY(file.commit());
+    }
+
+    void stat(const QByteArray &cpus)
+    {
+        write(u"proc/stat"_s, "cpu 1 2 3 4 5 6 7 8 99 99\n" + cpus + "intr 1\n");
+    }
+
+    void freq(int cpu, int khz)
+    {
+        write(u"sys/devices/system/cpu/cpu%1/cpufreq/scaling_cur_freq"_s.arg(cpu),
+              QByteArray::number(khz) + '\n');
+    }
+
+    void temp(int hwmon, int index, const QByteArray &label, int milliC, const QByteArray &name = "coretemp")
+    {
+        const auto base = u"sys/class/hwmon/hwmon%1/"_s.arg(hwmon);
+        const auto sensor = base + u"temp%1"_s.arg(index);
+        write(base + u"name"_s, name + '\n');
+        write(sensor + u"_label"_s, label + '\n');
+        write(sensor + u"_input"_s, QByteArray::number(milliC) + '\n');
+    }
+
+    void zone(const QString &zone, const QByteArray &name, const QByteArray &energy, const QByteArray &range)
+    {
+        const auto base = u"sys/class/powercap/"_s + zone + u'/';
+        write(base + u"name"_s, name + '\n');
+        if (!energy.isEmpty()) {
+            joules(zone, energy);
+        }
+        if (!range.isEmpty()) {
+            write(base + u"max_energy_range_uj"_s, range + '\n');
+        }
+    }
+
+    void joules(const QString &zone, const QByteArray &energy)
+    {
+        write(u"sys/class/powercap/"_s + zone + u"/energy_uj"_s, energy + '\n');
+    }
+
+    CpuCollector collector()
+    {
+        return CpuCollector(paths, machine, [this] { return CpuSampleTime{time, time + slept}; });
+    }
+};
+
+const QString Primary = u"intel-rapl:0"_s, Secondary = u"intel-rapl:1"_s, Mmio = u"intel-rapl-mmio:0"_s;
+}
+
+class CpuDataTest : public QObject {
+    Q_OBJECT
+private Q_SLOTS:
+    void parse();
+    void largeStat_data();
+    void largeStat();
+    void missingAndStop();
+    void usageAndHotplug();
+    void usageGaps();
+    void smtCapacity();
+    void speed();
+    void unavailableSpeed();
+    void temperatures();
+    void temperatureFallback();
+    void hotplugTemperature();
+    void power();
+    void invalidRange_data();
+    void invalidRange();
+    void powerUnavailable();
+    void mmioOnly();
+};
+
+void CpuDataTest::parse()
+{
+    ProcStat stat;
+    QVERIFY(parseProcStat("cpu  1 2 3 4 5 6 7 8 100 200\r\n"
+                          "cpu17 1 2 3 4\ncpu0 10 20 30 40 50\n"
+                          "cpu4 1 2 bad 4\nintr 23\ncpu18 1 2 3 4\n", stat));
+    QCOMPARE(stat.aggregate, (CpuTicks{1, 2, 3, 4, 5, 6, 7, 8}));
+    QCOMPARE(stat.cpus.size(), 3);
+    QCOMPARE(stat.cpus[0].cpu, 0);
+    QCOMPARE(stat.cpus[0].ticks, (CpuTicks{10, 20, 30, 40, 50, 0, 0, 0}));
+    QCOMPARE(stat.cpus[1].cpu, 4);
+    QVERIFY(!stat.cpus[1].ticks);
+    QCOMPARE(stat.cpus[2].cpu, 17);
+    QCOMPARE(stat.cpus[2].ticks, (CpuTicks{1, 2, 3, 4, 0, 0, 0, 0}));
+
+    QVERIFY(!parseProcStat("cpu 1 2 3 4\ncpu0 1 2 3 4\ncpu0 1 2 3 4\ncp", stat));
+    QCOMPARE(stat.cpus.size(), 1);
+    QVERIFY(!stat.cpus.front().ticks);
+    QVERIFY(parseProcStat("cpu 18446744073709551616 2 3 4\nintr 0\n", stat));
+    QVERIFY(!stat.aggregate);
+    QVERIFY(stat.cpus.empty());
+}
+
+void CpuDataTest::largeStat_data()
+{
+    QTest::addColumn<int>("count");
+    QTest::newRow("128") << 128;
+    QTest::newRow("256") << 256;
+}
+
+void CpuDataTest::largeStat()
+{
+    QFETCH(int, count);
+    Fixture f({});
+    auto collector = f.collector();
+    const auto input = [&](int lastBusy) {
+        QByteArray lines;
+        for (int cpu = 0; cpu < count; ++cpu) {
+            lines += "cpu" + QByteArray::number(cpu) + ' '
+                + (cpu == count - 1 && lastBusy ? QByteArray("10000000000000000001")
+                                                : QByteArray("10000000000000000000"))
+                + QByteArray(" 10000000000000000000").repeated(7) + '\n';
+        }
+        QVERIFY(lines.size() > 16384);
+        f.stat(lines);
+    };
+    input(0);
+    auto out = collector.sample(Part::Usage);
+    QCOMPARE(out->cpus.size(), size_t(count));
+    QVERIFY(!out->cpus.back().usagePercent);
+    input(1);
+    f.time += 2s;
+    out = collector.sample(Part::Usage);
+    QCOMPARE(out->cpus.back().cpu, count - 1);
+    QCOMPARE(out->cpus.back().usagePercent, 100.);
+    QCOMPARE(out->totalPercent, 100.);
+}
+
+void CpuDataTest::missingAndStop()
+{
+    Fixture f;
+    auto collector = f.collector();
+    const auto parts = Part::Usage | Part::Clocks | Part::PackageTemperatures | Part::CoreTemperatures
+        | Part::Power | Part::Load;
+    const auto out = collector.sample(parts);
+    QVERIFY(!out->aggregateTicks);
+    QVERIFY(!out->cpus.front().online);
+    QVERIFY(!out->totalPercent && !out->load && !out->temperatureCelsius && !out->hottestCoreCelsius);
+    QVERIFY(out->noClocks);
+    QCOMPARE(out->power->state, Power::Unavailable);
+    QCOMPARE(out->power->reason, CpuPowerReason::NoInterface);
+    f.zone(Primary, "package-0", "10000000", {});
+    f.temp(71, 1, "Package id 0", 38000);
+    const auto stillMissing = collector.sample(Part::Power | Part::PackageTemperatures);
+    QCOMPARE(stillMissing->power->reason, CpuPowerReason::NoInterface);
+    QVERIFY(!stillMissing->temperatureCelsius);
+
+    std::stop_source source;
+    source.request_stop();
+    QVERIFY(!collector.sample(parts, source.get_token()));
+    std::stop_source duringSample;
+    CpuCollector cancelled(f.paths, f.machine, [&] {
+        duringSample.request_stop();
+        return CpuSampleTime{f.time, f.time};
+    });
+    QVERIFY(!cancelled.sample(parts, duringSample.get_token()));
+}
+
+void CpuDataTest::usageAndHotplug()
+{
+    Fixture f({CpuKind::Performance, CpuKind::Efficiency, CpuKind::Performance});
+    auto collector = f.collector();
+    f.freq(0, 3900000);
+    f.freq(1, 4200000);
+    f.stat("cpu0 10 0 0 20 10\ncpu1 10 0 0 20 10\ncpu2 20 0 0 20 10\n");
+    auto out = collector.sample(Part::Usage | Part::Clocks);
+    QVERIFY(!out->totalPercent && !out->speedMHz);
+    QCOMPARE(out->pCapacity, 2. / 3.);
+    QVERIFY(!out->cpus[2].clockMHz);
+
+    f.time += 200ms;
+    f.stat("cpu0 15 0 0 20 10\ncpu1 15 0 0 20 10\ncpu2 20 0 0 20 10\n");
+    out = collector.sample(Part::Online | Part::Clocks);
+    QVERIFY(!out->speedMHz && !out->totalPercent);
+    QCOMPARE(out->timeMs, 200);
+
+    f.time += 1800ms;
+    f.stat("cpu0 20 0 0 25 15\ncpu1 15 0 0 35 20\ncpu2 40 0 0 20 9\n");
+    out = collector.sample(Part::Usage);
+    QCOMPARE(out->pPercent, 100. * 10 / 50);
+    QCOMPARE(out->ePercent, 100. * 5 / 50);
+    QCOMPARE(out->totalPercent, *out->pPercent + *out->ePercent);
+    QVERIFY(!out->cpus[2].usagePercent); // iowait rollback drops the whole CPU.
+    QVERIFY(!out->breakBefore);
+
+    f.time += 4s;
+    f.stat("cpu0 25 0 0 30 15\ncpu1 15 0 0 35 20\n");
+    out = collector.sample(Part::Usage | Part::Clocks);
+    // A 4 s interval only re-baselines (#70); the break goes on the next point.
+    QVERIFY(!out->breakBefore && !out->totalPercent && !out->speedMHz);
+    QCOMPARE(out->pCapacity, 0.5);
+    QCOMPARE(out->cpus[2].online, false);
+    QVERIFY(!out->cpus[1].usagePercent); // No delta.
+    QVERIFY(!out->cpus[2].usagePercent && !out->cpus[2].clockMHz);
+
+    f.freq(2, 4500000);
+    f.time += 2s;
+    f.stat("cpu0 30 0 0 35 15\ncpu1 16 0 0 39 20\ncpu2 50 0 0 30 9\n");
+    out = collector.sample(Part::Usage | Part::Clocks);
+    QVERIFY(out->breakBefore);
+    QCOMPARE(out->cpus[0].usagePercent, 50.);
+    QCOMPARE(out->cpus[2].online, true);
+    QCOMPARE(out->cpus[2].clockMHz, 4500.);
+    QVERIFY(!out->cpus[2].usagePercent);
+
+    f.time += 2s;
+    f.stat("cpu0 35 0 0 40 15\ncpu1 18 0 0 47 20\ncpu2 60 0 0 40 9\n");
+    out = collector.sample(Part::Usage);
+    QVERIFY(!out->breakBefore);
+    QCOMPARE(out->cpus[2].usagePercent, 50.);
+    QCOMPARE(out->pCapacity, 2. / 3.);
+}
+
+void CpuDataTest::usageGaps()
+{
+    Fixture f({CpuKind::Performance, CpuKind::Efficiency});
+    auto collector = f.collector();
+    auto usage = [&](const QByteArray &cpus) {
+        f.stat(cpus);
+        return collector.sample(Part::Usage);
+    };
+    QVERIFY(!usage("cpu0 0 0 0 0\ncpu1 0 0 0 0\n")->totalPercent);
+    f.time += 2s;
+    auto out = usage("cpu0 10 0 0 10\ncpu1 0 0 0 20\n");
+    QCOMPARE(out->totalPercent, 25.);
+    QVERIFY(!out->breakBefore);
+
+    // #69, #70: a suspend inside a normal 2 s monotonic interval only
+    // re-baselines; the next point shows the last interval, not the
+    // average since before the suspend, and carries the break.
+    f.time += 2s;
+    f.slept += 8s;
+    out = usage("cpu0 1000 0 0 10\ncpu1 0 0 0 1020\n");
+    QVERIFY(!out->totalPercent && !out->breakBefore);
+    f.time += 2s;
+    out = usage("cpu0 1000 0 0 30\ncpu1 0 0 0 1040\n");
+    QCOMPARE(out->totalPercent, 0.);
+    QVERIFY(out->breakBefore);
+    f.time += 2s;
+    out = usage("cpu0 1010 0 0 40\ncpu1 0 0 0 1060\n");
+    QCOMPARE(out->totalPercent, 25.);
+    QVERIFY(!out->breakBefore);
+
+    // #67: after a failed read, the first point with values breaks the line.
+    f.time += 2s;
+    QVERIFY(QFile::remove(f.paths.path(u"proc/stat"_s)));
+    out = collector.sample(Part::Usage);
+    QVERIFY(!out->totalPercent && !out->breakBefore);
+    f.time += 2s;
+    QVERIFY(!usage("cpu0 1020 0 0 50\ncpu1 0 0 0 1080\n")->totalPercent);
+    f.time += 2s;
+    out = usage("cpu0 1030 0 0 60\ncpu1 0 0 0 1100\n");
+    QCOMPARE(out->totalPercent, 25.);
+    QVERIFY(out->breakBefore);
+}
+
+void CpuDataTest::smtCapacity()
+{
+    Fixture f({});
+    QByteArray lines;
+    for (int cpu = 0; cpu < 32; ++cpu) {
+        CpuTopology entry;
+        entry.cpu = cpu;
+        entry.kind = cpu < 16 ? CpuKind::Performance : CpuKind::Efficiency;
+        entry.coreId = cpu < 16 ? cpu / 2 : cpu - 8;
+        entry.siblingIndex = cpu < 16 ? cpu % 2 : 0;
+        f.machine.cpuTopology.append(entry);
+        lines += "cpu" + QByteArray::number(cpu) + " 0 0 0 10\n";
+    }
+    f.stat(lines);
+    auto collector = f.collector();
+    QCOMPARE(collector.sample(Part::Usage)->pCapacity, 0.5);
+}
+
+void CpuDataTest::speed()
+{
+    Fixture f({CpuKind::Plain, CpuKind::Plain, CpuKind::Plain});
+    f.freq(0, 4000700);
+    f.freq(1, 2000800);
+    f.freq(2, 4000999);
+    f.write(u"proc/loadavg"_s, "1.21 0.98 0.87 1/500 44\n");
+    auto collector = f.collector();
+    auto out = collector.sample(Part::Clocks | Part::Load);
+    QVERIFY(!out->speedMHz && !out->noClocks);
+    QCOMPARE(out->fastest->cpu, 0);
+    QCOMPARE(out->load, (std::array<double, 3>{1.21, 0.98, 0.87}));
+
+    const auto sample = [&](const QByteArray &bytes) {
+        f.stat(bytes);
+        f.time += 2s;
+        return collector.sample(Part::Usage | Part::Clocks);
+    };
+    sample("cpu0 10 0 0 10\ncpu1 10 0 0 10\ncpu2 10 0 0 10\n");
+    out = sample("cpu0 40 0 0 20\ncpu1 20 0 0 20\ncpu2 40 0 0 20\n");
+    QCOMPARE(out->speedMHz, (60 * 4000. + 10 * 2000.) / 70.);
+    QCOMPARE(out->busiest->cpu, 0);
+    QCOMPARE(out->busiest->mhz, 4000.);
+    QVERIFY(!out->idleMean && !out->pCapacity && !out->pPercent);
+    out = sample("cpu0 40 0 0 40\ncpu1 20 0 0 40\ncpu2 40 0 0 40\n");
+    QVERIFY(out->idleMean);
+    QCOMPARE(out->speedMHz, 10000. / 3.);
+    QCOMPARE(out->speedMHz, out->plainMeanMHz);
+
+    // The busiest CPU is still identifiable when its clock is unavailable.
+    QVERIFY(QFile::remove(f.paths.path(u"sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq"_s)));
+    out = sample("cpu0 60 0 0 40\ncpu1 30 0 0 40\ncpu2 40 0 0 50\n");
+    QCOMPARE(out->busiest->cpu, 0);
+    QVERIFY(!out->busiest->mhz);
+    QCOMPARE(out->speedMHz, 2000.);
+}
+
+void CpuDataTest::unavailableSpeed()
+{
+    Fixture f;
+    f.stat("cpu0 1 0 0 1\n");
+    auto collector = f.collector();
+    collector.sample(Part::Usage);
+    f.stat("cpu0 2 0 0 2\n");
+    f.time += 2s;
+    auto out = collector.sample(Part::Usage | Part::Clocks);
+    QVERIFY(out->noClocks);
+    QVERIFY(!out->speedMHz);
+    QCOMPARE(out->totalPercent, 50.);
+    f.freq(0, 2200000);
+    QVERIFY(collector.sample(Part::Clocks)->noClocks); // No steady re-probe.
+}
+
+void CpuDataTest::temperatures()
+{
+    Fixture f({CpuKind::Plain, CpuKind::Plain, CpuKind::Plain});
+    f.machine.cpuTopology[1].coreId = 0; // SMT shares the first sensor.
+    f.machine.cpuTopology[2].coreId = 0;
+    f.machine.cpuTopology[2].packageId = 1;
+    f.temp(19, 1, "Core 0", 33200);
+    f.temp(19, 3, "Package id 0", 39000);
+    f.temp(4, 3, "Core 0", 47000);
+    f.temp(4, 1, "Package id 1", 51000);
+    f.temp(8, 1, "Package id 9", 90000, "k10temp");
+    auto collector = f.collector();
+    auto out = collector.sample(Part::PackageTemperatures);
+    QVERIFY(!out->hottestCoreCelsius && !out->cpus[0].coreCelsius);
+    QCOMPARE(out->temperatureCelsius, 51);
+    QCOMPARE(out->packageTemperatures.size(), 2);
+    QCOMPARE(out->packageTemperatures[0].packageId, 0);
+    QCOMPARE(out->packageTemperatures[0].celsius, 39);
+    QCOMPARE(out->packageTemperatures[1].packageId, 1);
+    QCOMPARE(out->packageTemperatures[1].celsius, 51);
+    out = collector.sample(Part::CoreTemperatures);
+    QVERIFY(!out->temperatureCelsius && out->packageTemperatures.empty() && !out->aggregateTicks);
+    QCOMPARE(out->hottestCoreCelsius, 47);
+    QCOMPARE(out->cpus[0].coreCelsius, 33);
+    QCOMPARE(out->cpus[1].coreCelsius, 33);
+    QCOMPARE(out->cpus[2].coreCelsius, 47);
+}
+
+void CpuDataTest::temperatureFallback()
+{
+    Fixture f;
+    f.temp(19, 1, "Core 0", 49500);
+    auto collector = f.collector();
+    auto out = collector.sample(Part::PackageTemperatures);
+    QVERIFY(out->temperatureFromCore && out->packageTemperatures.empty());
+    QCOMPARE(out->temperatureCelsius, 50);
+    QVERIFY(!out->cpus[0].coreCelsius);
+    out = collector.sample(Part::CoreTemperatures);
+    QCOMPARE(out->cpus[0].coreCelsius, 50);
+
+    // On two sockets an unlabeled hwmon has no safe per-core association.
+    CpuTopology other;
+    other.cpu = 2;
+    other.packageId = 1;
+    other.coreId = 0;
+    other.online = true;
+    f.machine.cpuTopology.append(other);
+    auto ambiguous = f.collector();
+    out = ambiguous.sample(Part::PackageTemperatures | Part::CoreTemperatures);
+    QCOMPARE(out->temperatureCelsius, 50);
+    QVERIFY(!out->cpus[0].coreCelsius && !out->cpus[1].coreCelsius);
+}
+
+void CpuDataTest::hotplugTemperature()
+{
+    Fixture f({CpuKind::Plain, CpuKind::Plain});
+    f.stat("cpu0 1 0 0 10\ncpu1 1 0 0 10\n");
+    f.temp(4, 1, "Package id 0", 41000);
+    f.temp(4, 2, "Core 1", 39000);
+    auto collector = f.collector();
+    const auto parts = Part::Usage | Part::CoreTemperatures;
+    QCOMPARE(collector.sample(parts)->cpus[1].coreCelsius, 39);
+    QVERIFY(QDir(f.paths.path(u"sys/class/hwmon/hwmon4"_s)).removeRecursively());
+    f.stat("cpu0 1 0 0 20\n");
+    QVERIFY(!collector.sample(parts)->cpus[1].coreCelsius);
+    f.temp(9, 1, "Package id 0", 51000);
+    f.temp(9, 2, "Core 1", 49000);
+    f.stat("cpu0 1 0 0 30\ncpu1 1 0 0 40\n");
+    const auto out = collector.sample(parts);
+    QCOMPARE(out->cpus[1].coreCelsius, 49);
+    QVERIFY(!out->cpus[1].usagePercent);
+}
+
+void CpuDataTest::power()
+{
+    Fixture f;
+    f.zone(Primary, "package-0", "9000000", "10000000");
+    f.zone(Secondary, "package-1", "20000000", "100000000");
+    f.zone(Mmio, "package-0", "10000000", "90000000");
+    f.zone(u"intel-rapl:0:1"_s, "package-not-top-level", "100000000", {});
+    auto collector = f.collector();
+    auto power = [&] { return *collector.sample(Part::Power)->power; };
+    QCOMPARE(power().state, Power::Baseline);
+
+    f.time += 2500ms;
+    f.joules(Primary, "1500000"); // wraps: +2.5 J
+    f.joules(Secondary, "25000000"); // +5 J
+    f.joules(Mmio, "50000000");
+    QCOMPARE(power().watts, 3.);
+    f.time += 2s;
+    f.slept += 8s;
+    f.joules(Primary, "100000");
+    QCOMPARE(power().state, Power::Baseline);
+    f.time += 2s;
+    f.joules(Primary, "2100000");
+    QCOMPARE(power().watts, 1.);
+
+    f.time += 6s + 1ms;
+    QCOMPARE(power().state, Power::Baseline);
+    f.time += 6s;
+    f.joules(Primary, "8100000");
+    QCOMPARE(power().watts, 1.);
+
+    collector.resetPowerBaseline();
+    f.time += 2s;
+    QCOMPARE(power().state, Power::Baseline);
+
+    f.time += 2s;
+    QVERIFY(QFile::remove(f.paths.path(u"sys/class/powercap/intel-rapl:1/energy_uj"_s)));
+    const auto missing = power();
+    QCOMPARE(missing.state, Power::Unavailable);
+    QCOMPARE(missing.reason, CpuPowerReason::NoInterface);
+    QVERIFY(!missing.watts);
+    f.joules(Secondary, "50000000");
+    f.time += 2s;
+    QCOMPARE(power().state, Power::Baseline);
+}
+
+void CpuDataTest::invalidRange_data()
+{
+    QTest::addColumn<QByteArray>("range");
+    QTest::newRow("absent") << QByteArray();
+    QTest::newRow("malformed") << QByteArray("something");
+    QTest::newRow("zero") << QByteArray("0");
+    QTest::newRow("same-as-previous") << QByteArray("2000000");
+    QTest::newRow("below-previous") << QByteArray("1999999");
+}
+
+void CpuDataTest::invalidRange()
+{
+    QFETCH(QByteArray, range);
+    Fixture f;
+    f.zone(Primary, "package-0", "2000000", range);
+    auto collector = f.collector();
+    QCOMPARE(collector.sample(Part::Power)->power->state, Power::Baseline);
+    f.joules(Primary, "1000000");
+    f.time += 2s;
+    QCOMPARE(collector.sample(Part::Power)->power->state, Power::Baseline);
+    f.joules(Primary, "3000000");
+    f.time += 2s;
+    QCOMPARE(collector.sample(Part::Power)->power->watts, 1.);
+}
+
+void CpuDataTest::powerUnavailable()
+{
+    Fixture f;
+    f.zone(Primary, "package-0", "25000000", {});
+    f.zone(Mmio, "package-0", "28000000", {});
+    const auto path = QFile::encodeName(f.paths.path(u"sys/class/powercap/intel-rapl:0/energy_uj"_s));
+    QCOMPARE(::chmod(path.constData(), 0), 0);
+    if (::access(path.constData(), R_OK) == 0) {
+        QSKIP("This test requires a user who cannot read a mode-000 file");
+    }
+    auto collector = f.collector();
+    const auto out = collector.sample(Part::Power);
+    QCOMPARE(out->power->state, Power::Unavailable);
+    QCOMPARE(out->power->reason, CpuPowerReason::Access);
+    QCOMPARE(cpuPowerReasonText(out->power->reason), u"needs read access to RAPL energy counters"_s);
+    QVERIFY(!out->power->watts);
+}
+
+void CpuDataTest::mmioOnly()
+{
+    Fixture f;
+    f.zone(Primary, "core", "10000000", "100000000");
+    f.zone(Mmio, "package-0", "1000000", "100000000");
+    auto collector = f.collector();
+    QCOMPARE(collector.sample(Part::Power)->power->state, Power::Baseline);
+    f.joules(Mmio, "5000000");
+    f.time += 2s;
+    QCOMPARE(collector.sample(Part::Power)->power->watts, 2.);
+}
+
+QTEST_GUILESS_MAIN(CpuDataTest)
+#include "cpudata-test.moc"

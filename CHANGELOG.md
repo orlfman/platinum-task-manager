@@ -1,5 +1,58 @@
 # Changelog
 
+## 2026-12-03, Claude Code (Claude Opus 5.5) — step 3 review fixes #67–#70
+
+- `cpudata.cpp`: a gap, suspend or failed `/proc/stat` read only
+  re-baselines usage and puts the break on the next point with values
+  (#67, #70); a failed RAPL read closes its kept-open fd (#68).
+- `tests/cpudata-test.cpp`: new `usageGaps` (#69, #70, #67);
+  `usageAndHotplug` expects the moved break. Fail before, pass after.
+- Logged Gemini's step 3 audit (reported in its chat) in `AUDIT.md`
+  with verification. Release and ASan/UBSan 5/5, 0 warnings; sample
+  bench 0 allocations, cost within run-to-run noise
+  (`docs/PERFORMANCE.md`). Uncommitted, with Codex's step 3.
+
+## 2026-12-03, Codex (GPT-6) — CPU page step 3 data layer
+
+- `systemdata.{h,cpp}` retains per-present-CPU topology, ordered SMT
+  siblings, favored status, and per-group maximum and base clocks. It
+  preserves the existing System Information fields and counts.
+- `cpudata.{h,cpp}` adds the reusable `/proc/stat` reader and parser,
+  separate usage and RAPL baselines, hotplug handling, live clock and
+  Speed data, package-qualified coretemp, and load averages. The
+  Applications sampler and the CPU page keep their step 2 behavior.
+- `tests/cpudata-test.cpp` and `tests/systemdata-test.cpp` cover the
+  step 3 fixtures. The Release build with `-Wall -Wextra` had zero
+  warnings. Release and leak-checked ASan/UBSan each passed 5/5 CTest
+  suites. The sanitizer app opened offscreen and closed cleanly, and
+  the generated launcher passed `desktop-file-validate`.
+- `tools/cpu-sample-bench.cpp` measured all real CPU sources on CPU 2.
+  Everything took 145.0 µs CPU and 331.6 µs wall per sample at 50 ms
+  spacing, held 52 fds, and allocated zero times in 50 spaced and
+  1,000 warm samples. The 24-, 128-, and 256-CPU parser fixtures took
+  0.76, 9.85, and 19.60 µs. One-time collector setup with every flag
+  took 313.7 µs CPU and 386.4 µs wall.
+- Against `81180ae`, `readMachineInfo()` median rose from 257.4 to
+  420.7 µs CPU and from 299.0 to 624.7 µs wall. The extra sysfs
+  attributes and retained topology add about 0.326 ms to that portion
+  of the first worker sample. User review of that cost is pending.
+  In the 180 s offscreen pair, idle was 2.039% → 1.983% of one core, RSS
+  72,976 → 72,900 KiB, and PSS 24,110 → 24,140 KiB. Anonymous PSS
+  stayed at 12,300 KiB. The 30 KiB file-backed difference is unresolved
+  in the single pair with different background process counts.
+- For the step 4 adapter, `MachineInfo` supplies the processor,
+  counts, favored CPUs and limits. `CpuSnapshot` supplies Usage,
+  Speed and its tooltip, power value or reason, load, offline CPUs,
+  package temperatures and the flagged hottest-core fallback.
+  Regular usage samples supply the timestamp, shares, capacity and
+  break flag for graph history. Per-core columns will combine
+  topology and the CPU-numbered readings in step 5.
+  `AUDIT.md` #65 and #66 track the view's shared Max clock field,
+  required busiest-CPU clock, and required topology/online fields.
+- Changes are uncommitted. The before/after probe was offscreen and
+  hotplug was exercised with fixtures. Screenshots were unnecessary
+  for this data-only step. Step 4 awaits the user's go-ahead.
+
 ## 2026-12-03, Claude Code (Claude Opus 5.5) — CPU step 3 hand-off
 
 - `docs/HANDOFF-CPU-STEP3.md`: step 3 (data layer) for Codex: per-CPU

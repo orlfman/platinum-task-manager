@@ -17,7 +17,7 @@ include(GNUInstallDirs)
 set(PTM_ID io.github.orlfman.PlatinumTaskManager)
 set(PTM_PLUGIN_INSTALL_DIR "${CMAKE_INSTALL_LIBDIR}/platinum-task-manager")
 
-add_library(about-system-data STATIC systemdata.cpp)
+add_library(about-system-data STATIC systemdata.cpp cpudata.cpp)
 target_include_directories(about-system-data PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(about-system-data PUBLIC Qt6::Core PRIVATE KF6::ConfigCore KF6::CoreAddons)
 
@@ -69,6 +69,10 @@ if(BUILD_TESTING)
     target_link_libraries(about-system-data-test PRIVATE about-system-data Qt6::Test)
     add_test(NAME about-system-data COMMAND about-system-data-test)
 
+    add_executable(cpu-data-test tests/cpudata-test.cpp)
+    target_link_libraries(cpu-data-test PRIVATE about-system-data Qt6::Test)
+    add_test(NAME cpu-data COMMAND cpu-data-test)
+
     add_executable(about-window-test tests/aboutwindow-test.cpp aboutwindow.cpp cpupage.cpp appcontrol.cpp)
     target_link_libraries(about-window-test PRIVATE about-system-data Qt6::Test Qt6::Widgets Qt6::Concurrent KF6::IconThemes)
     add_dependencies(about-window-test platinum-task-manager-tasks)
@@ -83,12 +87,14 @@ if(BUILD_TESTING)
         "${CMAKE_CURRENT_SOURCE_DIR}/tools/preview-plasma.sh")
     set_tests_properties(preview-plasma PROPERTIES TIMEOUT 10)
     # Leak checking stays on in sanitizer builds; see tests/lsan.supp.
-    set_tests_properties(about-system-data about-window cpu-page PROPERTIES
+    set_tests_properties(about-system-data cpu-data about-window cpu-page PROPERTIES
         ENVIRONMENT "LSAN_OPTIONS=suppressions=${CMAKE_CURRENT_SOURCE_DIR}/tests/lsan.supp:print_suppressions=1")
 endif()
 
 option(PTM_BENCHMARKS "Build benchmarks in tools/" OFF)
 if(PTM_BENCHMARKS)
+    add_executable(ptm-cpu-sample-bench tools/cpu-sample-bench.cpp)
+    target_link_libraries(ptm-cpu-sample-bench PRIVATE about-system-data)
     add_executable(ptm-resize-bench tools/resize-bench.cpp aboutwindow.cpp cpupage.cpp appcontrol.cpp)
     target_link_libraries(ptm-resize-bench PRIVATE about-system-data
         Qt6::Concurrent Qt6::Widgets KF6::IconThemes)
