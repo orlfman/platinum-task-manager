@@ -1,5 +1,17 @@
 # Changelog
 
+## 2026-12-02, Claude Code (Claude Opus 5.5) — CPU page hand-off to Codex
+
+- New `docs/HANDOFF-CPU-PAGE.md` for Codex (GPT-6.2 Astra, medium):
+  step 0 audits the plan, then steps 1–5 one at a time with a hand-back
+  after each; claims, measurements, traps (the 512-byte `/proc/stat`
+  prefix read, coretemp core IDs, RAPL access and wrap, baseline reset on
+  pause, in-flight sample on page switch, layout tests that change on
+  purpose), sandbox limits, done criteria.
+- Corrected the stale "uncommitted" lines from `d6fee4c` in `PLAN.md`
+  and the previous entry.
+- No code changed. Uncommitted.
+
 ## 2026-12-02, Claude Code (Claude Opus 5.5) — CPU plan: Speed is a weighted average
 
 - User asked whether "busiest CPU's clock" was a good choice. Weak spots:
@@ -10,8 +22,7 @@
 - `docs/PLAN-CPU-TAB.md` 1.3 rewritten (formula, no-load and first-sample
   cases, tooltip with busiest, fastest and plain average); data sources
   and section 5 updated; PLAN decision 17 rewritten.
-- No code changed; nothing measured. Uncommitted. Next: plan audit, then
-  step 1.
+- No code changed; nothing measured. Committed in `d6fee4c`.
 
 ## 2026-12-02, Claude Code (Claude Opus 5.5) — CPU tab plan drafted
 

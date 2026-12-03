@@ -2,14 +2,11 @@
 
 ## Status
 
-**CPU tab plan: all decisions made, 2026-12-02 (Claude Code, Claude Opus 5.5).**
-`docs/PLAN-CPU-TAB.md` (decisions 12–17): collapsible icon rail on the
-left (Applications, CPU); CPU page "graph first" with a Total / Per core
-switch; Total graph 2 minutes stacked P / E ("G3"); Per core = usage
-columns with GHz and °C rows ("C1"); Speed = usage-weighted average clock;
-Applications sampling pauses on the CPU page. Next: plan audit, then
-step 1 (rail skeleton). No code changed. Plan committed in `53f3e53`;
-the Speed switch is uncommitted.
+**CPU page handed to Codex, 2026-12-02 (Claude Code, Claude Opus 5.5).**
+`docs/HANDOFF-CPU-PAGE.md`: step 0 (plan audit), then steps 1–5 of
+`docs/PLAN-CPU-TAB.md`, one at a time with a hand-back to the user after
+each. Plan decisions 12–17 committed (`53f3e53`, `d6fee4c`). Plan not
+audited yet. No code changed.
 
 **Sorting audit: #41 and #43 fixed, #42 for the user, 2026-12-02 (Claude Code, Claude Opus 5.5).**
 New edge-case test (real clicks, unavailable rows, ties, locale change);
