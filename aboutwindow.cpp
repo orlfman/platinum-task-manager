@@ -290,11 +290,36 @@ public:
 class ApplicationMemoryModel : public QAbstractTableModel
 {
 public:
+    enum class ShareMetric { Ram, Cpu };
+
     explicit ApplicationMemoryModel(QObject *parent)
         : QAbstractTableModel(parent)
     {
         qApp->installEventFilter(this);
         connect(KIconLoader::global(), &KIconLoader::iconChanged, this, &ApplicationMemoryModel::scheduleIconReload);
+    }
+
+    ShareMetric shareMetric() const { return m_shareMetric; }
+
+    static QString shareHeading(ShareMetric metric)
+    {
+        return metric == ShareMetric::Cpu ? tr("Share of CPU") : tr("Share of RAM");
+    }
+
+    static QString unavailableText() { return tr("Unavailable"); }
+    static QString cpuPlaceholder() { return tr("—"); }
+
+    void setShareMetric(ShareMetric metric)
+    {
+        if (m_shareMetric == metric) {
+            return;
+        }
+        m_shareMetric = metric;
+        Q_EMIT headerDataChanged(Qt::Horizontal, Share, Share);
+        if (!m_rows.isEmpty()) {
+            Q_EMIT dataChanged(index(0, Share), index(rowCount() - 1, Share),
+                               {ShareRole, Qt::ToolTipRole, Qt::AccessibleTextRole});
+        }
     }
 
     void scheduleIconReload()
@@ -344,6 +369,12 @@ public:
                           "and refreshes sooner when the app's processes change. The system estimate uses the latest app readings.")
                     .arg(MemoryCollector::PssInterval.count());
             }
+            if (section == Share) {
+                return m_shareMetric == ShareMetric::Cpu
+                    ? tr("Share of total CPU capacity (0–100%) over the previous %1-second interval.")
+                          .arg(MemoryCollector::SampleInterval.count())
+                    : tr("Share of total system RAM.");
+            }
         }
         if (role != Qt::DisplayRole) {
             return {};
@@ -352,7 +383,7 @@ public:
         case Application: return tr("Application");
         case Cpu: return tr("CPU");
         case Memory: return tr("Memory");
-        case Share: return tr("Share of RAM");
+        case Share: return shareHeading(m_shareMetric);
         default: return {};
         }
     }
@@ -387,10 +418,14 @@ public:
             }
             break;
         case Qt::ToolTipRole:
+            if (app.id.isEmpty()
+                && (index.column() == Cpu || (index.column() == Share && m_shareMetric == ShareMetric::Cpu))) {
+                const auto estimate = tr("Estimated system CPU usage after subtracting measured application usage. "
+                                         "Small amounts can show as 0% because the counters are sampled separately.");
+                return index.column() == Share && entry.cpuTenths
+                    ? tr("%1 of CPU. %2").arg(entry.cpuText, estimate) : estimate;
+            }
             if (app.id.isEmpty() && index.column() != Share) {
-                if (index.column() == Cpu) {
-                    return tr("Estimated system CPU usage after subtracting measured application usage.");
-                }
                 return app.partial
                     ? tr("Estimated system memory. Some application processes could not be measured.")
                     : tr("Estimated system memory after subtracting application memory excluding file-backed pages.");
@@ -402,7 +437,7 @@ public:
                                       .arg(MemoryCollector::SampleInterval.count()))
                     : textTooltip(tr("%1: CPU usage is measured across two samples.").arg(app.name));
             }
-            if (app.partial) {
+            if (app.partial && !(index.column() == Share && m_shareMetric == ShareMetric::Cpu)) {
                 return textTooltip(tr("%1: some processes could not be measured.").arg(app.name));
             }
             if (index.column() == Application) {
@@ -411,15 +446,18 @@ public:
             [[fallthrough]];
         case Qt::AccessibleTextRole:
             if (index.column() == Cpu) {
-                return entry.cpuTenths ? tr("%1 CPU").arg(entry.cpuText) : tr("Unavailable");
+                return entry.cpuTenths ? tr("%1 CPU").arg(entry.cpuText) : unavailableText();
             }
             if (index.column() == Share) {
-                const auto share = shareOfTotal(app);
-                return share ? tr("%1% of RAM").arg(QLocale().toString(100 * *share, 'f', 1)) : tr("Unavailable");
+                if (m_shareMetric == ShareMetric::Cpu) {
+                    return entry.cpuTenths ? tr("%1 of CPU").arg(entry.cpuText) : unavailableText();
+                }
+                const auto share = shareValue(entry);
+                return share ? tr("%1% of RAM").arg(QLocale().toString(100 * *share, 'f', 1)) : unavailableText();
             }
             break;
         case ShareRole:
-            if (const auto share = shareOfTotal(app)) {
+            if (const auto share = shareValue(entry)) {
                 return *share;
             }
             break;
@@ -496,7 +534,11 @@ public:
             if (memoryChanged || partialChanged) {
                 Q_EMIT dataChanged(index(row, Memory), index(row, Memory));
             }
-            if (memoryChanged || partialChanged || totalChanged) {
+            if (m_shareMetric == ShareMetric::Cpu) {
+                if (cpuChanged) {
+                    Q_EMIT dataChanged(index(row, Share), index(row, Share));
+                }
+            } else if (memoryChanged || partialChanged || totalChanged) {
                 Q_EMIT dataChanged(index(row, Share), index(row, Share));
             }
         }
@@ -515,6 +557,10 @@ protected:
                 }
                 if (!m_rows.isEmpty()) {
                     Q_EMIT dataChanged(index(0, Cpu), index(rowCount() - 1, Memory), {Qt::DisplayRole});
+                    Q_EMIT dataChanged(index(0, Cpu), index(rowCount() - 1, Cpu),
+                                       {Qt::ToolTipRole, Qt::AccessibleTextRole});
+                    Q_EMIT dataChanged(index(0, Share), index(rowCount() - 1, Share),
+                                       {Qt::ToolTipRole, Qt::AccessibleTextRole});
                 }
             }
         }
@@ -536,12 +582,12 @@ private:
 
     static QString formatCpuTenths(const std::optional<int> &tenths)
     {
-        return tenths ? QObject::tr("%1%").arg(QLocale().toString(*tenths / 10.0, 'f', 1)) : tr("—");
+        return tenths ? QObject::tr("%1%").arg(QLocale().toString(*tenths / 10.0, 'f', 1)) : cpuPlaceholder();
     }
 
     static QString formatMemory(const std::optional<quint64> &kib)
     {
-        return kib ? readableSize(*kib) : tr("Unavailable");
+        return kib ? readableSize(*kib) : unavailableText();
     }
 
     CachedIcon loadIcon(const QString &name) const
@@ -558,17 +604,24 @@ private:
         return {QIcon::fromTheme(name, m_fallbackIcon), true};
     }
 
-    std::optional<double> shareOfTotal(const AppMemory &app) const
+    std::optional<double> shareValue(const Row &entry) const
     {
-        if (!app.kib || m_total.value_or(0) == 0) {
+        if (m_shareMetric == ShareMetric::Cpu) {
+            if (!entry.cpuTenths) {
+                return std::nullopt;
+            }
+            return std::clamp(*entry.cpuTenths / 1000.0, 0.0, 1.0);
+        }
+        if (!entry.app.kib || m_total.value_or(0) == 0) {
             return std::nullopt;
         }
-        return std::min(1.0, double(*app.kib) / *m_total);
+        return std::min(1.0, double(*entry.app.kib) / *m_total);
     }
 
     QIcon m_fallbackIcon = QIcon::fromTheme(u"application-x-executable"_s);
     QHash<QString, CachedIcon> m_icons;
     bool m_iconReloadPending = false;
+    ShareMetric m_shareMetric = ShareMetric::Ram;
     QList<Row> m_rows;
     std::optional<quint64> m_total;
 };
@@ -717,6 +770,8 @@ void AboutWindow::createMenus()
     auto *toggle = view->addAction(tr("Hide Menu Bar"), QKeySequence(Qt::CTRL | Qt::Key_M),
                                    this, &AboutWindow::toggleMenuBar);
     addAction(toggle);
+    view->addSeparator();
+    m_toggleShareMetric = view->addAction(tr("Show Share of CPU"), this, &AboutWindow::toggleShareMetric);
 
     auto *help = m_menuBar->addMenu(tr("&Help"));
     help->addAction(tr("GitHub Repository"), this, [this] {
@@ -742,6 +797,14 @@ void AboutWindow::toggleMenuBar()
     }
     m_menuBar->setVisible(m_menuShown);
     scheduleLayout();
+}
+
+void AboutWindow::toggleShareMetric()
+{
+    const bool toCpu = m_model->shareMetric() == ApplicationMemoryModel::ShareMetric::Ram;
+    m_model->setShareMetric(toCpu ? ApplicationMemoryModel::ShareMetric::Cpu
+                                  : ApplicationMemoryModel::ShareMetric::Ram);
+    m_toggleShareMetric->setText(toCpu ? tr("Show Share of RAM") : tr("Show Share of CPU"));
 }
 
 void AboutWindow::takeScreenshot()
@@ -1158,11 +1221,14 @@ void AboutWindow::updateMetrics()
     const auto cpuHeading = m_model->headerData(Cpu, Qt::Horizontal, Qt::DisplayRole).toString();
     header->resizeSection(Cpu, std::max({metrics.horizontalAdvance(cpuHeading),
                                          metrics.horizontalAdvance(formatCpuPercent(100.0)),
-                                         metrics.horizontalAdvance(tr("—"))}) + 24);
+                                         metrics.horizontalAdvance(ApplicationMemoryModel::cpuPlaceholder())}) + 24);
     const auto memoryHeading = m_model->headerData(Memory, Qt::Horizontal, Qt::DisplayRole).toString();
     header->resizeSection(Memory, std::max(metrics.horizontalAdvance(memoryHeading),
-                                           metrics.horizontalAdvance(tr("Unavailable"))) + 24);
-    header->resizeSection(Share, std::max(164, metrics.horizontalAdvance(tr("Share of RAM")) + 24));
+                                           metrics.horizontalAdvance(ApplicationMemoryModel::unavailableText())) + 24);
+    using Metric = ApplicationMemoryModel::ShareMetric;
+    header->resizeSection(Share, std::max({164,
+                                           metrics.horizontalAdvance(ApplicationMemoryModel::shareHeading(Metric::Ram)) + 24,
+                                           metrics.horizontalAdvance(ApplicationMemoryModel::shareHeading(Metric::Cpu)) + 24}));
     fitColumns();
     const int neededWidth = std::max({548, layout()->minimumSize().width(),
                                     header->sectionSize(Cpu) + header->sectionSize(Memory) + header->sectionSize(Share)

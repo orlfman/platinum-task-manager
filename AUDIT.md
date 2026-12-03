@@ -1,7 +1,8 @@
 # Audit log
 
-Status: open P1: 0, P2: 0, P3: 1 (#36). #37 accepted by the user. #28–#32 and #34–#35 fixed
-in the working tree and verified (Claude); #31 accepted by the user (the
+Status: open P1: 0, P2: 0, P3: 0. #36 is documented in the CPU tooltips,
+#39–#40 are fixed in the working tree and verified (Claude), and the user accepted #37–#38. #28–#32 and #34–#35 fixed
+in `1b03680` and verified (Claude); #31 accepted by the user (the
 meter cache was reverted, the resize cost stays). The user accepted #33. #26–#27 fixed in `108724c`.
 #16–#19 and #21 addressed in
 `608e4c5` (#20 accepted by user); #22–#24 fixed in `86746d8`; #25 fixed in
@@ -1249,7 +1250,7 @@ Codex's fixes). Review only: no code changed.
 
 New:
 
-- **#36 (P3, open). The System CPU row can't resolve small values.** App
+- **#36 (P3, documented in the working tree). The System CPU row can't resolve small values.** App
   CPU comes from cgroup `usage_usec` (precise scheduler time) and the total
   from `/proc/stat`; the two drift, so apps can sum above the measured busy
   time and System is clamped to 0. Measured with the collector against
@@ -1285,3 +1286,119 @@ not seen by the user on the desktop.
 - **#37 accepted by the user, 2026-12-02.** The CPU column's per-sample cost
   (worker 22.72 → 23.30 ms median, +0.58 ms; dispatch-to-paint +0.59 ms,
   Codex's measurements) is accepted as the price of the feature.
+
+## 2026-12-02, Codex (GPT-6) — dynamic Share bar audit
+
+Audited Gemini's working tree over `1b03680`. Verified that the View
+action switches the heading, bar value and tooltip, keeps the column
+width in English, and distinguishes zero CPU from an unavailable
+sample. Release and leak-checked ASan/UBSan CTest passed 3/3 each, and
+the desktop file validated. Finding #36 predates this feature.
+
+- **#38 (P2, accepted by the user). Active CPU mode adds repaint cost.** The published
+  idle and resize commands leave the Share metric at its RAM default.
+  In a Release offscreen fixture with 12 applications and System
+  visible, changing CPU while PSS remained steady generated 52 CPU
+  cell notifications per run in either mode and 52 additional Share
+  notifications in CPU mode. Median viewport paint CPU was 0.32 →
+  1.45 ms per update, about 0.06 percentage points of one core if
+  that work recurs every two seconds. The mode is opt-in. Record
+  the cost for user review before commit. See `docs/PERFORMANCE.md`.
+- **#39 (P3, fixed in the working tree). Translated headings could be clipped.** The model
+  translates the heading in the `QAbstractTableModel` context. The
+  width calculation in `AboutWindow::updateMetrics()` translates
+  the same string in the `QWidget` context. An injected translator
+  gave the model a 422 px heading while the section stayed at 164 px.
+  Measure both headings using the same source as `headerData()`.
+- **#40 (P3, fixed in the working tree). Locale changes omitted the Share column's text roles.**
+  The Share value tooltip and accessible text can change when the
+  locale changes. The fixture changed `14.0% of CPU` to
+  `14,0% of CPU`, but the model notification ended at Memory and
+  listed only `Qt::DisplayRole`. Include Share's tooltip and
+  accessible roles in the locale notification.
+
+The localization checks used an injected translation and a synthetic
+locale event. The paint measurements use a controlled offscreen
+workload. Regular desktop review and active CPU-mode Wayland resize
+measurements remain pending.
+
+## 2026-12-02, Claude Code (Claude Opus 5.5) — review of Gemini's Share toggle and Codex's audit
+
+Reviewed the working tree over `1b03680`: a View action switches the
+meter column between "Share of RAM" and "Share of CPU". Review only, no
+code changed.
+
+The design is sound and small: the model holds the metric; switching emits
+one header change and one Share-column `dataChanged`; in CPU mode a bar is
+re-notified only when its row's displayed CPU tenth changes; the column is
+sized for both headings so toggling doesn't move the layout; zero CPU and
+"no sample yet" stay distinct. Tests cover the toggle.
+
+- **#38 (P2) confirmed: needs the user's OK.** In CPU mode the bars change
+  with CPU every sample, so they repaint; RAM mode repaints them only when
+  memory changes. Codex's paired offscreen fixture: viewport paint
+  0.32 → 1.45 ms per changing sample, about 0.06 percentage points of one
+  core at the 2 s interval. Opt-in (RAM is the default), and inherent to
+  showing a live CPU bar, but a measurable cost under `AGENTS.md`. Gemini's
+  idle and resize numbers only covered the default RAM mode.
+- **#39 (P3) confirmed, partly older.** No class here has `Q_OBJECT`, so
+  `ApplicationMemoryModel::tr()` translates in the `QAbstractTableModel`
+  context and `AboutWindow::tr()` in `QWidget`'s; the column is sized from
+  one and drawn from the other. "Share of RAM" and "Unavailable" already
+  had this mismatch in `1b03680`; "Share of CPU" adds one more. Only matters
+  once translations exist.
+- **#40 (P3) confirmed, partly older.** The `LocaleChange` handler refreshes
+  only `Qt::DisplayRole` for the CPU and Memory columns. The Share column's
+  tooltip and accessible text use locale number formatting in both modes
+  ("14.0% of CPU" vs "14,0% of CPU"; RAM mode's "% of RAM" already did in
+  `1b03680`).
+- Two notes, not findings: the choice resets to RAM on every launch (fine
+  if intended; the user may want it remembered); the header tooltips say
+  "Visual share of …", which reads oddly ("Share of total …" would do).
+
+Checks: Release no warnings, ctest 3/3; leak-checked ASan/UBSan 3/3 (51/51,
+16/16). Gemini's paired RAM-mode idle (1.91–1.93%, unchanged) and resize
+(within noise) results and Codex's CPU-mode paint measurement checked.
+
+Limits: no independent measurement of CPU mode (Codex's fixture is the
+only one) and no CPU-mode Wayland resize run; not seen by the user.
+- **#38 accepted by the user, 2026-12-02.** CPU mode's extra painting
+  (about 1.1 ms per sample, 0.06% of one core, opt-in) is accepted.
+
+## 2026-12-02, Codex (GPT-6) — Share audit follow-up fixes
+
+Reviewed Claude's follow-up. #38's opt-in repaint cost remains covered by
+the user decision. The view starts in RAM mode as specified in the plan.
+
+- #39 now uses the model's translations for both Share headings and the
+  Memory and CPU placeholders. The injected 422 px heading received a
+  446 px section after the fix, up from 164 px. The test also verifies
+  stable Share width and minimum window width across toggles.
+- #40 now sends tooltip and accessible text notifications for Share in
+  both modes and for the CPU column after the locale changes. Tests
+  verify the resulting comma-formatted text in both Share modes.
+- #36 is documented in the CPU cell and CPU Share tooltip for System.
+  The tooltip explains that small amounts can show as zero because the
+  system and app counters are sampled separately.
+- Release and leak-checked ASan/UBSan CTest passed 3/3 each, including
+  51 SystemDataTest and 17 AboutWindowTest results. The Release desktop
+  file validated. A sanitizer app launch quit cleanly in isolated
+  Wayland. The offscreen resize check was within repeat variation.
+  See `docs/PERFORMANCE.md`. Regular desktop review is pending.
+
+## 2026-12-02, Claude Code (Claude Opus 5.5) — review of Codex's #36, #39, #40
+
+- **#39 verified.** `ApplicationMemoryModel::shareHeading()` (a static member,
+  so the same `QAbstractTableModel` translation context as the instance
+  `tr()`) now both draws and sizes the Share heading; the CPU placeholder
+  and "Unavailable" are measured through the model's own strings too.
+- **#40 verified.** On `LocaleChange` the model also signals `ToolTipRole`
+  and `AccessibleTextRole` for the CPU and Share columns.
+- **#36 resolved by documentation**, one of the two options in my finding:
+  the System CPU tooltip says small amounts can show as 0% because the
+  counters are sampled separately.
+- Off the hot path (font, style and locale changes only); Codex's
+  horizontal drag check 457.2 → 457.6 µs agrees.
+- Checks: Release no warnings, ctest 3/3; leak-checked ASan/UBSan 3/3
+  (51/51, 17/17, including a new translator and locale test). No new
+  findings.

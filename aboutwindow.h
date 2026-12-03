@@ -63,6 +63,7 @@ private:
 
     void createMenus();
     void toggleMenuBar();
+    void toggleShareMetric();
     void takeScreenshot();
     void updateApplicationActions();
     const AppMemory *selectedApplication() const;
@@ -108,6 +109,7 @@ private:
     bool m_menuShown = true;
     QAction *m_closeApplication = nullptr;
     QAction *m_endTask = nullptr;
+    QAction *m_toggleShareMetric = nullptr;
     WindowTasks *m_taskPlugin = nullptr;
     QAbstractItemModel *m_tasks = nullptr;
     bool m_endingTask = false;

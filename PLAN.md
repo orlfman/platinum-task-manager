@@ -2,6 +2,39 @@
 
 ## Status
 
+**Codex's #36, #39, #40 reviewed, 2026-12-02 (Claude Code, Claude Opus 5.5).**
+All verified; no open findings. The Share toggle and these fixes are
+committed, pushed and installed to `~/.local`.
+
+**Share toggle follow-up fixed, 2026-12-02 (Codex, GPT-6).**
+#39–#40 are fixed in the working tree. Both Share headings and their
+width calculations use the same translations, and CPU and RAM mode
+notify the tooltip and accessible text when the locale changes. The
+System CPU tooltips explain the estimator's precision limit (#36).
+Release and leak-checked ASan/UBSan passed 3/3 each. Regular desktop
+review is pending.
+
+**Share toggle reviewed, 2026-12-02 (Claude Code, Claude Opus 5.5).**
+Gemini's RAM/CPU toggle for the meter column is sound; Codex's #38–#40
+confirmed (#39 and #40 partly predate it). #38 (CPU mode costs about
+1.1 ms of painting per sample, 0.06% of one core; opt-in) accepted by the
+user. Ready to commit; #36, #39, #40 (P3) open.
+
+**Dynamic Share bar audited, 2026-12-02 (Codex, GPT-6).**
+Release and leak-checked ASan/UBSan passed 3/3 each. #38 records the active
+CPU mode repaint cost missed by the original default-mode benchmarks.
+#39–#40 cover translated heading width and locale-change notifications.
+See `AUDIT.md` and `docs/PERFORMANCE.md`. The implementation is uncommitted.
+
+**Dynamic Share bar (`Share of RAM` ↔ `Share of CPU`) added, 2026-12-02 (Antigravity, Gemini 4 Neon).**
+Added a toggle item in the **View** menu (`Show Share of CPU` ↔ `Show Share of RAM`)
+that switches the meter column between `Share of RAM` and `Share of CPU` (absolute
+0–100% of total CPU capacity, stable column width across toggles, tenth-of-a-percent
+diffing in CPU mode). No idle CPU, memory, or resize regression vs `1b03680`
+(`docs/PERFORMANCE.md`). Release and leak-checked ASan/UBSan passed 3/3 each;
+visually verified in light, dark, and Platinum previews. Uncommitted; regular
+desktop review pending.
+
 **Codex's CPU fixes reviewed, 2026-12-02 (Claude Code, Claude Opus 5.5).**
 #28–#30, #32, #34–#35 verified (#32 live: a fork storm stays with its app).
 New P3s: #36 (System row can't show under about 0.4%), #37 (+0.58 ms per
@@ -198,7 +231,7 @@ Next work: user decision on the optional per-process cache measured in
 `docs/PERFORMANCE.md`, then the full baseline and the CPU view.
 
 Suites: `ctest --test-dir build/release` and leak-checked ASan/UBSan passed
-3/3 each (49/49 `SystemDataTest`, 15/15 `AboutWindowTest`, `preview-plasma`, 2026-12-02, CPU column).
+3/3 each (51/51 `SystemDataTest`, 16/16 `AboutWindowTest`, `preview-plasma`, 2026-12-02, dynamic Share bar).
 
 ### Claims
 
@@ -255,3 +288,7 @@ manager with bars and graphs, with speed and low resource use above all.
    complexity (user, like #20).
 8. 2026-12-02: the CPU column's per-sample cost (+0.58 ms median worker
    time, #37) is accepted (user).
+9. 2026-12-02: dynamic Share bar switches between `Share of RAM` (default) and
+   `Share of CPU` (absolute 0–100% of total CPU capacity) via a single View menu
+   toggle item (`Show Share of CPU` ↔ `Show Share of RAM`) (user). CPU
+   mode's repaint cost (about 1.1 ms per sample, #38) is accepted (user).

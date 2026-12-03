@@ -19,6 +19,7 @@
 #include <QScopeGuard>
 #include <QTemporaryDir>
 #include <QTextDocument>
+#include <QTranslator>
 #include <QTreeView>
 #include <QtTest>
 
@@ -895,6 +896,188 @@ private Q_SLOTS:
         QCOMPARE(model->index(0, 1).data().toString(), u"12.5%"_s);
         QCOMPARE(model->index(1, 1).data().toString(), u"22.5%"_s);
         QVERIFY(changes.isEmpty());
+    }
+
+    void shareBarToggle()
+    {
+        const QLocale previousLocale;
+        const auto restoreLocale = qScopeGuard([&] { QLocale::setDefault(previousLocale); });
+        QLocale::setDefault(QLocale::c());
+        Fixture f;
+        const auto setProcStat = [&](quint64 user, quint64 idle) {
+            f.write(u"proc/stat"_s,
+                    "cpu  " + QByteArray::number(user) + " 0 0 " + QByteArray::number(idle) + " 0 0 0 0 0 0\n");
+        };
+        const auto setPidStat = [&](int pid, quint64 utime, quint64 stime, quint64 startTime) {
+            f.write(u"proc/%1/stat"_s.arg(pid),
+                    QByteArray::number(pid) + " (app) S" + QByteArray(" 0").repeated(10) + ' '
+                        + QByteArray::number(utime) + ' ' + QByteArray::number(stime)
+                        + QByteArray(" 0").repeated(6) + ' ' + QByteArray::number(startTime) + " 0\n");
+        };
+
+        f.write(u"proc/meminfo"_s, "MemTotal: 1000000 kB\nMemAvailable: 400000 kB\n");
+        f.app(u"editor"_s, 101, "Editor");
+        f.pss(101, 500000); // 50.0% of RAM
+        f.app(u"idle"_s, 102, "Idle App");
+        f.pss(102, 100000); // 10.0% of RAM
+        setProcStat(1000, 9000);
+        setPidStat(101, 200, 50, 500);
+        setPidStat(102, 100, 0, 501);
+
+        About::AboutWindow window(f.paths);
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        auto *bar = window.findChild<QMenuBar *>();
+        QVERIFY(bar);
+        const auto viewActions = bar->actions()[2]->menu()->actions();
+        QCOMPARE(viewActions.size(), 4);
+        QVERIFY(viewActions[2]->isSeparator());
+        QAction *shareToggle = viewActions[3];
+        QCOMPARE(shareToggle->text(), u"Show Share of CPU"_s);
+
+        auto *view = window.findChild<QTreeView *>();
+        auto *header = view->header();
+        auto *model = view->model();
+        QTRY_COMPARE(model->rowCount(), 3);
+
+        // Default mode: Share of RAM.
+        QCOMPARE(model->headerData(3, Qt::Horizontal).toString(), u"Share of RAM"_s);
+        QVERIFY(model->headerData(3, Qt::Horizontal, Qt::ToolTipRole).toString().contains(u"RAM"_s));
+        QCOMPARE(model->index(0, 3).data(Qt::UserRole).toDouble(), 0.5);
+        QCOMPARE(model->index(0, 3).data(Qt::AccessibleTextRole).toString(), u"50.0% of RAM"_s);
+        QCOMPARE(model->index(0, 3).data(Qt::ToolTipRole).toString(), u"50.0% of RAM"_s);
+
+        const int col0 = header->sectionSize(0);
+        const int col1 = header->sectionSize(1);
+        const int col2 = header->sectionSize(2);
+        const int col3 = header->sectionSize(3);
+        const int minW = window.minimumWidth();
+
+        // Switch to Share of CPU before the first delta arrives.
+        QSignalSpy headerSpy(model, &QAbstractItemModel::headerDataChanged);
+        shareToggle->trigger();
+        QCOMPARE(shareToggle->text(), u"Show Share of RAM"_s);
+        QCOMPARE(headerSpy.size(), 1);
+        QCOMPARE(model->headerData(3, Qt::Horizontal).toString(), u"Share of CPU"_s);
+        QVERIFY(model->headerData(3, Qt::Horizontal, Qt::ToolTipRole).toString().contains(u"CPU"_s));
+        QVERIFY(!model->index(0, 3).data(Qt::UserRole).isValid());
+        QCOMPARE(model->index(0, 3).data(Qt::AccessibleTextRole).toString(), u"Unavailable"_s);
+        // Column widths and minimum width stay stable across toggles.
+        QCOMPARE(header->sectionSize(0), col0);
+        QCOMPARE(header->sectionSize(1), col1);
+        QCOMPARE(header->sectionSize(2), col2);
+        QCOMPARE(header->sectionSize(3), col3);
+        QCOMPARE(window.minimumWidth(), minW);
+
+        // Next 2 s sample: deltaTotal=10000, deltaBusy=3500.
+        // Editor: +1250 -> 12.5% (0.125); Idle App: +0 -> 0.0% (0.0); System: 22.5% (0.225).
+        setProcStat(4500, 15500);
+        setPidStat(101, 1200, 300, 500);
+        setPidStat(102, 100, 0, 501);
+        QTRY_COMPARE_WITH_TIMEOUT(model->index(0, 3).data(Qt::AccessibleTextRole).toString(), u"12.5% of CPU"_s, 4000);
+        QCOMPARE(model->index(0, 3).data(Qt::UserRole).toDouble(), 0.125);
+        QCOMPARE(model->index(0, 3).data(Qt::ToolTipRole).toString(), u"12.5% of CPU"_s);
+        QVERIFY(model->index(1, 3).data(Qt::UserRole).isValid());
+        QCOMPARE(model->index(1, 3).data(Qt::UserRole).toDouble(), 0.0);
+        QCOMPARE(model->index(1, 3).data(Qt::AccessibleTextRole).toString(), u"0.0% of CPU"_s);
+        QCOMPARE(model->index(2, 3).data(Qt::UserRole).toDouble(), 0.225);
+        QCOMPARE(model->index(2, 3).data(Qt::AccessibleTextRole).toString(), u"22.5% of CPU"_s);
+        QVERIFY(model->index(2, 1).data(Qt::ToolTipRole).toString().contains(u"Small amounts can show as 0%"_s));
+        const auto systemShareTip = model->index(2, 3).data(Qt::ToolTipRole).toString();
+        QVERIFY(systemShareTip.contains(u"22.5% of CPU"_s));
+        QVERIFY(systemShareTip.contains(u"Small amounts can show as 0%"_s));
+
+        // Sub-display CPU noise (+1254 / 10000 = 12.54%, still 12.5%) emits no dataChanged.
+        QSignalSpy changes(model, &QAbstractItemModel::dataChanged);
+        setProcStat(8004, 21996);
+        setPidStat(101, 2454, 300, 500);
+        setPidStat(102, 100, 0, 501);
+        QTest::qWait(2400);
+        QVERIFY(changes.isEmpty());
+
+        const auto changeLocale = [](const QLocale &locale) {
+            QLocale::setDefault(locale);
+            QEvent event(QEvent::LocaleChange);
+            QCoreApplication::sendEvent(qApp, &event);
+        };
+        const auto notifiedShareText = [&] {
+            for (const auto &change : changes) {
+                const auto first = change[0].value<QModelIndex>();
+                const auto last = change[1].value<QModelIndex>();
+                const auto roles = change[2].value<QList<int>>();
+                if (first.column() <= 3 && last.column() >= 3 && first.row() == 0 && last.row() == 2
+                    && roles.contains(Qt::ToolTipRole) && roles.contains(Qt::AccessibleTextRole)) {
+                    return true;
+                }
+            }
+            return false;
+        };
+        changeLocale(QLocale(QLocale::German));
+        QVERIFY(notifiedShareText());
+        QCOMPARE(model->index(0, 3).data(Qt::AccessibleTextRole).toString(), u"12,5% of CPU"_s);
+        QCOMPARE(model->index(0, 3).data(Qt::ToolTipRole).toString(), u"12,5% of CPU"_s);
+        changeLocale(QLocale::c());
+
+        // Toggle back to Share of RAM.
+        shareToggle->trigger();
+        QCOMPARE(shareToggle->text(), u"Show Share of CPU"_s);
+        QCOMPARE(model->headerData(3, Qt::Horizontal).toString(), u"Share of RAM"_s);
+        QCOMPARE(model->index(0, 3).data(Qt::UserRole).toDouble(), 0.5);
+        QCOMPARE(model->index(0, 3).data(Qt::AccessibleTextRole).toString(), u"50.0% of RAM"_s);
+        changes.clear();
+        changeLocale(QLocale(QLocale::German));
+        QVERIFY(notifiedShareText());
+        QCOMPARE(model->index(0, 3).data(Qt::AccessibleTextRole).toString(), u"50,0% of RAM"_s);
+        QCOMPARE(model->index(0, 3).data(Qt::ToolTipRole).toString(), u"50,0% of RAM"_s);
+    }
+
+    void translatedShareColumnWidths()
+    {
+        class TableTranslator : public QTranslator {
+        public:
+            bool isEmpty() const override { return false; }
+            QString translate(const char *context, const char *source, const char *, int) const override
+            {
+                if (QByteArrayView(context) != "QAbstractTableModel") {
+                    return {};
+                }
+                const QByteArrayView text(source);
+                if (text == "Share of RAM") {
+                    return u"Share of all available system memory"_s;
+                }
+                if (text == "Share of CPU") {
+                    return u"Share of total capacity across all online processors"_s;
+                }
+                if (text == "Unavailable") {
+                    return u"Memory value currently unavailable"_s;
+                }
+                return {};
+            }
+        } translator;
+        QVERIFY(QCoreApplication::installTranslator(&translator));
+        const auto removeTranslator = qScopeGuard([&] { QCoreApplication::removeTranslator(&translator); });
+
+        Fixture fixture;
+        About::AboutWindow window(fixture.paths);
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        auto *view = window.findChild<QTreeView *>();
+        auto *header = view->header();
+        const QFontMetrics metrics(header->font());
+        const auto headingWidth = [&] {
+            return metrics.horizontalAdvance(view->model()->headerData(3, Qt::Horizontal).toString()) + 24;
+        };
+        QTRY_VERIFY(header->sectionSize(3) >= headingWidth());
+        QTRY_VERIFY(header->sectionSize(2) >= metrics.horizontalAdvance(u"Memory value currently unavailable"_s) + 24);
+        const auto shareWidth = header->sectionSize(3);
+        const auto minimumWidth = window.minimumWidth();
+        auto *menuBar = window.findChild<QMenuBar *>();
+        menuBar->actions()[2]->menu()->actions().last()->trigger();
+        QCOMPARE(view->model()->headerData(3, Qt::Horizontal).toString(),
+                 u"Share of total capacity across all online processors"_s);
+        QVERIFY(header->sectionSize(3) >= headingWidth());
+        QCOMPARE(header->sectionSize(3), shareWidth);
+        QCOMPARE(window.minimumWidth(), minimumWidth);
     }
 };
 

@@ -1,5 +1,80 @@
 # Changelog
 
+## 2026-12-02, Claude Code (Claude Opus 5.5) — review of #36, #39, #40
+
+- Verified Codex's fixes: shared Share heading for drawing and sizing
+  (#39), locale change refreshes CPU and Share tooltips and accessible
+  text (#40), System CPU tooltip explains the precision limit (#36).
+- Checks: Release no warnings, ctest 3/3 Release and leak-checked
+  ASan/UBSan. No code changed. Committed with the Share toggle; installed.
+
+## 2026-12-02, Codex (GPT-6) — Share localization and System CPU tooltip
+
+- Fixed #39 by measuring the Share headings, unavailable Memory label,
+  and CPU placeholder with the translations the model displays. Fixed
+  #40 by notifying tooltip and accessible text changes when locale
+  formatting changes.
+- Documented #36 in both System CPU tooltips. Small values can display
+  as zero because system and application counters are sampled
+  separately. The user previously accepted the repaint cost (#38).
+- Release and leak-checked ASan/UBSan passed 3/3 each. A sanitizer build
+  launched and quit cleanly in isolated Wayland. Release desktop-file
+  validation passed. Offscreen horizontal drag measured 457.2 → 457.6
+  µs/step. Changes are uncommitted. Regular desktop review is pending.
+
+## 2026-12-02, Claude Code (Claude Opus 5.5) — review of the Share toggle
+
+- Review only. Gemini's View-menu toggle between "Share of RAM" and "Share
+  of CPU" is sound. Confirmed Codex's #38 (CPU mode repaints the bars each
+  sample: +1.13 ms paint, about 0.06% of one core, opt-in, needs the
+  user's OK), #39 (translation contexts differ between model and window)
+  and #40 (locale change misses the Share column's tooltip and accessible
+  text); #39 and #40 partly predate the toggle.
+- Notes: the toggle resets to RAM on each launch; "Visual share" wording.
+- Checks: Release no warnings, ctest 3/3 Release and leak-checked
+  ASan/UBSan. No code changed.
+- User accepted #38 (PLAN decision 9). Ready to commit.
+
+## 2026-12-02, Codex (GPT-6) — audit of the dynamic Share bar
+
+- #38 measures the repaint cost in CPU mode, which the default RAM-mode
+  benchmarks skipped. With 12 application rows changing, median viewport
+  paint CPU was 0.32 ms in RAM mode and 1.45 ms in CPU mode.
+- Reproduced #39, a translated CPU heading measured in the wrong
+  translation context, and #40, a locale change without a model
+  notification for the Share column.
+- Release and leak-checked ASan/UBSan passed 3/3 each, and desktop-file
+  validation passed. Audit documentation only.
+
+## 2026-12-02, Antigravity (Gemini 4 Neon) — dynamic Share bar (RAM / CPU toggle)
+
+- `aboutwindow.h`, `aboutwindow.cpp`: made the Applications table meter bar
+  dynamic between **Share of RAM** (default) and **Share of CPU** (absolute
+  0–100% of total online CPU capacity, matching the `CPU` column and `Share of
+  RAM`, per user decision).
+  - Added a single toggle action in **View** after a separator (`Show Share of
+    CPU` ↔ `Show Share of RAM`), updating the Share column heading, tooltip,
+    accessible text, and `ShareRole` bar values without changing column widths
+    or minimum window width (`Share` column sized to max of both headings).
+  - In CPU share mode, `ShareRole` uses the quantized `cpuTenths` value (`0.0%`
+    draws an empty bar; unavailable/first sample draws no bar; `dataChanged`
+    fires only when displayed tenths change) and PSS `partial` tooltips do not
+    override CPU share tooltips.
+- `tests/aboutwindow-test.cpp`: added `shareBarToggle` covering default RAM
+  mode, menu toggle text, header/tooltip/accessible text, `ShareRole` values
+  for active/idle/unavailable rows, stable column widths across toggles, and
+  zero spurious `dataChanged` on sub-display CPU noise.
+- Performance (`docs/PERFORMANCE.md`, vs `1b03680`, same session): paired 60 s
+  swapped idle CPU unchanged (1.91–1.93% vs 1.92–1.93%, `PSS_Anon` within
+  40 KiB); offscreen resize unchanged (`494.2 → 494.0 µs` vertical,
+  `462.6 → 462.7 µs` horizontal, `561.0 → 563.0 µs` diagonal); Wayland resize
+  within noise (`−1.6%` to `+2.7%`), paint counts unchanged.
+- Checks: Release (`-Wall -Wextra`) and leak-checked ASan/UBSan `ctest` 3/3 each
+  (51/51 `SystemDataTest`, 16/16 `AboutWindowTest`, `preview-plasma`), clean 6 s
+  ASan launch, `desktop-file-validate` clean; visually verified in stock Plasma
+  light, stock Plasma dark, and Platinum previews. Uncommitted; regular desktop
+  review pending.
+
 ## 2026-12-02, Claude Code (Claude Opus 5.5) — RAM meter cache reverted (#31)
 
 - User decision: revert Codex's RAM-meter pixmap cache and accept the CPU

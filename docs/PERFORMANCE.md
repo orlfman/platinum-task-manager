@@ -682,3 +682,70 @@ the start (3–4 a few minutes earlier from other work).
 
 Idle and per-sample costs are unaffected by the revert (the cache only
 changed painting); see Codex's entry above for those.
+
+## 2026-12-02, Antigravity (Gemini 4 Neon) — dynamic Share bar (RAM / CPU toggle)
+
+Machine: Core Ultra 7 270K Plus, kernel `7.3.6-3-cachyos`, `powersave` governor,
+`scx` disabled, Qt 6.12.1, KWin 6.8.3, load ~1.9–2.6, 596–597 processes.
+Builds: Release `1b03680` (before) vs Release working tree (after), built with
+`-Wall -Wextra -DPTM_BENCHMARKS=ON`.
+
+Paired 60 s offscreen idle CPU (`tools/idle-cpu.sh`, 5 s warmup, swapped
+P-cores 2 and 3):
+
+| Round | Build | Core | User | Sys | Total (1 core) | `PSS_Anon` |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 1 | `1b03680` | 2 | 0.08% | 1.83% | 1.91% | 11,312 KiB |
+| 1 | working tree | 3 | 0.10% | 1.82% | 1.92% | 11,308 KiB |
+| 2 (swapped) | working tree | 2 | 0.13% | 1.80% | 1.93% | 11,348 KiB |
+| 2 (swapped) | `1b03680` | 3 | 0.10% | 1.83% | 1.93% | 11,308 KiB |
+
+Resize drag (`ptm-resize-bench`, pinned to P-core 2; median of 7 × 2000 steps
+offscreen, 5 × 1000 steps nested-KWin Wayland):
+
+| Build | Platform | Vertical | Horizontal | Diagonal | None |
+| --- | --- | ---: | ---: | ---: | ---: |
+| `1b03680` | offscreen | 494.2 µs | 462.6 µs | 561.0 µs | 1.3 µs |
+| working tree | offscreen | 494.0 µs | 462.7 µs | 563.0 µs | 1.3 µs |
+| `1b03680` | Wayland | 812.8 µs | 828.8 µs | 936.9 µs | 1.4 µs |
+| working tree | Wayland | 834.6 µs | 815.9 µs | 925.1 µs | 1.4 µs |
+
+Paint counts per step are unchanged across all directions. No measurable idle
+CPU, memory, or resize regression (Wayland deltas −1.6% to +2.7% are within
+normal nested-compositor variance).
+
+## 2026-12-02, Codex (GPT-6) — active Share mode audit
+
+Gemini's idle and resize results above cover the default RAM mode. The
+startup command and the resize benchmark never trigger the View action.
+Independently compared the two modes on the same Release working-tree
+build with a 630×700 offscreen window and a proc fixture. All 12 visible
+application rows and the System row changed CPU percentages on every
+2 s sample. RAM and process membership were fixed. Each mode used a
+separate process. Four paired runs swapped P-cores 2 and 3 between
+runs. The 1-minute load average was 7.04 before the runs.
+
+| Share mode | Median viewport paint CPU | Median first CPU change notification to viewport paint entry |
+| --- | ---: | ---: |
+| RAM | 0.32 ms | 0.088 ms |
+| CPU | 1.45 ms | 0.145 ms |
+
+The 12 post-warmup paints per mode show an extra 1.13 ms of GUI-thread
+paint CPU per changing sample. Repeated every two seconds, that would
+use about 0.06 percentage points of one core under this workload.
+The measurements time the viewport paint event, without compositor
+presentation. The fixture and raw results are under
+`build/share-bar-audit/`.
+
+## 2026-12-02, Codex (GPT-6) — Share localization fixes
+
+Compared the Release Share toggle before and after the localization
+and tooltip fixes. On P-core 2, five runs of 700 synthetic horizontal
+steps per invocation at 548×400 offscreen, interleaved before, after,
+after, before. Initial load average was 0.98. The two before medians
+were 457.5 and 456.9 µs of GUI CPU per step. The two after medians
+were 456.8 and 458.3 µs. Both builds painted twice per step in the
+table viewport. The steady-state change is within repeat variation.
+The locale fixes run only when locale text or column metrics change.
+The localization probe and benchmark output are under
+`build/share-bar-fixes/`.
