@@ -1,5 +1,19 @@
 # Changelog
 
+## 2026-12-03, Claude Code (Claude Opus 5.5) — CPU step 2 hand-off, decision 22
+
+- `docs/HANDOFF-CPU-STEP2.md`: step 2 (layout mockup) for Codex: new
+  `cpupage.{h,cpp}` with a `CpuPageView` struct, `CpuGraph` (G3) and
+  `CpuCoresView` (C1); empty values in the app, fake values only through
+  tests and a `ptm-cpu-mockup` tool with presets for preview screenshots;
+  the CPU page's width need computed in the metrics pass without building
+  the page; tests, measurements and screenshots to deliver.
+- Decision 22 (user): the minimum width includes the C1 number rows
+  (`PLAN.md`, `docs/PLAN-CPU-TAB.md` 1.6 and 5). Resolves the plan's
+  conflict between "opens at its minimum" and "the minimum grows by
+  `W_folded` only".
+- Docs only; no code changed, nothing measured. Uncommitted.
+
 ## 2026-12-03, Antigravity (Gemini 4 Neon) — fix #57 (overlay destruction crash)
 
 - `aboutwindow.cpp`: `AboutWindow::~AboutWindow()` now calls

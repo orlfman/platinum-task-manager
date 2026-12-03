@@ -2,6 +2,12 @@
 
 ## Status
 
+**CPU page step 2 handed to Codex, 2026-12-03 (Claude Code, Claude Opus 5.5).**
+`docs/HANDOFF-CPU-STEP2.md`: layout mockup (`cpupage.*`, fake values only
+through tests and a `ptm-cpu-mockup` tool). New decision 22: the minimum
+width includes the C1 number rows. Step 1 and #50–#57 are committed
+(`d837aa8`) and installed. No open findings. Next: Codex builds step 2.
+
 **#57 (P1 overlay destruction crash) fixed, 2026-12-03 (Antigravity, Gemini 4 Neon).**
 Working tree on `6f269d7`, uncommitted: `~AboutWindow()` disconnects
 `m_overlayFocus` before `~QWidget()` clears focus; regression test in
@@ -491,3 +497,8 @@ manager with bars and graphs, with speed and low resource use above all.
     table keeps the width it had before the rail); ≡ opens it docked when
     there's room, as the overlay otherwise. Replaces "opens expanded" from
     decision 12 / plan 5.1a (user; `docs/PLAN-CPU-TAB.md` 1.1, 1.6).
+22. 2026-12-03: the window's minimum width includes room for the Per core
+    view's small-font number rows (about 50 px on this machine, measured in
+    CPU step 2), so the window still opens at its minimum and the numbers
+    fit there; number rows hide only as a fallback (many CPUs). Applications
+    gets the same minimum (user; `docs/PLAN-CPU-TAB.md` 1.4, 1.6).

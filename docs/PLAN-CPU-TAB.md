@@ -343,8 +343,18 @@ Temperature: 52 °C (package 0, core 1)
   never scroll.
 - **Width:** the window opens at its minimum, `W_page + W_folded` (user,
   2026-12-03, decision 21), so the Applications table has the width it had
-  before the rail, plus what the small-font C1 rows need (#48, 1.4). The
-  minimum width grows by `W_folded` only (1.1).
+  before the rail, plus what the small-font C1 rows need (#48, 1.4).
+- **The C1 number rows are part of the minimum (user, 2026-12-03,
+  decision 22).** `W_page` is the larger of the Applications page's need
+  and the CPU page's, and the CPU page's need includes the C1 columns with
+  their small-font number rows (up to a per-row column cap, above which
+  they wrap, 1.4). So the minimum grows by `W_folded` and by whatever C1
+  needs beyond today's `W_page` (about 50 px here), the window still opens
+  at that minimum, and the numbers fit there. Number-row hiding (1.4)
+  stays as a fallback that shouldn't trigger at or above the minimum.
+  The need is computed in the metrics pass from cached font metrics,
+  without building the CPU page. (Not chosen: opening width only, with
+  the minimum unchanged; or neither, numbers hidden until widened.)
 
 ## 2. Data sources (checked on the user's machine)
 
@@ -487,6 +497,8 @@ Each step ends with tests, numbers, screenshots (light, dark, Platinum;
 4. Graph span: **2 minutes** (2026-12-02).
 5. Applications sampling on the CPU page: **paused** (2026-12-02).
 6. Speed: **usage-weighted average clock** (2026-12-02).
+7. Minimum width: **includes the C1 number rows** (2026-12-03,
+   decision 22; 1.6).
 
 ## 6. Known limits
 
