@@ -749,3 +749,35 @@ table viewport. The steady-state change is within repeat variation.
 The locale fixes run only when locale text or column metrics change.
 The localization probe and benchmark output are under
 `build/share-bar-fixes/`.
+
+## 2026-12-02, Claude Code (Claude Opus 5.5) — processor count lines hidden
+
+`8865006` vs the working tree (two count labels hidden), offscreen
+`ptm-resize-bench` at 548×400, P-core 3. Paint counts per step (reliable):
+labels 17.01 → 15.01 in every direction; vertical drag table viewport
+1.38 → 1.22 and scroll bar 0.38 → 0.22 (the table has more room).
+
+Timings are **not usable**: load average 14–27 during the runs (the user was
+playing a game), and HEAD's own vertical median moved 532 → 500 µs between
+rounds. Recorded for completeness: vertical HEAD 532.3 / 500.3 µs vs tree
+497.4 / 485.0 µs; horizontal HEAD 493.7 / 468.0 µs vs tree 490.6 /
+482.7 µs. No Wayland run. Rerun on a quiet machine.
+
+Rerun on a quiet machine (load 4.3 falling to 1.4, game closed), same
+builds, two interleaved rounds each:
+
+| Platform | Direction | `8865006` | Lines hidden | Change |
+| --- | --- | ---: | ---: | ---: |
+| offscreen | vertical | 435.7 µs | 416.5 µs | −4.4% |
+| offscreen | horizontal | 464.6 µs | 483.5 µs | +4.1% |
+| offscreen | diagonal | 491.1 µs | 472.7 µs | −3.7% |
+| Wayland | vertical | 808.8 µs | 758.2 µs | −6.3% |
+| Wayland | horizontal | 848.8 µs | 803.1 µs | −5.4% |
+| Wayland | diagonal | 926.0 µs | 881.2 µs | −4.8% |
+
+The offscreen horizontal rise is the bigger table, not per-row cost: at
+548×400 the table viewport grew from 500×82 to 500×112 px, 4.3 → 5.9
+visible rows (a probe built from each version), and a width change repaints
+every visible row. Per visible row it's cheaper. Screenshots in stock
+light, dark and Platinum: the processor shows its name only; four or more
+table rows at the opening size; no leftover preview files or processes.

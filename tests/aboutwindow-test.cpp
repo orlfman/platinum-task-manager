@@ -703,8 +703,14 @@ private Q_SLOTS:
             const QString cpuTip = plainTooltip(cpuVal->toolTip());
             QVERIFY(cpuTip.contains(u"Intel(R) Core(TM) Ultra 7 270K Plus"_s));
             QVERIFY(cpuTip.contains(u"Favored: CPUs 1 and 4 (CPPC highest performance 88, other P-cores 87)"_s));
-            QVERIFY(labelByAccessiblePrefix(window, u"24 cores (8 P + 16 E), 24 threads"_s) != nullptr);
-            QVERIFY(labelByAccessiblePrefix(window, u"2 favored cores"_s) != nullptr);
+            // The count lines are computed but hidden (they move to the planned
+            // CPU tab); the processor tooltip keeps the counts.
+            auto *counts = labelByAccessiblePrefix(window, u"24 cores (8 P + 16 E), 24 threads"_s);
+            auto *favored = labelByAccessiblePrefix(window, u"2 favored cores"_s);
+            QVERIFY(counts && favored);
+            QVERIFY(!counts->isVisible());
+            QVERIFY(!favored->isVisible());
+            QVERIFY(cpuTip.contains(u"24 cores (8 P + 16 E), 24 threads"_s));
             QVERIFY(labelByText(window, u"GPU 1"_s) != nullptr);
             QVERIFY(labelByText(window, u"GPU 2"_s) != nullptr);
             auto *gpu1 = labelByAccessiblePrefix(window, u"GPU 1: "_s);

@@ -2,6 +2,15 @@
 
 ## Status
 
+**Processor count lines hidden, 2026-12-02 (Claude Code, Claude Opus 5.5).**
+User: the core/thread and favored-core lines under the CPU name move to the
+planned CPU tab. Hidden behind `ShowProcessorCounts` in `aboutwindow.cpp`;
+collection, formatting and the Processor tooltip unchanged. Tests pass.
+Measured on a quiet machine: Wayland resize 4.9–6.6% faster in every
+direction; offscreen vertical and diagonal faster, horizontal +4% because
+the table now shows 5.9 rows instead of 4.3. Screenshots in light, dark
+and Platinum fine. Committed, pushed and installed to `~/.local`.
+
 **Codex's #36, #39, #40 reviewed, 2026-12-02 (Claude Code, Claude Opus 5.5).**
 All verified; no open findings. The Share toggle and these fixes are
 committed, pushed and installed to `~/.local`.
@@ -292,3 +301,6 @@ manager with bars and graphs, with speed and low resource use above all.
    `Share of CPU` (absolute 0–100% of total CPU capacity) via a single View menu
    toggle item (`Show Share of CPU` ↔ `Show Share of RAM`) (user). CPU
    mode's repaint cost (about 1.1 ms per sample, #38) is accepted (user).
+10. 2026-12-02: the core/thread and favored-core lines under the processor
+    name are hidden; that information goes on the planned CPU tab. Data
+    collection, formatting and the Processor tooltip stay (user).

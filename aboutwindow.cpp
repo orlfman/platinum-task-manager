@@ -137,6 +137,12 @@ QString formatCpuIdList(const QList<int> &cpus)
     return QObject::tr("CPUs %1 and %2").arg(parts.join(u", "_s), QString::number(cpus.back()));
 }
 
+// The core/thread and favored-core lines under the processor name are hidden
+// for now: that information moves to the planned CPU tab (user, 2026-12-02).
+// The data, formatting and the processor tooltip stay; flip this to show the
+// lines again.
+constexpr bool ShowProcessorCounts = false;
+
 QString formatProcessorCounts(const MachineInfo &machine)
 {
     const auto threadsText = [](int n) {
@@ -660,8 +666,9 @@ AboutWindow::AboutWindow(SystemPaths paths)
         m_fields->setColumnStretch(col, 1);
     }
 
-    // Hardware scaffold before the first paint (#8): Processor (with both count
-    // lines reserved) + one GPU column, above the memory row.
+    // Hardware scaffold before the first paint (#8): Processor (its two count
+    // lines exist but stay hidden unless ShowProcessorCounts) + one GPU
+    // column, above the memory row.
     m_cpuCaption = plainLabel(tr("Processor"));
     m_fields->addWidget(m_cpuCaption, 0, 0);
     auto *cpuCell = new QVBoxLayout;
@@ -674,6 +681,8 @@ AboutWindow::AboutWindow(SystemPaths paths)
     m_cpuCounts->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
     m_cpuFavored = plainLabel(u" "_s);
     m_cpuFavored->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+    m_cpuCounts->setVisible(ShowProcessorCounts);
+    m_cpuFavored->setVisible(ShowProcessorCounts);
     cpuCell->addWidget(m_cpuValue);
     cpuCell->addWidget(m_cpuCounts);
     cpuCell->addWidget(m_cpuFavored);
@@ -1329,7 +1338,7 @@ void AboutWindow::populateHardware()
         setElidedText(m_cpuCounts, countsLine);
         m_cpuCounts->setAccessibleName(countsLine);
         m_cpuCounts->setToolTip(cpuTooltip);
-        m_cpuCounts->show();
+        m_cpuCounts->setVisible(ShowProcessorCounts);
     } else {
         m_cpuCounts->hide();
     }
@@ -1339,7 +1348,7 @@ void AboutWindow::populateHardware()
         setElidedText(m_cpuFavored, favoredLine);
         m_cpuFavored->setAccessibleName(favoredLine);
         m_cpuFavored->setToolTip(cpuTooltip);
-        m_cpuFavored->show();
+        m_cpuFavored->setVisible(ShowProcessorCounts);
     } else {
         // No favored distinction: hide the second count line; the table takes
         // its space without shrinking the window (#8).

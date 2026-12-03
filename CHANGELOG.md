@@ -1,5 +1,22 @@
 # Changelog
 
+## 2026-12-02, Claude Code (Claude Opus 5.5) — hide the processor count lines
+
+- User request: remove the "24 cores (8 P + 16 E), 24 threads" and "2
+  favored cores" lines under the processor name (they belong on the planned
+  CPU tab) without removing any code. `aboutwindow.cpp`: one switch,
+  `ShowProcessorCounts = false`; the labels exist but stay hidden. The
+  collector, formatting and the Processor tooltip (counts and favored CPUs)
+  are unchanged; hidden labels are skipped by text fitting.
+- `tests/aboutwindow-test.cpp`: checks the labels are hidden and the
+  tooltip still has the counts.
+- Checks: Release no warnings; ctest 3/3 Release and leak-checked ASan/UBSan.
+- Measured after the user's game closed: Wayland resize −4.8% to −6.3%;
+  offscreen vertical −4.4%, diagonal −3.7%, horizontal +4.1% from showing
+  5.9 table rows instead of 4.3 (`docs/PERFORMANCE.md`). Screenshots in
+  light, dark and Platinum checked. Committed and installed; `ui` claim
+  cleared.
+
 ## 2026-12-02, Claude Code (Claude Opus 5.5) — review of #36, #39, #40
 
 - Verified Codex's fixes: shared Share heading for drawing and sizing
