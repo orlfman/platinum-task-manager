@@ -62,9 +62,22 @@ done
 # to a log that is only kept if something fails.
 if [ -z "${PTM_PREVIEW_INNER:-}" ]; then
     log=$(mktemp "${XDG_RUNTIME_DIR:-/tmp}/ptm-preview-log.XXXXXX")
-    status=0
+    # The session runs in its own process group (setsid), in the background,
+    # so this shell can react to signals while it runs (bash holds traps until
+    # a foreground child exits) and stop the whole group: bus, KWin, app.
     PTM_PREVIEW_INNER=1 PTM_PREVIEW_ARGS="$theme|$binary|$width|$height|$shot" \
-        dbus-run-session -- "$0" 2>"$log" || status=$?
+        setsid dbus-run-session -- "$0" 2>"$log" &
+    session=$!
+    stop_session() {
+        kill -TERM -- "-$session" 2>/dev/null || true
+        wait "$session" 2>/dev/null || true # 143 here would end the script under set -e
+        rm -f "$log"
+        exit "$1"
+    }
+    trap 'stop_session 130' INT
+    trap 'stop_session 143' TERM HUP
+    status=0
+    wait "$session" || status=$?
     if [ "$status" -ne 0 ] && [ "$status" -ne 130 ]; then
         echo "Preview failed (exit $status). Log: $log" >&2
     else
