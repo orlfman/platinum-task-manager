@@ -2,6 +2,20 @@
 
 ## Status
 
+**#79 committed, 2026-12-03 (Claude Code, Claude Opus 5.5).**
+Codex cached the Per core labels as glyph runs and drew them in two font
+passes; Claude verified identical pixels and the speedup (paint about 3×
+cheaper, 2 allocations per paint). No open findings. Not installed.
+
+**Per core paint (#79) implemented and measured, 2026-12-03 (Codex, GPT-6).**
+Cached glyph runs remove the repeated text layout and painter font
+switches. Paired paint fell 64–74% at 24/128/256 CPUs and live resize
+improved on both backends. Warmed heap grew by 53/193 KiB at 24/256
+CPUs. Release and leak-checked ASan/UBSan passed 5/5 each. All 22
+offscreen image pairs matched. See `docs/PERFORMANCE.md` and
+`build/per-core-paint/screens/`. The work is uncommitted and the UI claim is cleared. Regular
+desktop review is pending.
+
 **Decision 23 committed, 2026-12-03 (Claude Code, Claude Opus 5.5).**
 Codex built Per core usage inside the bars and fixed #77 (contrast);
 Claude verified. The user accepted #76 (wrapped-row paint, real work) and

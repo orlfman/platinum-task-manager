@@ -1,5 +1,22 @@
 # Changelog
 
+## 2026-12-03, Codex (GPT-6) — cached Per core paint text (#79)
+
+- `cpupage.cpp` caches glyph runs and fractional line metrics, shares
+  repeated values and bounds the cache. Font and scale changes
+  refresh it. Per core draws normal and small labels in separate
+  passes with zero painter font switches.
+- Against `ca59d5f`, Release paint CPU fell 64–74% across 24/128/256
+  CPUs and live resize improved on both offscreen and nested Wayland.
+  The warmed heap probe added 53/193 KiB at 24/256 CPUs. It counted
+  two allocator calls per paint in both cases, matching painter setup.
+  Full results are in `docs/PERFORMANCE.md`.
+- Release and leak-checked ASan/UBSan passed 5/5 each with zero compiler
+  warnings. The new font and snapshot refresh test passed. All 22
+  before/after image pairs matched exactly, and six nested theme
+  captures are in `build/per-core-paint/screens/`. The work is
+  uncommitted and regular desktop review is pending.
+
 ## 2026-12-03, Codex (GPT-6) — P-core label contrast (#77)
 
 - Both core groups now cache the highest-contrast Active palette

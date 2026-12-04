@@ -503,6 +503,70 @@ private slots:
         page.setView(view);
         QCOMPARE(capture(), narrow);
     }
+    void coreTextRefreshesAfterFontAndViewChanges()
+    {
+        CpuPage page;
+        auto *area = page.findChild<QAbstractScrollArea *>();
+        auto *viewport = area->viewport();
+        const QFont small = QFontDatabase::systemFont(QFontDatabase::SmallestReadableFont);
+        const QFontMetrics sm(small);
+        const int origin = sm.horizontalAdvance("GHz") + 10;
+        auto pal = page.palette();
+        pal.setColor(QPalette::Base, Qt::white);
+        pal.setColor(QPalette::Window, Qt::white);
+        pal.setColor(QPalette::Text, Qt::black);
+        page.setPalette(pal);
+        page.resize(1300, 420);
+        page.show();
+        page.findChildren<QPushButton *>().at(1)->click();
+        auto view = Mockup::preset("this");
+        page.setView(view);
+        QTRY_VERIFY(area->property("numberRowsVisible").toBool());
+
+        const auto capture = [&] {
+            QImage actual(viewport->size(), QImage::Format_RGB32);
+            viewport->render(&actual);
+            return actual;
+        };
+        const auto idRect = [&] {
+            const int nh = area->fontMetrics().height();
+            const int w = (viewport->width() - origin) / 24;
+            return QRect(origin, nh + area->property("barHeight").toInt(), w, nh);
+        };
+        const auto checkId = [&] {
+            const auto actual = capture();
+            QImage expected = actual;
+            const auto rect = idRect();
+            QPainter painter(&expected);
+            painter.fillRect(rect, Qt::white);
+            painter.setPen(Qt::black);
+            painter.setFont(area->font());
+            painter.drawText(rect, Qt::AlignCenter, QLocale().toString(0));
+            painter.end();
+            QCOMPARE(actual.copy(rect), expected.copy(rect));
+        };
+        checkId();
+
+        // Change the view's font directly so no page snapshot re-fills the cache.
+        QFont larger = area->font();
+        larger.setPixelSize(QFontInfo(larger).pixelSize() + 6);
+        area->setFont(larger);
+        checkId();
+
+        const auto clockPixels = [&] {
+            auto rect = idRect();
+            rect.moveTop(rect.bottom() + 1);
+            rect.setHeight(sm.height());
+            return capture().copy(rect);
+        };
+        const auto oldClock = clockPixels();
+        view.cpus[0].clockMHz = 5420;
+        page.setView(view);
+        QVERIFY(clockPixels() != oldClock);
+        view.cpus[0].clockMHz = 800;
+        page.setView(view);
+        QCOMPARE(clockPixels(), oldClock);
+    }
     void topologyAndHiddenUpdates()
     {
         CpuPage page;

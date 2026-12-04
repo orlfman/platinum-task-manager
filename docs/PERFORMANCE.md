@@ -2018,3 +2018,107 @@ cd /home/pieman/Files/Archive/projects/platinum-task-manager/platinum-tm
 python3 build/decision23-contrast/summarize.py
 ./build/decision23-contrast/capture.sh
 ```
+
+## 2026-12-03, Codex (GPT-6) — cached Per core text (#79) against `ca59d5f`
+
+Intel Core Ultra 7 270K Plus, CachyOS, Qt 6.12.1, KWin 6.8.3, Release
+with `-Wall -Wextra`. Three paired runs on each backend alternated
+build order. The two backends ran on separate P-cores (2 offscreen, 3
+nested Wayland) with the powersave governor. One-minute load at run
+boundaries was 1.33–2.04 offscreen and 1.11–2.04 on Wayland. Network
+access was disabled and Wayland used private sockets.
+
+### Per core snapshots
+
+Medians of the three run medians, in µs per update. The scratch
+`ptm-resize-bench` case changed 101 snapshots per run at 20–35%
+usage and observed 101 viewport paints. It added 100 logical px to the
+128/256 presets' target widths and confirmed the numeric labels were
+visible. Both builds used identical viewport dimensions. Delivery wall
+time includes snapshot application and event delivery through Qt paint.
+Compositor presentation remains outside the measurement.
+
+| Logical CPUs | Offscreen paint CPU | Offscreen delivery wall time | Nested Wayland paint CPU | Nested Wayland delivery wall time |
+| --- | ---: | ---: | ---: | ---: |
+| 24 | 129.8 → 40.3 | 175.6 → 87.7 | 197.8 → 71.6 | 259.0 → 131.2 |
+| 128 | 308.6 → 80.1 | 416.4 → 191.8 | 470.0 → 149.6 | 594.4 → 278.7 |
+| 256 | 308.8 → 80.3 | 489.9 → 270.0 | 469.3 → 149.9 | 668.5 → 357.0 |
+
+The 128- and 256-CPU views paint the same number of visible columns
+in this geometry. Their differing snapshot preparation costs remain
+visible in delivery time. Paint CPU fell 69–74% offscreen and 64–68%
+on Wayland. Sample delivery wall time fell by 45–54% offscreen and
+47–53% on Wayland.
+
+### Live Per core resize
+
+Medians of the three paired runs, in GUI-thread µs per 1 px update
+through paint. Each run used five repetitions of 160 updates on the
+24-CPU live view after 8.5 s for sampling to settle.
+
+| Rail and axis | Offscreen | Nested Wayland |
+| --- | ---: | ---: |
+| Expanded vertical | 392.0 → 296.6 | 901.3 → 765.9 |
+| Expanded horizontal | 368.0 → 274.4 | 865.1 → 742.5 |
+| Expanded diagonal | 417.1 → 322.7 | 962.8 → 857.5 |
+| Folded vertical | 344.0 → 249.6 | 810.4 → 703.6 |
+| Folded horizontal | 355.3 → 263.0 | 827.9 → 707.8 |
+| Folded diagonal | 395.3 → 302.1 | 933.5 → 809.6 |
+
+Every matched axis improved in every pair. The paired differences
+were −100.9 to −88.3 µs offscreen and −162.7 to −66.5 µs on Wayland.
+
+### Paint allocations, memory and idle
+
+The warmed offscreen probe rendered 101 viewport paints per process
+after warming 101 changed snapshots. It counted calls to the glibc
+allocator during the viewport paint event. Retained heap is the median
+`mallinfo2().uordblks` over five separate processes per case.
+
+| Preset | Allocator calls per paint | Retained heap, bytes | Added heap |
+| --- | ---: | ---: | ---: |
+| 24 CPUs | 926 → 2 | 3,185,872 → 3,240,144 | 53 KiB |
+| 256 CPUs | 3,635 → 2 | 3,324,064 → 3,521,600 | 193 KiB |
+
+A widget that only constructed a `QPainter` reproduced the two
+fixed calls. Prepared glyph drawing added zero calls in these warmed
+cases. The cache allocates during snapshot sync or when the view's
+font, scale or layout direction changes. The probe covers a fixed
+viewport and warmed glyphs.
+
+In a separate live offscreen pair pinned to P-core 4, each build
+sampled at the default 2 s interval for 120 s after a 5 s warmup. Both
+used 0.06% of one CPU. RSS was 74,956 → 75,192 KiB and anonymous PSS
+was 12,160 → 12,176 KiB. Total PSS was 19,599 → 25,650 KiB, driven
+by different file-backed sharing (7,439 → 13,474 KiB). Machine load
+was 2.05 → 2.48 then 2.44 → 1.13. The matched heap probe above is
+the cache-size comparison.
+
+### Visual verification and reproduction
+
+All 22 pixel comparisons matched exactly. The required six cases
+were `this`, `missing` and `many-256` at 1× and 1.5×. For each case
+both the full window and Per core viewport were compared. Extra cases
+covered the scrolled bottom of the 256-CPU view at both scales, a narrow
+viewport, a font change and a right-to-left layout. Offscreen pairs
+and the comparison log live under `build/per-core-paint/grabs/` and
+`build/per-core-paint/compare-final.log`.
+
+The six nested `this` captures are
+`build/per-core-paint/screens/{light,dark,current}-{1,1.5}/this.png`.
+The contact sheet is `build/per-core-paint/screens/contact-sheet.png`.
+Regular desktop review is pending.
+
+Raw logs, probes, the archived baseline and the paired benchmark are
+under `build/per-core-paint/`.
+
+```bash
+cd /home/pieman/Files/Archive/projects/platinum-task-manager/platinum-tm
+PTM_BENCH_OUT="$PWD/build/per-core-paint/final" ./build/per-core-paint/bench.sh offscreen
+PTM_BENCH_OUT="$PWD/build/per-core-paint/final" ./build/per-core-paint/bench.sh wayland
+python3 build/per-core-paint/summarize.py
+./build/per-core-paint/grab-matrix.sh before
+./build/per-core-paint/grab-matrix.sh after
+python3 build/per-core-paint/compare.py
+./build/per-core-paint/capture.sh
+```

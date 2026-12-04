@@ -6,6 +6,7 @@
 #include <QBrush>
 #include <QEvent>
 #include <QFontDatabase>
+#include <QGlyphRun>
 #include <QGridLayout>
 #include <QHelpEvent>
 #include <QLabel>
@@ -349,6 +350,67 @@ void CpuGraph::paintEvent(QPaintEvent *)
         painter.drawLine(0, row, width() - 1, row);
     }
 }
+struct CoreText {
+    QList<QGlyphRun> runs;
+    int width = 0, height = 0;
+
+    CoreText(const QString &label, const QFont &font, QWidget *device)
+    {
+        QTextLayout layout(label, font, device);
+        QTextOption options;
+        options.setTextDirection(device->layoutDirection());
+        layout.setTextOption(options);
+        layout.setCacheEnabled(true);
+        layout.beginLayout();
+        const auto line = layout.createLine();
+        layout.endLayout();
+        if (!line.isValid())
+            return;
+        runs = layout.glyphRuns(0, -1, QTextLayout::RetrieveGlyphIndexes | QTextLayout::RetrieveGlyphPositions);
+        // Formatted drawText centers the unrounded line extents in 26.6
+        // coordinates. Rounded font metrics shift glyphs at fractional DPR.
+        width = qRound(line.naturalTextWidth() * 64);
+        height = qRound((line.ascent() + line.descent()) * 64);
+    }
+
+    void draw(QPainter &p, const QRect &rect, Qt::Alignment horizontal = Qt::AlignHCenter) const
+    {
+        const int dx = rect.width() * 64 - width;
+        const int dy = rect.height() * 64 - height;
+        const int x = horizontal.testFlag(Qt::AlignHCenter) ? dx / 2 : horizontal.testFlag(Qt::AlignRight) ? dx : 0;
+        const QPointF origin(rect.x() + x / 64., rect.y() + (dy / 2) / 64.);
+        const bool clip = dx < 0 || dy < 0;
+        if (clip)
+            p.setClipRect(rect);
+        for (const auto &run : runs)
+            p.drawGlyphRun(origin, run);
+        if (clip)
+            p.setClipping(false);
+    }
+};
+
+struct CoreTextCache {
+    QHash<QString, int> ids;
+    QList<CoreText> entries;
+
+    int prepare(const QString &label, const QFont &font, QWidget *device)
+    {
+        const auto found = ids.constFind(label);
+        if (found != ids.cend())
+            return *found;
+        const int index = int(entries.size());
+        entries.emplaceBack(label, font, device);
+        ids.insert(label, index);
+        return index;
+    }
+
+    void clear()
+    {
+        ids.clear();
+        entries.clear();
+    }
+};
+
 class CpuCoresView final : public QAbstractScrollArea
 {
     Q_OBJECT
@@ -361,9 +423,14 @@ class CpuCoresView final : public QAbstractScrollArea
         CpuColumn data;
         QString id, usage, clock, temp;
         std::optional<int> temperatureOwner;
+        int idText = 0, usageText = 0, clockText = 0, tempText = 0;
     };
     QList<Cell> cells;
     QFont small = smallFont();
+    CoreTextCache normalText, smallText;
+    std::array<int, 3> titleText {};
+    std::array<int, 2> unitText {};
+    int dashText = 0;
     int maxCpuId = 31;
     ColumnMetrics metrics { font(), small, maxCpuId };
     QBrush track, pFill, eFill;
@@ -378,6 +445,8 @@ class CpuCoresView final : public QAbstractScrollArea
     std::array<int, ColumnCap + 1> edges { };
     int xAt(int col) const { return edges[col]; }
     void updateColors();
+    void prepareText();
+    void refreshText();
     void geometry();
     QString tip(QPoint pos) const;
 
@@ -423,6 +492,7 @@ public:
         setFrameShape(QFrame::NoFrame);
         setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
         updateColors();
+        prepareText();
     }
     void sync(const CpuPageView &view);
 
@@ -439,6 +509,7 @@ protected:
             small = smallFont();
             metrics = ColumnMetrics(font(), small, maxCpuId);
             geometry();
+            refreshText();
         }
         if (e->type() == QEvent::StyleChange) {
             scrollWidth = style()->pixelMetric(QStyle::PM_ScrollBarExtent);
@@ -446,10 +517,20 @@ protected:
         }
         if (e->type() == QEvent::PaletteChange)
             updateColors();
+        if (e->type() == QEvent::LayoutDirectionChange)
+            refreshText();
         QAbstractScrollArea::changeEvent(e);
+    }
+    bool event(QEvent *e) override
+    {
+        if (e->type() == QEvent::DevicePixelRatioChange)
+            refreshText();
+        return QAbstractScrollArea::event(e);
     }
     bool viewportEvent(QEvent *e) override
     {
+        if (e->type() == QEvent::DevicePixelRatioChange)
+            refreshText();
         if (hover.handle(viewport(), e, [this](QPoint pos) { return tip(pos); }))
             return true;
         return QAbstractScrollArea::viewportEvent(e);
@@ -493,6 +574,36 @@ void CpuCoresView::updateColors()
     divider = pal.color(QPalette::Mid);
     pUsage = contrastingUsageText(pal, pColor);
     eUsage = contrastingUsageText(pal, eColor);
+}
+void CpuCoresView::prepareText()
+{
+    // Keep repeated values across samples while bounding the history of
+    // distinct labels. Refresh all cell indexes together when it rolls over.
+    if (normalText.entries.size() > std::max<qsizetype>(64, 2 * cells.size()))
+        normalText.clear();
+    if (smallText.entries.size() > std::max<qsizetype>(128, 4 * cells.size()))
+        smallText.clear();
+    auto *device = viewport();
+    const QFont normalFont(font(), device);
+    const QFont numberFont(small.resolve(font()), device);
+    for (size_t i = 0; i < titleText.size(); ++i)
+        titleText[i] = normalText.prepare(titles.at(i), normalFont, device);
+    dashText = normalText.prepare(dash, normalFont, device);
+    for (size_t i = 0; i < unitText.size(); ++i)
+        unitText[i] = smallText.prepare(units.at(i), numberFont, device);
+    for (auto &cell : cells) {
+        cell.idText = normalText.prepare(cell.id, normalFont, device);
+        cell.usageText = smallText.prepare(cell.usage, numberFont, device);
+        cell.clockText = smallText.prepare(cell.clock, numberFont, device);
+        cell.tempText = smallText.prepare(cell.temp, numberFont, device);
+    }
+}
+void CpuCoresView::refreshText()
+{
+    normalText.clear();
+    smallText.clear();
+    prepareText();
+    viewport()->update();
 }
 void CpuCoresView::sync(const CpuPageView &view)
 {
@@ -553,6 +664,7 @@ void CpuCoresView::sync(const CpuPageView &view)
     }
     if (geometryChanged)
         geometry();
+    prepareText();
     hover.refresh(viewport());
     if (isVisible())
         viewport()->update();
@@ -643,65 +755,70 @@ void CpuCoresView::paintEvent(QPaintEvent *)
 {
     QPainter p(viewport());
     if (cells.isEmpty()) {
-        p.drawText(viewport()->rect(), Qt::AlignCenter, dash);
+        normalText.entries.at(dashText).draw(p, viewport()->rect());
         return;
     }
     const int nh = metrics.normalHeight, sh = metrics.smallHeight;
-    int first = verticalScrollBar()->value() / rowHeight * columns;
-    for (int i = first; i < cells.size(); ++i) {
-        const int y = yAt(i);
-        if (y >= viewport()->height())
+    const int offset = verticalScrollBar()->value(), visibleHeight = viewport()->height();
+    const auto titleAlignment = QStyle::visualAlignment(layoutDirection(), Qt::AlignLeft);
+    for (int first = offset / rowHeight * columns; first < cells.size(); first += columns) {
+        const int y = first / columns * rowHeight - offset;
+        if (y >= visibleHeight)
             break;
-        const auto &c = cells[i];
-        int col = i % columns, x = xAt(col), w = xAt(col + 1) - x;
-        p.setFont(font());
-        if (!col || cells[i - 1].data.type != c.data.type) {
-            int endCol = col + 1;
-            while (endCol < columns && i - col + endCol < cells.size()
-                   && cells[i - col + endCol].data.type == c.data.type)
-                ++endCol;
-            if (col) {
-                p.setPen(divider);
-                p.drawLine(x, y, x, y + rowHeight - 1);
-            }
-            const int titleX = x + (col ? 4 : 0);
-            const int titleW = std::max(0, xAt(endCol) - titleX);
-            const QString &title = titles.at(static_cast<int>(c.data.type));
-            p.setPen(text);
-            p.drawText(QRect(titleX, y, titleW, nh), Qt::AlignLeft | Qt::AlignVCenter, title);
-        }
-        const int barY = y + nh;
-        const QRect bar(x + 2, barY, std::max(1, w - 3), barHeight);
-        const bool online = c.data.online == true;
-        const bool measured = online && c.data.usage.has_value();
-        const bool efficiency = c.data.type == CpuType::Efficiency;
-        const int filled = measured ? qRound(barHeight * std::clamp(*c.data.usage, 0., 100.) / 100) : 0;
-        const int bottom = barY + barHeight;
-        const int fillTop = bottom - filled;
-        p.fillRect(bar, track);
-        if (filled)
-            p.fillRect(QRect(bar.left(), fillTop, bar.width(), filled), efficiency ? eFill : pFill);
-        int labelY = bottom;
-        const QPen &labelPen = online ? text : muted;
-        p.setPen(labelPen);
-        p.drawText(QRect(x, labelY, w, nh), Qt::AlignCenter, c.id);
-        if (numbers) {
-            labelY += nh;
-            p.setFont(small);
-            const QString *values[] = { &c.clock, &c.temp };
-            for (int k = 0; k < 2; ++k) {
-                if (!col) {
-                    p.setPen(text);
-                    p.drawText(QRect(0, labelY, metrics.units, sh), Qt::AlignCenter, units[k]);
-                    p.setPen(labelPen);
+        const int count = std::min(columns, int(cells.size()) - first);
+        const int barY = y + nh, bottom = barY + barHeight;
+        std::array<int, ColumnCap> fills;
+        for (int col = 0; col < count; ++col) {
+            const auto &c = cells.at(first + col);
+            const int x = xAt(col), w = xAt(col + 1) - x;
+            if (!col || cells.at(first + col - 1).data.type != c.data.type) {
+                int endCol = col + 1;
+                while (endCol < count && cells.at(first + endCol).data.type == c.data.type)
+                    ++endCol;
+                if (col) {
+                    p.setPen(divider);
+                    p.drawLine(x, y, x, y + rowHeight - 1);
                 }
-                p.drawText(QRect(x, labelY, w, sh), Qt::AlignCenter, *values[k]);
-                labelY += sh;
+                const int titleX = x + (col ? 4 : 0);
+                const int titleW = std::max(0, xAt(endCol) - titleX);
+                p.setPen(text);
+                normalText.entries.at(titleText.at(static_cast<int>(c.data.type)))
+                    .draw(p, QRect(titleX, y, titleW, nh), titleAlignment);
             }
+
+            const QRect bar(x + 2, barY, std::max(1, w - 3), barHeight);
+            const bool measured = c.data.online == true && c.data.usage.has_value();
+            const int filled = measured ? qRound(barHeight * std::clamp(*c.data.usage, 0., 100.) / 100) : 0;
+            fills[col] = filled;
+            p.fillRect(bar, track);
+            if (filled)
+                p.fillRect(QRect(bar.left(), bottom - filled, bar.width(), filled),
+                    c.data.type == CpuType::Efficiency ? eFill : pFill);
+
+            p.setPen(c.data.online == true ? text : muted);
+            normalText.entries.at(c.idText).draw(p, QRect(x, bottom, w, nh));
+        }
+        if (!numbers)
+            continue;
+
+        const int clockY = bottom + nh;
+        p.setPen(text);
+        smallText.entries.at(unitText[0]).draw(p, QRect(0, clockY, metrics.units, sh));
+        smallText.entries.at(unitText[1]).draw(p, QRect(0, clockY + sh, metrics.units, sh));
+        for (int col = 0; col < count; ++col) {
+            const auto &c = cells.at(first + col);
+            const int x = xAt(col), w = xAt(col + 1) - x;
+            const bool online = c.data.online == true;
+            p.setPen(online ? text : muted);
+            smallText.entries.at(c.clockText).draw(p, QRect(x, clockY, w, sh));
+            smallText.entries.at(c.tempText).draw(p, QRect(x, clockY + sh, w, sh));
+
+            const int filled = fills[col], fillTop = bottom - filled;
             const bool inside = filled >= sh + UsagePadding;
-            p.setPen(inside ? (efficiency ? eUsage : pUsage) : (measured ? text : muted));
+            const bool measured = online && c.data.usage.has_value();
+            p.setPen(inside ? (c.data.type == CpuType::Efficiency ? eUsage : pUsage) : (measured ? text : muted));
             const int usageY = inside ? fillTop + 1 : fillTop - sh;
-            p.drawText(QRect(x, usageY, w, sh), Qt::AlignCenter, c.usage);
+            smallText.entries.at(c.usageText).draw(p, QRect(x, usageY, w, sh));
         }
     }
 }

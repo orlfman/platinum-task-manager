@@ -1,6 +1,6 @@
 # Audit log
 
-Status: open P1 0, P2 1, P3 1. #77 (P-core label contrast) fixed (Codex) and verified (Claude, 2026-12-03). #79 (Per core paint text cost) open. #78 (Total minimum height) is open and was confirmed by Claude (2026-12-03). #76 (decision 23 paint cost) was verified and awaits user acceptance. #75 fixed in the step 5 working tree (Claude, 2026-12-03). #66's Per core cases fixed in the step 5 working tree (Codex) and verified (Gemini, 2026-12-03). #72–#74 fixed in the step 4 working tree (Codex) and verified (Claude, 2026-12-03). #71 (live Total resize cost) accepted by the user (2026-12-03). #65 fixed and #66's Total view cases fixed in the step 4 working tree (Codex, 2026-12-03). #67–#70 fixed in the step 3 working tree (Claude, 2026-12-03). #60–#64 (CPU step 2 audit findings) fixed (Gemini) and verified (Claude, 2026-12-03); step 2's measured costs accepted by the user. #58–#59 (CPU layout) fixed and verified in the step 2 working tree. #57 (overlay destruction crash, P1) fixed in the working tree (Gemini) and verified (Claude, 2026-12-03). #54–#56 fixed in `6f269d7` and verified (Gemini, 2026-12-03). #50 (CPU rail resize cost) accepted by the user; #51–#53 (rail polish) and collapsed start committed in `e9be321` (#51–#52 verified, #53 completed by #54). #44–#49 (CPU page plan audit) verified and addressed in the plan (Claude, 2026-12-03); #45 and #48 by the user's choices. #42 accepted by the user; #41 and #43 fixed in `9eda6c9`. #36 is documented in the CPU tooltips,
+Status: open P1 0, P2 0, P3 0. #79 (Per core paint text cost) fixed (Codex) and verified (Claude, 2026-12-03). #77 (P-core label contrast) fixed (Codex) and verified (Claude, 2026-12-03). #76 and #78 were accepted by the user and committed with decision 23. #75 fixed in the step 5 working tree (Claude, 2026-12-03). #66's Per core cases fixed in the step 5 working tree (Codex) and verified (Gemini, 2026-12-03). #72–#74 fixed in the step 4 working tree (Codex) and verified (Claude, 2026-12-03). #71 (live Total resize cost) accepted by the user (2026-12-03). #65 fixed and #66's Total view cases fixed in the step 4 working tree (Codex, 2026-12-03). #67–#70 fixed in the step 3 working tree (Claude, 2026-12-03). #60–#64 (CPU step 2 audit findings) fixed (Gemini) and verified (Claude, 2026-12-03); step 2's measured costs accepted by the user. #58–#59 (CPU layout) fixed and verified in the step 2 working tree. #57 (overlay destruction crash, P1) fixed in the working tree (Gemini) and verified (Claude, 2026-12-03). #54–#56 fixed in `6f269d7` and verified (Gemini, 2026-12-03). #50 (CPU rail resize cost) accepted by the user; #51–#53 (rail polish) and collapsed start committed in `e9be321` (#51–#52 verified, #53 completed by #54). #44–#49 (CPU page plan audit) verified and addressed in the plan (Claude, 2026-12-03); #45 and #48 by the user's choices. #42 accepted by the user; #41 and #43 fixed in `9eda6c9`. #36 is documented in the CPU tooltips,
 #39–#40 are fixed in the working tree and verified (Claude), and the user accepted #37–#38. #28–#32 and #34–#35 fixed
 in `1b03680` and verified (Claude); #31 accepted by the user (the
 meter cache was reverted, the resize cost stays). The user accepted #33. #26–#27 fixed in `108724c`.
@@ -2921,3 +2921,45 @@ claim). Finding only; no code changed.
   the avoidable paint cost is #79, next. #78 comes with numbers inside the
   bars and doesn't affect the user's fonts.
 
+
+## 2026-12-03, Codex (GPT-6) — #79 fixed in the working tree
+
+- `CpuCoresView` prepares shared glyph runs on sync and refreshes them
+  on font, device-pixel-ratio and layout-direction changes. Paint uses
+  the cached runs in normal and small text passes with zero font
+  switches. The cached fractional metrics keep the original alignment.
+- All 22 before/after image pairs against `ca59d5f` matched exactly.
+  The fixture cases include the requested presets at both scales,
+  with extra narrow, font, scroll and right-to-left checks. Six nested
+  theme captures are in `build/per-core-paint/screens/`. Regular
+  desktop review remains pending.
+- Release and leak-checked ASan/UBSan passed 5/5 each. Existing CPU page
+  tests stayed intact. The added pixel test checks a direct font change
+  and a changed snapshot. The sanitizer launch and launcher validation
+  passed.
+- Paired Release paint CPU fell 64–74% across 24/128/256 CPUs. All live
+  resize pairs improved on both backends. The warmed Qt-inclusive
+  allocation count fell to two per paint, matching the painter-only
+  control. Matched heap cost was 53/193 KiB at 24/256 CPUs. Live idle
+  CPU measured 0.06% in both builds. See `docs/PERFORMANCE.md` for raw
+  performance, reproduction and measurement limits.
+
+## 2026-12-03, Claude Code (Claude Opus 5.5) — #79 fix verified
+
+- **#79 verified.** `CpuCoresView` lays out each distinct label once into
+  `QGlyphRun`s (`CoreText`, all runs kept so fallback fonts work),
+  cached per font in two bounded `CoreTextCache`s, prepared in `sync()`
+  and rebuilt on font, layout direction and device pixel ratio changes;
+  `paintEvent()` draws glyph runs in two passes per row, with centering
+  done in 26.6 fixed point to match `drawText()` and clipping only when
+  a label overflows. No `QString` work or font switch in paint.
+- **Same pixels:** Codex's 22 offscreen before/after pairs are identical
+  (`build/per-core-paint/compare-final.log`), and the nested KWin capture
+  `current-1/this.png` is byte-identical to the decision 23 capture.
+- **Faster (Codex's paired Release runs against `ca59d5f`):** Per core
+  paint CPU 129.8 → 40.3 µs (24 CPUs) and 308.8 → 80.3 µs (256)
+  offscreen, 197.8 → 71.6 µs and 469.3 → 149.9 µs on nested Wayland;
+  Per core resize steps 13–27% cheaper; allocator calls per paint
+  926 → 2 (24) and 3,635 → 2 (256); retained heap +53 KiB (24) and
+  +193 KiB (256).
+- **Checks:** Release and ASan/UBSan 0 warnings, ctest 5/5 each.
