@@ -3,6 +3,7 @@
 
 #include <QButtonGroup>
 #include <QApplication>
+#include <QBrush>
 #include <QEvent>
 #include <QFontDatabase>
 #include <QGridLayout>
@@ -10,6 +11,7 @@
 #include <QLabel>
 #include <QLocale>
 #include <QPainter>
+#include <QPen>
 #include <QPushButton>
 #include <QScrollBar>
 #include <QAbstractScrollArea>
@@ -354,7 +356,7 @@ class CpuCoresView final : public QAbstractScrollArea
     Q_PROPERTY(int columnsPerRow READ columnsPerRow)
     Q_PROPERTY(int barHeight READ currentBarHeight)
     const QStringList titles = { tr("CPUs"), tr("P-cores"), tr("E-cores") };
-    const QStringList units = { u"%"_s, u"GHz"_s, u"°C"_s };
+    const QStringList units = { u"GHz"_s, u"°C"_s };
     struct Cell {
         CpuColumn data;
         QString id, usage, clock, temp;
@@ -364,15 +366,18 @@ class CpuCoresView final : public QAbstractScrollArea
     QFont small = smallFont();
     int maxCpuId = 31;
     ColumnMetrics metrics { font(), small, maxCpuId };
-    QColor pColor, eColor;
+    QBrush track, pFill, eFill;
+    QPen text, muted, divider, pUsage, eUsage;
     Hover hover;
     int columns = 1, rowHeight = 1, barHeight = 1;
     bool numbers = true;
     int scrollWidth = style()->pixelMetric(QStyle::PM_ScrollBarExtent);
     static constexpr int Gap = 6;
+    static constexpr int UsagePadding = 2;
     int yAt(int i) const { return (i / columns) * rowHeight - verticalScrollBar()->value(); }
     std::array<int, ColumnCap + 1> edges { };
     int xAt(int col) const { return edges[col]; }
+    void updateColors();
     void geometry();
     QString tip(QPoint pos) const;
 
@@ -404,14 +409,20 @@ public:
     bool numberRowsVisible() const { return numbers; }
     int columnsPerRow() const { return columns; }
     int currentBarHeight() const { return barHeight; }
+    static int minimumRowHeight(int normalHeight, int smallHeight, bool wrapped)
+    {
+        const int minBar = wrapped ? 2 * normalHeight : 10;
+        // Even the tallest fill that needs its label above leaves a full line above it.
+        const int usageRoom = 2 * smallHeight + UsagePadding - 1;
+        return 2 * normalHeight + 2 * smallHeight + std::max(minBar, usageRoom) + 2;
+    }
     CpuCoresView()
     {
         setObjectName(u"cpuCores"_s);
         setAccessibleName(tr("Per core CPU usage, clock and temperature"));
         setFrameShape(QFrame::NoFrame);
         setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-        pColor = palette().color(QPalette::Active, QPalette::Highlight);
-        eColor = efficiencyColor(pColor);
+        updateColors();
     }
     void sync(const CpuPageView &view);
 
@@ -433,10 +444,8 @@ protected:
             scrollWidth = style()->pixelMetric(QStyle::PM_ScrollBarExtent);
             geometry();
         }
-        if (e->type() == QEvent::PaletteChange) {
-            pColor = palette().color(QPalette::Active, QPalette::Highlight);
-            eColor = efficiencyColor(pColor);
-        }
+        if (e->type() == QEvent::PaletteChange)
+            updateColors();
         QAbstractScrollArea::changeEvent(e);
     }
     bool viewportEvent(QEvent *e) override
@@ -447,6 +456,44 @@ protected:
     }
     void scrollContentsBy(int, int) override { viewport()->update(); }
 };
+QColor contrastingUsageText(const QPalette &palette, QColor fillColor)
+{
+    // Measure contrast in linear sRGB so a saturated hue does not look
+    // brighter than it is. Text and Base supply both sides of the palette.
+    const auto luminance = [](QColor color) {
+        const auto linear = [](double c) {
+            return c <= 0.04045 ? c / 12.92 : std::pow((c + 0.055) / 1.055, 2.4);
+        };
+        return 0.2126 * linear(color.redF()) + 0.7152 * linear(color.greenF()) + 0.0722 * linear(color.blueF());
+    };
+    const double fill = luminance(fillColor) + 0.05;
+    QColor best;
+    double bestRatio = 0;
+    for (const auto role : { QPalette::HighlightedText, QPalette::Text, QPalette::Base }) {
+        const QColor color = palette.color(QPalette::Active, role);
+        const double label = luminance(color) + 0.05;
+        const double ratio = std::max(label, fill) / std::min(label, fill);
+        if (ratio > bestRatio) {
+            bestRatio = ratio;
+            best = color;
+        }
+    }
+    return best;
+}
+void CpuCoresView::updateColors()
+{
+    const auto &pal = palette();
+    const QColor pColor = pal.color(QPalette::Active, QPalette::Highlight);
+    const QColor eColor = efficiencyColor(pColor);
+    track = pal.color(QPalette::AlternateBase);
+    pFill = pColor;
+    eFill = eColor;
+    text = pal.color(QPalette::Text);
+    muted = pal.color(QPalette::PlaceholderText);
+    divider = pal.color(QPalette::Mid);
+    pUsage = contrastingUsageText(pal, pColor);
+    eUsage = contrastingUsageText(pal, eColor);
+}
 void CpuCoresView::sync(const CpuPageView &view)
 {
     const auto previousCount = cells.size();
@@ -522,9 +569,9 @@ void CpuCoresView::geometry()
         numbers = pixels / columns >= metrics.cell;
     };
     auto rowCount = [&] { return std::max(1, (int(cells.size()) + columns - 1) / columns); };
-    auto labelHeight = [&] { return 2 * metrics.normalHeight + (numbers ? 3 * metrics.smallHeight : 0); };
+    auto labelHeight = [&] { return 2 * metrics.normalHeight + (numbers ? 2 * metrics.smallHeight : 0); };
     auto minRowHeight = [&] {
-        return labelHeight() + (rowCount() > 1 ? 2 * metrics.normalHeight : 10) + 2;
+        return minimumRowHeight(metrics.normalHeight, numbers ? metrics.smallHeight : 0, rowCount() > 1);
     };
     fit(available);
     if (rowCount() * minRowHeight() > full.height())
@@ -601,7 +648,6 @@ void CpuCoresView::paintEvent(QPaintEvent *)
     }
     const int nh = metrics.normalHeight, sh = metrics.smallHeight;
     int first = verticalScrollBar()->value() / rowHeight * columns;
-    const QColor text = palette().color(QPalette::Text), muted = palette().color(QPalette::PlaceholderText);
     for (int i = first; i < cells.size(); ++i) {
         const int y = yAt(i);
         if (y >= viewport()->height())
@@ -609,46 +655,53 @@ void CpuCoresView::paintEvent(QPaintEvent *)
         const auto &c = cells[i];
         int col = i % columns, x = xAt(col), w = xAt(col + 1) - x;
         p.setFont(font());
-        p.setPen(text);
         if (!col || cells[i - 1].data.type != c.data.type) {
             int endCol = col + 1;
             while (endCol < columns && i - col + endCol < cells.size()
                    && cells[i - col + endCol].data.type == c.data.type)
                 ++endCol;
             if (col) {
-                p.setPen(palette().color(QPalette::Mid));
+                p.setPen(divider);
                 p.drawLine(x, y, x, y + rowHeight - 1);
-                p.setPen(text);
             }
             const int titleX = x + (col ? 4 : 0);
             const int titleW = std::max(0, xAt(endCol) - titleX);
             const QString &title = titles.at(static_cast<int>(c.data.type));
+            p.setPen(text);
             p.drawText(QRect(titleX, y, titleW, nh), Qt::AlignLeft | Qt::AlignVCenter, title);
         }
         const int barY = y + nh;
-        QRect bar(x + 2, barY, std::max(1, w - 3), barHeight);
-        p.fillRect(bar, palette().color(QPalette::AlternateBase));
-        if (c.data.online == true && c.data.usage) {
-            const int filled = qRound(bar.height() * std::clamp(*c.data.usage, 0., 100.) / 100);
-            p.fillRect(QRect(bar.left(), bar.bottom() + 1 - filled, bar.width(), filled),
-                c.data.type == CpuType::Efficiency ? eColor : pColor);
-        }
-        int labelY = barY + barHeight;
-        p.setPen(c.data.online == true ? text : muted);
+        const QRect bar(x + 2, barY, std::max(1, w - 3), barHeight);
+        const bool online = c.data.online == true;
+        const bool measured = online && c.data.usage.has_value();
+        const bool efficiency = c.data.type == CpuType::Efficiency;
+        const int filled = measured ? qRound(barHeight * std::clamp(*c.data.usage, 0., 100.) / 100) : 0;
+        const int bottom = barY + barHeight;
+        const int fillTop = bottom - filled;
+        p.fillRect(bar, track);
+        if (filled)
+            p.fillRect(QRect(bar.left(), fillTop, bar.width(), filled), efficiency ? eFill : pFill);
+        int labelY = bottom;
+        const QPen &labelPen = online ? text : muted;
+        p.setPen(labelPen);
         p.drawText(QRect(x, labelY, w, nh), Qt::AlignCenter, c.id);
         if (numbers) {
             labelY += nh;
             p.setFont(small);
-            const QString *values[] = { &c.usage, &c.clock, &c.temp };
-            for (int k = 0; k < 3; ++k) {
+            const QString *values[] = { &c.clock, &c.temp };
+            for (int k = 0; k < 2; ++k) {
                 if (!col) {
                     p.setPen(text);
                     p.drawText(QRect(0, labelY, metrics.units, sh), Qt::AlignCenter, units[k]);
-                    p.setPen(c.data.online == true ? text : muted);
+                    p.setPen(labelPen);
                 }
                 p.drawText(QRect(x, labelY, w, sh), Qt::AlignCenter, *values[k]);
                 labelY += sh;
             }
+            const bool inside = filled >= sh + UsagePadding;
+            p.setPen(inside ? (efficiency ? eUsage : pUsage) : (measured ? text : muted));
+            const int usageY = inside ? fillTop + 1 : fillTop - sh;
+            p.drawText(QRect(x, usageY, w, sh), Qt::AlignCenter, c.usage);
         }
     }
 }
@@ -1064,7 +1117,8 @@ void CpuPage::apply()
     d->pending = false;
     if (d->appearanceDirty) {
         d->appearanceDirty = false;
-        const int oneRow = 2 * fontMetrics().height() + 3 * QFontMetrics(smallFont()).height() + 12;
+        const int oneRow = CpuCoresView::minimumRowHeight(
+            fontMetrics().height(), QFontMetrics(smallFont()).height(), false);
         d->views->setMinimumHeight(std::max(6 * fontMetrics().lineSpacing(), oneRow));
         auto legendColor = [](QLabel *l, QColor color) {
             if (l->palette().color(QPalette::WindowText) == color)

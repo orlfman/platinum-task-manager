@@ -266,8 +266,9 @@ GHz  3.9 5.5 2.1 1.4 5.4 1.2 3.0 1.6    │1.0 0.8 1.2 …
 - **Usage inside the bars (user, 2026-12-03, decision 23; replaces the
   "%" row).** Picked from mockups A (inside the fill) and B (top of the
   track). Each CPU's usage number, in the small font, sits inside its
-  fill at the fill's top edge, in a text color chosen for contrast with
-  that fill (P: `HighlightedText`; E: by the derived color's lightness).
+  fill at the fill's top edge. On palette changes, each group picks the
+  Active palette color with the highest linear-sRGB contrast against its
+  fill from `HighlightedText`, `Text` and `Base`.
   When the fill is shorter than the number's height plus a little
   padding, the number sits just above the fill in normal text color.
   Offline or not measured: "—" just above the empty fill. The "%" row

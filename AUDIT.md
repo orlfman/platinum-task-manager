@@ -1,6 +1,6 @@
 # Audit log
 
-Status: open P1 0, P2 0, P3 0. #75 fixed in the step 5 working tree (Claude, 2026-12-03). #66's Per core cases fixed in the step 5 working tree (Codex) and verified (Gemini, 2026-12-03). #72–#74 fixed in the step 4 working tree (Codex) and verified (Claude, 2026-12-03). #71 (live Total resize cost) accepted by the user (2026-12-03). #65 fixed and #66's Total view cases fixed in the step 4 working tree (Codex, 2026-12-03). #67–#70 fixed in the step 3 working tree (Claude, 2026-12-03). #60–#64 (CPU step 2 audit findings) fixed (Gemini) and verified (Claude, 2026-12-03); step 2's measured costs accepted by the user. #58–#59 (CPU layout) fixed and verified in the step 2 working tree. #57 (overlay destruction crash, P1) fixed in the working tree (Gemini) and verified (Claude, 2026-12-03). #54–#56 fixed in `6f269d7` and verified (Gemini, 2026-12-03). #50 (CPU rail resize cost) accepted by the user; #51–#53 (rail polish) and collapsed start committed in `e9be321` (#51–#52 verified, #53 completed by #54). #44–#49 (CPU page plan audit) verified and addressed in the plan (Claude, 2026-12-03); #45 and #48 by the user's choices. #42 accepted by the user; #41 and #43 fixed in `9eda6c9`. #36 is documented in the CPU tooltips,
+Status: open P1 0, P2 1, P3 1. #77 (P-core label contrast) fixed (Codex) and verified (Claude, 2026-12-03). #79 (Per core paint text cost) open. #78 (Total minimum height) is open and was confirmed by Claude (2026-12-03). #76 (decision 23 paint cost) was verified and awaits user acceptance. #75 fixed in the step 5 working tree (Claude, 2026-12-03). #66's Per core cases fixed in the step 5 working tree (Codex) and verified (Gemini, 2026-12-03). #72–#74 fixed in the step 4 working tree (Codex) and verified (Claude, 2026-12-03). #71 (live Total resize cost) accepted by the user (2026-12-03). #65 fixed and #66's Total view cases fixed in the step 4 working tree (Codex, 2026-12-03). #67–#70 fixed in the step 3 working tree (Claude, 2026-12-03). #60–#64 (CPU step 2 audit findings) fixed (Gemini) and verified (Claude, 2026-12-03); step 2's measured costs accepted by the user. #58–#59 (CPU layout) fixed and verified in the step 2 working tree. #57 (overlay destruction crash, P1) fixed in the working tree (Gemini) and verified (Claude, 2026-12-03). #54–#56 fixed in `6f269d7` and verified (Gemini, 2026-12-03). #50 (CPU rail resize cost) accepted by the user; #51–#53 (rail polish) and collapsed start committed in `e9be321` (#51–#52 verified, #53 completed by #54). #44–#49 (CPU page plan audit) verified and addressed in the plan (Claude, 2026-12-03); #45 and #48 by the user's choices. #42 accepted by the user; #41 and #43 fixed in `9eda6c9`. #36 is documented in the CPU tooltips,
 #39–#40 are fixed in the working tree and verified (Claude), and the user accepted #37–#38. #28–#32 and #34–#35 fixed
 in `1b03680` and verified (Claude); #31 accepted by the user (the
 meter cache was reverted, the resize cost stays). The user accepted #33. #26–#27 fixed in `108724c`.
@@ -2767,4 +2767,157 @@ and the real-app captures in `build/step5/screens/`. No code changed.
 - Performance not measured: one bool store per column per regular tick
   in the adapter, and tooltip text that is built only on hover; nothing
   on the paint or resize path changed.
+
+
+## 2026-12-03, Codex (GPT-6) — decision 23 working tree
+
+- Pixel probes fail on `abfcb9c` and pass with the new placement. They
+  check 24 columns, a 64% fill, a 2% fill, 95% near the top, offline
+  and missing samples, the two unit rows, palette changes and narrow
+  hiding. Existing tests still exercise tooltip, accessible text,
+  minimum width, wrapping and scrolling. The favored-marker tooltip
+  probe follows the CPU ID row's new position.
+- Warning-free Release and leak-checked ASan/UBSan passed all five
+  suites. The sanitized app opened Per core offscreen and closed
+  cleanly. A concurrent sanitizer run failed the in-flight sensor-read
+  count once (2 vs 1); it passed on the full rerun. The launcher
+  validated. All 24 captures from isolated KWin were inspected using
+  the screenshot matrix. Regular desktop review is pending.
+- **#76 (P2, open).** Decision 23 adds measurable paint CPU in the
+  benchmark. The 256-CPU preset on nested KWin was 454.2 → 470.2 µs of
+  GUI-thread paint per tick against `abfcb9c`. The three paired
+  increases were 15.3, 16.0 and 18.8 µs. The shorter wrapped rows put
+  more of the second row inside the viewport. Both builds issued one
+  paint per tick. At 24 CPUs, the nested pairs varied from −0.7
+  to +2.7 µs per tick. Offscreen live resize and idle measurements,
+  details of the workload and reproduction commands are in
+  `docs/PERFORMANCE.md`. The measured cost awaits the user's OK.
+
+## 2026-12-03, Codex (GPT-6) — decision 23 self-audit
+
+Audited the working-tree decision 23 diff against `abfcb9c`. Release
+CTest passed 5/5 on rerun. The retained final leak-checked ASan/UBSan
+log is 5/5. Verified the usage strings are cached at snapshot sync, and
+the tooltip and accessible description still use their original
+paths. The layout probes covered minimum heights, narrow hiding and
+wrapped presets. This audit changed documentation only.
+
+- **#77 (P2, open). Tall P-core labels have low contrast.** The
+  required `HighlightedText`/blue `Highlight` pair gives 2.49:1 in
+  Breeze Light and the current Platinum palette, and 2.43:1 in Breeze
+  Dark. The white glyphs in the 100% and 150% `this` screenshots are
+  faint against the blue at the small font size. The E-core labels
+  are about 5:1. The implementation follows the mandated Qt roles.
+  Improving the P-core pair needs a design decision. The captured
+  mockups are under `build/decision23/screens/`.
+- **#78 (P3, open). Decision 23 raises Total's minimum height with
+  Qt's fallback fonts.** `CpuPage::apply()` applies the stricter
+  Per core minimum to the shared stack, including when Total is
+  active. With 17/19 px normal/small font metrics, the minimum
+  Total window was 875×379 → 875×389 offscreen. The graph stack minimum
+  was 103 → 113 px. In the captured Platinum configuration with 15/13
+  px font metrics the Total stack stayed at 90 px. Reproduce with
+  `build/decision23/audit/probe-{baseline,after} window` under
+  `build/step1/isolated`.
+- **#76 (P2, verified by Codex, awaiting user acceptance).** Recomputed
+  the paint and resize tables from the raw paired Release runs against
+  `abfcb9c`. The visible 128/256 presets add 13.6/16.0 µs of nested
+  Wayland GUI CPU per paint. A separate warmed allocation probe using
+  native Wayland fonts and a raster target counted 3,504 → 3,606
+  allocator calls per wrapped paint, including Qt internals. At 24
+  CPUs the same probe counted 1,443 → 1,426. The probe limits and
+  reproduction are in `docs/PERFORMANCE.md`.
+- Sample-to-screen wall latency and compositor presentation remain
+  unverified. The paired timing data measures GUI CPU through Qt
+  paint. Regular desktop review remains pending.
+
+## 2026-12-03, Claude Code (Claude Opus 5.5) — review of decision 23 and Codex's #76–#78
+
+Working tree on `dd45b1f`. Read the `cpupage.cpp` diff and the captures
+in `build/decision23/screens/`. No code changed.
+
+- **Build matches decision 23:** "%" row and label removed; the usage
+  string (cached in `sync()`) is drawn inside the fill when
+  `filled >= smallHeight + 2`, else just above it, muted when offline or
+  not measured; pens and brushes cached in `updateColors()` on palette
+  change, so paint does one compare per column and builds no strings.
+- **#77 confirmed (P2), and it comes from my hand-off:** it prescribed
+  `HighlightedText` for P-cores, which is white on Breeze's light blue
+  (about 2.5:1, visible in `current-1/this.png` and `dark-1/this.png`).
+  Codex's E-core code already picks the highest-contrast of
+  `HighlightedText`, `Text` and `Base` against the fill in linear sRGB;
+  using the same choice for P-cores gives dark text on that blue (about
+  8:1) while keeping palette colors. Small fix.
+- **#78 confirmed (P3):** a bar must hold its number above the tallest
+  fill that is still "too short", so the one-row minimum bar grows to
+  about two small lines plus padding. With Qt's fallback fonts that raises
+  the shared stack (and Total) minimum by 10 px; with the user's
+  Platinum fonts it stays at 90 px. Inherent to decision 23; suggest
+  accepting.
+- **#76:** +13.6 / +16.0 µs GUI CPU per paint at 128 / 256 CPUs on nested
+  Wayland (shorter rows show more of the second row), no change at 24
+  CPUs. For the user to accept.
+- **Checks:** Release and ASan/UBSan 0 warnings, ctest 5/5 each; no
+  leftover processes.
+
+## 2026-12-03, Claude Code (Claude Opus 5.5) — Per core paint: avoidable text cost (#79)
+
+Working tree on `dd45b1f` (decision 23, Codex fixing #77 under the `ui`
+claim). Finding only; no code changed.
+
+- **#79 (P3, open; do after #77).** `CpuCoresView::paintEvent()`
+  (`cpupage.cpp`) re-lays out every label on every paint and switches
+  fonts per column, though the strings change only once per sample:
+  - each CPU id, usage, GHz and °C string goes through
+    `QPainter::drawText(QRect, flags, QString)`, which shapes and lays
+    out the text each call; caching a `QStaticText` per cell when the
+    view changes (`sync()`) and on font changes would skip that work on
+    repaints and resizes;
+  - `p.setFont(font())` and `p.setFont(small)` run for every column;
+    drawing all normal-font text in one pass and all small-font text in
+    a second would switch fonts twice per paint.
+  Dates from step 2, not decision 23. The user's rule (2026-12-03): costs
+  from real work are fine, costs from code that could be faster are
+  not; #76's extra columns are real work, this is the avoidable part.
+  Measure before and after: Per core paint per tick at 24 / 128 / 256
+  CPUs and a Per core resize, offscreen and nested KWin Wayland; no
+  visual change allowed (pixel-compare the mockup presets).
+
+## 2026-12-03, Codex (GPT-6) — #77 fixed in the decision 23 working tree
+
+- **#77 (P2, fixed in the working tree).** `CpuCoresView::updateColors()`
+  uses one linear-sRGB contrast helper for both fills. It picks the
+  highest contrast among the Active palette's HighlightedText, Text
+  and Base, and caches the pens when the palette changes. Section 1.4
+  of `docs/PLAN-CPU-TAB.md` records the rule.
+- `usageLabelsFollowFill` failed before the fix and passed afterward.
+  The pixel probe requires the dark palette ink on Breeze blue, at
+  least 4.5:1 contrast, and light palette ink on a dark fill. E-core
+  color checks still pass. The six nested KWin captures show dark
+  P-core labels against the blue in Breeze Light, Breeze Dark and
+  Platinum at 100% and 150%. The actual palette pairs reach 6.11:1,
+  7.28:1 and 6.11:1 respectively.
+- Warning-free Release and leak-checked ASan/UBSan passed 5/5 each.
+  The sanitized Per core launch and launcher validation passed.
+  The paired 24/256-CPU paint comparisons against the pre-fix decision
+  23 tree showed no repeatable slowdown. Raw runs and the capture
+  paths are recorded in `docs/PERFORMANCE.md`. Regular desktop
+  review remains pending.
+
+## 2026-12-03, Claude Code (Claude Opus 5.5) — #77 fix verified
+
+- **#77 verified.** `contrastingUsageText()` picks the highest-contrast
+  Active palette color (`HighlightedText`, `Text`, `Base`) for each fill
+  in linear sRGB, once per palette change, shared by P and E. Captures
+  (`build/decision23-contrast/screens/current-1.5/this.png`,
+  `dark-1/this.png`): P numbers dark on the blue in light and dark
+  themes, E numbers light on purple. Release and ASan/UBSan 0 warnings,
+  ctest 5/5 each. Codex's paired paint numbers: unchanged or slightly
+  lower at 24 and 256 CPUs.
+- #79 (Claude's paint finding) survived Codex's edits and stays open.
+
+- **#76 and #78 accepted** by the user (2026-12-03), committed with
+  decision 23: #76 is real work (more columns visible on wrapped rows);
+  the avoidable paint cost is #79, next. #78 comes with numbers inside the
+  bars and doesn't affect the user's fonts.
 

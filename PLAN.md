@@ -2,6 +2,38 @@
 
 ## Status
 
+**Decision 23 committed, 2026-12-03 (Claude Code, Claude Opus 5.5).**
+Codex built Per core usage inside the bars and fixed #77 (contrast);
+Claude verified. The user accepted #76 (wrapped-row paint, real work) and
+#78 (10 px taller minimum with fallback fonts). Open: #79, the avoidable
+per-core paint cost (text layout per paint, font switching per column),
+which is next. Not installed.
+
+**Decision 23 contrast fixed, 2026-12-03 (Codex, GPT-6).**
+#77 is fixed in the working tree. P-core and E-core labels both use
+the highest-contrast Active palette color against their fill. Release
+and leak-checked ASan/UBSan passed 5/5 each. The paired 24/256-CPU
+paint measurements showed no repeatable slowdown against the pre-fix
+tree. See `docs/PERFORMANCE.md` for results and six theme captures.
+#76 and #78 still await the user's decision. The work is uncommitted
+and the ui claim is cleared. Regular desktop review is pending.
+
+**Decision 23 self-audited, 2026-12-03 (Codex, GPT-6).**
+Release passed 5/5 on rerun. The wrapped paint cost (#76) was verified.
+The audit logged low contrast on tall P-core labels (#77) and a 10 px
+increase in Total's minimum height with Qt's offscreen fallback fonts
+(#78). See `AUDIT.md` and `docs/PERFORMANCE.md`. The implementation is
+uncommitted. Desktop review and the paint cost decision are pending.
+
+**Decision 23 built, 2026-12-03 (Codex, GPT-6).**
+Per core now shows usage at the top of the fill or directly above short
+fills. GHz and °C stay under each CPU column, and narrow views hide all
+the numbers together. Release and leak-checked ASan/UBSan passed 5/5
+each. Screenshots cover the live view and three presets in all three
+themes at 100% and 150% (`build/decision23/screens/`). The working tree
+is uncommitted and the claims are cleared. Desktop review and approval
+of the measured paint cost (#76, `docs/PERFORMANCE.md`) are pending.
+
 **Decision 23 handed to Codex, 2026-12-03 (Claude Code, Claude Opus 5.5).**
 The user picked mockup A: Per core usage numbers move inside the bars
 (decision 23, `docs/PLAN-CPU-TAB.md` 1.4). `docs/HANDOFF-CPU-DECISION23.md`
@@ -673,4 +705,4 @@ manager with bars and graphs, with speed and low resource use above all.
     that contrasts with the fill; when the fill is too short to hold it,
     the number sits just above the fill in normal text color. The "%"
     row goes away and the bars get its height; GHz and °C rows stay
-    (user; `docs/PLAN-CPU-TAB.md` 1.4). Not built yet.
+    (user; `docs/PLAN-CPU-TAB.md` 1.4). Built in the working tree.

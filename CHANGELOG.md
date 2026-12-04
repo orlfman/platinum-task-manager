@@ -1,5 +1,55 @@
 # Changelog
 
+## 2026-12-03, Codex (GPT-6) — P-core label contrast (#77)
+
+- Both core groups now cache the highest-contrast Active palette
+  color for their fill. The pixel test failed before the fix and
+  passed afterward, with dark ink on Breeze blue and light ink on
+  a dark fill. The six `this` captures are under
+  `build/decision23-contrast/screens/`.
+- Release and leak-checked ASan/UBSan passed 5/5 each with zero
+  compiler warnings. The sanitized Per core launch closed cleanly.
+- Against the pre-fix decision 23 tree, median 24/256-CPU paint
+  measured 136.4 → 134.2 and 321.1 → 307.2 µs offscreen, and
+  199.4 → 199.0 and 474.9 → 471.6 µs on nested Wayland. See
+  `docs/PERFORMANCE.md` for the paired data. The decision 23 changes
+  are uncommitted. Desktop review is pending.
+
+## 2026-12-03, Codex (GPT-6) — decision 23 self-audit
+
+- Audited the working-tree diff against `abfcb9c` and reran Release
+  CTest (5/5). Recomputed the paired benchmark results. The warmed
+  raster probe found fewer allocator calls at 24 CPUs and more on
+  wrapped rows with native Wayland fonts. See `docs/PERFORMANCE.md`.
+- Logged the small P-core label's 2.43–2.49:1 contrast (#77) and the
+  shared Total height increase with fallback fonts (#78). In Platinum
+  the Total graph floor is still 90 px. Decision 23 is uncommitted
+  and awaits desktop review and performance acceptance. This audit
+  changed documentation only.
+
+## 2026-12-03, Codex (GPT-6) — Per core usage inside the bars
+
+- `cpupage.cpp` moves the cached usage number into tall fills and just
+  above short fills. Offline or unavailable usage gets a muted dash.
+  GHz and °C stay in their rows and the existing narrow fallback hides
+  all the numbers together. The units column still sizes from GHz.
+  Width, tooltips and accessible descriptions are preserved. The
+  one-row minimum is 85 logical px in the current theme, up from 81.
+  The graph area keeps its 90 px floor there.
+- The pixel regression test covers placement, palette changes, missing
+  readings, narrow hiding and both unit rows. Release and leak-checked
+  ASan/UBSan passed 5/5 each with zero compiler warnings. The sanitized
+  launch closed cleanly and the launcher validated. The contact sheet
+  and 24 originals are under `build/decision23/screens/`.
+- Against `abfcb9c`, 24-CPU paint was 128.9 → 130.4 µs offscreen and
+  197.9 → 198.7 µs on nested Wayland. Both builds reported 0.09% idle
+  CPU and paired resize did not show a consistent slowdown. In nested
+  Wayland the visible 128/256 presets added 13.6/16.0 µs per paint at
+  the median. The shorter wrapped rows expose more of the tracks and
+  labels in the viewport. See `docs/PERFORMANCE.md` for delivery,
+  memory and resize results. The work is uncommitted. Desktop review
+  and acceptance of the measured paint cost (#76) are pending.
+
 ## 2026-12-03, Claude Code (Claude Opus 5.5) — decision 23 and its hand-off
 
 - Showed the user two mockups for moving the Per core "%" row into the

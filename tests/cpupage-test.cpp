@@ -9,11 +9,14 @@
 #include <QFontDatabase>
 #include <QHelpEvent>
 #include <QLabel>
+#include <QPainter>
 #include <QPushButton>
 #include <QScrollBar>
 #include <QStyle>
 #include <QToolTip>
 #include <QtTest>
+
+#include <cmath>
 
 using namespace About;
 namespace
@@ -188,6 +191,9 @@ private slots:
     }
     void livePerCoreAdapter()
     {
+        const auto previous = QLocale();
+        QLocale::setDefault(QLocale("en_US"));
+        const auto reset = qScopeGuard([&] { QLocale::setDefault(previous); });
         using Reason = CpuCoreTemperatureReason;
         MachineInfo machine;
         const auto cpu = [](int id, int package, int core, int leader, int sibling, CpuKind kind) {
@@ -388,6 +394,115 @@ private slots:
         area->setFixedWidth(CpuPage::requiredWidth(page.font(), small, 24));
         QTRY_VERIFY(area->property("numberRowsVisible").toBool());
     }
+    void usageLabelsFollowFill()
+    {
+        CpuPage page;
+        auto *area = page.findChild<QAbstractScrollArea *>();
+        auto *viewport = area->viewport();
+        const auto small = QFontDatabase::systemFont(QFontDatabase::SmallestReadableFont);
+        const QFontMetrics smallMetrics(small);
+        const int sh = smallMetrics.height();
+        const int nh = area->fontMetrics().height();
+        const int unitWidth = smallMetrics.horizontalAdvance("GHz") + 4;
+        const int origin = unitWidth + 6;
+
+        QPalette pal = page.palette();
+        const QColor track(235, 238, 242), muted(165, 0, 0), lightHighlight(220, 220, 220);
+        pal.setColor(QPalette::Window, Qt::white);
+        pal.setColor(QPalette::Base, Qt::white);
+        pal.setColor(QPalette::Text, Qt::black);
+        pal.setColor(QPalette::PlaceholderText, muted);
+        pal.setColor(QPalette::AlternateBase, track);
+        pal.setColor(QPalette::Active, QPalette::Highlight, lightHighlight);
+        pal.setColor(QPalette::Active, QPalette::HighlightedText, Qt::white);
+        page.setPalette(pal);
+        page.resize(CpuPage::requiredWidth(page.font(), small, 24), 370);
+        page.show();
+        page.findChildren<QPushButton *>().at(1)->click();
+        auto view = Mockup::preset("this");
+        view.cpus[0].usage = 64;
+        view.cpus[1].usage = 2;
+        view.cpus[2].online = false;
+        view.cpus[3].usage.reset();
+        view.cpus[4].usage = 95;
+        view.cpus[8].usage = 64;
+        page.setView(view);
+        QTRY_COMPARE(area->property("columnsPerRow").toInt(), 24);
+        QVERIFY(area->property("numberRowsVisible").toBool());
+        const auto capture = [&] {
+            QImage image(viewport->size(), QImage::Format_RGB32);
+            viewport->render(&image);
+            return image;
+        };
+        const auto checkTrack = [&](const QImage &image, int col, int percent, const QColor &fill,
+                                    const QColor &ink, const QString &label, bool inside) {
+            const int h = area->property("barHeight").toInt();
+            const int x = origin + (image.width() - origin) * col / 24;
+            const int w = origin + (image.width() - origin) * (col + 1) / 24 - x;
+            const int top = h - qRound(h * percent / 100.);
+            QImage expected(w, h, QImage::Format_RGB32);
+            expected.fill(track);
+            QPainter painter(&expected);
+            painter.fillRect(0, top, w, h - top, fill);
+            painter.setFont(small);
+            painter.setPen(ink);
+            painter.drawText(QRect(0, inside ? top + 1 : top - sh, w, sh), Qt::AlignCenter, label);
+            painter.end();
+            const auto pixels = QRect(2, 0, w - 3, h);
+            QCOMPARE(image.copy(pixels.translated(x, nh)), expected.copy(pixels));
+        };
+        const auto number = [](int n) { return QLocale().toString(n); };
+        const auto light = capture();
+        checkTrack(light, 0, 64, lightHighlight, Qt::black, number(64), true);
+        checkTrack(light, 1, 2, lightHighlight, Qt::black, number(2), false);
+        checkTrack(light, 2, 0, lightHighlight, muted, QStringLiteral("—"), false);
+        checkTrack(light, 3, 0, lightHighlight, muted, QStringLiteral("—"), false);
+        checkTrack(light, 4, 95, lightHighlight, Qt::black, number(95), true);
+        checkTrack(light, 8, 64, QColor(148, 148, 148), Qt::black, number(64), true);
+
+        const int clockY = 2 * nh + area->property("barHeight").toInt();
+        QImage units(unitWidth, light.height(), QImage::Format_RGB32);
+        units.fill(light.pixelColor(0, 0));
+        QPainter labels(&units);
+        labels.setPen(Qt::black);
+        labels.setFont(small);
+        labels.drawText(QRect(0, clockY, unitWidth, sh), Qt::AlignCenter, QStringLiteral("GHz"));
+        labels.drawText(QRect(0, clockY + sh, unitWidth, sh), Qt::AlignCenter, QStringLiteral("°C"));
+        labels.end();
+        QCOMPARE(light.copy(0, 0, unitWidth, light.height()), units);
+
+        // #77: Breeze's blue Highlight needs the dark palette ink at this font size.
+        const QColor breezeHighlight(61, 174, 233), darkInk(35, 38, 41);
+        pal.setColor(QPalette::Text, darkInk);
+        pal.setColor(QPalette::Active, QPalette::Highlight, breezeHighlight);
+        page.setPalette(pal);
+        checkTrack(capture(), 0, 64, breezeHighlight, darkInk, number(64), true);
+        const auto luminance = [](QColor color) {
+            const auto linear = [](int channel) {
+                const double s = channel / 255.;
+                return s <= 0.04045 ? s / 12.92 : std::pow((s + 0.055) / 1.055, 2.4);
+            };
+            return 0.2126 * linear(color.red()) + 0.7152 * linear(color.green()) + 0.0722 * linear(color.blue());
+        };
+        QVERIFY((luminance(breezeHighlight) + 0.05) / (luminance(darkInk) + 0.05) >= 4.5);
+
+        const QColor darkHighlight(8, 8, 8);
+        pal.setColor(QPalette::Active, QPalette::Highlight, darkHighlight);
+        pal.setColor(QPalette::Active, QPalette::HighlightedText, darkInk);
+        page.setPalette(pal);
+        const auto dark = capture();
+        checkTrack(dark, 0, 64, darkHighlight, Qt::white, number(64), true);
+        checkTrack(dark, 8, 64, QColor(80, 80, 80), Qt::white, number(64), true);
+
+        area->setFixedWidth(332);
+        QTRY_VERIFY(!area->property("numberRowsVisible").toBool());
+        view.cpus[3].usage = 0; // Same empty fill as the missing sample, but a different label.
+        page.setView(view);
+        const auto narrow = capture();
+        view.cpus[3].usage.reset();
+        page.setView(view);
+        QCOMPARE(capture(), narrow);
+    }
     void topologyAndHiddenUpdates()
     {
         CpuPage page;
@@ -446,8 +561,8 @@ private slots:
         QVERIFY2(QToolTip::text().contains("Clock: 4,327 MHz (max 5,500 MHz)"), qPrintable(QToolTip::text()));
         QCOMPARE(QToolTip::text(),QString("CPU 1 · P-core · favored\nUsage: 41.3%\nClock: 4,327 MHz (max 5,500 MHz)\nTemperature: 52 °C (package 0, core 1)"));
         const int right=(2*origin+(vp->width()-origin)/24+(vp->width()-origin)*2/24+vp->fontMetrics().horizontalAdvance("1•"))/2;
-        const int smallHeight=QFontMetrics(QFontDatabase::systemFont(QFontDatabase::SmallestReadableFont)).height();
-        tip(vp,QPoint(right-1,vp->height()-2-3*smallHeight-vp->fontMetrics().height()/2));
+        const int idY = vp->fontMetrics().height() + area->property("barHeight").toInt();
+        tip(vp, QPoint(right - 1, idY + vp->fontMetrics().height() / 2));
         QCOMPARE(QToolTip::text(),QString("favored core: the scheduler prefers it for the busiest threads"));
         tip(vp,QPoint(origin+col+col/2,30));
         v.cpus[1].clockMHz = 4222;

@@ -1821,3 +1821,200 @@ for preset in smt-hybrid amd-32 many-256; do
   done
 done
 ```
+
+## 2026-12-03, Codex (GPT-6) — CPU decision 23 against `abfcb9c`
+
+Intel Core Ultra 7 270K Plus, CachyOS 7.3.6-3-cachyos, Qt 6.12.1, KWin
+6.8.3. Release builds used `-Wall -Wextra`. Paint and resize were pinned
+to P-core 2 (`powersave`), in three paired trials with alternating build
+order. The one-minute load average at run boundaries was 1.31–1.63
+offscreen and 0.98–1.43 on nested Wayland. The runs used isolated
+networking and private sockets. Opening and minimum widths stayed at
+875 logical px offscreen and 680 px on Wayland.
+
+### Per core sample delivery and paint
+
+GUI-thread µs per synthetic update. Each entry is the median of the
+three run medians. Each run sent 101 snapshots and got 101 widget paints.
+Delivery starts at `setView()` and ends after paint and event delivery.
+Compositor presentation is outside that interval.
+
+| Logical CPUs and number visibility | Offscreen delivery | Offscreen paint | Nested Wayland delivery | Nested Wayland paint |
+| --- | ---: | ---: | ---: | ---: |
+| 24, visible | 171.6 → 173.5 | 128.9 → 130.4 | 247.1 → 248.8 | 197.9 → 198.7 |
+| 128, hidden by the standard bench width | 203.0 → 204.7 | 98.7 → 100.5 | 306.1 → 312.1 | 192.7 → 197.5 |
+| 128, visible with a wider viewport | 413.5 → 412.4 | 306.8 → 306.7 | 570.7 → 584.8 | 454.1 → 467.7 |
+| 256, visible | 479.1 → 482.1 | 302.4 → 304.8 | 643.3 → 658.1 | 454.2 → 470.2 |
+
+For the extra 128-CPU run the bench adds 100 logical px to its target
+width and verifies the numbers are visible before timing. The resulting
+viewport was 1,094×138 offscreen and 980×135 on Wayland in both builds.
+
+On Wayland the 128-CPU visible runs added 13.1–17.4 µs of paint CPU per
+paired tick. The 256-CPU runs added 15.3–18.8 µs. The 24-CPU Wayland
+pairs varied from −0.7 to +2.7 µs. Offscreen 24-CPU pairs added
+1.0–1.6 µs and 256-CPU pairs added 0.7–4.8 µs. A geometry trace of the
+256-CPU Wayland case put 47 px of its second row inside the viewport
+after the change, up from 34 px. That exposes more of the second row's
+tracks and labels in the same paint. The large-preset paint cost awaits
+user acceptance (#76).
+
+### Live Per core resize
+
+Median GUI-thread µs per 1 px programmatic drag update through paint.
+Three pairs, each with five runs of 240 updates per axis, after 8.5 s of
+live Per core sampling. The expanded and folded views each start at
+400 px outer height.
+
+| Rail and axis | Offscreen | Nested Wayland |
+| --- | ---: | ---: |
+| Expanded vertical | 378.0 → 378.4 | 920.4 → 917.3 |
+| Expanded horizontal | 367.5 → 368.6 | 896.9 → 885.1 |
+| Expanded diagonal | 411.0 → 411.8 | 1010.3 → 1012.9 |
+| Folded vertical | 344.2 → 345.6 | 850.5 → 845.0 |
+| Folded horizontal | 356.9 → 356.5 | 855.8 → 854.2 |
+| Folded diagonal | 395.6 → 396.5 | 958.3 → 960.0 |
+
+Paired steps varied from −2.7 to +2.1 µs offscreen and −14.6 to
++23.3 µs on Wayland. There was no consistent resize slowdown across
+axes and repeats.
+
+### Idle and memory
+
+One live Per core app at a time offscreen, pinned to P-core 3, at the
+default 2 s interval. 150 s per build after a 5 s warmup. Both reported
+0.09% of one CPU. RSS was 74,996 → 74,832 KiB and PSS was
+19,693 → 19,713 KiB. The process count was 535 → 538. Load went
+1.11 → 1.94 in the baseline and 1.79 → 1.67 in the working-tree run.
+
+### Geometry and screenshots
+
+With numbers visible, the one-row minimum is two normal font heights
+plus two small font heights, the bar minimum and 2 px of spacing. The
+bar minimum is the greater of 10 px and two small font heights plus
+1 px. This leaves a full line above the tallest fill that still needs
+its label above. Wrapped bars also retain the minimum of two normal
+font heights (#64). The intrinsic one-row minimum went from 81 to 85
+logical px with the current theme's 15 px normal and 13 px small font
+heights. The page's six-line floor kept its actual graph minimum at
+90 px. The offscreen fallback used 17/19 px fonts and its one-row
+minimum went from 103 to 113 px.
+
+The 24 screenshots are
+`build/decision23/screens/{light,dark,current}-{1,1.5}/{live,this,missing,many-256}.png`.
+The contact sheet is `build/decision23/screens/contact-sheet.png`.
+The 150% cases use Qt scaling in the nested compositor. E-core
+inside text was light in all captured palettes and had about 5:1
+contrast. The requested P-core palette pair of HighlightedText over
+Highlight was about 2.5:1. The pixel test also switched between
+synthetic pale and dark Highlights and checked dark and light E-core
+labels respectively. The user's regular desktop review is pending.
+
+### Reproduction
+
+Raw logs and the scratch 128-CPU benchmark live under `build/decision23/`.
+The source baseline is an archive of `abfcb9c`. The normal benchmark
+uses `ptm-resize-bench 240 5 cpu` for delivery and widget painting and
+`ptm-resize-bench 240 5 cpu-cores-live` for resize. The captured preview
+and benchmark commands ran without network access.
+
+```bash
+cd /home/pieman/Files/Archive/projects/platinum-task-manager/platinum-tm
+./build/decision23/bench.sh offscreen
+./build/decision23/bench.sh wayland
+./build/decision23/wide-bench.sh
+./build/decision23/idle.sh baseline after
+./build/decision23/capture-matrix.sh
+```
+
+## 2026-12-03, Codex (GPT-6) — decision 23 self-audit
+
+Recomputed the prior Release medians from the saved three pairs against
+`abfcb9c` for 24, 128 and 256 CPUs, including the wide 128-CPU runs,
+and checked the six resize cases and idle logs. The reported medians
+agree, including the +13.6/+16.0 µs GUI paint medians at 128/256 CPUs
+with labels visible on Wayland. The benchmark uses
+`CLOCK_THREAD_CPUTIME_ID`. It covers GUI CPU through Qt paint.
+Sample-to-screen wall time and compositor presentation are unverified.
+
+A separate Release probe reused the allocator interposition from
+`tools/cpu-sample-bench.cpp` during 101 warmed viewport paint events per
+case. Both variants painted to a raster image using matching session
+settings. Counts include allocator calls inside Qt. The probe used
+synthetic CPU presets, Qt 6.12.1, KWin 6.8.3 and CPU 17 affinity.
+
+| Preset | Offscreen allocations per paint | Nested Wayland fonts, raster allocations per paint |
+| --- | ---: | ---: |
+| 24, visible numbers | 939 → 926 | 1,443 → 1,426 |
+| 24, hidden numbers | 240 → 236 | 369 → 366 |
+| 128, visible numbers | 2,442 → 2,424 | 3,504 → 3,606 |
+| 256, visible numbers | 2,442 → 2,424 | 3,504 → 3,606 |
+
+The wrapped Wayland case allocates more in the exercised Qt paint path
+even though the feature creates no display strings or font metrics
+there. The probe includes the extra portion of the second row visible
+after shortening each row. It measures the aggregate result and does
+not identify which Qt calls account for the extra allocations. This is
+additional evidence for #76.
+
+The minimum-height probe on the real window with the Total tab active
+measured 875×379 → 875×389 with the offscreen fonts. A separate nested
+probe found a 90 px graph stack minimum in both builds with the current
+Platinum fonts. See #78. The audit logs and source are in
+`build/decision23/audit/`.
+
+```bash
+cd /home/pieman/Files/Archive/projects/platinum-task-manager/platinum-tm
+./build/step1/isolated python3 build/decision23/audit/compile-probe.py
+for variant in baseline after; do
+    ./build/step1/isolated taskset -c 17 "$PWD/build/decision23/audit/probe-$variant" window
+    ./build/step1/isolated taskset -c 17 "$PWD/build/decision23/audit/probe-$variant" allocations
+    ./build/step4/nested-host-proc taskset -c 17 "$PWD/build/decision23/audit/probe-$variant" allocations
+done
+```
+
+## 2026-12-03, Codex (GPT-6) — decision 23 contrast fix (#77)
+
+Release against the uncommitted decision 23 tree on `dd45b1f` before
+#77. Intel Core Ultra 7 270K Plus, Qt 6.12.1, KWin 6.8.3. The app ran
+on P-core 2 (`powersave`). One-minute load at the start of each run was
+1.58–1.97 offscreen and 1.51–1.60 on nested Wayland.
+
+Five before/after pairs ran in alternating order. Each used the
+`ptm-resize-bench` delivery path and 101 changed snapshots with 60–75%
+usage, so the labels sat inside the fill. The scratch bench selected
+the `this` and `many-256` presets and widened the 256-CPU viewport to
+keep the labels visible. Both variants painted once per snapshot at
+the same viewport dimensions.
+
+| Logical CPUs | Offscreen paint, µs | Nested Wayland paint, µs |
+| --- | ---: | ---: |
+| 24 | 136.4 → 134.2 | 199.4 → 199.0 |
+| 256 | 321.1 → 307.2 | 474.9 → 471.6 |
+
+Values are medians of the run medians for GUI-thread CPU per widget
+paint. Paired deltas ranged from −3.3 to −0.5 µs at 24 CPUs and −14.9
+to −11.4 µs at 256 CPUs offscreen. On nested Wayland they ranged from
+−3.7 to +1.7 µs at 24 CPUs and −14.7 to +4.9 µs at 256 CPUs. The
+offscreen paint was faster in this workload. The nested deltas varied
+in both directions. These runs compare the contrast fix alone. #76
+retains its separate comparison against the pre-decision-23 app.
+
+Palette selection runs at construction and when the palette changes.
+Paint still uses its cached pens. The captured Breeze Light and
+Platinum palette pairs improved from 2.49:1 to 6.11:1. Breeze Dark
+improved from 2.43:1 to 7.28:1. The six captures are under
+`build/decision23-contrast/screens/{light,dark,current}-{1,1.5}/this.png`
+with a `contact-sheet.png` in the screens directory.
+
+Reproduction with the local before and after benchmark executables.
+The raw logs and scratch benchmark source are in
+`build/decision23-contrast/`. The runs used private sockets and
+disabled networking.
+
+```bash
+cd /home/pieman/Files/Archive/projects/platinum-task-manager/platinum-tm
+./build/decision23-contrast/bench.sh
+python3 build/decision23-contrast/summarize.py
+./build/decision23-contrast/capture.sh
+```
