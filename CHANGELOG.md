@@ -1,5 +1,17 @@
 # Changelog
 
+## 2026-12-03, Claude Code (Claude Opus 5.5) — decision 23 and its hand-off
+
+- Showed the user two mockups for moving the Per core "%" row into the
+  bars; the user picked A. Recorded as decision 23 in `PLAN.md` and
+  `docs/PLAN-CPU-TAB.md` 1.4 (number inside the fill at its top edge in a
+  contrasting color, just above the fill when it's too short, "%" row
+  removed, GHz and °C rows kept, width unchanged).
+- `docs/HANDOFF-CPU-DECISION23.md`: the change for Codex, with tests,
+  paint and resize measurements and screenshots.
+- `PLAN.md` status: the CPU page (`abfcb9c`) is installed. Docs only;
+  uncommitted.
+
 ## 2026-12-03, Claude Code (Claude Opus 5.5) — step 5 review, #75 fixed
 
 - Reviewed Codex's step 5 and Gemini's audit (`AUDIT.md`): sensor-only

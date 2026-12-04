@@ -2,12 +2,19 @@
 
 ## Status
 
+**Decision 23 handed to Codex, 2026-12-03 (Claude Code, Claude Opus 5.5).**
+The user picked mockup A: Per core usage numbers move inside the bars
+(decision 23, `docs/PLAN-CPU-TAB.md` 1.4). `docs/HANDOFF-CPU-DECISION23.md`
+asks Codex to build it in `CpuCoresView`. The CPU page (steps 1–5,
+`abfcb9c`) is installed. Next: Codex builds decision 23.
+
 **CPU page step 5 reviewed, #75 fixed, 2026-12-03 (Claude Code, Claude Opus 5.5).**
 Codex's Per core view verified against Gemini's audit; #75 fixed with a
 test. No open findings. The user accepted step 5's costs (Per core: 0.11%
 idle, 0.64–0.85 ms worker per tick from coretemp reads that wake each
 core, about +0.24 ms per Wayland resize step) and it is committed: the
-CPU page (steps 1–5) is complete. Not installed. Next: the user's call
+CPU page (steps 1–5) is complete and installed in `~/.local`. Decision
+23 (usage inside the Per core bars) is decided, not built. Next: the user's call
 (worth a look: Applications idle about 2% of one core from the PSS walk).
 
 **CPU page step 5 implemented and measured, 2026-12-03 (Codex, GPT-6).**
@@ -660,3 +667,10 @@ manager with bars and graphs, with speed and low resource use above all.
     CPU step 2), so the window still opens at its minimum and the numbers
     fit there; number rows hide only as a fallback (many CPUs). Applications
     gets the same minimum (user; `docs/PLAN-CPU-TAB.md` 1.4, 1.6).
+23. 2026-12-03: Per core usage moves into the bars (mockup A, picked
+    from A "inside the fill" and B "top of the track"): each CPU's usage
+    number sits inside its fill at the fill's top edge, in a text color
+    that contrasts with the fill; when the fill is too short to hold it,
+    the number sits just above the fill in normal text color. The "%"
+    row goes away and the bars get its height; GHz and °C rows stay
+    (user; `docs/PLAN-CPU-TAB.md` 1.4). Not built yet.

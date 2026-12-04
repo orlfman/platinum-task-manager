@@ -263,6 +263,19 @@ GHz  3.9 5.5 2.1 1.4 5.4 1.2 3.0 1.6    │1.0 0.8 1.2 …
   clock ("GHz", one decimal), core temperature ("°C", whole degrees).
   Moving "%" into a row label (#48) means a cell needs at most three
   characters ("100", "5.5", "52").
+- **Usage inside the bars (user, 2026-12-03, decision 23; replaces the
+  "%" row).** Picked from mockups A (inside the fill) and B (top of the
+  track). Each CPU's usage number, in the small font, sits inside its
+  fill at the fill's top edge, in a text color chosen for contrast with
+  that fill (P: `HighlightedText`; E: by the derived color's lightness).
+  When the fill is shorter than the number's height plus a little
+  padding, the number sits just above the fill in normal text color.
+  Offline or not measured: "—" just above the empty fill. The "%" row
+  and its label go away and the bars take that height; the GHz and °C
+  rows stay, so the minimum width doesn't change. The narrow-window
+  fallback hides the in-bar numbers together with the rows. Inside-or-
+  above is decided per paint from the cached fill height and font
+  metrics, no extra strings.
 - Groups **P-cores** and **E-cores** side by side with a thin divider on
   hybrid CPUs, one group otherwise.
 - **Order (#48):** by core, then thread: SMT siblings sit next to each
@@ -499,6 +512,7 @@ Each step ends with tests, numbers, screenshots (light, dark, Platinum;
 6. Speed: **usage-weighted average clock** (2026-12-02).
 7. Minimum width: **includes the C1 number rows** (2026-12-03,
    decision 22; 1.6).
+8. Per core usage: **inside the bars** (2026-12-03, decision 23; 1.4).
 
 ## 6. Known limits
 
