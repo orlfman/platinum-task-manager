@@ -31,7 +31,7 @@ int main(int argc, char **argv)
     if (args.contains("--per-core"))
         page->findChildren<QPushButton *>().at(1)->click();
     if (args.contains("--expanded")) {
-        auto *toggle = window.findChild<QToolButton *>();
+        auto *toggle = window.findChild<QToolButton *>(QStringLiteral("navigationToggle"));
         auto *rail = toggle->parentWidget()->parentWidget();
         const int folded = window.width();
         window.resize(folded + 400, window.height());

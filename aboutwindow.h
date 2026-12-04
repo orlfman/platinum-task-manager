@@ -17,7 +17,6 @@ class QGridLayout;
 class QGroupBox;
 class QLabel;
 class QMenu;
-class QMenuBar;
 class QShowEvent;
 class QSizeGrip;
 class QTimer;
@@ -59,6 +58,7 @@ protected:
 private:
     friend class ::AboutWindowTest;
     friend class ApplicationsMenu;
+    friend class SettingsMenu;
     friend class ApplicationsView;
     enum class Page { Applications, Cpu };
     struct Refresh {
@@ -84,11 +84,11 @@ private:
         bool dirty = true;
     };
 
-    void createMenus();
+    void createWindowActions();
+    void openSettingsMenu();
     void openApplicationMenu(const QModelIndex &row, const QPoint &anchor);
     void dismissApplicationMenu();
     bool applicationMenuTargetSelected() const;
-    void toggleMenuBar();
     void selectPage(int row);
     void toggleRail();
     void fitRail();
@@ -108,7 +108,7 @@ private:
     void restartSampling(bool refreshPss = true);
     void updateSampling();
     void updateCpuPage(CpuSnapshot *sample, bool regular);
-    // metrics: fonts, column widths, minimum width (font, style, DPR, menu
+    // metrics: fonts, column widths, minimum width (font, style and DPR
     // changes). Without it only the width-dependent text fitting reruns.
     void scheduleLayout(bool metrics = true);
     void fitColumns(bool viewportResized = false);
@@ -164,11 +164,10 @@ private:
     bool m_manualFold = false;
     QMetaObject::Connection m_overlayFocus;
     SteadyStateCounters m_counters;
-    QMenuBar *m_menuBar = nullptr;
-    QList<QAction *> m_menus;
-    bool m_menuShown = true;
+    QAction *m_quit = nullptr;
     QAction *m_closeApplication = nullptr;
     QAction *m_endTask = nullptr;
+    QMenu *m_settingsMenu = nullptr;
     QMenu *m_applicationMenu = nullptr;
     std::optional<QPersistentModelIndex> m_applicationMenuRow;
     QAction *m_toggleShareMetric = nullptr;

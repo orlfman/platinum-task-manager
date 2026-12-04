@@ -29,10 +29,11 @@
 #include <QLocale>
 #include <QStackedWidget>
 #include <QToolButton>
+#include <QScopedValueRollback>
 #include <QShortcut>
+#include <QStyleOptionToolButton>
 #include <QResizeEvent>
 #include <QMenu>
-#include <QMenuBar>
 #include <QMessageBox>
 #include <QPainter>
 #include <QPointer>
@@ -773,6 +774,43 @@ private:
     std::optional<quint64> m_total;
 };
 
+class SettingsMenu final : public QMenu
+{
+public:
+    explicit SettingsMenu(AboutWindow *window) : QMenu(window), m_window(window) {}
+
+    void popupAbove(const QWidget *anchor)
+    {
+        popup(anchor->mapToGlobal(QPoint(0, -sizeHint().height())));
+        if (auto *handle = windowHandle())
+            handle->installEventFilter(this);
+    }
+
+protected:
+    bool event(QEvent *event) override
+    {
+        // QMenu can close its native window synchronously while dispatching
+        // Escape or activating an action. Those dismissals keep the rail.
+        if (event->type() == QEvent::KeyPress || event->type() == QEvent::MouseButtonRelease) {
+            const QScopedValueRollback handling(m_handlingInput, true);
+            return QMenu::event(event);
+        }
+        return QMenu::event(event);
+    }
+
+    bool eventFilter(QObject *watched, QEvent *event) override
+    {
+        // A compositor can close the platform popup without forwarding the click.
+        if (event->type() == QEvent::Close && !m_handlingInput && watched == windowHandle())
+            m_window->closeOverlay();
+        return QMenu::eventFilter(watched, event);
+    }
+
+private:
+    AboutWindow *const m_window;
+    bool m_handlingInput = false;
+};
+
 class ApplicationsMenu final : public QMenu
 {
 public:
@@ -878,7 +916,7 @@ public:
     void setEdge(bool value)
     {
         edge = value;
-        layout()->setContentsMargins(0, 0, edge ? 1 : 0, 0); // keep the list off the edge
+        layout()->setContentsMargins(0, 0, edge ? 1 : 0, 0); // keep the rows off the edge
         update();
     }
 
@@ -893,6 +931,29 @@ protected:
             QPainter painter(this);
             painter.fillRect(width() - 1, 0, 1, height(), line);
         }
+    }
+};
+
+class RailSettingsButton final : public QToolButton
+{
+public:
+    QSize presentationSize(bool expanded) const
+    {
+        QStyleOptionToolButton option;
+        initStyleOption(&option);
+        option.toolButtonStyle = expanded ? Qt::ToolButtonTextBesideIcon : Qt::ToolButtonIconOnly;
+        QSize contents = option.iconSize;
+        if (expanded) {
+            const auto label = option.fontMetrics.size(Qt::TextShowMnemonic, option.text);
+            contents.rwidth() += label.width() + option.fontMetrics.horizontalAdvance(u' ') * 2 + 4;
+            contents.setHeight(std::max(contents.height(), label.height()));
+        }
+        return style()->sizeFromContents(QStyle::CT_ToolButton, &option, contents, this);
+    }
+
+    QSize sizeHint() const override
+    {
+        return presentationSize(toolButtonStyle() == Qt::ToolButtonTextBesideIcon);
     }
 };
 
@@ -915,6 +976,7 @@ public:
         column->setContentsMargins(0, 0, 0, 0);
         column->setSpacing(0);
         toggle = new QToolButton;
+        toggle->setObjectName(u"navigationToggle"_s);
         column->addWidget(toggle, 0, Qt::AlignLeft);
         list = new QListWidget;
         list->setFrameShape(QFrame::NoFrame);
@@ -930,6 +992,15 @@ public:
             item->setData(Qt::AccessibleTextRole, name);
         }
         list->setCurrentRow(0);
+        settings = new RailSettingsButton;
+        settings->setObjectName(u"navigationSettings"_s);
+        settings->setText(tr("Settings"));
+        settings->setAccessibleName(settings->text());
+        settings->setAutoRaise(true);
+        settings->setFocusPolicy(Qt::StrongFocus);
+        settings->setIconSize(list->iconSize());
+        // The expanding list takes the space above the Settings row.
+        column->addWidget(settings, 0, Qt::AlignLeft);
         showNames(true);
         reloadIcons();
     }
@@ -939,6 +1010,8 @@ public:
         toggle->setIcon(QIcon::fromTheme(u"application-menu"_s, QIcon::fromTheme(u"sidebar-collapse"_s)));
         list->item(0)->setIcon(QIcon::fromTheme(u"view-list-details"_s));
         list->item(1)->setIcon(QIcon::fromTheme(u"cpu"_s, QIcon::fromTheme(u"computer"_s)));
+        const auto gear = QIcon::fromTheme(u"configure"_s);
+        settings->setIcon(gear.isNull() ? QIcon::fromTheme(u"settings-configure"_s) : gear);
     }
 
     void updateWidths()
@@ -953,14 +1026,17 @@ public:
         const auto rowWidth = [&] {
             return list->style()->sizeFromContents(QStyle::CT_ItemViewItem, &option, {}, list).width();
         };
-        foldedWidth = std::max(toggle->sizeHint().width(), rowWidth()) + Gap;
+        const auto foldedSettings = settings->presentationSize(false);
+        const auto expandedSettings = settings->presentationSize(true);
+        foldedWidth = std::max({toggle->sizeHint().width(), rowWidth(), foldedSettings.width()}) + Gap;
         option.features |= QStyleOptionViewItem::HasDisplay;
-        expandedWidth = foldedWidth;
+        expandedWidth = std::max(foldedWidth, expandedSettings.width() + Gap);
         for (int i = 0; i < list->count(); ++i) {
             option.text = list->item(i)->data(Qt::AccessibleTextRole).toString();
             expandedWidth = std::max(expandedWidth, rowWidth() + Gap);
         }
-        minHeight = toggle->sizeHint().height() + list->sizeHintForRow(0) + list->sizeHintForRow(1);
+        minHeight = toggle->sizeHint().height() + list->sizeHintForRow(0) + list->sizeHintForRow(1)
+            + std::max(foldedSettings.height(), expandedSettings.height());
         if (panel->parentWidget() != this) {
             fitPanel();
         }
@@ -977,6 +1053,8 @@ public:
         }
         toggle->setToolTip(visible ? tr("Fold navigation") : tr("Expand navigation"));
         toggle->setAccessibleName(toggle->toolTip());
+        settings->setToolButtonStyle(visible ? Qt::ToolButtonTextBesideIcon : Qt::ToolButtonIconOnly);
+        settings->setToolTip(visible ? QString() : settings->text());
     }
 
     void setFolded(bool value)
@@ -1002,6 +1080,7 @@ public:
     RailPanel *panel;
     QToolButton *toggle;
     QListWidget *list;
+    RailSettingsButton *settings;
     bool folded = false;
     int minHeight = 0;
     int foldedWidth = 0;
@@ -1139,13 +1218,21 @@ AboutWindow::AboutWindow(SystemPaths paths)
     m_overlay->setFocusPolicy(Qt::ClickFocus);
     m_overlay->installEventFilter(this);
     auto *escape = new QShortcut(QKeySequence(Qt::Key_Escape), m_overlay);
+    escape->setContext(Qt::WidgetWithChildrenShortcut);
     connect(escape, &QShortcut::activated, this, [this] { closeOverlay(); });
     connect(m_rail->toggle, &QToolButton::clicked, this, &AboutWindow::toggleRail);
     connect(m_rail->list, &QListWidget::currentRowChanged, this, &AboutWindow::selectPage);
     connect(m_rail->list, &QListWidget::itemClicked, this, [this] { closeOverlay(); });
     connect(m_rail->list, &QListWidget::itemActivated, this, [this] { closeOverlay(); });
     connect(KIconLoader::global(), &KIconLoader::iconChanged, m_rail, &NavigationRail::reloadIcons);
-    createMenus();
+    createWindowActions();
+    connect(m_rail->settings, &QToolButton::clicked, this, [this] {
+        m_rail->settings->setFocus();
+        openSettingsMenu();
+    });
+    auto *settingsShortcut = new QShortcut(QKeySequence(Qt::Key_F10), this);
+    settingsShortcut->setAutoRepeat(false);
+    connect(settingsShortcut, &QShortcut::activated, this, &AboutWindow::openSettingsMenu);
     connect(m_apps->selectionModel(), &QItemSelectionModel::selectionChanged,
             this, &AboutWindow::updateApplicationActions);
     setFocusPolicy(Qt::StrongFocus);
@@ -1242,6 +1329,12 @@ void AboutWindow::toggleRail()
         // focus. Losing activation (now == nullptr) closes it with focus
         // back on the toggle for when the window comes back.
         m_overlayFocus = connect(qApp, &QApplication::focusChanged, this, [this](QWidget *, QWidget *now) {
+            // A popup borrows focus from the rail. Ignore that handoff, but
+            // keep closing on real focus changes into the rest of the window.
+            if (m_settingsMenu && (now == m_settingsMenu
+                || (!now && QApplication::activePopupWidget() == m_settingsMenu))) {
+                return;
+            }
             if (now != m_overlay && !m_rail->panel->isAncestorOf(now)) {
                 closeOverlay(!now);
             }
@@ -1261,28 +1354,25 @@ void AboutWindow::closeOverlay(bool restoreFocus)
     m_rail->fitPanel();
     m_rail->showNames(false);
     m_rail->panel->show();
+    if (m_settingsMenu && m_settingsMenu->isVisible())
+        m_settingsMenu->hide();
     if (restoreFocus) {
         m_rail->toggle->setFocus();
     }
 }
 
-void AboutWindow::createMenus()
+void AboutWindow::createWindowActions()
 {
-    m_menuBar = new QMenuBar(this);
-    layout()->setMenuBar(m_menuBar);
+    m_quit = addAction(tr("Quit"), QKeySequence(Qt::CTRL | Qt::Key_Q), this, &QWidget::close);
+    addAction(tr("Applications"), QKeySequence(Qt::CTRL | Qt::Key_1), this, [this] { selectPage(0); });
+    addAction(tr("CPU"), QKeySequence(Qt::CTRL | Qt::Key_2), this, [this] { selectPage(1); });
+    m_toggleShareMetric = new QAction(tr("Show Share of CPU"), this);
+    connect(m_toggleShareMetric, &QAction::triggered, this, &AboutWindow::toggleShareMetric);
 
-    auto *file = m_menuBar->addMenu(tr("&File"));
-    file->addAction(tr("Preferences"))->setEnabled(false);
-    auto *quit = file->addAction(tr("Quit"), QKeySequence(QKeySequence::Quit), this, &QWidget::close);
-    addAction(quit);
-
-    auto *edit = m_menuBar->addMenu(tr("&Edit"));
     m_closeApplication = new QAction(tr("Close Application"), this);
     m_endTask = new QAction(tr("End Task"), this);
     m_closeApplication->setEnabled(false);
     m_endTask->setEnabled(false);
-    edit->addAction(m_closeApplication);
-    edit->addAction(m_endTask);
     connect(m_closeApplication, &QAction::triggered, this, [this] {
         if (!m_applicationMenuRow || applicationMenuTargetSelected())
             closeSelectedApplication();
@@ -1291,30 +1381,31 @@ void AboutWindow::createMenus()
         if (!m_applicationMenuRow || applicationMenuTargetSelected())
             endSelectedApplication();
     });
+}
 
-    auto *view = m_menuBar->addMenu(tr("&View"));
-    view->addAction(tr("Take Screenshot"), this, [this] {
-        QTimer::singleShot(0, this, &AboutWindow::takeScreenshot);
-    });
-    auto *toggle = view->addAction(tr("Hide Menu Bar"), QKeySequence(Qt::CTRL | Qt::Key_M),
-                                   this, &AboutWindow::toggleMenuBar);
-    addAction(toggle);
-    view->addSeparator();
-    m_toggleShareMetric = view->addAction(tr("Show Share of CPU"), this, &AboutWindow::toggleShareMetric);
-
-    view->addSeparator();
-    addAction(view->addAction(tr("Applications"), QKeySequence(Qt::CTRL | Qt::Key_1), this, [this] { selectPage(0); }));
-    addAction(view->addAction(tr("CPU"), QKeySequence(Qt::CTRL | Qt::Key_2), this, [this] { selectPage(1); }));
-
-    auto *help = m_menuBar->addMenu(tr("&Help"));
-    help->addAction(tr("GitHub Repository"), this, [this] {
-        const auto address = u"https://github.com/orlfman/platinum-task-manager"_s;
-        if (!QDesktopServices::openUrl(QUrl(address))) {
-            QMessageBox::information(this, tr("GitHub Repository"), address);
-        }
-    });
-
-    m_menus = m_menuBar->actions();
+void AboutWindow::openSettingsMenu()
+{
+    if (!m_settingsMenu) {
+        auto *menu = new SettingsMenu(this);
+        menu->setObjectName(u"settingsMenu"_s);
+        menu->addAction(tr("Take Screenshot"), this, [this] {
+            closeOverlay();
+            QTimer::singleShot(0, this, &AboutWindow::takeScreenshot);
+        });
+        menu->addAction(m_toggleShareMetric);
+        menu->addSeparator();
+        menu->addAction(tr("GitHub Repository"), this, [this] {
+            const auto address = u"https://github.com/orlfman/platinum-task-manager"_s;
+            if (!QDesktopServices::openUrl(QUrl(address))) {
+                QMessageBox::information(this, tr("GitHub Repository"), address);
+            }
+        });
+        menu->addSeparator();
+        menu->addAction(m_quit);
+        m_settingsMenu = menu;
+    }
+    if (!m_settingsMenu->isVisible())
+        static_cast<SettingsMenu *>(m_settingsMenu)->popupAbove(m_rail->settings);
 }
 
 void AboutWindow::openApplicationMenu(const QModelIndex &row, const QPoint &anchor)
@@ -1362,21 +1453,6 @@ bool AboutWindow::applicationMenuTargetSelected() const
 {
     const auto &row = *m_applicationMenuRow;
     return row.isValid() && m_apps->selectionModel()->isRowSelected(row.row(), row.parent());
-}
-
-void AboutWindow::toggleMenuBar()
-{
-    m_menuShown = !m_menuShown;
-    // Removing the top-level actions also updates the exported Plasma menu.
-    for (auto *action : m_menus) {
-        if (m_menuShown) {
-            m_menuBar->addAction(action);
-        } else {
-            m_menuBar->removeAction(action);
-        }
-    }
-    m_menuBar->setVisible(m_menuShown);
-    scheduleLayout();
 }
 
 void AboutWindow::headerClicked(int section)
@@ -1619,6 +1695,8 @@ AboutWindow::~AboutWindow()
     // QWidget::~QWidget() clears focus while closing the window, after this
     // destructor finishes; disconnect before focusChanged can touch *this (#57).
     disconnect(m_overlayFocus);
+    if (m_settingsMenu)
+        m_settingsMenu->hide();
     if (m_applicationMenu)
         m_applicationMenu->hide();
     m_stop.request_stop();
@@ -1638,8 +1716,16 @@ bool AboutWindow::event(QEvent *ev)
             m_overlay->setGeometry(rect());
         }
         break;
-    case QEvent::Show:
+    case QEvent::WindowDeactivate:
+        closeOverlay();
+        break;
     case QEvent::Hide:
+        closeOverlay(false);
+        if (m_settingsMenu)
+            m_settingsMenu->hide();
+        updateSampling();
+        break;
+    case QEvent::Show:
     case QEvent::WindowStateChange:
         updateSampling();
         break;
@@ -1698,6 +1784,7 @@ bool AboutWindow::eventFilter(QObject *watched, QEvent *ev)
         scheduleLayout(false); // Banner uses dynamic font stretch; defer it.
     } else if (ev->type() == QEvent::DevicePixelRatioChange) {
         scheduleLayout();
+
     }
     return QWidget::eventFilter(watched, ev);
 }
@@ -1829,12 +1916,11 @@ int AboutWindow::targetHeightForFourRows() const
     const int headerHeight = std::max(m_apps->header()->sizeHint().height(),
                                       m_apps->header()->fontMetrics().height() + 12);
     const int tableHeight = headerHeight + m_apps->frameWidth() * 2 + 4 * rowHeight + 8;
-    const int menuHeight = (m_menuBar && m_menuShown) ? m_menuBar->sizeHint().height() : 0;
     const int spacing = m_pageLayout->spacing() * 3;
     const int bannerHeight = std::max(48, m_banner->sizeHint().height() + m_system->sizeHint().height() + 2);
     const int groupHeight = m_systemInfo->sizeHint().height();
     const int gripHeight = m_sizeGrip->sizeHint().height();
-    int target = std::max(330, menuHeight + margins.top() + margins.bottom() + spacing + bannerHeight + groupHeight + tableHeight + gripHeight);
+    int target = std::max(330, margins.top() + margins.bottom() + spacing + bannerHeight + groupHeight + tableHeight + gripHeight);
     if (isVisible() && m_apps->viewport()->height() > 0) {
         const int wantViewport = 4 * rowHeight + 4;
         if (m_apps->viewport()->height() < wantViewport) {

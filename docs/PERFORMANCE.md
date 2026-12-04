@@ -2394,3 +2394,282 @@ PTM_MENU_RUN_TAG=helper PTM_MENU_HELPER_CONTROL=1 PTM_MENU_PAIRS=16 build/menu-f
 python3 build/menu-followup/summarize.py
 PTM_MENU_OUT=idle PTM_MENU_IDLE_ROUNDS=1 PTM_MENU_IDLE_CPUS=1,2,5,6 python3 build/menu-followup/idle.py idle
 ```
+
+## 2026-12-03, Codex (GPT-6) — menu plan step 2 against `5cf7363`
+
+Release builds with `-Wall -Wextra` on the Core Ultra 7 270K Plus,
+CachyOS 7.3.6-3, Qt 6.12.1 and the `powersave` governor. The main
+measurements used Fusion at 100%. Each launch and idle observation ran
+one Task Manager process at a time. Startup, idle and sample timing used
+a private D-Bus session with no service activation, a separate session
+identifier and a network namespace without routes. The collectors could
+read host procfs. Both builds used the default 2 s timer and unchanged
+PSS collection. Raw logs and Release probes are in `build/menu-step2/`.
+
+### Startup
+
+32 alternating launches per build on P-core 4. The instrumented binaries
+use the normal single-instance entry point and record the end of the
+first Qt paint and first client paint after the hardware snapshot.
+Launcher-to-paint includes the same runner overhead on both sides. The
+one-minute host load was 0.25–0.39. Median and range in ms:
+
+| Metric | `5cf7363` | Step 2 |
+| --- | ---: | ---: |
+| Launch to first paint | 34.762 (30.502–36.113) | 34.733 (30.190–36.036) |
+| Main to first paint | 20.500 (20.169–22.496) | 20.610 (20.128–21.960) |
+| GUI CPU through first paint | 19.520 (19.133–20.310) | 19.423 (19.295–20.396) |
+| Launch to first populated paint | 50.319 (46.513–51.773) | 50.226 (45.729–51.882) |
+
+The launcher medians moved by under 0.1 ms and the ranges overlapped.
+The baseline built the bar and four menus before showing the window.
+Step 2 builds the Settings menu on demand.
+
+### Idle and worker sampling
+
+The idle probe ran sequentially on P-core 4 in Applications
+baseline → candidate order and CPU candidate → baseline order, with
+5 s warmup and 125 s observed per launch. CPU is a percentage of one
+core. RSS and PSS are in KiB from the final `smaps_rollup`. Context
+switches from all live threads serve as a wakeup proxy. One-minute
+load at the endpoints was 0.11–1.39.
+
+| Page | CPU | Switches / s | RSS | PSS | Anonymous PSS |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Applications | 0.312 → 0.264% | 1.952 → 1.904 | 74,972 → 74,904 | 22,025 → 21,803 | 12,244 → 12,124 |
+| CPU | 0.096 → 0.072% | 2.680 → 2.672 | 74,684 → 74,576 | 27,085 → 21,648 | 12,140 → 11,996 |
+
+Other measurement and test processes exited before the last
+observation. Most of the CPU page's total PSS difference was in
+shared mappings. The anonymous PSS difference was 144 KiB.
+
+The 29 s sample traces ran sequentially on P-core 6 at one-minute
+load 0.34–1.39. These are medians after excluding the first two sample
+IDs and using only snapshots with an observed paint. Applications had
+13 baseline and 12 candidate samples. CPU had 13 each.
+
+| Page | Median worker CPU (ms) | Worker finish to first paint (ms) |
+| --- | ---: | ---: |
+| Applications | 5.466 → 5.542 | 0.402 → 0.402 |
+| CPU | 0.362 → 0.302 | 0.689 → 0.719 |
+
+Worker values depend on the host inventory and whether the tick reads
+fresh PSS. CPU paint latency ranged from 0.210–0.944 ms before and
+0.173–1.205 ms after.
+
+### Rail heights and resize
+
+The opening dimensions below are logical pixels after the first
+populated paint at a 12 px Qt font. Platinum used the locally built
+style plugin from the theme checkout. The 42 px replay changed the
+font after startup and measured each rail and window minimum. The dock
+and overlay both fit their two page rows and Settings at all measured
+sizes. The overlay panel stays one pixel wider than the docked panel
+for its edge.
+
+| Style | Opening client before → after | Applications viewport height / row height | Rail minimum at 12 px before → after | Rail minimum at 42 px before → after | Window minimum height at 42 px before → after |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Fusion | 875×404 → 875×382 | 116 / 19 | 61 → 85 | 143 → 208 | 621 → 558 |
+| Breeze | 883×406 → 883×377 | 108 / 25 | 83 → 112 | 165 → 235 | 638 → 568 |
+| Platinum | 876×397 → 876×377 | 115 / 19 | 63 → 89 | 145 → 212 | 569 → 549 |
+
+The resize bench drove 1 px Application-window updates in two
+interleaved rounds on P-core 3, each with 5 runs of 1,000 steps. The
+bench copies also measured elapsed time over the update and paint
+drain. For threshold crossing each sweep started at the width floor,
+passed the expansion hysteresis and returned to the floor. One-minute
+load moved from 1.58 to 1.06. The table gives the mean of the two
+round medians in µs per step.
+
+| Rail | GUI CPU baseline → step 2 | Client elapsed baseline → step 2 | GUI CPU at 120 updates/s |
+| --- | ---: | ---: | ---: |
+| Folded | 405.8 → 351.2 | 458.9 → 403.6 | 4.87% → 4.21% |
+| Docked | 424.4 → 373.4 | 478.3 → 425.9 | 5.09% → 4.48% |
+| Across threshold | 415.7 → 362.5 | 466.6 → 412.8 | 4.99% → 4.35% |
+
+The table viewport and header each painted once per step. The extra
+tool button replaced one menu-bar paint. The manual overlay open and
+close medians were 424.2/385.4 → 390.8/346.5 µs of GUI CPU.
+
+### Settings first open and warm reopen
+
+Eight fresh Fusion launches per position and opener on P-core 5,
+each with one cold and five warm opens. Time starts at mouse press for
+the baseline View menu, gear release for the candidate and Qt's
+shortcut override for F10. Client paint and GUI CPU up to popup Show are
+reported separately. The covered baseline menu bar had no equivalent
+mouse opener while the rail floated as an overlay.
+
+| Menu and input | Cold paint (ms) | Warm paint (ms) | Cold GUI CPU (ms) | Warm GUI CPU (ms) |
+| --- | ---: | ---: | ---: | ---: |
+| View, folded click | 2.638 | 0.560 | 0.713 | 0.120 |
+| View, docked click | 2.620 | 0.565 | 0.716 | 0.131 |
+| Settings, folded click | 0.524 | 0.279 | 0.415 | 0.134 |
+| Settings, docked click | 0.558 | 0.345 | 0.439 | 0.165 |
+| Settings, overlay click | 0.623 | 0.347 | 0.481 | 0.168 |
+| Settings, folded F10 | 2.982 | 1.545 | 0.759 | 0.124 |
+| Settings, docked F10 | 3.107 | 1.598 | 0.750 | 0.126 |
+| Settings, overlay F10 | 2.044 | 1.758 | 0.754 | 0.125 |
+
+Warm Settings clicks took 14 µs more GUI CPU folded and 34 µs more
+docked. The explicit opener measures and maps the upward anchor before
+showing the popup. Offscreen paint arrived earlier in both mouse cases.
+First-use PSS within the process rose by a median 100–124 KiB for
+Settings and 120–124 KiB for View. The memory stayed allocated after
+dismissal and median anonymous PSS growth was 0 KiB in all modes.
+
+### Previews and remaining Wayland checks
+
+The 24 offscreen previews are in
+`build/menu-step2/screens-offscreen/{light,dark,current}-{1,1.5}/{folded,docked,docked-menu,overlay-menu}.png`.
+They show Qt's client and popup renders. The popup image is composited
+at Qt's reported anchor. The current theme was copied into the isolated
+configuration. The preview's private PID namespace exposes the System
+row and the geometry tests use populated fixtures.
+
+**Not measured: sandbox.** Nested KWin was awaiting the command approval
+required by the handoff. Native resize, popup placement and latency,
+input grabs and focus, application context-menu readiness, and the
+Global Menu export check remain pending. Native screenshots at 100% and
+150% also remained pending at that handoff. The audit below records the
+approved KWin runs. The checked offscreen binary has no
+`QMenuBar` imports.
+
+The following commands use the prepared Release builds and probes in the
+local checkout. The last command runs the Wayland checks in a private
+network, PID and D-Bus session. It writes native captures to
+`build/menu-step2/screenshots/{light,dark,current}-{1,1.5}/{folded,docked,docked-menu,overlay-menu}.png`.
+Verify placement near an output edge in the regular desktop review.
+
+```bash
+cd /home/pieman/Files/Archive/projects/platinum-task-manager/platinum-tm
+bash build/menu-step2/offscreen.sh startup
+bash build/menu-step2/offscreen.sh idle
+PTM_STEP2_CORE=6 bash build/menu-step2/offscreen.sh samples
+PTM_STEP2_CORE=3 bash build/menu-step2/resize.sh "$PWD/build/menu-step2/profile-before" "$PWD/build/menu-step2/profile-after"
+PTM_STEP2_CORE=5 bash build/menu-step2/popup-offscreen.sh
+bash build/menu-step2/screens-offscreen.sh
+bash /home/pieman/Files/Archive/projects/platinum-task-manager/platinum-tm/build/menu-step2/native.sh all
+```
+
+## 2026-12-03, Codex (GPT-6) — menu step 2 audit under KWin
+
+The approved KWin 6.8.3 virtual output used a private network namespace
+without routes, PID namespace, session bus and runtime directory.
+The Wayland test programs sent input only to that output. The Releases
+used Qt 6.12.1. KWin resize and Settings popup measurements used
+Breeze Light at 100% and P-core 4 unless noted. The main-to-first-paint
+and idle measurements remain those in the preceding entry. The
+dismissal event filter is attached to the Settings popup on first open.
+
+### Platform popup dismissal
+
+The previous Step 2 build closed the Settings menu on a native click
+outside it and left the overlay open. The updated build dismissed both.
+The replay opens Settings with F10 and uses the compositor's test input
+protocol for the outside click. Raw logs are in
+`build/menu-step2/audit-dismissal/light-1/`.
+
+For the dispatch cost, a separate Fusion offscreen run delivered a
+spontaneous close event to the popup window and timed GUI CPU through
+the close call. Eight alternating launches per build on P-core 2
+yielded 408 warm events per build. The one-minute load moved from
+2.57 to 2.69. Dispatch was 5.8 → 28.1 µs median. The old build only
+closed the popup in all 408 events. The new build also reparented and
+hid the overlay in all 408. Escape and the Share action preserve the
+overlay.
+
+### Wayland geometry and resize
+
+| Style at 13 px | Opening width × height before → after | List viewport / row height | Rail minimum height before → after |
+| --- | ---: | ---: | ---: |
+| Fusion | 623×415 → 623×392 | 119 / 20 | 63 → 88 |
+| Breeze | 631×417 → 631×387 | 111 / 26 | 85 → 115 |
+| Platinum | 624×407 → 624×387 | 118 / 20 | 65 → 92 |
+
+The opening viewport kept four full rows. The separate 42 px replay
+also covered folded, docked and overlay geometry.
+
+The resize probe used the same two alternating rounds of five
+1,000-step sweeps per position as the offscreen comparison. In the
+final run one-minute load moved from 1.26 to 0.96. Values are the mean
+of the round medians in µs per update.
+
+| Rail | GUI CPU before → after | Client elapsed before → after |
+| --- | ---: | ---: |
+| Folded | 1,236.2 → 1,185.7 | 1,392.8 → 1,475.1 |
+| Docked | 1,279.9 → 1,261.8 | 1,580.3 → 1,561.4 |
+| Across threshold | 1,177.8 → 1,205.6 | 1,463.7 → 1,448.5 |
+
+The first KWin run gave GUI CPU of 1,198.6 → 1,245.9 µs folded,
+1,307.1 → 1,319.0 µs docked and 1,215.2 → 1,201.1 µs across the
+threshold. The direction changed on replay. Breeze/Wayland delivered
+two viewport and header paints per horizontal update in both builds.
+The gear added a tool-button paint and the previous menu-bar paint
+disappeared.
+
+### Wayland popup latency and memory
+
+Five fresh Settings launches per state and opener, with five warm
+opens each. The cold View controls below came from paired launches
+on P-core 4. The warm View controls were rerun on P-core 6 after the
+harness began clicking outside the menu bar between samples. Without
+that reset, moving the pointer back could open View on hover before
+the measured press. All results are medians in ms. GUI CPU is through
+popup Show. Anchor position and dismissal were also checked from the
+native screenshots and real grab replays.
+
+| Menu and input | Cold paint | Warm paint | Cold GUI CPU | Warm GUI CPU |
+| --- | ---: | ---: | ---: | ---: |
+| View, folded click | 1.857 | 0.556 | 1.404 | 0.058 |
+| View, docked click | 1.963 | 2.150 | 1.483 | 0.157 |
+| Settings, folded click | 1.916 | 0.680 | 1.201 | 0.214 |
+| Settings, docked click | 1.500 | 0.762 | 1.104 | 0.276 |
+| Settings, overlay click | 1.346 | 1.383 | 1.035 | 0.110 |
+| Settings, folded F10 | 1.207 | 0.870 | 0.787 | 0.088 |
+| Settings, docked F10 | 1.000 | 1.446 | 0.646 | 0.113 |
+| Settings, overlay F10 | 0.971 | 1.249 | 0.685 | 0.115 |
+
+Some warm Wayland paints took about 100 ms despite sub-millisecond
+Show CPU timings. First Settings use retained a median of 32–36 KiB
+of anonymous PSS immediately after opening and 44–48 KiB after repeated
+opens and dismissal. View used 32 KiB immediately and 36–40 KiB after
+dismissal in its paired cold-control runs. Total PSS moved in both
+directions across states because of file-backed sharing.
+
+The Applications context-menu replay used eight alternating launches
+per build and input method, with a probe-owned Wayland window and a
+no-match process. It preserved both actions' readiness behavior and
+disabled actions for the no-match case. Times are medians in ms. Paint
+is relative to the native input event. Mouse readiness starts at the
+context event, while keyboard readiness starts at the selection request
+because it can complete before Shift+F10 arrives.
+
+| Input | Cold paint | Warm paint | New-model paint | Cold ready | New-model ready |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Mouse | 4.572 → 4.922 | 0.629 → 0.745 | 5.232 → 5.407 | 2.069 → 1.974 | 3.669 → 3.960 |
+| Shift+F10 | 0.791 → 1.432 | 0.591 → 0.575 | 0.295 → 0.252 | 5.606 → 5.900 | 6.267 → 5.962 |
+
+The context-menu and task-model code paths are unchanged. These
+measurements include Qt event scheduling and the private compositor.
+Readiness moved in both directions.
+
+### Native verification and screenshots
+
+Qt announced the Global Menu protocol in both runs. With the private
+registrar present, `5cf7363` sent an app-menu address and Step 2 sent
+none. The keyboard and mouse replays exercised both pages, all three
+rail modes, Escape, Shift+F10 and outside dismissal. The 24 compositor
+captures are in
+`build/menu-step2/screenshots/{light,dark,current}-{1,1.5}/{folded,docked,docked-menu,overlay-menu}.png`.
+The user's regular desktop review and approval of measured costs are
+pending.
+
+```bash
+cd /home/pieman/Files/Archive/projects/platinum-task-manager/platinum-tm
+bash build/menu-step2/native.sh audit-dismissal light 1
+bash build/menu-step2/audit/dismiss-bench.sh
+PTM_STEP2_POPUP_PAIRS=5 bash build/menu-step2/native.sh popup light 1
+bash build/menu-step2/native.sh exports light 1
+QT_NO_XDG_DESKTOP_PORTAL=1 bash build/menu-step2/native.sh resize light 1
+```

@@ -37,7 +37,9 @@
 #include <QTreeView>
 #include <QWindow>
 #include <QtTest>
+#include <QtTest/qtestspontaneevent.h>
 
+#include <algorithm>
 #include <memory>
 #include <unistd.h>
 #include <csignal>
@@ -200,7 +202,6 @@ private Q_SLOTS:
         stat(600, 2400);
         QTRY_COMPARE_WITH_TIMEOUT(model->index(1, 1).data().toString(), u"30.0%"_s, 3500);
         QCOMPARE(reads(), 1);
-        const auto *edit = window.findChild<QMenuBar *>()->actions()[1]->menu();
         auto *header = tree->header();
         QTest::mouseClick(header->viewport(), Qt::LeftButton, Qt::NoModifier,
                           QPoint(header->sectionViewportPosition(3) + 5, header->height() / 2));
@@ -220,7 +221,7 @@ private Q_SLOTS:
         QTRY_COMPARE(value(u"Load average"_s), u"1.21 · 0.98 · 0.87"_s);
         QCOMPARE(reads(), 1);
         QCOMPARE(value(u"Usage"_s), u"30.0%"_s);
-        QVERIFY(!edit->actions()[0]->isEnabled() && !edit->actions()[1]->isEnabled());
+        QVERIFY(!window.m_closeApplication->isEnabled() && !window.m_endTask->isEnabled());
         QCOMPARE(tree->currentIndex(), QModelIndex(editor));
         window.resetSteadyStateCounters();
         QSignalSpy changed(model, &QAbstractItemModel::dataChanged);
@@ -680,56 +681,178 @@ private Q_SLOTS:
         About::AboutWindow window(fixture.paths);
         window.show();
         window.activateWindow();
-        auto *bar = window.findChild<QMenuBar *>();
-        QVERIFY(bar);
-        const auto menus = bar->actions();
-        QCOMPARE(menus.size(), 4);
-        QCOMPARE(menus[0]->text(), u"&File"_s);
-        QCOMPARE(menus[1]->text(), u"&Edit"_s);
-        QCOMPARE(menus[2]->text(), u"&View"_s);
-        QCOMPARE(menus[3]->text(), u"&Help"_s);
-        const auto file = menus[0]->menu()->actions();
-        QCOMPARE(file[0]->text(), u"Preferences"_s);
-        QVERIFY(!file[0]->isEnabled());
-        QCOMPARE(file[1]->text(), u"Quit"_s);
-        const auto edit = menus[1]->menu()->actions();
-        QCOMPARE(edit[0]->text(), u"Close Application"_s);
-        QCOMPARE(edit[1]->text(), u"End Task"_s);
-        QCOMPARE(edit[0]->parent(), &window);
-        QCOMPARE(edit[1]->parent(), &window);
-        QVERIFY(!edit[0]->isEnabled());
-        QVERIFY(!edit[1]->isEnabled());
-        QCOMPARE(menus[3]->menu()->actions().front()->text(), u"GitHub Repository"_s);
-
-        auto *view = window.findChild<QTreeView *>();
+        QVERIFY(QTest::qWaitForWindowActive(&window));
+        QVERIFY(!window.findChild<QMenuBar *>());
+        QVERIFY(!window.layout()->menuBar());
+        QVERIFY(!window.m_settingsMenu);
+        auto *view = window.m_apps;
+        auto *pages = window.findChild<QStackedWidget *>();
         QTRY_COMPARE(view->model()->rowCount(), 2);
+        QCOMPARE(window.m_closeApplication->parent(), &window);
+        QCOMPARE(window.m_endTask->parent(), &window);
+        QVERIFY(!window.m_closeApplication->isEnabled());
+        QVERIFY(!window.m_endTask->isEnabled());
+        const auto windowAction = [&](const QKeySequence &key) {
+            const auto actions = window.actions();
+            const auto action = std::ranges::find(actions, key, &QAction::shortcut);
+            return action == actions.end() ? nullptr : *action;
+        };
+        for (const auto &shortcut : {QKeySequence("Ctrl+Q"), QKeySequence("Ctrl+1"), QKeySequence("Ctrl+2")}) {
+            auto *action = windowAction(shortcut);
+            QVERIFY(action);
+            QCOMPARE(action->parent(), &window);
+        }
+        QVERIFY(!windowAction(QKeySequence("Ctrl+M")));
+        QTest::keyClick(view, Qt::Key_M, Qt::ControlModifier);
+        QVERIFY(!QApplication::activePopupWidget());
+        QVERIFY(!window.m_settingsMenu);
+        QTest::keyClick(view, Qt::Key_2, Qt::ControlModifier);
+        QCOMPARE(pages->currentIndex(), 1);
+        QTest::keyClick(QApplication::focusWidget(), Qt::Key_1, Qt::ControlModifier);
+        QCOMPARE(pages->currentIndex(), 0);
+        QVERIFY(!window.m_settingsMenu);
+        view->setFocus();
+        QTest::keyClick(view, Qt::Key_Q, Qt::ControlModifier);
+        QTRY_VERIFY(!window.isVisible());
+        QVERIFY(!window.m_settingsMenu);
+
+        window.show();
+        window.activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(&window));
         view->setFocus();
         QTest::keyClick(view, Qt::Key_End);
         QTest::keyClick(view, Qt::Key_Home);
         QCOMPARE(view->selectionModel()->selectedRows().size(), 1);
-        const auto actions = menus[2]->menu()->actions();
-        QCOMPARE(actions.size(), 7);
+
+        auto *gear = window.findChild<QToolButton *>(u"navigationSettings"_s);
+        auto *accessible = QAccessible::queryAccessibleInterface(gear);
+        QVERIFY(accessible);
+        QCOMPARE(accessible->text(QAccessible::Name), u"Settings"_s);
+        auto *accessibleAction = accessible->actionInterface();
+        QVERIFY(accessibleAction);
+        const auto press = QAccessibleActionInterface::pressAction();
+        QVERIFY(accessibleAction->actionNames().contains(press));
+        accessibleAction->doAction(press);
+        QTRY_VERIFY(window.m_settingsMenu && window.m_settingsMenu->isVisible());
+        auto *menu = window.m_settingsMenu;
+        const auto actions = menu->actions();
+        QCOMPARE(actions.size(), 6);
         QCOMPARE(actions[0]->text(), u"Take Screenshot"_s);
-        QCOMPARE(actions[3]->text(), u"Show Share of CPU"_s);
-        QCOMPARE(actions[5]->shortcut(), QKeySequence("Ctrl+1"));
-        QCOMPARE(actions[6]->shortcut(), QKeySequence("Ctrl+2"));
-        const auto toggle = actions[1];
-        QCOMPARE(toggle->text(), u"Hide Menu Bar"_s);
-        toggle->trigger();
-        QVERIFY(bar->isHidden());
-        QTest::keyClick(view, Qt::Key_M, Qt::ControlModifier);
-        QTRY_VERIFY(bar->isVisible());
-        QCOMPARE(bar->actions(), menus);
-        QTest::keyClick(view, Qt::Key_M, Qt::ControlModifier);
-        QTRY_VERIFY(bar->isHidden());
-        QTest::keyClick(view, Qt::Key_M, Qt::ControlModifier);
-        QTRY_VERIFY(bar->isVisible());
+        QCOMPARE(actions[1]->text(), u"Show Share of CPU"_s);
+        QCOMPARE(actions[1]->parent(), &window);
+        QVERIFY(actions[2]->isSeparator());
+        QCOMPARE(actions[3]->text(), u"GitHub Repository"_s);
+        QVERIFY(actions[4]->isSeparator());
+        QCOMPARE(actions[5], windowAction(QKeySequence("Ctrl+Q")));
+        QCOMPARE(QApplication::activePopupWidget(), menu);
+        QTest::keyClick(menu, Qt::Key_Escape);
+        QTRY_VERIFY(!menu->isVisible());
+        QTRY_VERIFY(gear->hasFocus());
 
         QVERIFY(QFile::remove(fixture.dir.filePath(u"usr/share/applications/editor.desktop"_s)));
         QTRY_COMPARE(view->model()->rowCount(), 1);
         QVERIFY(view->selectionModel()->selectedRows().isEmpty());
-        file[1]->trigger();
+        QTest::mouseClick(gear, Qt::LeftButton);
+        QTRY_VERIFY(menu->isVisible());
+        QTest::mouseClick(menu, Qt::LeftButton, {}, menu->actionGeometry(actions[5]).center());
         QTRY_VERIFY(!window.isVisible());
+    }
+
+    void settingsMenuNavigation_data()
+    {
+        QTest::addColumn<int>("page");
+        QTest::addColumn<int>("railState");
+        for (int page = 0; page < 2; ++page) {
+            for (int state = 0; state < 3; ++state) {
+                const QByteArray row = QByteArray(page ? "cpu-" : "apps-") + (state == 0 ? "folded" : state == 1 ? "docked" : "overlay");
+                QTest::newRow(row.constData()) << page << state;
+            }
+        }
+    }
+
+    void settingsMenuNavigation()
+    {
+        QFETCH(int, page);
+        QFETCH(int, railState);
+        Fixture fixture;
+        About::AboutWindow window(fixture.paths);
+        auto *gear = window.findChild<QToolButton *>(u"navigationSettings"_s);
+        auto *toggle = window.findChild<QToolButton *>(u"navigationToggle"_s);
+        auto *list = window.findChild<QListWidget *>();
+        auto *panel = gear->parentWidget();
+        auto *dock = panel->parentWidget();
+        window.show();
+        window.activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(&window));
+        QTRY_COMPARE(window.steadyStateCounters().machineInfoTransfers, 1);
+        if (page) {
+            QTest::keyClick(&window, Qt::Key_2, Qt::ControlModifier);
+            QVERIFY(window.m_cpuPage->isVisible());
+        }
+        if (railState == 1)
+            window.resize(window.minimumWidth() + 300, window.height());
+        if (railState)
+            toggle->click();
+        QCOMPARE(panel->parentWidget() != dock, railState == 2);
+        QCOMPARE(gear->toolButtonStyle(), railState ? Qt::ToolButtonTextBesideIcon : Qt::ToolButtonIconOnly);
+        QCOMPARE(gear->accessibleName(), u"Settings"_s);
+        QCOMPARE(gear->toolTip(), railState ? QString() : u"Settings"_s);
+        QVERIFY(panel->rect().marginsRemoved(panel->layout()->contentsMargins()).contains(gear->geometry()));
+        QVERIFY(gear->geometry().bottom() == panel->height() - 1);
+        QVERIFY(panel->height() >= dock->minimumSizeHint().height());
+        QVERIFY(dock->minimumSizeHint().height() >=
+                toggle->sizeHint().height() + gear->sizeHint().height() + list->sizeHintForRow(0) + list->sizeHintForRow(1));
+        QTRY_VERIFY(list->visualItemRect(list->item(1)).height() > 0);
+        QVERIFY(list->visualItemRect(list->item(0)).top() >= 0);
+        QVERIFY(list->visualItemRect(list->item(1)).bottom() < list->viewport()->height());
+        QVERIFY(!list->horizontalScrollBar()->isVisible());
+        QVERIFY(!list->verticalScrollBar()->isVisible());
+
+        QWidget *previous = page || railState == 2 ? static_cast<QWidget *>(list) : window.m_apps;
+        if (previous == window.m_apps)
+            window.m_apps->setCurrentIndex(window.m_apps->model()->index(0, 0));
+        previous->setFocus();
+        QVERIFY(previous->hasFocus());
+        QVERIFY(!window.m_settingsMenu);
+        QTest::keyClick(previous, Qt::Key_F10, Qt::ShiftModifier);
+        QVERIFY(!window.m_settingsMenu);
+        if (!page && railState != 2) {
+            QTRY_VERIFY(window.m_applicationMenu && window.m_applicationMenu->isVisible());
+            QTest::keyClick(window.m_applicationMenu, Qt::Key_Escape);
+            QTRY_VERIFY(!window.m_applicationMenu->isVisible());
+        } else {
+            QVERIFY(!window.m_applicationMenu);
+        }
+
+        const QRect gearBefore = gear->geometry();
+        const QRect panelBefore = panel->geometry();
+        // Both openings use the same popup instance. The first open is by F10.
+        for (bool keyboard : {true, false}) {
+            if (keyboard)
+                QTest::keyClick(previous, Qt::Key_F10);
+            else
+                QTest::mouseClick(gear, Qt::LeftButton);
+            QTRY_VERIFY(window.m_settingsMenu && window.m_settingsMenu->isVisible());
+            auto *menu = window.m_settingsMenu;
+            const QPoint gearTop = gear->mapToGlobal(QPoint());
+            QCOMPARE(menu->mapToGlobal(QPoint()).x(), gearTop.x());
+            QCOMPARE(menu->mapToGlobal(QPoint(0, menu->height())).y(), gearTop.y());
+            QCOMPARE(gear->geometry(), gearBefore);
+            QCOMPARE(panel->geometry(), panelBefore);
+            QCOMPARE(panel->parentWidget() != dock, railState == 2);
+            QTest::keyClick(menu, Qt::Key_Escape);
+            QTRY_VERIFY(!menu->isVisible());
+            QTRY_VERIFY((keyboard ? previous : gear)->hasFocus());
+            QCOMPARE(panel->parentWidget() != dock, railState == 2);
+        }
+        if (railState == 2) {
+            QTest::mouseClick(gear, Qt::LeftButton);
+            QTRY_VERIFY(window.m_settingsMenu->isVisible());
+            const auto outside = window.rect().bottomRight() - QPoint(4, 4);
+            QTest::mouseClick(window.windowHandle(), Qt::LeftButton, {}, outside);
+            QTRY_VERIFY(!window.m_settingsMenu->isVisible());
+            QTRY_COMPARE(panel->parentWidget(), dock);
+        }
     }
 
     void applicationContextMenu()
@@ -767,7 +890,7 @@ private Q_SLOTS:
         auto *popup = window.m_applicationMenu;
         QCOMPARE(tree->currentIndex(), row);
         QCOMPARE(selection->selectedRows(), QModelIndexList{row});
-        QCOMPARE(popup->actions(), window.m_menuBar->actions()[1]->menu()->actions());
+        QCOMPARE(popup->actions(), (QList<QAction *>{window.m_closeApplication, window.m_endTask}));
         QCOMPARE(popup->pos(), tree->viewport()->mapToGlobal(pos));
         QSignalSpy shows(popup, &QMenu::aboutToShow);
         QTest::keyClick(popup, Qt::Key_Escape);
@@ -1105,9 +1228,11 @@ private Q_SLOTS:
         // #56: the rail measures its names in the window's font, not only the
         // application's: opened by hand, "Applications" fits unclipped.
         auto *list = window.findChild<QListWidget *>();
-        window.findChild<QToolButton *>()->click();
+        window.findChild<QToolButton *>(u"navigationToggle"_s)->click();
         QTRY_COMPARE(list->item(0)->text(), u"Applications"_s);
         QVERIFY(list->viewport()->width() >= list->sizeHintForColumn(0));
+        auto *gear = window.findChild<QToolButton *>(u"navigationSettings"_s);
+        QVERIFY(gear->width() >= gear->sizeHint().width());
         QTest::keyClick(list, Qt::Key_Escape);
         QTRY_VERIFY(list->item(0)->text().isEmpty());
         const int wideWidth = window.minimumWidth() + 100;
@@ -1123,7 +1248,7 @@ private Q_SLOTS:
         About::AboutWindow window(fixture.paths);
         auto *pages = window.findChild<QStackedWidget *>();
         auto *list = window.findChild<QListWidget *>();
-        auto *toggle = window.findChild<QToolButton *>();
+        auto *toggle = window.findChild<QToolButton *>(u"navigationToggle"_s);
         auto *panel = list->parentWidget();
         auto *dock = panel->parentWidget();
         auto *grip = window.findChild<QSizeGrip *>();
@@ -1202,6 +1327,7 @@ private Q_SLOTS:
         QCOMPARE(pages->count(), 2);
         QCOMPARE(pages->currentIndex(), 1);
         QVERIFY(grip->isVisible());
+        auto *gear = window.findChild<QToolButton *>(u"navigationSettings"_s);
         // #53: focus leaving the open overlay (Tab into the covered page)
         // closes it and stays where it went.
         pages->setCurrentIndex(0);
@@ -1209,6 +1335,12 @@ private Q_SLOTS:
         toggle->click();
         QTRY_VERIFY(list->hasFocus());
         QTest::keyClick(list, Qt::Key_Tab);
+        QTRY_VERIFY(gear->hasFocus());
+        QTest::keyClick(gear, Qt::Key_Backtab);
+        QTRY_VERIFY(list->hasFocus());
+        QTest::keyClick(list, Qt::Key_Tab);
+        QTRY_VERIFY(gear->hasFocus());
+        QTest::keyClick(gear, Qt::Key_Tab);
         QTRY_COMPARE(panel->parentWidget(), dock);
         auto *focused = QApplication::focusWidget();
         QVERIFY(focused);
@@ -1216,8 +1348,6 @@ private Q_SLOTS:
         QCOMPARE(window.size(), narrowSize);
         list->setCurrentRow(1);
         QCOMPARE(pages->currentIndex(), 1);
-        QTest::keyClick(toggle, Qt::Key_M, Qt::ControlModifier);
-        QTRY_VERIFY(window.findChild<QMenuBar *>()->isHidden());
         QTest::keyClick(toggle, Qt::Key_1, Qt::ControlModifier);
         QTRY_COMPARE(pages->currentIndex(), 0);
         QTest::keyClick(toggle, Qt::Key_2, Qt::ControlModifier);
@@ -1225,20 +1355,21 @@ private Q_SLOTS:
         QCOMPARE(pages->count(), 2);
 
         // #54: keyboard focus landing on the window itself closes the overlay
-        // too: Tab on the empty CPU page, Shift+Tab past ≡ on Applications.
+        // too: Tab past Settings on CPU, Shift+Tab past ≡ on Applications.
         const auto openOverlay = [&] {
             toggle->click();
-            QTRY_VERIFY(list->hasFocus());
-            QVERIFY(panel->parentWidget() != dock);
+            return list->hasFocus() && panel->parentWidget() != dock;
         };
-        openOverlay();
+        QVERIFY(openOverlay());
         QTest::keyClick(list, Qt::Key_Tab);
+        QTRY_VERIFY(gear->hasFocus());
+        QTest::keyClick(gear, Qt::Key_Tab);
         QTRY_COMPARE(panel->parentWidget(), dock);
         QVERIFY(!panel->isAncestorOf(QApplication::focusWidget()));
         QCOMPARE(pages->currentIndex(), 1);
         QTest::keyClick(&window, Qt::Key_1, Qt::ControlModifier);
         QTRY_COMPARE(pages->currentIndex(), 0);
-        openOverlay();
+        QVERIFY(openOverlay());
         QTest::keyClick(list, Qt::Key_Backtab);
         QTRY_VERIFY(toggle->hasFocus());
         QVERIFY(panel->parentWidget() != dock); // ≡ is inside the overlay
@@ -1246,12 +1377,16 @@ private Q_SLOTS:
         QTRY_COMPARE(panel->parentWidget(), dock);
         QVERIFY(!panel->isAncestorOf(QApplication::focusWidget()));
         // ... and so does the window losing activation; focus comes back to ≡.
-        openOverlay();
+        QVERIFY(openOverlay());
+        QTest::keyClick(list, Qt::Key_F10);
+        QTRY_VERIFY(window.m_settingsMenu && window.m_settingsMenu->isVisible());
         QWidget other;
         other.show();
         other.activateWindow();
         QVERIFY(QTest::qWaitForWindowActive(&other));
+        QTRY_VERIFY(!window.m_settingsMenu->isVisible());
         QTRY_COMPARE(panel->parentWidget(), dock);
+        other.close();
         window.activateWindow();
         QVERIFY(QTest::qWaitForWindowActive(&window));
         QTRY_VERIFY(toggle->hasFocus());
@@ -1265,31 +1400,117 @@ private Q_SLOTS:
         QVERIFY(list->item(0)->text().isEmpty());
         resizeTo(window.minimumWidth());
         QTRY_COMPARE(window.width(), window.minimumWidth());
-        openOverlay();
+        QVERIFY(openOverlay());
+        QTest::keyClick(list, Qt::Key_F10);
+        QTRY_VERIFY(window.m_settingsMenu->isVisible());
         resizeTo(threshold);
+        QTRY_VERIFY(!window.m_settingsMenu->isVisible());
         QTRY_COMPARE(panel->parentWidget(), dock);
         QCOMPARE(list->item(0)->text(), u"Applications"_s);
         QTRY_COMPARE(panel->width(), dockedPanelWidth);
         resizeTo(threshold - 1); // and it folds again like any unfolded rail
         QTRY_VERIFY(list->item(0)->text().isEmpty());
+    }
 
-        // #57: closing or destroying the window while the overlay is open must
-        // not deliver focusChanged(..., nullptr) to a destroyed AboutWindow.
-        openOverlay();
-        window.close();
-        QTRY_VERIFY(!window.isVisible());
-        {
-            About::AboutWindow transient(fixture.paths);
-            transient.show();
-            transient.activateWindow();
-            QVERIFY(QTest::qWaitForWindowActive(&transient));
-            auto *transientList = transient.findChild<QListWidget *>();
-            auto *transientPanel = transientList->parentWidget();
-            auto *transientDock = transientPanel->parentWidget();
-            transient.findChild<QToolButton *>()->click();
-            QTRY_VERIFY(transientList->hasFocus());
-            QVERIFY(transientPanel->parentWidget() != transientDock);
+    void settingsMenuPlatformDismissal()
+    {
+        Fixture fixture;
+        About::AboutWindow window(fixture.paths);
+        window.show();
+        window.activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(&window));
+        auto *toggle = window.findChild<QToolButton *>(u"navigationToggle"_s);
+        auto *list = window.findChild<QListWidget *>();
+        toggle->click();
+        QTRY_VERIFY(list->hasFocus());
+        QTest::keyClick(list, Qt::Key_F10);
+        QTRY_VERIFY(window.m_settingsMenu && window.m_settingsMenu->isVisible());
+        QVERIFY(window.m_overlay->isVisible());
+
+        auto *menu = window.m_settingsMenu;
+        menu->setActiveAction(window.m_toggleShareMetric);
+        QTest::keyClick(menu, Qt::Key_Return);
+        QTRY_VERIFY(!menu->isVisible());
+        QVERIFY(window.m_overlay->isVisible());
+        QTRY_VERIFY(list->hasFocus());
+        QCOMPARE(window.m_toggleShareMetric->text(), u"Show Share of RAM"_s);
+
+        QTest::keyClick(list, Qt::Key_F10);
+        QTRY_VERIFY(menu->isVisible());
+        // A compositor can dismiss a grabbed popup without forwarding the
+        // outside click to the overlay. Qt delivers a close to the popup window.
+        QCloseEvent close;
+        QSpontaneKeyEvent::setSpontaneous(&close);
+        QApplication::instance()->notify(menu->windowHandle(), &close);
+        QVERIFY(close.isAccepted());
+        QTRY_VERIFY(!menu->isVisible());
+        QVERIFY(!window.m_overlay->isVisible());
+    }
+
+    void settingsMenuTeardown()
+    {
+        // #57: closing or destroying the window with both layers visible
+        // must disconnect the overlay's focus callback before teardown.
+        Fixture fixture;
+        for (bool closeFirst : {true, false}) {
+            About::AboutWindow window(fixture.paths);
+            window.show();
+            window.activateWindow();
+            QVERIFY(QTest::qWaitForWindowActive(&window));
+            auto *toggle = window.findChild<QToolButton *>(u"navigationToggle"_s);
+            auto *list = window.findChild<QListWidget *>();
+            toggle->click();
+            QTRY_VERIFY(list->hasFocus());
+            QVERIFY(window.m_overlay->isAncestorOf(list));
+            QTest::keyClick(list, Qt::Key_F10);
+            QTRY_VERIFY(window.m_settingsMenu && window.m_settingsMenu->isVisible());
+            QVERIFY(window.m_overlay->isAncestorOf(list));
+            if (closeFirst) {
+                window.close();
+                QTRY_VERIFY(!window.isVisible());
+                QVERIFY(!window.m_settingsMenu->isVisible());
+            }
         }
+    }
+
+    void translatedSettingsWidth()
+    {
+        class SettingsTranslator : public QTranslator {
+        public:
+            bool isEmpty() const override { return false; }
+            QString translate(const char *, const char *source, const char *, int) const override
+            {
+                return QByteArrayView(source) == "Settings" ? u"Settings for Platinum Task Manager"_s : QString();
+            }
+        } translator;
+        QVERIFY(QCoreApplication::installTranslator(&translator));
+        const auto restore = qScopeGuard([&] { QCoreApplication::removeTranslator(&translator); });
+        Fixture fixture;
+        About::AboutWindow window(fixture.paths);
+        window.setFont(QFont(window.font().family(), 24));
+        window.show();
+        window.activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(&window));
+        auto *gear = window.findChild<QToolButton *>(u"navigationSettings"_s);
+        auto *toggle = window.findChild<QToolButton *>(u"navigationToggle"_s);
+        auto *list = window.findChild<QListWidget *>();
+        auto *panel = gear->parentWidget();
+        auto *dock = panel->parentWidget();
+        QCOMPARE(gear->toolTip(), u"Settings for Platinum Task Manager"_s);
+        QCOMPARE(gear->accessibleName(), gear->toolTip());
+        toggle->click();
+        QTRY_VERIFY(panel->parentWidget() != dock);
+        const int expandedWidth = gear->sizeHint().width();
+        QVERIFY(expandedWidth > list->sizeHintForColumn(0));
+        QCOMPARE(panel->width(), expandedWidth + 1);
+        const int threshold = window.minimumWidth() + panel->width() - 1 - dock->width() + 8;
+        window.resize(threshold - 1, window.height());
+        QTRY_VERIFY(panel->parentWidget() != dock);
+        window.resize(threshold, window.height());
+        QTRY_COMPARE(panel->parentWidget(), dock);
+        QTRY_COMPARE(gear->width(), expandedWidth);
+        window.resize(threshold - 1, window.height());
+        QTRY_COMPARE(gear->toolButtonStyle(), Qt::ToolButtonIconOnly);
     }
 
     void columnsFollowScrollbar()
@@ -1343,16 +1564,59 @@ private Q_SLOTS:
         fixture.write(u"user-dirs.dirs"_s, "XDG_PICTURES_DIR=\"" + QFile::encodeName(pictures) + "\"\n");
         About::AboutWindow window(fixture.paths);
         window.show();
-        auto *bar = window.findChild<QMenuBar *>();
-        const auto capture = bar->actions()[2]->menu()->actions()[0];
-        QCOMPARE(capture->text(), u"Take Screenshot"_s);
+        window.activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(&window));
+        QTRY_COMPARE(window.steadyStateCounters().machineInfoTransfers, 1);
+        window.m_timer->stop();
+        QTRY_VERIFY(!window.m_watcher.isRunning());
+        auto *toggle = window.findChild<QToolButton *>(u"navigationToggle"_s);
+        auto *gear = window.findChild<QToolButton *>(u"navigationSettings"_s);
+        auto *list = window.findChild<QListWidget *>();
+        auto *panel = list->parentWidget();
+        auto *dock = panel->parentWidget();
         const QDir directory(pictures);
-        for (int expectedCount : {1, 2}) {
-            capture->trigger();
-            QTRY_COMPARE(directory.entryList({u"*.png"_s}, QDir::Files).size(), expectedCount);
+        QAction *capture = nullptr;
+        for (bool overlay : {false, true}) {
+            const auto previous = directory.entryList({u"*.png"_s}, QDir::Files);
+            QImage clean;
+            QRect covered;
+            if (overlay) {
+                window.activateWindow();
+                QVERIFY(QTest::qWaitForWindowActive(&window));
+                clean = window.grab().toImage();
+                toggle->click();
+                QTRY_VERIFY(list->hasFocus());
+                QVERIFY(panel->parentWidget() != dock);
+                const int left = panel->x() + dock->width();
+                covered = QRect(left, panel->y() + toggle->height(), panel->geometry().right() - left,
+                                list->height() / 2);
+                QVERIFY(!covered.isEmpty());
+                QVERIFY(window.grab().toImage().copy(covered) != clean.copy(covered));
+                QTest::keyClick(list, Qt::Key_F10);
+            } else {
+                QTest::mouseClick(gear, Qt::LeftButton);
+            }
+            QTRY_VERIFY(window.m_settingsMenu && window.m_settingsMenu->isVisible());
+            auto *menu = window.m_settingsMenu;
+            capture = menu->actions().front();
+            QCOMPARE(capture->text(), u"Take Screenshot"_s);
+            QTest::mouseClick(menu, Qt::LeftButton, {}, menu->actionGeometry(capture).center());
+            QTRY_VERIFY(!menu->isVisible());
+            QTRY_COMPARE(panel->parentWidget(), dock);
+            QTRY_COMPARE(directory.entryList({u"*.png"_s}, QDir::Files).size(), previous.size() + 1);
             QTRY_VERIFY(window.findChild<QMessageBox *>());
             auto *message = window.findChild<QMessageBox *>();
             QCOMPARE(message->icon(), QMessageBox::Information);
+            if (overlay) {
+                for (const auto &name : directory.entryList({u"*.png"_s}, QDir::Files)) {
+                    if (!previous.contains(name)) {
+                        const QImage saved(directory.filePath(name));
+                        const qreal scale = window.devicePixelRatioF();
+                        const QRect pixels(covered.topLeft() * scale, covered.size() * scale);
+                        QCOMPARE(saved.copy(pixels).convertToFormat(clean.format()), clean.copy(pixels));
+                    }
+                }
+            }
             message->accept();
             QTRY_VERIFY(!window.findChild<QMessageBox *>());
         }
@@ -1600,9 +1864,9 @@ private Q_SLOTS:
         icon(u"first/16x16/apps/application-x-executable.png"_s, Qt::red);
         icon(u"second/16x16/apps/application-x-executable.png"_s, Qt::green);
         icon(u"second/16x16/apps/about-test-theme-icon.png"_s, Qt::blue);
-        for (const auto &name : {"computer", "sidebar-collapse", "view-list-details"})
+        for (const auto &name : {"computer", "sidebar-collapse", "view-list-details", "settings-configure"})
             icon(u"first/16x16/apps/%1.png"_s.arg(QLatin1String(name)), Qt::red);
-        for (const auto &name : {"cpu", "application-menu", "view-list-details"})
+        for (const auto &name : {"cpu", "application-menu", "view-list-details", "configure"})
             icon(u"second/16x16/apps/%1.png"_s.arg(QLatin1String(name)), Qt::blue);
         icon(u"file.png"_s, Qt::yellow);
 
@@ -1628,8 +1892,9 @@ private Q_SLOTS:
 
         const auto checkRailIcons = [&](QColor expected) {
             auto *list = window.findChild<QListWidget *>();
-            auto *button = window.findChild<QToolButton *>();
-            for (const auto &image : {list->item(0)->icon(), list->item(1)->icon(), button->icon()}) {
+            auto *button = window.findChild<QToolButton *>(u"navigationToggle"_s);
+            auto *gear = window.findChild<QToolButton *>(u"navigationSettings"_s);
+            for (const auto &image : {list->item(0)->icon(), list->item(1)->icon(), button->icon(), gear->icon()}) {
                 QCOMPARE(image.pixmap(16).toImage().pixelColor(8, 8), expected);
             }
         };
@@ -2103,12 +2368,8 @@ private Q_SLOTS:
         About::AboutWindow window(f.paths);
         window.show();
         QVERIFY(QTest::qWaitForWindowExposed(&window));
-        auto *bar = window.findChild<QMenuBar *>();
-        QVERIFY(bar);
-        const auto viewActions = bar->actions()[2]->menu()->actions();
-        QCOMPARE(viewActions.size(), 7);
-        QVERIFY(viewActions[2]->isSeparator());
-        QAction *shareToggle = viewActions[3];
+        QAction *shareToggle = window.m_toggleShareMetric;
+        QVERIFY(!window.m_settingsMenu);
         QCOMPARE(shareToggle->text(), u"Show Share of CPU"_s);
 
         auto *view = window.findChild<QTreeView *>();
@@ -2131,7 +2392,10 @@ private Q_SLOTS:
 
         // Switch to Share of CPU before the first delta arrives.
         QSignalSpy headerSpy(model, &QAbstractItemModel::headerDataChanged);
-        shareToggle->trigger();
+        QVERIFY(!window.m_settingsMenu);
+        QTest::mouseClick(header->viewport(), Qt::LeftButton, {},
+                          QPoint(header->sectionViewportPosition(3) + 5, header->height() / 2));
+        QVERIFY(!window.m_settingsMenu);
         QCOMPARE(shareToggle->text(), u"Show Share of RAM"_s);
         QCOMPARE(headerSpy.size(), 1);
         QCOMPARE(model->headerData(3, Qt::Horizontal).toString(), u"Share of CPU"_s);
@@ -2194,8 +2458,18 @@ private Q_SLOTS:
         QCOMPARE(model->index(0, 3).data(Qt::ToolTipRole).toString(), u"12,5% of CPU"_s);
         changeLocale(QLocale::c());
 
-        // Toggle back to Share of RAM.
-        shareToggle->trigger();
+        // Both directions are available from the real Settings popup.
+        auto *gear = window.findChild<QToolButton *>(u"navigationSettings"_s);
+        for (const auto &mode : {u"RAM"_s, u"CPU"_s, u"RAM"_s}) {
+            QTest::mouseClick(gear, Qt::LeftButton);
+            QTRY_VERIFY(window.m_settingsMenu && window.m_settingsMenu->isVisible());
+            auto *menu = window.m_settingsMenu;
+            QCOMPARE(menu->actions()[1], shareToggle);
+            QCOMPARE(shareToggle->text(), u"Show Share of "_s + mode);
+            QTest::mouseClick(menu, Qt::LeftButton, {}, menu->actionGeometry(shareToggle).center());
+            QTRY_VERIFY(!menu->isVisible());
+            QCOMPARE(model->headerData(3, Qt::Horizontal).toString(), u"Share of "_s + mode);
+        }
         QCOMPARE(shareToggle->text(), u"Show Share of CPU"_s);
         QCOMPARE(model->headerData(3, Qt::Horizontal).toString(), u"Share of RAM"_s);
         QCOMPARE(model->index(0, 3).data(Qt::UserRole).toDouble(), 0.5);
@@ -2305,9 +2579,9 @@ private Q_SLOTS:
         QCOMPARE(selectedName(), u"Banana"_s);
 
         // Share heading: switches RAM <-> CPU, keeps the sort and indicator,
-        // and keeps the View menu item in step.
-        auto *bar = window.findChild<QMenuBar *>();
-        QAction *shareToggle = bar->actions()[2]->menu()->actions()[3];
+        // and keeps the Settings action in step before its menu is created.
+        QVERIFY(!window.m_settingsMenu);
+        QAction *shareToggle = window.m_toggleShareMetric;
         QCOMPARE(model->headerData(3, Qt::Horizontal).toString(), u"Share of RAM"_s);
         QVERIFY(model->headerData(3, Qt::Horizontal, Qt::ToolTipRole).toString().contains(u"Click"_s));
         click(3);
@@ -2466,10 +2740,14 @@ private Q_SLOTS:
             bool isEmpty() const override { return false; }
             QString translate(const char *context, const char *source, const char *, int) const override
             {
+                const QByteArrayView text(source);
                 if (QByteArrayView(context) != "QAbstractTableModel") {
+                    if (text == "Show Share of RAM")
+                        return u"Show the share of all available system memory"_s;
+                    if (text == "Show Share of CPU")
+                        return u"Show the share of total processor capacity"_s;
                     return {};
                 }
-                const QByteArrayView text(source);
                 if (text == "Share of RAM") {
                     return u"Share of all available system memory"_s;
                 }
@@ -2499,13 +2777,23 @@ private Q_SLOTS:
         QTRY_VERIFY(header->sectionSize(2) >= metrics.horizontalAdvance(u"Memory value currently unavailable"_s) + 24);
         const auto shareWidth = header->sectionSize(3);
         const auto minimumWidth = window.minimumWidth();
-        auto *menuBar = window.findChild<QMenuBar *>();
-        menuBar->actions()[2]->menu()->actions()[3]->trigger();
+        QVERIFY(!window.m_settingsMenu);
+        QTest::mouseClick(header->viewport(), Qt::LeftButton, {},
+                          QPoint(header->sectionViewportPosition(3) + 5, header->height() / 2));
         QCOMPARE(view->model()->headerData(3, Qt::Horizontal).toString(),
                  u"Share of total capacity across all online processors"_s);
         QVERIFY(header->sectionSize(3) >= headingWidth());
         QCOMPARE(header->sectionSize(3), shareWidth);
         QCOMPARE(window.minimumWidth(), minimumWidth);
+        QCOMPARE(window.m_toggleShareMetric->text(), u"Show the share of all available system memory"_s);
+        auto *gear = window.findChild<QToolButton *>(u"navigationSettings"_s);
+        QTest::mouseClick(gear, Qt::LeftButton);
+        QTRY_VERIFY(window.m_settingsMenu && window.m_settingsMenu->isVisible());
+        auto *menu = window.m_settingsMenu;
+        QTest::mouseClick(menu, Qt::LeftButton, {}, menu->actionGeometry(window.m_toggleShareMetric).center());
+        QCOMPARE(window.m_toggleShareMetric->text(), u"Show the share of total processor capacity"_s);
+        QCOMPARE(view->model()->headerData(3, Qt::Horizontal).toString(), u"Share of all available system memory"_s);
+        QCOMPARE(header->sectionSize(3), shareWidth);
     }
 };
 

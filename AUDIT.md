@@ -1,6 +1,6 @@
 # Audit log
 
-Status: open P1 0, P2 5, P3 2. #90 and #91 fixed (Codex) and verified (Claude, 2026-12-03); the step 1 readiness increase was the test harness, not the app. #89's step 1 readiness isolation is recorded in `docs/PERFORMANCE.md`. Menu step 1 addresses #80–#82 and the Close/End part of #86 in the working tree (Codex, 2026-12-03). #89's step 1 measurements are recorded. #83–#89's remaining work is in `docs/PLAN-MENU.md` step 2. #79 (Per core paint text cost) fixed (Codex) and verified (Claude, 2026-12-03). #77 (P-core label contrast) fixed (Codex) and verified (Claude, 2026-12-03). #76 and #78 were accepted by the user and committed with decision 23. #75 fixed in the step 5 working tree (Claude, 2026-12-03). #66's Per core cases fixed in the step 5 working tree (Codex) and verified (Gemini, 2026-12-03). #72–#74 fixed in the step 4 working tree (Codex) and verified (Claude, 2026-12-03). #71 (live Total resize cost) accepted by the user (2026-12-03). #65 fixed and #66's Total view cases fixed in the step 4 working tree (Codex, 2026-12-03). #67–#70 fixed in the step 3 working tree (Claude, 2026-12-03). #60–#64 (CPU step 2 audit findings) fixed (Gemini) and verified (Claude, 2026-12-03); step 2's measured costs accepted by the user. #58–#59 (CPU layout) fixed and verified in the step 2 working tree. #57 (overlay destruction crash, P1) fixed in the working tree (Gemini) and verified (Claude, 2026-12-03). #54–#56 fixed in `6f269d7` and verified (Gemini, 2026-12-03). #50 (CPU rail resize cost) accepted by the user; #51–#53 (rail polish) and collapsed start committed in `e9be321` (#51–#52 verified, #53 completed by #54). #44–#49 (CPU page plan audit) verified and addressed in the plan (Claude, 2026-12-03); #45 and #48 by the user's choices. #42 accepted by the user; #41 and #43 fixed in `9eda6c9`. #36 is documented in the CPU tooltips,
+Status: open P1 0, P2 0, P3 0. Menu plan steps 1–2 built and verified (#80–#92), step 2 costs accepted by the user (2026-12-03). #90 and #91 fixed (Codex) and verified (Claude, 2026-12-03); the step 1 readiness increase was the test harness, not the app. #89's step 1 readiness isolation is recorded in `docs/PERFORMANCE.md`. Menu step 1 addresses #80–#82 and the Close/End part of #86 in the working tree (Codex, 2026-12-03). #89's step 1 measurements are recorded. #83–#88 have offscreen and native verification. #92 found and fixed native outside dismissal of the Settings overlay. #89 has paired offscreen and Wayland measurements. Cost acceptance and the user's regular desktop review are pending. #79 (Per core paint text cost) fixed (Codex) and verified (Claude, 2026-12-03). #77 (P-core label contrast) fixed (Codex) and verified (Claude, 2026-12-03). #76 and #78 were accepted by the user and committed with decision 23. #75 fixed in the step 5 working tree (Claude, 2026-12-03). #66's Per core cases fixed in the step 5 working tree (Codex) and verified (Gemini, 2026-12-03). #72–#74 fixed in the step 4 working tree (Codex) and verified (Claude, 2026-12-03). #71 (live Total resize cost) accepted by the user (2026-12-03). #65 fixed and #66's Total view cases fixed in the step 4 working tree (Codex, 2026-12-03). #67–#70 fixed in the step 3 working tree (Claude, 2026-12-03). #60–#64 (CPU step 2 audit findings) fixed (Gemini) and verified (Claude, 2026-12-03); step 2's measured costs accepted by the user. #58–#59 (CPU layout) fixed and verified in the step 2 working tree. #57 (overlay destruction crash, P1) fixed in the working tree (Gemini) and verified (Claude, 2026-12-03). #54–#56 fixed in `6f269d7` and verified (Gemini, 2026-12-03). #50 (CPU rail resize cost) accepted by the user; #51–#53 (rail polish) and collapsed start committed in `e9be321` (#51–#52 verified, #53 completed by #54). #44–#49 (CPU page plan audit) verified and addressed in the plan (Claude, 2026-12-03); #45 and #48 by the user's choices. #42 accepted by the user; #41 and #43 fixed in `9eda6c9`. #36 is documented in the CPU tooltips,
 #39–#40 are fixed in the working tree and verified (Claude), and the user accepted #37–#38. #28–#32 and #34–#35 fixed
 in `1b03680` and verified (Claude); #31 accepted by the user (the
 meter cache was reverted, the resize cost stays). The user accepted #33. #26–#27 fixed in `108724c`.
@@ -3309,3 +3309,103 @@ Working tree on `b3f9387` (Codex's right-click menu). Read the
   application cost to accept or fix.
 - **Checks:** Release and ASan/UBSan 0 warnings, ctest 5/5 each; no
   leftover processes.
+
+## 2026-12-03, Codex (GPT-6) — menu step 2 working tree
+
+Audited the working tree against `5cf7363`. The Release and leak-checked
+ASan/UBSan builds were warning-free and passed 5/5 suites each. The
+sanitizer launch and desktop entry validation passed.
+
+- **#83 implemented and verified offscreen.** Clicking or pressing F10
+  opens one lazily created Settings menu, aligned above the button.
+  Both pages and all three rail states were exercised. Shift+F10
+  stays with the focused Applications table.
+- **#84 implemented and verified offscreen.** Escape restores the click
+  or keyboard focus and leaves the overlay open. Tab and Backtab move
+  between the list and Settings. Leaving the panel, an outside click,
+  deactivation or docking dismisses the overlay. Covered closing and
+  destroying the window with both the overlay and popup open.
+- **#85 verified offscreen.** The gear participates in both widths and
+  the rail minimum height, reloads its theme icon and lies inside the
+  overlay edge. A wider translated label sets the docking threshold.
+  The accessible press action opens the lazy menu. At 42 px the rail
+  minimum stayed below the page minimum in Fusion, Breeze and Platinum.
+- **#86 verified.** Ctrl+Q, Ctrl+1 and Ctrl+2 are delivered before first
+  open. The window owns the Share action and real header/menu toggles
+  switch both ways, keep the sort indicator and update translated labels.
+- **#87 verified offscreen.** The actual menu item saves a clean PNG by
+  mouse and after F10 from the overlay. The second file's previously
+  covered area matches the unobstructed window pixels. Error and
+  partial-write checks still pass.
+- **#88 implemented and verified offscreen.** Ctrl+M, Qt's menu bar and
+  the corresponding layout height are gone. The four-row opening
+  assertions and first-sample sizing tests pass. The Release binary
+  has no `QMenuBar` imports. Native Global Menu export verification is
+  pending.
+- **#89 open for native verification and cost acceptance.** Paired
+  single-instance startup, idle, worker/paint, popup and offscreen
+  resize results are in `docs/PERFORMANCE.md`. Offscreen GUI resize
+  CPU fell 12–14%. Warm clicks use 14 µs more GUI CPU folded and 34 µs
+  more docked to position and show the popup. Nested KWin was awaiting
+  command approval, so native costs, popup placement and native captures
+  are unmeasured. The performance log includes the exact command,
+  the 24 offscreen preview paths and the other verification limits.
+
+## 2026-12-03, Codex (GPT-6) — menu step 2 audit follow-up
+
+- **#92 (P2, fixed in the working tree). Native popup dismissal left
+  the rail overlay open.** With a native grab, an outside click closed
+  Settings without delivering the click to the overlay. The menu now
+  handles closure of its platform window and dismisses the overlay.
+  Qt can send the same close while dispatching Escape or an action,
+  so the menu tracks its own key and mouse-release dispatch. Escape
+  restores the prior focus and Share activation keeps the overlay.
+  A spontaneous-close regression test failed before the fix. The same
+  before/after behavior reproduced under KWin using real test input.
+  Offscreen close dispatch was 5.8 → 28.1 µs of GUI CPU, including
+  the additional reparent and hide work.
+- **#83–#89 native follow-up.** Completed the approved isolated KWin
+  runs. The popup replays cover both pages, all rail modes, both
+  openers, Shift+F10 and Escape. The baseline exported a Global Menu
+  address to the private registrar and Step 2 did not. Actual
+  compositor captures at 100% and 150% are in
+  `build/menu-step2/screenshots/`. Geometry, resize, popup and
+  context-menu readiness figures are in `docs/PERFORMANCE.md`.
+- **Checks.** Release and leak-checked ASan/UBSan passed 5/5 suites
+  each with zero build warnings. The sanitizer launch and desktop
+  entry validation passed. The user's regular desktop review and
+  acceptance of measured costs remain pending.
+
+## 2026-12-03, Claude Code (Claude Opus 5.5) — review of menu step 2
+
+Working tree on `649d12e` (Codex's gear row and menu bar removal, plus
+Codex's own #92 fix). Read the `aboutwindow.cpp` changes and the native
+KWin captures in `build/menu-step2/screenshots/`. No code changed.
+
+- **Matches the plan:** no `QMenuBar`, `setMenuBar()` or Ctrl+M left;
+  Quit, Ctrl+1/2 and Share are window-owned; `SettingsMenu` is built on
+  first use and opened above the `navigationSettings` row by click or F10
+  (a window `QShortcut`, distinct from the table's Shift+F10); the
+  overlay's focus handler ignores focus moving into the Settings popup
+  and still closes on real focus changes and deactivation; #92 (native
+  outside click left the overlay open) fixed and replayed under KWin.
+  Captures: the menu opens above Settings from the docked rail and from
+  the overlay, light and dark.
+- **Note for the user (not a defect):** Breeze's `configure` icon is the
+  KDE "configure" sliders symbol, not a cogwheel; the theme decides. A
+  literal gear would need Breeze's own `gearhead-shape` name, which
+  other icon themes may not have.
+- **Costs (Codex):** launch to first paint 34.76 → 34.73 ms, Applications
+  idle 0.312 → 0.264%, offscreen resize 12–14% cheaper, KWin resize within
+  run-to-run spread (direction changed on replay); the window opens 20–30
+  px shorter with four rows kept; outside-click dismissal 5.8 → 28.1 µs
+  (it now also closes the overlay, #92, real work); warm Settings click
+  +14–34 µs for the explicit upward placement (real work).
+- **Checks:** Release and ASan/UBSan 0 warnings, ctest 5/5 each; no
+  leftover processes.
+
+- **Accepted by the user (2026-12-03):** step 2's measured costs (#89):
+  outside-click dismissal 28 µs and the Settings click's upward placement,
+  both real work; committed with step 2. #83–#88 and #92 built and
+  verified; the menu plan is done.
+

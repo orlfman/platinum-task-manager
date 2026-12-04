@@ -1,5 +1,40 @@
 # Changelog
 
+## 2026-12-03, Codex (GPT-6) — menu step 2 audit follow-up
+
+- Fixed #92. A native outside click now dismisses both the Settings
+  popup and the floating rail. Escape and Share activation keep the rail
+  open and restore focus. The regression reproduced before the fix
+  offscreen and in an isolated KWin session.
+- Recorded native geometry, resize, popup and context-menu timings.
+  The baseline exported a Global Menu address. Step 2 did not.
+  Captured 24 KWin screenshots in light, dark and current themes at
+  both scales. See `docs/PERFORMANCE.md` for the data and paths.
+- Release and leak-checked ASan/UBSan passed 5/5 suites each.
+  The sanitizer launch and desktop entry validation passed. Changes
+  are uncommitted. The user's desktop review and cost acceptance
+  remain pending.
+
+## 2026-12-03, Codex (GPT-6) — menu plan step 2
+
+- Added the Settings row with an upward, lazy popup and F10. The popup
+  keeps the rail overlay open, restores focus on Escape and dismisses
+  the overlay before taking a screenshot. Quit, page shortcuts and
+  the Share toggle are window-owned. Removed the menu bar and Ctrl+M.
+  Updated the README and switched rail lookups to object names.
+- Release and leak-checked ASan/UBSan passed 5/5 suites each with zero
+  build warnings. The leak-checked launch and desktop entry validation
+  passed. The tests open the real popup on both pages and save PNGs
+  from it, including with F10 from the overlay.
+- Against `5cf7363`, single-instance launch to first paint was
+  34.762 → 34.733 ms and Applications idle CPU was 0.312 → 0.264% of
+  one core. Offscreen resize GUI CPU fell 12–14%. Warm click CPU rose
+  14–34 µs in the folded and docked cases with explicit popup placement.
+  See `docs/PERFORMANCE.md` for the paired runs and 24 offscreen previews.
+- Native performance and native screenshots were not measured.
+  The KWin command awaits approval and the user's regular desktop
+  review is pending. The work is uncommitted and both claims are cleared.
+
 ## 2026-12-03, Claude Code (Claude Opus 5.5) — menu plan step 2 hand-off
 
 - `docs/HANDOFF-MENU-STEP2.md`: step 2 of `docs/PLAN-MENU.md` for Codex,

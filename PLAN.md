@@ -2,6 +2,36 @@
 
 ## Status
 
+**Menu plan step 2 committed, 2026-12-03 (Claude Code, Claude Opus 5.5).**
+The menu bar is gone: a Settings row at the bottom of the rail opens the
+app menu (click or F10), Close Application and End Task live on the
+right-click menu and Delete (Codex; #92 found and fixed by Codex;
+verified by Claude). The user accepted the costs. The menu plan
+(decision 24) is complete. No open findings. Not installed.
+
+**Menu step 2 audit, 2026-12-03 (Codex, GPT-6).**
+Fixed #92 after reproducing a native outside click that dismissed
+Settings and left the floating rail open. The corrected path closes
+both and preserves the rail on Escape or Share activation. The
+approved private KWin runs completed the native screenshots, geometry,
+resize, menu timing and export checks. Release and leak-checked
+ASan/UBSan passed 5/5 suites each. See `docs/PERFORMANCE.md` for the
+numbers and 24 native captures. The user's desktop review and cost
+acceptance are pending. Working tree uncommitted, claims cleared.
+
+**Menu plan step 2 implemented, 2026-12-03 (Codex, GPT-6).**
+The Settings row and upward F10 popup replace the menu bar and Ctrl+M.
+Qt offscreen checks cover the shortcuts, focus and screenshots.
+Release and leak-checked ASan/UBSan passed 5/5 suites each. Single-instance
+launch and idle measurements against `5cf7363` show no slowdown offscreen.
+Offscreen resize GUI CPU fell 12–14% and warm Settings clicks add
+14–34 µs of GUI CPU in the folded and docked comparisons. The 24
+offscreen previews and exact verification commands are recorded in
+`docs/PERFORMANCE.md`. Native performance and native screenshots were
+not measured because the KWin command awaits approval. The user's desktop
+review and cost acceptance are pending. Working tree uncommitted, claims
+cleared.
+
 **Menu plan step 2 handed to Codex, 2026-12-03 (Claude Code, Claude Opus 5.5).**
 `docs/HANDOFF-MENU-STEP2.md`: window-owned Quit, page and Share actions,
 the gear "Settings" row with its menu and F10, overlay focus, screenshot

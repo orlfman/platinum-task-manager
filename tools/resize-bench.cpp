@@ -147,7 +147,7 @@ int main(int argc, char *argv[])
                      opening, floor, window.steadyStateCounters().machineInfoTransfers);
         return 1;
     }
-    auto *toggle = window.findChild<QToolButton *>();
+    auto *toggle = window.findChild<QToolButton *>(QStringLiteral("navigationToggle"));
     auto *rail = toggle->parentWidget()->parentWidget();
     window.resize(floor + 400, 400);
     flush();
