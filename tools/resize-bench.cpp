@@ -4,7 +4,7 @@
 //   QT_QPA_PLATFORM=offscreen build/release/ptm-resize-bench [steps] [runs] [case]
 //
 // case: expanded-{vertical,horizontal,diagonal}, folded-{vertical,horizontal,diagonal},
-// crossing, transitions, cpu, cpu-live, or none (default: all), e.g. to run one
+// crossing, transitions, cpu, cpu-live, cpu-cores-live, or none (default: all), e.g. to run one
 // case under `perf record -e cycles:u --user-callchains --call-graph dwarf`.
 //
 // The window opens collapsed; expanded cases open the rail first.
@@ -222,18 +222,21 @@ int main(int argc, char *argv[])
         }
         pair("CPU + Applications", [&] { cpu->trigger(); }, [&] { apps->trigger(); });
     }
-    if (only == "cpu-live") {
+    if (only == "cpu-live" || only == "cpu-cores-live") {
         auto *page = About::Mockup::open(window);
         if (!page)
             return 1;
-        settle(8500); // At least three regular samples drawn by the live graph.
+        const bool perCore = only == "cpu-cores-live";
+        if (perCore)
+            page->findChildren<QPushButton *>().at(1)->click();
+        settle(8500); // At least three regular samples drawn by the live view.
         for (bool folded : { false, true }) {
             window.resize(folded ? floor : threshold + 17, 400);
             flush();
             if ((rail->width() == rail->minimumSizeHint().width()) != folded)
                 toggle->click();
             flush();
-            const QByteArray name = folded ? "cpu-live-folded-" : "cpu-live-expanded-";
+            const QByteArray name = only + (folded ? "-folded-" : "-expanded-");
             for (const QByteArray axis : { "vertical", "horizontal", "diagonal" })
                 measure(name + axis, axis != "vertical", axis != "horizontal");
         }

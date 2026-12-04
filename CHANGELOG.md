@@ -1,5 +1,55 @@
 # Changelog
 
+## 2026-12-03, Claude Code (Claude Opus 5.5) — step 5 review, #75 fixed
+
+- Reviewed Codex's step 5 and Gemini's audit (`AUDIT.md`): sensor-only
+  read and core-temperature gating verified, live captures checked.
+- `cpupage.{h,cpp}`, `tools/cpu-presets.h`, `tests/cpupage-test.cpp`:
+  per-core tooltip shows "—" for a clock not read yet and "unavailable"
+  only after a regular sample found none (#75); test fails before, passes
+  after. Release and ASan/UBSan 5/5. Performance not measured (one bool
+  per column per tick, hover-only text). Uncommitted, with Codex's step 5.
+
+## 2026-12-03, Antigravity (Gemini 4 Neon) — audit of CPU page step 5
+
+- Audited Codex's uncommitted step 5 working tree on `9f2e5f9` (no code changes). Verified #66's Per core fixes, the sensor-only read and timer/overlap state machine, zero-allocation `CpuCoresView::paintEvent()`, `docs/PERFORMANCE.md` against `build/step5/` raw logs, cleared `PLAN.md` Claims, and `build/step5/screens/` captures.
+- Logged one minor P3 finding in `AUDIT.md` (#75): hovering a Per core column before the first regular tick shows `"Clock: unavailable (no clock reading)"` instead of `"—"` even when cpufreq is present.
+- Checks: clean Release `-Wall -Wextra` build (0 warnings across 62 targets), Release and leak-checked ASan/UBSan CTest passed 4/4 C++ suites (`preview-plasma` blocked by sandbox process-group signaling on an unmodified script), `desktop-file-validate` clean, zero leftover processes. Runtime benchmarks were not re-run in this sandbox (verified against Codex's raw logs in `build/step5/`). Next: user desktop review, decision on #75 and live Per core costs, then commit.
+
+## 2026-12-03, Codex (GPT-6) — CPU page step 5, live Per core
+
+- `aboutwindow.*`, `cpupage.*` and `cpudata.*` feed the live column
+  view from regular snapshots. #66's Per core cases now preserve
+  unknown topology and online state, explain missing temperatures and
+  place the shared temperature on the first online SMT sibling.
+- Per core starts a sensor-only read on entry, including when it has
+  to wait for a regular sample. A sensor read leaves the usage and
+  power baselines, graph history and timer phase intact. Fixture tests
+  count input reads, exercise a timer deadline during a sensor read,
+  and verify empty usage and clocks before the first regular tick.
+- The user clarified that Total still shows the hottest core if coretemp
+  has no `Package id` sensor, as in `a2bef04`. That package-temperature
+  fallback is preserved. `CpuSamplePart::CoreTemperatures` supplies the
+  °C row exclusively while Per core is visible.
+- Single-instance Release against `a2bef04`. Applications idle was
+  1.95% → 2.12% of one core over 140 s and 1.94% → 1.86% in the
+  reverse 95 s repeat. The worker differences also reversed. Total
+  stayed at 0.05%. Live Per core used 0.11% with 74,788 KiB RSS and
+  26,295 KiB PSS at the end of its run. Its worker averaged
+  0.64–0.85 ms per regular tick, up from about 0.27 ms for the
+  placeholder. The real 2 s sensor reads cost more than the short-gap
+  probe (+856 µs vs +34 µs at the median).
+- The °C row first painted in a median of 1.14 ms offscreen and
+  1.04 ms on nested Wayland. Populated column paint took about
+  0.60–0.67 ms per tick at the median. Drawing the live columns added
+  136–152 µs per offscreen resize update and 235–253 µs on Wayland.
+  Full numbers and reproduction commands are in `docs/PERFORMANCE.md`.
+- Release and leak-checked ASan/UBSan passed 5/5 suites each with zero
+  build warnings. The sanitizer launch closed cleanly and the desktop
+  file validated. The 30 captures in `build/step5/screens/` cover the
+  real app and mockup checks. Desktop review is pending. The working
+  tree is uncommitted and the claims are cleared.
+
 ## 2026-12-03, Claude Code (Claude Opus 5.5) — CPU step 5 hand-off
 
 - `docs/HANDOFF-CPU-STEP5.md`: step 5 (Per core view) for Codex: adapter

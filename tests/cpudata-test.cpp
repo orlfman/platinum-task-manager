@@ -191,6 +191,8 @@ void CpuDataTest::missingAndStop()
     QVERIFY(out->noClocks);
     QCOMPARE(out->power->state, Power::Unavailable);
     QCOMPARE(out->power->reason, CpuPowerReason::NoInterface);
+    f.stat("cpu0 1 0 0 10\n");
+    QCOMPARE(collector.sample(parts)->cpus.front().coreTemperatureReason, CpuCoreTemperatureReason::NoCoretemp);
     f.zone(Primary, "package-0", "10000000", {});
     f.temp(71, 1, "Package id 0", 38000);
     const auto stillMissing = collector.sample(Part::Power | Part::PackageTemperatures);
@@ -465,6 +467,12 @@ void CpuDataTest::temperatures()
     QCOMPARE(out->cpus[0].coreCelsius, 33);
     QCOMPARE(out->cpus[1].coreCelsius, 33);
     QCOMPARE(out->cpus[2].coreCelsius, 47);
+    QCOMPARE(out->cpus[2].coreTemperatureReason, CpuCoreTemperatureReason::None);
+    f.write(u"sys/class/hwmon/hwmon4/temp3_input"_s, "bad sensor value\n");
+    out = collector.sample(Part::CoreTemperatures);
+    QCOMPARE(out->cpus[0].coreCelsius, 33);
+    QVERIFY(!out->cpus[2].coreCelsius);
+    QCOMPARE(out->cpus[2].coreTemperatureReason, CpuCoreTemperatureReason::ReadFailed);
 }
 
 void CpuDataTest::temperatureFallback()
@@ -490,6 +498,7 @@ void CpuDataTest::temperatureFallback()
     out = ambiguous.sample(Part::PackageTemperatures | Part::CoreTemperatures);
     QCOMPARE(out->temperatureCelsius, 50);
     QVERIFY(!out->cpus[0].coreCelsius && !out->cpus[1].coreCelsius);
+    QCOMPARE(out->cpus[0].coreTemperatureReason, CpuCoreTemperatureReason::NoCoreSensor);
 }
 
 void CpuDataTest::hotplugTemperature()

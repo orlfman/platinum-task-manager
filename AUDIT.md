@@ -1,6 +1,6 @@
 # Audit log
 
-Status: open P1 0, P2 0, P3 1. #72–#74 fixed in the step 4 working tree (Codex) and verified (Claude, 2026-12-03). #71 (live Total resize cost) accepted by the user (2026-12-03). #65 fixed and #66's Total view cases fixed in the step 4 working tree (Codex, 2026-12-03). The Per core part of #66 remains for step 5. #67–#70 fixed in the step 3 working tree (Claude, 2026-12-03). #60–#64 (CPU step 2 audit findings) fixed (Gemini) and verified (Claude, 2026-12-03); step 2's measured costs accepted by the user. #58–#59 (CPU layout) fixed and verified in the step 2 working tree. #57 (overlay destruction crash, P1) fixed in the working tree (Gemini) and verified (Claude, 2026-12-03). #54–#56 fixed in `6f269d7` and verified (Gemini, 2026-12-03). #50 (CPU rail resize cost) accepted by the user; #51–#53 (rail polish) and collapsed start committed in `e9be321` (#51–#52 verified, #53 completed by #54). #44–#49 (CPU page plan audit) verified and addressed in the plan (Claude, 2026-12-03); #45 and #48 by the user's choices. #42 accepted by the user; #41 and #43 fixed in `9eda6c9`. #36 is documented in the CPU tooltips,
+Status: open P1 0, P2 0, P3 0. #75 fixed in the step 5 working tree (Claude, 2026-12-03). #66's Per core cases fixed in the step 5 working tree (Codex) and verified (Gemini, 2026-12-03). #72–#74 fixed in the step 4 working tree (Codex) and verified (Claude, 2026-12-03). #71 (live Total resize cost) accepted by the user (2026-12-03). #65 fixed and #66's Total view cases fixed in the step 4 working tree (Codex, 2026-12-03). #67–#70 fixed in the step 3 working tree (Claude, 2026-12-03). #60–#64 (CPU step 2 audit findings) fixed (Gemini) and verified (Claude, 2026-12-03); step 2's measured costs accepted by the user. #58–#59 (CPU layout) fixed and verified in the step 2 working tree. #57 (overlay destruction crash, P1) fixed in the working tree (Gemini) and verified (Claude, 2026-12-03). #54–#56 fixed in `6f269d7` and verified (Gemini, 2026-12-03). #50 (CPU rail resize cost) accepted by the user; #51–#53 (rail polish) and collapsed start committed in `e9be321` (#51–#52 verified, #53 completed by #54). #44–#49 (CPU page plan audit) verified and addressed in the plan (Claude, 2026-12-03); #45 and #48 by the user's choices. #42 accepted by the user; #41 and #43 fixed in `9eda6c9`. #36 is documented in the CPU tooltips,
 #39–#40 are fixed in the working tree and verified (Claude), and the user accepted #37–#38. #28–#32 and #34–#35 fixed
 in `1b03680` and verified (Claude); #31 accepted by the user (the
 meter cache was reverted, the resize cost stays). The user accepted #33. #26–#27 fixed in `108724c`.
@@ -2348,7 +2348,7 @@ Working tree on `cfd472b` (Codex's step 2 plus Gemini's fixes).
   larger P-group maximum for the row. Fixture cases cover a favored
   maximum above, equal to and below the other P-core maximum, plus a
   non-hybrid CPU with favored cores.
-- **#66 (P3, Total cases fixed, Per core open for step 5). Some optional data cannot be expressed in the
+- **#66 (P3, Total and Per core fixed in the working tree). Some optional data cannot be expressed in the
   mockup view.** `CpuClock` requires a clock to show the busiest CPU.
   `CpuColumn` requires integer IDs and a boolean online state, and its
   temperature tooltip has a fixed reason for missing readings. The
@@ -2674,3 +2674,97 @@ Working tree on `997dc63` (Codex's step 4 plus its #72–#74 fixes).
   window regressions is Codex's; not re-run here.
 - Not re-measured; Codex's single-instance numbers show Applications idle
   and worker time unchanged within noise.
+
+## 2026-12-03, Codex (GPT-6) — CPU page step 5 against `a2bef04`
+
+- **#66 Per core fixed.** The adapter preserves package, core, sibling and
+  online state as optional. The view groups non-adjacent SMT siblings and
+  sorts CPUs without topology after known cores. It draws the temperature
+  number on the first online sibling and identifies the shared sensor in
+  both tooltips. Fixtures verify missing coretemp, an unmapped sensor,
+  read failure, hotplug and two packages. Package-only samples still
+  cover the Total fallback to the hottest core (#66's Total case).
+- **#48 and #49 checked for the live view.** The real app was captured
+  under nested KWin in light, dark and current themes at 100% and 150%,
+  including its folded minimum width and favored P- and E-core tooltips.
+  The three mockups verify SMT order and wrapping. The view retains the
+  existing tooltip owner and updates only its visible columns.
+- **#72–#74 behavior checked.** File read counts and controlled deltas
+  cover the new sensor-only task with and without a regular task ahead
+  of it. It leaves the usage and power baselines, history and timer
+  phase intact. The next regular tick survives overlap with a sensor
+  read. Applications, Total with a package sensor, hidden and minimized
+  states issue no requests for the per-core temperature row.
+- Release and leak-checked ASan/UBSan passed all five suites each and the
+  sanitizer launch closed cleanly. The launcher validates. See
+  `docs/PERFORMANCE.md` for the live costs and `build/step5/screens/`
+  for captures. User desktop review is pending.
+
+## 2026-12-03, Antigravity (Gemini 4 Neon) — audit of CPU page step 5
+
+Audited the uncommitted working tree on `9f2e5f9` (Codex's step 5: `aboutwindow.{h,cpp}`, `cpudata.{h,cpp}`, `cpupage.{h,cpp}`, `tests/{aboutwindow,cpudata,cpupage}-test.cpp`, `tools/{cpu-presets.h,resize-bench.cpp}`, `docs/PERFORMANCE.md`, `PLAN.md`, `CHANGELOG.md`, `AUDIT.md`). No code changed.
+
+- **#66 Per core verified.** `CpuColumn` keeps `package`, `core`, `sibling`, `siblingLeader`, and `online` optional; `cpuColumns()` merges `MachineInfo::cpuTopology`, `CpuReading` activity, and core temperature slices cleanly without guessing P/E/topology for unknown CPUs. `CpuCoresView::sync()` sorts by core then thread (`siblingLeader` / `package+core`) with unknown-topology CPUs trailing by CPU number, puts the shared °C value on the first online sibling and `"–"` on the rest, and explains missing temperatures (`NoCoretemp`, `NoCoreSensor`, `ReadFailed`) and shared SMT sensors in tooltips and accessible descriptions.
+- **Sampling state machine and sensor-only read verified.** `CpuSamplePart::CoreTemperatures` is requested on regular CPU-page ticks only when `showingLiveCores()` is true; Total's hottest-core fallback when `coretemp` lacks a `Package id` sensor is preserved. `changeCpuView(true)` leaves usage/power baselines, graph history, and the 2 s timer untouched, defers behind an in-flight regular sample without cancelling it, and `refresh()` queues a regular tick via `m_regularSamplePending` if a timer deadline overlaps `m_coreReadActive`. `CpuCoresView::paintEvent()` performs no per-paint string formatting or heap allocations, and `CpuPage::refreshVisibleGraph()` keeps per-core sync deferred while Total is active.
+- **#75 (P3, open). Per-core column tooltip says `"Clock: unavailable (no clock reading)"` before the first regular tick.**
+  In `cpupage.cpp:569`, `CpuCoresView::tip()` formats an empty `d.clockMHz` as `"unavailable (no clock reading)"` even when `regular == false` (for up to 2 s after switching to the CPU page or unhiding on Per core, when `cpuColumns()` intentionally leaves `clockMHz` unset and the GHz row shows `"—"`). Unlike `Usage` (`"—"`) and `Temperature` (`"—"` for `NotSampled`) and the Speed detail tooltip (`"—"` vs `"Unavailable (no clock readings)"` via `v.noClocks`), this briefly claims clocks are unavailable on a system that has cpufreq.
+- **Performance & captures review:**
+  - Verified Codex's `docs/PERFORMANCE.md` numbers against the raw logs in `build/step5/` (`after-resize-offscreen.log`, `after-resize-wayland.log` confirm 1.00 paint/step on `CpuCoresView::viewport`). Applications and Total idle stay unchanged within noise; live Per core costs (0.11% idle CPU, 26,295 KiB PSS, 0.64–0.85 ms/tick worker from real 2 s coretemp reads, 1.04 ms Wayland click-to-temperature, +235–253 µs/step Wayland resize) are documented for user acceptance.
+  - Inspected `build/step5/screens/` (`per-core-review.png`, `favored-p-review.png`, `dark-1.5/narrow-folded.png`, `current-1/e-core.png`, and the `smt-hybrid`, `amd-32`, `many-256` light-1 mockups): layout, favored markers, P/E divider, tooltips, SMT ordering, `"–"` sibling formatting, and 32-column wrapping/scrolling look clean.
+  - `PLAN.md` Claims table is cleared (`nobody`).
+- **Checks run:**
+  - Clean Release build (`cmake -S . -B build/step5-audit -G Ninja -DCMAKE_BUILD_TYPE=Release -DPTM_BENCHMARKS=ON -DCMAKE_CXX_FLAGS="-Wall -Wextra"`): 0 warnings across 62 targets (temp dir removed).
+  - `ctest --test-dir build/release --output-on-failure`: 4/4 C++ suites passed (`about-system-data`, `cpu-data`, `about-window` 68.58 s, `cpu-page`); `preview-plasma` failed in the sandbox (`Bus service survived a normal preview exit (#25)`) due to sandbox process-group signaling restrictions on an unmodified script.
+  - `ctest --test-dir build/asan --output-on-failure` (leak checking on): 4/4 C++ suites passed; same sandbox failure on `preview-plasma`.
+  - `desktop-file-validate build/release/io.github.orlfman.PlatinumTaskManager.desktop`: clean.
+  - Confirmed zero leftover `platinum-task-manager` or `ptm-` processes.
+- **Limits:** Did not re-run `ptm-resize-bench` (stalled in this sandbox without `bwrap`), `tools/idle-cpu.sh`, or nested KWin captures; relied on Codex's `build/step5/` raw logs and `docs/PERFORMANCE.md` for runtime measurements. User desktop review and acceptance of live Per core costs remain pending.
+
+## 2026-12-03, Claude Code (Claude Opus 5.5) — review of CPU page step 5 and Gemini's #75
+
+Working tree on `9f2e5f9` (Codex's step 5). Read the sampler changes
+(`refresh()`, `changeCpuView()`, `refreshCoreTemperatures()`, the
+`coreTemperaturesOnly` branch of `updateDisplay()`), `CpuCoresView::tip()`
+and the real-app captures in `build/step5/screens/`. No code changed.
+
+- **Sensor-only read verified:** the task runs
+  `CpuCollector::sample(CoreTemperatures)` alone (no stat, usage, power or
+  clocks), never restarts the timer, waits behind an in-flight regular task
+  (`m_coreReadPending`), and a regular tick that comes due meanwhile runs
+  right after it (`m_regularSamplePending`). Turning Per core off, a page
+  switch or hiding cancels it through `m_stop` and the follow-ups run in
+  order. Regular CPU ticks add `CoreTemperatures` only while
+  `showingLiveCores()`; Total keeps its package fallback (user's answer to
+  Codex, plan 1.3).
+- **#75 confirmed (P3).** `cpupage.cpp:569` prints "unavailable (no clock
+  reading)" for any empty clock, including the first seconds after a
+  switch when the GHz row shows "—". Fix: "—" unless the page knows the
+  CPU has no clock reading (`noClocks` or a per-column reason).
+- **Captures** (`current-1/per-core.png`, `favored-p.png`): grouping,
+  favored dots, divider, number rows and the tooltip match 1.4. One E-core
+  shows 4.8 GHz against a 4.7 GHz maximum: `scaling_cur_freq` reported
+  about 4,750 MHz and one decimal rounds up; it's the kernel's reading,
+  not a bug here.
+- **Cost the user should know about:** `coretemp` refreshes a core's value
+  by reading its MSR on that CPU (an IPI) when the cached value is older
+  than about 1 s, so at the 2 s interval Per core wakes every core each
+  tick: Codex measured 0.64–0.85 ms worker CPU per tick and 0.11% idle on
+  Per core (the 35 µs in the step 3 bench hit the cache). Only while Per
+  core is shown; Total reads one package sensor.
+- **Checks:** Release and ASan/UBSan 0 warnings, ctest 5/5 each; no
+  leftover processes. Performance not re-measured (Codex's numbers,
+  Gemini checked them against the raw logs).
+
+## 2026-12-03, Claude Code (Claude Opus 5.5) — #75 fixed (step 5 working tree)
+
+- `CpuColumn::noClock` (`cpupage.h`) is set by `cpuColumns()` only when a
+  regular sample read no clock for an online CPU; `CpuCoresView::tip()`
+  says "unavailable (no clock reading)" only then and "—" before the
+  first regular sample. The `missing` mockup preset sets it.
+- Test: `livePerCoreAdapter` checks both cases; it fails with the old
+  tooltip and passes after. Release and ASan/UBSan 0 warnings, ctest 5/5
+  each.
+- Performance not measured: one bool store per column per regular tick
+  in the adapter, and tooltip text that is built only on hover; nothing
+  on the paint or resize path changed.
+

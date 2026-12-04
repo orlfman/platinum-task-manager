@@ -47,9 +47,12 @@ struct CpuSampleTime {
     std::chrono::nanoseconds uncertainty{};
 };
 
+enum class CpuCoreTemperatureReason : quint8 { NotSampled, None, NoCoretemp, NoCoreSensor, ReadFailed };
+
 struct CpuReading {
     int cpu;
     std::optional<bool> online;
+    CpuCoreTemperatureReason coreTemperatureReason = CpuCoreTemperatureReason::NotSampled;
     std::optional<double> usagePercent;
     std::optional<double> clockMHz;
     std::optional<int> coreCelsius;

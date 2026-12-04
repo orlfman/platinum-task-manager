@@ -7,20 +7,25 @@
 #include <array>
 #include <memory>
 #include <optional>
+#include <span>
 
 namespace About
 {
 struct CpuSnapshot;
+struct CpuReading;
 struct MachineInfo;
+enum class CpuCoreTemperatureReason : quint8;
 
 enum class CpuType { Plain, Performance, Efficiency };
 struct CpuColumn {
     int cpu = 0;
     CpuType type = CpuType::Plain;
     bool favored = false;
-    int package = 0, core = 0, sibling = 0;
+    std::optional<int> package, core, sibling, siblingLeader;
     std::optional<double> usage, clockMHz, maxMHz, temperature;
-    bool online = true;
+    std::optional<bool> online;
+    bool noClock = false; // A regular sample read no clock for this online CPU (#75).
+    CpuCoreTemperatureReason temperatureReason{};
 };
 struct CpuPoint {
     qint64 timeMs = 0;
@@ -75,7 +80,10 @@ struct CpuPageView {
 };
 
 CpuPageView cpuPageView(const MachineInfo *machine, const CpuSnapshot *sample,
-                        std::optional<double> usage, std::optional<double> capacity, bool regular);
+                        std::optional<double> usage, std::optional<double> capacity, bool regular,
+                        bool includeCores = false, bool includeCoreTemperatures = true);
+QList<CpuColumn> cpuColumns(const MachineInfo *machine, std::span<const CpuReading> readings, bool regular,
+                            std::span<const CpuReading> temperatures);
 
 class CpuPage final : public QWidget
 {
@@ -85,7 +93,12 @@ public:
     ~CpuPage() override;
     void setView(const CpuPageView &view);
     void setSampleView(CpuPageView view, bool refreshPlot, bool retainSpeed);
+    void setCoreColumns(QList<CpuColumn> columns);
+    bool showingLiveCores() const;
     static int requiredWidth(const QFont &normal, const QFont &small, int cpus);
+
+Q_SIGNALS:
+    void coreViewChanged(bool showing);
 
 protected:
     void changeEvent(QEvent *event) override;

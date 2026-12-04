@@ -2,6 +2,7 @@
 
 // Development executables only. Production receives CpuPageView from its caller.
 #include "cpupage.h"
+#include "cpudata.h"
 
 #include <QAction>
 #include <QStackedWidget>
@@ -65,18 +66,24 @@ inline CpuPageView preset(const QString &name)
         CpuColumn c;
         c.cpu = i;
         c.type = !hybrid ? CpuType::Plain : i < pThreads ? CpuType::Performance : CpuType::Efficiency;
+        c.package = 0;
         c.core = smt && (i < 16 || !hybrid) ? (hybrid ? i % 8 : i % 16)
             : hybrid && i >= pThreads       ? 24 + i - pThreads
                                             : i;
         c.sibling = smt && (hybrid ? i >= 8 && i < 16 : i >= 16) ? 1 : 0;
+        c.siblingLeader = *c.sibling ? i - (hybrid ? 8 : 16) : i;
         c.favored = hybrid && c.type == CpuType::Performance && (c.core == 1 || c.core == 4);
         c.online = !missing || i != threads - 1;
-        if (c.online) {
+        if (c.online == true) {
             c.usage = i == 1 ? 41.3 : ((i * 73 + 81) % 430) / 10.;
             if (!missing) {
                 c.clockMHz = i == 1 ? 4327 : i == 4 ? 5500 : 800 + (i * 173) % 3100;
                 c.maxMHz = c.type == CpuType::Efficiency ? 4700 : c.favored ? 5500 : 5400;
-                c.temperature = c.core == 1 ? 52 : 34 + c.core % 13;
+                c.temperature = c.core == 1 ? 52 : 34 + *c.core % 13;
+                c.temperatureReason = CpuCoreTemperatureReason::None;
+            } else {
+                c.noClock = true;
+                c.temperatureReason = CpuCoreTemperatureReason::NoCoretemp;
             }
         }
         v.cpus.append(c);

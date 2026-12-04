@@ -3,6 +3,7 @@
 
 #include <KIconLoader>
 
+#include <QAccessible>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -19,6 +20,7 @@
 #include <QLayout>
 #include <QMessageBox>
 #include <QProcess>
+#include <QPushButton>
 #include <QScrollBar>
 #include <QStandardPaths>
 #include <QScopeGuard>
@@ -263,6 +265,188 @@ private Q_SLOTS:
         QVERIFY(graph->accessibleDescription().startsWith(u"Current —"_s));
         QCOMPARE(window.findChild<QTreeView *>()->model()->rowCount(), 0);
         QCOMPARE(window.steadyStateCounters().memoryReadRequests, 1);
+    }
+
+    void perCoreSampling_data()
+    {
+        QTest::addColumn<bool>("inFlight");
+        QTest::newRow("idle-worker") << false;
+        QTest::newRow("regular-in-flight") << true;
+    }
+
+    void perCoreSampling()
+    {
+        QFETCH(bool, inFlight);
+        const QLocale previous;
+        const auto restoreLocale = qScopeGuard([&] { QLocale::setDefault(previous); });
+        QLocale::setDefault(QLocale::c());
+        Fixture f;
+        const auto stat = [&](int user, int idle) {
+            const QByteArray ticks = QByteArray::number(user) + " 0 0 " + QByteArray::number(idle) + " 0 0 0 0\n";
+            f.write(u"proc/stat"_s, "cpu " + ticks + "cpu0 " + ticks + "intr 0\n");
+        };
+        const auto topology = u"sys/devices/system/cpu/cpu0/topology/"_s;
+        const auto hwmon = u"sys/class/hwmon/hwmon0/"_s;
+        const auto rapl = u"sys/class/powercap/intel-rapl:0/"_s;
+        const auto clock = u"sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq"_s;
+        const auto core = hwmon + u"temp2_input"_s;
+        const auto package = hwmon + u"temp1_input"_s;
+        const auto energy = rapl + u"energy_uj"_s;
+        const auto load = u"proc/loadavg"_s;
+        f.write(u"sys/devices/system/cpu/online"_s, "0\n");
+        f.write(topology + u"core_cpus_list"_s, "0\n");
+        f.write(topology + u"core_id"_s, "0\n");
+        f.write(topology + u"physical_package_id"_s, "0\n");
+        f.write(hwmon + u"name"_s, "coretemp\n");
+        f.write(hwmon + u"temp1_label"_s, "Package id 0\n");
+        f.write(hwmon + u"temp2_label"_s, "Core 0\n");
+        f.write(package, "38000\n");
+        f.write(core, "43000\n");
+        f.write(rapl + u"name"_s, "package-0\n");
+        f.write(energy, "1000000\n");
+        f.write(clock, "4299000\n");
+        f.write(load, "1.21 0.98 0.87 1/10 100\n");
+        stat(100, 900);
+
+        const int notify = inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
+        QVERIFY(notify >= 0);
+        const auto closeNotify = qScopeGuard([&] { ::close(notify); });
+        QHash<int, QString> files;
+        for (const auto &path : {u"proc/stat"_s, clock, energy, package, load, core}) {
+            const int watch = inotify_add_watch(notify, QFile::encodeName(f.dir.filePath(path)).constData(),
+                                               IN_OPEN | IN_CLOSE_WRITE | IN_CLOSE_NOWRITE);
+            QVERIFY(watch >= 0);
+            files.insert(watch, path);
+        }
+        const auto reads = [&] {
+            QHash<QString, int> counts;
+            alignas(inotify_event) char buffer[2048];
+            ssize_t length;
+            while ((length = ::read(notify, buffer, sizeof buffer)) > 0) {
+                for (ssize_t offset = 0; offset < length;) {
+                    const auto *event = reinterpret_cast<const inotify_event *>(buffer + offset);
+                    if (event->mask & IN_CLOSE_NOWRITE)
+                        ++counts[files.value(event->wd)];
+                    offset += sizeof(inotify_event) + event->len;
+                }
+            }
+            return counts;
+        };
+
+        About::AboutWindow window(f.paths);
+        window.show();
+        QTRY_VERIFY(window.m_machine && !window.m_refreshActive);
+        QCOMPARE(reads().value(core), 0);
+        window.selectPage(1);
+        QTRY_VERIFY(!window.m_refreshActive);
+        QCOMPARE(reads().value(core), 0);
+        auto *page = window.m_cpuPage;
+        const auto buttons = page->findChildren<QPushButton *>();
+        auto *cores = page->findChild<QWidget *>(u"cpuCores"_s);
+        const auto description = [&] {
+            return QAccessible::queryAccessibleInterface(cores)->text(QAccessible::Description);
+        };
+        QVERIFY(buttons[0]->isChecked());
+        stat(200, 1000);
+        f.write(energy, "1200000\n");
+        window.refresh();
+        QTRY_VERIFY(!window.m_refreshActive);
+        auto totalResult = window.m_watcher.result();
+        QCOMPARE(totalResult.cpu->totalPercent, 50.);
+        const auto totalReads = reads();
+        QCOMPARE(totalReads.value(package), 1);
+        QCOMPARE(totalReads.value(core), 0);
+        const auto timerId = window.m_timer->id();
+        const int points = window.m_cpuHistory.size();
+        const auto lastTime = window.m_cpuHistory.last().timeMs;
+
+        auto *pool = QThreadPool::globalInstance();
+        const int threads = pool->maxThreadCount();
+        QSemaphore entered, unblock;
+        const auto release = qScopeGuard([&] {
+            if (inFlight) {
+                unblock.release();
+                pool->waitForDone();
+                pool->setMaxThreadCount(threads);
+            }
+        });
+        stat(240, 1160);
+        f.write(energy, "1500000\n");
+        f.write(clock, "3200000\n");
+        if (inFlight) {
+            pool->waitForDone();
+            pool->setMaxThreadCount(1);
+            pool->start([&] { entered.release(); unblock.acquire(); });
+            QVERIFY(entered.tryAcquire(1, 1000));
+            window.refresh();
+        }
+        buttons[1]->click();
+        QVERIFY(description().contains("usage 50.0%, clock 4299 MHz, temperature —"));
+        QCOMPARE(window.m_timer->id(), timerId);
+        QCOMPARE(window.m_cpuHistory.size(), points);
+        QVERIFY(!window.m_stop.stop_requested());
+        if (inFlight) {
+            QVERIFY(window.m_coreReadPending && !window.m_coreReadActive);
+            unblock.release();
+        }
+        QTRY_VERIFY_WITH_TIMEOUT(description().contains("temperature 43 °C"), 1000);
+        QCOMPARE(window.m_timer->id(), timerId);
+        QCOMPARE(window.m_cpuHistory.size(), points + int(inFlight));
+        if (!inFlight)
+            QCOMPARE(window.m_cpuHistory.last().timeMs, lastTime);
+        const auto sensorReads = reads();
+        QCOMPARE(sensorReads.value(core), 1);
+        for (const auto &file : {u"proc/stat"_s, clock, energy, package, load})
+            QCOMPARE(sensorReads.value(file), int(inFlight));
+        const auto sensorResult = window.m_watcher.result();
+        QVERIFY(sensorResult.coreTemperaturesOnly && sensorResult.cpu);
+        QVERIFY(!sensorResult.cpu->aggregateTicks && !sensorResult.cpu->power && !sensorResult.cpu->load);
+        QVERIFY(!sensorResult.cpu->cpus[0].usagePercent && !sensorResult.cpu->cpus[0].clockMHz);
+
+        const auto baseline = window.m_currentUsageSample->monotonic;
+        stat(300, 1300);
+        f.write(energy, "2200000\n");
+        window.refresh();
+        QTRY_VERIFY(!window.m_refreshActive);
+        const auto regular = window.m_watcher.result();
+        QCOMPARE(reads().value(core), 1);
+        QCOMPARE(regular.cpu->cpus[0].usagePercent, inFlight ? 30. : 25.);
+        const auto elapsed = std::chrono::duration<double>(regular.cpu->sampleTime.monotonic - baseline).count();
+        QVERIFY(regular.cpu->power->watts);
+        const double expected = (inFlight ? 0.7 : 1.0) / elapsed;
+        QVERIFY(qAbs(*regular.cpu->power->watts - expected) < expected * 1e-9);
+
+        buttons[0]->click();
+        window.refresh();
+        QTRY_VERIFY(!window.m_refreshActive);
+        QCOMPARE(reads().value(core), 0);
+        buttons[1]->click();
+        const int pointsBeforeOverlap = window.m_cpuHistory.size();
+        window.refresh(); // A timer deadline arrives while the sensor task owns the worker.
+        QVERIFY(window.m_regularSamplePending);
+        QTRY_VERIFY(!window.m_refreshActive);
+        QCOMPARE(reads().value(core), 2);
+        QCOMPARE(window.m_cpuHistory.size(), pointsBeforeOverlap + 1);
+        QCOMPARE(window.m_timer->id(), timerId);
+        window.hide();
+        QVERIFY(!window.m_timer->isActive());
+        window.refresh();
+        QVERIFY(!window.m_refreshActive);
+        QCOMPARE(reads().value(core), 0);
+        window.show();
+        QTRY_VERIFY_WITH_TIMEOUT(description().contains("usage —, clock —, temperature 43 °C"), 1000);
+        QCOMPARE(reads().value(core), 1);
+        window.showMinimized();
+        QTRY_VERIFY(!window.m_timer->isActive());
+        window.refresh();
+        QCOMPARE(reads().value(core), 0);
+        window.selectPage(0);
+        window.showNormal();
+        QTRY_VERIFY(!window.m_refreshActive);
+        QVERIFY(window.m_timer->isActive());
+        window.refresh();
+        QTRY_VERIFY(!window.m_refreshActive);
+        QCOMPARE(reads().value(core), 0);
     }
 
     void immediatePageSwitchSeedsUsage_data()

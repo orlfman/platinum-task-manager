@@ -281,6 +281,7 @@ struct CpuCollector::Data {
     std::vector<Temperature> temperatures;
     std::vector<RaplPackage> rapl;
     bool temperaturesKnown = false, temperatureRefresh = false, raplKnown = false;
+    bool hasCoretemp = false;
     bool hybrid = false;
     bool pendingBreak = false; // The next point with usage values follows a gap.
     std::optional<CpuSampleTime> usageTime, powerTime;
@@ -573,6 +574,7 @@ bool CpuCollector::Data::discoverTemperatures(std::stop_token stop)
     temperatures = std::move(found);
     temperaturesKnown = true;
     temperatureRefresh = false;
+    hasCoretemp = !coretemp.isEmpty();
     out.packageTemperatures.reserve(std::ranges::count(temperatures, -1, &Temperature::core));
     mapTemperatures();
     return true;
@@ -652,8 +654,15 @@ bool CpuCollector::Data::readTemperatures(CpuSampleParts parts, std::stop_token 
     if (readCores) {
         for (size_t i = 0; i < cpus.size(); ++i) {
             const auto &cpu = cpus[i];
-            if (cpu.temperature && out.cpus[i].online.value_or(false)) {
-                out.cpus[i].coreCelsius = temperatures[*cpu.temperature].celsius;
+            auto &reading = out.cpus[i];
+            using Reason = CpuCoreTemperatureReason;
+            if (reading.online != true)
+                continue;
+            if (cpu.temperature) {
+                reading.coreCelsius = temperatures[*cpu.temperature].celsius;
+                reading.coreTemperatureReason = reading.coreCelsius ? Reason::None : Reason::ReadFailed;
+            } else {
+                reading.coreTemperatureReason = hasCoretemp ? Reason::NoCoreSensor : Reason::NoCoretemp;
             }
         }
     }
@@ -788,7 +797,8 @@ const CpuSnapshot *CpuCollector::Data::sample(CpuSampleParts parts, std::stop_to
     }
     for (auto &cpu : cpus) {
         cpu.busyTicks.reset();
-        out.cpus.push_back({cpu.topology.cpu, statRequested && !statValid ? std::nullopt : cpu.online, {}, {}, {}});
+        out.cpus.push_back({cpu.topology.cpu, statRequested && !statValid ? std::nullopt : cpu.online,
+                            CpuCoreTemperatureReason::NotSampled, {}, {}, {}});
     }
 
     const bool clocks = parts.testFlag(CpuSamplePart::Clocks);

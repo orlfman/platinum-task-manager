@@ -1665,3 +1665,159 @@ were within the observed run-to-run variation.
 cd /home/pieman/Files/Archive/projects/platinum-task-manager/platinum-tm
 ./build/step4-fixes/measure.sh
 ```
+
+## 2026-12-03, Codex (GPT-6) — CPU page step 5 against `a2bef04`
+
+The baseline is a local `git archive a2bef04` build with Release and
+`-Wall -Wextra`. The offscreen idle trials ran one instance at a time on
+P-core 2 of the Core Ultra 7 270K Plus (powersave, Linux 7.3.6-3-cachyos,
+Qt 6.12.1), with sockets blocked but 78 of 78 visible app-cgroup processes
+readable for PSS. Raw logs are in `build/step5/`.
+
+### Single-instance idle CPU and memory
+
+Five seconds of warmup plus 140 s per view, with the normal Release app
+and the sampling thread pinned to CPU 2. The idle baseline Per core
+view is the visible placeholder. CPU percentages are of one core.
+RSS and PSS are from `smaps_rollup` at the end of each run.
+
+| View | Process CPU `a2bef04` → step 5 | Worker CPU `a2bef04` → step 5 | RSS (KiB) `a2bef04` → step 5 | PSS (KiB) `a2bef04` → step 5 |
+| --- | ---: | ---: | ---: | ---: |
+| Applications | 1.95% → 2.12% | 1.93% → 2.10% | 74,904 → 74,640 | 26,387 → 26,318 |
+| Total | 0.05% → 0.05% | 0.01% → 0.01% | 74,756 → 74,840 | 26,341 → 26,287 |
+| Per core | 0.05% → 0.11% | 0.01% → 0.06% | 74,672 → 74,788 | 26,246 → 26,295 |
+
+The six process counts at the end were 543, 524 and 539 on the
+baseline, and 523, 520 and 527 on step 5. End-to-end load averages
+at the start and end of the baseline runs were 1.61 → 1.16,
+1.07 → 0.99 and 0.84 → 0.91. Step 5 was 0.96 → 0.96, 1.12 → 1.49
+and 1.37 → 0.65. The wrapper could read PSS for all 78 visible
+application-cgroup processes before both sets of runs.
+
+The 95 s Applications repeat reversed the order. In baseline → step 5
+notation, process CPU was 1.94% → 1.86% and worker CPU was 1.94% →
+1.84%, reversing the differences in the 140 s pair. RSS was
+74,572 → 75,064 KiB and PSS was 26,258 → 26,441 KiB. Load was
+1.07 → 0.88 on the baseline and 0.82 → 0.99 on step 5. Both runs ended
+with 521 visible processes, and all 79/78 visible app-cgroup processes
+were PSS-readable before the corresponding run. Applications idle and
+worker differences fall within the run-to-run variation. Total matched
+the baseline at the resolution of the idle counters.
+
+### Worker time and live painting
+
+Scratch Release timing builds of the same sources recorded thread CPU from
+worker entry through construction of the result, and from the start to
+the end of the visible widget's paint. Dispatch-to-paint is wall time
+through the first Qt paint of the result. Every profile ran one instance
+at a time on CPU 2, at the ordinary 2 s cadence. Startup and immediate
+samples are excluded. The initial after run was 45 s, the final was 31 s,
+and the baseline was 45 s. The nested Wayland profiles were 25 s each.
+
+| Metric | `a2bef04` | Step 5 final |
+| --- | ---: | ---: |
+| Applications worker mean (ms/tick) | 38.45 | 34.66 |
+| Applications high-cost tick median (ms/tick) | 71.22 | 69.92 |
+| Applications remaining tick median (ms/tick) | 3.94 | 3.38 |
+| Total worker mean (µs/tick) | 257.9 | 240.9 |
+| Total graph paint median (µs/tick) | 38.3 | 38.8 |
+| Total dispatch to first paint median (ms) | 1.02 | 0.92 |
+| Per core worker mean, offscreen (µs/tick) | 273.2 | 853.1 |
+| Per core worker mean, Wayland (µs/tick) | 273.7 | 643.2 |
+| Per core widget paint median, offscreen (µs/tick) | 25.6 | 603.2 |
+| Per core widget paint median, Wayland (µs/tick) | 36.4 | 671.5 |
+| Per core dispatch to first paint median, offscreen (ms) | 1.03 | 3.93 |
+| Per core dispatch to first paint median, Wayland (ms) | 0.98 | 3.85 |
+
+The initial after run had 11 high-cost ticks out of 22 and the final
+run had 7 out of 15. Its Applications mean was 37.40 ms, with high-cost
+and other medians of 71.70 and 3.48 ms. Its Total worker mean was
+243.8 µs. Its Per core worker mean and widget paint median were
+654.6 µs and 417.3 µs. The Per core comparison adds real sensor
+reads in the worker and paints 24 populated columns. The baseline
+Per core view only paints the placeholder. In all populated runs,
+each regular tick painted the visible column widget once.
+
+### Incremental sensor work
+
+A separate collector probe used the same masks as the regular Total and
+Per core ticks, each with its own warmed collector. It alternated their
+order in 121 pairs spaced 50 ms apart and 19 pairs spaced 2 s apart,
+pinned to CPU 2. Each pair also included a sensor-only read immediately
+after the regular reads. Figures are median thread CPU in µs.
+
+| Spacing | Total | Per core | Paired difference | Immediate warm sensor-only |
+| --- | ---: | ---: | ---: | ---: |
+| 50 ms | 155.4 | 192.4 | +33.8 | 35.8 |
+| 2 s | 213.4 | 1,150.9 | +856.2 | 28.0 |
+
+The 50 ms result matches the warm readings in step 3. At the actual
+2 s cadence, the paired difference was 511–1,767 µs over the middle
+half of the runs. The immediately repeated sensor-only reads were
+still about 28 µs. The longer-spaced reads account for the larger
+worker cost in the live view. Total's single-package read is included
+in both sides of the probe.
+
+### Click to temperature and resize
+
+Wall time from clicking Per core to the first Qt paint with populated
+temperatures, over 20 switches per backend, with the real app.
+
+| Backend | Median (ms) | Range (ms) |
+| --- | ---: | ---: |
+| Offscreen | 1.14 | 0.24–4.83 |
+| Nested KWin Wayland | 1.04 | 0.26–2.59 |
+
+The fixture tests independently cover an in-flight regular tick. The
+wall-clock probe ends at the start of the Qt paint containing real
+temperatures. It excludes compositor presentation.
+
+Resize cost is median GUI thread CPU in µs per 1 px update through paint,
+five runs of 240 updates per case. The live view settled for 8.5 s
+before measurement. Both builds opened at 875 px offscreen and 680 px
+on Wayland. The baseline bench source has the same step 5 case so it
+resizes the old Per core placeholder in the same geometry.
+
+| Rail and axis | Offscreen `a2bef04` → step 5 | Nested Wayland `a2bef04` → step 5 |
+| --- | ---: | ---: |
+| Expanded vertical | 231.4 → 375.6 | 675.3 → 920.5 |
+| Expanded horizontal | 228.8 → 365.8 | 650.6 → 890.3 |
+| Expanded diagonal | 260.6 → 409.5 | 754.1 → 1,007.0 |
+| Folded vertical | 201.3 → 344.7 | 603.0 → 843.5 |
+| Folded horizontal | 217.8 → 354.1 | 618.2 → 853.3 |
+| Folded diagonal | 245.5 → 397.2 | 710.6 → 953.6 |
+
+Painting the populated columns adds 136–152 µs per resize update
+offscreen and 235–253 µs on Wayland. At 120 resize updates per second
+this is about 1.63–1.82 percentage points of one GUI core offscreen or
+2.82–3.03 on Wayland.
+
+### Reproduction and captures
+
+The 24 real-app captures in `build/step5/screens/` cover stock Plasma
+light, stock dark and the current theme, each at 100% and 150%. Each
+shows Per core after at least 65 s, favored P-core and E-core tooltips,
+and the folded minimum-width window. Six additional mockup captures
+cover `smt-hybrid`, `amd-32` and `many-256` at both scales. The preview
+scripts ran on private D-Bus and Wayland sockets with networking disabled.
+The user's desktop review is pending.
+
+```bash
+cd /home/pieman/Files/Archive/projects/platinum-task-manager/platinum-tm
+./build/step5/measure.sh baseline after
+./build/step5/reverse-apps.sh
+./build/step5/profile.sh baseline after
+PTM_RERUN_PROFILE=0 ./build/step5/native.sh
+./build/step1/isolated taskset -c 2 "$PWD/build/step5/paired-sensors" 50 121
+./build/step1/isolated taskset -c 2 "$PWD/build/step5/paired-sensors" 2000 19
+for theme in light dark current; do
+  for scale in 1 1.5; do
+    ./build/step4/nested-host-proc "$PWD/build/step5/shots.sh" "$theme" "$scale"
+  done
+done
+for preset in smt-hybrid amd-32 many-256; do
+  for scale in 1 1.5; do
+    ./build/step4/nested-host-proc "$PWD/build/step5/shots.sh" light "$scale" "$preset"
+  done
+done
+```

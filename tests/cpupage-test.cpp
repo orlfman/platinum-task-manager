@@ -92,7 +92,10 @@ private slots:
         machine.otherPClocks = {5400000, 3600000};
         machine.eClocks = {4700000, 3200000};
         CpuSnapshot sample;
-        sample.cpus = {{0, true, {}, {}, {}}, {1, false, {}, {}, {}}, {2, {}, {}, {}, {}}};
+        using Reason = CpuCoreTemperatureReason;
+        sample.cpus = {{0, true, Reason::NotSampled, {}, {}, {}},
+                       {1, false, Reason::NotSampled, {}, {}, {}},
+                       {2, {}, Reason::NotSampled, {}, {}, {}}};
         sample.speedMHz = 4120;
         sample.plainMeanMHz = 2811;
         sample.idleMean = true;
@@ -182,6 +185,116 @@ private slots:
         QVERIFY(valueLabel(page, "Max clock")->isHidden());
         QCOMPARE(valueLabel(page, "Temperature")->text(), QString("Unavailable"));
         QVERIFY(hoverValue("Temperature").contains("could not read CPU temperature"));
+    }
+    void livePerCoreAdapter()
+    {
+        using Reason = CpuCoreTemperatureReason;
+        MachineInfo machine;
+        const auto cpu = [](int id, int package, int core, int leader, int sibling, CpuKind kind) {
+            CpuTopology t;
+            t.cpu = id;
+            t.packageId = package;
+            t.coreId = core;
+            t.siblingLeader = leader;
+            t.siblingIndex = sibling;
+            t.kind = kind;
+            t.online = true;
+            t.maxKHz = kind == CpuKind::Performance ? 5500000 : 4700000;
+            t.favored = kind == CpuKind::Performance && leader == 0;
+            return t;
+        };
+        machine.cpuTopology = {cpu(0, 0, 5, 0, 0, CpuKind::Performance),
+                               cpu(2, 0, 4, 2, 0, CpuKind::Performance),
+                               cpu(3, 0, 6, 3, 0, CpuKind::Efficiency),
+                               cpu(4, 1, 5, 4, 0, CpuKind::Efficiency),
+                               cpu(16, 0, 5, 0, 1, CpuKind::Performance),
+                               cpu(32, 1, 6, 32, 0, CpuKind::Efficiency)};
+        CpuSnapshot sample;
+        sample.cpus = {{0, false, Reason::NotSampled, {}, {}, {}},
+                       {1, true, Reason::NoCoreSensor, 5., {}, {}},
+                       {2, true, Reason::NoCoreSensor, 12., 4134., {}},
+                       {3, true, Reason::ReadFailed, 24., 2135., {}},
+                       {4, true, Reason::None, 11., 3234., 39},
+                       {16, true, Reason::None, {}, 4432., 52},
+                       {32, {}, Reason::NotSampled, {}, {}, {}}};
+        const auto view = cpuPageView(&machine, &sample, {}, {}, true, true);
+        QCOMPARE(view.cpus.size(), 7);
+        const auto &unknown = view.cpus[1];
+        QCOMPARE(unknown.cpu, 1);
+        QCOMPARE(unknown.type, CpuType::Plain);
+        QVERIFY(!unknown.favored && !unknown.package && !unknown.core && !unknown.sibling && !unknown.maxMHz);
+        QCOMPARE(unknown.usage, 5.);
+        const auto &sibling = view.cpus[5];
+        QCOMPARE(sibling.cpu, 16);
+        QCOMPARE(sibling.type, CpuType::Performance);
+        QVERIFY(sibling.favored && sibling.online == true);
+        QCOMPARE(sibling.package, 0);
+        QCOMPARE(sibling.core, 5);
+        QCOMPARE(sibling.sibling, 1);
+        QCOMPARE(sibling.siblingLeader, 0);
+        QCOMPARE(sibling.maxMHz, 5500.);
+        QCOMPARE(sibling.clockMHz, 4432.);
+        QCOMPARE(sibling.temperature, 52.);
+        QVERIFY(!sibling.usage); // First tick after returning online.
+        const auto initial = cpuPageView(&machine, &sample, {}, {}, false, true, false);
+        QVERIFY(!initial.cpus[2].usage && !initial.cpus[2].clockMHz && !initial.cpus[5].temperature);
+        QCOMPARE(initial.cpus[2].temperatureReason, Reason::NotSampled);
+
+        CpuPage page;
+        page.resize(850, 400);
+        page.show();
+        page.setView(view);
+        page.findChildren<QPushButton *>().at(1)->click();
+        auto *area = page.findChild<QAbstractScrollArea *>();
+        auto *vp = area->viewport();
+        const int origin = QFontMetrics(QFontDatabase::systemFont(QFontDatabase::SmallestReadableFont))
+                               .horizontalAdvance("GHz") + 10;
+        const auto columnTip = [&](int i) {
+            tip(vp, QPoint(origin + (vp->width() - origin) * (2 * i + 1) / 14, 30));
+            return QToolTip::text();
+        };
+        QVERIFY(columnTip(0).contains("CPU 0 · P-core · favored\nOffline"));
+        QVERIFY(columnTip(0).contains("52 °C (package 0, core 5)\nTemperature shared with CPU 16"));
+        QVERIFY(columnTip(1).startsWith("CPU 16 · P-core · favored"));
+        QVERIFY(columnTip(1).contains("52 °C (package 0, core 5)"));
+        QVERIFY(!columnTip(1).contains("shared with"));
+        QVERIFY(columnTip(2).startsWith("CPU 2 · P-core"));
+        QVERIFY(columnTip(2).contains("no sensor for this core"));
+        QVERIFY(columnTip(3).contains("read failed"));
+        QVERIFY(columnTip(4).contains("39 °C (package 1, core 5)"));
+        QVERIFY(columnTip(5).contains("Online state unavailable"));
+        QVERIFY(columnTip(6).startsWith("CPU 1\n"));
+        QVERIFY(!columnTip(6).contains("package"));
+        // #75: an online CPU a regular sample read without a clock says so;
+        // before the first regular sample the clock is only not read yet.
+        QVERIFY(columnTip(6).contains("Clock: unavailable (no clock reading)"));
+        QVERIFY(columnTip(2).contains("Clock: 4,134 MHz"));
+        page.setView(initial);
+        QVERIFY2(columnTip(2).contains("Clock: —"), qPrintable(QToolTip::text()));
+        QVERIFY(!columnTip(6).contains("unavailable (no clock reading)"));
+        page.setView(view);
+
+        sample.cpus[0] = {0, true, Reason::None, {}, 5543., 54};
+        sample.cpus[5].coreCelsius = 54;
+        page.setView(cpuPageView(&machine, &sample, {}, {}, true, true));
+        QVERIFY(columnTip(0).contains("54 °C (package 0, core 5)"));
+        QVERIFY(!columnTip(0).contains("shared with"));
+        QVERIFY(columnTip(1).contains("54 °C (package 0, core 5)\nTemperature shared with CPU 0"));
+        QVERIFY(area->property("numberRowsVisible").toBool());
+        const int smallHeight = QFontMetrics(QFontDatabase::systemFont(QFontDatabase::SmallestReadableFont)).height();
+        const auto temperatureRow = [&] {
+            return vp->grab().toImage().copy(0, vp->height() - smallHeight - 2, vp->width(), smallHeight);
+        };
+        const auto before = temperatureRow();
+        sample.cpus[0].coreCelsius = sample.cpus[5].coreCelsius = 58;
+        sample.cpus[0].usagePercent = 40.;
+        page.setView(cpuPageView(&machine, &sample, {}, {}, true, true));
+        const auto after = temperatureRow();
+        const int cell = (vp->width() - origin) / 7;
+        QVERIFY(before.copy(origin, 0, cell, smallHeight) != after.copy(origin, 0, cell, smallHeight));
+        QCOMPARE(before.copy(origin + cell, 0, cell, smallHeight), after.copy(origin + cell, 0, cell, smallHeight));
+        QVERIFY(columnTip(0).contains("Usage: 40.0%"));
+        QToolTip::hideText();
     }
     void fixedHistory()
     {

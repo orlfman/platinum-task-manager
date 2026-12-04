@@ -2,6 +2,32 @@
 
 ## Status
 
+**CPU page step 5 reviewed, #75 fixed, 2026-12-03 (Claude Code, Claude Opus 5.5).**
+Codex's Per core view verified against Gemini's audit; #75 fixed with a
+test. No open findings. The user accepted step 5's costs (Per core: 0.11%
+idle, 0.64–0.85 ms worker per tick from coretemp reads that wake each
+core, about +0.24 ms per Wayland resize step) and it is committed: the
+CPU page (steps 1–5) is complete. Not installed. Next: the user's call
+(worth a look: Applications idle about 2% of one core from the PSS walk).
+
+**CPU page step 5 implemented and measured, 2026-12-03 (Codex, GPT-6).**
+The Per core view shows live CPU usage, clocks and temperatures. #66's
+Per core cases are fixed. Total's hottest-core fallback is preserved.
+The per-core sensor request leaves regular tick baselines and timer
+phase intact. Release and leak-checked ASan/UBSan passed 5/5 suites
+each. The launcher validates and the 30 preview captures are in
+`build/step5/screens/`.
+
+Against `a2bef04`, Total idle stayed at 0.05% of one core. Applications
+idle and worker differences reversed across two paired trials. Live
+Per core used 0.11% and 26,295 KiB PSS. Its temperature row first
+painted at 1.04 ms median on nested Wayland. The populated columns add
+235–253 µs per resize update on that backend. See
+`docs/PERFORMANCE.md` for all results, including the cost of fresh
+coretemp reads at the regular interval. Claims cleared. The working
+tree is uncommitted. Next is the user's desktop review of step 5 and
+its measured costs.
+
 **CPU page step 5 handed to Codex, 2026-12-03 (Claude Code, Claude Opus 5.5).**
 `docs/HANDOFF-CPU-STEP5.md`: fill the Per core view from live data
 (per-CPU usage, clocks, temperatures, topology order), core temperatures

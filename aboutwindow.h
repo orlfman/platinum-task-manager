@@ -59,6 +59,7 @@ private:
     struct Refresh {
         Page page;
         bool immediate;
+        bool coreTemperaturesOnly = false;
         std::optional<MachineInfo> machine; // Populated on the first poll only (#12).
         std::optional<MemorySnapshot> memory;
         std::optional<CpuSnapshot> cpu;
@@ -94,9 +95,11 @@ private:
     void endSelectedApplication();
     void confirmEndTask(const QString &name, std::shared_ptr<const EndTargets> targets);
     void refresh();
+    void refreshCoreTemperatures();
+    void changeCpuView(bool showCores);
     void restartSampling(bool refreshPss = true);
     void updateSampling();
-    void updateCpuPage(const CpuSnapshot *sample, bool regular);
+    void updateCpuPage(CpuSnapshot *sample, bool regular);
     // metrics: fonts, column widths, minimum width (font, style, DPR, menu
     // changes). Without it only the width-dependent text fitting reruns.
     void scheduleLayout(bool metrics = true);
@@ -119,6 +122,9 @@ private:
     std::stop_source m_stop;
     QFutureWatcher<Refresh> m_watcher;
     bool m_refreshActive = false;
+    bool m_coreReadActive = false;
+    bool m_coreReadPending = false;
+    bool m_regularSamplePending = false;
     bool m_refreshPssOnNextSample = true;
     bool m_immediateSamplePending = true;
     bool m_resetPowerOnNextSample = false;
@@ -141,6 +147,8 @@ private:
     bool m_currentPointHasSpeed = false;
     std::optional<double> m_pCapacity;
     CpuPage *m_cpuPage = nullptr;
+    std::vector<CpuReading> m_cpuReadings; // Latest CPU-page activity, formatted on demand.
+    bool m_cpuReadingsRegular = false;
     QVBoxLayout *m_pageLayout;
     int m_cpuColumns;
     bool m_correctOpeningWidth = false;
