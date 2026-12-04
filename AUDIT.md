@@ -3973,4 +3973,5 @@ Audited Codex's uncommitted step 2 implementation (`git diff ce0e877` across `ab
 - Not new, noted only: the Settings menu texts (old and new) are set once
   and don't follow a runtime `LanguageChange`; the app ships no
   translations yet.
-- Not re-run by me: ASan, nested KWin, measurements, captures.- #106 accepted by the user (2026-12-04), as recommended.
+- Not re-run by me: ASan, nested KWin, measurements, captures.
+- #106 accepted by the user (2026-12-04), as recommended.
