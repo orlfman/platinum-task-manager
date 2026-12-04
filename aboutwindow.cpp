@@ -9,6 +9,7 @@
 #include <QUuid>
 
 #include <QAbstractTableModel>
+#include <QActionGroup>
 #include <QCollator>
 #include <QApplication>
 #include <QContextMenuEvent>
@@ -63,6 +64,8 @@ namespace About
 namespace
 {
 constexpr int IconSize = 16;
+constexpr auto ApplicationsPageShortcut = Qt::CTRL | Qt::Key_1;
+constexpr auto CpuPageShortcut = Qt::CTRL | Qt::Key_2;
 enum Column { Application, Cpu, Memory, Share, ColumnCount };
 constexpr int ShareRole = Qt::UserRole;
 
@@ -777,37 +780,114 @@ private:
 class SettingsMenu final : public QMenu
 {
 public:
-    explicit SettingsMenu(AboutWindow *window) : QMenu(window), m_window(window) {}
+    explicit SettingsMenu(AboutWindow *window) : QMenu(window), m_window(window), m_root(this)
+    {
+        m_intervalMenu = new SettingsMenu(this);
+        m_intervalMenu->setTitle(AboutWindow::tr("Update Interval"));
+        addMenu(m_intervalMenu);
+        m_intervalSeparator = addSeparator();
+
+        auto *group = new QActionGroup(m_intervalMenu);
+        using Interval = AboutWindow::CpuInterval;
+        const auto addInterval = [this, group](Interval interval, const QString &text) {
+            auto *action = m_intervalMenu->addAction(text, m_window, [this, interval] {
+                if (m_intervalSelectionAllowed)
+                    m_window->setCpuInterval(interval);
+            });
+            action->setCheckable(true);
+            action->setData(int(interval));
+            group->addAction(action);
+        };
+        addInterval(Interval::HalfSecond, AboutWindow::tr("0.5 seconds"));
+        addInterval(Interval::OneSecond, AboutWindow::tr("1 second"));
+        addInterval(Interval::TwoSeconds, AboutWindow::tr("2 seconds (default)"));
+        addInterval(Interval::FiveSeconds, AboutWindow::tr("5 seconds"));
+        m_intervalMenu->addSeparator();
+        addInterval(Interval::Paused, AboutWindow::tr("Paused"));
+    }
 
     void popupAbove(const QWidget *anchor)
     {
+        const bool cpu = m_window->m_page == AboutWindow::Page::Cpu;
+        m_intervalMenu->menuAction()->setVisible(cpu);
+        m_intervalSeparator->setVisible(cpu);
+        if (cpu) {
+            for (auto *action : m_intervalMenu->actions()) {
+                if (action->isCheckable() && action->data().toInt() == int(m_window->m_cpuInterval)) {
+                    action->setChecked(true);
+                    break;
+                }
+            }
+        }
+        m_intervalSelectionAllowed = cpu;
         popup(anchor->mapToGlobal(QPoint(0, -sizeHint().height())));
-        if (auto *handle = windowHandle())
-            handle->installEventFilter(this);
+    }
+
+    bool containsFocus(QWidget *focus) const
+    {
+        const auto *widget = focus ? focus : QApplication::activePopupWidget();
+        return widget == this || widget == m_intervalMenu;
+    }
+
+    void dismissForPageChange()
+    {
+        // QMenu hides before emitting triggered(). Invalidate the selection
+        // even if a page switch occurs during that dismissal.
+        m_intervalSelectionAllowed = false;
+        if (isVisible())
+            hide();
     }
 
 protected:
     bool event(QEvent *event) override
     {
-        // QMenu can close its native window synchronously while dispatching
+        // QMenu can close either native popup synchronously while dispatching
         // Escape or activating an action. Those dismissals keep the rail.
         if (event->type() == QEvent::KeyPress || event->type() == QEvent::MouseButtonRelease) {
-            const QScopedValueRollback handling(m_handlingInput, true);
+            const QScopedValueRollback handling(m_root->m_handlingInput, true);
             return QMenu::event(event);
         }
         return QMenu::event(event);
     }
 
+    void keyPressEvent(QKeyEvent *event) override
+    {
+        // A grabbed popup receives keys in place of the window's shortcuts.
+        const auto key = event->keyCombination();
+        if (key == ApplicationsPageShortcut || key == CpuPageShortcut) {
+            m_window->selectPage(key == CpuPageShortcut ? 1 : 0);
+            return;
+        }
+        QMenu::keyPressEvent(event);
+    }
+
+    void showEvent(QShowEvent *event) override
+    {
+        QMenu::showEvent(event);
+        if (auto *handle = windowHandle())
+            handle->installEventFilter(this);
+    }
+
     bool eventFilter(QObject *watched, QEvent *event) override
     {
         // A compositor can close the platform popup without forwarding the click.
-        if (event->type() == QEvent::Close && !m_handlingInput && watched == windowHandle())
+        // A close for an already hidden submenu can arrive after Escape.
+        if (event->type() == QEvent::Close && isVisible() && !m_root->m_handlingInput && watched == windowHandle()) {
             m_window->closeOverlay();
+            if (this != m_root && m_root->isVisible())
+                m_root->hide();
+        }
         return QMenu::eventFilter(watched, event);
     }
 
 private:
+    explicit SettingsMenu(SettingsMenu *root) : QMenu(root), m_window(root->m_window), m_root(root) {}
+
     AboutWindow *const m_window;
+    SettingsMenu *const m_root;
+    SettingsMenu *m_intervalMenu = nullptr;
+    QAction *m_intervalSeparator = nullptr;
+    bool m_intervalSelectionAllowed = false;
     bool m_handlingInput = false;
 };
 
@@ -1260,6 +1340,8 @@ void AboutWindow::selectPage(int row)
     const QSignalBlocker blocker(m_rail->list);
     m_rail->list->setCurrentRow(row);
     if (row != m_pages->currentIndex()) {
+        if (m_settingsMenu)
+            static_cast<SettingsMenu *>(m_settingsMenu)->dismissForPageChange();
         if (row == 1) {
             m_page = Page::Cpu;
             if (!m_cpuPage) {
@@ -1336,8 +1418,7 @@ void AboutWindow::toggleRail()
         m_overlayFocus = connect(qApp, &QApplication::focusChanged, this, [this](QWidget *, QWidget *now) {
             // A popup borrows focus from the rail. Ignore that handoff, but
             // keep closing on real focus changes into the rest of the window.
-            if (m_settingsMenu && (now == m_settingsMenu
-                || (!now && QApplication::activePopupWidget() == m_settingsMenu))) {
+            if (m_settingsMenu && static_cast<SettingsMenu *>(m_settingsMenu)->containsFocus(now)) {
                 return;
             }
             if (now != m_overlay && !m_rail->panel->isAncestorOf(now)) {
@@ -1369,8 +1450,8 @@ void AboutWindow::closeOverlay(bool restoreFocus)
 void AboutWindow::createWindowActions()
 {
     m_quit = addAction(tr("Quit"), QKeySequence(Qt::CTRL | Qt::Key_Q), this, &QWidget::close);
-    addAction(tr("Applications"), QKeySequence(Qt::CTRL | Qt::Key_1), this, [this] { selectPage(0); });
-    addAction(tr("CPU"), QKeySequence(Qt::CTRL | Qt::Key_2), this, [this] { selectPage(1); });
+    addAction(tr("Applications"), QKeySequence(ApplicationsPageShortcut), this, [this] { selectPage(0); });
+    addAction(tr("CPU"), QKeySequence(CpuPageShortcut), this, [this] { selectPage(1); });
     m_toggleShareMetric = new QAction(tr("Show Share of CPU"), this);
     connect(m_toggleShareMetric, &QAction::triggered, this, &AboutWindow::toggleShareMetric);
 

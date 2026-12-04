@@ -3065,3 +3065,123 @@ cd /home/pieman/Files/Archive/projects/platinum-task-manager/platinum-tm
 bash build/interval/isolated.sh python build/interval-locale/prepare.py before after
 bash build/interval/isolated.sh bash build/interval-locale/measure.sh
 ```
+
+## 2026-12-04, Codex (GPT-6) — Update Interval Settings submenu against `4414181`
+
+Both Release binaries used `-Wall -Wextra`. The baseline came from
+`git archive 4414181`. Native runs used isolated virtual KWin 6.8.3,
+Qt 6.12.1, Linux 7.3.7-2-cachyos and the Core Ultra 7 270K Plus
+(powersave). The runs used a private D-Bus session and Wayland
+socket, a private PID namespace and disabled networking. Only the
+private compositor received test input.
+
+### Startup and popup timing
+
+Sixteen pairs per page alternated launch order with Breeze Light,
+100%, the folded rail, application affinity to P-core 4 and KWin
+affinity to P-cores 3 and 5. Host one-minute load was 0.16 → 0.24 at
+the run boundaries. Each process opened Settings once for the cold
+measurement and five more times for the warm median. The CPU candidate
+opened the submenu on each cycle. Times are medians in ms. Paint
+means the first Qt paint under native Wayland, measured from the
+real key event, or from process launch for startup.
+
+| Event | Paint, baseline → step 2 | Paired paint delta | GUI CPU to Show, baseline → step 2 |
+| --- | ---: | ---: | ---: |
+| Startup, Applications cohort | 40.099 → 41.099 | +0.926 | |
+| Startup, CPU cohort | 37.273 → 38.011 | −0.140 | |
+| First CPU page | 6.140 → 6.001 | −0.078 | 4.465 → 4.396 |
+| First Settings on Applications | 1.788 → 1.986 | +0.112 | 1.159 → 1.159 |
+| Warm Settings on Applications | 1.970 → 1.974 | −0.002 | 0.173 → 0.162 |
+| First Settings on CPU | 1.734 → 1.761 | −0.003 | 1.132 → 1.161 |
+| Warm Settings on CPU | 1.728 → 1.671 | −0.040 | 0.167 → 0.161 |
+| First Update Interval submenu | — → 0.871 | | — → 0.439 |
+| Warm Update Interval submenu | — → 0.754 | | — → 0.290 |
+
+Startup and root popup changes varied across pairs. For example,
+the first Applications popup's paired paint delta ranged from
+−0.764 to +1.001 ms and the CPU popup delta ranged from −0.765 to
++0.386 ms. The unopened startup paint deltas also varied in sign.
+
+Choosing 0.5 s from 2 s took a median 476.1 ms to the first paint
+with the new regular graph point (475.2–513.0 ms). The baseline
+probe called its existing setter directly because the menu choice
+first appears in step 2 (526.1 ms median, 474.9–526.8 ms). The ranges
+reflect the phase of the coarse 500 ms Qt timer. The probe waits
+for the graph paint with a genuine 500 ms history point after the seed.
+
+### Idle at 2 s and memory
+
+Settings stayed unopened for all 120 s idle runs, after 5 s to settle.
+Each page had two concurrent matched pairs with binaries swapped between
+rounds. Applications used P-cores 1 and 7 and CPU Total used P-cores 4
+and 6. The one-minute host load at the run boundaries was 0.16–0.68.
+Applications saw the process list of its private PID namespace, so its
+absolute CPU percentage reflects the isolated workload. CPU time is a
+percentage of one core. Memory is in KiB.
+
+| Page | CPU, baseline → step 2 | RSS, baseline → step 2 | PSS, baseline → step 2 | Anonymous PSS, baseline → step 2 |
+| --- | ---: | ---: | ---: | ---: |
+| Applications | 0.1223% → 0.1219% | 88,626 → 88,694 | 19,647 → 19,678 | 13,550 → 13,560 |
+| CPU Total | 0.0753% → 0.0738% | 89,036 → 89,306 | 19,648 → 19,652 | 13,558 → 13,560 |
+
+The unopened RSS difference varied by run. In the sixteen fresh CPU
+launch pairs the median paired RSS delta was −118 KiB, with a
+−1,116 to +1,196 KiB range. In two additional 15 s idle pairs, the
+CPU RSS deltas were −176 and −156 KiB, mostly from file residency.
+The idle CPU and anonymous PSS measurements are close across
+builds.
+
+Opening Settings on Applications added a median 32 KiB of anonymous
+PSS on both builds. One CPU Settings open and dismissal at 2 s in
+four additional pairs, with the submenu opened in the candidate,
+added a paired median 324 KiB RSS and 216 KiB PSS relative to the
+baseline's change from unopened. Anonymous RSS differed by 4 KiB
+median and file RSS by 0 KiB. All four pairs added 320 KiB of shared
+RSS in the candidate. The taller CPU root accounts for 32 KiB of
+shared RSS and its child popup accounts for a further 288 KiB.
+The Wayland trace shows the native shared-memory buffers for both
+menus. This first-use display cost needs user acceptance (#106).
+
+### Native placement and captures
+
+The KWin smoke runs at 100% and 150% covered F10, the gear click,
+Shift+F10 on the Applications table, Ctrl+1/Ctrl+2 with the menu
+grabbed, both Escape levels, activation, outside dismissal and a
+second process raising the original window with its interval preserved.
+On a native rail click while a popup held the grab, KWin dismissed
+the popup on the first click in both builds. The next click selected
+the page. That matched in the folded, floating and docked rails with
+the candidate root or submenu open.
+
+The compositor reported both popups within each output's edge
+(within one logical pixel of rounding). The submenu opened to the
+right at both left edges and to the left at both right edges at
+100% and 150%. Edge captures and protocol logs are in
+`build/interval-step2/edges/light-{1,1.5}/`.
+
+The 24 captures are in
+`build/interval-step2/screenshots/{light,dark,current}-{1,1.5}/{apps-folded,apps-floating,cpu-folded,cpu-floating}.png`.
+The overview is `build/interval-step2/screenshot-review.jpg`.
+The user's regular desktop review is pending.
+
+Reproduce with the saved baseline, probes and capture scripts:
+
+```bash
+cd /home/pieman/Files/Archive/projects/platinum-task-manager/platinum-tm
+bash build/interval-step2/build-native.sh
+PTM_INTERVAL_PAIRS=16 bash build/interval-step2/native.sh timing light 1
+bash build/interval-step2/idle-pairs.sh
+PTM_INTERVAL_RSS_DETAIL=1 PTM_INTERVAL_IDLE_TAG_SUFFIX=-rss PTM_INTERVAL_IDLE_SECONDS=15 bash build/interval-step2/idle-pairs.sh
+bash build/interval-step2/native.sh mem-menu light 1
+bash build/interval-step2/native.sh rail light 1
+for scale in 1 1.5; do
+    bash build/interval-step2/native.sh smoke light "$scale"
+    bash build/interval-step2/native.sh edges light "$scale"
+    for theme in light dark current; do
+        bash build/interval-step2/native.sh screenshots "$theme" "$scale"
+    done
+done
+python3 build/interval-step2/check-edges.py
+python3 build/interval-step2/summarize.py
+```

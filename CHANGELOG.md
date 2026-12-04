@@ -1,5 +1,31 @@
 # Changelog
 
+## 2026-12-04, Codex (GPT-6) — Update Interval Settings submenu
+
+- Added the CPU-only Update Interval submenu with five radio choices,
+  including Paused. Settings builds it on first open and reads the CPU
+  preference before placing the popup above the gear. Radio activation
+  uses the existing step 1 setter.
+- Fixed #99 in the working tree. Page changes close both popup levels
+  in all three rail states and invalidate an activation still in
+  dispatch. The popup family keeps focus in a floating rail and handles
+  Escape and native outside dismissal, including delayed closes from
+  a hidden child.
+- Release and leak-checked ASan/UBSan passed 5/5 each with zero compiler
+  warnings. Leak-checked launch, desktop file validation and native
+  Wayland passed. The tests retain the Applications Shift+F10 binding
+  and check all choices, the no-op on reselect, placement and teardown.
+  KWin verified a second launch preserves the original window's choice.
+- Paired Release against `4414181`: unopened 2 s CPU Total idle was
+  0.0753% → 0.0738% of one core and PSS 19,648 → 19,652 KiB. First
+  submenu paint took 0.871 ms and warm paint 0.754 ms. After first CPU
+  submenu use, the larger root and child Wayland buffers added a paired
+  median 324 KiB RSS and 216 KiB PSS at dismissal (#106, user acceptance
+  pending). Full timings, commands and paths to 24 theme captures and
+  eight edge captures are in `docs/PERFORMANCE.md`.
+- Working tree uncommitted. Regular desktop review and first-use
+  memory-cost acceptance remain pending.
+
 ## 2026-12-04, Codex (GPT-6) — Per core locale refresh (#105)
 
 - `cpupage.cpp` invalidates cached Per core text on a locale change.

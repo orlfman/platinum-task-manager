@@ -2,6 +2,21 @@
 
 ## Status
 
+**Update interval step 2 committed, 2026-12-04 (Claude Code, Claude Opus 5.5).**
+The Update Interval submenu is in the Settings menu on the CPU page;
+the feature (decision 25) is complete. #99 verified (Gemini, Claude);
+the user accepted #106 (first-use popup buffers). Next: the user's
+desktop review after install.
+
+**Update interval step 2 built, 2026-12-04 (Codex, GPT-6).**
+The CPU-only Update Interval submenu is in the working tree and #99
+is fixed. Release and leak-checked ASan/UBSan passed 5/5 each. Paired
+native timing and 2 s idle measurements against `4414181`, the
+24 theme captures and two-output placement checks are in
+`docs/PERFORMANCE.md`. Next: regular desktop review and user
+acceptance of the first-use Wayland popup memory cost (#106).
+Uncommitted.
+
 **Update interval step 2 handed to Codex, 2026-12-04 (Claude Code, Claude Opus 5.5).**
 `docs/HANDOFF-INTERVAL-STEP2.md`: the Update Interval submenu in the
 Settings menu, CPU page only, closing #99. Step 1 is installed

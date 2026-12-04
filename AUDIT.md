@@ -1,6 +1,6 @@
 # Audit log
 
-Status: open P1 0, P2 1, P3 0. Update interval step 1 audited in the working tree on `8dbed5e` (Gemini 4 Neon, 2026-12-04): #93–#98, #101–#102 and #104 verified; #100 verified. Per core `LocaleChange` (#105, P2) fixed by Codex in the working tree and verified (Claude, 2026-12-04: the new `cachedPerCoreLocaleChange` test fails in both rows with the fix removed and passes with it; Release 5/5). #99 is the step 2 submenu. #103 (0.5 s Total resize, about +200 µs per folded step) accepted by the user (2026-12-04); native numbers are in `docs/PERFORMANCE.md`, and the user's desktop review is pending. Menu plan steps 1–2 built and verified (#80–#92), step 2 costs accepted by the user (2026-12-03). #90 and #91 fixed (Codex) and verified (Claude, 2026-12-03); the step 1 readiness increase was the test harness, not the app. #89's step 1 readiness isolation is recorded in `docs/PERFORMANCE.md`. Menu step 1 addresses #80–#82 and the Close/End part of #86 in the working tree (Codex, 2026-12-03). #89's step 1 measurements are recorded. #83–#88 have offscreen and native verification. #92 found and fixed native outside dismissal of the Settings overlay. #89 has paired offscreen and Wayland measurements. Cost acceptance and the user's regular desktop review are pending. #79 (Per core paint text cost) fixed (Codex) and verified (Claude, 2026-12-03). #77 (P-core label contrast) fixed (Codex) and verified (Claude, 2026-12-03). #76 and #78 were accepted by the user and committed with decision 23. #75 fixed in the step 5 working tree (Claude, 2026-12-03). #66's Per core cases fixed in the step 5 working tree (Codex) and verified (Gemini, 2026-12-03). #72–#74 fixed in the step 4 working tree (Codex) and verified (Claude, 2026-12-03). #71 (live Total resize cost) accepted by the user (2026-12-03). #65 fixed and #66's Total view cases fixed in the step 4 working tree (Codex, 2026-12-03). #67–#70 fixed in the step 3 working tree (Claude, 2026-12-03). #60–#64 (CPU step 2 audit findings) fixed (Gemini) and verified (Claude, 2026-12-03); step 2's measured costs accepted by the user. #58–#59 (CPU layout) fixed and verified in the step 2 working tree. #57 (overlay destruction crash, P1) fixed in the working tree (Gemini) and verified (Claude, 2026-12-03). #54–#56 fixed in `6f269d7` and verified (Gemini, 2026-12-03). #50 (CPU rail resize cost) accepted by the user; #51–#53 (rail polish) and collapsed start committed in `e9be321` (#51–#52 verified, #53 completed by #54). #44–#49 (CPU page plan audit) verified and addressed in the plan (Claude, 2026-12-03); #45 and #48 by the user's choices. #42 accepted by the user; #41 and #43 fixed in `9eda6c9`. #36 is documented in the CPU tooltips,
+Status: open P1 0, P2 0, P3 0. Update interval step 1 audited in the working tree on `8dbed5e` (Gemini 4 Neon, 2026-12-04): #93–#98, #101–#102 and #104 verified; #100 verified. Per core `LocaleChange` (#105, P2) fixed by Codex in the working tree and verified (Claude, 2026-12-04: the new `cachedPerCoreLocaleChange` test fails in both rows with the fix removed and passes with it; Release 5/5). #99 is fixed in the step 2 working tree (Codex, 2026-12-04) and verified (Gemini 4 Neon; Claude, 2026-12-04). #106 (first-use popup buffers, +320 KiB shared RSS) accepted by the user (2026-12-04). #103 (0.5 s Total resize, about +200 µs per folded step) accepted by the user (2026-12-04); native numbers are in `docs/PERFORMANCE.md`, and the user's desktop review is pending. Menu plan steps 1–2 built and verified (#80–#92), step 2 costs accepted by the user (2026-12-03). #90 and #91 fixed (Codex) and verified (Claude, 2026-12-03); the step 1 readiness increase was the test harness, not the app. #89's step 1 readiness isolation is recorded in `docs/PERFORMANCE.md`. Menu step 1 addresses #80–#82 and the Close/End part of #86 in the working tree (Codex, 2026-12-03). #89's step 1 measurements are recorded. #83–#88 have offscreen and native verification. #92 found and fixed native outside dismissal of the Settings overlay. #89 has paired offscreen and Wayland measurements. Cost acceptance and the user's regular desktop review are pending. #79 (Per core paint text cost) fixed (Codex) and verified (Claude, 2026-12-03). #77 (P-core label contrast) fixed (Codex) and verified (Claude, 2026-12-03). #76 and #78 were accepted by the user and committed with decision 23. #75 fixed in the step 5 working tree (Claude, 2026-12-03). #66's Per core cases fixed in the step 5 working tree (Codex) and verified (Gemini, 2026-12-03). #72–#74 fixed in the step 4 working tree (Codex) and verified (Claude, 2026-12-03). #71 (live Total resize cost) accepted by the user (2026-12-03). #65 fixed and #66's Total view cases fixed in the step 4 working tree (Codex, 2026-12-03). #67–#70 fixed in the step 3 working tree (Claude, 2026-12-03). #60–#64 (CPU step 2 audit findings) fixed (Gemini) and verified (Claude, 2026-12-03); step 2's measured costs accepted by the user. #58–#59 (CPU layout) fixed and verified in the step 2 working tree. #57 (overlay destruction crash, P1) fixed in the working tree (Gemini) and verified (Claude, 2026-12-03). #54–#56 fixed in `6f269d7` and verified (Gemini, 2026-12-03). #50 (CPU rail resize cost) accepted by the user; #51–#53 (rail polish) and collapsed start committed in `e9be321` (#51–#52 verified, #53 completed by #54). #44–#49 (CPU page plan audit) verified and addressed in the plan (Claude, 2026-12-03); #45 and #48 by the user's choices. #42 accepted by the user; #41 and #43 fixed in `9eda6c9`. #36 is documented in the CPU tooltips,
 #39–#40 are fixed in the working tree and verified (Claude), and the user accepted #37–#38. #28–#32 and #34–#35 fixed
 in `1b03680` and verified (Claude); #31 accepted by the user (the
 meter cache was reverted, the resize cost stays). The user accepted #33. #26–#27 fixed in `108724c`.
@@ -3540,7 +3540,7 @@ corrections in #97. The findings below are against the proposed design.
 
 ### Settings menu
 
-- **#99 (P2, open). The lazy Settings menu needs page-change and
+- **#99 (P2, fixed in the step 2 working tree). The lazy Settings menu needs page-change and
   submenu focus handling.** `openSettingsMenu()` constructs one root
   and `popupAbove()` positions using its current `sizeHint()`. Set the
   submenu action's visibility and radio state before computing geometry.
@@ -3912,3 +3912,65 @@ and `#93–#104`.
   Not re-measured by me.
 - #103 accepted by the user (2026-12-04), as recommended: the 0.5 s cost
   is the graph drawing four times the points, not avoidable work.
+
+
+## 2026-12-04, Codex (GPT-6) — Update interval step 2 verification
+
+- **#99 fixed in the working tree on `ce0e877`.** The menu synchronizes
+  its CPU-only visibility and current radio choice before placement.
+  Page changes close the family in each rail state and invalidate
+  actions already in dispatch. Native verification caught a delayed
+  close for a hidden submenu after Escape. The native close filter now
+  handles only visible popups, preserving the floating rail on Escape.
+  The real outside-click path closes the family and floating rail.
+- **#106 (P2, open). First use of the CPU submenu increases native
+  popup memory.** Four paired one-open/dismiss runs at 2 s against
+  `4414181` added a median 324 KiB RSS (316–324) and 216 KiB PSS
+  (216–692) after dismissal, measured relative to each launch before
+  Settings opened. The shared-memory RSS delta was 320 KiB in all
+  four pairs. The taller root and the new submenu account for that
+  shared memory, as confirmed by `/proc/self/status` and the
+  Wayland buffer trace. The unopened 2 s idle CPU and anonymous PSS
+  stayed close in the paired runs. Commands and load are in
+  `docs/PERFORMANCE.md`. User acceptance is pending.
+- Release and leak-checked ASan/UBSan passed 5/5 each, plus a
+  leak-checked launch and desktop file validation. The existing #90
+  coverage ran in both suites. Offscreen tests covered a switch during
+  actual QAction dispatch and navigation through both popup levels.
+  Native Wayland passed the popup and rail replay, second-launch
+  preference preservation and placement at each edge of the two
+  outputs. The 24 requested captures and eight edge captures are
+  recorded in `docs/PERFORMANCE.md`. Regular desktop review is pending.
+
+## 2026-12-04, Antigravity (Gemini 4 Neon) — audit of update interval step 2 (working tree on `ce0e877`)
+
+Audited Codex's uncommitted step 2 implementation (`git diff ce0e877` across `aboutwindow.cpp`, `tests/aboutwindow-test.cpp`, `AUDIT.md`, `CHANGELOG.md`, `PLAN.md`, and `docs/PERFORMANCE.md`) against `AGENTS.md`, `docs/PLAN-UPDATE-INTERVAL.md`, `docs/HANDOFF-INTERVAL-STEP2.md`, and `#99`.
+
+- **Findings:** none.
+- **#99 verified.** `SettingsMenu` lazily builds the exclusive five-item `Update Interval` submenu (`0.5 seconds`, `1 second`, `2 seconds (default)`, `5 seconds`, separator, `Paused`) on first open, syncs visibility (submenu + separator hidden on Applications, shown on CPU) and checked radio state before `popupAbove()` reads `sizeHint()`, routes selection exclusively through `AboutWindow::setCpuInterval()`, and preserves no-op reselection and step 1 plumbing untouched. `selectPage()` calls `dismissForPageChange()` on an actual page switch (covering folded, floating, and docked rails) and clears `m_intervalSelectionAllowed` so late-dispatched activations (including during `aboutToHide`) are ignored. `SettingsMenu` handles `Ctrl+1`/`Ctrl+2` while grabbed, includes the child submenu in `containsFocus()` and `m_root->m_handlingInput`, and guards its native `QEvent::Close` filter with `isVisible()` so a delayed child close after Escape preserves the root menu and floating rail while native outside clicks still close both popups and the floating overlay. Existing menu tests (`settingsMenu*`, `takeScreenshot`, `shareMetricToggle`, Shift+F10 on Applications table) were extended without loosening assertions.
+- **Performance and captures verified:** cross-checked `docs/PERFORMANCE.md` against `build/interval-step2/summary.log` and `check-edges.py` (all reported medians, paired deltas, 2 s idle CPU/RSS/PSS, and edge coordinates match). Visually inspected `build/interval-step2/screenshot-review.jpg` (all 24 light/dark/current × 100%/150% × folded/floating captures) and `build/interval-step2/edges/light-1/screen-0-right.png` (clean left-flip at right edge). `#106` (P2, open) properly flags the first-use native Wayland shared-memory popup buffer cost (+320 KiB shared RSS / +216 KiB PSS after dismissal) for user acceptance; unopened 2 s idle CPU and anonymous PSS are unchanged.
+- **Checks run:** Release (`-Wall -Wextra`, 0 warnings) 4/4 compiled CTest suites passed (`about-system-data`, `cpu-data`, `about-window`, `cpu-page`); leak-checked ASan/UBSan (`-fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra`, 0 warnings) 4/4 compiled CTest suites passed; `desktop-file-validate build/release/io.github.orlfman.PlatinumTaskManager.desktop` passed; `PLAN.md` Claims table is cleared.
+- **Limits:** `preview-plasma` failed inside this agent's sandbox (`Bus service survived a normal preview exit (#25)` due to sandbox isolation; Codex's saved `build/interval-step2/{release,asan}-last-ctest.log` both show 5/5 passing outside sandbox). Did not re-run nested KWin benchmarks or smoke tests in this audit; native Wayland results and captures were audited from Codex's saved logs and PNGs. User's regular desktop review and `#106` cost acceptance remain pending.
+
+## 2026-12-04, Claude Code (Claude Opus 5.5) — review of update interval step 2 (working tree on `ce0e877`)
+
+- **Findings:** none new. Agree with Gemini on #99.
+- Read the `aboutwindow.cpp` diff: the submenu is built with the root on
+  first open; visibility, the checked item and `m_intervalSelectionAllowed`
+  are set in `popupAbove()` before `sizeHint()`; every choice goes through
+  `setCpuInterval()` (reselect hits its early return); `selectPage()` clears
+  the flag and hides the family only on an actual page change; the child's
+  native close filter acts only while visible and closes the root and the
+  floating rail; `containsFocus()` covers both levels. Nothing runs per tick.
+- Release rebuilt clean (no work, tree matches), `ctest --test-dir
+  build/release` 5/5.
+- **#106 assessment:** the +320 KiB shared RSS is the Wayland shared-memory
+  buffers Qt keeps for the two popups after their first show (32 KiB for the
+  taller root, 288 KiB for the child), the same behavior as the root menu
+  accepted with #89. Freeing them on hide would trade it for re-creating the
+  native windows on every open. Real cost of a second popup, not avoidable
+  work; recommended for acceptance.
+- Not new, noted only: the Settings menu texts (old and new) are set once
+  and don't follow a runtime `LanguageChange`; the app ships no
+  translations yet.
+- Not re-run by me: ASan, nested KWin, measurements, captures.- #106 accepted by the user (2026-12-04), as recommended.
