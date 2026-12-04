@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-12-03, Claude Code (Claude Opus 5.5) — menu plan step 1 hand-off
+
+- `docs/HANDOFF-MENU-STEP1.md`: step 1 of `docs/PLAN-MENU.md` for Codex:
+  window-owned Close Application and End Task shared by the Edit menu and
+  a new right-click menu, explicit mouse and keyboard openers, a menu
+  pinned to its row, Delete with table focus, README; process-safety and
+  stale-row tests, startup and readiness measurements, screenshots.
+  Docs only; uncommitted.
+
 ## 2026-12-03, Claude Code (Claude Opus 5.5) — menu plan revised for #80–#89
 
 - Verified Codex's plan audit (`AUDIT.md` #80–#89) and rewrote

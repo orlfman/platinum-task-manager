@@ -2,6 +2,12 @@
 
 ## Status
 
+**Menu plan step 1 handed to Codex, 2026-12-03 (Claude Code, Claude Opus 5.5).**
+`docs/HANDOFF-MENU-STEP1.md`: the right-click menu on application rows
+(window-owned Close Application and End Task, mouse and keyboard openers,
+row-pinned menu, Delete, README), with the menu bar kept for now. Next:
+Codex builds step 1.
+
 **Menu plan revised after Codex's audit, 2026-12-03 (Claude Code, Claude Opus 5.5).**
 `docs/PLAN-MENU.md` now includes #80–#89: explicit mouse and keyboard
 openers, a menu pinned to its row, window-owned actions (fixes a crash a
