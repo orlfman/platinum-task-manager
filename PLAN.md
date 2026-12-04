@@ -2,6 +2,12 @@
 
 ## Status
 
+**Update interval step 1 handed to Codex, 2026-12-04 (Claude Code, Claude Opus 5.5).**
+`docs/HANDOFF-INTERVAL-STEP1.md`: the interval plumbing (preference apart
+from the timer, per-task cadence and resets, millisecond limits, history,
+hover, static and live texts, tests and tools), no submenu yet. Next:
+Codex builds step 1.
+
 **Update interval plan revised after Codex's audit, 2026-12-04 (Claude Code, Claude Opus 5.5).**
 `docs/PLAN-UPDATE-INTERVAL.md` now covers #93–#104: Paused as a
 preference apart from the timer, owed resets and per-task cadence,

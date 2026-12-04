@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-04, Claude Code (Claude Opus 5.5) — update interval step 1 hand-off
+
+- `docs/HANDOFF-INTERVAL-STEP1.md`: step 1 of
+  `docs/PLAN-UPDATE-INTERVAL.md` for Codex, covering #93–#98 and
+  #100–#104 with no submenu (tests and benches set the interval);
+  the 2 s default must not regress; full measurement list. Docs only;
+  uncommitted.
+
 ## 2026-12-04, Claude Code (Claude Opus 5.5) — update interval plan revised for #93–#104
 
 - Verified Codex's plan audit (`AUDIT.md` #93–#104) and rewrote
