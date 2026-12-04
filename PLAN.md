@@ -2,6 +2,13 @@
 
 ## Status
 
+**Menu bar removal planned, 2026-12-03 (Claude Code, Claude Opus 5.5).**
+`docs/PLAN-MENU.md`: the menu bar goes, a gear "Settings" row at the
+bottom of the rail opens the app menu, and Close Application and End Task
+move to a right-click menu on application rows (decision 24; all choices
+made). Two steps: right-click menu first, then the gear row and removing
+the menu bar. Not built. The CPU page with #79 (`a678de2`) is installed.
+
 **#79 committed, 2026-12-03 (Claude Code, Claude Opus 5.5).**
 Codex cached the Per core labels as glyph runs and drew them in two font
 passes; Claude verified identical pixels and the speedup (paint about 3×
@@ -720,3 +727,12 @@ manager with bars and graphs, with speed and low resource use above all.
     the number sits just above the fill in normal text color. The "%"
     row goes away and the bars get its height; GHz and °C rows stay
     (user; `docs/PLAN-CPU-TAB.md` 1.4). Built in the working tree.
+24. 2026-12-03: the menu bar goes away; a gear "Settings" row at the
+    bottom of the rail opens the app menu (picked from a "More" row, a gear
+    row and a small ⋮ button); Close Application and End Task move to a
+    right-click menu on application rows, which on the System row opens
+    with both items greyed out; F10 opens the gear menu; Delete runs End
+    Task with its confirmation; "Close Application" replaces "Close
+    Selected Application"; the Preferences placeholder is dropped; nothing
+    is exported to a Global Menu applet (user; `docs/PLAN-MENU.md`).
+    Planned, not built.

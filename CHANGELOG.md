@@ -1,5 +1,17 @@
 # Changelog
 
+## 2026-12-03, Claude Code (Claude Opus 5.5) — plan: menu bar to rail gear menu and right-click
+
+- `docs/PLAN-MENU.md`: where every menu bar item goes, the right-click
+  menu on application rows (same actions and End Task checks), the gear
+  "Settings" row at the bottom of the rail, removing the menu bar and
+  Ctrl+M, two build steps, what to measure.
+- User's choices (decision 24): gear row; System row menu greyed out;
+  F10 opens the gear menu; Delete runs End Task with confirmation;
+  "Close Application"; Preferences placeholder dropped; no Global Menu
+  export. Shown with mockups first.
+- `PLAN.md` status: #79 is installed. Docs only; uncommitted.
+
 ## 2026-12-03, Codex (GPT-6) — cached Per core paint text (#79)
 
 - `cpupage.cpp` caches glyph runs and fractional line metrics, shares
