@@ -2,6 +2,34 @@
 
 ## Status
 
+**Menu plan step 1 committed, 2026-12-03 (Claude Code, Claude Opus 5.5).**
+Right-click menu on application rows (Codex), #90 and #91 fixed (Codex),
+all verified (Claude). The step 1 readiness increase turned out to be the
+test harness, not the app. The menu bar is still there. Not installed.
+Next: menu plan step 2 (gear row, menu bar removal).
+
+**Menu step 1 audit follow-up, 2026-12-03 (Codex, GPT-6).**
+#90 keeps the popup open through sorts and sample row moves. #91 makes
+the per-core sensor test drive its own ticks and wait for the window's
+exposure and worker transitions. Both data rows passed 25 consecutive
+runs in Release and ASan/UBSan. Full CTest passed 5/5 each with zero
+compiler warnings. The #89 native KWin isolation found no repeatable
+median readiness cost when comparing the same input with the popup
+shown and bypassed. The helper-only comparison reproduced the keyboard
+timing overhead. Matched popup and unopened idle results are in
+`docs/PERFORMANCE.md`. Changes are uncommitted and the UI claim is
+cleared. Step 2 awaits the user's desktop review.
+
+**Menu plan step 1 implemented and measured, 2026-12-03 (Codex, GPT-6).**
+The Applications right-click menu is pinned to the selected row. It shares
+the window-owned Close Application and End Task actions with Edit. Menu,
+Shift+F10 and table-focused Delete work. Release and leak-checked ASan/UBSan
+passed 5/5 each. Initial and warm popup latency, task readiness, startup and
+memory are recorded in `docs/PERFORMANCE.md`. The 18 KWin screenshots are in
+`build/menu-step1/screenshots/`. Work is uncommitted and the UI claim is
+cleared. Step 2 awaits desktop review and the user's acceptance of the
+measured first-use memory cost and model recreation delay.
+
 **Menu plan step 1 handed to Codex, 2026-12-03 (Claude Code, Claude Opus 5.5).**
 `docs/HANDOFF-MENU-STEP1.md`: the right-click menu on application rows
 (window-owned Close Application and End Task, mouse and keyboard openers,

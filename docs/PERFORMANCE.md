@@ -2122,3 +2122,275 @@ python3 build/per-core-paint/summarize.py
 python3 build/per-core-paint/compare.py
 ./build/per-core-paint/capture.sh
 ```
+
+## 2026-12-03, Codex (GPT-6) — application menu step 1 against `1064f6d`
+
+Release, `-Wall -Wextra`, Intel Core Ultra 7 270K Plus, CachyOS
+7.3.6, Qt 6.12.1, KWin 6.8.3. Offscreen runs used Fusion at 1×
+and socket isolation. Native readiness used stock Breeze Light at 1×
+in virtual KWin, a private network and PID namespace, and a private bus.
+The collector saw two probe-owned processes with private desktop entries.
+One had a real Wayland window. The other ran without a window for the
+no-match case. Native input came through KWin's test input protocol.
+The probes opened and dismissed menus.
+
+### Startup, sampling, and idle with the menu closed
+
+Sixteen alternating launches per build on P-core 4. Times are medians
+with ranges in parentheses. The startup probe measured through the
+first Qt paint. The populated view used launcher-to-first-paint after
+the first snapshot.
+
+| Measure | Baseline | Step 1 |
+| --- | ---: | ---: |
+| Main to first paint, ms | 21.26 (20.63–21.88) | 21.19 (20.77–22.01) |
+| GUI CPU to first paint, ms | 20.68 (20.48–21.26) | 20.66 (20.23–20.89) |
+| Launch to first populated paint, ms | 91.81 (87.80–94.07) | 91.96 (89.44–94.83) |
+
+Live offscreen runs with the menu unopened used the default 2 s
+sampling interval. The final pair warmed for 5 s, then ran for 150 s
+on P-cores 1 and 2 for Applications and 5 and 6 for CPU. One-minute
+load moved from 2.31 to 1.36. CPU is percent of one core. Memory is
+from `smaps_rollup` at the end of the run.
+
+| Page | CPU, baseline → step 1 | RSS KiB | PSS KiB | Anonymous PSS KiB |
+| --- | ---: | ---: | ---: | ---: |
+| Applications | 1.320 → 1.333% | 74,668 → 74,276 | 18,324 → 18,341 | 12,340 → 12,364 |
+| CPU | 0.040 → 0.040% | 74,400 → 74,096 | 18,393 → 18,263 | 12,220 → 12,200 |
+
+Context switches per second were 7.87 → 3.07 for Applications and
+3.46 → 2.66 for CPU. In two earlier 150 s pairs that swapped cores,
+the Applications CPU difference was −0.013 to −0.020 percentage
+points and the context-switch differences moved in both directions.
+Those pairs used the initial popup code with the same unopened path.
+The switch counts are a proxy for wakeups. Both builds used the
+existing sampler and paint callbacks.
+
+In a paired 29 s sampling trace on cores 4 and 7, each build delivered
+13 regular snapshots per page after excluding the first two samples.
+
+| Page | Median worker CPU, ms | Worker finish to first paint, ms |
+| --- | ---: | ---: |
+| Applications | 39.26 → 40.66 | 0.353 → 0.311 |
+| CPU | 0.148 → 0.158 | 0.387 → 0.371 |
+
+The worker and collectors are identical in both binaries. Applications
+worker ranges overlapped at 2.38–44.29 and 2.38–45.14 ms, with
+changing host inventory and PSS reads. Treat these sample medians as
+run variation. Offscreen startup load was 2.33–2.21.
+
+### KWin popup and task readiness
+
+Five fresh pairs per input path, alternating build order on P-core 4.
+Each pair included a first plugin load, then five opens with the warm
+model, clearing selection and creating a fresh model with the plugin
+already loaded, and a no-match case with another fresh model.
+Input is right-button press in the table or the Shift+F10 key press.
+The paint timestamp is the first client popup paint. Baseline readiness
+uses the same row selected in the table and observes the Edit actions.
+
+All values are median milliseconds. For keyboard cases, row selection
+begins before Shift+F10, so a ready action can precede that key press.
+
+| Step 1 case | Mouse to paint | Mouse to Close / End ready | Keyboard to paint | Keyboard to Close / End ready |
+| --- | ---: | ---: | ---: | ---: |
+| First plugin load | 5.500 | 4.268 / 4.269 | 1.534 | Ready by key at median, up to 2.525 / 2.534 |
+| Loaded plugin, new model | 4.314 | 4.013 / 4.015 | 0.320 | Ready by key in 5/5 |
+| Warm model | 0.582 | Already ready | 0.496 | Already ready |
+| No matching window | 1.575 | Disabled | 0.495 | Disabled |
+
+| Case and input | Plugin load, baseline → step 1, ms | Model create, ms | Creation finish to Close / End ready, ms |
+| --- | ---: | ---: | ---: |
+| First load, mouse | 1.936 → 1.062 | 0.886 → 0.532 | 4.670 / 4.672 → 2.580 / 2.582 |
+| First load, keyboard | 2.008 → 1.039 | 0.687 → 0.430 | 2.753 / 2.755 → 4.336 / 4.337 |
+| New model, mouse | <0.010 in both | 0.318 → 0.526 | 2.561 / 2.563 → 3.423 / 3.425 |
+| New model, keyboard | <0.010 in both | 0.543 → 0.652 | 2.654 / 2.656 → 5.202 / 5.204 |
+| No match, mouse | <0.010 in both | 0.464 → 0.525 | Disabled in both |
+| No match, keyboard | <0.010 in both | 0.687 → 0.609 | Disabled in both |
+
+For the keyboard path, selection request to Close / End ready was
+5.820 / 5.822 → 5.621 / 5.623 ms first load and
+3.035 / 3.037 → 6.278 / 6.280 ms on model recreation. On recreation, synchronous
+creation rose by 0.208 ms for mouse and 0.109 ms for keyboard.
+The asynchronous medians rose by 0.862 and 2.548 ms respectively.
+The Qt event loop can paint the popup while it also handles enumeration.
+The cause of the asynchronous increase remains unisolated in these
+five-pair measurements. Both actions stayed disabled throughout the
+200 ms no-match observation. Offscreen warm dispatch CPU, measured
+through input-handler return, was 94 µs (mouse) and 106 µs (keyboard,
+including the selection call).
+
+### Memory on first use and after dismissal
+
+Median KiB over the ten native runs per build across mouse and keyboard.
+The baseline selected the same window and brought the task model to the
+same ready state through the Edit actions. Memory after clearing selection
+was taken after five warm opens and a 60 ms settle with deferred
+model deletion processed.
+
+| State | Baseline RSS / PSS / anon PSS | Step 1 RSS / PSS / anon PSS |
+| --- | ---: | ---: |
+| Before selection | 88,840 / 20,037 / 13,748 | 89,122 / 20,239 / 13,758 |
+| First use | 91,592 / 20,950 / 13,832 | 92,738 / 21,242 / 14,176 |
+| Dismissed and cleared | 92,872 / 21,503 / 14,418 | 93,692 / 21,797 / 14,474 |
+
+Within-process median anonymous PSS growth through first use was
+84 → 416 KiB. After clearing it was 672 → 716 KiB (+44 KiB).
+The extra objects and drawing allocations are first-use costs. File-backed
+sharing and Wayland resources vary across runs. The dismissed and cleared
+case retained an 820 KiB higher median RSS and a 294 KiB higher median PSS.
+The popup is cached for reuse.
+
+### Reproduction and screenshots
+
+Raw logs, the archived baseline, the Release probes and commands are in
+`build/menu-step1/`. The source diff from `24b2167` to `1064f6d`
+was documentation only. These commands run from the existing checkout.
+
+```bash
+cd /home/pieman/Files/Archive/projects/platinum-task-manager/platinum-tm
+PTM_MENU_OUT=offscreen-final python3 build/menu-step1/offscreen.py startup
+PTM_MENU_OUT=offscreen-final PTM_MENU_SAMPLE_CPUS=4,7 python3 build/menu-step1/offscreen.py samples
+PTM_MENU_OUT=offscreen-final PTM_MENU_IDLE_ROUNDS=1 PTM_MENU_IDLE_CPUS=1,2,5,6 python3 build/menu-step1/offscreen.py idle
+bash build/menu-step1/offscreen-menu.sh
+bash build/menu-step1/native.sh all
+PTM_MENU_REPEAT_POINT=1 bash build/menu-step1/native.sh readiness light 1
+python3 build/menu-step1/summarize.py
+```
+
+The 18 native captures are
+`build/menu-step1/screenshots/{light,dark,current}-{1,1.5}/{application,system,keyboard}.png`.
+The 1.5 runs use Qt's 150% client scale. The current theme was copied
+into the isolated preview config. The captures showed enabled application
+actions, grey System actions, and anchoring on the selected row for
+Shift+F10. Regular desktop review and acceptance of the measured
+first-use costs and recreation delay are pending.
+
+## 2026-12-03, Codex (GPT-6) — menu step 1 audit follow-up (#89–#91)
+
+Paired against the uncommitted step 1 implementation on `b3f9387`.
+Release on the Core Ultra 7 270K Plus, Qt 6.12.1, virtual KWin 6.8.3
+and Breeze Light at 100%. The harness used its own Wayland window,
+private bus, and network and PID namespaces. Input and timing ran on
+P-core 4. Build and input order rotated within 16 sets per path.
+The probe recorded monotonic and GUI-thread CPU timestamps in memory
+and printed them after each attempt.
+
+### Readiness isolation
+
+Each set compared the original step 1 popup, the fixed popup, the same
+native input and selection with popup creation bypassed in the probe,
+and programmatic selection that observes the Edit actions. The bypass
+runs through the same native input path and stops immediately before
+popup setup. Model creation, popup entry, show call entry and return,
+first popup paint, popup update events, task-model notification entry and
+return, and both action enables have separate timestamps. Signal traces
+include rowsInserted and relevant dataChanged. In these new-model runs
+rowsInserted enabled both actions in every case.
+
+| From model creation to End Task enabled | Mouse wall / GUI CPU, ms | Keyboard wall / GUI CPU, ms |
+| --- | ---: | ---: |
+| Edit selection | 1.988 / 1.609 | 1.804 / 1.650 |
+| Native input, popup bypassed | 1.661 / 1.505 | 2.705 / 1.779 |
+| Native input, popup shown | 1.870 / 1.789 | 2.527 / 1.785 |
+| Original step 1 popup | 2.612 / 2.362 | 3.303 / 2.015 |
+
+The table gives medians for each mode. The median of the **paired**
+shown-minus-bypassed differences was **−0.003 ms mouse** and
+**−0.143 ms keyboard** for wall time, and −0.006 and −0.017 ms for
+GUI CPU. Paired wall ranges were −2.325 to +3.329 ms and −3.988 to
++1.338 ms respectively. Close Application had the same ordering and
+paired differences within 0.002 ms of End Task against the bypass.
+Compared with Edit selection, paired wall was −0.005 ms mouse and
++1.000 ms keyboard. The latter included +1.066 ms to the first
+enabling rowsInserted, +0.381 ms GUI CPU and +0.628 ms wall time
+outside GUI CPU, each measured separately as a paired median.
+
+In all 16 keyboard trials on each popup build, the enabling notification
+and both action enables preceded popup show. On the fixed mouse path
+the enabling notification preceded show in 12 of 16 runs, followed show
+but preceded first paint in one, and followed first paint in three.
+The portion of measured popup setup, show, and paint or update spans
+that overlapped model creation to readiness used a median **0 ms GUI
+CPU** for both paths, with a maximum of **0.520 ms** for mouse. The
+original mouse path's corresponding median and maximum were 0.075 and
+0.621 ms. A fresh-model show call itself used median GUI CPU of 0.114 ms
+for mouse and 0.080 ms for keyboard. This is real popup work. When it
+preceded the enabling notification it could occupy part of the readiness
+interval. It does not account for the earlier 0.86 and 2.55 ms medians.
+
+A further 16 keyboard pairs isolated the input helper. Both paths selected
+the row directly and used the Edit actions. Starting the helper immediately
+after selection, with a sleep command and no injected keys, shifted the
+paired creation-to-ready median by +3.862 ms wall and +1.799 ms GUI CPU.
+First insertion alone shifted by +3.545 ms wall. That control runs a
+different command from the key injector, so it estimates the harness
+effect without assigning its exact cost to the earlier runs. The
+equal-input suppression control removes this asymmetry. It found no
+repeatable popup-induced median increase or evidence for an application
+optimization. A persistent, prestarted injector would avoid repeating
+process startup in a future comparison that uses direct selection.
+The production popup opens on its existing input path.
+
+### Popup latency and unopened idle
+
+Input to first client paint in milliseconds. Each build ran 16 cold and
+48 warm opens per path. The original/fixed warm-to-cold comparison uses
+the same native input and instrumentation.
+
+| Path | Cold original → fixed | Warm original → fixed |
+| --- | ---: | ---: |
+| Mouse | 4.872 → 4.903 | 0.566 → 0.460 |
+| Keyboard | 0.692 → 0.703 | 0.317 → 0.212 |
+
+Cold ranges overlapped for both inputs. The original step 1 measurement
+recorded 5.500 ms cold and 0.582 ms warm for mouse. The matched comparison
+above shows the cost of the fixes without comparing across sessions.
+
+Uninstrumented Release pairs, offscreen Fusion at 100%, 5 s warm-up and
+150 s timed with the popup unopened. The default 2 s sampler used P-cores
+1/2 for Applications and 5/6 for CPU. One-minute load moved from 1.38
+to 0.88. CPU is percentage of one core. Memory is in KiB.
+
+| Page | CPU original → fixed | RSS | PSS | Anonymous PSS |
+| --- | ---: | ---: | ---: | ---: |
+| Applications | 1.5466 → 1.5599% | 74,700 → 74,392 | 17,197 → 17,187 | 12,312 → 12,304 |
+| CPU | 0.0467 → 0.0533% | 74,388 → 74,500 | 17,089 → 17,053 | 12,172 → 12,168 |
+
+CPU differed by 0.0133 and 0.0066 percentage points. The latter is
+one 10 ms accounting tick over 150 s. The former is two ticks. The
+fixed connections are installed only when the popup opens.
+
+### Regression checks and reproduction
+
+The popup test failed against the original menu dismissal and passed
+with the fix. It exercises a layout sort, a CPU-sorted sample moving
+another row ahead of the pin, a sample moving the pinned row itself,
+and Close dispatch to the pinned child's PID through the fake task
+source. Removal and selection-change checks still run, including
+changes during popup dispatch.
+
+The original binary passed 30 short ASan replays of `perCoreSampling`.
+An intermediate test with manual tick control alone reproduced the
+2-versus-1 read at resume under both Release and ASan. Exposure tracing
+showed that re-show could begin while the platform still reported the
+old exposure, followed by the queued unexposed and exposed events.
+The final test waits for the hidden window to become unexposed before
+showing it, and for the resumed worker to finish before counting reads.
+A separate injected timeout at the resume checkpoint demonstrated
+2 reads with the original test and 1 with test-controlled ticks.
+The exact read, CPU history, power and timer assertions remain.
+Both data rows passed 25 consecutive runs in each build.
+
+Raw logs, source copies, and probes are under `build/menu-followup/`.
+`prepare.py` generated the initial probe source and driver from the earlier
+harness. The prepared binaries and these commands reproduce the final
+timings in the existing checkout.
+
+```bash
+cd /home/pieman/Files/Archive/projects/platinum-task-manager/platinum-tm
+PTM_MENU_PAIRS=16 build/menu-followup/native.sh readiness light 1
+PTM_MENU_RUN_TAG=helper PTM_MENU_HELPER_CONTROL=1 PTM_MENU_PAIRS=16 build/menu-followup/native.sh readiness light 1
+python3 build/menu-followup/summarize.py
+PTM_MENU_OUT=idle PTM_MENU_IDLE_ROUNDS=1 PTM_MENU_IDLE_CPUS=1,2,5,6 python3 build/menu-followup/idle.py idle
+```

@@ -1,9 +1,11 @@
 #include "aboutwindow.h"
 #include "appcontrol.h"
+#include "windowtasks.h"
 
 #include <KIconLoader>
 
 #include <QAccessible>
+#include <QContextMenuEvent>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -12,6 +14,7 @@
 #include <QHeaderView>
 #include <QIcon>
 #include <QLabel>
+#include <QMenu>
 #include <QMenuBar>
 #include <QListWidget>
 #include <QStackedWidget>
@@ -23,6 +26,7 @@
 #include <QPushButton>
 #include <QScrollBar>
 #include <QStandardPaths>
+#include <QStandardItemModel>
 #include <QScopeGuard>
 #include <QSemaphore>
 #include <QTemporaryDir>
@@ -31,6 +35,7 @@
 #include <QTimer>
 #include <QTranslator>
 #include <QTreeView>
+#include <QWindow>
 #include <QtTest>
 
 #include <memory>
@@ -74,6 +79,45 @@ QString plainTooltip(const QString &html)
     document.setHtml(html);
     return document.toPlainText();
 }
+
+void requestContextMenu(QTreeView *tree, const QPoint &pos,
+                        QContextMenuEvent::Reason reason = QContextMenuEvent::Mouse)
+{
+    QContextMenuEvent event(reason, pos, tree->viewport()->mapToGlobal(pos));
+    QApplication::sendEvent(tree->viewport(), &event);
+}
+
+struct TestWindowTasks final : About::WindowTasks {
+    TestWindowTasks()
+    {
+        appId = Qt::UserRole + 1;
+        pid = Qt::UserRole + 2;
+        closable = Qt::UserRole + 3;
+    }
+
+    QAbstractItemModel *create(QObject *parent) override
+    {
+        model = new QStandardItemModel(parent);
+        return model;
+    }
+
+    void add(const About::AppMemory &app)
+    {
+        auto *item = new QStandardItem;
+        item->setData(app.id, appId);
+        item->setData(app.pids.values().front(), pid);
+        item->setData(true, closable);
+        model->appendRow(item);
+    }
+
+    void closeWindow(QAbstractItemModel *, const QModelIndex &index) override
+    {
+        closed.append(index.data(pid).toString());
+    }
+
+    QStandardItemModel *model = nullptr;
+    QStringList closed;
+};
 }
 
 class AboutWindowTest : public QObject
@@ -334,6 +378,9 @@ private Q_SLOTS:
         };
 
         About::AboutWindow window(f.paths);
+        // This test supplies its own regular ticks. Keep the timer running
+        // for the sampling gates and timer-ID checks.
+        window.m_timer->disconnect(&window);
         window.show();
         QTRY_VERIFY(window.m_machine && !window.m_refreshActive);
         QCOMPARE(reads().value(core), 0);
@@ -430,11 +477,14 @@ private Q_SLOTS:
         QCOMPARE(window.m_timer->id(), timerId);
         window.hide();
         QVERIFY(!window.m_timer->isActive());
+        // Let the native hide settle before resuming the same window.
+        QTRY_VERIFY(!window.windowHandle()->isExposed());
         window.refresh();
         QVERIFY(!window.m_refreshActive);
         QCOMPARE(reads().value(core), 0);
         window.show();
-        QTRY_VERIFY_WITH_TIMEOUT(description().contains("usage —, clock —, temperature 43 °C"), 1000);
+        QTRY_VERIFY_WITH_TIMEOUT(!window.m_refreshActive
+            && description().contains("usage —, clock —, temperature 43 °C"), 1000);
         QCOMPARE(reads().value(core), 1);
         window.showMinimized();
         QTRY_VERIFY(!window.m_timer->isActive());
@@ -643,8 +693,10 @@ private Q_SLOTS:
         QVERIFY(!file[0]->isEnabled());
         QCOMPARE(file[1]->text(), u"Quit"_s);
         const auto edit = menus[1]->menu()->actions();
-        QCOMPARE(edit[0]->text(), u"Close Selected Application"_s);
+        QCOMPARE(edit[0]->text(), u"Close Application"_s);
         QCOMPARE(edit[1]->text(), u"End Task"_s);
+        QCOMPARE(edit[0]->parent(), &window);
+        QCOMPARE(edit[1]->parent(), &window);
         QVERIFY(!edit[0]->isEnabled());
         QVERIFY(!edit[1]->isEnabled());
         QCOMPARE(menus[3]->menu()->actions().front()->text(), u"GitHub Repository"_s);
@@ -678,6 +730,333 @@ private Q_SLOTS:
         QVERIFY(view->selectionModel()->selectedRows().isEmpty());
         file[1]->trigger();
         QTRY_VERIFY(!window.isVisible());
+    }
+
+    void applicationContextMenu()
+    {
+        Fixture fixture;
+        for (int i = 0; i < 15; ++i) {
+            fixture.app(u"app%1"_s.arg(i), 100 + i, "App " + QByteArray::number(i));
+            fixture.pss(100 + i, 128);
+        }
+        About::AboutWindow window(fixture.paths);
+        window.show();
+        window.activateWindow();
+        auto *tree = window.m_apps;
+        auto *model = tree->model();
+        auto *selection = tree->selectionModel();
+        QTRY_COMPARE(model->rowCount(), 16);
+        QVERIFY(!window.m_applicationMenu);
+        tree->setFocus();
+        QTRY_VERIFY(tree->hasFocus());
+        QTest::keyClick(tree, Qt::Key_Menu);
+        QTest::keyClick(tree, Qt::Key_F10, Qt::ShiftModifier);
+        requestContextMenu(tree, {}, QContextMenuEvent::Keyboard);
+        QVERIFY(!window.m_applicationMenu);
+
+        const auto row = model->index(1, 0);
+        tree->setCurrentIndex(model->index(0, 0));
+        const QPoint pos = tree->visualRect(row.siblingAtColumn(2)).center();
+        QVERIFY(tree->viewport()->rect().contains(pos));
+        const QPoint windowPos = tree->viewport()->mapTo(&window, pos);
+        QTest::mousePress(window.windowHandle(), Qt::RightButton, {}, windowPos);
+        QVERIFY(QApplication::mouseButtons() & Qt::RightButton);
+        requestContextMenu(tree, pos);
+        QTest::mouseRelease(window.windowHandle(), Qt::RightButton, {}, windowPos);
+        QTRY_VERIFY(window.m_applicationMenu && window.m_applicationMenu->isVisible());
+        auto *popup = window.m_applicationMenu;
+        QCOMPARE(tree->currentIndex(), row);
+        QCOMPARE(selection->selectedRows(), QModelIndexList{row});
+        QCOMPARE(popup->actions(), window.m_menuBar->actions()[1]->menu()->actions());
+        QCOMPARE(popup->pos(), tree->viewport()->mapToGlobal(pos));
+        QSignalSpy shows(popup, &QMenu::aboutToShow);
+        QTest::keyClick(popup, Qt::Key_Escape);
+        QTRY_VERIFY(!window.m_applicationMenuRow);
+
+        const auto system = model->index(model->rowCount() - 1, 0);
+        tree->scrollTo(system);
+        requestContextMenu(tree, tree->visualRect(system).center());
+        QVERIFY(popup->isVisible());
+        QCOMPARE(selection->selectedRows(), QModelIndexList{system});
+        QVERIFY(!window.m_closeApplication->isEnabled());
+        QVERIFY(!window.m_endTask->isEnabled());
+        QTest::keyClick(popup, Qt::Key_Escape);
+        QTRY_VERIFY(!window.m_applicationMenuRow);
+
+        tree->scrollToTop();
+        QVERIFY(!tree->viewport()->rect().intersects(tree->visualRect(system)));
+        window.activateWindow();
+        tree->setFocus();
+        QTRY_VERIFY(tree->hasFocus());
+        QTest::keyClick(tree, Qt::Key_Menu);
+        QVERIFY(popup->isVisible());
+        const auto visibleRow = [&] { return tree->visualRect(system).intersected(tree->viewport()->rect()); };
+        QVERIFY(!visibleRow().isEmpty());
+        QCOMPARE(popup->pos(), tree->viewport()->mapToGlobal(visibleRow().bottomLeft()));
+        requestContextMenu(tree, {}, QContextMenuEvent::Keyboard);
+        QCOMPARE(shows.size(), 2);
+        QTest::keyClick(popup, Qt::Key_Escape);
+        QTRY_VERIFY(!window.m_applicationMenuRow);
+
+        tree->scrollToTop();
+        QVERIFY(!tree->viewport()->rect().intersects(tree->visualRect(system)));
+        window.activateWindow();
+        tree->setFocus();
+        QTRY_VERIFY(tree->hasFocus());
+        QTest::keyClick(tree, Qt::Key_F10, Qt::ShiftModifier);
+        QVERIFY(popup->isVisible());
+        QVERIFY(!visibleRow().isEmpty());
+        QCOMPARE(popup->pos(), tree->viewport()->mapToGlobal(visibleRow().bottomLeft()));
+        popup->hide();
+        QTRY_VERIFY(!window.m_applicationMenuRow);
+        window.activateWindow();
+        tree->setFocus();
+        QTRY_VERIFY(tree->hasFocus());
+        requestContextMenu(tree, {}, QContextMenuEvent::Keyboard);
+        QVERIFY(popup->isVisible());
+        QCOMPARE(shows.size(), 4);
+        popup->hide();
+        QTRY_VERIFY(!window.m_applicationMenuRow);
+
+        window.resize(window.width(), window.height() + 500);
+        QTRY_VERIFY(tree->viewport()->rect().bottom() > tree->visualRect(system).bottom());
+        const QPoint empty(10, tree->visualRect(system).bottom() + 1);
+        QVERIFY(!tree->indexAt(empty).isValid());
+        requestContextMenu(tree, empty);
+        QVERIFY(!popup->isVisible());
+        QCOMPARE(selection->selectedRows(), QModelIndexList{system});
+        QCOMPARE(shows.size(), 4);
+    }
+
+    void applicationMenuDispatch()
+    {
+        const auto executable = QFileInfo(QStandardPaths::findExecutable(u"sleep"_s)).canonicalFilePath();
+        QVERIFY(!executable.isEmpty());
+        const bool hadDisplay = qEnvironmentVariableIsSet("DISPLAY");
+        const auto previousDisplay = qgetenv("DISPLAY");
+        const auto restoreDisplay = qScopeGuard([&] {
+            if (hadDisplay)
+                qputenv("DISPLAY", previousDisplay);
+            else
+                qunsetenv("DISPLAY");
+        });
+        const QByteArray display = ":ptm-menu-" + QByteArray::number(getpid());
+        qputenv("DISPLAY", display);
+        QProcess editorProcess;
+        QProcess neighborProcess;
+        const auto cleanup = qScopeGuard([&] {
+            for (auto *child : {&editorProcess, &neighborProcess}) {
+                if (child->state() != QProcess::NotRunning) {
+                    child->kill();
+                    child->waitForFinished();
+                }
+            }
+        });
+        for (auto *child : {&editorProcess, &neighborProcess}) {
+            child->start(executable, {u"30"_s});
+            QVERIFY(child->waitForStarted());
+        }
+        const auto appFor = [&](const QProcess &child, const QString &name) {
+            const auto pid = QString::number(child.processId());
+            About::AppMemory app;
+            app.id = name.toLower();
+            app.name = name;
+            app.pids.insert(pid);
+            app.controlExecutables.insert(pid, executable);
+            return app;
+        };
+        const auto editor = appFor(editorProcess, u"Editor"_s);
+        const auto neighbor = appFor(neighborProcess, u"Neighbor"_s);
+        About::AppMemory system;
+        system.name = u"System"_s;
+
+        Fixture fixture;
+        fixture.paths.root = u"/"_s;
+        TestWindowTasks taskSource;
+        About::AboutWindow window(fixture.paths);
+        window.m_taskPlugin = &taskSource;
+        window.m_timer->disconnect(&window);
+        window.show();
+        window.activateWindow();
+        QTRY_VERIFY(window.m_timer->isActive() && !window.m_refreshActive && !window.m_immediateSamplePending);
+        const auto publish = [&](const QList<About::AppMemory> &apps) {
+            About::AboutWindow::Refresh refresh{};
+            refresh.page = About::AboutWindow::Page::Applications;
+            refresh.memory.emplace().apps = apps;
+            QSignalSpy applied(&window.m_watcher, &QFutureWatcherBase::finished);
+            window.m_watcher.setFuture(QtFuture::makeReadyValueFuture(std::move(refresh)));
+            QTRY_COMPARE(applied.size(), 1);
+            QCOMPARE(window.m_apps->model()->rowCount(), apps.size());
+        };
+        publish({editor, neighbor, system});
+        auto *tree = window.m_apps;
+        auto *model = tree->model();
+        const QPersistentModelIndex left(model->index(0, 0));
+        const QPersistentModelIndex right(model->index(1, 0));
+        const QPersistentModelIndex systemRow(model->index(2, 0));
+        QCOMPARE(left.data().toString(), editor.name);
+        QCOMPARE(right.data().toString(), neighbor.name);
+        tree->setFocus();
+        QTRY_VERIFY(tree->hasFocus());
+        requestContextMenu(tree, tree->visualRect(left).center());
+        auto *popup = window.m_applicationMenu;
+        QVERIFY(popup && popup->isVisible());
+        QVERIFY(taskSource.model);
+        auto *end = window.m_endTask;
+        auto *close = window.m_closeApplication;
+        QVERIFY(!close->isEnabled());
+        QVERIFY(!end->isEnabled());
+        taskSource.add(neighbor);
+        QVERIFY(!close->isEnabled());
+        QVERIFY(!end->isEnabled());
+        taskSource.add(editor);
+        QVERIFY(popup->isVisible());
+        QVERIFY(close->isEnabled());
+        QVERIFY(end->isEnabled());
+        QSignalSpy endTriggers(end, &QAction::triggered);
+
+        QTest::keyClick(popup, Qt::Key_Delete);
+        QCOMPARE(endTriggers.size(), 0);
+        QTest::mouseClick(popup, Qt::LeftButton, {}, popup->actionGeometry(close).center());
+        QCOMPARE(taskSource.closed, editor.pids.values());
+        taskSource.closed.clear();
+        QTRY_VERIFY(!window.m_applicationMenuRow);
+
+        // Sort swaps the row numbers while preserving the selected app.
+        requestContextMenu(tree, tree->visualRect(left).center());
+        QVERIFY(popup->isVisible());
+        window.headerClicked(0);
+        QVERIFY(popup->isVisible());
+        QCOMPARE(left.row(), 2);
+        QCOMPARE(tree->selectionModel()->selectedRows(), QModelIndexList{left});
+
+        window.headerClicked(1);
+        auto sampledEditor = editor;
+        auto sampledNeighbor = neighbor;
+        auto sampledSystem = system;
+        sampledEditor.cpuPercent = 60;
+        sampledNeighbor.cpuPercent = 90;
+        sampledSystem.cpuPercent = 30;
+        publish({sampledEditor, sampledNeighbor, sampledSystem});
+        QCOMPARE(left.row(), 1);
+        QVERIFY(popup->isVisible());
+
+        QSignalSpy moves(model, &QAbstractItemModel::rowsMoved);
+        sampledSystem.cpuPercent = 95;
+        publish({sampledEditor, sampledNeighbor, sampledSystem});
+        QCOMPARE(moves.size(), 1);
+        QCOMPARE(moves.first().at(1).toInt(), 2); // System moves ahead of the pinned app.
+        QCOMPARE(left.row(), 2);
+        QVERIFY(popup->isVisible());
+
+        moves.clear();
+        sampledEditor.cpuPercent = 100;
+        publish({sampledEditor, sampledNeighbor, sampledSystem});
+        QCOMPARE(moves.size(), 1);
+        QCOMPARE(moves.first().at(1).toInt(), 2); // The pinned app moves to the top.
+        QCOMPARE(left.row(), 0);
+        QCOMPARE(tree->selectionModel()->selectedRows(), QModelIndexList{left});
+        QVERIFY(popup->isVisible());
+        QTest::mouseClick(popup, Qt::LeftButton, {}, popup->actionGeometry(close).center());
+        QCOMPARE(taskSource.closed, editor.pids.values());
+        taskSource.closed.clear();
+        QTRY_VERIFY(!window.m_applicationMenuRow);
+        window.headerClicked(0);
+        window.headerClicked(0); // Descending name order for the removal cases below.
+
+        // Removing an app leaves another eligible row in the table.
+        requestContextMenu(tree, tree->visualRect(left).center());
+        QVERIFY(popup->isVisible());
+        publish({neighbor, system});
+        QVERIFY(!popup->isVisible());
+        QVERIFY(!left.isValid());
+        QVERIFY(right.isValid());
+        QVERIFY(tree->selectionModel()->selectedRows().isEmpty());
+        QTRY_VERIFY(!window.m_applicationMenuRow);
+
+        publish({editor, neighbor, system});
+        const auto restored = model->index(2, 0);
+        QCOMPARE(restored.data().toString(), editor.name);
+        requestContextMenu(tree, tree->visualRect(restored).center());
+        QVERIFY(popup->isVisible());
+        taskSource.add(editor);
+        taskSource.add(neighbor);
+        tree->setCurrentIndex(right);
+        QVERIFY(!popup->isVisible());
+        taskSource.model->item(1)->setData(false, taskSource.closable);
+        taskSource.model->item(1)->setData(true, taskSource.closable);
+        QVERIFY(close->isEnabled() && end->isEnabled());
+        close->trigger();
+        end->trigger();
+        QVERIFY(taskSource.closed.isEmpty());
+        QVERIFY(!window.m_endingTask);
+        QTRY_VERIFY(!window.m_applicationMenuRow);
+
+        // Qt hides the menu before emitting triggered(). Change selection
+        // in that gap and exercise the guards with Qt's own menu dispatch.
+        for (auto *action : {close, end}) {
+            requestContextMenu(tree, tree->visualRect(restored).center());
+            QVERIFY(popup->isVisible());
+            QSignalSpy triggered(action, &QAction::triggered);
+            connect(popup, &QMenu::aboutToHide, &window, [&] {
+                tree->setCurrentIndex(right);
+                // Process a queued event before QMenu resumes dispatch.
+                QCoreApplication::processEvents();
+            }, Qt::SingleShotConnection);
+            QTest::mouseClick(popup, Qt::LeftButton, {}, popup->actionGeometry(action).center());
+            QCOMPARE(triggered.size(), 1);
+            QVERIFY(taskSource.closed.isEmpty());
+            QVERIFY(!window.m_endingTask);
+            QTRY_VERIFY(!window.m_applicationMenuRow);
+        }
+
+        requestContextMenu(tree, tree->visualRect(restored).center());
+        QTest::mouseClick(popup, Qt::LeftButton, {}, popup->actionGeometry(end).center());
+        QTRY_VERIFY(window.findChild<QMessageBox *>());
+        auto *confirm = window.findChild<QMessageBox *>();
+        QVERIFY(confirm->text().startsWith(u"End Editor?"_s));
+        QCOMPARE(confirm->defaultButton(), confirm->button(QMessageBox::Cancel));
+        const int before = endTriggers.size();
+        QTest::keyClick(confirm, Qt::Key_Delete);
+        QCOMPARE(endTriggers.size(), before);
+        confirm->button(QMessageBox::Cancel)->click();
+        QTRY_VERIFY(!window.findChild<QMessageBox *>());
+        QCOMPARE(editorProcess.state(), QProcess::Running);
+
+        window.activateWindow();
+        window.toggleRail();
+        QVERIFY(window.m_overlay->isVisible());
+        auto *rail = window.findChild<QListWidget *>();
+        QTRY_VERIFY(rail->hasFocus());
+        QTest::keyClick(rail, Qt::Key_Delete);
+        QCOMPARE(endTriggers.size(), before);
+        window.closeOverlay();
+        tree->setFocus();
+        QTRY_VERIFY(tree->hasFocus());
+        QKeyEvent repeated(QEvent::KeyPress, Qt::Key_Delete, Qt::NoModifier, {}, true);
+        QApplication::sendEvent(tree, &repeated);
+        tree->setCurrentIndex(systemRow);
+        QCOMPARE(tree->currentIndex().data().toString(), system.name);
+        QTest::keyClick(tree, Qt::Key_Delete);
+        tree->selectionModel()->clearSelection();
+        QTest::keyClick(tree, Qt::Key_Delete);
+        QCOMPARE(endTriggers.size(), before);
+        QVERIFY(!window.m_endingTask);
+
+        tree->setCurrentIndex(restored);
+        taskSource.add(editor);
+        QVERIFY(end->isEnabled());
+        QTest::keyClick(tree, Qt::Key_Delete);
+        QCOMPARE(endTriggers.size(), before + 1);
+        QTRY_VERIFY(window.findChild<QMessageBox *>());
+        confirm = window.findChild<QMessageBox *>();
+        QVERIFY(confirm->text().startsWith(u"End Editor?"_s));
+        for (auto *button : confirm->buttons())
+            if (confirm->buttonRole(button) == QMessageBox::DestructiveRole)
+                button->click();
+        QTRY_COMPARE(editorProcess.state(), QProcess::NotRunning);
+        QCOMPARE(neighborProcess.state(), QProcess::Running);
+        QTRY_VERIFY(!window.m_endingTask);
     }
 
     void resizesHorizontally()

@@ -16,6 +16,7 @@ class AboutWindowTest;
 class QGridLayout;
 class QGroupBox;
 class QLabel;
+class QMenu;
 class QMenuBar;
 class QShowEvent;
 class QSizeGrip;
@@ -30,6 +31,8 @@ namespace About { struct WindowTasks; }
 namespace About
 {
 class ApplicationMemoryModel;
+class ApplicationsMenu;
+class ApplicationsView;
 class NavigationRail;
 struct EndTargets;
 
@@ -55,6 +58,8 @@ protected:
 
 private:
     friend class ::AboutWindowTest;
+    friend class ApplicationsMenu;
+    friend class ApplicationsView;
     enum class Page { Applications, Cpu };
     struct Refresh {
         Page page;
@@ -80,6 +85,9 @@ private:
     };
 
     void createMenus();
+    void openApplicationMenu(const QModelIndex &row, const QPoint &anchor);
+    void dismissApplicationMenu();
+    bool applicationMenuTargetSelected() const;
     void toggleMenuBar();
     void selectPage(int row);
     void toggleRail();
@@ -161,6 +169,8 @@ private:
     bool m_menuShown = true;
     QAction *m_closeApplication = nullptr;
     QAction *m_endTask = nullptr;
+    QMenu *m_applicationMenu = nullptr;
+    std::optional<QPersistentModelIndex> m_applicationMenuRow;
     QAction *m_toggleShareMetric = nullptr;
     WindowTasks *m_taskPlugin = nullptr;
     QAbstractItemModel *m_tasks = nullptr;

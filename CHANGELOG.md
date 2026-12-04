@@ -1,5 +1,52 @@
 # Changelog
 
+## 2026-12-03, Codex (GPT-6) — menu step 1 audit fixes and readiness
+
+- #90 keeps the right-click popup open on CPU-sorted row moves and
+  layout sorts. Tests exercise moves of other rows and the pinned app,
+  Close dispatch to the original test-owned PID, removal and selection
+  changes.
+- #91 lets the per-core sampling fixture drive regular ticks and waits
+  for native hide and resumed-worker completion before counting sensor
+  reads. The extra-read failure reproduced. Both data rows passed
+  25 consecutive runs each in Release and ASan/UBSan.
+- The 16-pair KWin probes per path found no median readiness increase
+  from showing the menu when input was matched. The helper-only
+  keyboard comparison reproduced a delay without any injected keys.
+  Mouse cold and warm popup paint measured 4.872 → 4.903 ms and
+  0.566 → 0.460 ms. Paired unopened idle stayed within a few CPU
+  accounting ticks. See `docs/PERFORMANCE.md`.
+- Full Release and leak-checked ASan/UBSan CTest passed 5/5 each with
+  zero compile warnings. The work is uncommitted. Step 2 awaits desktop
+  review.
+
+## 2026-12-03, Codex (GPT-6) — application menu step 1
+
+- The Applications table opens a right-click menu on the hit row or
+  opens it on the selected row with Menu or Shift+F10. The Edit menu
+  shares the same window-owned Close Application and End Task actions.
+  Delete uses the existing End Task confirmation while the table has
+  focus. The README describes the menu and key.
+- Popup dispatch checks the pinned row even during Qt's hide-before-trigger
+  sequence. Sorting, removal, selection changes and late task-model
+  signals have regression coverage. The native check also verified quick
+  reopening at the same mouse position. Confirming End Task affected only a
+  child launched by the test. Release and leak-checked ASan/UBSan passed
+  5/5 suites with zero compiler warnings. ASan's existing idle-worker CPU
+  sampling case failed once on the sensor read count and passed on rerun.
+  The leak-checked offscreen launch and desktop entry validation passed.
+- Against `1064f6d`, median main-to-first-paint was 21.26 → 21.19 ms.
+  Paired idle CPU and memory varied within the runs' spread. On KWin the
+  cold mouse popup reached its first paint in 5.50 ms and both actions
+  enabled at about 4.27 ms. Warm mouse and keyboard opens reached first
+  paint in 0.58 and 0.50 ms. After first use and clearing selection,
+  median anonymous PSS growth rose by 44 KiB. New-model enumeration
+  medians increased by 0.86 ms (mouse) and 2.55 ms (keyboard) in the
+  Wayland pairing. See `docs/PERFORMANCE.md` for phase timings and
+  ranges. The user has yet to review the costs and regular desktop view.
+- The 18 captures are in `build/menu-step1/screenshots/`. The work is
+  uncommitted. Step 2 awaits the user's review.
+
 ## 2026-12-03, Claude Code (Claude Opus 5.5) — menu plan step 1 hand-off
 
 - `docs/HANDOFF-MENU-STEP1.md`: step 1 of `docs/PLAN-MENU.md` for Codex:

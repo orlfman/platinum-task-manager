@@ -11,6 +11,7 @@
 #include <QAbstractTableModel>
 #include <QCollator>
 #include <QApplication>
+#include <QContextMenuEvent>
 #include <QDateTime>
 #include <QDesktopServices>
 #include <QDir>
@@ -30,9 +31,11 @@
 #include <QToolButton>
 #include <QShortcut>
 #include <QResizeEvent>
+#include <QMenu>
 #include <QMenuBar>
 #include <QMessageBox>
 #include <QPainter>
+#include <QPointer>
 #include <QPushButton>
 #include <QSizeGrip>
 #include <QStandardPaths>
@@ -770,6 +773,101 @@ private:
     std::optional<quint64> m_total;
 };
 
+class ApplicationsMenu final : public QMenu
+{
+public:
+    explicit ApplicationsMenu(AboutWindow *window) : QMenu(window), m_window(window) {}
+
+    void releaseTarget()
+    {
+        if (m_dispatchDepth)
+            m_releaseOnReturn = true;
+        else
+            m_window->m_applicationMenuRow.reset();
+    }
+
+protected:
+    bool event(QEvent *event) override
+    {
+        const QPointer<ApplicationsMenu> alive(this);
+        ++m_dispatchDepth;
+        const bool handled = QMenu::event(event);
+        if (alive && --m_dispatchDepth == 0 && std::exchange(m_releaseOnReturn, false))
+            releaseTarget();
+        return handled;
+    }
+
+private:
+    AboutWindow *const m_window;
+    int m_dispatchDepth = 0;
+    bool m_releaseOnReturn = false;
+};
+
+class ApplicationsView final : public QTreeView
+{
+public:
+    explicit ApplicationsView(AboutWindow *window) : m_window(window) {}
+
+protected:
+    void contextMenuEvent(QContextMenuEvent *event) override
+    {
+        event->accept();
+        if (event->reason() == QContextMenuEvent::Keyboard) {
+            openSelectedMenu();
+        } else if (event->reason() == QContextMenuEvent::Mouse) {
+            const QPoint pos = viewport()->mapFromGlobal(event->globalPos());
+            const QPersistentModelIndex row(indexAt(pos).siblingAtColumn(Application));
+            if (viewport()->rect().contains(pos) && row.isValid()) {
+                selectionModel()->setCurrentIndex(row, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
+                const QPoint anchor = event->globalPos();
+                if (QApplication::mouseButtons() & Qt::RightButton) {
+                    // A context event can arrive before the opening press has
+                    // finished dispatching. Keep that press out of the popup.
+                    QMetaObject::invokeMethod(this, [this, row, anchor] {
+                        m_window->openApplicationMenu(row, anchor);
+                    }, Qt::QueuedConnection);
+                } else {
+                    m_window->openApplicationMenu(row, anchor);
+                }
+            }
+        }
+    }
+
+    void keyPressEvent(QKeyEvent *event) override
+    {
+        const bool unmodified = event->modifiers() == Qt::NoModifier;
+        if ((event->key() == Qt::Key_Menu && unmodified)
+            || (event->key() == Qt::Key_F10 && event->modifiers() == Qt::ShiftModifier)) {
+            if (!event->isAutoRepeat())
+                openSelectedMenu();
+        } else if (event->key() == Qt::Key_Delete && unmodified && hasFocus()) {
+            if (!event->isAutoRepeat() && !QApplication::activePopupWidget()
+                && !QApplication::activeModalWidget() && m_window->m_endTask->isEnabled()) {
+                m_window->m_endTask->trigger();
+            }
+        } else {
+            QTreeView::keyPressEvent(event);
+            return;
+        }
+        event->accept();
+    }
+
+private:
+    void openSelectedMenu()
+    {
+        const auto rows = selectionModel()->selectedRows();
+        if (!hasFocus() || rows.isEmpty() || m_window->m_applicationMenuRow)
+            return;
+        const auto row = rows.front();
+        scrollTo(row);
+        const QRect visibleRow = visualRect(row).intersected(viewport()->rect());
+        if (!visibleRow.isEmpty())
+            m_window->openApplicationMenu(row, viewport()->mapToGlobal(visibleRow.bottomLeft()));
+    }
+
+    AboutWindow *const m_window;
+};
+
 // The rail's panel: the window colour, plus a one-pixel edge (text colour at 20%) on its right
 // while it floats over the page as the overlay (#52).
 class RailPanel final : public QWidget
@@ -1001,7 +1099,7 @@ AboutWindow::AboutWindow(SystemPaths paths)
     m_boldLabels = {m_total, m_available, m_swap, m_cpuValue, firstGpuValue};
     appLayout->addWidget(m_systemInfo);
 
-    m_apps = new QTreeView;
+    m_apps = new ApplicationsView(this);
     m_apps->setAccessibleName(tr("Running Applications"));
     m_apps->setRootIsDecorated(false);
     m_apps->setItemsExpandable(false);
@@ -1179,10 +1277,20 @@ void AboutWindow::createMenus()
     addAction(quit);
 
     auto *edit = m_menuBar->addMenu(tr("&Edit"));
-    m_closeApplication = edit->addAction(tr("Close Selected Application"), this, &AboutWindow::closeSelectedApplication);
-    m_endTask = edit->addAction(tr("End Task"), this, &AboutWindow::endSelectedApplication);
+    m_closeApplication = new QAction(tr("Close Application"), this);
+    m_endTask = new QAction(tr("End Task"), this);
     m_closeApplication->setEnabled(false);
     m_endTask->setEnabled(false);
+    edit->addAction(m_closeApplication);
+    edit->addAction(m_endTask);
+    connect(m_closeApplication, &QAction::triggered, this, [this] {
+        if (!m_applicationMenuRow || applicationMenuTargetSelected())
+            closeSelectedApplication();
+    });
+    connect(m_endTask, &QAction::triggered, this, [this] {
+        if (!m_applicationMenuRow || applicationMenuTargetSelected())
+            endSelectedApplication();
+    });
 
     auto *view = m_menuBar->addMenu(tr("&View"));
     view->addAction(tr("Take Screenshot"), this, [this] {
@@ -1207,6 +1315,53 @@ void AboutWindow::createMenus()
     });
 
     m_menus = m_menuBar->actions();
+}
+
+void AboutWindow::openApplicationMenu(const QModelIndex &row, const QPoint &anchor)
+{
+    auto *selection = m_apps->selectionModel();
+    if (m_applicationMenuRow || !row.isValid() || !selection->isRowSelected(row.row(), row.parent()))
+        return;
+    if (!m_applicationMenu) {
+        auto *menu = new ApplicationsMenu(this);
+        m_applicationMenu = menu;
+        m_applicationMenu->addAction(m_closeApplication);
+        m_applicationMenu->addAction(m_endTask);
+        connect(menu, &QMenu::aboutToHide, this, [this, menu] {
+            m_model->disconnect(m_applicationMenu);
+            m_apps->selectionModel()->disconnect(m_applicationMenu);
+            // QMenu hides before triggering the action. Keep the row pinned
+            // until that input event has finished dispatching.
+            QTimer::singleShot(0, menu, [menu] { menu->releaseTarget(); });
+        });
+    }
+    m_applicationMenuRow.emplace(row);
+    connect(selection, &QItemSelectionModel::selectionChanged, m_applicationMenu, [this] {
+        if (!applicationMenuTargetSelected())
+            dismissApplicationMenu();
+    });
+    connect(m_model, &QAbstractItemModel::rowsAboutToBeRemoved, m_applicationMenu,
+            [this](const QModelIndex &, int first, int last) {
+        const int row = m_applicationMenuRow->row();
+        if (row >= first && row <= last)
+            dismissApplicationMenu();
+    });
+    // Moves and sorts preserve the pinned app through its persistent index.
+    connect(m_model, &QAbstractItemModel::modelAboutToBeReset, m_applicationMenu, [this] { dismissApplicationMenu(); });
+    m_applicationMenu->popup(anchor);
+}
+
+void AboutWindow::dismissApplicationMenu()
+{
+    // Preserve the guard for any action already on its way out of the popup.
+    *m_applicationMenuRow = QPersistentModelIndex();
+    m_applicationMenu->hide();
+}
+
+bool AboutWindow::applicationMenuTargetSelected() const
+{
+    const auto &row = *m_applicationMenuRow;
+    return row.isValid() && m_apps->selectionModel()->isRowSelected(row.row(), row.parent());
 }
 
 void AboutWindow::toggleMenuBar()
@@ -1464,6 +1619,8 @@ AboutWindow::~AboutWindow()
     // QWidget::~QWidget() clears focus while closing the window, after this
     // destructor finishes; disconnect before focusChanged can touch *this (#57).
     disconnect(m_overlayFocus);
+    if (m_applicationMenu)
+        m_applicationMenu->hide();
     m_stop.request_stop();
     m_watcher.waitForFinished();
 }

@@ -1,6 +1,6 @@
 # Audit log
 
-Status: open P1 0, P2 8, P3 2. #80–#89 cover the decision 24 menu removal plan at `24b2167`; all verified and written into `docs/PLAN-MENU.md` (Claude, 2026-12-03), open until steps 1–2 build them. #79 (Per core paint text cost) fixed (Codex) and verified (Claude, 2026-12-03). #77 (P-core label contrast) fixed (Codex) and verified (Claude, 2026-12-03). #76 and #78 were accepted by the user and committed with decision 23. #75 fixed in the step 5 working tree (Claude, 2026-12-03). #66's Per core cases fixed in the step 5 working tree (Codex) and verified (Gemini, 2026-12-03). #72–#74 fixed in the step 4 working tree (Codex) and verified (Claude, 2026-12-03). #71 (live Total resize cost) accepted by the user (2026-12-03). #65 fixed and #66's Total view cases fixed in the step 4 working tree (Codex, 2026-12-03). #67–#70 fixed in the step 3 working tree (Claude, 2026-12-03). #60–#64 (CPU step 2 audit findings) fixed (Gemini) and verified (Claude, 2026-12-03); step 2's measured costs accepted by the user. #58–#59 (CPU layout) fixed and verified in the step 2 working tree. #57 (overlay destruction crash, P1) fixed in the working tree (Gemini) and verified (Claude, 2026-12-03). #54–#56 fixed in `6f269d7` and verified (Gemini, 2026-12-03). #50 (CPU rail resize cost) accepted by the user; #51–#53 (rail polish) and collapsed start committed in `e9be321` (#51–#52 verified, #53 completed by #54). #44–#49 (CPU page plan audit) verified and addressed in the plan (Claude, 2026-12-03); #45 and #48 by the user's choices. #42 accepted by the user; #41 and #43 fixed in `9eda6c9`. #36 is documented in the CPU tooltips,
+Status: open P1 0, P2 5, P3 2. #90 and #91 fixed (Codex) and verified (Claude, 2026-12-03); the step 1 readiness increase was the test harness, not the app. #89's step 1 readiness isolation is recorded in `docs/PERFORMANCE.md`. Menu step 1 addresses #80–#82 and the Close/End part of #86 in the working tree (Codex, 2026-12-03). #89's step 1 measurements are recorded. #83–#89's remaining work is in `docs/PLAN-MENU.md` step 2. #79 (Per core paint text cost) fixed (Codex) and verified (Claude, 2026-12-03). #77 (P-core label contrast) fixed (Codex) and verified (Claude, 2026-12-03). #76 and #78 were accepted by the user and committed with decision 23. #75 fixed in the step 5 working tree (Claude, 2026-12-03). #66's Per core cases fixed in the step 5 working tree (Codex) and verified (Gemini, 2026-12-03). #72–#74 fixed in the step 4 working tree (Codex) and verified (Claude, 2026-12-03). #71 (live Total resize cost) accepted by the user (2026-12-03). #65 fixed and #66's Total view cases fixed in the step 4 working tree (Codex, 2026-12-03). #67–#70 fixed in the step 3 working tree (Claude, 2026-12-03). #60–#64 (CPU step 2 audit findings) fixed (Gemini) and verified (Claude, 2026-12-03); step 2's measured costs accepted by the user. #58–#59 (CPU layout) fixed and verified in the step 2 working tree. #57 (overlay destruction crash, P1) fixed in the working tree (Gemini) and verified (Claude, 2026-12-03). #54–#56 fixed in `6f269d7` and verified (Gemini, 2026-12-03). #50 (CPU rail resize cost) accepted by the user; #51–#53 (rail polish) and collapsed start committed in `e9be321` (#51–#52 verified, #53 completed by #54). #44–#49 (CPU page plan audit) verified and addressed in the plan (Claude, 2026-12-03); #45 and #48 by the user's choices. #42 accepted by the user; #41 and #43 fixed in `9eda6c9`. #36 is documented in the CPU tooltips,
 #39–#40 are fixed in the working tree and verified (Claude), and the user accepted #37–#38. #28–#32 and #34–#35 fixed
 in `1b03680` and verified (Claude); #31 accepted by the user (the
 meter cache was reverted, the resize cost stays). The user accepted #33. #26–#27 fixed in `108724c`.
@@ -2973,7 +2973,7 @@ at `24b2167`. The section 5 choices can be implemented. The default
 
 ### Application menu and process controls
 
-- **#80 (P2, open). The keyboard path needs explicit handling and a
+- **#80 (P2, addressed in the step 1 working tree). The keyboard path needs explicit handling and a
   different anchor from the mouse path.** Section 2 relies on Qt sending a
   keyboard `QContextMenuEvent`. Neither Menu nor Shift+F10 generated one
   through the Qt 6.12.1 offscreen QWindow key path. Handle both keys in the
@@ -2988,7 +2988,7 @@ at `24b2167`. The section 5 choices can be implemented. The default
   table focus only, disable auto-repeat, and route it through the enabled
   End Task action. Exercise it with table, rail, popup and dialog focus,
   and with no selection or a protected row.
-- **#81 (P2, open). Cold readiness applies to both actions.**
+- **#81 (P2, addressed in the step 1 working tree). Cold readiness applies to both actions.**
   `selectionChanged` calls `updateApplicationActions()` synchronously
   (`aboutwindow.cpp:1051–1052,1331–1377`). The first eligible selection
   while sampling is active can perform a path check, load the plugin and
@@ -3003,7 +3003,7 @@ at `24b2167`. The section 5 choices can be implemented. The default
   opening. A mouse press offers no readiness guarantee and misses keyboard
   openings. Measure the synchronous work and the readiness delay separately
   (#89).
-- **#82 (P2, open). Keep the open menu attached to the row it was opened
+- **#82 (P2, addressed in the step 1 working tree). Keep the open menu attached to the row it was opened
   for.** Both handlers read the live selection at activation
   (`aboutwindow.cpp:1299–1328,1380–1424`). Sampling can move or remove
   rows. The model preserves selection through moves and clears a vanished
@@ -3076,7 +3076,7 @@ at `24b2167`. The section 5 choices can be implemented. The default
 
 ### Menu bar removal and migrated actions
 
-- **#86 (P2, open). Make action ownership independent of both menus.**
+- **#86 (P2, Close/End addressed in step 1, remaining actions open). Make action ownership independent of both menus.**
   `createMenus()` creates actions through child menus
   (`aboutwindow.cpp:1171–1209`). Adding an action to the window registers
   the shortcut while the creating menu remains its QObject parent.
@@ -3118,7 +3118,7 @@ at `24b2167`. The section 5 choices can be implemented. The default
 
 ### Cost and verification
 
-- **#89 (P2, open). The section 7 measurement matrix omits affected work.**
+- **#89 (P2, step 1 measured, step 2 open). The section 7 measurement matrix omits affected work.**
   The worker collector can stay the same. The rail adds a paint/layout
   participant, removal changes the opening geometry, and a cold
   right-click places existing GUI-thread plugin I/O and model setup on
@@ -3178,3 +3178,134 @@ code changed.
 - **Status:** #80–#89 are addressed in the plan (fixed in the plan, to be
   built and tested in steps 1–2); they stay listed until the build
   verifies them.
+
+## 2026-12-03, Codex (GPT-6) — application menu step 1 verification
+
+- **#80.** Mouse context requests hit-test the viewport and select the
+  hit row. Empty space opens nothing. Menu, Shift+F10 and keyboard
+  context events open on the selected row and scroll it into view. The
+  offscreen tests cover the anchor, a duplicate keyboard request, the
+  System row and Delete with focus in the table, rail overlay, popup or
+  dialog. They also cover auto-repeat, missing selection and the System
+  row. Native KWin captures verified actual right-click and Shift+F10
+  delivery at both scales. KWin exposed a quick same-position right-click
+  reopening issue after Escape. Qt delivered the press-time context
+  event before the rest of that input, which could dismiss the new menu
+  before it painted. Queuing the press-time open fixed the replay.
+  Repeated same-position native opens passed, and the offscreen test
+  exercises the queued path with the right button down.
+- **#81.** Task-model row and role signals updated the shared actions
+  while the popup was visible. The native paired runs timed plugin load,
+  model creation, popup paint and both actions' readiness with a
+  test-owned Wayland window. The no-match process had no window and both
+  actions stayed greyed out. Model recreation's asynchronous median
+  increased by 0.86 ms for mouse and 2.55 ms for keyboard. Measurements
+  and limits are in `docs/PERFORMANCE.md`.
+- **#82.** A persistent index pins the selection. Sorting, removal with
+  an eligible neighbor still present and selection changes invalidated
+  the popup. The test changed selection and processed queued events
+  inside `aboutToHide` before Qt emitted each shared action. Neither
+  stale action reached its handler. A late task-model signal could
+  re-enable the Edit actions without reopening the popup. Normal Close
+  reached the fake source with the selected child's PID. Both the menu
+  and Delete opened the existing confirmation for the selected child.
+  Confirming Delete affected that child, and the other test child
+  stayed running until fixture cleanup.
+- **#86, Close/End.** The window owns both actions and both menus show
+  the same objects. The Edit action now reads Close Application.
+- **Checks.** Release and leak-checked ASan/UBSan passed 5/5 each in a
+  network-disabled namespace with a PID reaper. The Release and
+  sanitizer builds had zero compiler warnings. A leak-checked launch
+  exited cleanly. The desktop entry passed validation. An earlier ASan
+  pass hit an extra core sensor read in the existing `perCoreSampling`
+  idle-worker case and its full rerun passed. No new control findings.
+  The 18 native captures are in `build/menu-step1/screenshots/`.
+  The user's regular desktop review remains pending.
+
+## 2026-12-03, Claude Code (Claude Opus 5.5) — review of menu step 1
+
+Working tree on `b3f9387` (Codex's right-click menu). Read the
+`aboutwindow.{h,cpp}` changes and the native captures in
+`build/menu-step1/screenshots/`. No code changed.
+
+- **Safety holds:** both shared actions run only if the pinned
+  `QPersistentModelIndex` is still the selected row
+  (`applicationMenuTargetSelected()`), and `ApplicationsMenu` keeps that
+  guard until the triggering event has finished dispatching (Qt hides the
+  popup before it triggers). The model keys rows by app ID and moves them
+  with `beginMoveRows`, so a pinned row always follows its own app.
+  Delete requires table focus, no popup or modal, no auto-repeat and an
+  enabled End Task. `appcontrol.cpp` is untouched. Captures: menu on an
+  application, greyed on the System row.
+- **#90 (P2, open). The menu closes on any row move, not only its own
+  row's.** `openApplicationMenu()` dismisses on every
+  `rowsAboutToBeMoved` and `layoutAboutToBeChanged`. With the table sorted
+  by CPU or Memory, `update()` moves rows on most 2 s samples, so the menu
+  vanishes under the user within a couple of seconds. Moves are safe to
+  ride out: the persistent index and the selection follow the moved row
+  and its app ID, and the dispatch guard still checks it. Keep dismissing
+  when the pinned row is removed, the selection changes or the model
+  resets; don't dismiss for moves of other rows or of the pinned row
+  itself. Test with CPU sort and a pinned row that moves.
+- **#91 (P3, open). `perCoreSampling` is flaky under ASan.** Its in-flight
+  core-sensor read count came out 2 instead of 1 once in the decision 23
+  run and once in this run; both passed on rerun. A timing-dependent count
+  in an existing test; make it deterministic or count only what the test
+  controls.
+- **Checks:** Release and ASan/UBSan 0 warnings, ctest 5/5 each; no
+  leftover processes. Codex's numbers: first paint 21.26 → 21.19 ms, idle
+  and memory within noise, cold popup 5.5 ms with actions ready at about
+  4.3 ms, warm opens 0.5–0.6 ms, +44 KiB anonymous PSS after first use.
+
+
+## 2026-12-03, Codex (GPT-6) — menu follow-up #89–#91
+
+- **#89, step 1 readiness isolated.** In 16 paired virtual-KWin runs
+  per input, showing the popup versus bypassing it at the same point
+  changed the median paired creation-to-End-ready time by −0.003 ms
+  (mouse) and −0.143 ms (keyboard). Every keyboard trial reached
+  readiness before show. Starting the input helper without sending a key
+  reproduced a delay in the Edit-only comparison (+3.862 ms median
+  paired wall). The earlier keyboard gap included harness overhead.
+  Some mouse trials did show and paint before readiness, with up to
+  0.520 ms of overlapping setup/show/paint GUI CPU in the fixed build.
+  The equal-input comparison found no repeatable extra median cost.
+  Popup timing and idle measurements are in `docs/PERFORMANCE.md`.
+- **#90, addressed.** Sorts and sample row moves keep the popup pinned
+  to its original app. The test failed with the old dismissal. It
+  now verifies CPU-sorted moves of other rows and the pin itself,
+  then dispatches Close to the original test-owned PID using the
+  fake task source. Removal, selection change and model reset retain
+  their dismissal paths. The dispatch guard and process control code
+  are unchanged.
+- **#91, addressed.** The resume read count reproduced as 2 with
+  manual ticks alone under Release and ASan. The fixture now waits
+  for the window to become unexposed before showing it again and
+  counts reads once the resumed worker finishes. A forced timeout
+  also failed against the original test and passed with manual tick
+  control. Both data rows passed 25 consecutive runs per build.
+- **Checks.** Release and leak-checked ASan/UBSan CTest 5/5 each, zero
+  compile warnings, sanitized launch and desktop entry validation
+  passed. End Task tests ran in a private PID namespace and acted only
+  on test children. User desktop review remains pending.
+
+## 2026-12-03, Claude Code (Claude Opus 5.5) — #90, #91 and the readiness question verified
+
+- **#90 verified.** `openApplicationMenu()` now dismisses only when the
+  pinned row is removed, the selection moves to another row, or the model
+  resets; moves and sorts ride on the persistent index. The dispatch
+  guard is unchanged. Codex's tests cover CPU-sorted moves of other rows
+  and the pinned row, Close reaching the original test-owned PID, removal
+  and selection changes.
+- **#91 verified.** The fixture drives regular ticks and waits for the
+  hide and the resumed worker before counting. Codex reproduced the extra
+  read first; here `perCoreSampling` passed 10 of 10 runs under ASan.
+- **Readiness (#89) answered:** with matched input (16 pairs per path),
+  showing the popup changes model-creation-to-ready by a median −0.003 ms
+  (mouse) and −0.143 ms (keyboard); the earlier +0.86 / +2.55 ms came
+  from the harness starting its key-injection process (reproduced with no
+  keys injected). Real popup work (a show call of about 0.1 ms GUI CPU)
+  can overlap readiness but doesn't explain the earlier numbers. No
+  application cost to accept or fix.
+- **Checks:** Release and ASan/UBSan 0 warnings, ctest 5/5 each; no
+  leftover processes.

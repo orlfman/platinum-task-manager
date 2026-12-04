@@ -2,8 +2,10 @@
 
 A small, fast system information app for Linux. Right now it shows your
 distribution, kernel and Plasma version, how much memory you have and how much
-is free, your swap, and every running app with how much memory it uses. You
-can close an app or end it from the Edit menu.
+is free, your swap, and every running app with how much memory it uses.
+Right-click an app or use the Edit menu to choose Close Application or End
+Task. With the app list focused, you can also select an app and press Delete
+to open the End Task confirmation.
 
 CPU and GPU views, graphs, and more task manager features are on the way. The
 main goal is to stay light: it should barely show up in its own list.
