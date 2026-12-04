@@ -1,6 +1,6 @@
 # Audit log
 
-Status: open P1 0, P2 0, P3 0. Menu plan steps 1–2 built and verified (#80–#92), step 2 costs accepted by the user (2026-12-03). #90 and #91 fixed (Codex) and verified (Claude, 2026-12-03); the step 1 readiness increase was the test harness, not the app. #89's step 1 readiness isolation is recorded in `docs/PERFORMANCE.md`. Menu step 1 addresses #80–#82 and the Close/End part of #86 in the working tree (Codex, 2026-12-03). #89's step 1 measurements are recorded. #83–#88 have offscreen and native verification. #92 found and fixed native outside dismissal of the Settings overlay. #89 has paired offscreen and Wayland measurements. Cost acceptance and the user's regular desktop review are pending. #79 (Per core paint text cost) fixed (Codex) and verified (Claude, 2026-12-03). #77 (P-core label contrast) fixed (Codex) and verified (Claude, 2026-12-03). #76 and #78 were accepted by the user and committed with decision 23. #75 fixed in the step 5 working tree (Claude, 2026-12-03). #66's Per core cases fixed in the step 5 working tree (Codex) and verified (Gemini, 2026-12-03). #72–#74 fixed in the step 4 working tree (Codex) and verified (Claude, 2026-12-03). #71 (live Total resize cost) accepted by the user (2026-12-03). #65 fixed and #66's Total view cases fixed in the step 4 working tree (Codex, 2026-12-03). #67–#70 fixed in the step 3 working tree (Claude, 2026-12-03). #60–#64 (CPU step 2 audit findings) fixed (Gemini) and verified (Claude, 2026-12-03); step 2's measured costs accepted by the user. #58–#59 (CPU layout) fixed and verified in the step 2 working tree. #57 (overlay destruction crash, P1) fixed in the working tree (Gemini) and verified (Claude, 2026-12-03). #54–#56 fixed in `6f269d7` and verified (Gemini, 2026-12-03). #50 (CPU rail resize cost) accepted by the user; #51–#53 (rail polish) and collapsed start committed in `e9be321` (#51–#52 verified, #53 completed by #54). #44–#49 (CPU page plan audit) verified and addressed in the plan (Claude, 2026-12-03); #45 and #48 by the user's choices. #42 accepted by the user; #41 and #43 fixed in `9eda6c9`. #36 is documented in the CPU tooltips,
+Status: open P1 0, P2 9, P3 3. #93–#104 (update interval plan audit at `9004ea8`, Codex) verified and written into `docs/PLAN-UPDATE-INTERVAL.md` (Claude, 2026-12-04); open until built. Menu plan steps 1–2 built and verified (#80–#92), step 2 costs accepted by the user (2026-12-03). #90 and #91 fixed (Codex) and verified (Claude, 2026-12-03); the step 1 readiness increase was the test harness, not the app. #89's step 1 readiness isolation is recorded in `docs/PERFORMANCE.md`. Menu step 1 addresses #80–#82 and the Close/End part of #86 in the working tree (Codex, 2026-12-03). #89's step 1 measurements are recorded. #83–#88 have offscreen and native verification. #92 found and fixed native outside dismissal of the Settings overlay. #89 has paired offscreen and Wayland measurements. Cost acceptance and the user's regular desktop review are pending. #79 (Per core paint text cost) fixed (Codex) and verified (Claude, 2026-12-03). #77 (P-core label contrast) fixed (Codex) and verified (Claude, 2026-12-03). #76 and #78 were accepted by the user and committed with decision 23. #75 fixed in the step 5 working tree (Claude, 2026-12-03). #66's Per core cases fixed in the step 5 working tree (Codex) and verified (Gemini, 2026-12-03). #72–#74 fixed in the step 4 working tree (Codex) and verified (Claude, 2026-12-03). #71 (live Total resize cost) accepted by the user (2026-12-03). #65 fixed and #66's Total view cases fixed in the step 4 working tree (Codex, 2026-12-03). #67–#70 fixed in the step 3 working tree (Claude, 2026-12-03). #60–#64 (CPU step 2 audit findings) fixed (Gemini) and verified (Claude, 2026-12-03); step 2's measured costs accepted by the user. #58–#59 (CPU layout) fixed and verified in the step 2 working tree. #57 (overlay destruction crash, P1) fixed in the working tree (Gemini) and verified (Claude, 2026-12-03). #54–#56 fixed in `6f269d7` and verified (Gemini, 2026-12-03). #50 (CPU rail resize cost) accepted by the user; #51–#53 (rail polish) and collapsed start committed in `e9be321` (#51–#52 verified, #53 completed by #54). #44–#49 (CPU page plan audit) verified and addressed in the plan (Claude, 2026-12-03); #45 and #48 by the user's choices. #42 accepted by the user; #41 and #43 fixed in `9eda6c9`. #36 is documented in the CPU tooltips,
 #39–#40 are fixed in the working tree and verified (Claude), and the user accepted #37–#38. #28–#32 and #34–#35 fixed
 in `1b03680` and verified (Claude); #31 accepted by the user (the
 meter cache was reverted, the resize cost stays). The user accepted #33. #26–#27 fixed in `108724c`.
@@ -3408,4 +3408,320 @@ KWin captures in `build/menu-step2/screenshots/`. No code changed.
   outside-click dismissal 28 µs and the Settings click's upward placement,
   both real work; committed with step 2. #83–#88 and #92 built and
   verified; the menu plan is done.
+
+## 2026-12-04, Codex (GPT-6) — CPU page update interval plan audit (`9004ea8`)
+
+Reviewed `docs/PLAN-UPDATE-INTERVAL.md` against decision 25 and the
+current Release sources. The section 5 choices stand. The 240-point
+capacity and two-minute axis are compatible with a half-open time window.
+Full retention at both endpoints and the memory estimate need the
+corrections in #97. The findings below are against the proposed design.
+
+### Paused, page switches and worker ownership
+
+- **#93 (P2, open). Paused needs state independent of exposure and the
+  timer.** `updateSampling()` starts any inactive timer on Show, Expose
+  or an unminimize event. `selectPage()` calls `restartSampling()`, which
+  can only dispatch when the timer is active. Stopping the timer alone
+  would therefore lose Paused on re-expose and could leave Applications
+  stopped when reached from a paused CPU page. Compute eligibility from
+  visibility, minimize/expose state, selected page and the CPU's interval
+  selection. A hidden rate change can record a preference and defer
+  dispatch. In visible Paused, cancel outstanding work, clear deferred
+  ticks and sensor reads, and leave the last published view and its graph
+  end time alone. `selectPage()` and `updateSampling()` currently call
+  `updateCpuPage(nullptr, false)`, which advances the graph to now and
+  drops live readings. A Total/Per core switch while paused can use
+  available cached values without reading sensors. Applications must
+  still run at 2 s and append to the shared history when visible there
+  (`updateDisplay()`, CPU plan `3.3). Specify how the frozen CPU view is
+  restored on a visit while still Paused, and where its resume break goes
+  if Applications published points in the meantime. The live ring can
+  overwrite a frozen view's points while Applications runs.
+
+- **#94 (P2, open). A replacement task can lose a baseline reset or
+  consume a break whose result the GUI drops.** `refresh()` exchanges the
+  pending reset flags before queuing the worker (`aboutwindow.cpp:2186`).
+  For example, hide, re-expose while the test pool is blocked, then
+  switch pages again before the resume seed runs. The canceled seed may
+  return before the resets or finish its collector work before the GUI
+  discards the result. `readUsage()` consumes `pendingBreak` on the next
+  valid delta, with no knowledge of publication. Keep a pause/hide break
+  and required resets owed until the appropriate replacement seed and
+  first valid point have taken effect. A normal running-to-running
+  change needs `UsageBaseline` without creating a break. Paused/hide
+  resume needs a usage reset and a break even after a short stop. Seed
+  RAPL on a CPU rate change so the first published wattage uses energies
+  from the new cadence. Capture page, effective positive millisecond
+  duration, task kind, reset intent and stop token by value on the GUI
+  before dispatch. Apply the interval and collector changes in that
+  serialized worker call, including the Applications staged call.
+  One watcher and `m_refreshActive` already serialize regular, seed and
+  sensor tasks. GUI-side collector setters or a worker lookup of GUI
+  interval state would violate that ownership. Reject superseded results
+  even if their page matches after a quick round trip.
+
+### Collector limits and sensor-only reads
+
+- **#95 (P2, open). Carry a millisecond duration through both collector
+  entry paths and preserve the #70 boundaries.** `readUsage()` currently
+  tests `> 3 * MemoryCollector::SampleInterval / 2`, while `readPower()`
+  accepts elapsed time through `3 * SampleInterval`. The integer
+  `seconds` arithmetic would truncate the 1 s and 5 s usage limits.
+  Pass the effective duration to CPU `sample()` and the Applications
+  `finishCapturedUsage()` path. Keep a positive duration separate from
+  Paused, and retain the suspend check on both a measured delta and
+  the #72 usage seed. Preserve the #67 failed-read behavior, where
+  the next good stat read only re-baselines. A #70 gap re-baselines
+  without a numeric point and the next valid point carries the break.
+  Normal interval changes seed without appending. The sensor-only
+  path touches neither baseline. Check equality and one millisecond
+  over each limit with the injected collector clock.
+
+  | Tick | Usage gap starts above | Power valid through |
+  | ---: | ---: | ---: |
+  | 500 ms | 750 ms | 1,500 ms |
+  | 1,000 ms | 1,500 ms | 3,000 ms |
+  | 2,000 ms | 3,000 ms | 6,000 ms |
+  | 5,000 ms | 7,500 ms | 15,000 ms |
+
+- **#96 (P2, open). Dispatch time alone cannot guarantee the first full
+  interval promised by #72.** `refresh()` starts the timer before
+  `QtConcurrent::run()` reaches the stat read. A delayed worker can put
+  the first capture close to the first deadline. After a sensor-only
+  task, `updateDisplay()` can run a deferred regular tick while leaving
+  the following nominal deadline in place. At 500 ms a 200 ms deferral
+  alone yields successive capture spacings of roughly 700 ms and 300 ms.
+  Ordinary busy-worker timeouts can also be skipped. Treat the choices
+  as nominal cadences and verify capture-to-capture spacing, especially
+  the first regular tick after a seed. Keep the regular deadline while
+  a sensor-only read is undisturbed. On a page, pause or rate change,
+  cancel or discard that result and any deferred regular tick, seed the
+  final selection first, and prime at most the still-needed Per core
+  read. Avoid republishing old temperatures or carrying deferred work
+  into Applications. Preserve #70 for genuine delays and suspend.
+
+### History, span and hover
+
+- **#97 (P2, open). Count and age cutoffs need an explicit endpoint
+  rule and a corrected memory budget.** `CpuHistory::append()` evicts
+  when full or when the oldest timestamp is strictly more than 120 s
+  old. With capacity raised to 240, steady 2 s and 5 s histories at
+  exact spacing retain 61 and 25 points respectively because both
+  endpoints are included. On a half-open window they retain 60 and 24.
+  At 500 ms, both endpoints would take 241 points. The newest 240
+  exact-spaced points span 119.5 s, while the axis, caption and accessible
+  name can still span 120 s. Clock jitter and uneven transitions can
+  fill the ring before the oldest point reaches the cutoff. Specify
+  which endpoint is excluded and test cutoff, wrap, mixed spacing,
+  gaps and the first append after a long pause. Eviction runs on append,
+  while graph paint, hover and accessible extrema also use the graph's
+  end-time cutoff. Agree on the boundary across those consumers.
+  A compile probe on the local x86_64 Qt 6.12.1 Release ABI measured
+  `sizeof(CpuPoint) == 48` and `sizeof(QPointF) == 16`. The existing
+  record layout adds 8,640 bytes to the window's ring at startup.
+  The polygon reserve for `2 * Capacity + 2` adds space for another
+  5,760 bytes after the CPU page opens, before allocator overhead.
+  Measure total memory plus `CpuGraph::sync()`, paint and hover with
+  240 live points, including hybrid polygons, and full-ring resize.
+
+- **#98 (P2, open). A single hover radius misreads mixed-cadence
+  history.** `CpuGraph::tip()` has both a 1,201 ms initial distance
+  and a 1,200 ms acceptance threshold. The proposed 60% radii are
+  300, 600, 1,200 and 3,000 ms. Applying 300 ms to an older 5 s
+  segment leaves hover holes along a continuous line. Applying
+  3,000 ms to newer history can reach across short real gaps.
+  Base snap on the point or segment's sampling cadence, respect
+  missing points and `breakBefore`, and keep hover working on the
+  frozen display in Paused. Round age for the sampling resolution.
+  The current whole-second formatter can label both the 0.5 s and
+  1.0 s points as 1 s. Test both switch directions and hover on
+  either side of the break.
+
+### Settings menu
+
+- **#99 (P2, open). The lazy Settings menu needs page-change and
+  submenu focus handling.** `openSettingsMenu()` constructs one root
+  and `popupAbove()` positions using its current `sizeHint()`. Set the
+  submenu action's visibility and radio state before computing geometry.
+  `selectPage()` closes the floating overlay, but `closeOverlay()`
+  returns early on the folded or docked rail and can leave Settings
+  open. On an actual page change, close the open submenu and root or
+  update the open hierarchy safely. Gate activation on the CPU page in
+  case input dispatch finishes after a switch. Treat the child menu
+  as part of the same popup family in the overlay focus and native
+  dismissal paths, which currently recognize the root and its input
+  dispatch. Verify click and F10, the distinct Applications Shift+F10
+  binding, native placement and focus on Escape, activation and outside
+  click. Test page switches with the root and child open in all rail
+  modes. Bind all five radio items to the stored CPU preference across
+  the separator, including Paused. Selecting the checked item should
+  leave sampling undisturbed. Default to 2 s per new window/process.
+  A second invocation that only raises the same instance through D-Bus
+  keeps the running instance's selection (`main.cpp:74–125`).
+
+### Static details and repeated GUI work
+
+- **#100 (P2, open). Static text, row visibility and live topology
+  need distinct invalidation.** Processor display/tooltip can reuse the
+  raw model. Cores including the P/E split, Threads count, Favored CPU
+  list and explanation, and Max clock values and their grouped max/base
+  tooltip are stable for one `MachineInfo`. There is no Cores tooltip.
+  The Threads tooltip is live. Keep both `offline` and `onlineUnknown`
+  from the latest accepted stat result, including recovery after failed
+  reads and newly observed CPU IDs. Avoid reverting the tooltip to
+  initial topology when reopening or freezing the page. Counts in
+  `MachineInfo` describe the initial topology, including the initially
+  online thread count (`systemdata.cpp:537–559`). If presented as current
+  online counts they need a live source. Preserve Favored caption/value
+  visibility when the favored list is empty, and Max clock visibility
+  when no group has a maximum, including a base-only fixture. Rebuild
+  when hardware data first arrives or actually changes (`setView()`
+  also replaces preview hardware). `CpuPage::changeEvent()` observes
+  locale/font/palette changes but lacks `LanguageChange`. Constructor
+  captions, accessible names and buttons need retranslation. Format
+  with the widget locale or explicitly account for changes to the
+  default `QLocale()` used by the current formatters. Refresh visible
+  tips, current dynamic strings and graph accessibility from cached
+  readings while Paused or before the next sample. Keep font-dependent
+  elision and glyph caches invalidated on font changes. Test language,
+  locale and font changes without a worker tick, and hotplug separately.
+
+- **#101 (P3, open). The static-text change leaves avoidable update
+  work outside the five detail values.** `cpuPageView()` repeats four
+  hardware clock-unit conversions, copies static fields and maps reason
+  text. `apply()` repeats legend and optional-row visibility calls and
+  checks every detail tooltip for refresh. `InfoLabel::sync()` already
+  skips unchanged assigned text. Most tooltips are built on demand,
+  although the currently owned tip is regenerated on a tick even if
+  its inputs are unchanged. Preserve the latest raw values or compare
+  the inputs that drive each change, including capacity and availability
+  (which can vary), without adding per-tick preparation for unopened
+  tips. The Per core path additionally merges topology, formats IDs,
+  sorts and groups cells and calls `prepareText()` on each sync.
+  Membership/group order follows topology, while sensor ownership
+  follows online siblings. Measure these separately alongside the live
+  Details update. The existing glyph cache already avoids reshaping
+  repeated strings on paint.
+
+### Accuracy and performance estimates
+
+- **#102 (P3, open). The 500 ms values need the actual measurement
+  windows and limits.** Local `getconf CLK_TCK` is 100. Around 50
+  ticks per CPU, one busy tick is about 2 percentage points on one CPU
+  and 0.083 points with 24 valid CPUs. These are nominal steps
+  (`readUsage()` divides by the observed total ticks). Online changes,
+  missing deltas and scheduling jitter change the denominator. The
+  Total label also rounds to one decimal place. Speed
+  weights a recent `scaling_cur_freq` reading by busy ticks from the
+  measured window. A one-tick weight can dominate at light load, and
+  few ticks can make the busiest CPU unstable. If every CPU with both
+  a valid delta and clock has zero busy ticks, the display can fall back
+  to the plain mean. The live Speed tooltip has no literal “2 s”. Clarify
+  the window and recent-clock weighting, including when the page still
+  displays the previous interval's Speed during a seed. Power already
+  divides summed RAPL energy by measured elapsed time. Its timestamps
+  precede the stat, clock and temperature reads, so variation in the
+  time between sampling start and the energy read matters more on a
+  short interval. Check energy update cadence, delta quantization and
+  short transients against matched reference windows. At 5 s, the new
+  15 s limit also needs a range check on target packages because the
+  reader can compensate for one observed wrap. Exercise idle, fixed
+  load and bursts, no/one busy tick, missing clocks, wraps and
+  unavailable power. Retain the measured-interval wording on Power.
+
+- **#103 (P2, open). The table's “Per core extra” is a whole-process
+  number, and the extrapolation misses changing cost per tick.**
+  `docs/PERFORMANCE.md`, CPU page step 5, reports 0.05% Total and
+  0.11% Per core, both whole-process at 2 s. The matched extra is
+  0.06 percentage points. Multiplying by four gives 0.44% Per core
+  total or 0.24 points extra under constant per-tick cost, neither a
+  500 ms measurement. Those runs were single-instance offscreen on
+  P-core 2 of the Core Ultra 7 270K Plus, Qt 6.12.1, five seconds
+  warmup and 140 s observed. The 0.04% Total value appears in earlier
+  runs. The menu step 2 notes show 0.072% CPU-page idle in a different
+  125 s run. Reproduction for that baseline is
+  `bash build/menu-step2/offscreen.sh idle` as logged in
+  `docs/PERFORMANCE.md`. `readTemperatures()` issues reads on every
+  Per core poll, but more sysfs reads do not establish proportionally
+  more hardware refreshes or core wakeups. Graph point count, GUI text
+  reuse and driver caching vary with cadence.
+
+  Compare paired Release runs against `9004ea8` with matched host
+  load, affinity, theme and scale. Measure Total and Per core idle
+  process/GUI/worker CPU and wakeups at every rate, including Paused
+  and hidden. Include worker CPU/wall, actual tick spacing, late or
+  dropped deadlines, sample-to-paint latency, Details/graph/Per core
+  update costs, startup and first CPU/menu open, warm popup and
+  interval changes, resize/frame time and hover with full histories,
+  and RSS/PSS after several minutes. Verify the 2 s Applications path
+  and 4 s PSS schedule in the same runs. Record cold/cached sensor
+  costs separately and use native Wayland for popup/focus and
+  presentation timing. Log commands, machine state and repetitions.
+
+### Remaining fixed-cadence assumptions and baseline checks
+
+- **#104 (P3, open). The implementation checklist misses fixtures,
+  tooling and descriptions that assume 2 s.** Leave
+  `MemoryCollector::SampleInterval` and its dependent `PssInterval`
+  as the 2 s Applications and 4 s PSS constants. The Applications
+  tooltips at `aboutwindow.cpp:405–416,486` use the seconds `count()`.
+  Keep them correct if introducing a millisecond type elsewhere.
+  Update the CPU plan's fixed-cadence Speed/power notes, timer
+  and ring descriptions when implementing. The graph caption and
+  accessible name describe the two-minute span and stay valid.
+  `fixedHistory` asserts 60 slots at 2,000 ms. The CPU mockup presets
+  supply a 2 s-spaced preview history and `ptm-resize-bench` times
+  `setView()` with that preview. Add an explicit dense case and measure
+  the live adapter separately. `ptm-cpu-sample-bench` currently
+  sleeps between calls (default 50 ms) without telling the collector
+  which cadence it represents. Running it at a 5 s sleep today can
+  time a rejected usage delta. Tie the intended cadence to its sample
+  requests and distinguish it from actual elapsed time.
+
+  In `aboutwindow-test.cpp`, keep the 2,000 ms assertion for
+  Applications and add interval-specific cases around
+  `pageSwitchCancelsQueuedSample`, `immediatePageSwitchSeedsUsage`,
+  `startupAndResumeSeedFirstTick`, `perCoreSampling` and
+  `settingsMenuNavigation`. Verify both directions of the page
+  switch, rate changes while queued/running/finished-before-delivery,
+  Paused and resume during each, hidden/minimized rate changes, a late
+  sensor completion, fresh-window radio state and preserved 2 s/4 s
+  Applications cadence. The collector fixture assumes 2 s for gap and
+  Speed paths and uses 6 s / 6 s + 1 ms for power limits. Extend those
+  cases using an injected clock, and exercise the 500 ms graph with
+  real timestamp/hover fixtures. Include the existing native theme
+  and scale matrix for the submenu.
+
+Release baseline verification used existing targets (`ninja -C
+build/release -n about-window-test cpu-page-test cpu-data-test` reported
+no work to do). Under `bwrap --unshare-net --unshare-pid` with host
+display and session bus unset, `cpu-data-test` passed 22 cases and
+`cpu-page-test -platform offscreen` passed 16. The five selected window
+test methods named above plus `cpuPagePausesApplications` passed 14
+data cases offscreen (counts exclude QtTest init and cleanup).
+The scratch type-size probe and clock-tick check used the same isolation.
+New interval performance not measured. Native submenu behavior and the
+proposed intervals await implementation. Code and the audited plan were
+left at `9004ea8`.
+
+## 2026-12-04, Claude Code (Claude Opus 5.5) — #93–#104 verified, plan revised
+
+Checked Codex's update interval plan audit against the code at `9004ea8`
+and rewrote `docs/PLAN-UPDATE-INTERVAL.md` sections 1–4, 6 and 7 for all
+twelve findings; the user's section 5 choices are unchanged (5.3's memory
+figure corrected per #97). No code changed.
+
+- **Verified by reading:** #93 (`updateSampling()` restarts any stopped
+  timer on show and expose), #97 (`CpuHistory::append()` keeps points
+  exactly 120 s old, so 241 at 500 ms), #98 (fixed 1,201 / 1,200 ms snap),
+  #99 (`closeOverlay()` returns early when the rail isn't floating, so a
+  page switch can leave Settings open). The rest are sound design,
+  accuracy and measurement requirements; Codex's type-size probe and
+  timing arguments weren't re-run.
+- **Decisions taken in the revision (not the user's choices, open to
+  change):** capacity 241 with a half-open window; returning to a Paused
+  CPU page shows the frozen details with the graph as it now stands.
+- Also fixed the top of this file: Codex's audit had put a line above the
+  Status line.
 

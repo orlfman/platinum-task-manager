@@ -2,6 +2,24 @@
 
 ## Status
 
+**Update interval plan revised after Codex's audit, 2026-12-04 (Claude Code, Claude Opus 5.5).**
+`docs/PLAN-UPDATE-INTERVAL.md` now covers #93–#104: Paused as a
+preference apart from the timer, owed resets and per-task cadence,
+millisecond collector limits, seed and sensor-read ordering, a half-open
+241-point history, per-cadence hover, the submenu's page and focus rules,
+static and live detail texts with language handling, and a full
+measurement list. The user's choices are unchanged. Not built.
+
+**Update interval plan audited, 2026-12-04 (Codex, GPT-6).**
+Reviewed `9004ea8` against the sampler, collector, CPU page and Settings
+menu. Findings #93–#104 are open in `AUDIT.md`. Resolve Paused and
+worker handoff, history boundary and hover behavior, menu transitions,
+detail invalidation and the measurement matrix in the implementation.
+Decision 25 stands. The 240-point ring can keep a two-minute axis and
+needs an explicit endpoint rule. Release baseline checks passed
+(22 collector, 16 CPU page and 14 window cases). New interval
+performance not measured. Implementation pending.
+
 **Update interval planned, 2026-12-04 (Claude Code, Claude Opus 5.5).**
 `docs/PLAN-UPDATE-INTERVAL.md`: an Update Interval submenu for the CPU
 page (decision 25, all choices made). Not built. Menu step 2 (`98da1f0`)

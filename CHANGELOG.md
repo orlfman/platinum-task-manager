@@ -1,5 +1,28 @@
 # Changelog
 
+## 2026-12-04, Claude Code (Claude Opus 5.5) — update interval plan revised for #93–#104
+
+- Verified Codex's plan audit (`AUDIT.md` #93–#104) and rewrote
+  `docs/PLAN-UPDATE-INTERVAL.md` sections 1–4, 6 and 7. Decision 25's
+  choices are unchanged; the history memory figure is corrected (about
+  8.6 KB plus a 5.8 KB polygon reserve, capacity 241).
+- Fixed the top of `AUDIT.md` (a line had been put above Status).
+  Docs only; uncommitted.
+
+## 2026-12-04, Codex (GPT-6) — CPU page update interval plan audit
+
+- Audited `9004ea8` and decision 25. `AUDIT.md` records #93–#104 on
+  sampling transitions, history and hover, Settings, static detail
+  invalidation, short-interval accuracy and performance. The 240-point
+  history can keep a two-minute axis. At exact 500 ms spacing, retaining
+  both endpoints would take 241 points. The decision 25 choices stand.
+- The network-isolated Release baseline passed 22 collector, 16 CPU page
+  and 14 selected window cases. The type-size probe found 8,640 bytes of
+  additional ring storage with the current record type. New interval
+  performance not measured. Native submenu behavior and the offered
+  intervals await implementation and verification.
+- Audit and status documentation are uncommitted. The shared claim is clear.
+
 ## 2026-12-04, Claude Code (Claude Opus 5.5) — plan: CPU page update interval
 
 - `docs/PLAN-UPDATE-INTERVAL.md`: Update Interval submenu in the Settings
