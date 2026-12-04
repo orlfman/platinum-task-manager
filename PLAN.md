@@ -2,6 +2,11 @@
 
 ## Status
 
+**Update interval planned, 2026-12-04 (Claude Code, Claude Opus 5.5).**
+`docs/PLAN-UPDATE-INTERVAL.md`: an Update Interval submenu for the CPU
+page (decision 25, all choices made). Not built. Menu step 2 (`98da1f0`)
+is installed.
+
 **Menu plan step 2 committed, 2026-12-03 (Claude Code, Claude Opus 5.5).**
 The menu bar is gone: a Settings row at the bottom of the rail opens the
 app menu (click or F10), Close Application and End Task live on the
@@ -822,4 +827,10 @@ manager with bars and graphs, with speed and low resource use above all.
     Task with its confirmation; "Close Application" replaces "Close
     Selected Application"; the Preferences placeholder is dropped; nothing
     is exported to a Global Menu applet (user; `docs/PLAN-MENU.md`).
+    Planned, not built.
+25. 2026-12-04: the CPU page gets an Update Interval submenu in the
+    Settings menu, shown only on the CPU page: 0.5 s, 1 s, 2 s (default),
+    5 s and Paused, labelled as times; the graph keeps a 2-minute span at
+    every speed; it resets to 2 s at every launch; Per core follows it;
+    the Applications page stays at 2 s (user; `docs/PLAN-UPDATE-INTERVAL.md`).
     Planned, not built.

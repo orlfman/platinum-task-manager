@@ -1,5 +1,16 @@
 # Changelog
 
+## 2026-12-04, Claude Code (Claude Opus 5.5) — plan: CPU page update interval
+
+- `docs/PLAN-UPDATE-INTERVAL.md`: Update Interval submenu in the Settings
+  menu on the CPU page only; what follows the interval (collector gap and
+  power limits, graph history, hover snap, texts); accuracy and cost per
+  interval; two build steps; what to measure.
+- User's choices after a mockup (decision 25): 0.5 / 1 / 2 / 5 s and
+  Paused, labelled as times; graph always spans 2 minutes; resets to 2 s
+  each launch; Per core follows. `PLAN.md` status: menu step 2 is
+  installed. Docs only; uncommitted.
+
 ## 2026-12-03, Codex (GPT-6) — menu step 2 audit follow-up
 
 - Fixed #92. A native outside click now dismisses both the Settings
