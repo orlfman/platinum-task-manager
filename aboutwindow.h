@@ -61,10 +61,20 @@ private:
     friend class SettingsMenu;
     friend class ApplicationsView;
     enum class Page { Applications, Cpu };
+    enum class CpuInterval { Paused, HalfSecond = 500, OneSecond = 1000, TwoSeconds = 2000, FiveSeconds = 5000 };
+    enum class SampleKind { Regular, Seed, CoreTemperatures };
+    struct SampleTask {
+        Page page = Page::Applications;
+        std::chrono::milliseconds cadence = MemoryCollector::SampleInterval;
+        SampleKind kind = SampleKind::Regular;
+        bool resetUsage = false;
+        bool resetPower = false;
+        MemoryCollector::PssMode pssMode = MemoryCollector::PssMode::Scheduled;
+        std::stop_token stop;
+    };
     struct Refresh {
-        Page page;
-        bool immediate;
-        bool coreTemperaturesOnly = false;
+        SampleTask task;
+        bool seeded = false;
         std::optional<MachineInfo> machine; // Populated on the first poll only (#12).
         std::optional<MemorySnapshot> memory;
         std::optional<CpuSnapshot> cpu;
@@ -106,7 +116,11 @@ private:
     void refreshCoreTemperatures();
     void changeCpuView(bool showCores);
     void restartSampling(bool refreshPss = true);
-    void updateSampling();
+    void updateSampling(bool pageChanged = false);
+    void setCpuInterval(CpuInterval interval);
+    bool visibleForSampling() const;
+    void dispatchSample(SampleTask task, bool readCores = false);
+    Refresh collect(SampleTask task, bool needMachine, bool readCores, const QString &prettyName);
     void updateCpuPage(CpuSnapshot *sample, bool regular);
     // metrics: fonts, column widths, minimum width (font, style and DPR
     // changes). Without it only the width-dependent text fitting reruns.
@@ -137,6 +151,10 @@ private:
     bool m_immediateSamplePending = true;
     bool m_resetPowerOnNextSample = false;
     bool m_resetUsageOnNextSample = false;
+    bool m_usageBreakPending = false; // Consumed only by a published point.
+    bool m_cpuResumeBreak = false; // A CPU pause survives a visit to Applications.
+    std::optional<std::chrono::milliseconds> m_samplingCadence;
+    CpuInterval m_cpuInterval = CpuInterval::TwoSeconds;
     bool m_layoutPending = false;
     bool m_metricsDirty = true;
     quint64 m_fontGeneration = 1;
@@ -157,6 +175,8 @@ private:
     CpuPage *m_cpuPage = nullptr;
     std::vector<CpuReading> m_cpuReadings; // Latest CPU-page activity, formatted on demand.
     bool m_cpuReadingsRegular = false;
+    bool m_cpuReadingsHaveTemperatures = false;
+    std::vector<CpuReading> m_coreTemperatures;
     QVBoxLayout *m_pageLayout;
     int m_cpuColumns;
     bool m_correctOpeningWidth = false;

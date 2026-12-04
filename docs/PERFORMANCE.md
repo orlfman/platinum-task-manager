@@ -2673,3 +2673,395 @@ PTM_STEP2_POPUP_PAIRS=5 bash build/menu-step2/native.sh popup light 1
 bash build/menu-step2/native.sh exports light 1
 QT_NO_XDG_DESKTOP_PORTAL=1 bash build/menu-step2/native.sh resize light 1
 ```
+
+## 2026-12-04, Codex (GPT-6) — update interval step 1 against `f17b494`
+
+The pre-change baseline is a local `git archive f17b494` Release build
+with `-Wall -Wextra` and benchmarks enabled. Build logs and raw data
+are in `build/interval/logs/`. All offscreen runs use a network namespace
+with no host display or session bus; the collections can read host procfs.
+
+### Paired idle CPU and memory at 2 s
+
+One instance per 150 s observation after 6 s warmup. Qt 6.12.1,
+Core Ultra 7 270K Plus, P-core 4, powersave, CachyOS 7.3.7-2-cachyos,
+offscreen Fusion at 100%. The one-minute host load at the endpoints
+was 0.16–1.22. CPU percentages are of one core. RSS and PSS are
+in KiB. Read each result as baseline → step 1.
+
+| Visible page | Process CPU | GUI CPU | Worker CPU | Voluntary switches/s | RSS | PSS |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Applications | 0.280 → 0.220% | 0.0249 → 0.0223% | 0.2556 → 0.1934% | 1.800 → 1.787 | 67,808 → 67,732 | 21,431 → 21,552 |
+| Total | 0.0667 → 0.0667% | 0.0476 → 0.0431% | 0.0208 → 0.0200% | 2.747 → 2.680 | 67,912 → 68,020 | 21,640 → 21,660 |
+| Per core | 0.1667 → 0.1200% | 0.0554 → 0.0501% | 0.1069 → 0.0640% | 14.220 → 14.040 | 67,916 → 67,712 | 21,695 → 21,612 |
+
+The ring adds 8,688 bytes of inline storage and the polygon reserve
+adds 5,792 bytes after opening CPU, before allocator overhead. Anonymous
+PSS moved +12 KiB in Applications, +20 KiB in Total and −12 KiB in Per
+core. Applications process inventory and scheduler load vary across
+launches. Its lower idle time is an observation, with the timer
+and memory collector policy unchanged.
+
+### Live sampling and GUI update times
+
+Medians from the offscreen traces. Worker wall and CPU are in ms,
+capture-to-paint is in ms, GUI columns are thread CPU in µs. Each row
+uses 6–46 regular ticks. No regular-to-regular gap exceeded 1.1 times
+nominal in these traces. Clock alignment affects the first interval:
+the observed seed-to-first ranges across the CPU views were
+475.2–475.7 ms at 0.5 s, 1050.7–1051.6 ms at 1 s, 1900.3–2094.9 ms
+at 2 s and 5024.3–5100.4 ms at 5 s.
+
+| CPU view | Nominal | Capture spacing | Worker wall / CPU | Capture to paint | Details | Graph or core sync | Widget paint |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Total | 0.5 s | 500.021 | 0.318 / 0.114 | 0.541 | 18.9 | 9.8 | 27.8 |
+| Total | 1 s | 1,000.160 | 0.369 / 0.128 | 0.606 | 19.6 | 9.7 | 23.2 |
+| Total | 2 s | 2,000.073 → 1,999.893 | 0.664 / 0.439 → 0.640 / 0.387 | 1.425 → 1.398 | 129.9 → 64.6 | 23.9 → 28.7 | 88.9 → 85.1 |
+| Total | 5 s | 5,000.077 | 0.727 / 0.488 | 1.758 | 91.7 | 41.4 | 134.4 |
+| Per core | 0.5 s | 499.955 | 0.571 / 0.373 | 1.412 | 43.2 | 47.0 | 277.0 |
+| Per core | 1 s | 1,000.034 | 3.345 / 0.974 | 4.285 | 47.3 | 85.7 | 293.5 |
+| Per core | 2 s | 1,999.992 → 2,000.025 | 3.625 / 1.085 → 4.756 / 1.632 | 4.595 → 5.653 | 175.5 → 53.1 | 114.4 → 136.4 | 95.6 → 273.2 |
+| Per core | 5 s | 4,999.894 | 4.983 / 1.991 | 6.361 | 70.4 | 171.0 | 354.2 |
+
+The first Per core pair moved the other way on GUI work. Sync fell
+from 184.2 to 86.8 µs, paint fell from 298.0 to 224.1 µs, and
+capture-to-paint fell from 5.464 to 5.190 ms. In the reverse pair the
+worker wall moved by 1.131 ms and accounts for most of the median
+paint-latency movement. Variable coretemp waits, samples with different
+CPU usage and host activity limit these short-run comparisons. The
+paired 150 s Per core CPU time fell on both threads. Total capture to
+paint was 1.349 → 1.483 ms in the first pair and 1.425 → 1.398 ms on
+the reversed run.
+
+Applications regular spacing was 2,000.024 → 2,000.618 ms in the first
+pair and 1,999.636 → 2,000.236 ms in the reverse pair. Its worker CPU
+moved from 5.261 to 5.606 ms in the first pair and from 5.688 to
+4.668 ms in the reverse pair. The latter recorded 1.551 → 1.564 ms
+from stat capture to a corresponding paint. Live app groups in that
+trace had incomplete or changing identities, so both builds refreshed
+them each tick. The stable-group fixture isolates the 4 s reuse policy.
+The same trace runner confirmed no further stat captures after Pause
+or hide on either view.
+
+### Applications PSS and cold startup
+
+With one stable, cacheable fixture app, both executables read the exact
+PSS on every other 2 s tick. Fresh PSS spacing was 4,000.193 →
+4,000.423 ms median, and the steady stat spacing was 1,999.688 →
+1,999.908 ms. Switching from a 500 ms CPU view to Applications in the
+same candidate process restored 1,999.859 ms regular stat spacing and
+4,000.108 ms fresh PSS spacing. See `logs/tuned-pss-*.log` under
+`build/interval/` for the fresh/reused counts and capture times.
+
+Twenty-five alternating cold launches on the real application entry
+point after moving CPU seeding before the page is shown. Median
+and range, in ms:
+
+| Metric | `f17b494` | Step 1 |
+| --- | ---: | ---: |
+| Launch to first paint | 28.785 (27.372–30.160) | 28.982 (27.273–29.904) |
+| GUI CPU through first paint | 19.830 (19.622–20.179) | 19.851 (19.584–20.554) |
+| First CPU open to populated paint | 9.305 (4.950–13.527) | 8.426 (4.418–10.705) |
+| First CPU open, GUI CPU in the selection | 7.177 (3.118–11.953) | 5.879 (2.629–8.165) |
+
+The initial implementation measured 8.304 → 9.234 ms to populated
+CPU paint. The final selection dispatches the seed before Qt lays
+out the visible page. No new data read enters the GUI path.
+`logs/tuned-startup.txt` records the final pair and
+`logs/final-startup.txt` the earlier comparison. The long idle
+pairs and steady traces precede the final cold-open ordering change.
+
+### Full histories, resize and sensors
+
+The dense 500 ms preview used 241 points. The paired 2 s resize
+preview kept its existing gap and used 58 in-span points on the
+baseline and 57 with the half-open cutoff. Full 2 s hover probes
+used 60. On the 24-thread preview, median Total `setView()` through
+paint took 72.8 → 69.2 µs and the widget paint took 39.9 → 40.0 µs.
+Per core `setView()` fell from 88.1 to 72.7 µs, with paint at
+42.3 → 42.1 µs. In the dense candidate, Total delivery and paint
+took 197.8 and 163.4 µs. Per core took 73.8 and 42.4 µs.
+
+| Folded view | Vertical resize | Horizontal resize | Diagonal resize |
+| --- | ---: | ---: | ---: |
+| Applications | 310.2 → 318.8 | 325.4 → 327.7 | — |
+| Total at 2 s | 258.8 → 256.9 | 239.1 → 240.5 | 286.2 → 284.0 |
+| Per core at 2 s | 216.4 → 220.1 | 216.1 → 216.3 | 245.8 → 245.0 |
+| Total at 500 ms, 241 points | 456.0 | 385.4 | 478.1 |
+| Per core at 500 ms | 220.6 | 219.9 | 251.0 |
+
+Resize entries are median GUI CPU µs/step across seven 100-step
+runs. The dense Total vertical cost is 199.1 µs above the candidate's
+2 s view. More points lengthen the hybrid polygons and increase
+raster paint work. At 2 s, the Total and Per core resize medians
+moved by at most 5 µs in the offscreen benchmark. Three reverse-order
+Applications repetitions gave vertical medians of 309.3 → 308.6
+and horizontal medians of 320.6 → 319.5 µs/step. Paint counts matched
+in both orders.
+
+Five alternating hover runs each exercised 201 positions. The median
+of run medians at 2 s was 4.014 → 4.612 µs of graph tooltip CPU.
+The run medians overlapped (3.565–5.886 and 3.333–5.743 µs).
+The new 241-point 500 ms case was 3.116 µs (1.957–3.726 µs).
+The Qt tooltip's own surface/layout work is outside these times.
+
+The interval-change probe requested 500 ms from a live 2 s view.
+Dispatch and timer work took 34.7 µs of GUI CPU. The immediate seed
+captured stat 88 µs after the request and the first regular capture
+followed 498.4 ms later.
+
+A sensor-only benchmark ran 101 new-collector and kept-open pairs per
+sensor type. Discovery and warm CPU medians are below, in µs. These
+warm runs are back-to-back and measure cached access. The
+50 ms-spaced sample bench took 31 reads at each nominal cadence.
+It observed 0 collector allocations in every measured batch. Its
+default all-source worker CPU was 262.8 → 100.0 µs and wall was
+406.6 → 290.9 µs in this single pair. The other nominal cadences
+gave 191.1–215.5 µs CPU, illustrating per-run variation with sensor
+and kernel state.
+
+| Sensors | Discovery CPU | Warm CPU | Warm wall |
+| --- | ---: | ---: | ---: |
+| Package temperature | 173.0 → 177.5 | 0.55 → 0.56 | 0.67 → 0.68 |
+| Core temperatures (24) | 197.2 → 204.0 | 4.94 → 5.37 | 5.07 → 5.52 |
+
+Two additional alternating core-temperature runs put the cached
+CPU medians at 4.95–4.97 µs on both builds and discovery at
+196.5–197.7 → 196.9–198.0 µs. See `sensors-repeat-*.txt`.
+
+The probes also checked 100% and 150% screenshots in Breeze Light,
+Breeze Dark and the current Plasma config. `build/interval/screens/offscreen/{light,dark,current}-{1,1.5}/`
+contains `total-2000.png`, `total-500.png` and `total-500-tip.png`
+for each combination. `build/interval/screens/contact-sheet.png`
+shows the default graph and dense hover together. Prefilled histories
+provided the full two-minute span, and real ticks supplied the right
+edge and live details. The capture logs report 60–61 default points
+and 241 dense points, with tenths of a second in each 500 ms tooltip.
+The tooltip surface was composited onto each offscreen client grab.
+
+### Candidate idle at other rates, Paused and hidden
+
+CPU and voluntary switches come from separate 30 s idle observations
+after 6 s warmup, using scheduler CPU time for resolution below one
+process tick. The RSS/PSS columns come from one candidate with a
+150 s warmup and sequential seven-second view and rate changes.
+Values are KiB. The warmed 2 s memory samples matched the respective
+Total and Per core rows. Hidden baseline runs on both pages used zero
+worker CPU time and 0.033 voluntary switches/s, matching the candidate.
+
+| View | Cadence | Process CPU | GUI CPU | Worker CPU | Voluntary switches/s | Warm RSS | Warm PSS |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Total | 0.5 s | 0.2218% | 0.1567% | 0.0651% | 8.700 | 68,000 | 21,699 |
+| Per core | 0.5 s | 0.3505% | 0.2129% | 0.1376% | 23.998 | 68,064 | 21,763 |
+| Total | 1 s | 0.1286% | 0.0904% | 0.0382% | 4.500 | 68,000 | 21,699 |
+| Per core | 1 s | 0.1832% | 0.1056% | 0.0776% | 16.165 | 68,064 | 21,763 |
+| Total | 5 s | 0.0217% | 0.0152% | 0.0065% | 1.033 | 68,000 | 21,699 |
+| Per core | 5 s | 0.0573% | 0.0261% | 0.0312% | 5.633 | 68,064 | 21,763 |
+| Total | Paused | 0.0001% | 0.0001% | 0.0000% | 0.033 | 68,000 | 21,699 |
+| Per core | Paused | 0.0001% | 0.0001% | 0.0000% | 0.033 | 68,064 | 21,763 |
+| Total | Hidden | 0.0001% | 0.0001% | 0.0000% | 0.033 | 68,000 | 21,699 |
+| Per core | Hidden | 0.0001% | 0.0001% | 0.0000% | 0.033 | 68,064 | 21,763 |
+
+The resident graph ring size is stable across rates. Opening Per
+core in the warmed process added 64 KiB of RSS and PSS. The memory
+timeline logs the load and counters at each measurement.
+
+### Short-interval accuracy
+
+The package exports a range of 262,143.329 J and 250 W constraints.
+Even at 250 W, a 15 s window uses 3,750 J. The 5 s cadence's 15 s
+valid window therefore fits within one wrap by a wide margin.
+The fixtures exercise an actual wrap, insufficient range, failed
+and unavailable reads, suspend and all limit boundaries.
+
+The 500 ms live reference read the same package energy counter via
+a separate fd immediately before each collector call. Each scenario
+used 24 consecutive windows. Baseline used a 500 ms observed interval
+with its fixed 2 s nominal limit. Candidate used 500 ms both ways.
+Idle, one continuously busy core and 30 ms bursts each held the same
+workload pattern for baseline and candidate. No 2 ms reference read
+had an unchanged energy counter in the 75-read sequences.
+
+| Workload | Baseline median / max absolute error | Step 1 median / max absolute error |
+| --- | ---: | ---: |
+| Idle | 0.0163 / 0.0256 W | 0.0171 / 0.0242 W |
+| Fixed | 0.0044 / 0.0561 W | 0.0415 / 0.0563 W |
+| Burst | 0.0167 / 0.0261 W | 0.0089 / 0.0304 W |
+
+The collector reads usage and clocks between the reference access
+and its own energy access. That offset accounts for small differences
+on short windows. The machine has 100 kernel time ticks per second.
+The nominal 500 ms resolution is two percentage points per CPU, or
+about 0.083 across 24 valid CPUs. Speed weights recent clock readings
+by the busy ticks seen in the actual interval.
+
+### Reproduction and display limits
+
+The probe builds retain the normal executable and its single-instance
+entry point. Only the scratch builds accept a rate from the probe.
+The runners use a private D-Bus socket and a network namespace, run
+one instance at a time, and pin the window and collector to P-core 4.
+The idle results use per-thread `schedstat` CPU time and process tick
+counts. Voluntary switches are a wakeup proxy. The host denied reads
+of the `sched:sched_wakeup` tracepoint. The timing builds record
+monotonic stat capture time, worker CPU and wall time, and Qt paint
+completion. Work after a capture can be timed only if the snapshot
+caused a paint. A skipped tick is inferred from a spacing over 1.5
+times nominal. The counts of ticks over 1.1 times nominal are shown
+separately.
+
+```bash
+cd /home/pieman/Files/Archive/projects/platinum-task-manager/platinum-tm
+bash build/interval/isolated.sh bash build/interval/prepare.sh before after
+bash build/interval/isolated.sh bash build/interval/build-traces.sh
+bash build/interval/isolated.sh bash build/interval/build-tuned.sh
+bash build/interval/isolated.sh env PTM_PROBE_PREFIX=tuned python -u build/interval/run.py startup
+bash build/interval/isolated.sh env PTM_PROBE_PREFIX=tuned python -u build/interval/run.py pss
+bash build/interval/isolated.sh env PTM_IDLE_SECONDS=150 python -u build/interval/run.py idle
+bash build/interval/isolated.sh env PTM_PROBE_PREFIX=traces python -u build/interval/run.py trace
+bash build/interval/isolated.sh env PTM_PROBE_PREFIX=tuned PTM_HOVER_REPEATS=5 python -u build/interval/run.py hover
+bash build/interval/isolated.sh env PTM_PROBE_PREFIX=traces python -u build/interval/run.py change
+bash build/interval/isolated.sh env PTM_PROBE_PREFIX=traces python -u build/interval/run.py warm-memory
+bash build/interval/isolated.sh env PTM_PROBE_PREFIX=traces PTM_EXTRA_SECONDS=30 python -u build/interval/run.py extra
+bash build/interval/isolated.sh bash build/interval/benchmarks.sh
+bash build/interval/isolated.sh bash build/interval/rapl.sh
+bash build/interval/isolated.sh bash build/interval/asan-launch.sh
+for theme in light dark current; do
+  for scale in 1 1.5; do
+    for rate in 2000 500; do
+      bash build/interval/isolated.sh bash build/interval/screens.sh offscreen "$theme" "$scale" "$rate"
+    done
+  done
+done
+```
+
+Native Wayland screenshots, resize and presentation timing: **not
+measured: sandbox**. The hand-off requires an approved nested-KWin command.
+The following runs use only the private preview instances. From a
+Plasma Wayland terminal:
+
+```bash
+cd /home/pieman/Files/Archive/projects/platinum-task-manager/platinum-tm
+for theme in light dark current; do
+  for scale in 1 1.5; do
+    for rate in 2000 500; do
+      bwrap --die-with-parent --unshare-net --bind / / --dev-bind /dev /dev -- \
+        bash build/interval/screens.sh wayland "$theme" "$scale" "$rate"
+    done
+  done
+done
+PTM_PROBE_PREFIX=traces PTM_LOG_PREFIX=wayland- \
+  build/step4/nested-host-proc python -u "$PWD/build/interval/run.py" trace
+for build_dir in build/interval/baseline build/release; do
+  for case in folded-vertical folded-horizontal cpu; do
+    build/step4/nested-host-proc taskset -c 4 "$PWD/$build_dir/ptm-resize-bench" 100 7 "$case"
+  done
+done
+build/step4/nested-host-proc taskset -c 4 "$PWD/build/release/ptm-resize-bench" 100 7 cpu-dense
+```
+
+A host account with tracefs access can record scheduler wakeup events
+during a paired run. The idle logs include the TIDs for filtering:
+
+```bash
+perf sched record -o build/interval/logs/wakeups-apps.data -- \
+  bash build/interval/isolated.sh env PTM_LOG_PREFIX=wakeups- PTM_IDLE_SECONDS=150 \
+  python -u build/interval/run.py idle apps 2000
+perf sched timehist -i build/interval/logs/wakeups-apps.data --summary -C 4
+```
+
+## 2026-12-04, Antigravity (Gemini 4 Neon) — native Wayland verification of update interval step 1
+
+Ran the nested-KWin native Wayland screenshots, paired resize benchmarks, and
+sampling traces on the working tree on `8dbed5e` versus `build/interval/baseline`
+(`f17b494`), using the commands above with user permission. Machine: Core Ultra 7
+270K Plus, kernel `7.3.7-2-cachyos`, Qt 6.12.1, KWin 6.8.3, pinned to P-core 4,
+load averages `0.23–1.16`.
+
+### Native Wayland resize (`ptm-resize-bench 100 7`, P-core 4)
+
+Median GUI-thread CPU in µs/step (`f17b494` → step 1):
+
+| View | Vertical | Horizontal | Diagonal |
+| --- | ---: | ---: | ---: |
+| Applications (folded) | 1,224.5 → 1,212.5 | 1,285.5 → 1,275.4 | — |
+| Total 2 s (folded) | 689.0 → 683.1 | 667.0 → 657.0 | 754.0 → 742.0 |
+| Per core 2 s (folded) | 671.0 → 670.8 | 670.6 → 662.3 | 735.5 → 733.3 |
+| Total 2 s (expanded) | 783.1 → 763.4 | 722.9 → 716.8 | 812.7 → 785.2 |
+| Per core 2 s (expanded) | 764.3 → 759.3 | 725.8 → 726.0 | 792.9 → 792.1 |
+| Total 500 ms, 241 pts (folded) | 890.0 | 825.3 | 939.5 |
+| Per core 500 ms (folded) | 673.0 | 673.9 | 734.2 |
+
+Delivery (`setView()` through paint, native Wayland): `this` Total
+`88.3 → 80.2 µs` (widget paint `41.1 → 40.4 µs`), `this` Per core
+`134.3 → 109.7 µs` (`73.9 → 72.3 µs`), `many-128` Per core `246.1 → 154.3 µs`,
+`many-256` Per core `444.1 → 267.5 µs`; `dense` Total `210.1 µs` (widget paint
+`164.1 µs`), `dense` Per core `109.7 µs` (`72.0 µs`). No 2 s regression; the
+dense 500 ms folded-vertical delta (`+206.9 µs/step`) matches the offscreen
+hybrid polygon raster cost (`+199 µs/step`).
+
+### Native Wayland live traces (`build/interval/logs/wayland-trace-*.log`)
+
+Medians across 6–46 regular ticks per run; 0 late (`> 1.1×`) and 0 skipped
+(`> 1.5×`) regular ticks in every run. Worker wall/CPU and capture-to-paint in
+ms; GUI columns in µs:
+
+| View | Nominal | Capture spacing | Worker wall / CPU | Capture to paint | Details | Graph or core sync | Widget paint |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Applications | 2 s | 2,000.016 → 1,999.994 | 2.498 / 2.434 → 2.653 / 2.598 | 1.081 → 1.143 | — | — | — |
+| Total | 0.5 s | 500.001 | 0.463 / 0.248 | 1.015 | 36.0 | 26.4 | 60.3 |
+| Total | 1 s | 1,000.030 | 0.514 / 0.278 | 1.032 | 36.6 | 23.3 | 54.3 |
+| Total | 2 s | 2,000.001 → 2,000.039 | 0.589 / 0.369 → 0.682 / 0.329 | 1.326 → 1.255 | 119.9 → 47.4 | 22.7 → 28.2 | 63.8 → 61.3 |
+| Total | 5 s | 4,999.794 | 0.499 / 0.328 | 1.164 | 50.0 | 22.8 | 52.6 |
+| Per core | 0.5 s | 499.880 | 0.570 / 0.383 | 1.640 | 38.6 | 46.1 | 348.1 |
+| Per core | 1 s | 999.971 | 1.315 / 0.400 | 2.211 | 34.1 | 80.1 | 280.6 |
+| Per core | 2 s | 1,999.981 → 2,000.016 | 3.969 / 1.268 → 3.420 / 0.941 | 4.770 → 4.471 | 274.5 → 49.0 | 198.7 → 108.8 | 353.9 → 321.5 |
+| Per core | 5 s | 4,999.990 | 3.168 / 0.811 | 3.654 | 42.3 | 157.5 | 379.8 |
+
+Paused and hidden traces (`wayland-trace-{total,cores}-{paused,hidden}-500-after-0.log`)
+recorded 0 stat captures after pausing or hiding.
+
+### Native Wayland screenshots
+
+All 30 compositor and client captures are in
+`build/interval/screens/wayland/{light,dark,current}-{1,1.5}/{compositor-2000,compositor-500,total-2000,total-500,total-500-tip}.png`.
+Visually verified Breeze Light 100%, Breeze Dark 150%, and current Plasma 150%:
+sharp hybrid P/E polygons, live right edge, and tenths-of-a-second hover
+tooltips (`37.1–37.2 s ago`). Regular desktop review and `perf sched` tracefs
+wakeup counts remain pending.
+
+## 2026-12-04, Codex (GPT-6) — Per core locale invalidation (#105)
+
+The baseline is a copy of the update interval step 1 working tree on
+`8dbed5e` taken before this fix. The paired Release probes differ by
+the new `LocaleChange` invalidation. Both ran `ptm-resize-bench 100 7 cpu`
+offscreen with Fusion at 100%, pinned to P-core 4 of the Core Ultra 7
+270K Plus (powersave, Qt 6.12.1, Linux 7.3.7-2-cachyos). Host
+one-minute load at the run boundaries was 0.59–2.24.
+
+Seven pairs alternated launch order. Each measured 101 snapshot
+deliveries with 2 s-spaced preview histories. An identical scratch
+probe timed `CpuCoresView::sync()` within each delivery. The table gives
+the median of run medians and the range of run medians, in GUI CPU µs.
+
+| Per core case | Delivery through paint before → after | Sync before → after |
+| --- | ---: | ---: |
+| 24 CPUs | 73.3 (72.1–73.8) → 73.0 (72.1–74.3) | 3.196 (3.094–3.253) → 3.155 (3.110–3.216) |
+| 128 CPUs | 106.0 (105.1–106.5) → 105.8 (105.2–106.5) | 14.241 (13.976–14.489) → 14.131 (14.045–14.246) |
+| 256 CPUs | 148.9 (147.9–151.9) → 149.5 (148.4–151.8) | 27.857 (27.624–28.328) → 27.832 (27.622–28.330) |
+
+Steady delivery and sync were within run-to-run variation. The same
+probe alternated English and German 31 times on the visible 24-CPU
+view. A locale change through paint took 372.5 → 485.5 µs median.
+The additional 113.0 µs is on the locale event, where the widget now
+reformats and reshapes the cached digits. Regular samples do not set
+the locale invalidation flag.
+
+Raw samples and the source snapshots are in `build/interval-locale/`.
+To rerun with the saved sources:
+
+```bash
+cd /home/pieman/Files/Archive/projects/platinum-task-manager/platinum-tm
+bash build/interval/isolated.sh python build/interval-locale/prepare.py before after
+bash build/interval/isolated.sh bash build/interval-locale/measure.sh
+```

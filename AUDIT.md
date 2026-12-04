@@ -1,6 +1,6 @@
 # Audit log
 
-Status: open P1 0, P2 9, P3 3. #93–#104 (update interval plan audit at `9004ea8`, Codex) verified and written into `docs/PLAN-UPDATE-INTERVAL.md` (Claude, 2026-12-04); open until built. Menu plan steps 1–2 built and verified (#80–#92), step 2 costs accepted by the user (2026-12-03). #90 and #91 fixed (Codex) and verified (Claude, 2026-12-03); the step 1 readiness increase was the test harness, not the app. #89's step 1 readiness isolation is recorded in `docs/PERFORMANCE.md`. Menu step 1 addresses #80–#82 and the Close/End part of #86 in the working tree (Codex, 2026-12-03). #89's step 1 measurements are recorded. #83–#88 have offscreen and native verification. #92 found and fixed native outside dismissal of the Settings overlay. #89 has paired offscreen and Wayland measurements. Cost acceptance and the user's regular desktop review are pending. #79 (Per core paint text cost) fixed (Codex) and verified (Claude, 2026-12-03). #77 (P-core label contrast) fixed (Codex) and verified (Claude, 2026-12-03). #76 and #78 were accepted by the user and committed with decision 23. #75 fixed in the step 5 working tree (Claude, 2026-12-03). #66's Per core cases fixed in the step 5 working tree (Codex) and verified (Gemini, 2026-12-03). #72–#74 fixed in the step 4 working tree (Codex) and verified (Claude, 2026-12-03). #71 (live Total resize cost) accepted by the user (2026-12-03). #65 fixed and #66's Total view cases fixed in the step 4 working tree (Codex, 2026-12-03). #67–#70 fixed in the step 3 working tree (Claude, 2026-12-03). #60–#64 (CPU step 2 audit findings) fixed (Gemini) and verified (Claude, 2026-12-03); step 2's measured costs accepted by the user. #58–#59 (CPU layout) fixed and verified in the step 2 working tree. #57 (overlay destruction crash, P1) fixed in the working tree (Gemini) and verified (Claude, 2026-12-03). #54–#56 fixed in `6f269d7` and verified (Gemini, 2026-12-03). #50 (CPU rail resize cost) accepted by the user; #51–#53 (rail polish) and collapsed start committed in `e9be321` (#51–#52 verified, #53 completed by #54). #44–#49 (CPU page plan audit) verified and addressed in the plan (Claude, 2026-12-03); #45 and #48 by the user's choices. #42 accepted by the user; #41 and #43 fixed in `9eda6c9`. #36 is documented in the CPU tooltips,
+Status: open P1 0, P2 1, P3 0. Update interval step 1 audited in the working tree on `8dbed5e` (Gemini 4 Neon, 2026-12-04): #93–#98, #101–#102 and #104 verified; #100 verified. Per core `LocaleChange` (#105, P2) fixed by Codex in the working tree and verified (Claude, 2026-12-04: the new `cachedPerCoreLocaleChange` test fails in both rows with the fix removed and passes with it; Release 5/5). #99 is the step 2 submenu. #103 (0.5 s Total resize, about +200 µs per folded step) accepted by the user (2026-12-04); native numbers are in `docs/PERFORMANCE.md`, and the user's desktop review is pending. Menu plan steps 1–2 built and verified (#80–#92), step 2 costs accepted by the user (2026-12-03). #90 and #91 fixed (Codex) and verified (Claude, 2026-12-03); the step 1 readiness increase was the test harness, not the app. #89's step 1 readiness isolation is recorded in `docs/PERFORMANCE.md`. Menu step 1 addresses #80–#82 and the Close/End part of #86 in the working tree (Codex, 2026-12-03). #89's step 1 measurements are recorded. #83–#88 have offscreen and native verification. #92 found and fixed native outside dismissal of the Settings overlay. #89 has paired offscreen and Wayland measurements. Cost acceptance and the user's regular desktop review are pending. #79 (Per core paint text cost) fixed (Codex) and verified (Claude, 2026-12-03). #77 (P-core label contrast) fixed (Codex) and verified (Claude, 2026-12-03). #76 and #78 were accepted by the user and committed with decision 23. #75 fixed in the step 5 working tree (Claude, 2026-12-03). #66's Per core cases fixed in the step 5 working tree (Codex) and verified (Gemini, 2026-12-03). #72–#74 fixed in the step 4 working tree (Codex) and verified (Claude, 2026-12-03). #71 (live Total resize cost) accepted by the user (2026-12-03). #65 fixed and #66's Total view cases fixed in the step 4 working tree (Codex, 2026-12-03). #67–#70 fixed in the step 3 working tree (Claude, 2026-12-03). #60–#64 (CPU step 2 audit findings) fixed (Gemini) and verified (Claude, 2026-12-03); step 2's measured costs accepted by the user. #58–#59 (CPU layout) fixed and verified in the step 2 working tree. #57 (overlay destruction crash, P1) fixed in the working tree (Gemini) and verified (Claude, 2026-12-03). #54–#56 fixed in `6f269d7` and verified (Gemini, 2026-12-03). #50 (CPU rail resize cost) accepted by the user; #51–#53 (rail polish) and collapsed start committed in `e9be321` (#51–#52 verified, #53 completed by #54). #44–#49 (CPU page plan audit) verified and addressed in the plan (Claude, 2026-12-03); #45 and #48 by the user's choices. #42 accepted by the user; #41 and #43 fixed in `9eda6c9`. #36 is documented in the CPU tooltips,
 #39–#40 are fixed in the working tree and verified (Claude), and the user accepted #37–#38. #28–#32 and #34–#35 fixed
 in `1b03680` and verified (Claude); #31 accepted by the user (the
 meter cache was reverted, the resize cost stays). The user accepted #33. #26–#27 fixed in `108724c`.
@@ -3725,3 +3725,190 @@ figure corrected per #97). No code changed.
 - Also fixed the top of this file: Codex's audit had put a line above the
   Status line.
 
+
+## 2026-12-04, Codex (GPT-6) — update interval step 1 working tree against `f17b494`
+
+- **#93, #94, #96 implemented and exercised.** The CPU preference and
+  effective sampling cadence live apart from the timer. The worker
+  gets page, cadence, task kind, reset intent and a cancellation token.
+  The GUI clears owed resets only after an accepted seed and consumes
+  an owed break only on a published numeric point. Paused retains the
+  details and graph end, allows cached Total and Per core views, and
+  accepts history that Applications adds while CPU is offscreen.
+  Window fixtures cover rate and Paused transitions with queued,
+  actively collecting and finished-before-delivery work, both page
+  directions, hidden/minimized changes, the first capture at 500 ms,
+  a new window at 2 s, and discarding a late Per core result and its
+  deferred tick. #72–#74 still pass.
+- **#95 implemented and exercised.** CPU and the staged Applications
+  collector take the nominal duration in milliseconds. All four usage
+  and power boundaries have equality and +1 ms fixtures. Failed reads,
+  suspend, gap re-baselining and sensor-only continuity retain their
+  existing coverage.
+- **#97, #98 implemented and exercised.** One 241-point ring, half-open
+  window in storage, paint, hover and accessible extrema. Per-point
+  cadence controls the snap and age precision. Fixtures cover wrap,
+  exact cutoff, long pauses, both rate directions, missing points and
+  breaks.
+- **#100, #101 implemented and exercised.** Static details are built
+  on hardware and formatting changes. Threads shows the startup count
+  with the latest CPU-page stat online state in its tooltip. Fixtures
+  exercise unknown state, recovery, a newly observed CPU, base-only
+  clocks, translation, locale and font changes without another sample.
+  The Per core widget retains order and sibling groups across value
+  updates, and refreshes an owned tooltip when its inputs change.
+- **#102, #104 implemented.** Updated interval wording, timing fixtures,
+  dense resize preset and explicit sample bench cadence. Both test
+  configurations passed 5/5 suites without compiler warnings.
+  See `docs/PERFORMANCE.md` for the accuracy and performance checks.
+- **#99 remains step 2.** **#103 remains open for native performance
+  and desktop review.** Paired offscreen 2 s idle and repeated
+  Applications resize show no consistent slowdown. Dense 500 ms
+  Total resize adds 199.1 µs per folded vertical step over the
+  2 s candidate. The six offscreen theme/scale combinations and
+  exact Wayland commands are listed in `docs/PERFORMANCE.md`.
+
+## 2026-12-04, Antigravity (Gemini 4 Neon) — audit of update interval step 1 (working tree on `8dbed5e`)
+
+Audited Codex's uncommitted step 1 implementation (`git diff 8dbed5e` across
+`aboutwindow.{h,cpp}`, `cpudata.{h,cpp}`, `cpupage.{h,cpp}`,
+`docs/PLAN-CPU-TAB.md`, `docs/PERFORMANCE.md`, `tests/`, and `tools/`) against
+`AGENTS.md`, `docs/HANDOFF-INTERVAL-STEP1.md`, `docs/PLAN-UPDATE-INTERVAL.md`,
+and `#93–#104`.
+
+- **#105 (P2, fixed by Codex in the working tree). `CpuCoresView` does not reformat cached values or refresh
+  its open tooltip on `QEvent::LocaleChange`.** In `cpupage.cpp:535–552`,
+  `CpuCoresView::changeEvent()` handles `QEvent::LocaleChange` by updating
+  `metrics`, calling `geometry()`, and calling `refreshText()`, which only
+  re-shapes `cell.id` and the existing `cell.usage` / `cell.clock` / `cell.temp`
+  strings without setting `textDirty = true`. When `CpuPage::changeEvent()`
+  then runs `d->cores->sync(d->v)` (or when the user later switches to Per core
+  while Paused), both `rebuild` and `reformat` (`textDirty`) are `false`, so
+  `allText` is `false` and `tipChanged` is `false`: unchanged cells keep their
+  old-locale strings (e.g. `"4.5"` instead of `"4,5"`), and an open Per core
+  hover tooltip is not refreshed. `LanguageChange` works because
+  `CpuCoresView::retranslate()` sets `textDirty = true`. `cachedLanguageAndLiveThreads`
+  in `tests/cpupage-test.cpp` only checked `LocaleChange` on the Total view.
+  Fix: set `textDirty = true` on `QEvent::LocaleChange` in
+  `CpuCoresView::changeEvent()` and add a Per core `LocaleChange` assertion
+  (including open tooltip refresh without a worker tick).
+
+- **#93–#104 status verification (working tree on `8dbed5e`):**
+  - **#93, #94, #96 verified.** CPU interval preference and `m_samplingCadence`
+    are independent of `QTimer`; hidden/minimized/unexposed stop sampling at
+    every interval; Paused freezes details and graph end, keeps hover and cached
+    Total/Per core switching, shows Applications-added history via
+    `showHistoryThrough()` on return, and forces reset + break on resume.
+    `SampleTask` passes page, millisecond cadence, kind, reset intent, PSS mode
+    and stop token by value; GUI never touches `m_cpuCollector` and `collect()`
+    never reads GUI state; owed resets/PSS refresh clear only on accepted seeds
+    and owed breaks survive superseded tasks; stale results are dropped via
+    `task.stop.stop_requested() || task.page != m_page`. Undisturbed
+    `CoreTemperatures` reads defer regular ticks without moving the deadline,
+    and switches/pauses discard both. Applications stays at 2 s sampling, 4 s
+    PSS, unchanged End Task / right-click / `#72` seed / `#70` gap behavior.
+  - **#95 verified.** `CpuCollector::sample()` and `finishCapturedUsage()` take
+    millisecond `cadence`; usage gap (`> 3 * cadence / 2`) and power validity
+    (`<= 3 * cadence`) match the plan's table at equality and +1 ms; sensor-only
+    reads touch neither baseline.
+  - **#97, #98 verified.** Half-open `(end - 120000, end]` window applied
+    consistently across `CpuHistory::append()`, `CpuGraph::tip()`, `sync()`,
+    `paintEvent()`, and `AboutWindow::updateCpuPage()`; capacity 241. Hover uses
+    per-point `cadenceMs`, exact 60% snap (`5 * dist <= 3 * cadenceMs`),
+    midpoint splitting across missing points and `breakBefore`, and 0.1 s age
+    formatting for `< 1000 ms` points.
+  - **#100 verified in part (#105 open).** Hardware texts build once in
+    `applyStaticTexts()` with Favored/Max clock visibility, `LanguageChange`
+    retranslates captions/buttons/accessible names, Total view refreshes from
+    cached readings on language/locale/font changes, and the Threads tooltip
+    tracks live `offline`/`onlineUnknown` state including recovery and newly
+    seen CPUs. Per core `LocaleChange` is open as `#105`.
+  - **#101, #102, #104 verified.** `cpuPageView()` / `apply()` avoid repeated
+    clock conversions, visibility updates, and unchanged tooltip refreshes;
+    `CpuCoresView` preserves topology order and sibling groups across updates.
+    Speed/Power tooltip wording and `docs/PLAN-CPU-TAB.md` updated. No tests
+    loosened (the two edits in `tests/cpupage-test.cpp` match widget-locale and
+    half-open window contracts); all `#104` test cases and tool updates exist
+    and exercise their targets.
+  - **#99 remains open (step 2).** **#103 remains open (native Wayland
+    performance and desktop review).**
+
+- **Checks run (Core Ultra 7 270K Plus, kernel `7.3.7-2-cachyos`, Qt 6.12.1,
+  offscreen, pinned to P-core 2):**
+  - Release (`-Wall -Wextra -DPTM_BENCHMARKS=ON`): 0 warnings;
+    `ctest --test-dir build/release`: 5/5 passed (71.94 s).
+  - ASan/UBSan (`-fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra`,
+    leak checking on): 34/34 targets built with 0 warnings;
+    `ctest --test-dir build/asan`: 5/5 passed (73.47 s).
+  - `desktop-file-validate build/release/io.github.orlfman.PlatinumTaskManager.desktop`:
+    clean.
+  - `taskset -c 2 build/release/ptm-cpu-sample-bench 31 50 {500,2000}`:
+    0 collector allocations across all batches; `Core temperatures only` steady
+    25.4 / 26.3 µs CPU; `Everything` steady 151.6 / 195.0 µs CPU, 31/31 watts.
+  - Paired offscreen `ptm-resize-bench 100 7` (`build/interval/baseline`
+    `f17b494` → `build/release`, P-core 2):
+    - Applications `folded-vertical`: 369.6 → 369.2 µs/step (neutral).
+    - CPU 2 s `cpu-total-folded-vertical/horizontal/diagonal`:
+      262.0 → 255.4, 242.3 → 237.9, 290.3 → 284.6 µs/step (no regression).
+    - CPU 2 s `cpu-cores-folded-vertical/horizontal/diagonal`:
+      219.6 → 216.9, 218.1 → 215.9, 248.5 → 244.8 µs/step (no regression).
+    - Delivery (`setView` through paint): `this` Total 73.2 → 68.2 µs,
+      `this` Per core 93.7 → 74.4 µs, `many-128` Per core 192.8 → 111.2 µs,
+      `many-256` Per core 320.7 → 161.4 µs.
+    - Dense 500 ms (`cpu-dense`, 241 points): `cpu-total-folded-vertical`
+      456.1 µs/step (matches Codex's 456.0 µs), `dense` Total delivery 199.4 µs
+      (widget paint 165.4 µs), `dense` Per core 73.8 µs.
+  - Paired 60 s `tools/idle-cpu.sh` (Applications 2 s, offscreen, P-core 2,
+    load 0.50 → 0.37–0.46, 538–541 processes):
+    `f17b494` 1.03% (0.10% u / 0.93% s; GUI 0.02%; RSS 72,908 / PSS 23,209 /
+    `Pss_Anon` 12,152 KiB) vs step 1 1.05% (0.12% u / 0.93% s; GUI 0.02%;
+    RSS 72,732 / PSS 23,242 / `Pss_Anon` 12,176 KiB) — neutral within 1-tick
+    (0.02%) resolution, +24 KiB `Pss_Anon`.
+  - `pgrep -af "platinum-task-manager|ptm-"`: no leftover test or benchmark
+    processes.
+
+- **Limits of the test:** nested-KWin native Wayland screenshots (30 PNGs in
+  `build/interval/screens/wayland/{light,dark,current}-{1,1.5}/`), paired
+  native Wayland `ptm-resize-bench 100 7` (Applications `1,224.5 → 1,212.5` V /
+  `1,285.5 → 1,275.4` H µs/step; 2 s Total folded `689.0 → 683.1` V; 2 s Per
+  core folded `671.0 → 670.8` V; Per core delivery −18% to −40%; `cpu-dense`
+  Total folded `890.0` V µs/step, `+206.9 µs` over 2 s), and 16 native Wayland
+  traces (`build/interval/logs/wayland-trace-*.log`, 0 late/skipped ticks, 2 s
+  Total Details `119.9 → 47.4 µs`, Per core Details `274.5 → 49.0 µs`, cores
+  sync `198.7 → 108.8 µs`, 0 captures after Pause/hide) were subsequently run
+  with user permission and logged in `docs/PERFORMANCE.md`. Regular desktop
+  review, `perf sched` tracefs wakeup counts, and user acceptance of the dense
+  500 ms resize cost (`#103`) remain pending.
+
+## 2026-12-04, Codex (GPT-6) — #105 fixed in the step 1 working tree
+
+- `CpuCoresView::changeEvent()` marks cached text dirty on
+  `LocaleChange`. The next sync reformats the cells and refreshes
+  the owned tooltip from the cached snapshot.
+- `AboutWindowTest::cachedPerCoreLocaleChange` changes English to
+  German after one regular sample. The painted clock switches from
+  `4.5` to `4,5` and the already open tooltip updates its usage
+  and clock formatting. Both running and Paused cases use the same
+  snapshot across the locale change and observe zero worker
+  completions. Both cases failed before the fix and passed after.
+  Breeze Light and Breeze Dark passed offscreen.
+- Release and leak-checked ASan/UBSan passed 5/5 suites each.
+  The leak-checked app launch and desktop-file validation passed.
+  The paired 2 s Per core probe showed steady delivery and sync
+  within run-to-run variation. The locale event itself costs 113 µs
+  more through paint to rebuild the cached glyphs. See
+  `docs/PERFORMANCE.md` for all figures and commands.
+
+## 2026-12-04, Claude Code (Claude Opus 5.5) — #105 fix verified (working tree on `8dbed5e`)
+
+- `CpuCoresView::changeEvent()` now sets `textDirty` on `LocaleChange`, so
+  the next `sync()` reformats every cell and refreshes the hover tooltip.
+- Removed the two lines locally: `about-window-test cachedPerCoreLocaleChange`
+  failed in both rows (running, paused) at `clockMatches(u"4,5"_s)`; restored
+  (byte-identical), 4/4 pass. Release `ctest`: 5/5, no warnings.
+- The locale event itself costs more (372.5 → 485.5 µs through paint, Codex's
+  numbers) because it now does the reformat it was missing. That is real work
+  on a rare event, not a regular-path cost; 2 s delivery and sync are neutral.
+  Not re-measured by me.
+- #103 accepted by the user (2026-12-04), as recommended: the 0.5 s cost
+  is the graph drawing four times the points, not avoidable work.

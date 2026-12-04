@@ -2,6 +2,30 @@
 
 ## Status
 
+**Update interval step 1 committed, 2026-12-04 (Claude Code, Claude Opus 5.5).**
+The user accepted #103 (the 0.5 s Total resize cost, about +200 µs per
+folded step from drawing 241 points instead of 61; real work, only at
+0.5 s). #105 verified (Claude). Next: the user's desktop review of
+step 1 at 2 s after install, then the step 2 Settings submenu (#99).
+
+**Update interval #105 fixed, 2026-12-04 (Codex, GPT-6).**
+Per core LocaleChange refreshes the cached numbers and an open tooltip,
+including while Paused. Both warning-clean suites passed 5/5 with leak
+checking on for ASan/UBSan. Paired 2 s delivery and sync showed no
+steady regression. See `docs/PERFORMANCE.md`. Working tree uncommitted.
+
+**Update interval step 1 implemented, 2026-12-04 (Codex, GPT-6).**
+The CPU interval selector is in-memory plumbing for 0.5, 1, 2 and 5 s
+and Paused. It defaults to 2 s. GUI sampling state, worker handoff,
+millisecond limits, history, hover, and cached CPU details are in the
+working tree. Applications verified at 2 s with fresh PSS every 4 s
+for a stable group. Release and leak-checked ASan/UBSan passed 5/5.
+Paired `f17b494` results, offscreen screenshots, and exact Wayland
+commands are in `docs/PERFORMANCE.md`. Native performance not
+measured: sandbox. Desktop review and native cost verification are
+pending. The Settings submenu remains step 2 and awaits the user's
+review of step 1.
+
 **Update interval step 1 handed to Codex, 2026-12-04 (Claude Code, Claude Opus 5.5).**
 `docs/HANDOFF-INTERVAL-STEP1.md`: the interval plumbing (preference apart
 from the timer, per-task cadence and resets, millisecond limits, history,

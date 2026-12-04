@@ -111,11 +111,13 @@ public:
 
     // Valid until the next sample or destruction. A cancelled sample returns nullptr.
     // Sensor-only samples use the latest observed online state (or the startup mask).
-    const CpuSnapshot *sample(CpuSampleParts parts, std::stop_token stop = {});
+    const CpuSnapshot *sample(CpuSampleParts parts, std::stop_token stop = {},
+                              std::chrono::milliseconds cadence = MemoryCollector::SampleInterval);
     // Applications captures at the process CPU reads, and finishes Usage only
     // after its own walk succeeds. Capturing alone does not change baselines.
     std::optional<CpuTicks> captureStat(std::stop_token stop);
-    const CpuSnapshot *finishCapturedUsage(std::stop_token stop, CpuSamplePart part = CpuSamplePart::Usage);
+    const CpuSnapshot *finishCapturedUsage(std::stop_token stop, CpuSamplePart part = CpuSamplePart::Usage,
+                                           std::chrono::milliseconds cadence = MemoryCollector::SampleInterval);
     void resetUsageBaseline();
     void resetPowerBaseline();
 

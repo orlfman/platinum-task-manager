@@ -161,15 +161,17 @@ void parserBench()
     }
 }
 
-void sampleBench(const SystemPaths &paths, int samples, int gapMs)
+void sampleBench(const SystemPaths &paths, int samples, int gapMs, milliseconds cadence)
 {
     const auto machine = readMachineInfo(paths);
+    std::cout << "Nominal cadence " << cadence.count() << " ms; sleep between samples " << gapMs << " ms\n";
     for (const auto &[name, parts] : {
              std::pair{"Usage", CpuSampleParts(Part::Usage)},
              {"Usage + clocks", Part::Usage | Part::Clocks},
              {"Usage + clocks + cores", Part::Usage | Part::Clocks | Part::CoreTemperatures},
              {"Usage + clocks + cores + power + load",
               Part::Usage | Part::Clocks | Part::CoreTemperatures | Part::Power | Part::Load},
+             {"Core temperatures only", Part::CoreTemperatures},
              {"Everything", Part::Usage | Part::Clocks | Part::CoreTemperatures | Part::Power | Part::Load
                  | Part::PackageTemperatures},
          }) {
@@ -177,14 +179,14 @@ void sampleBench(const SystemPaths &paths, int samples, int gapMs)
         for (int i = 0; i < 11; ++i) {
             const auto startWall = wallMicros(), startCpu = cpuMicros();
             CpuCollector collector(paths, machine);
-            collector.sample(parts);
+            collector.sample(parts, {}, cadence);
             const auto endCpu = cpuMicros(), endWall = wallMicros();
             discoverCpu.push_back(endCpu - startCpu);
             discoverWall.push_back(endWall - startWall);
         }
         const auto before = fdCount(paths);
         CpuCollector collector(paths, machine);
-        collector.sample(parts);
+        collector.sample(parts, {}, cadence);
         const CpuSnapshot *snapshot = nullptr;
         size_t maxAllocations = 0, totalAllocations = 0, wattSamples = 0;
         for (int i = 0; i < samples; ++i) {
@@ -192,7 +194,7 @@ void sampleBench(const SystemPaths &paths, int samples, int gapMs)
             allocations = 0;
             const auto startWall = wallMicros(), startCpu = cpuMicros();
             countAllocations = true;
-            snapshot = collector.sample(parts);
+            snapshot = collector.sample(parts, {}, cadence);
             countAllocations = false;
             const auto endCpu = cpuMicros(), endWall = wallMicros();
             totalAllocations += allocations;
@@ -241,14 +243,16 @@ int main(int argc, char **argv)
         machineBench(paths, repeats);
     }
     else {
-        bool validSamples = false, validGap = false;
+        bool validSamples = false, validGap = false, validCadence = false;
         const int samples = args.value(1, u"40"_s).toInt(&validSamples);
         const int gapMs = args.value(2, u"50"_s).toInt(&validGap);
-        if (!validSamples || !validGap || samples < 1 || gapMs < 0 || args.size() > 3) {
-            std::cerr << "Usage: ptm-cpu-sample-bench [samples=40] [gap-ms=50] or --machine [runs=101]\n";
+        const int cadence = args.value(3, u"2000"_s).toInt(&validCadence);
+        if (!validSamples || !validGap || !validCadence || samples < 1 || gapMs < 0
+            || cadence < 1 || args.size() > 4) {
+            std::cerr << "Usage: ptm-cpu-sample-bench [samples=40] [gap-ms=50] [cadence-ms=2000] or --machine [runs=101]\n";
             return 2;
         }
         parserBench();
-        sampleBench(paths, samples, gapMs);
+        sampleBench(paths, samples, gapMs, milliseconds(cadence));
     }
 }

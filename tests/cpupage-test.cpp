@@ -14,6 +14,7 @@
 #include <QScrollBar>
 #include <QStyle>
 #include <QToolTip>
+#include <QTranslator>
 #include <QtTest>
 
 #include <cmath>
@@ -127,12 +128,12 @@ private slots:
         QVERIFY(!v.busiest->mhz);
         QCOMPARE(v.fastest->mhz, 5000);
         QCOMPARE(v.watts, 18.3);
-        QVERIFY(v.powerReason.isEmpty());
+        QVERIFY(v.powerReason == CpuPowerReason::None);
         QCOMPARE(v.load, sample.load);
         QCOMPARE(v.packages.size(), 2);
         QCOMPARE(v.packages[1].package, 1);
         QCOMPARE(v.packages[1].celsius, 45);
-        QVERIFY(!v.hottestCore && v.temperatureReason.isEmpty());
+        QVERIFY(!v.hottestCore && v.temperatureReason == CpuTemperatureReason::None);
         QVERIFY(v.cpus.isEmpty());
 
         CpuPage page;
@@ -171,7 +172,7 @@ private slots:
         v = cpuPageView(&machine, &sample, {}, {}, true);
         QCOMPARE(v.hottestCore, 50);
         QVERIFY(v.noClocks);
-        QVERIFY(v.powerReason.contains("read access"));
+        QVERIFY(v.powerReason == CpuPowerReason::Access);
         page.setView(v);
         QCOMPARE(valueLabel(page, "Max clock")->text(), QString("5.2 GHz"));
         QVERIFY(hoverValue("Max clock").contains("Maximum:"));
@@ -183,7 +184,7 @@ private slots:
         sample.temperatureReason = CpuTemperatureReason::ReadFailed;
         v = cpuPageView(&machine, &sample, 11., {}, false);
         QCOMPARE(v.usage, 11.);
-        QVERIFY(!v.watts && !v.speedMHz && !v.noClocks && v.powerReason.isEmpty());
+        QVERIFY(!v.watts && !v.speedMHz && !v.noClocks && v.powerReason == CpuPowerReason::None);
         page.setView(v);
         QVERIFY(valueLabel(page, "Max clock")->isHidden());
         QCOMPARE(valueLabel(page, "Temperature")->text(), QString("Unavailable"));
@@ -320,6 +321,140 @@ private slots:
         QCOMPARE(history[0].timeMs, 259000);
         QVERIFY(history.last().breakBefore);
     }
+    void denseHistoryAndHover()
+    {
+        const auto end = cpuHistoryTimeMs();
+        CpuHistory exact;
+        for (int i = 240; i >= 0; --i)
+            exact.append({end - i * 500, 42., 8., false, 500});
+        QCOMPARE(exact.size(), 240);
+        QCOMPARE(exact[0].timeMs, end - 119500);
+
+        CpuHistory jittered;
+        for (int i = 243; i >= 0; --i)
+            jittered.append({end - i * 499, 42., 8., false, 500});
+        QCOMPARE(jittered.size(), 241);
+        QCOMPARE(jittered[0].timeMs, end - 240 * 499);
+        QCOMPARE(jittered.last().timeMs, end);
+        jittered.append({end + 120000, 10., {}, true, 5000});
+        QCOMPARE(jittered.size(), 1);
+        QVERIFY(jittered.last().breakBefore);
+
+        CpuPage page(nullptr, &exact);
+        page.setLocale(QLocale::c());
+        page.resize(3001, 320);
+        page.show();
+        CpuSnapshot sample;
+        page.setSampleView(&sample, 50., .5, end, true, false);
+        auto *graph = page.findChild<QWidget *>("cpuGraph");
+        const auto hoverAt = [&](int ageMs) {
+            tip(graph, QPoint(qRound((1 - ageMs / 120000.) * (graph->width() - 1)), graph->height() / 3));
+        };
+        hoverAt(500);
+        QVERIFY(QToolTip::text().startsWith("0.5 s ago: 50.0%"));
+        hoverAt(1000);
+        QVERIFY(QToolTip::text().startsWith("1.0 s ago: 50.0%"));
+
+        auto view = Mockup::preset("plain-8");
+        view.endTimeMs = end;
+        view.history = {{end - 120000, 99., {}, false, 5000}, {end - 110000, 41., {}, false, 5000},
+                        {end - 105000, 42., {}, false, 500}, {end - 104500, 43., {}, false, 500},
+                        {end - 104000, {}, {}, false, 500}, {end - 103500, 45., {}, false, 500},
+                        {end - 102000, 46., {}, true, 5000}, {end - 97000, 47., {}, false, 5000}};
+        page.setView(view);
+        QVERIFY(graph->accessibleDescription().contains("maximum 47.0%"));
+        hoverAt(108000); // Older slow point keeps its 3 s radius.
+        QVERIFY(QToolTip::text().contains("41.0%"));
+        hoverAt(104850); // Fast point on the other side of the change.
+        QVERIFY(QToolTip::text().contains("42.0%"));
+        hoverAt(104120); // A missing point separates the two fast samples.
+        QTRY_VERIFY(!QToolTip::isVisible());
+        hoverAt(104530);
+        QVERIFY(QToolTip::text().contains("43.0%"));
+        hoverAt(103500);
+        QVERIFY(QToolTip::text().contains("45.0%"));
+        hoverAt(103230); // The new slow point can't snap across its break.
+        QVERIFY(QToolTip::text().contains("45.0%"));
+        hoverAt(103170);
+        QTRY_VERIFY(!QToolTip::isVisible());
+        hoverAt(102700);
+        QVERIFY(QToolTip::text().contains("46.0%"));
+        hoverAt(120000);
+        QTRY_VERIFY(!QToolTip::isVisible());
+    }
+
+    void cachedLanguageAndLiveThreads()
+    {
+        class Translator : public QTranslator {
+        public:
+            bool isEmpty() const override { return false; }
+            QString translate(const char *, const char *source, const char *, int) const override
+            {
+                const QByteArray text(source);
+                if (text == "Speed") return QStringLiteral("Vitesse");
+                if (text == "Total") return QStringLiteral("Ensemble");
+                if (text == "Per core") return QStringLiteral("Par cœur");
+                if (text == "CPU usage over 2 minutes") return QStringLiteral("Activité CPU");
+                if (text == "Offline CPUs: %1") return QStringLiteral("CPU hors ligne %1");
+                if (text == "Current %1") return QStringLiteral("Actuel %1");
+                if (text == "no CPU temperature sensor") return QStringLiteral("aucun capteur");
+                return {};
+            }
+        } translator;
+        CpuPage page;
+        page.setLocale(QLocale("en_US"));
+        page.resize(850, 350);
+        page.show();
+        MachineInfo machine;
+        machine.cpuModel = "Processor A";
+        machine.cpuThreads = 2;
+        machine.plainClocks.baseKHz = 3500000; // Base alone leaves Max clock hidden.
+        page.setMachine(&machine);
+        CpuSnapshot sample;
+        sample.cpus = {{0, true, {}, {}, {}, {}}, {1, false, {}, {}, {}, {}}};
+        sample.speedMHz = 4321;
+        sample.temperatureReason = CpuTemperatureReason::NoSensor;
+        page.setSampleView(&sample, 16.5, {}, 2000, true, false);
+        auto *threads = valueLabel(page, "Threads");
+        QCOMPARE(threads->text(), QString("2"));
+        QVERIFY(valueLabel(page, "Max clock")->isHidden());
+        QCoreApplication::processEvents();
+        QCursor::setPos(threads->mapToGlobal(threads->rect().center()));
+        QCoreApplication::processEvents();
+        tip(threads, threads->rect().center());
+        QVERIFY(QToolTip::text().contains("Offline CPUs: 1"));
+        qApp->installTranslator(&translator);
+        const auto remove = qScopeGuard([&] { qApp->removeTranslator(&translator); });
+        QTRY_VERIFY(valueLabel(page, "Vitesse"));
+        QCOMPARE(page.findChildren<QPushButton *>().at(0)->text(), QString("Ensemble"));
+        QCOMPARE(page.findChildren<QPushButton *>().at(1)->text(), QString("Par cœur"));
+        auto *graph = page.findChild<QWidget *>("cpuGraph");
+        QCOMPARE(graph->accessibleName(), QString("Activité CPU"));
+        QVERIFY(graph->accessibleDescription().contains("Actuel 16.5%"));
+        QVERIFY2(QToolTip::text().contains("CPU hors ligne 1"), qPrintable(QToolTip::text()));
+
+        page.setLocale(QLocale("fr_FR"));
+        QCOMPARE(valueLabel(page, "Vitesse")->text(), QString("4,32 GHz"));
+        QVERIFY(graph->accessibleDescription().contains("Actuel 16,5%"));
+        auto font = page.font();
+        font.setPointSize(font.pointSize() + 2);
+        page.setFont(font);
+        QCOMPARE(valueLabel(page, "Vitesse")->text(), QString("4,32 GHz"));
+        QVERIFY2(QToolTip::text().contains("CPU hors ligne 1"), qPrintable(QToolTip::text()));
+
+        sample.cpus[0].online.reset();
+        sample.cpus[1].online.reset();
+        page.setSampleView(&sample, {}, {}, 2500, true, false);
+        QVERIFY(QToolTip::text().contains("Online state unavailable"));
+        sample.cpus[0].online = true;
+        sample.cpus[1].online = true;
+        sample.cpus.push_back({4, false, {}, {}, {}, {}});
+        page.setSampleView(&sample, {}, {}, 3000, true, false);
+        QVERIFY(QToolTip::text().contains("CPU hors ligne 4"));
+        QVERIFY(!QToolTip::text().contains("unavailable"));
+        QCOMPARE(threads->text(), QString("2"));
+    }
+
     void firstSampleCorrectsOpeningWidth()
     {
         QTemporaryDir dir;
@@ -655,8 +790,8 @@ private slots:
         QCOMPARE(speed->text(), QString("Unavailable"));
         page.setView(Mockup::preset("plain-8"));
         QVERIFY(valueLabel(page, "Favored")->isHidden());
-        QLocale::setDefault(QLocale("de_DE"));
         page.setView(v);
+        page.setLocale(QLocale("de_DE"));
         QCOMPARE(speed->text(), QString("4,57 GHz"));
         QCOMPARE(valueLabel(page, "Load average")->text(), QString("1,21 · 0,98 · 0,87"));
     }
@@ -666,7 +801,7 @@ private slots:
         page.resize(700, 400);
         page.show();
         auto v = Mockup::preset("plain-8");
-        v.history = { { 0, 55., { }, false }, { 40000, 55., { }, false }, { 80000, 55., { }, true },
+        v.history = { { 1, 55., { }, false }, { 40000, 55., { }, false }, { 80000, 55., { }, true },
             { 120000, 55., { }, false } };
         page.setView(v);
         QCoreApplication::processEvents();

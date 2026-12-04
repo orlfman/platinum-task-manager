@@ -162,7 +162,7 @@ grid).
      clock reading: "Unavailable"** (no division by zero, #47). No delta
      yet: "—". Tooltip: the weighted value in MHz with one line on what it
      means, then busiest CPU (ties → lower number), fastest CPU, and the
-     plain mean. Source note: usage is a 2 s average and the clock a
+     plain mean. Source note: usage is an average over the measured interval and the clock a
      recent reading, so on bursty load a clock may come from a quieter
      moment; exact per-interval clocks need root (APERF/MPERF MSRs), not
      planned. (First chosen as the busiest CPU's clock, switched the same
@@ -203,7 +203,7 @@ clock line, and 1 / 2 / 5 minute spans.
   from the timestamp, not the slot number. Gaps (window hidden,
   minimized, suspended) are drawn as breaks in the line, never closed up
   (#44). The hover tooltip's "34 s ago" comes from the timestamp. Points
-  older than 2 minutes drop off the left edge.
+  exactly 2 minutes old or older drop off the left edge.
 - **Colors:** P = `QPalette::Highlight`. E = Highlight with the hue
   turned, worked out on `QEvent::PaletteChange`. When Highlight is grey
   or nearly grey (low saturation), turning the hue does nothing, so E
@@ -213,7 +213,9 @@ clock line, and 1 / 2 / 5 minute spans.
 - **Legend:** "■ P-cores ■ E-cores" under the graph.
 - **Hover tooltip:** built only on hover: "34 s ago: 21.6% (P-cores
   14.2%, E-cores 7.4%)". When a new point shifts the graph under a still
-  cursor, the open tooltip is updated or closed (1.5, #49).
+  cursor, the open tooltip is updated or closed (1.5, #49). Each point
+  snaps within 60% of its own cadence without crossing a missing point
+  or break. The 500 ms points show tenths of a second.
 - **Accessible description:** current total and its split, minimum and
   maximum over the span.
 
@@ -227,7 +229,7 @@ clock line, and 1 / 2 / 5 minute spans.
 - **Several packages:** the sum. If any discovered package fails a read,
   the whole value is "Unavailable" for that sample, never a partial sum.
 - **Rate:** energy delta ÷ the measured elapsed time (steady clock), not
-  the nominal 2 s.
+  the selected nominal cadence.
 - **Wrap:** when the counter goes down, add `max_energy_range_uj` only if
   that range is valid and larger than the previous reading; otherwise
   drop the sample and start a new baseline.
@@ -410,18 +412,21 @@ Not planned: per-core power, C-state residency, cache sizes.
 
 ### 3.1 Ticks and immediate samples
 
-- One 2 s timer for the whole window (one wakeup).
+- One sampling timer for the window. Applications uses 2 s with PSS at
+  4 s. CPU uses 0.5, 1, 2 or 5 s, or Paused, with a per-window 2 s
+  default. See `docs/PLAN-UPDATE-INTERVAL.md` for the rate and pause
+  transitions.
 - **Only regular ticks produce usage numbers and graph points.** An
   immediate sample after a page switch would be 50–200 ms after the last
   tick; at `USER_HZ = 100` its deltas are 5–20 ticks per CPU, too coarse
-  (#44). Immediate samples only fill values that need no delta (clocks,
+  (#44). Immediate samples fill values that need no delta (clocks,
   temperatures, load average, PSS, meminfo) and set baselines.
-- **Page switch during a sample (#44):** `refresh()` returns early while a
-  sample is in flight (`aboutwindow.cpp:1545`), which would drop the
-  switch's sample. A switch therefore cancels the in-flight sample through
-  `m_stop` (`updateDisplay()` already re-runs `refresh()` when a sample
-  was stopped), restarts the 2 s timer, and asks for the new page's
-  immediate sample.
+- **Page or rate switch during a sample (#44):** cancel the in-flight
+  task and discard its result, restart the timer if the new selection
+  samples, and seed the final selection as soon as the worker is free.
+  The regular timer resumes at that cadence. Per core sensor-only reads
+  keep the regular deadline when the selection is steady. A pause or
+  switch discards old sensor work and deferred ticks.
 - **Results are page-tagged:** a snapshot says which page it was taken
   for. `updateDisplay()` applies only the parts it carries:
   `std::optional<MemorySnapshot>` for Applications, an optional CPU part
@@ -447,13 +452,14 @@ Not planned: per-core power, C-state residency, cache sizes.
   Close Selected Application and End Task are disabled on the CPU page;
   the selection is kept, and the model is loaded again on return if a row
   is selected. Step 4 measures the reload.
-- The pause while hidden, minimized or not exposed (`updateSampling()`)
-  is unchanged and covers both pages.
+- Visibility, exposure and minimize pause both pages. The CPU preference
+  also allows Paused, which freezes the last published CPU details.
 
 ### 3.3 Graph history (#44)
 
-- The two ring buffers (P, E: 60 points each, with timestamps; about
-  1 KB) are allocated **at startup**, not with the page.
+- One fixed ring holds up to 241 P/E points with timestamps and cadences.
+  It is allocated **at startup**. The half-open window `(end − 120 s, end]`
+  retains 60 points at an exact 2 s cadence or 240 at an exact 0.5 s cadence.
 - They fill on **every regular tick on either page** while the window is
   visible, from the per-CPU lines of the one `/proc/stat` read. That
   costs parsing about 1.1 KB more per sample on the Applications page
@@ -461,7 +467,10 @@ Not planned: per-core power, C-state residency, cache sizes.
   same). In return the graph has history the first time it opens and
   after every switch.
 - While sampling is paused (hidden, minimized, suspended), nothing is
-  added; the timestamps make the gap visible (1.3.1).
+  added; the timestamps and a break on the first new point show the
+  gap (1.3.1). Paused retains hover on the frozen graph. A visit to
+  Applications while CPU is Paused continues filling the shared ring;
+  returning to CPU shows the updated ring with its cached details.
 - The graph keeps its own `/proc/stat` baseline, separate from the
   Applications baselines.
 

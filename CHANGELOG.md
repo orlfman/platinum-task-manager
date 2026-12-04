@@ -1,5 +1,78 @@
 # Changelog
 
+## 2026-12-04, Codex (GPT-6) — Per core locale refresh (#105)
+
+- `cpupage.cpp` invalidates cached Per core text on a locale change.
+  The rendered cells and the open tooltip pick up the new locale
+  from cached readings. The window regression covers running and
+  Paused with zero worker completions during the change.
+- Release and leak-checked ASan/UBSan passed 5/5 suites each with
+  no compiler warnings. At 2 s, 24-CPU delivery through paint was
+  73.3 → 73.0 µs and sync was 3.196 → 3.155 µs in paired Release
+  runs. The locale event itself was 372.5 → 485.5 µs through
+  paint because it now reformats and reshapes the cached cells.
+  Details and larger presets are in `docs/PERFORMANCE.md`.
+  Working tree uncommitted.
+
+## 2026-12-04, Antigravity (Gemini 4 Neon) — update interval step 1 audit
+
+- Audited Codex's uncommitted step 1 working tree on `8dbed5e` against
+  `docs/HANDOFF-INTERVAL-STEP1.md`, `docs/PLAN-UPDATE-INTERVAL.md`, and
+  `AUDIT.md` `#93–#104`. Logged findings and updated statuses in `AUDIT.md`;
+  no code modified.
+- **Finding `#105` (P2, open):** `CpuCoresView::changeEvent()`
+  (`cpupage.cpp:535–552`) does not set `textDirty = true` on
+  `QEvent::LocaleChange`, so cached Per core numbers stay in the old locale and
+  an open Per core hover tooltip is not refreshed without a new sample.
+- Verified `#93–#98`, `#101–#102`, `#104`, and `#100` (except `#105`). `#99`
+  (step 2 submenu) and `#103` (native Wayland performance and desktop review)
+  remain open.
+- Checks: Release (`-Wall -Wextra`) and ASan/UBSan (leak checking on) built with
+  0 warnings and passed 5/5 suites each; `desktop-file-validate` clean; paired
+  offscreen `ptm-resize-bench` (2 s Total/Per core/Applications neutral, Per
+  core delivery −21% to −50%, `cpu-dense` 456.1 µs/step), `ptm-cpu-sample-bench`
+  (0 allocations at 500 ms and 2000 ms), and paired 60 s `tools/idle-cpu.sh`
+  (1.03% → 1.05%, GUI 0.02% both, `Pss_Anon` +24 KiB) show no 2 s regression.
+- Native Wayland verification (run with user permission in isolated nested
+  KWin, P-core 4): captured and inspected 30 PNGs under
+  `build/interval/screens/wayland/{light,dark,current}-{1,1.5}/`; paired
+  Wayland `ptm-resize-bench 100 7` showed no 2 s regression (Applications
+  `1,224.5 → 1,212.5` V / `1,285.5 → 1,275.4` H µs/step; 2 s Total folded
+  `689.0 → 683.1` V; Per core delivery −18% to −40%; `cpu-dense` Total folded
+  `890.0` V µs/step); 16 Wayland traces recorded 0 late/skipped ticks, lower
+  2 s Details/sync times, and 0 captures after Pause or hide. Full tables in
+  `docs/PERFORMANCE.md`.
+- Not verified: regular desktop review and `perf sched` tracefs wakeup counts.
+  Next: fix `#105` and get user desktop review / dense 500 ms cost acceptance
+  before step 2.
+
+## 2026-12-04, Codex (GPT-6) — update interval step 1
+
+- `aboutwindow.*`, `cpudata.*`: per-window CPU interval preference,
+  sampling eligibility, task-local millisecond cadence, cancellation
+  and seed handling, and reset and break publication. Applications
+  still samples every 2 s and reuses eligible PSS once. Process controls
+  keep the existing dispatch.
+- `cpupage.*`: 241-point half-open history, per-point hover, cached
+  hardware texts, live Threads tooltip, language and locale updates
+  from cached readings, and incremental Per core delivery. Added
+  collector, window and page regressions, the dense resize preset,
+  and explicit cadence for the sample bench.
+- Release and leak-checked ASan/UBSan passed 5/5 suites each with no
+  compiler warnings. Both builds passed the fixture checks for the
+  4 s PSS policy. The paired Applications, Total and Per core 2 s idle
+  process CPU went from 0.280%, 0.0667% and 0.1667% of one core to
+  0.220%, 0.0667% and 0.1200%. Seeding before showing the CPU page
+  brought the final cold-open median from 9.305 to 8.426 ms.
+- The full 500 ms Total preview's folded vertical resize costs
+  456.0 µs per step versus 256.9 µs at 2 s. The extra points increase
+  hybrid polygon raster work. The native cost and desktop review
+  remain open. All six offscreen theme/scale combinations are in
+  `build/interval/screens/offscreen/`. Exact Wayland commands and
+  the full measurements against `f17b494` are in
+  `docs/PERFORMANCE.md`. Working tree uncommitted. The Settings
+  submenu is step 2.
+
 ## 2026-12-04, Claude Code (Claude Opus 5.5) — update interval step 1 hand-off
 
 - `docs/HANDOFF-INTERVAL-STEP1.md`: step 1 of

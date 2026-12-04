@@ -241,7 +241,7 @@ int main(int argc, char *argv[])
                 measure(name + axis, axis != "vertical", axis != "horizontal");
         }
     }
-    if (only.isEmpty() || only == "cpu") {
+    if (only.isEmpty() || only == "cpu" || only == "cpu-dense") {
         window.resize(floor, 400);
         flush();
         const double start = threadCpuUs();
@@ -249,7 +249,7 @@ int main(int argc, char *argv[])
         flush();
         std::printf("Open CPU page %.1f us (includes first build in cpu-only run)\n", threadCpuUs() - start);
         const auto buttons = page->findChildren<QPushButton *>();
-        auto view = About::Mockup::preset("this");
+        auto view = About::Mockup::preset(only == "cpu-dense" ? "dense" : "this");
         page->setView(view);
         flush();
         const double switchStart = threadCpuUs();
@@ -273,7 +273,9 @@ int main(int argc, char *argv[])
         }
         // Time delivery through the next visible paint. The simulation changes
         // a graph point and all columns on every iteration.
-        for (const QString &preset : { QString("this"), QString("many-128"), QString("many-256") }) {
+        const QStringList presets = only == "cpu-dense" ? QStringList{"dense"}
+            : QStringList{"this", "many-128", "many-256"};
+        for (const QString &preset : presets) {
             view = About::Mockup::preset(preset);
             const int need = About::CpuPage::requiredWidth(
                 page->font(), QFontDatabase::systemFont(QFontDatabase::SmallestReadableFont), view.cpus.size());

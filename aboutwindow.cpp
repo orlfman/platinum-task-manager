@@ -1267,18 +1267,23 @@ void AboutWindow::selectPage(int row)
                 connect(m_cpuPage, &CpuPage::coreViewChanged, this, &AboutWindow::changeCpuView);
                 m_pages->addWidget(m_cpuPage);
             }
+            // Let the worker seed while Qt lays out and shows the CPU page.
+            updateSampling(true);
+            if (m_cpuInterval == CpuInterval::Paused) {
+                m_cpuPage->setMachine(m_machine ? &*m_machine : nullptr);
+                if (!m_cpuHistory.isEmpty())
+                    m_cpuPage->showHistoryThrough(m_cpuHistory.last().timeMs);
+            } else if (m_samplingCadence && !m_cpuResumeBreak) {
+                updateCpuPage(nullptr, false);
+            }
         } else {
             m_page = Page::Applications;
-            m_coreReadPending = false;
             m_resetPowerOnNextSample = true;
             m_model->setCpuMeasuring(true);
         }
         m_pages->setCurrentIndex(row);
-        if (m_page == Page::Cpu && isVisible()) {
-            m_coreReadPending = m_cpuPage->showingLiveCores();
-            updateCpuPage(nullptr, false);
-        }
-        restartSampling();
+        if (m_page == Page::Applications)
+            updateSampling(true);
         updateApplicationActions();
     }
     closeOverlay();
@@ -1561,7 +1566,7 @@ QModelIndexList AboutWindow::applicationWindows(const AppMemory &app) const
 
 void AboutWindow::updateApplicationActions()
 {
-    const auto *app = m_timer && m_timer->isActive() ? selectedApplication() : nullptr;
+    const auto *app = m_samplingCadence ? selectedApplication() : nullptr;
     if (!app && m_tasks) {
         m_tasks->disconnect(this);
         m_tasks->deleteLater();
@@ -1798,41 +1803,78 @@ void AboutWindow::showEvent(QShowEvent *ev)
     scheduleLayout();
 }
 
-void AboutWindow::updateSampling()
+bool AboutWindow::visibleForSampling() const
 {
     const auto *handle = windowHandle();
-    const bool exposed = !handle || handle->isExposed();
-    if (isVisible() && !isMinimized() && exposed) {
-        if (!m_timer->isActive()) {
-            if (m_page == Page::Cpu) {
-                m_coreReadPending = m_cpuPage->showingLiveCores();
-                updateCpuPage(nullptr, false);
-            }
-            m_timer->start();
-            updateApplicationActions();
-            restartSampling();
-        }
-    } else if (m_timer->isActive()) {
+    return isVisible() && !isMinimized() && (!handle || handle->isExposed());
+}
+
+void AboutWindow::setCpuInterval(CpuInterval interval)
+{
+    if (m_cpuInterval == interval)
+        return;
+    m_cpuInterval = interval;
+    if (interval == CpuInterval::Paused)
+        m_cpuResumeBreak = true;
+    if (m_page == Page::Cpu)
+        updateSampling();
+}
+
+void AboutWindow::updateSampling(bool pageChanged)
+{
+    const bool visible = visibleForSampling();
+    std::optional<std::chrono::milliseconds> cadence;
+    if (visible && m_page == Page::Applications)
+        cadence = MemoryCollector::SampleInterval;
+    else if (visible && m_cpuInterval != CpuInterval::Paused)
+        cadence = std::chrono::milliseconds(int(m_cpuInterval));
+
+    if (cadence == m_samplingCadence && !pageChanged)
+        return;
+    const bool wasSampling = m_samplingCadence.has_value();
+    m_samplingCadence = cadence;
+    m_coreReadPending = false;
+    if (!cadence) {
         m_timer->stop();
-        m_coreReadPending = false;
         m_regularSamplePending = false;
-        m_resetPowerOnNextSample = true;
-        m_resetUsageOnNextSample = true;
-        m_currentUsageSample.reset();
-        if (m_tasks) {
-            updateApplicationActions();
-        }
+        m_immediateSamplePending = !visible && (m_page == Page::Applications || m_cpuInterval != CpuInterval::Paused);
         m_stop.request_stop();
+        if (wasSampling && !visible) {
+            m_resetPowerOnNextSample = true;
+            m_resetUsageOnNextSample = true;
+            m_currentUsageSample.reset();
+        }
+        if (m_tasks)
+            updateApplicationActions();
+        return;
     }
+
+    if (m_page == Page::Cpu) {
+        m_coreReadPending = m_cpuPage->showingLiveCores();
+        if (m_cpuResumeBreak) {
+            m_currentUsageSample.reset();
+        } else if (!wasSampling && !pageChanged) {
+            updateCpuPage(nullptr, false);
+        }
+        if (!wasSampling || pageChanged || cadence != std::chrono::milliseconds(m_timer->interval()))
+            m_resetPowerOnNextSample = true;
+    }
+    if (m_timer->interval() != cadence->count())
+        m_timer->setInterval(*cadence);
+    if (!wasSampling) {
+        m_timer->start();
+        updateApplicationActions();
+    }
+    restartSampling();
 }
 
 void AboutWindow::restartSampling(bool refreshPss)
 {
-    m_immediateSamplePending = true;
+    m_immediateSamplePending = m_samplingCadence.has_value();
     m_regularSamplePending = false;
     m_refreshPssOnNextSample |= refreshPss;
     m_stop.request_stop();
-    if (m_timer->isActive()) {
+    if (m_immediateSamplePending) {
         if (m_refreshActive)
             m_timer->start();
         refresh();
@@ -2167,72 +2209,98 @@ void AboutWindow::populateHardware()
 
 void AboutWindow::refresh()
 {
-    if (m_refreshActive || !m_timer->isActive()) {
-        // A short sensor task can overlap a timer deadline. Run that tick
-        // as soon as the collector is free, without changing the timer.
-        if (m_coreReadActive && !m_immediateSamplePending && m_timer->isActive())
+    if (!m_samplingCadence)
+        return;
+    if (m_refreshActive) {
+        // Keep the next nominal deadline when a sensor read delays this tick.
+        if (m_coreReadActive && !m_immediateSamplePending)
             m_regularSamplePending = true;
         return;
     }
+
+    const bool seed = std::exchange(m_immediateSamplePending, false);
+    if (seed)
+        m_timer->start(); // Start the interval when the replacement task can run.
+    SampleTask task;
+    task.page = m_page;
+    task.cadence = *m_samplingCadence;
+    task.kind = seed ? SampleKind::Seed : SampleKind::Regular;
+    if (task.page == Page::Applications && m_refreshPssOnNextSample)
+        task.pssMode = MemoryCollector::PssMode::Refresh;
+    if (seed) {
+        const bool resumeCpu = task.page == Page::Cpu && m_cpuResumeBreak;
+        task.resetUsage = m_resetUsageOnNextSample || resumeCpu;
+        task.resetPower = m_resetPowerOnNextSample || resumeCpu;
+    }
+    m_counters.memoryReadRequests += task.page == Page::Applications;
+    dispatchSample(task, task.page == Page::Cpu && !seed && m_cpuPage->showingLiveCores());
+}
+
+void AboutWindow::dispatchSample(SampleTask task, bool readCores)
+{
     m_refreshActive = true;
     m_stop = std::stop_source();
-    const Page page = m_page;
-    const bool immediate = std::exchange(m_immediateSamplePending, false);
-    if (immediate)
-        m_timer->start(); // Start the interval when the replacement task can run.
-    const auto pssMode = page == Page::Applications && std::exchange(m_refreshPssOnNextSample, false)
-        ? MemoryCollector::PssMode::Refresh : MemoryCollector::PssMode::Scheduled;
-    const bool readCores = page == Page::Cpu && !immediate && m_cpuPage->showingLiveCores();
-    const bool resetPower = std::exchange(m_resetPowerOnNextSample, false);
-    const bool resetUsage = std::exchange(m_resetUsageOnNextSample, false);
+    task.stop = m_stop.get_token();
     const bool needMachine = !m_machine.has_value();
-    const QString prettyName = m_machine ? m_machine->prettyName : QString();
-    m_counters.memoryReadRequests += page == Page::Applications;
-    m_watcher.setFuture(QtConcurrent::run([this, page, immediate, pssMode, resetPower, resetUsage, needMachine, readCores,
-                                           prettyName, stop = m_stop.get_token()] {
-        Refresh result{};
-        result.page = page;
-        result.immediate = immediate;
-        if (needMachine) {
-            result.machine = readMachineInfo(m_paths, stop);
-            if (stop.stop_requested())
-                return result;
-            m_cpuCollector = std::make_unique<CpuCollector>(m_paths, *result.machine);
-        }
-        if (resetPower)
-            m_cpuCollector->resetPowerBaseline();
-        if (resetUsage)
-            m_cpuCollector->resetUsageBaseline();
-        const auto part = immediate ? CpuSamplePart::UsageBaseline : CpuSamplePart::Usage;
-        const CpuSnapshot *cpu = nullptr;
-        if (page == Page::Applications) {
-            const QString &systemName = result.machine ? result.machine->prettyName : prettyName;
-            result.memory = m_collector.read(systemName, stop, pssMode, [this](std::stop_token token) {
-                return m_cpuCollector->captureStat(token);
-            });
-            cpu = m_cpuCollector->finishCapturedUsage(stop, part);
-            result.preserveAppCpu = immediate && pssMode == MemoryCollector::PssMode::Scheduled;
-        } else {
-            auto parts = part | CpuSamplePart::Clocks | CpuSamplePart::PackageTemperatures
-                | CpuSamplePart::Power | CpuSamplePart::Load;
-            if (readCores)
-                parts |= CpuSamplePart::CoreTemperatures;
-            cpu = m_cpuCollector->sample(parts, stop);
-            if (cpu)
-                result.cpu = *cpu;
-        }
-        if (cpu) {
-            result.usageInterrupted = cpu->usageInterrupted;
-            if (!immediate) {
-                result.graphPoint = CpuPoint{cpu->timeMs, cpu->pPercent ? cpu->pPercent : cpu->totalPercent,
-                                              cpu->ePercent, cpu->breakBefore};
-                result.pCapacity = cpu->pCapacity;
-                if (result.graphPoint->p)
-                    result.usageSample = cpu->sampleTime;
-            }
-        }
-        return result;
+    const QString prettyName = task.page == Page::Applications && m_machine ? m_machine->prettyName : QString();
+    m_watcher.setFuture(QtConcurrent::run([this, task, readCores, needMachine, prettyName] {
+        return collect(task, needMachine, readCores, prettyName);
     }));
+}
+
+AboutWindow::Refresh AboutWindow::collect(SampleTask task, bool needMachine, bool readCores, const QString &prettyName)
+{
+    Refresh result{};
+    result.task = task;
+    const auto &stop = task.stop;
+    if (stop.stop_requested())
+        return result;
+    if (task.kind == SampleKind::CoreTemperatures) {
+        if (const auto *cpu = m_cpuCollector->sample(CpuSamplePart::CoreTemperatures, stop, task.cadence))
+            result.cpu = *cpu;
+        return result;
+    }
+    if (needMachine) {
+        result.machine = readMachineInfo(m_paths, stop);
+        if (stop.stop_requested())
+            return result;
+        m_cpuCollector = std::make_unique<CpuCollector>(m_paths, *result.machine);
+    }
+    if (task.resetPower)
+        m_cpuCollector->resetPowerBaseline();
+    if (task.resetUsage)
+        m_cpuCollector->resetUsageBaseline();
+    const bool seed = task.kind == SampleKind::Seed;
+    const auto part = seed ? CpuSamplePart::UsageBaseline : CpuSamplePart::Usage;
+    const CpuSnapshot *cpu = nullptr;
+    if (task.page == Page::Applications) {
+        const QString &systemName = result.machine ? result.machine->prettyName : prettyName;
+        result.memory = m_collector.read(systemName, stop, task.pssMode, [this](std::stop_token token) {
+            return m_cpuCollector->captureStat(token);
+        });
+        cpu = m_cpuCollector->finishCapturedUsage(stop, part, task.cadence);
+        result.preserveAppCpu = seed && task.pssMode == MemoryCollector::PssMode::Scheduled;
+    } else {
+        auto parts = part | CpuSamplePart::Clocks | CpuSamplePart::PackageTemperatures
+            | CpuSamplePart::Power | CpuSamplePart::Load;
+        if (readCores)
+            parts |= CpuSamplePart::CoreTemperatures;
+        cpu = m_cpuCollector->sample(parts, stop, task.cadence);
+        if (cpu)
+            result.cpu = *cpu;
+    }
+    if (cpu) {
+        result.seeded = seed;
+        result.usageInterrupted = cpu->usageInterrupted;
+        if (!seed) {
+            result.graphPoint = CpuPoint{cpu->timeMs, cpu->pPercent ? cpu->pPercent : cpu->totalPercent,
+                                         cpu->ePercent, cpu->breakBefore, int(task.cadence.count())};
+            result.pCapacity = cpu->pCapacity;
+            if (result.graphPoint->p)
+                result.usageSample = cpu->sampleTime;
+        }
+    }
+    return result;
 }
 
 void AboutWindow::changeCpuView(bool showCores)
@@ -2243,28 +2311,31 @@ void AboutWindow::changeCpuView(bool showCores)
             m_stop.request_stop();
         return;
     }
-    if (m_page != Page::Cpu || !m_timer->isActive())
+    if (m_page != Page::Cpu)
         return;
-    m_coreReadPending = true;
-    m_cpuPage->setCoreColumns(cpuColumns(m_machine ? &*m_machine : nullptr, m_cpuReadings, m_cpuReadingsRegular, {}));
-    refreshCoreTemperatures();
+    const auto *machine = m_machine ? &*m_machine : nullptr;
+    if (m_cpuInterval == CpuInterval::Paused) {
+        const auto temperatures = m_cpuReadingsHaveTemperatures
+            ? std::span<const CpuReading>(m_cpuReadings) : std::span<const CpuReading>(m_coreTemperatures);
+        m_cpuPage->setCoreReadings(machine, m_cpuReadings, m_cpuReadingsRegular, temperatures);
+    } else if (m_samplingCadence) {
+        m_coreReadPending = true;
+        m_cpuPage->setCoreReadings(machine, m_cpuReadings, m_cpuReadingsRegular, {});
+        refreshCoreTemperatures();
+    }
 }
 
 void AboutWindow::refreshCoreTemperatures()
 {
-    if (m_refreshActive || !m_timer->isActive() || !m_machine)
+    if (m_refreshActive || m_immediateSamplePending || !m_samplingCadence || !m_machine)
         return;
     m_coreReadPending = false;
-    m_refreshActive = m_coreReadActive = true;
-    m_stop = std::stop_source();
-    m_watcher.setFuture(QtConcurrent::run([this, stop = m_stop.get_token()] {
-        Refresh result{};
-        result.page = Page::Cpu;
-        result.coreTemperaturesOnly = true;
-        if (const auto *cpu = m_cpuCollector->sample(CpuSamplePart::CoreTemperatures, stop))
-            result.cpu = *cpu;
-        return result;
-    }));
+    m_coreReadActive = true;
+    SampleTask task;
+    task.page = Page::Cpu;
+    task.cadence = *m_samplingCadence;
+    task.kind = SampleKind::CoreTemperatures;
+    dispatchSample(task);
 }
 
 void AboutWindow::updateCpuPage(CpuSnapshot *sample, bool regular)
@@ -2273,30 +2344,43 @@ void AboutWindow::updateCpuPage(CpuSnapshot *sample, bool regular)
     std::optional<double> usage;
     if (m_currentUsageSample && (sample || !cpuSuspendedSince(*m_currentUsageSample))) {
         const auto &last = m_cpuHistory.last();
-        if (last.p && last.timeMs >= end - CpuHistory::SpanMs)
+        if (last.p && last.timeMs > end - CpuHistory::SpanMs)
             usage = *last.p + last.e.value_or(0.);
     }
+    const auto *machine = m_machine ? &*m_machine : nullptr;
     const auto capacity = sample && !regular ? sample->pCapacity : m_pCapacity;
-    auto view = cpuPageView(m_machine ? &*m_machine : nullptr, sample, usage, capacity, regular,
-                            m_cpuPage->showingLiveCores(), !m_coreReadPending);
+    m_cpuPage->setMachine(machine);
+    m_cpuPage->setSampleView(sample, usage, capacity, end, regular,
+                            !regular && usage.has_value() && m_currentPointHasSpeed);
+    const bool readTemperatures = regular && m_cpuPage->showingLiveCores() && !m_coreReadPending;
+    if (m_cpuReadingsHaveTemperatures && !readTemperatures)
+        m_coreTemperatures.swap(m_cpuReadings);
     if (sample)
         m_cpuReadings = std::move(sample->cpus);
     else
         m_cpuReadings.clear();
     m_cpuReadingsRegular = regular;
-    view.endTimeMs = end;
-    m_cpuPage->setSampleView(std::move(view), regular || !sample,
-                             !regular && usage.has_value() && m_currentPointHasSpeed);
+    m_cpuReadingsHaveTemperatures = false;
+    if (m_cpuPage->showingLiveCores()) {
+        const auto temperatures = readTemperatures
+            ? std::span<const CpuReading>(m_cpuReadings) : std::span<const CpuReading>();
+        m_cpuReadingsHaveTemperatures = !temperatures.empty();
+        m_cpuPage->setCoreReadings(machine, m_cpuReadings, regular, temperatures);
+    }
 }
 
 void AboutWindow::updateDisplay()
 {
     auto result = m_watcher.result();
+    const auto &task = result.task;
+    const bool immediate = task.kind == SampleKind::Seed;
+    const bool stale = task.stop.stop_requested() || task.page != m_page;
     m_refreshActive = false;
-    if (result.coreTemperaturesOnly) {
+    if (task.kind == SampleKind::CoreTemperatures) {
         m_coreReadActive = false;
-        if (!m_stop.stop_requested() && !m_coreReadPending && result.cpu) {
-            m_cpuPage->setCoreColumns(cpuColumns(&*m_machine, m_cpuReadings, m_cpuReadingsRegular, result.cpu->cpus));
+        if (!stale && !m_coreReadPending && result.cpu) {
+            m_coreTemperatures = std::move(result.cpu->cpus);
+            m_cpuPage->setCoreReadings(&*m_machine, m_cpuReadings, m_cpuReadingsRegular, m_coreTemperatures);
         }
         if (m_immediateSamplePending)
             refresh();
@@ -2306,11 +2390,25 @@ void AboutWindow::updateDisplay()
             refresh();
         return;
     }
-    if (m_stop.stop_requested() || result.page != m_page) {
+    if (stale) {
+        if (result.graphPoint && result.graphPoint->breakBefore)
+            m_usageBreakPending = true;
         if (m_immediateSamplePending)
             refresh();
         return;
     }
+    if (result.seeded) {
+        if (task.resetUsage) {
+            m_resetUsageOnNextSample = false;
+            m_usageBreakPending = true;
+            if (task.page == Page::Cpu)
+                m_cpuResumeBreak = false;
+        }
+        if (task.resetPower)
+            m_resetPowerOnNextSample = false;
+    }
+    if (task.pssMode == MemoryCollector::PssMode::Refresh && result.memory)
+        m_refreshPssOnNextSample = false;
     bool textChanged = false;
     const bool atOpeningSize = !m_openingSize.isEmpty() && size() == m_openingSize;
     if (result.machine) {
@@ -2337,6 +2435,8 @@ void AboutWindow::updateDisplay()
         }
     }
     if (result.graphPoint) {
+        if (result.graphPoint->p && std::exchange(m_usageBreakPending, false))
+            result.graphPoint->breakBefore = true;
         m_cpuHistory.append(*result.graphPoint);
         m_pCapacity = result.pCapacity;
         m_currentUsageSample = result.usageSample;
@@ -2345,7 +2445,7 @@ void AboutWindow::updateDisplay()
         m_currentUsageSample.reset();
     }
     if (result.cpu) {
-        updateCpuPage(&*result.cpu, !result.immediate);
+        updateCpuPage(&*result.cpu, !immediate);
         if (m_coreReadPending)
             refreshCoreTemperatures();
     }
@@ -2403,7 +2503,7 @@ void AboutWindow::updateDisplay()
     }
     const auto selected = m_apps->selectionModel()->selectedRows();
     const QPersistentModelIndex previous = selected.isEmpty() ? QModelIndex() : selected.front();
-    if (!result.immediate)
+    if (!immediate)
         m_model->setCpuMeasuring(false);
     m_model->update(std::move(result.memory->apps), memory.total, result.preserveAppCpu);
     if (firstAppHardware && atOpeningSize) {

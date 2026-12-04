@@ -105,6 +105,8 @@ private Q_SLOTS:
     void missingAndStop();
     void usageAndHotplug();
     void usageGaps();
+    void cadenceLimits_data();
+    void cadenceLimits();
     void stagedApplicationsUsage();
     void immediateUsageBaselineAfterSuspend();
     void smtCapacity();
@@ -307,6 +309,58 @@ void CpuDataTest::usageGaps()
     out = usage("cpu0 1030 0 0 60\ncpu1 0 0 0 1100\n");
     QCOMPARE(out->totalPercent, 25.);
     QVERIFY(out->breakBefore);
+}
+
+void CpuDataTest::cadenceLimits_data()
+{
+    QTest::addColumn<int>("ms");
+    for (const int ms : {500, 1000, 2000, 5000})
+        QTest::newRow(qPrintable(QString::number(ms))) << ms;
+}
+
+void CpuDataTest::cadenceLimits()
+{
+    QFETCH(int, ms);
+    const auto cadence = std::chrono::milliseconds(ms);
+    const auto limit = 3 * cadence / 2;
+    Fixture f({CpuKind::Plain});
+    auto collector = f.collector();
+    f.stat("cpu0 0 0 0 100\n");
+    QVERIFY(!collector.sample(Part::UsageBaseline, {}, cadence)->totalPercent);
+
+    f.time += limit;
+    f.stat("cpu0 10 0 0 110\n");
+    QCOMPARE(collector.sample(Part::Usage, {}, cadence)->totalPercent, 50.);
+    f.time += limit + 1ms;
+    f.stat("cpu0 100 0 0 120\n");
+    const auto *point = collector.sample(Part::Usage, {}, cadence);
+    QVERIFY(!point->totalPercent && point->usageInterrupted && !point->breakBefore);
+
+    f.time += cadence;
+    f.stat("cpu0 110 0 0 150\n");
+    QVERIFY(collector.captureStat({}));
+    point = collector.finishCapturedUsage({}, Part::Usage, cadence);
+    QCOMPARE(point->totalPercent, 25.);
+    QVERIFY(point->breakBefore);
+    f.time += limit + 1ms;
+    f.stat("cpu0 110 0 0 250\n");
+    QVERIFY(collector.captureStat({}));
+    QVERIFY(!collector.finishCapturedUsage({}, Part::Usage, cadence)->totalPercent);
+    f.time += limit;
+    f.stat("cpu0 190 0 0 270\n");
+    QVERIFY(collector.captureStat({}));
+    point = collector.finishCapturedUsage({}, Part::Usage, cadence);
+    QCOMPARE(point->totalPercent, 80.);
+    QVERIFY(point->breakBefore);
+
+    f.zone(Primary, "package-0", "1000000", "100000000");
+    const auto power = [&] { return *collector.sample(Part::Power, {}, cadence)->power; };
+    QCOMPARE(power().state, Power::Baseline);
+    f.time += 3 * cadence;
+    f.joules(Primary, QByteArray::number(1000000 + 3000 * ms));
+    QCOMPARE(power().watts, 1.);
+    f.time += 3 * cadence + 1ms;
+    QCOMPARE(power().state, Power::Baseline);
 }
 
 void CpuDataTest::stagedApplicationsUsage()

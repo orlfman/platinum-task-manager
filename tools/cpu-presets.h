@@ -11,7 +11,7 @@
 namespace About::Mockup
 {
 inline const QStringList presets
-    = { "this", "plain-8", "smt-hybrid", "amd-32", "many-128", "many-256", "missing", "long-name", "empty" };
+    = { "this", "plain-8", "smt-hybrid", "amd-32", "many-128", "many-256", "missing", "long-name", "dense", "empty" };
 
 inline CpuPageView preset(const QString &name)
 {
@@ -46,7 +46,7 @@ inline CpuPageView preset(const QString &name)
     if (missing) {
         v.noClocks = true;
         v.offline = { threads - 1 };
-        v.powerReason = "needs read access to RAPL energy counters";
+        v.powerReason = CpuPowerReason::Access;
     } else {
         v.speedMHz = 4120;
         v.busiest = CpuClock { 1, 4327 };
@@ -88,13 +88,19 @@ inline CpuPageView preset(const QString &name)
         }
         v.cpus.append(c);
     }
-    v.endTimeMs = 120000;
-    for (int i = 0; i <= 60; ++i) {
+    v.endTimeMs = CpuHistory::SpanMs;
+    const bool dense = name == "dense";
+    const int cadence = dense ? 500 : 2000;
+    // 1 ms of early capture per tick keeps all 241 points inside the half-open window.
+    const int spacing = dense ? cadence - 1 : cadence;
+    const int count = dense ? CpuHistory::Capacity : int(CpuHistory::SpanMs) / cadence;
+    for (int i = 0; i < count; ++i) {
         const double p = 8 + std::abs(std::sin(i * .43)) * 11 + ((i % 17) == 0 ? 10 : 0);
         const double e = 1 + std::abs(std::cos(i * .32)) * 8;
-        if (i >= 17 && i <= 19)
+        if (!dense && i >= 16 && i <= 18)
             continue;
-        v.history.append({ i * 2000, hybrid ? p : p + e, hybrid ? std::optional(e) : std::nullopt, i == 20 });
+        v.history.append({ (i + 1) * spacing, hybrid ? p : p + e, hybrid ? std::optional(e) : std::nullopt,
+                           i == (dense ? 78 : 19), cadence });
     }
     v.history.last().p = hybrid ? 14.2 : 21.6;
     if (hybrid)
