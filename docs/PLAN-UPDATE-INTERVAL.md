@@ -56,6 +56,16 @@ section 5 were decided by the user on 2026-12-04 (decision 25).
 - **Hover snap:** 60% of the interval instead of a fixed 1,200 ms.
 - **Speed tooltip and plan text** that call usage "a 2 s average" use the
   current interval.
+- **Static detail texts built once (user, 2026-12-04).** Processor,
+  Cores, Threads, Favored and Max clock (and their tooltips) come from
+  `MachineInfo`, read once in the first sample, but `cpuPageView()` and
+  `CpuPage::apply()` re-format them on every update and then skip the
+  unchanged labels. That's avoidable work that grows with the interval
+  (4× at 0.5 s). Build those strings once when `MachineInfo` arrives and
+  again only on language, locale or font changes; each update touches
+  only the values that move (Usage, Speed, Temperature, Power, Load
+  average, and the offline list, which follows hotplug). Measure the
+  per-update GUI cost before and after.
 
 ## 4. Accuracy and cost
 
@@ -95,8 +105,9 @@ follows the interval, remembering it, capping Per core at 1 s.
 ## 6. Steps
 
 1. Interval plumbing: per-page timer interval, `CpuCollector` limits from
-   the interval, history and graph span, hover snap, texts; tests for each
-   interval and for switching pages and intervals mid-sample.
+   the interval, history and graph span, hover snap, texts, and the static
+   detail texts built once; tests for each interval and for switching
+   pages and intervals mid-sample.
 2. Settings menu submenu (radio items, CPU page only); tests and
    screenshots in light, dark and the user's theme at 100% and 150%.
 
