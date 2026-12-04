@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-12-03, Claude Code (Claude Opus 5.5) — menu plan step 2 hand-off
+
+- `docs/HANDOFF-MENU-STEP2.md`: step 2 of `docs/PLAN-MENU.md` for Codex,
+  in a safe order: window-owned actions, gear row, gear menu with an
+  explicit upward opener and F10, overlay focus, screenshot from the
+  popup, then removing the menu bar, Ctrl+M and the height term; README;
+  tests, startup, idle, popup and rail resize measurements, screenshots.
+- `PLAN.md` status: step 1 is installed. Docs only; uncommitted.
+
 ## 2026-12-03, Codex (GPT-6) — menu step 1 audit fixes and readiness
 
 - #90 keeps the right-click popup open on CPU-sorted row moves and

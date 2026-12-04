@@ -2,6 +2,12 @@
 
 ## Status
 
+**Menu plan step 2 handed to Codex, 2026-12-03 (Claude Code, Claude Opus 5.5).**
+`docs/HANDOFF-MENU-STEP2.md`: window-owned Quit, page and Share actions,
+the gear "Settings" row with its menu and F10, overlay focus, screenshot
+from the popup, then removing the menu bar and Ctrl+M; README. Step 1
+(`5cf7363`) is installed. Next: Codex builds step 2.
+
 **Menu plan step 1 committed, 2026-12-03 (Claude Code, Claude Opus 5.5).**
 Right-click menu on application rows (Codex), #90 and #91 fixed (Codex),
 all verified (Claude). The step 1 readiness increase turned out to be the
