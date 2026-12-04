@@ -1,6 +1,6 @@
 # Audit log
 
-Status: open P1 0, P2 0, P3 0. #79 (Per core paint text cost) fixed (Codex) and verified (Claude, 2026-12-03). #77 (P-core label contrast) fixed (Codex) and verified (Claude, 2026-12-03). #76 and #78 were accepted by the user and committed with decision 23. #75 fixed in the step 5 working tree (Claude, 2026-12-03). #66's Per core cases fixed in the step 5 working tree (Codex) and verified (Gemini, 2026-12-03). #72–#74 fixed in the step 4 working tree (Codex) and verified (Claude, 2026-12-03). #71 (live Total resize cost) accepted by the user (2026-12-03). #65 fixed and #66's Total view cases fixed in the step 4 working tree (Codex, 2026-12-03). #67–#70 fixed in the step 3 working tree (Claude, 2026-12-03). #60–#64 (CPU step 2 audit findings) fixed (Gemini) and verified (Claude, 2026-12-03); step 2's measured costs accepted by the user. #58–#59 (CPU layout) fixed and verified in the step 2 working tree. #57 (overlay destruction crash, P1) fixed in the working tree (Gemini) and verified (Claude, 2026-12-03). #54–#56 fixed in `6f269d7` and verified (Gemini, 2026-12-03). #50 (CPU rail resize cost) accepted by the user; #51–#53 (rail polish) and collapsed start committed in `e9be321` (#51–#52 verified, #53 completed by #54). #44–#49 (CPU page plan audit) verified and addressed in the plan (Claude, 2026-12-03); #45 and #48 by the user's choices. #42 accepted by the user; #41 and #43 fixed in `9eda6c9`. #36 is documented in the CPU tooltips,
+Status: open P1 0, P2 8, P3 2. #80–#89 cover the decision 24 menu removal plan at `24b2167`; all verified and written into `docs/PLAN-MENU.md` (Claude, 2026-12-03), open until steps 1–2 build them. #79 (Per core paint text cost) fixed (Codex) and verified (Claude, 2026-12-03). #77 (P-core label contrast) fixed (Codex) and verified (Claude, 2026-12-03). #76 and #78 were accepted by the user and committed with decision 23. #75 fixed in the step 5 working tree (Claude, 2026-12-03). #66's Per core cases fixed in the step 5 working tree (Codex) and verified (Gemini, 2026-12-03). #72–#74 fixed in the step 4 working tree (Codex) and verified (Claude, 2026-12-03). #71 (live Total resize cost) accepted by the user (2026-12-03). #65 fixed and #66's Total view cases fixed in the step 4 working tree (Codex, 2026-12-03). #67–#70 fixed in the step 3 working tree (Claude, 2026-12-03). #60–#64 (CPU step 2 audit findings) fixed (Gemini) and verified (Claude, 2026-12-03); step 2's measured costs accepted by the user. #58–#59 (CPU layout) fixed and verified in the step 2 working tree. #57 (overlay destruction crash, P1) fixed in the working tree (Gemini) and verified (Claude, 2026-12-03). #54–#56 fixed in `6f269d7` and verified (Gemini, 2026-12-03). #50 (CPU rail resize cost) accepted by the user; #51–#53 (rail polish) and collapsed start committed in `e9be321` (#51–#52 verified, #53 completed by #54). #44–#49 (CPU page plan audit) verified and addressed in the plan (Claude, 2026-12-03); #45 and #48 by the user's choices. #42 accepted by the user; #41 and #43 fixed in `9eda6c9`. #36 is documented in the CPU tooltips,
 #39–#40 are fixed in the working tree and verified (Claude), and the user accepted #37–#38. #28–#32 and #34–#35 fixed
 in `1b03680` and verified (Claude); #31 accepted by the user (the
 meter cache was reverted, the resize cost stays). The user accepted #33. #26–#27 fixed in `108724c`.
@@ -2963,3 +2963,218 @@ claim). Finding only; no code changed.
   926 → 2 (24) and 3,635 → 2 (256); retained heap +53 KiB (24) and
   +193 KiB (256).
 - **Checks:** Release and ASan/UBSan 0 warnings, ctest 5/5 each.
+
+## 2026-12-03, Codex (GPT-6) — menu bar removal plan audit (`24b2167`)
+
+Reviewed `docs/PLAN-MENU.md` and decision 24 against the code and tests
+at `24b2167`. The section 5 choices can be implemented. The default
+`InstantPopup` placement does not implement the upward-opening choice
+(#83). The compositor can constrain the requested position at an output edge.
+
+### Application menu and process controls
+
+- **#80 (P2, open). The keyboard path needs explicit handling and a
+  different anchor from the mouse path.** Section 2 relies on Qt sending a
+  keyboard `QContextMenuEvent`. Neither Menu nor Shift+F10 generated one
+  through the Qt 6.12.1 offscreen QWindow key path. Handle both keys in the
+  table and accept native keyboard context events through the same path,
+  with one popup per request. For a mouse event, hit-test the viewport and
+  set the hit row as current and selected before showing the menu. A blank
+  hit must not open the previous row's menu. For keyboard input, use the
+  selected row and its visible `visualRect()`, scrolling it into view if
+  necessary. `selectedApplication()` reads `selectedRows()`, so a current
+  index alone is insufficient. A real hit on the System row still opens the
+  menu. Its empty app ID makes both actions unavailable. Bind Delete to
+  table focus only, disable auto-repeat, and route it through the enabled
+  End Task action. Exercise it with table, rail, popup and dialog focus,
+  and with no selection or a protected row.
+- **#81 (P2, open). Cold readiness applies to both actions.**
+  `selectionChanged` calls `updateApplicationActions()` synchronously
+  (`aboutwindow.cpp:1051–1052,1331–1377`). The first eligible selection
+  while sampling is active can perform a path check, load the plugin and
+  construct the task model on the GUI thread before a popup appears.
+  Close and End Task both need a matching task-model window, and Close also
+  needs its closable role. A populated model can make them ready on show.
+  Cold enumeration can make either enable later, and a missing plugin or
+  matching window can keep them disabled. The model's existing row, role and
+  reset signals can update shared actions in the open menu. The offscreen
+  Qt probe showed an all-disabled menu and updated an action in place.
+  Keep loading on eligible selection and let enumeration finish after
+  opening. A mouse press offers no readiness guarantee and misses keyboard
+  openings. Measure the synchronous work and the readiness delay separately
+  (#89).
+- **#82 (P2, open). Keep the open menu attached to the row it was opened
+  for.** Both handlers read the live selection at activation
+  (`aboutwindow.cpp:1299–1328,1380–1424`). Sampling can move or remove
+  rows. The model preserves selection through moves and clears a vanished
+  selection after the update (`527–583,2161–2179`). Retain the popup row's
+  persistent index and invalidate or dismiss the popup if the row vanishes
+  or the selection changes to another row. Cover reordering, removal with a
+  neighbor still present, and late task-model signals. Keep this guard
+  active through popup action dispatch. Dispatch both End
+  Task entry points through the existing worker preparation and
+  `confirmEndTask()` with Cancel as the default and explicit destructive
+  confirmation. `appcontrol.cpp:42–66,94–139,149–163` uses matching window
+  PIDs to anchor the target group and rechecks pidfd liveness, ownership,
+  graphical session, scope where present and executable before signaling
+  those prepared pidfds. Those checks protect process identity after
+  confirmation. The popup also needs to protect the user's choice of app
+  before confirmation. The ordinary table fixtures deliberately reject
+  process-control targets. A fake task source or an isolated test-owned
+  child is needed to exercise enabled dispatch and stale-target behavior.
+
+### Settings rail, focus and placement
+
+- **#83 (P2, open). First-use creation and upward placement need an
+  explicit opener.** In the Qt probe, setting the menu in the first
+  `clicked` handler left it closed. With a menu attached, the stock
+  `InstantPopup` path opened flush below the button when space was
+  available. Use the same first-use creation and explicitly anchored
+  popup path for gear activation and F10. A window-scoped F10 binding can be
+  registered eagerly while building the menu on activation. The current
+  code has no F10 binding and a bare F10 is distinct from Shift+F10.
+  Enable F10 at menu-bar removal and verify it from both pages and each
+  rail state. Request above the gear and let the Wayland compositor
+  constrain the placement when space runs out. Verify actual placement,
+  dismissal and focus from mouse and keyboard under KWin, including at
+  output edges and at 100% and 150%. The offscreen backend cannot verify
+  native popup grabs or compositor placement.
+- **#84 (P2, open). Give the Settings popup an explicit overlay focus
+  lifecycle.** The same panel reparents into the overlay
+  (`aboutwindow.cpp:1120–1169`). The global focus callback closes it on
+  focus outside the panel, including null, and an overlay Escape shortcut
+  already exists (`1037–1044`). Account for focus or activation changes
+  caused by the popup without weakening real outside focus or deactivation
+  handling. Tab must reach the named Settings button after the page list.
+  Backtab reverses the order while focus stays in the rail. Leaving the
+  rail must still dismiss the overlay. Escape should
+  dismiss the popup first and return focus to its opener or the previous
+  in-window widget for F10. Cover outside clicks, leaving the overlay,
+  deactivation, crossing the docking threshold, and closing or destroying
+  the window with both layers open. Keep the destructor's early
+  focus-handler disconnect (`1462–1468`). The existing #53–#57 tests predate
+  a popup and a second button.
+- **#85 (P3, open). Include the gear in both rail measurements.**
+  `NavigationRail::updateWidths()` currently measures two page names,
+  the top toggle and two row heights (`aboutwindow.cpp:846–899`). Include
+  Settings in folded and expanded width, the fold threshold and the
+  advertised minimum height. Keep both page rows visible with scrollbars
+  off and place the button inside the panel, including its one-pixel
+  overlay edge. Use translated text, a stable accessible name and
+  tooltip in icon-only mode, and the gear's theme-icon reload path.
+  Verify that assistive technology can discover and invoke the popup
+  even when the menu is still lazy. Check longer translations, large
+  fonts, style changes and the first popup for a geometry shift if
+  attaching a menu changes the button's size hint. The offscreen 100%
+  probe estimated combined rail height at 85 px in Fusion and 116 px in Breeze,
+  below the Applications-side minima of 295 and 305 px respectively.
+  At 42 px font the same estimates were 208 and 239 px against 540 and
+  550 px. Loading the CPU page raised the page-side minima in those probes.
+  A taller gear row need not raise the window minimum in these cases.
+  Measure the actual folded, docked and overlay layout before claiming
+  that result for the implemented gear and other styles.
+
+### Menu bar removal and migrated actions
+
+- **#86 (P2, open). Make action ownership independent of both menus.**
+  `createMenus()` creates actions through child menus
+  (`aboutwindow.cpp:1171–1209`). Adding an action to the window registers
+  the shortcut while the creating menu remains its QObject parent.
+  Create window-owned actions for Ctrl+Q, Ctrl+1 and Ctrl+2 and for shared
+  Close/End actions used by both menus in step 1. Keep Ctrl+Q registered
+  before the first Settings open. The Share header can call
+  `toggleShareMetric()` before the lazy menu exists, and that function
+  dereferences `m_toggleShareMetric` unconditionally
+  (`1227–1250`). Give it a window-owned action immediately or derive its
+  label from current model state when the popup is built and update the
+  label only once the action exists. Test a header click before first menu
+  open and both directions afterward, with translated labels and the
+  existing sort indicator preserved.
+- **#87 (P2, open). Exercise screenshot capture through the real popup.**
+  The current action defers `grab()` by one event-loop turn
+  (`aboutwindow.cpp:1187–1190,1253–1296`). Preserve deferred capture and
+  worker-side PNG writing and verify that the popup is dismissed and
+  the floating rail no longer covers the page at capture, including an
+  F10 launch from the overlay. `screenshotSaves` calls `trigger()`
+  directly and currently checks the file and error paths only. Keep those
+  checks and verify the image from a real menu activation.
+- **#88 (P3, open). The removal and regression inventory is incomplete.**
+  Remove the menu bar registration and Ctrl+M along with
+  `m_menuBar`, `m_menus`, `m_menuShown` and `toggleMenuBar()`.
+  Remove the menu term at `aboutwindow.cpp:1675–1680`. Keep the 330 px
+  floor, four-row viewport correction and opening-size guard on the first
+  hardware sample (`1662–1687,2166–2171`). The height difference is
+  style-dependent. The baseline menu height hints at the default font
+  were 22 px in Fusion and 29 px in Breeze. Update the bar lookups in
+  `cpuPagePausesApplications`, `screenshotSaves`, `shareBarToggle`,
+  `tableSorting` and `translatedShareColumnWidths` as well as
+  `menuActions` and `navigationRail`. Give the rail toggle a stable
+  lookup in those tests and tools that grab the first `QToolButton`
+  (`resizesHorizontally`, `navigationRail`, `iconThemeChange`,
+  `tools/resize-bench.cpp` and `tools/cpu-mockup.cpp`). Test actual
+  Ctrl+Q/1/2 delivery before first Settings open and the absence of Ctrl+M
+  and a global menu export after step 2. The README still directs users
+  to Edit for the application actions.
+
+### Cost and verification
+
+- **#89 (P2, open). The section 7 measurement matrix omits affected work.**
+  The worker collector can stay the same. The rail adds a paint/layout
+  participant, removal changes the opening geometry, and a cold
+  right-click places existing GUI-thread plugin I/O and model setup on
+  the first-open path. Previous rail measurements in
+  `docs/PERFORMANCE.md` show a measurable resize cost. For paired
+  Release runs against `24b2167` for step 1 and against step 1 for step 2,
+  record machine state, theme, scale, sample counts and commands:
+  - Launch to first paint and first populated view, with startup CPU.
+    Compare idle CPU and wakeups, RSS and PSS after several minutes at the
+    default interval, and worker CPU per sample and sample-to-screen
+    latency. Compare Applications and CPU with the menus closed. Also
+    check memory after first use and after dismissing menus and clearing
+    selection, to account for the lazy menu and task plugin/model.
+  - Input to first visible popup for both menus and input to each
+    application action becoming enabled. Separate first plugin load,
+    already loaded plugin with a new model, and warm populated model.
+    Include mouse and keyboard paths and a no-match case. Time CPU per
+    open, synchronous load/model creation and elapsed enumeration
+    separately. Use a native Wayland session with a known eligible window
+    to measure task readiness. Capture Settings first-open and warm
+    reopen in folded, docked and overlay states.
+  - Rail minimum and four-row opening viewport after the first sample.
+    Record GUI CPU per resize event, paint counts and frame time during
+    horizontal and vertical drags, including fold and overlay docking
+    transitions. Use the existing resize benchmark and verify popup open
+    and close costs. Record paired results in `docs/PERFORMANCE.md` and
+    review measurable regressions with the user before committing.
+
+Checks run in a network-disabled sandbox. The Release target was current.
+`about-window-test -platform offscreen` passed eight selected cases
+(`cpuPagePausesApplications`, `menuActions`, `navigationRail`,
+`resizesHorizontally`, `screenshotSaves`, `shareBarToggle`,
+`tableSorting`, `translatedShareColumnWidths`). Two more Release cases
+(`endTaskRefreshKeepsCpuValues` and `endTaskKeepsVerifiedProcessIdentity`)
+passed with test-owned children in a private PID namespace. Scratch Qt
+6.12.1 probes used QWindow key delivery, a tool button/menu and the current
+Release window's size hints. The baseline tests and probes did not
+exercise the proposed implementation. Live Wayland, LibTaskManager
+readiness and sanitizer runs were outside this pass. Performance not
+measured because the menu changes are still at the plan stage.
+
+## 2026-12-03, Claude Code (Claude Opus 5.5) — #80–#89 verified, plan revised
+
+Checked Codex's plan audit against the code at `24b2167` and revised
+`docs/PLAN-MENU.md` sections 2–4, 6 and 7 to include every finding. No
+code changed.
+
+- **Verified by reading:** #86 (`toggleShareMetric()` dereferences
+  `m_toggleShareMetric` at `aboutwindow.cpp:1250`, so a lazily built gear
+  menu would crash a Share header click), #84 (the overlay's focus handler
+  closes it when focus leaves the panel, and a popup menu takes focus),
+  #88 (the README points to the Edit menu; menu-bar lookups in the listed
+  tests). #80–#83, #85, #87 and #89 are sound implementation and
+  measurement requirements; Codex's Qt probes for #80 (no keyboard
+  `QContextMenuEvent` offscreen) and #83 (stock `InstantPopup` opens below)
+  weren't re-run here.
+- **Status:** #80–#89 are addressed in the plan (fixed in the plan, to be
+  built and tested in steps 1–2); they stay listed until the build
+  verifies them.

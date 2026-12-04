@@ -1,5 +1,31 @@
 # Changelog
 
+## 2026-12-03, Claude Code (Claude Opus 5.5) — menu plan revised for #80–#89
+
+- Verified Codex's plan audit (`AUDIT.md` #80–#89) and rewrote
+  `docs/PLAN-MENU.md` sections 2–4, 6 and 7: explicit right-click and
+  keyboard openers, row-pinned menu, readiness and Delete rules,
+  window-owned actions, explicit upward gear opener and F10, overlay focus
+  with a popup, gear in the rail measurements, screenshot from the popup,
+  full removal and test inventory, README, measurement matrix. The user's
+  section 5 choices are unchanged. Docs only; uncommitted.
+
+## 2026-12-03, Codex (GPT-6) — menu bar removal plan audit
+
+- Audited decision 24 and its plan at `24b2167`. Logged #80–#89 in
+  `AUDIT.md` covering row targeting and keyboard input, task-model
+  readiness, the Settings popup and overlay, action ownership and Share,
+  screenshot timing, removal coverage and performance measurements.
+  The default InstantPopup opens below the gear when there is room.
+  The chosen upward placement needs an explicit popup anchor.
+- Ten selected Release tests passed offscreen. The two process-control
+  cases used only test-owned children in a private PID namespace.
+  The Qt probes checked keyboard events, menu behavior and rail height
+  headroom. Live Wayland placement and task-model latency await the
+  implementation. Performance not measured.
+- Documentation changes are uncommitted. The plan remains at decision 24
+  and the claims table is clear.
+
 ## 2026-12-03, Claude Code (Claude Opus 5.5) — plan: menu bar to rail gear menu and right-click
 
 - `docs/PLAN-MENU.md`: where every menu bar item goes, the right-click

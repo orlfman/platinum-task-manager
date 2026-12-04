@@ -2,6 +2,23 @@
 
 ## Status
 
+**Menu plan revised after Codex's audit, 2026-12-03 (Claude Code, Claude Opus 5.5).**
+`docs/PLAN-MENU.md` now includes #80–#89: explicit mouse and keyboard
+openers, a menu pinned to its row, window-owned actions (fixes a crash a
+lazy menu would cause on the Share header), an explicit upward gear
+opener with F10, overlay focus with a popup, rail measurements, the full
+removal and test inventory, and a complete measurement matrix. Not built.
+Next: step 1 hand-off (right-click menu).
+
+**Menu bar removal plan audited, 2026-12-03 (Codex, GPT-6).**
+Decision 24 at `24b2167` has ten open plan findings (#80–#89 in
+`AUDIT.md`). Step 1 needs explicit keyboard and target handling plus
+measurement of cold task-model readiness. Step 2 needs an explicit
+upward popup path, overlay focus handling, window-owned shortcuts,
+Share and screenshot coverage, and updated rail geometry and tests.
+The section 5 choices stand. Ten targeted Release baseline tests passed
+offscreen. Performance not measured. The implementation is pending.
+
 **Menu bar removal planned, 2026-12-03 (Claude Code, Claude Opus 5.5).**
 `docs/PLAN-MENU.md`: the menu bar goes, a gear "Settings" row at the
 bottom of the rail opens the app menu, and Close Application and End Task
