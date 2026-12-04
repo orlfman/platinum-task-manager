@@ -2,6 +2,11 @@
 
 ## Status
 
+**Update interval step 2 handed to Codex, 2026-12-04 (Claude Code, Claude Opus 5.5).**
+`docs/HANDOFF-INTERVAL-STEP2.md`: the Update Interval submenu in the
+Settings menu, CPU page only, closing #99. Step 1 is installed
+(`4414181`). Next: Codex builds step 2.
+
 **Update interval step 1 committed, 2026-12-04 (Claude Code, Claude Opus 5.5).**
 The user accepted #103 (the 0.5 s Total resize cost, about +200 µs per
 folded step from drawing 241 points instead of 61; real work, only at
