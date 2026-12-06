@@ -1,5 +1,32 @@
 # Changelog
 
+## 2026-12-05, Claude Code (Claude Opus 5.5) — Memory plan revised for #107–#114
+
+- Verified Gemini's eight findings (spot checks in `AUDIT.md`) and
+  revised `docs/PLAN-MEMORY-PAGE.md` for all of them: clamped composition
+  bar, sizes, zram `mem_used_total` with both figures, kernel
+  unreclaimable sum, udev parsing rules and an optional libudev, DIMM
+  reads every 10 s with back-off, the shared meminfo reader and
+  cross-page sampling rules, cost matrix, fixtures and limits.
+- The user's calls: keep "GB"/"MB" app-wide (#108); DIMM temperature
+  every 10 s (#112). Recorded in `PLAN.md` decision 26.
+- `AGENTS.md` Machine facts: memory modules and both swap devices.
+- Docs only; nothing built.
+
+## 2026-12-05, Antigravity (Gemini 4 Neon) — Memory page plan audit (`f4680c0`)
+
+- Audited `docs/PLAN-MEMORY-PAGE.md` (`f4680c0`, decision 26) against `AGENTS.md`, `docs/PLAN-CPU-TAB.md` (1.3, 3), `docs/PLAN-UPDATE-INTERVAL.md`, `systemdata.{h,cpp}`, `aboutwindow.{h,cpp}`, `CMakeLists.txt`, local kernel headers/`vmlinux`/`spd5118.ko.zst`, and pinned upstream sources (`linux` `9d6d8bdd5`, `procps-ng v4.0.7` `66b48a3`, `htop 3.5.3` `342dcaf9`, `ksystemstats v6.8.3` `3ec9452`, `mission-center v1.2.0` `193e372` + `magpie` `a5272b3`, `systemd v262.2` `63511d7`), plus live side-by-side runs of `free`, `htop`, `ksystemstats`/`plasma-systemmonitor`, and `missioncenter` (in isolated nested `kwin_wayland --virtual`). Plan and code unchanged; logged findings `#107–#114` (7 P2, 1 P3, all open) in `AUDIT.md`.
+- **Key findings (`AUDIT.md` `#107–#114`):**
+  - `#107` (P2): Composition bar sums `> MemTotal` whenever `MemFree > MemAvailable` (verified in Linux `mm/show_mem.c:33–73` and `vmlinux` `si_mem_available()`), omits `MemAvailable <= MemTotal` clamping / pre-3.14 fallback, and hides the watermark reserve (~728 MiB here).
+  - `#108` (P2): Section 2.7's unit claim ("GiB shown as 'GB', as Windows, KDE and free do") is contradicted by all three Linux references live and in source (`free -h` uses `Gi`/`Mi`, KDE `plasma-systemmonitor` and Mission Center 1.2.0 default to `GiB`/`MiB`); precision below 10 GB also drifts from Applications' `readableSize()`, and sub-1 MB / rounding boundaries are unspecified.
+  - `#109` (P2): `Compressed` (`mem_used_total + Zswap`) is physically honest per `zram.rst`, whereas both `htop 3.5.3` and Mission Center 1.2.0 live display `compr_data_size` (field 2 = `805 KiB` vs `1.72 MiB`); Section 2's mockup shows `0.8 MB` (`compr_data_size`) contradicting 3.2/4.1, ratio/zero/non-swap zram discovery are underspecified, and `SwapDevice`/`readSwaps()` currently discards column 3 (`Used`) and allocates per line.
+  - `#110` (P2): Confirmed in `vmlinux`/`.config`/`fs/proc/meminfo.c` that `VmallocUsed` double-counts `KernelStack` under `CONFIG_VMAP_STACK=y` (must stay tooltip-only) while `Percpu` does not double-count; flagged missing-subfield handling, `Hugetlb` vs `HugePages_Total` (misses 1 GiB huge pages), `Cached` tooltip overlap with `Kernel reclaimable`, and `/proc/sys/vm/overcommit_memory` missing from Section 3.
+  - `#111` (P2): Confirmed in `systemd v262.2` `dmi_memory_id.c`: `PRESENT=1` is never emitted (only `PRESENT=0` for empty slots), `SPEED_MTS=65535` (`0xFFFF`) is not filtered, Type 17 devices aren't filtered by Type 16 `Use == System Memory`, `%.1g` rounds `1200 mV` to `"1"`, partial/missing `SIZE` or `installed < MemTotal` can underflow `Reserved`, placeholder list misses `<BAD INDEX>`/`"None"`/`"Other"`/OEM/whitespace strings, `libudev` ignores `SystemPaths::root` (breaks Step 1 fixtures without gating/abstraction), and linking `libudev` directly adds a new build-time dependency (optional in `KF6CoreAddons` on non-udev distros).
+  - `#112` (P2): Measured `spd5118` SMBus reads on P-core 2 (`hwmon9` + `hwmon10`): `1.95 ms` wall (`112 µs` CPU) cold, `1.43 ms` (`41 µs`) warm back-to-back, and `2.09 ms` wall (`165 µs` CPU) after 2.1 s idle (uncached volatile regs in `spd5118.c`) — vs `6.2 µs` combined for all other Memory sources — threatening Section 7's idle target and risking SMBus contention, `MR11` regmap cache desync with out-of-band `/dev/i2c-*` tools, post-suspend errors, and uninterruptible timeouts.
+  - `#113` (P2): Cross-page `Paused` transitions (`Paused` Memory → running CPU and vice versa) fail to arm usage/memory resume breaks under `aboutwindow.cpp:1926`; missing Memory history clock/gap/seed rules; shared kept-open `/proc/meminfo` (`2.74 µs` vs `4.00 µs` reopen) needed; lazy Memory opened before CPU breaks `m_pages->setCurrentIndex(row)`; `SettingsMenu::keyPressEvent` needs `Ctrl+3` and `CPU ↔ Memory` `#99` guards; `NavigationRail::updateWidths` hardcodes 2 rows.
+  - `#114` (P3): Gaps in Section 7 measurement matrix (0.5/1/2/5 s, dense 241-point resize/paint, cold/warm switches, tick spacing with `spd5118`, zero worker allocations, Wayland submenu), left-column caption width, 16 px `memory` vs `dialog-memory` icons across themes, Step 1–4 test cases, and Section 9 Known limits.
+- **Not verified live:** hardware states absent on this machine (active `zswap`, non-swap `zram`, `jc42`, `MemFree > MemAvailable`, 1 GiB huge pages, multi-array/NVDIMM SMBIOS, non-systemd, SMBus timeouts). Next: user calls on `#108` (units) and `#112` (`spd5118` cadence), then revise `docs/PLAN-MEMORY-PAGE.md` for `#107–#114` before building Step 1.
+
 ## 2026-12-05, Claude Code (Claude Opus 5.5) — Memory page plan
 
 - `docs/PLAN-MEMORY-PAGE.md`: layout, sources, value definitions,

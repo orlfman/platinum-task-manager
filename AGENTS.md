@@ -494,7 +494,10 @@ on other hardware and distros.
   or renderD128 is the main GPU: find devices by PCI path and driver.
   `amdgpu.runpm=0` is set here, so the dGPU never runtime-suspends on this
   machine, but other machines do.
-- 64 GB DDR5; swap is zram only (about 62 GB, `/dev/zram0`) as of 2026-12-02.
+- 64 GB DDR5 (2 × 32 GB G.Skill DDR5-6000 in 2 of 4 slots, `spd5118`
+  sensors on SMBus). Swap: zram (`/dev/zram0`, about 62 GB, priority 100)
+  plus a disk partition (`/dev/nvme2n1p2`, 16 GB, priority 10), checked
+  2026-12-05.
 - iGPU driver is i915 (PCI 0000:00:02.0). Sensors with hwmon drivers:
   `coretemp`, `amdgpu`, `nvme` (×6), `spd5118` (DIMMs), `asus`, `acpitz`.
 - Two 3840×2160 displays at 120 Hz, scale 1 (the 32" is sometimes scaled up).

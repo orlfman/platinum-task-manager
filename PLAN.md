@@ -2,6 +2,12 @@
 
 ## Status
 
+**Memory plan revised after Gemini's audit, 2026-12-05 (Claude Code, Claude Opus 5.5).**
+All eight findings (#107–#114) verified and written into
+`docs/PLAN-MEMORY-PAGE.md`, with the user's calls on units (GB/MB) and
+the DIMM temperature rate (10 s). Not built. Next: a handoff for step 1
+(data layer).
+
 **Memory page planned, 2026-12-05 (Claude Code, Claude Opus 5.5).**
 `docs/PLAN-MEMORY-PAGE.md`: a Windows 11-style Memory page (In use graph,
 composition bar, Linux-named details, module speed and slots from udev
@@ -916,5 +922,7 @@ manager with bars and graphs, with speed and low resource use above all.
     Non-paged pool), plus Swap with the zram ratio, memory Pressure, DIMM
     temperature and a per-slot tooltip; it gets the Update Interval
     submenu with its own preference, 2 s at every launch; the GPU page
-    waits until after it (user; `docs/PLAN-MEMORY-PAGE.md`). Planned, not
-    built.
+    waits until after it (user; `docs/PLAN-MEMORY-PAGE.md`). After
+    Gemini's audit (#107–#114): sizes stay "GB"/"MB" app-wide with one
+    decimal, and DIMM temperature is read every 10 s on the Memory page
+    only (user). Planned, not built.

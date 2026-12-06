@@ -6,13 +6,16 @@ page. Part of `PLAN.md`'s order of work step 4 (history graphs for CPU,
 GPU and memory); the GPU page waits (user, 2026-12-05: GPU metrics vary
 too much across vendors and generations to go first).
 
-**Status:** feature set and the four choices in section 6 decided by the
-user on 2026-12-05 (PLAN decision 26). Not audited, not built.
+**Status:** feature set and the choices in section 6 decided by the user
+on 2026-12-05 (PLAN decision 26). Audited by Gemini the same day against
+the kernel, `free`, htop, KDE System Monitor, Mission Center and systemd
+sources (`AUDIT.md` #107–#114); revised the same day by Claude Code for
+all eight findings, with the user's calls on units (#108) and the DIMM
+temperature rate (#112). Not built.
 
-Read `AGENTS.md` first, including **Reference projects**: every value
-below is checked against at least two other monitors before it ships.
-Performance is the primary goal: a hidden page costs nothing, and the
-Memory page must not cost more than it shows.
+Read `AGENTS.md` first, including **Reference projects**. Performance is
+the primary goal: a hidden page costs nothing, and the Memory page must
+not cost more than it shows.
 
 ## 1. What Windows 11 shows, and what we show
 
@@ -41,46 +44,63 @@ over a larger number on the left, label and value rows on the right.
 │ ▤◀ │ │▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂│  │
 │    │ │██████████████████████████████████████████████████████│  │
 │    │ └──────────────────────────────────────────────────────┘  │
-│    │ In use over 2 minutes                            62 GB    │
+│    │ In use over 2 minutes                          62.1 GB    │
 │    │ Composition [███ In use │▏Modified│▒▒▒▒ Standby │ Free ] │
 │    │ In use (Compressed)  Available │ Speed        6000 MT/s   │
-│    │ 5.9 GB (0.8 MB)      56.0 GB   │ Slots used   2 of 4      │
+│    │ 7.3 GB (1.7 MB)      54.7 GB   │ Slots used   2 of 4      │
 │    │ Committed            Cached    │ Form factor  DIMM        │
-│    │ 17.3 GB              45.1 GB   │ Reserved     1.9 GB      │
-│    │ Kernel reclaimable   Kernel    │ DIMM temp    37 °C       │
-│    │ 1.4 GB   unreclaimable 0.4 GB  │                          │
+│    │ 24.3 GB              45.5 GB   │ Reserved     1.9 GB      │
+│    │ Kernel, reclaimable  Kernel,   │ DIMM temp    36 °C       │
+│    │ 1.4 GB          unreclaimable  │                          │
+│    │                      0.5 GB    │                          │
 │    │ Swap                 Pressure  │                          │
-│    │ 4 MB of 78 GB        0.0%      │                          │
+│    │ 3.8 MB of 78.1 GB    0.0%      │                          │
 └────┴───────────────────────────────────────────────────────────┘
 ```
 
 1. **Heading:** "Memory" on the left; installed size and type on the
-   right ("64 GB DDR5"), from the module sizes (3.3). No module data:
-   `MemTotal` with the tooltip saying it's the usable amount.
+   right ("64 GB DDR5"), from the module data (3.3), only when every
+   present module reports its size and the total isn't below `MemTotal`
+   (#111). Mixed or missing type: size only. No usable module data:
+   `MemTotal`, with the tooltip saying it's the usable amount.
 2. **Graph:** In use (4.1) as one filled series, 0 to `MemTotal` (the
    usable amount, as Windows scales to what the OS can use), over the
    same 2-minute span as the CPU graph. The top-right label is
    `MemTotal`. Hover shows the point's time and value, same rules as the
    CPU graph (per-point cadence, snapping, breaks;
    `docs/PLAN-UPDATE-INTERVAL.md` 3).
-3. **Composition bar** (4.2): one row, four segments summing to
+3. **Composition bar** (4.2): one row, four segments summing exactly to
    `MemTotal`, each with its own tooltip (amount, and one line on what it
    means on Linux). Segments too narrow to see keep their tooltip area at
    a minimum hover width.
 4. **Left column** (caption over number, two per row): In use
    (Compressed), Available; Committed, Cached; Kernel reclaimable, Kernel
-   unreclaimable; Swap, Pressure.
+   unreclaimable; Swap, Pressure. Captions must fit the CPU page's width
+   (`W_page`, 584 px Platinum / 548 px floor) at 100% and 150%; the
+   two kernel captions may wrap onto two lines, as in the sketch, but
+   never widen the window or overlap (#114). Step 3 checks this with a
+   long translated caption too.
 5. **Right column** (label, value): Speed, Slots used, Form factor,
    Reserved, DIMM temperature. A row whose source is missing is hidden,
    like Favored on the CPU page (#49), never shown as "Unknown".
 6. **Rail:** a third row "Memory" (`Ctrl+3`), between CPU and the
-   Settings row, with an icon from the desktop's icon theme (a memory
-   icon if the theme has one, else a generic hardware icon; checked in
-   Breeze, Breeze Dark and the user's theme).
-7. **Sizes:** in GB with one decimal from 10 GB, two below; MB below
-   1 GB; binary units (GiB shown as "GB", as Windows, KDE and free do)
-   with the exact KiB value in each tooltip. Decided in the audit if the
-   reference tools disagree.
+   Settings row. Icon: `dialog-memory` (16 px in Breeze and Breeze Dark),
+   then `memory` (Breeze has it only at 64 px; KDE-Modern-Classic has it
+   scalable), then a generic hardware icon. Step 2 checks it is sharp at
+   16 px in Breeze, Breeze Dark and the user's theme (#114).
+7. **Sizes (user, 2026-12-05, #108):** the whole app keeps binary sizes
+   labelled **"GB" and "MB"**, as Windows and the Applications page do
+   (`free`, KDE and Mission Center write "GiB"/"MiB" for the same
+   numbers; the tooltips say the units are 1024-based). The Memory page
+   uses the Applications page's `readableSize()` rules: **one decimal
+   everywhere**, MB below the point where one decimal would round to
+   1024.0 MB, GB from there. Exact values:
+   - zero: "0 MB"; nonzero below 0.05 MB: "< 0.1 MB";
+   - the heading's installed size: whole GB when exact ("64 GB"), else
+     one decimal;
+   - every tooltip gives the exact KiB (or bytes for zram), locale
+     formatted.
+   Share one formatter between pages so they can't drift.
 
 The page is built on first show (Startup rule). The window's minimum
 width must still fit the CPU page; the Memory page fits inside it.
@@ -89,164 +109,232 @@ width must still fit the CPU page; the Memory page fits inside it.
 
 All readable without root. Units are KiB unless stated.
 
-### 3.1 `/proc/meminfo` (every tick)
+### 3.1 `/proc/meminfo` (every tick, every page)
 
-`MemTotal`, `MemFree`, `MemAvailable`, `Buffers`, `Cached`, `Dirty`,
-`Writeback`, `Shmem`, `KReclaimable`, `SReclaimable`, `SUnreclaim`,
-`KernelStack`, `PageTables`, `SecPageTables`, `Percpu`, `VmallocUsed`,
-`Committed_AS`, `CommitLimit`, `SwapTotal`, `SwapFree`, `Zswap`,
-`Zswapped`, `HugePages_Total`, `Hugepagesize`, `Hugetlb`. Extend the
-existing zero-allocation parser (`systemdata.cpp` `readMemory` path);
-missing fields stay `std::nullopt` (older kernels lack `KReclaimable`,
-`SecPageTables`, `Zswap`).
+- **One worker-owned reader** keeps `/proc/meminfo` open and `pread`s
+  from 0 (2.74 µs measured, against 4.00 µs for today's reopen at
+  `systemdata.cpp:2007`; #113). The Applications path uses the same
+  reader, so no page reads it twice.
+- On Applications and CPU only `MemTotal`, `MemFree` and `MemAvailable`
+  are parsed (the first lines); on Memory the full set: `Buffers`,
+  `Cached`, `Dirty`, `Writeback`, `Shmem`, `KReclaimable`,
+  `SReclaimable`, `SUnreclaim`, `KernelStack`, `PageTables`,
+  `SecPageTables`, `Percpu`, `VmallocUsed`, `Committed_AS`,
+  `CommitLimit`, `SwapTotal`, `SwapFree`, `Zswap`, `Zswapped`,
+  `HugePages_Total`, `Hugepagesize`, `Hugetlb`, `GPUActive`,
+  `GPUReclaim`. Extend the existing zero-allocation parser; a missing
+  field stays `std::nullopt` (older kernels lack `MemAvailable` before
+  3.14, `KReclaimable`, `SecPageTables`, `Zswap`, `GPU*`).
 
 ### 3.2 Compressed memory and swap (every tick on the Memory page)
 
-- **zram:** `/sys/block/zram*/mm_stat`, fields 1 `orig_data_size`
-  (bytes stored), 3 `mem_used_total` (RAM it takes, bytes). Only zram
-  devices listed in `/proc/swaps` count as swap; others (a zram `/tmp`)
-  are named in the Compressed tooltip but not in Swap. Device list
-  refreshed when `/proc/swaps` changes (the existing `readSwaps`), the
-  `mm_stat` files kept open and `pread` from 0.
+- **`/proc/swaps`** (0.96 µs kept open): extend `SwapDevice` with the
+  `Used` column and parse in place with a reusable buffer, no
+  `readFile()` + `split()` per tick (#109). When its contents change, the
+  zram device list is rebuilt.
+- **zram:** `/sys/block/zram*/mm_stat` (0.75 µs each, kept open), field
+  1 `orig_data_size` (bytes stored), 2 `compr_data_size` (compressed
+  bytes), 3 `mem_used_total` (RAM it takes, with allocator overhead).
+  The device list is found by scanning `/sys/block/zram*` at page open
+  and whenever `/proc/swaps` changes. Devices in `/proc/swaps` count as
+  swap; others (a zram `/tmp`) are listed in the Compressed tooltip as
+  "not swap" and left out of the figure (#109).
 - **zswap:** `Zswap` (compressed size) and `Zswapped` (original) from
   meminfo.
-- **Swap devices:** the existing `/proc/swaps` reader, per-device used and
-  size in the Swap tooltip.
 
-### 3.3 Memory modules (once per page open, 3.6)
+### 3.3 Memory modules (once, at first page open)
 
 systemd's udev decodes the SMBIOS type 17 tables at boot into the `dmi`
 device's properties, world-readable, while the raw tables
 (`/sys/firmware/dmi/entries/17-*/raw`) are root-only. Mission Center
-reads the same properties (`udevadm info` on `/sys/devices/virtual/dmi/id`,
-`MEMORY_DEVICE_` prefix; its `missioncenter-magpie`, 1.2.0).
+reads the same properties (magpie `platform-linux/src/memory.rs`). The
+emitter is systemd's `src/udev/dmi_memory_id/dmi_memory_id.c` (v262.2).
 
-- Read through **libudev** (`udev_device_new_from_syspath` on
-  `/sys/devices/virtual/dmi/id`, then `udev_device_get_property_value`),
-  the public API, rather than parsing udev's private database file. The
-  app already loads `libudev.so.1` through KDE Frameworks; linking it
-  directly adds no new library (justify in `PLAN.md` per the Dependencies
-  rule).
-- `MEMORY_ARRAY_NUM_DEVICES` = slots. Per slot `n`: `MEMORY_DEVICE_n_`
-  `PRESENT` (0 = empty), `SIZE` (bytes), `FORM_FACTOR`, `TYPE`,
-  `SPEED_MTS` (rated), `CONFIGURED_SPEED_MTS` (running), `MANUFACTURER`,
-  `PART_NUMBER`, `RANK`, `CONFIGURED_VOLTAGE`, `LOCATOR`.
-  Here: 4 slots, 2 present, DDR5, DIMM, 6000 / 6000 MT/s, G Skill
-  `F5-6000J3636F32G`, 32 GiB, rank 2, 1.35 V, `Controller0-ChannelA-DIMM1`
-  and `ChannelB-DIMM1`.
-- **Never shown:** `SERIAL_NUMBER` and `ASSET_TAG` (they end up in
-  screenshots and bug reports and help nobody here).
-- Firmware strings like "Not Specified", "Unknown", `<OUT OF SPEC>` count
-  as missing.
+- **Split reader and parser (#111):** a pure parser takes a property
+  map (key → value) and returns the module list; a reader fills the map.
+  The real reader uses **libudev** (`udev_device_new_from_syspath` on
+  `/sys/devices/virtual/dmi/id`, iterate its properties; 352 µs cold,
+  97 µs warm measured) only when `SystemPaths` is the real root; fixture
+  tests hand the parser their own maps, so step 1 never reads this
+  machine's modules in a test.
+- **Dependency (#111):** libudev is already loaded at run time here
+  through `libKF6CoreAddons`, but linking it is a new **build-time**
+  dependency (headers, pkg-config). Make it optional in CMake
+  (`pkg_check_modules(... IMPORTED_TARGET libudev)`): without it the
+  reader returns an empty map and the module rows are hidden. Record the
+  justification in `PLAN.md` (Dependencies rule).
+- **Parsing rules (#111, from `dmi_memory_id.c`):**
+  - Slot indices come from the property names, not a counter.
+  - **Present** = `PRESENT` is not "0" and `SIZE` parses above 0.
+    systemd writes `PRESENT=0` only for empty slots and never `PRESENT=1`;
+    an unknown size (`0xFFFF`) writes neither.
+  - **RAM only:** a device whose `TYPE` is a non-RAM type (Flash, ROM,
+    EEPROM, FEPROM, EPROM, SRAM, Other, Unknown) or whose
+    `MEMORY_TECHNOLOGY` is set and isn't "DRAM" is left out of slots and
+    sizes (systemd doesn't filter type 17 by its array's use).
+  - **Speeds:** `0` and `65535` (SMBIOS "unknown") count as missing.
+  - **Voltage:** only `CONFIGURED_VOLTAGE` above 0, parsed with the C
+    locale (systemd writes `%.1g` for whole tenths, e.g. "1" for 1.0 V
+    and "1.35" otherwise), shown locale-formatted with two decimals.
+  - **Placeholders count as missing:** trimmed and case-insensitive,
+    "Not Specified", "Unknown", "None", "Other", `<OUT OF SPEC>`,
+    `<BAD INDEX>`, "To Be Filled By O.E.M.", "Default string",
+    "NO DIMM", "N/A", "0000", empty.
+  - **Slots used** = present RAM devices of all RAM device entries
+    (`MEMORY_ARRAY_NUM_DEVICES` counts non-RAM entries too, so the total
+    is counted from the parsed slots).
+  - **Installed and Reserved** only when every present slot has a valid
+    `SIZE` and the sum is at least `MemTotal` (no unsigned underflow);
+    otherwise both fall back (2.1, 4.3).
+- **Never shown:** `SERIAL_NUMBER`, `ASSET_TAG`.
 
 ### 3.4 Memory pressure (every tick on the Memory page)
 
-`/proc/pressure/memory`: `some avg10` (share of the last 10 s in which at
-least one task waited on memory) and `full avg10` (all non-idle tasks
-waited). Missing file (kernel without PSI or `psi=0`): row hidden. Kept
-open, `pread` from 0.
+`/proc/pressure/memory` (1.77 µs kept open): `some` and `full`, `avg10`,
+`avg60`, `avg300`. Missing file (kernel without PSI, or `psi=0`): row
+hidden.
 
-### 3.5 DIMM temperatures (Memory page only, rate-limited)
+### 3.5 DIMM temperatures (Memory page only, every 10 s; user, #112)
 
-hwmon devices named `spd5118` (DDR5) or `jc42` (DDR4 thermal sensors),
-`temp1_input` in m°C. Here two `spd5118` (hwmon9, hwmon10: 36.5 and
-34.8 °C).
+hwmon devices named `spd5118` (DDR5) or `jc42` (DDR4), `temp1_input` in
+m°C. Here two `spd5118` on `i2c-24` (SMBus I801): 36.0 and 34.25 °C.
 
-- These are SMBus reads through the kernel driver, far slower than a
-  sysfs counter. Measure one read cold and warm in step 1; read them at
-  most every 2 s whatever the interval (the value changes slowly), on
-  the worker only.
-- Which sensor belongs to which slot isn't reliable from sysfs (SMBus
-  address vs. SMBIOS locator), so the row shows the hottest and the
-  tooltip lists each sensor by its hwmon device, not by slot.
+- **Cost (Gemini, #112):** each read is an uncached SMBus transfer
+  through the driver (the register is volatile): about 2.1 ms wall and
+  165 µs CPU for both DIMMs after 2 s idle, more than every other Memory
+  read together (6.2 µs). Read **at most every 10 s** of `CLOCK_BOOTTIME`
+  (so a resume or a return from Paused reads promptly), on the worker
+  only, and never on other pages.
+- Skip sensors with `temp1_enable` = 0. After three failed reads in a
+  row (`EIO`, `ENXIO`, `ETIMEDOUT`), stop reading that sensor until the
+  page is opened again, and say why in the tooltip.
+- The row shows the hottest, whole °C; the tooltip lists each sensor by
+  its hwmon device and bus address, to 0.25 °C (the sensor's step).
+  Which sensor belongs to which slot isn't reliable from sysfs.
+- A bus timeout can block the read for up to about 200 ms per transfer
+  inside `pread()`; the worker's stop token can't interrupt it. Page
+  switches and window close must not wait on it longer than that
+  (measure; 9).
 - No such sensor: row hidden.
 
-### 3.6 Read-once data
+### 3.6 `/proc/sys/vm/overcommit_memory` (every tick on the Memory page)
 
-Module data (3.3), the hwmon sensor list (3.5) and the zram device list
-(3.2) are read on the worker when the Memory page first opens and kept.
-Refreshed on a cheap signal only: `/proc/swaps` changing (zram), never on
-a timer. Module data doesn't change while the machine runs (memory
-hotplug is out of scope; Known limits).
+Kept open (#110); decides how Committed is shown (4.3).
+
+### 3.7 Read-once data
+
+Module data (3.3) and the hwmon sensor list (3.5) are read on the worker
+at the first Memory page open and kept for the life of the window. The
+zram device list (3.2) is rebuilt only when `/proc/swaps` changes. Memory
+hotplug is out of scope (9).
 
 ## 4. Values
 
-Every definition here is a proposal until it has been compared with
-`free` (procps-ng 4.0.7), htop 3.5.3, KDE System Monitor 6.8.3 and
-Mission Center 1.2.0 on this machine (AGENTS.md, Reference projects). The
-step 1 data work records each tool's number next to ours in
-`docs/PERFORMANCE.md` or the plan, and explains any difference.
+The definitions below were checked against `free` (procps-ng 4.0.7), htop
+3.5.3, KDE System Monitor 6.8.3 and Mission Center 1.2.0, in source and
+live, by Gemini (#107–#110, table in `AUDIT.md`). Step 1 repeats the
+side-by-side with the built code and records it in `docs/PERFORMANCE.md`.
 
 ### 4.1 In use and Available
 
-- **In use = `MemTotal − MemAvailable`**, the same in the graph, the
-  heading of the left column and the composition bar. This is what
-  procps-ng's `free` reports as "used" since 4.0, and what the
-  Applications page's memory bar already implies.
-- **Available = `MemAvailable`**, the kernel's own estimate of memory
-  that can be handed out without swapping.
-- **(Compressed)** = zram `mem_used_total` of swap devices + `Zswap`: the
-  RAM holding compressed pages. It is part of In use, as Windows'
-  compressed store is. Tooltip: how much it holds (`orig_data_size` +
-  `Zswapped`) and the ratio.
-- htop counts used differently (`total − free − buffers − cache −
-  SReclaimable + shmem`, roughly). The difference is shared memory and
-  the part of the cache the kernel doesn't expect to reclaim; record it,
-  don't copy it.
+- **avail** = `MemAvailable`, clamped to `MemTotal`; when `MemAvailable`
+  is missing (before 3.14) or above `MemTotal` (some containers):
+  `MemFree` (procps-ng and Mission Center use the same fallback; #107).
+- **In use = `MemTotal − avail`**, the same in the graph, the left column
+  and the composition bar. `free`, KDE and Mission Center agree exactly.
+  htop's used (`total − free − buffers − cache − SReclaimable`, plus
+  `Shmem` in its bar) is lower because `MemAvailable` also deducts the
+  kernel's watermark reserve; that difference is expected.
+- **Available = avail.**
+- **(Compressed) = zram `mem_used_total` of swap devices + `Zswap`**: the
+  RAM the compressed pages really take, allocator overhead included, part
+  of In use as Windows' compressed store is. htop and Mission Center show
+  `compr_data_size` instead (805 KiB against 1.72 MiB here); that leaves
+  out the allocator's overhead, so we don't follow them, and the tooltip
+  gives both (#109).
+  - Tooltip: RAM used, compressed data, data stored (`orig_data_size` +
+    `Zswapped`), and the **effective ratio** stored ÷ RAM used ("2.2 : 1"),
+    shown only when at least 1 MB is stored. Non-swap zram devices listed
+    as "not swap". Nothing compressed: "(0 MB)", as Windows shows.
+- **GPU memory:** `GPUActive` and `GPUReclaim` (Linux 7.x) are counted in
+  In use by the kernel; the In use tooltip lists them when present.
 
-### 4.2 Composition bar
+### 4.2 Composition bar (#107)
 
-Four segments summing to `MemTotal`, matching Windows' order:
+Four segments, computed so they always sum to exactly `MemTotal`:
 
 | Segment | Value | Tooltip says |
 | --- | --- | --- |
-| In use | `MemTotal − MemAvailable` | used by programs and the kernel |
-| Modified | `Dirty + Writeback`, capped to the room left | changed file data not yet written to disk |
-| Standby | `MemAvailable − MemFree − Modified`, ≥ 0 | cache the kernel can give back |
-| Free | `MemFree` | not used at all |
+| In use | `MemTotal − avail` | used by programs and the kernel |
+| Free | `freeBar = min(MemFree, avail)` | not used at all |
+| Modified | `min(Dirty + Writeback, avail − freeBar)` | changed file data not yet written to disk |
+| Standby | `avail − freeBar − Modified` | cache the kernel can give back |
 
-Differences from Windows, said in the tooltips: Available on Linux also
-covers Modified (dirty pages count toward `MemAvailable`), and Standby
-includes reclaimable kernel caches. If `MemAvailable − MemFree` is
-smaller than Modified, Modified is capped and Standby is 0; the sums
-always equal `MemTotal`.
+Drawn in Windows' order (In use, Modified, Standby, Free).
+
+- `MemFree` can exceed `MemAvailable` (just after boot, after dropping
+  caches, under anonymous-heavy load), because `MemAvailable` subtracts
+  the kernel's reserve (`totalreserve_pages`, about 462 MB here) and part
+  of the low watermarks (about 728 MB together here). The clamp keeps the
+  bar honest then; the Free tooltip gives the real `MemFree` when it
+  differs.
+- Standby tooltip: it's what the kernel expects to reclaim from the page
+  cache and kernel caches, after keeping its reserve; Linux's Available
+  covers Modified too (dirty pages count toward `MemAvailable`), unlike
+  Windows.
+- Don't copy Mission Center's bar: it leaves out `Writeback` and doesn't
+  subtract dirty pages from Standby.
 
 ### 4.3 The other numbers
 
-- **Committed = `Committed_AS`.** Linux enforces `CommitLimit` only in
-  strict overcommit mode (`/proc/sys/vm/overcommit_memory` = 2). In that
-  mode show "used / limit" like Windows; otherwise only the committed
-  amount, with the tooltip giving `CommitLimit` and saying it isn't
-  enforced (mode 0 here).
-- **Cached = `Buffers + Cached + SReclaimable`**, `free`'s buff/cache.
-  Tooltip: page cache, buffers, reclaimable slab, and that shared memory
-  (`Shmem`, tmpfs, GPU buffers) sits in it but can't be dropped.
+- **Committed = `Committed_AS`.** Linux enforces `CommitLimit` only when
+  `overcommit_memory` = 2 (3.6). In that mode, with a nonzero
+  `CommitLimit`, show "used / limit" like Windows; otherwise only the
+  committed amount, with the tooltip giving `CommitLimit` and saying it
+  isn't enforced in this mode (0 here). Mission Center shows no limit
+  either.
+- **Cached = `Buffers + Cached + SReclaimable`**, `free`'s buff/cache
+  (matches it exactly). Tooltip: page cache, buffers and reclaimable
+  slab; it **includes** Kernel reclaimable and shared memory (`Shmem`:
+  tmpfs, GPU buffers), which can't simply be dropped, so In use + Cached
+  + Kernel reclaimable doesn't add up to anything (#110). KDE adds all
+  slab and Mission Center shows `Cached:` only; both differ on purpose.
 - **Kernel reclaimable = `KReclaimable`** (falls back to `SReclaimable`).
   Replaces Windows' Paged pool.
 - **Kernel unreclaimable = `SUnreclaim + KernelStack + PageTables +
-  SecPageTables + Percpu`**, with `VmallocUsed` in the tooltip only until
-  the reference check shows whether it overlaps. Replaces Non-paged pool.
-- **Swap = `SwapTotal − SwapFree` of `SwapTotal`**, devices in the
-  tooltip, zram compression ratio if zram. No swap: "None".
-- **Pressure = `some avg10`**, one decimal %, `full avg10` and the 60 s
-  and 300 s averages in the tooltip.
+  SecPageTables + Percpu`** (#110). A missing sub-field counts as 0 as
+  long as `SUnreclaim` exists; without `SUnreclaim` the row is hidden.
+  `Percpu` doesn't overlap the others (its pages bypass slab and vmalloc
+  accounting). `VmallocUsed` stays **tooltip only**: with
+  `CONFIG_VMAP_STACK` it already contains the kernel stacks. The tooltip
+  says the sum covers the kernel's reported unreclaimable counters only,
+  not memory drivers allocate directly or GPU memory. Replaces Non-paged
+  pool.
+- **Swap = `SwapTotal − min(SwapFree, SwapTotal)` of `SwapTotal`**;
+  devices with used and size in the tooltip (here zram0 62 GB and
+  `/dev/nvme2n1p2` 16 GB), zram's effective ratio if zram. No swap:
+  "None".
+- **Pressure = `some avg10`**, one decimal %; `full` and the 60 s and
+  300 s averages in the tooltip, with one line on what "some" and "full"
+  mean.
 - **Speed = `CONFIGURED_SPEED_MTS`**, falling back to `SPEED_MTS`; mixed
-  speeds show the lowest with every module in the tooltip. Tooltip also
+  speeds show the lowest with every module in the tooltip, which also
   gives the rated speed when it differs (memory running below its
   rating is worth knowing).
-- **Slots used = present of `MEMORY_ARRAY_NUM_DEVICES`**. Tooltip, one
-  line per filled slot: locator, size, type, speed, maker, part number,
-  rank, voltage.
-- **Form factor:** the modules' form factor (all the same in practice;
-  mixed: listed).
-- **Reserved = installed − `MemTotal`**: firmware, the integrated GPU's
-  stolen memory and memory the kernel keeps for itself at boot. Windows
-  calls this Hardware reserved. Tooltip says what it covers. Hidden
-  without module data.
-- **Huge pages:** if `HugePages_Total` > 0, the reserved pool shows in
-  the In use tooltip (it counts as used whether or not anything uses it).
+- **Slots used** = present of all RAM slots (3.3). Tooltip, one line per
+  filled slot: locator, size, type, speed, maker, part number, rank,
+  voltage (each left out when missing).
+- **Form factor:** the modules' form factor; mixed: listed.
+- **Reserved = installed − `MemTotal`**, only under 3.3's conditions:
+  firmware, the integrated GPU's stolen memory and memory the kernel
+  keeps for itself at boot (Windows calls this Hardware reserved).
+  Tooltip says what it covers.
+- **Huge pages (#110):** if `Hugetlb` > 0 (present since 4.4; it covers
+  every huge page size), or on older kernels `HugePages_Total ×
+  Hugepagesize` (overflow-checked) > 0, the In use tooltip shows the
+  reserved pool (it counts as used whether or not anything uses it).
 
-## 5. Sampling
+## 5. Sampling (#113)
 
 Builds on the CPU page's sampling (`docs/PLAN-CPU-TAB.md` 3,
 `docs/PLAN-UPDATE-INTERVAL.md`).
@@ -255,24 +343,46 @@ Builds on the CPU page's sampling (`docs/PLAN-CPU-TAB.md` 3,
   Memory part only, and never touches Applications or CPU labels.
 - **Applications pauses on the Memory page** exactly as on the CPU page
   (3.2 there): no process walk, no PSS, LibTaskManager released.
-- **Memory history fills on every regular tick on every page**, like the
-  CPU history: one `meminfo` read (the Applications page already does it;
-  the CPU page adds it, a few µs to measure), so the graph has history
-  the first time it opens. One fixed 241-point ring with timestamps,
-  cadences and breaks, allocated at startup, same half-open 2-minute
-  window. The CPU history keeps filling on the Memory page.
-- **On the Memory page only:** zram `mm_stat`, PSI, and DIMM
-  temperatures (rate-limited, 3.5).
-- **Update interval:** see 6.3.
+- **Both histories fill on every regular tick on every page.** On the
+  Memory page `collect()` also samples `/proc/stat` usage (with its
+  baseline) at the task's cadence so the CPU history keeps filling, and
+  every page reads meminfo (3.1) for the memory history. The memory ring
+  is like the CPU ring: 241 points allocated at startup, `CLOCK_BOOTTIME`
+  ms timestamps, per-point cadence, the half-open 2-minute window.
+- **Memory history breaks:** a point carries a break when the gap since
+  the previous one exceeds 1.5 × its cadence, after a suspend
+  (`CLOCK_BOOTTIME − CLOCK_MONOTONIC` grew), or after any stop in
+  sampling (below). Seeds (immediate samples) fill the Memory details and
+  the bar but add **no** graph point; only regular ticks do, as on CPU.
+- **Any stop resets both histories' state.** Today `updateSampling()`
+  arms the CPU usage and power resets only when sampling stops because
+  the window is hidden, and the resume break only through
+  `m_cpuResumeBreak`. With two pausable pages, every transition from
+  sampling to not sampling (hidden, minimized, CPU Paused or Memory
+  Paused) arms the CPU usage and power resets and a break on the next
+  point of **both** histories. Returning to a Paused page shows its
+  frozen details with the graph as it now stands
+  (`showHistoryThrough()`), on Memory as on CPU.
+- **Page indexing:** pages are built lazily in any order (Memory may open
+  before CPU), so `selectPage()` uses the `Page` enum and
+  `QStackedWidget::setCurrentWidget()`, never "row equals stack index".
+  `NavigationRail::updateWidths()` sums every row's height, not rows 0
+  and 1.
+- **Settings menu:** `SettingsMenu::keyPressEvent()` also handles
+  `Ctrl+3`; `popupAbove()` and the selection guard work for CPU and
+  Memory, showing the shown page's preference; the #99 rules (close on a
+  page change, ignore a late choice) hold for CPU ↔ Memory switches too.
+- **On the Memory page only:** zram `mm_stat`, `/proc/swaps`, PSI,
+  `overcommit_memory`, and DIMM temperatures every 10 s (3.5).
 - Visibility, exposure, minimize and Paused behave as on the CPU page.
 
-## 6. Choices (the user's, decided 2026-12-05, decision 26)
+## 6. Choices (the user's, 2026-12-05, decision 26)
 
 1. **Labels:** Linux names in Windows' layout. "Kernel reclaimable" and
    "Kernel unreclaimable" replace Paged and Non-paged pool; In use,
    Modified, Standby and Free stay, with tooltips saying what they mean
    on Linux.
-2. **Linux extras:** Swap (with zram ratio), memory Pressure, DIMM
+2. **Linux extras:** Swap (with the zram ratio), memory Pressure, DIMM
    temperature, and the per-slot tooltip on Slots used. Module type in
    the heading.
 3. **Update interval:** the Settings menu's Update Interval submenu also
@@ -283,52 +393,95 @@ Builds on the CPU page's sampling (`docs/PLAN-CPU-TAB.md` 3,
    page's interval" to "the shown page's interval".
 4. **Graph:** In use only, 2-minute span like the CPU graph (Windows uses
    60 s). Swap is shown as numbers, not on the graph.
+5. **Units (#108):** the whole app keeps "GB"/"MB" for binary sizes, one
+   decimal, as today (2.7).
+6. **DIMM temperature (#112):** read every 10 s, only on the Memory page
+   (3.5).
 
-## 7. Cost
+## 7. Cost (#114)
 
-- Targets (`docs/PERFORMANCE.md`): Applications and CPU idle unchanged
-  within noise apart from the measured `meminfo` read on the CPU page;
-  Memory page idle at 2 s below the CPU page's; worker time per tick;
-  graph sync, paint, hover and resize with a full history; composition
-  bar paint; first page open (including the libudev read); RSS/PSS after
-  several minutes; DIMM temperature reads cold and warm.
-- Paired Release runs against the commit before each step, host load,
-  affinity, theme and scale matched; the six theme/scale combinations
-  for screenshots.
+Paired Release runs against the commit before each step, with host load,
+affinity, theme and scale matched and commands logged in
+`docs/PERFORMANCE.md`:
+
+- Applications and CPU idle unchanged within noise apart from the shared
+  meminfo reader (expected a little cheaper on Applications: kept open).
+- Memory page at 0.5, 1, 2 and 5 s, Paused and hidden: idle process,
+  GUI and worker CPU, wakeups, worker CPU and wall per tick, actual tick
+  spacing and late or skipped deadlines (also on ticks with a DIMM read
+  at 0.5 s), zero steady-state worker allocations. Target: Memory idle
+  at 2 s no higher than the CPU page's; measured with and without the
+  DIMM sensors.
+- A dense 241-point memory graph (0.5 s): sync, paint, hover and resize;
+  the composition bar's paint.
+- First Memory page open (libudev read, sensor list, zram scan), cold
+  and warm page switches Applications ↔ Memory and CPU ↔ Memory.
+- RSS and PSS after several minutes.
+- DIMM temperature reads cold and warm, and a forced read error.
+- Native Wayland for the generalized Settings submenu (#99, #106).
+- Tools: a memory preset for `ptm-resize-bench`; the sample bench gains
+  a Memory mode.
 
 ## 8. Steps
 
-Each step ends with tests, numbers, screenshots (light, dark, the user's
-theme, 100% and 150%) and a look by the user before the next.
+Each step ends with tests and numbers, and from step 2 screenshots
+(light, dark, the user's theme, 100% and 150%) and a look by the user
+before the next.
 
-1. **Data layer and reference check:** the extended meminfo parse,
-   zram/zswap, PSI, libudev module read, DIMM sensors, read-once caching,
-   page-tagged Memory snapshot. Fixtures: missing fields (old kernels), no
-   swap, disk swap only, zram swap plus a non-swap zram, zswap, no PSI,
-   no udev data (non-systemd), "Not Specified" firmware strings, empty
-   and mixed slots, mixed speeds, no DIMM sensors, huge pages, strict
-   overcommit. The side-by-side numbers from `free`, htop, KDE System
-   Monitor and Mission Center are recorded and any definition in 4 that
-   loses the comparison is brought back to the user.
+1. **Data layer (no UI):** the shared meminfo reader and full parse,
+   `/proc/swaps` with Used, zram and zswap, PSI, `overcommit_memory`, the
+   module parser and libudev reader (optional in CMake), DIMM sensors with
+   the 10 s limit and error back-off, read-once caching, a page-tagged
+   Memory snapshot, and the side-by-side check against the four tools.
+   Fixtures:
+   - meminfo: missing optional fields (old kernels), no `MemAvailable`,
+     `MemAvailable > MemTotal`, `MemFree > MemAvailable`, `SwapFree >
+     SwapTotal`, partial kernel-unreclaimable fields, 1 GB huge pages
+     (`Hugetlb` > 0 with `HugePages_Total` = 0), `GPU*` fields;
+   - swap: none, disk only, zram swap plus a non-swap zram, zswap, idle
+     zram with metadata only, ratio below 1;
+   - overcommit 0, 1 and 2 (with and without `CommitLimit`);
+   - no PSI;
+   - modules: no udev data, `PRESENT` absent vs "0", empty and mixed
+     slots, `SPEED_MTS` = 65535, missing `SIZE`, installed below
+     `MemTotal`, a non-RAM type 17 entry, every placeholder string with
+     odd case and whitespace, mixed speeds, types and form factors,
+     voltage "1";
+   - DIMM sensors: none, `jc42`, `temp1_enable` = 0, read errors three
+     times in a row;
+   - ZFS `arcstats` present (only the tooltip note, 9).
 2. **Page, rail row and graph:** the Memory row and `Ctrl+3`, the page
-   built on first show, the memory history ring filling on every page,
-   the In use graph with hover, page switching and pausing. Tests drive
-   the page with fake snapshots, as `ptm-cpu-mockup` does for CPU.
+   built on first show (also before CPU has ever opened), both histories
+   filling on every page, the In use graph with hover, page switching,
+   the cross-page stop and break rules (5). Tests drive the page with
+   fake snapshots, as `ptm-cpu-mockup` does for CPU.
 3. **Details and composition bar:** both columns, the bar and its
-   tooltips, row hiding, language and locale handling from cached
-   readings (the #100/#105 rules apply from the start).
+   tooltips, row hiding, caption fit, language and locale handling from
+   cached readings (the #100/#105 rules apply from the start).
 4. **Update interval on the Memory page:** the per-page preference and
-   the submenu shown on Memory (6.3), with the #99 menu rules.
+   the submenu on Memory (6.3), with the #99 menu rules on CPU ↔ Memory
+   switches.
 
 ## 9. Known limits
 
-- No udev database (non-systemd systems, most containers): heading falls
-  back to `MemTotal`; Speed, Slots used, Form factor and Reserved are
-  hidden.
+- No udev database (non-systemd systems, most containers) or a build
+  without libudev: the heading falls back to `MemTotal`; Speed, Slots
+  used, Form factor and Reserved are hidden.
+- Reserved and the installed size depend on complete SMBIOS type 17
+  sizes; NVDIMM and persistent memory aren't handled.
 - Virtual machines report made-up SMBIOS data; not a goal (AGENTS.md
   Target), shown as reported.
 - DIMM temperatures need the `spd5118` or `jc42` driver bound; many
-  boards don't expose the SPD bus to Linux.
+  boards don't expose the SPD bus to Linux. The bus is shared with
+  firmware and with userspace tools that use `/dev/i2c-*` (RGB
+  controllers such as OpenRGB): kernel drivers are serialized, but such
+  tools can still change the SPD hub's page register behind the driver,
+  and firmware can block the bus after resume. We back off after errors
+  (3.5); a bus timeout can hold the worker up to about 200 ms per read.
+- Kernel unreclaimable covers the kernel's reported counters only; memory
+  drivers allocate directly and non-stack vmalloc aren't in it.
+- GPU memory (`GPUActive`, `GPUReclaim`) is part of In use and only named
+  in its tooltip.
 - ZFS ARC is counted by the kernel as in use, not cache; htop and
   Mission Center read `/proc/spl/kstat/zfs/arcstats`. Not handled in the
   first version; noted in the In use tooltip when that file exists.
