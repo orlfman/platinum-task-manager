@@ -2008,7 +2008,7 @@ MeminfoSummary MemoryReaders::readMeminfo()
 MemorySnapshot MemoryReaders::readApplications()
 {
     const auto memory = readMeminfo();
-    return {memory.total, memory.available, m_files->readSwaps(), {}};
+    return {memory.total, memory.available, m_files->readSwaps(), {}, memory.free};
 }
 
 MemoryCollector::MemoryCollector(SystemPaths paths) : m_paths(std::move(paths)) {}

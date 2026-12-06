@@ -50,6 +50,13 @@ struct CpuSampleTime {
     std::chrono::nanoseconds uncertainty{};
 };
 
+inline bool sampleCrossedSuspend(const CpuSampleTime &previous, const CpuSampleTime &now)
+{
+    // Require non-overlapping offset bounds to avoid treating the time spent
+    // between the live clock reads as suspend. Injected clocks can be exact.
+    return now.boottime - now.monotonic > previous.boottime - previous.monotonic + previous.uncertainty;
+}
+
 enum class CpuCoreTemperatureReason : quint8 { NotSampled, None, NoCoretemp, NoCoreSensor, ReadFailed };
 
 struct CpuReading {

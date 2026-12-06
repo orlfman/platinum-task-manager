@@ -3,6 +3,8 @@
 
 #pragma once
 
+#include "historyring.h"
+
 #include <QList>
 #include <QString>
 #include <QWidget>
@@ -42,23 +44,7 @@ struct CpuPoint {
     int cadenceMs = 2000;
 };
 
-class CpuHistory
-{
-public:
-    static constexpr int Capacity = 241;
-    static constexpr qint64 SpanMs = 120000;
-
-    int size() const { return m_size; }
-    bool isEmpty() const { return m_size == 0; }
-    const CpuPoint &operator[](int index) const { return m_points[(m_first + index) % Capacity]; }
-    const CpuPoint &last() const { return (*this)[m_size - 1]; }
-    void append(CpuPoint point);
-
-private:
-    std::array<CpuPoint, Capacity> m_points{};
-    int m_first = 0;
-    int m_size = 0;
-};
+using CpuHistory = HistoryRing<CpuPoint>;
 
 struct CpuClock {
     int cpu;

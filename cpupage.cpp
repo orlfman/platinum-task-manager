@@ -3,6 +3,7 @@
 
 #include "cpupage.h"
 #include "cpudata.h"
+#include "graphhover_p.h"
 
 #include <QButtonGroup>
 #include <QApplication>
@@ -70,51 +71,6 @@ QColor efficiencyColor(QColor p)
             p.hslHue(), p.hslSaturation(), p.lightness() < 128 ? p.lightness() + 72 : p.lightness() - 72);
     return QColor::fromHsl((p.hslHue() + 70) % 360, p.hslSaturation(), p.lightness());
 }
-class Hover
-{
-    // Qt displays one tooltip for the process. Claiming it also relinquishes
-    // the previous CPU widget's claim if a new tip arrives before Leave.
-    inline static Hover *owner = nullptr;
-    void release() { if (owner == this) owner = nullptr; }
-    QPoint local;
-
-public:
-    ~Hover() { release(); }
-    template <class F> bool handle(QWidget *w, QEvent *e, F tip)
-    {
-        switch (e->type()) {
-        case QEvent::ToolTip: {
-            auto *help = static_cast<QHelpEvent *>(e);
-            local = help->pos();
-            const QString text = tip(local);
-            if (text.isEmpty())
-                QToolTip::hideText();
-            else
-                QToolTip::showText(help->globalPos(), text, w);
-            owner = text.isEmpty() ? nullptr : this;
-            return true;
-        }
-        case QEvent::Hide:
-        case QEvent::Leave:
-        case QEvent::MouseButtonPress:
-            release();
-            break;
-        default:
-            break;
-        }
-        return false;
-    }
-    bool owns(QWidget *w) const { return owner == this && QToolTip::isVisible() && w->isVisible(); }
-    QPoint position() const { return local; }
-    void refresh(QWidget *w)
-    {
-        if (owns(w)) {
-            QHelpEvent event(QEvent::ToolTip, local, w->mapToGlobal(local));
-            QApplication::sendEvent(w, &event);
-        } else
-            release();
-    }
-};
 class InfoLabel final : public QLabel
 {
 public:
@@ -256,38 +212,13 @@ QString CpuGraph::tip(QPoint pos) const
     if (width() < 2 || pos.x() < 0 || pos.x() >= width())
         return {};
     const qint64 t = end - SpanMs + qRound64(double(pos.x()) * SpanMs / (width() - 1));
-    qsizetype lo = 0, hi = pointCount();
-    while (lo < hi) {
-        const auto mid = lo + (hi - lo) / 2;
-        if (point(mid).timeMs < t)
-            lo = mid + 1;
-        else
-            hi = mid;
-    }
-    const CpuPoint *left = lo > 0 && point(lo - 1).timeMs > end - SpanMs ? &point(lo - 1) : nullptr;
-    const CpuPoint *right = lo < pointCount() && point(lo).timeMs > end - SpanMs
-        && point(lo).timeMs <= end ? &point(lo) : nullptr;
-    if (left && right && (!left->p || !right->p || right->breakBefore)) {
-        // A missing point or break ends the nearest-point region on each side.
-        const auto leftDistance = t - left->timeMs;
-        const auto rightDistance = right->timeMs - t;
-        if (leftDistance >= rightDistance)
-            left = nullptr;
-        if (rightDistance >= leftDistance)
-            right = nullptr;
-    }
-    const auto snaps = [t](const CpuPoint *pt) {
-        return pt && pt->p && 5 * std::abs(pt->timeMs - t) <= 3 * pt->cadenceMs;
-    };
-    const CpuPoint *nearest = snaps(left) ? left : nullptr;
-    if (snaps(right) && (!nearest || right->timeMs - t <= t - nearest->timeMs))
-        nearest = right;
+    const auto *nearest = nearestHistoryPoint<CpuPoint>(pointCount(), [this](qsizetype i) -> const CpuPoint & { return point(i); },
+        [](const CpuPoint &pt) { return pt.p.has_value(); }, end, t, SpanMs);
     if (!nearest)
         return {};
     const auto loc = locale();
     const double e = nearest->e.value_or(0.);
-    const double seconds = (end - nearest->timeMs) / 1000.;
-    const auto age = nearest->cadenceMs < 1000 ? number(seconds, 1, loc) : loc.toString(qRound64(seconds));
+    const auto age = historyPointAge(end, *nearest, loc);
     QString text = tr("%1 s ago: %2%").arg(age, number(*nearest->p + e, 1, loc));
     if (nearest->e)
         text += tr(" (P-cores %1%, E-cores %2%)").arg(number(*nearest->p, 1, loc), number(e, 1, loc));
@@ -954,16 +885,6 @@ QString cpuList(const QList<int> &list, const QLocale &locale)
     return locale.createSeparatedList(ids);
 }
 } // namespace
-
-void CpuHistory::append(CpuPoint point)
-{
-    while (m_size > 0 && (m_size == Capacity || (*this)[0].timeMs <= point.timeMs - SpanMs)) {
-        m_first = (m_first + 1) % Capacity;
-        --m_size;
-    }
-    m_points[(m_first + m_size) % Capacity] = point;
-    ++m_size;
-}
 
 namespace
 {

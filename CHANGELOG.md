@@ -1,5 +1,51 @@
 # Changelog
 
+## 2026-12-05, Codex (GPT-6) — Memory step 2 audit fixes #117–#119
+
+- Memory seeds re-baseline the gap clock without adding a point. A
+  suspend across the seed still breaks the line at the next valid point.
+  The three page-switch reproductions and the suspend case failed before
+  the fix and passed after it.
+- Removed the Memory graph's outer rectangle. Selected Applications and
+  Memory icons use their normal colors through the existing style. The
+  selected-icon regression also checks the original CPU pixmap.
+- Paired Release measurements against the pre-fix Memory step 2 tree
+  put native graph paint at 12.9 → 10.5 µs for 60 points and
+  17.5 → 15.2 µs for 241 points. Selected rail row repaint medians moved
+  by at most 0.06 µs. Paired 2 s idle process CPU moved by at most
+  0.00051 percentage points across the three fixture pages. See
+  `docs/PERFORMANCE.md` for memory, sample delivery and resize details.
+- Warning-clean Release and leak-checked ASan/UBSan passed 7/7 each.
+  The sanitized app launched and closed on private Wayland. Twenty-four
+  Wayland captures cover both pages and rail states in all three themes
+  at 100% and 150%. The three fixes are uncommitted. The user's regular
+  desktop review is pending.
+
+## 2026-12-05, Codex (GPT-6) — Memory page step 2
+
+- Added the lazy Memory rail row and Ctrl+3, a heading with installed or
+  usable memory, and the two-minute In use graph. The graph and CPU
+  graph share history storage, hover and age formatting code. The
+  Memory page reserves room for the step 3 sections.
+- Both histories advance on regular ticks on all three pages. The
+  Applications path reuses its existing meminfo result. A sampling
+  stop resets CPU usage and power and breaks both shared plots.
+  Leaving a paused CPU page for a running page now breaks the CPU
+  plot at its next valid point, as required by #113. The CPU rate
+  preference and Applications PSS schedule stay independent.
+- Paired native measurements used `f9b2ba2`. Applications and CPU idle
+  remained close at 0.10673% → 0.10583% and 0.06217% → 0.06259%.
+  The controlled CPU fixture worker added 3.4 µs per regular tick
+  for the shared short meminfo read and history result. Memory idle
+  with DIMMs was 0.04271%. Seed, paint, resize, PSS and cancellation
+  timings are in `docs/PERFORMANCE.md`.
+- Release and leak-checked ASan/UBSan passed 7/7 each. The sanitized
+  executable launched, opened Memory and closed in isolated Wayland.
+  Twelve captures cover Breeze Light, Breeze Dark and the current
+  theme at 100% and 150% in the folded and expanded rail states.
+  The user's desktop review is pending. The working tree remains
+  uncommitted.
+
 ## 2026-12-05, Codex (GPT-6) — Memory data audit fixes #115–#116
 
 - #115 keeps both zram descriptors open across Used, priority and size

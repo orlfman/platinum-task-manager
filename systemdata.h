@@ -114,6 +114,7 @@ struct MemorySnapshot {
     // A missing value means the swap table was unreadable.
     std::optional<QList<SwapDevice>> swaps;
     QList<AppMemory> apps;
+    std::optional<quint64> free; // MemFree, for the Memory history fallback.
 };
 
 QString normalizedProcessExe(QString target);

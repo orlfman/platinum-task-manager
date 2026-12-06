@@ -1,6 +1,6 @@
 # Audit log
 
-Status: open P1 0, P2 7, P3 1. #115 and #116 fixed by Codex in the working tree and verified (Gemini 4 Neon; Claude, 2026-12-05). Memory page step 1 (working tree on `e44d952`) audited by Gemini 4 Neon (2026-12-05): code, fixtures, builds (Release, ASan/UBSan with leak checking, no-libudev), live bench spot-check, and `#107–#114` step-1 data parts verified; two minor P3 findings logged (`#115`, `#116`). Memory page plan (`f4680c0`) audited by Gemini 4 Neon (2026-12-05): #107–#114 verified by Claude and written into `docs/PLAN-MEMORY-PAGE.md` (2026-12-05), with the user's calls on #108 (keep GB/MB) and #112 (DIMM temperature every 10 s); data fixes now exercised in the Memory step 1 working tree. The remaining page and sampling work is tracked below. Update interval steps 1–2 done; #99 verified, #103 and #106 accepted by the user. Update interval step 1 audited in the working tree on `8dbed5e` (Gemini 4 Neon, 2026-12-04): #93–#98, #101–#102 and #104 verified; #100 verified. Per core `LocaleChange` (#105, P2) fixed by Codex in the working tree and verified (Claude, 2026-12-04: the new `cachedPerCoreLocaleChange` test fails in both rows with the fix removed and passes with it; Release 5/5). #99 is fixed in the step 2 working tree (Codex, 2026-12-04) and verified (Gemini 4 Neon; Claude, 2026-12-04). #106 (first-use popup buffers, +320 KiB shared RSS) accepted by the user (2026-12-04). #103 (0.5 s Total resize, about +200 µs per folded step) accepted by the user (2026-12-04); native numbers are in `docs/PERFORMANCE.md`, and the user's desktop review is pending. Menu plan steps 1–2 built and verified (#80–#92), step 2 costs accepted by the user (2026-12-03). #90 and #91 fixed (Codex) and verified (Claude, 2026-12-03); the step 1 readiness increase was the test harness, not the app. #89's step 1 readiness isolation is recorded in `docs/PERFORMANCE.md`. Menu step 1 addresses #80–#82 and the Close/End part of #86 in the working tree (Codex, 2026-12-03). #89's step 1 measurements are recorded. #83–#88 have offscreen and native verification. #92 found and fixed native outside dismissal of the Settings overlay. #89 has paired offscreen and Wayland measurements. Cost acceptance and the user's regular desktop review are pending. #79 (Per core paint text cost) fixed (Codex) and verified (Claude, 2026-12-03). #77 (P-core label contrast) fixed (Codex) and verified (Claude, 2026-12-03). #76 and #78 were accepted by the user and committed with decision 23. #75 fixed in the step 5 working tree (Claude, 2026-12-03). #66's Per core cases fixed in the step 5 working tree (Codex) and verified (Gemini, 2026-12-03). #72–#74 fixed in the step 4 working tree (Codex) and verified (Claude, 2026-12-03). #71 (live Total resize cost) accepted by the user (2026-12-03). #65 fixed and #66's Total view cases fixed in the step 4 working tree (Codex, 2026-12-03). #67–#70 fixed in the step 3 working tree (Claude, 2026-12-03). #60–#64 (CPU step 2 audit findings) fixed (Gemini) and verified (Claude, 2026-12-03); step 2's measured costs accepted by the user. #58–#59 (CPU layout) fixed and verified in the step 2 working tree. #57 (overlay destruction crash, P1) fixed in the working tree (Gemini) and verified (Claude, 2026-12-03). #54–#56 fixed in `6f269d7` and verified (Gemini, 2026-12-03). #50 (CPU rail resize cost) accepted by the user; #51–#53 (rail polish) and collapsed start committed in `e9be321` (#51–#52 verified, #53 completed by #54). #44–#49 (CPU page plan audit) verified and addressed in the plan (Claude, 2026-12-03); #45 and #48 by the user's choices. #42 accepted by the user; #41 and #43 fixed in `9eda6c9`. #36 is documented in the CPU tooltips,
+Status: open P1 0, P2 7, P3 1. #117–#119 fixed by Codex in the Memory step 2 working tree on `3fde337` and verified (Gemini 4 Neon; Claude, 2026-12-05, #118 and #119 by mutation). Memory step 2 reviewed by Claude Code (2026-12-05): #118 (P2, page switch breaks the memory line) found and reproduced; #117 agreed; #119 (P3, selected rail icons white on pale highlight, pre-existing) logged. Memory page step 2 (working tree on `3fde337`) audited by Gemini 4 Neon (2026-12-05): code, tests, builds (Release and leak-checked ASan/UBSan 6/6 unit tests each), `docs/PERFORMANCE.md` numbers, `#112`/`#113` step-2 requirements, and screenshots verified; one minor P3 visual finding logged (`#117`, graph top border clipped at 150% scale). Memory step 2 implements the #113 data, page-indexing, stop and menu rules for the current three pages and exercises #112 cancellation. #115 and #116 fixed by Codex in the working tree and verified (Gemini 4 Neon; Claude, 2026-12-05). Memory page step 1 (working tree on `e44d952`) audited by Gemini 4 Neon (2026-12-05): code, fixtures, builds (Release, ASan/UBSan with leak checking, no-libudev), live bench spot-check, and `#107–#114` step-1 data parts verified; two minor P3 findings logged (`#115`, `#116`). Memory page plan (`f4680c0`) audited by Gemini 4 Neon (2026-12-05): #107–#114 verified by Claude and written into `docs/PLAN-MEMORY-PAGE.md` (2026-12-05), with the user's calls on #108 (keep GB/MB) and #112 (DIMM temperature every 10 s); data fixes now exercised in the Memory step 1 working tree. The remaining page and sampling work is tracked below. Update interval steps 1–2 done; #99 verified, #103 and #106 accepted by the user. Update interval step 1 audited in the working tree on `8dbed5e` (Gemini 4 Neon, 2026-12-04): #93–#98, #101–#102 and #104 verified; #100 verified. Per core `LocaleChange` (#105, P2) fixed by Codex in the working tree and verified (Claude, 2026-12-04: the new `cachedPerCoreLocaleChange` test fails in both rows with the fix removed and passes with it; Release 5/5). #99 is fixed in the step 2 working tree (Codex, 2026-12-04) and verified (Gemini 4 Neon; Claude, 2026-12-04). #106 (first-use popup buffers, +320 KiB shared RSS) accepted by the user (2026-12-04). #103 (0.5 s Total resize, about +200 µs per folded step) accepted by the user (2026-12-04); native numbers are in `docs/PERFORMANCE.md`, and the user's desktop review is pending. Menu plan steps 1–2 built and verified (#80–#92), step 2 costs accepted by the user (2026-12-03). #90 and #91 fixed (Codex) and verified (Claude, 2026-12-03); the step 1 readiness increase was the test harness, not the app. #89's step 1 readiness isolation is recorded in `docs/PERFORMANCE.md`. Menu step 1 addresses #80–#82 and the Close/End part of #86 in the working tree (Codex, 2026-12-03). #89's step 1 measurements are recorded. #83–#88 have offscreen and native verification. #92 found and fixed native outside dismissal of the Settings overlay. #89 has paired offscreen and Wayland measurements. Cost acceptance and the user's regular desktop review are pending. #79 (Per core paint text cost) fixed (Codex) and verified (Claude, 2026-12-03). #77 (P-core label contrast) fixed (Codex) and verified (Claude, 2026-12-03). #76 and #78 were accepted by the user and committed with decision 23. #75 fixed in the step 5 working tree (Claude, 2026-12-03). #66's Per core cases fixed in the step 5 working tree (Codex) and verified (Gemini, 2026-12-03). #72–#74 fixed in the step 4 working tree (Codex) and verified (Claude, 2026-12-03). #71 (live Total resize cost) accepted by the user (2026-12-03). #65 fixed and #66's Total view cases fixed in the step 4 working tree (Codex, 2026-12-03). #67–#70 fixed in the step 3 working tree (Claude, 2026-12-03). #60–#64 (CPU step 2 audit findings) fixed (Gemini) and verified (Claude, 2026-12-03); step 2's measured costs accepted by the user. #58–#59 (CPU layout) fixed and verified in the step 2 working tree. #57 (overlay destruction crash, P1) fixed in the working tree (Gemini) and verified (Claude, 2026-12-03). #54–#56 fixed in `6f269d7` and verified (Gemini, 2026-12-03). #50 (CPU rail resize cost) accepted by the user; #51–#53 (rail polish) and collapsed start committed in `e9be321` (#51–#52 verified, #53 completed by #54). #44–#49 (CPU page plan audit) verified and addressed in the plan (Claude, 2026-12-03); #45 and #48 by the user's choices. #42 accepted by the user; #41 and #43 fixed in `9eda6c9`. #36 is documented in the CPU tooltips,
 #39–#40 are fixed in the working tree and verified (Claude), and the user accepted #37–#38. #28–#32 and #34–#35 fixed
 in `1b03680` and verified (Claude); #31 accepted by the user (the
 meter cache was reverted, the resize cost stays). The user accepted #33. #26–#27 fixed in `108724c`.
@@ -4259,3 +4259,245 @@ Audited Codex's Memory page step 1 implementation in the working tree (`memdata.
   and stops for good on `ENOENT`. Agree with Gemini: no new findings.
 - Release rebuilt with no work (tree matches), `ctest --test-dir
   build/release` 6/6. ASan and Codex's paired benchmark not re-run by me.
+
+## 2026-12-05, Codex (GPT-6) — Memory step 2 verification in the working tree
+
+- **#113, step 2 implemented.** Lazy pages are selected by enum and
+  widget, and both lazy creation orders pass. The rail measures all
+  three rows. Memory reuses the Applications short reading and reads
+  the same descriptor from CPU. The regular Memory task feeds the CPU
+  plot from its captured /proc/stat. Page tags and stop tokens discard
+  stale results without consuming pending resets. CPU pause, hide,
+  minimize, suspend and cadence gaps have fixture coverage. CPU pause
+  now breaks both plots even when the next accepted point is on
+  Applications or Memory. Ctrl+3 dismisses the Settings hierarchy
+  and late interval activations are ignored. Memory's own interval
+  preference and submenu remain step 4.
+- **#112, step 2 timing verified.** A delayed first fixture DIMM
+  transfer under Wayland allowed a Memory-to-Applications selection
+  in 0.223 ms. Closing during a separate 180.068 ms transfer waited
+  113.858 ms, ending as the transfer returned. The second fixture
+  DIMM was skipped in both cancellation runs. The live 2 s profile
+  recorded no skipped regular ticks. The three live regular ticks
+  with DIMM reads took 2.490 ms wall at the median.
+- Release and leak-checked ASan/UBSan passed 7/7 each. Paired
+  `f9b2ba2` measurements, the 16 px icon fixture and the twelve
+  Wayland captures are recorded in `docs/PERFORMANCE.md`.
+  The user's regular desktop review is pending.
+
+## 2026-12-05, Antigravity (Gemini 4 Neon) — Memory page step 2 audit (working tree on `3fde337`)
+
+- Audited Codex's Memory page step 2 working tree against
+  `docs/PLAN-MEMORY-PAGE.md`, `docs/HANDOFF-MEMORY-STEP2.md`, `#108`,
+  `#112`, `#113`, and `AGENTS.md`: `historyring.h`, `graphhover_p.h`,
+  `memorysize_p.h`, `mempage.{h,cpp}`, `aboutwindow.{h,cpp}`,
+  `cpupage.{h,cpp}`, `cpudata.{h,cpp}`, `systemdata.{h,cpp}`,
+  `CMakeLists.txt`, `tests/mempage-test.cpp`,
+  `tests/aboutwindow-test.cpp`, `tools/memory-preset.h`,
+  `tools/memory-mockup.cpp`, `tools/resize-bench.cpp`,
+  `docs/PERFORMANCE.md`, `PLAN.md`, `CHANGELOG.md`, and the twelve
+  Wayland captures in `build/memory-step2/screenshots/`.
+- **#117 (P3, fixed in the working tree).** At 150% fractional scaling, the top border of
+  `MemoryPage::Graph` is clipped/missing (`mempage.cpp:74-78` draws
+  `painter.drawRect(0, 0, width() - 1, height() - 1)` directly on the
+  `y = 0` widget edge). Verified in all three 150% captures
+  (`light-1.5/memory-folded.png`, `dark-1.5/memory-folded.png`,
+  `current-1.5/memory-expanded.png`): the left, right, and three inner
+  horizontal quarter-lines render, while the top line is absent (all
+  four edges render at 100%). Note that `CpuGraph::paintEvent()`
+  (`cpupage.cpp:259-261`) draws only the three inner quarter-lines
+  without an outer box; either dropping the outer rect to match
+  `CpuGraph` or insetting to `QRectF(0.5, 0.5, width() - 1.0,
+  height() - 1.0)` avoids the 150% top-edge clip.
+- **Verified:**
+  - Rail row, `Ctrl+3`, icon fallback (`dialog-memory` → `memory` →
+    `computer` → `SP_ComputerIcon`), and full row-height summation in
+    `NavigationRail::updateWidths()`.
+  - Lazy page creation in either order (Memory before CPU and CPU
+    before Memory), enum + `setCurrentWidget()` page selection,
+    Applications pause/release/seed on Memory, unchanged window minimum
+    width, and no step 3/step 4 scope creep.
+  - Shared `readableSize()` (`memorysize_p.h`) preserves Applications
+    formatting and matches `#108`/2.7 rounding boundaries (`0 MB`,
+    `< 0.1 MB` below 52 KiB, `1024.0` threshold at `kibPerGiB - 51`,
+    whole GB for exact installed GiB, locale-formatted KiB tooltips).
+  - Shared `HistoryRing`, `Hover`, `nearestHistoryPoint()`, and
+    `historyPointAge()` keep `CpuGraph` behavior and numbers intact.
+  - Cross-page sampling and `#113` stop/break rules: Applications
+    reuses its meminfo read, CPU adds only the short parse, Memory
+    captures `/proc/stat` before `MemoryPageCollector::sample(stop)`
+    and commits CPU usage only in `finishCapturedUsage()`, any stop
+    arms resets and breaks on both histories (including leaving a
+    paused CPU page), seeds add no history point, `showHistoryThrough()`
+    guards against rewinding past a newer seed, and `m_memoryReopenPending`
+    resets DIMM error back-off on page reopen.
+  - Settings menu handles `Ctrl+3`, closes on CPU ↔ Memory switches,
+    ignores late interval choices, and keeps the submenu CPU-only.
+  - SPDX GPL-3.0-or-later headers present on all 8 new files; `PLAN.md`
+    Claims cleared; `desktop-file-validate` clean.
+  - Performance numbers in `docs/PERFORMANCE.md` are complete and show
+    no regression: Applications idle `0.10673% → 0.10583%`, CPU Total
+    idle `0.06217% → 0.06259%` (+3.4 µs worker CPU/tick for short
+    meminfo), Memory idle `0.04271%` (below CPU), zero worker
+    allocations on all 40 regular Memory ticks, and `#112` DIMM
+    cancellation switch `0.223 ms` / close within `0.1 ms` of the
+    blocked transfer returning.
+- **Visual note for user desktop review (non-finding):** In Breeze
+  Light (`light-1/memory-folded.png`), the selected `dialog-memory`
+  symbolic icon renders white on the pale blue row highlight; worth
+  checking on the live desktop.
+- **Checks run:**
+  - Release (`-Wall -Wextra`, `-DPTM_BENCHMARKS=ON`): 0 warnings;
+    6/6 unit tests passed (`about-system-data`, `memory-data`,
+    `cpu-data`, `about-window`, `memory-page`, `cpu-page`).
+  - ASan/UBSan (`RelWithDebInfo`, `-Wall -Wextra`, leak checking on):
+    0 warnings; 6/6 unit tests passed with zero sanitizer/leak reports.
+  - `desktop-file-validate build/release/io.github.orlfman.PlatinumTaskManager.desktop`:
+    clean.
+- **Limits:** `preview-plasma` (`Bus service survived a normal preview
+  exit (#25)`) and offscreen `ptm-resize-bench` could not complete
+  inside the sandbox; native Wayland timings and screenshots were
+  audited from Codex's `docs/PERFORMANCE.md` and
+  `build/memory-step2/screenshots/` rather than re-measured natively.
+  Regular desktop review by the user is pending.
+
+## 2026-12-05, Claude Code (Claude Opus 5.5) — Memory step 2 review (working tree on `3fde337`)
+
+- **#118 (P2, fixed in the working tree). A page switch breaks the memory line.** Seeds add
+  no memory point and don't move `m_memorySampleTime`, so the first
+  regular point after a switch is measured from the last regular point
+  before it. A switch restarts the timer, so that gap is the time already
+  spent in the old tick plus a whole new cadence. The 1.5 × cadence rule
+  in `AboutWindow::appendMemoryPoint()` (`aboutwindow.cpp:2513–2514`)
+  then breaks the line. The CPU usage gap avoids this because its seed
+  re-baselines `usageTime` (`cpudata.cpp:333`, "A page switch
+  deliberately restarts the timer"). Reproduced with a temporary timed
+  test in `about-window-test`: Applications, wait 1.7 s after a regular
+  point, select CPU (2 s), then the next point had a 3,854 ms gap with
+  `breakBefore` set on the memory point and not on the CPU point. The
+  test file was restored afterwards. A switch to CPU at 0.5 s breaks the
+  line almost every time; at 2 s, about every switch after the first
+  second of a tick. `memoryCadenceAndStops` doesn't catch it, because
+  every `tick()` runs `refresh()` right after the seed. Fix: let each
+  page-switch seed re-baseline the memory gap time, as the usage seed
+  does, while a suspend still breaks the line and stops still arm
+  `m_memoryResumeBreak`. Also add a test with real spacing, or an
+  injected clock, that fails today.
+- **#117 agreed (P3).** `MemoryPage::Graph::paintEvent()` draws an outer
+  `drawRect(0, 0, …)` that the CPU graph doesn't, and the top edge is
+  faint or missing in the 150% captures. Match `CpuGraph`, which has no
+  outer box, unless the user wants the box.
+- **Checked and agreed with Gemini:**
+  - The enum-based `selectPage()` and lazy creation in either order.
+  - The rail summing every row.
+  - The icon fallback.
+  - The `Ctrl+3` handling in `SettingsMenu`.
+  - Stops arming both breaks, and `HistoryRing` / `nearestHistoryPoint()` keeping the CPU graph's code paths.
+  - The Applications path reusing its meminfo read.
+  - The Memory task capturing `/proc/stat` before the possibly blocking DIMM read.
+  - The removal of `&& !visible` from the stop branch in `updateSampling()`. It is intended: CPU Paused now arms the resets, per #113.
+- Release built, `ctest --test-dir build/release` 7/7 (about-window
+  71.7 s). ASan, the paired measurements and the Wayland captures were
+  not re-run by me.
+- **#119 (P3, fixed in the working tree, from Gemini's visual note). Selected rail icons
+  turn white on the pale highlight.** In Breeze Light and in the
+  current theme (also light), the selected row is #C2E0F5, and the
+  monochrome Breeze icons (`dialog-memory`, `view-list-details`) are
+  recoloured in Selected mode to the highlighted-text colour #FFFFFF.
+  That is about 1.4:1 contrast. This **predates step 2**: the
+  Applications row does the same in the interval step 2 capture
+  (`build/interval-step2/screenshots/light-1/apps-folded.png`). The
+  full-colour CPU icon is unaffected, and Breeze Dark is fine (white on
+  dark blue). Fix: draw rail icons in Normal mode when the row is
+  selected, for example in the rail's delegate or `initStyleOption()`,
+  so monochrome icons keep the text colour. Full-colour icons don't
+  change. Check Breeze Light, Breeze Dark and the current theme at
+  100% and 150%.
+
+## 2026-12-05, Codex (GPT-6) — Memory step 2 fixes #117–#119
+
+- **#117 fixed.** Memory draws the same three quarter gridlines as CPU.
+  All twelve Memory captures show a clean top edge, including both rail
+  states at 150% in Breeze Light, Breeze Dark and the current theme.
+- **#118 fixed.** The accepted seed re-baselines the memory gap clock and
+  carries a suspend into the next valid point. A seed adds no point.
+  The injected-clock regression failed on the pre-fix working tree
+  for Applications → CPU at 2 s and 0.5 s, Memory → CPU, and a suspend
+  across the seed. All four cases pass after the fix. The existing
+  `memoryCadenceAndStops` and `memoryHistoryGapBoundaries` pass unchanged.
+- **#119 fixed.** The rail requests Normal rendering for the selected
+  Applications and Memory icons while retaining the native row styling.
+  The new selected-pixmap test failed before and passed after. It also
+  checks the CPU icon against its original pixmap. All 24 native captures
+  contain the theme's text color in the selected glyphs. The pale
+  highlight remains `#C2E0F5` in Breeze Light and the current theme.
+- Warning-clean Release and leak-checked ASan/UBSan both passed 7/7.
+  The sanitized executable launched and closed on private Wayland.
+  `desktop-file-validate` passed. Paired measurements, commands and
+  capture paths are in `docs/PERFORMANCE.md`. The user's regular desktop
+  review is pending.
+
+## 2026-12-05, Antigravity (Gemini 4 Neon) — #117–#119 fixes verified (working tree on `3fde337`)
+
+- Audited Codex's fixes for `#117`, `#118`, and `#119` in `mempage.cpp`,
+  `aboutwindow.cpp`, `tests/aboutwindow-test.cpp`, `docs/PERFORMANCE.md`,
+  and `build/memory-audit-117-119/screenshots/`.
+- **#117 verified:** `MemoryPage::Graph::paintEvent()` (`mempage.cpp:74-81`)
+  removes the outer `drawRect` and draws only the three horizontal quarter
+  lines, matching `CpuGraph`. Confirmed clean top edge in the 150% captures
+  (`light-1.5/memory-folded.png`, `dark-1.5/memory-folded.png`).
+- **#118 verified:** `collect()` (`aboutwindow.cpp:2457-2460`) always
+  populates `result.memoryGraph` with `cpu->sampleTime` whenever `cpu` is
+  present, and `updateDisplay()` (`aboutwindow.cpp:2630-2640`) re-baselines
+  `m_memorySampleTime` on accepted seeds without adding a history point while
+  carrying `sampleCrossedSuspend()` into `m_memoryResumeBreak` (preserving
+  any stop-armed break and discarding stale seeds before reaching this path).
+  `memoryHistoryAcrossPageSwitch` covers all four cases with an injected
+  clock (`applications-to-cpu-2s`, `applications-to-cpu-500ms`,
+  `memory-to-cpu`, `suspend-across-seed`).
+- **#119 verified:** `RailIconEngine` (`aboutwindow.cpp:1040-1070`) maps
+  `QIcon::Selected` to `QIcon::Normal` across `paint`, `actualSize`,
+  `pixmap`, and `scaledPixmap` while preserving `iconName()` and `isNull()`,
+  wrapping Applications (`view-list-details`) and Memory (`dialog-memory` /
+  fallback) while leaving the full-colour CPU icon untouched. Confirmed
+  crisp dark icons on `#C2E0F5` in Breeze Light (`light-1.5/memory-folded.png`,
+  `light-1/apps-expanded.png`) and white icons on `#1B4155` in Breeze Dark
+  (`dark-1.5/memory-folded.png`). `selectedRailIcons` verifies the pixmap
+  mapping for all three rows.
+- **Performance (`docs/PERFORMANCE.md`):** Paired Release numbers against
+  the pre-fix step 2 tree show graph paint improved (`12.9 → 10.5 µs` for
+  60 points, `17.5 → 15.2 µs` for 241 points), selected rail repaint moved
+  at most `0.06 µs`, and 2 s idle CPU moved at most `0.00051` percentage
+  points across all three pages.
+- **No new findings.**
+- **Checks run:**
+  - Release (`build/release`): 0 build changes needed, `ctest -E '^preview-plasma$'`
+    **6/6** passed (`about-window` 73.09 s, including `memoryHistoryAcrossPageSwitch`
+    and `selectedRailIcons`).
+  - ASan/UBSan (`build/asan`, leak checking on): `ctest -E '^preview-plasma$'`
+    **6/6** passed (`about-window` 73.32 s) with zero sanitizer/leak reports.
+- **Limits:** `preview-plasma` excluded in-sandbox (D-Bus restriction);
+  native Wayland timings and captures audited from `docs/PERFORMANCE.md` and
+  `build/memory-audit-117-119/screenshots/`. Regular desktop review by the
+  user is pending.
+
+## 2026-12-05, Claude Code (Claude Opus 5.5) — #117–#119 fixes checked
+
+- **#118 verified by mutation.** An accepted seed sets
+  `m_memorySampleTime` and carries a suspend into `m_memoryResumeBreak`
+  without adding a point. Seeds are the only `immediate` results, and
+  core-temperature tasks return earlier. With that one re-baseline line
+  removed, `memoryHistoryAcrossPageSwitch` fails in
+  `applications-to-cpu-2s`, `applications-to-cpu-500ms` and
+  `memory-to-cpu`. `suspend-across-seed` still passes then, as expected:
+  it tests the suspend carry, which stays. With the fix, all four pass.
+- **#119 verified by mutation.** With `RailIconEngine::iconMode()`
+  returning the mode unchanged, `selectedRailIcons` fails; with the fix
+  it passes. The CPU icon isn't wrapped. In
+  `build/memory-audit-117-119/screenshots/light-1/memory-expanded.png`
+  the Memory icon and label are dark on #C2E0F5.
+- **#117 verified.** `MemoryPage::Graph::paintEvent()` draws only the
+  three quarter lines, as `CpuGraph` does.
+- Release warning-clean, `ctest --test-dir build/release` 7/7. Agree
+  with Gemini: no new findings. `aboutwindow.cpp` restored after
+  the mutations (byte-compared).

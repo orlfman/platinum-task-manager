@@ -11,9 +11,10 @@ on 2026-12-05 (PLAN decision 26). Audited by Gemini the same day against
 the kernel, `free`, htop, KDE System Monitor, Mission Center and systemd
 sources (`AUDIT.md` #107–#114); revised the same day by Claude Code for
 all eight findings, with the user's calls on units (#108) and the DIMM
-temperature rate (#112). Step 1 is built in the working tree.
-The live comparison confirmed 2 of 4 slots after the user clarified
-how to treat firmware placeholders. Steps 2–4 remain pending.
+temperature rate (#112). Step 1 landed in `f9b2ba2`. The live
+comparison confirmed 2 of 4 slots after the user clarified how to treat
+firmware placeholders. Step 2 is in the working tree with the page,
+rail and graph. Steps 3–4 remain pending.
 
 Read `AGENTS.md` first, including **Reference projects**. Performance is
 the primary goal: a hidden page costs nothing, and the Memory page must

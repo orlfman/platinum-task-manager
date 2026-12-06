@@ -6,6 +6,8 @@
 #include "systemdata.h"
 #include "cpudata.h"
 #include "cpupage.h"
+#include "memdata.h"
+#include "mempage.h"
 
 #include <QFont>
 #include <QFutureWatcher>
@@ -63,7 +65,7 @@ private:
     friend class ApplicationsMenu;
     friend class SettingsMenu;
     friend class ApplicationsView;
-    enum class Page { Applications, Cpu };
+    enum class Page { Applications, Cpu, Memory };
     enum class CpuInterval { Paused, HalfSecond = 500, OneSecond = 1000, TwoSeconds = 2000, FiveSeconds = 5000 };
     enum class SampleKind { Regular, Seed, CoreTemperatures };
     struct SampleTask {
@@ -72,8 +74,13 @@ private:
         SampleKind kind = SampleKind::Regular;
         bool resetUsage = false;
         bool resetPower = false;
+        bool reopenMemory = false;
         MemoryCollector::PssMode pssMode = MemoryCollector::PssMode::Scheduled;
         std::stop_token stop;
+    };
+    struct MemoryHistoryReading {
+        CpuSampleTime time;
+        std::optional<quint64> total, inUse;
     };
     struct Refresh {
         SampleTask task;
@@ -81,6 +88,8 @@ private:
         std::optional<MachineInfo> machine; // Populated on the first poll only (#12).
         std::optional<MemorySnapshot> memory;
         std::optional<CpuSnapshot> cpu;
+        std::optional<MemoryPageSnapshot> memoryPage;
+        std::optional<MemoryHistoryReading> memoryGraph;
         std::optional<CpuPoint> graphPoint;
         std::optional<double> pCapacity;
         std::optional<CpuSampleTime> usageSample;
@@ -103,6 +112,7 @@ private:
     void dismissApplicationMenu();
     bool applicationMenuTargetSelected() const;
     void selectPage(int row);
+    void selectPage(Page page);
     void toggleRail();
     void fitRail();
     void closeOverlay(bool restoreFocus = true);
@@ -125,6 +135,7 @@ private:
     void dispatchSample(SampleTask task, bool readCores = false);
     Refresh collect(SampleTask task, bool needMachine, bool readCores, const QString &prettyName);
     void updateCpuPage(CpuSnapshot *sample, bool regular);
+    void appendMemoryPoint(const MemoryHistoryReading &reading, std::chrono::milliseconds cadence);
     // metrics: fonts, column widths, minimum width (font, style and DPR
     // changes). Without it only the width-dependent text fitting reruns.
     void scheduleLayout(bool metrics = true);
@@ -141,7 +152,9 @@ private:
 
     const SystemPaths m_paths;
     MemoryCollector m_collector;
-    std::unique_ptr<CpuCollector> m_cpuCollector; // Accessed by the serialized worker tasks.
+    // Accessed by the serialized worker tasks.
+    std::unique_ptr<CpuCollector> m_cpuCollector;
+    std::unique_ptr<MemoryPageCollector> m_memoryCollector;
     std::optional<MachineInfo> m_machine;
     bool m_appHardwareApplied = false;
     std::stop_source m_stop;
@@ -155,6 +168,8 @@ private:
     bool m_resetPowerOnNextSample = false;
     bool m_resetUsageOnNextSample = false;
     bool m_usageBreakPending = false; // Consumed only by a published point.
+    bool m_memoryResumeBreak = false;
+    bool m_memoryReopenPending = false;
     bool m_cpuResumeBreak = false; // A CPU pause survives a visit to Applications.
     std::optional<std::chrono::milliseconds> m_samplingCadence;
     CpuInterval m_cpuInterval = CpuInterval::TwoSeconds;
@@ -170,8 +185,13 @@ private:
     NavigationRail *m_rail;
     QWidget *m_overlay;
     QStackedWidget *m_pages;
+    QWidget *m_applicationsPage;
     Page m_page = Page::Applications;
     CpuHistory m_cpuHistory;
+    MemoryHistory m_memoryHistory;
+    std::optional<CpuSampleTime> m_memorySampleTime;
+    std::optional<quint64> m_memoryHistoryTotal;
+    MemoryPage *m_memoryPage = nullptr;
     std::optional<CpuSampleTime> m_currentUsageSample;
     bool m_currentPointHasSpeed = false;
     std::optional<double> m_pCapacity;

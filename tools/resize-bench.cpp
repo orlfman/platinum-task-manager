@@ -7,7 +7,7 @@
 //   QT_QPA_PLATFORM=offscreen build/release/ptm-resize-bench [steps] [runs] [case]
 //
 // case: expanded-{vertical,horizontal,diagonal}, folded-{vertical,horizontal,diagonal},
-// crossing, transitions, cpu, cpu-live, cpu-cores-live, or none (default: all), e.g. to run one
+// crossing, transitions, cpu, cpu-live, cpu-cores-live, memory, memory-dense, or none (default: all), e.g. to run one
 // case under `perf record -e cycles:u --user-callchains --call-graph dwarf`.
 //
 // The window opens collapsed; expanded cases open the rail first.
@@ -20,12 +20,15 @@
 // on a 120 Hz display).
 #include "aboutwindow.h"
 #include "cpu-presets.h"
+#include "memory-preset.h"
 #include <QPushButton>
 #include <QAbstractScrollArea>
 #include <QFontDatabase>
 
 #include <QApplication>
 #include <QHash>
+#include <QHelpEvent>
+#include <QToolTip>
 #include <QElapsedTimer>
 #include <QEventLoop>
 #include <QTimer>
@@ -138,7 +141,16 @@ int main(int argc, char *argv[])
 
     PaintCounter paints;
     app.installEventFilter(&paints);
-    About::AboutWindow window(About::systemPaths());
+    const bool memory = only == "memory" || only == "memory-dense";
+    std::optional<QTemporaryDir> fixture;
+    if (memory)
+        fixture.emplace();
+    const auto paths = memory ? About::Mockup::memoryFixturePaths(*fixture) : std::optional(About::systemPaths());
+    if (!paths)
+        return 1;
+    const auto memoryHistory = memory ? About::Mockup::memoryHistory(only == "memory-dense" ? 500 : 2000)
+                                      : About::MemoryHistory{};
+    About::AboutWindow window(*paths);
     window.show();
     settle(3000); // first sample, icons, fonts
     // The window opens collapsed at its minimum width. Widen it and open the
@@ -224,6 +236,47 @@ int main(int argc, char *argv[])
                 apps = action;
         }
         pair("CPU + Applications", [&] { cpu->trigger(); }, [&] { apps->trigger(); });
+    }
+    if (memory) {
+        auto *page = About::Mockup::openMemory(window);
+        const auto snapshot = About::Mockup::memorySnapshot();
+        const auto end = About::Mockup::MemoryEndMs;
+        page->setView(snapshot, memoryHistory, end);
+        for (const bool folded : {false, true}) {
+            window.resize(folded ? floor : threshold + 17, 490);
+            flush();
+            if ((rail->width() == rail->minimumSizeHint().width()) != folded)
+                toggle->click();
+            flush();
+            for (const QByteArray axis : {"vertical", "horizontal", "diagonal"})
+                measure(only + (folded ? "-folded-" : "-expanded-") + axis, axis != "vertical", axis != "horizontal");
+        }
+
+        app.timedWidget = page->findChild<QWidget *>("memoryGraph");
+        app.paintCount = 0;
+        std::vector<double> sync, paint, hover, delivery;
+        for (int i = 0; i < 101; ++i) {
+            app.paintUs = 0;
+            const double start = threadCpuUs();
+            page->showHistoryThrough(end + i + 1, snapshot.meminfo.summary.total);
+            sync.push_back(threadCpuUs() - start);
+            flush();
+            delivery.push_back(threadCpuUs() - start);
+            paint.push_back(app.paintUs);
+            const QPoint pos(app.timedWidget->width() - 3 - i % 20, app.timedWidget->height() / 2);
+            QHelpEvent help(QEvent::ToolTip, pos, app.timedWidget->mapToGlobal(pos));
+            const double input = threadCpuUs();
+            QApplication::sendEvent(app.timedWidget, &help);
+            hover.push_back(threadCpuUs() - input);
+        }
+        const auto median = [](auto &values) {
+            std::ranges::sort(values);
+            return values[values.size() / 2];
+        };
+        std::printf("%d Memory points, sync %.1f us, through paint %.1f us, paint %.1f us, hover %.1f us (%d paints)\n",
+                    memoryHistory.size(), median(sync), median(delivery), median(paint), median(hover), app.paintCount);
+        QToolTip::hideText();
+        app.timedWidget = nullptr;
     }
     if (only == "cpu-live" || only == "cpu-cores-live") {
         auto *page = About::Mockup::open(window);

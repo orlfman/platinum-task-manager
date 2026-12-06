@@ -72,13 +72,6 @@ CpuSampleTime liveTime()
     return {after, boot, after - before};
 }
 
-bool suspended(const CpuSampleTime &previous, const CpuSampleTime &now)
-{
-    // Require non-overlapping offset bounds to avoid treating the time spent
-    // between the live clock reads as suspend. Injected clocks can be exact.
-    return now.boottime - now.monotonic > previous.boottime - previous.monotonic + previous.uncertainty;
-}
-
 struct Interval {
     double busy = 0;
     double total = 0;
@@ -337,7 +330,7 @@ void CpuCollector::Data::readUsage(const CpuSampleTime &now, bool statValid, boo
     // (#70): re-baseline instead, and break the line at the next point.
     // A page switch deliberately restarts the timer. Its immediate sample
     // seeds a new interval even when the previous regular tick is old.
-    const bool gap = usageTime && (suspended(*usageTime, now)
+    const bool gap = usageTime && (sampleCrossedSuspend(*usageTime, now)
         || (measure && now.monotonic - usageTime->monotonic > 3 * cadence / 2));
     usageTime = now;
     pendingBreak |= gap;
@@ -637,7 +630,7 @@ bool CpuCollector::Data::readPower(const CpuSampleTime &now, std::stop_token sto
     auto reason = rapl.empty() ? CpuPowerReason::NoInterface : CpuPowerReason::None;
     bool canCalculate = powerTime && now.monotonic > powerTime->monotonic
         && now.monotonic - powerTime->monotonic <= 3 * cadence
-        && !suspended(*powerTime, now);
+        && !sampleCrossedSuspend(*powerTime, now);
     double energyUj = 0;
     for (auto &package : rapl) {
         if (stop.stop_requested()) {
@@ -803,7 +796,7 @@ void CpuCollector::resetPowerBaseline()
 
 bool cpuSuspendedSince(const CpuSampleTime &sample)
 {
-    return suspended(sample, liveTime());
+    return sampleCrossedSuspend(sample, liveTime());
 }
 
 qint64 cpuHistoryTimeMs()

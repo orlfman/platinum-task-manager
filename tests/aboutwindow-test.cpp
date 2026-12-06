@@ -137,6 +137,382 @@ class AboutWindowTest : public QObject
     Q_OBJECT
 
 private Q_SLOTS:
+    void memoryNavigation_data()
+    {
+        QTest::addColumn<bool>("memoryFirst");
+        QTest::newRow("memory-first") << true;
+        QTest::newRow("cpu-first") << false;
+    }
+
+    void memoryNavigation()
+    {
+        QFETCH(bool, memoryFirst);
+        using Window = About::AboutWindow;
+        using Page = Window::Page;
+        Fixture fixture;
+        fixture.app(u"editor"_s, 100, "Editor");
+        fixture.pss(100, 214);
+        fixture.write(u"proc/meminfo"_s, "MemTotal: 1048576 kB\nMemAvailable: 600000 kB\n");
+        fixture.write(u"proc/stat"_s, "cpu 100 0 0 100\ncpu0 100 0 0 100\n");
+        Window window(fixture.paths);
+        window.show();
+        window.activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(&window));
+        QTRY_VERIFY(window.m_machine && !window.m_refreshActive);
+        QVERIFY(!window.m_cpuPage && !window.m_memoryPage);
+        QCOMPARE(window.m_pages->count(), 1);
+        QCOMPARE(window.m_apps->model()->rowCount(), 2);
+        QVERIFY(window.m_memoryHistory.isEmpty());
+        const int width = window.minimumWidth();
+        const auto oldAvailable = window.m_available->text();
+        const auto requests = window.steadyStateCounters().memoryReadRequests;
+        const auto press = [&](Page page) { QTest::keyClick(&window, Qt::Key_1 + int(page), Qt::ControlModifier); };
+
+        if (memoryFirst) {
+            press(Page::Memory);
+            QVERIFY(!window.m_cpuPage);
+            QCOMPARE(window.m_pages->currentWidget(), static_cast<QWidget *>(window.m_memoryPage));
+            press(Page::Cpu);
+        } else {
+            press(Page::Cpu);
+            QVERIFY(!window.m_memoryPage);
+            QCOMPARE(window.m_pages->currentWidget(), static_cast<QWidget *>(window.m_cpuPage));
+            press(Page::Memory);
+        }
+        QCOMPARE(window.m_pages->count(), 3);
+        QCOMPARE(window.m_pages->widget(1)->objectName(), memoryFirst ? u"memoryPage"_s : u"cpuPage"_s);
+        for (const auto page : {Page::Memory, Page::Cpu, Page::Memory}) {
+            press(page);
+            QCOMPARE(window.m_page, page);
+            QCOMPARE(window.m_pages->currentWidget()->objectName(), page == Page::Memory ? u"memoryPage"_s : u"cpuPage"_s);
+            QTRY_VERIFY(!window.m_refreshActive);
+        }
+        QCOMPARE(window.minimumWidth(), width);
+        QCOMPARE(window.steadyStateCounters().memoryReadRequests, requests);
+        QCOMPARE(window.m_available->text(), oldAvailable);
+
+        fixture.write(u"proc/meminfo"_s, "MemTotal: 1048576 kB\nMemAvailable: 300000 kB\n");
+        fixture.write(u"proc/stat"_s, "cpu 110 0 0 190\ncpu0 110 0 0 190\n");
+        window.refresh();
+        QTRY_COMPARE(window.m_memoryHistory.size(), 1);
+        QVERIFY(window.m_cpuHistory.last().p);
+        QCOMPARE(window.m_memoryHistory.last().inUseKib, 748576);
+        QCOMPARE(window.m_available->text(), oldAvailable);
+        QCOMPARE(window.steadyStateCounters().memoryReadRequests, requests);
+
+        press(Page::Applications);
+        QTRY_VERIFY(!window.m_refreshActive);
+        QCOMPARE(window.m_watcher.result().task.pssMode, About::MemoryCollector::PssMode::Refresh);
+        QCOMPARE(window.m_watcher.result().task.kind, Window::SampleKind::Seed);
+        QCOMPARE(window.steadyStateCounters().memoryReadRequests, requests + 1);
+        QCOMPARE(window.m_memoryHistory.size(), 1);
+        QVERIFY(window.m_available->text() != oldAvailable);
+    }
+
+    void memoryCadenceAndStops()
+    {
+        using Window = About::AboutWindow;
+        using Page = Window::Page;
+        using Interval = Window::CpuInterval;
+        Fixture fixture;
+        fixture.write(u"proc/meminfo"_s, "MemTotal: 1000 kB\nMemFree: 350 kB\nMemAvailable: 1100 kB\n");
+        int ticks = 0;
+        const auto stat = [&] {
+            ++ticks;
+            const auto counters = QByteArray::number(ticks) + " 0 0 " + QByteArray::number(10 * ticks) + "\n";
+            fixture.write(u"proc/stat"_s, "cpu " + counters + "cpu0 " + counters);
+        };
+        stat();
+        Window window(fixture.paths);
+        window.show();
+        QTRY_VERIFY(window.m_machine && !window.m_refreshActive);
+        const auto tick = [&] {
+            window.m_timer->stop(); // Drive individual regular ticks.
+            const int count = window.m_memoryHistory.size();
+            stat();
+            window.refresh();
+            QTRY_COMPARE(window.m_memoryHistory.size(), count + 1);
+            QVERIFY(window.m_cpuHistory.last().p);
+        };
+        tick();
+        QCOMPARE(window.m_memoryHistory.last().inUseKib, 650);
+        QCOMPARE(window.m_memoryHistory.last().cadenceMs, 2000);
+        window.setCpuInterval(Interval::HalfSecond);
+        window.selectPage(Page::Cpu);
+        QTRY_VERIFY(!window.m_refreshActive);
+        QCOMPARE(window.m_timer->interval(), 500);
+        QCOMPARE(window.m_memoryHistory.size(), 1);
+        tick();
+        QCOMPARE(window.m_memoryHistory.last().cadenceMs, 500);
+        window.selectPage(Page::Memory);
+        QTRY_VERIFY(!window.m_refreshActive);
+        QCOMPARE(window.m_timer->interval(), 2000);
+        QCOMPARE(window.m_memoryHistory.size(), 2);
+        tick();
+        QCOMPARE(window.m_memoryHistory.last().cadenceMs, 2000);
+
+        window.selectPage(Page::Cpu);
+        QTRY_VERIFY(!window.m_refreshActive);
+        window.setCpuInterval(Interval::Paused);
+        QVERIFY(!window.m_samplingCadence);
+        QVERIFY(window.m_resetUsageOnNextSample && window.m_resetPowerOnNextSample);
+        QVERIFY(window.m_memoryResumeBreak && window.m_usageBreakPending);
+        window.selectPage(Page::Memory);
+        QTRY_VERIFY(!window.m_refreshActive);
+        QCOMPARE(window.m_timer->interval(), 2000);
+        QCOMPARE(window.m_memoryHistory.size(), 3);
+        tick();
+        QVERIFY(window.m_memoryHistory.last().breakBefore);
+        QVERIFY(window.m_cpuHistory.last().breakBefore);
+        window.selectPage(Page::Cpu);
+        QCOMPARE(window.m_cpuInterval, Interval::Paused);
+        QVERIFY(!window.m_timer->isActive());
+        QVERIFY(window.m_cpuPage->isVisible());
+        window.selectPage(Page::Memory);
+        QTRY_VERIFY(!window.m_refreshActive);
+        tick();
+        QVERIFY(window.m_memoryHistory.last().breakBefore);
+
+        for (const bool minimize : {false, true}) {
+            if (minimize)
+                window.showMinimized();
+            else
+                window.hide();
+            QTRY_VERIFY(!window.m_samplingCadence);
+            QVERIFY(window.m_memoryResumeBreak && window.m_usageBreakPending);
+            window.showNormal();
+            QTRY_VERIFY(window.m_samplingCadence && !window.m_refreshActive);
+            tick();
+            QVERIFY(window.m_memoryHistory.last().breakBefore);
+            QVERIFY(window.m_cpuHistory.last().breakBefore);
+        }
+    }
+
+    void memoryHistoryGapBoundaries()
+    {
+        using namespace std::chrono_literals;
+        Fixture fixture;
+        About::AboutWindow window(fixture.paths);
+        const auto append = [&](auto monotonic, auto boottime, auto cadence) {
+            window.appendMemoryPoint({{monotonic, boottime}, 1000, 400}, cadence);
+        };
+        append(0ms, 1s, 500ms);
+        QCOMPARE(window.m_memoryHistory.last().timeMs, 1000);
+        append(750ms, 1750ms, 500ms);
+        QVERIFY(!window.m_memoryHistory.last().breakBefore);
+        append(1501ms, 2501ms, 500ms);
+        QVERIFY(window.m_memoryHistory.last().breakBefore);
+        append(1801ms, 2802ms, 500ms);
+        QVERIFY(window.m_memoryHistory.last().breakBefore); // 1 ms suspended.
+        append(3801ms, 4802ms, 2s);
+        QVERIFY(!window.m_memoryHistory.last().breakBefore);
+    }
+
+    void memoryHistoryAcrossPageSwitch_data()
+    {
+        QTest::addColumn<bool>("fromMemory");
+        QTest::addColumn<int>("cadenceMs");
+        QTest::addColumn<int>("beforeSwitchMs");
+        QTest::addColumn<bool>("suspended");
+        QTest::newRow("applications-to-cpu-2s") << false << 2000 << 1700 << false;
+        QTest::newRow("applications-to-cpu-500ms") << false << 500 << 1700 << false;
+        QTest::newRow("memory-to-cpu") << true << 2000 << 1700 << false;
+        QTest::newRow("suspend-across-seed") << false << 500 << 100 << true;
+    }
+
+    void memoryHistoryAcrossPageSwitch()
+    {
+        QFETCH(bool, fromMemory);
+        QFETCH(int, cadenceMs);
+        QFETCH(int, beforeSwitchMs);
+        QFETCH(bool, suspended);
+        using Window = About::AboutWindow;
+        using Page = Window::Page;
+        using namespace std::chrono_literals;
+        Fixture fixture;
+        fixture.write(u"proc/meminfo"_s, "MemTotal: 1000 kB\nMemAvailable: 400 kB\n");
+        fixture.write(u"proc/stat"_s, "cpu 100 0 0 100\ncpu0 100 0 0 100\n");
+        About::CpuSampleTime now{8s, 10s};
+        Window window(fixture.paths);
+        window.m_machine = About::readMachineInfo(fixture.paths);
+        window.m_cpuCollector = std::make_unique<About::CpuCollector>(fixture.paths, *window.m_machine,
+                                                                     [&now] { return now; });
+        window.setCpuInterval(Window::CpuInterval(cadenceMs));
+        window.show();
+        QTRY_VERIFY(window.m_samplingCadence && !window.m_refreshActive);
+        window.m_timer->stop();
+        if (fromMemory) {
+            window.selectPage(Page::Memory);
+            window.m_timer->stop();
+            QTRY_VERIFY(!window.m_refreshActive);
+        }
+
+        now.monotonic += 2s;
+        now.boottime += 2s;
+        window.refresh();
+        QTRY_COMPARE(window.m_memoryHistory.size(), 1);
+        QVERIFY(!window.m_memoryHistory.last().breakBefore);
+
+        const std::chrono::milliseconds beforeSwitch(beforeSwitchMs);
+        const std::chrono::milliseconds cadence(cadenceMs);
+        now.monotonic += beforeSwitch;
+        now.boottime += beforeSwitch + (suspended ? 1ms : 0ms);
+        window.selectPage(Page::Cpu);
+        window.m_timer->stop();
+        QTRY_VERIFY(!window.m_refreshActive);
+        QCOMPARE(window.m_watcher.result().task.kind, Window::SampleKind::Seed);
+        QCOMPARE(window.m_memoryHistory.size(), 1);
+        QCOMPARE(window.m_memoryResumeBreak, suspended);
+
+        for (int count : {2, 3}) {
+            now.monotonic += cadence;
+            now.boottime += cadence;
+            window.refresh();
+            QTRY_COMPARE(window.m_memoryHistory.size(), count);
+            QCOMPARE(window.m_memoryHistory.last().cadenceMs, cadenceMs);
+            QCOMPARE(window.m_memoryHistory.last().inUseKib, 600);
+            QCOMPARE(window.m_memoryHistory.last().breakBefore, suspended && count == 2);
+        }
+    }
+
+    void memoryIconFallback()
+    {
+        Fixture fixture;
+        const auto oldName = QIcon::themeName();
+        const auto oldSearch = QIcon::themeSearchPaths();
+        const auto oldFallback = QIcon::fallbackThemeName();
+        const auto oldFallbackSearch = QIcon::fallbackSearchPaths();
+        const auto restore = qScopeGuard([&] {
+            QIcon::setThemeSearchPaths(oldSearch);
+            QIcon::setFallbackSearchPaths(oldFallbackSearch);
+            QIcon::setFallbackThemeName(oldFallback);
+            QIcon::setThemeName(oldName);
+        });
+        QIcon::setThemeSearchPaths({fixture.dir.path()});
+        QIcon::setFallbackThemeName(u"fixture-missing"_s);
+        QIcon::setFallbackSearchPaths({});
+        const QStringList chain{u"dialog-memory"_s, u"memory"_s, u"computer"_s};
+        for (int i = 0; i < 4; ++i) {
+            const auto name = u"fixture-icon-%1"_s.arg(i);
+            fixture.write(name + u"/index.theme"_s, "[Icon Theme]\nName=Fixture\nDirectories=apps\n\n"
+                         "[apps]\nSize=16\nType=Fixed\nContext=Applications\n");
+            QVERIFY(QDir().mkpath(fixture.dir.filePath(name + u"/apps"_s)));
+            for (int j = i; j < chain.size(); ++j) {
+                QImage image(16, 16, QImage::Format_ARGB32);
+                image.fill(QColor::fromHsv(j * 120, 255, 255));
+                QVERIFY(image.save(fixture.dir.filePath(name + u"/apps/"_s + chain[j] + u".png"_s)));
+            }
+            QIcon::setThemeName(name);
+            About::AboutWindow window(fixture.paths);
+            const auto icon = window.findChild<QListWidget *>()->item(2)->icon();
+            QVERIFY(!icon.isNull());
+            if (i < chain.size()) {
+                QCOMPARE(icon.name(), chain[i]);
+                QCOMPARE(icon.pixmap(16, 16).toImage().pixelColor(8, 8).rgb(), QColor::fromHsv(i * 120, 255, 255).rgb());
+            }
+        }
+    }
+
+    void selectedRailIcons()
+    {
+        Fixture fixture;
+        const auto oldName = QIcon::themeName();
+        const auto oldSearch = QIcon::themeSearchPaths();
+        const auto restore = qScopeGuard([&] {
+            QIcon::setThemeSearchPaths(oldSearch);
+            QIcon::setThemeName(oldName);
+        });
+        const auto theme = u"fixture-rail-icons"_s;
+        fixture.write(theme + u"/index.theme"_s, "[Icon Theme]\nName=Rail\nDirectories=apps\n\n"
+                      "[apps]\nSize=16\nType=Fixed\nContext=Applications\n");
+        QVERIFY(QDir().mkpath(fixture.dir.filePath(theme + u"/apps"_s)));
+        const QStringList names{u"view-list-details"_s, u"cpu"_s, u"dialog-memory"_s};
+        for (const auto &name : names) {
+            QImage image(16, 16, QImage::Format_ARGB32);
+            image.fill(QColor(32, 64, 96));
+            QVERIFY(image.save(fixture.dir.filePath(theme + u"/apps/"_s + name + u".png"_s)));
+        }
+        QIcon::setThemeSearchPaths({fixture.dir.path()});
+        QIcon::setThemeName(theme);
+        About::AboutWindow window(fixture.paths);
+        auto *rail = window.findChild<QListWidget *>();
+        QVERIFY(rail);
+        for (int row = 0; row < rail->count(); ++row) {
+            rail->setCurrentRow(row);
+            const auto *item = rail->currentItem();
+            QVERIFY(item->isSelected());
+            const auto original = QIcon::fromTheme(names[row]);
+            const auto size = rail->iconSize();
+            const auto normal = original.pixmap(size, QIcon::Normal).toImage();
+            const auto selected = original.pixmap(size, QIcon::Selected).toImage();
+            QVERIFY(!normal.isNull());
+            QVERIFY(normal != selected);
+            const auto icon = item->icon();
+            QCOMPARE(icon.pixmap(size, QIcon::Normal).toImage(), normal);
+            QCOMPARE(icon.pixmap(size, QIcon::Selected).toImage(), row == 1 ? selected : normal);
+        }
+    }
+
+    void memoryMenuRoundTrip_data()
+    {
+        QTest::addColumn<int>("railState");
+        QTest::newRow("folded") << 0;
+        QTest::newRow("docked") << 1;
+        QTest::newRow("floating") << 2;
+    }
+
+    void memoryMenuRoundTrip()
+    {
+        QFETCH(int, railState);
+        using Window = About::AboutWindow;
+        using Page = Window::Page;
+        using Interval = Window::CpuInterval;
+        Fixture fixture;
+        Window window(fixture.paths);
+        window.show();
+        window.activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(&window));
+        QTRY_VERIFY(window.m_machine && !window.m_refreshActive);
+        const auto toggle = window.findChild<QToolButton *>(u"navigationToggle"_s);
+        if (railState == 1) {
+            window.resize(window.minimumWidth() + 300, window.height());
+            toggle->click();
+        }
+        window.selectPage(Page::Cpu);
+        window.setCpuInterval(Interval::OneSecond);
+        for (const bool child : {false, true}) {
+            if (railState == 2)
+                toggle->click();
+            window.openSettingsMenu();
+            auto *root = window.m_settingsMenu;
+            QTRY_VERIFY(root->isVisible());
+            auto *entry = root->actions().first();
+            auto *submenu = entry->menu();
+            QVERIFY(entry->isVisible());
+            if (child) {
+                root->setActiveAction(entry);
+                QTest::keyClick(root, Qt::Key_Right);
+                QTRY_VERIFY(submenu->isVisible());
+            }
+            QTest::keyClick(child ? submenu : root, Qt::Key_3, Qt::ControlModifier);
+            QCOMPARE(window.m_page, Page::Memory);
+            QTRY_VERIFY(!root->isVisible() && !submenu->isVisible());
+            QVERIFY(!window.m_overlay->isVisible());
+            submenu->actions().last()->trigger();
+            QCOMPARE(window.m_cpuInterval, Interval::OneSecond);
+            QCOMPARE(window.m_timer->interval(), 2000);
+            if (railState == 2)
+                toggle->click();
+            window.openSettingsMenu();
+            QTRY_VERIFY(root->isVisible());
+            QVERIFY(!entry->isVisible());
+            QTest::keyClick(root, Qt::Key_2, Qt::ControlModifier);
+            QCOMPARE(window.m_page, Page::Cpu);
+            QTRY_VERIFY(!root->isVisible() && !submenu->isVisible());
+            QCOMPARE(window.m_timer->interval(), 1000);
+        }
+    }
+
     void cpuPagePausesApplications()
     {
         const QLocale previous;
@@ -487,7 +863,9 @@ private Q_SLOTS:
         QTRY_VERIFY(!window.m_refreshActive);
         QCOMPARE(window.m_cpuHistory.size(), 2);
         QCOMPARE(window.m_cpuHistory.last().cadenceMs, 2000);
-        QVERIFY(!window.m_cpuHistory.last().breakBefore);
+        // Stopping on the paused CPU page also breaks the shared graph
+        // at its next valid point on Applications (#113).
+        QVERIFY(window.m_cpuHistory.last().breakBefore);
         window.selectPage(1);
         QVERIFY(!window.m_timer->isActive());
         QVERIFY(graph->accessibleDescription().startsWith("Current 50.0%"));
@@ -1159,9 +1537,15 @@ private Q_SLOTS:
         QVERIFY(panel->height() >= dock->minimumSizeHint().height());
         QVERIFY(dock->minimumSizeHint().height() >=
                 toggle->sizeHint().height() + gear->sizeHint().height() + list->sizeHintForRow(0) + list->sizeHintForRow(1));
+        QCOMPARE(list->count(), 3);
+        QVERIFY(dock->minimumSizeHint().height() >= toggle->sizeHint().height() + gear->sizeHint().height()
+                + list->sizeHintForRow(0) + list->sizeHintForRow(1) + list->sizeHintForRow(2));
         QTRY_VERIFY(list->visualItemRect(list->item(1)).height() > 0);
         QVERIFY(list->visualItemRect(list->item(0)).top() >= 0);
         QVERIFY(list->visualItemRect(list->item(1)).bottom() < list->viewport()->height());
+        QVERIFY(list->visualItemRect(list->item(2)).bottom() < list->viewport()->height());
+        QCOMPARE(list->item(2)->data(Qt::AccessibleTextRole).toString(), u"Memory"_s);
+        QVERIFY(!list->item(2)->icon().isNull());
         QVERIFY(!list->horizontalScrollBar()->isVisible());
         QVERIFY(!list->verticalScrollBar()->isVisible());
 

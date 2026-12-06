@@ -4,6 +4,7 @@
 #include "aboutwindow.h"
 #include "appcontrol.h"
 #include "cpupage.h"
+#include "memorysize_p.h"
 
 #include <KIconLoader>
 #include "windowtasks.h"
@@ -28,6 +29,7 @@
 #include <QGroupBox>
 #include <QHeaderView>
 #include <QIcon>
+#include <QIconEngine>
 #include <QLabel>
 #include <QListWidget>
 #include <QLocale>
@@ -69,6 +71,7 @@ namespace
 constexpr int IconSize = 16;
 constexpr auto ApplicationsPageShortcut = Qt::CTRL | Qt::Key_1;
 constexpr auto CpuPageShortcut = Qt::CTRL | Qt::Key_2;
+constexpr auto MemoryPageShortcut = Qt::CTRL | Qt::Key_3;
 enum Column { Application, Cpu, Memory, Share, ColumnCount };
 constexpr int ShareRole = Qt::UserRole;
 
@@ -80,17 +83,6 @@ QIcon tuxIcon()
 QString textTooltip(const QString &text)
 {
     return u"<qt>"_s + text.toHtmlEscaped() + u"</qt>"_s;
-}
-
-QString readableSize(quint64 kib)
-{
-    constexpr quint64 kibPerGiB = 1024 * 1024;
-    // Switch units when the one-decimal megabyte value would round to 1024.0.
-    const bool gigabytes = kib >= kibPerGiB - 51;
-    const double divisor = gigabytes ? 1024.0 * 1024 : 1024.0;
-    return gigabytes
-        ? QObject::tr("%1 GB").arg(QLocale().toString(kib / divisor, 'f', 1))
-        : QObject::tr("%1 MB").arg(QLocale().toString(kib / divisor, 'f', 1));
 }
 
 // Quantize CPU percentage to displayed tenths of a percent so model diffing
@@ -857,11 +849,15 @@ protected:
     {
         // A grabbed popup receives keys in place of the window's shortcuts.
         const auto key = event->keyCombination();
-        if (key == ApplicationsPageShortcut || key == CpuPageShortcut) {
-            m_window->selectPage(key == CpuPageShortcut ? 1 : 0);
-            return;
-        }
-        QMenu::keyPressEvent(event);
+        using Page = AboutWindow::Page;
+        if (key == ApplicationsPageShortcut)
+            m_window->selectPage(Page::Applications);
+        else if (key == CpuPageShortcut)
+            m_window->selectPage(Page::Cpu);
+        else if (key == MemoryPageShortcut)
+            m_window->selectPage(Page::Memory);
+        else
+            QMenu::keyPressEvent(event);
     }
 
     void showEvent(QShowEvent *event) override
@@ -1040,6 +1036,39 @@ public:
     }
 };
 
+// Keep the text colour of symbolic icons while the style paints the selected row.
+class RailIconEngine final : public QIconEngine
+{
+public:
+    explicit RailIconEngine(QIcon icon) : m_icon(std::move(icon)) {}
+
+    QIconEngine *clone() const override { return new RailIconEngine(m_icon); }
+    QString iconName() override { return m_icon.name(); }
+    bool isNull() override { return m_icon.isNull(); }
+
+    void paint(QPainter *painter, const QRect &rect, QIcon::Mode mode, QIcon::State state) override
+    {
+        m_icon.paint(painter, rect, Qt::AlignCenter, iconMode(mode), state);
+    }
+    QSize actualSize(const QSize &size, QIcon::Mode mode, QIcon::State state) override
+    {
+        return m_icon.actualSize(size, iconMode(mode), state);
+    }
+    QPixmap pixmap(const QSize &size, QIcon::Mode mode, QIcon::State state) override
+    {
+        return m_icon.pixmap(size, iconMode(mode), state);
+    }
+    QPixmap scaledPixmap(const QSize &size, QIcon::Mode mode, QIcon::State state, qreal scale) override
+    {
+        return m_icon.pixmap(size, scale, iconMode(mode), state);
+    }
+
+private:
+    static QIcon::Mode iconMode(QIcon::Mode mode) { return mode == QIcon::Selected ? QIcon::Normal : mode; }
+
+    QIcon m_icon;
+};
+
 // The dock advertises the folded minimum in both modes. Its panel can be
 // temporarily parented to the window's overlay without moving the page.
 class NavigationRail final : public QWidget
@@ -1070,7 +1099,7 @@ public:
         list->setIconSize(QSize(IconSize, IconSize));
         list->setAccessibleName(tr("Pages"));
         column->addWidget(list);
-        for (const auto &name : {tr("Applications"), tr("CPU")}) {
+        for (const auto &name : {tr("Applications"), tr("CPU"), tr("Memory")}) {
             auto *item = new QListWidgetItem(name, list);
             item->setData(Qt::AccessibleTextRole, name);
         }
@@ -1091,8 +1120,14 @@ public:
     void reloadIcons()
     {
         toggle->setIcon(QIcon::fromTheme(u"application-menu"_s, QIcon::fromTheme(u"sidebar-collapse"_s)));
-        list->item(0)->setIcon(QIcon::fromTheme(u"view-list-details"_s));
+        list->item(0)->setIcon(QIcon(new RailIconEngine(QIcon::fromTheme(u"view-list-details"_s))));
         list->item(1)->setIcon(QIcon::fromTheme(u"cpu"_s, QIcon::fromTheme(u"computer"_s)));
+        auto memory = QIcon::fromTheme(u"dialog-memory"_s);
+        if (memory.isNull())
+            memory = QIcon::fromTheme(u"memory"_s, QIcon::fromTheme(u"computer"_s));
+        if (memory.isNull())
+            memory = style()->standardIcon(QStyle::SP_ComputerIcon, nullptr, list);
+        list->item(2)->setIcon(QIcon(new RailIconEngine(std::move(memory))));
         const auto gear = QIcon::fromTheme(u"configure"_s);
         settings->setIcon(gear.isNull() ? QIcon::fromTheme(u"settings-configure"_s) : gear);
     }
@@ -1118,8 +1153,9 @@ public:
             option.text = list->item(i)->data(Qt::AccessibleTextRole).toString();
             expandedWidth = std::max(expandedWidth, rowWidth() + Gap);
         }
-        minHeight = toggle->sizeHint().height() + list->sizeHintForRow(0) + list->sizeHintForRow(1)
-            + std::max(foldedSettings.height(), expandedSettings.height());
+        minHeight = toggle->sizeHint().height() + std::max(foldedSettings.height(), expandedSettings.height());
+        for (int i = 0; i < list->count(); ++i)
+            minHeight += list->sizeHintForRow(i);
         if (panel->parentWidget() != this) {
             fitPanel();
         }
@@ -1191,11 +1227,11 @@ AboutWindow::AboutWindow(SystemPaths paths)
     m_pageLayout->setSpacing(8);
     body->addLayout(m_pageLayout, 1);
     m_pages = new QStackedWidget;
-    auto *applications = new QWidget;
-    auto *appLayout = new QVBoxLayout(applications);
+    m_applicationsPage = new QWidget;
+    auto *appLayout = new QVBoxLayout(m_applicationsPage);
     appLayout->setContentsMargins(0, 0, 0, 0);
     appLayout->setSpacing(8);
-    m_pages->addWidget(applications);
+    m_pages->addWidget(m_applicationsPage);
 
     auto *banner = new QHBoxLayout;
     m_penguin = new QLabel;
@@ -1304,7 +1340,7 @@ AboutWindow::AboutWindow(SystemPaths paths)
     escape->setContext(Qt::WidgetWithChildrenShortcut);
     connect(escape, &QShortcut::activated, this, [this] { closeOverlay(); });
     connect(m_rail->toggle, &QToolButton::clicked, this, &AboutWindow::toggleRail);
-    connect(m_rail->list, &QListWidget::currentRowChanged, this, &AboutWindow::selectPage);
+    connect(m_rail->list, &QListWidget::currentRowChanged, this, qOverload<int>(&AboutWindow::selectPage));
     connect(m_rail->list, &QListWidget::itemClicked, this, [this] { closeOverlay(); });
     connect(m_rail->list, &QListWidget::itemActivated, this, [this] { closeOverlay(); });
     connect(KIconLoader::global(), &KIconLoader::iconChanged, m_rail, &NavigationRail::reloadIcons);
@@ -1340,18 +1376,28 @@ AboutWindow::AboutWindow(SystemPaths paths)
 
 void AboutWindow::selectPage(int row)
 {
+    if (row >= 0 && row < m_rail->list->count())
+        selectPage(static_cast<Page>(row));
+}
+
+void AboutWindow::selectPage(Page page)
+{
     const QSignalBlocker blocker(m_rail->list);
-    m_rail->list->setCurrentRow(row);
-    if (row != m_pages->currentIndex()) {
+    m_rail->list->setCurrentRow(int(page));
+    if (page != m_page) {
         if (m_settingsMenu)
             static_cast<SettingsMenu *>(m_settingsMenu)->dismissForPageChange();
-        if (row == 1) {
-            m_page = Page::Cpu;
+        m_page = page;
+        m_memoryReopenPending = page == Page::Memory;
+        QWidget *selected = m_applicationsPage;
+        switch (page) {
+        case Page::Cpu:
             if (!m_cpuPage) {
                 m_cpuPage = new CpuPage(nullptr, &m_cpuHistory);
                 connect(m_cpuPage, &CpuPage::coreViewChanged, this, &AboutWindow::changeCpuView);
                 m_pages->addWidget(m_cpuPage);
             }
+            selected = m_cpuPage;
             // Let the worker seed while Qt lays out and shows the CPU page.
             updateSampling(true);
             if (m_cpuInterval == CpuInterval::Paused) {
@@ -1361,20 +1407,31 @@ void AboutWindow::selectPage(int row)
             } else if (m_samplingCadence && !m_cpuResumeBreak) {
                 updateCpuPage(nullptr, false);
             }
-        } else {
-            m_page = Page::Applications;
+            break;
+        case Page::Memory:
+            if (!m_memoryPage) {
+                m_memoryPage = new MemoryPage(m_memoryHistory);
+                m_pages->addWidget(m_memoryPage);
+            }
+            selected = m_memoryPage;
+            m_resetPowerOnNextSample = true;
+            updateSampling(true);
+            if (!m_memoryHistory.isEmpty())
+                m_memoryPage->showHistoryThrough(m_memoryHistory.last().timeMs, m_memoryHistoryTotal);
+            break;
+        case Page::Applications:
             m_resetPowerOnNextSample = true;
             m_model->setCpuMeasuring(true);
+            break;
         }
-        m_pages->setCurrentIndex(row);
-        if (m_page == Page::Applications)
+        m_pages->setCurrentWidget(selected);
+        if (page == Page::Applications)
             updateSampling(true);
         updateApplicationActions();
     }
     closeOverlay();
-    if (row == 0) {
+    if (page == Page::Applications)
         fitText();
-    }
 }
 
 void AboutWindow::fitRail()
@@ -1453,8 +1510,9 @@ void AboutWindow::closeOverlay(bool restoreFocus)
 void AboutWindow::createWindowActions()
 {
     m_quit = addAction(tr("Quit"), QKeySequence(Qt::CTRL | Qt::Key_Q), this, &QWidget::close);
-    addAction(tr("Applications"), QKeySequence(ApplicationsPageShortcut), this, [this] { selectPage(0); });
-    addAction(tr("CPU"), QKeySequence(CpuPageShortcut), this, [this] { selectPage(1); });
+    addAction(tr("Applications"), QKeySequence(ApplicationsPageShortcut), this, [this] { selectPage(Page::Applications); });
+    addAction(tr("CPU"), QKeySequence(CpuPageShortcut), this, [this] { selectPage(Page::Cpu); });
+    addAction(tr("Memory"), QKeySequence(MemoryPageShortcut), this, [this] { selectPage(Page::Memory); });
     m_toggleShareMetric = new QAction(tr("Show Share of CPU"), this);
     connect(m_toggleShareMetric, &QAction::triggered, this, &AboutWindow::toggleShareMetric);
 
@@ -1908,7 +1966,7 @@ void AboutWindow::updateSampling(bool pageChanged)
 {
     const bool visible = visibleForSampling();
     std::optional<std::chrono::milliseconds> cadence;
-    if (visible && m_page == Page::Applications)
+    if (visible && m_page != Page::Cpu)
         cadence = MemoryCollector::SampleInterval;
     else if (visible && m_cpuInterval != CpuInterval::Paused)
         cadence = std::chrono::milliseconds(int(m_cpuInterval));
@@ -1921,11 +1979,13 @@ void AboutWindow::updateSampling(bool pageChanged)
     if (!cadence) {
         m_timer->stop();
         m_regularSamplePending = false;
-        m_immediateSamplePending = !visible && (m_page == Page::Applications || m_cpuInterval != CpuInterval::Paused);
+        m_immediateSamplePending = !visible && (m_page != Page::Cpu || m_cpuInterval != CpuInterval::Paused);
         m_stop.request_stop();
-        if (wasSampling && !visible) {
+        if (wasSampling) {
             m_resetPowerOnNextSample = true;
             m_resetUsageOnNextSample = true;
+            m_usageBreakPending = true;
+            m_memoryResumeBreak = true;
             m_currentUsageSample.reset();
         }
         if (m_tasks)
@@ -2097,8 +2157,8 @@ void AboutWindow::updateMetrics()
     // QStackedLayout caches its pages' minima across font and content changes.
     m_systemInfo->layout()->activate();
     m_systemInfo->updateGeometry();
-    m_pages->widget(0)->layout()->invalidate();
-    m_pages->widget(0)->updateGeometry();
+    m_applicationsPage->layout()->invalidate();
+    m_applicationsPage->updateGeometry();
     m_pages->layout()->invalidate();
     m_pages->updateGeometry();
     m_pageLayout->invalidate();
@@ -2309,6 +2369,7 @@ void AboutWindow::refresh()
     task.page = m_page;
     task.cadence = *m_samplingCadence;
     task.kind = seed ? SampleKind::Seed : SampleKind::Regular;
+    task.reopenMemory = task.page == Page::Memory && m_memoryReopenPending;
     if (task.page == Page::Applications && m_refreshPssOnNextSample)
         task.pssMode = MemoryCollector::PssMode::Refresh;
     if (seed) {
@@ -2357,6 +2418,7 @@ AboutWindow::Refresh AboutWindow::collect(SampleTask task, bool needMachine, boo
     const bool seed = task.kind == SampleKind::Seed;
     const auto part = seed ? CpuSamplePart::UsageBaseline : CpuSamplePart::Usage;
     const CpuSnapshot *cpu = nullptr;
+    MeminfoSummary meminfo;
     if (task.page == Page::Applications) {
         const QString &systemName = result.machine ? result.machine->prettyName : prettyName;
         result.memory = m_collector.read(systemName, stop, task.pssMode, [this](std::stop_token token) {
@@ -2364,16 +2426,38 @@ AboutWindow::Refresh AboutWindow::collect(SampleTask task, bool needMachine, boo
         });
         cpu = m_cpuCollector->finishCapturedUsage(stop, part, task.cadence);
         result.preserveAppCpu = seed && task.pssMode == MemoryCollector::PssMode::Scheduled;
+        meminfo = {result.memory->total, result.memory->free, result.memory->available};
+    } else if (task.page == Page::Memory) {
+        // Capture at the tick. Commit the baseline only after the Memory read,
+        // which may block in a DIMM transfer or be cancelled on a page switch.
+        m_cpuCollector->captureStat(stop);
+        if (stop.stop_requested())
+            return result;
+        if (!m_memoryCollector)
+            m_memoryCollector = std::make_unique<MemoryPageCollector>(m_collector.memoryReaders());
+        if (task.reopenMemory)
+            m_memoryCollector->reopen();
+        if (const auto *memory = m_memoryCollector->sample(stop)) {
+            result.memoryPage = *memory;
+            meminfo = memory->meminfo.summary;
+        }
+        cpu = m_cpuCollector->finishCapturedUsage(stop, part, task.cadence);
     } else {
         auto parts = part | CpuSamplePart::Clocks | CpuSamplePart::PackageTemperatures
             | CpuSamplePart::Power | CpuSamplePart::Load;
         if (readCores)
             parts |= CpuSamplePart::CoreTemperatures;
         cpu = m_cpuCollector->sample(parts, stop, task.cadence);
-        if (cpu)
+        if (cpu) {
             result.cpu = *cpu;
+            if (!seed)
+                meminfo = m_collector.memoryReaders().readMeminfo();
+        }
     }
     if (cpu) {
+        const auto available = meminfo.usableAvailable();
+        result.memoryGraph = MemoryHistoryReading{cpu->sampleTime, meminfo.total,
+            available ? std::optional(*meminfo.total - *available) : std::nullopt};
         result.seeded = seed;
         result.usageInterrupted = cpu->usageInterrupted;
         if (!seed) {
@@ -2453,6 +2537,21 @@ void AboutWindow::updateCpuPage(CpuSnapshot *sample, bool regular)
     }
 }
 
+void AboutWindow::appendMemoryPoint(const MemoryHistoryReading &reading, std::chrono::milliseconds cadence)
+{
+    using std::chrono::duration_cast;
+    using std::chrono::milliseconds;
+    const auto &now = reading.time;
+    const bool interrupted = m_memorySampleTime && (sampleCrossedSuspend(*m_memorySampleTime, now)
+        || now.boottime - m_memorySampleTime->boottime > 3 * cadence / 2);
+    m_memorySampleTime = now;
+    m_memoryResumeBreak |= interrupted;
+    const bool breakBefore = reading.inUse && std::exchange(m_memoryResumeBreak, false);
+    m_memoryHistory.append({duration_cast<milliseconds>(now.boottime).count(), reading.inUse,
+                            breakBefore, int(cadence.count())});
+    m_memoryHistoryTotal = reading.total;
+}
+
 void AboutWindow::updateDisplay()
 {
     auto result = m_watcher.result();
@@ -2527,6 +2626,25 @@ void AboutWindow::updateDisplay()
         m_currentPointHasSpeed = result.cpu.has_value();
     } else if (result.usageInterrupted) {
         m_currentUsageSample.reset();
+    }
+    if (result.memoryGraph) {
+        if (immediate) {
+            // The seed restarts the cadence without adding a point. Carry a
+            // suspend across the seed to the next valid point.
+            const auto &now = result.memoryGraph->time;
+            m_memoryResumeBreak |= m_memorySampleTime && sampleCrossedSuspend(*m_memorySampleTime, now);
+            m_memorySampleTime = now;
+        } else {
+            appendMemoryPoint(*result.memoryGraph, task.cadence);
+        }
+    }
+    if (result.memoryPage) {
+        if (task.reopenMemory)
+            m_memoryReopenPending = false;
+        const auto end = result.memoryGraph
+            ? std::chrono::duration_cast<std::chrono::milliseconds>(result.memoryGraph->time.boottime).count()
+            : cpuHistoryTimeMs();
+        m_memoryPage->setSnapshot(*result.memoryPage, end);
     }
     if (result.cpu) {
         updateCpuPage(&*result.cpu, !immediate);

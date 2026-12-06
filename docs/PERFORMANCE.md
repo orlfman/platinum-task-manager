@@ -3436,3 +3436,327 @@ cc -std=c11 -O2 -Wall -Wextra -fPIC -shared \
 bwrap --die-with-parent --unshare-net --unshare-pid --bind / / --dev-bind /dev /dev --proc /proc -- \
     bash build/memory-audit-115-116/bench-pairs.sh
 ```
+
+## 2026-12-05, Codex (GPT-6) — Memory page step 2 against `f9b2ba2`
+
+Both builds used Release `-Wall -Wextra` on the Core Ultra 7 270K Plus
+with Qt 6.12.1 and KWin 6.8.3. Native pairs used Breeze Light at 100%,
+a private D-Bus and Wayland session, a private PID namespace and no
+network route. The baseline source came from `git archive f9b2ba2`.
+Logs, fixtures and reproduction probes are in `build/memory-step2/`.
+
+### Idle CPU and memory
+
+The 150 s idle runs started after a 5 s warm-up. Matching variants ran
+together on P-core 1 (Applications) or 4 (CPU Total). Memory used core
+7 with both DIMMs and core 6 with hwmon masked. One-minute load at the
+start of the paired idle windows was 0.62. CPU is percent of one core.
+The last two rows are 35 s Memory runs with hwmon masked. Non-GUI is
+process CPU minus the GUI thread, including any Qt helper threads.
+
+| Case | Process CPU | GUI CPU | Non-GUI CPU | RSS KiB | PSS KiB | Anonymous PSS KiB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Applications baseline | 0.10673% | 0.04467% | 0.06206% | 88,728 | 18,668 | 13,532 |
+| Applications step 2 | 0.10583% | 0.04340% | 0.06243% | 88,656 | 18,473 | 13,556 |
+| CPU Total baseline | 0.06217% | 0.04519% | 0.01698% | 88,956 | 18,540 | 13,524 |
+| CPU Total step 2 | 0.06259% | 0.04411% | 0.01848% | 89,032 | 18,444 | 13,576 |
+| Memory with DIMM reads | 0.04271% | 0.02351% | 0.01920% | 89,028 | 18,530 | 13,580 |
+| Memory with hwmon masked | 0.04319% | 0.02379% | 0.01940% | 89,052 | 18,524 | 13,580 |
+| Memory hidden | 0.00176% | 0.00059% | 0.00117% | 89,216 | 18,625 | 13,544 |
+| Memory minimized | 0.00106% | 0.00078% | 0.00028% | 89,132 | 21,567 | 13,540 |
+
+Hidden and minimized each stopped the worker. The minimized PSS run was
+later with fewer processes sharing file pages. Compare anonymous PSS
+and RSS across those two runs. The fixed Memory history adds 7,712 bytes
+of point storage. Linked executable text grew by 99,723 bytes, and
+initialized data grew by 2,648 bytes. The collector is instantiated
+only when Memory is first visited.
+
+### Worker collection and delivery
+
+Twenty regular 2 s calls per main profile. CPU and wall are medians
+from the worker's collection function, including the serialization
+into the result. First paint is the first Qt paint of the window or
+its descendants after applying a sample, measured from dispatch.
+
+| Page | Worker CPU µs | Worker wall µs | Dispatch to paint µs | Spacing ms, min–max |
+| --- | ---: | ---: | ---: | ---: |
+| Applications baseline | 1,490.6 | 1,529.2 | 4,358.3 | 1,995–2,004 |
+| Applications step 2 | 1,527.3 | 1,779.5 | 4,323.2 | 1,998–2,003 |
+| CPU Total baseline | 264.6 | 581.9 | 1,671.1 | 1,999–2,001 |
+| CPU Total step 2 | 281.0 | 556.8 | 1,477.9 | 1,999–2,002 |
+| Memory, both DIMMs available | 309.1 | 311.4 | 674.6 | 1,999–2,001 |
+| Memory, hwmon masked | 322.1 | 325.1 | 697.6 | 1,999–2,001 |
+
+For the live Memory profile, the 17 regular non-DIMM ticks took
+306.5 µs CPU / 309.1 µs wall at the median. The three regular ticks
+with DIMM transfers took 577.5 µs CPU / 2,490.4 µs wall. The first
+Memory seed with both transfers, udev and discovery took 607.8 µs
+CPU / 2,545.4 µs wall, versus 395.5 / 398.9 µs with hwmon masked.
+No regular Memory calls were skipped and the allocation counter
+observed zero allocations in the worker on all 40 regular Memory
+calls across the two profiles.
+
+A repeat using identical fixture inputs reduced host I/O variation.
+The Applications worker was 125.2 → 124.1 µs CPU and 128.4 → 125.7 µs
+wall. The CPU worker was 30.6 → 34.0 µs CPU and 31.9 → 35.6 µs wall.
+The latter includes the newly required short meminfo read and the
+history result. Applications keeps one meminfo read per sample.
+
+A native mixed-cadence probe selected the CPU's 0.5 s preference
+through Settings, then switched to Memory. CPU capture spacing was
+474–501 ms across 20 points. Memory seeded at 2 s and its five
+regular captures were 2,000–2,100 ms apart. The seeds produced no
+history points.
+
+### Startup and page switching
+
+First paint from process launch was 38.125 → 37.897 ms in twelve
+alternating pairs. Six native shortcut cycles measured key delivery to
+the first paint on the destination page. The Memory switch timing
+masked hwmon to keep repeated cold trials from polling real SPD hubs.
+The live Memory collector seed above includes real transfers.
+
+| Transition | Baseline ms | Step 2 ms |
+| --- | ---: | ---: |
+| Applications to CPU, cold | 5.532 | 5.527 |
+| Applications to CPU, warm | 0.686 | 0.709 |
+| CPU to Applications | 1.324 | 1.296 |
+| Applications to Memory, cold | | 2.213 |
+| Applications to Memory, warm | | 0.400 |
+| Memory to Applications | | 2.000 |
+| Memory to CPU, cold | | 5.100 |
+| Memory to CPU, warm | | 0.692 |
+| CPU to Memory, warm | | 0.419 |
+| CPU submenu to Memory | | 0.846 |
+
+The Settings and Update Interval popups closed on Ctrl+3 from the
+CPU submenu. Offscreen tests also cover the folded, floating and
+docked rail modes and ignored late CPU interval activations.
+
+### Graph, resize and rail
+
+Native resize used five runs of 120 delivered resize steps per case.
+Both builds opened at 631 px with the rail folded and unfolded at
+the same 710 px threshold in Breeze. Times are median GUI µs per
+step, including event delivery and paint.
+
+| Native horizontal resize | Baseline | Step 2 |
+| --- | ---: | ---: |
+| Applications, folded | 1,247.6 | 1,245.1 |
+| Applications, expanded | 1,375.7 | 1,364.0 |
+| Crossing the auto-fold threshold | 1,290.2 | 1,245.9 |
+| Dense CPU Total, folded | 760.9 | 731.7 |
+| Dense CPU Total, expanded | 821.3 | 794.4 |
+| Dense Per core, folded | 596.7 | 574.4 |
+| Dense Per core, expanded | 651.3 | 643.2 |
+
+Dense CPU Total sample sync through paint was 181.7 → 181.4 µs on
+Wayland, with 142.7 → 142.2 µs in the graph paint. Per core was
+74.7 → 73.6 µs through paint and 41.9 → 41.3 µs in the viewport.
+Both produced 101 paints from 101 updates. Offscreen counterparts
+and vertical/diagonal drags are in the raw logs.
+
+| Memory graph on Wayland | Sync µs | Sync through first paint µs | Widget paint µs | Hover dispatch µs | Folded horizontal resize µs | Expanded horizontal resize µs |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 60 points at 2 s | 2.4 | 31.7 | 12.9 | 1.0 | 515.1 | 570.8 |
+| 241 points at nominal 0.5 s | 2.6 | 38.1 | 17.5 | 2.2 | 498.5 | 565.0 |
+
+The dense preview adds 1 ms of nominal cadence jitter to fill the
+241-slot ring. Memory itself uses a 2 s timer in this step. The
+offscreen Memory graph paint was 15.6 µs for 60 points and 20.4 µs
+for 241 points. Both Wayland cases delivered 101 paints for 101
+updates.
+
+### DIMM cancellation
+
+The instrumented build was tested under Wayland with two fixture
+DIMMs. A pread wrapper blocked the first fixture transfer for
+180 ms and emitted a timestamp before the delay. A real nested
+Wayland shortcut switched pages or closed the window during that
+transfer. The Memory-to-Applications selection took 0.223 ms.
+The replacement seed began after the first transfer returned.
+Closing during the transfer waited 113.858 ms in the destructor
+from a transfer of 180.068 ms. The endpoint was less than 0.1 ms
+after the read returned. Neither test started the second transfer.
+The simulated hardware delay isolates cancellation timing from SMBus
+jitter. The ordinary live DIMM costs are listed above.
+
+### Screenshots and reproduction
+
+Full fixture histories and both rail states are in
+`build/memory-step2/screenshots/{light,dark,current}-{1,1.5}/memory-{folded,expanded}.png`.
+These are window captures from virtual KWin. Theme and scaling were
+applied inside the isolated sessions. The icon fallback test also
+verifies the 16 px lookup order with synthetic theme entries.
+The user's desktop review is pending.
+
+```bash
+cd /home/pieman/Files/Archive/projects/platinum-task-manager/platinum-tm
+cmake -S . -B build/release -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_FLAGS="-Wall -Wextra" -DPTM_BENCHMARKS=ON
+cmake --build build/release
+bash build/memory-step2/idle-pairs.sh
+bash build/memory-step2/profile-pairs.sh
+PTM_NO_DIMM=1 PTM_INTERVAL_CORE=4 PTM_PROFILE_MIXED=1 PTM_PROFILE_PAGE=cpu PTM_INTERVAL_TAG=mixed \
+    bash build/memory-step2/native.sh profile light 1
+PTM_INTERVAL_CORE=4 PTM_INTERVAL_PAIRS=12 bash build/memory-step2/native.sh startup light 1
+PTM_NO_DIMM=1 PTM_INTERVAL_CORE=4 PTM_INTERVAL_PAIRS=6 bash build/memory-step2/native.sh switches light 1
+for state in hidden minimized; do
+    PTM_INTERVAL_TAG="$state" PTM_IDLE_VISIBILITY="$state" PTM_NO_DIMM=1 PTM_INTERVAL_CORE=6 \
+        PTM_INTERVAL_IDLE_SECONDS=35 PTM_INTERVAL_IDLE_PAGE=memory PTM_INTERVAL_IDLE_ORDER=candidate \
+        bash build/memory-step2/native.sh idle light 1
+done
+for variant in baseline candidate; do
+    cases='folded-horizontal expanded-horizontal crossing cpu-dense'
+    if [[ $variant == candidate ]]; then cases="$cases memory memory-dense"; fi
+    PTM_INTERVAL_CORE=2 PTM_VARIANT="$variant" PTM_INTERVAL_TAG="$variant" PTM_RESIZE_CASES="$cases" \
+        bash build/memory-step2/native.sh resize light 1
+done
+for action in switch close; do
+    PTM_NO_DIMM=1 PTM_INTERVAL_CORE=2 PTM_DIMM_ACTION="$action" PTM_INTERVAL_TAG="last-$action" \
+        bash build/memory-step2/native.sh dimm light 1
+done
+for theme in light dark current; do
+    for scale in 1 1.5; do
+        bash build/memory-step2/native.sh screenshots "$theme" "$scale"
+    done
+done
+for build_dir in release asan; do
+    bwrap --die-with-parent --unshare-net --unshare-pid --bind / / --dev-bind /dev /dev --proc /proc -- \
+        env ASAN_OPTIONS=detect_leaks=1 ctest --test-dir "build/$build_dir" --output-on-failure
+done
+PTM_NO_DIMM=1 PTM_INTERVAL_TAG=final-memory-launch bash build/memory-step2/native.sh asan light 1
+```
+
+## 2026-12-05, Codex (GPT-6) — Memory step 2 audit fixes #117–#119
+
+The baseline is the saved **pre-fix Memory step 2 working tree** on
+`3fde337` in `build/memory-audit-117-119/baseline-src`. Both sides
+used Release `-Wall -Wextra`, Qt 6.12.1 and the Core Ultra 7 270K
+Plus in powersave. Native runs used virtual KWin 6.8.3 with Breeze
+Light at 100% and pinned the benchmark to P-core 2. One-minute load
+was 0.92 at both ends. Fixtures used the same inputs on both builds.
+Native sessions used private PID, D-Bus and Wayland sessions. The
+measurement and test runs used isolated network namespaces.
+
+### Native graph paint and resize
+
+Each resize pair used 120 steps, five runs per launch and three
+alternating launch pairs. Times are medians in GUI µs. The graph
+paint rows use 101 delivered paints for 101 updates in each launch.
+
+| Operation | Pre-fix µs | Fixed µs |
+| --- | ---: | ---: |
+| Memory graph paint, 60 points | 12.9 | 10.5 |
+| Memory sync through first paint, 60 points | 31.7 | 29.3 |
+| Memory graph paint, 241 points | 17.5 | 15.2 |
+| Memory sync through first paint, 241 points | 38.6 | 37.9 |
+| Memory horizontal resize, 60 points, folded | 491.3 | 476.5 |
+| Memory horizontal resize, 60 points, expanded | 558.9 | 540.3 |
+| Memory horizontal resize, 241 points, folded | 501.5 | 497.4 |
+| Memory horizontal resize, 241 points, expanded | 565.8 | 563.3 |
+| Applications horizontal resize, folded | 1,239.4 | 1,254.6 |
+| Applications horizontal resize, expanded | 1,378.9 | 1,366.1 |
+| Applications crossing the auto-fold threshold | 1,277.3 | 1,279.5 |
+
+Removing the graph rectangle saves about 2.3–2.4 µs per graph
+paint. Applications resize varied in both directions across rail
+states. Folded runs spanned 1,237.6–1,253.0 µs before and
+1,237.5–1,257.0 µs after. Vertical and diagonal resize runs are
+in the raw logs.
+
+### Selected rail paint and sample delivery
+
+These fixed-input pairs used offscreen Qt Widgets with KDE's
+platform theme and Breeze on P-core 6. One-minute load went from
+1.03 to 0.92. Each rail median used 1,200 selected-row repaints per
+launch, with four alternating pairs. Timing covers the list viewport
+paint. Normal mode uses the same icon renderer and the engine maps the
+mode before forwarding the request. The differences were at most
+0.06 µs per row.
+
+| Selected row | Folded pre-fix → fixed, µs | Expanded pre-fix → fixed, µs |
+| --- | ---: | ---: |
+| Applications | 6.18 → 6.20 | 14.87 → 14.93 |
+| CPU | 6.14 → 6.15 | 11.51 → 11.47 |
+| Memory | 6.12 → 6.17 | 12.67 → 12.71 |
+
+The median warm Memory → Applications seed took 590.8 → 592.2 µs
+of GUI CPU and 1,735.2 → 1,736.0 µs elapsed over four alternating
+pairs of 120 switches. The elapsed timing includes scheduling and
+polling for completion. In the fixture's forced regular ticks, all
+120 dispatches per page and launch delivered a paint. Median dispatch
+to first Qt paint was 245.3 → 230.3 µs on Applications, 101.1 →
+99.9 µs on CPU, and 90.9 → 104.0 µs on Memory. Memory's per-launch
+medians ranged 75.6–115.2 µs before and 72.3–137.4 µs after.
+The direction varied between pairs. Native Memory graph sync and
+paint got faster in the isolated measurement above.
+
+### Idle at the default 2 s cadence
+
+The offscreen Breeze/KDE fixture pairs ran concurrently by page on
+P-cores 1, 3 and 5, with both variants in each pair on the same core.
+Each used a 5 s warm-up and a measured 150 s idle window. One-minute
+load went from 1.03 to 0.28. CPU is percent of one core. PSS and RSS
+were taken at the end of the window.
+
+| Page | Process CPU pre-fix → fixed | GUI CPU pre-fix → fixed | RSS KiB pre-fix → fixed | PSS KiB pre-fix → fixed | Anonymous PSS KiB pre-fix → fixed |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Applications | 0.03177% → 0.03212% | 0.00899% → 0.00918% | 84,268 → 84,200 | 18,805 → 18,753 | 14,372 → 14,372 |
+| CPU Total | 0.02020% → 0.01969% | 0.01627% → 0.01587% | 84,388 → 84,208 | 18,944 → 18,856 | 14,316 → 14,316 |
+| Memory | 0.02639% → 0.02588% | 0.02131% → 0.02074% | 84,272 → 84,392 | 18,810 → 18,838 | 14,404 → 14,408 |
+
+Process CPU moved by at most 0.00051 percentage points and anonymous
+PSS by at most 4 KiB in these pairs. The seed changes only the
+interval baseline at an existing dispatch, the rail uses the same
+paint schedule and the graph draws one fewer primitive.
+
+### Screenshots and reproduction
+
+The capture directory is `build/memory-audit-117-119/screenshots/`.
+Each theme and scale directory contains `apps-folded.png`,
+`apps-expanded.png`, `memory-folded.png`, and `memory-expanded.png`.
+
+| Theme | 100% directory | 150% directory |
+| --- | --- | --- |
+| Breeze Light | `light-1/` | `light-1.5/` |
+| Breeze Dark | `dark-1/` | `dark-1.5/` |
+| Current | `current-1/` | `current-1.5/` |
+
+The captures use the actual window and repository fixture data. Pixel
+checks confirmed the Memory graph's clean top edge and three quarter
+lines in all twelve Memory captures. Both selected icons used the text
+color in all 24 captures. Breeze Light and current showed
+`#232629` on `#C2E0F5`. Breeze Dark showed `#FCFCFC` on `#1B4155`.
+The user's regular desktop review is pending.
+
+```bash
+cd /home/pieman/Files/Archive/projects/platinum-task-manager/platinum-tm
+work=build/memory-audit-117-119
+isolate=(bwrap --die-with-parent --unshare-net --unshare-pid --bind / / --dev-bind /dev /dev --proc /proc --)
+"${isolate[@]}" cmake --build "$work/baseline" --target about-window-test ptm-resize-bench
+"${isolate[@]}" "$work/baseline/about-window-test" -platform offscreen memoryHistoryAcrossPageSwitch selectedRailIcons
+"${isolate[@]}" build/release/about-window-test -platform offscreen \
+    memoryHistoryAcrossPageSwitch selectedRailIcons memoryCadenceAndStops memoryHistoryGapBoundaries memoryIconFallback
+"${isolate[@]}" ctest --test-dir build/release --output-on-failure
+"${isolate[@]}" env ASAN_OPTIONS=detect_leaks=1 ctest --test-dir build/asan --output-on-failure
+"${isolate[@]}" python3 "$work/build-probe.py"
+for mode in short idle; do
+    bwrap --die-with-parent --unshare-net --unshare-pid --bind / / --dev-bind /dev /dev --proc /proc \
+        --unsetenv DBUS_SESSION_BUS_ADDRESS --unsetenv DISPLAY --unsetenv WAYLAND_DISPLAY \
+        -- bash "$work/offscreen-kde.sh" "$mode"
+done
+bash "$work/native.sh" resize light 1
+for theme in light dark current; do
+    for scale in 1 1.5; do
+        bash "$work/native.sh" screenshots "$theme" "$scale"
+    done
+done
+PTM_NO_DIMM=1 bash "$work/native.sh" asan light 1
+```
+
+The baseline test command exits 5. Its four history rows and
+selected-icon comparison fail as expected. The candidate targeted
+run passed all ten rows including suite setup and teardown. Both
+full test suites passed 7/7. The logs are in
+`build/memory-audit-117-119/`.

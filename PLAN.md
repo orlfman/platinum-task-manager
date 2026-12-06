@@ -2,6 +2,24 @@
 
 ## Status
 
+**Memory step 2 audit fixes #117–#119 in the working tree, 2026-12-05 (Codex, GPT-6).**
+Page-switch seeds preserve the memory line and carry a suspend into the
+next valid point. The Memory grid has three quarter lines and selected
+Applications and Memory rail icons use the normal text color. The
+regressions failed on the saved pre-fix tree and pass now. Release and
+leak-checked ASan/UBSan passed 7/7 each. Paired measurements and 24
+Wayland capture paths are in `docs/PERFORMANCE.md`. The user's regular
+desktop review is pending before step 3.
+
+**Memory page step 2 built, 2026-12-05 (Codex, GPT-6).**
+Memory opens lazily from its rail row or Ctrl+3 at the fixed 2 s
+cadence. Both histories fill on regular ticks and break after a
+sampling stop. Shared hover and ring logic retain the CPU graph's
+format and cadence rules. Release and leak-checked ASan/UBSan passed
+7/7 each. Paired measurements against `f9b2ba2` and the twelve
+Wayland captures are in `docs/PERFORMANCE.md`. The user's desktop
+review is pending before step 3.
+
 **Memory page step 2 handed to Codex, 2026-12-05 (Claude Code, Claude Opus 5.5).**
 `docs/HANDOFF-MEMORY-STEP2.md`: the Memory rail row and `Ctrl+3`, the page
 built on first show with its heading and In use graph, the memory

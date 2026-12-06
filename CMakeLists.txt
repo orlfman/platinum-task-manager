@@ -35,7 +35,7 @@ endif()
 add_library(platinum-task-manager-tasks MODULE windowtasks.cpp)
 target_link_libraries(platinum-task-manager-tasks PRIVATE PW::LibTaskManager)
 
-add_executable(platinum-task-manager main.cpp aboutwindow.cpp cpupage.cpp appcontrol.cpp)
+add_executable(platinum-task-manager main.cpp aboutwindow.cpp cpupage.cpp mempage.cpp appcontrol.cpp)
 target_link_libraries(platinum-task-manager PRIVATE about-system-data
     Qt6::Concurrent Qt6::DBus Qt6::Widgets KF6::IconThemes KF6::WindowSystem)
 add_dependencies(platinum-task-manager platinum-task-manager-tasks)
@@ -89,12 +89,16 @@ if(BUILD_TESTING)
     target_link_libraries(cpu-data-test PRIVATE about-system-data Qt6::Test)
     add_test(NAME cpu-data COMMAND cpu-data-test)
 
-    add_executable(about-window-test tests/aboutwindow-test.cpp aboutwindow.cpp cpupage.cpp appcontrol.cpp)
+    add_executable(about-window-test tests/aboutwindow-test.cpp aboutwindow.cpp cpupage.cpp mempage.cpp appcontrol.cpp)
     target_link_libraries(about-window-test PRIVATE about-system-data Qt6::Test Qt6::Widgets Qt6::Concurrent KF6::IconThemes)
     add_dependencies(about-window-test platinum-task-manager-tasks)
     qt_add_resources(about-window-test tux PREFIX "/" FILES tux/sit3-shine.7.gif)
     add_test(NAME about-window COMMAND about-window-test -platform offscreen)
-    add_executable(cpu-page-test tests/cpupage-test.cpp aboutwindow.cpp cpupage.cpp appcontrol.cpp)
+    add_executable(memory-page-test tests/mempage-test.cpp mempage.cpp)
+    target_link_libraries(memory-page-test PRIVATE about-system-data Qt6::Test Qt6::Widgets)
+    add_test(NAME memory-page COMMAND memory-page-test -platform offscreen)
+
+    add_executable(cpu-page-test tests/cpupage-test.cpp aboutwindow.cpp cpupage.cpp mempage.cpp appcontrol.cpp)
     target_link_libraries(cpu-page-test PRIVATE about-system-data Qt6::Test Qt6::Widgets Qt6::Concurrent KF6::IconThemes)
     qt_add_resources(cpu-page-test tux PREFIX "/" FILES tux/sit3-shine.7.gif)
     add_test(NAME cpu-page COMMAND cpu-page-test -platform offscreen)
@@ -103,7 +107,7 @@ if(BUILD_TESTING)
         "${CMAKE_CURRENT_SOURCE_DIR}/tools/preview-plasma.sh")
     set_tests_properties(preview-plasma PROPERTIES TIMEOUT 10)
     # Leak checking stays on in sanitizer builds; see tests/lsan.supp.
-    set_tests_properties(about-system-data memory-data cpu-data about-window cpu-page PROPERTIES
+    set_tests_properties(about-system-data memory-data cpu-data about-window memory-page cpu-page PROPERTIES
         ENVIRONMENT "LSAN_OPTIONS=suppressions=${CMAKE_CURRENT_SOURCE_DIR}/tests/lsan.supp:print_suppressions=1")
 endif()
 
@@ -113,11 +117,15 @@ if(PTM_BENCHMARKS)
     target_link_libraries(ptm-memory-sample-bench PRIVATE about-system-data)
     add_executable(ptm-cpu-sample-bench tools/cpu-sample-bench.cpp)
     target_link_libraries(ptm-cpu-sample-bench PRIVATE about-system-data)
-    add_executable(ptm-resize-bench tools/resize-bench.cpp aboutwindow.cpp cpupage.cpp appcontrol.cpp)
+    add_executable(ptm-resize-bench tools/resize-bench.cpp aboutwindow.cpp cpupage.cpp mempage.cpp appcontrol.cpp)
     target_link_libraries(ptm-resize-bench PRIVATE about-system-data
         Qt6::Concurrent Qt6::Widgets KF6::IconThemes)
     qt_add_resources(ptm-resize-bench tux PREFIX "/" FILES tux/sit3-shine.7.gif)
-    add_executable(ptm-cpu-mockup tools/cpu-mockup.cpp aboutwindow.cpp cpupage.cpp appcontrol.cpp)
+    add_executable(ptm-memory-mockup tools/memory-mockup.cpp aboutwindow.cpp cpupage.cpp mempage.cpp appcontrol.cpp)
+    target_link_libraries(ptm-memory-mockup PRIVATE about-system-data
+        Qt6::Concurrent Qt6::Widgets KF6::IconThemes)
+    qt_add_resources(ptm-memory-mockup tux PREFIX "/" FILES tux/sit3-shine.7.gif)
+    add_executable(ptm-cpu-mockup tools/cpu-mockup.cpp aboutwindow.cpp cpupage.cpp mempage.cpp appcontrol.cpp)
     target_link_libraries(ptm-cpu-mockup PRIVATE about-system-data
         Qt6::Concurrent Qt6::Widgets KF6::IconThemes)
     qt_add_resources(ptm-cpu-mockup tux PREFIX "/" FILES tux/sit3-shine.7.gif)
