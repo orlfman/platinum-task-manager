@@ -1,5 +1,15 @@
 # Changelog
 
+## 2026-12-05, Claude Code (Claude Opus 5.5) — Memory page plan
+
+- `docs/PLAN-MEMORY-PAGE.md`: layout, sources, value definitions,
+  sampling, the user's four choices (decision 26), cost targets, four
+  steps and known limits. Sources checked on this machine: meminfo, zram
+  `mm_stat`, PSI, `spd5118` hwmon, and udev's `MEMORY_DEVICE_*`
+  properties (the no-root source Mission Center 1.2.0 uses). `free`'s
+  used matched `MemTotal − MemAvailable` exactly (6,460,204 KiB).
+- Not audited; no code changed.
+
 ## 2026-12-05, Claude Code (Claude Opus 5.5) — GPL-3.0-or-later
 
 - The user chose GPL-3.0-or-later, so code from every reference project

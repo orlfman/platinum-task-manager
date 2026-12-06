@@ -2,6 +2,13 @@
 
 ## Status
 
+**Memory page planned, 2026-12-05 (Claude Code, Claude Opus 5.5).**
+`docs/PLAN-MEMORY-PAGE.md`: a Windows 11-style Memory page (In use graph,
+composition bar, Linux-named details, module speed and slots from udev
+without root, swap, pressure, DIMM temperatures), with its own update
+interval. Decision 26. Not audited, not built. Next: an audit of the
+plan.
+
 **Update interval step 2 committed, 2026-12-04 (Claude Code, Claude Opus 5.5).**
 The Update Interval submenu is in the Settings menu on the CPU page;
 the feature (decision 25) is complete. #99 verified (Gemini, Claude);
@@ -902,3 +909,12 @@ manager with bars and graphs, with speed and low resource use above all.
     every speed; it resets to 2 s at every launch; Per core follows it;
     the Applications page stays at 2 s (user; `docs/PLAN-UPDATE-INTERVAL.md`).
     Planned, not built.
+26. 2026-12-05: a Memory page modeled on Windows 11's (look only): an In
+    use graph over 2 minutes (Windows uses 60 s), a composition bar (In
+    use, Modified, Standby, Free), Linux names where Windows' mean
+    nothing here (Kernel reclaimable and unreclaimable for Paged and
+    Non-paged pool), plus Swap with the zram ratio, memory Pressure, DIMM
+    temperature and a per-slot tooltip; it gets the Update Interval
+    submenu with its own preference, 2 s at every launch; the GPU page
+    waits until after it (user; `docs/PLAN-MEMORY-PAGE.md`). Planned, not
+    built.
