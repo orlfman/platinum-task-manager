@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-12-05, Claude Code (Claude Opus 5.5) — Reference projects in AGENTS.md
+
+- `AGENTS.md`: new Reference projects section, modeled on htop-gpu's, at
+  the user's request: study Mission Center, htop and htop-gpu, KDE System
+  Monitor, procps-ng, btop, Resources and GNOME System Monitor before
+  adding or changing a value; the GPU tools for later; Windows 11 Task
+  Manager as a look-only layout reference. Never copy code (no license
+  yet). Docs only.
+
 ## 2026-12-04, Codex (GPT-6) — Update Interval Settings submenu
 
 - Added the CPU-only Update Interval submenu with five radio choices,

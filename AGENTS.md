@@ -176,6 +176,70 @@ same session.
   record what worked and which kernel interfaces were unreliable). Reuse its
   findings; check its license before copying code (htop is GPLv2+).
 
+## Reference projects
+
+The user's only hardware is the machine in Machine facts. Every other CPU,
+GPU, kernel, distro and desktop is only as right as our reading of how it
+behaves. Other system monitors have already been tried and fixed on far more
+hardware, so study them heavily, the same way htop-gpu does (its `AGENTS.md`,
+Reference projects). This is the user's standing instruction from 2026-12-05.
+
+Before adding a page, a column or a value, changing how a value is read or
+computed, or claiming support for hardware we can't test, look at how these
+projects get the same value. Use the upstream repositories below; GitHub
+mirrors and forks can be years out of date.
+
+- **Mission Center** (GPL-3.0-or-later,
+  https://gitlab.com/mission-center-devs/mission-center): the closest Linux
+  take on a Windows-style task manager: CPU, memory, disk, network and GPU
+  pages, per-app and per-process usage. Installed (`mission-center`,
+  `missioncenter`).
+- **htop** (GPL-2.0-or-later, https://github.com/htop-dev/htop) and the
+  user's own **htop-gpu** (`~/Files/Archive/projects/htop-gpu`, installed as
+  `htop-gpu`): `/proc` parsing, memory accounting (used, buffers, cache,
+  shared, ZFS ARC, zram), per-process columns, and htop-gpu's AMD and Intel
+  GPU and CPU power work. Installed (`htop`, `htop-gpu`).
+- **KDE System Monitor** (`plasma-systemmonitor`, `ksystemstats`,
+  `libksysguard`; GPL-2.0-or-later / LGPL-2.1-or-later,
+  https://invent.kde.org/plasma): what Plasma users already see; sensor
+  names, units, and per-process memory. Installed.
+- **procps-ng** (GPL-2.0-or-later / LGPL-2.1-or-later,
+  https://gitlab.com/procps-ng/procps): `free`, `top`, `vmstat`, `ps`; the
+  reference meaning of "used", "available", "buff/cache". Installed.
+- **btop** (Apache-2.0, https://github.com/aristocratos/btop), **Resources**
+  (GPL-3.0-or-later, https://github.com/nokyan/resources), **GNOME System
+  Monitor** (GPL-2.0-or-later,
+  https://gitlab.gnome.org/GNOME/gnome-system-monitor): more Linux monitors
+  to compare against. Not installed; read their source.
+- For the GPU page later: **MangoHud**, **nvtop**, **amdgpu_top** and
+  Intel's **intel_gpu_top** / **gputop**, as listed in htop-gpu's
+  `AGENTS.md`. MangoHud, nvtop and amdgpu_top are installed.
+- **Windows Task Manager** (Windows 11) is the user's layout reference for
+  pages like Performance > Memory. Look only: match the information and
+  layout ideas, but use no Microsoft code, icons, artwork or product names,
+  and keep this app's own look (Legal).
+
+How to use them:
+
+- Read their source at a pinned tag or commit, and link it from `PLAN.md`,
+  a `docs/PLAN-*.md` or `AUDIT.md` next to the decision it supports. Their
+  handling of other hardware and kernels (quirks, fixed bugs, issue reports)
+  is our best evidence for systems we can't test.
+- Compare at least two of them where they cover the same value. When they
+  disagree with each other or with us, find out why before choosing. The
+  kernel source and its documentation (`Documentation/filesystems/proc.rst`,
+  `Documentation/admin-guide/cgroup-v2.rst`, `Documentation/gpu/`) break
+  ties, since these tools have bugs too.
+- Use the installed ones for live side-by-side checks on this machine, and
+  record their versions with the numbers. Never signal or change anything
+  through them.
+- Installing a reference tool that isn't installed needs the user's OK.
+- Licensing: this project has no license yet (General rules), so never copy
+  code from any of them, GPL or not. Study how they work and write our own.
+  Once the user picks a license, copying still needs a compatible license
+  (no GPL-3.0 code unless the project is GPL-3.0) and keeps the source's
+  copyright and permission notice, named in the commit message.
+
 ## Working together (multiple agents)
 
 Agents on this project: Codex, Claude Code, Gemini (Antigravity), sometimes more
