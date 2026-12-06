@@ -6,7 +6,11 @@
 
 #include <QCoreApplication>
 #include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QTemporaryDir>
 
+#include <array>
 #include <iostream>
 #include <thread>
 
@@ -48,14 +52,15 @@ qsizetype fdCount()
     return QDir(u"/proc/self/fd"_s).entryList(QDir::AllEntries | QDir::NoDotAndDotDot | QDir::System).size();
 }
 
-template <typename Sample>
-void run(Sample sample, int count, milliseconds gap)
+template <typename Sample, typename Prepare = decltype([](int) {})>
+void run(Sample sample, int count, milliseconds gap, Prepare prepare = {})
 {
     Timings cold, ordinary, dimm;
     for (int i = 0; i < count; ++i) {
         if (i > 0 && gap.count() > 0) {
             std::this_thread::sleep_for(gap);
         }
+        prepare(i);
         allocations = 0;
         const auto wallStart = wallMicros();
         const auto cpuStart = cpuMicros();
@@ -83,7 +88,7 @@ void print(const char *name, const std::optional<T> &value)
     std::cout << '\n';
 }
 
-void printSwaps(const std::optional<QList<SwapDevice>> &swaps)
+void printSwaps(const auto &swaps)
 {
     print("swap_devices", swaps ? std::optional(swaps->size()) : std::nullopt);
     if (swaps) {
@@ -150,6 +155,80 @@ void printPage(const MemoryPageSnapshot &sample)
         }
     }
 }
+
+void writeFixture(QFile &file, QByteArrayView text)
+{
+    if (!file.seek(0) || file.write(text.data(), text.size()) != text.size()) {
+        qFatal("Could not update %s", qPrintable(file.fileName()));
+    }
+}
+
+void openFixture(QFile &file)
+{
+    if (!QDir().mkpath(QFileInfo(file).absolutePath())
+        || !file.open(QIODevice::WriteOnly | QIODevice::Unbuffered)) {
+        qFatal("Could not create %s", qPrintable(file.fileName()));
+    }
+}
+
+int measureChanging(bool full, const QString &parent, int count, milliseconds gap)
+{
+    QTemporaryDir fixture(QDir(parent).filePath(u"ptm-memory-bench-XXXXXX"_s));
+    if (!fixture.isValid()) {
+        return 1;
+    }
+    SystemPaths paths;
+    paths.root = fixture.path();
+
+    QFile meminfo(paths.path(u"proc/meminfo"_s));
+    openFixture(meminfo);
+    writeFixture(meminfo, "MemTotal: 16000000 kB\nMemFree: 2000000 kB\nMemAvailable: 8000000 kB\n");
+    QFile swaps(paths.path(u"proc/swaps"_s));
+    openFixture(swaps);
+    constexpr std::array<QByteArrayView, 2> swapText{
+        "Filename\tType\tSize\tUsed\tPriority\n/dev/zram0 partition 8000 100 -2\n",
+        "Filename\tType\tSize\tUsed\tPriority\n/dev/zram0 partition 8000 200 -2\n",
+    };
+    MemoryReaders readers(paths);
+    std::cout << "snapshot sizes: MemoryPageSnapshot=" << sizeof(MemoryPageSnapshot)
+              << ", MemorySnapshot=" << sizeof(MemorySnapshot) << " bytes\n";
+    if (!full) {
+        MemorySnapshot published;
+        run([&](int) {
+            published = readers.readApplications();
+            return false;
+        }, count, gap, [&](int tick) { writeFixture(swaps, swapText[tick % 2]); });
+        printSwaps(published.swaps);
+        return 0;
+    }
+
+    QFile zram(paths.path(u"sys/block/zram0/mm_stat"_s));
+    QFile name(paths.path(u"sys/class/hwmon/hwmon0/name"_s));
+    QFile input(paths.path(u"sys/class/hwmon/hwmon0/temp1_input"_s));
+    openFixture(zram);
+    openFixture(name);
+    openFixture(input);
+    writeFixture(name, "spd5118\n");
+    writeFixture(input, "36000\n");
+    constexpr std::array<QByteArrayView, 2> zramText{"1000 400 4096\n", "2000 800 8192\n"};
+    seconds now{0};
+    int temperature = 36000;
+    MemoryPageCollector collector(readers, {}, [&] { return now; },
+        [&](const QString &) -> MemoryPageCollector::DimmReading { return {temperature, 0}; });
+    MemoryPageSnapshot published;
+    run([&](int) {
+        published = *collector.sample();
+        return published.dimmRead;
+    }, count, gap, [&](int tick) {
+        writeFixture(swaps, swapText[tick % 2]);
+        writeFixture(zram, zramText[tick % 2]);
+        // Change the DIMM temperature on each simulated ten-second poll.
+        now = seconds(10) * (tick / 3);
+        temperature = (tick / 3) % 2 ? 38000 : 36000;
+    });
+    printPage(published);
+    return 0;
+}
 }
 
 int main(int argc, char **argv)
@@ -160,11 +239,16 @@ int main(int argc, char **argv)
     const auto root = args.value(2);
     const int count = args.value(3, u"501"_s).toInt();
     const int gap = args.value(4, u"0"_s).toInt();
-    if ((mode != "short"_L1 && mode != "full"_L1 && mode != "worker"_L1) || !root.startsWith(u'/')
+    const bool changing = mode == "short-changing"_L1 || mode == "full-changing"_L1;
+    if ((!changing && mode != "short"_L1 && mode != "full"_L1 && mode != "worker"_L1) || !root.startsWith(u'/')
         || count < 1 || gap < 0 || args.size() > 5) {
         std::cerr << "Usage: ptm-memory-sample-bench short|full|worker /root [samples=501] [gap-ms=0]\n"
+                     "       ptm-memory-sample-bench short-changing|full-changing /fixture-parent [samples=501] [gap-ms=0]\n"
                      "full / measures live hardware; use a fixture root for synthetic DIMM reads.\n";
         return 2;
+    }
+    if (changing) {
+        return measureChanging(mode == "full-changing"_L1, root, count, milliseconds(gap));
     }
 
     auto paths = root == u"/"_s ? systemPaths() : SystemPaths{};

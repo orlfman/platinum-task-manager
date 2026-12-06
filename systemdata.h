@@ -8,6 +8,7 @@
 #include <QMap>
 #include <QSet>
 #include <QStringList>
+#include <QVarLengthArray>
 
 #include <array>
 #include <chrono>
@@ -94,6 +95,10 @@ struct SwapDevice {
     std::optional<quint64> usedKib;
 };
 
+// Swap usage changes between samples. Keep ordinary tables in value storage
+// so each snapshot can retain its own counters. Larger tables grow on the heap.
+using SwapDevices = QVarLengthArray<SwapDevice, 8>;
+
 struct AppMemory {
     QString id;
     QString name;
@@ -112,7 +117,7 @@ struct MemorySnapshot {
     std::optional<quint64> total;
     std::optional<quint64> available;
     // A missing value means the swap table was unreadable.
-    std::optional<QList<SwapDevice>> swaps;
+    std::optional<SwapDevices> swaps;
     QList<AppMemory> apps;
     std::optional<quint64> free; // MemFree, for the Memory history fallback.
 };

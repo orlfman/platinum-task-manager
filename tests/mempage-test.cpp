@@ -255,7 +255,7 @@ private Q_SLOTS:
 
         snapshot.meminfo.swapTotal = 1048576;
         snapshot.swapUsedKib = 2048;
-        snapshot.swaps = QList<SwapDevice>{{u"/dev/test-swap"_s, u"partition"_s, 1048576, 2048}};
+        snapshot.swaps = SwapDevices{{u"/dev/test-swap"_s, u"partition"_s, 1048576, 2048}};
         page.setSnapshot(snapshot, 3000);
         QCOMPARE(value(page, "Swap")->text(), u"2.0 MB of 1.0 GB"_s);
         QVERIFY(hover(value(page, "Swap")).contains(u"/dev/test-swap"_s));

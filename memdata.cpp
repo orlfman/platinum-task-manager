@@ -467,22 +467,17 @@ struct MemoryPageCollector::State {
         }
         bool attempted = false;
         for (size_t i = 0; i < sensors.size() && !stop.stop_requested(); ++i) {
-            const auto &before = current.dimms.at(qsizetype(i));
-            if (before.consecutiveFailures >= 3) {
+            auto &value = current.dimms[qsizetype(i)];
+            if (value.consecutiveFailures >= 3) {
                 continue;
             }
             auto &sensor = sensors[i];
             const auto reading = readDimm ? readDimm(sensor.path) : readTemperature(sensor.temperature);
             const auto degrees = reading.milliDegrees
                 ? std::optional(int(std::lround(double(*reading.milliDegrees) / 250))) : std::nullopt;
-            const auto failures = degrees ? 0 : before.consecutiveFailures + 1;
-            const int error = degrees ? 0 : (reading.error ? reading.error : EINVAL);
-            if (degrees != before.quarterDegrees || failures != before.consecutiveFailures || error != before.error) {
-                auto &value = current.dimms[qsizetype(i)];
-                value.quarterDegrees = degrees;
-                value.consecutiveFailures = failures;
-                value.error = error;
-            }
+            value.quarterDegrees = degrees;
+            value.consecutiveFailures = degrees ? 0 : value.consecutiveFailures + 1;
+            value.error = degrees ? 0 : (reading.error ? reading.error : EINVAL);
             attempted = true;
         }
         current.dimmRead = attempted;
@@ -540,11 +535,9 @@ struct MemoryPageCollector::State {
                 file.fd.reset();
             }
             const auto stats = n > 0 && n < ssize_t(sizeof(bytes)) ? parseZram(QByteArrayView(bytes, n)) : std::nullopt;
-            const auto index = qsizetype(i);
-            if (stats != current.zram.at(index).stats) {
-                current.zram[index].stats = stats;
-            }
-            if (stats && current.zram.at(index).swap) {
+            auto &device = current.zram[qsizetype(i)];
+            device.stats = stats;
+            if (stats && device.swap) {
                 auto &sum = current.compressed;
                 sum = {add(sum.storedBytes, stats->storedBytes), add(sum.compressedBytes, stats->compressedBytes),
                        add(sum.ramBytes, stats->ramBytes)};
@@ -565,8 +558,8 @@ void MemoryPageCollector::reopen()
 {
     auto &state = *m_state;
     for (qsizetype i = 0; i < state.current.dimms.size(); ++i) {
-        if (state.current.dimms.at(i).consecutiveFailures > 0) {
-            auto &sensor = state.current.dimms[i];
+        auto &sensor = state.current.dimms[i];
+        if (sensor.consecutiveFailures > 0) {
             sensor.consecutiveFailures = 0;
             sensor.error = 0;
             state.sensors[size_t(i)].temperature.fd.reset();
@@ -589,8 +582,7 @@ const MemoryPageSnapshot *MemoryPageCollector::sample(std::stop_token stop)
     }
     char meminfoBytes[4096];
     result.meminfo = parseMeminfo(state.files.readMeminfo(meminfoBytes));
-    result.swaps.reset();
-    result.swaps = state.files.readSwaps();
+    state.files.readSwaps(result.swaps);
 
     char bytes[256];
     result.pressure = parsePressure(readOptionalProcFile(state.pressure, bytes));

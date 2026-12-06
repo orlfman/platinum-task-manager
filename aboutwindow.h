@@ -66,7 +66,8 @@ private:
     friend class SettingsMenu;
     friend class ApplicationsView;
     enum class Page { Applications, Cpu, Memory };
-    enum class CpuInterval { Paused, HalfSecond = 500, OneSecond = 1000, TwoSeconds = 2000, FiveSeconds = 5000 };
+    enum class PageInterval { Paused, HalfSecond = 500, OneSecond = 1000, TwoSeconds = 2000, FiveSeconds = 5000 };
+    using CpuInterval = PageInterval;
     enum class SampleKind { Regular, Seed, CoreTemperatures };
     struct SampleTask {
         Page page = Page::Applications;
@@ -130,7 +131,10 @@ private:
     void changeCpuView(bool showCores);
     void restartSampling(bool refreshPss = true);
     void updateSampling(bool pageChanged = false);
-    void setCpuInterval(CpuInterval interval);
+    void setPageInterval(Page page, PageInterval interval);
+    void setCpuInterval(PageInterval interval) { setPageInterval(Page::Cpu, interval); }
+    void setMemoryInterval(PageInterval interval) { setPageInterval(Page::Memory, interval); }
+    PageInterval pageInterval(Page page) const;
     bool visibleForSampling() const;
     void dispatchSample(SampleTask task, bool readCores = false);
     Refresh collect(SampleTask task, bool needMachine, bool readCores, const QString &prettyName);
@@ -170,9 +174,11 @@ private:
     bool m_usageBreakPending = false; // Consumed only by a published point.
     bool m_memoryResumeBreak = false;
     bool m_memoryReopenPending = false;
-    bool m_cpuResumeBreak = false; // A CPU pause survives a visit to Applications.
+    bool m_cpuResumeBreak = false; // A CPU pause survives visits to other pages.
+    bool m_memoryPauseBreak = false; // A Memory pause survives visits to other pages.
     std::optional<std::chrono::milliseconds> m_samplingCadence;
-    CpuInterval m_cpuInterval = CpuInterval::TwoSeconds;
+    PageInterval m_cpuInterval = PageInterval::TwoSeconds;
+    PageInterval m_memoryInterval = PageInterval::TwoSeconds;
     bool m_layoutPending = false;
     bool m_metricsDirty = true;
     quint64 m_fontGeneration = 1;

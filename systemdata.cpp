@@ -1271,7 +1271,7 @@ QByteArrayView nextSwapLine(QByteArrayView &bytes)
 }
 
 // An unreadable table has no revision result. Otherwise report device-list changes.
-std::optional<bool> parseSwaps(QByteArrayView bytes, QByteArrayView previous, QList<SwapDevice> &devices)
+std::optional<bool> parseSwaps(QByteArrayView bytes, QByteArrayView previous, SwapDevices &devices)
 {
     if (!takeLine(bytes).startsWith("Filename")) {
         return std::nullopt;
@@ -1961,7 +1961,7 @@ QByteArrayView MemoryReaders::Files::readMeminfo(std::span<char> buffer)
     return readText(meminfo, buffer, meminfoOverflow);
 }
 
-std::optional<QList<SwapDevice>> MemoryReaders::Files::readSwaps()
+void MemoryReaders::Files::readSwaps(std::optional<SwapDevices> &snapshot)
 {
     char bytes[512];
     const auto text = readText(swaps, bytes, swapsOverflow);
@@ -1993,7 +1993,11 @@ std::optional<QList<SwapDevice>> MemoryReaders::Files::readSwaps()
             swapsOverflow.resizeForOverwrite(capacity);
         }
     }
-    return swapsValid ? std::optional(swapDevices) : std::nullopt;
+    if (swapsValid) {
+        snapshot = swapDevices;
+    } else {
+        snapshot.reset();
+    }
 }
 
 MemoryReaders::MemoryReaders(const SystemPaths &paths) : m_files(std::make_unique<Files>(paths)) {}
@@ -2008,7 +2012,12 @@ MeminfoSummary MemoryReaders::readMeminfo()
 MemorySnapshot MemoryReaders::readApplications()
 {
     const auto memory = readMeminfo();
-    return {memory.total, memory.available, m_files->readSwaps(), {}, memory.free};
+    MemorySnapshot snapshot;
+    snapshot.total = memory.total;
+    snapshot.available = memory.available;
+    snapshot.free = memory.free;
+    m_files->readSwaps(snapshot.swaps);
+    return snapshot;
 }
 
 MemoryCollector::MemoryCollector(SystemPaths paths) : m_paths(std::move(paths)) {}

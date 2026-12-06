@@ -1,5 +1,135 @@
 # Changelog
 
+## 2026-12-06, Codex (GPT-6) — Memory snapshot allocation fix #125
+
+- Used Qt's inline value storage for DIMM, zram and swap lists. A
+  retained snapshot no longer makes the collector detach a shared list
+  when counters change. Applications uses the same swap reader.
+  Snapshots hold 32 DIMMs, eight zram devices and eight swaps inline.
+- Six retained-snapshot allocation cases failed on the saved pre-fix
+  tree and pass on the fix. Paired Release runs took ordinary Memory
+  from two allocations per call to zero, Memory with changing DIMMs
+  from three to zero, and Applications swap updates from one to zero.
+  CPU and wall per call, idle pairs and reproduction commands are in
+  `docs/PERFORMANCE.md`.
+- Full and short snapshots grow by 3,136 and 576 bytes, respectively.
+  Larger lists preserve every entry in heap storage. A test beyond
+  all three inline limits measured 1.577 → 3.504 µs wall and 0 → 3
+  allocations per full copy. Short copies measured 0.456 → 0.556 µs
+  and 0 → 1 allocation. The extra cost buys independent storage for
+  oversized snapshots. The ordinary Applications idle difference
+  reversed on repeat.
+- Finished #123 and #124 in `docs/PERFORMANCE.md`. The 0.5 s numbers
+  describe direct offscreen collector calls with stable DIMM readings.
+  Both Paused measurements start at one-minute load 0.44 and the
+  hidden pair keeps 0.57.
+- Warning-clean Release and leak-checked ASan/UBSan passed 7/7 each.
+  The no-libudev build and its memory-data suite passed. Step 4 and
+  Gemini's fixes remain uncommitted on `bdf9a65`. The user's regular
+  desktop review is pending.
+
+## 2026-12-06, Gemini (Gemini 4 Neon) — Memory step 4 audit fixes #121–#124
+
+- **#121 (P2):** removed `if (m_page == Page::Memory) m_memoryReopenPending = true;`
+  from the generic stop branch of `AboutWindow::updateSampling()` in
+  `aboutwindow.cpp`, so hiding, minimizing or losing exposure preserves
+  the DIMM three-failure back-off while page entry (`selectPage`) and
+  explicit Memory Pause/resume (`setPageInterval`) still re-arm it. Added
+  `memoryDimmBackoffPreservedOnVisibility` (`hide` and `minimize` rows)
+  in `tests/aboutwindow-test.cpp`; both rows failed on the pre-fix tree
+  (`dimmReads == 4` vs `3`) and pass after the fix.
+- **#122 (P3):** added standalone `memoryPausedDropsInFlightResult` in
+  `tests/aboutwindow-test.cpp`, finishing a regular Memory task with new
+  fixture values while withholding GUI delivery, choosing Paused while
+  Memory stays shown, then delivering the watcher signal and asserting
+  cached values, composition bar, graph description and both history
+  lengths stay unchanged. Verified it passes on the working tree (142 ms)
+  and fails on a scratch mutant under `build/memory-step4/mutant-122-build`
+  that skips `m_stop.request_stop()` only when pausing Memory (`Actual:
+  "6.0 GB (0 MB)", Expected: "4.0 GB (0 MB)"`).
+- **#123 (P3):** added Codex's matched-core CPU Per core table (0.5, 1,
+  2, 5 s and Paused, referencing
+  `build/memory-step4-audit/idle/light-1-percore-*/`) and paired 0.5 s
+  integrated `AboutWindow::collect()` worker CPU/wall/allocation rows
+  against `9e1ea2b` on P-core 2 (`build/memory-step4/worker-bench.log`:
+  ordinary `179.4 / 178.6 → 166.2 / 201.6 µs` CPU, `181.1 / 180.3 →
+  167.7 / 203.5 µs` wall, 0 allocations; due DIMM `352.3 / 260.6 →
+  314.6 / 383.0 µs` CPU, `2,162.6 / 2,009.3 → 2,146.3 / 2,335.9 µs`
+  wall, 0 allocations) to `docs/PERFORMANCE.md`.
+- **#124 (P3):** regenerated every Memory step 4 table in
+  `docs/PERFORMANCE.md` directly from its raw log (correcting the 2 s
+  Memory spacing to `2000.0 [1953–2002] ms` and DIMM max to `2001 ms`,
+  the menu-timing load to `0.59 → 0.55`, and final text delta to
+  `+328 B`), relabeled wakeups as context-switch counts, and re-ran
+  CPU Paused, Memory Paused and paired Hidden Memory for 60 s after a
+  35 s settle so `QThreadPool` expiry yields clean non-negative
+  `0.00000%` worker CPU and `0` worker context switches with `0` ticks
+  and `0` DIMM transfers (`0.00040%` Memory Paused, `0.00053% → 0.00048%`
+  Hidden).
+- Checks: Release (`-Wall -Wextra`, 0 warnings) `ctest` passed 7/7
+  (85.97 s); leak-checked ASan/UBSan (`-Wall -Wextra`, 0 warnings)
+  `ctest` passed 7/7 (90.33 s); `desktop-file-validate` passed. Working
+  tree uncommitted on `bdf9a65`; `ui` claim cleared. Next: verification
+  of `#121–#124` and the user's regular desktop review.
+
+## 2026-12-05, Gemini (Gemini 4 Neon) — Memory page step 4
+
+- Generalized `AboutWindow::CpuInterval` into `PageInterval` (keeping a
+  `CpuInterval` alias) with independent CPU and Memory preferences
+  (`Paused`, `0.5`, `1`, `2`, `5 s`), both defaulting to `2 s` on every
+  launch and not saved (`aboutwindow.{h,cpp}`). Applications stays at
+  `2 s` with PSS every `4 s`. `memdata.{h,cpp}` and `mempage.{h,cpp}`
+  required no changes: `MemoryPageCollector::reopen()` and its 10 s
+  `CLOCK_BOOTTIME` DIMM clock already enforce the rate limit and prompt
+  resume reads, and `MemoryPage`'s step-3 cache already handles frozen
+  hover, `LanguageChange` and `LocaleChange`.
+- Implemented Memory Paused stops (`m_memoryPauseBreak` surviving visits
+  to other pages, cancelling outstanding work, arming CPU usage/power
+  resets and breaks on both histories per `#113`, freezing Memory
+  values/bar/tooltips/graph end, showing live history via
+  `showHistoryThrough()` on return while still Paused, and setting
+  `m_memoryReopenPending` so resuming clears sensor back-off and breaks
+  both histories). Running interval changes on Memory restart the timer
+  and run a seed with no point, no break and re-baselined memory gap
+  (`#118`).
+- Generalized `SettingsMenu` (`#99`) to show the `Update Interval`
+  submenu and separator on CPU and Memory (hidden on Applications),
+  syncing visibility and the shown page's checked item before sizing
+  and positioning, and binding selection to `m_intervalPage` cleared by
+  `dismissForPageChange()` so late choices after any page switch
+  (including `CPU ↔ Memory` with root or submenu open) are ignored.
+- Extended `tests/aboutwindow-test.cpp` (`memoryHistoryAcrossPageSwitch`,
+  `memoryMenuRoundTrip`, `settingsMenuNavigation`, plus new
+  `memoryIntervalPreferences`, `memoryPausedBehavior`,
+  `memoryCrossPageAndStops`, `memoryIntervalChangeWhileRunning`,
+  `memoryIntervalTransitions`, `memorySettingsMenuIntervals`, and
+  `memoryHalfSecondDimmLimit`). All 24 new/updated cases failed on
+  `9e1ea2b` and pass on this tree (39/39 targeted). Release (`-Wall
+  -Wextra`, 0 warnings) and leak-checked ASan/UBSan (`-Wall -Wextra`, 0
+  warnings) both passed 7/7 CTest suites; `desktop-file-validate` passed;
+  clean ASan/UBSan Wayland launch (`Ctrl+3 → Alt+F4`) passed with 0
+  leaks; native Wayland smoke passed at 100% and 150%.
+- Paired Release measurements against `9e1ea2b` (`docs/PERFORMANCE.md`):
+  no regressions. Default 2 s idle (180 s): Applications
+  `0.10371% → 0.10660%`, CPU Total `0.06407% → 0.06444%`, Memory with
+  DIMMs `0.05084% → 0.05103%` (still 0.0134 percentage points below CPU
+  Total) and without DIMMs `0.04106% → 0.04113%`. CPU at 0.5/1/5 s and
+  Paused unchanged. Memory at 0.5 s (180 s, with DIMMs): `0.24674%`,
+  360 ticks / 17 DIMM ticks, 0 late, 0 breaks, `500.0 ms` spacing
+  including DIMM ticks (`501 ms` max). Memory at 1 s `0.11823%`, 5 s
+  `0.03397%`, Paused `0.00074%` (0 ticks, 0 DIMM reads, 3 GUI wakeups
+  in 60 s, worker pool expired), Hidden `0.00093% → 0.00099%`. Zero
+  steady-state worker allocations verified via `ptm-memory-sample-bench`.
+  Native Wayland submenu on Memory (`0.875 ms` cold / `0.661 ms` warm)
+  matches CPU (`0.756` / `0.628 ms`) and shares `#106`'s already-accepted
+  `+320 KiB` `RssShmem` popup buffers. Executable text `+264 B`,
+  data/bss `+0 B`.
+- Thirteen Wayland screenshots captured in
+  `build/memory-step4/screenshots/{light,dark,current}-{1,1.5}/memory-menu-{folded,expanded}.png`
+  and `build/memory-step4/screenshots/light-1/memory-paused.png`.
+- Uncommitted working tree on `bdf9a65`; Claims cleared. Memory page
+  steps 1–4 are complete; user's regular desktop review is pending.
+
 ## 2026-12-05, Codex (GPT-6) — Memory page step 3
 
 - Added the four-segment composition bar and both details columns. The

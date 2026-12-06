@@ -69,7 +69,7 @@ inline MemoryPageSnapshot memorySnapshot(bool minimal = false)
     snapshot.pressure.full = MemoryPressure::Average{0.01, 0, 0};
     mem.swapTotal = 81786210;
     snapshot.swapUsedKib = 3896;
-    snapshot.swaps = QList<SwapDevice>{{QStringLiteral("/dev/zram0"), QStringLiteral("partition"), 65009000, 3896},
+    snapshot.swaps = SwapDevices{{QStringLiteral("/dev/zram0"), QStringLiteral("partition"), 65009000, 3896},
                                       {QStringLiteral("/dev/swap"), QStringLiteral("partition"), 16777210, 0}};
     snapshot.compressed = {3989504, 824320, 1802240};
     snapshot.zram.append({QStringLiteral("zram0"), true, snapshot.compressed});

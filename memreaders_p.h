@@ -42,12 +42,12 @@ struct MemoryReaders::Files {
     explicit Files(const SystemPaths &paths);
 
     QByteArrayView readMeminfo(std::span<char> buffer);
-    std::optional<QList<SwapDevice>> readSwaps();
+    void readSwaps(std::optional<SwapDevices> &snapshot);
 
     SystemPaths root;
     Detail::SampleFile meminfo, swaps;
     QByteArray meminfoOverflow, swapsOverflow, lastSwaps;
-    QList<SwapDevice> swapDevices;
+    SwapDevices swapDevices;
     quint64 swapRevision = 0; // Validity and device list changes drive zram rediscovery.
     bool swapsValid = false;
 };

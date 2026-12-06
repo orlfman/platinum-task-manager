@@ -3923,3 +3923,446 @@ PTM_NO_DIMM=1 bash "$work/native.sh" asan light 1
 "${isolate[@]}" env QT_SCALE_FACTOR=1.5 build/release/memory-page-test -platform offscreen compositionPixels cachedLanguagesAndLocale
 python3 "$work/summarize.py"
 ```
+
+## 2026-12-05, Gemini (Gemini 4 Neon) — Memory page step 4 against `9e1ea2b`
+
+Both builds used Release `-Wall -Wextra` with Qt 6.12.1 and virtual
+KWin 6.8.3 on Linux 7.3.7-2-cachyos, Core Ultra 7 270K Plus (powersave).
+The baseline came from `git archive 9e1ea2b` built under
+`build/memory-step4/baseline`. Native runs used Breeze Light at 100%
+inside `bwrap` (`--unshare-net --unshare-pid --tmpfs /sys/fs/cgroup`),
+private D-Bus and Wayland sessions, and ABI-matched `LD_PRELOAD` probes
+(`probe-baseline.so` and `probe-candidate.so`). After `#121–#124`
+(2026-12-06), the linked executable gained 328 bytes of text
+(`1,202,544 → 1,202,872`), 0 bytes of data (`21,784`) and 0 bytes of
+bss (`424`).
+
+### Default 2 s idle (180 s paired)
+
+Each 180 s live pair ran concurrently after a 5 s warm-up on P-cores 1
+(Applications), 4 (CPU Total), 7 (Memory with DIMMs) and 6 (Memory with
+hwmon masked). Settings stayed unopened. Host one-minute load was
+`0.54 → 0.42`. CPU is percent of one core; context switches are
+voluntary plus nonvoluntary switches from `/proc/self/task/*/status`;
+RSS/PSS were taken at the end of the 180 s window. Source logs:
+`build/memory-step4/idle/light-1-grpA-*/`.
+
+| Page | Process CPU `9e1ea2b` → step 4 | GUI CPU `9e1ea2b` → step 4 | Worker CPU `9e1ea2b` → step 4 | Context switches/s (GUI / worker) | Ticks (DIMM, late, breaks) | Spacing med [min–max] ms | RSS KiB `9e1ea2b` → step 4 | PSS KiB `9e1ea2b` → step 4 | Anon PSS KiB `9e1ea2b` → step 4 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Applications (2 s) | 0.10371% → 0.10660% | 0.04047% → 0.04151% | 0.05713% → 0.05862% | 9.56 → 9.50 (3.79 / 0.75) | 90 → 90 (0, 0, 0) | 2000.0 [1998–2033] → 2000.0 [1991–2002] | 94,928 → 94,528 | 18,721 → 18,673 | 13,556 → 13,548 |
+| CPU Total (2 s) | 0.06407% → 0.06444% | 0.04513% → 0.04513% | 0.01411% → 0.01452% | 12.46 → 12.35 (4.34 / 2.10) | 90 → 90 (0, 0, 0) | 2000.0 [1994–2002] → 2000.0 [1996–2002] | 95,176 → 95,148 | 18,611 → 18,584 | 13,580 → 13,624 |
+| Memory (2 s, DIMMs) | 0.05084% → 0.05103% | 0.02965% → 0.02990% | 0.01380% → 0.01423% | 9.72 → 9.94 (3.92 / 0.87) | 90 → 90 (15, 0, 0) | 2000.0 [1998–2001] → 2000.0 [1953–2002] | 95,496 → 95,512 | 18,726 → 18,734 | 13,580 → 13,592 |
+| Memory (2 s, no DIMM) | 0.04106% → 0.04113% | 0.02537% → 0.02571% | 0.01047% → 0.01030% | 10.92 → 10.86 (4.19 / 1.04) | 90 → 90 (0, 0, 0) | 2000.0 [1993–2001] → 2000.0 [1993–2002] | 95,448 → 95,640 | 18,777 → 18,774 | 13,612 → 13,592 |
+
+Applications, CPU Total and Memory at 2 s are unchanged within run
+noise. Memory at 2 s with DIMMs (`0.05103%`) stays 0.0134 percentage
+points below CPU Total at 2 s (`0.06444%`).
+
+### CPU Total intervals (60 s paired)
+
+Concurrent `9e1ea2b` vs step 4 pairs on P-cores 1 (0.5 s), 4 (1 s),
+6 (5 s) and 7 (Paused). Running rows ran after a 5 s warm-up (host load
+`0.83 → 0.28`, `build/memory-step4/idle/light-1-grpB-cpu-*/`); the
+Paused row ran after a 35 s settle so `QThreadPool`'s worker thread had
+already exited at both endpoints (host load `0.44 → 0.53`,
+`build/memory-step4/idle/light-1-settled-cpu-paused-*/`, `#124`).
+Non-default intervals were selected through the native Settings → Update
+Interval submenu.
+
+| CPU Total interval | Process CPU `9e1ea2b` → step 4 | GUI CPU `9e1ea2b` → step 4 | Worker CPU `9e1ea2b` → step 4 | Context switches `9e1ea2b` → step 4 | Ticks (late, breaks) | Spacing med [min–max] ms | RSS KiB `9e1ea2b` → step 4 | PSS KiB `9e1ea2b` → step 4 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0.5 s | 0.30506% → 0.30734% | 0.20896% → 0.21166% | 0.06699% → 0.06448% | 50.17 → 50.14/s | 119 → 119 (0, 0) | 500.0 [499–501] → 500.0 [499–501] | 96,064 → 95,856 | 18,871 → 18,864 |
+| 1 s | 0.19244% → 0.19405% | 0.12997% → 0.13433% | 0.04453% → 0.04228% | 25.65 → 26.58/s | 60 → 60 (0, 0) | 1000.0 [999–1002] → 1000.0 [998–1002] | 95,820 → 95,704 | 18,808 → 18,796 |
+| 5 s | 0.03181% → 0.03126% | 0.02175% → 0.02254% | 0.00658% → 0.00518% | 4.24 → 4.61/s | 11 → 11 (0, 0) | 5000.0 [4955–5004] → 5001.0 [4909–5005] | 96,704 → 95,828 | 19,688 → 18,812 |
+| Paused (settled) | 0.00044% → 0.00034% | 0.00044% → 0.00034% | 0.00000% → 0.00000% | 4 (4 GUI, 0 wrk) → 4 (4 GUI, 0 wrk) | 0 → 0 (0, 0) | — | 95,724 → 96,848 | 20,350 → 20,663 |
+
+### CPU Per core intervals (60 s paired, #123)
+
+Matched-core 60 s concurrent `9e1ea2b` vs step 4 Per core replays from
+Codex's step 4 audit (`AUDIT.md`, 2026-12-06; source logs under
+`build/memory-step4-audit/idle/light-1-percore-*/`). The 0.5 s pair was
+repeated once; the sign reversed between runs (`+0.00782` points /
+`+64.6 µs/tick` on the initial run vs `−0.00109` points / `−11.8 µs/tick`
+on repeat), confirming no reproducible Per core regression.
+
+| Per core interval | P-core | Process CPU `9e1ea2b` → step 4 | GUI CPU `9e1ea2b` → step 4 | Worker CPU `9e1ea2b` → step 4 | Context switches `9e1ea2b` → step 4 | Ticks (late, breaks) | Spacing med [min–max] ms | Worker µs/tick `9e1ea2b` → step 4 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0.5 s (initial) | 7 | 0.26814% → 0.27596% | 0.17002% → 0.16595% | 0.07883% → 0.09174% | 67.71 → 67.87/s | 119 → 119 (0, 0) | 500.0 [492–502] → 500.0 [493–501] | 395.0 → 459.6 |
+| 0.5 s (repeat) | 7 | 0.30041% → 0.29932% | 0.18941% → 0.19064% | 0.09059% → 0.08818% | 62.35 → 61.46/s | 119 → 119 (0, 0) | 500.0 [498–502] → 500.0 [498–501] | 455.9 → 444.1 |
+| 1 s | 4 | 0.15436% → 0.14885% | 0.10189% → 0.09969% | 0.04207% → 0.03927% | 30.28 → 30.04/s | 60 → 59 (0, 0) | 1000.0 [997–1001] → 1000.0 [993–1001] | 420.7 → 398.9 |
+| 2 s | 6 | 0.07523% → 0.07652% | 0.05000% → 0.05193% | 0.02038% → 0.01986% | 12.32 → 11.36/s | 30 → 30 (0, 0) | 2000.0 [1991–2001] → 2000.0 [1998–2001] | 409.2 → 398.0 |
+| 5 s | 1 | 0.03138% → 0.03039% | 0.01916% → 0.01985% | 0.01010% → 0.00848% | 6.41 → 6.45/s | 11 → 12 (0, 0) | 5000.0 [4996–5001] → 5000.0 [4999–5005] | 550.3 → 424.4 |
+| Paused (settled) | 2 | 0.00041% → 0.00067% | 0.00041% → 0.00067% | 0.00000% → 0.00000% | 4 (4 GUI, 0 wrk) → 4 (4 GUI, 0 wrk) | 0 → 0 (0, 0) | — | 0.0 → 0.0 |
+
+CPU behaviour and cost at every interval (Total and Per core) are
+unchanged.
+
+### Memory intervals, Paused and hidden (#124)
+
+Regenerated directly from the raw logs: running candidate rows from
+`build/memory-step4/idle/light-1-grpC-mem-*/` (host load `0.22 → 0.01`,
+5 s warm-up), the 2 s row from
+`build/memory-step4/idle/light-1-grpA-memory-candidate/candidate-memory-default.log`
+(host load `0.54 → 0.42`), and settled Paused and paired hidden rows
+from `build/memory-step4/idle/light-1-settled-mem-*/` (60 s after a
+35 s settle so `QThreadPool`'s worker thread had exited at both
+endpoints). Host load was `0.44 → 0.53` for Paused and
+`0.57 → 0.53` for the hidden pair. Context switches are voluntary plus
+nonvoluntary switches from `/proc/self/task/*/status`.
+
+| Memory mode | Duration | Process CPU | GUI CPU | Worker CPU | Context switches (GUI / worker) | Ticks (DIMM, late, breaks) | Spacing med [min–max] ms | DIMM-tick spacing med [max] ms | Worker µs/tick | RSS KiB | PSS KiB | Anon PSS KiB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0.5 s (DIMMs, P-core 1) | 180 s | 0.24674% | 0.13631% | 0.07400% | 35.88/s (14.10 / 2.35) | 360 (17, 0, 0) | 500.0 [494–502] | 500.0 [501] | 370.5 | 96,264 | 23,101 | 13,656 |
+| 0.5 s (no DIMM, P-core 4) | 180 s | 0.27786% | 0.15399% | 0.08272% | 36.52/s (14.26 / 2.20) | 360 (0, 0, 0) | 500.0 [497–501] | — | 414.2 | 96,028 | 22,989 | 13,636 |
+| 1 s (DIMMs, P-core 6) | 60 s | 0.11823% | 0.06797% | 0.03201% | 18.35/s (7.21 / 1.18) | 60 (5, 0, 0) | 1000.0 [995–1002] | 1000.0 [1001] | 321.3 | 96,280 | 19,191 | 13,656 |
+| 2 s (DIMMs, P-core 7) | 180 s | 0.05103% | 0.02990% | 0.01423% | 9.94/s (3.92 / 0.87) | 90 (15, 0, 0) | 2000.0 [1953–2002] | 2000.0 [2001] | 285.0 | 95,512 | 18,734 | 13,592 |
+| 5 s (DIMMs, P-core 7) | 60 s | 0.03397% | 0.02102% | 0.00816% | 4.20/s (1.61 / 0.38) | 12 (4, 0, 0) | 5000.0 [4996–5071] | 5000.0 [5071] | 410.0 | 97,332 | 20,326 | 13,652 |
+| Paused (settled, P-core 2) | 60 s | 0.00040% | 0.00040% | 0.00000% | 4 (4 GUI / 0 wrk) | 0 (0, 0, 0) | — | — | 0.0 | 96,136 | 20,256 | 13,612 |
+| Hidden (`9e1ea2b` → step 4, settled, P-core 0) | 60 s | 0.00053% → 0.00048% | 0.00053% → 0.00048% | 0.00000% → 0.00000% | 4 (4 GUI / 0 wrk) → 4 (4 GUI / 0 wrk) | 0 → 0 (0, 0, 0) | — | — | 0.0 | 95,436 → 95,356 | 20,616 → 20,374 | 13,568 → 13,560 |
+
+At 0.5 s over 180 s, Memory ran 360 regular ticks and 17 DIMM reads
+(at most once every 10 s), with 0 late ticks and 0 breaks; DIMM ticks
+kept 500.0 ms median spacing (max 501 ms). Memory at 0.5 s (`0.24674%`)
+and 1 s (`0.11823%`) also stayed below CPU Total at the same intervals
+(`0.30734%` and `0.19405%`). In settled Paused and Hidden, worker CPU
+is `0.00000%`, worker context switches are `0`, regular ticks and DIMM
+transfers are `0`, and GUI context switches are `4` in 60 s (probe
+timer and housekeeping). Note that the 0.5 s DIMM and no-DIMM rows ran
+on different P-cores (1 vs 4) and are not a matched DIMM-cost pair.
+
+### Worker CPU, wall and allocations per tick (#123)
+
+First, a **direct `AboutWindow::collect()` measurement** at 0.5 s.
+The offscreen harness calls the collector synchronously on its main
+thread with real system data. It keeps the previous `MemoryPageSnapshot`
+alive for each call. Each build ran two alternating repetitions of 45
+calls spaced 500 ms apart on P-core 2 (host load `1.13 → 0.59`).
+Both builds use `Page::Memory` and `cadence = 500 ms` to measure
+`/proc/stat` capture, full `MemoryPageCollector::sample()` and
+`finishCapturedUsage()`. The raw log is
+`build/memory-step4/worker-bench.log`.
+
+| Direct collector call at 0.5 s | `9e1ea2b` CPU µs (rep 1 / rep 2) | Step 4 CPU µs (rep 1 / rep 2) | `9e1ea2b` wall µs (rep 1 / rep 2) | Step 4 wall µs (rep 1 / rep 2) | Allocations (`9e1ea2b` / step 4) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Ordinary tick, no due DIMM (`n=43` per rep) | 179.4 / 178.6 | 166.2 / 201.6 | 181.1 / 180.3 | 167.7 / 203.5 | 2, 0 / **0, 0** |
+| Tick with due DIMM read (`n=2` per rep) | 352.3 / 260.6 | 314.6 / 383.0 | 2,162.6 / 2,009.3 | 2,146.3 / 2,335.9 | **0, 0** / **0, 0** |
+
+The paired direction reversed between repetitions on both ordinary and
+DIMM ticks (`179.4 → 166.2` then `178.6 → 201.6 µs` CPU;
+`2,162.6 → 2,146.3` then `2,009.3 → 2,335.9 µs` DIMM wall).
+The zero allocation counts in these step 4 runs cover stable DIMM
+readings. Changing readings while a snapshot was retained could
+detach the sensor list. See [#125](#2026-12-06-codex-gpt-6--memory-snapshot-storage-125)
+for the changing-value replay and fix.
+
+Second, the standalone `ptm-memory-sample-bench` runs (two alternating
+repetitions on P-core 2, `full / 25 500` and `short / 501 0`, host load
+`0.20 → 0.14`, raw log `build/memory-step4/sample-bench.log`):
+
+| Benchmark | Sample class | `9e1ea2b` CPU µs (rep 1 / rep 2) | Step 4 CPU µs (rep 1 / rep 2) | `9e1ea2b` wall µs (rep 1 / rep 2) | Step 4 wall µs (rep 1 / rep 2) | Steady allocations |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| `full / 25 500` | First sample | 582.4 / 591.1 | 548.7 / 554.6 | 2,725.1 / 2,629.4 | 2,442.6 / 2,403.2 | 1,570 (cold discovery) |
+| `full / 25 500` | Steady ordinary (`n=23`) | 69.7 / 72.7 | 76.1 / 77.8 | 73.1 / 74.4 | 78.1 / 79.5 | **0** |
+| `full / 25 500` | Steady with DIMM (`n=1`) | 141.6 / 262.6 | 309.7 / 261.5 | 2,037.8 / 2,106.6 | 2,087.1 / 2,058.7 | **0** |
+| `short / 501 0` | Steady (`n=500`) | 1.635 / 1.934 | 1.646 / 1.641 | 1.744 / 2.062 | 1.758 / 1.753 | **0** |
+
+`memdata.cpp` was not modified in step 4; descriptor counts stayed
+`73 → 80 → 73` (`full`) and `73 → 75 → 73` (`short`) with 0 steady
+allocations in both builds.
+
+### Generalized Settings submenu on native Wayland (#99, #106)
+
+Twelve alternating pairs (`9e1ea2b` vs step 4) on P-core 4 with Breeze
+Light, 100% scale and the folded rail (host load `0.59 → 0.55`, raw
+logs `build/memory-step4/menu-timing/light-1/`). Each launch opened
+Settings once cold and five times warm (`n=12` cold, `n=60` warm). Paint
+is key-to-first-Qt-paint median in ms; GUI is key-to-Show GUI thread
+CPU median in ms.
+
+| Page and event | `9e1ea2b` paint ms [min–max] | Step 4 paint ms [min–max] | `9e1ea2b` → step 4 GUI-show ms |
+| --- | ---: | ---: | ---: |
+| Applications, first root | 3.107 [2.021–3.647] | 3.127 [2.179–4.048] | 1.812 → 1.888 |
+| Applications, warm root | 1.633 [0.439–2.564] | 1.628 [0.451–2.710] | 0.120 → 0.121 |
+| CPU, first root | 3.152 [2.095–4.638] | 2.867 [1.833–3.674] | 2.039 → 1.976 |
+| CPU, warm root | 1.455 [0.388–2.701] | 1.350 [0.690–2.356] | 0.125 → 0.125 |
+| CPU, first submenu | 0.838 [0.556–1.158] | 0.756 [0.241–1.101] | 0.362 → 0.367 |
+| CPU, warm submenu | 0.663 [0.172–1.482] | 0.628 [0.169–1.079] | 0.285 → 0.256 |
+| Memory, first root | 2.893 [1.732–3.619] | 2.918 [1.080–3.612] | 1.874 → 1.843 |
+| Memory, warm root | 1.469 [0.379–2.443] | 1.431 [0.378–2.172] | 0.127 → 0.128 |
+| Memory, first submenu | — | 0.875 [0.778–1.173] | — → 0.416 |
+| Memory, warm submenu | — | 0.661 [0.172–1.320] | — → 0.269 |
+
+First-use popup memory delta (`after-first-menu` minus `before-menu`,
+median KiB across the 12 launches):
+
+| Page | `9e1ea2b` dRSS / dPss_Anon / dRssShmem | Step 4 dRSS / dPss_Anon / dRssShmem |
+| --- | ---: | ---: |
+| Applications (root only) | +546 / +32 / +136 | +548 / +36 / +136 |
+| CPU (root + submenu) | +692 / +36 / +456 | +696 / +36 / +456 |
+| Memory | +356 / +32 / +136 (root only) | +696 / +38 / +456 (root + submenu) |
+
+Opening the submenu on Memory matches CPU's timing (`0.875` vs
+`0.756 ms` cold; `0.661` vs `0.628 ms` warm) and incurs the exact same
+`+456 KiB` `RssShmem` (`+320 KiB` over root-only) already accepted in
+`#106`, shared between CPU and Memory by the single `SettingsMenu`
+instance. Applications and CPU popup costs are unchanged.
+
+### Screenshots and commands
+
+Thirteen native Wayland captures are in
+`build/memory-step4/screenshots/`:
+- `{light,dark,current}-{1,1.5}/memory-menu-{folded,expanded}.png` (12
+  captures of Settings + Update Interval submenu open on Memory)
+- `light-1/memory-paused.png` (Memory page Paused with frozen live data)
+
+Native smoke tests passed at 100% and 150% (F10, submenu open, `Ctrl+2`
+from open submenu, `Ctrl+3`, selecting `0.5 seconds` and verifying a
+500 ms point, selecting `Paused` and verifying the timer stops).
+
+```bash
+cd /home/pieman/Files/Archive/projects/platinum-task-manager/platinum-tm
+work=build/memory-step4
+mkdir -p "$work/baseline-src"
+git archive 9e1ea2b | tar -x -C "$work/baseline-src"
+cmake -S . -B build/release -G Ninja -DCMAKE_BUILD_TYPE=Release '-DCMAKE_CXX_FLAGS=-Wall -Wextra' -DPTM_BENCHMARKS=ON
+cmake --build build/release
+cmake -S "$work/baseline-src" -B "$work/baseline" -G Ninja -DCMAKE_BUILD_TYPE=Release '-DCMAKE_CXX_FLAGS=-Wall -Wextra' -DPTM_BENCHMARKS=ON
+cmake --build "$work/baseline" --target platinum-task-manager ptm-resize-bench ptm-memory-sample-bench ptm-cpu-sample-bench about-window-test
+c++ -std=c++20 -Wall -Wextra -O3 -fPIC -shared -DPTM_PROBE_BASELINE -I"$work/baseline-src" "$work/probe.cpp" -o "$work/probe-baseline.so" $(pkg-config --cflags --libs Qt6Widgets Qt6Test Qt6DBus Qt6Concurrent) -ldl
+c++ -std=c++20 -Wall -Wextra -O3 -fPIC -shared -I. "$work/probe.cpp" -o "$work/probe-candidate.so" $(pkg-config --cflags --libs Qt6Widgets Qt6Test Qt6DBus Qt6Concurrent) -ldl
+# Direct 0.5 s collector benchmark (paired against 9e1ea2b, #123)
+tux_b=$(find "$work/baseline/CMakeFiles/ptm-resize-bench.dir" -name 'qrc_tux*.o' | head -n 1)
+tux_c=$(find build/release/CMakeFiles/ptm-resize-bench.dir -name 'qrc_tux*.o' | head -n 1)
+c++ -std=c++20 -Wall -Wextra -O3 -I"$work/baseline-src" "$work/worker-bench.cpp" \
+    "$work/baseline/CMakeFiles/ptm-resize-bench.dir"/{aboutwindow,cpupage,mempage,appcontrol}.cpp.o \
+    "$work/baseline/CMakeFiles/ptm-resize-bench.dir/ptm-resize-bench_autogen/mocs_compilation.cpp.o" \
+    "$tux_b" "$work/baseline/libabout-system-data.a" \
+    $(pkg-config --cflags --libs Qt6Widgets Qt6Concurrent Qt6Core libudev) \
+    -lKF6IconThemes -lKF6ConfigCore -lKF6CoreAddons -o "$work/worker-bench-baseline"
+c++ -std=c++20 -Wall -Wextra -O3 -I. "$work/worker-bench.cpp" \
+    build/release/CMakeFiles/ptm-resize-bench.dir/{aboutwindow,cpupage,mempage,appcontrol}.cpp.o \
+    build/release/CMakeFiles/ptm-resize-bench.dir/ptm-resize-bench_autogen/mocs_compilation.cpp.o \
+    "$tux_c" build/release/libabout-system-data.a \
+    $(pkg-config --cflags --libs Qt6Widgets Qt6Concurrent Qt6Core libudev) \
+    -lKF6IconThemes -lKF6ConfigCore -lKF6CoreAddons -o "$work/worker-bench-candidate"
+for rep in 1 2; do
+    order=$([ "$rep" -eq 1 ] && echo "baseline candidate" || echo "candidate baseline")
+    for v in $order; do
+        taskset -c 2 "$work/worker-bench-$v" 45 500 -platform offscreen
+    done
+done
+# Standalone Memory collector benchmark
+for rep in 1 2; do
+    for v in baseline candidate; do
+        bin=$([ "$v" = baseline ] && echo "$work/baseline/ptm-memory-sample-bench" || echo build/release/ptm-memory-sample-bench)
+        taskset -c 2 "$bin" full / 25 500
+        taskset -c 2 "$bin" short / 501 0
+    done
+done
+PTM_MENU_PAIRS=12 bash "$work/native.sh" menu-timing light 1
+bash "$work/native.sh" smoke light 1
+bash "$work/native.sh" smoke light 1.5
+# Group A (180 s paired default 2 s)
+for spec in 'apps 1' 'cpu 4' 'memory 7'; do
+    read -r page core <<< "$spec"
+    for variant in baseline candidate; do
+        PTM_INTERVAL_IDLE=180 PTM_INTERVAL_IDLE_PAGE="$page" PTM_INTERVAL_RATE=default \
+            PTM_INTERVAL_CORE="$core" PTM_VARIANT="$variant" PTM_INTERVAL_TAG="grpA-$page-$variant" \
+            bash "$work/native.sh" idle light 1 &
+    done
+done
+for variant in baseline candidate; do
+    PTM_NO_DIMM=1 PTM_INTERVAL_IDLE=180 PTM_INTERVAL_IDLE_PAGE=memory PTM_INTERVAL_RATE=default \
+        PTM_INTERVAL_CORE=6 PTM_VARIANT="$variant" PTM_INTERVAL_TAG="grpA-memory-nodimm-$variant" \
+        bash "$work/native.sh" idle light 1 &
+done
+wait
+# Group B (60 s paired CPU Total intervals)
+for spec in '500 1' '1000 4' '5000 6'; do
+    read -r rate core <<< "$spec"
+    for variant in baseline candidate; do
+        PTM_INTERVAL_IDLE=60 PTM_INTERVAL_IDLE_PAGE=cpu PTM_INTERVAL_RATE="$rate" \
+            PTM_INTERVAL_CORE="$core" PTM_VARIANT="$variant" PTM_INTERVAL_TAG="grpB-cpu-$rate-$variant" \
+            bash "$work/native.sh" idle light 1 &
+    done
+done
+wait
+# Group C (running Memory intervals)
+PTM_INTERVAL_IDLE=180 PTM_INTERVAL_IDLE_PAGE=memory PTM_INTERVAL_RATE=500 PTM_INTERVAL_CORE=1 PTM_VARIANT=candidate PTM_INTERVAL_TAG=grpC-mem-500-dimm bash "$work/native.sh" idle light 1 &
+PTM_NO_DIMM=1 PTM_INTERVAL_IDLE=180 PTM_INTERVAL_IDLE_PAGE=memory PTM_INTERVAL_RATE=500 PTM_INTERVAL_CORE=4 PTM_VARIANT=candidate PTM_INTERVAL_TAG=grpC-mem-500-nodimm bash "$work/native.sh" idle light 1 &
+PTM_INTERVAL_IDLE=60 PTM_INTERVAL_IDLE_PAGE=memory PTM_INTERVAL_RATE=1000 PTM_INTERVAL_CORE=6 PTM_VARIANT=candidate PTM_INTERVAL_TAG=grpC-mem-1000-dimm bash "$work/native.sh" idle light 1 &
+PTM_INTERVAL_IDLE=60 PTM_INTERVAL_IDLE_PAGE=memory PTM_INTERVAL_RATE=5000 PTM_INTERVAL_CORE=7 PTM_VARIANT=candidate PTM_INTERVAL_TAG=grpC-mem-5000-dimm bash "$work/native.sh" idle light 1 &
+wait
+# Settled 60 s Paused and Hidden runs (35 s settle after stop, #124)
+for variant in baseline candidate; do
+    PTM_IDLE_WARMUP_MS=35000 PTM_INTERVAL_IDLE=60 PTM_INTERVAL_IDLE_PAGE=cpu PTM_INTERVAL_RATE=paused \
+        PTM_INTERVAL_CORE=7 PTM_VARIANT="$variant" PTM_INTERVAL_TAG="settled-cpu-paused-$variant" \
+        bash "$work/native.sh" idle light 1 &
+done
+PTM_IDLE_WARMUP_MS=35000 PTM_INTERVAL_IDLE=60 PTM_INTERVAL_IDLE_PAGE=memory PTM_INTERVAL_RATE=paused \
+    PTM_INTERVAL_CORE=2 PTM_VARIANT=candidate PTM_INTERVAL_TAG=settled-mem-paused \
+    bash "$work/native.sh" idle light 1 &
+for variant in baseline candidate; do
+    PTM_IDLE_WARMUP_MS=35000 PTM_IDLE_VISIBILITY=hidden PTM_INTERVAL_IDLE=60 PTM_INTERVAL_IDLE_PAGE=memory \
+        PTM_INTERVAL_RATE=default PTM_INTERVAL_CORE=0 PTM_VARIANT="$variant" PTM_INTERVAL_TAG="settled-mem-hidden-$variant" \
+        bash "$work/native.sh" idle light 1 &
+done
+wait
+# Screenshots (13 captures)
+for theme in light dark current; do
+    for scale in 1 1.5; do
+        if [ "$theme" = light ] && [ "$scale" = 1 ]; then
+            PTM_CAPTURE_PAUSED=1 bash "$work/native.sh" screenshots "$theme" "$scale"
+        else
+            bash "$work/native.sh" screenshots "$theme" "$scale"
+        fi
+    done
+done
+# Verification suites and ASan Wayland launch
+desktop-file-validate build/release/io.github.orlfman.PlatinumTaskManager.desktop
+isolate=(bwrap --die-with-parent --unshare-net --unshare-pid --bind / / --dev-bind /dev /dev --proc /proc --)
+"${isolate[@]}" ctest --test-dir build/release --output-on-failure
+cmake -S . -B build/asan -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo '-DCMAKE_CXX_FLAGS=-fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra' -DPTM_BENCHMARKS=OFF
+cmake --build build/asan
+"${isolate[@]}" env ASAN_OPTIONS=detect_leaks=1 ctest --test-dir build/asan --output-on-failure
+PTM_NO_DIMM=1 PTM_INTERVAL_TAG=clean bash "$work/native.sh" asan light 1
+```
+
+## 2026-12-06, Codex (GPT-6) — Memory snapshot storage (#125)
+
+The pre-fix baseline is the uncommitted Memory step 4 working tree on
+`bdf9a65` with Gemini's #121–#124 fixes, saved in
+`build/memory-audit-125/pre.diff` before #125. Both Release builds use
+`-Wall -Wextra` and the same benchmark source. Runs used Qt 6.12.1 on
+the Core Ultra 7 270K Plus in powersave, pinned to P-core 2. Host
+one-minute load was 3.47 at both endpoints while builds and idle
+tests ran on the machine.
+
+### Retained snapshots with changing values
+
+Seven paired repetitions alternate which build runs first. Each
+invocation has one cold call and 30,000 steady calls with the previous
+snapshot retained. The full path changes swap Used and zram `mm_stat`
+on every call. It changes the synthetic DIMM temperature every third
+call using the injected ten-second clock. The short path changes swap
+Used on every call and exercises the same `readApplications()` used by
+the Applications page. Fixture writes run outside the timing window.
+The DIMM numbers measure collector work with injected readings, so
+they exclude physical SMBus latency. Times are the median of the
+seven run medians. Brackets give the range of run medians.
+
+| Collector and input | CPU µs/call pre-fix → #125 | Wall µs/call pre-fix → #125 | Allocations/call pre-fix → #125 |
+| --- | ---: | ---: | ---: |
+| Memory, swap and zram change (20,000/rep) | 0.687 [0.684–0.700] → 0.676 [0.672–0.685] | 0.796 [0.791–0.809] → 0.783 [0.779–0.793] | 2 → 0 |
+| Memory, swap, zram and DIMM change (10,000/rep) | 0.721 [0.718–0.733] → 0.698 [0.694–0.708] | 0.830 [0.825–0.842] → 0.805 [0.801–0.817] | 3 → 0 |
+| Applications short, swap changes (30,000/rep) | 0.449 [0.445–0.455] → 0.447 [0.446–0.454] | 0.560 [0.554–0.566] → 0.560 [0.555–0.564] | 1 → 0 |
+
+Value copies increase `sizeof(MemoryPageSnapshot)` from 912 to
+4,048 bytes and `sizeof(MemorySnapshot)` from 104 to 680 bytes on
+this build. `QVarLengthArray` keeps 32 DIMM sensors, eight zram
+devices and eight swap entries inline. Copies beyond those limits
+allocate independent backing storage and retain every entry. A
+scratch overflow run with 33 DIMM sensors, nine zram devices and nine
+swap entries kept all 501 snapshots. With unchanged readings its
+full path went from 1.470 to 3.378 µs CPU and 1.577 to 3.504 µs wall
+at the median (0 → 3 allocations per copied snapshot). The short
+path went from 0.351 to 0.450 µs CPU and 0.456 to 0.556 µs wall
+(0 → 1 allocation per snapshot). These costs are from copying the
+oversized arrays. The collector reuses its own overflow storage.
+The fixture and probe are under `build/memory-audit-125/` and the
+raw results are in `paired-collectors.log` and `spill.log`.
+
+### Default 2 s idle
+
+Concurrent 180 s pairs in private virtual KWin with Breeze Light
+at 100%, with a five-second warm-up and Settings unopened. Memory ran
+with live DIMMs on P-core 7 and Applications on P-core 4. One-minute
+load fell from 3.77 to 0.86 as the builds settled. Each side recorded
+90 points with 2,000 ms median spacing, zero late points and zero
+breaks. Both Memory runs recorded 15 DIMM ticks. RSS and PSS were
+read after the 180 s window.
+
+| Page | Process CPU pre-fix → #125 | GUI CPU pre-fix → #125 | Worker CPU pre-fix → #125 | RSS KiB pre-fix → #125 | PSS KiB pre-fix → #125 | Anon PSS KiB pre-fix → #125 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Memory | 0.07254% → 0.07037% | 0.04741% → 0.04591% | 0.01711% → 0.01641% | 89,724 → 89,548 | 19,462 → 19,381 | 13,544 → 13,604 |
+| Applications | 0.12595% → 0.12902% | 0.04780% → 0.04928% | 0.07239% → 0.07425% | 88,876 → 88,768 | 19,417 → 19,361 | 13,604 → 13,556 |
+
+The initial Applications difference of +0.00307 percentage points
+reversed to −0.00085 points in a 120 s repeat on the same core
+(0.08549% → 0.08464%). The repeat load was 0.96 → 0.58. Worker
+time was 934 → 915 µs/tick in the repeat. Its 60 points per build
+had the same 2,000 ms median and 1,972–2,004 ms range. The short
+collector benchmark had the same wall median before and after,
+and the idle difference varied with the run.
+
+Raw logs are under `build/memory-audit-125/idle/light-1-post125-*/`
+and `light-1-repeat-apps-*/` in the same directory.
+
+### Reproduction
+
+The pre-fix source under `pre-src` is `git archive bdf9a65` with
+`pre.diff` applied. Both sides build the same fixture driver.
+
+```bash
+cd /home/pieman/Files/Archive/projects/platinum-task-manager/platinum-tm
+work="$PWD/build/memory-audit-125"
+cp tools/memory-sample-bench.cpp "$work/pre-src/tools/"
+cmake -S "$work/pre-src" -B "$work/pre-release" -G Ninja -DCMAKE_BUILD_TYPE=Release '-DCMAKE_CXX_FLAGS=-Wall -Wextra' -DPTM_BENCHMARKS=ON
+cmake -S . -B build/release -G Ninja -DCMAKE_BUILD_TYPE=Release '-DCMAKE_CXX_FLAGS=-Wall -Wextra' -DPTM_BENCHMARKS=ON
+cmake --build "$work/pre-release" --target ptm-memory-sample-bench
+cmake --build build/release --target ptm-memory-sample-bench
+mkdir -p "$work/fixtures"
+isolate=(bwrap --die-with-parent --unshare-net --unshare-pid --bind / / --dev-bind /dev /dev --proc /proc --)
+for rep in {1..7}; do
+    order=(pre fixed)
+    if (( rep % 2 == 0 )); then order=(fixed pre); fi
+    for mode in full-changing short-changing; do
+        for variant in "${order[@]}"; do
+            bin=build/release/ptm-memory-sample-bench
+            [[ "$variant" != pre ]] || bin="$work/pre-release/ptm-memory-sample-bench"
+            "${isolate[@]}" taskset -c 2 "$bin" "$mode" "$work/fixtures" 30001
+        done
+    done
+done
+for variant in pre fixed; do
+    src="$PWD"
+    bin="$PWD/build/release"
+    if [[ "$variant" == pre ]]; then src="$work/pre-src"; bin="$work/pre-release"; fi
+    c++ -std=c++20 -O3 -Wall -Wextra -I"$src" "$work/spill-probe.cpp" "$bin/libabout-system-data.a" \
+        $(pkg-config --cflags --libs Qt6Core libudev) -lKF6ConfigCore -lKF6CoreAddons -o "$work/spill-probe-$variant"
+    "${isolate[@]}" taskset -c 2 "$work/spill-probe-$variant" "$work/overflow-fixture"
+done
+```
+
+The default-rate replay uses the step 4 KWin driver with a scratch
+output directory and the saved pre-fix binary. Rebuild the probes
+against their matching headers because the snapshot layout changed.
+
+```bash
+cd /home/pieman/Files/Archive/projects/platinum-task-manager/platinum-tm
+work="$PWD/build/memory-audit-125"
+cmake --build "$work/pre-release" --target platinum-task-manager
+cmake --build build/release --target platinum-task-manager
+cp build/memory-step4/{native.sh,native.py,probe.cpp} "$work/"
+sed -i 's@work="\$PWD/build/memory-step4"@work="$PWD/build/memory-audit-125"@' "$work/native.sh"
+sed -i 's@work / "baseline/platinum-task-manager"@work / "pre-release/platinum-task-manager"@' "$work/native.py"
+for variant in baseline candidate; do
+    flags=(-I.)
+    [[ "$variant" != baseline ]] || flags=(-DPTM_PROBE_BASELINE -I"$work/pre-src")
+    c++ -std=c++20 -Wall -Wextra -O3 -fPIC -shared "${flags[@]}" "$work/probe.cpp" \
+        -o "$work/probe-$variant.so" $(pkg-config --cflags --libs Qt6Widgets Qt6Test Qt6DBus Qt6Concurrent) -ldl
+done
+for spec in 'memory 7' 'apps 4'; do
+    read -r page core <<< "$spec"
+    for variant in baseline candidate; do
+        PTM_INTERVAL_IDLE=180 PTM_INTERVAL_IDLE_PAGE="$page" PTM_INTERVAL_RATE=default PTM_INTERVAL_CORE="$core" \
+            PTM_VARIANT="$variant" PTM_INTERVAL_TAG="post125-$page-$variant" bash "$work/native.sh" idle light 1 &
+    done
+done
+wait
+for variant in candidate baseline; do
+    PTM_INTERVAL_IDLE=120 PTM_INTERVAL_IDLE_PAGE=apps PTM_INTERVAL_RATE=default PTM_INTERVAL_CORE=4 \
+        PTM_VARIANT="$variant" PTM_INTERVAL_TAG="repeat-apps-$variant" bash "$work/native.sh" idle light 1 &
+done
+wait
+```

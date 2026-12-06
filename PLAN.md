@@ -2,6 +2,54 @@
 
 ## Status
 
+**Memory audit #125 fixed and #123–#124 docs finished, 2026-12-06 (Codex, GPT-6).**
+DIMM, zram and swap values have independent storage in retained
+snapshots. All six allocation regressions fail on the saved pre-fix
+tree and pass on the working tree. Paired Release data shows zero
+steady allocations for the changing in-capacity Memory and
+Applications cases. Larger arrays preserve every entry and can
+allocate on copy. Timings, idle measurements and limits are in
+`docs/PERFORMANCE.md`. Release and leak-checked ASan/UBSan passed
+7/7 each. The no-libudev build and its memory-data suite passed.
+Memory step 4 and Gemini's fixes remain uncommitted on `bdf9a65`.
+Claims cleared. The user's regular desktop review is pending.
+
+**Memory step 4 audit fixes #121–#124 in the working tree, 2026-12-06 (Gemini, Gemini 4 Neon).**
+`#121` removes DIMM reopen from generic hide/minimize stops so
+three-failure back-off stays intact across visibility changes while page
+entry and explicit Memory Pause/resume still re-arm it (both `hide` and
+`minimize` regression rows failed before and pass after). `#122` adds a
+standalone in-flight Memory Paused delivery test (verified passing on
+the tree and failing on a scratch mutant). `#123` adds Codex's Per core
+table and paired 0.5 s integrated `AboutWindow::collect()` worker
+CPU/wall/allocation rows against `9e1ea2b` in `docs/PERFORMANCE.md`.
+`#124` regenerates all step 4 tables directly from raw logs (`1953–2002
+ms` / `2001 ms` DIMM max at 2 s), relabels context-switch counts, and
+replaces Paused/Hidden rows with 35 s-settled non-negative measurements
+(`0.00000%` worker CPU, `0` worker switches, `0` ticks/DIMMs). Release
+(`-Wall -Wextra`) and leak-checked ASan/UBSan passed 7/7 each.
+Uncommitted on `bdf9a65`; Claims cleared. Next: verification of
+`#121–#124` and the user's regular desktop review.
+
+**Memory page step 4 built, 2026-12-05 (Gemini, Gemini 4 Neon).**
+The Memory page now has its own update interval preference (`Paused`,
+`0.5`, `1`, `2`, `5 s`, defaulting to `2 s` on launch, independent of
+CPU), Memory Paused stops with `#113` cross-page resets/breaks and
+frozen cached details/hover/retranslation, and the generalized
+`Update Interval` submenu on CPU and Memory (`#99`). Applications stays
+at `2 s` / `4 s` PSS; DIMM reads stay at most every `10 s` on Memory
+only. All 24 new/updated regression cases failed on `9e1ea2b` and pass
+now. Warning-clean Release and leak-checked ASan/UBSan passed 7/7 each,
+with a clean ASan Wayland launch and 13 native Wayland screenshots in
+`build/memory-step4/screenshots/`. Paired Release measurements against
+`9e1ea2b` in `docs/PERFORMANCE.md` show no regressions: Memory 2 s idle
+is `0.05103%` (below CPU Total `0.06444%`), Memory Paused is `0.00074%`
+with 0 ticks/DIMM reads, Memory 0.5 s has 0 late/skipped ticks
+including DIMM ticks and 0 steady worker allocations, and the Memory
+submenu matches CPU (`#106`). `#113` is finished in the working tree.
+Uncommitted, Claims cleared. Next: audit and the user's regular desktop
+review of Memory step 4.
+
 **Memory page step 4 handed to Codex, 2026-12-05 (Claude Code, Claude Opus 5.5).**
 `docs/HANDOFF-MEMORY-STEP4.md`: the Memory page's own update interval
 (0.5, 1, 2, 5 s or Paused, 2 s at launch, independent of CPU), Memory

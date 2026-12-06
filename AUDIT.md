@@ -1,6 +1,6 @@
 # Audit log
 
-Status: open P1 0, P2 3, P3 1. #120 (Memory details GUI cost) accepted by the user (2026-12-05). Memory step 3 reviewed by Claude Code (2026-12-05): no new findings; #120 resize cost measured as inherent (Memory now matches the CPU Total page per step). Memory page step 3 (working tree on `30600a1`) audited by Gemini 4 Neon (2026-12-05): code, tests, builds (Release and leak-checked ASan/UBSan 7/7 each, plus 150% DPR offscreen tests), `docs/PERFORMANCE.md` numbers against `build/memory-step3/summary.log`, `#107–#110`/`#114` step-3 requirements, and screenshots verified; no new findings (`#120` GUI cost and user desktop review remain open). Memory step 3 verified the page parts of #107–#110 and #114 in the working tree on `30600a1`. The measured Memory GUI cost awaits acceptance (#120). #117–#119 fixed by Codex in the Memory step 2 working tree on `3fde337` and verified (Gemini 4 Neon; Claude, 2026-12-05, #118 and #119 by mutation). Memory step 2 reviewed by Claude Code (2026-12-05): #118 (P2, page switch breaks the memory line) found and reproduced; #117 agreed; #119 (P3, selected rail icons white on pale highlight, pre-existing) logged. Memory page step 2 (working tree on `3fde337`) audited by Gemini 4 Neon (2026-12-05): code, tests, builds (Release and leak-checked ASan/UBSan 6/6 unit tests each), `docs/PERFORMANCE.md` numbers, `#112`/`#113` step-2 requirements, and screenshots verified; one minor P3 visual finding logged (`#117`, graph top border clipped at 150% scale). Memory step 2 implements the #113 data, page-indexing, stop and menu rules for the current three pages and exercises #112 cancellation. #115 and #116 fixed by Codex in the working tree and verified (Gemini 4 Neon; Claude, 2026-12-05). Memory page step 1 (working tree on `e44d952`) audited by Gemini 4 Neon (2026-12-05): code, fixtures, builds (Release, ASan/UBSan with leak checking, no-libudev), live bench spot-check, and `#107–#114` step-1 data parts verified; two minor P3 findings logged (`#115`, `#116`). Memory page plan (`f4680c0`) audited by Gemini 4 Neon (2026-12-05): #107–#114 verified by Claude and written into `docs/PLAN-MEMORY-PAGE.md` (2026-12-05), with the user's calls on #108 (keep GB/MB) and #112 (DIMM temperature every 10 s); data fixes now exercised in the Memory step 1 working tree. The remaining page and sampling work is tracked below. Update interval steps 1–2 done; #99 verified, #103 and #106 accepted by the user. Update interval step 1 audited in the working tree on `8dbed5e` (Gemini 4 Neon, 2026-12-04): #93–#98, #101–#102 and #104 verified; #100 verified. Per core `LocaleChange` (#105, P2) fixed by Codex in the working tree and verified (Claude, 2026-12-04: the new `cachedPerCoreLocaleChange` test fails in both rows with the fix removed and passes with it; Release 5/5). #99 is fixed in the step 2 working tree (Codex, 2026-12-04) and verified (Gemini 4 Neon; Claude, 2026-12-04). #106 (first-use popup buffers, +320 KiB shared RSS) accepted by the user (2026-12-04). #103 (0.5 s Total resize, about +200 µs per folded step) accepted by the user (2026-12-04); native numbers are in `docs/PERFORMANCE.md`, and the user's desktop review is pending. Menu plan steps 1–2 built and verified (#80–#92), step 2 costs accepted by the user (2026-12-03). #90 and #91 fixed (Codex) and verified (Claude, 2026-12-03); the step 1 readiness increase was the test harness, not the app. #89's step 1 readiness isolation is recorded in `docs/PERFORMANCE.md`. Menu step 1 addresses #80–#82 and the Close/End part of #86 in the working tree (Codex, 2026-12-03). #89's step 1 measurements are recorded. #83–#88 have offscreen and native verification. #92 found and fixed native outside dismissal of the Settings overlay. #89 has paired offscreen and Wayland measurements. Cost acceptance and the user's regular desktop review are pending. #79 (Per core paint text cost) fixed (Codex) and verified (Claude, 2026-12-03). #77 (P-core label contrast) fixed (Codex) and verified (Claude, 2026-12-03). #76 and #78 were accepted by the user and committed with decision 23. #75 fixed in the step 5 working tree (Claude, 2026-12-03). #66's Per core cases fixed in the step 5 working tree (Codex) and verified (Gemini, 2026-12-03). #72–#74 fixed in the step 4 working tree (Codex) and verified (Claude, 2026-12-03). #71 (live Total resize cost) accepted by the user (2026-12-03). #65 fixed and #66's Total view cases fixed in the step 4 working tree (Codex, 2026-12-03). #67–#70 fixed in the step 3 working tree (Claude, 2026-12-03). #60–#64 (CPU step 2 audit findings) fixed (Gemini) and verified (Claude, 2026-12-03); step 2's measured costs accepted by the user. #58–#59 (CPU layout) fixed and verified in the step 2 working tree. #57 (overlay destruction crash, P1) fixed in the working tree (Gemini) and verified (Claude, 2026-12-03). #54–#56 fixed in `6f269d7` and verified (Gemini, 2026-12-03). #50 (CPU rail resize cost) accepted by the user; #51–#53 (rail polish) and collapsed start committed in `e9be321` (#51–#52 verified, #53 completed by #54). #44–#49 (CPU page plan audit) verified and addressed in the plan (Claude, 2026-12-03); #45 and #48 by the user's choices. #42 accepted by the user; #41 and #43 fixed in `9eda6c9`. #36 is documented in the CPU tooltips,
+Status: open P1 0, P2 2, P3 1. #125 also verified by Claude Code by mutation (2026-12-06). #125 fix and #123–#124 documentation updates verified by Gemini 4 Neon in the working tree on `bdf9a65` (2026-12-06): code, tests, raw logs, Release/ASan 7/7 CTest, and `ptm-memory-sample-bench` spot-check clean; no new findings. #125 fixed and verified by Codex in the working tree on `bdf9a65` (2026-12-06), with all six allocation cases failing before the fix. #123 and #124 documentation is fixed. Codex verified #121 and #122 by mutation. #111, #112 and #114 await final user review. Claude Code reviewed Memory step 4 (2026-12-06): #121 confirmed P2, #122 and #123 confirmed as P3 (test and measurement gaps; the code is right), #124 confirmed P3. Codex's Memory step 4 audit on `bdf9a65` added #121–#124. #120 (Memory details GUI cost) accepted by the user (2026-12-05). Memory step 3 reviewed by Claude Code (2026-12-05): no new findings; #120 resize cost measured as inherent (Memory now matches the CPU Total page per step). Memory page step 3 (working tree on `30600a1`) audited by Gemini 4 Neon (2026-12-05): code, tests, builds (Release and leak-checked ASan/UBSan 7/7 each, plus 150% DPR offscreen tests), `docs/PERFORMANCE.md` numbers against `build/memory-step3/summary.log`, `#107–#110`/`#114` step-3 requirements, and screenshots verified; no new findings (`#120` GUI cost and user desktop review remain open). Memory step 3 verified the page parts of #107–#110 and #114 in the working tree on `30600a1`. The measured Memory GUI cost awaits acceptance (#120). #117–#119 fixed by Codex in the Memory step 2 working tree on `3fde337` and verified (Gemini 4 Neon; Claude, 2026-12-05, #118 and #119 by mutation). Memory step 2 reviewed by Claude Code (2026-12-05): #118 (P2, page switch breaks the memory line) found and reproduced; #117 agreed; #119 (P3, selected rail icons white on pale highlight, pre-existing) logged. Memory page step 2 (working tree on `3fde337`) audited by Gemini 4 Neon (2026-12-05): code, tests, builds (Release and leak-checked ASan/UBSan 6/6 unit tests each), `docs/PERFORMANCE.md` numbers, `#112`/`#113` step-2 requirements, and screenshots verified; one minor P3 visual finding logged (`#117`, graph top border clipped at 150% scale). Memory step 2 implements the #113 data, page-indexing, stop and menu rules for the current three pages and exercises #112 cancellation. #115 and #116 fixed by Codex in the working tree and verified (Gemini 4 Neon; Claude, 2026-12-05). Memory page step 1 (working tree on `e44d952`) audited by Gemini 4 Neon (2026-12-05): code, fixtures, builds (Release, ASan/UBSan with leak checking, no-libudev), live bench spot-check, and `#107–#114` step-1 data parts verified; two minor P3 findings logged (`#115`, `#116`). Memory page plan (`f4680c0`) audited by Gemini 4 Neon (2026-12-05): #107–#114 verified by Claude and written into `docs/PLAN-MEMORY-PAGE.md` (2026-12-05), with the user's calls on #108 (keep GB/MB) and #112 (DIMM temperature every 10 s); data fixes now exercised in the Memory step 1 working tree. The remaining page and sampling work is tracked below. Update interval steps 1–2 done; #99 verified, #103 and #106 accepted by the user. Update interval step 1 audited in the working tree on `8dbed5e` (Gemini 4 Neon, 2026-12-04): #93–#98, #101–#102 and #104 verified; #100 verified. Per core `LocaleChange` (#105, P2) fixed by Codex in the working tree and verified (Claude, 2026-12-04: the new `cachedPerCoreLocaleChange` test fails in both rows with the fix removed and passes with it; Release 5/5). #99 is fixed in the step 2 working tree (Codex, 2026-12-04) and verified (Gemini 4 Neon; Claude, 2026-12-04). #106 (first-use popup buffers, +320 KiB shared RSS) accepted by the user (2026-12-04). #103 (0.5 s Total resize, about +200 µs per folded step) accepted by the user (2026-12-04); native numbers are in `docs/PERFORMANCE.md`, and the user's desktop review is pending. Menu plan steps 1–2 built and verified (#80–#92), step 2 costs accepted by the user (2026-12-03). #90 and #91 fixed (Codex) and verified (Claude, 2026-12-03); the step 1 readiness increase was the test harness, not the app. #89's step 1 readiness isolation is recorded in `docs/PERFORMANCE.md`. Menu step 1 addresses #80–#82 and the Close/End part of #86 in the working tree (Codex, 2026-12-03). #89's step 1 measurements are recorded. #83–#88 have offscreen and native verification. #92 found and fixed native outside dismissal of the Settings overlay. #89 has paired offscreen and Wayland measurements. Cost acceptance and the user's regular desktop review are pending. #79 (Per core paint text cost) fixed (Codex) and verified (Claude, 2026-12-03). #77 (P-core label contrast) fixed (Codex) and verified (Claude, 2026-12-03). #76 and #78 were accepted by the user and committed with decision 23. #75 fixed in the step 5 working tree (Claude, 2026-12-03). #66's Per core cases fixed in the step 5 working tree (Codex) and verified (Gemini, 2026-12-03). #72–#74 fixed in the step 4 working tree (Codex) and verified (Claude, 2026-12-03). #71 (live Total resize cost) accepted by the user (2026-12-03). #65 fixed and #66's Total view cases fixed in the step 4 working tree (Codex, 2026-12-03). #67–#70 fixed in the step 3 working tree (Claude, 2026-12-03). #60–#64 (CPU step 2 audit findings) fixed (Gemini) and verified (Claude, 2026-12-03); step 2's measured costs accepted by the user. #58–#59 (CPU layout) fixed and verified in the step 2 working tree. #57 (overlay destruction crash, P1) fixed in the working tree (Gemini) and verified (Claude, 2026-12-03). #54–#56 fixed in `6f269d7` and verified (Gemini, 2026-12-03). #50 (CPU rail resize cost) accepted by the user; #51–#53 (rail polish) and collapsed start committed in `e9be321` (#51–#52 verified, #53 completed by #54). #44–#49 (CPU page plan audit) verified and addressed in the plan (Claude, 2026-12-03); #45 and #48 by the user's choices. #42 accepted by the user; #41 and #43 fixed in `9eda6c9`. #36 is documented in the CPU tooltips,
 #39–#40 are fixed in the working tree and verified (Claude), and the user accepted #37–#38. #28–#32 and #34–#35 fixed
 in `1b03680` and verified (Claude); #31 accepted by the user (the
 meter cache was reverted, the resize cost stays). The user accepted #33. #26–#27 fixed in `108724c`.
@@ -4073,7 +4073,7 @@ Why the tools disagree (verified from pinned upstream sources):
   - **SMBus disturbance & blocking:** `i2c_i801` serializes kernel drivers with `i2c_lock_bus`, preventing kernel-driver corruption, **but** desktop boards share the SMBus with firmware/EC and userspace `/dev/i2c-*` tools (e.g. OpenRGB / DDR5 RGB controllers). Per `spd5118.c:445–467, 490–524, 653–678`: (1) Renesas/IDT SPD5118 hubs disable volatile temp registers unless `MR11` page `0` is selected, and `spd5118` caches `MR11` in `REGCACHE_MAPLE` — out-of-band `/dev/i2c-*` or firmware page writes desync the regmap cache; (2) `spd5118_suspend`/`spd5118_resume` toggle `SPD5118_TS_DISABLE` and call `regcache_sync`, which fails with `-EIO`/`-ENXIO`/`-ETIMEDOUT` if firmware blocks SMBus writes after suspend; (3) an SMBus timeout stalls `i2c_i801` for up to 200 ms per transfer inside an uninterruptible `pread()` (blocking `std::stop_token`, CPU history ticks, page switches, and `~AboutWindow()` teardown).
   - **Fix in plan:** evaluate a slower rate limit (e.g. 5–10 s; DIMM thermal mass changes slowly) and measure Memory idle with vs without `spd5118`; check `temp1_enable == 0` (skip disabled sensors); back off after consecutive SMBus errors; rate-limit using `CLOCK_BOOTTIME` (so suspend/Pause refreshes promptly); specify tooltip precision (`spd5118.c:72`: `0.25 °C` steps); document SMBus contention in Section 9.
 
-- **#113 (P2, open) — Sampling state machine, cross-page Pause/break propagation, shared `/proc/meminfo` ownership, and lazy page indexing will break interval steps 1–2 if not specified (Sections 5, 6.3, 8).**
+- **#113 (P2, fixed in the Memory step 4 working tree on `bdf9a65`) — Sampling state machine, cross-page Pause/break propagation, shared `/proc/meminfo` ownership, and lazy page indexing will break interval steps 1–2 if not specified (Sections 5, 6.3, 8).**
   - **Cross-page Pause/break bug (`aboutwindow.cpp:1926, 1938, 2315`):** `updateSampling()` currently arms `m_resetUsageOnNextSample` / `m_resetPowerOnNextSample` only when `wasSampling && !visible`, and tracks resume breaks only via `m_cpuResumeBreak`. With two pausable pages (CPU and Memory), pausing Memory while visible stops sampling without arming a CPU reset/break — switching to a running CPU page then skips the `/proc/stat` reset and draws a continuous line across the pause. Symmetrically, pausing CPU stops `m_memoryHistory` and must arm a Memory break on resume. Any `wasSampling → !cadence` transition (hide OR either page Paused) must arm breaks/resets for both histories; returning to a Paused Memory page must call `showHistoryThrough()` so points appended on Applications/CPU appear.
   - **Memory history gap & seed rules missing:** specify `CLOCK_BOOTTIME` ms timestamps (matching `CpuHistory`), the gap threshold (`> 1.5 × cadence` + suspend check via `CLOCK_BOOTTIME − CLOCK_MONOTONIC`), and seed-vs-regular behavior (seed populates Memory details and composition bar immediately without appending a graph point; regular ticks append to both `m_memoryHistory` and `m_cpuHistory` at `task.cadence`).
   - **Shared kept-open `/proc/meminfo` reader:** measured kept-open `pread` of `/proc/meminfo` (`1,672 B`) is **`2.74 µs`** vs **`4.00 µs`** open+read+close (`systemdata.cpp:2007` currently reopens every tick). Adding it on the CPU page is negligible (~`0.00015%` of a core at 2 s) **if** a single worker-owned reader keeps `/proc/meminfo` open across all three pages (avoiding double reads on Applications) and parses only `MemTotal`/`MemAvailable` (lines 1–3) on Applications/CPU while doing the full 25-field parse only on Memory. On Memory, `collect()` must also sample `CpuSamplePart::Usage` / `UsageBaseline` at `task.cadence` so `m_cpuHistory` keeps filling cleanly.
@@ -4082,7 +4082,7 @@ Why the tools disagree (verified from pinned upstream sources):
     2. `SettingsMenu::keyPressEvent()` (`:856–864`) traps only `Ctrl+1`/`Ctrl+2` — add `Ctrl+3`, generalize `popupAbove()`/`m_intervalSelectionAllowed`/`setPageInterval()` for `Page::Cpu || Page::Memory`, and keep `#99`'s popup dismissal and stale-activation rejection on `CPU ↔ Memory` switches.
     3. `NavigationRail::updateWidths()` (`:1121`) hardcodes `sizeHintForRow(0) + sizeHintForRow(1)` — loop over `0..list->count()−1`.
 
-- **#114 (P3, step 3 verified, open for step 4) — Cost measurement matrix, layout/icon details, Step 1–4 test checklist, and Known limits gaps (Sections 2, 7, 8, 9).**
+- **#114 (P3, steps 1–4 implemented in the working tree; awaiting review) — Cost measurement matrix, layout/icon details, Step 1–4 test checklist, and Known limits gaps (Sections 2, 7, 8, 9).**
   - **Section 7 (Cost):** add measurements at all four intervals (`0.5, 1, 2, 5 s`), Paused, and hidden; dense 241-point `MemoryGraph` sync/paint/hover/resize at `0.5 s` (`#103`); cold + warm page switches (`Applications ↔ Memory`, `CPU ↔ Memory`); actual tick spacing and late/skipped deadlines at `0.5 s` when `spd5118` fires; zero steady-state worker allocations; GUI vs worker CPU and wakeups; native Wayland checks for the generalized submenu (`#99`/`#106`); Memory idle with vs without `spd5118`; and benchmark updates (`tools/resize-bench.cpp` + memory sample bench).
   - **Section 2 & 8 (Layout, icons, fixtures, tests):**
     - Left-column captions (`Kernel reclaimable` + `Kernel unreclaimable`) wrap/collide even in Section 2's ASCII mockup; verify the Memory page fits inside CPU's `W_page` (`584 px` Platinum / `548 px` floor) at 100%/150% and translated locales without raising window minimum width.
@@ -4640,3 +4640,720 @@ Audited Codex's Memory page step 1 implementation in the working tree (`memdata.
     bar's right end is open.
 - Release warning-clean, `ctest --test-dir build/release` 7/7. ASan
   and the native Wayland pairs were not re-run by me.
+
+## 2026-12-05, Gemini (Gemini 4 Neon) — Memory page step 4
+
+Built Memory page step 4 (`docs/HANDOFF-MEMORY-STEP4.md`) in the
+working tree on `bdf9a65` (`aboutwindow.h`, `aboutwindow.cpp`,
+`tests/aboutwindow-test.cpp`). **No new findings.**
+
+- **#113 status — fixed (last part completed in step 4):**
+  - Generalized `CpuInterval` into `PageInterval` with independent
+    `m_cpuInterval` and `m_memoryInterval` (both 2 s at launch, not
+    saved; Applications fixed at 2 s / 4 s PSS).
+  - Memory Paused stops sampling, cancels outstanding work, freezes the
+    page's values, composition bar, tooltips and graph end (hover,
+    `LanguageChange` and `LocaleChange` still work from step 3's cache
+    with zero worker tasks or DIMM reads), arms CPU usage and power
+    resets and breaks on both histories (`m_usageBreakPending` and
+    `m_memoryResumeBreak`), preserves the pause across visits to
+    Applications and CPU via `m_memoryPauseBreak`, updates the graph
+    via `showHistoryThrough()` on return while still Paused, and sets
+    `m_memoryReopenPending` so resuming calls `reopen()` and breaks
+    both histories while `memdata.cpp` keeps the 10 s `CLOCK_BOOTTIME`
+    DIMM rate limit intact.
+  - `SettingsMenu` (`#99`) shows `Update Interval` on CPU and Memory
+    (hidden on Applications), syncs visibility and the shown page's
+    checked radio item before `sizeHint()` / `popup()`, and guards
+    selection with `m_intervalPage` cleared by `dismissForPageChange()`
+    so late choices after `CPU ↔ Memory` (or any other switch, with
+    root or submenu open, including during `aboutToHide`) are ignored.
+    Choosing the already-checked item is a no-op.
+- **#114 / #112 / #118 step-4 verification:**
+  - Running interval changes on Memory restart the timer and run a seed
+    that adds no point, adds no break, and re-baselines the memory gap
+    (`#118`); verified across all four intervals (0.5, 1, 2, 5 s) on
+    both pages and under queued/running/finished worker races.
+  - At 0.5 s on Memory, DIMM reads stay at most once every 10 s
+    (verified with injected clock: 2 reads across 25 ticks / 12.5 s;
+    verified live over 180 s: 17 DIMM reads across 360 ticks, 0 late,
+    0 breaks, 500.0 ms median spacing, 501 ms max on DIMM ticks).
+- **Pre-change failure proof:** running the 39 targeted step-4 cases
+  against `9e1ea2b`'s `aboutwindow.cpp` failed all 24 new/updated cases
+  (15 pre-existing passed) and passed all 39/39 on the step-4 tree.
+- **Checks run:**
+  - Release (`-Wall -Wextra`, 0 warnings) `ctest --test-dir build/release`:
+    7/7 passed (85.30 s).
+  - Leak-checked ASan/UBSan (`-fsanitize=address,undefined
+    -fno-omit-frame-pointer -Wall -Wextra`, 0 warnings)
+    `ctest --test-dir build/asan`: 7/7 passed (87.71 s).
+  - Clean ASan/UBSan Wayland launch (`Ctrl+3 → Alt+F4`,
+    `ASAN_OPTIONS=detect_leaks=1`): passed with 0 leaks. (Opening and
+    closing native Wayland `QMenu` popups twice under ASan reported 384 B
+    in 4 `libwayland-client.so.0` `wl_proxy_marshal_array_flags`
+    objects inside Qt's Wayland QPA plugin, 0 in our code; not
+    suppressed in `tests/lsan.supp`.)
+  - `desktop-file-validate build/release/io.github.orlfman.PlatinumTaskManager.desktop`:
+    passed.
+  - Native Wayland smoke passed at 100% and 150% (F10, submenu, `Ctrl+2`,
+    `Ctrl+3`, 0.5 s tick, Paused).
+  - Paired Release measurements against `9e1ea2b` logged in
+    `docs/PERFORMANCE.md`: no regressions; Memory at 2 s (`0.05103%`)
+    stays below CPU Total (`0.06444%`), Memory Paused is `0.00074%`
+    with 0 ticks / 0 DIMM reads / expired worker pool, steady worker
+    allocations are 0, and submenu timing/SHM on Memory matches CPU
+    (`#106`).
+  - Visually inspected native Wayland screenshots in
+    `build/memory-step4/screenshots/` across Breeze Light, Breeze Dark,
+    and `--theme current`, folded and expanded, 100% and 150% (12
+    captures) plus `light-1/memory-paused.png`.
+- **Limits:** regular desktop review by the user is pending.
+
+## 2026-12-06, Codex (GPT-6) — Memory page step 4 audit (working tree on bdf9a65)
+
+### Findings
+
+- **#121 (P2, fixed in the working tree on `bdf9a65`). Hiding and showing the same Memory page clears DIMM
+  error back-off.** `aboutwindow.cpp:2006–2012` arms
+  `m_memoryReopenPending` on ordinary visibility stops. The next seed
+  calls `reopen()` and clears the three-failure limit
+  (`aboutwindow.cpp:2463–2464`, `memdata.cpp:564–575`). The plan
+  specifies recovery on reopening the page and the handoff adds
+  recovery on explicit Pause/resume. A private offscreen fixture
+  returned EIO three times 10 s apart, observed the fourth due tick
+  skip the sensor, then hid and showed the same running Memory page.
+  The read count stayed at 3 on `9e1ea2b` and rose to 4 on step 4.
+  See `build/memory-step4-audit/mutations/extra-{baseline,current}.log`.
+  Remove the generic visibility stop's DIMM reopen assignment. Keep
+  rearming on page entry and explicit Memory Pause/resume, and add a
+  back-off preservation check for hide or minimize.
+- **#122 (P3, fixed in the working tree on `bdf9a65`). The new tests miss an in-flight result publishing
+  after Memory is set to Paused.** `tests/aboutwindow-test.cpp:708–742`
+  pauses an idle worker. At `tests/aboutwindow-test.cpp:1162–1175`, the
+  page switch and replacement interval each get a chance to cancel the
+  old task before the assertion. In scratch, skipping
+  `m_stop.request_stop()` at `aboutwindow.cpp:2005` only when pausing
+  Memory left all eight selected pause/transition cases passing.
+  A separate scratch check finished a regular task with new fixture
+  values, withheld GUI delivery, then chose Paused and let the watcher
+  deliver with Memory still shown. The tree kept 4.0 GB. The mutant
+  published 6.0 GB. See `mutations/cancel.log` and
+  `mutations/extra-{current,cancel-mutant}.log` under the audit directory.
+  Add a standalone cancellation check that delivers the outstanding
+  result while Memory remains Paused, and assert cached values and the
+  history length.
+- **#123 (P3, fixed in the working tree on `bdf9a65`). The step 4 performance log omits timing on the
+  live Memory interval-change path.** `docs/PERFORMANCE.md:4004–4019`
+  measures a standalone Memory reader, including its allocation count. The native idle probe in
+  `build/memory-step4/probe.cpp` reports pooled CPU per tick and
+  capture spacing, with no integrated worker wall or sample-to-screen
+  timing. The menu table at `docs/PERFORMANCE.md:4022–4056` measures
+  popup opening. Its timed region ends before selecting a rate, seeding
+  and painting updated Memory details. Reproduce by inspecting the
+  logged idle, sample-bench and menu-timing outputs. The log also has
+  CPU Total at every rate, with no paired Per core series required by
+  interval plan §7. Add paired live seed/regular worker and
+  sample-to-paint timings, including a due DIMM at 0.5 s, and the
+  missing Per core cases. Count allocations on the integrated worker
+  while the GUI retains the last snapshot. Compare running default rates against
+  `9e1ea2b` and label controls for Memory intervals that baseline lacks.
+- **#124 (P3, fixed in the working tree on `bdf9a65`). Some performance entries differ from the raw
+  observations.** The 2 s Memory/DIMMs row at
+  `docs/PERFORMANCE.md:3988` says `1995–2005 ms`. The candidate raw
+  `idle/light-1-grpA-memory-candidate/candidate-memory-default.log`
+  under `build/memory-step4` says `1953–2002 ms`, with DIMM ticks
+  `2000.0 ms` median and `2001 ms` max. In the Paused and hidden rows
+  (`:3971,3990–4000`), the test probe subtracts the start totals for
+  a pooled thread that has exited by the end. For example, the
+  original Paused raw log prints `−0.01005%` worker CPU and `−135`
+  worker context switches alongside 0 ticks and 3 GUI switches. Those
+  negative deltas cannot establish whole-window worker cost. Take both
+  snapshots after expiry or retain counters for exiting threads,
+  label wakeups as context-switch counts, and regenerate the table
+  from the raw results. Keep the zero tick and transfer counts.
+
+### Preferences, sampling and regression checks
+
+- Both preferences start at 2 s in a fresh window and live only in the
+  window. The tests exercised all 25 CPU/Memory combinations, including
+  both Paused. Applications kept its 2 s timer and the unchanged 4 s PSS
+  path (`appPssCadence`). Sampling stops for hide, minimize and loss of
+  exposure through the same eligibility gate.
+- Running Memory changes at all four intervals use a seed with no
+  appended point or artificial break. The seed re-baselines captured
+  CPU usage and memory gap time. The next regular point uses the new
+  cadence. The injected clock cases preserve #118 and carry suspend
+  through a seed. The native 0.5 s smoke observed the next regular
+  point with the new cadence.
+- While Memory was Paused, the timer stopped and the cached details,
+  bar, tooltips and graph endpoint froze. Hover, language and locale
+  changes used the cache. Visits to Applications and CPU advanced the
+  histories. Returning Paused kept the details frozen and showed the
+  latest graph. Both histories break after a sampling stop and when
+  Memory resumes after a visit. CPU usage/power resets survive rejected
+  seeds. Explicit Memory resume clears sensor back-off and reads on
+  the first eligible sample, with the 10 s limit still in force.
+  Checked cross-page switches, both Paused, hide, minimize and an
+  injected suspend gap. The scratch in-flight publication check
+  passed on the tree.
+- Compared against `9e1ea2b`. Collector and Memory-widget sources
+  match baseline. CPU rate/Paused, Per core sensor reads and #70,
+  #72, #94 and #118 passed the Release and sanitizer suites. The
+  test diff preserves the old fixture rows and assertions, apart
+  from the intentional reversal of the old “submenu hidden on Memory”
+  expectation. Gemini's saved pre-change run contains 15 passing
+  old and 24 failing new/updated cases. The step 4 test changes
+  are confined to `tests/aboutwindow-test.cpp`.
+- All Claims rows are clear.
+  `PLAN.md` and `CHANGELOG.md` have step 4 entries. No untracked files
+  were present. The modified source, header and test retain both SPDX
+  lines.
+
+### Scratch mutation checks
+
+The release scratch runner `build/memory-step4-audit/mutations/run.py`
+compiled one change at a time and used a private offscreen D-Bus
+session. Unmodified scratch source passed 13 selected cases plus
+QtTest init and cleanup.
+
+| Change in scratch | Result |
+| --- | --- |
+| Replace the published Memory snapshot on Pause with an empty one. | `memoryPausedBehavior` failed at line 738, showing an em dash instead of 4.0 GB. |
+| Reset the Memory preference when leaving Memory. | `memoryPausedBehavior` failed at line 805 on an extra completed task. `memoryCrossPageAndStops` failed at line 935 on an active cadence. |
+| Route an interval activation to the current page without its origin guard. | `memorySettingsMenuIntervals` failed at line 1325 (CPU became 500 ms instead of 1,000 ms). All three `memoryMenuRoundTrip` rows failed at line 515 (the late choice paused Memory). |
+| Use the CPU slot for both preferences. | `memoryIntervalPreferences` failed at line 566 (Memory stayed at 2,000 ms when set to Paused). |
+
+### Native menu, DIMM and screenshots
+
+- At 100% and 150%, private virtual KWin checked the Settings row and
+  F10, Esc at both levels, outside clicks, and Ctrl+1/2/3 with root
+  and submenu open on the folded, docked and floating rail. CPU and
+  Memory each showed their own radio state. Applications hid the
+  submenu and separator. Visibility and checked state are set before
+  placement (also checked in source and QtTests). Selecting the checked
+  rate left sampling undisturbed. Late activation was rejected in both
+  directions, including during `aboutToHide` in the offscreen test.
+  Native logs are in `build/memory-step4{,-audit}/` under `smoke/` and
+  `menu-audit/`, respectively.
+- Injected 0.5 s clock: 25 ticks over 12.5 s with a read at the seed and
+  another at 10 s, with none off Memory or while Paused. Gemini's live
+  0.5 s run recorded 360 points, 17 due DIMM ticks, zero late ticks
+  or breaks and a 501 ms maximum spacing on DIMM ticks.
+- With two fixture DIMMs and a delayed first transfer on a regular
+  0.5 s tick in virtual KWin, Ctrl+1 selected Applications 2.53 ms into
+  a 181.05 ms transfer. In a separate run Alt+F4 reached about-to-quit
+  2.61 ms into a 180.07 ms transfer and the process exited 2.59 ms after
+  the transfer returned. Both paths skipped the second DIMM. Replayed
+  the same two paths on the default-rate seed. Logs are under
+  `build/memory-step4-audit/dimm-audit/`.
+- Viewed all 12 `{light,dark,current}-{1,1.5}/memory-menu-{folded,expanded}.png`
+  screenshots and `light-1/memory-paused.png` under
+  `build/memory-step4/screenshots/`. In every menu image the root is above
+  Settings, the submenu is adjacent, the 2 s radio mark is visible and
+  neither popup is clipped. The Paused capture shows populated Memory
+  details, bar and graph. Its capture log records two points and a
+  stopped timer.
+
+### Build and sanitizer checks
+
+- Clean Release rebuild with `-Wall -Wextra` had zero warnings.
+  `ctest --test-dir build/release --output-on-failure` passed 7/7
+  (85.18 s). `ASAN_OPTIONS=detect_leaks=1 ctest --test-dir build/asan
+  --output-on-failure` passed 7/7 (87.05 s) with the repository's
+  leak suppressions. Both suites used private PID, network and D-Bus
+  sessions with throwaway XDG config, and Qt GUI tests used offscreen.
+  The generated desktop file passed `desktop-file-validate`.
+- The plain ASan Wayland launch, Memory selection and close exited
+  cleanly. A separate leak-checked replay that opened and dismissed
+  both popups twice reported the same 384 B in four allocations on
+  baseline CPU, candidate CPU and candidate Memory. Full stacks show
+  Breeze's popup shadows going through `KWindowShadowTile` and
+  `KF6WindowSystemKWaylandPlugin` to libwayland. No suppression was
+  added. Logs are under `build/memory-step4-audit/asan-popup/light-1/`.
+
+### Performance replay and raw log check
+
+- Both Release builds ran in private Breeze Light virtual KWin at
+  100%, Core Ultra 7 270K Plus, governor powersave. A concurrent
+  180 s pair on P-core 7 measured Memory 2 s with DIMMs at
+  **0.04197% → 0.04181%** of one core, against **0.05302%** for
+  candidate CPU Total on P-core 4. GUI CPU was 0.02909% → 0.02913%,
+  worker CPU 0.00840% → 0.00837%, and context switches
+  11.84/s → 11.86/s. Both runs had 90 regular points and 15 DIMM
+  ticks, zero late ticks and breaks, and 2,000 ms median spacing.
+  Candidate range 1,997–2,003 ms. RSS/PSS were 89,024/20,887 →
+  89,820/20,296 KiB (anonymous PSS 13,588 → 13,612 KiB). One-minute
+  load 2.02 → 0.73. Raw logs are in
+  `build/memory-step4/idle/light-1-audit-2s-*` and `light-1-audit-cpu-2s/`.
+- Replayed Memory Paused and hidden for 60 s on P-core 2 after at
+  least 35 s stopped, so the worker was gone at both endpoints.
+  Candidate Paused used **0.00033%** of one core. Hidden baseline and
+  candidate used **0.00038% and 0.00034%**. All three had zero worker
+  CPU, worker context switches, regular ticks and DIMM transfers, and
+  four GUI context switches. Hidden Memory is the idle control
+  because the baseline offers no Memory Pause preference. One-minute
+  load 0.27 → 0.97. Logs are under
+  `build/memory-step4-audit/idle/light-1-settled-*/`.
+- Independently recalculated Gemini's menu medians/ranges from all
+  72 launches and checked the idle and sample-bench rows. Default
+  Applications and CPU Total were 0.10371% → 0.10660% and
+  0.06407% → 0.06444% respectively at 2 s with unchanged tick counts.
+  Memory 2 s stayed below CPU Total with and without DIMM sensors.
+  Standalone worker runs have zero steady allocations, including
+  DIMM ticks. First popup shared RSS grew by 320 KiB over the
+  root-only case on Memory, matching CPU (#106). Full native timing
+  and buffer deltas match the raw menu logs. The 0.5 s DIMM/no-DIMM
+  rows used different P-cores and cannot isolate DIMM CPU cost.
+
+- Replayed Per core for 60 s with one matched-core pair at each
+  interval. The 0.5 s pair was repeated after the first run increased
+  process CPU by 0.00782 percentage points and worker cost by
+  64.6 µs/tick (395.0 → 459.6). On repeat, process CPU fell by
+  0.00109 points and worker cost fell by 11.8 µs/tick
+  (455.9 → 444.1). The direction changed between runs, and the
+  source routes both builds through the same Per core sample work.
+  No reproducible cost increase appeared. The running pairs had
+  their nominal median spacing with no late ticks or breaks. The
+  Paused pair had zero worker activity and four GUI context switches
+  on either side. Logs are under
+  `build/memory-step4-audit/idle/light-1-percore-*/`.
+
+| Per core interval | P-core | Process CPU `9e1ea2b` → step 4 | Regular ticks |
+| --- | ---: | ---: | ---: |
+| 0.5 s, repeat | 7 | 0.30041% → 0.29932% | 119 → 119 |
+| 1 s | 4 | 0.15436% → 0.14885% | 60 → 59 |
+| 2 s | 6 | 0.07523% → 0.07652% | 30 → 30 |
+| 5 s | 1 | 0.03138% → 0.03039% | 11 → 12 |
+| Paused | 2 | 0.00041% → 0.00067% | 0 → 0 |
+
+### Limits
+
+- The user's regular desktop review is pending. Suspend and a slow
+  DIMM transfer used fixtures. The fresh measurements used the local
+  Linux host. The benchmark caveats and missing measures are in
+  #123–#124. The working tree source, tests and tools were preserved.
+  No commit, push or install.
+- Final process check `pgrep -af "platinum-task-manager|ptm-"`
+  returned no matches. All audit GUI instances used private D-Bus
+  and throwaway config under offscreen Qt or virtual KWin.
+
+## 2026-12-06, Claude Code (Claude Opus 5.5) — Memory step 4 review and #121–#124 checked
+
+- Read the step 4 source diff: `PageInterval`, `setPageInterval()`,
+  `pageInterval()`, the `updateSampling()` stop branch, the seed reset
+  intent, `m_memoryPauseBreak`, and the `SettingsMenu`
+  `m_intervalPage` guard. The CPU path keeps its old behaviour, and the
+  `CpuInterval` alias keeps the old name compiling.
+- **#121 confirmed (P2).** The generic stop branch of `updateSampling()`
+  now sets `m_memoryReopenPending` whenever the shown page is Memory, so
+  a hide, a minimize or a loss of exposure clears the DIMM three-failure
+  back-off. At `9e1ea2b` it was armed only on page entry. A sensor that
+  fails then gets three more reads after every restore, and each can
+  block the worker for up to about 200 ms (plan 3.5, 9). Fix as Codex
+  says: drop the assignment from the generic stop. Keep it on page
+  entry and in `setPageInterval()` for Memory Paused. Add a test for
+  hide and for minimize.
+- **#122 confirmed as a test gap only (P3, not P2).** The code is
+  right: `updateDisplay()` drops any result whose task's stop token
+  was requested (`aboutwindow.cpp:2585`), and Paused requests it.
+  What is missing is a test that delivers an in-flight result after
+  Memory is set to Paused. Add it, as Codex describes.
+- **#123 partly confirmed (P3, not P2).** The handoff asked for worker
+  CPU and wall per tick on Memory at each interval. Gemini gave the
+  standalone reader's numbers and pooled worker CPU per tick from the
+  live runs, not the integrated worker's wall time. The worker code is
+  unchanged from `9e1ea2b`, and the live 0.5 s run had 0 late ticks
+  with a 501 ms maximum spacing on DIMM ticks, so no hidden cost is
+  likely. Codex's own Per core replay (above) covers the missing Per
+  core series. Fix: add Codex's Per core table to `docs/PERFORMANCE.md`
+  and one integrated worker wall-per-tick row at 0.5 s, with and
+  without a due DIMM read. Sample-to-paint latency was a step 2 item,
+  not a step 4 one.
+- **#124 confirmed (P3).** The 2 s row says `1995–2005` ms. The raw
+  `candidate-memory-default.log` gives `spacing_min_ms 1953
+  spacing_max_ms 2002` and a DIMM maximum of 2001 ms. Regenerate the
+  table from the raw logs, and fix the Paused and hidden worker deltas
+  so they don't go negative.
+- Release built warning-free; `ctest --test-dir build/release` 7/7
+  (85.6 s). ASan and the native pairs were not re-run by me.
+
+## 2026-12-06, Gemini (Gemini 4 Neon) — Memory step 4 fixes #121–#124
+
+Fixed `#121–#124` in the uncommitted Memory step 4 working tree on
+`bdf9a65` (`aboutwindow.cpp`, `tests/aboutwindow-test.cpp`,
+`docs/PERFORMANCE.md`). **No new findings.**
+
+- **#121 (P2, fixed in the working tree):** removed
+  `if (m_page == Page::Memory) m_memoryReopenPending = true;` from
+  `AboutWindow::updateSampling()`'s generic stop branch. Re-arming now
+  occurs only on `selectPage(Page::Memory)` and explicit Memory Pause
+  (`setPageInterval(Page::Memory, PageInterval::Paused)`). Added
+  `memoryDimmBackoffPreservedOnVisibility` (`hide` and `minimize` rows)
+  with an injected clock and three `EIO` failures 10 s apart: both rows
+  failed before the fix (`Actual: 4, Expected: 3`) and pass after it,
+  while leaving/returning to Memory and explicit Pause/resume still
+  re-arm the sensor.
+- **#122 (P3, fixed in the working tree):** added standalone
+  `memoryPausedDropsInFlightResult`, which completes a regular Memory
+  worker task with new fixture values (`6.0 GB` in use) while
+  withholding GUI delivery, pauses Memory while shown, then lets
+  `QFutureWatcher` deliver and asserts cached values (`4.0 GB`),
+  composition bar, graph description and both history lengths stay
+  unchanged. Passed on the working tree (142 ms) and failed on a
+  scratch mutant in `build/memory-step4/mutant-122-build` that skips
+  `m_stop.request_stop()` only when pausing Memory (`Actual:
+  "6.0 GB (0 MB)", Expected: "4.0 GB (0 MB)"`).
+- **#123 (P3, fixed in the working tree):** added Codex's matched-core
+  Per core table (`0.5, 1, 2, 5 s` and settled `Paused`, referencing
+  `build/memory-step4-audit/idle/light-1-percore-*/`) and paired 0.5 s
+  integrated `AboutWindow::collect()` worker CPU/wall/allocation
+  measurements against `9e1ea2b` on P-core 2
+  (`build/memory-step4/worker-bench.log`, 2 alternating reps × 45 live
+  ticks while retaining the last snapshot): ordinary ticks
+  `179.4 / 178.6 → 166.2 / 201.6 µs` CPU (`181.1 / 180.3 →
+  167.7 / 203.5 µs` wall, 0 allocations); due DIMM ticks
+  `352.3 / 260.6 → 314.6 / 383.0 µs` CPU (`2,162.6 / 2,009.3 →
+  2,146.3 / 2,335.9 µs` wall, 0 allocations).
+- **#124 (P3, fixed in the working tree):** regenerated all step 4
+  tables in `docs/PERFORMANCE.md` from their raw logs (Memory 2 s
+  spacing `2000.0 [1953–2002] ms`, DIMM max `2001 ms`; `menu-timing`
+  load `0.59 → 0.55`; binary text `+328 B`), relabeled wakeups as
+  context-switch counts, and re-measured CPU Paused, Memory Paused and
+  paired Hidden Memory for 60 s after a 35 s settle
+  (`build/memory-step4/idle/light-1-settled-*/`): all settled rows show
+  non-negative `0.00000%` worker CPU, `0` worker context switches, `4`
+  GUI context switches, `0` ticks and `0` DIMM transfers (`0.00040%`
+  Memory Paused; `0.00053% → 0.00048%` Hidden Memory).
+- **Checks run:**
+  - Release (`-Wall -Wextra`, 0 warnings) `ctest --test-dir build/release
+    --output-on-failure`: 7/7 passed (85.97 s).
+  - Leak-checked ASan/UBSan (`-fsanitize=address,undefined
+    -fno-omit-frame-pointer -Wall -Wextra`, 0 warnings) `ctest --test-dir
+    build/asan --output-on-failure`: 7/7 passed (90.33 s).
+  - `desktop-file-validate`: passed.
+  - `pgrep -af "platinum-task-manager|ptm-"`: clean.
+- **Limits:** verification of `#121–#124` and the user's regular
+  desktop review remain pending.
+
+## 2026-12-06, Claude Code (Claude Opus 5.5) — #121–#124 fixes checked
+
+- Codex's follow-up audit has no entry in this file. Its logs under
+  `build/memory-step4-followup/` show `pre121.log` failing both
+  `memoryDimmBackoffPreservedOnVisibility` rows (4 reads where 3 are
+  expected) and `no122cancellation.log` failing
+  `memoryPausedDropsInFlightResult` ("6.0 GB" instead of "4.0 GB").
+  Release and ASan both passed 7/7 there.
+- **#121 verified by mutation.** The generic stop branch in
+  `updateSampling()` no longer arms `m_memoryReopenPending`. It is now
+  armed only in `selectPage()` and in `setPageInterval()` for Memory
+  Paused. Putting the removed line back makes both
+  `memoryDimmBackoffPreservedOnVisibility` rows fail; with the fix they
+  pass. `aboutwindow.cpp` was restored afterwards (byte-compared).
+- **#122 verified.** `memoryPausedDropsInFlightResult` exists and fails
+  on Codex's scratch mutant.
+- **#123 and #124 verified in `docs/PERFORMANCE.md`.**
+  - Codex's Per core table and the paired 0.5 s integrated worker rows
+    are present.
+  - The 2 s Memory row now reads `[1953–2002]` with a 2001 ms DIMM
+    maximum, matching the raw log.
+  - The settled Paused and hidden rows are non-negative.
+- Release built warning-free; `ctest --test-dir build/release` 7/7
+  (86.4 s). ASan was not re-run by me.
+
+## 2026-12-06, Codex (GPT-6) — Gemini's Memory step 4 fixes #121–#124 checked (working tree on bdf9a65)
+
+### Behaviour and regression tests
+
+- **#121 (P2, verified).** The generic stop branch at
+  `aboutwindow.cpp:2001–2012` preserves DIMM back-off on hide and
+  minimize. Reopening the Memory page and explicitly pausing and
+  resuming still re-arm it. Both rows of
+  `memoryDimmBackoffPreservedOnVisibility` passed on the tree.
+  Restoring only the removed reopen assignment in a scratch build
+  made both rows fail with four reads instead of three.
+- **#122 (P3, verified).** `memoryPausedDropsInFlightResult` waits for
+  worker completion, holds GUI delivery, then pauses with Memory
+  still shown. The frozen details, bar, graph and both histories
+  stayed unchanged. Skipping the stop request only for Memory
+  Pause in scratch made the test publish 6.0 GB over the frozen
+  4.0 GB and fail. Both mutation logs are under
+  `build/memory-step4-followup/mutations/`.
+
+### Performance evidence
+
+- **#123 (P3, partially addressed, open).** The Per core series and
+  0.5 s collector CPU, wall and allocation counts match their raw
+  logs. The description of a live worker at
+  `docs/PERFORMANCE.md:4034–4041` overstates the benchmark.
+  `build/memory-step4/worker-bench.cpp:52–85` calls
+  `AboutWindow::collect()` synchronously from the main thread of an
+  offscreen harness, with 500 ms sleeps and a retained snapshot.
+  That measures the production collector body with real data and
+  leaves interval selection, queued delivery and sample-to-paint
+  latency unmeasured. Record those timings on a displayed Memory
+  page and label the direct collector measurements accordingly.
+- **#123 allocation scope.** In a 45-call replay against
+  `9e1ea2b`, both builds had zero allocations across 43 ordinary
+  calls and one allocation across two due-DIMM calls. In a scratch
+  fixture with a retained snapshot and the same injected DIMM clock
+  on both runs, two due-DIMM reads allocated zero times with stable
+  temperatures and twice with changing temperatures. Qualify the
+  zero counts as observations from the recorded runs. The paired
+  real-data replay showed the same occasional allocation in both
+  builds. Logs are under `build/memory-step4-followup/bench/`.
+- **#124 (P3, mostly verified, open for the load labels).** The
+  restored 2 s spacing of 1,953–2,002 ms and 2,001 ms DIMM maximum,
+  the corrected context-switch counts, the menu timing medians and
+  ranges from all 72 launches, and the +328-byte text delta match
+  the evidence. The CPU Total Paused pair and the Memory Paused
+  run started at one-minute load 0.44 and ended at 0.53.
+  `docs/PERFORMANCE.md:3967` and `:4009` give 0.57 at the start.
+  Use 0.44 for both Paused runs and keep 0.57 for the hidden pair.
+  Independent 60 s native replays after a 35 s settle confirmed
+  zero worker CPU, worker context switches, samples and DIMM
+  transfers for Memory Paused and hidden, with four GUI context
+  switches each. Logs are under
+  `build/memory-step4/idle/light-1-followup-*/`.
+
+### Build, isolation and limits
+
+- Clean Release with `-Wall -Wextra` had zero warnings.
+  `ctest --test-dir build/release --output-on-failure` passed
+  7/7 (86.06 s). Leak-checked ASan/UBSan passed 7/7 (88.43 s).
+  `desktop-file-validate` and `git diff --check` passed.
+- GUI checks used private D-Bus and throwaway config, with Qt
+  offscreen or virtual KWin. The final
+  `pgrep -af "platinum-task-manager|ptm-"` found no matches.
+  The user desktop review is pending. Tracked changes to record this
+  follow-up are confined to `AUDIT.md`.
+
+## 2026-12-06, Claude Code (Claude Opus 5.5) — #125 logged at the user's request
+
+- **#125 (P2, open; pre-existing since step 1, found by Codex's #123
+  replay). The worker writes into lists the GUI still shares, so each
+  change allocates.** `MemoryPageSnapshot` holds implicitly shared Qt
+  lists. The worker publishes `current` by copy, the GUI keeps the last
+  copy (`MemoryPage::Details::m_snapshot`), and the next in-place write
+  detaches the list. Three places do this:
+  - `readDimms()` (`memdata.cpp:481`) and `reopen()` (`:569`) write
+    `current.dimms[i]`. That is one allocation on every DIMM read whose
+    value changed, at most every 10 s. Codex reproduced it: zero
+    allocations with stable temperatures, two with changing ones.
+  - The zram stats update writes `current.zram[index].stats`
+    (`memdata.cpp:545`). This happens on every Memory tick while zram
+    is in use and its `mm_stat` moves.
+  - `readSwaps()` parses in place into the reusable list that the
+    snapshot shares (`memdata.cpp:593`, `systemdata.cpp` `readSwaps()`).
+    This happens whenever Used changes.
+
+  The step 1 zero-allocation tests passed because they don't keep a
+  copy of the published snapshot. The user wants this fixed, not
+  accepted (2026-12-06). Fix:
+  - Keep the worker's own state in storage the GUI never shares. Write
+    the published lists without detaching, for example by inline
+    value-type storage for the small lists, or by alternating two
+    published buffers filled element by element from the worker's
+    state.
+  - Add allocation tests that keep a copy of every published snapshot,
+    as the GUI does, while DIMM temperatures, failures and `reopen()`,
+    zram stats and swap Used all change. They must fail on the current
+    tree.
+
+## 2026-12-06, Codex (GPT-6) — #125 fixed, #123 and #124 docs finished
+
+### Snapshot ownership
+
+- **#125 (P2, fixed in the working tree on `bdf9a65`).** DIMM,
+  zram and swap counters use Qt's `QVarLengthArray` value storage
+  in the collector and its snapshots. This keeps the reader and
+  every retained snapshot independent even if the GUI or future
+  still holds earlier samples. No buffer lifetime is tied to GUI
+  delivery. The DIMM array holds 32 sensors inline. The zram
+  and swap arrays hold eight entries each, with ordinary desktop
+  configurations in mind. Larger arrays retain every entry and
+  allocate when copied. The parser reuses its own swap storage,
+  including its overflow capacity.
+- Applications uses the same swap parser through
+  `MemoryReaders::readApplications()`. It reproduced the same
+  allocation when the previous snapshot was retained. The
+  Applications fix covers that shared path, including its
+  System Information swap text and tooltip. The names, types,
+  sizes, Used fields, device order, and unavailable versus empty
+  distinctions are preserved.
+- `MemoryPageSnapshot.modules` and each module's locator, type,
+  form factor, manufacturer and part number, along with
+  `moduleType` and `formFactors`, are built before first publication
+  and left alone afterward. DIMM hwmon names and bus addresses,
+  zram device names, and swap paths and types are immutable during
+  counter updates. Discovery and topology changes assign new
+  strings as needed. The file buffers and discovery state belong
+  to the worker alone.
+- `MemorySnapshot.apps` and the row PID sets, scopes and control
+  executable maps are built for each result before publication.
+  App ID, name, icon and executable path strings may share
+  immutable metadata. A metadata refresh replaces its cache
+  entry. These containers retain their existing allocation costs
+  for building the inventory and have no shared mutation across
+  samples. The GUI code and step 2–4 sampling are byte-for-byte
+  unchanged from the saved pre-fix tree.
+
+### Allocation regressions
+
+- Added six Release allocation cases that retain all published
+  snapshots across changes. They cover changing DIMM temperatures,
+  successive failures and back-off, reopen and rate-limited
+  recovery, changing zram stats, Memory swap Used, and Applications
+  swap Used. Each fails on the pre-fix implementation and passes
+  with zero allocations on every measured steady in-capacity call
+  after the fix. Historical values remain intact. Existing cases
+  that retain no copy continue to pass.
+- The paired tests used the saved working tree under
+  `build/memory-audit-125/pre-src/` with just the new tests copied
+  in. `pre-allocations.log` records the six failing cases and
+  `fixed-allocations.log` records the six passes. The only
+  existing GUI-test edit is its swap fixture's type name.
+
+### Performance and step 4 documentation
+
+- Seven paired changing-value Release runs measured 2 → 0 allocations
+  per ordinary Memory call, 3 → 0 when the DIMM reading also changes,
+  and 1 → 0 for the Applications short read. CPU/wall medians in
+  µs went from 0.687/0.796 to 0.676/0.783 for ordinary Memory,
+  0.721/0.830 to 0.698/0.805 with a DIMM change, and 0.449/0.560
+  to 0.447/0.560 for Applications. Full benchmark range, commands
+  and native idle results are in `docs/PERFORMANCE.md`.
+- The tradeoff is 3,136 more inline bytes per full snapshot and
+  576 per short snapshot on this build. A 501-call retained-copy
+  test with 33 DIMMs, nine zram devices and nine swap entries kept
+  every entry. Full copy cost on that fixture was 1.577 → 3.504 µs
+  wall and 0 → 3 allocations per call. The short copy was
+  0.456 → 0.556 µs wall and 0 → 1 allocation per call. The
+  increase is from the independent heap buffers outside the
+  inline capacities.
+- **#123 (P3, fixed in the working tree).** The 0.5 s benchmark is
+  now labeled as direct `AboutWindow::collect()` calls in an
+  offscreen harness. Its zero-allocation observation is qualified
+  for stable DIMM readings and linked to #125. The remaining scope
+  for #123 is the documentation correction requested for step 4.
+- **#124 (P3, fixed in the working tree).** CPU Total Paused and
+  Memory Paused now use the raw starting one-minute load of 0.44.
+  Hidden keeps 0.57. The sampling counters and recorded tick
+  statistics still match the audit.
+
+- Native 180 s Memory idle was 0.07254% → 0.07037% of one
+  core. Applications initially moved from 0.12595% to 0.12902%.
+  A lower-load repeat reversed direction (0.08549% → 0.08464%).
+  The short-read wall median was unchanged. The Applications
+  idle difference was within run-to-run variation.
+
+### Checks and limits
+
+- Warning-clean Release `-Wall -Wextra`, 7/7 CTest suites
+  (86.23 s). ASan/UBSan with leak checking on, 7/7 (89.25 s).
+  An isolated ASan Wayland launch, Memory selection and close
+  passed. The full no-libudev build succeeded and its memory-data
+  suite passed. Desktop-file validation and `git diff --check`
+  passed. Allocation counting used the glibc Release interposer.
+- Isolated GUI instances used private D-Bus and throwaway config
+  under Qt offscreen or virtual KWin. The user's regular desktop
+  review is pending. The final
+  `pgrep -af "platinum-task-manager|ptm-"` returned no matches.
+
+## 2026-12-06, Gemini (Gemini 4 Neon) — audit of Codex's #125 fix and #123–#124 doc updates
+
+Audited Codex's uncommitted fixes on `bdf9a65` (`memdata.h`,
+`memdata.cpp`, `memreaders_p.h`, `systemdata.h`, `systemdata.cpp`,
+`tests/memdata-test.cpp`, `tests/mempage-test.cpp`,
+`tools/memory-preset.h`, `tools/memory-sample-bench.cpp`,
+`docs/PERFORMANCE.md`, `CHANGELOG.md`, `PLAN.md`, `AUDIT.md`).
+
+### Verdict
+
+No new findings. **#125**, **#123**, and **#124** are verified fixed in
+the working tree.
+
+### Code and test review (#125)
+
+- Switching `SwapDevices` (`QVarLengthArray<SwapDevice, 8>`),
+  `zram` (`QVarLengthArray<ZramDevice, 8>`), and `dimms`
+  (`QVarLengthArray<DimmTemperature, 32>`) from implicitly shared
+  `QList` to inline value storage eliminates CoW detachment when the GUI
+  retains a prior `MemoryPageSnapshot` or `MemorySnapshot`, while
+  overflow entries spill cleanly to the heap.
+- `MemoryReaders::Files::readSwaps(std::optional<SwapDevices> &snapshot)`
+  updates `result.swaps` in place instead of resetting and copying,
+  preserving capacity across ticks; `parseSwaps()` leaves `device.path`
+  and `device.type` untouched when only `Used` changes.
+- Immutable module metadata (`modules`, `formFactors`) stays on `QList`,
+  so `mempage.cpp`'s `isSharedWith()` short-circuit on `modules` remains
+  valid.
+- `tests/memdata-test.cpp` (`retainedDimmSnapshots` × 3 rows,
+  `retainedSwapAndZramSnapshots` × 3 rows) reserves the retention vector
+  up front, holds every published snapshot, asserts 0 allocations per
+  steady call, and checks that earlier snapshots are not mutated.
+  Cross-checked `build/memory-audit-125/pre-allocations.log` (6/6 new
+  cases failing on the pre-fix tree) and `fixed-allocations.log` (6/6
+  passing after the fix).
+
+### Performance and documentation review (#123, #124, #125)
+
+- Recalculated all 7-rep medians and ranges from
+  `build/memory-audit-125/paired-collectors.log` (`full-changing`
+  `0.687 → 0.676` CPU µs / `0.796 → 0.783` wall µs / `2 → 0` allocs;
+  with DIMM `0.721 → 0.698` CPU µs / `0.830 → 0.805` wall µs / `3 → 0`
+  allocs; `short-changing` `0.449 → 0.447` CPU µs / `0.560 → 0.560` wall
+  µs / `1 → 0` allocs), `spill.log` (33 DIMMs / 9 zram / 9 swap), and
+  the native idle logs under `build/memory-audit-125/idle/`; every
+  number in `docs/PERFORMANCE.md` matches the raw logs.
+- Verified `#123` doc relabeling of the 0.5 s `worker-bench` table as
+  direct offscreen `AboutWindow::collect()` calls and the qualified
+  zero-allocation note referencing `#125`.
+- Verified `#124` starting 1-minute load corrections in
+  `docs/PERFORMANCE.md` against `build/memory-step4/idle/light-1-settled-*`
+  (`0.44 → 0.53` for CPU Total Paused and Memory Paused; `0.57 → 0.53`
+  for Hidden).
+- Verified `PLAN.md` Claims table is clear (`nobody` across all areas).
+
+### Independent checks run
+
+- `cmake --build build/release` (up to date, warning-clean) and
+  `ctest --test-dir build/release --output-on-failure`: 7/7 passed
+  (87.33 s).
+- `cmake --build build/asan` and
+  `ASAN_OPTIONS=detect_leaks=1 ctest --test-dir build/asan --output-on-failure`:
+  7/7 passed (89.16 s).
+- `taskset -c 2 build/release/ptm-memory-sample-bench` spot-check on
+  `build/memory-audit-125/fixtures` (`n=3001`):
+  - `MemoryPageSnapshot=4048`, `MemorySnapshot=680` bytes.
+  - `full-changing`: steady `n=2000` `0.694 CPU µs, 0.802 wall µs, allocations=0`;
+    steady with DIMM `n=1000` `0.714 CPU µs, 0.822 wall µs, allocations=0`.
+  - `short-changing`: steady `n=3000` `0.442 CPU µs, 0.553 wall µs, allocations=0`.
+- `desktop-file-validate build/release/io.github.orlfman.PlatinumTaskManager.desktop`
+  and `git diff --check` passed.
+- `pgrep -af "platinum-task-manager|ptm-"` returned no matches.
+
+## 2026-12-06, Claude Code (Claude Opus 5.5) — #125 fix, #123 and #124 docs checked
+
+- **#125 verified by mutation.**
+  - The DIMM, zram and swap counters now live in `QVarLengthArray`
+    value storage. Sizes: 32 DIMM sensors, 8 zram devices, 8 swap
+    entries.
+  - `readSwaps()` assigns from the worker's own list into the snapshot
+    by value, so neither the Memory path nor the Applications path
+    shares a buffer with the GUI. Strings stay shared but are never
+    written after discovery.
+  - With `dimms` changed back to a shared `QList` in `memdata.h`, all
+    three `retainedDimmSnapshots` rows fail. Codex's
+    `pre-allocations.log` shows the zram and swap cases failing before
+    the fix too. `memdata.h` was restored afterwards (byte-compared).
+  - The GUI files (`aboutwindow.*`, `mempage.*`,
+    `tests/aboutwindow-test.cpp`) are byte-identical to Codex's saved
+    pre-fix tree.
+- Cost: 3,136 more inline bytes per full snapshot and 576 per short
+  snapshot. Above the inline sizes, each copy of the list allocates
+  again; that is documented. Per-call CPU is flat or slightly lower.
+  I accept this as the cost of the fix.
+- #123 and #124: Gemini checked the relabel and the 0.44 load against
+  the raw logs; no further comment.
+- Release built warning-free; `ctest --test-dir build/release` 7/7
+  (86.6 s). ASan was not re-run by me.

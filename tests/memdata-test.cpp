@@ -14,6 +14,7 @@
 #include <fcntl.h>
 #include <limits>
 #include <utility>
+#include <vector>
 
 using namespace About;
 using namespace Qt::StringLiterals;
@@ -68,6 +69,18 @@ void prop(MemoryProperties &properties, int slot, const QString &name, const QSt
 {
     properties.insert(u"MEMORY_DEVICE_%1_%2"_s.arg(slot).arg(name), value);
 }
+
+template <typename Change>
+void checkNoAllocations(Change change)
+{
+    allocations = 0;
+    countAllocations = true;
+    change();
+    countAllocations = false;
+#ifdef PTM_COUNT_ALLOCATIONS
+    QCOMPARE(allocations, 0U);
+#endif
+}
 }
 
 // Intercept only calls linked from this test's objects and the static data library.
@@ -109,6 +122,10 @@ private Q_SLOTS:
     void placeholders();
     void dimmSensors();
     void dimmBackoff();
+    void retainedDimmSnapshots_data();
+    void retainedDimmSnapshots();
+    void retainedSwapAndZramSnapshots_data();
+    void retainedSwapAndZramSnapshots();
 };
 
 void MemoryDataTest::composition_data()
@@ -663,6 +680,139 @@ void MemoryDataTest::dimmBackoff()
     QCOMPARE(result.dimms.at(0).consecutiveFailures, 0);
     QCOMPARE(result.dimms.at(0).quarterDegrees, 165);
     QCOMPARE(result.dimms.at(1).quarterDegrees, 168);
+}
+
+void MemoryDataTest::retainedDimmSnapshots_data()
+{
+    QTest::addColumn<QString>("change");
+    QTest::newRow("temperature") << u"temperature"_s;
+    QTest::newRow("failures-and-backoff") << u"failure"_s;
+    QTest::newRow("reopen") << u"reopen"_s;
+}
+
+void MemoryDataTest::retainedDimmSnapshots()
+{
+    QFETCH(QString, change);
+    Fixture fixture;
+    fixture.dimm(u"hwmon0"_s, "spd5118", "1", "36000");
+    auto now = 0s;
+    int temperature = 36000;
+    int error = 0;
+    int reads = 0;
+    MemoryPageCollector collector(fixture.readers, {}, [&] { return now; },
+        [&](const QString &) -> MemoryPageCollector::DimmReading {
+            ++reads;
+            return {error ? std::nullopt : std::optional(temperature), error};
+        });
+    const auto &current = *collector.sample();
+    std::vector<MemoryPageSnapshot> published{current};
+    published.reserve(6);
+    QCOMPARE(reads, 1);
+
+    if (change == u"temperature") {
+        for (const int next : {37250, 39500, 38000}) {
+            now += 10s;
+            temperature = next;
+            checkNoAllocations([&] { collector.sample(); });
+            QCOMPARE(current.dimms.first().quarterDegrees, next / 250);
+            published.push_back(current);
+        }
+        QCOMPARE(published.at(1).dimms.first().quarterDegrees, 149);
+    } else {
+        for (const int next : {EIO, ENXIO, ETIMEDOUT}) {
+            now += 10s;
+            error = next;
+            if (change == u"failure") {
+                checkNoAllocations([&] { collector.sample(); });
+            } else {
+                collector.sample(); // Set up back-off before measuring reopen.
+            }
+            QCOMPARE(current.dimms.first().error, next);
+            published.push_back(current);
+        }
+        QCOMPARE(current.dimms.first().consecutiveFailures, 3);
+        if (change == u"reopen") {
+            checkNoAllocations([&] { collector.reopen(); });
+            checkNoAllocations([&] { collector.sample(); });
+            QCOMPARE(reads, 4); // Reopening does not bypass the rate limit.
+            QCOMPARE(current.dimms.first().consecutiveFailures, 0);
+            QCOMPARE(current.dimms.first().error, 0);
+            error = 0;
+            now += 10s;
+            checkNoAllocations([&] { collector.sample(); });
+            QCOMPARE(reads, 5);
+            QCOMPARE(current.dimms.first().quarterDegrees, 144);
+        } else {
+            now += 10s;
+            checkNoAllocations([&] { collector.sample(); });
+            QCOMPARE(reads, 4);
+            QCOMPARE(current.dimms.first().consecutiveFailures, 3);
+        }
+        QCOMPARE(published.at(1).dimms.first().error, EIO);
+        QCOMPARE(published.at(3).dimms.first().consecutiveFailures, 3);
+    }
+    QCOMPARE(published.front().dimms.first().quarterDegrees, 144);
+    QCOMPARE(published.front().dimms.first().error, 0);
+}
+
+void MemoryDataTest::retainedSwapAndZramSnapshots_data()
+{
+    QTest::addColumn<QString>("change");
+    QTest::newRow("zram-stats") << u"zram"_s;
+    QTest::newRow("memory-swap-used") << u"memory"_s;
+    QTest::newRow("applications-swap-used") << u"applications"_s;
+}
+
+void MemoryDataTest::retainedSwapAndZramSnapshots()
+{
+    QFETCH(QString, change);
+    Fixture fixture;
+    fixture.memory();
+    const auto zram = u"sys/block/zram0/mm_stat"_s;
+    const auto writeSwap = [&](int used) {
+        fixture.swaps("/dev/zram0 partition 8000 " + QByteArray::number(used) + " 100\n");
+    };
+    const auto writeZram = [&](int stored) {
+        fixture.file(zram, QByteArray::number(stored) + " 400 4096\n");
+    };
+    writeSwap(5);
+    writeZram(1000);
+    if (change == u"applications") {
+        MemoryCollector collector(fixture.paths);
+        auto next = collector.memoryReaders().readApplications();
+        std::vector<MemorySnapshot> published{next};
+        published.reserve(4);
+        for (const int used : {42, 999, 13}) {
+            writeSwap(used);
+            checkNoAllocations([&] { next = collector.memoryReaders().readApplications(); });
+            QCOMPARE(next.swaps->first().usedKib, used);
+            published.push_back(next);
+        }
+        QCOMPARE(published.at(0).swaps->first().usedKib, 5);
+        QCOMPARE(published.at(1).swaps->first().usedKib, 42);
+        QCOMPARE(published.at(0).swaps->first().path, u"/dev/zram0"_s);
+        return;
+    }
+
+    MemoryPageCollector collector(fixture.readers);
+    const auto &current = *collector.sample();
+    std::vector<MemoryPageSnapshot> published{current};
+    published.reserve(4);
+    for (const int value : {2048, 3111, 4222}) {
+        if (change == u"zram") {
+            writeZram(value);
+        } else {
+            writeSwap(value);
+        }
+        checkNoAllocations([&] { collector.sample(); });
+        QCOMPARE(current.swaps->first().usedKib, change == u"zram" ? 5 : value);
+        QCOMPARE(current.zram.first().stats->storedBytes, change == u"zram" ? value : 1000);
+        published.push_back(current);
+    }
+    QCOMPARE(published.at(0).zram.first().stats->storedBytes, 1000);
+    QCOMPARE(published.at(0).swaps->first().usedKib, 5);
+    QCOMPARE(published.at(1).zram.first().stats->storedBytes, change == u"zram" ? 2048 : 1000);
+    QCOMPARE(published.at(1).swaps->first().usedKib, change == u"zram" ? 5 : 2048);
 }
 
 QTEST_GUILESS_MAIN(MemoryDataTest)

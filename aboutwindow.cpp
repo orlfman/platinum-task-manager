@@ -783,11 +783,11 @@ public:
         m_intervalSeparator = addSeparator();
 
         auto *group = new QActionGroup(m_intervalMenu);
-        using Interval = AboutWindow::CpuInterval;
+        using Interval = AboutWindow::PageInterval;
         const auto addInterval = [this, group](Interval interval, const QString &text) {
             auto *action = m_intervalMenu->addAction(text, m_window, [this, interval] {
-                if (m_intervalSelectionAllowed)
-                    m_window->setCpuInterval(interval);
+                if (m_intervalPage && *m_intervalPage == m_window->m_page)
+                    m_window->setPageInterval(*m_intervalPage, interval);
             });
             action->setCheckable(true);
             action->setData(int(interval));
@@ -803,18 +803,22 @@ public:
 
     void popupAbove(const QWidget *anchor)
     {
-        const bool cpu = m_window->m_page == AboutWindow::Page::Cpu;
-        m_intervalMenu->menuAction()->setVisible(cpu);
-        m_intervalSeparator->setVisible(cpu);
-        if (cpu) {
+        const auto page = m_window->m_page;
+        const bool hasInterval = page == AboutWindow::Page::Cpu || page == AboutWindow::Page::Memory;
+        m_intervalMenu->menuAction()->setVisible(hasInterval);
+        m_intervalSeparator->setVisible(hasInterval);
+        if (hasInterval) {
+            const auto current = m_window->pageInterval(page);
             for (auto *action : m_intervalMenu->actions()) {
-                if (action->isCheckable() && action->data().toInt() == int(m_window->m_cpuInterval)) {
+                if (action->isCheckable() && action->data().toInt() == int(current)) {
                     action->setChecked(true);
                     break;
                 }
             }
+            m_intervalPage = page;
+        } else {
+            m_intervalPage.reset();
         }
-        m_intervalSelectionAllowed = cpu;
         popup(anchor->mapToGlobal(QPoint(0, -sizeHint().height())));
     }
 
@@ -828,7 +832,7 @@ public:
     {
         // QMenu hides before emitting triggered(). Invalidate the selection
         // even if a page switch occurs during that dismissal.
-        m_intervalSelectionAllowed = false;
+        m_intervalPage.reset();
         if (isVisible())
             hide();
     }
@@ -886,7 +890,7 @@ private:
     SettingsMenu *const m_root;
     SettingsMenu *m_intervalMenu = nullptr;
     QAction *m_intervalSeparator = nullptr;
-    bool m_intervalSelectionAllowed = false;
+    std::optional<AboutWindow::Page> m_intervalPage;
     bool m_handlingInput = false;
 };
 
@@ -1400,7 +1404,7 @@ void AboutWindow::selectPage(Page page)
             selected = m_cpuPage;
             // Let the worker seed while Qt lays out and shows the CPU page.
             updateSampling(true);
-            if (m_cpuInterval == CpuInterval::Paused) {
+            if (m_cpuInterval == PageInterval::Paused) {
                 m_cpuPage->setMachine(m_machine ? &*m_machine : nullptr);
                 if (!m_cpuHistory.isEmpty())
                     m_cpuPage->showHistoryThrough(m_cpuHistory.last().timeMs);
@@ -1951,25 +1955,43 @@ bool AboutWindow::visibleForSampling() const
     return isVisible() && !isMinimized() && (!handle || handle->isExposed());
 }
 
-void AboutWindow::setCpuInterval(CpuInterval interval)
+AboutWindow::PageInterval AboutWindow::pageInterval(Page page) const
 {
-    if (m_cpuInterval == interval)
+    switch (page) {
+    case Page::Applications: return PageInterval::TwoSeconds;
+    case Page::Cpu: return m_cpuInterval;
+    case Page::Memory: return m_memoryInterval;
+    }
+    return PageInterval::TwoSeconds;
+}
+
+void AboutWindow::setPageInterval(Page page, PageInterval interval)
+{
+    if (page == Page::Applications)
         return;
-    m_cpuInterval = interval;
-    if (interval == CpuInterval::Paused)
-        m_cpuResumeBreak = true;
-    if (m_page == Page::Cpu)
+    auto &target = page == Page::Cpu ? m_cpuInterval : m_memoryInterval;
+    if (target == interval)
+        return;
+    target = interval;
+    if (interval == PageInterval::Paused) {
+        if (page == Page::Cpu) {
+            m_cpuResumeBreak = true;
+        } else {
+            m_memoryPauseBreak = true;
+            m_memoryReopenPending = true;
+        }
+    }
+    if (m_page == page)
         updateSampling();
 }
 
 void AboutWindow::updateSampling(bool pageChanged)
 {
     const bool visible = visibleForSampling();
+    const auto interval = pageInterval(m_page);
     std::optional<std::chrono::milliseconds> cadence;
-    if (visible && m_page != Page::Cpu)
-        cadence = MemoryCollector::SampleInterval;
-    else if (visible && m_cpuInterval != CpuInterval::Paused)
-        cadence = std::chrono::milliseconds(int(m_cpuInterval));
+    if (visible && interval != PageInterval::Paused)
+        cadence = std::chrono::milliseconds(int(interval));
 
     if (cadence == m_samplingCadence && !pageChanged)
         return;
@@ -1979,7 +2001,7 @@ void AboutWindow::updateSampling(bool pageChanged)
     if (!cadence) {
         m_timer->stop();
         m_regularSamplePending = false;
-        m_immediateSamplePending = !visible && (m_page != Page::Cpu || m_cpuInterval != CpuInterval::Paused);
+        m_immediateSamplePending = !visible && interval != PageInterval::Paused;
         m_stop.request_stop();
         if (wasSampling) {
             m_resetPowerOnNextSample = true;
@@ -2369,13 +2391,14 @@ void AboutWindow::refresh()
     task.page = m_page;
     task.cadence = *m_samplingCadence;
     task.kind = seed ? SampleKind::Seed : SampleKind::Regular;
-    task.reopenMemory = task.page == Page::Memory && m_memoryReopenPending;
+    task.reopenMemory = task.page == Page::Memory && (m_memoryReopenPending || m_memoryPauseBreak);
     if (task.page == Page::Applications && m_refreshPssOnNextSample)
         task.pssMode = MemoryCollector::PssMode::Refresh;
     if (seed) {
         const bool resumeCpu = task.page == Page::Cpu && m_cpuResumeBreak;
-        task.resetUsage = m_resetUsageOnNextSample || resumeCpu;
-        task.resetPower = m_resetPowerOnNextSample || resumeCpu;
+        const bool resumeMemory = task.page == Page::Memory && m_memoryPauseBreak;
+        task.resetUsage = m_resetUsageOnNextSample || resumeCpu || resumeMemory;
+        task.resetPower = m_resetPowerOnNextSample || resumeCpu || resumeMemory;
     }
     m_counters.memoryReadRequests += task.page == Page::Applications;
     dispatchSample(task, task.page == Page::Cpu && !seed && m_cpuPage->showingLiveCores());
@@ -2482,7 +2505,7 @@ void AboutWindow::changeCpuView(bool showCores)
     if (m_page != Page::Cpu)
         return;
     const auto *machine = m_machine ? &*m_machine : nullptr;
-    if (m_cpuInterval == CpuInterval::Paused) {
+    if (m_cpuInterval == PageInterval::Paused) {
         const auto temperatures = m_cpuReadingsHaveTemperatures
             ? std::span<const CpuReading>(m_cpuReadings) : std::span<const CpuReading>(m_coreTemperatures);
         m_cpuPage->setCoreReadings(machine, m_cpuReadings, m_cpuReadingsRegular, temperatures);
@@ -2584,8 +2607,14 @@ void AboutWindow::updateDisplay()
         if (task.resetUsage) {
             m_resetUsageOnNextSample = false;
             m_usageBreakPending = true;
-            if (task.page == Page::Cpu)
+            if (task.page == Page::Cpu && m_cpuResumeBreak) {
                 m_cpuResumeBreak = false;
+                m_memoryResumeBreak = true;
+            }
+            if (task.page == Page::Memory && m_memoryPauseBreak) {
+                m_memoryPauseBreak = false;
+                m_memoryResumeBreak = true;
+            }
         }
         if (task.resetPower)
             m_resetPowerOnNextSample = false;

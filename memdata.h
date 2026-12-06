@@ -78,9 +78,9 @@ struct MemoryPageSnapshot {
     std::optional<int> overcommit;
     bool commitLimitEnforced = false;
     std::optional<quint64> swapUsedKib;
-    std::optional<QList<SwapDevice>> swaps;
+    std::optional<SwapDevices> swaps;
     ZramStats compressed; // Swap zram plus zswap. Payload bytes cover zram only.
-    QList<ZramDevice> zram;
+    QVarLengthArray<ZramDevice, 8> zram;
     MemoryPressure pressure;
     bool zfsArcPresent = false;
 
@@ -91,7 +91,9 @@ struct MemoryPageSnapshot {
     QString moduleType; // Common type, when known for all present modules.
     QStringList formFactors;
 
-    QList<DimmTemperature> dimms;
+    // Counters are copied by value for up to 32 sensors. Larger boards keep
+    // every sensor using the array's heap storage.
+    QVarLengthArray<DimmTemperature, 32> dimms;
     bool dimmRead = false; // A temperature transfer was attempted on this sample.
     std::optional<int> hottestDimmDegrees;
 };
