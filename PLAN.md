@@ -2,6 +2,12 @@
 
 ## Status
 
+**Memory page step 3 handed to Codex, 2026-12-05 (Claude Code, Claude Opus 5.5).**
+`docs/HANDOFF-MEMORY-STEP3.md`: the composition bar, the left and right
+detail columns with every plan 4 tooltip, row hiding, caption fit, and
+language and locale handling from cached readings (#100/#105 rules).
+Step 2 and its #117–#119 fixes landed in `3d97b0f`.
+
 **Memory step 2 audit fixes #117–#119 in the working tree, 2026-12-05 (Codex, GPT-6).**
 Page-switch seeds preserve the memory line and carry a suspend into the
 next valid point. The Memory grid has three quarter lines and selected
