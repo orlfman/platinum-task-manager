@@ -11,7 +11,9 @@ on 2026-12-05 (PLAN decision 26). Audited by Gemini the same day against
 the kernel, `free`, htop, KDE System Monitor, Mission Center and systemd
 sources (`AUDIT.md` #107–#114); revised the same day by Claude Code for
 all eight findings, with the user's calls on units (#108) and the DIMM
-temperature rate (#112). Not built.
+temperature rate (#112). Step 1 is built in the working tree.
+The live comparison confirmed 2 of 4 slots after the user clarified
+how to treat firmware placeholders. Steps 2–4 remain pending.
 
 Read `AGENTS.md` first, including **Reference projects**. Performance is
 the primary goal: a hidden page costs nothing, and the Memory page must
@@ -130,13 +132,14 @@ All readable without root. Units are KiB unless stated.
 
 - **`/proc/swaps`** (0.96 µs kept open): extend `SwapDevice` with the
   `Used` column and parse in place with a reusable buffer, no
-  `readFile()` + `split()` per tick (#109). When its contents change, the
-  zram device list is rebuilt.
+  `readFile()` + `split()` per tick (#109). A change in table validity, device
+  count, paths or types rebuilds the zram list. Usage and priority updates
+  keep the zram descriptors open.
 - **zram:** `/sys/block/zram*/mm_stat` (0.75 µs each, kept open), field
   1 `orig_data_size` (bytes stored), 2 `compr_data_size` (compressed
   bytes), 3 `mem_used_total` (RAM it takes, with allocator overhead).
   The device list is found by scanning `/sys/block/zram*` at page open
-  and whenever `/proc/swaps` changes. Devices in `/proc/swaps` count as
+  and when the swap device list changes. Devices in `/proc/swaps` count as
   swap; others (a zram `/tmp`) are listed in the Compressed tooltip as
   "not swap" and left out of the figure (#109).
 - **zswap:** `Zswap` (compressed size) and `Zswapped` (original) from
@@ -168,10 +171,10 @@ emitter is systemd's `src/udev/dmi_memory_id/dmi_memory_id.c` (v262.2).
   - **Present** = `PRESENT` is not "0" and `SIZE` parses above 0.
     systemd writes `PRESENT=0` only for empty slots and never `PRESENT=1`;
     an unknown size (`0xFFFF`) writes neither.
-  - **RAM only:** a device whose `TYPE` is a non-RAM type (Flash, ROM,
-    EEPROM, FEPROM, EPROM, SRAM, Other, Unknown) or whose
-    `MEMORY_TECHNOLOGY` is set and isn't "DRAM" is left out of slots and
-    sizes (systemd doesn't filter type 17 by its array's use).
+  - **RAM only:** exclude devices with `TYPE` Flash, ROM, EEPROM,
+    FEPROM, EPROM or SRAM, or with a real `MEMORY_TECHNOLOGY` other than
+    DRAM (for example NVDIMM-N or Intel Optane). Placeholders are
+    missing metadata in both fields and never exclude a slot.
   - **Speeds:** `0` and `65535` (SMBIOS "unknown") count as missing.
   - **Voltage:** only `CONFIGURED_VOLTAGE` above 0, parsed with the C
     locale (systemd writes `%.1g` for whole tenths, e.g. "1" for 1.0 V
@@ -180,9 +183,12 @@ emitter is systemd's `src/udev/dmi_memory_id/dmi_memory_id.c` (v262.2).
     "Not Specified", "Unknown", "None", "Other", `<OUT OF SPEC>`,
     `<BAD INDEX>`, "To Be Filled By O.E.M.", "Default string",
     "NO DIMM", "N/A", "0000", empty.
-  - **Slots used** = present RAM devices of all RAM device entries
-    (`MEMORY_ARRAY_NUM_DEVICES` counts non-RAM entries too, so the total
-    is counted from the parsed slots).
+  - **Slots used** = present RAM devices out of the explicitly empty
+    (`PRESENT=0`) and present RAM slots. A slot with indeterminate
+    presence is left out of both counts. `MEMORY_ARRAY_NUM_DEVICES`
+    includes non-RAM entries, so count the slots from the parsed
+    entries. The two empty slots on this machine have placeholder
+    type and technology fields, and the count is 2 of 4.
   - **Installed and Reserved** only when every present slot has a valid
     `SIZE` and the sum is at least `MemTotal` (no unsigned underflow);
     otherwise both fall back (2.1, 4.3).
@@ -219,14 +225,17 @@ m°C. Here two `spd5118` on `i2c-24` (SMBus I801): 36.0 and 34.25 °C.
 
 ### 3.6 `/proc/sys/vm/overcommit_memory` (every tick on the Memory page)
 
-Kept open (#110); decides how Committed is shown (4.3).
+Kept open (#110). This controls how Committed is shown (4.3). PSI and
+overcommit reset their descriptors on a read failure and reopen on the
+next tick. ENOENT marks either source unavailable for the collector's
+lifetime (#116).
 
 ### 3.7 Read-once data
 
 Module data (3.3) and the hwmon sensor list (3.5) are read on the worker
 at the first Memory page open and kept for the life of the window. The
-zram device list (3.2) is rebuilt only when `/proc/swaps` changes. Memory
-hotplug is out of scope (9).
+zram device list (3.2) is rebuilt only when the swap device list changes.
+Memory hotplug is out of scope (9).
 
 ## 4. Values
 

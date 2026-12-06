@@ -1,6 +1,6 @@
 # Audit log
 
-Status: open P1 0, P2 7, P3 1. Memory page plan (`f4680c0`) audited by Gemini 4 Neon (2026-12-05): #107–#114 verified by Claude and written into `docs/PLAN-MEMORY-PAGE.md` (2026-12-05), with the user's calls on #108 (keep GB/MB) and #112 (DIMM temperature every 10 s); addressed in the plan, open until built. Update interval steps 1–2 done; #99 verified, #103 and #106 accepted by the user. Update interval step 1 audited in the working tree on `8dbed5e` (Gemini 4 Neon, 2026-12-04): #93–#98, #101–#102 and #104 verified; #100 verified. Per core `LocaleChange` (#105, P2) fixed by Codex in the working tree and verified (Claude, 2026-12-04: the new `cachedPerCoreLocaleChange` test fails in both rows with the fix removed and passes with it; Release 5/5). #99 is fixed in the step 2 working tree (Codex, 2026-12-04) and verified (Gemini 4 Neon; Claude, 2026-12-04). #106 (first-use popup buffers, +320 KiB shared RSS) accepted by the user (2026-12-04). #103 (0.5 s Total resize, about +200 µs per folded step) accepted by the user (2026-12-04); native numbers are in `docs/PERFORMANCE.md`, and the user's desktop review is pending. Menu plan steps 1–2 built and verified (#80–#92), step 2 costs accepted by the user (2026-12-03). #90 and #91 fixed (Codex) and verified (Claude, 2026-12-03); the step 1 readiness increase was the test harness, not the app. #89's step 1 readiness isolation is recorded in `docs/PERFORMANCE.md`. Menu step 1 addresses #80–#82 and the Close/End part of #86 in the working tree (Codex, 2026-12-03). #89's step 1 measurements are recorded. #83–#88 have offscreen and native verification. #92 found and fixed native outside dismissal of the Settings overlay. #89 has paired offscreen and Wayland measurements. Cost acceptance and the user's regular desktop review are pending. #79 (Per core paint text cost) fixed (Codex) and verified (Claude, 2026-12-03). #77 (P-core label contrast) fixed (Codex) and verified (Claude, 2026-12-03). #76 and #78 were accepted by the user and committed with decision 23. #75 fixed in the step 5 working tree (Claude, 2026-12-03). #66's Per core cases fixed in the step 5 working tree (Codex) and verified (Gemini, 2026-12-03). #72–#74 fixed in the step 4 working tree (Codex) and verified (Claude, 2026-12-03). #71 (live Total resize cost) accepted by the user (2026-12-03). #65 fixed and #66's Total view cases fixed in the step 4 working tree (Codex, 2026-12-03). #67–#70 fixed in the step 3 working tree (Claude, 2026-12-03). #60–#64 (CPU step 2 audit findings) fixed (Gemini) and verified (Claude, 2026-12-03); step 2's measured costs accepted by the user. #58–#59 (CPU layout) fixed and verified in the step 2 working tree. #57 (overlay destruction crash, P1) fixed in the working tree (Gemini) and verified (Claude, 2026-12-03). #54–#56 fixed in `6f269d7` and verified (Gemini, 2026-12-03). #50 (CPU rail resize cost) accepted by the user; #51–#53 (rail polish) and collapsed start committed in `e9be321` (#51–#52 verified, #53 completed by #54). #44–#49 (CPU page plan audit) verified and addressed in the plan (Claude, 2026-12-03); #45 and #48 by the user's choices. #42 accepted by the user; #41 and #43 fixed in `9eda6c9`. #36 is documented in the CPU tooltips,
+Status: open P1 0, P2 7, P3 1. #115 and #116 fixed by Codex in the working tree and verified (Gemini 4 Neon; Claude, 2026-12-05). Memory page step 1 (working tree on `e44d952`) audited by Gemini 4 Neon (2026-12-05): code, fixtures, builds (Release, ASan/UBSan with leak checking, no-libudev), live bench spot-check, and `#107–#114` step-1 data parts verified; two minor P3 findings logged (`#115`, `#116`). Memory page plan (`f4680c0`) audited by Gemini 4 Neon (2026-12-05): #107–#114 verified by Claude and written into `docs/PLAN-MEMORY-PAGE.md` (2026-12-05), with the user's calls on #108 (keep GB/MB) and #112 (DIMM temperature every 10 s); data fixes now exercised in the Memory step 1 working tree. The remaining page and sampling work is tracked below. Update interval steps 1–2 done; #99 verified, #103 and #106 accepted by the user. Update interval step 1 audited in the working tree on `8dbed5e` (Gemini 4 Neon, 2026-12-04): #93–#98, #101–#102 and #104 verified; #100 verified. Per core `LocaleChange` (#105, P2) fixed by Codex in the working tree and verified (Claude, 2026-12-04: the new `cachedPerCoreLocaleChange` test fails in both rows with the fix removed and passes with it; Release 5/5). #99 is fixed in the step 2 working tree (Codex, 2026-12-04) and verified (Gemini 4 Neon; Claude, 2026-12-04). #106 (first-use popup buffers, +320 KiB shared RSS) accepted by the user (2026-12-04). #103 (0.5 s Total resize, about +200 µs per folded step) accepted by the user (2026-12-04); native numbers are in `docs/PERFORMANCE.md`, and the user's desktop review is pending. Menu plan steps 1–2 built and verified (#80–#92), step 2 costs accepted by the user (2026-12-03). #90 and #91 fixed (Codex) and verified (Claude, 2026-12-03); the step 1 readiness increase was the test harness, not the app. #89's step 1 readiness isolation is recorded in `docs/PERFORMANCE.md`. Menu step 1 addresses #80–#82 and the Close/End part of #86 in the working tree (Codex, 2026-12-03). #89's step 1 measurements are recorded. #83–#88 have offscreen and native verification. #92 found and fixed native outside dismissal of the Settings overlay. #89 has paired offscreen and Wayland measurements. Cost acceptance and the user's regular desktop review are pending. #79 (Per core paint text cost) fixed (Codex) and verified (Claude, 2026-12-03). #77 (P-core label contrast) fixed (Codex) and verified (Claude, 2026-12-03). #76 and #78 were accepted by the user and committed with decision 23. #75 fixed in the step 5 working tree (Claude, 2026-12-03). #66's Per core cases fixed in the step 5 working tree (Codex) and verified (Gemini, 2026-12-03). #72–#74 fixed in the step 4 working tree (Codex) and verified (Claude, 2026-12-03). #71 (live Total resize cost) accepted by the user (2026-12-03). #65 fixed and #66's Total view cases fixed in the step 4 working tree (Codex, 2026-12-03). #67–#70 fixed in the step 3 working tree (Claude, 2026-12-03). #60–#64 (CPU step 2 audit findings) fixed (Gemini) and verified (Claude, 2026-12-03); step 2's measured costs accepted by the user. #58–#59 (CPU layout) fixed and verified in the step 2 working tree. #57 (overlay destruction crash, P1) fixed in the working tree (Gemini) and verified (Claude, 2026-12-03). #54–#56 fixed in `6f269d7` and verified (Gemini, 2026-12-03). #50 (CPU rail resize cost) accepted by the user; #51–#53 (rail polish) and collapsed start committed in `e9be321` (#51–#52 verified, #53 completed by #54). #44–#49 (CPU page plan audit) verified and addressed in the plan (Claude, 2026-12-03); #45 and #48 by the user's choices. #42 accepted by the user; #41 and #43 fixed in `9eda6c9`. #36 is documented in the CPU tooltips,
 #39–#40 are fixed in the working tree and verified (Claude), and the user accepted #37–#38. #28–#32 and #34–#35 fixed
 in `1b03680` and verified (Claude); #31 accepted by the user (the
 meter cache was reverted, the resize cost stays). The user accepted #33. #26–#27 fixed in `108724c`.
@@ -4135,3 +4135,127 @@ Why the tools disagree (verified from pinned upstream sources):
 - Status of #107–#114: addressed in the plan, open until built.
 - Also corrected `AGENTS.md` Machine facts: swap is zram0 (62 GB) plus
   `/dev/nvme2n1p2` (16 GB) now.
+
+## 2026-12-05, Codex (GPT-6) — Memory step 1 verification in the working tree
+
+| Finding | Step 1 verification | Remaining work |
+| --- | --- | --- |
+| #107 | Exact composition sum checked across missing and excessive MemAvailable, free above available, and dirty/writeback clamping. | Free and Standby tooltips. |
+| #108 | The collector carries exact counts. | Share the app's binary-size formatter when the page displays the data. |
+| #109 | Used, rooted zram discovery, swap versus non-swap devices, idle metadata, zswap and effective ratio are covered. The live payload matches htop and Mission Center. | Compressed and Swap tooltips. |
+| #110 | Partial kernel counters, separate VmallocUsed, strict overcommit modes, both huge page sources and GPU counters are covered. | Display and tooltip text. |
+| #111 | Initial live 2-of-2 result exposed placeholders on two empty slots. The user corrected the rule in 3.3. Empty and populated placeholder fixtures pass, real Flash/ROM and persistent-memory entries are excluded, and Mission Center and PTM both show 2 of 4 in the rerun. The pkg-config build with libudev hidden passes the Memory suite. | Display conditions. |
+| #112 | Fixture clock verifies 10 s and back-off for EIO, ENXIO and ETIMEDOUT. Live sampling on two SPD hubs measured 1.924 ms wall at the median on due ticks. | Measure page switches and window close during a transfer in step 2. |
+| #113 | Applications uses the shared kept-open meminfo and swaps readers. The pre-step and current readouts match on the same fixture. The full collector stays out of the Applications executable. | Wire the shared reader, page tags, histories, transitions and menu in the later steps. |
+| #114 | Two warning-clean builds, 6/6 CTests per build with leak checks for ASan/UBSan, a clean sanitized launch, the side-by-side table, and paired Release timing, descriptor, and allocation results. | The page, chart and interval cost and layout matrices. |
+
+Independent source checks used the audit's pinned local copies of procps-ng,
+htop, KDE, Mission Center, systemd and Linux. The compiled collector's
+paired Applications sample was faster and both long idle pairs showed
+lower RSS with flat or lower anonymous PSS. File PSS differed by tens
+of KiB, detailed in `docs/PERFORMANCE.md`. Checks and live benchmarks
+ran with private namespaces and GUI reference tools ran in isolated
+KWin. The live collector benchmark used host module, zram and DIMM data.
+The Memory tests ran against fixture roots or injected readers.
+
+## 2026-12-05, Antigravity (Gemini 4 Neon) — Memory step 1 audit (working tree on `e44d952`)
+
+Audited Codex's Memory page step 1 implementation in the working tree (`memdata.{h,cpp}`, `memreaders_p.h`, `samplefile_p.h`, `systemdata.{h,cpp}`, `cpudata.cpp`, `CMakeLists.txt`, `tests/memdata-test.cpp`, `tools/memory-sample-bench.cpp`, `tools/sample-bench_p.h`, `tools/cpu-sample-bench.cpp`, `docs/PLAN-MEMORY-PAGE.md`, `docs/PERFORMANCE.md`, `PLAN.md`, `CHANGELOG.md`, `AUDIT.md`) against `docs/HANDOFF-MEMORY-STEP1.md`, `docs/PLAN-MEMORY-PAGE.md`, `AGENTS.md`, and `#107–#114`.
+
+### Findings
+
+- **#115 (P3, fixed by Codex in the working tree, verified 2026-12-05 by Antigravity (Gemini 4 Neon)): `swapRevision` increments on `Used`-only changes in `/proc/swaps`, triggering `discoverZram()` on active swap ticks.**
+  - `MemoryReaders::Files::readSwaps()` (`systemdata.cpp:1961–1970`) increments `swapRevision` whenever `text != lastSwaps` (any byte change, including the `Used` column).
+  - `MemoryPageCollector::State::readCompressed()` (`memdata.cpp:516–518`) calls `discoverZram()` whenever `zramRevision != files.swapRevision`.
+  - When swap usage is actively changing, every tick closes all kept-open `/sys/block/zram*/mm_stat` fds (`zramFiles.clear()`), scans `/sys/block` (`QDir::entryList`), resolves canonical swap paths, allocates `QStringList`/`QList<ZramDevice>`, and reopens `mm_stat` on the next read.
+  - `parseSwaps()` (`systemdata.cpp:1297–1308`) already detects `samePath`, `sameType`, and row count; incrementing `swapRevision` only when `swapsValid` or the device list's paths/types/count change would keep `Used`-only ticks zero-allocation and preserve open `mm_stat` descriptors.
+- **#116 (P3, fixed by Codex in the working tree, verified 2026-12-05 by Antigravity (Gemini 4 Neon)): `pressure` and `overcommit` reads do not reset `fd` on error and retry `::open()` every tick when absent.**
+  - In `MemoryPageCollector::sample()` (`memdata.cpp:581–588`), `state.pressure.read(...)` and `state.overcommit.read(...)` do not call `fd.reset()` on `<= 0` (unlike `readText()`, `readCompressed()`, and `readTemperature()`).
+  - On kernels without PSI (`CONFIG_PSI=n` or `psi=0`), `/proc/pressure/memory` is permanently absent (`ENOENT`), so `::open()` is retried on every tick. Minor cost, easy to clean up.
+
+### Verified
+
+- **Correctness & plan coverage:** All 27 `/proc/meminfo` fields from plan 3.1 are parsed (sorted binary-search table in `parseMeminfo()` verified strictly ordered; `HugePages_Total` parsed without `kB`). Composition bar clamping (`#107`), `usableAvailable()` fallback (kept separate from Applications' reported `available`), `SwapDevice::usedKib`, zram swap vs non-swap + `zswap` + effective ratio (`#109`), kernel unreclaimable sum with missing sub-fields and separate `VmallocUsed`, `Hugetlb` vs `HugePages_Total * Hugepagesize` overflow check, `overcommit_memory` modes (`#110`), udev module parser rules including placeholder handling and exclusion of `SERIAL_NUMBER`/`ASSET_TAG` (`#111`), and DIMM sensor 10 s `CLOCK_BOOTTIME` rate limit + 3-failure back-off + `reopen()` (`#112`) all match the revised plan.
+- **Fixtures:** Every fixture case listed in `docs/PLAN-MEMORY-PAGE.md` section 8 step 1 and `docs/HANDOFF-MEMORY-STEP1.md` is covered in `tests/memdata-test.cpp`.
+- **Binary isolation & legal:** `nm -C build/release/platinum-task-manager` confirms full `MemoryPageCollector` symbols are not linked into the Applications executable. All seven new source/header files carry the required GPL-3.0-or-later SPDX headers. `PLAN.md` Claims are cleared and optional `libudev` is documented under `## Dependencies`.
+- **Performance & measurements:** Codex recorded paired Release runs against `5535e9c` (short reader, 150 s matched Applications idle CPU/RSS/PSS, worker/paint latency, full Memory collector live + fixture, descriptors, allocations) and the 4-tool side-by-side table in `docs/PERFORMANCE.md`. Independent spot-check below matches Codex's numbers.
+
+### Checks run
+
+- Release build (`-Wall -Wextra`, `-DPTM_BENCHMARKS=ON`): 0 warnings; `ctest --test-dir build/release --output-on-failure` passed **6/6** (`73.24 s`).
+- ASan/UBSan build (`-fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra`, leak checking on): 0 warnings; `ctest --test-dir build/asan --output-on-failure` passed **6/6** (`74.88 s`).
+- Optional `libudev` disabled (`PKG_CONFIG_LIBDIR` without `libudev.pc`, `-DPKG_CONFIG_USE_CMAKE_PREFIX_PATH=FALSE`, clean Release `-Wall -Wextra`): 0 warnings; `memory-data` passed **1/1**; live `ptm-memory-sample-bench full / 1 0` reported `installed_kib=-`, `reserved_kib=-`, `speed_mts=-` and omitted `slots`/`module_type`/`form_factors`.
+- Live benchmark spot-check on P-core 2 (`taskset -c 2 build/release/ptm-memory-sample-bench`):
+  - `short / 2001 0`: first `27.33 µs` CPU / `28.09 µs` wall (`11` allocs); steady `n=2000` `1.72 µs` CPU / `1.91 µs` wall (`0` allocs); fds `73 → 75 → 73`.
+  - `full / 21 0`: first `573.66 µs` CPU / `1,765.23 µs` wall (`1,570` allocs); steady `n=20` `4.93 µs` CPU / `5.07 µs` wall (`0` allocs); fds `73 → 80 → 73`; `slots=2/4`, `DDR5`, `DIMM`, `6000 MT/s`, `spd5118` `35.75 °C` / `34.25 °C`.
+- `desktop-file-validate build/release/io.github.orlfman.PlatinumTaskManager.desktop`: clean.
+- `pgrep -af "platinum-task-manager|ptm-"`: no leftover processes.
+
+### Limits
+
+- Did not re-run the 150 s paired nested-KWin idle/paint benchmarks or the four reference tools live; audited Codex's recorded numbers and methodology in `docs/PERFORMANCE.md` and independently spot-checked the short and full collectors on P-core 2.
+- No code modified (audit only).
+
+## 2026-12-05, Claude Code (Claude Opus 5.5) — review of Memory step 1 and Gemini's audit (working tree on `e44d952`)
+
+- **#115 confirmed.** `MemoryReaders::Files::readSwaps()` bumps
+  `swapRevision` on any byte change in `/proc/swaps`, including the Used
+  column, and `readCompressed()` then runs `discoverZram()`, which drops
+  and reopens every `mm_stat` descriptor and allocates. While swap use is
+  moving, that happens every Memory tick, against the zero-allocation
+  rule. Bump the revision only when the device list (paths, types,
+  count, validity) changes.
+- **#116 confirmed.** `SampleFile::read()` returns `-errno` when `open()`
+  fails and the PSI and overcommit reads keep no state, so a kernel
+  without PSI retries `open()` every tick; a failed `pread()` also keeps
+  the descriptor. Small, but give these reads the same reset and
+  give-up handling as the other kept-open files.
+- **Checked live:** `ptm-memory-sample-bench full / 3 0` gives In use
+  9,263,624 KiB (`free` 9,271,816 a moment later), Free 5,148,892,
+  Modified 354,108, Standby 50,299,040, summing exactly to `MemTotal`
+  65,065,664; 2 of 4 slots, DDR5, DIMM, 6000 MT/s, installed 64 GiB,
+  reserved 2,043,200 KiB, zram RAM 1,765,376 B against 825,475 B payload,
+  ratio 2.03, both `spd5118` sensors; descriptors 5 → 12 → 5.
+- Release rebuilt with no work (tree matches), `ctest --test-dir
+  build/release` 6/6. ASan, the no-libudev build and the 150 s idle pairs
+  not re-run by me.
+
+## 2026-12-05, Codex (GPT-6) — Memory audits #115–#116 fixed in the working tree
+
+- **#115 fixed.** Swap validity, count, paths and types drive zram
+  rediscovery. Usage, priority and size changes keep the existing
+  descriptors. The fixture test checks zero allocations during a Used
+  width change and one open per zram file until the device list changes.
+  It exercises adding, removing and replacing devices, changing a type
+  and invalidating and recovering the table.
+- **#116 fixed.** The optional PSI and overcommit readers cache ENOENT
+  for the life of the collector. Other read failures close the
+  descriptor so the next tick can reopen it. For both files the fixture
+  tests verify one open on absence and a successful reopen after a
+  forced pread failure.
+- The new cases failed on the saved pre-fix tree and passed on the
+  current tree. The Release build was warning-clean under
+  `-Wall -Wextra`. Release and leak-checked ASan/UBSan passed 6/6 each.
+  The sanitized app launched and closed on isolated Wayland.
+- Paired full-path Release fixture measurements are in
+  `docs/PERFORMANCE.md`. With Used changing every call, median CPU
+  was 17.378 → 1.807 µs and allocations were 105 → 0 per call.
+  The benchmark read fixture data.
+
+## 2026-12-05, Antigravity (Gemini 4 Neon) — verification of #115–#116 fixes (working tree on `e44d952`)
+
+- **#115 verified:** `parseSwaps()` (`systemdata.cpp:1274–1324`) returns `std::optional<bool>` tracking device-list changes (row add/remove, decoded path change, type change), and `readSwaps()` (`systemdata.cpp:1964–1997`) only increments `swapRevision` when `swapsValid` or the device list changes, while reserving `numericHeadroom` (`3 * 21` bytes per swap device) in `lastSwaps` and `swapsOverflow` (after copying `text`) so growing `Used` widths stay zero-allocation even across the 512-byte stack threshold. `MemoryDataTest::swapTopology()` verifies 0 allocations and 1 open per `zram*/mm_stat` across `Used`/priority/size changes and rediscovery on add/remove/type/path/invalidity transitions.
+- **#116 verified:** `readOptionalProcFile()` (`memdata.cpp:138–150`) closes `fd` on `n <= 0` and sets `file.blocked = (n == -ENOENT)`, caching absence for the collector's lifetime while allowing reopen after transient read errors. `MemoryDataTest::optionalProcFiles()` verifies both `ENOENT` caching (1 open across 12 samples + file creation) and `EISDIR` `pread` recovery (2 opens) for both PSI and `overcommit_memory`.
+- **No new findings.** `tools/allocation-counter_p.h` carries GPL-3.0-or-later SPDX headers and guards allocator interposition against ASan; `PLAN.md` Claims are cleared; `docs/PERFORMANCE.md` records paired 12-run Release numbers (`17.378 → 1.807 µs` CPU and `105 → 0` allocs/call with `Used` changing; `2.092 → 1.427 µs` with PSI/overcommit absent).
+- **Checks run:** Release and leak-checked ASan/UBSan builds clean (`ninja: no work to do`); `about-system-data`, `memory-data` (`41/41` passed, `3 ms`), and `cpu-data` passed **3/3** in both Release and ASan/UBSan.
+- **Limits:** Did not re-run the GUI tests (`about-window`, `cpu-page`, `preview-plasma`, untouched by these fixes) or Codex's 12-pair `vary-swap-used.so` benchmark. No code modified.
+
+## 2026-12-05, Claude Code (Claude Opus 5.5) — #115 and #116 fixes checked
+
+- Read both fixes: `readSwaps()` bumps `swapRevision` only on a validity
+  or device-list change and reserves room for wider numbers, so a
+  Used-only change neither rediscovers zram nor allocates;
+  `readOptionalProcFile()` closes the descriptor after any failed read
+  and stops for good on `ENOENT`. Agree with Gemini: no new findings.
+- Release rebuilt with no work (tree matches), `ctest --test-dir
+  build/release` 6/6. ASan and Codex's paired benchmark not re-run by me.

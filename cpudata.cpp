@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "cpudata.h"
+#include "samplefile_p.h"
 
 #include <QDir>
 #include <QFile>
@@ -11,10 +12,8 @@
 #include <cerrno>
 #include <charconv>
 #include <cmath>
-#include <fcntl.h>
 #include <tuple>
 #include <time.h>
-#include <unistd.h>
 #include <utility>
 
 using namespace Qt::StringLiterals;
@@ -22,23 +21,15 @@ using namespace std::chrono;
 
 namespace About
 {
+using Detail::Fd;
+using Detail::number;
+using Detail::SampleFile;
+
 namespace
 {
 bool space(char c)
 {
     return c == ' ' || c == '\t';
-}
-
-template <typename T>
-std::optional<T> number(QByteArrayView bytes)
-{
-    bytes = bytes.trimmed();
-    if (bytes.isEmpty()) {
-        return std::nullopt;
-    }
-    T value{};
-    const auto [last, error] = std::from_chars(bytes.begin(), bytes.end(), value);
-    return error == std::errc() && last == bytes.end() ? std::optional(value) : std::nullopt;
 }
 
 std::optional<CpuTicks> parseTicks(const char *pos, const char *end)
@@ -61,72 +52,6 @@ std::optional<CpuTicks> parseTicks(const char *pos, const char *end)
     }
     return fields;
 }
-
-struct Fd {
-    int value = -1;
-    Fd() = default;
-    Fd(Fd &&other) noexcept : value(std::exchange(other.value, -1)) {}
-    Fd &operator=(Fd &&other) noexcept
-    {
-        reset(std::exchange(other.value, -1));
-        return *this;
-    }
-    ~Fd() { reset(); }
-    void reset(int newValue = -1)
-    {
-        if (value >= 0) {
-            ::close(value);
-        }
-        value = newValue;
-    }
-};
-
-struct SampleFile {
-    QByteArray path;
-    Fd fd;
-    bool blocked = false; // Clock and coretemp failures wait for hotplug.
-
-    explicit SampleFile(const QString &filePath) : path(QFile::encodeName(filePath)) {}
-
-    ssize_t read(char *buffer, size_t size, bool keepOpen)
-    {
-        Fd temporary;
-        auto &handle = keepOpen ? fd : temporary;
-        if (handle.value < 0) {
-            int opened;
-            do {
-                opened = ::open(path.constData(), O_RDONLY | O_CLOEXEC);
-            } while (opened < 0 && errno == EINTR);
-            if (opened < 0) {
-                return -errno;
-            }
-            handle.reset(opened);
-        }
-        ssize_t n;
-        do {
-            n = ::pread(handle.value, buffer, size, 0);
-        } while (n < 0 && errno == EINTR);
-        return n < 0 ? -errno : n;
-    }
-
-    template <typename T>
-    std::optional<T> readSensor(bool keepOpen)
-    {
-        if (blocked) {
-            return std::nullopt;
-        }
-        char bytes[64];
-        const auto n = read(bytes, sizeof(bytes), keepOpen);
-        if (n > 0 && n < ssize_t(sizeof(bytes))) {
-            if (const auto value = number<T>(QByteArrayView(bytes, n))) {
-                return value;
-            }
-        }
-        fd.reset();
-        blocked = true;
-        return std::nullopt;
-    }
-};
 
 QByteArray readAttribute(const QDir &dir, const QString &name)
 {

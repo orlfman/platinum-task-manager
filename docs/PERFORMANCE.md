@@ -3185,3 +3185,254 @@ done
 python3 build/interval-step2/check-edges.py
 python3 build/interval-step2/summarize.py
 ```
+
+## 2026-12-05, Codex (GPT-6) — Memory step 1 against `5535e9c`
+
+Release `-Wall -Wextra`, Core Ultra 7 270K Plus, Linux 7.3.7-2-cachyos,
+Qt 6.12.1 and KWin 6.8.3. The short reader probes ran on P-core 2 in a
+network namespace with no network route. The GUI probes used virtual
+KWin with Breeze Light at 100%, private D-Bus, temporary config and a
+private PID namespace. No screenshots were taken for this data step.
+Raw logs and scratch probes are in `build/memory-step1/`.
+
+### Applications sample and data parity
+
+Twelve alternating pairs sampled live procfs with 4,000 steady calls
+per binary in each pair. One-minute load stayed at 1.27. Times are
+medians of the per-run medians in microseconds. Cold means the first
+sample in a fresh process with the host's existing filesystem caches.
+
+| Applications readers | CPU, baseline → step 1 | Wall, baseline → step 1 | Allocations, baseline → step 1 |
+| --- | ---: | ---: | ---: |
+| First call | 28.248 → 16.750 | 28.782 → 17.388 | 55 → 11 |
+| Steady | 5.400 → 1.642 | 5.526 → 1.752 | 54 → 0 per call |
+
+The short probe calls the same functions as the Applications worker
+for meminfo and swaps. The baseline probe includes `systemdata.cpp`
+from the archived commit and runs its original open/read/close paths.
+Both binaries returned the same total, available and two swap paths,
+types and capacities against the same fixture. The candidate also
+returns Used from the swap table. The fixture suite exercises missing
+and excessive `MemAvailable` and the full reader's separate fallback.
+The production PSS schedule and System Information rendering code were
+untouched. The two retained descriptors close with the reader.
+
+### Applications idle CPU, memory and sample-to-paint
+
+Two 150 s matched pairs, each after a 5 s warmup. A baseline and
+candidate ran concurrently on each of P-cores 1 and 7. One-minute
+load went from 0.81 to 0.35. CPU is percent of one core. Memory is
+KiB at the end of each run. Each process saw its own PID namespace.
+
+| P-core | Idle CPU, baseline → step 1 | RSS | PSS | Anonymous PSS | Executable RSS |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 1 | 0.11762% → 0.11767% | 88,736 → 88,616 | 19,249 → 19,253 | 13,532 → 13,532 | 1,032 → 972 |
+| 7 | 0.12234% → 0.12090% | 88,684 → 88,376 | 19,343 → 19,370 | 13,576 → 13,568 | 1,028 → 980 |
+
+PSS rose 4–27 KiB across the pairs. File PSS rose 16–35 KiB,
+anonymous PSS was flat or lower, and shared-buffer PSS was flat or
+lower. Total RSS fell 120–308 KiB.
+
+The first implementation put the two collectors in one object file.
+Its executable mappings added 60 KiB of RSS in one 35 s pair and
+36 KiB in the other. Splitting the shared readers out of the full
+collector removed the latter's symbols from the Applications binary
+(`nm -C`). The text segment grew 3,497 bytes over `5535e9c` after the
+split. The baseline already mapped libudev through KF6CoreAddons.
+
+Seventeen regular ticks per instrumented Release build on P-core 4
+gave 1.643 → 1.637 ms worker CPU and 1.670 → 1.666 ms worker wall at
+the median. Dispatch to the first resulting Qt paint was
+2.691 → 2.743 ms (ranges 0.733–3.181 and 0.631–2.908 ms). The
+instrumented paint includes event delivery and rendering under
+virtual KWin. A separate twelve-pair launch run on the same core
+put first paint at 38.332 → 38.512 ms (median paired change +0.109 ms).
+
+### Memory collector, DIMM and descriptors
+
+Final live collection on P-core 2, one call per 2 s, one-minute
+load 0.41 at start. The fixture comparison uses two regular files
+in place of SPD hubs and advances an injected clock. Times are
+medians in microseconds apart from single first calls.
+
+| Source and mode | Calls | CPU µs | Wall µs | Allocations across calls |
+| --- | ---: | ---: | ---: | ---: |
+| Live first call, including module/sensor/zram discovery and DIMM reads | 1 | 560.198 | 2,174.230 | 1,570 |
+| Live, between DIMM reads | 28 | 68.148 | 70.155 | 0 |
+| Live, with two DIMM reads | 6 | 187.366 | 1,924.390 | 0 |
+| Fixture, between DIMM reads | 4,000 | 2.255 | 2.368 | 0 |
+| Fixture, with two DIMM reads | 2,000 | 2.459 | 2.572 | 0 |
+
+The full collector held seven descriptors live (meminfo, swaps, PSI,
+overcommit, one zram, and two DIMM temperatures) and eight in the
+fixture, which includes a second zram device.
+
+The sampled DIMM ticks include both live spd5118 transfers. The 10 s
+clock starts after a batch completes, so a 2 s caller services a
+due batch roughly every sixth tick. The collector releases its
+descriptors on destruction. Discovery, swap-table mutations and an
+externally retained snapshot that needs to preserve old list values
+can allocate. The fixture suite also forces `EIO`, `ENXIO` and
+`ETIMEDOUT` without touching SMBus.
+
+### Side-by-side with installed tools
+
+Recorded 2026-12-05 at 20:05 Arizona time. The four tools take their
+own samples, so close values can differ slightly. Mission Center
+was read through the accessibility tree in nested KWin. htop ran
+with `--readonly` and temporary meter settings. The KDE numbers came
+from `kstatsviewer` on the private bus. Values use KiB unless marked.
+
+| Metric | PTM collector | free 4.0.7 | htop 3.5.3 | ksystemstats 6.8.3 | Mission Center 1.2.0 |
+| --- | ---: | ---: | --- | ---: | --- |
+| Total usable | 65,065,664 | 65,065,664 | 62.1 GiB | 65,065,664 | 62.1 GiB |
+| In use | 10,545,480 | 10,546,692 | 8.58 GiB used + 802 MiB shared | 10,553,168 | 10.3 GiB |
+| Available | 54,520,184 | 54,518,972 | — | 54,512,496 (Free) | 51.8 GiB |
+| Free | 4,213,516 | 4,212,304 | — | — | Composition bar |
+| Modified / Standby | 23,888 / 50,282,780 | — | — | — | Composition bar |
+| Cached | 51,855,044 | 51,855,044 (buffers + cache) | 1.50 GiB buffers + 47.2 GiB cache | 1,576,684 buffers + 50,655,940 cache | 46.4 GiB |
+| Committed / kernel limit | 34,853,148 / 114,375,000, mode 0 | 34,853,980 / 114,375,000 | — | — | 33.4 GiB |
+| Reclaimable / unreclaimable | 1,658,568 / 532,668 | — | — | — | — |
+| Swap used / total | 3,528 / 81,842,168 | 3,528 / 81,842,168 | 3.45 MiB / 78.1 GiB | 3,528 / 81,842,168 | 3.45 MiB / 78.1 GiB |
+| Compression | 1,765,376 B RAM, 830,945 B payload, 3,616,768 B stored, 2.05:1 effective | — | 811 KiB payload, 3.45 MiB original | — | 811 KiB payload, 2.66 MiB savings |
+| Installed / Reserved | 67,108,864 / 2,043,200 | — | — | — | — |
+| Slots, speed, type, form | 2 of 4, 6000 MT/s, DDR5, DIMM | — | — | — | 2 of 4, 6000 MT/s, DDR5, DIMM |
+| PSI some / full avg10 | 0.00% / 0.00% | — | 0.00% some | — | — |
+| DIMM temperatures | 36.25 °C at 24-0051, 34.75 °C at 24-0053 | — | — | — | — |
+
+On this sample, the cached total exactly matches free's buffers plus
+cache. htop accounts for shared pages separately in its cache and uses
+a different definition of used. KDE adds all slab and reports
+`MemAvailable` as Free. Mission Center displays raw `Cached`.
+The zram tools' 811 KiB agrees with PTM's payload. For the older-kernel
+fallback fixture, PTM uses MemFree when MemAvailable is missing or too
+large. A reported zero remains valid under the plan, while the pinned
+free implementation also falls back on zero. PTM's compressed
+figure includes the allocator overhead, as decided in the plan.
+The first comparison exposed the slot-count difference. The user
+clarified that the firmware's placeholders are missing metadata. The
+rerun shows 2 of 4 on both monitors. Source links and the formula
+cross-check are in `AUDIT.md` #107–#114.
+
+### Reproduction
+
+Run from the project checkout. The baseline and other scratch sources
+under `build/memory-step1/` stay untracked.
+
+```bash
+cd /home/pieman/Files/Archive/projects/platinum-task-manager/platinum-tm
+cmake -S . -B build/release -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_FLAGS="-Wall -Wextra" -DPTM_BENCHMARKS=ON
+cmake --build build/release
+mkdir -p build/memory-step1/baseline
+git archive 5535e9c | tar -x -C build/memory-step1/baseline
+cmake -S build/memory-step1/baseline -B build/memory-step1/baseline-build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_FLAGS="-Wall -Wextra" -DPTM_BENCHMARKS=ON
+cmake --build build/memory-step1/baseline-build
+c++ -std=c++20 -O3 -DNDEBUG -Wall -Wextra -mno-direct-extern-access -Itools \
+    -isystem /usr/include/KF6/KCoreAddons -isystem /usr/include/KF6/KConfig -isystem /usr/include/KF6/KConfigCore \
+    $(pkg-config --cflags Qt6Core) build/memory-step1/baseline-bench.cpp -o build/memory-step1/baseline-bench \
+    $(pkg-config --libs Qt6Core) -lKF6CoreAddons -lKF6ConfigCore
+bwrap --die-with-parent --unshare-net --bind / / --dev-bind /dev /dev -- bash build/memory-step1/short.sh
+bwrap --die-with-parent --unshare-net --bind / / --dev-bind /dev /dev -- \
+    taskset -c 2 build/release/ptm-memory-sample-bench full "$PWD/build/memory-step1/timing-fixture" 6001 0
+bwrap --die-with-parent --unshare-net --bind / / --dev-bind /dev /dev -- \
+    taskset -c 2 build/release/ptm-memory-sample-bench full / 35 2000
+# Give the two live collector invocations a gap of at least 10 s.
+bash build/memory-step1/references.sh
+for core in 1 7; do
+    for variant in baseline candidate; do
+        PTM_PROBE_PREFIX=detail- PTM_INTERVAL_RSS_DETAIL=1 PTM_INTERVAL_IDLE_PAGE=apps PTM_INTERVAL_IDLE_SECONDS=150 \
+        PTM_INTERVAL_TAG="final-core$core-$variant" PTM_INTERVAL_CORE="$core" PTM_INTERVAL_IDLE_ORDER="$variant" \
+            bash build/memory-step1/native.sh idle light 1 &
+    done
+done
+wait
+PTM_INTERVAL_TAG=final-core4 PTM_INTERVAL_CORE=4 PTM_INTERVAL_IDLE_ORDER='baseline candidate' \
+    bash build/memory-step1/native.sh profile light 1
+PTM_PROBE_PREFIX=start- PTM_INTERVAL_TAG=final-core4 PTM_INTERVAL_CORE=4 \
+    bash build/memory-step1/native.sh startup light 1
+```
+
+The CTest runs and the ASan launch also used private namespaces with
+networking disabled. The release and sanitizer test commands use
+`--dev-bind` because the preview test redirects into `/dev/null`
+from its own session.
+
+```bash
+for build_dir in release asan; do
+    bwrap --die-with-parent --unshare-net --unshare-pid --bind / / --dev-bind /dev /dev --proc /proc -- \
+        env ASAN_OPTIONS=detect_leaks=1 ctest --test-dir "build/$build_dir" --output-on-failure
+done
+PTM_INTERVAL_TAG=split-launch PTM_INTERVAL_CORE=4 bash build/memory-step1/native.sh asan light 1
+```
+
+For the optional build, use a pkg-config directory containing the system
+metadata except libudev's .pc file:
+
+```bash
+mkdir -p build/memory-step1/pkg-no-udev
+for pc in /usr/lib/pkgconfig/*.pc /usr/share/pkgconfig/*.pc; do
+    if [[ -f "$pc" && ${pc##*/} != libudev.pc ]]; then
+        ln -sf "$pc" build/memory-step1/pkg-no-udev/
+    fi
+done
+export PKG_CONFIG_LIBDIR="$PWD/build/memory-step1/pkg-no-udev" PKG_CONFIG_PATH=
+! pkg-config --exists libudev
+cmake -S . -B build/memory-step1/no-udev -G Ninja -DCMAKE_BUILD_TYPE=Release     -DCMAKE_CXX_FLAGS="-Wall -Wextra" -DPTM_BENCHMARKS=ON -DPKG_CONFIG_USE_CMAKE_PREFIX_PATH=FALSE
+cmake --build build/memory-step1/no-udev --target memory-data-test ptm-memory-sample-bench
+bwrap --die-with-parent --unshare-net --unshare-pid --bind / / --dev-bind /dev /dev --proc /proc --     ctest --test-dir build/memory-step1/no-udev -R '^memory-data$' --output-on-failure
+```
+
+## 2026-12-05, Codex (GPT-6) — Memory data audits #115–#116
+
+The baseline is the Memory step 1 working tree as captured before these
+fixes, including its uncommitted data files. Both builds used Release
+with `-Wall -Wextra`. `ptm-memory-sample-bench` ran on P-core 2 in
+private PID and network namespaces. One-minute load was 0.76 at both
+ends of the final run. Twelve pairs per scenario alternated build
+order. Each full run made 4,000 steady calls between fixture DIMM
+reads and 2,000 steady calls with a fixture DIMM read. The fixture has
+one swap zram, one non-swap zram, a disk swap entry, and one synthetic
+DIMM. No hardware data was sampled.
+
+| Fixture scenario | Steady CPU µs, before → after | Steady wall µs, before → after | Allocations per call, before → after |
+| --- | ---: | ---: | ---: |
+| Full, unchanged swaps | 1.721 → 1.716 | 1.833 → 1.828 | 0 → 0 |
+| Full, Used changes every call | 17.378 → 1.807 | 17.522 → 1.918 | 105 → 0 |
+| Full, Used changes, with DIMM read | 17.530 → 1.925 | 17.674 → 2.036 | 105 → 0 |
+| Full, PSI and overcommit absent | 2.092 → 1.427 | 2.207 → 1.538 | 0 → 0 |
+| Full, PSI and overcommit absent, with DIMM read | 2.208 → 1.537 | 2.321 → 1.649 | 0 → 0 |
+| Applications short, unchanged swaps | 0.368 → 0.359 | 0.473 → 0.465 | 0 → 0 |
+
+Values are medians of the 12 run medians. Each full scenario's first
+call made 215 allocations before and after. With both optional proc
+files present the full collector held seven descriptors in each build.
+Missing both reduced this to five. Both builds released the descriptors
+at collector destruction. The open-count test distinguishes reusing an
+existing descriptor from ending a sample with the same number of open
+descriptors.
+
+The benchmark's fixture-only pread interposer alternates the zram Used
+digit on every matching read. It forwards pread first and leaves the
+path, type, size and priority fields intact. The Release regression
+test separately writes real fixture contents between calls and checks
+zero allocations across a numeric width change that crosses the initial
+512-byte read buffer. It verifies one open per zram file until a
+topology change. The optional-file regression cases count real open
+attempts and use a directory fixture to produce EISDIR from pread.
+
+### Reproduction
+
+The saved baseline source and binaries, fixture trees, and interposer
+are under `build/memory-audit-115-116/`. The pre-fix implementation is
+uncommitted, so the saved source tree is the benchmark baseline. The
+test overlay in that tree only supplies the new regression tests and
+their linker wrapper.
+
+```bash
+cd /home/pieman/Files/Archive/projects/platinum-task-manager/platinum-tm
+cc -std=c11 -O2 -Wall -Wextra -fPIC -shared \
+    build/memory-audit-115-116/vary-swap-used.c \
+    -o build/memory-audit-115-116/vary-swap-used.so -ldl
+bwrap --die-with-parent --unshare-net --unshare-pid --bind / / --dev-bind /dev /dev --proc /proc -- \
+    bash build/memory-audit-115-116/bench-pairs.sh
+```

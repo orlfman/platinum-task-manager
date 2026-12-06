@@ -12,6 +12,7 @@
 #include <array>
 #include <chrono>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <stop_token>
 
@@ -90,6 +91,7 @@ struct SwapDevice {
     QString path;
     QString type;
     quint64 kib = 0;
+    std::optional<quint64> usedKib;
 };
 
 struct AppMemory {
@@ -119,6 +121,8 @@ SystemPaths systemPaths();
 MachineInfo readMachineInfo(const SystemPaths &paths, std::stop_token stop = {});
 MemorySnapshot readMemory(const SystemPaths &paths, const QString &prettyName, std::stop_token stop = {});
 
+class MemoryReaders;
+
 class MemoryCollector
 {
 public:
@@ -128,8 +132,9 @@ public:
     static constexpr auto SampleInterval = std::chrono::seconds(2);
     static constexpr auto PssInterval = 2 * SampleInterval;
 
-    explicit MemoryCollector(SystemPaths paths) : m_paths(std::move(paths)) {}
+    explicit MemoryCollector(SystemPaths paths);
     ~MemoryCollector();
+    MemoryReaders &memoryReaders();
     MemoryCollector(const MemoryCollector &) = delete;
     MemoryCollector &operator=(const MemoryCollector &) = delete;
     MemorySnapshot read(const QString &prettyName, std::stop_token stop = {}, PssMode pssMode = PssMode::Uncached,
@@ -199,6 +204,7 @@ private:
     QHash<QString, QSet<QString>> m_launchers;
     QHash<QString, QSet<QString>> m_wrapperDirs;
     QByteArray m_readBuffer;
+    std::unique_ptr<MemoryReaders> m_memoryReaders;
     int m_procStatFd = -1;
     QHash<QString, CachedPss> m_recentPss;
     std::optional<SystemCpuSample> m_previousSystemCpu;

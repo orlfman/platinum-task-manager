@@ -1,5 +1,48 @@
 # Changelog
 
+## 2026-12-05, Codex (GPT-6) — Memory data audit fixes #115–#116
+
+- #115 keeps both zram descriptors open across Used, priority and size
+  changes. A change in swap-table validity, count, paths or types still
+  rebuilds discovery.
+- #116 gives up on absent PSI and overcommit sources after one open.
+  A failed read closes its descriptor for a retry on the next tick.
+- New fixtures count opens and steady allocations. Their regression
+  cases failed on the saved pre-fix tree and passed with the fixes.
+  Warning-clean Release and leak-checked ASan/UBSan each passed 6/6.
+  The sanitized app launched and closed cleanly on isolated Wayland.
+- The paired full collector benchmark with Used changing per tick went
+  from 17.378 to 1.807 µs CPU and from 105 allocations to zero. With PSI
+  and overcommit absent it went from 2.092 to 1.427 µs CPU. Commands and
+  the matched steady case are in `docs/PERFORMANCE.md`.
+- The Memory step 1 fixes are in the uncommitted working tree.
+
+## 2026-12-05, Codex (GPT-6) — Memory page step 1
+
+- Added the data-only Memory collector, shared kept-open meminfo and
+  swaps, zram/zswap, PSI, overcommit, optional libudev modules and
+  DIMM temperatures with a 10 s rate limit and three-failure back-off.
+  Added a fixture suite and `ptm-memory-sample-bench`.
+- The side-by-side initially showed 2 of 2 slots against Mission Center's
+  2 of 4. At the user's direction, placeholder type and technology are
+  missing metadata. Explicitly empty slots count, populated slots with
+  valid size and unknown type count, and entries with real non-RAM
+  values are excluded. Updated plan 3.3 and the fixtures. The live check
+  now reports 2 of 4.
+- Against `5535e9c`, short reader CPU fell from 5.400 to 1.642 µs,
+  wall time fell from 5.526 to 1.752 µs, and allocations fell from 54
+  to zero per steady call. Applications idle averaged 0.1200% → 0.1193%
+  of a core. RSS fell 120–308 KiB and PSS increased 4–27 KiB in the
+  two long pairs, with flat or lower anonymous PSS. The measured file
+  share differed across builds. An earlier executable-residency
+  increase was addressed by removing the full collector from the
+  Applications executable. See `docs/PERFORMANCE.md` for the full-path
+  timings and live comparison.
+- Release and leak-checked ASan/UBSan each passed 6/6 and the sanitized
+  app closed cleanly under isolated Wayland. The no-libudev build passed
+  the Memory suite. Data changes remain uncommitted. The next step is
+  the Memory page and its histories after the user's review.
+
 ## 2026-12-05, Claude Code (Claude Opus 5.5) — Memory plan revised for #107–#114
 
 - Verified Gemini's eight findings (spot checks in `AUDIT.md`) and

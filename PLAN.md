@@ -2,6 +2,23 @@
 
 ## Status
 
+**Memory step 1 audit fixes, 2026-12-05 (Codex, GPT-6).**
+#115 keeps zram descriptors open during usage updates and #116 caches
+absent PSI and overcommit sources and retries transient read failures
+with a new descriptor. Release and leak-checked ASan/UBSan passed
+6/6 each. Paired fixture results are in `docs/PERFORMANCE.md`.
+The fixes are in the working tree. Next is the user's review of step 1.
+
+**Memory page step 1 built, 2026-12-05 (Codex, GPT-6).**
+The shared procfs readers, full Memory collector, module and DIMM
+readers, and fixture suite are in the working tree. The live comparison
+matches Mission Center's 2 of 4 slots under the user's placeholder
+rule. Release and leak-checked ASan/UBSan passed 6/6 each. The optional
+libudev build passed the Memory suite. Applications' short reader is
+faster against `5535e9c`, with the matched idle and full collector
+numbers in `docs/PERFORMANCE.md`. Next is the user's review before a
+separate step 2.
+
 **Memory page step 1 handed to Codex, 2026-12-05 (Claude Code, Claude Opus 5.5).**
 `docs/HANDOFF-MEMORY-STEP1.md`: the data layer only (shared meminfo
 reader, swaps with Used, zram/zswap, PSI, overcommit, udev module parser
@@ -795,6 +812,14 @@ Suites: `ctest --test-dir build/release` and leak-checked ASan/UBSan passed
 
 See `AGENTS.md` → Goals. In short: CPU and GPU first, then grow into a task
 manager with bars and graphs, with speed and low resource use above all.
+
+## Dependencies
+
+- **libudev (optional):** fetches systemd's decoded `MEMORY_DEVICE_*`
+  properties as an ordinary user. This provides slot and module metadata
+  without reading root-only SMBIOS tables or invoking an external
+  command. Builds without the development package keep the rest of the
+  collector and omit module data. See Memory plan 3.3.
 
 ## Order of work (draft, the user decides)
 

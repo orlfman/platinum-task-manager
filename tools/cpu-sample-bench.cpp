@@ -2,16 +2,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "cpudata.h"
+#include "sample-bench_p.h"
 
 #include <QCoreApplication>
 #include <QDir>
 
-#include <algorithm>
-#include <cerrno>
 #include <cstdlib>
 #include <iostream>
 #include <thread>
-#include <time.h>
 
 using namespace About;
 using namespace Qt::StringLiterals;
@@ -19,88 +17,7 @@ using namespace std::chrono;
 
 namespace
 {
-thread_local bool countAllocations = false;
-thread_local size_t allocations = 0;
-}
-
-// Interpose the process allocator so allocations inside Qt and C++ count too.
-#ifdef __GLIBC__
-extern "C" {
-void *__libc_malloc(size_t) noexcept;
-void *__libc_calloc(size_t, size_t) noexcept;
-void *__libc_realloc(void *, size_t) noexcept;
-void *__libc_memalign(size_t, size_t) noexcept;
-
-void *malloc(size_t size) noexcept
-{
-    allocations += countAllocations;
-    return __libc_malloc(size);
-}
-
-void *calloc(size_t count, size_t size) noexcept
-{
-    allocations += countAllocations;
-    return __libc_calloc(count, size);
-}
-
-void *realloc(void *ptr, size_t size) noexcept
-{
-    allocations += countAllocations;
-    return __libc_realloc(ptr, size);
-}
-
-void *aligned_alloc(size_t alignment, size_t size) noexcept
-{
-    allocations += countAllocations;
-    return __libc_memalign(alignment, size);
-}
-
-void *memalign(size_t alignment, size_t size) noexcept
-{
-    allocations += countAllocations;
-    return __libc_memalign(alignment, size);
-}
-
-int posix_memalign(void **ptr, size_t alignment, size_t size) noexcept
-{
-    if (alignment % sizeof(void *) || alignment == 0 || (alignment & (alignment - 1))) {
-        return EINVAL;
-    }
-    allocations += countAllocations;
-    const int previousError = errno;
-    auto *aligned = __libc_memalign(alignment, size);
-    errno = previousError;
-    if (!aligned) {
-        return ENOMEM;
-    }
-    *ptr = aligned;
-    return 0;
-}
-}
-#endif
-
-namespace
-{
 using Part = CpuSamplePart;
-
-double cpuMicros()
-{
-    timespec now{};
-    ::clock_gettime(CLOCK_THREAD_CPUTIME_ID, &now);
-    return double(now.tv_sec) * 1e6 + double(now.tv_nsec) / 1000;
-}
-
-double wallMicros()
-{
-    return duration<double, std::micro>(steady_clock::now().time_since_epoch()).count();
-}
-
-double median(std::vector<double> &values)
-{
-    std::ranges::sort(values);
-    const auto mid = values.size() / 2;
-    return (values[(values.size() - 1) / 2] + values[mid]) / 2;
-}
 
 qsizetype fdCount(const SystemPaths &paths)
 {
@@ -155,7 +72,7 @@ void parserBench()
             }
         }
         std::cout << "parse " << count << " CPUs (" << cpuBytes << " CPU bytes): " << median(times) << " CPU us";
-#ifdef __GLIBC__
+#ifdef PTM_COUNT_ALLOCATIONS
         std::cout << "; allocations in " << Batches * Repeats << " parses " << allocations;
 #else
         std::cout << "; allocation count unavailable with this libc";
@@ -219,7 +136,7 @@ void sampleBench(const SystemPaths &paths, int samples, int gapMs, milliseconds 
                   << "; clocks " << clocks << "; core temperatures " << cores
                   << "; package temperatures " << snapshot->packageTemperatures.size()
                   << "; watts " << wattSamples << '/' << samples << "; load " << bool(snapshot->load);
-#ifdef __GLIBC__
+#ifdef PTM_COUNT_ALLOCATIONS
         std::cout << "; allocations " << totalAllocations << '/' << samples << " samples (max " << maxAllocations << ')';
 #else
         std::cout << "; allocation count unavailable with this libc";

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "systemdata.h"
+#include "memreaders_p.h"
 
 #include <KConfigGroup>
 #include <KDesktopFile>
@@ -1070,63 +1071,6 @@ QList<GpuInfo> readGpus(const SystemPaths &paths, std::stop_token stop)
     return gpus;
 }
 
-std::optional<quint64> parseKibLine(QByteArrayView line, QByteArrayView key)
-{
-    if (line.size() <= key.size() || !line.startsWith(key) || line[key.size()] != ':') {
-        return std::nullopt;
-    }
-    const auto isSpace = [](char ch) { return ch == ' ' || ch == '\t' || ch == '\r'; };
-    qsizetype pos = key.size() + 1;
-    while (pos < line.size() && isSpace(line[pos])) {
-        ++pos;
-    }
-    const qsizetype numStart = pos;
-    while (pos < line.size() && line[pos] >= '0' && line[pos] <= '9') {
-        ++pos;
-    }
-    if (pos == numStart) {
-        return std::nullopt;
-    }
-    const auto numView = line.sliced(numStart, pos - numStart);
-    const qsizetype unitSpaceStart = pos;
-    while (pos < line.size() && isSpace(line[pos])) {
-        ++pos;
-    }
-    if (pos == unitSpaceStart || line.size() - pos < 2 || line.sliced(pos, 2) != "kB") {
-        return std::nullopt;
-    }
-    pos += 2;
-    while (pos < line.size() && isSpace(line[pos])) {
-        ++pos;
-    }
-    if (pos != line.size()) {
-        return std::nullopt;
-    }
-    bool ok = false;
-    const auto value = numView.toULongLong(&ok);
-    return ok ? std::optional(value) : std::nullopt;
-}
-
-struct MeminfoSummary {
-    std::optional<quint64> total;
-    std::optional<quint64> available;
-};
-
-MeminfoSummary parseMeminfo(QByteArrayView bytes)
-{
-    MeminfoSummary summary;
-    forEachLine(bytes, [&](QByteArrayView line) {
-        if (!summary.total) {
-            summary.total = parseKibLine(line, "MemTotal");
-        }
-        if (!summary.available) {
-            summary.available = parseKibLine(line, "MemAvailable");
-        }
-        return !(summary.total && summary.available);
-    });
-    return summary;
-}
-
 struct PssReading {
     std::optional<quint64> pss;
     std::optional<quint64> pssFile;
@@ -1137,10 +1081,10 @@ PssReading parsePss(QByteArrayView bytes)
     PssReading reading;
     forEachLine(bytes, [&](QByteArrayView line) {
         if (!reading.pss) {
-            reading.pss = parseKibLine(line, "Pss");
+            reading.pss = Detail::parseKibLine(line, "Pss");
         }
         if (!reading.pssFile) {
-            reading.pssFile = parseKibLine(line, "Pss_File");
+            reading.pssFile = Detail::parseKibLine(line, "Pss_File");
         }
         return !(reading.pss && reading.pssFile);
     });
@@ -1268,19 +1212,46 @@ std::optional<quint64> readBootTicks(const SystemPaths &paths, QByteArray &buffe
     return seconds * hz + hundredths * hz / 100;
 }
 
-QString decodeSwapPath(const QByteArray &encoded)
+using Detail::number;
+using Detail::SampleFile;
+using Detail::takeLine;
+using Detail::takeWord;
+
+QByteArrayView readText(SampleFile &file, std::span<char> buffer, QByteArray &overflow)
+{
+    if (!overflow.isEmpty()) {
+        buffer = {overflow.data(), size_t(overflow.size())};
+    }
+    for (;;) {
+        const auto n = file.read(buffer.data(), buffer.size(), true);
+        if (n <= 0) {
+            file.fd.reset();
+            return {};
+        }
+        if (size_t(n) < buffer.size()) {
+            return {buffer.data(), n};
+        }
+        // A large table can overflow the stack buffer, especially with long
+        // escaped paths. Reread from zero so one sample never splices tables.
+        overflow.resizeForOverwrite(qsizetype(buffer.size()) * 2);
+        buffer = {overflow.data(), size_t(overflow.size())};
+    }
+}
+
+QString decodeSwapPath(QByteArrayView encoded)
 {
     QByteArray decoded;
+    decoded.reserve(encoded.size());
     for (qsizetype i = 0; i < encoded.size(); ++i) {
         if (encoded[i] == '\\' && i + 3 < encoded.size()) {
-            const auto digits = encoded.mid(i + 1, 3);
-            bool ok = false;
-            const int value = digits.toInt(&ok, 8);
-            if (ok && value > 0 && value <= 255
-                && std::ranges::all_of(digits, [](char digit) { return digit >= '0' && digit <= '7'; })) {
-                decoded.append(char(value));
-                i += 3;
-                continue;
+            const auto digits = encoded.sliced(i + 1, 3);
+            if (std::ranges::all_of(digits, [](char digit) { return digit >= '0' && digit <= '7'; })) {
+                const int value = (digits[0] - '0') * 64 + (digits[1] - '0') * 8 + (digits[2] - '0');
+                if (value > 0 && value <= 255) {
+                    decoded.append(char(value));
+                    i += 3;
+                    continue;
+                }
             }
         }
         decoded.append(encoded[i]);
@@ -1288,29 +1259,68 @@ QString decodeSwapPath(const QByteArray &encoded)
     return QFile::decodeName(decoded);
 }
 
-std::optional<QList<SwapDevice>> readSwaps(const QString &path)
+QByteArrayView nextSwapLine(QByteArrayView &bytes)
 {
-    const auto bytes = readFile(path);
-    if (!bytes || !bytes->startsWith("Filename")) {
+    while (!bytes.isEmpty()) {
+        const auto line = takeLine(bytes).trimmed();
+        if (!line.isEmpty()) {
+            return line;
+        }
+    }
+    return {};
+}
+
+// An unreadable table has no revision result. Otherwise report device-list changes.
+std::optional<bool> parseSwaps(QByteArrayView bytes, QByteArrayView previous, QList<SwapDevice> &devices)
+{
+    if (!takeLine(bytes).startsWith("Filename")) {
         return std::nullopt;
     }
-    QList<SwapDevice> devices;
-    for (const auto &line : bytes->split('\n').sliced(1)) {
-        if (line.trimmed().isEmpty()) {
+    takeLine(previous);
+    bool devicesChanged = false;
+    qsizetype row = 0;
+    for (auto line = nextSwapLine(bytes); !line.isEmpty(); line = nextSwapLine(bytes), ++row) {
+        auto old = nextSwapLine(previous);
+        if (line == old) {
             continue;
         }
-        const auto columns = line.simplified().split(' ');
-        if (columns.size() != 5) {
+        const auto path = takeWord(line);
+        const auto type = takeWord(line);
+        bool validSize = false;
+        const auto size = takeWord(line).toULongLong(&validSize);
+        const auto used = number<quint64>(takeWord(line));
+        if (!validSize || takeWord(line).isEmpty() || !line.isEmpty()) {
             return std::nullopt;
         }
-        bool ok = false;
-        const auto kib = columns[2].toULongLong(&ok);
-        if (!ok) {
-            return std::nullopt;
+        if (row == devices.size()) {
+            devices.append({decodeSwapPath(path), QString::fromLatin1(type), size, used});
+            devicesChanged = true;
+            continue;
         }
-        devices.append({decodeSwapPath(columns[0]), QString::fromLatin1(columns[1]), kib});
+        const bool samePath = path == takeWord(old);
+        const bool sameType = type == takeWord(old);
+        const auto &before = devices.at(row);
+        if (samePath && sameType && size == before.kib && used == before.usedKib) {
+            continue;
+        }
+        auto &device = devices[row];
+        if (!samePath) {
+            auto decoded = decodeSwapPath(path);
+            devicesChanged |= device.path != decoded;
+            device.path = std::move(decoded);
+        }
+        if (!sameType) {
+            device.type = QString::fromLatin1(type);
+            devicesChanged = true;
+        }
+        device.kib = size;
+        device.usedKib = used;
     }
-    return devices;
+    if (row < devices.size()) {
+        devices.resize(row);
+        devicesChanged = true;
+    }
+    return devicesChanged;
 }
 
 using DesktopFiles = QMap<QString, QByteArray>;
@@ -1918,6 +1928,99 @@ bool MemoryCollector::ensureProcessIndex(std::stop_token stop)
     return true;
 }
 
+MeminfoSummary Detail::parseMeminfoSummary(QByteArrayView bytes)
+{
+    MeminfoSummary result;
+    while (!bytes.isEmpty()) {
+        const auto line = takeLine(bytes);
+        if (!result.total) {
+            result.total = Detail::parseKibLine(line, "MemTotal");
+        }
+        if (!result.free) {
+            result.free = Detail::parseKibLine(line, "MemFree");
+        }
+        if (!result.available) {
+            result.available = Detail::parseKibLine(line, "MemAvailable");
+        }
+        if (result.total && result.free && result.available) {
+            break;
+        }
+    }
+    return result;
+}
+
+MemoryReaders::Files::Files(const SystemPaths &paths)
+    : root{.root = paths.root, .dataDirs = {}, .desktops = {}, .plasmaShell = {}}
+    , meminfo(root.path(u"proc/meminfo"_s))
+    , swaps(root.path(u"proc/swaps"_s))
+{
+}
+
+QByteArrayView MemoryReaders::Files::readMeminfo(std::span<char> buffer)
+{
+    return readText(meminfo, buffer, meminfoOverflow);
+}
+
+std::optional<QList<SwapDevice>> MemoryReaders::Files::readSwaps()
+{
+    char bytes[512];
+    const auto text = readText(swaps, bytes, swapsOverflow);
+    if (text != lastSwaps) {
+        const bool wasValid = swapsValid;
+        const auto devicesChanged = parseSwaps(text, wasValid ? QByteArrayView(lastSwaps) : QByteArrayView(), swapDevices);
+        swapsValid = devicesChanged.has_value();
+        const bool listChanged = wasValid != swapsValid || devicesChanged.value_or(false);
+        if (listChanged) {
+            ++swapRevision;
+        }
+        if (!swapsValid) {
+            swapDevices.clear();
+        }
+
+        auto capacity = std::max(qsizetype(sizeof(bytes)), swapsOverflow.size());
+        if (listChanged && swapsValid) {
+            // Leave space for Size, Used and Priority to grow to 64-bit widths.
+            constexpr qsizetype numericHeadroom = 3 * 21;
+            capacity = std::max(capacity, text.size() + numericHeadroom * swapDevices.size() + 1);
+        }
+        lastSwaps.reserve(capacity);
+        lastSwaps.resizeForOverwrite(text.size());
+        if (!text.isEmpty()) {
+            std::copy_n(text.data(), text.size(), lastSwaps.data());
+        }
+        if (capacity > qsizetype(sizeof(bytes)) && capacity > swapsOverflow.size()) {
+            // Copy the text first because it may point into swapsOverflow.
+            swapsOverflow.resizeForOverwrite(capacity);
+        }
+    }
+    return swapsValid ? std::optional(swapDevices) : std::nullopt;
+}
+
+MemoryReaders::MemoryReaders(const SystemPaths &paths) : m_files(std::make_unique<Files>(paths)) {}
+MemoryReaders::~MemoryReaders() = default;
+
+MeminfoSummary MemoryReaders::readMeminfo()
+{
+    char bytes[4096];
+    return Detail::parseMeminfoSummary(m_files->readMeminfo(bytes));
+}
+
+MemorySnapshot MemoryReaders::readApplications()
+{
+    const auto memory = readMeminfo();
+    return {memory.total, memory.available, m_files->readSwaps(), {}};
+}
+
+MemoryCollector::MemoryCollector(SystemPaths paths) : m_paths(std::move(paths)) {}
+
+MemoryReaders &MemoryCollector::memoryReaders()
+{
+    if (!m_memoryReaders) {
+        m_memoryReaders = std::make_unique<MemoryReaders>(m_paths);
+    }
+    return *m_memoryReaders;
+}
+
 MemoryCollector::~MemoryCollector()
 {
     if (m_procStatFd >= 0) {
@@ -2004,10 +2107,7 @@ MemorySnapshot MemoryCollector::read(const QString &prettyName, std::stop_token 
     if (m_readBuffer.capacity() < 4096) {
         m_readBuffer.reserve(4096);
     }
-    const auto meminfo = readFileInto(paths.path(u"proc/meminfo"_s), m_readBuffer)
-        ? parseMeminfo(m_readBuffer) : MeminfoSummary{};
-    MemorySnapshot result{meminfo.total, meminfo.available,
-                          readSwaps(paths.path(u"proc/swaps"_s)), {}};
+    MemorySnapshot result = memoryReaders().readApplications();
     if (desktopFilesChanged()) {
         refreshDesktopFiles();
     }
