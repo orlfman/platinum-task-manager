@@ -2,6 +2,12 @@
 
 ## Status
 
+**Memory page step 2 handed to Codex, 2026-12-05 (Claude Code, Claude Opus 5.5).**
+`docs/HANDOFF-MEMORY-STEP2.md`: the Memory rail row and `Ctrl+3`, the page
+built on first show with its heading and In use graph, the memory
+history on every page, and the #113 page-indexing, stop and menu rules.
+Step 1 (data layer) is `f9b2ba2`, installed. Next: Codex builds step 2.
+
 **Memory step 1 audit fixes, 2026-12-05 (Codex, GPT-6).**
 #115 keeps zram descriptors open during usage updates and #116 caches
 absent PSI and overcommit sources and retries transient read failures
