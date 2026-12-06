@@ -1,6 +1,6 @@
 # Audit log
 
-Status: open P1 0, P2 7, P3 1. #117–#119 fixed by Codex in the Memory step 2 working tree on `3fde337` and verified (Gemini 4 Neon; Claude, 2026-12-05, #118 and #119 by mutation). Memory step 2 reviewed by Claude Code (2026-12-05): #118 (P2, page switch breaks the memory line) found and reproduced; #117 agreed; #119 (P3, selected rail icons white on pale highlight, pre-existing) logged. Memory page step 2 (working tree on `3fde337`) audited by Gemini 4 Neon (2026-12-05): code, tests, builds (Release and leak-checked ASan/UBSan 6/6 unit tests each), `docs/PERFORMANCE.md` numbers, `#112`/`#113` step-2 requirements, and screenshots verified; one minor P3 visual finding logged (`#117`, graph top border clipped at 150% scale). Memory step 2 implements the #113 data, page-indexing, stop and menu rules for the current three pages and exercises #112 cancellation. #115 and #116 fixed by Codex in the working tree and verified (Gemini 4 Neon; Claude, 2026-12-05). Memory page step 1 (working tree on `e44d952`) audited by Gemini 4 Neon (2026-12-05): code, fixtures, builds (Release, ASan/UBSan with leak checking, no-libudev), live bench spot-check, and `#107–#114` step-1 data parts verified; two minor P3 findings logged (`#115`, `#116`). Memory page plan (`f4680c0`) audited by Gemini 4 Neon (2026-12-05): #107–#114 verified by Claude and written into `docs/PLAN-MEMORY-PAGE.md` (2026-12-05), with the user's calls on #108 (keep GB/MB) and #112 (DIMM temperature every 10 s); data fixes now exercised in the Memory step 1 working tree. The remaining page and sampling work is tracked below. Update interval steps 1–2 done; #99 verified, #103 and #106 accepted by the user. Update interval step 1 audited in the working tree on `8dbed5e` (Gemini 4 Neon, 2026-12-04): #93–#98, #101–#102 and #104 verified; #100 verified. Per core `LocaleChange` (#105, P2) fixed by Codex in the working tree and verified (Claude, 2026-12-04: the new `cachedPerCoreLocaleChange` test fails in both rows with the fix removed and passes with it; Release 5/5). #99 is fixed in the step 2 working tree (Codex, 2026-12-04) and verified (Gemini 4 Neon; Claude, 2026-12-04). #106 (first-use popup buffers, +320 KiB shared RSS) accepted by the user (2026-12-04). #103 (0.5 s Total resize, about +200 µs per folded step) accepted by the user (2026-12-04); native numbers are in `docs/PERFORMANCE.md`, and the user's desktop review is pending. Menu plan steps 1–2 built and verified (#80–#92), step 2 costs accepted by the user (2026-12-03). #90 and #91 fixed (Codex) and verified (Claude, 2026-12-03); the step 1 readiness increase was the test harness, not the app. #89's step 1 readiness isolation is recorded in `docs/PERFORMANCE.md`. Menu step 1 addresses #80–#82 and the Close/End part of #86 in the working tree (Codex, 2026-12-03). #89's step 1 measurements are recorded. #83–#88 have offscreen and native verification. #92 found and fixed native outside dismissal of the Settings overlay. #89 has paired offscreen and Wayland measurements. Cost acceptance and the user's regular desktop review are pending. #79 (Per core paint text cost) fixed (Codex) and verified (Claude, 2026-12-03). #77 (P-core label contrast) fixed (Codex) and verified (Claude, 2026-12-03). #76 and #78 were accepted by the user and committed with decision 23. #75 fixed in the step 5 working tree (Claude, 2026-12-03). #66's Per core cases fixed in the step 5 working tree (Codex) and verified (Gemini, 2026-12-03). #72–#74 fixed in the step 4 working tree (Codex) and verified (Claude, 2026-12-03). #71 (live Total resize cost) accepted by the user (2026-12-03). #65 fixed and #66's Total view cases fixed in the step 4 working tree (Codex, 2026-12-03). #67–#70 fixed in the step 3 working tree (Claude, 2026-12-03). #60–#64 (CPU step 2 audit findings) fixed (Gemini) and verified (Claude, 2026-12-03); step 2's measured costs accepted by the user. #58–#59 (CPU layout) fixed and verified in the step 2 working tree. #57 (overlay destruction crash, P1) fixed in the working tree (Gemini) and verified (Claude, 2026-12-03). #54–#56 fixed in `6f269d7` and verified (Gemini, 2026-12-03). #50 (CPU rail resize cost) accepted by the user; #51–#53 (rail polish) and collapsed start committed in `e9be321` (#51–#52 verified, #53 completed by #54). #44–#49 (CPU page plan audit) verified and addressed in the plan (Claude, 2026-12-03); #45 and #48 by the user's choices. #42 accepted by the user; #41 and #43 fixed in `9eda6c9`. #36 is documented in the CPU tooltips,
+Status: open P1 0, P2 3, P3 1. #120 (Memory details GUI cost) accepted by the user (2026-12-05). Memory step 3 reviewed by Claude Code (2026-12-05): no new findings; #120 resize cost measured as inherent (Memory now matches the CPU Total page per step). Memory page step 3 (working tree on `30600a1`) audited by Gemini 4 Neon (2026-12-05): code, tests, builds (Release and leak-checked ASan/UBSan 7/7 each, plus 150% DPR offscreen tests), `docs/PERFORMANCE.md` numbers against `build/memory-step3/summary.log`, `#107–#110`/`#114` step-3 requirements, and screenshots verified; no new findings (`#120` GUI cost and user desktop review remain open). Memory step 3 verified the page parts of #107–#110 and #114 in the working tree on `30600a1`. The measured Memory GUI cost awaits acceptance (#120). #117–#119 fixed by Codex in the Memory step 2 working tree on `3fde337` and verified (Gemini 4 Neon; Claude, 2026-12-05, #118 and #119 by mutation). Memory step 2 reviewed by Claude Code (2026-12-05): #118 (P2, page switch breaks the memory line) found and reproduced; #117 agreed; #119 (P3, selected rail icons white on pale highlight, pre-existing) logged. Memory page step 2 (working tree on `3fde337`) audited by Gemini 4 Neon (2026-12-05): code, tests, builds (Release and leak-checked ASan/UBSan 6/6 unit tests each), `docs/PERFORMANCE.md` numbers, `#112`/`#113` step-2 requirements, and screenshots verified; one minor P3 visual finding logged (`#117`, graph top border clipped at 150% scale). Memory step 2 implements the #113 data, page-indexing, stop and menu rules for the current three pages and exercises #112 cancellation. #115 and #116 fixed by Codex in the working tree and verified (Gemini 4 Neon; Claude, 2026-12-05). Memory page step 1 (working tree on `e44d952`) audited by Gemini 4 Neon (2026-12-05): code, fixtures, builds (Release, ASan/UBSan with leak checking, no-libudev), live bench spot-check, and `#107–#114` step-1 data parts verified; two minor P3 findings logged (`#115`, `#116`). Memory page plan (`f4680c0`) audited by Gemini 4 Neon (2026-12-05): #107–#114 verified by Claude and written into `docs/PLAN-MEMORY-PAGE.md` (2026-12-05), with the user's calls on #108 (keep GB/MB) and #112 (DIMM temperature every 10 s); data fixes now exercised in the Memory step 1 working tree. The remaining page and sampling work is tracked below. Update interval steps 1–2 done; #99 verified, #103 and #106 accepted by the user. Update interval step 1 audited in the working tree on `8dbed5e` (Gemini 4 Neon, 2026-12-04): #93–#98, #101–#102 and #104 verified; #100 verified. Per core `LocaleChange` (#105, P2) fixed by Codex in the working tree and verified (Claude, 2026-12-04: the new `cachedPerCoreLocaleChange` test fails in both rows with the fix removed and passes with it; Release 5/5). #99 is fixed in the step 2 working tree (Codex, 2026-12-04) and verified (Gemini 4 Neon; Claude, 2026-12-04). #106 (first-use popup buffers, +320 KiB shared RSS) accepted by the user (2026-12-04). #103 (0.5 s Total resize, about +200 µs per folded step) accepted by the user (2026-12-04); native numbers are in `docs/PERFORMANCE.md`, and the user's desktop review is pending. Menu plan steps 1–2 built and verified (#80–#92), step 2 costs accepted by the user (2026-12-03). #90 and #91 fixed (Codex) and verified (Claude, 2026-12-03); the step 1 readiness increase was the test harness, not the app. #89's step 1 readiness isolation is recorded in `docs/PERFORMANCE.md`. Menu step 1 addresses #80–#82 and the Close/End part of #86 in the working tree (Codex, 2026-12-03). #89's step 1 measurements are recorded. #83–#88 have offscreen and native verification. #92 found and fixed native outside dismissal of the Settings overlay. #89 has paired offscreen and Wayland measurements. Cost acceptance and the user's regular desktop review are pending. #79 (Per core paint text cost) fixed (Codex) and verified (Claude, 2026-12-03). #77 (P-core label contrast) fixed (Codex) and verified (Claude, 2026-12-03). #76 and #78 were accepted by the user and committed with decision 23. #75 fixed in the step 5 working tree (Claude, 2026-12-03). #66's Per core cases fixed in the step 5 working tree (Codex) and verified (Gemini, 2026-12-03). #72–#74 fixed in the step 4 working tree (Codex) and verified (Claude, 2026-12-03). #71 (live Total resize cost) accepted by the user (2026-12-03). #65 fixed and #66's Total view cases fixed in the step 4 working tree (Codex, 2026-12-03). #67–#70 fixed in the step 3 working tree (Claude, 2026-12-03). #60–#64 (CPU step 2 audit findings) fixed (Gemini) and verified (Claude, 2026-12-03); step 2's measured costs accepted by the user. #58–#59 (CPU layout) fixed and verified in the step 2 working tree. #57 (overlay destruction crash, P1) fixed in the working tree (Gemini) and verified (Claude, 2026-12-03). #54–#56 fixed in `6f269d7` and verified (Gemini, 2026-12-03). #50 (CPU rail resize cost) accepted by the user; #51–#53 (rail polish) and collapsed start committed in `e9be321` (#51–#52 verified, #53 completed by #54). #44–#49 (CPU page plan audit) verified and addressed in the plan (Claude, 2026-12-03); #45 and #48 by the user's choices. #42 accepted by the user; #41 and #43 fixed in `9eda6c9`. #36 is documented in the CPU tooltips,
 #39–#40 are fixed in the working tree and verified (Claude), and the user accepted #37–#38. #28–#32 and #34–#35 fixed
 in `1b03680` and verified (Claude); #31 accepted by the user (the
 meter cache was reverted, the resize cost stays). The user accepted #33. #26–#27 fixed in `108724c`.
@@ -4019,13 +4019,13 @@ Why the tools disagree (verified from pinned upstream sources):
 
 ### Findings
 
-- **#107 (P2, open) — Composition bar formula can exceed `MemTotal` and hides the watermark reserve (Section 4.2).**
+- **#107 (P2, implemented and verified through Memory step 3) — Composition bar formula can exceed `MemTotal` and hides the watermark reserve (Section 4.2).**
   - Verified in Linux `mm/show_mem.c:33–73` (`9d6d8bdd5`) and `vmlinux` (`0xffffffff81530930`): `si_mem_available()` computes `available = NR_FREE_PAGES − totalreserve_pages + (pagecache − min(pagecache/2, wmark_low)) + (KReclaimable − min(KReclaimable/2, wmark_low))`. Whenever `MemFree > MemAvailable` (after boot, `drop_caches`, or anonymous-heavy pressure when file cache and reclaimable slab are small while `totalreserve_pages` is ~462 MiB here), `In use + Free = (MemTotal − MemAvailable) + MemFree = MemTotal + (MemFree − MemAvailable) > MemTotal`. Section 4.2 only clamps `Modified` and `Standby`, never `Free`, so its claim *"the sums always equal `MemTotal`"* is false.
   - Section 4.2 also omits clamping `MemAvailable > MemTotal` (guarded in `procps-ng 4.0.7` `library/meminfo.c:734–735`, `Mission Center 1.2.0` `mem_composition_widget.rs:232–236`, and our own `systemdata.cpp:2227`) and handling missing `MemAvailable` (pre-3.14 kernels). Note: Mission Center's own `mem_composition_widget.rs:258, 288` has two bugs we must not copy (omits `Writeback`, and computes `standby = total − used − mem_free` without subtracting `dirty`, double-drawing `dirty`).
   - Even in normal states, `Free = MemFree` includes `totalreserve_pages` (already counted inside `In use = MemTotal − MemAvailable`), while `Standby = MemAvailable − MemFree − Modified` is silently reduced by `totalreserve_pages + 2 × wmark_low` (~728 MiB here).
   - **Fix in plan:** clamp `avail = min(MemAvailable, MemTotal)` (falling back to `MemFree` if `MemAvailable` is absent or `> MemTotal`), `freeBar = min(MemFree, avail)`, `room = avail − freeBar`, `modifiedBar = min(Dirty + Writeback, room)`, `standbyBar = room − modifiedBar` (guaranteeing exact sum `MemTotal` in all states), and explain the kernel watermark reserve in the `Free`/`Standby` tooltips.
 
-- **#108 (P2, open) — Binary unit claim contradicts all three Linux reference tools, and size formatting has unspecified boundaries and cross-page drift (Section 2.7).**
+- **#108 (P2, implemented and verified through Memory step 3) — Binary unit claim contradicts all three Linux reference tools, and size formatting has unspecified boundaries and cross-page drift (Section 2.7).**
   - Section 2.7 says *"binary units (GiB shown as 'GB', as Windows, KDE and free do). Decided in the audit if the reference tools disagree."* Verified in source and live captures:
     - **`free -h` (procps-ng 4.0.7)** prints **`Gi`/`Mi`/`Ki`** (`62Gi`, `8.1Gi`, `3.7Mi`; `G`/`M` only with `--si` decimal).
     - **KDE System Monitor 6.8.3** (`plasma-systemmonitor.png`, `KFormat::DefaultBinaryDialect = IECBinaryDialect`, `/usr/include/KF6/KCoreAddons/kformat.h:199–202`) prints **`GiB`/`MiB`/`KiB`** (`8.1 GiB / 62.1 GiB`, `3.7 MiB / 78.1 GiB`).
@@ -4034,7 +4034,7 @@ Why the tools disagree (verified from pinned upstream sources):
   - Section 2.7 also introduces two decimals below 10 GB while `readableSize()` uses one decimal everywhere (creating cross-page disagreement between Applications and Memory), and leaves sub-1 MB values (`Writeback = 8 KiB`, `Compressed = 0`, `Dirty`), exact-unit headings (`64 GB` vs `62.1 GB`), and unit-boundary rounding (`1023.96 MB` vs `readableSize()`'s `kibPerGiB − 51`) unspecified.
   - **Fix in plan:** bring binary label (`GiB`/`MiB` vs `"GB"`/`"MB"`) and precision consistency with Applications to the user, and specify sub-1 MB formatting and rounding boundaries explicitly.
 
-- **#109 (P2, open) — `Compressed` (zram/zswap) has an internal mockup contradiction, reference-tool divergence, unspecified ratio/zero handling, non-swap zram discovery gap, and `readSwaps()` omits `Used` (Sections 2, 3.2, 4.1, 4.3).**
+- **#109 (P2, implemented and verified through Memory step 3) — `Compressed` (zram/zswap) has an internal mockup contradiction, reference-tool divergence, unspecified ratio/zero handling, non-swap zram discovery gap, and `readSwaps()` omits `Used` (Sections 2, 3.2, 4.1, 4.3).**
   - Physically, Linux `Documentation/admin-guide/blockdev/zram.rst:301–304` and `fs/proc/meminfo.c:92` confirm that `zram` `mem_used_total` (field 3, `1,802,240 B = 1.72 MiB` here) + `Zswap` (`zswap_total_pages()`) IS the true RAM allocated inside `In use`. By contrast, **both `htop 3.5.3` (`LinuxMachine.c:378`) and `Mission Center 1.2.0` (`memory.rs:482`) display `compr_data_size` (field 2, `805 KiB`)**, understating actual RAM cost by allocator fragmentation + metadata (2.18× here).
   - Gaps to fix in the plan:
     1. Section 2's mockup prints `(0.8 MB)` (`compr_data_size`), contradicting Sections 3.2 and 4.1 (`mem_used_total`, `1.7 MB` here). Document explicitly why we choose `mem_used_total` over `htop`/Mission Center's `compr_data_size` (and consider showing `compr_data_size` in the tooltip alongside `mem_used_total`).
@@ -4042,7 +4042,7 @@ Why the tools disagree (verified from pinned upstream sources):
     3. Section 3.2 says non-swap zram devices (e.g. zram `/tmp`) are *"named in the Compressed tooltip but not in Swap"*, while Section 4.1 sums swap zram only and Section 3.2 refreshes zram devices only from `/proc/swaps` — which never lists non-swap zram devices. Clarify whether `/sys/block/zram*` is scanned to find non-swap zram devices and whether the tooltip labels them as excluded from the swap-compressed sum.
     4. `SwapDevice` (`systemdata.h:89–93`) and `readSwaps()` (`systemdata.cpp:1291–1314`) currently discard column 3 (`Used`) and heap-allocate via `readFile()` + `split()`. Extend `SwapDevice` with `usedKib`, switch `readSwaps()` to kept-open/reusable-buffer parsing, and clamp `SwapTotal − min(SwapTotal, SwapFree)` (as `procps-ng 4.0.7` `meminfo.c:751` and Mission Center `memory.rs:420` do).
 
-- **#110 (P2, open) — `Kernel unreclaimable` overlap resolved (`VmallocUsed` double-counts `KernelStack`, `Percpu` does not), plus missing-field, `Hugetlb`, and `overcommit_memory` gaps (Sections 3.1, 4.3).**
+- **#110 (P2, implemented and verified through Memory step 3) — `Kernel unreclaimable` overlap resolved (`VmallocUsed` double-counts `KernelStack`, `Percpu` does not), plus missing-field, `Hugetlb`, and `overcommit_memory` gaps (Sections 3.1, 4.3).**
   - Verified directly from Linux `fs/proc/meminfo.c:106–133`, `Documentation/filesystems/proc.rst:1195–1261`, `linux-cachyos 7.3.7-2` `.config`, `include/linux/mmzone.h`, and `vmlinux` disassembly:
     - `CONFIG_VMAP_STACK=y` and `__vmalloc_node_range_noprof` accounts `NR_VMALLOC` (`0x24`), so **`VmallocUsed` double-counts `KernelStack`** (and can overlap modules/BPF/other `vmalloc` users; it was also hardcoded `0` on Linux 4.4–5.1). Lock `VmallocUsed` as tooltip-only (noting it overlaps `KernelStack`).
     - `pcpu_nr_pages()` / `pcpu_populate_chunk` allocates pages via `alloc_pages_node_noprof` + `__vmap_pages_range_noflush`, bypassing slab and `NR_VMALLOC` (`proc.rst:1259–1261`), so **`Percpu` does NOT double-count** `SUnreclaim`, `KernelStack`, `PageTables`, or `SecPageTables`.
@@ -4082,7 +4082,7 @@ Why the tools disagree (verified from pinned upstream sources):
     2. `SettingsMenu::keyPressEvent()` (`:856–864`) traps only `Ctrl+1`/`Ctrl+2` — add `Ctrl+3`, generalize `popupAbove()`/`m_intervalSelectionAllowed`/`setPageInterval()` for `Page::Cpu || Page::Memory`, and keep `#99`'s popup dismissal and stale-activation rejection on `CPU ↔ Memory` switches.
     3. `NavigationRail::updateWidths()` (`:1121`) hardcodes `sizeHintForRow(0) + sizeHintForRow(1)` — loop over `0..list->count()−1`.
 
-- **#114 (P3, open) — Cost measurement matrix, layout/icon details, Step 1–4 test checklist, and Known limits gaps (Sections 2, 7, 8, 9).**
+- **#114 (P3, step 3 verified, open for step 4) — Cost measurement matrix, layout/icon details, Step 1–4 test checklist, and Known limits gaps (Sections 2, 7, 8, 9).**
   - **Section 7 (Cost):** add measurements at all four intervals (`0.5, 1, 2, 5 s`), Paused, and hidden; dense 241-point `MemoryGraph` sync/paint/hover/resize at `0.5 s` (`#103`); cold + warm page switches (`Applications ↔ Memory`, `CPU ↔ Memory`); actual tick spacing and late/skipped deadlines at `0.5 s` when `spd5118` fires; zero steady-state worker allocations; GUI vs worker CPU and wakeups; native Wayland checks for the generalized submenu (`#99`/`#106`); Memory idle with vs without `spd5118`; and benchmark updates (`tools/resize-bench.cpp` + memory sample bench).
   - **Section 2 & 8 (Layout, icons, fixtures, tests):**
     - Left-column captions (`Kernel reclaimable` + `Kernel unreclaimable`) wrap/collide even in Section 2's ASCII mockup; verify the Memory page fits inside CPU's `W_page` (`584 px` Platinum / `548 px` floor) at 100%/150% and translated locales without raising window minimum width.
@@ -4501,3 +4501,142 @@ Audited Codex's Memory page step 1 implementation in the working tree (`memdata.
 - Release warning-clean, `ctest --test-dir build/release` 7/7. Agree
   with Gemini: no new findings. `aboutwindow.cpp` restored after
   the mutations (byte-compared).
+
+## 2026-12-05, Codex (GPT-6) — Memory step 3 verification on `30600a1`
+
+- **#107.** The bar uses the precomputed clamped amounts. Rounding the
+  cumulative edges fills the bar at odd and even widths, including
+  DPR 1.5. The fixtures check a missing `MemAvailable`, a clamped
+  Free segment with a distinct reported `MemFree`, and hover regions
+  for zero and 1 KiB segments. The Standby tip explains the reserve.
+- **#108.** Details and bar share the Memory size formatter for binary
+  GB and MB. Tooltips show locale-formatted exact KiB or bytes.
+- **#109.** The displayed Compressed amount uses RAM charged to swap
+  compression. The tooltip distinguishes zram payload and zswap pool
+  RAM, lists non-swap zram and gives the effective ratio at the plan's
+  threshold. Swap shows devices, used amounts and their zram ratios.
+- **#110.** The unreclaimable row follows the snapshot's source
+  availability. Vmalloc appears only in its tooltip. The tooltip
+  tests also cover cache overlap, the reserved huge page pool, GPU
+  fields, ZFS and the three overcommit modes.
+- **#114, step 3.** Both columns fit at the existing minimum width.
+  The pseudo-translation fixture checks a doubled kernel caption, cached
+  language and locale changes while visible and hidden, and the
+  open tooltip's refresh or next hover. The native window fit and
+  paired bar, tick, resize, idle, switch, font and language timings
+  are in `docs/PERFORMANCE.md`. Memory interval work stays in step 4.
+- **#120 (P2, accepted by the user 2026-12-05). Memory details add measurable GUI cost.** Against
+  `3d97b0f`, native horizontal resize at 60 points costs
+  481.6 → 647.1 µs per folded step and 542.0 → 714.6 µs expanded.
+  The first Applications → Memory paint costs 1.535 → 2.505 ms.
+  A changed fixture tick through paint costs 34.36 → 91.88 µs GUI
+  CPU. The details and bar add layout and paint work. Idle went from
+  0.04245% to 0.05935% of one core with DIMMs and remains below the
+  candidate CPU Total at 0.07407%. The user's acceptance is pending.
+- Release and leak-checked ASan/UBSan passed 7/7 each. The calculation,
+  visibility, localization and privacy fixtures passed. A sanitized
+  Wayland app launch and the desktop-file check passed. The twelve
+  real-data captures and four supplemental captures are in
+  `build/memory-step3/screenshots/`. The user's regular desktop review
+  is pending.
+
+## 2026-12-05, Gemini (Gemini 4 Neon) — Memory page step 3 audit (working tree on `30600a1`)
+
+- **Findings:** none. `#120` (P2, open) already tracks the measured
+  Memory details GUI cost awaiting user acceptance.
+- **Code and requirements checked:** `mempage.{h,cpp}`,
+  `tests/mempage-test.cpp`, `tools/memory-mockup.cpp`,
+  `tools/memory-preset.h`, `PLAN.md`, `CHANGELOG.md`, `AUDIT.md`, and
+  `docs/PERFORMANCE.md` against `docs/PLAN-MEMORY-PAGE.md` and
+  `docs/HANDOFF-MEMORY-STEP3.md`.
+  - Scope clean: only `ui`, `shared`, and status/audit/perf docs
+    changed; no `data` edits, no `aboutwindow.*` edits, no Memory
+    update interval yet, Claims cleared, SPDX headers intact.
+  - Composition bar: four segments in order summing to `MemTotal` with
+    cumulative physical-pixel rounding (no gap/overflow at 100% and
+    150%), minimum 8 px logical hover width, lightness-distinct palette
+    colors, accessible name/description, tooltips with exact KiB,
+    clamped `MemFree` note, and Standby reserve explanation; repaints
+    only when pixel edges change.
+  - Left and right detail columns: every plan 4 value, visibility
+    rule, and tooltip verified (including Compressed RAM vs zram
+    payload vs zswap pool RAM and 1 MB ratio threshold, non-swap zram,
+    `GPU*`, huge pages, ZFS note, overcommit 0/1/2, `VmallocUsed`
+    tooltip-only, swap devices, PSI, Speed/rated speed, per-slot
+    `Slots used` with no serial/asset tag, Form factor, Reserved, DIMM
+    temperature with 0.25 °C tooltip and plain-word back-off reasons).
+  - Cached `LanguageChange`/`LocaleChange` (visible, hidden, frozen)
+    and in-place open-tooltip refresh, static module text rebuilt only
+    on module change, `"Reading…"` before first sample, and zero
+    layout/paint on unchanged ticks verified.
+- **Checks run:**
+  - Release build (`build/release`) warning-clean (`-Wall -Wextra`,
+    checked build logs) and `ctest --test-dir build/release
+    --output-on-failure`: 7/7 passed.
+  - `QT_SCALE_FACTOR=1.5 build/release/memory-page-test -platform
+    offscreen compositionPixels cachedLanguagesAndLocale`: 4/4 passed.
+  - ASan/UBSan build (`build/asan`) warning-clean and
+    `ctest --test-dir build/asan --output-on-failure` (leak checking
+    enabled): 7/7 passed.
+  - `desktop-file-validate` on
+    `build/release/io.github.orlfman.PlatinumTaskManager.desktop`:
+    passed.
+  - `docs/PERFORMANCE.md` numbers cross-checked against
+    `build/memory-step3/summary.log` (all match).
+  - Visual inspection of `build/memory-step3/screenshots/` across
+    Breeze Light, Breeze Dark, and `--theme current`, folded and
+    expanded, 100% and 150%, minimal preset, and the three open
+    tooltips (`tip-composition.png`, `tip-slots.png`, `tip-in-use.png`):
+    all four bar segments distinct, captions fit cleanly at minimum
+    width and 150% scale, no clipping/overlap, no serials or asset tags.
+  - `pgrep -af "platinum-task-manager|ptm-"`: no lingering processes.
+- **Limits:** did not re-run the 180 s paired Wayland idle/resize/switch
+  benchmarks (verified Codex's raw logs in
+  `build/memory-step3/summary.log` instead). The user's regular desktop
+  review and acceptance of `#120` remain pending.
+
+## 2026-12-05, Claude Code (Claude Opus 5.5) — Memory step 3 review (working tree on `30600a1`)
+
+- **No new findings.** I agree with Gemini. I read `mempage.cpp`'s
+  `CompositionBar` and `Details` against plan 4:
+  - The segment edges use cumulative rounding in device pixels. The
+    hover regions clamp safely, because `minimum` is at most `width / 4`.
+  - Per-field change checks keep unchanged ticks free of text work.
+  - Module text is rebuilt only when the module data changes.
+  - Rows hide when their source is missing.
+  - The Slots tooltip never reads serials or asset tags.
+- **#120: the resize part is inherent, not avoidable code.** Offscreen
+  `ptm-resize-bench 120 5 memory` on P-core 2, µs per step:
+
+  | Case | `3d97b0f` | Step 3 | CPU Total page, for comparison |
+  | --- | ---: | ---: | ---: |
+  | Expanded, horizontal | 135.0 | 274.4 | 269.6 |
+  | Folded, horizontal | 113.3 | 249.2 | 245.6 |
+
+  The Memory page now costs about what the CPU Total page costs, and
+  that page has a similar details block. Step 2 was cheap only because
+  it had no details yet.
+
+  The one thing I suspected was the word-wrap on all 26 labels; the CPU
+  page wraps one. Turning wrap off on the values saved about 9–10 µs per step,
+  and turning it off everywhere saved about 23–24 µs. That is about 4–9% of
+  the step. Value wrap also keeps long translated values from clipping
+  under the `Ignored` width policy, so I'm not counting it as a finding.
+  `mempage.cpp` was restored after these runs (byte-compared).
+- **The changed-tick, first-open and idle costs** follow from live
+  values that change on every tick, which then need relayout and
+  repaint. Idle at 2 s is +0.017 points of one core, and Memory stays
+  below CPU Total (0.0594% against 0.0741%). The font, locale and
+  language costs are one-off events. #120 stays open for the user's
+  acceptance.
+- **Screenshots checked:** `light-1/memory-folded.png`,
+  `dark-1.5/memory-folded.png` and `light-1/tip-slots.png`.
+  - The columns fit at the minimum width.
+  - The bar segments are distinct in both themes.
+  - The Slots tooltip shows locator, size, type, speed, maker, part,
+    rank and voltage, and no serial.
+  - A cosmetic note for the desktop review: in Breeze Light, Free is
+    the Base colour (white) with only top and bottom borders, so the
+    bar's right end is open.
+- Release warning-clean, `ctest --test-dir build/release` 7/7. ASan
+  and the native Wayland pairs were not re-run by me.

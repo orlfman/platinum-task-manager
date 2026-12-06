@@ -2,6 +2,15 @@
 
 ## Status
 
+**Memory page step 3 built, 2026-12-05 (Codex, GPT-6).**
+The composition bar and details display cached readings with their
+tooltips and source-dependent rows. Release and leak-checked
+ASan/UBSan passed 7/7 each. Sixteen native Wayland captures and
+paired timings against `3d97b0f` are in `docs/PERFORMANCE.md`.
+Memory idle remains below CPU Total. The measured GUI cost (#120)
+and the user's regular desktop review await acceptance. Step 3 is
+uncommitted. The Memory update interval is step 4.
+
 **Memory page step 3 handed to Codex, 2026-12-05 (Claude Code, Claude Opus 5.5).**
 `docs/HANDOFF-MEMORY-STEP3.md`: the composition bar, the left and right
 detail columns with every plan 4 tooltip, row hiding, caption fit, and

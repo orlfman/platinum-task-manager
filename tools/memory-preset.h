@@ -18,12 +18,64 @@ namespace About::Mockup
 constexpr qint64 MemoryEndMs = 120000;
 constexpr quint64 MemoryTotalKib = 65065664;
 
-inline MemoryPageSnapshot memorySnapshot()
+inline MemoryPageSnapshot memorySnapshot(bool minimal = false)
 {
+    constexpr auto GiB = 1048576ULL;
     MemoryPageSnapshot snapshot;
-    snapshot.meminfo.summary.total = MemoryTotalKib;
-    snapshot.installedKib = 64 * 1048576ULL;
+    auto &mem = snapshot.meminfo;
+    mem.summary = {MemoryTotalKib, 6 * GiB, MemoryTotalKib - 8 * GiB};
+    snapshot.inUse = 8 * GiB;
+    snapshot.available = mem.summary.available;
+    snapshot.free = *mem.summary.free;
+    snapshot.modified = 15242;
+    snapshot.standby = *snapshot.available - snapshot.free - snapshot.modified;
+    mem.committed = 25480396;
+    mem.commitLimit = 109182114;
+    snapshot.overcommit = 0;
+    snapshot.cached = 47710824;
+    snapshot.kernelReclaimable = 1468006;
+    mem.sUnreclaim = 410000;
+    snapshot.kernelUnreclaimable = 520192;
+    mem.vmallocUsed = 64288;
+    mem.swapTotal = 0;
+    snapshot.swapUsedKib = 0;
+    if (minimal)
+        return snapshot;
+
+    snapshot.installedKib = 64 * GiB;
+    snapshot.reservedKib = *snapshot.installedKib - MemoryTotalKib;
     snapshot.moduleType = QStringLiteral("DDR5");
+    snapshot.speedMts = 6000;
+    snapshot.slotsUsed = 2;
+    snapshot.slotsTotal = 4;
+    snapshot.formFactors = {QStringLiteral("DIMM")};
+    MemoryModule module;
+    module.present = true;
+    module.sizeBytes = 32 * GiB * 1024;
+    module.speedMts = 6400;
+    module.configuredSpeedMts = 6000;
+    module.rank = 2;
+    module.configuredVoltage = 1.35;
+    module.locator = QStringLiteral("DIMM A2");
+    module.type = snapshot.moduleType;
+    module.formFactor = snapshot.formFactors.first();
+    module.manufacturer = QStringLiteral("Example Memory");
+    module.partNumber = QStringLiteral("EX32-6400");
+    snapshot.modules.append(module);
+    module.slot = 2;
+    module.locator = QStringLiteral("DIMM B2");
+    snapshot.modules.append(module);
+    snapshot.pressure.some = MemoryPressure::Average{0.04, 0.02, 0.01};
+    snapshot.pressure.full = MemoryPressure::Average{0.01, 0, 0};
+    mem.swapTotal = 81786210;
+    snapshot.swapUsedKib = 3896;
+    snapshot.swaps = QList<SwapDevice>{{QStringLiteral("/dev/zram0"), QStringLiteral("partition"), 65009000, 3896},
+                                      {QStringLiteral("/dev/swap"), QStringLiteral("partition"), 16777210, 0}};
+    snapshot.compressed = {3989504, 824320, 1802240};
+    snapshot.zram.append({QStringLiteral("zram0"), true, snapshot.compressed});
+    snapshot.dimms = {{QStringLiteral("hwmon9"), QStringLiteral("24-0050"), 144, 0, 0},
+                      {QStringLiteral("hwmon10"), QStringLiteral("24-0052"), 137, 0, 0}};
+    snapshot.hottestDimmDegrees = 36;
     return snapshot;
 }
 

@@ -3760,3 +3760,166 @@ selected-icon comparison fail as expected. The candidate targeted
 run passed all ten rows including suite setup and teardown. Both
 full test suites passed 7/7. The logs are in
 `build/memory-audit-117-119/`.
+
+## 2026-12-05, Codex (GPT-6) — Memory page step 3 against `3d97b0f`
+
+Both builds used Release `-Wall -Wextra` with Qt 6.12.1 and virtual
+KWin 6.8.3. The host was the Core Ultra 7 270K Plus in powersave.
+The paired runs used Breeze Light at 100%, private PID, Wayland and
+D-Bus sessions, and isolated network namespaces. The baseline came
+from `git archive 3d97b0f`.
+
+### Idle at the default 2 s cadence
+
+The 180 s live pairs ran after a 5 s warm-up on P-cores 1
+(Applications), 4 (CPU Total), 7 (Memory with DIMMs), and 6 (Memory
+with hwmon masked). The two variants for each page ran at the same
+time on the same core. CPU is percent of one core. Worker CPU uses
+the Qt pool threads' scheduler runtime. RSS and PSS were taken at
+the end. One-minute load was 0.94 → 0.51 for the live group and
+0.85 → 0.24 for the masked pair.
+
+| Page | Process CPU baseline → step 3 | GUI CPU baseline → step 3 | Worker CPU baseline → step 3 | RSS KiB baseline → step 3 | PSS KiB baseline → step 3 | Anonymous PSS KiB baseline → step 3 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Applications | 0.10622% → 0.10687% | 0.04265% → 0.04304% | 0.05875% → 0.05896% | 88,736 → 88,808 | 17,792 → 17,774 | 13,592 → 13,584 |
+| CPU Total | 0.07288% → 0.07407% | 0.05201% → 0.05227% | 0.01544% → 0.01632% | 89,400 → 89,388 | 17,672 → 17,696 | 13,588 → 13,560 |
+| Memory with DIMMs | 0.04245% → 0.05935% | 0.02332% → 0.04104% | 0.01256% → 0.01229% | 89,168 → 89,440 | 17,673 → 17,708 | 13,544 → 13,544 |
+| Memory with hwmon masked | 0.05066% → 0.06941% | 0.02820% → 0.04812% | 0.01429% → 0.01306% | 89,364 → 89,784 | 21,492 → 21,586 | 13,576 → 13,580 |
+
+Memory met the CPU Total idle target. Its increase is on the GUI
+thread as live values cause the additional detail paint and layout
+work. An earlier live pair at a different load gave 0.03638% →
+0.04479% for Memory and 0.04745% → 0.04829% for CPU Total. Applications
+and CPU instantiate no Memory details and use the same sampling paths.
+Their small differences include host workload and shared-library
+variation. Absolute PSS differs between the two idle groups because
+file-backed pages were shared with different sessions. Within the
+matched Memory pairs, anonymous PSS moved by 0–4 KiB. The linked
+executable gained 65,976 bytes of text and 1,744 bytes of initialized
+data.
+
+### GUI time per tick and bar paint
+
+The fixture alternated complete snapshots for changing ticks and reused
+one snapshot for steady ticks. Both cases advanced the graph. The
+changing case moved five readings, including enough RAM to move a
+composition boundary. Each side ran 151 events per launch across three
+alternating pairs on P-core 2. A separate test counted zero detail
+paints and layout requests after an unchanged tick.
+
+| Operation | Baseline µs | Step 3 µs |
+| --- | ---: | ---: |
+| Steady tick, synchronous widget apply CPU | 1.36 | 1.40 |
+| Steady tick, GUI CPU through paint | 36.86 | 31.50 |
+| Steady tick, wall time from apply through graph paint | 35.32 | 29.21 |
+| Changing tick, synchronous widget apply CPU | 1.29 | 5.21 |
+| Changing tick, GUI CPU through paint | 34.36 | 91.88 |
+| Changing tick, wall time from apply through graph paint | 33.13 | 56.50 |
+| Composition bar paint alone | | 1.72 |
+| Font and relayout through paint | 85.25 | 666.66 |
+| Locale and repaint | 18.29 | 154.93 |
+| Language and repaint with a doubled kernel caption | 61.78 | 454.53 |
+
+The bar paint timed 1,000 repaints per launch. Font, locale and
+language each ran 121 changes per launch. The new labels account for
+the display and layout cost on changed ticks and for the one-time
+cost of formatting a newly selected locale or language. Graph-only
+paint was 10.6 → 9.2 µs at 60 points and 15.3 → 13.6 µs at 241
+points. The details use some of the graph's former vertical space.
+
+### Cold and warm switches
+
+Ten alternating pairs on P-core 4. These timings run from delivery
+of the native Wayland shortcut to first Qt paint on the destination.
+The switch runs masked hwmon to remove repeated DIMM reads from the
+timed sequence. The load average at the start and end was 1.05 → 1.20.
+
+| Switch | Baseline ms | Step 3 ms |
+| --- | ---: | ---: |
+| Applications → Memory, first open | 1.535 | 2.505 |
+| Applications → Memory, warm | 0.605 | 0.463 |
+| Memory → Applications, first return | 1.565 | 0.947 |
+| CPU → Memory, first open | 2.011 | 2.067 |
+| CPU → Memory, warm | 0.355 | 0.433 |
+| Memory → CPU, first CPU open | 4.540 | 3.983 |
+| Memory → CPU, warm | 0.655 | 0.437 |
+| CPU submenu → Memory, warm | 0.645 | 0.578 |
+
+Applications → Memory first-show latency also rose from 0.748 to
+1.502 ms. The first open constructs, lays out and paints the new widgets.
+
+### Native resize
+
+Median GUI CPU in µs per step, using 120 steps, five iterations per
+launch and three alternating pairs on P-core 2. The folded opening
+width and expanded threshold stayed at 631 and 710 logical px in both
+builds. One-minute load was 1.05 → 0.76.
+
+| Operation | Baseline µs | Step 3 µs |
+| --- | ---: | ---: |
+| 60 points, folded horizontal | 481.6 | 647.1 |
+| 60 points, expanded horizontal | 542.0 | 714.6 |
+| 241 points, folded horizontal | 484.0 | 648.3 |
+| 241 points, expanded horizontal | 555.7 | 716.5 |
+| 60 points, folded vertical | 481.1 | 610.6 |
+| 60 points, expanded vertical | 580.7 | 717.7 |
+| 60 points, folded diagonal | 550.1 | 713.6 |
+| 60 points, expanded diagonal | 621.8 | 796.6 |
+
+The native Memory page now lays out and renders the details and the
+bar during a resize. At 120 horizontal steps per second the 60-point
+case adds 1.99 percentage points of one core folded and 2.07 expanded.
+This cost and the first-open cost await the user's acceptance (#120).
+
+### Screenshots and commands
+
+The 16 captures are in `build/memory-step3/screenshots/`. Each of
+`light-1/`, `light-1.5/`, `dark-1/`, `dark-1.5/`, `current-1/`,
+and `current-1.5/` contains `memory-folded.png` and
+`memory-expanded.png` with real data. Folded captures used the window's
+minimum width. `light-1/` also contains `memory-minimal.png`,
+`tip-composition.png`, `tip-slots.png`, and `tip-in-use.png`.
+The minimum-width and pseudo-translation tests also ran offscreen
+at DPR 1.5.
+
+```bash
+cd /home/pieman/Files/Archive/projects/platinum-task-manager/platinum-tm
+work=build/memory-step3
+mkdir -p "$work/baseline-src"
+git archive 3d97b0f | tar -x -C "$work/baseline-src"
+isolate=(bwrap --die-with-parent --unshare-net --unshare-pid --bind / / --dev-bind /dev /dev --proc /proc --)
+"${isolate[@]}" cmake -S . -B build/release -G Ninja -DCMAKE_BUILD_TYPE=Release '-DCMAKE_CXX_FLAGS=-Wall -Wextra' -DPTM_BENCHMARKS=ON
+"${isolate[@]}" cmake --build build/release
+"${isolate[@]}" cmake -S "$work/baseline-src" -B "$work/baseline" -G Ninja -DCMAKE_BUILD_TYPE=Release '-DCMAKE_CXX_FLAGS=-Wall -Wextra' -DPTM_BENCHMARKS=ON
+"${isolate[@]}" cmake --build "$work/baseline" --target platinum-task-manager ptm-resize-bench
+"${isolate[@]}" python3 "$work/build-page.py"
+"${isolate[@]}" bash -c 'c++ -std=c++20 -Wall -Wextra -O3 -fPIC -shared -I. build/memory-step3/native.cpp -o build/memory-step3/native-probe.so $(pkg-config --cflags --libs Qt6Widgets Qt6Test Qt6DBus Qt6Concurrent) -ldl'
+PTM_INTERVAL_TAG=final bash "$work/native.sh" resize light 1
+PTM_INTERVAL_TAG=final PTM_NO_DIMM=1 bash "$work/native.sh" switches light 1
+for spec in 'apps 1' 'cpu 4' 'memory 7'; do
+    read -r page core <<< "$spec"
+    for variant in baseline candidate; do
+        PTM_INTERVAL_IDLE_PAGE="$page" PTM_INTERVAL_CORE="$core" PTM_VARIANT="$variant" \
+            PTM_INTERVAL_TAG="final-$page-$variant" bash "$work/native.sh" idle light 1 &
+    done
+done
+for variant in baseline candidate; do
+    PTM_NO_DIMM=1 PTM_INTERVAL_IDLE_PAGE=memory PTM_INTERVAL_CORE=6 PTM_VARIANT="$variant" \
+        PTM_INTERVAL_TAG="final-memory-no-dimm-$variant" bash "$work/native.sh" idle light 1 &
+done
+wait
+for theme in light dark current; do
+    for scale in 1 1.5; do
+        bash "$work/native.sh" screenshots "$theme" "$scale"
+    done
+done
+PTM_CAPTURE_EXTRAS=1 bash "$work/native.sh" screenshots light 1
+"${isolate[@]}" ctest --test-dir build/release --output-on-failure
+"${isolate[@]}" cmake -S . -B build/asan -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+    '-DCMAKE_CXX_FLAGS=-fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra' -DPTM_BENCHMARKS=OFF
+"${isolate[@]}" cmake --build build/asan
+"${isolate[@]}" env ASAN_OPTIONS=detect_leaks=1 ctest --test-dir build/asan --output-on-failure
+PTM_NO_DIMM=1 bash "$work/native.sh" asan light 1
+"${isolate[@]}" env QT_SCALE_FACTOR=1.5 build/release/memory-page-test -platform offscreen compositionPixels cachedLanguagesAndLocale
+python3 "$work/summarize.py"
+```

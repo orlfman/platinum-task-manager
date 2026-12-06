@@ -1,5 +1,28 @@
 # Changelog
 
+## 2026-12-05, Codex (GPT-6) — Memory page step 3
+
+- Added the four-segment composition bar and both details columns. The
+  page uses cached readings for the localized values and tooltips,
+  hides rows with unavailable sources, and keeps each occupied slot's
+  details on its own tooltip line. The selector and Memory cadence
+  remain as in step 2.
+- Release and leak-checked ASan/UBSan passed 7/7 each. Tests covered
+  exact bar fill and translated caption fit at 100% and 150%, no detail
+  layout or paint on an unchanged tick, and serial and asset-tag
+  privacy. The sanitized app launched and closed on isolated Wayland.
+  Sixteen captures include both rail states, all three themes,
+  the minimal preset and the three open tooltips.
+- Against `3d97b0f`, native Memory idle rose from 0.04245% to
+  0.05935% of one core with DIMMs. CPU Total was 0.07407% in the
+  candidate. At 60 points horizontal Memory resize rose from
+  481.6 to 647.1 µs per folded step and 542.0 to 714.6 µs per
+  expanded step. Applications → first Memory paint went from
+  1.535 to 2.505 ms. The added widgets account for the GUI cost.
+  The matched runs and the remaining timings are in
+  `docs/PERFORMANCE.md`. Cost acceptance (#120) and the user's
+  regular desktop review are pending. Step 3 is uncommitted.
+
 ## 2026-12-05, Codex (GPT-6) — Memory step 2 audit fixes #117–#119
 
 - Memory seeds re-baseline the gap clock without adding a point. A

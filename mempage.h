@@ -9,7 +9,6 @@
 #include <optional>
 
 class QLabel;
-class QSpacerItem;
 
 namespace About
 {
@@ -41,6 +40,7 @@ protected:
 
 private:
     class Graph;
+    class Details;
     void applySnapshot(const MemoryPageSnapshot &snapshot, qint64 end);
     void retranslate();
     void updateHeading();
@@ -49,7 +49,7 @@ private:
 
     Graph *m_graph = nullptr;
     QLabel *m_title, *m_headingValue, *m_caption, *m_scale;
-    QSpacerItem *m_detailsSpace;
+    Details *m_details = nullptr;
     std::optional<quint64> m_total, m_installed, m_scaleTotal;
     std::optional<qint64> m_historyEnd;
     QString m_moduleType;
