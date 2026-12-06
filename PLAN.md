@@ -2,6 +2,12 @@
 
 ## Status
 
+**Memory page step 1 handed to Codex, 2026-12-05 (Claude Code, Claude Opus 5.5).**
+`docs/HANDOFF-MEMORY-STEP1.md`: the data layer only (shared meminfo
+reader, swaps with Used, zram/zswap, PSI, overcommit, udev module parser
+with optional libudev, DIMM sensors every 10 s, all section 4 values,
+fixtures, the side-by-side check). No page yet. Next: Codex builds step 1.
+
 **Memory plan revised after Gemini's audit, 2026-12-05 (Claude Code, Claude Opus 5.5).**
 All eight findings (#107–#114) verified and written into
 `docs/PLAN-MEMORY-PAGE.md`, with the user's calls on units (GB/MB) and
