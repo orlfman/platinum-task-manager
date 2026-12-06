@@ -2,6 +2,12 @@
 
 ## Status
 
+**Memory page step 4 handed to Codex, 2026-12-05 (Claude Code, Claude Opus 5.5).**
+`docs/HANDOFF-MEMORY-STEP4.md`: the Memory page's own update interval
+(0.5, 1, 2, 5 s or Paused, 2 s at launch, independent of CPU), Memory
+Paused with the #113 stop rules, and the Update Interval submenu on
+Memory with the #99 rules. Step 3 landed in `9e1ea2b` (#120 accepted).
+
 **Memory page step 3 built, 2026-12-05 (Codex, GPT-6).**
 The composition bar and details display cached readings with their
 tooltips and source-dependent rows. Release and leak-checked
