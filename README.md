@@ -64,6 +64,10 @@ tools/preview-plasma-dark.sh
 `tools/preview-plasma.sh --help` lists the options, such as `--installed` to
 show the installed copy or `--screenshot file.png` to save a picture.
 
+## License
+
+GPL-3.0-or-later. See `LICENSE`.
+
 ## Credits
 
 Tux by Larry Ewing (lewing@isc.tamu.edu), created with The GIMP. See

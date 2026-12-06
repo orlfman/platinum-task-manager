@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 orlfman
+// SPDX-License-Identifier: GPL-3.0-or-later
+
 #include "windowtasks.h"
 #include <taskmanager/abstracttasksmodel.h>
 #include <taskmanager/windowtasksmodel.h>

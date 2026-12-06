@@ -1,5 +1,18 @@
 # Changelog
 
+## 2026-12-05, Claude Code (Claude Opus 5.5) — GPL-3.0-or-later
+
+- The user chose GPL-3.0-or-later, so code from every reference project
+  (GPL-3, GPL-2+, LGPL, Apache-2.0, MIT) may be adapted. `LICENSE` is the
+  GPL-3.0 text from the system `licenses` package
+  (`/usr/share/licenses/spdx/GPL-3.0-or-later.txt`).
+- SPDX copyright and license lines added to the top of all 28 source, test,
+  tool, script and CMake files (`orlfman`, 2026). No code changed; line
+  numbers in older handoffs are now 3 lower than the files (4 in shell
+  scripts and CMake files).
+- `README.md` License section; `AGENTS.md` Legal, General rules and
+  Reference projects licensing updated.
+
 ## 2026-12-05, Claude Code (Claude Opus 5.5) — Reference projects in AGENTS.md
 
 - `AGENTS.md`: new Reference projects section, modeled on htop-gpu's, at

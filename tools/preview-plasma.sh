@@ -1,4 +1,6 @@
 #!/bin/bash
+# SPDX-FileCopyrightText: 2026 orlfman
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Open Platinum Task Manager in a nested KWin window on your desktop, by
 # default with stock KDE Plasma 6.8 settings (Breeze style and title bar,
 # Breeze Light colors, Noto Sans, Breeze icons), whatever theme your own
@@ -26,7 +28,7 @@ set -euo pipefail
 
 here=$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)
 
-usage() { sed -n '2,24p' "$0" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '4,26p' "$0" | sed 's/^# \{0,1\}//'; }
 
 preview_args=("$@")
 theme=light

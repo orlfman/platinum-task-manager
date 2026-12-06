@@ -1,4 +1,6 @@
 #!/bin/bash
+# SPDX-FileCopyrightText: 2026 orlfman
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Idle CPU of a Platinum Task Manager build: whole process and per thread,
 # user vs kernel time, with the window open and sampling (offscreen).
 #

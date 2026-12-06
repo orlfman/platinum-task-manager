@@ -174,7 +174,8 @@ same session.
   fan, temperature; Intel iGPU through i915 and xe; CPU package power through
   RAPL powercap, MSR, and MMIO; its `AGENTS.md`, `PLAN.md`, and `CHANGELOG.md`
   record what worked and which kernel interfaces were unreliable). Reuse its
-  findings; check its license before copying code (htop is GPLv2+).
+  findings; its code is GPL-2.0-or-later like htop, so it may be adapted
+  here (Reference projects, licensing).
 
 ## Reference projects
 
@@ -234,11 +235,14 @@ How to use them:
   record their versions with the numbers. Never signal or change anything
   through them.
 - Installing a reference tool that isn't installed needs the user's OK.
-- Licensing: this project has no license yet (General rules), so never copy
-  code from any of them, GPL or not. Study how they work and write our own.
-  Once the user picks a license, copying still needs a compatible license
-  (no GPL-3.0 code unless the project is GPL-3.0) and keeps the source's
-  copyright and permission notice, named in the commit message.
+- Licensing: this project is GPL-3.0-or-later (Legal), chosen so code from
+  every project above may be adapted: GPL-3.0-or-later (Mission Center,
+  Resources), GPL-2.0-or-later (htop, htop-gpu, KDE, procps-ng), LGPL,
+  Apache-2.0 (btop) and MIT (MangoHud, amdgpu_top). Never adapt GPL-2.0-only
+  code: it can't be combined with GPL-3. Still prefer studying how they work
+  and writing our own. If a piece is adapted, keep its copyright and
+  license notice in the file, add its `SPDX-FileCopyrightText` line, and
+  name the source and version in the commit message.
 
 ## Working together (multiple agents)
 
@@ -390,7 +394,14 @@ These are requirements, not suggestions. They serve the primary goal.
 - Tux is Larry Ewing's, created with The GIMP. Keep `tux/CREDITS.md` and the
   credit in the README.
 - No Apple material, names, or artwork; this app no longer imitates Mac OS.
-- Third-party code only with a compatible license recorded next to it.
+- License: **GPL-3.0-or-later** (user's choice, 2026-12-05), full text in
+  `LICENSE`. Copyright holder `orlfman`. Every source file, script and CMake
+  file starts with
+  `SPDX-FileCopyrightText: 2026 orlfman` and
+  `SPDX-License-Identifier: GPL-3.0-or-later` (as `//` or `#` comments,
+  after a script's `#!` line); new files get the same two lines.
+- Third-party code only with a GPL-3.0-compatible license recorded next to
+  it (Reference projects, licensing).
 
 ## README
 
@@ -415,8 +426,8 @@ other phrase.
   `Co-Authored-By: Gemini <176961590+gemini-code-assist[bot]@users.noreply.github.com>`.
   Git identity is set per repo (`orlfman` with the GitHub noreply address).
   Don't change it.
-- No license yet (the theme has none either); the user picks one before the
-  repo goes public.
+- Licensed GPL-3.0-or-later since 2026-12-05 (Legal). The theme repo is
+  separate and has its own licensing.
 - Build into `build/` (or another ignored folder), never into the source tree.
 - Never install into `~/.local` or `/usr`, register launchers, or change the
   user's desktop configuration without the user's OK. The user installed the

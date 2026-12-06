@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 orlfman
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 # Removes what `cmake --install` recorded in install_manifest.txt.
 # Run with: cmake --build <build> --target uninstall
 if(NOT EXISTS "${MANIFEST}")

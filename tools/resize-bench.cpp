@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 orlfman
+// SPDX-License-Identifier: GPL-3.0-or-later
+
 // Resize benchmark: GUI-thread CPU per resize step while the window edge is
 // dragged, with real system data. Build with -DPTM_BENCHMARKS=ON, run Release.
 //
