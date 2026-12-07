@@ -840,13 +840,22 @@ public:
 protected:
     bool event(QEvent *event) override
     {
-        // QMenu can close either native popup synchronously while dispatching
-        // Escape or activating an action. Those dismissals keep the rail.
-        if (event->type() == QEvent::KeyPress || event->type() == QEvent::MouseButtonRelease) {
-            const QScopedValueRollback handling(m_root->m_handlingInput, true);
+        // QMenu closes its platform window synchronously for Escape and
+        // activation, and closes a submenu the same way during hover or
+        // its sloppy-menu timer. Let Qt handle those closes without
+        // dismissing the root or rail ourselves.
+        switch (event->type()) {
+        case QEvent::KeyPress:
+        case QEvent::MouseButtonRelease:
+        case QEvent::Enter:
+        case QEvent::MouseMove:
+        case QEvent::Timer: {
+            const QScopedValueRollback handling(m_root->m_handlingMenuEvent, true);
             return QMenu::event(event);
         }
-        return QMenu::event(event);
+        default:
+            return QMenu::event(event);
+        }
     }
 
     void keyPressEvent(QKeyEvent *event) override
@@ -875,7 +884,7 @@ protected:
     {
         // A compositor can close the platform popup without forwarding the click.
         // A close for an already hidden submenu can arrive after Escape.
-        if (event->type() == QEvent::Close && isVisible() && !m_root->m_handlingInput && watched == windowHandle()) {
+        if (event->type() == QEvent::Close && isVisible() && !m_root->m_handlingMenuEvent && watched == windowHandle()) {
             m_window->closeOverlay();
             if (this != m_root && m_root->isVisible())
                 m_root->hide();
@@ -891,7 +900,7 @@ private:
     SettingsMenu *m_intervalMenu = nullptr;
     QAction *m_intervalSeparator = nullptr;
     std::optional<AboutWindow::Page> m_intervalPage;
-    bool m_handlingInput = false;
+    bool m_handlingMenuEvent = false;
 };
 
 class ApplicationsMenu final : public QMenu

@@ -12,6 +12,7 @@
 #include <QActionGroup>
 #include <QContextMenuEvent>
 #include <QDir>
+#include <QEnterEvent>
 #include <QFile>
 #include <QFileInfo>
 #include <QFontDatabase>
@@ -23,6 +24,7 @@
 #include <QLabel>
 #include <QMenu>
 #include <QMenuBar>
+#include <QMouseEvent>
 #include <QListWidget>
 #include <QStackedWidget>
 #include <QToolButton>
@@ -32,12 +34,14 @@
 #include <QMessageBox>
 #include <QPainter>
 #include <QProcess>
+#include <QProxyStyle>
 #include <QPushButton>
 #include <QScrollBar>
 #include <QStandardPaths>
 #include <QStandardItemModel>
 #include <QScopeGuard>
 #include <QSemaphore>
+#include <QShowEvent>
 #include <QTemporaryDir>
 #include <QTextDocument>
 #include <QThreadPool>
@@ -3481,6 +3485,219 @@ private Q_SLOTS:
         QTRY_COMPARE(panel->width(), dockedPanelWidth);
         resizeTo(threshold - 1); // and it folds again like any unfolded rail
         QTRY_VERIFY(list->item(0)->text().isEmpty());
+    }
+
+    void settingsMenuHoverBack_data()
+    {
+        QTest::addColumn<int>("page");
+        QTest::addColumn<int>("railState");
+        QTest::addColumn<QByteArray>("path");
+        for (const int page : {1, 2}) {
+            for (int rail = 0; rail < 3; ++rail) {
+                for (const QByteArray &path : {QByteArray("delayed"), QByteArray("quick"), QByteArray("leave-both")}) {
+                    const auto name = QByteArray(page == 1 ? "cpu-" : "memory-")
+                        + (rail == 0 ? "folded-" : rail == 1 ? "docked-" : "floating-") + path;
+                    QTest::newRow(name.constData()) << page << rail << path;
+                }
+            }
+        }
+    }
+
+    void settingsMenuHoverBack()
+    {
+        QFETCH(int, page);
+        QFETCH(int, railState);
+        QFETCH(QByteArray, path);
+        class HoverStyle final : public QProxyStyle
+        {
+        public:
+            explicit HoverStyle(bool quick) : QProxyStyle(u"Fusion"_s), m_quick(quick) {}
+
+            int styleHint(StyleHint hint, const QStyleOption *option, const QWidget *widget,
+                          QStyleHintReturn *result) const override
+            {
+                switch (hint) {
+                case SH_Menu_SubMenuPopupDelay: return 20;
+                case SH_Menu_SubMenuSloppyCloseTimeout: return 250;
+                case SH_Menu_SubMenuResetWhenReenteringParent: return m_quick;
+                case SH_Menu_SubMenuSloppySelectOtherActions: return 1;
+                case SH_Menu_SubMenuUniDirection:
+                case SH_Menu_SubMenuDontStartSloppyOnLeave: return 0;
+                default: return QProxyStyle::styleHint(hint, option, widget, result);
+                }
+            }
+
+        private:
+            const bool m_quick;
+        };
+        const auto previousStyle = QApplication::style()->name();
+        // QMenu reads the sloppy-menu style hints in its constructor.
+        QApplication::setStyle(new HoverStyle(path == "quick"));
+        const auto restoreStyle = qScopeGuard([&] { QApplication::setStyle(previousStyle); });
+
+        Fixture fixture;
+        About::AboutWindow window(fixture.paths);
+        auto *toggle = window.findChild<QToolButton *>(u"navigationToggle"_s);
+        auto *list = window.findChild<QListWidget *>();
+        window.show();
+        window.activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(&window));
+        window.selectPage(page);
+        if (railState == 1)
+            window.resize(window.minimumWidth() + 300, window.height());
+        if (railState)
+            toggle->click();
+        QCOMPARE(window.m_overlay->isVisible(), railState == 2);
+        list->setFocus();
+        const auto outside = window.rect().bottomRight() - QPoint(20, 20);
+        QTest::mouseMove(&window, outside);
+        QTest::keyClick(list, Qt::Key_F10);
+        QTRY_VERIFY(window.m_settingsMenu && window.m_settingsMenu->isVisible());
+        auto *root = window.m_settingsMenu;
+        auto *entry = root->actions().at(0);
+        auto *hovered = root->actions().at(2); // Take Screenshot
+        auto *submenu = entry->menu();
+        QVERIFY(submenu);
+
+        const auto moveAcross = [](QMenu *menu, QAction *action) {
+            const auto center = menu->actionGeometry(action).center();
+            QTest::mouseMove(menu, center - QPoint(5, 0));
+            QTest::mouseMove(menu, center + QPoint(5, 0));
+        };
+        moveAcross(root, entry);
+        QTRY_VERIFY(submenu->isVisible());
+        moveAcross(submenu, submenu->actions().first());
+        QTRY_COMPARE(submenu->activeAction(), submenu->actions().first());
+
+        if (path == "leave-both") {
+            QTest::mouseMove(&window, outside);
+        } else {
+            if (path == "quick") {
+                // Offscreen popup grabs route moves to the child. Deliver
+                // the parent enter that triggers Qt's immediate return.
+                const auto pos = root->actionGeometry(hovered).center();
+                QEnterEvent enter(pos, pos, root->mapToGlobal(pos));
+                QApplication::sendEvent(root, &enter);
+                QVERIFY(!submenu->isVisible());
+                QVERIFY(root->isVisible());
+            }
+            moveAcross(root, hovered);
+            if (path == "delayed")
+                QVERIFY(submenu->isVisible());
+        }
+        QTRY_VERIFY(!submenu->isVisible());
+        QVERIFY(root->isVisible());
+        if (path != "leave-both")
+            QCOMPARE(root->activeAction(), hovered);
+        QCOMPARE(window.m_overlay->isVisible(), railState == 2);
+    }
+
+    void settingsMenuMouseMoveDismissesSubmenu_data()
+    {
+        QTest::addColumn<int>("page");
+        QTest::addColumn<int>("railState");
+        QTest::addColumn<bool>("directional");
+        for (const int page : {1, 2}) {
+            for (int rail = 0; rail < 3; ++rail) {
+                for (const bool directional : {false, true}) {
+                    const auto name = QByteArray(page == 1 ? "cpu-" : "memory-")
+                        + (rail == 0 ? "folded-" : rail == 1 ? "docked-" : "floating-")
+                        + (directional ? "directional" : "separator");
+                    QTest::newRow(name.constData()) << page << rail << directional;
+                }
+            }
+        }
+    }
+
+    void settingsMenuMouseMoveDismissesSubmenu()
+    {
+        QFETCH(int, page);
+        QFETCH(int, railState);
+        QFETCH(bool, directional);
+        class MouseMoveStyle final : public QProxyStyle
+        {
+        public:
+            explicit MouseMoveStyle(bool directional) : QProxyStyle(u"Fusion"_s), m_directional(directional) {}
+
+            int styleHint(StyleHint hint, const QStyleOption *option, const QWidget *widget,
+                          QStyleHintReturn *result) const override
+            {
+                switch (hint) {
+                case SH_Menu_SubMenuUniDirection: return m_directional;
+                case SH_Menu_SubMenuUniDirectionFailCount:
+                case SH_Menu_SubMenuSloppySelectOtherActions:
+                case SH_Menu_SubMenuResetWhenReenteringParent: return 0;
+                case SH_Menu_SubMenuDontStartSloppyOnLeave: return 1;
+                default: return QProxyStyle::styleHint(hint, option, widget, result);
+                }
+            }
+
+        private:
+            const bool m_directional;
+        };
+        const auto previousStyle = QApplication::style()->name();
+        QApplication::setStyle(new MouseMoveStyle(directional));
+        const auto restoreStyle = qScopeGuard([&] { QApplication::setStyle(previousStyle); });
+
+        Fixture fixture;
+        About::AboutWindow window(fixture.paths);
+        window.setLayoutDirection(Qt::LeftToRight);
+        auto *toggle = window.findChild<QToolButton *>(u"navigationToggle"_s);
+        auto *list = window.findChild<QListWidget *>();
+        window.show();
+        window.activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(&window));
+        window.selectPage(page);
+        if (railState == 1)
+            window.resize(window.minimumWidth() + 300, window.height());
+        if (railState)
+            toggle->click();
+        QCOMPARE(window.m_overlay->isVisible(), railState == 2);
+        list->setFocus();
+        QTest::mouseMove(&window, window.rect().bottomRight() - QPoint(20, 20));
+        QTest::keyClick(list, Qt::Key_F10);
+        QTRY_VERIFY(window.m_settingsMenu && window.m_settingsMenu->isVisible());
+        auto *root = window.m_settingsMenu;
+        auto *entry = root->actions().at(0);
+        auto *submenu = entry->menu();
+        QVERIFY(submenu);
+        root->setActiveAction(entry);
+        QTest::keyClick(root, Qt::Key_Right);
+        QTRY_VERIFY(submenu->isVisible());
+        QCOMPARE(root->activeAction(), entry);
+
+        // Send the moves to the root as Qt does when forwarding through the
+        // popup grab. Keep the close inside this dispatch, before any timer.
+        const auto move = [root](QPoint pos) {
+            QMouseEvent event(QEvent::MouseMove, pos, root->mapToGlobal(pos), Qt::NoButton,
+                              Qt::NoButton, Qt::NoModifier);
+            QApplication::sendEvent(root, &event);
+        };
+        QAction *expected = nullptr;
+        if (directional) {
+            const auto from = root->actionGeometry(entry);
+            const auto to = root->actionGeometry(root->actions().at(2)); // Take Screenshot
+            move({from.right() - 5, from.center().y()});
+            QVERIFY(submenu->isVisible());
+            // Move down and sharply away from the submenu on the right.
+            move({to.left() + 5, to.center().y()});
+            expected = entry; // Discarding the sloppy state skips action selection.
+        } else {
+            // QMenu resets sloppy tracking on Show while preserving an
+            // already-open child. A separator then clears the active action.
+            QShowEvent show;
+            QApplication::sendEvent(root, &show);
+            QVERIFY(submenu->isVisible());
+            auto *separator = root->actions().at(1);
+            QVERIFY(separator->isSeparator());
+            const auto pos = root->actionGeometry(separator).center();
+            QCOMPARE(root->actionAt(pos), separator);
+            move(pos);
+        }
+        QVERIFY(!submenu->isVisible());
+        QVERIFY(root->isVisible());
+        QCOMPARE(root->activeAction(), expected);
+        QCOMPARE(window.m_overlay->isVisible(), railState == 2);
     }
 
     void settingsMenuPlatformDismissal_data()

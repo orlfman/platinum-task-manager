@@ -4366,3 +4366,82 @@ for variant in candidate baseline; do
 done
 wait
 ```
+
+## 2026-12-06, Codex (GPT-6) — Settings submenu dismissal (#126)
+
+### Close dispatch CPU
+
+Paired against `0c4c9c3` with Release `-Wall -Wextra`, Qt 6.12.1,
+Fusion offscreen and P-core 2. Eight alternating launches per build
+measured 52 events of each kind per launch. The first of each kind was
+discarded, leaving 408 warm events per row per build. The harness
+times GUI thread CPU across delivery of the popup window's
+`QEvent::Close`, as in #92. The outside cases deliver a spontaneous
+Close to the root or child. The hover case moves onto Take Screenshot
+and times the child close from Qt's sloppy-menu timer. The harness
+uses a 40 ms timer and excludes the wait from the timed region.
+One-minute load was 1.28 → 1.14.
+
+| Close event on floating Memory rail | GUI CPU µs median pre-fix → #126 | Range µs pre-fix → #126 |
+| --- | ---: | ---: |
+| Outside, root alone | 24.311 → 24.439 | 22.964–38.307 → 22.954–43.503 |
+| Outside, submenu open | 32.034 → 32.141 | 30.257–36.933 → 30.566–35.154 |
+| Hover back, submenu close | 158.468 → 52.439 | 56.351–660.627 → 17.671–206.966 |
+
+The hover path saves the root teardown and floating-rail reparent.
+It kept both visible for all 408 warm events. The outside paths still
+dismissed both the popup family and overlay for all events. Their
+sub-microsecond median differences changed sign across repetitions.
+The guard scopes the existing flag to the current event and posts
+no deferred work. Raw data is in `build/menu-audit-126/bench-*.log`.
+
+### Native KWin replay
+
+In private virtual KWin with Breeze Light at 100%, the replay exercised
+CPU and Memory on the collapsed, expanded and floating rail, with
+`WAYLAND_DEBUG=client`. The baseline hover case sends a spontaneous
+child Close without `popup_done`. The fix leaves the root, hovered
+item and floating rail in place. Moving off both popups without a
+click keeps the root open. In the tested Breeze style the child can
+remain visible there. The offscreen timer case also keeps the root
+open when Qt chooses to close that child.
+
+A click on the blank desktop sends `xdg_popup.popup_done` to both
+the child and root, child first. A click inside the main window away
+from the popup delivers a client pointer press and no protocol
+`popup_done`, with Qt dispatching the child Close first. The fix keeps
+the child-only fallback, so the existing #92 tests still cover that
+delivery independently of the compositor. F10, the Settings row,
+Left, Escape and focus return, interval and Share activation, route
+shortcuts and stale interval actions passed on both pages and all
+three rail states. Native logs are in
+`build/menu-audit-126/dismiss126/light-1-{baseline,verified}/`.
+
+### Commands
+
+The benchmark source and the test-input driver are under
+`build/menu-audit-126/`. The driver runs the apps inside a network and
+PID namespace with a private D-Bus session, temporary XDG config and
+its own KWin socket.
+
+```bash
+cd /home/pieman/Files/Archive/projects/platinum-task-manager/platinum-tm
+work=build/menu-audit-126
+mkdir -p "$work/baseline-src"
+git archive 0c4c9c3 | tar -x -C "$work/baseline-src"
+cmake -S "$work/baseline-src" -B "$work/baseline" -G Ninja -DCMAKE_BUILD_TYPE=Release '-DCMAKE_CXX_FLAGS=-Wall -Wextra'
+cmake --build "$work/baseline" --target platinum-task-manager
+cmake -S . -B build/release -G Ninja -DCMAKE_BUILD_TYPE=Release '-DCMAKE_CXX_FLAGS=-Wall -Wextra'
+cmake --build build/release --target platinum-task-manager
+bash "$work/bench.sh"
+for variant in baseline candidate; do
+    c++ -std=c++20 -Wall -Wextra -O3 -fPIC -shared -I. "$work/probe.cpp" \
+        -o "$work/probe-$variant.so" $(pkg-config --cflags --libs Qt6Widgets Qt6Test Qt6DBus Qt6Concurrent) -ldl
+done
+PTM_VARIANT=baseline PTM_RAILS=floating PTM_PAGES='cpu memory' \
+    PTM_SCENARIOS='hover leave outside-child outside-root outside-app' PTM_INTERVAL_TAG=baseline \
+    bash "$work/native.sh" dismiss126 light 1
+PTM_VERIFY=1 PTM_SCENARIOS='hover leave outside-child outside-root outside-app keys' PTM_INTERVAL_TAG=verified \
+    bash "$work/native.sh" dismiss126 light 1
+PTM_NO_DIMM=1 PTM_INTERVAL_TAG=plain bash "$work/native.sh" asan light 1
+```

@@ -2,6 +2,14 @@
 
 ## Status
 
+**Settings hover dismissal #126 fixed, 2026-12-06 (Codex, GPT-6).**
+Hovering back closes the child and leaves Settings and the floating
+rail open. All 18 offscreen regression rows failed on `0c4c9c3` and
+pass with the fix. Native KWin passed both pages and all three rail
+states. Release and leak-checked ASan/UBSan passed 7/7 each.
+Close-dispatch costs are in `docs/PERFORMANCE.md`. Uncommitted on
+`0c4c9c3`, UI claim cleared. Regular desktop review is pending.
+
 **Memory audit #125 fixed and #123–#124 docs finished, 2026-12-06 (Codex, GPT-6).**
 DIMM, zram and swap values have independent storage in retained
 snapshots. All six allocation regressions fail on the saved pre-fix

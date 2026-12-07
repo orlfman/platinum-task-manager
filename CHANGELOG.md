@@ -1,5 +1,25 @@
 # Changelog
 
+## 2026-12-06, Codex (GPT-6) — Settings submenu hover dismissal #126
+
+- Hovering back to another Settings item now closes the Update
+  Interval submenu and leaves the root and floating rail open.
+  Qt 6.12 closes the child synchronously when the parent handles
+  hover or its sloppy-menu timer. Extending the existing event
+  guard follows that dispatch instead of testing which action is
+  highlighted. Native outside dismissal still uses the root and
+  child close handlers. [Qt 6.12.1 menu hover dispatch](https://github.com/qt/qtbase/blob/v6.12.1/src/widgets/widgets/qmenu.cpp#L3487-L3565).
+- All 18 hover cases failed on `0c4c9c3` and pass with the fix.
+  Native KWin covered CPU and Memory on collapsed, expanded and
+  floating rails. Release and leak-checked ASan/UBSan passed 7/7.
+- Hover close dispatch fell from 158.468 to 52.439 µs GUI CPU
+  by keeping the root and overlay open. Outside dismissal
+  remained within run-to-run variation. Commands and raw
+  measurements are in `docs/PERFORMANCE.md`. Regular desktop
+  review is pending.
+- #127 adds 12 offscreen rows for both Qt mouse-move close paths,
+  with independent MouseMove, Enter and Timer mutation checks.
+
 ## 2026-12-06, Codex (GPT-6) — Memory snapshot allocation fix #125
 
 - Used Qt's inline value storage for DIMM, zram and swap lists. A

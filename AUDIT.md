@@ -1,6 +1,6 @@
 # Audit log
 
-Status: open P1 0, P2 2, P3 1. #125 also verified by Claude Code by mutation (2026-12-06). #125 fix and #123–#124 documentation updates verified by Gemini 4 Neon in the working tree on `bdf9a65` (2026-12-06): code, tests, raw logs, Release/ASan 7/7 CTest, and `ptm-memory-sample-bench` spot-check clean; no new findings. #125 fixed and verified by Codex in the working tree on `bdf9a65` (2026-12-06), with all six allocation cases failing before the fix. #123 and #124 documentation is fixed. Codex verified #121 and #122 by mutation. #111, #112 and #114 await final user review. Claude Code reviewed Memory step 4 (2026-12-06): #121 confirmed P2, #122 and #123 confirmed as P3 (test and measurement gaps; the code is right), #124 confirmed P3. Codex's Memory step 4 audit on `bdf9a65` added #121–#124. #120 (Memory details GUI cost) accepted by the user (2026-12-05). Memory step 3 reviewed by Claude Code (2026-12-05): no new findings; #120 resize cost measured as inherent (Memory now matches the CPU Total page per step). Memory page step 3 (working tree on `30600a1`) audited by Gemini 4 Neon (2026-12-05): code, tests, builds (Release and leak-checked ASan/UBSan 7/7 each, plus 150% DPR offscreen tests), `docs/PERFORMANCE.md` numbers against `build/memory-step3/summary.log`, `#107–#110`/`#114` step-3 requirements, and screenshots verified; no new findings (`#120` GUI cost and user desktop review remain open). Memory step 3 verified the page parts of #107–#110 and #114 in the working tree on `30600a1`. The measured Memory GUI cost awaits acceptance (#120). #117–#119 fixed by Codex in the Memory step 2 working tree on `3fde337` and verified (Gemini 4 Neon; Claude, 2026-12-05, #118 and #119 by mutation). Memory step 2 reviewed by Claude Code (2026-12-05): #118 (P2, page switch breaks the memory line) found and reproduced; #117 agreed; #119 (P3, selected rail icons white on pale highlight, pre-existing) logged. Memory page step 2 (working tree on `3fde337`) audited by Gemini 4 Neon (2026-12-05): code, tests, builds (Release and leak-checked ASan/UBSan 6/6 unit tests each), `docs/PERFORMANCE.md` numbers, `#112`/`#113` step-2 requirements, and screenshots verified; one minor P3 visual finding logged (`#117`, graph top border clipped at 150% scale). Memory step 2 implements the #113 data, page-indexing, stop and menu rules for the current three pages and exercises #112 cancellation. #115 and #116 fixed by Codex in the working tree and verified (Gemini 4 Neon; Claude, 2026-12-05). Memory page step 1 (working tree on `e44d952`) audited by Gemini 4 Neon (2026-12-05): code, fixtures, builds (Release, ASan/UBSan with leak checking, no-libudev), live bench spot-check, and `#107–#114` step-1 data parts verified; two minor P3 findings logged (`#115`, `#116`). Memory page plan (`f4680c0`) audited by Gemini 4 Neon (2026-12-05): #107–#114 verified by Claude and written into `docs/PLAN-MEMORY-PAGE.md` (2026-12-05), with the user's calls on #108 (keep GB/MB) and #112 (DIMM temperature every 10 s); data fixes now exercised in the Memory step 1 working tree. The remaining page and sampling work is tracked below. Update interval steps 1–2 done; #99 verified, #103 and #106 accepted by the user. Update interval step 1 audited in the working tree on `8dbed5e` (Gemini 4 Neon, 2026-12-04): #93–#98, #101–#102 and #104 verified; #100 verified. Per core `LocaleChange` (#105, P2) fixed by Codex in the working tree and verified (Claude, 2026-12-04: the new `cachedPerCoreLocaleChange` test fails in both rows with the fix removed and passes with it; Release 5/5). #99 is fixed in the step 2 working tree (Codex, 2026-12-04) and verified (Gemini 4 Neon; Claude, 2026-12-04). #106 (first-use popup buffers, +320 KiB shared RSS) accepted by the user (2026-12-04). #103 (0.5 s Total resize, about +200 µs per folded step) accepted by the user (2026-12-04); native numbers are in `docs/PERFORMANCE.md`, and the user's desktop review is pending. Menu plan steps 1–2 built and verified (#80–#92), step 2 costs accepted by the user (2026-12-03). #90 and #91 fixed (Codex) and verified (Claude, 2026-12-03); the step 1 readiness increase was the test harness, not the app. #89's step 1 readiness isolation is recorded in `docs/PERFORMANCE.md`. Menu step 1 addresses #80–#82 and the Close/End part of #86 in the working tree (Codex, 2026-12-03). #89's step 1 measurements are recorded. #83–#88 have offscreen and native verification. #92 found and fixed native outside dismissal of the Settings overlay. #89 has paired offscreen and Wayland measurements. Cost acceptance and the user's regular desktop review are pending. #79 (Per core paint text cost) fixed (Codex) and verified (Claude, 2026-12-03). #77 (P-core label contrast) fixed (Codex) and verified (Claude, 2026-12-03). #76 and #78 were accepted by the user and committed with decision 23. #75 fixed in the step 5 working tree (Claude, 2026-12-03). #66's Per core cases fixed in the step 5 working tree (Codex) and verified (Gemini, 2026-12-03). #72–#74 fixed in the step 4 working tree (Codex) and verified (Claude, 2026-12-03). #71 (live Total resize cost) accepted by the user (2026-12-03). #65 fixed and #66's Total view cases fixed in the step 4 working tree (Codex, 2026-12-03). #67–#70 fixed in the step 3 working tree (Claude, 2026-12-03). #60–#64 (CPU step 2 audit findings) fixed (Gemini) and verified (Claude, 2026-12-03); step 2's measured costs accepted by the user. #58–#59 (CPU layout) fixed and verified in the step 2 working tree. #57 (overlay destruction crash, P1) fixed in the working tree (Gemini) and verified (Claude, 2026-12-03). #54–#56 fixed in `6f269d7` and verified (Gemini, 2026-12-03). #50 (CPU rail resize cost) accepted by the user; #51–#53 (rail polish) and collapsed start committed in `e9be321` (#51–#52 verified, #53 completed by #54). #44–#49 (CPU page plan audit) verified and addressed in the plan (Claude, 2026-12-03); #45 and #48 by the user's choices. #42 accepted by the user; #41 and #43 fixed in `9eda6c9`. #36 is documented in the CPU tooltips,
+Status: open P1 0, P2 2, P3 1. Claude Code reviewed the #127 fix (2026-12-06): agreed fixed, MouseMove mutation fails all 12 new rows; #126 and #127 ready to commit. #127 fix verified by Gemini 4 Neon in the working tree on `0c4c9c3` (2026-12-06): both Qt 6.12.1 MouseMove close paths, 12-row MouseMove mutation test (12/12 fail without `case QEvent::MouseMove:`, 30/30 pass restored, byte-compared), zero existing test edits, and warning-clean Release/ASan 7/7 CTest clean; no new findings. #127 fixed by Codex in the working tree on `0c4c9c3` (2026-12-06), with both Qt MouseMove paths covered and verified by mutation. Claude Code verified #126 by mutation per guarded event. #126 fix verified by Gemini 4 Neon in the working tree on `0c4c9c3` (2026-12-06): Qt 6.12.1 close paths, 18-row mutation test (all 18 fail pre-fix, pass post-fix, byte-compared), test diffs, raw bench and 36 KWin replay logs, and warning-clean Release/ASan 7/7 CTest clean; no new findings. #126 fixed and verified by Codex in the working tree on `0c4c9c3` (2026-12-06), with offscreen mutations and native KWin replays. The user's desktop review of the fix is pending. #125 also verified by Claude Code by mutation (2026-12-06). #125 fix and #123–#124 documentation updates verified by Gemini 4 Neon in the working tree on `bdf9a65` (2026-12-06): code, tests, raw logs, Release/ASan 7/7 CTest, and `ptm-memory-sample-bench` spot-check clean; no new findings. #125 fixed and verified by Codex in the working tree on `bdf9a65` (2026-12-06), with all six allocation cases failing before the fix. #123 and #124 documentation is fixed. Codex verified #121 and #122 by mutation. #111, #112 and #114 await final user review. Claude Code reviewed Memory step 4 (2026-12-06): #121 confirmed P2, #122 and #123 confirmed as P3 (test and measurement gaps; the code is right), #124 confirmed P3. Codex's Memory step 4 audit on `bdf9a65` added #121–#124. #120 (Memory details GUI cost) accepted by the user (2026-12-05). Memory step 3 reviewed by Claude Code (2026-12-05): no new findings; #120 resize cost measured as inherent (Memory now matches the CPU Total page per step). Memory page step 3 (working tree on `30600a1`) audited by Gemini 4 Neon (2026-12-05): code, tests, builds (Release and leak-checked ASan/UBSan 7/7 each, plus 150% DPR offscreen tests), `docs/PERFORMANCE.md` numbers against `build/memory-step3/summary.log`, `#107–#110`/`#114` step-3 requirements, and screenshots verified; no new findings (`#120` GUI cost and user desktop review remain open). Memory step 3 verified the page parts of #107–#110 and #114 in the working tree on `30600a1`. The measured Memory GUI cost awaits acceptance (#120). #117–#119 fixed by Codex in the Memory step 2 working tree on `3fde337` and verified (Gemini 4 Neon; Claude, 2026-12-05, #118 and #119 by mutation). Memory step 2 reviewed by Claude Code (2026-12-05): #118 (P2, page switch breaks the memory line) found and reproduced; #117 agreed; #119 (P3, selected rail icons white on pale highlight, pre-existing) logged. Memory page step 2 (working tree on `3fde337`) audited by Gemini 4 Neon (2026-12-05): code, tests, builds (Release and leak-checked ASan/UBSan 6/6 unit tests each), `docs/PERFORMANCE.md` numbers, `#112`/`#113` step-2 requirements, and screenshots verified; one minor P3 visual finding logged (`#117`, graph top border clipped at 150% scale). Memory step 2 implements the #113 data, page-indexing, stop and menu rules for the current three pages and exercises #112 cancellation. #115 and #116 fixed by Codex in the working tree and verified (Gemini 4 Neon; Claude, 2026-12-05). Memory page step 1 (working tree on `e44d952`) audited by Gemini 4 Neon (2026-12-05): code, fixtures, builds (Release, ASan/UBSan with leak checking, no-libudev), live bench spot-check, and `#107–#114` step-1 data parts verified; two minor P3 findings logged (`#115`, `#116`). Memory page plan (`f4680c0`) audited by Gemini 4 Neon (2026-12-05): #107–#114 verified by Claude and written into `docs/PLAN-MEMORY-PAGE.md` (2026-12-05), with the user's calls on #108 (keep GB/MB) and #112 (DIMM temperature every 10 s); data fixes now exercised in the Memory step 1 working tree. The remaining page and sampling work is tracked below. Update interval steps 1–2 done; #99 verified, #103 and #106 accepted by the user. Update interval step 1 audited in the working tree on `8dbed5e` (Gemini 4 Neon, 2026-12-04): #93–#98, #101–#102 and #104 verified; #100 verified. Per core `LocaleChange` (#105, P2) fixed by Codex in the working tree and verified (Claude, 2026-12-04: the new `cachedPerCoreLocaleChange` test fails in both rows with the fix removed and passes with it; Release 5/5). #99 is fixed in the step 2 working tree (Codex, 2026-12-04) and verified (Gemini 4 Neon; Claude, 2026-12-04). #106 (first-use popup buffers, +320 KiB shared RSS) accepted by the user (2026-12-04). #103 (0.5 s Total resize, about +200 µs per folded step) accepted by the user (2026-12-04); native numbers are in `docs/PERFORMANCE.md`, and the user's desktop review is pending. Menu plan steps 1–2 built and verified (#80–#92), step 2 costs accepted by the user (2026-12-03). #90 and #91 fixed (Codex) and verified (Claude, 2026-12-03); the step 1 readiness increase was the test harness, not the app. #89's step 1 readiness isolation is recorded in `docs/PERFORMANCE.md`. Menu step 1 addresses #80–#82 and the Close/End part of #86 in the working tree (Codex, 2026-12-03). #89's step 1 measurements are recorded. #83–#88 have offscreen and native verification. #92 found and fixed native outside dismissal of the Settings overlay. #89 has paired offscreen and Wayland measurements. Cost acceptance and the user's regular desktop review are pending. #79 (Per core paint text cost) fixed (Codex) and verified (Claude, 2026-12-03). #77 (P-core label contrast) fixed (Codex) and verified (Claude, 2026-12-03). #76 and #78 were accepted by the user and committed with decision 23. #75 fixed in the step 5 working tree (Claude, 2026-12-03). #66's Per core cases fixed in the step 5 working tree (Codex) and verified (Gemini, 2026-12-03). #72–#74 fixed in the step 4 working tree (Codex) and verified (Claude, 2026-12-03). #71 (live Total resize cost) accepted by the user (2026-12-03). #65 fixed and #66's Total view cases fixed in the step 4 working tree (Codex, 2026-12-03). #67–#70 fixed in the step 3 working tree (Claude, 2026-12-03). #60–#64 (CPU step 2 audit findings) fixed (Gemini) and verified (Claude, 2026-12-03); step 2's measured costs accepted by the user. #58–#59 (CPU layout) fixed and verified in the step 2 working tree. #57 (overlay destruction crash, P1) fixed in the working tree (Gemini) and verified (Claude, 2026-12-03). #54–#56 fixed in `6f269d7` and verified (Gemini, 2026-12-03). #50 (CPU rail resize cost) accepted by the user; #51–#53 (rail polish) and collapsed start committed in `e9be321` (#51–#52 verified, #53 completed by #54). #44–#49 (CPU page plan audit) verified and addressed in the plan (Claude, 2026-12-03); #45 and #48 by the user's choices. #42 accepted by the user; #41 and #43 fixed in `9eda6c9`. #36 is documented in the CPU tooltips,
 #39–#40 are fixed in the working tree and verified (Claude), and the user accepted #37–#38. #28–#32 and #34–#35 fixed
 in `1b03680` and verified (Claude); #31 accepted by the user (the
 meter cache was reverted, the resize cost stays). The user accepted #33. #26–#27 fixed in `108724c`.
@@ -5357,3 +5357,409 @@ the working tree.
   the raw logs; no further comment.
 - Release built warning-free; `ctest --test-dir build/release` 7/7
   (86.6 s). ASan was not re-run by me.
+
+## 2026-12-06, Claude Code (Claude Opus 5.5) — #126 from the user's desktop review
+
+- **#126 (P2, open; since `0c0895f`, interval step 2, on CPU and Memory).
+  Hovering back from the Update Interval submenu to another Settings
+  item closes the whole menu.** From the user's screencast
+  (`~/Videos/Screencasts/Screencast_20261206_161511.webm`, 2026-12-06):
+  with the submenu open, the pointer moves back to Take Screenshot. Qt
+  keeps the submenu open for its sloppy-menu delay, which is normal.
+  About 0.3–0.5 s later both popups fade out with no click (at about
+  7.5 s and 11.9 s in the recording). In Qt, only the submenu should
+  close.
+  - **Cause:** `SettingsMenu::eventFilter()` (`aboutwindow.cpp`, the
+    #92 native-dismissal handler) treats any `QEvent::Close` on a
+    visible submenu window, outside key and mouse-release dispatch, as
+    a compositor dismissal. It then calls `closeOverlay()` and hides
+    the root. Qt's own sloppy-menu close of the submenu, driven by a
+    timer and not by input, arrives there too, and spontaneous (Qt 6
+    routes `QWindow::close()` through the platform window), so the
+    filter can't tell it from a real dismissal. On the floating rail
+    it also closes the overlay.
+  - **Reproduced offscreen** with a temporary probe in
+    `about-window-test`: Memory page, F10, hover Update Interval until
+    the submenu opens, hover the first plain root item, wait 2.4 s.
+    Both popups were hidden. A trace in the filter showed one
+    `submenu spontaneous=true` close. With only the `m_root->hide()`
+    line disabled, the submenu closed and the root stayed open. The
+    files were restored afterwards (byte-compared).
+  - **Fix:** distinguish Qt's internal submenu close from a compositor
+    dismissal, for example:
+    - Ignore a submenu close while the root is still the active popup
+      and its active action is not the submenu entry.
+    - Or defer the check by one event-loop turn and act only if the
+      root is being closed too.
+
+    Verify natively in KWin whether an outside click delivers
+    `popup_done` to the root as well. If it does, the propagation may
+    not be needed at all. #92's outside-click dismissal, with and
+    without the floating overlay, must keep working. Add an offscreen
+    test for the hover-back case that fails today, and keep the #92
+    test passing.
+
+## 2026-12-06, Codex (GPT-6) — #126 fixed in the working tree on `0c4c9c3`
+
+### Close handling
+
+- **#126 (P2, fixed).** The Settings menu's existing dispatch guard
+  now covers the root and submenu's enter, mouse-move and timer
+  events. Qt 6.12's sloppy state can close the child immediately in
+  `QMenuSloppyState::enter()`, after a delay in `timeout()`, or on a
+  change of hover direction in `QMenu::mouseMoveEvent()`. Each path
+  goes through `QMenuPrivate::hideMenu()`. The platform window
+  receives that close synchronously, so scoping the guard to Qt's
+  event dispatch distinguishes the cause without inferring it from
+  the current action or waiting an event-loop turn.
+  [Qt 6.12.1 hover and timer handlers](https://github.com/qt/qtbase/blob/v6.12.1/src/widgets/widgets/qmenu.cpp#L3487-L3565),
+  [sloppy state](https://github.com/qt/qtbase/blob/v6.12.1/src/widgets/widgets/qmenu.cpp#L797-L906),
+  [synchronous platform close](https://github.com/qt/qtbase/blob/v6.12.1/src/gui/kernel/qplatformwindow.cpp#L350-L353).
+- Under virtual KWin, clicking the blank desktop sent
+  `xdg_popup.popup_done` to both layers, child first. Clicking
+  inside the main window but outside the popups sent a client
+  pointer press and no `popup_done`. Qt delivered the child Close
+  first there, too. The explicit child-only fallback remains,
+  along with all three unmodified #92 test rows. Hover-back sent
+  a spontaneous child Close without `popup_done` on the baseline.
+  Traces are under `build/menu-audit-126/dismiss126/`.
+
+### Regression tests and native replay
+
+- The new offscreen matrix covers both pages and all three
+  rail states, with a delayed hover return, immediate parent
+  enter and a move off both popups. The quick case sends the
+  parent enter explicitly because offscreen grabs route pointer
+  moves to the child. The test checks the child closes, the
+  parent keeps the hovered action, and a floating rail remains
+  visible. The complete 18-row matrix passed after the fix.
+- Reversing the production change in a `git archive 0c4c9c3`
+  scratch tree with the final test file failed all 18 rows at the
+  root visibility assertion. Logs are
+  `build/menu-audit-126/red-final.log` and `green-targeted.log`.
+  The targeted pass included #92, #99 and #57 teardown.
+- Virtual KWin at 100% passed 36 scenarios across CPU and Memory
+  with collapsed, expanded and floating rails. It checked the
+  hover and leave cases, outside dismissal inside the main
+  window at both popup levels and on the blank desktop with
+  both layers open, F10, the Settings row, Left, Escape and
+  focus return, interval and Share activation, Ctrl+1/2/3
+  routing and the late-choice guard.
+
+### Performance and checks
+
+- Eight paired Release launches with 408 warm closes per build
+  and event kind measured 158.468 → 52.439 µs GUI CPU for hover
+  return. The old path also tore down the root popup and
+  reparented the overlay. Outside-close medians were
+  24.311 → 24.439 µs for root alone and 32.034 → 32.141 µs
+  with the child open. These small differences changed
+  direction across repetitions. The guard posts no deferred
+  work. Commands and raw-log paths are in `docs/PERFORMANCE.md`.
+- Release `-Wall -Wextra` had zero warnings and passed 7/7 CTest
+  suites (91.70 s). Leak-checked ASan/UBSan passed 7/7 (94.94 s).
+  An isolated ASan Wayland launch, Memory selection and exit
+  passed. Desktop-file validation and `git diff --check` passed.
+- All GUI runs used private D-Bus, throwaway config and Qt
+  offscreen or virtual KWin. The final
+  `pgrep -af "platinum-task-manager|ptm-"` returned no matches.
+  The user's regular desktop review is pending.
+
+## 2026-12-06, Gemini (Gemini 4 Neon) — audit of Codex's #126 fix
+
+Audited Codex's uncommitted fix for **#126** in the working tree on
+`0c4c9c3` (`aboutwindow.cpp`, `tests/aboutwindow-test.cpp`,
+`docs/PERFORMANCE.md`, `CHANGELOG.md`, `PLAN.md`, `AUDIT.md`). No code
+changed.
+
+### Verdict
+
+No new findings. **#126** is verified fixed in the working tree; the
+user's regular desktop review remains pending.
+
+### Code and Qt 6.12.1 verification
+
+- `SettingsMenu::event()` (`aboutwindow.cpp:841–859`) scopes
+  `QScopedValueRollback handling(m_root->m_handlingMenuEvent, true)`
+  around `QMenu::event()` for `KeyPress`, `MouseButtonRelease`, `Enter`,
+  `MouseMove`, and `Timer`. `SettingsMenu::eventFilter()`
+  (`aboutwindow.cpp:883–893`) ignores synchronous `QEvent::Close` on
+  `windowHandle()` while `m_root->m_handlingMenuEvent` is true, and
+  still calls `m_window->closeOverlay()` (and `m_root->hide()` when
+  `this != m_root && m_root->isVisible()`) for any `QEvent::Close` on a
+  visible root or submenu outside those five events — specifically
+  compositor `xdg_popup.popup_done` and client `MouseButtonPress`
+  outside the popups (`QMenu::mousePressEvent()` -> `hideUpToMenuBar()`).
+- Cross-checked every `hideMenu()` / `hideUpToMenuBar()` call site in
+  Qt 6.12.1 (`qt6-base 6.12.1-1.1`, `build/menu-audit-126/qt/`):
+  - `QMenuSloppyState::enter()` (`qmenu.cpp:797–807`, via
+    `QMenu::enterEvent()` at `3526–3532`), `QMenuSloppyState::timeout()`
+    (`qmenu.cpp:874–907`, via `QMenu::timerEvent()` at `3549–3567`), and
+    `QMenu::mouseMoveEvent()` (`qmenu.cpp:3487–3521`, `hideMenu` at
+    `3519` and `setCurrentAction` at `3503`/`3516`) all dispatch inside
+    the guarded event types.
+  - `QMenu::mousePressEvent()` (`qmenu.cpp:2920–2944`) is intentionally
+    unguarded: outside clicks hit `hideUpToMenuBar()` (`2936`), while
+    in-menu presses call `setCurrentAction(action, 20)` (`2942`), which
+    with `popup != -1` defers any submenu close to
+    `sloppyState.startTimerIfNotRunning()` (`qmenu.cpp:765–777`, guarded
+    by `Timer`). `QMenu::leaveEvent()` (`qmenu.cpp:3537–3543`) does not
+    hide `activeMenu`.
+  - `QPlatformWindow::close()` (`qplatformwindow.cpp:350–353`) uses
+    `QWindowSystemInterface::handleCloseEvent<SynchronousDelivery>(window())`,
+    delivering `QEvent::Close` synchronously inside the rollback scope.
+- No event-loop deferral was added: no stale-pointer risk, no double
+  hide, and no race with `selectPage()`, `dismissForPageChange()`, or
+  `#57` teardown (`~AboutWindow()`).
+- Keeping the submenu-to-root propagation in `eventFilter()` is
+  justified by the KWin traces (blank-desktop clicks send `popup_done`
+  to child then root; in-window outside clicks send client pointer press
+  with no `popup_done` and Qt closes child first) and keeps `#92`'s
+  child-only fallback intact.
+
+### Mutation, test coverage, and regression checks
+
+- Backed up `aboutwindow.cpp`, reverted it to `0c4c9c3`, rebuilt
+  `about-window-test`, and ran `settingsMenuHoverBack`: all 18 rows
+  failed at `root->isVisible()`. Restored `aboutwindow.cpp` from backup,
+  verified byte-identical (`cmp -s`), rebuilt, and confirmed all 18 rows
+  pass.
+- `git diff 0c4c9c3 -- tests/aboutwindow-test.cpp` adds only
+  `settingsMenuHoverBack_data()`/`settingsMenuHoverBack()` and two
+  includes (`+107` lines); zero existing test lines were modified or
+  loosened (`settingsMenuPlatformDismissal` and all other `settingsMenu*`
+  tests are untouched).
+- `settingsMenuHoverBack` covers CPU and Memory across folded, docked,
+  and floating rails for `delayed` (sloppy timeout), `quick` (parent
+  `QEnterEvent` with `SH_Menu_SubMenuResetWhenReenteringParent = 1`),
+  and `leave-both`, asserting submenu close, root open with hovered
+  action active (`delayed`/`quick`), and floating overlay preserved.
+
+### Performance, KWin evidence, and builds
+
+- Recalculated all 408-event medians and ranges from
+  `build/menu-audit-126/bench-{baseline,candidate}-{1..8}.log` (load
+  `1.28 → 1.14`); every number matches `docs/PERFORMANCE.md`:
+  - Outside, root alone: `24.311 → 24.439 µs` (`+0.128 µs`, sign flips
+    across reps: 2 negative, 6 positive; consistent with `#92`'s
+    `28.1 µs` offscreen baseline).
+  - Outside, submenu open: `32.034 → 32.141 µs` (`+0.107 µs`, sign flips
+    across reps: 3 negative, 5 positive).
+  - Hover back, submenu close: `158.468 → 52.439 µs` (faster in 8/8
+    reps by skipping root teardown and floating-rail reparent).
+- Verified KWin evidence under
+  `build/menu-audit-126/dismiss126/light-1-{baseline,verified}/`:
+  10 baseline logs reproduce hover-back dismissal (`root=0 child=0
+  floating=0 hovered=0`, 0 `popup_done`), and all 36 verified logs pass
+  across CPU/Memory and all 3 rail states (`hover`, `leave`,
+  `outside-app` with 2 `popup_done` child-first, `outside-child`,
+  `outside-root`, `keys`).
+- Independent checks run:
+  - Release (`-Wall -Wextra`, 0 warnings): `ctest --test-dir build/release`
+    passed 7/7 (91.68 s).
+  - ASan/UBSan (leak checking on, 0 warnings): `ctest --test-dir build/asan`
+    passed 7/7 (93.84 s).
+  - `desktop-file-validate build/release/io.github.orlfman.PlatinumTaskManager.desktop`
+    and `git diff --check` passed.
+  - `AUDIT.md` status counts (`open P1 0, P2 2, P3 1`) and `PLAN.md`
+    Claims (`ui: nobody`) verified.
+- Limits: offscreen builds/tests and raw-log verification in this audit
+  (no new KWin replay run by me; regular desktop review by the user is
+  pending).
+
+## 2026-12-06, Claude Code (Claude Opus 5.5) — review of the #126 fix
+
+Reviewed Codex's fix and Gemini's audit in the working tree on
+`0c4c9c3`. **#126 is fixed.** One new test gap, #127.
+
+- **Code.** Widening the existing dispatch guard to `Enter`, `MouseMove`
+  and `Timer` matches Qt 6.12.1. Every internal submenu close found in
+  `qmenu.cpp` runs inside one of those five events, and
+  `QPlatformWindow::close()` delivers the Close synchronously, so the
+  rollback scope covers it. I also checked the click path Gemini named.
+  A press on another root item, or on a separator or empty space, calls
+  `setCurrentAction(action, 20)`. With `popup != -1` that only starts the
+  sloppy timer (`qmenu.cpp:773–776`), so an unguarded `MouseButtonPress`
+  can't trigger the old dismissal. Real outside dismissal still reaches
+  the handler (`popup_done`, or the client press through
+  `hideUpToMenuBar()`).
+- **Mutation, per event.** Restored files were byte-compared each time.
+  - Fix reverted to `0c4c9c3`: all 18 `settingsMenuHoverBack` rows fail
+    at `root->isVisible()`.
+  - `Enter` dropped: the 6 `quick` rows fail.
+  - `Timer` dropped: the 12 `delayed` and `leave-both` rows fail.
+  - `MouseMove` dropped: all 18 pass. See #127.
+- **Checks.** Release rebuilt from the restored fix had zero warnings
+  and passed 7/7 CTest (90.9 s). I didn't rerun ASan or the KWin
+  replays. Gemini's ASan run and log recheck and Codex's 36 KWin
+  scenarios stand.
+- **Cost.** Hover-back close dispatch dropped from 158.5 to 52.4 µs
+  because the root and overlay are no longer torn down. Outside
+  dismissal is unchanged, within noise. No deferred work was added.
+  Nothing needs acceptance.
+- **#127 (P3, open; test gap, the code is right). The `MouseMove`
+  guard added for #126 has no test.** In Qt 6.12.1,
+  `QMenu::mouseMoveEvent()` closes the submenu synchronously in two
+  cases:
+  - The `EventDiscardsSloppyState` branch, which needs
+    `SH_Menu_SubMenuUniDirection`.
+  - The non-sloppy branch, where `setCurrentAction(action)` defaults to
+    `popup = -1`, when the pointer moves onto a separator or empty space
+    with sloppy menus off.
+
+  The new test's `HoverStyle` forces uni-directional sloppy menus off
+  and sloppy menus on, so neither case runs. Removing
+  `case QEvent::MouseMove:` passes every test. A style or platform
+  theme that takes either path would bring #126 back unnoticed.
+  - **Fix:** add a `settingsMenuHoverBack` row, or a short sibling test,
+    that closes the submenu through `mouseMoveEvent()`, for example with
+    `SH_Menu_SubMenuUniDirection` on, or with sloppy menus off and a move
+    onto the separator. Show it failing with only the `MouseMove` case
+    removed, and passing with it.
+
+## 2026-12-06, Codex (GPT-6) — #127 fixed in the working tree on `0c4c9c3`
+
+- **#127 (P3, fixed).** Added twelve rows in
+  `settingsMenuMouseMoveDismissesSubmenu`, covering CPU and Memory on the
+  folded, docked and floating rail. Both Qt mouse-move close paths
+  are exercised offscreen. Each row checks that the child closes
+  during the mouse move, the root stays visible, the active action
+  is correct, and a floating rail stays visible.
+- For the separator path, a `QShowEvent` lets Qt reset sloppy tracking
+  with the child still open. The subsequent move onto the separator
+  selects no action because Qt treats separators as non-selectable.
+  For the directional path, the test moves down and away from the
+  child after an initial move over Update Interval. Qt discards
+  the sloppy state and leaves Update Interval active because that
+  branch skips action selection. The test uses Qt's real menu
+  handlers and restores the application style after each row.
+  The local Qt 6.12.1 source is in `build/menu-audit-126/qt/`
+  (`qmenu.cpp:3080–3087,3487–3520` and `qmenu_p.h:165–238`).
+
+### Mutation proof
+
+The scratch source began as the working tree with the uncommitted
+#126 fix. Each run removed only the indicated case label and ran
+both hover test functions. Each failure was at root visibility.
+
+| Removed guard | New mouse-move rows failing | Existing quick rows failing | Existing delayed and leave-both rows failing |
+| --- | ---: | ---: | ---: |
+| `MouseMove` | 12 | 0 | 0 |
+| `Enter` | 0 | 6 | 0 |
+| `Timer` | 0 | 0 | 12 |
+| Restored source | 0 | 0 | 0 |
+
+All 30 rows passed after restoration. The scratch and working-tree
+`aboutwindow.cpp` byte-matched the original backup after each
+mutation. Removing the new sibling test and two includes from the
+test diff also reproduces the original test file byte-for-byte.
+Logs and runner are under `build/menu-audit-127/` in
+`MouseMove.log`, `Enter.log`, `Timer.log`, `restored.log`, and
+`mutations.py`.
+
+### Checks
+
+- Warning-clean Release with `-Wall -Wextra` passed 7/7 CTest suites
+  (91.05 s). Leak-checked ASan/UBSan passed 7/7 (94.83 s) and an
+  isolated offscreen ASan app launch exited cleanly. Desktop-file
+  validation and `git diff --check` passed.
+- GUI tests used private D-Bus and throwaway config. The final
+  `pgrep -af "platinum-task-manager|ptm-"` returned no matches.
+
+## 2026-12-06, Gemini (Gemini 4 Neon) — audit of Codex's #127 fix
+
+Audited Codex's uncommitted fix for **#127** in the working tree on
+`0c4c9c3` (`tests/aboutwindow-test.cpp`, `CHANGELOG.md`, `AUDIT.md`).
+No code changed.
+
+### Verdict
+
+No new findings. **#127** is verified fixed in the working tree.
+
+### Test and Qt 6.12.1 verification
+
+- Verified `aboutwindow.cpp` is byte-identical to the `#126` fix (no
+  production code changed, so `#126`'s close-dispatch performance
+  measurements stand unchanged).
+- `git diff 0c4c9c3 -- tests/aboutwindow-test.cpp` removes or modifies
+  zero existing test lines; only the new 12-row
+  `settingsMenuMouseMoveDismissesSubmenu` test (plus `#126`'s 18-row
+  `settingsMenuHoverBack` and includes) is added.
+- Verified both synchronous `QMenu::mouseMoveEvent()` close paths in
+  `settingsMenuMouseMoveDismissesSubmenu` against Qt 6.12.1
+  (`build/menu-audit-126/qt/`):
+  - **Directional path** (`SH_Menu_SubMenuUniDirection = 1`,
+    `SH_Menu_SubMenuUniDirectionFailCount = 0`, explicit `LeftToRight`
+    layout): moving down and away from the open submenu triggers
+    `QMenuSloppyState::processMouseEvent()` returning
+    `EventDiscardsSloppyState` (`qmenu_p.h:202–229`) and synchronous
+    `d->hideMenu(d->activeMenu)` (`qmenu.cpp:3517–3519`), leaving
+    `Update Interval` active.
+  - **Separator path** (`SH_Menu_SubMenuUniDirection = 0`): sending
+    `QShowEvent` resets sloppy tracking via `d->sloppyState.reset()`
+    (`qmenu.cpp:3080–3088`) while keeping the submenu open, and moving
+    onto the separator hits `(!action || action->isSeparator()) &&
+    !d->sloppyState.enabled()` -> `d->setCurrentAction(action)` with
+    default `popup = -1` (`qmenu.cpp:3500–3505,765–772`), closing the
+    submenu synchronously and clearing `activeAction()`.
+- All 12 rows cover CPU and Memory across folded, docked, and floating
+  rails, assert immediate `!submenu->isVisible()` inside the `MouseMove`
+  dispatch, `root->isVisible()`, expected `activeAction()`, and floating
+  overlay visibility, and restore the application style via
+  `qScopeGuard`.
+
+### Mutation verification and checks
+
+- Independently backed up `aboutwindow.cpp`, removed only
+  `case QEvent::MouseMove:`, rebuilt `about-window-test`, and ran
+  `settingsMenuMouseMoveDismissesSubmenu` and `settingsMenuHoverBack`:
+  all 12 new rows failed at `root->isVisible()` (`20 passed, 12 failed`;
+  all 18 existing hover rows passed). Restored `aboutwindow.cpp`,
+  verified byte-identical (`cmp -s`), rebuilt, and confirmed all 30
+  data rows pass (`32 passed, 0 failed`).
+- Cross-checked Codex's `build/menu-audit-127/{MouseMove,Enter,Timer,restored}.log`
+  and `mutation-summary.log`: `MouseMove` 12 failed, `Enter` 6 failed,
+  `Timer` 12 failed, `restored` 0 failed — matches `AUDIT.md`.
+- Independent checks run:
+  - Release (`-Wall -Wextra`, 0 warnings): `ctest --test-dir build/release`
+    passed 7/7 (90.77 s).
+  - ASan/UBSan (leak checking on, 0 warnings): `ctest --test-dir build/asan`
+    passed 7/7 (94.88 s).
+  - `desktop-file-validate build/release/io.github.orlfman.PlatinumTaskManager.desktop`
+    and `git diff --check` passed.
+  - `AUDIT.md` status counts (`open P1 0, P2 2, P3 1`) and `PLAN.md`
+    Claims (`nobody` across all areas) verified.
+- Limits: offscreen builds/tests only (no production code changed;
+  `#126`'s KWin replays and performance measurements stand, and the
+  user's regular desktop review remains pending).
+
+## 2026-12-06, Claude Code (Claude Opus 5.5) — review of the #127 fix
+
+Reviewed Codex's test and Gemini's audit in the working tree on
+`0c4c9c3`. **#127 is fixed.** No new findings. `aboutwindow.cpp` is
+byte-identical to the #126 fix I reviewed, so #126's costs stand.
+
+- **The test.** `settingsMenuMouseMoveDismissesSubmenu` (12 rows: CPU
+  and Memory, all three rail states) reaches both synchronous closes in
+  `QMenu::mouseMoveEvent()`:
+  - **Directional.** A uni-directional sloppy style plus a move down
+    and away from the child gives `EventDiscardsSloppyState` and
+    `hideMenu()`. A style could really do this.
+  - **Separator.** A synthetic `QShowEvent` on the root runs Qt's
+    `sloppyState.reset()` (`qmenu.cpp:3080–3087`) with the child still
+    open. A move onto the separator then takes the non-sloppy
+    `setCurrentAction(action)` branch with `popup = -1`. This route is
+    obscure, but it runs real Qt code, and the test comment says how
+    the state is reached.
+
+  The moves go straight to the root rather than through the child's
+  grab forwarding. Either way the guard holds, because both menus share
+  `m_root->m_handlingMenuEvent`.
+- **Mutation.** With only `case QEvent::MouseMove:` removed, all 12 new
+  rows fail at `root->isVisible()` and all 18 hover-back rows pass. The
+  restored file byte-matched both my backup and the #126 fix. Codex's
+  and Gemini's Enter and Timer mutations match mine from the #126
+  review.
+- **Checks.** Release rebuilt with zero warnings and passed 7/7 CTest
+  (91.9 s). I didn't rerun ASan; Codex and Gemini both passed 7/7 with
+  leak checking.
