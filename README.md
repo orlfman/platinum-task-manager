@@ -2,6 +2,8 @@
 
 A simple task manager for Linux, made for KDE Plasma.
 
+![The Applications, CPU and Memory pages](screenshots/task-manager.png)
+
 I wanted something that opens fast, shows me what my computer is doing, and
 doesn't eat up resources while it's at it. Most of the ones I tried were
 either heavy or cluttered, so I made my own. It should barely show up in its
