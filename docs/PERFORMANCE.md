@@ -1323,13 +1323,13 @@ sampling thread through glibc interposition, including calls from Qt
 and C++. The timed section excludes reporting, discovery, and sleeps.
 
 ```bash
-cmake -S /home/pieman/Files/Archive/projects/platinum-task-manager/platinum-tm \
-  -B /home/pieman/Files/Archive/projects/platinum-task-manager/platinum-tm/build/release \
+cmake -S ~/Files/Archive/projects/platinum-task-manager/platinum-tm \
+  -B ~/Files/Archive/projects/platinum-task-manager/platinum-tm/build/release \
   -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_FLAGS="-Wall -Wextra" -DPTM_BENCHMARKS=ON
-cmake --build /home/pieman/Files/Archive/projects/platinum-task-manager/platinum-tm/build/release --target ptm-cpu-sample-bench
-taskset -c 2 /home/pieman/Files/Archive/projects/platinum-task-manager/platinum-tm/build/release/ptm-cpu-sample-bench 50 50
-taskset -c 2 /home/pieman/Files/Archive/projects/platinum-task-manager/platinum-tm/build/release/ptm-cpu-sample-bench 1000 0
-taskset -c 2 /home/pieman/Files/Archive/projects/platinum-task-manager/platinum-tm/build/release/ptm-cpu-sample-bench --machine 101
+cmake --build ~/Files/Archive/projects/platinum-task-manager/platinum-tm/build/release --target ptm-cpu-sample-bench
+taskset -c 2 ~/Files/Archive/projects/platinum-task-manager/platinum-tm/build/release/ptm-cpu-sample-bench 50 50
+taskset -c 2 ~/Files/Archive/projects/platinum-task-manager/platinum-tm/build/release/ptm-cpu-sample-bench 1000 0
+taskset -c 2 ~/Files/Archive/projects/platinum-task-manager/platinum-tm/build/release/ptm-cpu-sample-bench --machine 101
 ```
 
 ### Collector cost
@@ -1570,7 +1570,7 @@ idle trial uses the ordinary Release binaries and the same startup
 driver for all three cases. Reproduce from the project directory.
 
 ```bash
-cd /home/pieman/Files/Archive/projects/platinum-task-manager/platinum-tm
+cd ~/Files/Archive/projects/platinum-task-manager/platinum-tm
 ./build/step4/measure-full.sh
 ./build/step4/reverse-idle.sh
 ./build/step4/run-local-cost.sh
@@ -1588,7 +1588,7 @@ preview scripts. These captures were taken under nested KWin. Desktop
 review by the user is pending.
 
 ```bash
-cd /home/pieman/Files/Archive/projects/platinum-task-manager/platinum-tm
+cd ~/Files/Archive/projects/platinum-task-manager/platinum-tm
 for theme in light dark current; do
   for scale in 1 1.5; do
     ./build/step4/nested-host-proc "$PWD/build/step4/shots.sh" "$theme" "$scale"
@@ -1662,7 +1662,7 @@ counts were 563 → 558 and 549 → 557. Idle and sampling differences
 were within the observed run-to-run variation.
 
 ```bash
-cd /home/pieman/Files/Archive/projects/platinum-task-manager/platinum-tm
+cd ~/Files/Archive/projects/platinum-task-manager/platinum-tm
 ./build/step4-fixes/measure.sh
 ```
 
@@ -1803,7 +1803,7 @@ scripts ran on private D-Bus and Wayland sockets with networking disabled.
 The user's desktop review is pending.
 
 ```bash
-cd /home/pieman/Files/Archive/projects/platinum-task-manager/platinum-tm
+cd ~/Files/Archive/projects/platinum-task-manager/platinum-tm
 ./build/step5/measure.sh baseline after
 ./build/step5/reverse-apps.sh
 ./build/step5/profile.sh baseline after
@@ -1919,7 +1919,7 @@ uses `ptm-resize-bench 240 5 cpu` for delivery and widget painting and
 and benchmark commands ran without network access.
 
 ```bash
-cd /home/pieman/Files/Archive/projects/platinum-task-manager/platinum-tm
+cd ~/Files/Archive/projects/platinum-task-manager/platinum-tm
 ./build/decision23/bench.sh offscreen
 ./build/decision23/bench.sh wayland
 ./build/decision23/wide-bench.sh
@@ -1964,7 +1964,7 @@ Platinum fonts. See #78. The audit logs and source are in
 `build/decision23/audit/`.
 
 ```bash
-cd /home/pieman/Files/Archive/projects/platinum-task-manager/platinum-tm
+cd ~/Files/Archive/projects/platinum-task-manager/platinum-tm
 ./build/step1/isolated python3 build/decision23/audit/compile-probe.py
 for variant in baseline after; do
     ./build/step1/isolated taskset -c 17 "$PWD/build/decision23/audit/probe-$variant" window
@@ -2013,7 +2013,7 @@ The raw logs and scratch benchmark source are in
 disabled networking.
 
 ```bash
-cd /home/pieman/Files/Archive/projects/platinum-task-manager/platinum-tm
+cd ~/Files/Archive/projects/platinum-task-manager/platinum-tm
 ./build/decision23-contrast/bench.sh
 python3 build/decision23-contrast/summarize.py
 ./build/decision23-contrast/capture.sh
@@ -2113,7 +2113,7 @@ Raw logs, probes, the archived baseline and the paired benchmark are
 under `build/per-core-paint/`.
 
 ```bash
-cd /home/pieman/Files/Archive/projects/platinum-task-manager/platinum-tm
+cd ~/Files/Archive/projects/platinum-task-manager/platinum-tm
 PTM_BENCH_OUT="$PWD/build/per-core-paint/final" ./build/per-core-paint/bench.sh offscreen
 PTM_BENCH_OUT="$PWD/build/per-core-paint/final" ./build/per-core-paint/bench.sh wayland
 python3 build/per-core-paint/summarize.py
@@ -2248,7 +2248,7 @@ Raw logs, the archived baseline, the Release probes and commands are in
 was documentation only. These commands run from the existing checkout.
 
 ```bash
-cd /home/pieman/Files/Archive/projects/platinum-task-manager/platinum-tm
+cd ~/Files/Archive/projects/platinum-task-manager/platinum-tm
 PTM_MENU_OUT=offscreen-final python3 build/menu-step1/offscreen.py startup
 PTM_MENU_OUT=offscreen-final PTM_MENU_SAMPLE_CPUS=4,7 python3 build/menu-step1/offscreen.py samples
 PTM_MENU_OUT=offscreen-final PTM_MENU_IDLE_ROUNDS=1 PTM_MENU_IDLE_CPUS=1,2,5,6 python3 build/menu-step1/offscreen.py idle
@@ -2388,7 +2388,7 @@ harness. The prepared binaries and these commands reproduce the final
 timings in the existing checkout.
 
 ```bash
-cd /home/pieman/Files/Archive/projects/platinum-task-manager/platinum-tm
+cd ~/Files/Archive/projects/platinum-task-manager/platinum-tm
 PTM_MENU_PAIRS=16 build/menu-followup/native.sh readiness light 1
 PTM_MENU_RUN_TAG=helper PTM_MENU_HELPER_CONTROL=1 PTM_MENU_PAIRS=16 build/menu-followup/native.sh readiness light 1
 python3 build/menu-followup/summarize.py
@@ -2542,14 +2542,14 @@ network, PID and D-Bus session. It writes native captures to
 Verify placement near an output edge in the regular desktop review.
 
 ```bash
-cd /home/pieman/Files/Archive/projects/platinum-task-manager/platinum-tm
+cd ~/Files/Archive/projects/platinum-task-manager/platinum-tm
 bash build/menu-step2/offscreen.sh startup
 bash build/menu-step2/offscreen.sh idle
 PTM_STEP2_CORE=6 bash build/menu-step2/offscreen.sh samples
 PTM_STEP2_CORE=3 bash build/menu-step2/resize.sh "$PWD/build/menu-step2/profile-before" "$PWD/build/menu-step2/profile-after"
 PTM_STEP2_CORE=5 bash build/menu-step2/popup-offscreen.sh
 bash build/menu-step2/screens-offscreen.sh
-bash /home/pieman/Files/Archive/projects/platinum-task-manager/platinum-tm/build/menu-step2/native.sh all
+bash ~/Files/Archive/projects/platinum-task-manager/platinum-tm/build/menu-step2/native.sh all
 ```
 
 ## 2026-12-03, Codex (GPT-6) — menu step 2 audit under KWin
@@ -2666,7 +2666,7 @@ The user's regular desktop review and approval of measured costs are
 pending.
 
 ```bash
-cd /home/pieman/Files/Archive/projects/platinum-task-manager/platinum-tm
+cd ~/Files/Archive/projects/platinum-task-manager/platinum-tm
 bash build/menu-step2/native.sh audit-dismissal light 1
 bash build/menu-step2/audit/dismiss-bench.sh
 PTM_STEP2_POPUP_PAIRS=5 bash build/menu-step2/native.sh popup light 1
@@ -2911,7 +2911,7 @@ times nominal. The counts of ticks over 1.1 times nominal are shown
 separately.
 
 ```bash
-cd /home/pieman/Files/Archive/projects/platinum-task-manager/platinum-tm
+cd ~/Files/Archive/projects/platinum-task-manager/platinum-tm
 bash build/interval/isolated.sh bash build/interval/prepare.sh before after
 bash build/interval/isolated.sh bash build/interval/build-traces.sh
 bash build/interval/isolated.sh bash build/interval/build-tuned.sh
@@ -2941,7 +2941,7 @@ The following runs use only the private preview instances. From a
 Plasma Wayland terminal:
 
 ```bash
-cd /home/pieman/Files/Archive/projects/platinum-task-manager/platinum-tm
+cd ~/Files/Archive/projects/platinum-task-manager/platinum-tm
 for theme in light dark current; do
   for scale in 1 1.5; do
     for rate in 2000 500; do
@@ -3061,7 +3061,7 @@ Raw samples and the source snapshots are in `build/interval-locale/`.
 To rerun with the saved sources:
 
 ```bash
-cd /home/pieman/Files/Archive/projects/platinum-task-manager/platinum-tm
+cd ~/Files/Archive/projects/platinum-task-manager/platinum-tm
 bash build/interval/isolated.sh python build/interval-locale/prepare.py before after
 bash build/interval/isolated.sh bash build/interval-locale/measure.sh
 ```
@@ -3168,7 +3168,7 @@ The user's regular desktop review is pending.
 Reproduce with the saved baseline, probes and capture scripts:
 
 ```bash
-cd /home/pieman/Files/Archive/projects/platinum-task-manager/platinum-tm
+cd ~/Files/Archive/projects/platinum-task-manager/platinum-tm
 bash build/interval-step2/build-native.sh
 PTM_INTERVAL_PAIRS=16 bash build/interval-step2/native.sh timing light 1
 bash build/interval-step2/idle-pairs.sh
@@ -3320,7 +3320,7 @@ Run from the project checkout. The baseline and other scratch sources
 under `build/memory-step1/` stay untracked.
 
 ```bash
-cd /home/pieman/Files/Archive/projects/platinum-task-manager/platinum-tm
+cd ~/Files/Archive/projects/platinum-task-manager/platinum-tm
 cmake -S . -B build/release -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_FLAGS="-Wall -Wextra" -DPTM_BENCHMARKS=ON
 cmake --build build/release
 mkdir -p build/memory-step1/baseline
@@ -3429,7 +3429,7 @@ test overlay in that tree only supplies the new regression tests and
 their linker wrapper.
 
 ```bash
-cd /home/pieman/Files/Archive/projects/platinum-task-manager/platinum-tm
+cd ~/Files/Archive/projects/platinum-task-manager/platinum-tm
 cc -std=c11 -O2 -Wall -Wextra -fPIC -shared \
     build/memory-audit-115-116/vary-swap-used.c \
     -o build/memory-audit-115-116/vary-swap-used.so -ldl
@@ -3592,7 +3592,7 @@ verifies the 16 px lookup order with synthetic theme entries.
 The user's desktop review is pending.
 
 ```bash
-cd /home/pieman/Files/Archive/projects/platinum-task-manager/platinum-tm
+cd ~/Files/Archive/projects/platinum-task-manager/platinum-tm
 cmake -S . -B build/release -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_FLAGS="-Wall -Wextra" -DPTM_BENCHMARKS=ON
 cmake --build build/release
 bash build/memory-step2/idle-pairs.sh
@@ -3731,7 +3731,7 @@ color in all 24 captures. Breeze Light and current showed
 The user's regular desktop review is pending.
 
 ```bash
-cd /home/pieman/Files/Archive/projects/platinum-task-manager/platinum-tm
+cd ~/Files/Archive/projects/platinum-task-manager/platinum-tm
 work=build/memory-audit-117-119
 isolate=(bwrap --die-with-parent --unshare-net --unshare-pid --bind / / --dev-bind /dev /dev --proc /proc --)
 "${isolate[@]}" cmake --build "$work/baseline" --target about-window-test ptm-resize-bench
@@ -3883,7 +3883,7 @@ The minimum-width and pseudo-translation tests also ran offscreen
 at DPR 1.5.
 
 ```bash
-cd /home/pieman/Files/Archive/projects/platinum-task-manager/platinum-tm
+cd ~/Files/Archive/projects/platinum-task-manager/platinum-tm
 work=build/memory-step3
 mkdir -p "$work/baseline-src"
 git archive 3d97b0f | tar -x -C "$work/baseline-src"
@@ -4120,7 +4120,7 @@ from open submenu, `Ctrl+3`, selecting `0.5 seconds` and verifying a
 500 ms point, selecting `Paused` and verifying the timer stops).
 
 ```bash
-cd /home/pieman/Files/Archive/projects/platinum-task-manager/platinum-tm
+cd ~/Files/Archive/projects/platinum-task-manager/platinum-tm
 work=build/memory-step4
 mkdir -p "$work/baseline-src"
 git archive 9e1ea2b | tar -x -C "$work/baseline-src"
@@ -4304,7 +4304,7 @@ The pre-fix source under `pre-src` is `git archive bdf9a65` with
 `pre.diff` applied. Both sides build the same fixture driver.
 
 ```bash
-cd /home/pieman/Files/Archive/projects/platinum-task-manager/platinum-tm
+cd ~/Files/Archive/projects/platinum-task-manager/platinum-tm
 work="$PWD/build/memory-audit-125"
 cp tools/memory-sample-bench.cpp "$work/pre-src/tools/"
 cmake -S "$work/pre-src" -B "$work/pre-release" -G Ninja -DCMAKE_BUILD_TYPE=Release '-DCMAKE_CXX_FLAGS=-Wall -Wextra' -DPTM_BENCHMARKS=ON
@@ -4339,7 +4339,7 @@ output directory and the saved pre-fix binary. Rebuild the probes
 against their matching headers because the snapshot layout changed.
 
 ```bash
-cd /home/pieman/Files/Archive/projects/platinum-task-manager/platinum-tm
+cd ~/Files/Archive/projects/platinum-task-manager/platinum-tm
 work="$PWD/build/memory-audit-125"
 cmake --build "$work/pre-release" --target platinum-task-manager
 cmake --build build/release --target platinum-task-manager
@@ -4425,7 +4425,7 @@ PID namespace with a private D-Bus session, temporary XDG config and
 its own KWin socket.
 
 ```bash
-cd /home/pieman/Files/Archive/projects/platinum-task-manager/platinum-tm
+cd ~/Files/Archive/projects/platinum-task-manager/platinum-tm
 work=build/menu-audit-126
 mkdir -p "$work/baseline-src"
 git archive 0c4c9c3 | tar -x -C "$work/baseline-src"

@@ -3978,10 +3978,10 @@ Audited Codex's uncommitted step 2 implementation (`git diff ce0e877` across `ab
 
 ## 2026-12-05, Antigravity (Gemini 4 Neon) — Memory page plan audit (`f4680c0`)
 
-Audited `docs/PLAN-MEMORY-PAGE.md` (`f4680c0`, `PLAN.md` decision 26) against `AGENTS.md`, `docs/PLAN-CPU-TAB.md` (1.3, 3), `docs/PLAN-UPDATE-INTERVAL.md`, `systemdata.{h,cpp}`, `aboutwindow.{h,cpp}`, `CMakeLists.txt`, local kernel headers/`vmlinux`/`spd5118.ko.zst` (`linux-cachyos 7.3.7-2`), `man 5 proc_meminfo` (`man-pages 6.20`), and pinned upstream sources fetched (with user permission) into `/home/pieman/.gemini/antigravity/brain/e8a6357a-9072-4234-87a8-617c0213c208/scratch/ref-src/`:
+Audited `docs/PLAN-MEMORY-PAGE.md` (`f4680c0`, `PLAN.md` decision 26) against `AGENTS.md`, `docs/PLAN-CPU-TAB.md` (1.3, 3), `docs/PLAN-UPDATE-INTERVAL.md`, `systemdata.{h,cpp}`, `aboutwindow.{h,cpp}`, `CMakeLists.txt`, local kernel headers/`vmlinux`/`spd5118.ko.zst` (`linux-cachyos 7.3.7-2`), `man 5 proc_meminfo` (`man-pages 6.20`), and pinned upstream sources fetched (with user permission) into `~/.gemini/antigravity/brain/e8a6357a-9072-4234-87a8-617c0213c208/scratch/ref-src/`:
 - **Linux kernel** (`9d6d8bdd5`): `Documentation/filesystems/proc.rst`, `Documentation/admin-guide/blockdev/zram.rst`, `fs/proc/meminfo.c`, `mm/show_mem.c`, `drivers/hwmon/spd5118.c`
 - **procps-ng `v4.0.7`** (`66b48a3`): `library/meminfo.c`, `src/free.c`
-- **htop `3.5.3`** (`/home/pieman/Files/Archive/projects/htop-gpu/src/htop/` at `342dcaf9`): `MemoryMeter.c`, `linux/LinuxMachine.c`, `linux/Platform.c`, `linux/ZramMeter.c`, `linux/ZswapMeter.c`
+- **htop `3.5.3`** (`~/Files/Archive/projects/htop-gpu/src/htop/` at `342dcaf9`): `MemoryMeter.c`, `linux/LinuxMachine.c`, `linux/Platform.c`, `linux/ZramMeter.c`, `linux/ZswapMeter.c`
 - **ksystemstats `v6.8.3`** (`3ec9452`): `plugins/memory/linuxbackend.cpp`, plus `/usr/include/KF6/KCoreAddons/kformat.h` and `/usr/share/plasma-systemmonitor/*.page`
 - **Mission Center `v1.2.0`** (`193e372`): `src/performance_page/memory.rs`, `src/performance_page/widgets/mem_composition_widget.rs`, `src/main.rs`, and submodule `subprojects/magpie` (`a5272b3`): `platform-linux/src/memory.rs`
 - **systemd `v262.2`** (`63511d7`): `src/udev/dmi_memory_id/dmi_memory_id.c`
@@ -4063,7 +4063,7 @@ Why the tools disagree (verified from pinned upstream sources):
   - **Dependency claim:** Runtime `ldd` confirms `libKF6CoreAddons.so.6` currently pulls `libudev.so.1` on Arch/CachyOS, so no new runtime shared library is loaded here — **but** linking `libudev` directly in `CMakeLists.txt` adds a **new direct build-time dependency** on `libudev` headers (`libudev-dev`/`systemd-devel`) + CMake lookup, isn't yet justified in `PLAN.md`, and would break builds on non-udev distros where `KF6CoreAddons` is built without `libudev` unless made optional in CMake (or loaded lazily via `QLibrary`).
 
 - **#112 (P2, open) — `spd5118` SMBus reads cost ~2.1 ms wall / ~165 µs CPU at 2 s (threatening the Memory idle cost target) and carry SMBus contention/blocking risks (Sections 3.5, 7, 9).**
-  - **Measured on this machine** (Core Ultra 7 270K Plus, P-core 2, Release `-O2` scratch probe `/home/pieman/.gemini/antigravity/brain/e8a6357a-9072-4234-87a8-617c0213c208/scratch/mem_probe`, `hwmon9` + `hwmon10` on `i2c-24` `SMBus I801 0000:80:1f.4`, host quiet):
+  - **Measured on this machine** (Core Ultra 7 270K Plus, P-core 2, Release `-O2` scratch probe `~/.gemini/antigravity/brain/e8a6357a-9072-4234-87a8-617c0213c208/scratch/mem_probe`, `hwmon9` + `hwmon10` on `i2c-24` `SMBus I801 0000:80:1f.4`, host quiet):
     - Cold open+read: `hwmon9` `1,023.7 µs` wall / `80.6 µs` CPU; `hwmon10` `921.3 µs` wall / `31.0 µs` CPU (**`1.95 ms` wall / `111.6 µs` CPU** for 2 DIMMs).
     - Warm back-to-back `pread` (`n=100`): 1 DIMM median `707.2 µs` wall (`20.4 µs` CPU); 2 DIMMs median **`1,428.3 µs` wall (`41.0 µs` CPU)**, max `1,925.0 µs`.
     - Spaced 100 ms (`n=10`): 2 DIMMs median **`1,792.6 µs` wall (`69.2 µs` CPU)**.
@@ -4095,7 +4095,7 @@ Why the tools disagree (verified from pinned upstream sources):
 - Verified git HEAD `f4680c0` clean working tree (no code or plan modified).
 - Side-by-side live comparisons of `/proc/meminfo`, `/proc/swaps`, `/sys/block/zram0/mm_stat`, `/proc/pressure/memory`, `hwmon9`/`hwmon10` `spd5118`, `free 4.0.7` (`-k -w`, `-h -w`, `-k -v`), `htop 3.5.3` (`--readonly`), `ksystemstats 6.8.3` (`kstatsviewer`), `plasma-systemmonitor 6.8.3` (isolated nested `kwin_wayland --virtual` capture `plasma-systemmonitor.png`), and `mission-center 1.2.0` (isolated nested `kwin_wayland --virtual` capture `missioncenter-memory-full.png`, using temporary `GSETTINGS_BACKEND=keyfile` so real user config was untouched).
 - Read pinned upstream sources directly (`procps-ng v4.0.7` `66b48a3`, `htop 3.5.3` `342dcaf9`, `ksystemstats v6.8.3` `3ec9452`, `mission-center v1.2.0` `193e372` + `magpie` `a5272b3`, `systemd v262.2` `63511d7`, `linux` `9d6d8bdd5`), plus local `linux-cachyos 7.3.7-2` `.config`/`mmzone.h`/`vmlinux`/`spd5118.ko.zst`, `readelf -d`/`ldd` on `build/release/*`, and icon themes (`breeze`, `breeze-dark`, `KDE-Modern-Classic`).
-- Release `-O2` microbenchmark pinned to P-core 2 (`taskset -c 2 /home/pieman/.gemini/antigravity/brain/e8a6357a-9072-4234-87a8-617c0213c208/scratch/mem_probe`):
+- Release `-O2` microbenchmark pinned to P-core 2 (`taskset -c 2 ~/.gemini/antigravity/brain/e8a6357a-9072-4234-87a8-617c0213c208/scratch/mem_probe`):
   - `spd5118`: cold open+read `1,023.7` + `921.3` = `1,945.0 µs` wall (`111.6 µs` CPU); warm back-to-back `pread` (`n=100`) 1 DIMM med `707.2 µs` wall (`20.4 µs` CPU), 2 DIMMs med `1,428.3 µs` wall (`41.0 µs` CPU); 100 ms gap (`n=10`) med `1,792.6 µs` wall (`69.2 µs` CPU); after 2.1 s idle `2,087.5 µs` wall (`164.7 µs` CPU).
   - `/proc/meminfo` (`n=500`): open+read+close med `4.00 µs` CPU/wall; kept-open `pread` med `2.74 µs` CPU/wall.
   - `/sys/block/zram0/mm_stat` `pread` (`n=500`): med `0.75 µs` CPU; `/proc/pressure/memory` `pread`: med `1.77 µs`; `/proc/swaps` `pread`: med `0.96 µs`.

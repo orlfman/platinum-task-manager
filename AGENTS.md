@@ -18,7 +18,7 @@ same day (user's choice of name and folder). It no longer belongs to the theme
 and has no Mac OS 9 fidelity rules: it uses whatever widget style and window
 decoration the desktop has.
 
-Project folder: `/home/pieman/Files/Archive/projects/platinum-task-manager/platinum-tm`.
+Project folder: `~/Files/Archive/projects/platinum-task-manager/platinum-tm`.
 
 What it does today:
 
@@ -454,7 +454,7 @@ other phrase.
 Before finishing any session that changed code:
 
 ```bash
-cd /home/pieman/Files/Archive/projects/platinum-task-manager/platinum-tm
+cd ~/Files/Archive/projects/platinum-task-manager/platinum-tm
 cmake -S . -B build/release -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build/release
 ctest --test-dir build/release --output-on-failure
