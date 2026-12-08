@@ -2,6 +2,21 @@
 
 ## Status
 
+**Network plan revised after Gemini's audit, 2026-12-08 (Claude Code, Claude Opus 5.5).**
+All seven findings (#136–#142) verified (#137's counter cost and #138's
+multi-link nesting reproduced live) and written into
+`docs/PLAN-NETWORK-PAGE.md`, with the user's call that network counters
+are read only on the Network page. Not built. Next: commit the plan,
+then a handoff for step 1 (data layer).
+
+**Network page planned, 2026-12-08 (Claude Code, Claude Opus 5.5).**
+`docs/PLAN-NETWORK-PAGE.md`: one Network page modeled on Windows 11's
+Ethernet and Wi-Fi pages (look only), with an adapter switcher, a
+receive/send graph, link speed, totals, local addresses and Wi-Fi
+details. Physical adapters only; no MAC address and no public address.
+Decision 28. The GPU page comes after it. Not audited, not built.
+Next: an audit of the plan.
+
 **App control complete, 2026-12-08 (Claude Code, Claude Opus 5.5).**
 Decision 27 is built: Close Application and End Task work on every
 Applications row except System, with or without a window, including the
@@ -1132,3 +1147,16 @@ manager with bars and graphs, with speed and low resource use above all.
     (#128–#134): apps started at login get their own rows when their
     desktop entry is shown in the app menu; hidden desktop parts stay in
     System (user). Planned, not built.
+28. 2026-12-08: a Network page modeled on Windows 11's Ethernet and
+    Wi-Fi pages (look only): one sidebar row with an adapter switcher,
+    a receive/send graph over 2 minutes, link speed, totals, local IPv4
+    and IPv6 addresses, and Wi-Fi network name and signal; the MAC
+    address is never shown and the public IP never looked up or shown;
+    only physical adapters are listed (no VPNs, container bridges or
+    loopback); its own Update Interval preference; the GPU page comes
+    after it; global and MAC-derived (EUI-64) IPv6 addresses are hidden
+    as public or MAC-revealing (user; `docs/PLAN-NETWORK-PAGE.md`).
+    After Gemini's audit (#136–#142): network counters are read only on
+    the Network page, so its graph doesn't fill on other pages (an
+    Ethernet read costs about 93 µs on this machine's `igc` NIC) (user).
+    Planned, not built.
