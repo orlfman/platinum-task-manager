@@ -1,6 +1,6 @@
 # Audit log
 
-Status: open P1 0, P2 2, P3 1. Claude Code reviewed the #127 fix (2026-12-06): agreed fixed, MouseMove mutation fails all 12 new rows; #126 and #127 ready to commit. #127 fix verified by Gemini 4 Neon in the working tree on `0c4c9c3` (2026-12-06): both Qt 6.12.1 MouseMove close paths, 12-row MouseMove mutation test (12/12 fail without `case QEvent::MouseMove:`, 30/30 pass restored, byte-compared), zero existing test edits, and warning-clean Release/ASan 7/7 CTest clean; no new findings. #127 fixed by Codex in the working tree on `0c4c9c3` (2026-12-06), with both Qt MouseMove paths covered and verified by mutation. Claude Code verified #126 by mutation per guarded event. #126 fix verified by Gemini 4 Neon in the working tree on `0c4c9c3` (2026-12-06): Qt 6.12.1 close paths, 18-row mutation test (all 18 fail pre-fix, pass post-fix, byte-compared), test diffs, raw bench and 36 KWin replay logs, and warning-clean Release/ASan 7/7 CTest clean; no new findings. #126 fixed and verified by Codex in the working tree on `0c4c9c3` (2026-12-06), with offscreen mutations and native KWin replays. The user's desktop review of the fix is pending. #125 also verified by Claude Code by mutation (2026-12-06). #125 fix and #123–#124 documentation updates verified by Gemini 4 Neon in the working tree on `bdf9a65` (2026-12-06): code, tests, raw logs, Release/ASan 7/7 CTest, and `ptm-memory-sample-bench` spot-check clean; no new findings. #125 fixed and verified by Codex in the working tree on `bdf9a65` (2026-12-06), with all six allocation cases failing before the fix. #123 and #124 documentation is fixed. Codex verified #121 and #122 by mutation. #111, #112 and #114 await final user review. Claude Code reviewed Memory step 4 (2026-12-06): #121 confirmed P2, #122 and #123 confirmed as P3 (test and measurement gaps; the code is right), #124 confirmed P3. Codex's Memory step 4 audit on `bdf9a65` added #121–#124. #120 (Memory details GUI cost) accepted by the user (2026-12-05). Memory step 3 reviewed by Claude Code (2026-12-05): no new findings; #120 resize cost measured as inherent (Memory now matches the CPU Total page per step). Memory page step 3 (working tree on `30600a1`) audited by Gemini 4 Neon (2026-12-05): code, tests, builds (Release and leak-checked ASan/UBSan 7/7 each, plus 150% DPR offscreen tests), `docs/PERFORMANCE.md` numbers against `build/memory-step3/summary.log`, `#107–#110`/`#114` step-3 requirements, and screenshots verified; no new findings (`#120` GUI cost and user desktop review remain open). Memory step 3 verified the page parts of #107–#110 and #114 in the working tree on `30600a1`. The measured Memory GUI cost awaits acceptance (#120). #117–#119 fixed by Codex in the Memory step 2 working tree on `3fde337` and verified (Gemini 4 Neon; Claude, 2026-12-05, #118 and #119 by mutation). Memory step 2 reviewed by Claude Code (2026-12-05): #118 (P2, page switch breaks the memory line) found and reproduced; #117 agreed; #119 (P3, selected rail icons white on pale highlight, pre-existing) logged. Memory page step 2 (working tree on `3fde337`) audited by Gemini 4 Neon (2026-12-05): code, tests, builds (Release and leak-checked ASan/UBSan 6/6 unit tests each), `docs/PERFORMANCE.md` numbers, `#112`/`#113` step-2 requirements, and screenshots verified; one minor P3 visual finding logged (`#117`, graph top border clipped at 150% scale). Memory step 2 implements the #113 data, page-indexing, stop and menu rules for the current three pages and exercises #112 cancellation. #115 and #116 fixed by Codex in the working tree and verified (Gemini 4 Neon; Claude, 2026-12-05). Memory page step 1 (working tree on `e44d952`) audited by Gemini 4 Neon (2026-12-05): code, fixtures, builds (Release, ASan/UBSan with leak checking, no-libudev), live bench spot-check, and `#107–#114` step-1 data parts verified; two minor P3 findings logged (`#115`, `#116`). Memory page plan (`f4680c0`) audited by Gemini 4 Neon (2026-12-05): #107–#114 verified by Claude and written into `docs/PLAN-MEMORY-PAGE.md` (2026-12-05), with the user's calls on #108 (keep GB/MB) and #112 (DIMM temperature every 10 s); data fixes now exercised in the Memory step 1 working tree. The remaining page and sampling work is tracked below. Update interval steps 1–2 done; #99 verified, #103 and #106 accepted by the user. Update interval step 1 audited in the working tree on `8dbed5e` (Gemini 4 Neon, 2026-12-04): #93–#98, #101–#102 and #104 verified; #100 verified. Per core `LocaleChange` (#105, P2) fixed by Codex in the working tree and verified (Claude, 2026-12-04: the new `cachedPerCoreLocaleChange` test fails in both rows with the fix removed and passes with it; Release 5/5). #99 is fixed in the step 2 working tree (Codex, 2026-12-04) and verified (Gemini 4 Neon; Claude, 2026-12-04). #106 (first-use popup buffers, +320 KiB shared RSS) accepted by the user (2026-12-04). #103 (0.5 s Total resize, about +200 µs per folded step) accepted by the user (2026-12-04); native numbers are in `docs/PERFORMANCE.md`, and the user's desktop review is pending. Menu plan steps 1–2 built and verified (#80–#92), step 2 costs accepted by the user (2026-12-03). #90 and #91 fixed (Codex) and verified (Claude, 2026-12-03); the step 1 readiness increase was the test harness, not the app. #89's step 1 readiness isolation is recorded in `docs/PERFORMANCE.md`. Menu step 1 addresses #80–#82 and the Close/End part of #86 in the working tree (Codex, 2026-12-03). #89's step 1 measurements are recorded. #83–#88 have offscreen and native verification. #92 found and fixed native outside dismissal of the Settings overlay. #89 has paired offscreen and Wayland measurements. Cost acceptance and the user's regular desktop review are pending. #79 (Per core paint text cost) fixed (Codex) and verified (Claude, 2026-12-03). #77 (P-core label contrast) fixed (Codex) and verified (Claude, 2026-12-03). #76 and #78 were accepted by the user and committed with decision 23. #75 fixed in the step 5 working tree (Claude, 2026-12-03). #66's Per core cases fixed in the step 5 working tree (Codex) and verified (Gemini, 2026-12-03). #72–#74 fixed in the step 4 working tree (Codex) and verified (Claude, 2026-12-03). #71 (live Total resize cost) accepted by the user (2026-12-03). #65 fixed and #66's Total view cases fixed in the step 4 working tree (Codex, 2026-12-03). #67–#70 fixed in the step 3 working tree (Claude, 2026-12-03). #60–#64 (CPU step 2 audit findings) fixed (Gemini) and verified (Claude, 2026-12-03); step 2's measured costs accepted by the user. #58–#59 (CPU layout) fixed and verified in the step 2 working tree. #57 (overlay destruction crash, P1) fixed in the working tree (Gemini) and verified (Claude, 2026-12-03). #54–#56 fixed in `6f269d7` and verified (Gemini, 2026-12-03). #50 (CPU rail resize cost) accepted by the user; #51–#53 (rail polish) and collapsed start committed in `e9be321` (#51–#52 verified, #53 completed by #54). #44–#49 (CPU page plan audit) verified and addressed in the plan (Claude, 2026-12-03); #45 and #48 by the user's choices. #42 accepted by the user; #41 and #43 fixed in `9eda6c9`. #36 is documented in the CPU tooltips,
+Status: open P1 3, P2 5, P3 2. #128–#134 addressed in the revised `docs/PLAN-APP-CONTROL.md` (Claude Code, 2026-12-07), with the user's call on autostarted apps (decision 27.5); the fixes are plan text until built. Claude Code reviewed Gemini's app control plan audit (2026-12-07): #128–#134 confirmed at Gemini's severities. `docs/PLAN-APP-CONTROL.md` (decision 27, working tree on `829a9b4`) audited by Gemini 4 Neon (2026-12-07): 7 findings logged (#128–#130 P1, #131–#133 P2, #134 P3) covering mislabelled-scope child helpers and Flatpak/Snap collisions, Electron NUL-clobbered `environ` and cross-session Wayland/X11 checks, Close Application async `WindowTasksModel` / 2 s wait races, on-demand desktop indexing to avoid idle work, `@autostart.service` / shared-launcher gaps, testability without `systemd --user`, and own-row / code-reference fixes. Claude Code reviewed the #127 fix (2026-12-06): agreed fixed, MouseMove mutation fails all 12 new rows; #126 and #127 ready to commit. #127 fix verified by Gemini 4 Neon in the working tree on `0c4c9c3` (2026-12-06): both Qt 6.12.1 MouseMove close paths, 12-row MouseMove mutation test (12/12 fail without `case QEvent::MouseMove:`, 30/30 pass restored, byte-compared), zero existing test edits, and warning-clean Release/ASan 7/7 CTest clean; no new findings. #127 fixed by Codex in the working tree on `0c4c9c3` (2026-12-06), with both Qt MouseMove paths covered and verified by mutation. Claude Code verified #126 by mutation per guarded event. #126 fix verified by Gemini 4 Neon in the working tree on `0c4c9c3` (2026-12-06): Qt 6.12.1 close paths, 18-row mutation test (all 18 fail pre-fix, pass post-fix, byte-compared), test diffs, raw bench and 36 KWin replay logs, and warning-clean Release/ASan 7/7 CTest clean; no new findings. #126 fixed and verified by Codex in the working tree on `0c4c9c3` (2026-12-06), with offscreen mutations and native KWin replays. The user's desktop review of the fix is pending. #125 also verified by Claude Code by mutation (2026-12-06). #125 fix and #123–#124 documentation updates verified by Gemini 4 Neon in the working tree on `bdf9a65` (2026-12-06): code, tests, raw logs, Release/ASan 7/7 CTest, and `ptm-memory-sample-bench` spot-check clean; no new findings. #125 fixed and verified by Codex in the working tree on `bdf9a65` (2026-12-06), with all six allocation cases failing before the fix. #123 and #124 documentation is fixed. Codex verified #121 and #122 by mutation. #111, #112 and #114 await final user review. Claude Code reviewed Memory step 4 (2026-12-06): #121 confirmed P2, #122 and #123 confirmed as P3 (test and measurement gaps; the code is right), #124 confirmed P3. Codex's Memory step 4 audit on `bdf9a65` added #121–#124. #120 (Memory details GUI cost) accepted by the user (2026-12-05). Memory step 3 reviewed by Claude Code (2026-12-05): no new findings; #120 resize cost measured as inherent (Memory now matches the CPU Total page per step). Memory page step 3 (working tree on `30600a1`) audited by Gemini 4 Neon (2026-12-05): code, tests, builds (Release and leak-checked ASan/UBSan 7/7 each, plus 150% DPR offscreen tests), `docs/PERFORMANCE.md` numbers against `build/memory-step3/summary.log`, `#107–#110`/`#114` step-3 requirements, and screenshots verified; no new findings (`#120` GUI cost and user desktop review remain open). Memory step 3 verified the page parts of #107–#110 and #114 in the working tree on `30600a1`. The measured Memory GUI cost awaits acceptance (#120). #117–#119 fixed by Codex in the Memory step 2 working tree on `3fde337` and verified (Gemini 4 Neon; Claude, 2026-12-05, #118 and #119 by mutation). Memory step 2 reviewed by Claude Code (2026-12-05): #118 (P2, page switch breaks the memory line) found and reproduced; #117 agreed; #119 (P3, selected rail icons white on pale highlight, pre-existing) logged. Memory page step 2 (working tree on `3fde337`) audited by Gemini 4 Neon (2026-12-05): code, tests, builds (Release and leak-checked ASan/UBSan 6/6 unit tests each), `docs/PERFORMANCE.md` numbers, `#112`/`#113` step-2 requirements, and screenshots verified; one minor P3 visual finding logged (`#117`, graph top border clipped at 150% scale). Memory step 2 implements the #113 data, page-indexing, stop and menu rules for the current three pages and exercises #112 cancellation. #115 and #116 fixed by Codex in the working tree and verified (Gemini 4 Neon; Claude, 2026-12-05). Memory page step 1 (working tree on `e44d952`) audited by Gemini 4 Neon (2026-12-05): code, fixtures, builds (Release, ASan/UBSan with leak checking, no-libudev), live bench spot-check, and `#107–#114` step-1 data parts verified; two minor P3 findings logged (`#115`, `#116`). Memory page plan (`f4680c0`) audited by Gemini 4 Neon (2026-12-05): #107–#114 verified by Claude and written into `docs/PLAN-MEMORY-PAGE.md` (2026-12-05), with the user's calls on #108 (keep GB/MB) and #112 (DIMM temperature every 10 s); data fixes now exercised in the Memory step 1 working tree. The remaining page and sampling work is tracked below. Update interval steps 1–2 done; #99 verified, #103 and #106 accepted by the user. Update interval step 1 audited in the working tree on `8dbed5e` (Gemini 4 Neon, 2026-12-04): #93–#98, #101–#102 and #104 verified; #100 verified. Per core `LocaleChange` (#105, P2) fixed by Codex in the working tree and verified (Claude, 2026-12-04: the new `cachedPerCoreLocaleChange` test fails in both rows with the fix removed and passes with it; Release 5/5). #99 is fixed in the step 2 working tree (Codex, 2026-12-04) and verified (Gemini 4 Neon; Claude, 2026-12-04). #106 (first-use popup buffers, +320 KiB shared RSS) accepted by the user (2026-12-04). #103 (0.5 s Total resize, about +200 µs per folded step) accepted by the user (2026-12-04); native numbers are in `docs/PERFORMANCE.md`, and the user's desktop review is pending. Menu plan steps 1–2 built and verified (#80–#92), step 2 costs accepted by the user (2026-12-03). #90 and #91 fixed (Codex) and verified (Claude, 2026-12-03); the step 1 readiness increase was the test harness, not the app. #89's step 1 readiness isolation is recorded in `docs/PERFORMANCE.md`. Menu step 1 addresses #80–#82 and the Close/End part of #86 in the working tree (Codex, 2026-12-03). #89's step 1 measurements are recorded. #83–#88 have offscreen and native verification. #92 found and fixed native outside dismissal of the Settings overlay. #89 has paired offscreen and Wayland measurements. Cost acceptance and the user's regular desktop review are pending. #79 (Per core paint text cost) fixed (Codex) and verified (Claude, 2026-12-03). #77 (P-core label contrast) fixed (Codex) and verified (Claude, 2026-12-03). #76 and #78 were accepted by the user and committed with decision 23. #75 fixed in the step 5 working tree (Claude, 2026-12-03). #66's Per core cases fixed in the step 5 working tree (Codex) and verified (Gemini, 2026-12-03). #72–#74 fixed in the step 4 working tree (Codex) and verified (Claude, 2026-12-03). #71 (live Total resize cost) accepted by the user (2026-12-03). #65 fixed and #66's Total view cases fixed in the step 4 working tree (Codex, 2026-12-03). #67–#70 fixed in the step 3 working tree (Claude, 2026-12-03). #60–#64 (CPU step 2 audit findings) fixed (Gemini) and verified (Claude, 2026-12-03); step 2's measured costs accepted by the user. #58–#59 (CPU layout) fixed and verified in the step 2 working tree. #57 (overlay destruction crash, P1) fixed in the working tree (Gemini) and verified (Claude, 2026-12-03). #54–#56 fixed in `6f269d7` and verified (Gemini, 2026-12-03). #50 (CPU rail resize cost) accepted by the user; #51–#53 (rail polish) and collapsed start committed in `e9be321` (#51–#52 verified, #53 completed by #54). #44–#49 (CPU page plan audit) verified and addressed in the plan (Claude, 2026-12-03); #45 and #48 by the user's choices. #42 accepted by the user; #41 and #43 fixed in `9eda6c9`. #36 is documented in the CPU tooltips,
 #39–#40 are fixed in the working tree and verified (Claude), and the user accepted #37–#38. #28–#32 and #34–#35 fixed
 in `1b03680` and verified (Claude); #31 accepted by the user (the
 meter cache was reverted, the resize cost stays). The user accepted #33. #26–#27 fixed in `108724c`.
@@ -5763,3 +5763,415 @@ byte-identical to the #126 fix I reviewed, so #126's costs stand.
 - **Checks.** Release rebuilt with zero warnings and passed 7/7 CTest
   (91.9 s). I didn't rerun ASan; Codex and Gemini both passed 7/7 with
   leak checking.
+
+## 2026-12-07, Gemini (Gemini 4 Neon) — plan audit of `docs/PLAN-APP-CONTROL.md` (decision 27)
+
+Audited the uncommitted Close Application and End Task plan in
+`docs/PLAN-APP-CONTROL.md` and `PLAN.md` (status entry and decision 27)
+against `829a9b4` (`systemdata.{h,cpp}`, `appcontrol.{h,cpp}`,
+`aboutwindow.cpp`, `windowtasks.{h,cpp}`, `tests/aboutwindow-test.cpp`,
+`docs/PLAN-MENU.md`, `AUDIT.md` #82, and `AGENTS.md`), plus read-only live
+checks of `/sys/fs/cgroup`, `/proc`, and installed `.desktop` entries on
+the user's machine. Audit only: no plan or code files edited.
+
+### Findings
+
+- **#128 (P1, open) — Mislabelled-scope rule still signals another app's
+  child helpers and falsely rejects Flatpak/Snap rows.**
+  - **Evidence:** Live on this desktop,
+    `app-org.chromium.Chromium-38065.scope` holds `/usr/lib/chatgpt/ChatGPT`
+    (`38065`, `38298`, `38522`), `/usr/lib/chatgpt/resources/codex`
+    (`38387`, `39079`), `/usr/bin/plasma-browser-integration-host` (`38282`),
+    and `.../bin/node` (`39287`).
+    - **With `org.chromium.Chromium.desktop` installed:** `cgroupApps()`
+      (`systemdata.cpp:1444–1455`) puts all 7 PIDs into
+      `groups["org.chromium.Chromium"]` with `scopes[pid]` set and never
+      sends them to `unmatched`/`attributeProcesses()`. Section 3's rule
+      ("a process whose executable belongs, by a unique launcher or wrapper
+      directory, to a *different* desktop entry than the unit it sits in is
+      never a target") checks `m_launchers`/`m_wrapperDirs`, which only
+      index `/usr/lib/chatgpt` (exact directory, not subdirectories;
+      `systemdata.cpp:1575–1587,2254–2255`). So Chromium's row skips the
+      three `ChatGPT` PIDs **but still signals ChatGPT's `codex` (`38387`,
+      `39079`), `node` (`39287`), and `plasma-browser-integration-host`
+      (`38282`)**. The same happens for any foreign app in a unit whose
+      `.desktop` `Exec=` is a native binary (`wrapperDirectory()` requires
+      `#!`, e.g., `/opt/Antigravity/antigravity` is ELF) or lives in
+      `/usr/bin` (e.g., `/usr/bin/steam`), and for a multi-app unit (e.g.,
+      Konsole launching Dolphin: Dolphin's children don't match
+      `org.kde.dolphin.desktop`). Also, with `chromium.desktop` installed,
+      `38065` is not in `chatgpt`'s `row.pids` at all (only
+      `app-chatgpt@...service`'s 13 helpers are), so neither row can end
+      ChatGPT's main process — contradicting Section 3's "Split apps end
+      completely."
+    - **Without `org.chromium.Chromium.desktop` (today's desktop):**
+      `appId()` returns `QString()` -> `unmatched` -> `attributeProcesses()`
+      attributes all 7 PIDs to `chatgpt` via `38065`'s `wrapperDir` and
+      parent ancestry. In `MemoryCollector::read()` (`systemdata.cpp:2249–2258`),
+      `scopes[pid]` is empty and `controlExecutables` only inserts exact
+      `entry->exe` or direct `entry->wrapperDir` children, leaving `codex`
+      and `node` out of both `scopes` and `controlExecutables` (ChatGPT
+      still does not end completely).
+    - **Flatpak / Snap collision:** `systemdata.cpp:1380,1736–1737` produces
+      Flatpak (`app-flatpak-<id>-*.scope`) and Snap (`snap.<name>.*.scope`)
+      rows. Inside a container's mount namespace, `/proc/<pid>/exe` can match
+      a host `.desktop` entry's path (e.g., Flatpak `org.mozilla.firefox`
+      running `/usr/lib/firefox/firefox` when native `firefox.desktop` is
+      installed), causing the mislabelled-scope rule to skip all of the
+      Flatpak's own processes.
+    - **Internal contradiction:** Section 3's "If the unit holds more than
+      one app, the executable must also belong to this app" (lines 70–72)
+      conflicts with "Launched children go with the app. A game started from
+      Steam usually runs inside Steam's unit... End Task on Steam ends it
+      too" (lines 105–108) whenever a launched game has its own `.desktop`
+      file.
+  - **Suggested fix:** Propagate foreign-app exclusion down the process tree
+    within the unit (if a process belongs to a different desktop entry,
+    exclude it and all its descendants in that unit). Exempt sandboxed
+    container units (`app-flatpak-*`, `snap.*`, or differing `/proc/<pid>/ns/mnt`
+    from `/proc/self/ns/mnt`) from host-path mislabelled-scope rejection.
+    Reconcile the multi-app unit rule with the "launched children" rule, and
+    log the `app-org.chromium.Chromium-<pid>.scope` attribution gap
+    separately (noting that ChatGPT's main process cannot be ended from
+    ChatGPT's row while `chromium.desktop` is installed until attribution is
+    fixed).
+
+- **#129 (P1, open) — Session/display check skips Electron apps with
+  NUL-clobbered `environ` (including ChatGPT's main process) and leaks
+  across Wayland/X11 sessions.**
+  - **Evidence:** Live `/proc/<pid>/environ` reads show that Electron /
+    Chromium apps overwrite `environ` with NUL bytes (`uv_setup_args`), so
+    neither `WAYLAND_DISPLAY` nor `DISPLAY` is present in `environ` for
+    ChatGPT (`38065`, `38298`, `38522`, plus all 11 `ChatGPT` helpers in
+    `app-chatgpt@...service`) or Antigravity (`37350`, `37589`, plus all 9
+    helpers in `app-antigravity@...service`).
+    - **False rejection on live desktop & fallback:** Section 3 (lines
+      84–88) says a process with no display variable "still qualifies
+      through its unit." Without `chromium.desktop`, ChatGPT's main process
+      `38065` is **unscoped** (`scopes` empty, only `controlExecutables`
+      populated) and has NUL-clobbered `environ`. Restricting the empty-display
+      exemption to scoped processes skips `38065` (leaving ChatGPT running in
+      the tray) and breaks every Electron app on non-systemd (`fallback`)
+      systems.
+    - **Cross-session wrong-process signal:** `aboutwindow.cpp:1793` only
+      checks one variable (`WAYLAND_DISPLAY` on Wayland, `DISPLAY` on X11).
+      Because `systemd --user` (`app.slice`) is shared across all sessions
+      of the same UID, allowing any scoped process with an empty
+      `WAYLAND_DISPLAY` on Wayland will match and signal a process in a
+      separate X11 session (`DISPLAY=:1`, no `WAYLAND_DISPLAY`), and
+      conversely on X11 will match a process in a separate Wayland-only
+      session (`WAYLAND_DISPLAY=wayland-2`, no `DISPLAY`).
+  - **Suggested fix:** Check both `WAYLAND_DISPLAY` and `DISPLAY` (plus
+    `XDG_SESSION_ID` when present in both): reject any process where either
+    display variable is non-empty and disagrees with the current session's
+    value. Allow processes with neither display variable set (truly
+    windowless or NUL-clobbered `environ`) for both scoped and
+    `controlExecutables`-verified targets, and document the multi-session
+    limit for NUL-clobbered unscoped processes.
+
+- **#130 (P1, open) — Close Application's window-close -> 2 s -> `SIGTERM`
+  sequence has data-loss races and unspecified `m_tasks` / target
+  lifetimes.**
+  - **Evidence:**
+    - **Premature `SIGTERM` before `WindowTasksModel` populates:** Section 7
+      moves menu enablement off `WindowTasksModel` so it is not loaded on
+      selection. Today (`aboutwindow.cpp:1730–1760`, `#81`),
+      `WindowTasksModel` enumerates Wayland windows asynchronously. If Close
+      lazily creates `m_tasks` and immediately calls `applicationWindows()`,
+      `rowCount()` is `0`, so Close falls into step 3 ("App with no windows")
+      and immediately sends `SIGTERM` to a windowed app with unsaved work
+      without calling `requestClose()`. The same race occurs if the user
+      clicks Close before async enumeration finishes.
+    - **Unbounded window-close wait:** `requestClose` is asynchronous.
+      Section 4 step 4 ("If a window is still open after step 1, stop") gives
+      no timeout for deciding that a window stayed open. If an app shows a
+      "Save changes?" prompt that the user cancels, an uncancelled `m_tasks`
+      listener would stay armed and `SIGTERM` the app whenever the user
+      later closes its window to the tray.
+    - **2 s timer & lifecycle races:** Section 4 does not specify: (a)
+      cancelling the 2 s timer if a window reappears or a new window opens
+      during the wait; (b) when pidfds are prepared (preparing *after* the
+      2 s wait from the live row by `app.id` risks signalling a brand-new
+      instance relaunched within 2 s; preparing *before* `requestClose`
+      pins the exact PIDs via pidfd, provided pidfds are released on
+      cancel/timeout); (c) keeping `m_tasks` alive across selection changes,
+      page switches, or window hide/minimize while a Close is pending — today
+      `updateApplicationActions()` (`aboutwindow.cpp:1724–1729`) destroys
+      `m_tasks` whenever `selectedApplication()` is null or sampling pauses;
+      (d) cancelling a pending Close when Close is clicked again, End Task
+      runs on the same app, or `AboutWindow` is destroyed.
+  - **Suggested fix:** Specify a per-app Close state machine: (1) on Close,
+    if `m_tasks` is not yet ready (and plugin loaded), wait asynchronously
+    with a short bounded settle before deciding "no windows"; (2) prepare
+    pidfds before `requestClose` (releasing them on cancel/timeout/exit) so
+    PID reuse and relaunched instances cannot be signalled; (3) bound the
+    post-`requestClose` window-close wait (e.g. 2–3 s) so step 4 disarms if
+    any window stays open; (4) cancel the 2 s post-close timer if any
+    matching window appears, if all pidfds exit, if End Task runs on that
+    app, or in `~AboutWindow()`; (5) keep `m_tasks` alive only while a Close
+    request is active, tearing it down once none remain.
+
+- **#131 (P2, open) — Mislabelled-scope check has no data source in
+  `prepareEndTask()` and risks adding steady idle work.**
+  - **Evidence:** `prepareEndTask()` (`appcontrol.h:24–25`) only receives
+    `const AppMemory &app`, which does not contain `m_launchers` or
+    `m_wrapperDirs`. In `MemoryCollector::read()` (`systemdata.cpp:2136–2139`),
+    `ensureProcessIndex()` only runs when `fallback || !unmatched.isEmpty()`.
+    If all units match `.desktop` files (e.g., with `chromium.desktop`
+    installed), the process index is never built. Moving `ensureProcessIndex()`
+    or per-PID `readlink("/proc/<pid>/exe")` onto the 2 s `MemoryCollector::read()`
+    path would add hundreds of `stat()`/`readlink()` syscalls per tick,
+    violating Section 7 ("Nothing new runs while idle") and `AGENTS.md`
+    Performance rules.
+  - **Suggested fix:** Keep `MemoryCollector::read()` unchanged on the idle
+    path. Build or snapshot the desktop launcher/wrapperDir index on demand
+    on the worker thread inside `prepareEndTask()` (only when the user clicks
+    Close or End Task).
+
+- **#132 (P2, open) — `@autostart.service` exclusion and shared-launcher
+  unscoped rows are unaddressed gaps against "every app row works."**
+  - **Evidence:** `excludedUnit()` (`systemdata.cpp:1348–1351`) excludes all
+    `*@autostart.service` units, rolling their PIDs into `excluded` (the
+    System row). Live on this desktop,
+    `app-arch\x2dupdate\x2dtray@autostart.service` (`pid=2119`) is hidden in
+    System despite `/usr/share/applications/arch-update-tray.desktop`. Any
+    tray app launched via XDG autostart either has no app row at all or, if
+    it also has another unit, has its autostarted processes unreachable from
+    its row. Separately, for unscoped rows (non-systemd fallback or unmatched
+    units), `controlExecutables` (`systemdata.cpp:2234–2258`) is empty
+    whenever `m_launchers[exe].size() > 1` (shared launchers such as
+    `flatpak`, `snap`, `electron`, `python3`, or dual `.desktop` files) or
+    when `Exec=` is a `/usr/bin` script (like `/usr/bin/steam`). Both actions
+    will be enabled, End Task will show "No running processes for %1 could be
+    verified", and Section 4 does not say whether Close Application gives
+    feedback or fails silently when 0 targets verify.
+  - **Suggested fix:** Document `@autostart.service` exclusion explicitly in
+    `docs/PLAN-APP-CONTROL.md` (either as an intentional limit to keep
+    autostarted desktop daemons in System, or as a separate attribution
+    decision). Specify user-visible feedback when windowless Close
+    Application verifies 0 processes so an enabled action never fails
+    silently.
+
+- **#133 (P2, open) — Section 8 test plan cannot run fixture `appcontrol`
+  tests or isolated transient-scope tests as written, and misses key safety
+  cases.**
+  - **Evidence:**
+    - `appcontrol.cpp:46,57,109,162` hardcodes `/proc/%1`, `getuid()`,
+      `SYS_pidfd_open`, and `SYS_pidfd_send_signal` (it does not accept a
+      fixture root). Meanwhile `selectedApplication()` (`aboutwindow.cpp:1699`)
+      returns `nullptr` whenever `m_paths.root != "/"`, blocking offscreen
+      fixture UI tests from enabling actions or testing Delete ->
+      confirmation.
+    - Section 8's "test-created transient scope" (`systemd-run --user --scope`)
+      talks to the user's live `systemd --user` manager over the real session
+      D-Bus and is unavailable in private-D-Bus/non-systemd/sandboxed CTest
+      runs.
+    - Missing coverage for: (a) Chromium's row skipping ChatGPT's sub-helpers
+      (`codex`, `node`) and multi-app child subtrees; (b) Electron
+      NUL-clobbered `environ` and cross-session Wayland-vs-X11 rejection;
+      (c) Flatpak/Snap row alongside a matching host `.desktop` file; (d)
+      Close Application races (async `WindowTasksModel`, window reopening
+      during 2 s wait, page switch/hide/teardown during wait); (e) planned
+      updates to existing tests that assert disabled fixture rows
+      (`tests/aboutwindow-test.cpp:1719,2535,2980`) and window-anchored
+      exclusion of `unassociated` (`tests/aboutwindow-test.cpp:4024–4025`).
+  - **Suggested fix:** Add an injectable process-probe/signal backend to
+    `appcontrol` for offscreen fixture tests and a safe test seam for
+    `m_paths.root != "/"` UI enablement tests. For real-signal scoped tests
+    without touching `systemd --user`, spawn `QProcess` children (as
+    `endTaskKeepsVerifiedProcessIdentity` at `tests/aboutwindow-test.cpp:3996`
+    does) and pass the test's own cgroup path from `/proc/self/cgroup` into
+    `app.scopes[childPid]` (with a synthetic non-matching scope on a sibling
+    child that must remain running). Add the missing safety and Close-race
+    test cases above.
+
+- **#134 (P3, open) — Plan inaccuracies about today's code and own-row
+  handling.**
+  - **Evidence:**
+    - Section 1 (`docs/PLAN-APP-CONTROL.md:18–19`) says the own row is
+      excluded via `pid != getpid()` in `applicationWindows()` and
+      `prepareEndTask()`, omitting `selectedApplication()`
+      (`aboutwindow.cpp:1699`), which also excludes
+      `app.id == u"io.github.orlfman.PlatinumTaskManager"_s` and
+      `m_paths.root != u"/"_s`.
+    - Section 6 should key own-row dispatch on
+      `app.pids.contains(QString::number(getpid()))` (not `app.id` alone) so
+      another instance in a different session isn't misidentified, and note
+      that own-row `Close Application` calls `close()` (running normal `#57`
+      teardown in `~AboutWindow()`), whereas own-row `End Task` calling
+      `kill(getpid(), SIGKILL)` after `confirm` closes bypasses `~AboutWindow()`
+      and any in-flight `QtConcurrent` tasks (e.g. `takeScreenshot()`).
+    - Minor: `applicationWindows()` is at `aboutwindow.cpp:1705` (cited as
+      "about `:1704`"), and Section 5 (`:141`) omits "in this session" from
+      `aboutwindow.cpp:1808`.
+  - **Suggested fix:** Update Section 1 to cite `selectedApplication()`
+    (`aboutwindow.cpp:1699`), specify `app.pids.contains(QString::number(getpid()))`
+    in Section 6, and correct the minor line/message references.
+
+### Verified items (no finding)
+
+- **System row & session-critical processes:** Confirmed `systemdata.cpp:2358`
+  is the only row with an empty `app.id`. Live on this machine, `systemd --user`
+  runs in `init.scope`, and `kwin_wayland`, `plasmashell`, `dbus-broker`,
+  `kded6`, `ksmserver`, `pipewire`, and `xdg-desktop-portal` all run in
+  `session.slice`, which `cgroupApps()` (`systemdata.cpp:2134`) never walks.
+  Inside `app.slice`, `excludedUnit()` excludes `app-dbus*`, non-`app-` units
+  (`dbus.socket`, `dconf.service`, `xdg-desktop-portal-gtk.service`) fail
+  `appId()` and go to `excluded`, and `org.kde.plasmashell.desktop` has
+  `NoDisplay=true`. Under fallback, no visible `.desktop` file on this
+  machine targets `kwin_wayland`, `plasmashell`, `dbus-broker`, or `systemd`.
+- **Tray icons not needed for identity:** Confirmed. Unit + UID + session +
+  executable/pidfd proves far more than StatusNotifierItem would, and
+  avoiding StatusNotifier avoids D-Bus traffic and idle wakeups.
+- **`SIGTERM` to all verified processes vs. main process only:** Sending
+  `SIGTERM` to every verified process (matching systemd's
+  `KillMode=control-group`) is safer and more reliable than guessing a single
+  main process: live on this machine, Steam's unit root (`8169`) is
+  `/usr/bin/bash` (which defers `SIGTERM` while waiting on a foreground
+  child), and Electron/split apps have multiple roots reparented to
+  `systemd --user` (`1432`). Ordering parents before children in the signal
+  loop is a cheap zero-delay refinement so browser/main processes receive
+  `SIGTERM` first.
+- **"Never escalate" vs. "no confusion":** Consistent with decision 27 once
+  windowless Close reports 0 verified targets (#132).
+- **Menu performance claim:** Moving menu enablement off `WindowTasksModel`
+  genuinely eliminates plugin load, `WindowTasksModel` creation, and
+  desktop-wide window-event wakeups on selection/right-click/page-switch,
+  provided `m_tasks` is only created on Close Application and torn down once
+  no Close is pending (#130), and the mislabelled-scope index is built on
+  demand inside `prepareEndTask()` rather than in `MemoryCollector::read()`
+  (#131).
+- **Section 1 live facts & decision 24:** Confirmed Steam's live unit
+  structure (1 bash wrapper, 2 `steam` clients, `srt-*`/`pv-adverb`, 9
+  `steamwebhelper`s), Antigravity's split scope+service, ChatGPT's
+  mislabelled Chromium scope + ChatGPT service, and decision 24 /
+  `docs/PLAN-MENU.md` System-row greyed-out rule.
+
+### Checks and limits
+
+- Read-only inspection of source files, git status (`829a9b4` with
+  uncommitted `PLAN.md` and `docs/PLAN-APP-CONTROL.md`), `/sys/fs/cgroup`,
+  `/proc/<pid>/{exe,stat,environ}`, and installed `.desktop` files.
+- No processes signalled, no D-Bus control calls, no windows closed.
+  `pgrep -af "platinum-task-manager|ptm-"` returned no app/test processes.
+- Limits: plan audit only — no code built or benchmarked; performance
+  remains to be measured at implementation time per `AGENTS.md`.
+
+## 2026-12-07, Claude Code (Claude Opus 5.5) — review of Gemini's app control plan audit
+
+Checked #128–#134 against `829a9b4` and the live desktop (read-only:
+`/proc`, `/sys/fs/cgroup`, desktop and autostart files, `loginctl`; no
+signals, and no environment values printed). **All seven confirmed, at
+Gemini's severities.** I'll revise the plan. #132's autostart part needs
+the user's call first.
+
+- **#128 confirmed.** `app-org.chromium.Chromium-38065.scope` holds
+  `ChatGPT` ×3, `codex` ×2, `plasma-browser-integration-host` and a
+  `node` from `~/.config/chromium/…`. No Chromium desktop entry is
+  installed today, so the unit is unmatched and attributed by ancestry.
+  With one installed, the plan's per-executable rule would still let
+  Chromium's row signal `codex` and `node`. `wrapperDirectory()` needs a
+  `#!` script in a private directory, so native launchers such as
+  `/opt/Antigravity/antigravity` get no wrapper directory. Gemini's
+  fix is right and also settles the contradiction with "launched
+  children go with the app":
+  - Inside a unit, a process whose executable uniquely belongs to
+    another listed app, and its descendants in that unit, belong to that
+    app, for counting as well as for targets.
+  - Children with no desktop entry of their own, such as Steam games
+    started through `steam://`, stay with the parent.
+  - Flatpak and Snap units are exempt from host-path matching.
+
+  This is an attribution change in the data layer, so the memory figures
+  and End Task agree.
+- **#129 confirmed.** Readable bytes in `/proc/<pid>/environ`:
+  `ChatGPT` 38065 0 of 2,103, 38298 9 of 2,867; `antigravity` 37350 7 of
+  2,095, 37589 13 of 2,185. None has a display variable. Steam (8332) and
+  Firefox (2183) keep theirs. The same skip already happens today for
+  non-anchor Electron helpers, since only window anchors are excused an
+  empty display, so today's End Task on an Electron app ends little more
+  than the window's own process. The cross-session hole is real.
+  Gemini's fix works: compare both variables when present. I'd add one
+  cheap guard. When preparing, read the user's graphical sessions from
+  logind (`/run/systemd/users/<uid>` or `sd_uid_get_sessions`, on demand
+  only). Excuse an empty display only when there is exactly one, as
+  here: `loginctl` shows session 2 on `tty2` plus the manager. With
+  more than one, require a positive match, and report skipped processes.
+- **#130 confirmed.** `updateApplicationActions()` creates `m_tasks`
+  lazily and drops it when there's no selection, and the window model
+  fills asynchronously. A Close that decides "no windows" before it
+  fills would send `SIGTERM` to a windowed app without asking it to close
+  first, which risks data loss. The plan needs Gemini's state machine:
+  - Wait for the model to settle, bounded.
+  - Prepare pidfds before `requestClose`.
+  - A bounded wait for the windows to close, and stop if one stays.
+  - Cancel on a new window, End Task, a second Close or teardown.
+  - `m_tasks` lives only while a Close is pending.
+- **#131 confirmed.** `prepareEndTask()` takes only `AppMemory`, and the
+  launcher index exists only when `fallback || !unmatched.isEmpty()`.
+  Build what #128 needs on demand on the worker. Where the data layer
+  needs it for counting, use the per-unit check only when a unit holds
+  more than one executable family, measured, and nothing on the idle
+  path otherwise.
+- **#132 confirmed.** `excludedUnit()` sends every `@autostart.service`
+  unit to System. That keeps hidden desktop parts out of the list
+  (`/etc/xdg/autostart` has plasmashell, baloo, powerdevil, kaccess and
+  others), but it also hides real apps started at login, such as
+  `arch-update-tray` (pid 2119) today. Steam would be hidden too if set
+  to start at login. **User decision:** show autostarted apps whose
+  desktop entry is a normal app (shown in the app menu, not `NoDisplay`)
+  as their own rows, or keep all autostart units in System. The
+  zero-verified Close feedback part is a plan fix, with the same message
+  End Task gives.
+- **#133 confirmed.** `appcontrol.cpp` hard-codes `/proc`, `getuid()`
+  and the pidfd syscalls, and `selectedApplication()` returns null for
+  any fixture root. I agree with dropping the transient-scope idea: it
+  would touch the user's systemd manager. Use `QProcess` children with
+  the test's own cgroup, as `endTaskKeepsVerifiedProcessIdentity` does.
+- **#134 confirmed.** `selectedApplication()` (`aboutwindow.cpp:1690`)
+  also excludes the own app ID and non-`/` roots. Own-row detection by
+  `getpid()` membership is the better key.
+
+## 2026-12-07, Claude Code (Claude Opus 5.5) — app control plan revised for #128–#134
+
+The user chose to show apps started at login as their own rows when
+their desktop entry is visible in the app menu, and to keep hidden
+desktop parts in System (decision 27.5). Where each finding went in
+`docs/PLAN-APP-CONTROL.md`:
+
+- **#128:** section 3.1.
+  - Inside a unit, a process whose executable uniquely belongs to
+    another listed app moves to that app's row with its descendants,
+    for counting and for targets.
+  - Children with no entry of their own stay with the parent.
+  - Flatpak and Snap units, and other mount namespaces, are exempt.
+  - The ChatGPT case resolves the same way with or without Chromium.
+- **#129:** section 4.
+  - Both display variables are compared.
+  - A process with no display variable qualifies only when logind shows
+    exactly one graphical session, looked up on demand.
+  - This also fixes today's skip of Electron helpers.
+- **#130:** section 5.
+  - A per-app Close state machine: pidfds prepared first, a bounded
+    settle of the window model, a bounded window-close wait that stops
+    if a window stays, then a grace before `SIGTERM`, parents first.
+  - Explicit cancel rules.
+  - `m_tasks` lives while a Close is pending.
+- **#131:** sections 3.1, 4 and 8.
+  - Executable checks only in multi-executable units.
+  - A per-PID cache keyed by start time.
+  - The launcher index is rebuilt only when desktop files change.
+  - Preparation lookups run on the worker.
+- **#132:** sections 2.5 and 3.2 (autostart rows), and section 5 step 1
+  (the zero-verified message on Close).
+- **#133:** section 9.
+  - Injectable process and signal sources.
+  - A fixture seam in `selectedApplication()`.
+  - Real signals only to `QProcess` children in the test's own cgroup,
+    never through `systemd-run`.
+  - Gemini's missing cases added.
+  - The existing tests that change are named.
+- **#134:** sections 1 and 7: corrected references, and own-row
+  detection by `getpid()` membership.
+
+The findings stay open until the steps that build them are verified.

@@ -1,0 +1,342 @@
+# Plan: Close Application and End Task for every app
+
+Started 2026-12-07 by Claude Code (Claude Opus 5.5) at the user's
+request. Decision 27. Revised the same day after Gemini's audit
+(`AUDIT.md` #128–#134), with the user's call on autostarted apps. Not
+built.
+
+## 1. Today
+
+- Close Application and End Task both start from the app's **open
+  windows**. `applicationWindows()` (`aboutwindow.cpp:1705`) keeps only
+  task-model windows whose PID is in the row and whose app ID equals
+  the row's ID. With no window both items are greyed out, and
+  `prepareEndTask()` (`appcontrol.cpp`) has no anchor anyway. The rule
+  came over from the theme's About This Computer window, and no audit
+  finding depends on it.
+- `selectedApplication()` (`aboutwindow.cpp:1690`) returns no app for:
+  - the System row (empty ID);
+  - the task manager's own row (`io.github.orlfman.PlatinumTaskManager`);
+  - any fixture root other than `/`.
+
+  `applicationWindows()` and `prepareEndTask()` also skip `getpid()`
+  (#134).
+- The System row (the distro name, "CachyOS" here) is the only row with
+  an empty app ID (`systemdata.cpp:2358`). It holds everything not
+  attributed to an app. Decision 24 greys both items out on it.
+- **Session-critical processes are never app rows.** On this desktop,
+  KWin, plasmashell, D-Bus, kded, ksmserver, PipeWire and the portals run
+  in `session.slice`, which the sampler never walks. `systemd --user`
+  runs in `init.scope`. Units in `app.slice` that aren't `app-*` go to
+  System (verified by Gemini, 2026-12-07).
+- **Autostart:** `excludedUnit()` (`systemdata.cpp:1348`) sends every
+  `app-*@autostart.service` unit to System. That's how Plasma runs XDG
+  autostart entries: the system's own entries (`/etc/xdg/autostart`)
+  and apps the user sets to start at login (`~/.config/autostart`), like
+  Steam's or Discord's start-at-login option.
+- **Electron apps wipe their environment block.** Read-only, 2026-12-07:
+  ChatGPT's and Antigravity's processes have 0–13 readable bytes out of
+  about 2 KB, so neither has `WAYLAND_DISPLAY` or `DISPLAY`. Steam and
+  Firefox keep theirs. Today's display check excuses an empty display
+  only for window anchors, so End Task on an Electron app skips its
+  helpers (#129).
+
+What the user hit. Steam, Antigravity and ChatGPT were minimized to the
+system tray, so both items were greyed out. A read-only probe of
+Plasma's `WindowTasksModel` listed no window for any of them. Their
+processes, read live:
+
+| App | Units | Notes |
+| --- | --- | --- |
+| Steam | one `app-steam@….service` | A bash wrapper, two `steam` clients, the runtime helpers (`srt-*`, `pv-adverb`) and nine `steamwebhelper`s. |
+| Antigravity | `app-antigravity-<pid>.scope` + `app-antigravity@….service` | Main process and language server in the scope, zygote and helpers in the service. |
+| ChatGPT | `app-org.chromium.Chromium-<pid>.scope` + `app-chatgpt@….service` | The scope, **named for Chromium**, holds the main `/usr/lib/chatgpt/ChatGPT` ×3, its bundled `codex` ×2, `plasma-browser-integration-host` and a `node` under `~/.config/chromium/`. The helpers sit in the ChatGPT service. No Chromium desktop entry is installed, so today the scope is unmatched and attributed to ChatGPT by ancestry. |
+
+## 2. The user's decisions (2026-12-07, decision 27)
+
+1. **Every app row** in the list supports both Close Application (ask the
+   app to quit) and End Task (force it to quit), with or without a
+   window. "Full support."
+2. **The only exception is the System row** (the distro name). Both items
+   stay greyed out there.
+3. **The task manager's own row** supports both too.
+4. **Close Application asks; End Task forces.** Close never escalates to
+   a force quit on its own.
+5. **Apps started at login get their own rows** when they're normal apps:
+   their desktop entry is visible in the app menu. Hidden desktop parts
+   stay in System (after #132). On this desktop every system autostart
+   entry is hidden (`NoDisplay=true`), the Cachy-Update tray included, so
+   nothing changes here until the user sets an app like Steam or Discord
+   to start at login.
+
+The goal is no confusion: if an app shows in the list, the right-click
+menu and Delete work on it.
+
+## 3. Which processes belong to which row
+
+What a row counts and what its actions touch must be the same set.
+Fixing attribution here keeps the memory and CPU figures honest as
+well (#128).
+
+### 3.1 Another app's processes inside a unit
+
+A unit can hold processes of more than one app:
+- ChatGPT's main process sits in a scope named for Chromium.
+- An app started from a terminal can land in the terminal's scope.
+
+Rule: inside a unit, a process whose executable **uniquely** belongs to
+a different **listed** app moves to that app's row, together with its
+descendants in the same unit. "Uniquely belongs" uses the same lookup
+as `attributeProcesses()`: exact launcher, launcher file name, then
+wrapper directory, with a unique ID each time. This applies to counting
+and to targets.
+
+- **Children with no app entry of their own stay with the unit's app.**
+  A game started through Steam (`steam://`) has no launcher entry of its
+  own, so it stays in Steam's row and End Task on Steam ends it too. The
+  confirmation already warns about unsaved work.
+- **Flatpak and Snap units are exempt.** Their executables are paths
+  inside the sandbox, so they're never compared with host entries.
+  Exempt `app-flatpak-*` and `snap.*` units, and any process whose
+  mount namespace differs from the task manager's.
+- **ChatGPT, with or without Chromium installed:** every process in the
+  table lands in ChatGPT's row, main process, `codex` and `node`
+  included. Chromium's row, if there is one, holds only Chromium's own
+  processes.
+
+**Cost (#131).** The idle path must not grow:
+- Check executables only in units that hold more than one executable.
+- Cache each process's executable and owner by PID and start time,
+  alongside the existing CPU cache, so a steady tick reads nothing new.
+- Build the launcher index when desktop files change, through the
+  existing `desktopFilesChanged()` watch, not on every tick.
+- Measure Applications idle, wakeups and worker time per tick against
+  the base commit.
+
+### 3.2 Autostarted apps (decision 27.5)
+
+An `app-<id>@autostart.service` unit counts as an app row when `<id>`
+resolves to a desktop entry that passes `visibleApp()`: application
+type, a name, not `Hidden`, not `NoDisplay`, and the right
+`OnlyShowIn`/`NotShowIn`. Resolve it through the same `m_entries` used
+for the other units. Everything else under `@autostart.service` stays
+excluded (System), as today. `app-dbus*` units stay excluded.
+
+## 4. Which processes an action may touch
+
+Signalling the wrong process is still a P1 (`AGENTS.md`, Accuracy
+rules). The window anchor is gone. The targets are the row's own
+verified processes, after section 3. A process is a target only if all
+of these hold. They're checked on the worker when the action is
+prepared, and again through its pidfd right before **every** signal,
+`SIGTERM` and `SIGKILL` alike:
+
+- It's in the selected row's `pids`, and isn't PID 1 or a kernel thread.
+  The task manager's own process is a target only from its own row
+  (section 7).
+- It's owned by the current user.
+- Its membership is backed by:
+  - its unit (`scopes`, after section 3.1), or
+  - for unscoped processes, its executable (`controlExecutables`), as
+    today.
+- **Session (#129):**
+  - Read **both** `WAYLAND_DISPLAY` (resolved against `XDG_RUNTIME_DIR`
+    as today) and `DISPLAY` from its environment. If either is present
+    and differs from this session's value, it's not a target.
+  - If neither is present (Electron's wiped block, or a windowless
+    background process), it's a target only if the user has **exactly
+    one graphical session**. Read that from logind (`sd_uid_get_sessions`
+    plus each session's type, or `/run/systemd/users/<uid>`) on demand,
+    during preparation only. With more than one, skip it and report it.
+    This applies to scoped and executable-verified processes alike.
+  - This also fixes today's skip of Electron helpers.
+
+Preparation runs on the worker when the user acts, never on the idle
+path. Any lookup it needs beyond `AppMemory` is built there or taken
+from section 3.1's cache. Processes that fail a check are skipped,
+never signalled, and the result messages report them.
+
+Tray icons aren't needed. The unit, owner, session, executable and
+pidfd checks prove more than a tray icon would. Don't add a
+StatusNotifier dependency.
+
+## 5. Close Application (ask to quit)
+
+One pending Close per app. It runs as a small state machine with
+single-shot timers. There's no polling: pidfds are checked at each
+deadline, and a `QSocketNotifier` per pidfd is allowed if measured.
+
+1. **Prepare.** Prepare the targets on the worker (section 4), keeping
+   their pidfds. If none verify, show the same message End Task gives,
+   "No running processes for %1 could be verified in this session.", and
+   stop (#132).
+2. **Settle the window list.** Create `m_tasks` if needed. Plasma's
+   window model fills asynchronously, so don't decide "no windows" until
+   it has settled. Use a bounded wait, measured, at most about 1 s. That
+   stops a windowed app from getting `SIGTERM` before its windows were
+   asked to close (#130).
+3. **App with windows.** Ask each window to close (`requestClose`), then
+   wait for them to go, bounded at about 3 s.
+   - **A window is still open at the deadline** (the app is asking about
+     unsaved work, for example): stop. Release the pidfds. Nothing more
+     happens, and the user can answer the app or act again.
+   - **All windows are gone:** go to step 5.
+4. **App with no windows** (tray-only or background): go to step 5.
+5. **Grace, then the polite quit.** Wait up to about 2 s for the
+   targets to exit on their own. Send `SIGTERM` to those still alive,
+   re-checking each one. Signal parents before children so Electron's
+   main and Steam's client hear first. Then the Close is done.
+6. **Never escalate.** No automatic `SIGKILL`. If the app ignores it, it
+   stays listed and End Task is there.
+
+A pending Close is **cancelled** without sending a signal when:
+- a window of the app appears during step 3's or step 5's wait;
+- End Task starts on the same app;
+- Close is pressed again on the same app (it restarts from step 1);
+- the window is torn down (`~AboutWindow()`, #57).
+
+Selection changes, page switches, hiding and minimizing **don't
+cancel** it. `m_tasks` stays alive while any Close is pending, and is
+torn down when none remains and no menu needs it.
+
+## 6. End Task (force)
+
+- Enabled on every app row except the System row, and except while an
+  End Task is already running (`m_endingTask`). Enabling the items no
+  longer needs the window model. Moving off it must make the menu
+  cheaper, so measure that.
+- Delete opens the same confirmation, with Cancel as the default (#82).
+- After confirmation it sends `SIGKILL` through the prepared pidfds,
+  re-checking each process. It cancels a pending Close on the same app.
+- Same messages as today, including "No running processes for %1 could
+  be verified in this session." On the user's desktop, report which
+  rows, if any, hit it.
+
+## 7. The task manager's own row
+
+- **Which row:** the row whose `pids` contain `getpid()`, not the app ID
+  alone (#134). Other instances of the task manager in the same row are
+  normal targets and are signalled first. Remove the own-ID exclusion
+  from `selectedApplication()`, and keep the empty-ID exclusion.
+- **Close Application:** quit normally, like Settings → Quit. The
+  normal `close()` teardown runs (#57).
+- **End Task:** the same confirmation. After the dialog closes, end any
+  other verified instances in the row, then `SIGKILL` its own PID. This
+  skips `~AboutWindow()` and any in-flight worker task, such as a
+  screenshot being saved. That's what End Task means. Say so in the
+  code comment.
+- Tests must not kill the test runner. Inject the self-kill and quit
+  calls.
+
+## 8. Performance
+
+The primary goal still applies (`AGENTS.md`, Performance rules).
+Measure each of these with paired Release runs against the base commit,
+and record them in `docs/PERFORMANCE.md`:
+
+- Applications idle: process, GUI and worker CPU, wakeups and RSS,
+  after section 3's cache. Expected unchanged.
+- Worker time per Applications tick, on this desktop and on a fixture
+  with a multi-app unit.
+- Right-click menu open and Delete-to-confirmation latency, without the
+  window model. Expected cheaper.
+- Preparation wall and CPU time for a Steam-sized row (about 30
+  processes), a split app, and the logind lookup.
+- A full Close sequence: the settle, timers and window model lifetime.
+
+Report any regression with numbers and a reason. It needs the user's OK.
+
+## 9. Tests and checks
+
+**Test seams (#133):**
+- `appcontrol` gets an injectable process source and signal sender:
+  - the `/proc` root;
+  - the uid;
+  - logind sessions;
+  - pidfd open and send.
+- `selectedApplication()` gets a test seam for fixture roots, so
+  offscreen tests can enable actions and drive Delete.
+- **Real signals only on test-owned processes:** spawn `QProcess`
+  children, as `endTaskKeepsVerifiedProcessIdentity` does. Use the
+  test's own cgroup from `/proc/self/cgroup` as the children's scope,
+  with a sibling child on a non-matching scope that must keep running.
+- **Never** use `systemd-run` or anything else that talks to the user's
+  systemd manager, and **never** signal the user's real processes.
+
+**Cases:**
+- Attribution (3.1):
+  - The ChatGPT-shaped scope with and without a Chromium entry: every
+    ChatGPT process, `codex` and `node` included, is in ChatGPT's row
+    and never in Chromium's.
+  - A terminal scope holding another listed app and its children.
+  - A Steam-shaped service with a game child that has no entry of its
+    own: the game stays with Steam.
+  - A Flatpak unit beside a host entry with a matching path: the Flatpak
+    keeps all its processes.
+  - The idle cache: a steady tick reads no executables.
+- Autostart (3.2): a visible entry becomes a row. Hidden ones
+  (`NoDisplay`, `Hidden`, wrong `OnlyShowIn`) stay in System.
+  `app-dbus*` units stay excluded.
+- Targets (4):
+  - The System row has both items disabled. Every other row has both
+    enabled, with and without windows.
+  - Another user's process in the unit is skipped.
+  - A process naming another display, or `DISPLAY` against a Wayland
+    session and the reverse, is skipped.
+  - A process with no display variable passes with one graphical
+    session and is skipped with two.
+  - An executable or PID swap between preparation and signal is skipped
+    by the pidfd re-check, for `SIGTERM` and `SIGKILL`.
+  - A split app (Antigravity-shaped) loses every process.
+- Close (5):
+  - Windows close, then the polite quit.
+  - Windows close and the app exits in the grace, so no signal.
+  - A window stays open, so it stops and releases the pidfds.
+  - No windows gives the polite quit after the settle.
+  - The window model is empty at first and fills within the settle, so
+    the windows are asked first.
+  - A window reappears in the grace, which cancels it.
+  - End Task during a pending Close, a second Close, and teardown during
+    a pending Close: no signal after teardown.
+  - A selection change, page switch or hide during a pending Close
+    doesn't cancel it.
+  - Zero verified targets shows the message.
+- Own row (7):
+  - Close quits.
+  - End Task ends the other instances first, then reaches the injected
+    self-kill.
+  - No other row ever includes the task manager.
+- **Existing tests change on purpose.** These assert today's
+  window-anchored rules:
+  - the disabled fixture rows at `tests/aboutwindow-test.cpp:1719`,
+    `:2535` and `:2980`;
+  - the `unassociated` exclusion in `endTaskKeepsVerifiedProcessIdentity`
+    (`:4014–4042`).
+
+  Update each to the new rule, with the reason in the commit. Never
+  loosen them.
+
+**Checks:**
+- Release with zero warnings and `ctest --test-dir build/release`.
+- `ctest --test-dir build/asan` with leak checking.
+- Native KWin with test-owned apps: one in the tray only, one with a
+  window that closes to the tray, and one that asks before closing.
+
+**The user's desktop check** after install, with the real apps:
+- Steam, Antigravity and ChatGPT from the tray: Close, then End Task.
+- Firefox with a window.
+- The System row and the task manager's own row.
+- Optionally, Steam set to start at login.
+
+## 10. Steps
+
+1. **Attribution.** Sections 3.1 and 3.2 in the data layer, with the
+   Applications and Memory figures re-checked and the idle cost
+   measured.
+2. **Targets and End Task for every row.** Sections 4 and 6, and the End
+   Task half of section 7. Update `AGENTS.md`'s Accuracy rules to the
+   new target rule.
+3. **Close Application for every row.** Section 5 and the Close half of
+   section 7.
+
+Each step gets its own audit, as usual.

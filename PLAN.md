@@ -2,6 +2,24 @@
 
 ## Status
 
+**App control plan revised after Gemini's audit, 2026-12-07 (Claude Code, Claude Opus 5.5).**
+All seven findings (#128–#134) verified and written into
+`docs/PLAN-APP-CONTROL.md`, with the user's call on autostarted apps:
+another app's processes inside a unit move to that app's row, the
+session check reads both display variables with a one-session rule for
+wiped Electron environments, Close is a bounded state machine,
+lookups stay off the idle path, and test seams replace any use of the
+user's systemd manager. Three build steps. Not built. Next: a handoff
+for step 1 (attribution).
+
+**Close and End Task for every app planned, 2026-12-07 (Claude Code, Claude Opus 5.5).**
+`docs/PLAN-APP-CONTROL.md`: every app row supports Close Application
+(ask to quit) and End Task (force), with or without a window, including
+tray-only apps and the task manager itself. The System row stays greyed
+out. Targets come from the row's own verified processes instead of its
+windows. Decision 27. Not audited, not built. Next: an audit of the
+plan.
+
 **Settings hover dismissal #126 fixed, 2026-12-06 (Codex, GPT-6).**
 Hovering back closes the child and leaves Settings and the floating
 rail open. All 18 offscreen regression rows failed on `0c4c9c3` and
@@ -1058,3 +1076,12 @@ manager with bars and graphs, with speed and low resource use above all.
     Gemini's audit (#107–#114): sizes stay "GB"/"MB" app-wide with one
     decimal, and DIMM temperature is read every 10 s on the Memory page
     only (user). Planned, not built.
+27. 2026-12-07: Close Application and End Task work on every app row,
+    with or without a window (tray-only and background apps included),
+    and on the task manager's own row; only the System row stays greyed
+    out. Close asks the app to quit (its windows first, then `SIGTERM`)
+    and never escalates; End Task forces it (`SIGKILL`) after the
+    confirmation (user; `docs/PLAN-APP-CONTROL.md`). After Gemini's audit
+    (#128–#134): apps started at login get their own rows when their
+    desktop entry is shown in the app menu; hidden desktop parts stay in
+    System (user). Planned, not built.
