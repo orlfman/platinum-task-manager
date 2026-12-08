@@ -6,6 +6,7 @@
 #include <QDir>
 #include <QFile>
 
+#include <algorithm>
 #include <cerrno>
 #include <climits>
 #include <csignal>
@@ -92,8 +93,8 @@ std::optional<Executable> processExecutable(const QDir &process)
 }
 
 struct Target {
-    Target(const QDir &proc, const QString &pid, int fd, QString unit)
-        : process(proc.filePath(pid)), handle(fd), scope(std::move(unit))
+    Target(const QDir &proc, const QString &text, int pid, int fd, QString unit)
+        : process(proc.filePath(text)), handle(fd), scope(std::move(unit)), pid(pid)
     {}
 
     bool matchesIdentity(uint uid) const
@@ -128,10 +129,24 @@ struct Target {
         return true;
     }
 
+    int parentPid() const
+    {
+        if (const auto stat = readFile(process.filePath(u"stat"_s))) {
+            // The command name is parenthesized and can itself contain ')'.
+            const auto end = stat->lastIndexOf(')');
+            if (end >= 0 && end + 4 < stat->size()) {
+                auto tail = QByteArrayView(*stat).sliced(end + 4); // After ") <state> ".
+                return takeToken(tail, ' ').toInt();
+            }
+        }
+        return 0;
+    }
+
     QDir process;
     ProcessHandle handle;
     QString scope;
     std::optional<Executable> executable;
+    int pid;
 };
 
 }
@@ -231,10 +246,10 @@ EndTaskSource systemEndTaskSource(const SystemPaths &paths, std::shared_ptr<Memo
 }
 
 std::shared_ptr<const EndTargets> prepareEndTask(const AppMemory &app, const GraphicalDisplays &displays,
-                                                const EndTaskSource &source)
+                                                const EndTaskSource &source, std::stop_token stop)
 {
     auto result = std::make_shared<EndTargets>();
-    if (app.id.isEmpty() || !source.openPidfd || !source.sendSignal || !source.graphicalSessions)
+    if (stop.stop_requested() || app.id.isEmpty() || !source.openPidfd || !source.sendSignal || !source.graphicalSessions)
         return result;
 
     result->displays = displays;
@@ -246,13 +261,15 @@ std::shared_ptr<const EndTargets> prepareEndTask(const AppMemory &app, const Gra
     std::vector<std::unique_ptr<Target>> candidates;
     QHash<QString, QString> candidateScopes;
     for (const auto &text : app.pids) {
+        if (stop.stop_requested())
+            return {};
         const int pid = text.toInt();
         const bool self = pid == getpid();
         if (pid <= 1 || text != QString::number(pid) || (self && app.id != TaskManagerId)) {
             ++result->skipped.identity;
             continue;
         }
-        auto target = std::make_unique<Target>(proc, text, source.openPidfd(pid), app.scopes.value(text));
+        auto target = std::make_unique<Target>(proc, text, pid, source.openPidfd(pid), app.scopes.value(text));
         if (target->handle.alive())
             target->executable = processExecutable(target->process);
         if (!target->executable) {
@@ -269,6 +286,8 @@ std::shared_ptr<const EndTargets> prepareEndTask(const AppMemory &app, const Gra
         ? source.attributedPids(app.id, candidateScopes) : QSet<QString>();
     const auto self = QString::number(getpid());
     for (auto &target : candidates) {
+        if (stop.stop_requested())
+            return {};
         const auto pid = target->process.dirName();
         const auto scope = candidateScopes.constFind(pid);
         const auto exe = app.controlExecutables.constFind(pid);
@@ -305,14 +324,38 @@ EndSkips endTargetSkips(const EndTargets &targets)
     return targets.skipped;
 }
 
-EndResult endTask(const EndTargets &targets)
+QSet<int> otherTargetPids(const EndTargets &targets)
+{
+    QSet<int> pids;
+    pids.reserve(qsizetype(targets.processes.size()));
+    for (const auto &target : targets.processes)
+        pids.insert(target->pid);
+    return pids;
+}
+
+bool isLiveTarget(const EndTargets &targets, int pid)
+{
+    return std::ranges::any_of(targets.processes, [pid](const auto &target) {
+        return target->pid == pid && target->handle.alive();
+    });
+}
+
+void SignalGuard::cancel()
+{
+    m_cancelled.store(true);
+    // Wait only for a send already committed to the kernel, never for /proc
+    // reads or attribution. The worker checks again while holding this lock.
+    const std::lock_guard lock(m_delivery);
+}
+
+EndResult signalTargets(const EndTargets &targets, int number, SignalGuard *guard)
 {
     EndResult result;
     result.skipped = targets.skipped;
     std::optional<QSet<QString>> scopedPids;
     auto sessionCount = targets.sessionCount;
     const auto signal = [&](const Target &target) {
-        if (!target.handle.alive())
+        if ((guard && guard->cancelled()) || !target.handle.alive())
             return;
         if (!target.scope.isEmpty() && targets.attributedPids && !scopedPids)
             scopedPids = targets.attributedPids(targets.appId, targets.scopes);
@@ -322,17 +365,62 @@ EndResult endTask(const EndTargets &targets)
             ++result.skipped.session;
         } else if (!target.matchesIdentity(targets.uid)) {
             ++result.skipped.identity;
-        } else if (targets.sendSignal(target.handle.fd, SIGKILL) == 0) {
-            ++result.ended;
-        } else if (errno != ESRCH) {
-            ++result.failed;
+        } else {
+            std::unique_lock<std::mutex> delivery;
+            if (guard) {
+                delivery = std::unique_lock(guard->m_delivery);
+                if (guard->cancelled())
+                    return;
+            }
+            if (targets.sendSignal(target.handle.fd, number) == 0)
+                ++result.ended;
+            else if (errno != ESRCH)
+                ++result.failed;
         }
     };
-    for (const auto &target : targets.processes)
-        signal(*target);
-    // End Task deliberately skips ~AboutWindow() and any in-flight work.
-    if (targets.self)
-        signal(*targets.self);
+    if (number == SIGTERM) {
+        if (guard && guard->cancelled())
+            return result;
+        // Read parent links before sending anything. A parent may exit and
+        // reparent its children as soon as it receives SIGTERM.
+        const auto pids = otherTargetPids(targets);
+        QMultiHash<int, const Target *> children;
+        QList<const Target *> ordered;
+        for (const auto &target : targets.processes) {
+            const int parent = target->handle.alive() ? target->parentPid() : 0;
+            if (pids.contains(parent) && parent != target->pid)
+                children.insert(parent, target.get());
+            else
+                ordered.append(target.get());
+        }
+        for (qsizetype i = 0; i < ordered.size(); ++i) {
+            const auto [first, last] = children.equal_range(ordered[i]->pid);
+            for (auto child = first; child != last; ++child)
+                ordered.append(child.value());
+            signal(*ordered[i]);
+        }
+        // Independently read parent links can be inconsistent if processes
+        // exit or reparent during the scan. Still validate any unvisited PID.
+        if (ordered.size() < qsizetype(targets.processes.size())) {
+            QSet<int> visited;
+            for (const auto *target : ordered)
+                visited.insert(target->pid);
+            for (const auto &target : targets.processes)
+                if (!visited.contains(target->pid))
+                    signal(*target);
+        }
+    } else {
+        for (const auto &target : targets.processes)
+            signal(*target);
+        // End Task deliberately skips ~AboutWindow() and any in-flight work.
+        if (targets.self)
+            signal(*targets.self);
+    }
     return result;
+}
+
+EndResult endTask(const EndTargets &targets)
+{
+    return signalTargets(targets, SIGKILL);
 }
 }

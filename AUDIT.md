@@ -1,6 +1,6 @@
 # Audit log
 
-Status: open P1 3, P2 5, P3 2. Claude Code reviewed app control step 2 (2026-12-08): no new findings; an extra DISPLAY-check mutation failed both cross-session rows; Release 7/7. App control step 2 (working tree on `5d783a4`) audited by Gemini 4 Neon (2026-12-07): target identity and session rules, logind runtime-state lookup, own-row handling, scope, tests and independent mutations (byte-compared), raw performance logs, read-only live preparation dry run, and warning-clean Release and leak-checked ASan/UBSan 7/7 CTest runs all verified; no new findings (regular desktop review and step 3 Close Application remain). App control step 2 implements the End Task parts of #128, #129, #133 and #134 in the working tree. The user accepted the remeasured preparation and enabled-item menu costs (2026-12-07). Claude Code verified the #135 fix (2026-12-07): its own probe (a ChatGPT-only Chromium-named scope with Chromium installed) now lands in ChatGPT; Release 7/7. Step 1 measured costs (idle CPU within noise, RSS +80–152 KiB, PSS about +100–130 KiB, one-time cold index build about 0.6–0.9 ms) accepted by the user (2026-12-07). #135 is fixed and verified (Gemini 4 Neon, 2026-12-07) in the step 1 working tree on `05b2f4e`: single-process and single-executable unit checks, cross-app edge cases, `singleExecutableScope` tests and independent mutation (byte-compared), raw performance logs and inotify stat trace, live read-only desktop check, and warning-clean Release and leak-checked ASan/UBSan 7/7 CTest runs all verified; no new findings. Paired measurements (including #135's cold singleton index build) and desktop review remain part of the step 1 handback. Claude Code reviewed app control step 1 (2026-12-07): #135 (P1, a mislabelled unit holding only one executable is never checked, so a ChatGPT-only scope named for Chromium counts as Chromium when Chromium is installed) found and reproduced; caused by the plan's own cost rule, now corrected in `docs/PLAN-APP-CONTROL.md` 3.1. Step 1's costs await the user's acceptance. App control step 1 (working tree on `05b2f4e`) audited by Gemini 4 Neon (2026-12-07): move rule, unit CPU accounting, autostart, live ChatGPT scope, tests and independent mutations (byte-compared), raw performance logs, scope, and warning-clean Release and leak-checked ASan/UBSan 7/7 CTest runs all verified; no new findings (step 1 measured costs and regular desktop review await the user, and the process-control parts of #128–#134 remain open). #128–#134 addressed in the revised `docs/PLAN-APP-CONTROL.md` (Claude Code, 2026-12-07), with the user's call on autostarted apps (decision 27.5); the attribution part of #128 and autostart part of #132 are built in the step 1 working tree. #131's attribution measurements and remaining acceptance are recorded below. The process-control parts of the findings remain open. Claude Code reviewed Gemini's app control plan audit (2026-12-07): #128–#134 confirmed at Gemini's severities. `docs/PLAN-APP-CONTROL.md` (decision 27, working tree on `829a9b4`) audited by Gemini 4 Neon (2026-12-07): 7 findings logged (#128–#130 P1, #131–#133 P2, #134 P3) covering mislabelled-scope child helpers and Flatpak/Snap collisions, Electron NUL-clobbered `environ` and cross-session Wayland/X11 checks, Close Application async `WindowTasksModel` / 2 s wait races, on-demand desktop indexing to avoid idle work, `@autostart.service` / shared-launcher gaps, testability without `systemd --user`, and own-row / code-reference fixes. Claude Code reviewed the #127 fix (2026-12-06): agreed fixed, MouseMove mutation fails all 12 new rows; #126 and #127 ready to commit. #127 fix verified by Gemini 4 Neon in the working tree on `0c4c9c3` (2026-12-06): both Qt 6.12.1 MouseMove close paths, 12-row MouseMove mutation test (12/12 fail without `case QEvent::MouseMove:`, 30/30 pass restored, byte-compared), zero existing test edits, and warning-clean Release/ASan 7/7 CTest clean; no new findings. #127 fixed by Codex in the working tree on `0c4c9c3` (2026-12-06), with both Qt MouseMove paths covered and verified by mutation. Claude Code verified #126 by mutation per guarded event. #126 fix verified by Gemini 4 Neon in the working tree on `0c4c9c3` (2026-12-06): Qt 6.12.1 close paths, 18-row mutation test (all 18 fail pre-fix, pass post-fix, byte-compared), test diffs, raw bench and 36 KWin replay logs, and warning-clean Release/ASan 7/7 CTest clean; no new findings. #126 fixed and verified by Codex in the working tree on `0c4c9c3` (2026-12-06), with offscreen mutations and native KWin replays. The user's desktop review of the fix is pending. #125 also verified by Claude Code by mutation (2026-12-06). #125 fix and #123–#124 documentation updates verified by Gemini 4 Neon in the working tree on `bdf9a65` (2026-12-06): code, tests, raw logs, Release/ASan 7/7 CTest, and `ptm-memory-sample-bench` spot-check clean; no new findings. #125 fixed and verified by Codex in the working tree on `bdf9a65` (2026-12-06), with all six allocation cases failing before the fix. #123 and #124 documentation is fixed. Codex verified #121 and #122 by mutation. #111, #112 and #114 await final user review. Claude Code reviewed Memory step 4 (2026-12-06): #121 confirmed P2, #122 and #123 confirmed as P3 (test and measurement gaps; the code is right), #124 confirmed P3. Codex's Memory step 4 audit on `bdf9a65` added #121–#124. #120 (Memory details GUI cost) accepted by the user (2026-12-05). Memory step 3 reviewed by Claude Code (2026-12-05): no new findings; #120 resize cost measured as inherent (Memory now matches the CPU Total page per step). Memory page step 3 (working tree on `30600a1`) audited by Gemini 4 Neon (2026-12-05): code, tests, builds (Release and leak-checked ASan/UBSan 7/7 each, plus 150% DPR offscreen tests), `docs/PERFORMANCE.md` numbers against `build/memory-step3/summary.log`, `#107–#110`/`#114` step-3 requirements, and screenshots verified; no new findings (`#120` GUI cost and user desktop review remain open). Memory step 3 verified the page parts of #107–#110 and #114 in the working tree on `30600a1`. The measured Memory GUI cost awaits acceptance (#120). #117–#119 fixed by Codex in the Memory step 2 working tree on `3fde337` and verified (Gemini 4 Neon; Claude, 2026-12-05, #118 and #119 by mutation). Memory step 2 reviewed by Claude Code (2026-12-05): #118 (P2, page switch breaks the memory line) found and reproduced; #117 agreed; #119 (P3, selected rail icons white on pale highlight, pre-existing) logged. Memory page step 2 (working tree on `3fde337`) audited by Gemini 4 Neon (2026-12-05): code, tests, builds (Release and leak-checked ASan/UBSan 6/6 unit tests each), `docs/PERFORMANCE.md` numbers, `#112`/`#113` step-2 requirements, and screenshots verified; one minor P3 visual finding logged (`#117`, graph top border clipped at 150% scale). Memory step 2 implements the #113 data, page-indexing, stop and menu rules for the current three pages and exercises #112 cancellation. #115 and #116 fixed by Codex in the working tree and verified (Gemini 4 Neon; Claude, 2026-12-05). Memory page step 1 (working tree on `e44d952`) audited by Gemini 4 Neon (2026-12-05): code, fixtures, builds (Release, ASan/UBSan with leak checking, no-libudev), live bench spot-check, and `#107–#114` step-1 data parts verified; two minor P3 findings logged (`#115`, `#116`). Memory page plan (`f4680c0`) audited by Gemini 4 Neon (2026-12-05): #107–#114 verified by Claude and written into `docs/PLAN-MEMORY-PAGE.md` (2026-12-05), with the user's calls on #108 (keep GB/MB) and #112 (DIMM temperature every 10 s); data fixes now exercised in the Memory step 1 working tree. The remaining page and sampling work is tracked below. Update interval steps 1–2 done; #99 verified, #103 and #106 accepted by the user. Update interval step 1 audited in the working tree on `8dbed5e` (Gemini 4 Neon, 2026-12-04): #93–#98, #101–#102 and #104 verified; #100 verified. Per core `LocaleChange` (#105, P2) fixed by Codex in the working tree and verified (Claude, 2026-12-04: the new `cachedPerCoreLocaleChange` test fails in both rows with the fix removed and passes with it; Release 5/5). #99 is fixed in the step 2 working tree (Codex, 2026-12-04) and verified (Gemini 4 Neon; Claude, 2026-12-04). #106 (first-use popup buffers, +320 KiB shared RSS) accepted by the user (2026-12-04). #103 (0.5 s Total resize, about +200 µs per folded step) accepted by the user (2026-12-04); native numbers are in `docs/PERFORMANCE.md`, and the user's desktop review is pending. Menu plan steps 1–2 built and verified (#80–#92), step 2 costs accepted by the user (2026-12-03). #90 and #91 fixed (Codex) and verified (Claude, 2026-12-03); the step 1 readiness increase was the test harness, not the app. #89's step 1 readiness isolation is recorded in `docs/PERFORMANCE.md`. Menu step 1 addresses #80–#82 and the Close/End part of #86 in the working tree (Codex, 2026-12-03). #89's step 1 measurements are recorded. #83–#88 have offscreen and native verification. #92 found and fixed native outside dismissal of the Settings overlay. #89 has paired offscreen and Wayland measurements. Cost acceptance and the user's regular desktop review are pending. #79 (Per core paint text cost) fixed (Codex) and verified (Claude, 2026-12-03). #77 (P-core label contrast) fixed (Codex) and verified (Claude, 2026-12-03). #76 and #78 were accepted by the user and committed with decision 23. #75 fixed in the step 5 working tree (Claude, 2026-12-03). #66's Per core cases fixed in the step 5 working tree (Codex) and verified (Gemini, 2026-12-03). #72–#74 fixed in the step 4 working tree (Codex) and verified (Claude, 2026-12-03). #71 (live Total resize cost) accepted by the user (2026-12-03). #65 fixed and #66's Total view cases fixed in the step 4 working tree (Codex, 2026-12-03). #67–#70 fixed in the step 3 working tree (Claude, 2026-12-03). #60–#64 (CPU step 2 audit findings) fixed (Gemini) and verified (Claude, 2026-12-03); step 2's measured costs accepted by the user. #58–#59 (CPU layout) fixed and verified in the step 2 working tree. #57 (overlay destruction crash, P1) fixed in the working tree (Gemini) and verified (Claude, 2026-12-03). #54–#56 fixed in `6f269d7` and verified (Gemini, 2026-12-03). #50 (CPU rail resize cost) accepted by the user; #51–#53 (rail polish) and collapsed start committed in `e9be321` (#51–#52 verified, #53 completed by #54). #44–#49 (CPU page plan audit) verified and addressed in the plan (Claude, 2026-12-03); #45 and #48 by the user's choices. #42 accepted by the user; #41 and #43 fixed in `9eda6c9`. #36 is documented in the CPU tooltips,
+Status: open P1 0, P2 2, P3 1. #128–#134 fixed and verified across app control steps 1–3 (Claude Code, 2026-12-08); decision 27 is complete in the working tree. Claude Code reviewed app control step 3 (2026-12-08): no new findings; an extra grace-window cancel mutation failed two cancellation rows. Step 3 measured costs (the deliberate Close waits; selection RSS 7.8 MiB lower; idle flat) accepted by the user (2026-12-08). App control step 3 (working tree on `a7227f4`) audited by Gemini 4 Neon (2026-12-08): Close state machine, target-PID window matching, SIGTERM parent-before-child ordering and identity/session re-checks, own-row handling, model/timer/pidfd lifetime, raw performance logs, live read-only window matching, existing test diffs and independent mutations (byte-compared), scope, and warning-clean Release and leak-checked ASan/UBSan 7/7 CTest runs all verified; no new findings (step 3 measured costs and regular desktop review await the user). App control step 3 implements the Close parts of #128–#134 in the working tree on `a7227f4` (Codex, 2026-12-08). Release and leak-checked ASan/UBSan 7/7, three mutations and the approved nested KWin cases passed. Independent verification and regular desktop review are pending. Claude Code reviewed app control step 2 (2026-12-08): no new findings; an extra DISPLAY-check mutation failed both cross-session rows; Release 7/7. App control step 2 (working tree on `5d783a4`) audited by Gemini 4 Neon (2026-12-07): target identity and session rules, logind runtime-state lookup, own-row handling, scope, tests and independent mutations (byte-compared), raw performance logs, read-only live preparation dry run, and warning-clean Release and leak-checked ASan/UBSan 7/7 CTest runs all verified; no new findings (regular desktop review and step 3 Close Application remain). App control step 2 implements the End Task parts of #128, #129, #133 and #134 in the working tree. The user accepted the remeasured preparation and enabled-item menu costs (2026-12-07). Claude Code verified the #135 fix (2026-12-07): its own probe (a ChatGPT-only Chromium-named scope with Chromium installed) now lands in ChatGPT; Release 7/7. Step 1 measured costs (idle CPU within noise, RSS +80–152 KiB, PSS about +100–130 KiB, one-time cold index build about 0.6–0.9 ms) accepted by the user (2026-12-07). #135 is fixed and verified (Gemini 4 Neon, 2026-12-07) in the step 1 working tree on `05b2f4e`: single-process and single-executable unit checks, cross-app edge cases, `singleExecutableScope` tests and independent mutation (byte-compared), raw performance logs and inotify stat trace, live read-only desktop check, and warning-clean Release and leak-checked ASan/UBSan 7/7 CTest runs all verified; no new findings. Paired measurements (including #135's cold singleton index build) and desktop review remain part of the step 1 handback. Claude Code reviewed app control step 1 (2026-12-07): #135 (P1, a mislabelled unit holding only one executable is never checked, so a ChatGPT-only scope named for Chromium counts as Chromium when Chromium is installed) found and reproduced; caused by the plan's own cost rule, now corrected in `docs/PLAN-APP-CONTROL.md` 3.1. Step 1's costs await the user's acceptance. App control step 1 (working tree on `05b2f4e`) audited by Gemini 4 Neon (2026-12-07): move rule, unit CPU accounting, autostart, live ChatGPT scope, tests and independent mutations (byte-compared), raw performance logs, scope, and warning-clean Release and leak-checked ASan/UBSan 7/7 CTest runs all verified; no new findings (step 1 measured costs and regular desktop review await the user, and the process-control parts of #128–#134 remain open). #128–#134 addressed in the revised `docs/PLAN-APP-CONTROL.md` (Claude Code, 2026-12-07), with the user's call on autostarted apps (decision 27.5); the attribution part of #128 and autostart part of #132 are built in the step 1 working tree. #131's attribution measurements and remaining acceptance are recorded below. The process-control parts of the findings remain open. Claude Code reviewed Gemini's app control plan audit (2026-12-07): #128–#134 confirmed at Gemini's severities. `docs/PLAN-APP-CONTROL.md` (decision 27, working tree on `829a9b4`) audited by Gemini 4 Neon (2026-12-07): 7 findings logged (#128–#130 P1, #131–#133 P2, #134 P3) covering mislabelled-scope child helpers and Flatpak/Snap collisions, Electron NUL-clobbered `environ` and cross-session Wayland/X11 checks, Close Application async `WindowTasksModel` / 2 s wait races, on-demand desktop indexing to avoid idle work, `@autostart.service` / shared-launcher gaps, testability without `systemd --user`, and own-row / code-reference fixes. Claude Code reviewed the #127 fix (2026-12-06): agreed fixed, MouseMove mutation fails all 12 new rows; #126 and #127 ready to commit. #127 fix verified by Gemini 4 Neon in the working tree on `0c4c9c3` (2026-12-06): both Qt 6.12.1 MouseMove close paths, 12-row MouseMove mutation test (12/12 fail without `case QEvent::MouseMove:`, 30/30 pass restored, byte-compared), zero existing test edits, and warning-clean Release/ASan 7/7 CTest clean; no new findings. #127 fixed by Codex in the working tree on `0c4c9c3` (2026-12-06), with both Qt MouseMove paths covered and verified by mutation. Claude Code verified #126 by mutation per guarded event. #126 fix verified by Gemini 4 Neon in the working tree on `0c4c9c3` (2026-12-06): Qt 6.12.1 close paths, 18-row mutation test (all 18 fail pre-fix, pass post-fix, byte-compared), test diffs, raw bench and 36 KWin replay logs, and warning-clean Release/ASan 7/7 CTest clean; no new findings. #126 fixed and verified by Codex in the working tree on `0c4c9c3` (2026-12-06), with offscreen mutations and native KWin replays. The user's desktop review of the fix is pending. #125 also verified by Claude Code by mutation (2026-12-06). #125 fix and #123–#124 documentation updates verified by Gemini 4 Neon in the working tree on `bdf9a65` (2026-12-06): code, tests, raw logs, Release/ASan 7/7 CTest, and `ptm-memory-sample-bench` spot-check clean; no new findings. #125 fixed and verified by Codex in the working tree on `bdf9a65` (2026-12-06), with all six allocation cases failing before the fix. #123 and #124 documentation is fixed. Codex verified #121 and #122 by mutation. #111, #112 and #114 await final user review. Claude Code reviewed Memory step 4 (2026-12-06): #121 confirmed P2, #122 and #123 confirmed as P3 (test and measurement gaps; the code is right), #124 confirmed P3. Codex's Memory step 4 audit on `bdf9a65` added #121–#124. #120 (Memory details GUI cost) accepted by the user (2026-12-05). Memory step 3 reviewed by Claude Code (2026-12-05): no new findings; #120 resize cost measured as inherent (Memory now matches the CPU Total page per step). Memory page step 3 (working tree on `30600a1`) audited by Gemini 4 Neon (2026-12-05): code, tests, builds (Release and leak-checked ASan/UBSan 7/7 each, plus 150% DPR offscreen tests), `docs/PERFORMANCE.md` numbers against `build/memory-step3/summary.log`, `#107–#110`/`#114` step-3 requirements, and screenshots verified; no new findings (`#120` GUI cost and user desktop review remain open). Memory step 3 verified the page parts of #107–#110 and #114 in the working tree on `30600a1`. The measured Memory GUI cost awaits acceptance (#120). #117–#119 fixed by Codex in the Memory step 2 working tree on `3fde337` and verified (Gemini 4 Neon; Claude, 2026-12-05, #118 and #119 by mutation). Memory step 2 reviewed by Claude Code (2026-12-05): #118 (P2, page switch breaks the memory line) found and reproduced; #117 agreed; #119 (P3, selected rail icons white on pale highlight, pre-existing) logged. Memory page step 2 (working tree on `3fde337`) audited by Gemini 4 Neon (2026-12-05): code, tests, builds (Release and leak-checked ASan/UBSan 6/6 unit tests each), `docs/PERFORMANCE.md` numbers, `#112`/`#113` step-2 requirements, and screenshots verified; one minor P3 visual finding logged (`#117`, graph top border clipped at 150% scale). Memory step 2 implements the #113 data, page-indexing, stop and menu rules for the current three pages and exercises #112 cancellation. #115 and #116 fixed by Codex in the working tree and verified (Gemini 4 Neon; Claude, 2026-12-05). Memory page step 1 (working tree on `e44d952`) audited by Gemini 4 Neon (2026-12-05): code, fixtures, builds (Release, ASan/UBSan with leak checking, no-libudev), live bench spot-check, and `#107–#114` step-1 data parts verified; two minor P3 findings logged (`#115`, `#116`). Memory page plan (`f4680c0`) audited by Gemini 4 Neon (2026-12-05): #107–#114 verified by Claude and written into `docs/PLAN-MEMORY-PAGE.md` (2026-12-05), with the user's calls on #108 (keep GB/MB) and #112 (DIMM temperature every 10 s); data fixes now exercised in the Memory step 1 working tree. The remaining page and sampling work is tracked below. Update interval steps 1–2 done; #99 verified, #103 and #106 accepted by the user. Update interval step 1 audited in the working tree on `8dbed5e` (Gemini 4 Neon, 2026-12-04): #93–#98, #101–#102 and #104 verified; #100 verified. Per core `LocaleChange` (#105, P2) fixed by Codex in the working tree and verified (Claude, 2026-12-04: the new `cachedPerCoreLocaleChange` test fails in both rows with the fix removed and passes with it; Release 5/5). #99 is fixed in the step 2 working tree (Codex, 2026-12-04) and verified (Gemini 4 Neon; Claude, 2026-12-04). #106 (first-use popup buffers, +320 KiB shared RSS) accepted by the user (2026-12-04). #103 (0.5 s Total resize, about +200 µs per folded step) accepted by the user (2026-12-04); native numbers are in `docs/PERFORMANCE.md`, and the user's desktop review is pending. Menu plan steps 1–2 built and verified (#80–#92), step 2 costs accepted by the user (2026-12-03). #90 and #91 fixed (Codex) and verified (Claude, 2026-12-03); the step 1 readiness increase was the test harness, not the app. #89's step 1 readiness isolation is recorded in `docs/PERFORMANCE.md`. Menu step 1 addresses #80–#82 and the Close/End part of #86 in the working tree (Codex, 2026-12-03). #89's step 1 measurements are recorded. #83–#88 have offscreen and native verification. #92 found and fixed native outside dismissal of the Settings overlay. #89 has paired offscreen and Wayland measurements. Cost acceptance and the user's regular desktop review are pending. #79 (Per core paint text cost) fixed (Codex) and verified (Claude, 2026-12-03). #77 (P-core label contrast) fixed (Codex) and verified (Claude, 2026-12-03). #76 and #78 were accepted by the user and committed with decision 23. #75 fixed in the step 5 working tree (Claude, 2026-12-03). #66's Per core cases fixed in the step 5 working tree (Codex) and verified (Gemini, 2026-12-03). #72–#74 fixed in the step 4 working tree (Codex) and verified (Claude, 2026-12-03). #71 (live Total resize cost) accepted by the user (2026-12-03). #65 fixed and #66's Total view cases fixed in the step 4 working tree (Codex, 2026-12-03). #67–#70 fixed in the step 3 working tree (Claude, 2026-12-03). #60–#64 (CPU step 2 audit findings) fixed (Gemini) and verified (Claude, 2026-12-03); step 2's measured costs accepted by the user. #58–#59 (CPU layout) fixed and verified in the step 2 working tree. #57 (overlay destruction crash, P1) fixed in the working tree (Gemini) and verified (Claude, 2026-12-03). #54–#56 fixed in `6f269d7` and verified (Gemini, 2026-12-03). #50 (CPU rail resize cost) accepted by the user; #51–#53 (rail polish) and collapsed start committed in `e9be321` (#51–#52 verified, #53 completed by #54). #44–#49 (CPU page plan audit) verified and addressed in the plan (Claude, 2026-12-03); #45 and #48 by the user's choices. #42 accepted by the user; #41 and #43 fixed in `9eda6c9`. #36 is documented in the CPU tooltips,
 #39–#40 are fixed in the working tree and verified (Claude), and the user accepted #37–#38. #28–#32 and #34–#35 fixed
 in `1b03680` and verified (Claude); #31 accepted by the user (the
 meter cache was reverted, the resize cost stays). The user accepted #33. #26–#27 fixed in `108724c`.
@@ -5776,7 +5776,7 @@ the user's machine. Audit only: no plan or code files edited.
 
 ### Findings
 
-- **#128 (P1, End Task built in the working tree, Close pending) — Mislabelled-scope rule still signals another app's
+- **#128 (P1, End Task and Close built, verification pending) — Mislabelled-scope rule still signals another app's
   child helpers and falsely rejects Flatpak/Snap rows.**
   - **Evidence:** Live on this desktop,
     `app-org.chromium.Chromium-38065.scope` holds `/usr/lib/chatgpt/ChatGPT`
@@ -5836,7 +5836,7 @@ the user's machine. Audit only: no plan or code files edited.
     ChatGPT's row while `chromium.desktop` is installed until attribution is
     fixed).
 
-- **#129 (P1, End Task built in the working tree, Close pending) — Session/display check skips Electron apps with
+- **#129 (P1, End Task and Close built, verification pending) — Session/display check skips Electron apps with
   NUL-clobbered `environ` (including ChatGPT's main process) and leaks
   across Wayland/X11 sessions.**
   - **Evidence:** Live `/proc/<pid>/environ` reads show that Electron /
@@ -5869,7 +5869,7 @@ the user's machine. Audit only: no plan or code files edited.
     `controlExecutables`-verified targets, and document the multi-session
     limit for NUL-clobbered unscoped processes.
 
-- **#130 (P1, open) — Close Application's window-close -> 2 s -> `SIGTERM`
+- **#130 (P1, Close built, verification pending) — Close Application's window-close -> 2 s -> `SIGTERM`
   sequence has data-loss races and unspecified `m_tasks` / target
   lifetimes.**
   - **Evidence:**
@@ -5928,7 +5928,7 @@ the user's machine. Audit only: no plan or code files edited.
     on the worker thread inside `prepareEndTask()` (only when the user clicks
     Close or End Task).
 
-- **#132 (P2, open) — `@autostart.service` exclusion and shared-launcher
+- **#132 (P2, autostart rows and zero-target message built, verification pending) — `@autostart.service` exclusion and shared-launcher
   unscoped rows are unaddressed gaps against "every app row works."**
   - **Evidence:** `excludedUnit()` (`systemdata.cpp:1348–1351`) excludes all
     `*@autostart.service` units, rolling their PIDs into `excluded` (the
@@ -5952,7 +5952,7 @@ the user's machine. Audit only: no plan or code files edited.
     Application verifies 0 processes so an enabled action never fails
     silently.
 
-- **#133 (P2, End Task built in the working tree, Close tests pending) — Section 8 test plan cannot run fixture `appcontrol`
+- **#133 (P2, End Task and Close tests built, verification pending) — Section 8 test plan cannot run fixture `appcontrol`
   tests or isolated transient-scope tests as written, and misses key safety
   cases.**
   - **Evidence:**
@@ -5985,7 +5985,7 @@ the user's machine. Audit only: no plan or code files edited.
     child that must remain running). Add the missing safety and Close-race
     test cases above.
 
-- **#134 (P3, End Task built in the working tree, own-row Close pending) — Plan inaccuracies about today's code and own-row
+- **#134 (P3, own-row End Task and Close built, verification pending) — Plan inaccuracies about today's code and own-row
   handling.**
   - **Evidence:**
     - Section 1 (`docs/PLAN-APP-CONTROL.md:18–19`) says the own row is
@@ -6834,3 +6834,168 @@ Reviewed Codex's step 2 and Gemini's audit in the working tree on
   (92.0 s). No stray instances.
 - **Costs** were already accepted by the user (2026-12-07). Idle is
   unchanged.
+
+## 2026-12-08, Codex (GPT-6) — app control step 3 in the working tree on `a7227f4`
+
+Code and performance baseline `b625e57`. The intervening commit adds
+the step 3 handoff.
+
+- **#128 and #129, Close built.** Close uses the same verified row,
+  owner, executable or scope, display and pidfd checks as End Task.
+  The worker checks them again before each delivery. Prepared PID
+  membership is the window match. A different window app ID still
+  matches the verified PID, and a matching app ID cannot add another
+  PID. A readable pidfd prevents a window request to a reused PID.
+- **#130, Close built.** The cold model waits for 100 ms of quiet with
+  a 1 s cap. After the close requests, an app with a remaining window
+  stops at 3 s. The 2 s grace starts when the windows are gone or the
+  settled model finds none. New matching windows cancel the request,
+  including during the worker's last identity checks. The sender
+  orders parent PIDs before children and issues only SIGTERM. The
+  operation is cancelled on the same row's End Task or second Close,
+  and on normal window teardown. Page and selection changes, hide and
+  minimize leave it pending. The first cancellation at teardown
+  disarms all Close senders. Closing releases the model after the last
+  pending request and stops its timers.
+- **#132, zero verified Close targets built.** The title is Close
+  Application and the information box uses the shared End Task
+  wording and identity/session skip counts.
+- **#133, Close checks built.** The fixture source verifies parent
+  ordering, an executable swap and an expired pidfd with a reused
+  numeric PID. The real-signal test sends SIGTERM to children of the
+  test runner. A handler exits normally and receives no second
+  signal. An actual other-display sibling and a sibling whose
+  expected scope mismatches both stay alive.
+- **#134, own-row Close built.** A self-only row uses the normal Quit
+  handler immediately. As approved during implementation, a row
+  containing another instance gets the same bounded window discovery.
+  Only the other verified instances' windows receive close requests,
+  then this instance quits immediately. This path skips the grace.
+- **#82 and changed test expectations.** An eligible fixture row
+  enables Close even without a window. Selection, menu open and
+  Delete leave the window model absent. Tests still assert the
+  no-selection, System and off-page states, and keep the pinned row,
+  sorting, removal and stale menu-dispatch checks. The popup's
+  window-close checks now observe the worker and settle asynchronously.
+
+### Checks
+
+- Release passed 7/7 CTest in 126.43 s with zero build warnings under
+  `-Wall -Wextra`. ASan/UBSan passed 7/7 in 131.21 s with leak checking
+  on. The sanitizer launch closed normally and the desktop file
+  passed validation.
+- Removing the settle fails the empty-then-fills row because the
+  window did not get a close request. Removing the open-window stop
+  fails because the fixture receives a signal with an open window.
+  Changing Close to SIGKILL fails the windowless signal row. The
+  scratch sources were restored and byte-compared, and the three
+  rows passed on the unmodified build.
+- Approved nested KWin passed with private D-Bus and throwaway
+  configuration. The windowless helper and the helper that closed
+  its window to the tray received one SIGTERM each. The save-prompt
+  helper still had its window and received zero. All three finished
+  with the model and Close timers gone.
+- Live preparation and matching ran read-only. Steam and Firefox had
+  no row in the final run. Antigravity had zero matching windows and
+  nine verified targets. ChatGPT had one window, matched by target PID
+  with app ID `chatgpt`, and 29 verified targets of 30. The remaining
+  ChatGPT process failed identity verification. A window whose app
+  ID differs from its verified PID's row is covered by the fixture.
+- The paired performance log records the extra cold Close latency
+  required for asynchronous window discovery and the bounds on the
+  wait and grace. It also records selection, idle and preparation
+  results. #128–#134 remain pending independent verification and the
+  user's regular desktop review.
+
+## 2026-12-08, Antigravity (Gemini 4 Neon) — audit of app control step 3 in the working tree on `a7227f4`
+
+Audited Codex's step 3 Close Application implementation (`aboutwindow.{h,cpp}`, `appcontrol.{h,cpp}`, `tests/aboutwindow-test.cpp`, `CHANGELOG.md`, `PLAN.md`, `docs/PERFORMANCE.md`, and `AUDIT.md`) against `AGENTS.md`, `docs/PLAN-APP-CONTROL.md` (sections 5, 7, 8, 9), `docs/HANDOFF-APP-CONTROL-STEP3.md`, and `AUDIT.md` (`#82`, `#130` with review/revision, and step 2 entries).
+
+### Findings
+
+None.
+
+### Verified
+
+1. **State machine (`aboutwindow.cpp`, `appcontrol.cpp`):**
+   - Walked every path (`Preparing` -> `Settling` -> `Windows` -> `Grace` -> `Signalling`) and every cancellation path (`closeWindowsChanged`, `cancelClose`, `cancelAllCloses`, `closeEvent`, `~AboutWindow()`).
+   - `SIGTERM` is never sent before the settled window list is checked: `createCloseWindowModel()` starts a single-shot `CloseQuietMs` (100 ms) timer with a `CloseSettleCapMs` (1000 ms) deadline, matching the ten live Wayland enumeration measurements in `build/app-control-step3/live-final.log` (`construct` 0.791–0.907 ms, `last-count` 1.310–2.213 ms, 0 late PID updates) and churn cap (`cap-probe.log`: requested at 1014.8 ms after 10.9 ms model creation). If model creation fails, `cancelClose()` stops without signalling.
+   - `advanceClose()` re-reads `applicationWindows(request->pids)` at both the 3 s window deadline and the 2 s grace deadline and cancels if any window is open. `closeWindowsChanged()` cancels on any new window during `Windows` (`!request->windows.contains(...)`) or any window appearing during `Grace` or `Signalling`.
+   - `SignalGuard::cancel()` sets `m_cancelled` and synchronizes on `m_delivery` before returning; `cancelAllCloses()` also triggers `m_closeSignals->request_stop()` in `closeEvent()` and `~AboutWindow()`, preventing any post-cancel or post-teardown signal. Worker lambdas capture `shared_ptr<const EndTargets>` and `shared_ptr<SignalGuard>` by value (never `this` or `CloseRequest *`), and `cancelClose()` resets `targets`, stops timers, requests preparation stop, disconnects/deletes the watcher, and tears down `m_tasks` / `m_closeSettleTimer` / `m_closeSignals` when `m_closes` is empty, releasing all pidfds.
+   - Only one pending `CloseRequest` per `app->id` (`m_closes` keyed by `id`; a second Close calls `cancelClose(app->id)` and restarts from `Preparing`). `endSelectedApplication()` calls `cancelClose(app->id)` and sets `m_endingTask = true`, blocking `closeSelectedApplication()` while End Task is active. `*app` is copied by value into `prepareEndTask()`, so selection changes, row removal, and new samples cannot retarget a pending Close.
+   - Close only ever calls `signalTargets(*targets, SIGTERM, guard.get())`; no path sends `SIGKILL`.
+2. **Window matching by target PID and live read-only check:**
+   - `applicationWindows(const QSet<int> &pids)` matches solely on `pids.contains(index.data(m_taskPlugin->pid).toInt())` and `startClosingWindows()` verifies `window.isValid()`, `closable`, and `isLiveTarget(*targets, pid)` before `closeWindow()`.
+   - Independent read-only live check (`QT_QPA_PLATFORM=wayland`, private D-Bus, aborting `sendSignal`) confirmed: Steam absent (`windows=0 targets=0`); Antigravity `row=17 windows=1 targets=16 identity-skips=1 session-skips=0` (`target PID match, app-id=antigravity`); ChatGPT `row=25 windows=1 targets=25 identity-skips=0 session-skips=0` (`target PID match, app-id=chatgpt`); Firefox absent (`windows=0 targets=0`). Fixture tests cover mismatched window app ID on a target PID and matching app ID on a non-target PID.
+3. **Signals (`appcontrol.cpp`):**
+   - For `SIGTERM`, `signalTargets()` reads `/proc/<pid>/stat` `ppid` (handling `)` in `comm` via `lastIndexOf(')')`) before sending any signal, BFS-orders parents before children within `targets.processes` (with a fallback loop for any unvisited PIDs if reparenting/cycles occur during scan), and never signals `targets.self`.
+   - Every target is re-checked via `handle.alive()`, `attributedPids` (moved row), `matchesSession`, and `matchesIdentity` (UID, scope, executable dev/ino, pidfd alive) before delivery. `endTask()` delegates to `signalTargets(targets, SIGKILL)` with identical confirmation and self-kill behavior.
+4. **Own row:**
+   - `ownRow` requires `app->id == TaskManagerId && app->pids.contains(QString::number(getpid()))`. Self-only (`app->pids.size() == 1`) calls `quit()` (`close()`) immediately with no `m_tasks`, settle, or grace. With another instance in the row, `prepareEndTask()` collects only verified sibling PIDs into `otherTargetPids(*targets)`, runs the bounded settle, requests close on verified live sibling windows, cancels the Close (releasing `m_tasks` and pidfds), and calls `quit()`. `prepareEndTask()` still rejects `getpid()` on any other row.
+5. **Lifetime and idle (`docs/PERFORMANCE.md`, `build/app-control-step3/`):**
+   - Verified `m_tasks`, `m_closeSettleTimer`, and `m_closeSignals` exist only while `m_closes` is non-empty; selection and right-click menu no longer construct `m_tasks`.
+   - Verified raw logs (`idle.log`, `idle-quiet.log`, `live-final.log`, `native.log`, `cap-probe.log`) match `docs/PERFORMANCE.md`: quiet idle with a row selected stayed flat at 0.90% process CPU (0.88% worker, GUI 0.04% -> 0.02%) and saved 7,964 KiB RSS (95,912 -> 87,948 KiB) and 1,300 KiB PSS (33,366 -> 32,066 KiB).
+6. **Tests and independent mutations (`tests/aboutwindow-test.cpp`):**
+   - Verified all handoff cases exist (`closeSequence`, `closeSettleCap`, `closeCancellation`, `closeTeardown`, `closeZeroTargets`, `closeOwnRow`, `closeRechecksIdentity`, and real-`SIGTERM` `closeSignalsTestChildren`).
+   - Reviewed every edited existing test line against `a7227f4`: all edits are intentional updates from window-gated Close / selection-created `m_tasks` to step 3's rules, with tighter assertions (`QVERIFY(!window.m_tasks)`, `QVERIFY(window.m_closes.isEmpty())`, `noWindows.creations == 0`) and intact `#82` popup row-tracking and System-row disabled checks. Confirmed no `systemd-run` or real-window close in `tests/` or `tools/`.
+   - Ran three independent mutations on `aboutwindow.cpp` against Release `about-window-test`, then restored and byte-compared (`cmp -s` and `sha256sum` identical):
+     - `CloseQuietMs` -> `0`: `closeSequence(empty-then-fills)` failed (`tasks.closed` size 0 vs 1).
+     - Bypassed open-window stop in `advanceClose()`: `closeSequence(window-stays-open)` failed (`fixture.sent.isEmpty()` returned FALSE).
+     - `SIGTERM` -> `SIGKILL` in `advanceClose()`: `closeSequence(windowless)` failed (`std::pair(41003, 9)` vs `std::pair(41003, 15)`).
+7. **Scope:** End Task behavior, step 1 attribution (`systemdata.*` untouched), System row greyed-out menu (decision 24), and `#82` popup row tracking are unchanged.
+
+### Checks and limits
+
+- Clean Release build (`cmake --build build/release --clean-first` with `-Wall -Wextra`): 90/90 targets, zero warnings; `ctest --test-dir build/release --output-on-failure`: 7/7 passed (126.49 s).
+- ASan/UBSan build and `ctest --test-dir build/asan --output-on-failure` (leak checking enabled): 7/7 passed (132.07 s).
+- `pgrep -af "platinum-task-manager|ptm-"` confirmed no stray app or test processes.
+- Limits: no real apps were signalled or asked to close; scheduler wakeups (`sched:sched_wakeup`) remain unmeasured due to sandbox kernel permissions; step 3 measured costs and regular desktop review of `#128–#134` remain with the user.
+
+## 2026-12-08, Claude Code (Claude Opus 5.5) — review of app control step 3
+
+Reviewed Codex's step 3 and Gemini's audit in the working tree on
+`a7227f4`. **No new findings.** With this step, decision 27 is built,
+and #128–#134 are fixed and verified.
+
+- **State machine.** I read `closeWindowsChanged()`, `advanceClose()`
+  and the cancel paths against plan section 5 and #130.
+  - Windows are matched only by prepared target PID.
+  - A window that's new during the window stage, or any window during
+    the grace or signalling, cancels the request.
+  - The grace deadline also re-reads the windows, so a reappearing
+    window is caught twice.
+  - `SignalGuard` and `m_closeSignals` stop delivery once cancel or
+    teardown begins.
+- **Extra mutation.** I limited the event-driven cancel to the window
+  stage only, so a window reappearing during the grace no longer
+  cancelled at once. Two rows failed:
+  - `closeCancellation(window-appears-in-grace)`;
+  - `(two-apps-share-model)`.
+
+  Restored and byte-compared. Gemini's three mutations (settle,
+  open-window stop, `SIGKILL`) cover the rest.
+- **Live.** ChatGPT's window has app ID `chatgpt` and matches by target
+  PID. Codex's and Gemini's read-only runs agree. Antigravity's window
+  also matches by PID.
+- **Checks.** Release rebuilt with zero warnings. Codex and Gemini both
+  ran 7/7 Release and leak-checked ASan/UBSan. The suite now takes about
+  126 s instead of 92 s, because the Close tests run real 100 ms, 2 s
+  and 3 s timers. That's test time only.
+- **Costs, for the user:**
+  - With a row selected, RSS is 7.8 MiB lower (95.9 → 87.9 MiB) and PSS
+    about 1.3 MiB lower. Selection no longer loads Plasma's window
+    model.
+  - Idle CPU is flat in the quiet pair, 0.90% → 0.90%. The noisy pair
+    moved by about 0.2 points in both directions with host load.
+  - Selection is about 0.7–1.3 µs faster, and opening the menu on an
+    unselected row about 1–2 µs faster.
+  - Preparation is unchanged.
+
+  The one new cost is latency on Close itself:
+  - about 1 ms to build the window model;
+  - a 100 ms quiet wait, capped at 1 s, before the windows are asked to
+    close;
+  - then up to 3 s for the windows and a 2 s grace before `SIGTERM`.
+
+  Those are deliberate waits from plan section 5 and #130, not CPU
+  work.

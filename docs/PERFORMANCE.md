@@ -4863,3 +4863,220 @@ for variant in baseline candidate; do
         ' bash "$work/probe-$variant" "$scratch/wakeups.data"
 done
 ```
+
+## 2026-12-08, Codex (GPT-6) — App control step 3
+
+Paired warning-clean Release builds use `b625e57` and the working tree.
+Runs use CPU 2, Breeze at 100% scale, and private D-Bus sessions with
+throwaway configuration. The interaction and idle runs use offscreen Qt
+6.12.1. The production window model was also measured on the live Wayland
+desktop read-only and in an isolated native KWin compositor. All Close
+requests and real signals in tests targeted helpers started by the test.
+
+### Selection, menu and Delete
+
+Ranges of medians across two run orders in µs, except where noted. Each
+median uses 200 observations after five warmups. The pair used the same
+test-owned subprocess row and the same injected window model. The
+one-minute load was 0.99 in all four sessions. A cold selection clears the previous
+selection so the baseline must create the model again. The already-selected
+menu leaves the selection in place. The confirmation is cancelled in
+every Delete trial.
+
+| Path | Baseline wall | Working tree wall | Baseline GUI CPU | Working tree GUI CPU |
+| --- | ---: | ---: | ---: | ---: |
+| Select, matching window | 2.302–2.327 | 1.073–1.080 | 2.182–2.197 | 0.956–0.966 |
+| Select, windowless | 1.727–1.746 | 1.067–1.071 | 1.601–1.621 | 0.951–0.958 |
+| Right-click unselected, matching window | 16.52–16.74 | 14.32–14.34 | 16.35–16.55 | 14.13–14.14 |
+| Right-click unselected, windowless | 15.52–15.52 | 14.19–14.38 | 15.32–15.34 | 14.00–14.19 |
+| Right-click already selected, matching window | 5.00–5.06 | 5.01–5.04 | 4.84–4.90 | 4.85–4.87 |
+| Right-click already selected, windowless | 4.96–4.98 | 4.98–5.06 | 4.80–4.82 | 4.83–4.90 |
+| Delete to confirmation, matching window | 763.33–764.02 | 758.59–764.05 | 734.30–735.13 | 729.47–734.69 |
+| Delete to confirmation, windowless | 761.96–762.46 | 759.52–762.92 | 732.63–732.86 | 730.38–734.02 |
+
+Selection saves 0.66–1.25 µs and opening the menu on an unselected row
+saves 1.13–2.42 µs wall in the fixture. On an already-selected row the
+paths differ by about 0.1 µs or less. The production model's cold
+construction and enumeration costs below now occur on a Close request.
+
+### Preparation and sampling
+
+The baseline column times the existing End Task preparation. The working
+tree shares that preparation between Close and End Task. Preparation
+timings run directly on the probe thread with the same affinity as the
+worker. They use an untimed collector sample to warm the attribution
+cache, 31 preparations on the live row, 200 on each fixture and 1,000
+logind runtime-state reads. The probes abort if a sender is called. Steam
+had no live row, so a 30-target service fixture supplies the Steam-size
+measurement. The split fixture isolates a matched service plus a second
+app's processes from a foreign scope.
+
+| Path | Baseline wall p50 (µs) | Working tree wall p50 (µs) | Baseline CPU p50 (µs) | Working tree CPU p50 (µs) |
+| --- | ---: | ---: | ---: | ---: |
+| Antigravity, 9 targets | 233.73–233.85 | 233.08–234.66 | 233.34–233.54 | 232.64–233.75 |
+| Steam-size service, 30 targets | 301.65–301.79 | 302.90–303.31 | 301.22–301.32 | 302.51–302.82 |
+| Split app, 24 targets | 235.27–235.46 | 234.93–235.47 | 234.96–235.13 | 234.63–235.02 |
+| logind session count | 5.52–5.60 | 5.54–5.56 | 5.41–5.49 | 5.43–5.45 |
+| Collector tick, multi-app unit fixture | 114.10–114.40 | 113.60–113.67 | 113.93–114.19 | 113.40–113.40 |
+
+The 30-target fixture's median rose 1.1–1.7 µs wall (about 0.5%).
+Preparation checks the cancellation token between target acquisitions and
+verifications so a cancelled Close can release its descriptors during
+teardown. The absolute difference is small enough that the timing cannot
+isolate the cancellation checks from variation between builds. This
+measured increase and the intentional Close delay below await the user's
+acceptance.
+
+A separate instrumented launch used the normal Applications sampler
+for 12 regular ticks per variant. Each variant alternated six cached
+PSS ticks with six fresh PSS ticks. The one-minute load was
+0.16–0.30 for baseline and 0.30–0.26 for the working tree. Medians in
+ms cover worker entry to return and dispatch through GUI application
+of the sample.
+
+| Tick | Baseline worker CPU | Working tree worker CPU | Baseline worker wall | Working tree worker wall | Baseline delivery | Working tree delivery |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Cached PSS | 4.770 | 4.733 | 4.822 | 4.763 | 5.064 | 5.134 |
+| Fresh PSS | 28.498 | 27.546 | 28.586 | 27.665 | 28.817 | 27.875 |
+
+The single trace saw 0.070 ms longer cached delivery alongside
+0.059 ms shorter worker wall time. This difference was outside the
+worker's sampling path. Fresh delivery was 0.942 ms shorter.
+
+### Applications idle with a row selected
+
+Each run uses the ordinary 2 s interval. `tools/idle-cpu.sh` records
+60 s after a 5 s warmup. Selection is driven by the benchmark probe and
+the regular collector supplies the Applications rows. The baseline
+loads the real model for selection. The working tree starts without
+the task plugin or model. The D-Bus thread had 0% measured CPU and zero
+switches. CPU is the percentage of one logical CPU, user plus kernel.
+Switches are voluntary plus involuntary.
+
+| Run | Process CPU | GUI CPU | Worker CPU | GUI switches | Worker switches | RSS KiB | PSS KiB | One-minute load |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| A baseline | 0.88% | 0.03% | 0.85% | 62 | 62 | 96,060 | 33,275 | 0.73 to 0.66 |
+| A working tree | 1.08% | 0.03% | 1.05% | 77 | 65 | 87,612 | 22,659 | 0.60 to 1.50 |
+| B working tree | 1.14% | 0.02% | 1.10% | 87 | 140 | 87,932 | 22,736 | 1.38 to 0.92 |
+| B baseline | 0.95% | 0.02% | 0.92% | 123 | 273 | 96,088 | 33,182 | 0.93 to 0.45 |
+| Quiet baseline | 0.90% | 0.04% | 0.88% | 61 | 39 | 95,912 | 33,366 | 0.41 to 0.15 |
+| Quiet working tree | 0.90% | 0.02% | 0.88% | 70 | 46 | 87,948 | 32,066 | 0.14 to 0.16 |
+
+Builds and checks overlapped the first pair and the start of the
+reverse pair, changing the load and set of visible processes. Worker
+CPU was 0.18–0.20 percentage points higher across those runs. On the
+quiet rerun after the suites, whole-process and worker CPU were flat.
+GUI CPU was 0.02 points lower. GUI and worker switch counts were
+higher by 9 and 7 over 60 s in that pair, respectively, and the
+reverse pair moved in the other direction. RSS fell by 7,964 KiB and
+PSS by 1,300 KiB on the quiet rerun. Removing the window model from
+selection avoids loading its libraries on a fresh launch.
+
+Scheduler wakeups were **not measured: sandbox**. The kernel denied
+access to `sched:sched_wakeup`. The table records observed context
+switches. The tracepoint command below checks this limit and can
+sample only the test-started app's threads where access is available.
+
+### Close phases and model lifetime
+
+Ten fresh Wayland subprocesses created the model in 0.791–0.907 ms.
+The first and last count change was 1.310–2.213 ms after creation
+started. Each run reached one window with a known PID and saw no
+later PID changes during the 1.2 s observation. The quiet period is
+100 ms to allow for dispatch pauses beyond the observed maximum.
+For continuous changes, the cap is 1 s. The churn probe changed the
+row count every 25 ms and requested the matching window close
+1,004.0 ms after model construction, including event dispatch. The
+offscreen regression test independently requires the cap to expire
+during continuing row changes.
+
+The paired offscreen phase replay times from QAction activation. The
+matching fake window goes away 25 ms after the request in the
+windowed case. A second case keeps the window open. The baseline had
+already constructed the model before activation, requested a window
+close in 0.002 ms, and retained the model with the row selected. Its
+windowless action was disabled. The working tree's artificial sender
+only records the signal number. The real tests use the native plugin
+and test-owned processes.
+
+| Replay | First window request | SIGTERM | Model destroyed |
+| --- | ---: | ---: | ---: |
+| Working tree, window closes | 112.0 ms | 2143.8 ms | 2154.2 ms |
+| Working tree, windowless | — | 2116.5 ms | 2126.9 ms |
+| Working tree, window stays open | 113.3 ms | — | 3121.0 ms |
+
+The cold window request moves from about 2 µs after activation with
+a model already created to about 112 ms with preparation and the
+100 ms quiet period. It lets Plasma populate the model before the app
+can enter the 2 s grace. The 3 s deadline bounds the wait when a
+window stays open.
+
+Native KWin time from activation, in ms. The windowless and tray
+helpers each received one SIGTERM. The prompt helper was still
+running when checked, and the test sent it no application signal.
+Model-observation, request and exit times include dispatch to the
+probe's Qt event loop.
+
+| Native helper | Window request observed | SIGTERM sent | Helper exit observed | Model destroyed |
+| --- | ---: | ---: | ---: | ---: |
+| Windowless | — | 2128.5 | 2138.6 | 2138.6 |
+| Window closes to tray | 154.1 | 2159.7 | 2169.8 | 2170.0 |
+| Save prompt stays open | 144.2 | — | — | 3134.9 |
+
+All three native cases ended with no pending Close, live task model,
+Close timer or notifier. The plugin library can stay loaded after
+its first use. The idle memory table applies to a launch before its
+first Close.
+
+### Reproduction
+
+Probe sources, scripts, build logs and raw results are in
+`build/app-control-step3/`. Run from the project folder.
+
+```bash
+work="$PWD/build/app-control-step3"
+mkdir -p "$work/baseline-src"
+git archive b625e57 | tar -x -C "$work/baseline-src"
+cmake -S "$work/baseline-src" -B "$work/baseline" -G Ninja \
+    -DCMAKE_BUILD_TYPE=Release '-DCMAKE_CXX_FLAGS=-Wall -Wextra'
+cmake --build "$work/baseline" --target platinum-task-manager platinum-task-manager-tasks
+cmake -S . -B build/release -G Ninja -DCMAKE_BUILD_TYPE=Release '-DCMAKE_CXX_FLAGS=-Wall -Wextra'
+cmake --build build/release
+python3 "$work/build-probe.py" probe baseline candidate
+bash "$work/run-probes.sh"
+QT_QPA_PLATFORM=offscreen bash "$work/run-private.sh" taskset -c 4 \
+    "$work/probe-candidate" sequence-churn
+bash "$work/run-idle-pair.sh"
+bash "$work/run-idle-pair.sh" 'baseline candidate'
+python3 "$work/build-idle-traces.py" baseline candidate
+bash "$work/run-traces.sh"
+g++ -std=c++20 -fPIC -O3 -Wall -Wextra -I. "$work/settle.cpp" \
+    -o "$work/settle" $(pkg-config --cflags --libs Qt6Widgets)
+bash "$work/run-live.sh"
+python3 "$work/build-probe.py" native candidate
+bash "$work/run-private.sh" bash "$work/run-native.sh"
+```
+
+These commands check access to the wakeup tracepoint and record it for the probe threads.
+
+```bash
+perf stat -e sched:sched_wakeup -- true
+work="$PWD/build/app-control-step3"
+for variant in baseline candidate; do
+    bash "$work/run-private.sh" bash -c '
+        WAYLAND_DISPLAY="ptm-close-wakeup-$1-$$" QT_QPA_PLATFORM=offscreen \
+            taskset -c 2 "$2/idle-$1" &
+        child=$!
+        trap "wait $child" EXIT
+        sleep 5
+        filter=
+        for thread in /proc/"$child"/task/*; do
+            tid=${thread##*/}
+            filter="${filter:+$filter || }pid == $tid"
+        done
+        perf record -a -e sched:sched_wakeup --filter "$filter" \
+            -o "$2/wakeups-$1.data" -- sleep 60
+        perf script -i "$2/wakeups-$1.data" -F event,trace
+    ' bash "$variant" "$work"
+done
+```

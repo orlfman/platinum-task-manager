@@ -2,6 +2,25 @@
 
 ## Status
 
+**App control complete, 2026-12-08 (Claude Code, Claude Opus 5.5).**
+Decision 27 is built: Close Application and End Task work on every
+Applications row except System, with or without a window, including the
+task manager itself. #128–#135 are fixed and verified. The user accepted
+step 3's costs. Next: the user's regular desktop review.
+
+**App control step 3 built, 2026-12-08 (Codex, GPT-6).**
+Close Application is enabled on every Applications row except System.
+It matches windows by verified PID, requests window closure and sends
+SIGTERM only after the windows are gone and the grace ends. The own row
+uses normal Quit after bounded sibling discovery when needed. Release
+and leak-checked ASan/UBSan passed 7/7 each. All three mutations and the
+approved nested KWin cases passed. The paired performance measurements
+against `b625e57` are in `docs/PERFORMANCE.md`. The quiet idle run saved
+7,964 KiB RSS with process and worker CPU unchanged. Scheduler wakeups
+could not be measured in the sandbox. Measured Close costs, independent
+verification of #128–#134 and regular desktop review await the user.
+Uncommitted on `a7227f4`, with Claims cleared.
+
 **App control step 2 built, 2026-12-07 (Codex, GPT-6).**
 End Task is available on every Applications row except System,
 including windowless apps and the task manager's own row. The worker

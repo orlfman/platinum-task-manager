@@ -9,6 +9,7 @@
 #include "memdata.h"
 #include "mempage.h"
 
+#include <QDeadlineTimer>
 #include <QFont>
 #include <QFutureWatcher>
 #include <QModelIndex>
@@ -57,6 +58,7 @@ public:
     void resetSteadyStateCounters() { m_counters = {}; }
 
 protected:
+    void closeEvent(QCloseEvent *event) override;
     bool event(QEvent *event) override;
     bool eventFilter(QObject *watched, QEvent *event) override;
     void showEvent(QShowEvent *event) override;
@@ -123,8 +125,17 @@ private:
     void takeScreenshot();
     void updateApplicationActions();
     const AppMemory *selectedApplication() const;
-    QModelIndexList applicationWindows(const AppMemory &app) const;
+    struct CloseRequest;
+    QModelIndexList applicationWindows(const QSet<int> &pids) const;
     void closeSelectedApplication();
+    bool createCloseWindowModel();
+    void closeWindowsChanged(bool countMayHaveChanged = false);
+    void startClosingWindows(CloseRequest *request);
+    void advanceClose(CloseRequest *request);
+    void cancelClose(const QString &id);
+    void cancelAllCloses();
+    void quit();
+    void showNoVerifiedTargets(const QString &title, const QString &name, const EndTargets &targets);
     void endSelectedApplication();
     void confirmEndTask(const QString &name, std::shared_ptr<const EndTargets> targets);
     void refresh();
@@ -223,6 +234,12 @@ private:
     QAction *m_toggleShareMetric = nullptr;
     WindowTasks *m_taskPlugin = nullptr;
     QAbstractItemModel *m_tasks = nullptr;
+    QHash<QString, CloseRequest *> m_closes;
+    QTimer *m_closeSettleTimer = nullptr;
+    QDeadlineTimer m_closeSettleCap;
+    int m_closeWindowCount = 0;
+    std::optional<std::stop_source> m_closeSignals;
+    std::function<void()> m_quitForTest;
     bool m_endingTask = false;
     std::shared_ptr<const EndTaskSource> m_endTaskSource; // Fixture tests only.
     QTimer *m_timer = nullptr;

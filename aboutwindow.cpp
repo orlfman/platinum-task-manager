@@ -57,6 +57,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <csignal>
 #include <limits>
 #include <numeric>
 #include <utility>
@@ -69,6 +70,12 @@ namespace About
 namespace
 {
 constexpr int IconSize = 16;
+// Cold Wayland enumeration on the desktop ended within 2.3 ms in ten
+// runs. Leave room for slower dispatch and cap a continuously changing list.
+constexpr int CloseQuietMs = 100;
+constexpr int CloseSettleCapMs = 1000;
+constexpr int CloseWindowsMs = 3000;
+constexpr int CloseGraceMs = 2000;
 constexpr auto ApplicationsPageShortcut = Qt::CTRL | Qt::Key_1;
 constexpr auto CpuPageShortcut = Qt::CTRL | Qt::Key_2;
 constexpr auto MemoryPageShortcut = Qt::CTRL | Qt::Key_3;
@@ -1522,7 +1529,7 @@ void AboutWindow::closeOverlay(bool restoreFocus)
 
 void AboutWindow::createWindowActions()
 {
-    m_quit = addAction(tr("Quit"), QKeySequence(Qt::CTRL | Qt::Key_Q), this, &QWidget::close);
+    m_quit = addAction(tr("Quit"), QKeySequence(Qt::CTRL | Qt::Key_Q), this, &AboutWindow::quit);
     addAction(tr("Applications"), QKeySequence(ApplicationsPageShortcut), this, [this] { selectPage(Page::Applications); });
     addAction(tr("CPU"), QKeySequence(CpuPageShortcut), this, [this] { selectPage(Page::Cpu); });
     addAction(tr("Memory"), QKeySequence(MemoryPageShortcut), this, [this] { selectPage(Page::Memory); });
@@ -1703,83 +1710,288 @@ const AppMemory *AboutWindow::selectedApplication() const
     return &app;
 }
 
-QModelIndexList AboutWindow::applicationWindows(const AppMemory &app) const
+struct AboutWindow::CloseRequest : QObject {
+    enum class Stage { Preparing, Settling, Windows, Grace, Signalling };
+
+    CloseRequest(AboutWindow *owner, const QString &appId, bool ownRow)
+        : QObject(owner), id(appId), ownRow(ownRow)
+    {
+        timer.setSingleShot(true);
+        timer.setTimerType(Qt::PreciseTimer);
+    }
+
+    const QString id;
+    const bool ownRow;
+    Stage stage = Stage::Preparing;
+    std::stop_source preparation;
+    QTimer timer;
+    std::shared_ptr<const EndTargets> targets;
+    QSet<int> pids;
+    QList<QPersistentModelIndex> windows;
+    std::shared_ptr<SignalGuard> guard;
+    QFutureWatcherBase *worker = nullptr;
+};
+
+QModelIndexList AboutWindow::applicationWindows(const QSet<int> &pids) const
 {
     QModelIndexList windows;
-    if (!m_tasks) {
+    if (!m_tasks || pids.isEmpty())
         return windows;
-    }
     for (int row = 0; row < m_tasks->rowCount(); ++row) {
         const auto index = m_tasks->index(row, 0);
-        const auto pid = index.data(m_taskPlugin->pid).toUInt();
-        if (pid > 1 && pid != uint(getpid()) && app.pids.contains(QString::number(pid))
-            && index.data(m_taskPlugin->appId).toString() == app.id) {
+        if (pids.contains(index.data(m_taskPlugin->pid).toInt()))
             windows.append(index);
-        }
     }
     return windows;
 }
 
 void AboutWindow::updateApplicationActions()
 {
-    const auto *app = m_samplingCadence ? selectedApplication() : nullptr;
-    m_endTask->setEnabled(app && !m_endingTask);
+    const bool enabled = m_samplingCadence && !m_endingTask && selectedApplication();
+    m_endTask->setEnabled(enabled);
+    m_closeApplication->setEnabled(enabled);
+}
 
-    // Only Close Application uses the window model in this step.
-    if (m_paths.root != u"/"_s || (app && app->id == TaskManagerId))
-        app = nullptr;
-    if (!app && m_tasks) {
-        m_tasks->disconnect(this);
-        m_tasks->deleteLater();
-        m_tasks = nullptr;
-    }
-    if (app && !m_tasks) {
-        if (!m_taskPlugin) {
-            // Installed: <bindir>/../<libdir>/platinum-task-manager. Build tree: next to the executable.
-            const auto appDir = QCoreApplication::applicationDirPath();
-            const auto fileName = u"/libplatinum-task-manager-tasks.so"_s;
-            auto pluginPath = appDir + fileName;
+bool AboutWindow::createCloseWindowModel()
+{
+    if (!m_taskPlugin) {
+        // Installed: <bindir>/../<libdir>/platinum-task-manager. Build tree: next to the executable.
+        const auto appDir = QCoreApplication::applicationDirPath();
+        const auto fileName = u"/libplatinum-task-manager-tasks.so"_s;
+        auto pluginPath = appDir + fileName;
 #ifdef PTM_PLUGIN_RELDIR
-            const auto installed = QDir::cleanPath(appDir + u'/' + QString::fromUtf8(PTM_PLUGIN_RELDIR)) + fileName;
-            if (QFileInfo::exists(installed)) {
-                pluginPath = installed;
-            }
+        const auto installed = QDir::cleanPath(appDir + u'/' + QString::fromUtf8(PTM_PLUGIN_RELDIR)) + fileName;
+        if (QFileInfo::exists(installed))
+            pluginPath = installed;
 #endif
-            QPluginLoader loader(pluginPath);
-            m_taskPlugin = qobject_cast<WindowTasks *>(loader.instance());
-            if (!m_taskPlugin) {
-                qWarning() << loader.errorString();
-                m_closeApplication->setEnabled(false);
-                return;
-            }
+        QPluginLoader loader(pluginPath);
+        m_taskPlugin = qobject_cast<WindowTasks *>(loader.instance());
+        if (!m_taskPlugin) {
+            qWarning() << loader.errorString();
+            return false;
         }
-        m_tasks = m_taskPlugin->create(this);
-        connect(m_tasks, &QAbstractItemModel::rowsInserted, this, &AboutWindow::updateApplicationActions);
-        connect(m_tasks, &QAbstractItemModel::rowsRemoved, this, &AboutWindow::updateApplicationActions);
-        connect(m_tasks, &QAbstractItemModel::dataChanged, this,
-                [this](const QModelIndex &, const QModelIndex &, const QList<int> &roles) {
-            if (roles.isEmpty() || roles.contains(m_taskPlugin->pid) || roles.contains(m_taskPlugin->appId)
-                || roles.contains(m_taskPlugin->closable)) {
-                updateApplicationActions();
-            }
-        });
-        connect(m_tasks, &QAbstractItemModel::modelReset, this, &AboutWindow::updateApplicationActions);
     }
-    const auto windows = app ? applicationWindows(*app) : QModelIndexList();
-    m_closeApplication->setEnabled(!m_endingTask && std::ranges::any_of(windows, [this](const auto &index) {
-        return index.data(m_taskPlugin->closable).toBool();
-    }));
+    m_tasks = m_taskPlugin->create(this);
+    if (!m_tasks)
+        return false;
+
+    const auto countChanged = [this] { closeWindowsChanged(true); };
+    connect(m_tasks, &QAbstractItemModel::rowsInserted, this, countChanged);
+    connect(m_tasks, &QAbstractItemModel::rowsRemoved, this, countChanged);
+    connect(m_tasks, &QAbstractItemModel::modelReset, this, countChanged);
+    connect(m_tasks, &QAbstractItemModel::layoutChanged, this, [this] { closeWindowsChanged(); });
+    connect(m_tasks, &QAbstractItemModel::dataChanged, this,
+            [this](const QModelIndex &, const QModelIndex &, const QList<int> &roles) {
+        if (roles.isEmpty() || roles.contains(m_taskPlugin->pid))
+            closeWindowsChanged();
+    });
+
+    m_closeWindowCount = m_tasks->rowCount();
+    m_closeSettleCap = QDeadlineTimer(CloseSettleCapMs, Qt::PreciseTimer);
+    m_closeSettleTimer = new QTimer(m_tasks);
+    m_closeSettleTimer->setSingleShot(true);
+    m_closeSettleTimer->setTimerType(Qt::PreciseTimer);
+    connect(m_closeSettleTimer, &QTimer::timeout, this, [this] {
+        std::exchange(m_closeSettleTimer, nullptr)->deleteLater();
+        for (const auto &id : m_closes.keys()) {
+            auto *request = m_closes.value(id);
+            if (request && request->stage == CloseRequest::Stage::Settling)
+                startClosingWindows(request);
+        }
+    });
+    m_closeSettleTimer->start(CloseQuietMs);
+    return true;
+}
+
+void AboutWindow::closeWindowsChanged(bool countMayHaveChanged)
+{
+    if (m_closeSettleTimer && countMayHaveChanged && !m_closeSettleCap.hasExpired()
+        && m_tasks->rowCount() != m_closeWindowCount) {
+        m_closeWindowCount = m_tasks->rowCount();
+        m_closeSettleTimer->start(int(std::min<qint64>(CloseQuietMs, m_closeSettleCap.remainingTime())));
+    }
+
+    using Stage = CloseRequest::Stage;
+    for (const auto &id : m_closes.keys()) {
+        auto *request = m_closes.value(id);
+        if (!request || request->stage < Stage::Windows)
+            continue;
+        const auto windows = applicationWindows(request->pids);
+        if (request->stage == Stage::Windows && windows.isEmpty()) {
+            advanceClose(request);
+        } else if (std::ranges::any_of(windows, [request](const auto &index) {
+            return request->stage != Stage::Windows || !request->windows.contains(QPersistentModelIndex(index));
+        })) {
+            cancelClose(id);
+        }
+    }
 }
 
 void AboutWindow::closeSelectedApplication()
 {
-    if (const auto *app = selectedApplication(); app && app->id != TaskManagerId && m_paths.root == u"/"_s) {
-        for (const auto &window : applicationWindows(*app)) {
-            if (window.data(m_taskPlugin->closable).toBool()) {
-                m_taskPlugin->closeWindow(m_tasks, window);
-            }
+    const auto *app = selectedApplication();
+    if (!app || m_endingTask)
+        return;
+
+    const bool ownRow = app->id == TaskManagerId && app->pids.contains(QString::number(getpid()));
+    cancelClose(app->id);
+    if (ownRow && app->pids.size() == 1) {
+        quit();
+        return;
+    }
+
+    auto *request = new CloseRequest(this, app->id, ownRow);
+    m_closes.insert(request->id, request);
+    connect(&request->timer, &QTimer::timeout, request, [this, request] { advanceClose(request); });
+    auto *watcher = new QFutureWatcher<std::shared_ptr<const EndTargets>>(request);
+    request->worker = watcher;
+    connect(watcher, &QFutureWatcherBase::finished, request, [this, watcher, request, name = app->name] {
+        auto targets = watcher->result();
+        request->worker = nullptr;
+        watcher->deleteLater();
+        // A cancelled preparation is disconnected before its result can arrive.
+        Q_ASSERT(targets);
+        if (!request->ownRow && !endTargetCount(*targets)) {
+            cancelClose(request->id);
+            showNoVerifiedTargets(tr("Close Application"), name, *targets);
+            return;
+        }
+        request->pids = otherTargetPids(*targets);
+        request->targets = std::move(targets);
+        request->stage = CloseRequest::Stage::Settling;
+        if (!m_tasks && !createCloseWindowModel()) {
+            cancelClose(request->id);
+            if (request->ownRow)
+                quit();
+        } else if (!m_closeSettleTimer) {
+            startClosingWindows(request);
+        }
+    });
+    const auto displays = currentGraphicalDisplays();
+    const auto source = m_endTaskSource ? *m_endTaskSource : systemEndTaskSource(m_paths, m_collector);
+    watcher->setFuture(QtConcurrent::run(prepareEndTask, *app, displays, source, request->preparation.get_token()));
+}
+
+void AboutWindow::startClosingWindows(CloseRequest *request)
+{
+    QList<QPersistentModelIndex> windows;
+    for (const auto &window : applicationWindows(request->pids))
+        windows.append(window);
+    const auto targets = request->targets;
+    if (!request->ownRow) {
+        request->stage = CloseRequest::Stage::Windows;
+        request->windows = windows;
+        if (!windows.isEmpty())
+            request->timer.start(CloseWindowsMs);
+    }
+    for (const auto &window : windows) {
+        // The model may change in response to a request. A dead pidfd
+        // also disqualifies a window that now uses the old numeric PID.
+        if (m_closes.value(request->id) != request)
+            return;
+        if (window.isValid() && window.data(m_taskPlugin->closable).toBool()
+            && isLiveTarget(*targets, window.data(m_taskPlugin->pid).toInt())) {
+            m_taskPlugin->closeWindow(m_tasks, window);
         }
     }
+    if (m_closes.value(request->id) != request)
+        return;
+    if (request->ownRow) {
+        cancelClose(request->id);
+        quit();
+    } else if (request->stage == CloseRequest::Stage::Windows && applicationWindows(request->pids).isEmpty()) {
+        advanceClose(request);
+    }
+}
+
+void AboutWindow::advanceClose(CloseRequest *request)
+{
+    using Stage = CloseRequest::Stage;
+    // Re-read the model at both deadlines, even if no model signal fired.
+    if (!applicationWindows(request->pids).isEmpty()) {
+        cancelClose(request->id);
+        return;
+    }
+    if (request->stage == Stage::Windows) {
+        request->windows.clear();
+        request->stage = Stage::Grace;
+        request->timer.start(CloseGraceMs);
+        return;
+    }
+
+    Q_ASSERT(request->stage == Stage::Grace);
+    request->stage = Stage::Signalling;
+    if (!m_closeSignals)
+        m_closeSignals.emplace();
+    request->guard = std::make_shared<SignalGuard>(m_closeSignals->get_token());
+    auto *watcher = new QFutureWatcher<EndResult>(request);
+    request->worker = watcher;
+    connect(watcher, &QFutureWatcherBase::finished, request, [this, request] { cancelClose(request->id); });
+    watcher->setFuture(QtConcurrent::run([targets = request->targets, guard = request->guard] {
+        return signalTargets(*targets, SIGTERM, guard.get());
+    }));
+}
+
+void AboutWindow::cancelClose(const QString &id)
+{
+    auto *request = m_closes.take(id);
+    if (!request)
+        return;
+    if (request->guard)
+        request->guard->cancel();
+    request->preparation.request_stop();
+    request->timer.stop();
+    request->targets.reset();
+    if (request->worker) {
+        request->worker->disconnect(request);
+        request->worker->deleteLater();
+    }
+    request->deleteLater();
+
+    if (m_closes.isEmpty()) {
+        m_closeSignals.reset();
+        if (auto *timer = std::exchange(m_closeSettleTimer, nullptr))
+            timer->stop();
+        if (auto *model = std::exchange(m_tasks, nullptr)) {
+            model->disconnect(this);
+            model->deleteLater();
+        }
+    }
+}
+
+void AboutWindow::cancelAllCloses()
+{
+    if (m_closeSignals)
+        m_closeSignals->request_stop();
+    for (const auto &id : m_closes.keys())
+        cancelClose(id);
+}
+
+void AboutWindow::quit()
+{
+    if (m_quitForTest)
+        m_quitForTest();
+    else
+        close();
+}
+
+void AboutWindow::closeEvent(QCloseEvent *event)
+{
+    cancelAllCloses();
+    QWidget::closeEvent(event);
+}
+
+void AboutWindow::showNoVerifiedTargets(const QString &title, const QString &name, const EndTargets &targets)
+{
+    auto *message = new QMessageBox(QMessageBox::Information, title, QString(), QMessageBox::Ok, this);
+    message->setTextFormat(Qt::PlainText);
+    auto text = tr("No running processes for %1 could be verified in this session.").arg(name);
+    const auto skipped = endTargetSkips(targets);
+    if (skipped.total())
+        text += u'\n' + tr("%1 skipped for identity, %2 for session.").arg(skipped.identity).arg(skipped.session);
+    message->setText(text);
+    message->setAttribute(Qt::WA_DeleteOnClose);
+    message->open();
 }
 
 void AboutWindow::endSelectedApplication()
@@ -1788,6 +2000,7 @@ void AboutWindow::endSelectedApplication()
     if (!app || m_endingTask) {
         return;
     }
+    cancelClose(app->id);
     const auto displays = currentGraphicalDisplays();
     const auto source = m_endTaskSource ? *m_endTaskSource : systemEndTaskSource(m_paths, m_collector);
     m_endingTask = true;
@@ -1800,19 +2013,11 @@ void AboutWindow::endSelectedApplication()
             confirmEndTask(name, targets);
             return;
         }
-        auto *message = new QMessageBox(QMessageBox::Information, tr("End Task"), QString(), QMessageBox::Ok, this);
-        message->setTextFormat(Qt::PlainText);
-        auto text = tr("No running processes for %1 could be verified in this session.").arg(name);
-        const auto skipped = endTargetSkips(*targets);
-        if (skipped.total())
-            text += u'\n' + tr("%1 skipped for identity, %2 for session.").arg(skipped.identity).arg(skipped.session);
-        message->setText(text);
-        message->setAttribute(Qt::WA_DeleteOnClose);
-        message->open();
+        showNoVerifiedTargets(tr("End Task"), name, *targets);
         m_endingTask = false;
         updateApplicationActions();
     });
-    watcher->setFuture(QtConcurrent::run(prepareEndTask, *app, displays, source));
+    watcher->setFuture(QtConcurrent::run(prepareEndTask, *app, displays, source, std::stop_token{}));
 }
 
 void AboutWindow::confirmEndTask(const QString &name, std::shared_ptr<const EndTargets> targets)
@@ -1858,6 +2063,7 @@ void AboutWindow::confirmEndTask(const QString &name, std::shared_ptr<const EndT
 
 AboutWindow::~AboutWindow()
 {
+    cancelAllCloses();
     // QWidget::~QWidget() clears focus while closing the window, after this
     // destructor finishes; disconnect before focusChanged can touch *this (#57).
     disconnect(m_overlayFocus);

@@ -5,8 +5,12 @@
 
 #include "systemdata.h"
 
+#include <atomic>
 #include <functional>
 #include <memory>
+#include <mutex>
+#include <stop_token>
+#include <utility>
 
 namespace About
 {
@@ -42,14 +46,31 @@ struct EndResult {
     EndSkips skipped;
 };
 
+// Close can be cancelled while the worker rechecks process identity.
+class SignalGuard {
+public:
+    explicit SignalGuard(std::stop_token teardown) : m_teardown(std::move(teardown)) {}
+    void cancel();
+    bool cancelled() const { return m_teardown.stop_requested() || m_cancelled.load(); }
+
+private:
+    friend EndResult signalTargets(const EndTargets &, int, SignalGuard *);
+    std::stop_token m_teardown;
+    std::atomic_bool m_cancelled = false;
+    std::mutex m_delivery;
+};
+
 GraphicalDisplays graphicalDisplays(const QByteArray &environment);
 GraphicalDisplays currentGraphicalDisplays();
 int graphicalSessionCount(const QString &logindRoot, uint uid);
 EndTaskSource systemEndTaskSource(const SystemPaths &paths, std::shared_ptr<MemoryCollector> collector = {});
 
 std::shared_ptr<const EndTargets> prepareEndTask(const AppMemory &app, const GraphicalDisplays &displays,
-                                                const EndTaskSource &source);
+                                                const EndTaskSource &source, std::stop_token stop = {});
 int endTargetCount(const EndTargets &targets);
 EndSkips endTargetSkips(const EndTargets &targets);
+QSet<int> otherTargetPids(const EndTargets &targets);
+bool isLiveTarget(const EndTargets &targets, int pid);
+EndResult signalTargets(const EndTargets &targets, int signal, SignalGuard *guard = nullptr);
 EndResult endTask(const EndTargets &targets);
 }

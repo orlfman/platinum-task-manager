@@ -1,5 +1,42 @@
 # Changelog
 
+## 2026-12-08, Codex (GPT-6) — App control step 3 Close Application
+
+- Close Application is available on every Applications row except
+  System. Selection, the right-click menu and Delete leave the
+  window model unloaded. The existing tests now assert that behavior
+  for windowless rows and keep the System and pinned-popup checks.
+- Close uses the same verified process targets as End Task. It
+  matches their windows by PID, waits for the model to settle and
+  requests those windows close. A window still open at the 3 s
+  deadline stops the request. When no window remains, a 2 s grace
+  gives processes time to exit before the worker sends SIGTERM,
+  parents first. A new window, another Close for the same app,
+  End Task for the same app or teardown cancels the pending work.
+- The task manager's self-only row quits immediately. When the row
+  has another instance, the approved bounded discovery lets Close
+  request closure of the other verified instances' windows before
+  quitting this instance with the usual teardown.
+- Paired Release measurements against `b625e57` show selection
+  saving 0.66–1.25 µs and the menu on an unselected row saving
+  1.13–2.42 µs. The cold window request takes about 112 ms in the
+  fixture because Close verifies the row and waits 100 ms for the
+  model to settle. A 30-target preparation fixture measured a
+  1.1–1.7 µs increase. The quiet idle pair measured 0.90% process
+  CPU for both builds and saved 7,964 KiB RSS and 1,300 KiB PSS.
+  The initial pairs had 0.18–0.20 points more worker CPU while
+  builds and checks changed the active process set. The quiet
+  rerun measured 0.88% worker CPU for both. Timings and costs
+  awaiting acceptance are in `docs/PERFORMANCE.md`.
+- Warning-clean Release and leak-checked ASan/UBSan each passed 7/7
+  CTest. The three mutations failed as intended and passed after
+  byte-compared restoration. Native KWin passed all three test-owned
+  app cases. The live read-only check and its absent Steam and Firefox
+  rows are recorded in `AUDIT.md`.
+- Step 3 is uncommitted on `a7227f4`. Claims are clear. The user's
+  regular desktop review and independent verification of #128–#134
+  are pending. Scheduler wakeups were unavailable from the sandbox.
+
 ## 2026-12-07, Codex (GPT-6) — App control step 2 End Task
 
 - End Task is available on every Applications row except System. Delete
