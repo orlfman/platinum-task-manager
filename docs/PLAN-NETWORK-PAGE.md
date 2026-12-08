@@ -4,7 +4,8 @@ Started 2026-12-08 by Claude Code (Claude Opus 5.5) at the user's
 request: a Network page modeled on Windows 11's Performance > Ethernet
 and Wi-Fi pages (look only, `AGENTS.md` Legal). Decision 28. Revised the
 same day after Gemini's audit (`AUDIT.md` #136–#142), with the user's
-call on sampling (choice 7). The GPU page comes after it. Not built.
+call on sampling (choice 7). Step 1 is built in the working tree.
+The GPU page comes after Network.
 
 ## 1. What Windows 11 shows, and what we show
 
@@ -210,11 +211,16 @@ Cite them next to each rule they support.
       throughput only.
     - Check `NL80211_ATTR_IFINDEX` on every reply.
     - Skip TDLS peers (`NL80211_STA_FLAG_TDLS_PEER`).
-  - **Station:** use `NL80211_CMD_GET_STATION` with `NLM_F_DUMP`,
-    without per-link stats. On multi-link replies, match
-    `NL80211_CMD_GET_INTERFACE`'s `NL80211_ATTR_MLO_LINKS` by
-    `NL80211_ATTR_MLO_LINK_ID`, so band and width come from the same
-    link as signal and rate.
+  - **Station:** use one `NL80211_CMD_GET_STATION` with `NLM_F_DUMP`.
+    When the interface reports multiple links, add
+    `NL80211_ATTR_STA_DUMP_LINK_STATS` to that dump (user approved,
+    2026-12-08). The kernel otherwise returns aggregate station
+    measurements, which cannot be assigned to one of several links.
+    Match station fragments against the interface's
+    `NL80211_ATTR_MLO_LINKS` by `NL80211_ATTR_MLO_LINK_ID` so band,
+    width, signal and rates refer to the same link. When the kernel or
+    driver supplies only aggregate measurements for several links,
+    leave link-specific details unknown.
   - **Which link:** with several, pick the link with traffic since
     the last tick. If none, the lowest `INACTIVE_TIME`, then the
     highest receive rate, then the lowest link ID.

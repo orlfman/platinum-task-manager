@@ -5080,3 +5080,137 @@ for variant in baseline candidate; do
     ' bash "$variant" "$work"
 done
 ```
+
+## 2026-12-08, Codex (GPT-6) — Network page step 1 data layer
+
+Paired Release builds use `-Wall -Wextra`, CPU 2, and `da6568a` as the
+baseline. The live runs used kernel 7.3.7, Qt 6.12.1, both adapters
+connected, and the default 2 s interval for the application. The baseline
+has no network collector or benchmark. The app comparison below measures
+startup and Applications idle, and the incremental data-layer costs are
+measured in the working tree.
+
+### Live data-layer costs
+
+`ptm-network-sample-bench` reports thread CPU and wall time. Allocation
+counts cover glibc, C++ and Qt allocations on the calling thread.
+Inventory cold is the first read in a fresh collector and includes
+opening the route socket and looking up adapter metadata. Warm inventory
+reuses the socket and udev context. The interval sampler can leave
+inventory work on the event-driven path. Wi-Fi query rows time the
+transport from send through the final receive, while the Wi-Fi details
+row includes both queries, parsing and the adapter power checks.
+
+| Path | Samples | CPU µs | Wall µs | Allocations across samples |
+| --- | ---: | ---: | ---: | ---: |
+| Inventory cold | 1 | 499.489 | 501.716 | 725 |
+| Inventory warm | 200 | 132.775 | 133.141 | 132,000 |
+| Ethernet counter | 201 | 93.241 | 93.360 | 0 |
+| Wi-Fi counter | 201 | 2.052 | 2.163 | 0 |
+| Wi-Fi details | 201 | 13.328 | 58.090 | 0 |
+| Wi-Fi interface query | 201 | 1.281 | 1.393 | 0 (included in details) |
+| Wi-Fi station dump | 201 | 10.994 | 55.825 | 0 (included in details) |
+| Watcher open | 201 | 1.117 | 1.227 | 0 |
+| Watcher drain, empty | 201 | 0.216 | 0.320 | 0 |
+| Watcher close | 201 | 0.404 | 0.511 | 0 |
+
+No sample failed. Ethernet was the default, with one private IPv4 and
+one link-local IPv6 address. The Wi-Fi adapter had the same address
+counts and reported Wi-Fi 7, 6 GHz and one link. No relevant watcher
+batches occurred in the live runs. Fixtures cover changed batches,
+resync and several MLO links. The Ethernet read matches the plan's
+about 93 µs of driver cost. The Wi-Fi read includes current admin and
+runtime state checks and the complete validated request and reply,
+while the roughly 1 µs planning estimate timed the query.
+
+### Startup and Applications idle
+
+Twenty-five alternating offscreen launches of each build used the
+ordinary application entry point with a first-paint probe in ignored
+source copies. Each probe exited through Qt after the first top-level
+paint. Times are median (minimum–maximum), in ms.
+
+| Startup metric | `da6568a` | Working tree |
+| --- | ---: | ---: |
+| Launch through first paint | 28.189 (26.799–34.296) | 27.929 (26.971–28.630) |
+| GUI-thread CPU through first paint | 27.304 (26.073–33.698) | 27.142 (26.365–27.706) |
+
+The ordinary Release binaries ran offscreen for 120 s each after a
+5 s settle on core 2. The sequential pair saw 543 and 555 processes at
+the end of the baseline and candidate runs, respectively.
+
+| Sequential, core 2 | Process CPU | GUI CPU | Worker CPU | GUI / worker switches | RSS KiB | PSS KiB | Load, start → end |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| `da6568a` | 1.74% | 0.02% | 1.70% | 161 / 113 | 77,060 | 27,605 | 1.29 → 0.82 |
+| Working tree | 1.94% | 0.03% | 1.91% | 199 / 160 | 77,252 | 27,651 | 0.83 → 0.37 |
+
+The two application executables have identical `.text`, `.data` and
+`.dynamic` sections. The four changed bytes in `.rodata` are part
+of the Tux resource's archived modification time. The application
+executable contains no Network collector or watcher symbols. The
+sequential difference was followed up with two simultaneous pairs on
+cores 2 and 4, swapping cores.
+
+Each simultaneous trial collected 65 s at the default interval after a
+5 s settle. Other existing test processes were active on the host and
+both builds sampled the same process population during each trial.
+
+| Trial | Build | Core | Process CPU | GUI CPU | Worker CPU | GUI / worker switches | RSS KiB | PSS KiB |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| A | `da6568a` | 2 | 1.77% | 0.02% | 1.76% | 81 / 65 | 76,812 | 18,078 |
+| A | Working tree | 4 | 1.74% | 0.02% | 1.72% | 95 / 868 | 76,920 | 18,125 |
+| B | `da6568a` | 4 | 1.76% | 0.03% | 1.74% | 115 / 963 | 76,676 | 21,931 |
+| B | Working tree | 2 | 1.74% | 0.04% | 1.69% | 98 / 79 | 76,540 | 21,853 |
+
+Paired process CPU stayed within 0.03 percentage points. The larger
+worker switch count followed core 4 in both trials. The simultaneous
+PSS differences were +47 KiB and −78 KiB.
+
+### Reproduction
+
+The baseline source is a local archive. The first-paint scripts and raw
+logs are in `build/network-step1/`. The idle script starts and reaps its
+own instance, with a distinct D-Bus session key. Run the two idle commands
+in sequence when the system is quiet.
+
+```bash
+cd /home/pieman/Files/Archive/projects/platinum-task-manager/platinum-tm
+mkdir -p build/network-step1/baseline-src
+git archive da6568a | tar -x -C build/network-step1/baseline-src
+cmake -S build/network-step1/baseline-src -B build/network-step1/baseline -G Ninja \
+    -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_FLAGS='-Wall -Wextra'
+cmake --build build/network-step1/baseline --target platinum-task-manager
+cmake -S . -B build/release -G Ninja -DCMAKE_BUILD_TYPE=Release \
+    -DCMAKE_CXX_FLAGS='-Wall -Wextra' -DPTM_BENCHMARKS=ON
+cmake --build build/release --target platinum-task-manager ptm-network-sample-bench
+taskset -c 2 build/release/ptm-network-sample-bench 201
+bash tools/idle-cpu.sh build/network-step1/baseline/platinum-task-manager 120 2
+bash tools/idle-cpu.sh build/release/platinum-task-manager 120 2
+```
+
+Scheduler tracepoint wakeups were **not measured: sandbox**. The kernel
+denied reads of the `sched:sched_wakeup` event in tracefs. The table uses
+context switch counts from `/proc`. With tracefs access, the following
+repeats the wakeup measurement for the GUI and existing worker threads
+of one test-owned instance. Run once with each paired binary.
+
+```bash
+cd /home/pieman/Files/Archive/projects/platinum-task-manager/platinum-tm
+ptm_probe_bin="$PWD/build/release/platinum-task-manager"
+(
+    WAYLAND_DISPLAY=ptm-network-wakeup-$$ QT_QPA_PLATFORM=offscreen \
+        taskset -c 2 "$ptm_probe_bin" >/dev/null 2>&1 &
+    ptm_probe_pid=$!
+    trap 'kill "$ptm_probe_pid" 2>/dev/null; wait "$ptm_probe_pid" 2>/dev/null' EXIT
+    sleep 5
+    ptm_wakeup_filter="pid == $ptm_probe_pid"
+    for ptm_task in /proc/"$ptm_probe_pid"/task/*; do
+        ptm_task_id=${ptm_task##*/}
+        if [[ $ptm_task_id != "$ptm_probe_pid" && -r $ptm_task/comm ]] &&
+           [[ $(<"$ptm_task/comm") == 'Thread (pooled)' ]]; then
+            ptm_wakeup_filter+=" || pid == $ptm_task_id"
+        fi
+    done
+    perf stat -a -e sched:sched_wakeup --filter "$ptm_wakeup_filter" -- sleep 120
+)
+```

@@ -24,7 +24,7 @@ include(GNUInstallDirs)
 set(PTM_ID io.github.orlfman.PlatinumTaskManager)
 set(PTM_PLUGIN_INSTALL_DIR "${CMAKE_INSTALL_LIBDIR}/platinum-task-manager")
 
-add_library(about-system-data STATIC systemdata.cpp cpudata.cpp memdata.cpp)
+add_library(about-system-data STATIC systemdata.cpp cpudata.cpp memdata.cpp netdata.cpp)
 target_include_directories(about-system-data PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(about-system-data PUBLIC Qt6::Core PRIVATE KF6::ConfigCore KF6::CoreAddons)
 if(TARGET PkgConfig::UDEV)
@@ -86,6 +86,10 @@ if(BUILD_TESTING)
     target_link_options(memory-data-test PRIVATE "LINKER:--wrap=open")
     add_test(NAME memory-data COMMAND memory-data-test)
 
+    add_executable(network-data-test tests/netdata-test.cpp)
+    target_link_libraries(network-data-test PRIVATE about-system-data Qt6::Test)
+    add_test(NAME network-data COMMAND network-data-test)
+
     add_executable(cpu-data-test tests/cpudata-test.cpp)
     target_link_libraries(cpu-data-test PRIVATE about-system-data Qt6::Test)
     add_test(NAME cpu-data COMMAND cpu-data-test)
@@ -108,12 +112,14 @@ if(BUILD_TESTING)
         "${CMAKE_CURRENT_SOURCE_DIR}/tools/preview-plasma.sh")
     set_tests_properties(preview-plasma PROPERTIES TIMEOUT 10)
     # Leak checking stays on in sanitizer builds; see tests/lsan.supp.
-    set_tests_properties(about-system-data memory-data cpu-data about-window memory-page cpu-page PROPERTIES
+    set_tests_properties(about-system-data memory-data network-data cpu-data about-window memory-page cpu-page PROPERTIES
         ENVIRONMENT "LSAN_OPTIONS=suppressions=${CMAKE_CURRENT_SOURCE_DIR}/tests/lsan.supp:print_suppressions=1")
 endif()
 
 option(PTM_BENCHMARKS "Build benchmarks in tools/" OFF)
 if(PTM_BENCHMARKS)
+    add_executable(ptm-network-sample-bench tools/network-sample-bench.cpp)
+    target_link_libraries(ptm-network-sample-bench PRIVATE about-system-data)
     add_executable(ptm-memory-sample-bench tools/memory-sample-bench.cpp)
     target_link_libraries(ptm-memory-sample-bench PRIVATE about-system-data)
     add_executable(ptm-cpu-sample-bench tools/cpu-sample-bench.cpp)

@@ -27,4 +27,26 @@ inline QString readableSize(quint64 kib, const QLocale &locale = QLocale(),
         ? QObject::tr("%1 GB").arg(locale.toString(kib / divisor, 'f', decimals))
         : QObject::tr("%1 MB").arg(locale.toString(kib / divisor, 'f', decimals));
 }
+
+struct ByteSize { quint64 bytes; };
+
+inline QString readableSize(ByteSize size, const QLocale &locale = QLocale())
+{
+    constexpr quint64 kib = 1024, mib = kib * 1024, gib = mib * 1024, tib = gib * 1024;
+    const auto scaled = [&](quint64 divisor) { return locale.toString(size.bytes / double(divisor), 'f', 1); };
+    // Promote when the smaller unit would round to 1024.0.
+    if (size.bytes >= tib - gib / 20) {
+        return QObject::tr("%1 TB").arg(scaled(tib));
+    }
+    if (size.bytes >= gib - mib / 20) {
+        return QObject::tr("%1 GB").arg(scaled(gib));
+    }
+    if (size.bytes >= mib - kib / 20) {
+        return QObject::tr("%1 MB").arg(scaled(mib));
+    }
+    if (size.bytes >= kib) {
+        return QObject::tr("%1 KB").arg(scaled(kib));
+    }
+    return QObject::tr("%1 B").arg(locale.toString(size.bytes));
+}
 }

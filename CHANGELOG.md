@@ -1,5 +1,39 @@
 # Changelog
 
+## 2026-12-08, Codex (GPT-6) — Network page step 1 data layer
+
+- Added the worker-owned network inventory, counters, Wi-Fi details and
+  standalone change watcher. The collector uses sysfs and read-only
+  netlink with fixture seams for the root, transport and clock. Inventory
+  skips driver statistics. Sampling gets both 64-bit counters in one
+  request after checking admin and runtime power state.
+- The validated parser skips hardware-address fields and clears the
+  datagram workspace after each read. Inventory filters addresses and
+  uses hwdb model names or USB product strings. The station dump
+  requests per-link data for MLO connections with several links, with
+  the user's approval. Added the byte input to the size formatter.
+- The network fixture suite passed 33 checks. Each targeted mutation
+  failed its intended check and passed after byte-compared restoration.
+  Warning-clean
+  Release, leak-checked ASan/UBSan and no-libudev passed 8/8 CTest.
+  The ASan offscreen launch reached first paint and exited cleanly.
+- The live benchmark found one connected Ethernet and one connected
+  Wi-Fi adapter. Ethernet was the default. Wi-Fi reported Wi-Fi 7 on
+  6 GHz with one link. Ethernet and Wi-Fi counters measured 93.24 and
+  2.05 µs thread CPU per read, and Wi-Fi details measured 13.33 µs
+  CPU. Steady counter and Wi-Fi reads allocated zero. Startup was
+  28.19 → 27.93 ms to first paint against `da6568a`.
+- The matched idle reruns differed by at most 0.03 percentage points
+  of process CPU. The worker switch spike followed core 4 when the
+  builds swapped cores. Scheduler tracepoint wakeups were not measured
+  in the sandbox. Reproduction commands are in `docs/PERFORMANCE.md`.
+- Fixed #143 and #144. Default selection skips source-specific routes.
+  The byte fixture now expects whole bytes below 1 KB because a byte
+  count is an integer.
+- Working tree on `bff2a11` with claims clear. Step 2 is the Network page. The only
+  live MLO connection available had one link, so several-link selection
+  was verified with synthetic replies.
+
 ## 2026-12-08, Codex (GPT-6) — App control step 3 Close Application
 
 - Close Application is available on every Applications row except

@@ -2,6 +2,18 @@
 
 ## Status
 
+**Network data layer built, 2026-12-08 (Codex, GPT-6).**
+Decision 28 step 1 is in the working tree on `bff2a11`. The collector
+and change watcher are ready for the page. Release, leak-checked
+ASan/UBSan and no-libudev CTest passed 8/8 each. All three mutations
+failed their targeted tests and the restored network suite passed.
+Live data-layer timings and the `da6568a` startup and idle comparison
+are in `docs/PERFORMANCE.md`. The published collector has no startup
+or idle entry point. Follow-up fixes #143 and #144 passed Release,
+leak-checked ASan/UBSan and no-libudev CTest. Performance measurement
+was unnecessary for those two fixes. Claims are clear.
+Next implementation step is the Network page.
+
 **Network plan revised after Gemini's audit, 2026-12-08 (Claude Code, Claude Opus 5.5).**
 All seven findings (#136–#142) verified (#137's counter cost and #138's
 multi-link nesting reproduced live) and written into
