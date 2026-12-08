@@ -7,7 +7,7 @@
 //   QT_QPA_PLATFORM=offscreen build/release/ptm-resize-bench [steps] [runs] [case]
 //
 // case: expanded-{vertical,horizontal,diagonal}, folded-{vertical,horizontal,diagonal},
-// crossing, transitions, cpu, cpu-live, cpu-cores-live, memory, memory-dense, or none (default: all), e.g. to run one
+// crossing, transitions, cpu, cpu-live, cpu-cores-live, memory, memory-dense, network, or none (default: all), e.g. to run one
 // case under `perf record -e cycles:u --user-callchains --call-graph dwarf`.
 //
 // The window opens collapsed; expanded cases open the rail first.
@@ -21,6 +21,7 @@
 #include "aboutwindow.h"
 #include "cpu-presets.h"
 #include "memory-preset.h"
+#include "network-preset.h"
 #include <QPushButton>
 #include <QAbstractScrollArea>
 #include <QFontDatabase>
@@ -142,10 +143,11 @@ int main(int argc, char *argv[])
     PaintCounter paints;
     app.installEventFilter(&paints);
     const bool memory = only == "memory" || only == "memory-dense";
+    const bool network = only == "network";
     std::optional<QTemporaryDir> fixture;
-    if (memory)
+    if (memory || network)
         fixture.emplace();
-    const auto paths = memory ? About::Mockup::memoryFixturePaths(*fixture) : std::optional(About::systemPaths());
+    const auto paths = fixture ? About::Mockup::memoryFixturePaths(*fixture) : std::optional(About::systemPaths());
     if (!paths)
         return 1;
     const auto memoryHistory = memory ? About::Mockup::memoryHistory(only == "memory-dense" ? 500 : 2000)
@@ -275,6 +277,47 @@ int main(int argc, char *argv[])
         };
         std::printf("%d Memory points, sync %.1f us, through paint %.1f us, paint %.1f us, hover %.1f us (%d paints)\n",
                     memoryHistory.size(), median(sync), median(delivery), median(paint), median(hover), app.paintCount);
+        QToolTip::hideText();
+        app.timedWidget = nullptr;
+    }
+    if (network) {
+        auto *page = About::Mockup::NetworkPreview::open(window);
+        About::Mockup::NetworkPreview::populate(*page, true);
+        for (const bool folded : {false, true}) {
+            window.resize(folded ? floor : threshold + 17, 490);
+            flush();
+            if ((rail->width() == rail->minimumSizeHint().width()) != folded)
+                toggle->click();
+            flush();
+            for (const QByteArray axis : {"vertical", "horizontal", "diagonal"})
+                measure(only + (folded ? "-folded-" : "-expanded-") + axis, axis != "vertical", axis != "horizontal");
+        }
+
+        app.timedWidget = page->findChild<QWidget *>("networkGraph");
+        app.paintCount = 0;
+        const auto end = About::Mockup::NetworkEndMs;
+        std::vector<double> sync, paint, hover, delivery;
+        for (int i = 0; i < 101; ++i) {
+            app.paintUs = 0;
+            const auto start = threadCpuUs();
+            page->showHistoryThrough(end + i % 10);
+            sync.push_back(threadCpuUs() - start);
+            flush();
+            delivery.push_back(threadCpuUs() - start);
+            paint.push_back(app.paintUs);
+            const QPoint pos(app.timedWidget->width() - 3 - i % 20, app.timedWidget->height() / 2);
+            QHelpEvent help(QEvent::ToolTip, pos, app.timedWidget->mapToGlobal(pos));
+            const auto input = threadCpuUs();
+            QApplication::sendEvent(app.timedWidget, &help);
+            hover.push_back(threadCpuUs() - input);
+        }
+        const auto median = [](auto &values) {
+            std::ranges::sort(values);
+            return values[values.size() / 2];
+        };
+        std::printf("%d Network points, two series, sync %.1f us, through paint %.1f us, paint %.1f us, hover %.1f us (%d paints)\n",
+                    page->series(page->selectedIfindex())->history.size(), median(sync), median(delivery),
+                    median(paint), median(hover), app.paintCount);
         QToolTip::hideText();
         app.timedWidget = nullptr;
     }

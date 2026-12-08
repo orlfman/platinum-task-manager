@@ -1,5 +1,35 @@
 # Changelog
 
+## 2026-12-08, Codex (GPT-6) — Network page step 2
+
+- Added the lazy Network page after Memory, with Ctrl+4, a physical
+  adapter switcher, receive/send histories and adapter details. The
+  graph uses the visible two-minute window and a 100 Kbps scale floor.
+  Take Screenshot works on Network like every other page (#145, the
+  user's call; Codex had hidden it there).
+- Network collects at a fixed 2 s. It captures CPU and per-adapter
+  counters, then memory, then Wi-Fi details for the shown adapter.
+  The socket notifier and all network reads are scoped to Network.
+  CPU and Memory keep sampling there. A page exit or visibility stop
+  preserves Network history and breaks its next point.
+- Warning-clean Release, leak-checked ASan/UBSan and no-libudev each
+  passed 10/10 suites. The three independent mutations failed the
+  intended checks, and restored sources were byte-compared.
+  Captured 12 mockup screenshots at 100% and 150%. The private
+  native check reported one Ethernet and one Wi-Fi adapter, both
+  connected, with Ethernet selected by default.
+- Steady worker collection took about 115 µs CPU with Ethernet shown
+  and 128–129 µs with Wi-Fi shown, with zero allocations. Native graph
+  paint took 14.9 µs for 241 points in each series. The user accepted
+  the extra rail row's isolated cost of about 3 µs per rail paint and
+  6 µs per horizontal resize step. The final paired run measured
+  0.0533% of one core with Ethernet shown, 0.0400% with Wi-Fi shown
+  and 0.0000% hidden. Other-page process CPU matched the baseline
+  within 0.007 percentage points. See `docs/PERFORMANCE.md`. Scheduler
+  tracepoint wakeups were not measured in the sandbox.
+- Uncommitted on `main` at `d6da399`. Desktop review is pending.
+  Network's Update Interval remains step 3.
+
 ## 2026-12-08, Codex (GPT-6) — Network page step 1 data layer
 
 - Added the worker-owned network inventory, counters, Wi-Fi details and

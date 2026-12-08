@@ -5214,3 +5214,165 @@ ptm_probe_bin="$PWD/build/release/platinum-task-manager"
     perf stat -a -e sched:sched_wakeup --filter "$ptm_wakeup_filter" -- sleep 120
 )
 ```
+
+## 2026-12-08, Codex (GPT-6) — Network page step 2 against `de72b8a`
+
+Paired Release `-Wall -Wextra` builds on the Core Ultra 7 270K Plus
+with Qt 6.12.1. Both builds use the default fixed 2 s sampling interval.
+The baseline is a local `git archive de72b8a`. Reference pages
+and test instances use private D-Bus sessions and temporary config.
+The live probes report counts and timings only.
+
+### Idle at the default 2 s cadence
+
+The final run took 150 s after a 35 s warm-up, offscreen in Breeze at
+100%, with each candidate profile paired on the same core with its
+baseline comparison. Load average went from 2.21 to
+0.63. CPU values are percent of one core measured from
+`/proc` CPU ticks. The process switch column sums observed threads.
+Hidden workers had passed Qt's idle thread timeout by the warm-up.
+
+| Profile | Core | Process CPU | GUI CPU | Worker CPU | Process / GUI / worker switches | RSS KiB | PSS KiB | Anonymous PSS KiB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Applications baseline | 2 | 1.6999% | 0.0267% | 1.6733% | 2422 / 362 / 2060 | 88,044 | 18,060 | 14,488 |
+| Applications step 2 | 2 | 1.6999% | 0.0200% | 1.6733% | 2491 / 386 / 2105 | 88,284 | 18,068 | 14,552 |
+| CPU Total baseline | 3 | 0.0600% | 0.0400% | 0.0133% | 685 / 308 / 377 | 87,380 | 17,412 | 13,820 |
+| CPU Total step 2 | 3 | 0.0533% | 0.0400% | 0.0133% | 569 / 242 / 327 | 87,600 | 17,337 | 13,816 |
+| Network Ethernet | 3 | 0.0533% | 0.0333% | 0.0200% | 385 / 232 / 153 | 88,008 | 17,494 | 13,956 |
+| Network Wi-Fi | 3 | 0.0400% | 0.0267% | 0.0200% | 382 / 192 / 190 | 87,900 | 17,469 | 13,932 |
+| Memory baseline | 5 | 0.0467% | 0.0333% | 0.0133% | 481 / 264 / 217 | 87,492 | 17,459 | 13,828 |
+| Memory step 2 | 5 | 0.0467% | 0.0267% | 0.0133% | 470 / 260 / 210 | 87,908 | 17,412 | 13,852 |
+| Memory hidden baseline | 6 | 0.0000% | 0.0000% | — | 3 / 3 / — | 87,792 | 17,430 | 13,792 |
+| Network hidden | 6 | 0.0000% | 0.0000% | — | 3 / 3 / — | 88,152 | 17,491 | 13,928 |
+
+Raw runs are in `idle-border-final.log`, `idle-thin-final.log` and
+`idle-final.log`. The previous repeat measured 0.04% process CPU for
+CPU Total and both Network views. The run before that measured
+0.0467% for CPU Total, 0.0667% with Ethernet shown and 0.0467% with
+Wi-Fi shown. Hidden workload rounded to 0.0000% process CPU in both
+previous runs, too.
+
+### Startup, open and adapter switches
+
+Twenty-five alternating offscreen launches per build used the normal
+entry point with a first-paint timer in scratch source. Fifteen
+alternating opens used Breeze at 100% on CPU 7. Open timings start at
+page selection and end after the seed is delivered and GUI events
+are processed. The warm adapter median is GUI-thread CPU time over
+101 switches per launch. Times are median (minimum–maximum), in ms.
+
+| Operation | `de72b8a` | Step 2 |
+| --- | ---: | ---: |
+| Launch to first paint, wall time | 35.568 (32.975–37.924) | 35.656 (33.424–37.155) |
+| Launch to first paint, GUI CPU | 33.822 (32.035–35.989) | 33.811 (32.545–35.126) |
+| Cold Memory open | 6.038 (5.975–6.277) | 6.024 (5.961–6.174) |
+| Cold Network open | — | 5.736 (5.621–5.884) |
+| Warm Network reopen | — | 1.330 (1.308–1.374) |
+| First adapter switch, wall | — | 0.376 (0.371–0.383) |
+| Warm adapter switch, GUI CPU | — | 0.342 (0.326–0.351) |
+
+The first switch times the visible switch. Wi-Fi rows that have yet to
+be sampled fill on the next regular tick. Network reopen includes a
+fresh inventory and counter seed.
+
+### Worker collection
+
+The paired Ethernet and Wi-Fi runs each made 201 steady calls to
+`AboutWindow::collect()` after the seed and a warm call. This measures
+the synchronous collection body, including CPU and Memory history data,
+with the GUI applying results between calls. The allocation counter
+covers glibc, C++ and Qt allocations on the calling thread.
+`QtConcurrent` task dispatch and event delivery are included in the idle
+runs. Inventory discovery is event-driven and outside these steady calls.
+
+| Shown adapter | Thread CPU µs, two runs | Wall µs, two runs | Allocations across the two runs |
+| --- | ---: | ---: | ---: |
+| Ethernet | 115.873 / 115.187 | 116.073 / 115.367 | 0 / 0 |
+| Wi-Fi | 128.104 / 128.798 | 178.586 / 180.246 | 0 / 0 |
+
+Both paths read both connected adapters. The extra 12–14 µs CPU with
+Wi-Fi shown is its interface and station query. The targeted Ethernet
+read accounts for about 93 µs, measured in step 1. In transport
+fixtures, Applications, CPU and Memory issued zero Network requests
+before and after Network use. The GUI notifier had no descriptor on
+those pages or during hide or minimize. Multiple watcher events
+coalesced into one inventory read at the next tick. This verifies zero
+possible activations of the Network watcher while it is closed.
+
+### Graph and resize
+
+Native Wayland in nested KWin, stock Breeze Light at 100%, CPU 2. Each
+resize case is the median of seven runs of 150 one-pixel steps. The
+Network preset shows Wi-Fi with 241 points in each of its two series.
+Dense Memory supplies a 241-point comparison from both builds.
+
+| Native case | `de72b8a` Memory | Step 2 Memory | Step 2 Network |
+| --- | ---: | ---: | ---: |
+| Expanded vertical, µs/step | 731.7 | 746.9 | 761.7 |
+| Expanded horizontal, µs/step | 723.8 | 738.6 | 711.0 |
+| Expanded diagonal, µs/step | 816.6 | 823.8 | 792.0 |
+| Folded vertical, µs/step | 631.0 | 620.3 | 613.0 |
+| Folded horizontal, µs/step | 661.7 | 665.0 | 636.1 |
+| Folded diagonal, µs/step | 734.3 | 747.4 | 721.7 |
+| Graph sync, µs | 2.6 | 2.6 | 2.3 |
+| Graph sync through paint, µs | 31.2 | 31.7 | 34.9 |
+| Graph paint, µs | 13.6 | 13.4 | 14.9 |
+| Graph hover, µs | 2.0 | 2.1 | 2.9 |
+
+The first native Network run with 1.5-pixel pens measured 175.2 µs
+per graph paint. One-pixel pens dropped this to 16.3 µs. The final
+14.9 µs run also includes the in-bounds borders that keep the top edge
+visible at fractional scaling. It delivered 101 paints for 101
+syncs. The earlier offscreen one-pixel run measured 1.9 µs sync,
+34.3 µs through paint, 18.6 µs paint and 1.6 µs hover. Final native
+Network diagonal resize used 9.50% of one GUI core at 120 steps/s
+with the rail expanded and 8.66% folded. Raw native runs are in
+`native-final-*.log` and `native-edge-release-network.log`.
+
+Memory's expanded horizontal resize was 717.3 → 740.3 µs/step in
+the first pair and 723.8 → 738.6 µs/step in reverse order. The four
+alternating in-process measurements with only the fourth rail row
+toggled measured 19.4 → 22.5 µs per rail paint and 706.8 → 712.2 µs
+per horizontal step (medians). Painting the extra row accounts for
+the reproducible part, about 0.07 percentage points of one GUI core
+at 120 steps/s. The paired totals include run-to-run variation
+outside the rail. The user accepted the measured rail cost on
+2026-12-08. See `attribution-direct-memory-dense.log`.
+
+### Reproduction
+
+Raw logs, paired probes, temporary config wrappers and the mockup
+captures are under `build/network-step2/`. Run native preview commands
+only in an approved nested KWin session.
+
+```bash
+cd /home/pieman/Files/Archive/projects/platinum-task-manager/platinum-tm
+mkdir -p build/network-step2/base-src
+git archive de72b8a | tar -x -C build/network-step2/base-src
+cmake -S build/network-step2/base-src -B build/network-step2/base -G Ninja \
+    -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_FLAGS='-Wall -Wextra' \
+    -DPTM_BENCHMARKS=ON -DBUILD_TESTING=OFF
+cmake --build build/network-step2/base
+cmake -S . -B build/release -G Ninja -DCMAKE_BUILD_TYPE=Release \
+    -DCMAKE_CXX_FLAGS='-Wall -Wextra' -DPTM_BENCHMARKS=ON
+cmake --build build/release
+python3 build/network-step2/build-probe.py
+python3 build/network-step2/idle.py
+python3 build/network-step2/build-first-paint.py
+python3 build/network-step2/private.py python3 build/network-step2/timings.py
+python3 build/network-step2/native-resize.py
+python3 build/network-step2/native-resize-edge.py
+python3 build/network-step2/screenshots.py
+```
+
+Kernel scheduler wakeup counts were **not measured: sandbox**. Tracefs
+denied access to `sched:sched_wakeup`. The idle table reports context
+switches read from `/proc`. To retry the scheduler measurement with
+tracefs access, run the command below once for each paired probe and
+mode. The script owns the launched instance and scopes the filter
+to its GUI thread and live worker threads.
+
+```bash
+cd /home/pieman/Files/Archive/projects/platinum-task-manager/platinum-tm
+python3 build/network-step2/wakeups.py candidate ethernet 3
+```

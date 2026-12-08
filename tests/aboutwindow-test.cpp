@@ -3,6 +3,8 @@
 
 #include "aboutwindow.h"
 #include "appcontrol.h"
+#include "netpage.h"
+#include "network-fixture.h"
 #include "windowtasks.h"
 
 #include <KIconLoader>
@@ -64,6 +66,78 @@
 #include <sys/stat.h>
 
 using namespace Qt::StringLiterals;
+
+namespace
+{
+struct NetworkReadTrace {
+    ino_t stat = 0, meminfo = 0;
+    QStringList calls;
+};
+
+std::atomic<NetworkReadTrace *> networkReadTrace{};
+
+class NetworkEventTransport final : public NetworkTestFixture::FakeTransport
+{
+public:
+    NetworkEventTransport(int &opened, int &closed, int &drains)
+        : m_opened(opened), m_closed(closed), m_drains(drains) {}
+    ~NetworkEventTransport() override { close(); }
+
+    bool open(quint32) override
+    {
+        m_fd = eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC);
+        if (m_fd < 0)
+            return false;
+        ++m_opened;
+        return true;
+    }
+
+    void close() override
+    {
+        if (m_fd < 0)
+            return;
+        ::close(std::exchange(m_fd, -1));
+        ++m_closed;
+    }
+
+    int descriptor() const override { return m_fd; }
+    int receive(std::vector<std::byte> &buffer, quint32 &sender, std::chrono::milliseconds wait) override
+    {
+        if (!frames.empty())
+            ++m_drains;
+        else {
+            eventfd_t value;
+            eventfd_read(m_fd, &value);
+        }
+        return FakeTransport::receive(buffer, sender, wait);
+    }
+
+    void post(const NetworkTestFixture::Reply &reply)
+    {
+        event(reply);
+        QCOMPARE(eventfd_write(m_fd, 1), 0);
+    }
+
+private:
+    int &m_opened, &m_closed, &m_drains;
+    int m_fd = -1;
+};
+}
+
+extern "C" ssize_t __real_pread(int fd, void *buffer, size_t count, off_t offset);
+extern "C" ssize_t __wrap_pread(int fd, void *buffer, size_t count, off_t offset)
+{
+    if (auto *trace = networkReadTrace.load()) {
+        struct stat info{};
+        if (::fstat(fd, &info) == 0) {
+            if (info.st_ino == trace->stat)
+                trace->calls << u"stat"_s;
+            if (info.st_ino == trace->meminfo)
+                trace->calls << u"meminfo"_s;
+        }
+    }
+    return __real_pread(fd, buffer, count, offset);
+}
 
 namespace
 {
@@ -252,6 +326,343 @@ class AboutWindowTest : public QObject
     }
 
 private Q_SLOTS:
+    void networkNavigation()
+    {
+        using Page = Window::Page;
+        Fixture fixture;
+        Window window(fixture.paths);
+        window.m_makeNetworkCollector = [] { return std::unique_ptr<About::NetworkCollector>{}; };
+        window.m_makeNetworkWatcher = [] { return std::unique_ptr<About::NetworkWatcher>{}; };
+        window.show();
+        window.activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(&window));
+        QTRY_VERIFY(window.m_machine && !window.m_refreshActive);
+        QVERIFY(!window.m_networkPage && !window.m_networkWatcher);
+        auto *rail = window.findChild<QListWidget *>();
+        QCOMPARE(rail->count(), 4);
+        auto *item = rail->item(3);
+        QCOMPARE(item->data(Qt::AccessibleTextRole).toString(), u"Network"_s);
+        QVERIFY(!item->icon().isNull());
+        const auto actions = window.actions();
+        const auto action = std::ranges::find(actions, QKeySequence("Ctrl+4"), &QAction::shortcut);
+        QVERIFY(action != actions.end());
+
+        rail->setCurrentRow(3);
+        QCOMPARE(window.m_page, Page::Network);
+        auto *page = window.m_networkPage;
+        QVERIFY(page);
+        QCOMPARE(window.m_pages->currentWidget(), static_cast<QWidget *>(page));
+        QTRY_VERIFY(!window.m_refreshActive);
+        QCOMPARE(window.m_timer->interval(), 2000);
+
+        auto *gear = window.findChild<QToolButton *>(u"navigationSettings"_s);
+        gear->click();
+        QVERIFY(window.m_settingsMenu->isVisible());
+        // The Update Interval submenu waits for step 3. Take Screenshot works
+        // on every page, Network included (#145, the user's call).
+        for (auto *menuAction : window.m_settingsMenu->actions()) {
+            if (menuAction->menu())
+                QVERIFY(!menuAction->isVisible());
+        }
+        QVERIFY(window.m_screenshotAction && window.m_screenshotAction->isVisible());
+        QTest::keyClick(window.m_settingsMenu, Qt::Key_1, Qt::ControlModifier);
+        QCOMPARE(window.m_page, Page::Applications);
+        gear->click();
+        QTest::keyClick(window.m_settingsMenu, Qt::Key_4, Qt::ControlModifier);
+        QCOMPARE(window.m_page, Page::Network);
+        QVERIFY(!window.m_settingsMenu->isVisible());
+
+        window.selectPage(Page::Memory);
+        rail->setFocus();
+        QTest::keyClick(rail, Qt::Key_4, Qt::ControlModifier);
+        QCOMPARE(window.m_page, Page::Network);
+        QCOMPARE(window.m_networkPage, page);
+        QCOMPARE(rail->currentRow(), 3);
+        window.selectPage(Page::Cpu);
+        QTest::keyClick(&window, Qt::Key_4, Qt::ControlModifier);
+        QCOMPARE(window.m_page, Page::Network);
+    }
+
+    void networkSamplingAndWatcher()
+    {
+        using namespace std::chrono_literals;
+        namespace N = NetworkTestFixture;
+        using Page = Window::Page;
+        N::Fixture fixture;
+        fixture.file(u"proc/meminfo"_s, "MemTotal: 1048576 kB\nMemAvailable: 600000 kB\n");
+        fixture.file(u"proc/stat"_s, "cpu 100 0 0 100\ncpu0 100 0 0 100\n");
+        fixture.device(u"eth2"_s, 2);
+        fixture.device(u"wifi7"_s, 7, "DEVTYPE=wlan");
+        fixture.device(u"eth8"_s, 8);
+        fixture.device(u"wifi9"_s, 9, "DEVTYPE=wlan", ARPHRD_ETHER, u"pci"_s, 0);
+        fixture.file(u"sys/devices/pci/8/power/runtime_status"_s, "suspended\n");
+        fixture.v4 = {N::route(2, 1), N::route(7, 10)};
+
+        NetworkReadTrace trace;
+        for (auto [name, inode] : {std::pair{u"proc/stat"_s, &trace.stat},
+                                  std::pair{u"proc/meminfo"_s, &trace.meminfo}}) {
+            struct stat info{};
+            QCOMPARE(::stat(QFile::encodeName(fixture.paths.path(name)).constData(), &info), 0);
+            *inode = info.st_ino;
+        }
+        networkReadTrace = &trace;
+        const auto clearTrace = qScopeGuard([] { networkReadTrace = nullptr; });
+
+        Window window(fixture.paths);
+        window.m_timer->disconnect(&window);
+        N::FakeTransport *route = nullptr, *generic = nullptr;
+        int inventories = 0, watchersOpened = 0, watchersClosed = 0, watcherDrains = 0;
+        NetworkEventTransport *events = nullptr;
+        std::chrono::nanoseconds time = std::chrono::milliseconds(About::cpuHistoryTimeMs());
+        std::chrono::nanoseconds offset = 0ns;
+        bool fail = false, holdCounter = false;
+        QSemaphore counterStarted, releaseCounter;
+        window.m_makeNetworkCollector = [&] {
+            auto routeSocket = N::Fixture::make(route);
+            auto wifiSocket = N::Fixture::make(generic);
+            route->respond = [&](const N::Sent &sent) {
+                switch (sent.header.nlmsg_type) {
+                case RTM_GETLINK:
+                    if (sent.dump()) {
+                        ++inventories;
+                        route->dump(sent, fixture.links);
+                    } else {
+                        const auto idx = N::decode<ifinfomsg>(sent.body).ifi_index;
+                        trace.calls << QString::number(idx);
+                        if (holdCounter && idx == 2) {
+                            counterStarted.release();
+                            if (!releaseCounter.tryAcquire(1, 5000))
+                                return;
+                        }
+                        if (!fail || idx != 2)
+                            route->reply(sent, N::counter(idx, fixture.rx, fixture.tx));
+                    }
+                    break;
+                case RTM_GETADDR: route->dump(sent, fixture.addresses); break;
+                case RTM_GETROUTE:
+                    route->dump(sent, N::decode<rtmsg>(sent.body).rtm_family == AF_INET ? fixture.v4 : fixture.v6);
+                    break;
+                default: QFAIL("Unexpected route request");
+                }
+            };
+            generic->respond = [&](const N::Sent &sent) {
+                trace.calls << u"wifi"_s;
+                if (sent.header.nlmsg_type == GENL_ID_CTRL)
+                    generic->reply(sent, N::genl(GENL_ID_CTRL, CTRL_CMD_NEWFAMILY, N::attr(CTRL_ATTR_FAMILY_ID, N::Family)));
+                else if (sent.command() == NL80211_CMD_GET_INTERFACE)
+                    generic->reply(sent, fixture.wifi);
+                else
+                    generic->dump(sent, fixture.stations);
+            };
+            return std::make_unique<About::NetworkCollector>(fixture.paths, std::move(routeSocket),
+                std::move(wifiSocket), [&] { return time + offset; });
+        };
+        window.m_makeNetworkWatcher = [&] {
+            auto socket = std::make_unique<NetworkEventTransport>(watchersOpened, watchersClosed, watcherDrains);
+            events = socket.get();
+            return std::make_unique<About::NetworkWatcher>(std::move(socket));
+        };
+        // Keep injected dependencies alive until all worker reads have ended.
+        const auto stop = qScopeGuard([&] {
+            window.hide();
+            window.m_stop.request_stop();
+            window.m_watcher.waitForFinished();
+        });
+
+        window.show();
+        QTRY_VERIFY(window.m_machine && !window.m_refreshActive);
+        window.m_cpuCollector = std::make_unique<About::CpuCollector>(fixture.paths, *window.m_machine,
+            [&] { return About::CpuSampleTime{time, time + offset}; });
+        const auto countersOnly = [&] {
+            auto calls = trace.calls;
+            calls.removeAll(u"stat"_s);
+            calls.removeAll(u"meminfo"_s);
+            return calls;
+        };
+        int cycles = 0;
+        const auto advance = [&] {
+            time += 2s;
+            fixture.rx += 2000;
+            fixture.tx += 500;
+            const auto busy = QByteArray::number(110 + ++cycles * 10);
+            const auto idle = QByteArray::number(140 + cycles * 90);
+            fixture.file(u"proc/stat"_s, "cpu " + busy + " 0 0 " + idle + "\ncpu0 " + busy + " 0 0 " + idle + "\n");
+        };
+        const auto tick = [&] {
+            advance();
+            window.refresh();
+            QTRY_VERIFY(!window.m_refreshActive);
+        };
+
+        for (const auto page : {Page::Applications, Page::Cpu, Page::Memory}) {
+            window.selectPage(page);
+            QTRY_VERIFY(!window.m_refreshActive);
+            tick();
+            QVERIFY(countersOnly().isEmpty());
+            QVERIFY(!route && !generic && !window.m_networkWatcher);
+        }
+        QVERIFY(!window.m_networkPage);
+        const auto appWalks = window.steadyStateCounters().memoryReadRequests;
+        const auto cpuPoints = window.m_cpuHistory.size();
+        const auto memoryPoints = window.m_memoryHistory.size();
+
+        trace.calls.clear();
+        window.selectPage(Page::Network);
+        QTRY_VERIFY(!window.m_refreshActive);
+        QCOMPARE(trace.calls, (QStringList{u"stat"_s, u"2"_s, u"7"_s, u"meminfo"_s}));
+        QCOMPARE(inventories, 1);
+        QCOMPARE(watchersOpened, 1);
+        QVERIFY(window.m_networkWatcher && window.m_networkNotifier);
+        auto *page = window.m_networkPage;
+        QCOMPARE(page->selectedIfindex(), 2);
+        QCOMPARE(page->inventory().adapters.size(), 4);
+        QCOMPARE(page->findChild<QLabel *>("networkReceive")->text(), u"—"_s);
+        QVERIFY(page->series(2)->history.isEmpty());
+        QCOMPARE(window.m_cpuHistory.size(), cpuPoints);
+        QCOMPARE(window.m_memoryHistory.size(), memoryPoints);
+        trace.calls.clear();
+        tick();
+        QCOMPARE(countersOnly(), (QStringList{u"2"_s, u"7"_s}));
+        QCOMPARE(page->series(2)->history.size(), 1);
+        QCOMPARE(page->series(7)->history.size(), 1);
+        QCOMPARE(window.m_cpuHistory.size(), cpuPoints + 1);
+        QCOMPARE(window.m_memoryHistory.size(), memoryPoints + 1);
+        QVERIFY(!window.m_cpuHistory.last().breakBefore && !window.m_memoryHistory.last().breakBefore);
+        QCOMPARE(window.steadyStateCounters().memoryReadRequests, appWalks);
+
+        page->selectAdapter(7);
+        trace.calls.clear();
+        tick();
+        QCOMPARE(trace.calls, (QStringList{u"stat"_s, u"2"_s, u"7"_s, u"meminfo"_s, u"wifi"_s, u"wifi"_s, u"wifi"_s}));
+        page->selectAdapter(9);
+        trace.calls.clear();
+        tick();
+        QCOMPARE(trace.calls, (QStringList{u"stat"_s, u"2"_s, u"7"_s, u"meminfo"_s}));
+        page->selectAdapter(7);
+
+        const auto queued = [&](N::Reply reply) {
+            events->post(reply);
+            QTRY_VERIFY(window.m_networkResyncPending);
+        };
+        fixture.device(u"eth3"_s, 3);
+        queued(N::link(3));
+        events->post(N::link(3));
+        QCoreApplication::processEvents();
+        QCOMPARE(inventories, 1);
+        tick();
+        QCOMPARE(inventories, 2);
+        QVERIFY(watcherDrains >= 1);
+        QVERIFY(page->series(3) && page->series(3)->history.isEmpty());
+        QCOMPARE(page->selectedIfindex(), 7);
+        tick();
+        QCOMPARE(page->series(3)->history.size(), 1);
+
+        // A replacement with a new ifindex cannot inherit the old history.
+        fixture.remove(u"wifi7"_s, 7);
+        fixture.device(u"wifi10"_s, 10, "DEVTYPE=wlan");
+        auto gone = N::link(7);
+        gone.type = RTM_DELLINK;
+        events->post(gone);
+        queued(N::link(10));
+        tick();
+        QCOMPARE(inventories, 3);
+        QCOMPARE(page->selectedIfindex(), 2);
+        QVERIFY(!page->series(7));
+        QVERIFY(page->series(10) && page->series(10)->history.isEmpty());
+
+        fail = true;
+        const int points = page->series(2)->history.size();
+        tick();
+        QCOMPARE(page->series(2)->history.size(), points);
+        QVERIFY(!page->series(2)->rates);
+        fail = false;
+        tick();
+        QCOMPARE(page->series(2)->history.size(), points);
+        tick();
+        QVERIFY(page->series(2)->history.last().breakBefore);
+
+        const int kept = page->series(2)->history.size();
+        const int beforeCancelCpu = window.m_cpuHistory.size();
+        const int beforeCancelMemory = window.m_memoryHistory.size();
+        advance();
+        holdCounter = true;
+        window.refresh();
+        {
+            const auto release = qScopeGuard([&] { releaseCounter.release(); });
+            QVERIFY(counterStarted.tryAcquire(1, 2000));
+            window.selectPage(Page::Cpu);
+        }
+        QTRY_VERIFY(!window.m_refreshActive);
+        holdCounter = false;
+        QCOMPARE(window.m_cpuHistory.size(), beforeCancelCpu);
+        QCOMPARE(window.m_memoryHistory.size(), beforeCancelMemory);
+        QCOMPARE(page->series(2)->history.size(), kept);
+        QVERIFY(!window.m_networkWatcher && !window.m_networkNotifier);
+        QCOMPARE(watchersClosed, 1);
+        trace.calls.clear();
+        tick();
+        QVERIFY(countersOnly().isEmpty());
+        QVERIFY(!window.m_cpuHistory.last().breakBefore && !window.m_memoryHistory.last().breakBefore);
+        window.selectPage(Page::Network);
+        QTRY_VERIFY(!window.m_refreshActive);
+        QCOMPARE(inventories, 4);
+        QCOMPARE(watchersOpened, 2);
+        QCOMPARE(page->series(2)->history.size(), kept);
+        QCOMPARE(page->findChild<QLabel *>("networkReceive")->text(), u"—"_s);
+        tick();
+        QCOMPARE(page->series(2)->history.size(), kept + 1);
+        QVERIFY(page->series(2)->history.last().breakBefore);
+        QVERIFY(!window.m_cpuHistory.last().breakBefore && !window.m_memoryHistory.last().breakBefore);
+
+        const auto reopen = [&] {
+            window.showNormal();
+            QTRY_VERIFY(window.m_samplingCadence && !window.m_refreshActive && window.m_networkWatcher);
+        };
+        window.hide();
+        QVERIFY(!window.m_networkWatcher && !window.m_networkNotifier);
+        QCOMPARE(watchersClosed, 2);
+        trace.calls.clear();
+        tick();
+        QVERIFY(trace.calls.isEmpty());
+        QTRY_VERIFY(!window.windowHandle()->isExposed());
+        reopen();
+        QCOMPARE(inventories, 5);
+        tick();
+        QVERIFY(page->series(2)->history.last().breakBefore);
+        QVERIFY(window.m_cpuHistory.last().breakBefore && window.m_memoryHistory.last().breakBefore);
+
+        window.showMinimized();
+        QTRY_VERIFY(!window.m_networkWatcher && !window.m_networkNotifier);
+        QCOMPARE(watchersClosed, 3);
+        QCoreApplication::processEvents();
+        reopen();
+        QCOMPARE(inventories, 6);
+        tick();
+        QVERIFY(page->series(2)->history.last().breakBefore);
+        QVERIFY(window.m_cpuHistory.last().breakBefore && window.m_memoryHistory.last().breakBefore);
+
+        const auto beforeSuspend = page->series(2)->history.size();
+        offset += 300ms;
+        tick();
+        QVERIFY(window.m_memoryHistory.last().breakBefore);
+        QCOMPARE(page->series(2)->history.size(), beforeSuspend);
+        QVERIFY(!page->series(2)->rates);
+        tick();
+        QVERIFY(page->series(2)->history.last().breakBefore);
+        QVERIFY(window.m_cpuHistory.last().breakBefore);
+
+        window.selectPage(Page::Memory);
+        QTRY_VERIFY(!window.m_refreshActive);
+        time += 121s;
+        window.selectPage(Page::Network);
+        QTRY_VERIFY(!window.m_refreshActive);
+        QCOMPARE(page->findChild<QLabel *>("networkGraphScale")->text(), u"100 Kbps"_s);
+        QVERIFY(page->series(2)->history.size() > 0);
+        tick();
+        QCOMPARE(page->series(2)->history.size(), 1);
+        QVERIFY(page->series(2)->history.last().breakBefore);
+    }
+
     void memoryNavigation_data()
     {
         QTest::addColumn<bool>("memoryFirst");
@@ -553,7 +964,7 @@ private Q_SLOTS:
         fixture.write(theme + u"/index.theme"_s, "[Icon Theme]\nName=Rail\nDirectories=apps\n\n"
                       "[apps]\nSize=16\nType=Fixed\nContext=Applications\n");
         QVERIFY(QDir().mkpath(fixture.dir.filePath(theme + u"/apps"_s)));
-        const QStringList names{u"view-list-details"_s, u"cpu"_s, u"dialog-memory"_s};
+        const QStringList names{u"view-list-details"_s, u"cpu"_s, u"dialog-memory"_s, u"network-wired"_s};
         for (const auto &name : names) {
             QImage image(16, 16, QImage::Format_ARGB32);
             image.fill(QColor(32, 64, 96));
@@ -2647,7 +3058,8 @@ private Q_SLOTS:
             const auto action = std::ranges::find(actions, key, &QAction::shortcut);
             return action == actions.end() ? nullptr : *action;
         };
-        for (const auto &shortcut : {QKeySequence("Ctrl+Q"), QKeySequence("Ctrl+1"), QKeySequence("Ctrl+2")}) {
+        for (const auto &shortcut : {QKeySequence("Ctrl+Q"), QKeySequence("Ctrl+1"),
+                                     QKeySequence("Ctrl+2"), QKeySequence("Ctrl+3"), QKeySequence("Ctrl+4")}) {
             auto *action = windowAction(shortcut);
             QVERIFY(action);
             QCOMPARE(action->parent(), &window);
@@ -2763,13 +3175,14 @@ private Q_SLOTS:
         QVERIFY(panel->height() >= dock->minimumSizeHint().height());
         QVERIFY(dock->minimumSizeHint().height() >=
                 toggle->sizeHint().height() + gear->sizeHint().height() + list->sizeHintForRow(0) + list->sizeHintForRow(1));
-        QCOMPARE(list->count(), 3);
+        QCOMPARE(list->count(), 4);
         QVERIFY(dock->minimumSizeHint().height() >= toggle->sizeHint().height() + gear->sizeHint().height()
-                + list->sizeHintForRow(0) + list->sizeHintForRow(1) + list->sizeHintForRow(2));
+                + list->sizeHintForRow(0) + list->sizeHintForRow(1) + list->sizeHintForRow(2) + list->sizeHintForRow(3));
         QTRY_VERIFY(list->visualItemRect(list->item(1)).height() > 0);
         QVERIFY(list->visualItemRect(list->item(0)).top() >= 0);
         QVERIFY(list->visualItemRect(list->item(1)).bottom() < list->viewport()->height());
         QVERIFY(list->visualItemRect(list->item(2)).bottom() < list->viewport()->height());
+        QVERIFY(list->visualItemRect(list->item(3)).bottom() < list->viewport()->height());
         QCOMPARE(list->item(2)->data(Qt::AccessibleTextRole).toString(), u"Memory"_s);
         QVERIFY(!list->item(2)->icon().isNull());
         QVERIFY(!list->horizontalScrollBar()->isVisible());

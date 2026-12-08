@@ -8,6 +8,7 @@
 #include "cpupage.h"
 #include "memdata.h"
 #include "mempage.h"
+#include "netdata.h"
 
 #include <QDeadlineTimer>
 #include <QFont>
@@ -24,6 +25,7 @@ class QGroupBox;
 class QLabel;
 class QMenu;
 class QShowEvent;
+class QSocketNotifier;
 class QSizeGrip;
 class QTimer;
 class QTreeView;
@@ -39,6 +41,8 @@ class ApplicationMemoryModel;
 class ApplicationsMenu;
 class ApplicationsView;
 class NavigationRail;
+class NetworkPage;
+namespace Mockup { struct NetworkPreview; }
 struct EndTargets;
 struct EndTaskSource;
 
@@ -68,7 +72,8 @@ private:
     friend class ApplicationsMenu;
     friend class SettingsMenu;
     friend class ApplicationsView;
-    enum class Page { Applications, Cpu, Memory };
+    friend struct Mockup::NetworkPreview;
+    enum class Page { Applications, Cpu, Memory, Network };
     enum class PageInterval { Paused, HalfSecond = 500, OneSecond = 1000, TwoSeconds = 2000, FiveSeconds = 5000 };
     using CpuInterval = PageInterval;
     enum class SampleKind { Regular, Seed, CoreTemperatures };
@@ -79,6 +84,8 @@ private:
         bool resetUsage = false;
         bool resetPower = false;
         bool reopenMemory = false;
+        bool resyncNetwork = false;
+        int networkIfindex = 0;
         MemoryCollector::PssMode pssMode = MemoryCollector::PssMode::Scheduled;
         std::stop_token stop;
     };
@@ -143,6 +150,10 @@ private:
     void changeCpuView(bool showCores);
     void restartSampling(bool refreshPss = true);
     void updateSampling(bool pageChanged = false);
+    void updateNetworkWatcher(bool visible);
+    void captureNetworkCounters(const SampleTask &task);
+    void captureNetworkWifi(const SampleTask &task);
+    void updateNetworkPage(const SampleTask &task, const CpuSampleTime &time);
     void setPageInterval(Page page, PageInterval interval);
     void setCpuInterval(PageInterval interval) { setPageInterval(Page::Cpu, interval); }
     void setMemoryInterval(PageInterval interval) { setPageInterval(Page::Memory, interval); }
@@ -171,6 +182,11 @@ private:
     // Accessed by the serialized worker tasks.
     std::unique_ptr<CpuCollector> m_cpuCollector;
     std::unique_ptr<MemoryPageCollector> m_memoryCollector;
+    struct NetworkCapture;
+    std::unique_ptr<NetworkCapture> m_networkCapture;
+    // The factory hooks are used only by transport fixtures.
+    std::function<std::unique_ptr<NetworkCollector>()> m_makeNetworkCollector;
+    std::function<std::unique_ptr<NetworkWatcher>()> m_makeNetworkWatcher;
     std::optional<MachineInfo> m_machine;
     bool m_appHardwareApplied = false;
     std::stop_source m_stop;
@@ -210,6 +226,12 @@ private:
     std::optional<CpuSampleTime> m_memorySampleTime;
     std::optional<quint64> m_memoryHistoryTotal;
     MemoryPage *m_memoryPage = nullptr;
+    NetworkPage *m_networkPage = nullptr;
+    std::unique_ptr<NetworkWatcher> m_networkWatcher;
+    std::unique_ptr<QSocketNotifier> m_networkNotifier;
+    std::optional<CpuSampleTime> m_networkSampleTime;
+    bool m_networkResyncPending = false;
+    quint64 m_networkInventoryVersion = 0;
     std::optional<CpuSampleTime> m_currentUsageSample;
     bool m_currentPointHasSpeed = false;
     std::optional<double> m_pCapacity;
@@ -232,6 +254,7 @@ private:
     QMenu *m_applicationMenu = nullptr;
     std::optional<QPersistentModelIndex> m_applicationMenuRow;
     QAction *m_toggleShareMetric = nullptr;
+    QAction *m_screenshotAction = nullptr;
     WindowTasks *m_taskPlugin = nullptr;
     QAbstractItemModel *m_tasks = nullptr;
     QHash<QString, CloseRequest *> m_closes;

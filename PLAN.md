@@ -2,6 +2,20 @@
 
 ## Status
 
+**Network page step 2 built, 2026-12-08 (Codex, GPT-6).**
+Decision 28's Network page is in the working tree on `d6da399`.
+Ctrl+4 opens the lazy page. It samples at 2 s while visible, keeps
+independent adapter histories and maintains CPU and Memory histories.
+The transport tests verify zero Network reads on other pages. The
+Network watcher closes on page exit, hide and minimize. Release,
+leak-checked ASan/UBSan and no-libudev passed 10/10 each. Paired
+`de72b8a` measurements are in `docs/PERFORMANCE.md`. Kernel scheduler
+wakeups were not measured in the sandbox. The user accepted the
+isolated rail resize cost. The 12 synthetic screenshots are under
+`build/network-step2/screenshots/`. Claims are clear. Desktop review
+remains pending. The next implementation step is Network's Update
+Interval.
+
 **Network data layer built, 2026-12-08 (Codex, GPT-6).**
 Decision 28 step 1 is in the working tree on `bff2a11`. The collector
 and change watcher are ready for the page. Release, leak-checked

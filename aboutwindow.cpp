@@ -5,11 +5,13 @@
 #include "appcontrol.h"
 #include "cpupage.h"
 #include "memorysize_p.h"
+#include "netpage.h"
 
 #include <KIconLoader>
 #include "windowtasks.h"
 #include <QPluginLoader>
 #include <QSignalBlocker>
+#include <QSocketNotifier>
 #include <QUuid>
 
 #include <QAbstractTableModel>
@@ -79,6 +81,7 @@ constexpr int CloseGraceMs = 2000;
 constexpr auto ApplicationsPageShortcut = Qt::CTRL | Qt::Key_1;
 constexpr auto CpuPageShortcut = Qt::CTRL | Qt::Key_2;
 constexpr auto MemoryPageShortcut = Qt::CTRL | Qt::Key_3;
+constexpr auto NetworkPageShortcut = Qt::CTRL | Qt::Key_4;
 enum Column { Application, Cpu, Memory, Share, ColumnCount };
 constexpr int ShareRole = Qt::UserRole;
 
@@ -876,6 +879,8 @@ protected:
             m_window->selectPage(Page::Cpu);
         else if (key == MemoryPageShortcut)
             m_window->selectPage(Page::Memory);
+        else if (key == NetworkPageShortcut)
+            m_window->selectPage(Page::Network);
         else
             QMenu::keyPressEvent(event);
     }
@@ -1119,7 +1124,7 @@ public:
         list->setIconSize(QSize(IconSize, IconSize));
         list->setAccessibleName(tr("Pages"));
         column->addWidget(list);
-        for (const auto &name : {tr("Applications"), tr("CPU"), tr("Memory")}) {
+        for (const auto &name : {tr("Applications"), tr("CPU"), tr("Memory"), tr("Network")}) {
             auto *item = new QListWidgetItem(name, list);
             item->setData(Qt::AccessibleTextRole, name);
         }
@@ -1148,6 +1153,10 @@ public:
         if (memory.isNull())
             memory = style()->standardIcon(QStyle::SP_ComputerIcon, nullptr, list);
         list->item(2)->setIcon(QIcon(new RailIconEngine(std::move(memory))));
+        auto network = QIcon::fromTheme(u"network-wired"_s, QIcon::fromTheme(u"network-workgroup"_s));
+        if (network.isNull())
+            network = style()->standardIcon(QStyle::SP_DriveNetIcon, nullptr, list);
+        list->item(3)->setIcon(QIcon(new RailIconEngine(std::move(network))));
         const auto gear = QIcon::fromTheme(u"configure"_s);
         settings->setIcon(gear.isNull() ? QIcon::fromTheme(u"settings-configure"_s) : gear);
     }
@@ -1224,6 +1233,16 @@ public:
     int minHeight = 0;
     int foldedWidth = 0;
     int expandedWidth = 0;
+};
+
+struct AboutWindow::NetworkCapture {
+    std::unique_ptr<NetworkCollector> collector;
+    NetworkInventory inventory;
+    std::vector<std::optional<NetworkCounters>> counters;
+    std::optional<WifiDetails> wifi;
+    int wifiIfindex = 0;
+    quint64 inventoryVersion = 0;
+    bool inventoryFailed = false;
 };
 
 AboutWindow::AboutWindow(SystemPaths paths)
@@ -1407,6 +1426,8 @@ void AboutWindow::selectPage(Page page)
     if (page != m_page) {
         if (m_settingsMenu)
             static_cast<SettingsMenu *>(m_settingsMenu)->dismissForPageChange();
+        if (m_page == Page::Network)
+            m_networkPage->stop(cpuHistoryTimeMs());
         m_page = page;
         m_memoryReopenPending = page == Page::Memory;
         QWidget *selected = m_applicationsPage;
@@ -1438,6 +1459,16 @@ void AboutWindow::selectPage(Page page)
             updateSampling(true);
             if (!m_memoryHistory.isEmpty())
                 m_memoryPage->showHistoryThrough(m_memoryHistory.last().timeMs, m_memoryHistoryTotal);
+            break;
+        case Page::Network:
+            if (!m_networkPage) {
+                m_networkPage = new NetworkPage;
+                m_pages->addWidget(m_networkPage);
+            }
+            selected = m_networkPage;
+            m_networkPage->stop(cpuHistoryTimeMs());
+            m_resetPowerOnNextSample = true;
+            updateSampling(true);
             break;
         case Page::Applications:
             m_resetPowerOnNextSample = true;
@@ -1533,6 +1564,7 @@ void AboutWindow::createWindowActions()
     addAction(tr("Applications"), QKeySequence(ApplicationsPageShortcut), this, [this] { selectPage(Page::Applications); });
     addAction(tr("CPU"), QKeySequence(CpuPageShortcut), this, [this] { selectPage(Page::Cpu); });
     addAction(tr("Memory"), QKeySequence(MemoryPageShortcut), this, [this] { selectPage(Page::Memory); });
+    addAction(tr("Network"), QKeySequence(NetworkPageShortcut), this, [this] { selectPage(Page::Network); });
     m_toggleShareMetric = new QAction(tr("Show Share of CPU"), this);
     connect(m_toggleShareMetric, &QAction::triggered, this, &AboutWindow::toggleShareMetric);
 
@@ -1555,7 +1587,7 @@ void AboutWindow::openSettingsMenu()
     if (!m_settingsMenu) {
         auto *menu = new SettingsMenu(this);
         menu->setObjectName(u"settingsMenu"_s);
-        menu->addAction(tr("Take Screenshot"), this, [this] {
+        m_screenshotAction = menu->addAction(tr("Take Screenshot"), this, [this] {
             closeOverlay();
             QTimer::singleShot(0, this, &AboutWindow::takeScreenshot);
         });
@@ -2179,7 +2211,8 @@ bool AboutWindow::visibleForSampling() const
 AboutWindow::PageInterval AboutWindow::pageInterval(Page page) const
 {
     switch (page) {
-    case Page::Applications: return PageInterval::TwoSeconds;
+    case Page::Applications:
+    case Page::Network: return PageInterval::TwoSeconds;
     case Page::Cpu: return m_cpuInterval;
     case Page::Memory: return m_memoryInterval;
     }
@@ -2188,7 +2221,7 @@ AboutWindow::PageInterval AboutWindow::pageInterval(Page page) const
 
 void AboutWindow::setPageInterval(Page page, PageInterval interval)
 {
-    if (page == Page::Applications)
+    if (page != Page::Cpu && page != Page::Memory)
         return;
     auto &target = page == Page::Cpu ? m_cpuInterval : m_memoryInterval;
     if (target == interval)
@@ -2209,6 +2242,8 @@ void AboutWindow::setPageInterval(Page page, PageInterval interval)
 void AboutWindow::updateSampling(bool pageChanged)
 {
     const bool visible = visibleForSampling();
+    if (m_page == Page::Network || m_networkWatcher)
+        updateNetworkWatcher(visible && m_page == Page::Network);
     const auto interval = pageInterval(m_page);
     std::optional<std::chrono::milliseconds> cadence;
     if (visible && interval != PageInterval::Paused)
@@ -2225,6 +2260,8 @@ void AboutWindow::updateSampling(bool pageChanged)
         m_immediateSamplePending = !visible && interval != PageInterval::Paused;
         m_stop.request_stop();
         if (wasSampling) {
+            if (m_page == Page::Network)
+                m_networkPage->stop(cpuHistoryTimeMs());
             m_resetPowerOnNextSample = true;
             m_resetUsageOnNextSample = true;
             m_usageBreakPending = true;
@@ -2253,6 +2290,27 @@ void AboutWindow::updateSampling(bool pageChanged)
         updateApplicationActions();
     }
     restartSampling();
+}
+
+void AboutWindow::updateNetworkWatcher(bool visible)
+{
+    if (!visible) {
+        m_networkNotifier.reset();
+        m_networkWatcher.reset();
+        return;
+    }
+    if (m_networkWatcher)
+        return;
+    auto watcher = m_makeNetworkWatcher ? m_makeNetworkWatcher() : std::make_unique<NetworkWatcher>();
+    if (!watcher || !watcher->open())
+        return;
+    m_networkWatcher = std::move(watcher);
+    m_networkNotifier = std::make_unique<QSocketNotifier>(m_networkWatcher->descriptor(), QSocketNotifier::Read);
+    connect(m_networkNotifier.get(), &QSocketNotifier::activated, this, [this] {
+        if (m_networkWatcher->drain(m_networkPage->inventory()))
+            m_networkResyncPending = true;
+    });
+    m_networkResyncPending = true;
 }
 
 void AboutWindow::restartSampling(bool refreshPss)
@@ -2613,6 +2671,10 @@ void AboutWindow::refresh()
     task.cadence = *m_samplingCadence;
     task.kind = seed ? SampleKind::Seed : SampleKind::Regular;
     task.reopenMemory = task.page == Page::Memory && (m_memoryReopenPending || m_memoryPauseBreak);
+    if (task.page == Page::Network) {
+        task.resyncNetwork = std::exchange(m_networkResyncPending, false) || seed;
+        task.networkIfindex = m_networkPage->selectedIfindex();
+    }
     if (task.page == Page::Applications && m_refreshPssOnNextSample)
         task.pssMode = MemoryCollector::PssMode::Refresh;
     if (seed) {
@@ -2686,6 +2748,16 @@ AboutWindow::Refresh AboutWindow::collect(SampleTask task, bool needMachine, boo
             meminfo = memory->meminfo.summary;
         }
         cpu = m_cpuCollector->finishCapturedUsage(stop, part, task.cadence);
+    } else if (task.page == Page::Network) {
+        m_cpuCollector->captureStat(stop);
+        if (stop.stop_requested())
+            return result;
+        captureNetworkCounters(task);
+        if (stop.stop_requested())
+            return result;
+        meminfo = m_collector->memoryReaders().readMeminfo();
+        captureNetworkWifi(task);
+        cpu = m_cpuCollector->finishCapturedUsage(stop, part, task.cadence);
     } else {
         auto parts = part | CpuSamplePart::Clocks | CpuSamplePart::PackageTemperatures
             | CpuSamplePart::Power | CpuSamplePart::Load;
@@ -2713,6 +2785,74 @@ AboutWindow::Refresh AboutWindow::collect(SampleTask task, bool needMachine, boo
         }
     }
     return result;
+}
+
+void AboutWindow::captureNetworkCounters(const SampleTask &task)
+{
+    if (!m_networkCapture) {
+        m_networkCapture = std::make_unique<NetworkCapture>();
+        m_networkCapture->collector = m_makeNetworkCollector ? m_makeNetworkCollector()
+            : std::make_unique<NetworkCollector>(m_paths);
+    }
+    auto &capture = *m_networkCapture;
+    if (!capture.collector)
+        return;
+    capture.inventoryFailed = false;
+    if (task.resyncNetwork) {
+        if (auto inventory = capture.collector->readInventory()) {
+            ++capture.inventoryVersion;
+            capture.inventory = std::move(*inventory);
+            capture.counters.resize(size_t(capture.inventory.adapters.size()));
+        } else {
+            capture.inventoryFailed = true;
+        }
+    }
+    const auto &adapters = std::as_const(capture.inventory.adapters);
+    for (size_t i = 0; i < capture.counters.size() && !task.stop.stop_requested(); ++i) {
+        const auto &adapter = adapters[qsizetype(i)];
+        capture.counters[i] = adapter.connected && !adapter.adminDown && !adapter.runtimeSuspended
+            ? capture.collector->readCounters(adapter.ifindex) : std::nullopt;
+    }
+}
+
+void AboutWindow::captureNetworkWifi(const SampleTask &task)
+{
+    auto &capture = *m_networkCapture;
+    capture.wifi.reset();
+    capture.wifiIfindex = 0;
+    if (!capture.collector || task.stop.stop_requested())
+        return;
+    const int selected = selectNetworkAdapter(capture.inventory, task.networkIfindex);
+    const auto &adapters = std::as_const(capture.inventory.adapters);
+    const auto adapter = std::ranges::find(adapters, selected, &NetworkAdapter::ifindex);
+    if (adapter != adapters.end() && adapter->kind == NetworkKind::Wifi && adapter->connected
+        && !adapter->adminDown && !adapter->runtimeSuspended) {
+        capture.wifiIfindex = selected;
+        capture.wifi = capture.collector->readWifi(selected);
+    }
+}
+
+void AboutWindow::updateNetworkPage(const SampleTask &task, const CpuSampleTime &time)
+{
+    // The future has finished. The next worker can reuse these buffers after
+    // the GUI accepts the capture, so steady samples need no result allocation
+    // for the per-adapter readings.
+    const auto &capture = *m_networkCapture;
+    if (!capture.collector)
+        return;
+    if (capture.inventoryVersion != m_networkInventoryVersion) {
+        m_networkPage->setInventory(capture.inventory);
+        m_networkInventoryVersion = capture.inventoryVersion;
+    }
+    m_networkResyncPending |= capture.inventoryFailed;
+
+    const bool suspended = m_networkSampleTime && sampleCrossedSuspend(*m_networkSampleTime, time);
+    m_networkSampleTime = time;
+    m_networkPage->applySample(capture.counters, task.cadence, task.kind == SampleKind::Seed, suspended,
+        std::chrono::duration_cast<std::chrono::milliseconds>(time.boottime).count());
+    if (capture.wifiIfindex)
+        m_networkPage->applyWifi(capture.wifiIfindex, capture.wifi,
+                                capture.wifi ? capture.wifi->networkName() : QStringView{});
 }
 
 void AboutWindow::changeCpuView(bool showCores)
@@ -2888,6 +3028,8 @@ void AboutWindow::updateDisplay()
             appendMemoryPoint(*result.memoryGraph, task.cadence);
         }
     }
+    if (task.page == Page::Network && result.memoryGraph)
+        updateNetworkPage(task, result.memoryGraph->time);
     if (result.memoryPage) {
         if (task.reopenMemory)
             m_memoryReopenPending = false;
