@@ -147,14 +147,20 @@ public:
                         const ReadSystemCpu &sharedCpu = {});
 
 private:
-    struct DesktopEntry {
-        QByteArray nativePath;
+    struct FileStamp {
         qint64 mtimeSec = 0;
         qint64 mtimeNsec = 0;
         qint64 ctimeSec = 0;
         qint64 ctimeNsec = 0;
-        qint64 size = -1;
+        qint64 size = 0;
         quint64 ino = 0;
+        quint64 device = 0;
+        bool operator==(const FileStamp &) const = default;
+    };
+
+    struct DesktopEntry {
+        QByteArray nativePath;
+        FileStamp stamp;
         QString name;
         QString icon;
         QString exe;
@@ -174,7 +180,7 @@ private:
 
     struct WatchedLink {
         QByteArray nativePath;
-        bool hasFile;
+        std::optional<FileStamp> target;
     };
 
     struct CachedPss {
@@ -186,15 +192,27 @@ private:
     struct CachedCpuTime {
         quint64 startTime = 0;
         quint64 ticks = 0; // utime + stime in clock ticks
-        QString owner;     // cgroup path, or desktop ID for unscoped processes
+        QString app;
+        QString scope;
+    };
+
+    struct CachedProcessIdentity {
+        quint64 startTime;
+        size_t nameHash;
+        QString executable;
+        std::optional<QString> launcher;
+        std::optional<QByteArray> mountNamespace;
+        std::optional<bool> ownedByUser;
     };
 
     struct ScopeCpuTime {
         quint64 device;
         quint64 inode;
         quint64 usageUsec;
+        QString app;
     };
 
+    static std::optional<FileStamp> desktopFileStamp(const QByteArray &nativePath);
     bool desktopFilesChanged() const;
     void refreshDesktopFiles();
     void refreshDesktopEntry(const QString &id, const QByteArray &nativePath);
@@ -205,6 +223,7 @@ private:
     SystemPaths m_paths;
     QList<WatchedDir> m_watchedDirs;
     QList<WatchedLink> m_watchedLinks;
+    QSet<int> m_desktopWatchIds;
     QMap<QString, QByteArray> m_files;
     QHash<QString, DesktopEntry> m_entries;
     QHash<QString, QSet<QString>> m_launchers;
@@ -212,13 +231,17 @@ private:
     QByteArray m_readBuffer;
     std::unique_ptr<MemoryReaders> m_memoryReaders;
     int m_procStatFd = -1;
+    int m_desktopWatchFd = -1;
     QHash<QString, CachedPss> m_recentPss;
     std::optional<SystemCpuSample> m_previousSystemCpu;
     std::optional<quint64> m_previousCpuBootTicks;
     QHash<QString, CachedCpuTime> m_previousCpu;
+    QHash<QString, CachedProcessIdentity> m_processIdentities;
+    std::optional<QByteArray> m_mountNamespace;
     QHash<QString, ScopeCpuTime> m_previousScopeCpu;
     std::chrono::steady_clock::time_point m_previousSample;
     bool m_filesLoaded = false;
+    bool m_desktopWatchesComplete = false;
     bool m_indexValid = false;
 };
 }

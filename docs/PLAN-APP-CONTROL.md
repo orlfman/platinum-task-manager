@@ -105,7 +105,11 @@ and to targets.
   processes.
 
 **Cost (#131).** The idle path must not grow:
-- Check executables only in units that hold more than one executable.
+- Check executables in every matched, non-sandboxed unit, single-process
+  and single-executable units included (#135). An earlier version
+  limited the check to units holding more than one executable, which let
+  a mislabelled unit holding only one app's processes stay in the wrong
+  row.
 - Cache each process's executable and owner by PID and start time,
   alongside the existing CPU cache, so a steady tick reads nothing new.
 - Build the launcher index when desktop files change, through the

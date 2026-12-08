@@ -28,6 +28,8 @@
 #include <cstring>
 #include <fcntl.h>
 #include <limits>
+#include <linux/limits.h>
+#include <sys/inotify.h>
 #include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
@@ -1329,6 +1331,8 @@ using ProcessGroups = QMap<QString, QSet<QString>>;
 struct AppScope {
     QString app;
     QSet<QString> pids;
+    bool sandboxed = false;
+    bool reassigned = false;
 };
 using AppScopes = QHash<QString, AppScope>;
 
@@ -1347,7 +1351,7 @@ bool visibleApp(const KDesktopFile &file, const QStringList &desktops)
 
 bool excludedUnit(const QString &unit)
 {
-    return unit.endsWith(u"@autostart.service"_s) || unit.startsWith(u"app-dbus"_s);
+    return unit.startsWith(u"app-dbus"_s);
 }
 
 QString unescapeUnit(QStringView id)
@@ -1384,10 +1388,11 @@ std::optional<QString> appId(const QString &unit, const DesktopFiles &files)
     }
     const auto id = match.captured(1) + match.captured(2) + match.captured(3);
     QStringList candidates{id};
+    const bool autostart = unit.endsWith(u"@autostart.service"_s);
     if (!match.captured(3).isEmpty()) {
         auto exported = id.mid(5);
         candidates.append(exported.replace(u'.', u'_'));
-    } else {
+    } else if (!autostart) {
         // Split launcher prefixes before decoding escaped dashes inside IDs.
         for (auto separator = id.indexOf(u'-'); separator >= 0; separator = id.indexOf(u'-', separator + 1)) {
             candidates.append(id.mid(separator + 1));
@@ -1402,7 +1407,7 @@ std::optional<QString> appId(const QString &unit, const DesktopFiles &files)
             return candidate;
         }
     }
-    return QString();
+    return autostart ? std::nullopt : std::optional<QString>(QString());
 }
 
 void collectPids(const QString &path, QSet<QString> &pids)
@@ -1439,20 +1444,24 @@ void cgroupApps(const QDir &slice, const DesktopFiles &files, ProcessGroups &gro
         }
         if (!id) {
             excluded.unite(pids);
-        } else if (id->isEmpty()) {
+            continue;
+        }
+        const auto scope = root.mid(cgroupRoot.size());
+        for (const auto &pid : pids) {
+            auto existing = scopes.find(pid);
+            if (existing == scopes.end()) {
+                scopes.insert(pid, scope);
+            } else {
+                existing->clear();
+            }
+        }
+        if (id->isEmpty()) {
             unmatched.unite(pids);
         } else {
-            const auto scope = root.mid(cgroupRoot.size());
-            for (const auto &pid : pids) {
-                if (scopes.contains(pid)) {
-                    scopes[pid].clear();
-                } else {
-                    scopes.insert(pid, scope);
-                }
-            }
             groups[*id].unite(pids);
-            appScopes.insert(scope, {*id, std::move(pids)});
         }
+        const bool sandboxed = unit.startsWith(u"app-flatpak-"_s) || unit.startsWith(u"snap."_s);
+        appScopes.insert(scope, {*id, std::move(pids), sandboxed});
     }
 }
 
@@ -1486,22 +1495,10 @@ QString desktopExecutable(const KDesktopFile &file)
     return canonical.isEmpty() ? absolute : canonical;
 }
 
-struct ProcessStat {
-    QByteArray state;
-    QString parent;
-};
-
-ProcessStat processStat(const QDir &process)
-{
-    const auto stat = readFile(process.filePath(u"stat"_s)).value_or(QByteArray());
-    const auto endOfName = stat.lastIndexOf(')');
-    const auto parts = stat.mid(endOfName + 1).simplified().split(' ');
-    return endOfName >= 0 && parts.size() >= 2 ? ProcessStat{parts[0], QString::fromLatin1(parts[1])} : ProcessStat{};
-}
-
 struct ProcessStatSample {
     quint64 startTime = 0;
     quint64 cpuTicks = 0; // utime + stime in clock ticks (USER_HZ)
+    size_t nameHash = 0;
 };
 
 // Single-pass parse of /proc/<pid>/stat into the caller's reusable buffer so
@@ -1511,7 +1508,8 @@ struct ProcessStatSample {
 //   field 15: stime (clock ticks in kernel mode)
 //   field 22: starttime (clock ticks since boot; guards against PID reuse)
 // Zombies and dead states ('Z', 'X', 'x') return std::nullopt.
-std::optional<ProcessStatSample> processStatSample(const QDir &process, QByteArray &buffer)
+std::optional<ProcessStatSample> processStatSample(const QDir &process, QByteArray &buffer,
+                                                   uint *parent = nullptr, char *stateOut = nullptr)
 {
     if (!readFileInto(process.filePath(u"stat"_s), buffer)) {
         return std::nullopt;
@@ -1535,13 +1533,20 @@ std::optional<ProcessStatSample> processStatSample(const QDir &process, QByteArr
     };
 
     const auto state = nextToken(); // field 3
+    if (stateOut && !state.isEmpty()) {
+        *stateOut = state[0];
+    }
     if (state.isEmpty() || state[0] == 'Z' || state[0] == 'X' || state[0] == 'x') {
         return std::nullopt;
     }
     quint64 utime = 0;
     quint64 stime = 0;
     quint64 startTime = 0;
-    for (int field = 4; field <= 22; ++field) {
+    const auto ppid = nextToken(); // field 4: PPID
+    if (parent) {
+        *parent = ppid.toUInt();
+    }
+    for (int field = 5; field <= 22; ++field) {
         const auto token = nextToken();
         if (token.isEmpty()) {
             return std::nullopt;
@@ -1564,12 +1569,33 @@ std::optional<ProcessStatSample> processStatSample(const QDir &process, QByteArr
     if (utime > std::numeric_limits<quint64>::max() - stime) {
         return std::nullopt;
     }
-    return ProcessStatSample{startTime, utime + stime};
+    const auto startOfName = parent ? buffer.indexOf('(') : -1;
+    const auto nameHash = startOfName >= 0 && startOfName < endOfName
+        ? qHash(bytes.sliced(startOfName + 1, endOfName - startOfName - 1)) : 0;
+    return ProcessStatSample{startTime, utime + stime, nameHash};
 }
 
 QString processExe(const QDir &process)
 {
-    return normalizedProcessExe(QFileInfo(process.filePath(u"exe"_s)).symLinkTarget());
+    const auto path = QFile::encodeName(process.filePath(u"exe"_s));
+    char target[PATH_MAX];
+    const auto size = ::readlink(path.constData(), target, sizeof(target));
+    if (size <= 0 || size == ssize_t(sizeof(target))) {
+        return {};
+    }
+    target[size] = '\0';
+    const auto exe = QFile::decodeName(target);
+    return normalizedProcessExe(QDir::isAbsolutePath(exe) ? exe : QDir::cleanPath(process.filePath(exe)));
+}
+
+QByteArray mountNamespace(const QDir &process)
+{
+    // ns/mnt is a magic link with a relative token such as mnt:[4026531841].
+    // Compare the tokens without resolving them against each PID directory.
+    const auto path = QFile::encodeName(process.filePath(u"ns/mnt"_s));
+    char target[64];
+    const auto size = ::readlink(path.constData(), target, sizeof(target));
+    return size > 0 && size < ssize_t(sizeof(target)) ? QByteArray(target, size) : QByteArray();
 }
 
 QString wrapperDirectory(const QString &exe)
@@ -1593,7 +1619,26 @@ QString uniqueId(const QSet<QString> &ids)
     return ids.size() == 1 ? *ids.begin() : QString();
 }
 
-void attributeProcesses(const SystemPaths &paths, const IdsByPath &launchers, const IdsByPath &wrapperDirs,
+QString launcherOwner(const QString &exe, const IdsByPath &launchers, const IdsByPath &wrapperDirs)
+{
+    if (exe.isEmpty()) {
+        return {};
+    }
+    auto id = uniqueId(launchers.value(exe));
+    if (!id.isEmpty()) {
+        return id;
+    }
+    const QFileInfo file(exe);
+    id = uniqueId(launchers.value(file.fileName()));
+    return id.isEmpty() ? uniqueId(wrapperDirs.value(file.path())) : id;
+}
+
+struct ProcessOwner {
+    QString parent;
+    QString app;
+};
+
+void attributeProcesses(const SystemPaths &paths, const auto &readOwner,
                         const QSet<QString> &unmatched, const QSet<QString> &excluded,
                         bool fallback, ProcessGroups &groups, std::stop_token stop)
 {
@@ -1608,31 +1653,12 @@ void attributeProcesses(const SystemPaths &paths, const IdsByPath &launchers, co
         }
     }
 
-    struct ProcessIdentity {
-        QString parent;
-        QString app;
-    };
-    QHash<QString, ProcessIdentity> identities;
+    QHash<QString, ProcessOwner> identities;
     const auto identityFor = [&](const QString &pid) {
         if (const auto found = identities.constFind(pid); found != identities.cend()) {
             return *found;
         }
-        ProcessIdentity identity;
-        const QDir process(proc.filePath(pid));
-        if (QFileInfo(process.path()).ownerId() == paths.uid) {
-            identity.parent = processStat(process).parent;
-            const auto exe = processExe(process);
-            if (!exe.isEmpty()) {
-                const QFileInfo file(exe);
-                identity.app = uniqueId(launchers.value(exe));
-                if (identity.app.isEmpty()) {
-                    identity.app = uniqueId(launchers.value(file.fileName()));
-                }
-                if (identity.app.isEmpty()) {
-                    identity.app = uniqueId(wrapperDirs.value(file.path()));
-                }
-            }
-        }
+        const auto identity = readOwner(pid);
         identities.insert(pid, identity);
         return identity;
     };
@@ -1782,32 +1808,58 @@ MemorySnapshot readMemory(const SystemPaths &paths, const QString &prettyName, s
     return collector.read(prettyName, stop);
 }
 
+std::optional<MemoryCollector::FileStamp> MemoryCollector::desktopFileStamp(const QByteArray &nativePath)
+{
+    struct stat st {};
+    if (nativePath.isEmpty() || ::stat(nativePath.constData(), &st) != 0 || !S_ISREG(st.st_mode)) {
+        return std::nullopt;
+    }
+    return FileStamp{qint64(st.st_mtim.tv_sec), qint64(st.st_mtim.tv_nsec),
+                     qint64(st.st_ctim.tv_sec), qint64(st.st_ctim.tv_nsec),
+                     qint64(st.st_size), quint64(st.st_ino), quint64(st.st_dev)};
+}
+
 bool MemoryCollector::desktopFilesChanged() const
 {
     if (!m_filesLoaded) {
         return true;
     }
+    bool changed = false;
     for (const auto &dir : m_watchedDirs) {
         struct stat st {};
         const bool exists = ::stat(dir.nativePath.constData(), &st) == 0 && S_ISDIR(st.st_mode);
-        if (exists != dir.exists) {
-            return true;
-        }
-        if (exists
+        if (exists != dir.exists || (exists
             && (qint64(st.st_mtim.tv_sec) != dir.mtimeSec || qint64(st.st_mtim.tv_nsec) != dir.mtimeNsec
                 || qint64(st.st_ctim.tv_sec) != dir.ctimeSec || qint64(st.st_ctim.tv_nsec) != dir.ctimeNsec
-                || quint64(st.st_ino) != dir.ino || quint64(st.st_nlink) != dir.nlink)) {
-            return true;
+                || quint64(st.st_ino) != dir.ino || quint64(st.st_nlink) != dir.nlink))) {
+            changed = true;
+            break;
         }
     }
-    for (const auto &link : m_watchedLinks) {
-        struct stat st {};
-        const bool hasFile = ::stat(link.nativePath.constData(), &st) == 0 && S_ISREG(st.st_mode);
-        if (hasFile != link.hasFile) {
-            return true;
-        }
+    if (!changed) {
+        // Targets can change outside the watched applications directories.
+        changed = std::ranges::any_of(m_watchedLinks, [&](const WatchedLink &link) {
+            return desktopFileStamp(link.nativePath) != link.target;
+        });
     }
-    return false;
+    if (m_desktopWatchesComplete) {
+        // Directory timestamps catch creations, removals and replacements.
+        // Drain inotify for edits that keep the directory listing intact.
+        alignas(inotify_event) char events[4096];
+        ssize_t count;
+        do {
+            count = ::read(m_desktopWatchFd, events, sizeof(events));
+            for (ssize_t offset = 0; offset < count;) {
+                const auto &event = *reinterpret_cast<const inotify_event *>(events + offset);
+                changed |= (event.mask & IN_Q_OVERFLOW)
+                    || (m_desktopWatchIds.contains(event.wd)
+                        && (!event.len || QByteArrayView(event.name).endsWith(".desktop")));
+                offset += sizeof(inotify_event) + event.len;
+            }
+        } while (count > 0 || (count < 0 && errno == EINTR));
+        return changed || (count < 0 && errno != EAGAIN);
+    }
+    return changed;
 }
 
 void MemoryCollector::refreshDesktopFiles()
@@ -1815,6 +1867,11 @@ void MemoryCollector::refreshDesktopFiles()
     m_files.clear();
     m_watchedDirs.clear();
     m_watchedLinks.clear();
+    if (m_desktopWatchFd < 0) {
+        m_desktopWatchFd = ::inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
+    }
+    m_desktopWatchesComplete = m_desktopWatchFd >= 0;
+    QSet<int> watches;
     const auto watchDir = [&](const QString &path) {
         const QByteArray native = QFile::encodeName(path);
         struct stat st {};
@@ -1826,6 +1883,14 @@ void MemoryCollector::refreshDesktopFiles()
                               exists ? qint64(st.st_ctim.tv_nsec) : 0,
                               exists ? quint64(st.st_ino) : 0,
                               exists ? quint64(st.st_nlink) : 0});
+        if (exists && m_desktopWatchesComplete) {
+            const int watch = ::inotify_add_watch(m_desktopWatchFd, native.constData(),
+                                                  IN_CLOSE_WRITE | IN_ATTRIB | IN_ONLYDIR);
+            m_desktopWatchesComplete = watch >= 0;
+            if (watch >= 0) {
+                watches.insert(watch);
+            }
+        }
         return exists;
     };
     for (const auto &dir : m_paths.dataDirs) {
@@ -1847,7 +1912,7 @@ void MemoryCollector::refreshDesktopFiles()
             const bool hasFile = info.isFile();
             const auto nativePath = QFile::encodeName(path);
             if (info.isSymLink()) {
-                m_watchedLinks.append({nativePath, hasFile});
+                m_watchedLinks.append({nativePath, desktopFileStamp(nativePath)});
             }
             if (!hasFile) {
                 continue;
@@ -1863,6 +1928,18 @@ void MemoryCollector::refreshDesktopFiles()
     for (auto it = m_entries.begin(); it != m_entries.end();) {
         it = m_files.contains(it.key()) ? ++it : m_entries.erase(it);
     }
+    if (m_desktopWatchesComplete) {
+        for (int watch : std::as_const(m_desktopWatchIds)) {
+            if (!watches.contains(watch)) {
+                ::inotify_rm_watch(m_desktopWatchFd, watch);
+            }
+        }
+        m_desktopWatchIds = std::move(watches);
+    } else if (m_desktopWatchFd >= 0) {
+        ::close(m_desktopWatchFd);
+        m_desktopWatchFd = -1;
+        m_desktopWatchIds.clear();
+    }
     m_filesLoaded = true;
     m_indexValid = false;
 }
@@ -1870,23 +1947,17 @@ void MemoryCollector::refreshDesktopFiles()
 void MemoryCollector::refreshDesktopEntry(const QString &id, const QByteArray &nativePath)
 {
     auto &entry = m_entries[id];
-    struct stat st {};
-    if (nativePath.isEmpty() || ::stat(nativePath.constData(), &st) != 0 || !S_ISREG(st.st_mode)) {
+    const auto stamp = desktopFileStamp(nativePath);
+    if (!stamp) {
         if (!entry.nativePath.isEmpty()) {
             entry = {};
             m_indexValid = false;
         }
         return;
     }
-    if (entry.nativePath != nativePath || entry.mtimeSec != qint64(st.st_mtim.tv_sec)
-        || entry.mtimeNsec != qint64(st.st_mtim.tv_nsec)
-        || entry.ctimeSec != qint64(st.st_ctim.tv_sec)
-        || entry.ctimeNsec != qint64(st.st_ctim.tv_nsec)
-        || entry.size != qint64(st.st_size) || entry.ino != quint64(st.st_ino)) {
+    if (entry.nativePath != nativePath || entry.stamp != *stamp) {
         const KDesktopFile file(QFile::decodeName(nativePath));
-        entry = {nativePath, qint64(st.st_mtim.tv_sec), qint64(st.st_mtim.tv_nsec),
-                 qint64(st.st_ctim.tv_sec), qint64(st.st_ctim.tv_nsec),
-                 qint64(st.st_size), quint64(st.st_ino), {}, {}, {}, {}};
+        entry = {nativePath, *stamp, {}, {}, {}, {}};
         if (visibleApp(file, m_paths.desktops)) {
             entry.name = file.readName();
             entry.icon = file.readIcon();
@@ -1899,6 +1970,9 @@ void MemoryCollector::refreshDesktopEntry(const QString &id, const QByteArray &n
 
 bool MemoryCollector::ensureProcessIndex(std::stop_token stop)
 {
+    if (m_indexValid && m_desktopWatchesComplete) {
+        return true;
+    }
     // Desktop files can be edited in place or become contenders for the
     // same executable without changing a directory's listing.
     for (auto it = m_files.cbegin(); it != m_files.cend(); ++it) {
@@ -1925,6 +1999,9 @@ bool MemoryCollector::ensureProcessIndex(std::stop_token stop)
         }
     }
     m_indexValid = true;
+    for (auto &identity : m_processIdentities) {
+        identity.launcher.reset();
+    }
     return true;
 }
 
@@ -2035,6 +2112,9 @@ MemoryCollector::~MemoryCollector()
     if (m_procStatFd >= 0) {
         ::close(m_procStatFd);
     }
+    if (m_desktopWatchFd >= 0) {
+        ::close(m_desktopWatchFd);
+    }
 }
 
 std::optional<MemoryCollector::SystemCpuSample> MemoryCollector::readSystemCpu()
@@ -2092,7 +2172,7 @@ std::optional<MemoryCollector::ScopeCpuTime> MemoryCollector::readScopeCpu(const
             bool ok = false;
             const auto usage = line.sliced(prefix.size()).trimmed().toULongLong(&ok);
             if (ok) {
-                sample = ScopeCpuTime{quint64(info.st_dev), quint64(info.st_ino), usage};
+                sample = ScopeCpuTime{quint64(info.st_dev), quint64(info.st_ino), usage, {}};
             }
             return false;
         }
@@ -2133,14 +2213,12 @@ MemorySnapshot MemoryCollector::read(const QString &prettyName, std::stop_token 
     const auto cgroupRoot = paths.path(u"sys/fs/cgroup"_s);
     cgroupApps(QDir(userManager.filePath(u"app.slice"_s)), m_files, groups, unmatched, excluded,
                scopes, appScopes, cgroupRoot);
-    const bool needsProcessIndex = fallback || !unmatched.isEmpty();
+    const bool needsProcessIndex = fallback || !unmatched.isEmpty()
+        || std::ranges::any_of(appScopes, [](const AppScope &scope) { return !scope.app.isEmpty(); });
     if (needsProcessIndex && !ensureProcessIndex(stop)) {
         return {};
     }
     for (auto it = groups.begin(); it != groups.end();) {
-        if (!needsProcessIndex && !it->isEmpty()) {
-            refreshDesktopEntry(it.key(), m_files.value(it.key()));
-        }
         const auto entry = m_entries.constFind(it.key());
         if (it->isEmpty() || entry == m_entries.cend() || entry->name.isEmpty()) {
             excluded.unite(*it);
@@ -2149,10 +2227,6 @@ MemorySnapshot MemoryCollector::read(const QString &prettyName, std::stop_token 
             ++it;
         }
     }
-    if (needsProcessIndex) {
-        attributeProcesses(paths, m_launchers, m_wrapperDirs, unmatched, excluded, fallback, groups, stop);
-    }
-
     // Take CPU snapshots together, before any PSS page walks. Keep the same
     // process stat reads for PSS identity checks.
     const auto bootTicks = readBootTicks(paths, m_readBuffer);
@@ -2162,6 +2236,138 @@ MemorySnapshot MemoryCollector::read(const QString &prettyName, std::stop_token 
     const auto systemCpuSample = sharedCpu ? sharedCpu(stop) : readSystemCpu();
     const auto interval = !resetCpuBaseline && systemCpuSample && m_previousSystemCpu
         ? cpuInterval(*m_previousSystemCpu, *systemCpuSample) : std::nullopt;
+    const QDir proc(paths.path(u"proc"_s));
+    struct Sample {
+        std::optional<ProcessStatSample> cpu;
+        uint parent = 0;
+    };
+    QHash<QString, Sample> attributionSamples;
+    const auto sampleFor = [&](const QString &pid, const QDir &process) -> const Sample & {
+        const auto found = attributionSamples.constFind(pid);
+        if (found != attributionSamples.cend()) {
+            return *found;
+        }
+        Sample sample;
+        sample.cpu = processStatSample(process, m_readBuffer, &sample.parent);
+        return *attributionSamples.insert(pid, sample);
+    };
+    const auto identityFor = [&](const QString &pid, const QDir &process, const ProcessStatSample &sample)
+        -> CachedProcessIdentity & {
+        auto found = m_processIdentities.find(pid);
+        // exec normally changes comm without changing the PID's start time.
+        if (found != m_processIdentities.end() && found->startTime == sample.startTime
+            && found->nameHash == sample.nameHash) {
+            return *found;
+        }
+        return *m_processIdentities.insert(pid, {sample.startTime, sample.nameHash, processExe(process), {}, {}, {}});
+    };
+    const auto ownerFor = [&](CachedProcessIdentity &identity) -> const QString & {
+        if (!identity.launcher) {
+            identity.launcher = launcherOwner(identity.executable, m_launchers, m_wrapperDirs);
+        }
+        return *identity.launcher;
+    };
+    const auto sameMount = [&](CachedProcessIdentity &identity, const QDir &process) {
+        if (!m_mountNamespace) {
+            m_mountNamespace = mountNamespace(QDir(proc.filePath(u"self"_s)));
+        }
+        if (!identity.mountNamespace) {
+            identity.mountNamespace = mountNamespace(process);
+        }
+        // An unreadable namespace cannot establish a host-path match.
+        return !m_mountNamespace->isEmpty() && identity.mountNamespace == m_mountNamespace;
+    };
+
+    if (!m_launchers.isEmpty()) {
+        for (auto scope = appScopes.begin(); scope != appScopes.end(); ++scope) {
+            if (scope->sandboxed || !groups.contains(scope->app)) {
+                continue;
+            }
+            // Even a unit with one PID can be named for the wrong app.
+            QHash<QString, QString> foreign;
+            for (const auto &pid : scope->pids) {
+                if (stop.stop_requested()) {
+                    return {};
+                }
+                if (excluded.contains(pid) || scopes.value(pid) != scope.key()) {
+                    continue;
+                }
+                const QDir process(proc.filePath(pid));
+                const auto &sample = sampleFor(pid, process);
+                if (!sample.cpu) {
+                    continue;
+                }
+                auto &identity = identityFor(pid, process, *sample.cpu);
+                const auto &owner = ownerFor(identity);
+                if (!owner.isEmpty() && owner != scope->app && sameMount(identity, process)) {
+                    foreign.insert(pid, owner);
+                }
+            }
+            if (foreign.isEmpty()) {
+                continue;
+            }
+            for (const auto &pid : scope->pids) {
+                if (stop.stop_requested()) {
+                    return {};
+                }
+                if (excluded.contains(pid) || scopes.value(pid) != scope.key()) {
+                    continue;
+                }
+                const auto sample = attributionSamples.constFind(pid);
+                if (sample == attributionSamples.cend() || !sample->cpu) {
+                    continue;
+                }
+                QString owner = foreign.value(pid);
+                uint parent = sample->parent;
+                // Parentage only propagates within this unit. The bound also
+                // protects against a cycle in a changing proc snapshot.
+                for (qsizetype left = scope->pids.size(); owner.isEmpty() && parent && left > 0; --left) {
+                    const auto ancestor = QString::number(parent);
+                    if (scopes.value(ancestor) != scope.key() || excluded.contains(ancestor)) {
+                        break;
+                    }
+                    owner = foreign.value(ancestor);
+                    parent = attributionSamples.value(ancestor).parent;
+                }
+                if (owner.isEmpty()) {
+                    continue;
+                }
+                const QDir process(proc.filePath(pid));
+                if (sameMount(identityFor(pid, process, *sample->cpu), process)) {
+                    groups[owner].insert(pid);
+                    groups[scope->app].remove(pid);
+                    scope->reassigned = true;
+                }
+            }
+        }
+    }
+    if (fallback || !unmatched.isEmpty()) {
+        const auto readOwner = [&](const QString &pid) -> ProcessOwner {
+            const QDir process(proc.filePath(pid));
+            const auto &sample = sampleFor(pid, process);
+            if (!sample.cpu && !sample.parent) {
+                return {};
+            }
+            const auto scope = appScopes.constFind(scopes.value(pid));
+            const bool sandboxed = scope != appScopes.cend() && scope->sandboxed;
+            if (!sample.cpu) {
+                if (QFileInfo(process.path()).ownerId() != paths.uid) {
+                    return {};
+                }
+                return {QString::number(sample.parent), sandboxed ? QString()
+                    : launcherOwner(processExe(process), m_launchers, m_wrapperDirs)};
+            }
+            auto &identity = identityFor(pid, process, *sample.cpu);
+            if (!identity.ownedByUser) {
+                identity.ownedByUser = QFileInfo(process.path()).ownerId() == paths.uid;
+            }
+            return *identity.ownedByUser
+                ? ProcessOwner{QString::number(sample.parent), sandboxed ? QString() : ownerFor(identity)}
+                : ProcessOwner{};
+        };
+        attributeProcesses(paths, readOwner, unmatched, excluded, fallback, groups, stop);
+    }
+
     QHash<QString, double> appCpuTicks;
     QHash<QString, ScopeCpuTime> nextScopeCpu;
     QSet<QString> measuredScopes;
@@ -2170,20 +2376,24 @@ MemorySnapshot MemoryCollector::read(const QString &prettyName, std::stop_token 
         if (stop.stop_requested()) {
             return {};
         }
-        if (ticksPerUsec == 0 || !groups.contains(scope->app)
+        // When any PID moved, neither row can claim this unit's aggregate.
+        // Keep no scope baseline so the first exclusive tick uses PID deltas too.
+        if (ticksPerUsec == 0 || scope->reassigned || !groups.contains(scope->app)
             || std::ranges::any_of(scope->pids, [&](const QString &pid) {
                    return excluded.contains(pid) || scopes.value(pid) != scope.key();
                })) {
             continue;
         }
-        const auto sample = readScopeCpu(cgroupRoot + scope.key() + u"/cpu.stat"_s);
+        auto sample = readScopeCpu(cgroupRoot + scope.key() + u"/cpu.stat"_s);
         if (!sample) {
             continue;
         }
+        sample->app = scope->app;
         nextScopeCpu.insert(scope.key(), *sample);
         const auto previous = m_previousScopeCpu.constFind(scope.key());
         if (interval && previous != m_previousScopeCpu.cend() && previous->device == sample->device
-            && previous->inode == sample->inode && sample->usageUsec >= previous->usageUsec) {
+            && previous->inode == sample->inode && previous->app == sample->app
+            && sample->usageUsec >= previous->usageUsec) {
             appCpuTicks[scope->app] += double(sample->usageUsec - previous->usageUsec) * ticksPerUsec;
             measuredScopes.insert(scope.key());
         }
@@ -2199,19 +2409,20 @@ MemorySnapshot MemoryCollector::read(const QString &prettyName, std::stop_token 
             if (excluded.contains(pid) || nextCpu.contains(pid)) {
                 continue;
             }
-            const auto stat = processStatSample(QDir(paths.path(u"proc/"_s + pid)), m_readBuffer);
+            const auto earlier = attributionSamples.constFind(pid);
+            const auto stat = earlier == attributionSamples.cend()
+                ? processStatSample(QDir(proc.filePath(pid)), m_readBuffer) : earlier->cpu;
             if (!stat) {
                 continue;
             }
             const auto scope = scopes.value(pid);
-            const auto &owner = scope.isEmpty() ? group.key() : scope;
-            nextCpu.insert(pid, {stat->startTime, stat->cpuTicks, owner});
+            nextCpu.insert(pid, {stat->startTime, stat->cpuTicks, group.key(), scope});
             if (!interval || measuredScopes.contains(scope)) {
                 continue;
             }
             const auto previous = m_previousCpu.constFind(pid);
             if (previous != m_previousCpu.cend() && previous->startTime == stat->startTime) {
-                if (previous->owner == owner && stat->cpuTicks >= previous->ticks) {
+                if (previous->app == group.key() && previous->scope == scope && stat->cpuTicks >= previous->ticks) {
                     appCpuTicks[group.key()] += double(stat->cpuTicks - previous->ticks);
                 }
             } else if (m_previousCpuBootTicks && bootTicks
@@ -2250,7 +2461,10 @@ MemorySnapshot MemoryCollector::read(const QString &prettyName, std::stop_token 
             if (!scope.isEmpty()) {
                 row.scopes.insert(pid, scope);
             } else if (uniqueLauncher) {
-                const auto executable = processExe(process);
+                const auto stat = nextCpu.constFind(pid);
+                const auto cached = m_processIdentities.constFind(pid);
+                const auto executable = stat != nextCpu.cend() && cached != m_processIdentities.cend()
+                    && cached->startTime == stat->startTime ? cached->executable : processExe(process);
                 if (executable == entry->exe || (uniqueDirectory && !executable.isEmpty()
                     && QFileInfo(executable).absolutePath() == entry->wrapperDir)) {
                     row.controlExecutables.insert(pid, executable);
@@ -2315,8 +2529,9 @@ MemorySnapshot MemoryCollector::read(const QString &prettyName, std::stop_token 
             } else {
                 cacheable = false;
                 if (process.exists()) {
-                    const auto state = processStat(process).state;
-                    if (state != "Z" && state != "X" && state != "x" && process.exists()) {
+                    char state = 0;
+                    processStatSample(process, m_readBuffer, nullptr, &state);
+                    if (state != 'Z' && state != 'X' && state != 'x' && process.exists()) {
                         row.partial = true;
                     }
                 }
@@ -2364,6 +2579,10 @@ MemorySnapshot MemoryCollector::read(const QString &prettyName, std::stop_token 
         return {};
     }
     m_recentPss.swap(nextPss);
+    m_processIdentities.removeIf([&](QHash<QString, CachedProcessIdentity>::iterator entry) {
+        const auto sample = attributionSamples.constFind(entry.key());
+        return sample == attributionSamples.cend() || !sample->cpu || sample->cpu->startTime != entry->startTime;
+    });
     m_previousCpu.swap(nextCpu);
     m_previousScopeCpu.swap(nextScopeCpu);
     m_previousSystemCpu = systemCpuSample;

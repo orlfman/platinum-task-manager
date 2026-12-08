@@ -4445,3 +4445,263 @@ PTM_VERIFY=1 PTM_SCENARIOS='hover leave outside-child outside-root outside-app k
     bash "$work/native.sh" dismiss126 light 1
 PTM_NO_DIMM=1 PTM_INTERVAL_TAG=plain bash "$work/native.sh" asan light 1
 ```
+
+## 2026-12-07, Codex (GPT-6) — Applications attribution and login apps
+
+Paired Release measurements compare `1ab9b11` with the step 1 working
+tree on `05b2f4e`. The runs used the same CachyOS desktop, CPU 2
+(P-core), private D-Bus sessions, temporary configuration and cache,
+offscreen Breeze, and scale 1. Both pairs reversed order. The test
+processes used the live desktop entries and cgroups read-only. The
+logged load is the host's one-minute load average. The GUI worker probe
+measures CPU and wall time inside `AboutWindow::collect()` and the wall
+interval from dispatch through delivery to the Applications model.
+The idle script measures the stock Release executables. CPU percentages
+are fractions of one logical CPU.
+
+### Fixture worker and launcher index
+
+Both orders used 500 samples per case at load 1.13–1.20. Figures are
+the range of the two run medians in microseconds. The raw log has the
+paired p95s.
+
+| Fixture case | Baseline CPU | Step 1 CPU | Baseline wall | Step 1 wall |
+| --- | ---: | ---: | ---: | ---: |
+| Cold matched multi-app unit | 158.72–160.21 | 891.81–893.04 | 158.74–160.18 | 893.96–895.27 |
+| Steady matched multi-app unit | 51.26–51.56 | 55.67–56.07 | 51.14–51.43 | 55.54–55.93 |
+| Desktop file added or removed, including launcher rebuild | 217.15–218.21 | 222.68–223.65 | 217.21–218.30 | 222.78–223.95 |
+| Same indexed fixture with no desktop change | 86.31–86.41 | 67.18–67.76 | 86.18–86.31 | 67.05–67.64 |
+
+The cold matched unit adds 0.732–0.734 ms CPU. The baseline resolves
+the unit label and reads one entry. Step 1 indexes all 82 entries on
+first use and reads the executable set to identify the second app.
+Subsequent ticks add 4.4–4.5 µs CPU for the mixed unit's cached identity
+and parentage checks. The paired rebuild ticks add 5.4–5.6 µs CPU,
+including attribution and watch maintenance. The unchanged indexed
+case saves 18.6–19.2 µs CPU by skipping the per-entry metadata scan.
+Keeping directory watches across rebuilds removed the watch teardown
+seen in a preliminary run. Its rebuild median wall time was
+0.79–0.82 ms, compared with 0.22 ms in the final run. The measured
+increases await the user's acceptance.
+
+### Live Applications worker and delivery
+
+Each run timed 12 regular ticks at the default 2 s interval. Means
+include cached and exact PSS work. Delivery ends after the model update
+in the offscreen window. The probe records the startup sample separately.
+
+| Order and build | Load | Worker CPU mean (ms) | Worker wall mean (ms) | Dispatch to model mean (ms) |
+| --- | ---: | ---: | ---: | ---: |
+| 1 baseline | 1.20 → 0.79 | 47.156 | 47.306 | 47.503 |
+| 1 step 1 | 1.22 → 1.06 | 47.634 | 47.748 | 47.924 |
+| 2 step 1 | 0.90 → 0.85 | 49.395 | 49.519 | 49.781 |
+| 2 baseline | 1.06 → 0.91 | 51.060 | 51.227 | 51.443 |
+
+Mean worker CPU changed by +0.478 ms in the first pair and −1.665 ms
+in the reverse pair. Individual live ticks ranged from 2.237 to
+96.904 ms CPU as the worker reused PSS or walked page tables.
+
+### Applications idle
+
+Each run used `tools/idle-cpu.sh` with a five-second settle and a
+60-second measurement. The switch counts cover those 60 seconds.
+The CPU totals sum the individually rounded user and kernel readings.
+
+| Order and build | Load | Process CPU | GUI CPU | Worker CPU | Switches GUI / worker | RSS KiB | PSS KiB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 baseline | 0.73 → 1.22 | 2.40% | 0.02% | 2.39% | 85 / 90 | 82,112 | 21,005 |
+| 1 step 1 | 1.13 → 0.90 | 2.48% | 0.02% | 2.47% | 68 / 88 | 82,264 | 21,106 |
+| 2 step 1 | 0.78 → 1.06 | 2.58% | 0.02% | 2.57% | 75 / 68 | 82,248 | 21,140 |
+| 2 baseline | 0.84 → 0.31 | 2.57% | 0.02% | 2.55% | 88 / 87 | 82,168 | 21,009 |
+
+Whole-process idle CPU was higher by 0.08 and 0.01 percentage points.
+The second difference is near the 0.017-point resolution of one proc
+CPU tick over 60 seconds. The larger difference occurred in worker
+kernel time. The paired per-tick worker means moved in opposite
+directions, and the fixture attributes only 4.4–4.5 µs per steady
+mixed-unit tick to the new checks. The live runs do not isolate the
+kernel-time difference from variable PSS sampling. RSS rose by 80–152
+KiB and PSS by 101–131 KiB. The collector now retains PID identity
+and desktop watch state, and the live measurements cover the entire app.
+
+### Reproduction
+
+The measurement source, private-session probe build, runner and raw logs
+are in `build/app-control-step1/`. The runner links the collector probe
+to each Release build, compiles a temporary Qt timing probe with the
+existing Applications window, and runs the fixture and live pairs.
+`measure.cpp` constructs the fixture fresh for each process. It uses
+82 desktop entries and an 11-process unit with three distinct executable
+paths. Rebuild runs add an unmatched unit so both builds use the
+launcher index, then add or remove one desktop file before each rebuild
+sample.
+
+```bash
+cd /home/pieman/Files/Archive/projects/platinum-task-manager/platinum-tm
+work="$PWD/build/app-control-step1"
+mkdir -p "$work/baseline-src"
+git archive 1ab9b11 | tar -x -C "$work/baseline-src"
+cmake -S "$work/baseline-src" -B "$work/baseline" -G Ninja \
+    -DCMAKE_BUILD_TYPE=Release '-DCMAKE_CXX_FLAGS=-Wall -Wextra'
+cmake --build "$work/baseline" --target platinum-task-manager
+cmake -S . -B build/release -G Ninja \
+    -DCMAKE_BUILD_TYPE=Release '-DCMAKE_CXX_FLAGS=-Wall -Wextra'
+cmake --build build/release
+bash "$work/run-final-measurements.sh"
+```
+
+**Scheduler wakeups — not measured: sandbox.** The kernel denied
+access to `sched:sched_wakeup`, and `kernel.sched_schedstats` was 0.
+The idle log records voluntary plus involuntary context switches from
+`/proc/<pid>/task/<tid>/status`. Those counts measure switches. To
+capture scheduler wakeups when tracepoint access is available, run the
+following from the same project directory after building the probes.
+The filter uses only thread IDs from the instance that the command
+launches.
+
+```bash
+perf stat -e sched:sched_wakeup -- true
+work="$PWD/build/app-control-step1"
+scratch=$(mktemp -d "$work/scheduler.XXXXXX")
+for variant in baseline candidate; do
+    XDG_CONFIG_HOME="$scratch/config" XDG_CACHE_HOME="$scratch/cache" \
+        XDG_CURRENT_DESKTOP=KDE QT_QPA_PLATFORM=offscreen QT_STYLE_OVERRIDE=Breeze \
+        QT_SCALE_FACTOR=1 dbus-run-session -- bash -c '
+            PTM_PROBE_MS=76000 taskset -c 2 "$1" &
+            child=$!
+            sleep 6
+            filter=
+            for thread in /proc/"$child"/task/*; do
+                tid=${thread##*/}
+                filter="${filter:+$filter || }pid == $tid"
+            done
+            perf record -a -e sched:sched_wakeup --filter "$filter" \
+                -e sched:sched_wakeup_new --filter "$filter" -o "$2" -- sleep 60
+            perf script -i "$2" -F event,trace
+            wait "$child"
+        ' bash "$work/window-probe-$variant" "$work/wakeups-$variant.data"
+done
+```
+
+## 2026-12-07, Codex (GPT-6) — Single-executable scope attribution (#135)
+
+The baseline is the uncommitted step 1 tree on `05b2f4e` immediately
+before #135. The saved baseline includes step 1's collector, index
+watch and idle script. Both Release builds use `-Wall -Wextra`.
+The runs alternate baseline/fix and fix/baseline on CPU 2, with
+offscreen Breeze, scale 1, and private D-Bus sessions and config for
+the GUI runs.
+
+### Fixtures and index
+
+Ranges cover two run medians in microseconds, each with 500 samples at
+one-minute load 1.02–1.17. The same 82 desktop entries were used in
+every case. The homogeneous and singleton scopes contain another app's
+executable. The mixed scope is the same 11-PID fixture used for step 1.
+
+| Fixture | Baseline CPU | #135 CPU | Baseline wall | #135 wall |
+| --- | ---: | ---: | ---: | ---: |
+| Mixed, cold | 890.59–894.19 | 890.57–890.58 | 892.93–896.20 | 892.69–892.76 |
+| Mixed, steady | 55.84–55.91 | 53.30–53.67 | 55.69–55.78 | 53.17–53.54 |
+| Homogeneous, cold | 840.35–844.50 | 846.05–849.59 | 842.66–846.84 | 848.29–852.18 |
+| Homogeneous, steady | 23.14–23.28 | 23.47–23.51 | 23.01–23.16 | 23.33–23.38 |
+| Singleton, cold | 205.78–209.80 | 834.95–842.91 | 206.26–209.25 | 837.26–845.38 |
+| Singleton, steady | 15.57–15.58 | 15.46–15.53 | 15.43–15.45 | 15.33–15.41 |
+| Mixed, desktop file added or removed | 221.95–224.92 | 220.11–220.42 | 222.31–225.08 | 220.11–220.57 |
+| Same indexed fixture, no desktop change | 66.59–68.11 | 64.57–64.67 | 66.46–68.01 | 64.46–64.53 |
+
+The singleton adds about 0.63 ms CPU on first use. It now builds the
+index of all 82 entries to establish that the observed executable
+has one owner. The baseline only resolved that unit's named entry.
+A cold homogeneous tick adds 5.1–5.7 µs CPU with an index that both
+versions already built. That case now checks launcher ownership and
+namespaces for the three foreign matches. Its steady tick adds
+0.19–0.37 µs CPU for attribution from cached identities. The mixed
+steady tick saves 2.2–2.5 µs CPU by dropping the separate pass to
+discover distinct executables. The steady singleton remains around
+15.5 µs. The required extra work is concentrated in cold attribution.
+The former separate discovery pass was avoidable.
+
+The syscall-counted fixtures read no executable or namespace links on
+unchanged ticks. One new PID matching its own app used one executable
+link read. The inotify shortcut still returns before the full desktop
+scan. In separate `strace` runs, the candidate made 80 stat calls
+against the 80 example desktop files both with one steady singleton
+tick and with 20. Each run started with a cold collector and an index
+build.
+
+### Live Applications worker and delivery
+
+Each run timed 12 regular ticks at the default 2 s interval. Mean
+per-tick times include cached PSS updates and fresh page walks.
+Delivery ends after the offscreen Applications model update.
+
+| Order and build | Load | Worker CPU (ms) | Worker wall (ms) | Dispatch to model (ms) |
+| --- | ---: | ---: | ---: | ---: |
+| 1 baseline | 1.17 → 0.93 | 49.375 | 49.511 | 49.706 |
+| 1 #135 | 0.36 → 0.31 | 49.902 | 50.047 | 50.266 |
+| 2 #135 | 0.35 → 0.31 | 49.363 | 49.496 | 49.706 |
+| 2 baseline | 0.37 → 0.32 | 56.757 | 56.918 | 57.201 |
+
+### Applications idle
+
+Each run used `tools/idle-cpu.sh` with a five-second settle and a
+60-second window. CPU percentages are for one logical CPU, and the
+switch counts cover the full window. Totals sum the script's separately
+rounded user and kernel values.
+
+| Order and build | Load | Process CPU | GUI CPU | Worker CPU | Switches GUI / worker | RSS KiB | PSS KiB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 baseline | 0.85 → 0.36 | 2.53% | 0.02% | 2.52% | 60 / 42 | 91,232 | 30,248 |
+| 1 #135 | 0.29 → 0.35 | 2.54% | 0.03% | 2.50% | 60 / 429 | 91,392 | 30,310 |
+| 2 #135 | 0.28 → 0.37 | 2.50% | 0.02% | 2.50% | 62 / 47 | 91,420 | 30,257 |
+| 2 baseline | 0.29 → 0.58 | 2.85% | 0.02% | 2.85% | 72 / 51 | 91,528 | 30,323 |
+
+The first live pair began at different host loads. The reverse pair
+started at 0.28–0.29 for idle and 0.35–0.37 for worker timing. Idle
+process CPU, RSS and PSS changed direction across the two pairs. The
+fixture isolates the added cold index and ownership work from the
+much larger live PSS page walks.
+
+The 429 worker switches in the first candidate run were isolated.
+The reverse pair measured 51 → 47. A third 60-second pair used a
+scratch copy of the idle helper that also reports the worker switch
+breakdown and CPU 2 utilization.
+
+| Repeat build | Load | Process / GUI / worker CPU | Switches GUI / worker | Worker voluntary / involuntary | RSS KiB | PSS KiB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Baseline | 0.53 → 0.41 | 2.53% / 0.02% / 2.51% | 82 / 58 | 36 / 22 | 91,520 | 30,343 |
+| #135 | 0.38 → 0.40 | 2.48% / 0.02% / 2.43% | 63 / 54 | 31 / 23 | 91,284 | 30,225 |
+
+CPU 2 was busy for 4.73% and 4.28% of the repeat windows,
+respectively. Total worker switches stayed near the baseline in both
+repeats. The detailed repeat shows similar voluntary and involuntary
+counts. The cold fixture costs await the user's acceptance.
+
+### Reproduction
+
+The pre-fix working tree, its diff from `05b2f4e`, the probes, and
+the raw runs are in `build/app-control-135/`. The runner compiles
+the Release probes for both variants, samples the fixtures and live
+inventory, and runs the worker and idle pairs.
+
+```bash
+cd /home/pieman/Files/Archive/projects/platinum-task-manager/platinum-tm
+work="$PWD/build/app-control-135"
+cmake -S "$work/baseline-src" -B "$work/baseline" -G Ninja \
+    -DCMAKE_BUILD_TYPE=Release '-DCMAKE_CXX_FLAGS=-Wall -Wextra'
+cmake --build "$work/baseline" --target platinum-task-manager
+cmake -S . -B build/release -G Ninja \
+    -DCMAKE_BUILD_TYPE=Release '-DCMAKE_CXX_FLAGS=-Wall -Wextra'
+cmake --build build/release
+bash "$work/run-measurements.sh"
+```
+
+```bash
+bash "$work/run-idle-repeat.sh"
+for n in 1 20; do
+    taskset -c 2 strace -qq -e trace=newfstatat,statx,stat \
+        -o "$work/desktop-stat-$n.log" "$work/measure-candidate" steady "$n" 0 singleton
+    rg -c 'applications/example-[0-9]+\.desktop' "$work/desktop-stat-$n.log"
+done
+```

@@ -13,6 +13,7 @@
 #include <algorithm>
 #include <fcntl.h>
 #include <poll.h>
+#include <string_view>
 #include <sys/inotify.h>
 #include <sys/stat.h>
 #include <thread>
@@ -23,6 +24,13 @@ using namespace About;
 
 namespace
 {
+struct AttributionReads {
+    int executables = 0;
+    int namespaces = 0;
+};
+
+AttributionReads *attributionReads = nullptr;
+
 struct Fixture {
     QTemporaryDir dir;
     SystemPaths paths;
@@ -65,9 +73,46 @@ struct Fixture {
         file(root + u"stat"_s, QByteArray::number(pid) + " (" + name + ") S " + QByteArray::number(ppid) + " 0 0\n");
         QVERIFY(QFile::link(exe, dir.filePath(root + u"exe"_s)));
     }
+
+    void stat(int pid, int parent, int ticks = 0, int startTime = 10, const QByteArray &name = "worker")
+    {
+        file(u"proc/%1/stat"_s.arg(pid), QByteArray::number(pid) + " (" + name + ") S " + QByteArray::number(parent)
+             + QByteArray(" 0").repeated(9) + ' ' + QByteArray::number(ticks) + " 0"
+             + QByteArray(" 0").repeated(6) + ' ' + QByteArray::number(startTime) + '\n');
+    }
+
+    void mount(const QString &pid, const char *ns = "mnt:[1]")
+    {
+        const auto dirPath = dir.filePath(u"proc/%1/ns"_s.arg(pid));
+        QVERIFY(QDir().mkpath(dirPath));
+        const auto link = QFile::encodeName(dirPath + u"/mnt"_s);
+        QCOMPARE(::symlink(ns, link.constData()), 0);
+    }
+
+    void appProcess(int pid, int parent, const QString &exe, const char *ns = "mnt:[1]")
+    {
+        proc(pid, parent, exe);
+        stat(pid, parent);
+        mount(QString::number(pid), ns);
+        pss(pid, 100);
+    }
 };
 
 const QByteArray SwapHeader = "Filename\tType\tSize\tUsed\tPriority\n";
+}
+
+extern "C" ssize_t __real_readlink(const char *, char *, size_t);
+extern "C" ssize_t __wrap_readlink(const char *path, char *target, size_t size)
+{
+    if (attributionReads) {
+        const std::string_view file(path);
+        if (file.ends_with("/exe")) {
+            ++attributionReads->executables;
+        } else if (file.ends_with("/ns/mnt")) {
+            ++attributionReads->namespaces;
+        }
+    }
+    return __real_readlink(path, target, size);
 }
 
 class SystemDataTest : public QObject
@@ -85,6 +130,15 @@ private Q_SLOTS:
     void launcherPrefixes_data();
     void launcherPrefixes();
     void splitApplication();
+    void chatGptScope_data();
+    void chatGptScope();
+    void singleExecutableScope_data();
+    void singleExecutableScope();
+    void terminalScope();
+    void steamService();
+    void sandboxedScopes();
+    void loginApplications();
+    void attributionCache();
     void appPssCadence();
     void sharedExecutableAttribution();
     void excludesDbusSubtree_data();
@@ -262,7 +316,7 @@ void SystemDataTest::systemdApps()
     fixture.desktop(u"gnome-only"_s, "Gnome only", "OnlyShowIn=GNOME;\n");
     fixture.desktop(u"excluded"_s, "Excluded", "NoDisplay=true\n");
     fixture.desktop(u"dbus-example"_s, "D-Bus helper");
-    fixture.desktop(u"autostart"_s, "Autostart");
+    fixture.desktop(u"autostart"_s, "Z Autostart");
     fixture.cgroup(u"app-my\\x2dbrowser@uuid.service"_s, "101\n102\n");
     fixture.cgroup(u"app-my\\x2dbrowser-550e8400-e29b-41d4-a716-446655440000.scope"_s, "101\n0\nlost\n");
     fixture.cgroup(u"app-my\\x2dbrowser-550e8400-e29b-41d4-a716-446655440000.scope/child"_s, "103\n999\n");
@@ -272,7 +326,7 @@ void SystemDataTest::systemdApps()
     fixture.cgroup(u"app-hidden@uuid.service"_s, "200\n");
     fixture.cgroup(u"app-gnome\\x2donly@uuid.service"_s, "200\n");
     fixture.cgroup(u"app-excluded@uuid.service"_s, "200\n");
-    fixture.cgroup(u"app-autostart@autostart.service"_s, "200\n");
+    fixture.cgroup(u"app-autostart@autostart.service"_s, "210\n");
     fixture.cgroup(u"app-dbus-example@uuid.service"_s, "200\n");
     fixture.cgroup(u"app-unknown@uuid.service"_s, "200\n");
     fixture.pss(101, 100);
@@ -282,11 +336,12 @@ void SystemDataTest::systemdApps()
     fixture.pss(105, 500);
     fixture.file(u"proc/106/stat"_s, "106 (tool) S 1\n");
     fixture.pss(200, 900);
+    fixture.pss(210, 150);
 
     const auto memory = readMemory(fixture.paths, u"Linux"_s);
     QCOMPARE(memory.total, 10000);
     QCOMPARE(memory.available, 5000);
-    QCOMPARE(memory.apps.size(), 5);
+    QCOMPARE(memory.apps.size(), 6);
     QCOMPARE(memory.apps[0].id, u"book_reader"_s);
     QCOMPARE(memory.apps[0].kib, 500);
     QCOMPARE(memory.apps[1].id, u"my-browser"_s);
@@ -294,13 +349,16 @@ void SystemDataTest::systemdApps()
     QCOMPARE(memory.apps[1].kib, 600);
     QVERIFY(!memory.apps[1].partial);
     QCOMPARE(memory.apps[2].name, u"Linux"_s);
-    QCOMPARE(memory.apps[2].kib, 3950);
+    QCOMPARE(memory.apps[2].kib, 3890);
     QVERIFY(memory.apps[2].partial);
     QCOMPARE(memory.apps[3].id, u"org.example.Paint"_s);
     QCOMPARE(memory.apps[3].kib, 400);
     QCOMPARE(memory.apps[4].id, u"folder-tool"_s);
     QVERIFY(!memory.apps[4].kib);
     QVERIFY(memory.apps[4].partial);
+    QCOMPARE(memory.apps[5].id, u"autostart"_s);
+    QCOMPARE(memory.apps[5].pids, QSet<QString>{u"210"_s});
+    QCOMPARE(memory.apps[5].kib, 150);
 
     fixture.file(u"proc/meminfo"_s, "MemTotal: 10000 kB\nMemAvailable: 9999 kB\n");
     QCOMPARE(readMemory(fixture.paths, u"Linux"_s).apps[2].kib, 0);
@@ -433,6 +491,305 @@ void SystemDataTest::splitApplication()
     QCOMPARE(apps[0].kib, 300);
     QCOMPARE(apps[1].id, u"editor"_s);
     QCOMPARE(apps[1].kib, 700);
+}
+
+void SystemDataTest::chatGptScope_data()
+{
+    QTest::addColumn<bool>("chromiumInstalled");
+    QTest::newRow("unmatched") << false;
+    QTest::newRow("chromium-installed") << true;
+}
+
+void SystemDataTest::chatGptScope()
+{
+    QFETCH(bool, chromiumInstalled);
+    Fixture fixture;
+    const auto scope = u"app-org.chromium.Chromium-200.scope"_s;
+    fixture.desktop(u"chatgpt"_s, "ChatGPT", "Exec=/fixture/chatgpt/ChatGPT\n");
+    fixture.mount(u"self"_s);
+    fixture.cgroup(u"app-chatgpt@uuid.service"_s, "101\n");
+    fixture.cgroup(scope, "200\n201\n202\n203\n204\n205\n206\n");
+    fixture.appProcess(101, 200, u"/fixture/zygote"_s);
+    fixture.appProcess(200, 1, u"/fixture/chatgpt/ChatGPT"_s);
+    fixture.appProcess(201, 200, u"/fixture/chatgpt/ChatGPT"_s);
+    fixture.appProcess(202, 201, u"/fixture/chatgpt/ChatGPT"_s);
+    fixture.appProcess(203, 200, u"/fixture/chatgpt/resources/codex"_s);
+    fixture.appProcess(204, 203, u"/fixture/chatgpt/resources/codex"_s);
+    fixture.appProcess(205, 200, u"/fixture/plasma-browser-integration-host"_s);
+    fixture.appProcess(206, 204, u"/fixture/chromium/bin/node"_s);
+    if (chromiumInstalled) {
+        fixture.desktop(u"org.chromium.Chromium"_s, "Chromium", "Exec=/fixture/chromium/chromium\n");
+        fixture.cgroup(u"app-org.chromium.Chromium-300.scope"_s, "300\n");
+        fixture.appProcess(300, 1, u"/fixture/chromium/chromium"_s);
+    }
+
+    const auto apps = readMemory(fixture.paths, u"System"_s).apps;
+    QCOMPARE(apps.size(), chromiumInstalled ? 3 : 2);
+    QCOMPARE(apps[0].id, u"chatgpt"_s);
+    QCOMPARE(apps[0].kib, 800);
+    const QSet<QString> expected{u"101"_s, u"200"_s, u"201"_s, u"202"_s, u"203"_s, u"204"_s, u"205"_s, u"206"_s};
+    QCOMPARE(apps[0].pids, expected);
+    QCOMPARE(apps[0].scopes.size(), expected.size());
+    for (const auto &pid : expected) {
+        QVERIFY(apps[0].scopes.value(pid).endsWith(pid == u"101"_s ? u"app-chatgpt@uuid.service"_s : scope));
+    }
+    if (chromiumInstalled) {
+        QCOMPARE(apps[1].id, u"org.chromium.Chromium"_s);
+        QCOMPARE(apps[1].pids, QSet<QString>{u"300"_s});
+    }
+}
+
+void SystemDataTest::singleExecutableScope_data()
+{
+    QTest::addColumn<int>("count");
+    QTest::newRow("single-process") << 1;
+    QTest::newRow("single-executable") << 3;
+}
+
+void SystemDataTest::singleExecutableScope()
+{
+    QFETCH(int, count);
+    Fixture fixture;
+    fixture.mount(u"self"_s);
+    fixture.desktop(u"chatgpt"_s, "ChatGPT", "Exec=/fixture/chatgpt/ChatGPT\n");
+    fixture.desktop(u"org.chromium.Chromium"_s, "Chromium", "Exec=/fixture/chromium/chromium\n");
+    fixture.desktop(u"other"_s, "Other", "Exec=/fixture/other-launcher\n");
+    fixture.desktop(u"terminal"_s, "Terminal", "Exec=/fixture/terminal\n");
+    const auto scope = u"app-org.chromium.Chromium-200.scope"_s;
+    QSet<QString> chatGpt;
+    QByteArray members;
+    for (int pid = 200; pid < 200 + count; ++pid) {
+        fixture.appProcess(pid, pid == 200 ? 1 : 200, u"/fixture/chatgpt/ChatGPT"_s);
+        members += QByteArray::number(pid) + '\n';
+        chatGpt.insert(QString::number(pid));
+    }
+    fixture.cgroup(scope, members);
+    fixture.cgroup(u"app-org.chromium.Chromium-300.scope"_s, "300\n");
+    fixture.appProcess(300, 1, u"/fixture/chromium/chromium"_s);
+    fixture.cgroup(u"app-other-400.scope"_s, "400\n");
+    fixture.appProcess(400, 1, u"/fixture/unclaimed"_s);
+    const auto terminalScope = u"app-terminal-500.scope"_s;
+    fixture.cgroup(terminalScope, "500\n501\n");
+    fixture.appProcess(500, 1, u"/fixture/terminal"_s);
+    fixture.appProcess(501, 500, u"/fixture/terminal"_s);
+
+    AttributionReads reads;
+    attributionReads = &reads;
+    const auto reset = qScopeGuard([] { attributionReads = nullptr; });
+    MemoryCollector collector(fixture.paths);
+    const auto read = [&] { return collector.read(u"System"_s, {}, MemoryCollector::PssMode::Scheduled).apps; };
+    const auto first = read();
+    QCOMPARE(first.size(), 5);
+    QCOMPARE(first[0].id, u"chatgpt"_s);
+    QCOMPARE(first[0].pids, chatGpt);
+    QCOMPARE(first[0].kib, count * 100);
+    QCOMPARE(first[0].scopes.size(), count);
+    for (const auto &pid : chatGpt) {
+        QVERIFY(first[0].scopes.value(pid).endsWith(scope));
+    }
+    QCOMPARE(first[1].id, u"org.chromium.Chromium"_s);
+    QCOMPARE(first[1].pids, QSet<QString>{u"300"_s});
+    QCOMPARE(first[2].id, u"other"_s);
+    QCOMPARE(first[2].pids, QSet<QString>{u"400"_s});
+    QCOMPARE(first[4].id, u"terminal"_s);
+    const QSet<QString> terminal{u"500"_s, u"501"_s};
+    QCOMPARE(first[4].pids, terminal);
+    QCOMPARE(reads.executables, count + 4);
+    QCOMPARE(reads.namespaces, count + 1); // self and each foreign match
+
+    reads = {};
+    const auto steady = read();
+    QCOMPARE(steady.size(), 5);
+    QCOMPARE(steady[0].pids, chatGpt);
+    QCOMPARE(steady[4].pids, terminal);
+    QCOMPARE(reads.executables, 0);
+    QCOMPARE(reads.namespaces, 0);
+
+    fixture.appProcess(502, 500, u"/fixture/terminal"_s);
+    fixture.cgroup(terminalScope, "500\n501\n502\n");
+    QCOMPARE(read()[4].pids, terminal | QSet<QString>{u"502"_s});
+    QCOMPARE(reads.executables, 1);
+    QCOMPARE(reads.namespaces, 0);
+}
+
+void SystemDataTest::terminalScope()
+{
+    Fixture fixture;
+    fixture.mount(u"self"_s);
+    fixture.desktop(u"terminal"_s, "Terminal", "Exec=/fixture/terminal\n");
+    fixture.desktop(u"editor"_s, "Editor", "Exec=/fixture/editor\n");
+    const auto unit = u"app-terminal-10.scope"_s;
+    fixture.cgroup(unit, "10\n11\n20\n21\n");
+    fixture.appProcess(10, 1, u"/fixture/terminal"_s);
+    fixture.appProcess(11, 10, u"/fixture/bash"_s);
+    fixture.appProcess(20, 11, u"/fixture/editor"_s);
+    fixture.appProcess(21, 20, u"/fixture/helper"_s);
+    fixture.file(u"proc/meminfo"_s, "MemTotal: 10000 kB\nMemAvailable: 5000 kB\n");
+    fixture.file(u"proc/stat"_s, "cpu 1000 0 0 9000 0 0 0 0\n");
+    const auto cpuFile = u"sys/fs/cgroup/user.slice/user-%1.slice/user@%1.service/app.slice/%2/cpu.stat"_s
+        .arg(fixture.paths.uid).arg(unit);
+    fixture.file(cpuFile, "usage_usec 10000000\n");
+    MemoryCollector collector(fixture.paths);
+    collector.read(u"System"_s, {}, MemoryCollector::PssMode::Refresh);
+
+    fixture.file(u"proc/stat"_s, "cpu 1200 0 0 9800 0 0 0 0\n");
+    fixture.stat(10, 1, 10);
+    fixture.stat(11, 10, 20);
+    fixture.stat(20, 11, 40);
+    fixture.stat(21, 20, 10);
+    fixture.file(cpuFile, "usage_usec 11000000\n");
+    const auto rows = collector.read(u"System"_s, {}, MemoryCollector::PssMode::Scheduled).apps;
+    QCOMPARE(rows.size(), 3);
+    QCOMPARE(rows[0].id, u"editor"_s);
+    const QSet<QString> editor{u"20"_s, u"21"_s};
+    const QSet<QString> terminal{u"10"_s, u"11"_s};
+    QCOMPARE(rows[0].pids, editor);
+    QCOMPARE(rows[2].pids, terminal);
+    QCOMPARE(rows[0].scopes.size(), 2);
+    QVERIFY(rows[0].scopes.value(u"21"_s).endsWith(unit));
+    QCOMPARE(rows[0].kib, 200);
+    QCOMPARE(rows[2].kib, 200);
+    QCOMPARE(rows[1].kib, 4960);
+    QCOMPARE(rows[0].cpuPercent, 5.0);
+    QCOMPARE(rows[2].cpuPercent, 3.0);
+    QCOMPARE(rows[1].cpuPercent, 12.0);
+
+    fixture.desktop(u"editor"_s, "Editor", "Exec=/fixture/editor\nHidden=true\n");
+    const auto unsplit = collector.read(u"System"_s).apps;
+    QCOMPARE(unsplit.size(), 2);
+    QCOMPARE(unsplit[1].pids, editor | terminal);
+    QCOMPARE(unsplit[1].kib, *rows[0].kib + *rows[2].kib);
+    QCOMPARE(unsplit[0].kib, rows[1].kib);
+
+    // A second visible launcher with the same Exec makes the match ambiguous.
+    fixture.desktop(u"editor"_s, "Editor", "Exec=/fixture/editor\n");
+    fixture.desktop(u"alias"_s, "Alias", "Exec=/fixture/editor\n");
+    QCOMPARE(collector.read(u"System"_s).apps[1].pids, editor | terminal);
+    QVERIFY(QFile::remove(fixture.dir.filePath(u"usr/share/applications/alias.desktop"_s)));
+    QCOMPARE(collector.read(u"System"_s).apps[0].pids, editor);
+}
+
+void SystemDataTest::steamService()
+{
+    Fixture fixture;
+    fixture.mount(u"self"_s);
+    fixture.desktop(u"steam"_s, "Steam", "Exec=/fixture/steam/steam-launcher\n");
+    fixture.cgroup(u"app-steam@uuid.service"_s, "100\n101\n102\n103\n104\n105\n");
+    fixture.appProcess(100, 1, u"/usr/bin/bash"_s);
+    fixture.appProcess(101, 100, u"/fixture/steam/steam"_s);
+    fixture.appProcess(102, 101, u"/fixture/steam/steam"_s);
+    fixture.appProcess(103, 102, u"/fixture/steam/runtime/pv-adverb"_s);
+    fixture.appProcess(104, 103, u"/fixture/steam/runtime/steamwebhelper"_s);
+    fixture.appProcess(105, 102, u"/fixture/games/game"_s);
+
+    const auto apps = readMemory(fixture.paths, u"System"_s).apps;
+    QCOMPARE(apps.size(), 2);
+    QCOMPARE(apps[0].id, u"steam"_s);
+    const QSet<QString> expected{u"100"_s, u"101"_s, u"102"_s, u"103"_s, u"104"_s, u"105"_s};
+    QCOMPARE(apps[0].pids, expected);
+    QCOMPARE(apps[0].kib, 600);
+}
+
+void SystemDataTest::sandboxedScopes()
+{
+    Fixture fixture;
+    fixture.mount(u"self"_s);
+    fixture.desktop(u"org.example.Flat"_s, "Flatpak", "Exec=flatpak run org.example.Flat\n");
+    fixture.desktop(u"package_app"_s, "Snap", "Exec=snap run package.app\n");
+    fixture.desktop(u"terminal"_s, "Terminal", "Exec=/fixture/terminal\n");
+    fixture.desktop(u"host"_s, "Host", "Exec=/fixture/host\n");
+    fixture.cgroup(u"app-flatpak-org.example.Flat-1.scope"_s, "10\n11\n");
+    fixture.cgroup(u"snap.package.app.74e84b05-cf8b-46f6-938a-eae575c215a9.scope"_s, "20\n21\n");
+    fixture.cgroup(u"app-terminal-30.scope"_s, "30\n31\n32\n33\n");
+    for (int leader : {10, 20, 30}) {
+        fixture.appProcess(leader, 1, u"/fixture/terminal"_s);
+        fixture.appProcess(leader + 1, leader, u"/fixture/host"_s, leader == 30 ? "mnt:[2]" : "mnt:[1]");
+    }
+    fixture.appProcess(32, 30, u"/fixture/host"_s);
+    fixture.appProcess(33, 32, u"/fixture/helper"_s, "mnt:[2]");
+    const auto apps = readMemory(fixture.paths, u"System"_s).apps;
+    QCOMPARE(apps.size(), 5);
+    const QSet<QString> flatpak{u"10"_s, u"11"_s};
+    const QSet<QString> snap{u"20"_s, u"21"_s};
+    const QSet<QString> terminal{u"30"_s, u"31"_s, u"33"_s};
+    QCOMPARE(apps[0].pids, flatpak);
+    QCOMPARE(apps[1].id, u"host"_s);
+    QCOMPARE(apps[1].pids, QSet<QString>{u"32"_s});
+    QCOMPARE(apps[2].pids, snap);
+    QCOMPARE(apps[4].pids, terminal);
+}
+
+void SystemDataTest::loginApplications()
+{
+    Fixture fixture;
+    fixture.desktop(u"login-app"_s, "Login", "OnlyShowIn=KDE;\n");
+    fixture.desktop(u"nodisplay"_s, "No display", "NoDisplay=true\n");
+    fixture.desktop(u"hidden"_s, "Hidden", "Hidden=true\n");
+    fixture.desktop(u"other-desktop"_s, "Other desktop", "OnlyShowIn=GNOME;\n");
+    fixture.desktop(u"excluded-desktop"_s, "Excluded desktop", "NotShowIn=KDE;\n");
+    fixture.desktop(u"dbus-app"_s, "D-Bus", "Exec=/fixture/login\n");
+    fixture.cgroup(u"app-login\\x2dapp@autostart.service"_s, "100\n");
+    fixture.cgroup(u"app-nodisplay@autostart.service"_s, "101\n");
+    fixture.cgroup(u"app-hidden@autostart.service"_s, "102\n");
+    fixture.cgroup(u"app-other\\x2ddesktop@autostart.service"_s, "103\n");
+    fixture.cgroup(u"app-excluded\\x2ddesktop@autostart.service"_s, "104\n");
+    fixture.cgroup(u"app-dbus-app@autostart.service"_s, "105\n");
+    fixture.cgroup(u"app-missing-login\\x2dapp@autostart.service"_s, "106\n");
+    for (int pid = 100; pid <= 106; ++pid) {
+        fixture.appProcess(pid, 1, u"/fixture/login"_s);
+    }
+    fixture.file(u"proc/meminfo"_s, "MemTotal: 10000 kB\nMemAvailable: 5000 kB\n");
+    const auto apps = readMemory(fixture.paths, u"System"_s).apps;
+    QCOMPARE(apps.size(), 2);
+    QCOMPARE(apps[0].id, u"login-app"_s);
+    QCOMPARE(apps[0].pids, QSet<QString>{u"100"_s});
+    QCOMPARE(apps[0].kib, 100);
+    QVERIFY(apps[1].id.isEmpty());
+    QCOMPARE(apps[1].kib, 4990);
+}
+
+void SystemDataTest::attributionCache()
+{
+    Fixture fixture;
+    fixture.mount(u"self"_s);
+    fixture.desktop(u"terminal"_s, "Terminal", "Exec=/fixture/terminal\n");
+    fixture.desktop(u"editor"_s, "Editor", "Exec=/fixture/editor\n");
+    const auto scope = u"app-terminal-10.scope"_s;
+    fixture.cgroup(scope, "10\n20\n");
+    fixture.appProcess(10, 1, u"/fixture/terminal"_s);
+    fixture.appProcess(20, 10, u"/fixture/editor"_s);
+    AttributionReads reads;
+    attributionReads = &reads;
+    const auto reset = qScopeGuard([] { attributionReads = nullptr; });
+    MemoryCollector collector(fixture.paths);
+    const auto read = [&] { return collector.read(u"System"_s, {}, MemoryCollector::PssMode::Scheduled).apps; };
+    QCOMPARE(read().size(), 3);
+    QCOMPARE(reads.executables, 2);
+    QCOMPARE(reads.namespaces, 2); // self and the editor
+    reads = {};
+    QCOMPARE(read().size(), 3);
+    QCOMPARE(reads.executables, 0);
+    QCOMPARE(reads.namespaces, 0);
+    fixture.appProcess(21, 20, u"/fixture/helper"_s);
+    fixture.cgroup(scope, "10\n20\n21\n");
+    const QSet<QString> withChild{u"20"_s, u"21"_s};
+    QCOMPARE(read()[0].pids, withChild);
+    QCOMPARE(reads.executables, 1);
+    QCOMPARE(reads.namespaces, 1);
+    reads = {};
+    QVERIFY(QFile::remove(fixture.dir.filePath(u"proc/21/exe"_s)));
+    fixture.proc(21, 10, u"/fixture/terminal"_s);
+    fixture.stat(21, 10, 0, 11);
+    QCOMPARE(read()[0].pids, QSet<QString>{u"20"_s});
+    QCOMPARE(reads.executables, 1);
+    QCOMPARE(reads.namespaces, 0);
+    reads = {};
+    QVERIFY(QFile::remove(fixture.dir.filePath(u"proc/21/exe"_s)));
+    fixture.proc(21, 10, u"/fixture/editor"_s);
+    fixture.stat(21, 10, 0, 11, "Editor");
+    QCOMPARE(read()[0].pids, withChild);
+    QCOMPARE(reads.executables, 1);
+    QCOMPARE(reads.namespaces, 1);
 }
 
 void SystemDataTest::sharedExecutableAttribution()

@@ -1,6 +1,6 @@
 # Audit log
 
-Status: open P1 3, P2 5, P3 2. #128–#134 addressed in the revised `docs/PLAN-APP-CONTROL.md` (Claude Code, 2026-12-07), with the user's call on autostarted apps (decision 27.5); the fixes are plan text until built. Claude Code reviewed Gemini's app control plan audit (2026-12-07): #128–#134 confirmed at Gemini's severities. `docs/PLAN-APP-CONTROL.md` (decision 27, working tree on `829a9b4`) audited by Gemini 4 Neon (2026-12-07): 7 findings logged (#128–#130 P1, #131–#133 P2, #134 P3) covering mislabelled-scope child helpers and Flatpak/Snap collisions, Electron NUL-clobbered `environ` and cross-session Wayland/X11 checks, Close Application async `WindowTasksModel` / 2 s wait races, on-demand desktop indexing to avoid idle work, `@autostart.service` / shared-launcher gaps, testability without `systemd --user`, and own-row / code-reference fixes. Claude Code reviewed the #127 fix (2026-12-06): agreed fixed, MouseMove mutation fails all 12 new rows; #126 and #127 ready to commit. #127 fix verified by Gemini 4 Neon in the working tree on `0c4c9c3` (2026-12-06): both Qt 6.12.1 MouseMove close paths, 12-row MouseMove mutation test (12/12 fail without `case QEvent::MouseMove:`, 30/30 pass restored, byte-compared), zero existing test edits, and warning-clean Release/ASan 7/7 CTest clean; no new findings. #127 fixed by Codex in the working tree on `0c4c9c3` (2026-12-06), with both Qt MouseMove paths covered and verified by mutation. Claude Code verified #126 by mutation per guarded event. #126 fix verified by Gemini 4 Neon in the working tree on `0c4c9c3` (2026-12-06): Qt 6.12.1 close paths, 18-row mutation test (all 18 fail pre-fix, pass post-fix, byte-compared), test diffs, raw bench and 36 KWin replay logs, and warning-clean Release/ASan 7/7 CTest clean; no new findings. #126 fixed and verified by Codex in the working tree on `0c4c9c3` (2026-12-06), with offscreen mutations and native KWin replays. The user's desktop review of the fix is pending. #125 also verified by Claude Code by mutation (2026-12-06). #125 fix and #123–#124 documentation updates verified by Gemini 4 Neon in the working tree on `bdf9a65` (2026-12-06): code, tests, raw logs, Release/ASan 7/7 CTest, and `ptm-memory-sample-bench` spot-check clean; no new findings. #125 fixed and verified by Codex in the working tree on `bdf9a65` (2026-12-06), with all six allocation cases failing before the fix. #123 and #124 documentation is fixed. Codex verified #121 and #122 by mutation. #111, #112 and #114 await final user review. Claude Code reviewed Memory step 4 (2026-12-06): #121 confirmed P2, #122 and #123 confirmed as P3 (test and measurement gaps; the code is right), #124 confirmed P3. Codex's Memory step 4 audit on `bdf9a65` added #121–#124. #120 (Memory details GUI cost) accepted by the user (2026-12-05). Memory step 3 reviewed by Claude Code (2026-12-05): no new findings; #120 resize cost measured as inherent (Memory now matches the CPU Total page per step). Memory page step 3 (working tree on `30600a1`) audited by Gemini 4 Neon (2026-12-05): code, tests, builds (Release and leak-checked ASan/UBSan 7/7 each, plus 150% DPR offscreen tests), `docs/PERFORMANCE.md` numbers against `build/memory-step3/summary.log`, `#107–#110`/`#114` step-3 requirements, and screenshots verified; no new findings (`#120` GUI cost and user desktop review remain open). Memory step 3 verified the page parts of #107–#110 and #114 in the working tree on `30600a1`. The measured Memory GUI cost awaits acceptance (#120). #117–#119 fixed by Codex in the Memory step 2 working tree on `3fde337` and verified (Gemini 4 Neon; Claude, 2026-12-05, #118 and #119 by mutation). Memory step 2 reviewed by Claude Code (2026-12-05): #118 (P2, page switch breaks the memory line) found and reproduced; #117 agreed; #119 (P3, selected rail icons white on pale highlight, pre-existing) logged. Memory page step 2 (working tree on `3fde337`) audited by Gemini 4 Neon (2026-12-05): code, tests, builds (Release and leak-checked ASan/UBSan 6/6 unit tests each), `docs/PERFORMANCE.md` numbers, `#112`/`#113` step-2 requirements, and screenshots verified; one minor P3 visual finding logged (`#117`, graph top border clipped at 150% scale). Memory step 2 implements the #113 data, page-indexing, stop and menu rules for the current three pages and exercises #112 cancellation. #115 and #116 fixed by Codex in the working tree and verified (Gemini 4 Neon; Claude, 2026-12-05). Memory page step 1 (working tree on `e44d952`) audited by Gemini 4 Neon (2026-12-05): code, fixtures, builds (Release, ASan/UBSan with leak checking, no-libudev), live bench spot-check, and `#107–#114` step-1 data parts verified; two minor P3 findings logged (`#115`, `#116`). Memory page plan (`f4680c0`) audited by Gemini 4 Neon (2026-12-05): #107–#114 verified by Claude and written into `docs/PLAN-MEMORY-PAGE.md` (2026-12-05), with the user's calls on #108 (keep GB/MB) and #112 (DIMM temperature every 10 s); data fixes now exercised in the Memory step 1 working tree. The remaining page and sampling work is tracked below. Update interval steps 1–2 done; #99 verified, #103 and #106 accepted by the user. Update interval step 1 audited in the working tree on `8dbed5e` (Gemini 4 Neon, 2026-12-04): #93–#98, #101–#102 and #104 verified; #100 verified. Per core `LocaleChange` (#105, P2) fixed by Codex in the working tree and verified (Claude, 2026-12-04: the new `cachedPerCoreLocaleChange` test fails in both rows with the fix removed and passes with it; Release 5/5). #99 is fixed in the step 2 working tree (Codex, 2026-12-04) and verified (Gemini 4 Neon; Claude, 2026-12-04). #106 (first-use popup buffers, +320 KiB shared RSS) accepted by the user (2026-12-04). #103 (0.5 s Total resize, about +200 µs per folded step) accepted by the user (2026-12-04); native numbers are in `docs/PERFORMANCE.md`, and the user's desktop review is pending. Menu plan steps 1–2 built and verified (#80–#92), step 2 costs accepted by the user (2026-12-03). #90 and #91 fixed (Codex) and verified (Claude, 2026-12-03); the step 1 readiness increase was the test harness, not the app. #89's step 1 readiness isolation is recorded in `docs/PERFORMANCE.md`. Menu step 1 addresses #80–#82 and the Close/End part of #86 in the working tree (Codex, 2026-12-03). #89's step 1 measurements are recorded. #83–#88 have offscreen and native verification. #92 found and fixed native outside dismissal of the Settings overlay. #89 has paired offscreen and Wayland measurements. Cost acceptance and the user's regular desktop review are pending. #79 (Per core paint text cost) fixed (Codex) and verified (Claude, 2026-12-03). #77 (P-core label contrast) fixed (Codex) and verified (Claude, 2026-12-03). #76 and #78 were accepted by the user and committed with decision 23. #75 fixed in the step 5 working tree (Claude, 2026-12-03). #66's Per core cases fixed in the step 5 working tree (Codex) and verified (Gemini, 2026-12-03). #72–#74 fixed in the step 4 working tree (Codex) and verified (Claude, 2026-12-03). #71 (live Total resize cost) accepted by the user (2026-12-03). #65 fixed and #66's Total view cases fixed in the step 4 working tree (Codex, 2026-12-03). #67–#70 fixed in the step 3 working tree (Claude, 2026-12-03). #60–#64 (CPU step 2 audit findings) fixed (Gemini) and verified (Claude, 2026-12-03); step 2's measured costs accepted by the user. #58–#59 (CPU layout) fixed and verified in the step 2 working tree. #57 (overlay destruction crash, P1) fixed in the working tree (Gemini) and verified (Claude, 2026-12-03). #54–#56 fixed in `6f269d7` and verified (Gemini, 2026-12-03). #50 (CPU rail resize cost) accepted by the user; #51–#53 (rail polish) and collapsed start committed in `e9be321` (#51–#52 verified, #53 completed by #54). #44–#49 (CPU page plan audit) verified and addressed in the plan (Claude, 2026-12-03); #45 and #48 by the user's choices. #42 accepted by the user; #41 and #43 fixed in `9eda6c9`. #36 is documented in the CPU tooltips,
+Status: open P1 3, P2 5, P3 2. Claude Code verified the #135 fix (2026-12-07): its own probe (a ChatGPT-only Chromium-named scope with Chromium installed) now lands in ChatGPT; Release 7/7. Step 1 measured costs (idle CPU within noise, RSS +80–152 KiB, PSS about +100–130 KiB, one-time cold index build about 0.6–0.9 ms) accepted by the user (2026-12-07). #135 is fixed and verified (Gemini 4 Neon, 2026-12-07) in the step 1 working tree on `05b2f4e`: single-process and single-executable unit checks, cross-app edge cases, `singleExecutableScope` tests and independent mutation (byte-compared), raw performance logs and inotify stat trace, live read-only desktop check, and warning-clean Release and leak-checked ASan/UBSan 7/7 CTest runs all verified; no new findings. Paired measurements (including #135's cold singleton index build) and desktop review remain part of the step 1 handback. Claude Code reviewed app control step 1 (2026-12-07): #135 (P1, a mislabelled unit holding only one executable is never checked, so a ChatGPT-only scope named for Chromium counts as Chromium when Chromium is installed) found and reproduced; caused by the plan's own cost rule, now corrected in `docs/PLAN-APP-CONTROL.md` 3.1. Step 1's costs await the user's acceptance. App control step 1 (working tree on `05b2f4e`) audited by Gemini 4 Neon (2026-12-07): move rule, unit CPU accounting, autostart, live ChatGPT scope, tests and independent mutations (byte-compared), raw performance logs, scope, and warning-clean Release and leak-checked ASan/UBSan 7/7 CTest runs all verified; no new findings (step 1 measured costs and regular desktop review await the user, and the process-control parts of #128–#134 remain open). #128–#134 addressed in the revised `docs/PLAN-APP-CONTROL.md` (Claude Code, 2026-12-07), with the user's call on autostarted apps (decision 27.5); the attribution part of #128 and autostart part of #132 are built in the step 1 working tree. #131's attribution measurements and remaining acceptance are recorded below. The process-control parts of the findings remain open. Claude Code reviewed Gemini's app control plan audit (2026-12-07): #128–#134 confirmed at Gemini's severities. `docs/PLAN-APP-CONTROL.md` (decision 27, working tree on `829a9b4`) audited by Gemini 4 Neon (2026-12-07): 7 findings logged (#128–#130 P1, #131–#133 P2, #134 P3) covering mislabelled-scope child helpers and Flatpak/Snap collisions, Electron NUL-clobbered `environ` and cross-session Wayland/X11 checks, Close Application async `WindowTasksModel` / 2 s wait races, on-demand desktop indexing to avoid idle work, `@autostart.service` / shared-launcher gaps, testability without `systemd --user`, and own-row / code-reference fixes. Claude Code reviewed the #127 fix (2026-12-06): agreed fixed, MouseMove mutation fails all 12 new rows; #126 and #127 ready to commit. #127 fix verified by Gemini 4 Neon in the working tree on `0c4c9c3` (2026-12-06): both Qt 6.12.1 MouseMove close paths, 12-row MouseMove mutation test (12/12 fail without `case QEvent::MouseMove:`, 30/30 pass restored, byte-compared), zero existing test edits, and warning-clean Release/ASan 7/7 CTest clean; no new findings. #127 fixed by Codex in the working tree on `0c4c9c3` (2026-12-06), with both Qt MouseMove paths covered and verified by mutation. Claude Code verified #126 by mutation per guarded event. #126 fix verified by Gemini 4 Neon in the working tree on `0c4c9c3` (2026-12-06): Qt 6.12.1 close paths, 18-row mutation test (all 18 fail pre-fix, pass post-fix, byte-compared), test diffs, raw bench and 36 KWin replay logs, and warning-clean Release/ASan 7/7 CTest clean; no new findings. #126 fixed and verified by Codex in the working tree on `0c4c9c3` (2026-12-06), with offscreen mutations and native KWin replays. The user's desktop review of the fix is pending. #125 also verified by Claude Code by mutation (2026-12-06). #125 fix and #123–#124 documentation updates verified by Gemini 4 Neon in the working tree on `bdf9a65` (2026-12-06): code, tests, raw logs, Release/ASan 7/7 CTest, and `ptm-memory-sample-bench` spot-check clean; no new findings. #125 fixed and verified by Codex in the working tree on `bdf9a65` (2026-12-06), with all six allocation cases failing before the fix. #123 and #124 documentation is fixed. Codex verified #121 and #122 by mutation. #111, #112 and #114 await final user review. Claude Code reviewed Memory step 4 (2026-12-06): #121 confirmed P2, #122 and #123 confirmed as P3 (test and measurement gaps; the code is right), #124 confirmed P3. Codex's Memory step 4 audit on `bdf9a65` added #121–#124. #120 (Memory details GUI cost) accepted by the user (2026-12-05). Memory step 3 reviewed by Claude Code (2026-12-05): no new findings; #120 resize cost measured as inherent (Memory now matches the CPU Total page per step). Memory page step 3 (working tree on `30600a1`) audited by Gemini 4 Neon (2026-12-05): code, tests, builds (Release and leak-checked ASan/UBSan 7/7 each, plus 150% DPR offscreen tests), `docs/PERFORMANCE.md` numbers against `build/memory-step3/summary.log`, `#107–#110`/`#114` step-3 requirements, and screenshots verified; no new findings (`#120` GUI cost and user desktop review remain open). Memory step 3 verified the page parts of #107–#110 and #114 in the working tree on `30600a1`. The measured Memory GUI cost awaits acceptance (#120). #117–#119 fixed by Codex in the Memory step 2 working tree on `3fde337` and verified (Gemini 4 Neon; Claude, 2026-12-05, #118 and #119 by mutation). Memory step 2 reviewed by Claude Code (2026-12-05): #118 (P2, page switch breaks the memory line) found and reproduced; #117 agreed; #119 (P3, selected rail icons white on pale highlight, pre-existing) logged. Memory page step 2 (working tree on `3fde337`) audited by Gemini 4 Neon (2026-12-05): code, tests, builds (Release and leak-checked ASan/UBSan 6/6 unit tests each), `docs/PERFORMANCE.md` numbers, `#112`/`#113` step-2 requirements, and screenshots verified; one minor P3 visual finding logged (`#117`, graph top border clipped at 150% scale). Memory step 2 implements the #113 data, page-indexing, stop and menu rules for the current three pages and exercises #112 cancellation. #115 and #116 fixed by Codex in the working tree and verified (Gemini 4 Neon; Claude, 2026-12-05). Memory page step 1 (working tree on `e44d952`) audited by Gemini 4 Neon (2026-12-05): code, fixtures, builds (Release, ASan/UBSan with leak checking, no-libudev), live bench spot-check, and `#107–#114` step-1 data parts verified; two minor P3 findings logged (`#115`, `#116`). Memory page plan (`f4680c0`) audited by Gemini 4 Neon (2026-12-05): #107–#114 verified by Claude and written into `docs/PLAN-MEMORY-PAGE.md` (2026-12-05), with the user's calls on #108 (keep GB/MB) and #112 (DIMM temperature every 10 s); data fixes now exercised in the Memory step 1 working tree. The remaining page and sampling work is tracked below. Update interval steps 1–2 done; #99 verified, #103 and #106 accepted by the user. Update interval step 1 audited in the working tree on `8dbed5e` (Gemini 4 Neon, 2026-12-04): #93–#98, #101–#102 and #104 verified; #100 verified. Per core `LocaleChange` (#105, P2) fixed by Codex in the working tree and verified (Claude, 2026-12-04: the new `cachedPerCoreLocaleChange` test fails in both rows with the fix removed and passes with it; Release 5/5). #99 is fixed in the step 2 working tree (Codex, 2026-12-04) and verified (Gemini 4 Neon; Claude, 2026-12-04). #106 (first-use popup buffers, +320 KiB shared RSS) accepted by the user (2026-12-04). #103 (0.5 s Total resize, about +200 µs per folded step) accepted by the user (2026-12-04); native numbers are in `docs/PERFORMANCE.md`, and the user's desktop review is pending. Menu plan steps 1–2 built and verified (#80–#92), step 2 costs accepted by the user (2026-12-03). #90 and #91 fixed (Codex) and verified (Claude, 2026-12-03); the step 1 readiness increase was the test harness, not the app. #89's step 1 readiness isolation is recorded in `docs/PERFORMANCE.md`. Menu step 1 addresses #80–#82 and the Close/End part of #86 in the working tree (Codex, 2026-12-03). #89's step 1 measurements are recorded. #83–#88 have offscreen and native verification. #92 found and fixed native outside dismissal of the Settings overlay. #89 has paired offscreen and Wayland measurements. Cost acceptance and the user's regular desktop review are pending. #79 (Per core paint text cost) fixed (Codex) and verified (Claude, 2026-12-03). #77 (P-core label contrast) fixed (Codex) and verified (Claude, 2026-12-03). #76 and #78 were accepted by the user and committed with decision 23. #75 fixed in the step 5 working tree (Claude, 2026-12-03). #66's Per core cases fixed in the step 5 working tree (Codex) and verified (Gemini, 2026-12-03). #72–#74 fixed in the step 4 working tree (Codex) and verified (Claude, 2026-12-03). #71 (live Total resize cost) accepted by the user (2026-12-03). #65 fixed and #66's Total view cases fixed in the step 4 working tree (Codex, 2026-12-03). #67–#70 fixed in the step 3 working tree (Claude, 2026-12-03). #60–#64 (CPU step 2 audit findings) fixed (Gemini) and verified (Claude, 2026-12-03); step 2's measured costs accepted by the user. #58–#59 (CPU layout) fixed and verified in the step 2 working tree. #57 (overlay destruction crash, P1) fixed in the working tree (Gemini) and verified (Claude, 2026-12-03). #54–#56 fixed in `6f269d7` and verified (Gemini, 2026-12-03). #50 (CPU rail resize cost) accepted by the user; #51–#53 (rail polish) and collapsed start committed in `e9be321` (#51–#52 verified, #53 completed by #54). #44–#49 (CPU page plan audit) verified and addressed in the plan (Claude, 2026-12-03); #45 and #48 by the user's choices. #42 accepted by the user; #41 and #43 fixed in `9eda6c9`. #36 is documented in the CPU tooltips,
 #39–#40 are fixed in the working tree and verified (Claude), and the user accepted #37–#38. #28–#32 and #34–#35 fixed
 in `1b03680` and verified (Claude); #31 accepted by the user (the
 meter cache was reverted, the resize cost stays). The user accepted #33. #26–#27 fixed in `108724c`.
@@ -6175,3 +6175,425 @@ desktop parts in System (decision 27.5). Where each finding went in
   detection by `getpid()` membership.
 
 The findings stay open until the steps that build them are verified.
+
+## 2026-12-07, Codex (GPT-6) — app control step 1 in the working tree on `05b2f4e`
+
+### Process membership and autostart
+
+- **#128 attribution built.** A unique launcher match in a multi-executable
+  unit moves the process and its descendants within that unit. Flatpak,
+  Snap, and processes with a differing or unreadable mount namespace are
+  exempt from the move. Moved PIDs retain their real cgroup paths. Unmatched
+  units use the existing launcher and ancestry fallback. The ChatGPT fixture
+  assigns all eight PIDs to ChatGPT in both configurations, including the
+  one with a separate Chromium row. The separate row contains only its own
+  PID. Unscoped fallback still reports control executables under the existing
+  uniqueness rule.
+- **#132 autostart built.** The decoded ID of an `app-<id>@autostart.service`
+  must match a visible Applications desktop entry. NoDisplay, Hidden,
+  desktop-environment filters, missing IDs, and `app-dbus*` keep their
+  processes in System. The existing `systemdApps` assertion now expects the
+  visible login app's PID and 150 KiB PSS in a sixth row. Its 60 KiB non-file
+  PSS is removed from System, which drops from 3,950 to 3,890 KiB in the
+  fixture. It uses a distinct PID from the intentionally duplicated
+  excluded PID in that fixture.
+- The terminal fixture verifies exact row membership, unchanged aggregate
+  app PSS and System memory for the same process set, and CPU totals.
+  The split unit uses PID CPU deltas. The cgroup baseline is discarded
+  while the unit is split, then rebuilt before cgroup deltas resume.
+  Work by tasks that exit between samples in a split unit stays in the
+  System CPU residual. The unsplit `appCpuScopeAccounting` case still
+  includes work by exited tasks through the cgroup counter.
+- Scratch mutations disabled scoped reassignment and separately reset the
+  identity cache each tick. Disabling reassignment failed
+  `chatGptScope:chromium-installed` and `terminalScope`. The deliberately
+  unchanged unmatched case already passes through ancestry. Clearing the
+  cache failed `attributionCache` with two executable reads on a steady tick.
+
+### Attribution cost and limits
+
+- **#131 attribution cost.** The cold fixture read two executable links and
+  two namespace links, including the sampler's own namespace. The steady
+  tick read zero of each. One new child cost one executable read and one
+  namespace read. PID reuse invalidated the affected cache entry, and a
+  changed `comm` triggered revalidation at the same PID and start time.
+  Same-name re-exec and namespace changes without a new PID, start time,
+  or `comm` can retain a cached identity. These are limits of sampling
+  with zero identity reads on an unchanged tick. Identity discovery checks
+  executable links when multiple PIDs first appear in a unit. Launcher
+  and namespace comparisons run when discovery finds multiple executables.
+- Desktop-directory watches catch edits in place. The existing directory
+  and symlink-target checks catch replacements and changes outside those
+  directories. A failed watch uses the existing metadata scan.
+- Paired Release fixture CPU rose by about 0.73 ms for the cold matched
+  unit, 4.4–4.5 µs for steady mixed-unit ticks and 5.4–5.6 µs for
+  launcher rebuild ticks. Steady indexed ticks saved 18.6–19.2 µs.
+  Desktop worker means reversed direction across the pairs. Idle whole
+  process CPU was 2.40% → 2.48% and 2.57% → 2.58%, with GUI CPU at
+  0.02% in all four runs. The fixture costs, idle RSS/PSS, and context
+  switch measurements are in `docs/PERFORMANCE.md`. Scheduler wakeups
+  were not measured in the sandbox because tracepoint access was denied.
+  Acceptance of the measured costs is pending.
+
+### Live rows and verification
+
+- Paired read-only snapshots on the KDE session showed Antigravity (9),
+  ChatGPT (29), Claude (15), Dolphin (1), Firefox (26), Konsole (2),
+  Steam (17), and System. Every process sampled in the Chromium-named
+  scope landed in ChatGPT in both runs. The scope included ChatGPT (4),
+  codex (2), node (2), plasma-browser-integration-host (1), and the active
+  Codex session's helper processes. Chromium's installed-entry case is
+  covered by the fixture. arch-update-tray (1) stayed in System. All 15
+  system autostart entries had NoDisplay set, and zero PIDs from
+  `session.slice` appeared in application rows.
+- Reviewed the process identity inputs against the local htop source
+  (`342dcaf99ea8`, `linux/LinuxProcessTable.c`) and installed
+  libksysguard 6.8.4 headers for process start time, parent and cgroup.
+  The installed Plasma System Monitor application model was queried
+  read-only in a private offscreen session. The PTM row and visibility
+  policy follows plan sections 3.1–3.2.
+- Warning-clean Release with `-Wall -Wextra` and leak-checked ASan/UBSan
+  passed all seven CTest suites. The leak-checked offscreen smoke
+  launched and closed normally. The desktop probes read names and
+  counts. GUI tests used a private D-Bus session and temporary config.
+  The data changes introduce no process signalling. Existing tests and
+  the idle helper used only processes they launched, with user approval.
+
+## 2026-12-07, Antigravity (Gemini 4 Neon) — audit of app control step 1 in the working tree on `05b2f4e`
+
+Audited Codex's step 1 (attribution and autostart) changes in the working tree
+on `05b2f4e` against `AGENTS.md`, `docs/PLAN-APP-CONTROL.md` (sections 1, 3, 8,
+9, 10), `docs/HANDOFF-APP-CONTROL-STEP1.md`, and #128/#131/#132. **No new
+findings.**
+
+### Verified
+
+- **Move rule and safety (`systemdata.{h,cpp}`):**
+  - `launcherOwner()` (`systemdata.cpp:1622–1634`) reuses the exact
+    `attributeProcesses()` lookup order (exact path, file name, `#!` wrapper
+    directory in private package dirs), requiring `ids.size() == 1` at each
+    step, over `visibleApp()`-filtered `m_entries`.
+  - Descendant propagation (`systemdata.cpp:2344–2365`) breaks immediately when
+    `scopes.value(ancestor) != scope.key()` or `excluded.contains(ancestor)`,
+    so parents outside the unit and reparented orphans never pull processes
+    into another row.
+  - No double counting: moves insert into `groups[owner]` and remove from
+    `groups[scope->app]`, multi-scope PIDs clear `scopes[pid]`, and `nextCpu` /
+    `sampled` deduplicate CPU and PSS across groups.
+  - Moved processes retain their real cgroup path in `row.scopes`; unscoped
+    fallback processes populate `row.controlExecutables` using cached
+    executables.
+  - Flatpak (`app-flatpak-*`), Snap (`snap.*`), and processes with a differing
+    or unreadable `/proc/<pid>/ns/mnt` are exempt.
+  - PID reuse and `exec()` invalidation: `m_processIdentities` checks
+    `startTime` and `comm` `nameHash` and evicts stale entries at end of tick
+    (`systemdata.cpp:2606–2609`).
+- **Unit CPU accounting (`systemdata.cpp:2395–2457`):**
+  - Split units (`scope->reassigned`) skip `cpu.stat`, leave no baseline in
+    `nextScopeCpu`, and fall back to per-PID deltas keyed by `(startTime, app,
+    scope)` plus newborn lifetime ticks. Returning to unsplit establishes a
+    fresh `cpu.stat` baseline on the transition tick before resuming cgroup
+    deltas.
+- **Autostart and live desktop (read-only):**
+  - `excludedUnit()` excludes only `app-dbus*`. `appId()` decodes
+    `app-<id>@autostart.service` without prefix splitting and returns
+    `std::nullopt` (System) when `<id>` is absent from `m_files`; `groups`
+    filtering (`systemdata.cpp:2223–2234`) sends `NoDisplay`, `Hidden`, and
+    wrong `OnlyShowIn`/`NotShowIn` entries to `excluded` (System).
+  - Live read-only check of `/sys/fs/cgroup/.../app.slice` and desktop files:
+    `app-arch\x2dupdate\x2dtray@autostart.service` (PID 2119) resolves to
+    `/usr/share/applications/arch-update-tray.desktop` (`NoDisplay=true`) and
+    stays in System; zero `session.slice` processes appear in app rows.
+  - Live `app-org.chromium.Chromium-38065.scope` holds 13 PIDs (`ChatGPT` ×4,
+    `codex` ×2, `plasma-browser-integration-host`, `node` ×2, `node_repl` ×3,
+    `codex-code-mode-host`), all rooted at PID `38065`
+    (`/usr/lib/chatgpt/ChatGPT`, matched via `/usr/bin/chatgpt ->
+    ../lib/chatgpt/codex-launcher`). Without a Chromium entry it resolves via
+    `attributeProcesses()`; with one installed, code trace and
+    `chatGptScope:chromium-installed` confirm all 13 move to ChatGPT and
+    Chromium holds only its own PIDs.
+- **Tests and independent mutations (`tests/systemdata-test.cpp`):**
+  - All handoff cases are present (`chatGptScope` unmatched &
+    chromium-installed, `terminalScope` with totals/split CPU/Hidden
+    unsplit/shared-launcher ambiguity, `steamService`, `sandboxedScopes`,
+    `loginApplications`, `attributionCache`).
+  - Only existing test edited vs `05b2f4e`: `SystemDataTest::systemdApps()`,
+    updated intentionally for visible `app-autostart@autostart.service`
+    becoming a 6th row (`"Z Autostart"`, PID 210, 150 KiB PSS, System non-file
+    PSS `3950 -> 3890`), explained in `CHANGELOG.md` and `AUDIT.md`.
+  - Mutation 1 (disabled move loop): `chatGptScope(chromium-installed)` failed
+    (`apps[0].kib` 100 vs 800) and `terminalScope` failed (`rows.size()` 2 vs
+    3); restored and verified byte-identical via `cmp`.
+  - Mutation 2 (disabled identity cache hit): `attributionCache` failed
+    (`reads.executables` 5 vs 2); restored and verified byte-identical via
+    `cmp`.
+- **Performance logs and scope:**
+  - Every figure in `docs/PERFORMANCE.md` matches the raw logs in
+    `build/app-control-step1/` (`fixture.log`, `window-*.log`, `idle-*.log`,
+    `live-load.log`). Steady ticks perform 0 executable and 0 namespace reads.
+    Measured costs (+0.73 ms cold index build, +4.4–4.5 µs steady mixed-unit
+    fixture, +5.4–5.6 µs rebuild, −18.6–19.2 µs unchanged indexed savings,
+    +80–152 KiB idle RSS, +101–131 KiB PSS) reflect real work and await user
+    acceptance.
+  - Scope clean: no edits to `appcontrol.*`, `aboutwindow.*`, `windowtasks.*`,
+    menus, `selectedApplication()`, or Close/End Task behaviour.
+
+### Checks and limits
+
+- Release (`-Wall -Wextra`): 0 warnings; `ctest --test-dir build/release` 7/7
+  passed (91.55 s).
+- ASan/UBSan (`-Wall -Wextra`, leak checking enabled): 0 warnings;
+  `ctest --test-dir build/asan` 7/7 passed (93.88 s).
+- `pgrep -af "platinum-task-manager|ptm-"` confirmed no leftover processes.
+- Limits: scheduler wakeups remain unmeasured in the sandbox (documented in
+  `docs/PERFORMANCE.md`); user's performance acceptance and regular desktop
+  review remain pending. Same-name re-exec without `comm`/PID/`startTime`
+  change and single-executable mislabelled scopes are known limits of the
+  zero-read steady cache and multi-executable unit rule.
+
+## 2026-12-07, Claude Code (Claude Opus 5.5) — review of app control step 1
+
+Reviewed Codex's step 1 and Gemini's audit in the working tree on
+`05b2f4e`. The build is sound except for one gap, #135, which came from
+my own plan.
+
+- **Code.**
+  - The move rule reuses the `attributeProcesses()` lookup through
+    `launcherOwner()`.
+  - Descendants move only within their unit.
+  - A moved process carries its real scope.
+  - Split units drop the unit `cpu.stat` and use per-PID deltas.
+  - Autostart units resolve without prefix splitting and stay in System
+    unless their entry passes `visibleApp()`.
+
+  Codex added an inotify watch on the desktop directories. The handoff
+  didn't ask for it, but it's needed. With `canSplit`, `ensureProcessIndex()`
+  now runs on almost every tick, and without the watch it would `stat`
+  every desktop file each time. The watch turns that into one
+  non-blocking `read()`, and the old scan stays as the fallback. That's
+  the 18.6–19.2 µs saving.
+- **#135 (P1, open; step 1 working tree; caused by
+  `docs/PLAN-APP-CONTROL.md` 3.1's cost rule, now corrected). A
+  mislabelled unit holding only one executable is never checked.**
+  `canSplit` needs `pids.size() > 1`, and the move loop runs only when
+  the unit is `mixed` (more than one distinct executable). That
+  matches the plan's "check executables only in units that hold more
+  than one executable", and that rule is wrong.
+  - **Reproduced** with a temporary probe in `about-system-data-test`:
+    - `app-org.chromium.Chromium-200.scope` holding only
+      `/fixture/chatgpt/ChatGPT` ×3, with a Chromium entry installed.
+    - Result: all three PIDs in `org.chromium.Chromium`'s row.
+    - The test file was restored and byte-compared.
+  - **Why it matters:** this is #128's own case before ChatGPT starts
+    `codex`. At launch its scope holds only ChatGPT processes. Step 2
+    acts on what a row counts, so End Task on Chromium would kill
+    ChatGPT.
+  - Today's desktop is unaffected only because no Chromium entry is
+    installed.
+  - **Fix:**
+    - Run the foreign-executable check in every matched, non-sandboxed
+      unit, single-process and single-executable units included. The
+      per-PID cache keeps steady ticks at zero reads, and the cold cost
+      grows by one link read per process that isn't already read.
+    - Keep the move per process with descendants, as now.
+  - **Tests:**
+    - A single-executable mislabelled unit, and a single-process one,
+      both move to the right row.
+    - A unit whose executable is claimed by its own app stays.
+    - A unit whose executable no entry claims stays.
+    - Mutation: restoring the `mixed`/`size() > 1` limit fails them.
+    - Re-measure the cold and steady fixture costs and idle.
+- **Known limit, accepted and not a finding:** a same-name `exec` at the
+  same PID and start time keeps the cached executable. Step 2 reads the
+  executable fresh at preparation, so its process-control check fails
+  closed. Codex and Gemini both documented it.
+- **Mutation and checks.** My #135 probe is above. Gemini's two
+  mutations (move loop, cache) match the tests Codex added. Release
+  rebuilt from the restored tree with zero warnings and passed 7/7
+  CTest (91.5 s).
+- **Costs:**
+  - Idle CPU 2.40 → 2.48% and 2.57 → 2.58%, within noise. GUI 0.02%.
+  - RSS +80–152 KiB of about 82 MiB.
+  - PSS +101–131 KiB of about 21 MiB.
+  - Fixture: +0.73 ms cold, +4.4–4.5 µs steady mixed-unit,
+    −18.6–19.2 µs steady indexed.
+
+  The memory is the identity cache the plan asked for, so it's real
+  work. User acceptance should wait until the #135 fix is re-measured.
+
+## 2026-12-07, Codex (GPT-6) — #135 fixed in the working tree on `05b2f4e`
+
+Claude's probe put all three ChatGPT PIDs in Chromium when the named
+scope had only ChatGPT's executable. The collector now checks every
+matched, non-sandboxed unit, including a unit with one PID or one
+executable. It uses the existing launcher lookup, same-unit ancestry,
+mount checks, CPU accounting and PID identity cache.
+
+Both new fixture rows assign the entire mislabelled scope to ChatGPT,
+including the one-PID case. Chromium retains its own PID. A unit
+running its own launcher and a unit with an unclaimed executable
+retain their processes. The moved PIDs keep their original scope.
+Restoring the prior size and mixed-executable limits in a scratch
+checkout failed both new rows. Both passed after restoration, with
+the restored source byte-compared against the pre-mutation backup and
+the working-tree source. Existing test cases were preserved.
+
+The syscall counters recorded zero executable and namespace reads
+on steady ticks. One new PID claimed by its own app took one
+executable read and zero namespace reads.
+
+The live, read-only pair had the same rows and counts. Antigravity (9),
+ChatGPT (29), Claude (15), Dolphin (1), Firefox (29), Konsole (2),
+Steam (17), and System appeared in both. The Chromium-named scope's
+ChatGPT (4), codex (2), node (2), plasma-browser-integration-host (1),
+and session helpers stayed in ChatGPT. arch-update-tray (1) stayed
+in System, and zero `session.slice` PIDs appeared in app rows.
+
+Release with `-Wall -Wextra` and leak-checked ASan/UBSan both built
+without warnings and passed 7/7 CTest suites. GUI instances used a
+private D-Bus session and throwaway config.
+The leak-checked offscreen launch closed normally. A separate trace
+checked the inotify fast path. Stat calls to the 80 example desktop
+files totaled 80 for both one and 20 steady singleton ticks, each
+including the initial index build.
+
+Paired Release results against the pre-fix working tree show about
+0.63 ms more CPU on the first singleton tick to build the launcher
+index and 5.1–5.7 µs more on cold homogeneous ticks. The singleton
+steady tick held at about 15.5 µs and the mixed steady tick fell by
+2.2–2.5 µs after dropping the executable-discovery pass. Applications
+idle process CPU was 2.53% → 2.54% and 2.85% → 2.50% in the two orders.
+The 429 worker switches in one fixed run did not recur. The reverse
+pair was 51 → 47, and the follow-up was 58 → 54 with 22 → 23
+involuntary switches. RSS, PSS, worker timing and commands are in
+`docs/PERFORMANCE.md`. Step 1's measured costs await user acceptance.
+
+## 2026-12-07, Antigravity (Gemini 4 Neon) — verification audit of #135 in the working tree on `05b2f4e`
+
+Audited Codex's `#135` fix in the uncommitted step 1 working tree on `05b2f4e`
+(diffed against both `05b2f4e` and the pre-`#135` step 1 baseline in
+`build/app-control-135/baseline-src/`). **No new findings; #135 verified.**
+
+### Verified
+
+- **Code (`systemdata.cpp`, `systemdata.h` unchanged vs step 1):**
+  - `appScopes` move loop (`systemdata.cpp:2281–2343`) removed both the
+    `scope.pids.size() > 1` (`canSplit`) gate and the separate `mixed`
+    executable-discovery pass. Every matched, visible, non-sandboxed unit —
+    including single-process and single-executable units — is now checked.
+  - A unit whose executable is claimed by its own app (`owner == scope->app`)
+    or by no unique entry (`owner.isEmpty()`) is not added to `foreign`, skips
+    `sameMount()`, and stays in its own row.
+  - `needsProcessIndex` (`systemdata.cpp:2216–2217`) now covers every matched
+    unit (`!scope.app.isEmpty()`), so `ensureProcessIndex()` populates
+    `m_entries` and `m_launchers` once cold (removing the redundant per-entry
+    `refreshDesktopEntry()` branch) and returns immediately on steady ticks
+    while `m_desktopWatchesComplete` is true.
+  - Confirmed unchanged vs step 1: `launcherOwner()`, same-unit-only
+    descendant propagation, Flatpak (`app-flatpak-*`), Snap (`snap.*`), and
+    mount-namespace exemptions, split-unit per-PID CPU accounting, autostart
+    visibility filtering, and the `m_processIdentities` cache.
+- **Cross-app edge cases (now that every unit is checked):**
+  - **Web-app / PWA running a browser binary:** standard browser-generated PWA
+    entries put the browser binary in `Exec=`, so both the browser and PWA
+    entries resolve to the same `entry.exe` (and `wrapperDir`, if any);
+    `m_launchers[exe].size() >= 2` makes `launcherOwner()` return empty, so
+    each unit keeps its own processes (correct). A custom wrapper script whose
+    `Exec=` points to a separate script that execs a uniquely owned browser
+    binary moves into the browser's row — structurally identical to a
+    mislabelled scope and an expected consequence of the rule.
+  - **Steam game shortcut whose unit runs `steam`:** verified against the
+    installed `/usr/share/applications/steam.desktop` and seven user shortcuts
+    in `~/.local/share/applications/` (`Exec=steam steam://rungameid/...`).
+    All resolve to the same canonical executable (`m_launchers[exe].size() > 1`),
+    so `launcherOwner()` returns empty and neither moves into the other
+    (correct). A shortcut using `xdg-open steam://...` when no other shortcut
+    claims `steam` would move a spawned `steam` client into Steam's row, which
+    is also correct.
+  - **Launcher scripts:** a `#!` wrapper launching an unclaimed binary (or a
+    private package binary under its own `wrapperDir`) stays in its own row
+    (correct). A wrapper launching another uniquely owned app's binary moves
+    that binary and its descendants to the target app's row. (`Terminal=true`
+    entries such as `htop.desktop` already run a multi-executable
+    `konsole` + `htop` unit and were unchanged by `#135`.)
+  - **Entries sharing one executable:** verified against installed pairs such
+    as `mpv.desktop` and `mpv-igpu.desktop`; `m_launchers[exe].size() >= 2`
+    yields an empty `launcherOwner()`, so both stay in their own rows
+    (correct).
+- **Tests and independent mutation (`tests/systemdata-test.cpp`):**
+  - Diff against step 1 confirms zero existing test lines were edited; diff
+    against `05b2f4e` confirms only step 1's intentional `systemdApps()` update
+    for the visible `@autostart.service` row. Nothing was loosened.
+  - `singleExecutableScope` covers both `single-process` (1 PID) and
+    `single-executable` (3 PIDs) mislabelled scopes moved to `chatgpt` with
+    original scope paths preserved, own-app units (`chromium`, `terminal`) and
+    an unclaimed-executable unit (`other`) staying put, cold read counts
+    (`count + 4` executables, `count + 1` namespaces), steady-tick zero reads
+    (`0` executables, `0` namespaces), and `1` executable / `0` namespace
+    reads for a newly spawned own-app child.
+  - Independent mutation restoring step 1's `size() > 1` / `mixed` limit from
+    `build/app-control-135/baseline-src/systemdata.cpp` failed both new rows
+    (`single-process` and `single-executable`: `Actual (first.size()): 4`,
+    `Expected: 5`). Restored from backup, verified byte-identical with `cmp`,
+    rebuilt, and confirmed both rows pass.
+- **Performance and raw logs (`build/app-control-135/`):**
+  - Every figure in `docs/PERFORMANCE.md` (fixture medians, 12-tick live
+    window means computed directly from `window-*.log`, idle CPU/switches/RSS/
+    PSS and repeat breakdown from `idle-*.log`) matches the raw logs exactly.
+  - `desktop-stat-1.log` and `desktop-stat-20.log` both record exactly `80`
+    stat calls to `applications/example-*.desktop`, confirming
+    `ensureProcessIndex()` hits the inotify fast path on steady ticks.
+  - Cost increases are explained as real work: `+~0.63 ms` cold singleton CPU
+    to build the 82-entry launcher index on first use, `+5.1–5.7 µs` cold
+    homogeneous CPU for launcher/namespace checks on 3 foreign matches, and
+    `+0.19–0.37 µs` steady homogeneous CPU; mixed steady ticks improved by
+    `2.2–2.5 µs` by removing the separate discovery pass.
+- **Live, read-only desktop check:**
+  - Ran `build/app-control-135/measure-baseline rows` vs
+    `build/app-control-135/measure-candidate rows` (names and counts only; no
+    environment blocks read). Both reported identical app rows: Antigravity
+    (15/14, transient shell child), ChatGPT (26), Claude (15), Dolphin (1),
+    Firefox (29), Konsole (2), Steam (17), and System. All 13 processes in
+    ChatGPT's Chromium-named scope (`ChatGPT` ×4, `codex` ×2,
+    `codex-code-mode-host` ×1, `node` ×2, `node_repl` ×3,
+    `plasma-browser-integration-host` ×1) stayed in ChatGPT,
+    `arch-update-tray` (1) stayed in System, and `0` `session.slice` processes
+    appeared in app rows.
+
+### Checks and limits
+
+- Clean Release build (`-Wall -Wextra`, `--clean-first`): 0 warnings;
+  `ctest --test-dir build/release` 7/7 passed (92.27 s).
+- ASan/UBSan build (`-Wall -Wextra`, leak checking ON): 0 warnings;
+  `ctest --test-dir build/asan` 7/7 passed (96.60 s).
+- `pgrep -af "platinum-task-manager|ptm-"` confirmed no leftover processes.
+- Limits: scheduler wakeups remain unmeasured in the sandbox; step 1's
+  measured costs (including `#135`'s cold singleton index build) and regular
+  desktop review await the user.
+
+## 2026-12-07, Claude Code (Claude Opus 5.5) — #135 fix verified
+
+- I reran my original probe on the fixed tree:
+  `app-org.chromium.Chromium-200.scope` holding only ChatGPT ×3, with a
+  Chromium entry installed. All three PIDs are now in ChatGPT's row.
+  Before the fix they were in Chromium's. The test file was restored
+  and byte-compared.
+- Codex dropped both the `size() > 1` gate and the separate
+  executable-discovery pass, so every matched, non-sandboxed unit goes
+  through the same `launcherOwner()` check.
+- Gemini's mutation confirms the new `singleExecutableScope` rows guard
+  it. Its check of Gemini's edge cases also holds up against the user's
+  real entries: PWAs, the seven Steam game shortcuts, mpv and
+  mpv-igpu. Shared executables give no unique owner, so nothing moves.
+- Release rebuilt with zero warnings and passed 7/7 CTest (92.5 s).
+- **Costs for step 1 with #135, for the user:**
+  - Applications idle CPU within noise in both orders.
+  - GUI unchanged.
+  - RSS +80–152 KiB of about 82 MiB.
+  - PSS about +100–130 KiB.
+  - About 0.6–0.9 ms on the first tick to build the launcher index.
+  - Steady ticks read nothing new and are a few µs either side of the
+    baseline.
+
+  All of it is the identity cache and index the plan asked for: real
+  work, not avoidable code.

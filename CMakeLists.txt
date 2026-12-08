@@ -78,6 +78,7 @@ if(BUILD_TESTING)
     find_package(Qt6 REQUIRED COMPONENTS Test)
     add_executable(about-system-data-test tests/systemdata-test.cpp)
     target_link_libraries(about-system-data-test PRIVATE about-system-data Qt6::Test)
+    target_link_options(about-system-data-test PRIVATE "LINKER:--wrap=readlink")
     add_test(NAME about-system-data COMMAND about-system-data-test)
 
     add_executable(memory-data-test tests/memdata-test.cpp)

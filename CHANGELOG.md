@@ -1,5 +1,39 @@
 # Changelog
 
+## 2026-12-07, Codex (GPT-6) — App control step 1 attribution
+
+- In a unit with multiple executables, a unique foreign launcher match
+  and its same-unit descendants move to that app's row. Flatpak, Snap,
+  and other mount namespaces are exempt. Rows retain the matched
+  processes' cgroup paths. Split units use per-PID CPU deltas because
+  their cgroup counter cannot distinguish the rows. Unmatched units
+  continue through launcher and ancestry fallback.
+- Applications now lists login apps with visible desktop entries.
+  The `systemdApps` fixture expects a sixth row for its visible login
+  app and 60 KiB less non-file PSS in System. The live row names were
+  identical across the pair. The Chromium-named scope remained in
+  ChatGPT, arch-update-tray stayed in System, and no session service
+  gained a row.
+- Warning-clean Release and leak-checked ASan/UBSan passed 7/7 each.
+  The Chromium-installed and terminal cases failed without reassignment.
+  The cache mutation reintroduced executable reads on the unchanged
+  tick. The working tree measured zero executable or namespace reads
+  on that tick, and one of each for a new child.
+- Against `1ab9b11`, the fixture adds about 0.73 ms CPU on first use
+  to build the launcher index, 4.4–4.5 µs on steady mixed-unit ticks,
+  and 5.4–5.6 µs on ticks rebuilding the index after a desktop file
+  change. The unchanged indexed fixture saves 18.6–19.2 µs per tick
+  by skipping the full metadata scan. Paired idle process CPU was
+  2.40% → 2.48% and 2.57% → 2.58%, while mean live worker tick time
+  reversed direction between pairs. Scheduler wakeup performance was
+  not measured in the sandbox. The cost increases await the user's
+  acceptance. Raw logs and commands are in `docs/PERFORMANCE.md`.
+- Working tree on `05b2f4e`. Step 1 awaits the user's performance
+  acceptance and regular desktop review.
+- #135 covers single-process and single-executable units. Cold singleton
+  attribution adds 0.63 ms CPU to establish launcher uniqueness. Steady
+  ticks still read zero executable and namespace links.
+
 ## 2026-12-06, Codex (GPT-6) — Settings submenu hover dismissal #126
 
 - Hovering back to another Settings item now closes the Update

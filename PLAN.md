@@ -2,6 +2,20 @@
 
 ## Status
 
+**App control step 1 built, 2026-12-07 (Codex, GPT-6).**
+Sections 3.1 and 3.2 of `docs/PLAN-APP-CONTROL.md` are in the working
+tree on `05b2f4e`. Application rows use scoped launcher and ancestry
+attribution, split units use per-PID CPU deltas, and visible login apps
+have rows. The paired desktop inventory kept ChatGPT's scope together
+and arch-update-tray in System. Release and leak-checked ASan/UBSan
+passed 7/7 each. Paired performance and mutation results are in
+`docs/PERFORMANCE.md` and `AUDIT.md`. Scheduler wakeup performance was
+not measured in the sandbox. #135 extends attribution to single-process
+and single-executable units. Both regression cases pass with zero
+identity link reads on steady ticks. The user accepted step 1's measured
+costs (2026-12-07); the regular desktop review is pending. The next
+implementation step is targets and End Task.
+
 **App control plan revised after Gemini's audit, 2026-12-07 (Claude Code, Claude Opus 5.5).**
 All seven findings (#128–#134) verified and written into
 `docs/PLAN-APP-CONTROL.md`, with the user's call on autostarted apps:
