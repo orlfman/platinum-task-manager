@@ -415,8 +415,8 @@ other phrase.
 ## General rules
 
 - This folder is its own git repo, branch `main`, remote `origin` =
-  https://github.com/orlfman/platinum-task-manager (**private**, created
-  2026-12-02 at the user's request "for the time being"). The `gh` CLI is
+  https://github.com/orlfman/platinum-task-manager (created private
+  2026-12-02, **public** since 2026-12-07 at the user's request). The `gh` CLI is
   logged in as `orlfman` and git uses it for github.com over HTTPS. Never
   create, delete, or change GitHub repos or their visibility without asking.
 - Commit and push only when the user asks. Small commits with an area prefix

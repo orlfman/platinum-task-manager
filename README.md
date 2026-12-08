@@ -1,74 +1,68 @@
 # Platinum Task Manager
 
-A small, fast system information app for Linux. Right now it shows your
-distribution, kernel and Plasma version, how much memory you have and how much
-is free, your swap, and every running app with how much memory it uses.
-Right-click an app to choose Close Application or End Task. With the app list
-focused, you can also select an app and press Delete to open the End Task
-confirmation. Click the Settings gear at the bottom of the sidebar or press
-F10 to take a screenshot, switch the Share column between RAM and CPU, open
-the GitHub repository, or quit.
+A simple task manager for Linux, made for KDE Plasma.
 
-CPU and GPU views, graphs, and more task manager features are on the way. The
-main goal is to stay light: it should barely show up in its own list.
+I wanted something that opens fast, shows me what my computer is doing, and
+doesn't eat up resources while it's at it. Most of the ones I tried were
+either heavy or cluttered, so I made my own. It should barely show up in its
+own list.
 
-It started as the About This Computer window from my Mac OS 9 Plasma theme and
-is now its own app. Both can be installed and run at the same time.
+What it does right now:
 
-## Building
+- Shows your distro, kernel, Plasma version, processor and graphics card.
+- Lists your running apps and how much memory or CPU each one is using.
+  Right click an app to close it, or end it if it's stuck.
+- A CPU page with a live graph, plus a view of every core.
+- A Memory page with a live graph that shows what's using your RAM and swap.
+- You can choose how often it updates, or pause it.
+- Press F10 or click the gear for settings and to take a screenshot of the
+  window.
 
-You need CMake, Ninja, Qt 6, and a few KDE Frameworks. On Arch or CachyOS:
+A GPU page and more are on the way.
+
+It started out as the About This Computer window in my Mac OS 9 theme for
+Plasma and grew into its own app. You can have both installed at the same
+time.
+
+## Installing
+
+There's no package yet, so for now you build it yourself. It only takes a
+minute. On Arch or CachyOS, install what it needs first:
 
 ```bash
-sudo pacman -S --needed cmake ninja qt6-base kconfig kcoreaddons kiconthemes kwindowsystem plasma-workspace
+sudo pacman -S --needed git cmake ninja qt6-base kconfig kcoreaddons kiconthemes kwindowsystem plasma-workspace
 ```
 
-Then build it from the source folder:
+Then download it, build it and install it:
 
 ```bash
+git clone https://github.com/orlfman/platinum-task-manager.git
+cd platinum-task-manager
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=$HOME/.local
 cmake --build build
-```
-
-You can run it straight from there with `./build/platinum-task-manager`, or
-install it for your user so it shows up in the app menu under System:
-
-```bash
 cmake --install build
 ```
 
-That puts the program in `~/.local/bin`, a small helper in
-`~/.local/lib/platinum-task-manager`, and the menu entry in
-`~/.local/share/applications`. To remove all of it again, from the same build
-folder:
+That installs it just for you, nothing system wide. You'll find it in your app
+menu under System.
+
+## Removing it
+
+From the same folder:
 
 ```bash
 cmake --build build --target uninstall
 ```
 
-For a system-wide install, use `-DCMAKE_INSTALL_PREFIX=/usr` and run the
-install with sudo.
+## Thanks
 
-## Seeing it with other Plasma themes
+Tux was drawn by Larry Ewing (lewing@isc.tamu.edu) with The GIMP. See
+`tux/CREDITS.md`.
 
-To check how it looks with stock KDE Plasma, whatever theme you use
-yourself, run one of these from the source folder. Each opens the app in a
-separate window running its own small KWin, and leaves your desktop
-settings alone. Close that window when you're done.
-
-```bash
-tools/preview-plasma-light.sh
-tools/preview-plasma-dark.sh
-```
-
-`tools/preview-plasma.sh --help` lists the options, such as `--installed` to
-show the installed copy or `--screenshot file.png` to save a picture.
+I made this with help from three AI coding assistants: Claude by Anthropic,
+Codex by OpenAI and Gemini by Google. They wrote and checked a lot of the code
+with me, and they're credited on the commits they worked on.
 
 ## License
 
 GPL-3.0-or-later. See `LICENSE`.
-
-## Credits
-
-Tux by Larry Ewing (lewing@isc.tamu.edu), created with The GIMP. See
-`tux/CREDITS.md`.
