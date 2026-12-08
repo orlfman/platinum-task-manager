@@ -2,6 +2,19 @@
 
 ## Status
 
+**App control step 2 built, 2026-12-07 (Codex, GPT-6).**
+End Task is available on every Applications row except System,
+including windowless apps and the task manager's own row. The worker
+checks selected units and PID identity without sampling CPU or PSS.
+Close Application retains its window-based behavior. Warning-clean
+Release and leak-checked ASan/UBSan passed 7/7 each. The approved
+nested KWin check and all three mutations passed verification.
+The user accepted 0.23–0.31 ms preparation and the roughly 8 µs
+enabled-item menu cost. Paired idle, timing and live preparation
+results are in `docs/PERFORMANCE.md` and `AUDIT.md`.
+Uncommitted on `5d783a4`, with Claims cleared. Regular desktop
+review is pending. Step 3 is Close Application.
+
 **App control step 1 built, 2026-12-07 (Codex, GPT-6).**
 Sections 3.1 and 3.2 of `docs/PLAN-APP-CONTROL.md` are in the working
 tree on `05b2f4e`. Application rows use scoped launcher and ancestry
@@ -938,6 +951,7 @@ Suites: `ctest --test-dir build/release` and leak-checked ASan/UBSan passed
 | data | nobody |
 | ui | nobody |
 | control | nobody |
+| tests | nobody |
 | packaging | nobody |
 | shared | nobody |
 

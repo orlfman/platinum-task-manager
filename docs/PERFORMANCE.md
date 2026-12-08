@@ -4705,3 +4705,161 @@ for n in 1 20; do
     rg -c 'applications/example-[0-9]+\.desktop' "$work/desktop-stat-$n.log"
 done
 ```
+
+## 2026-12-07, Codex (GPT-6) — App control step 2
+
+Paired Release builds use `-Wall -Wextra` and `f8a7aab` as the baseline.
+Runs use the same host, CPU 2, offscreen Qt, Breeze, scale 1 and private
+D-Bus sessions with throwaway configuration. The checked-in application
+and collector are used for idle. The interaction probe feeds one
+test-owned subprocess row into the regular Applications view and drives
+its context menu and Delete. The same fake Close window model holds a
+matching window for the windowed comparison and stays empty for the
+windowless comparison. Each confirmation is cancelled. Menu and Delete timing run in separate
+loops. Each loop measures wall time and main-thread CPU through menu
+visibility or confirmation visibility after five warmups. Preparation timing uses live row snapshots
+and the production process source, with a sender that aborts if called.
+It measures wall time and preparation-thread CPU, with an initial
+untimed Applications sample to warm the existing launcher and identity
+cache. The live probe only prepares targets.
+
+
+### Menu and confirmation
+
+Numbers are ranges of medians across the two orders, in µs. Each
+median uses 200 observations. One-minute load was 1.10 in all sessions.
+
+| Path | Baseline wall | Working tree wall | Baseline GUI CPU | Working tree GUI CPU |
+| --- | ---: | ---: | ---: | ---: |
+| Windowed right-click | 16.83–16.96 | 16.86–16.87 | 16.64–16.77 | 16.65–16.67 |
+| Windowless right-click | 7.97–8.10 | 15.43–16.17 | 7.78–7.90 | 15.23–15.96 |
+| Windowed Delete to confirmation | 771.7–773.7 | 763.5–771.1 | 735.7–737.5 | 734.7–742.5 |
+| Windowless Delete to confirmation | disabled | 761.0–783.5 | disabled | 731.8–754.0 |
+
+The initial menu loop interleaved the candidate's confirmation dialogs
+with its menu opens. The baseline skipped those dialogs for the
+windowless row. Separating the loops removed about 13 µs of the
+apparent 21 µs menu gap. Enabling End Task in the baseline with a
+probe-only hook moved median windowless menu wall time from 7.99 to
+15.60 µs. The enabled QAction accounts for the remaining roughly 8 µs.
+Paired windowed menu medians differed by at most 0.1 µs.
+
+### Preparation
+
+| Row | Verified | Working tree wall median | Working tree worker CPU median | Working tree wall p95 |
+| --- | ---: | ---: | ---: | ---: |
+| Steam service | 17 | 261–262 µs | 261 µs | 307–315 µs |
+| Antigravity, scope and service | 13 | 313–314 µs | 312–314 µs | 342–345 µs |
+| Split fixture, one scope and one service | 24 | 230.3 µs | 229.8 µs | 235.9 µs |
+| logind session count | one graphical session | 5.50–5.63 µs | 5.38–5.52 µs | 5.60–5.74 µs |
+
+Steam and Antigravity each use 31 calls per run. With no window anchors,
+`f8a7aab` produced zero targets and returned in 0.25–0.29 µs. The
+24-PID fixture uses 200 measured preparations and injected descriptors.
+The logind row times 1,000 direct runtime-state reads. The baseline
+made no logind query.
+
+The first implementation reread the full collector and cost about
+44 ms per preparation. The final implementation revisits only the
+selected units' membership, relevant PID identities and same-unit
+ancestry. In the read-only diagnostic with this scoped membership
+pass disabled, Steam and Antigravity preparation took 128.5 µs and
+169.6 µs wall, respectively. The membership check adds about 133 µs
+and 144 µs. The remainder is pidfd acquisition and per-process checks.
+The fixture watches PSS, system CPU, unit CPU, and files from an
+unrelated unit with inotify and sees no opens. Preparation shares the
+collector's lock and may wait for a sampling pass already in progress.
+The table measures preparation with the collector available.
+
+**Accepted by the user, 2026-12-07.** The 0.23–0.31 ms preparation
+cost and roughly 8 µs enabled-item menu cost were accepted after the
+remeasurement.
+
+### Applications idle
+
+The existing idle script samples the Applications view for 60 s
+after a 5 s warmup, with the ordinary 2 s interval. CPU is user plus
+kernel as a percentage of one logical CPU. Switches are per-run
+voluntary plus involuntary counts. The D-Bus thread recorded zero CPU
+and switches in all four runs.
+
+| Run | Process CPU | GUI CPU | Worker CPU | GUI switches | Worker switches | RSS KiB | PSS KiB | One-minute load |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| A baseline | 1.30% | 0.05% | 1.27% | 79 | 61 | 91,556 | 31,030 | 0.81 to 0.56 |
+| A working tree | 1.30% | 0.02% | 1.28% | 62 | 37 | 91,156 | 30,828 | 0.60 to 0.56 |
+| B working tree | 1.25% | 0.02% | 1.25% | 69 | 45 | 91,412 | 30,922 | 0.51 to 0.71 |
+| B baseline | 1.37% | 0.02% | 1.34% | 80 | 55 | 91,408 | 30,991 | 0.65 to 0.44 |
+
+Process CPU was flat in one order and lower in the other. RSS varied
+by −400 to +4 KiB and PSS by −202 to −69 KiB. The measurements show no
+consistent idle increase.
+
+An instrumented Release launch recorded 12 regular worker ticks per
+variant, with six cached PSS ticks and six fresh PSS ticks. It measures
+from worker entry to return and from dispatch to the GUI's application
+of the sample. One-minute load started at 0.62 for both. Median times
+are in ms.
+
+| Tick | Baseline worker CPU | Working tree worker CPU | Baseline worker wall | Working tree worker wall | Baseline GUI delivery | Working tree GUI delivery |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Cached PSS | 5.005 | 4.688 | 5.033 | 4.706 | 5.284 | 4.965 |
+| Fresh PSS | 45.487 | 43.854 | 45.623 | 43.973 | 45.836 | 44.162 |
+
+### Reproduction
+
+Probe sources, scripts and raw logs are in `build/app-control-step2/`.
+The baseline source is an archive of `f8a7aab`. Build and run from the
+project folder:
+
+```bash
+cd /home/pieman/Files/Archive/projects/platinum-task-manager/platinum-tm
+work="$PWD/build/app-control-step2"
+mkdir -p "$work/baseline-src"
+git archive f8a7aab | tar -x -C "$work/baseline-src"
+cmake -S "$work/baseline-src" -B "$work/baseline" -G Ninja \
+    -DCMAKE_BUILD_TYPE=Release '-DCMAKE_CXX_FLAGS=-Wall -Wextra'
+cmake --build "$work/baseline" --target platinum-task-manager
+cmake -S . -B build/release -G Ninja -DCMAKE_BUILD_TYPE=Release '-DCMAKE_CXX_FLAGS=-Wall -Wextra'
+cmake --build build/release
+python3 "$work/build-probes.py" baseline candidate
+bash "$work/run-benchmarks.sh"
+bash "$work/run-cost-diagnostics.sh"
+scratch=$(mktemp -d "$work/split-fixture.XXXXXX")
+XDG_CONFIG_HOME="$scratch/config" XDG_CACHE_HOME="$scratch/cache" \
+    QT_QPA_PLATFORM=offscreen QT_STYLE_OVERRIDE=Breeze QT_SCALE_FACTOR=1 \
+    dbus-run-session -- taskset -c 2 "$work/probe-candidate" split-fixture
+bash "$work/run-idle-pair.sh" narrow-a baseline candidate
+bash "$work/run-idle-pair.sh" narrow-b candidate baseline
+python3 "$work/build-idle-traces.py" baseline candidate
+bash "$work/run-idle-traces.sh"
+bash "$work/run-live.sh"
+```
+
+**Scheduler wakeups — not measured: sandbox.** Access to the kernel
+tracepoint was denied. The idle table gives voluntary plus involuntary
+context switches. Tracepoint preflight and a reproduction command for
+counting wakeups of the test-started app's threads are below.
+
+```bash
+cd /home/pieman/Files/Archive/projects/platinum-task-manager/platinum-tm
+perf stat -e sched:sched_wakeup -- true
+work="$PWD/build/app-control-step2"
+for variant in baseline candidate; do
+    scratch=$(mktemp -d "$work/wakeups.XXXXXX")
+    XDG_CONFIG_HOME="$scratch/config" XDG_CACHE_HOME="$scratch/cache" \
+        QT_QPA_PLATFORM=offscreen QT_STYLE_OVERRIDE=Breeze QT_SCALE_FACTOR=1 \
+        dbus-run-session -- bash -c '
+            taskset -c 2 "$1" smoke-long &
+            child=$!
+            sleep 5
+            filter=
+            for thread in /proc/"$child"/task/*; do
+                tid=${thread##*/}
+                filter="${filter:+$filter || }pid == $tid"
+            done
+            perf record -a -e sched:sched_wakeup --filter "$filter" -o "$2" -- sleep 60
+            perf script -i "$2" -F event,trace
+            wait "$child"
+        ' bash "$work/probe-$variant" "$scratch/wakeups.data"
+done
+```

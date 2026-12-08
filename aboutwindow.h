@@ -39,6 +39,7 @@ class ApplicationsMenu;
 class ApplicationsView;
 class NavigationRail;
 struct EndTargets;
+struct EndTaskSource;
 
 class AboutWindow : public QWidget
 {
@@ -155,7 +156,7 @@ private:
     void updateDisplay();
 
     const SystemPaths m_paths;
-    MemoryCollector m_collector;
+    std::shared_ptr<MemoryCollector> m_collector;
     // Accessed by the serialized worker tasks.
     std::unique_ptr<CpuCollector> m_cpuCollector;
     std::unique_ptr<MemoryPageCollector> m_memoryCollector;
@@ -223,6 +224,7 @@ private:
     WindowTasks *m_taskPlugin = nullptr;
     QAbstractItemModel *m_tasks = nullptr;
     bool m_endingTask = false;
+    std::shared_ptr<const EndTaskSource> m_endTaskSource; // Fixture tests only.
     QTimer *m_timer = nullptr;
     QLabel *m_penguin;
     QGroupBox *m_systemInfo;

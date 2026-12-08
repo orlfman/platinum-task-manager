@@ -381,10 +381,14 @@ These are requirements, not suggestions. They serve the primary goal.
   process born within a measured interval can contribute its lifetime ticks
   because its start time places all of them in the interval. Handle CPUs
   going offline, counter rollback, cgroup recreation, and PID reuse.
-- Process controls (End Task and later kill, priority, affinity) act only on
-  processes the user owns and re-verify the target right before acting (PID
-  plus start time, or a pidfd). The current End Task checks in `appcontrol.cpp`
-  are the minimum. Signalling the wrong process is a P1.
+- End Task and future process controls act only on the selected
+  application's own processes, owned by the current user and verified by
+  unit or, for unscoped processes, by executable. Check both display
+  variables against the current session. If neither has a display, require
+  exactly one graphical session from logind during preparation. The task
+  manager's PID may be targeted only from its own row. Keep the prepared
+  pidfds and re-check owner, row membership, executable and session before
+  every signal. Signalling the wrong process is a P1.
 - Test new parsers against fixture trees under `tests/` (the data layer takes a
   root directory for this), including missing files, odd values, and
   non-systemd and non-KDE systems.

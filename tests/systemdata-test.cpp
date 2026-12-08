@@ -134,6 +134,7 @@ private Q_SLOTS:
     void chatGptScope();
     void singleExecutableScope_data();
     void singleExecutableScope();
+    void scopedControlPids();
     void terminalScope();
     void steamService();
     void sandboxedScopes();
@@ -610,6 +611,76 @@ void SystemDataTest::singleExecutableScope()
     QCOMPARE(read()[4].pids, terminal | QSet<QString>{u"502"_s});
     QCOMPARE(reads.executables, 1);
     QCOMPARE(reads.namespaces, 0);
+}
+
+void SystemDataTest::scopedControlPids()
+{
+    Fixture f;
+    f.mount(u"self"_s);
+    f.desktop(u"editor"_s, "Editor", "Exec=/fixture/editor\n");
+    f.desktop(u"terminal"_s, "Terminal", "Exec=/fixture/terminal\n");
+    f.desktop(u"rival"_s, "Rival", "Exec=/fixture/rival\n");
+    const auto unit = u"app-terminal-10.scope"_s;
+    const auto other = u"app-editor@20.service"_s;
+    const auto unmatched = u"app-missing-40.scope"_s;
+    const auto unrelated = u"app-rival-30.scope"_s;
+    const auto prefix = u"/user.slice/user-%1.slice/user@%1.service/app.slice/"_s.arg(f.paths.uid);
+    const auto process = [&](int pid, int parent, const QString &exe, const QString &inUnit, const char *ns = "mnt:[1]") {
+        f.appProcess(pid, parent, exe, ns);
+        f.file(u"proc/%1/cgroup"_s.arg(pid), "0::" + (prefix + inUnit).toUtf8() + '\n');
+    };
+
+    f.cgroup(unit, "10\n11\n12\n13\n");
+    f.cgroup(other, "20\n");
+    f.cgroup(unmatched, "40\n41\n");
+    f.cgroup(unrelated, "30\n");
+    process(10, 1, u"/fixture/terminal"_s, unit);
+    process(11, 10, u"/fixture/editor"_s, unit);
+    process(12, 11, u"/fixture/helper"_s, unit);
+    process(13, 11, u"/fixture/editor"_s, unit, "mnt:[2]");
+    process(20, 1, u"/fixture/editor"_s, other);
+    process(40, 1, u"/fixture/editor"_s, unmatched);
+    process(41, 40, u"/fixture/helper"_s, unmatched);
+    process(30, 1, u"/fixture/rival"_s, unrelated);
+    f.file(u"proc/stat"_s, "cpu 100 0 0 900 0 0 0 0\n");
+    f.file(u"sys/fs/cgroup"_s + prefix + unit + u"/cpu.stat"_s, "usage_usec 1000\n");
+
+    MemoryCollector collector(f.paths);
+    const auto snapshot = collector.read(u"System"_s);
+    const auto editor = std::ranges::find(snapshot.apps, u"editor"_s, &AppMemory::id);
+    QVERIFY(editor != snapshot.apps.end());
+    const QSet<QString> attributed{u"11"_s, u"12"_s, u"20"_s, u"40"_s, u"41"_s};
+    QCOMPARE(editor->pids, attributed);
+
+    const int events = inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
+    QVERIFY(events >= 0);
+    const auto closeEvents = qScopeGuard([&] { close(events); });
+    const QStringList unwatchedByControl{
+        u"proc/11/smaps_rollup"_s, u"proc/stat"_s, u"proc/30/stat"_s,
+        u"sys/fs/cgroup"_s + prefix + unit + u"/cpu.stat"_s,
+        u"sys/fs/cgroup"_s + prefix + unrelated + u"/cgroup.procs"_s
+    };
+    for (const auto &file : unwatchedByControl)
+        QVERIFY(inotify_add_watch(events, QFile::encodeName(f.dir.filePath(file)).constData(), IN_OPEN) >= 0);
+    QCOMPARE(collector.scopedControlPids(editor->id, editor->scopes), attributed);
+    QCOMPARE(collector.scopedControlPids(u"terminal"_s, {{u"13"_s, prefix + unit}}), QSet<QString>{u"13"_s});
+
+    // exec keeps the cached start time and comm here, but it now places
+    // the parent and its helper in a different row of the same unit.
+    const auto link = f.dir.filePath(u"proc/11/exe"_s);
+    QVERIFY(QFile::remove(link));
+    QVERIFY(QFile::link(u"/fixture/rival"_s, link));
+    const QSet<QString> survivors{u"20"_s, u"40"_s, u"41"_s};
+    QCOMPARE(collector.scopedControlPids(editor->id, editor->scopes), survivors);
+    const QSet<QString> moved{u"11"_s, u"12"_s};
+    QCOMPARE(collector.scopedControlPids(u"rival"_s, {{u"11"_s, prefix + unit}, {u"12"_s, prefix + unit}}), moved);
+
+    f.file(u"proc/20/cgroup"_s, "0::" + (prefix + unrelated).toUtf8() + '\n');
+    const QSet<QString> unmoved{u"40"_s, u"41"_s};
+    QCOMPARE(collector.scopedControlPids(editor->id, editor->scopes), unmoved);
+    char buffer[4096];
+    QCOMPARE(read(events, buffer, sizeof(buffer)), -1);
+    QCOMPARE(errno, EAGAIN);
 }
 
 void SystemDataTest::terminalScope()

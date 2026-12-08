@@ -1221,7 +1221,7 @@ public:
 
 AboutWindow::AboutWindow(SystemPaths paths)
     : m_paths(std::move(paths))
-    , m_collector(m_paths)
+    , m_collector(std::make_shared<MemoryCollector>(m_paths))
 {
     setWindowTitle(tr("Platinum Task Manager"));
     setWindowIcon(tuxIcon());
@@ -1696,7 +1696,8 @@ const AppMemory *AboutWindow::selectedApplication() const
         return nullptr;
     }
     const auto &app = m_model->appAt(rows.front().row());
-    if (app.id.isEmpty() || app.id == u"io.github.orlfman.PlatinumTaskManager"_s || m_paths.root != u"/"_s) {
+    if (app.id.isEmpty() || (m_paths.root != u"/"_s
+        && (!m_endTaskSource || m_endTaskSource->procRoot != m_paths.path(u"proc"_s)))) {
         return nullptr;
     }
     return &app;
@@ -1722,6 +1723,11 @@ QModelIndexList AboutWindow::applicationWindows(const AppMemory &app) const
 void AboutWindow::updateApplicationActions()
 {
     const auto *app = m_samplingCadence ? selectedApplication() : nullptr;
+    m_endTask->setEnabled(app && !m_endingTask);
+
+    // Only Close Application uses the window model in this step.
+    if (m_paths.root != u"/"_s || (app && app->id == TaskManagerId))
+        app = nullptr;
     if (!app && m_tasks) {
         m_tasks->disconnect(this);
         m_tasks->deleteLater();
@@ -1743,6 +1749,7 @@ void AboutWindow::updateApplicationActions()
             m_taskPlugin = qobject_cast<WindowTasks *>(loader.instance());
             if (!m_taskPlugin) {
                 qWarning() << loader.errorString();
+                m_closeApplication->setEnabled(false);
                 return;
             }
         }
@@ -1762,15 +1769,11 @@ void AboutWindow::updateApplicationActions()
     m_closeApplication->setEnabled(!m_endingTask && std::ranges::any_of(windows, [this](const auto &index) {
         return index.data(m_taskPlugin->closable).toBool();
     }));
-    m_endTask->setEnabled(!m_endingTask && app && std::ranges::any_of(windows, [this, app](const auto &index) {
-        const auto pid = index.data(m_taskPlugin->pid).toString();
-        return app->controlExecutables.contains(pid) || app->scopes.contains(pid);
-    }));
 }
 
 void AboutWindow::closeSelectedApplication()
 {
-    if (const auto *app = selectedApplication()) {
+    if (const auto *app = selectedApplication(); app && app->id != TaskManagerId && m_paths.root == u"/"_s) {
         for (const auto &window : applicationWindows(*app)) {
             if (window.data(m_taskPlugin->closable).toBool()) {
                 m_taskPlugin->closeWindow(m_tasks, window);
@@ -1785,33 +1788,31 @@ void AboutWindow::endSelectedApplication()
     if (!app || m_endingTask) {
         return;
     }
-    QSet<QString> pids;
-    for (const auto &window : applicationWindows(*app)) {
-        pids.insert(window.data(m_taskPlugin->pid).toString());
-    }
-
-    const QByteArray key = QGuiApplication::platformName().startsWith(u"wayland"_s) ? "WAYLAND_DISPLAY" : "DISPLAY";
-    const auto display = graphicalDisplay(key, key + '=' + qgetenv(key) + '\0'
-                                          + "XDG_RUNTIME_DIR=" + qgetenv("XDG_RUNTIME_DIR"));
+    const auto displays = currentGraphicalDisplays();
+    const auto source = m_endTaskSource ? *m_endTaskSource : systemEndTaskSource(m_paths, m_collector);
     m_endingTask = true;
     updateApplicationActions();
     auto *watcher = new QFutureWatcher<std::shared_ptr<const EndTargets>>(this);
     connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher, name = app->name] {
         const auto targets = watcher->result();
         watcher->deleteLater();
-        if (hasEndTargets(*targets)) {
+        if (endTargetCount(*targets)) {
             confirmEndTask(name, targets);
             return;
         }
         auto *message = new QMessageBox(QMessageBox::Information, tr("End Task"), QString(), QMessageBox::Ok, this);
         message->setTextFormat(Qt::PlainText);
-        message->setText(tr("No running processes for %1 could be verified in this session.").arg(name));
+        auto text = tr("No running processes for %1 could be verified in this session.").arg(name);
+        const auto skipped = endTargetSkips(*targets);
+        if (skipped.total())
+            text += u'\n' + tr("%1 skipped for identity, %2 for session.").arg(skipped.identity).arg(skipped.session);
+        message->setText(text);
         message->setAttribute(Qt::WA_DeleteOnClose);
         message->open();
         m_endingTask = false;
         updateApplicationActions();
     });
-    watcher->setFuture(QtConcurrent::run(prepareEndTask, *app, pids, key, display));
+    watcher->setFuture(QtConcurrent::run(prepareEndTask, *app, displays, source));
 }
 
 void AboutWindow::confirmEndTask(const QString &name, std::shared_ptr<const EndTargets> targets)
@@ -1833,10 +1834,15 @@ void AboutWindow::confirmEndTask(const QString &name, std::shared_ptr<const EndT
         connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher] {
             const auto result = watcher->result();
             watcher->deleteLater();
-            if (result.failed) {
-                QMessageBox::warning(this, tr("End Task"),
-                    tr("Termination requested for %1 processes. Could not end %2 processes.")
-                        .arg(result.ended).arg(result.failed));
+            if (result.failed || result.skipped.total()) {
+                auto text = result.failed
+                    ? tr("Termination requested for %1 processes. Could not end %2 processes.").arg(result.ended).arg(result.failed)
+                    : tr("Termination requested for %1 processes.").arg(result.ended);
+                if (result.skipped.total()) {
+                    text += u'\n' + tr("%1 skipped for identity, %2 for session.")
+                        .arg(result.skipped.identity).arg(result.skipped.session);
+                }
+                QMessageBox::warning(this, tr("End Task"), text);
             } else if (!result.ended) {
                 QMessageBox::information(this, tr("End Task"), tr("The verified processes have already exited."));
             }
@@ -2019,7 +2025,7 @@ void AboutWindow::updateSampling(bool pageChanged)
             m_memoryResumeBreak = true;
             m_currentUsageSample.reset();
         }
-        if (m_tasks)
+        if (m_tasks || m_endTask->isEnabled())
             updateApplicationActions();
         return;
     }
@@ -2453,7 +2459,7 @@ AboutWindow::Refresh AboutWindow::collect(SampleTask task, bool needMachine, boo
     MeminfoSummary meminfo;
     if (task.page == Page::Applications) {
         const QString &systemName = result.machine ? result.machine->prettyName : prettyName;
-        result.memory = m_collector.read(systemName, stop, task.pssMode, [this](std::stop_token token) {
+        result.memory = m_collector->read(systemName, stop, task.pssMode, [this](std::stop_token token) {
             return m_cpuCollector->captureStat(token);
         });
         cpu = m_cpuCollector->finishCapturedUsage(stop, part, task.cadence);
@@ -2466,7 +2472,7 @@ AboutWindow::Refresh AboutWindow::collect(SampleTask task, bool needMachine, boo
         if (stop.stop_requested())
             return result;
         if (!m_memoryCollector)
-            m_memoryCollector = std::make_unique<MemoryPageCollector>(m_collector.memoryReaders());
+            m_memoryCollector = std::make_unique<MemoryPageCollector>(m_collector->memoryReaders());
         if (task.reopenMemory)
             m_memoryCollector->reopen();
         if (const auto *memory = m_memoryCollector->sample(stop)) {
@@ -2483,7 +2489,7 @@ AboutWindow::Refresh AboutWindow::collect(SampleTask task, bool needMachine, boo
         if (cpu) {
             result.cpu = *cpu;
             if (!seed)
-                meminfo = m_collector.memoryReaders().readMeminfo();
+                meminfo = m_collector->memoryReaders().readMeminfo();
         }
     }
     if (cpu) {

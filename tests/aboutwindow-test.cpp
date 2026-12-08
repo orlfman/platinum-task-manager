@@ -57,8 +57,10 @@
 #include <memory>
 #include <unistd.h>
 #include <csignal>
+#include <sys/eventfd.h>
 #include <sys/inotify.h>
 #include <sys/resource.h>
+#include <sys/stat.h>
 
 using namespace Qt::StringLiterals;
 
@@ -88,6 +90,56 @@ struct Fixture {
         write(u"proc/%1/smaps_rollup"_s.arg(pid), "Pss: " + QByteArray::number(kib) + " kB\n");
     }
 };
+
+struct EndTaskFixture : Fixture {
+    About::EndTaskSource source{
+        paths.path(u"proc"_s), paths.uid,
+        [this] { ++sessionReads; return sessions; },
+        [this](int pid) {
+            const int fd = eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK);
+            if (fd >= 0)
+                handles.insert(fd, pid);
+            return fd;
+        },
+        [this](int fd, int signal) {
+            sent.append({handles.value(fd), signal});
+            return 0;
+        },
+        {}
+    };
+    QHash<int, int> handles;
+    QList<std::pair<int, int>> sent;
+    int sessions = 1;
+    int sessionReads = 0;
+
+    void process(int pid, const QByteArray &scope = {}, const QByteArray &environment = {},
+                 const QString &executable = u"/usr/bin/sleep"_s)
+    {
+        const auto directory = u"proc/%1/"_s.arg(pid);
+        write(directory + u"environ"_s, environment);
+        write(directory + u"cgroup"_s, "0::" + scope + '\n');
+        const auto link = dir.filePath(directory + u"exe"_s);
+        QFile::remove(link);
+        QVERIFY(QFile::link(executable, link));
+    }
+};
+
+bool hasDisplayFile(QProcess &process, const QByteArray &display)
+{
+    QFile environment(u"/proc/%1/environ"_s.arg(process.processId()));
+    return environment.open(QIODevice::ReadOnly)
+        && About::graphicalDisplays(environment.readAll()).x11 == display;
+}
+
+bool startEndTaskChild(QProcess &process, const QString &executable, const QByteArray &display)
+{
+    auto env = QProcessEnvironment::systemEnvironment();
+    env.remove(u"WAYLAND_DISPLAY"_s);
+    env.insert(u"DISPLAY"_s, QString::fromLatin1(display));
+    process.setProcessEnvironment(env);
+    process.start(executable, {u"30"_s});
+    return process.waitForStarted() && QTest::qWaitFor([&] { return hasDisplayFile(process, display); });
+}
 
 QString plainTooltip(const QString &html)
 {
@@ -657,7 +709,7 @@ private Q_SLOTS:
         window.m_cpuCollector = std::make_unique<About::CpuCollector>(fixture.paths, *window.m_machine,
                                                                      [&now] { return now; });
         window.m_memoryCollector = std::make_unique<About::MemoryPageCollector>(
-            window.m_collector.memoryReaders(),
+            window.m_collector->memoryReaders(),
             [](const About::SystemPaths &) { return About::MemoryProperties{}; },
             [&now] { return now.boottime; },
             [&](const QString &) -> About::MemoryPageCollector::DimmReading {
@@ -1362,7 +1414,7 @@ private Q_SLOTS:
         window.m_cpuCollector = std::make_unique<About::CpuCollector>(fixture.paths, *window.m_machine,
                                                                      [&now] { return now; });
         window.m_memoryCollector = std::make_unique<About::MemoryPageCollector>(
-            window.m_collector.memoryReaders(),
+            window.m_collector->memoryReaders(),
             [](const About::SystemPaths &) { return About::MemoryProperties{}; },
             [&now] { return now.boottime; },
             [&](const QString &) -> About::MemoryPageCollector::DimmReading {
@@ -1455,7 +1507,7 @@ private Q_SLOTS:
         window.m_cpuCollector = std::make_unique<About::CpuCollector>(fixture.paths, *window.m_machine,
                                                                      [&now] { return now; });
         window.m_memoryCollector = std::make_unique<About::MemoryPageCollector>(
-            window.m_collector.memoryReaders(),
+            window.m_collector->memoryReaders(),
             [](const About::SystemPaths &) { return About::MemoryProperties{}; },
             [&now] { return now.boottime; },
             [&](const QString &) -> About::MemoryPageCollector::DimmReading {
@@ -1665,6 +1717,9 @@ private Q_SLOTS:
             return count;
         };
         About::AboutWindow window(f.paths);
+        EndTaskFixture endTask;
+        endTask.source.procRoot = f.paths.path(u"proc"_s);
+        window.m_endTaskSource = std::make_shared<About::EndTaskSource>(endTask.source);
         window.show();
         window.activateWindow();
         auto *tree = window.findChild<QTreeView *>();
@@ -1685,6 +1740,7 @@ private Q_SLOTS:
         const QPersistentModelIndex editor(model->index(0, 0));
         QCOMPARE(editor.data().toString(), u"Editor"_s);
         tree->setCurrentIndex(editor);
+        QVERIFY(window.m_endTask->isEnabled());
         auto *timer = window.findChild<QTimer *>(QString(), Qt::FindDirectChildrenOnly);
         QVERIFY(timer);
         QCOMPARE(timer->interval(), 2000);
@@ -2473,27 +2529,20 @@ private Q_SLOTS:
         QProcess child;
         const auto executable = QStandardPaths::findExecutable(u"sleep"_s);
         QVERIFY(!executable.isEmpty());
-        auto env = QProcessEnvironment::systemEnvironment();
-        env.insert(u"DISPLAY"_s, u":74"_s);
-        child.setProcessEnvironment(env);
-        child.start(executable, {u"30"_s});
         const auto terminateChild = qScopeGuard([&] {
             if (child.state() != QProcess::NotRunning) {
                 child.kill();
                 child.waitForFinished();
             }
         });
-        QVERIFY(child.waitForStarted());
+        QVERIFY(startEndTaskChild(child, executable, ":74"));
         const auto pid = QString::number(child.processId());
-        QTRY_VERIFY([&] {
-            QFile environment(u"/proc/%1/environ"_s.arg(pid));
-            return environment.open(QIODevice::ReadOnly)
-                && About::graphicalDisplay("DISPLAY", environment.readAll()) == ":74";
-        }());
         About::AppMemory app;
         app.pids.insert(pid);
         app.controlExecutables.insert(pid, QFileInfo(executable).canonicalFilePath());
-        const auto targets = About::prepareEndTask(app, {pid}, "DISPLAY", ":74");
+        app.id = u"test-child"_s;
+        const auto targets = About::prepareEndTask(app, {{}, ":74"},
+                                                  About::systemEndTaskSource(About::systemPaths()));
         QCOMPARE(About::endTargetCount(*targets), 1);
         const int requests = window.steadyStateCounters().memoryReadRequests;
         const int points = window.m_cpuHistory.size();
@@ -2516,10 +2565,11 @@ private Q_SLOTS:
 
     void menuActions()
     {
-        Fixture fixture;
+        EndTaskFixture fixture;
         fixture.app(u"editor"_s, 101, "Editor");
         fixture.pss(101, 128);
         About::AboutWindow window(fixture.paths);
+        window.m_endTaskSource = std::make_shared<About::EndTaskSource>(fixture.source);
         window.show();
         window.activateWindow();
         QVERIFY(QTest::qWaitForWindowActive(&window));
@@ -2564,6 +2614,9 @@ private Q_SLOTS:
         QTest::keyClick(view, Qt::Key_End);
         QTest::keyClick(view, Qt::Key_Home);
         QCOMPARE(view->selectionModel()->selectedRows().size(), 1);
+
+        QVERIFY(!window.m_closeApplication->isEnabled());
+        QVERIFY(window.m_endTask->isEnabled());
 
         auto *gear = window.findChild<QToolButton *>(u"navigationSettings"_s);
         auto *accessible = QAccessible::queryAccessibleInterface(gear);
@@ -2932,12 +2985,13 @@ private Q_SLOTS:
 
     void applicationContextMenu()
     {
-        Fixture fixture;
+        EndTaskFixture fixture;
         for (int i = 0; i < 15; ++i) {
             fixture.app(u"app%1"_s.arg(i), 100 + i, "App " + QByteArray::number(i));
             fixture.pss(100 + i, 128);
         }
         About::AboutWindow window(fixture.paths);
+        window.m_endTaskSource = std::make_shared<About::EndTaskSource>(fixture.source);
         window.show();
         window.activateWindow();
         auto *tree = window.m_apps;
@@ -2967,6 +3021,8 @@ private Q_SLOTS:
         QCOMPARE(selection->selectedRows(), QModelIndexList{row});
         QCOMPARE(popup->actions(), (QList<QAction *>{window.m_closeApplication, window.m_endTask}));
         QCOMPARE(popup->pos(), tree->viewport()->mapToGlobal(pos));
+        QVERIFY(!window.m_closeApplication->isEnabled());
+        QVERIFY(window.m_endTask->isEnabled());
         QSignalSpy shows(popup, &QMenu::aboutToShow);
         QTest::keyClick(popup, Qt::Key_Escape);
         QTRY_VERIFY(!window.m_applicationMenuRow);
@@ -3103,10 +3159,10 @@ private Q_SLOTS:
         auto *end = window.m_endTask;
         auto *close = window.m_closeApplication;
         QVERIFY(!close->isEnabled());
-        QVERIFY(!end->isEnabled());
+        QVERIFY(end->isEnabled());
         taskSource.add(neighbor);
         QVERIFY(!close->isEnabled());
-        QVERIFY(!end->isEnabled());
+        QVERIFY(end->isEnabled());
         taskSource.add(editor);
         QVERIFY(popup->isVisible());
         QVERIFY(close->isEnabled());
@@ -3993,57 +4049,472 @@ private Q_SLOTS:
         QVERIFY(message->text().contains(u"Blocked Pictures"_s));
     }
 
+    void endTaskVerifiedRows_data()
+    {
+        QTest::addColumn<QByteArray>("firstScope");
+        QTest::addColumn<QByteArray>("secondScope");
+        QTest::newRow("scope") << QByteArray("/app-editor.scope") << QByteArray("/app-editor.scope");
+        QTest::newRow("executable") << QByteArray() << QByteArray();
+        QTest::newRow("steam-service") << QByteArray("/app-steam@123.service") << QByteArray("/app-steam@123.service");
+        QTest::newRow("antigravity-split") << QByteArray("/app-antigravity-123.scope")
+                                          << QByteArray("/app-antigravity@456.service");
+    }
+
+    void endTaskVerifiedRows()
+    {
+        QFETCH(QByteArray, firstScope);
+        QFETCH(QByteArray, secondScope);
+        EndTaskFixture f;
+        About::AppMemory app;
+        app.id = u"example"_s;
+        app.pids = {u"101"_s, u"102"_s};
+        f.process(101, firstScope, "DISPLAY=:3", u"/usr/bin/sleep"_s);
+        f.process(102, secondScope, "DISPLAY=:3", u"/usr/bin/true"_s);
+        if (firstScope.isEmpty()) {
+            app.controlExecutables = {{u"101"_s, u"/usr/bin/sleep"_s}, {u"102"_s, u"/usr/bin/true"_s}};
+        } else {
+            app.scopes = {{u"101"_s, QString::fromLatin1(firstScope)}, {u"102"_s, QString::fromLatin1(secondScope)}};
+        }
+        // Extra entries in either index must never expand the row's PID list.
+        f.process(103, firstScope, "DISPLAY=:3");
+        app.scopes.insert(u"103"_s, QString::fromLatin1(firstScope));
+        app.controlExecutables.insert(u"103"_s, u"/usr/bin/sleep"_s);
+
+        const auto prepared = About::prepareEndTask(app, {{}, ":3"}, f.source);
+        QCOMPARE(About::endTargetCount(*prepared), 2);
+        QCOMPARE(About::endTargetSkips(*prepared).total(), 0);
+        QCOMPARE(f.sessionReads, 0);
+        QCOMPARE(About::endTask(*prepared).ended, 2);
+        std::ranges::sort(f.sent);
+        QCOMPARE(f.sent, (QList<std::pair<int, int>>{{101, SIGKILL}, {102, SIGKILL}}));
+    }
+
+    void endTaskSessions_data()
+    {
+        QTest::addColumn<QByteArray>("wayland");
+        QTest::addColumn<QByteArray>("x11");
+        QTest::addColumn<QByteArray>("environment");
+        QTest::addColumn<int>("sessions");
+        QTest::addColumn<bool>("allow");
+        QTest::addColumn<int>("reads");
+
+        const QByteArray socket = "/run/example/wayland-0";
+        const QByteArray display = ":3";
+        const QByteArray absent;
+        const auto env = [](const QByteArray &wayland, const QByteArray &x11) {
+            return "XDG_RUNTIME_DIR=/run/example" + QByteArray(1, '\0')
+                + (wayland.isNull() ? QByteArray() : "WAYLAND_DISPLAY=" + wayland + '\0')
+                + (x11.isNull() ? QByteArray() : "DISPLAY=" + x11 + '\0');
+        };
+        QTest::newRow("both-match") << socket << display << env("wayland-0", display) << 2 << true << 0;
+        QTest::newRow("absolute-wayland") << socket << absent << env(socket, absent) << 2 << true << 0;
+        QTest::newRow("wayland-mismatch") << socket << display << env("wayland-9", display) << 1 << false << 0;
+        QTest::newRow("x11-mismatch") << socket << display << env("wayland-0", ":9") << 1 << false << 0;
+        QTest::newRow("conflicting-duplicate") << socket << display
+            << (env("wayland-0", ":9") + "DISPLAY=:3") << 1 << false << 0;
+        QTest::newRow("x11-on-wayland-only") << socket << absent << env(absent, display) << 1 << false << 0;
+        QTest::newRow("wayland-on-x11-only") << absent << display << env("wayland-0", absent) << 1 << false << 0;
+        QTest::newRow("one-session") << socket << display << QByteArray(40, '\0') << 1 << true << 1;
+        QTest::newRow("two-sessions") << socket << display << QByteArray() << 2 << false << 1;
+        QTest::newRow("unknown-sessions") << socket << display << QByteArray() << -1 << false << 1;
+        QTest::newRow("no-graphical-session") << absent << absent << QByteArray() << 0 << false << 1;
+    }
+
+    void endTaskSessions()
+    {
+        QFETCH(QByteArray, wayland);
+        QFETCH(QByteArray, x11);
+        QFETCH(QByteArray, environment);
+        QFETCH(int, sessions);
+        QFETCH(bool, allow);
+        QFETCH(int, reads);
+        EndTaskFixture f;
+        f.sessions = sessions;
+        f.process(101, "/app-example.scope", environment);
+        f.process(102, {}, environment);
+        About::AppMemory app;
+        app.id = u"example"_s;
+        app.pids = {u"101"_s, u"102"_s};
+        app.scopes.insert(u"101"_s, u"/app-example.scope"_s);
+        app.controlExecutables.insert(u"102"_s, u"/usr/bin/sleep"_s);
+
+        const auto prepared = About::prepareEndTask(app, {wayland, x11}, f.source);
+        QCOMPARE(About::endTargetCount(*prepared), allow ? 2 : 0);
+        QCOMPARE(About::endTargetSkips(*prepared).session, allow ? 0 : 2);
+        const auto result = About::endTask(*prepared);
+        QCOMPARE(result.ended, allow ? 2 : 0);
+        QCOMPARE(result.skipped.session, allow ? 0 : 2);
+        QCOMPARE(f.sessionReads, reads);
+    }
+
+    void endTaskLogindState()
+    {
+        Fixture f;
+        const auto state = f.dir.filePath(u"run/systemd"_s);
+        const auto user = u"run/systemd/users/%1"_s.arg(f.paths.uid);
+        const auto uid = "UID=" + QByteArray::number(f.paths.uid) + '\n';
+        const auto count = [&] { return About::graphicalSessionCount(state, f.paths.uid); };
+        QCOMPARE(count(), -1);
+        f.write(user, "SESSIONS=one two\n");
+        f.write(u"run/systemd/sessions/one"_s, uid + "TYPE=wayland\n");
+        QCOMPARE(count(), -1);
+        f.write(u"run/systemd/sessions/two"_s, uid + "TYPE=tty\n");
+        QCOMPARE(count(), 1);
+        f.write(u"run/systemd/sessions/two"_s, uid + "TYPE=x11\n");
+        QCOMPARE(count(), 2);
+        f.write(u"run/systemd/sessions/two"_s, "UID=garbage\nTYPE=x11\n");
+        QCOMPARE(count(), -1);
+        f.write(u"run/systemd/sessions/two"_s, uid);
+        QCOMPARE(count(), -1);
+        f.write(u"run/systemd/sessions/two"_s, uid + "TYPE=unknown\n");
+        QCOMPARE(count(), -1);
+        f.write(user, "SESSIONS=../one\n");
+        QCOMPARE(count(), -1);
+    }
+
+    void endTaskRejectsStaleRow()
+    {
+        const auto scope = u"/app-example.scope"_s;
+        EndTaskFixture f;
+        f.process(101, scope.toLatin1() + "/child", "DISPLAY=:3");
+        f.process(102, scope.toLatin1() + "-other", "DISPLAY=:3");
+        f.write(u"proc/103/cgroup"_s, "0::" + scope.toLatin1() + '\n'); // No userspace executable.
+        About::AppMemory app;
+        app.id = u"example"_s;
+        app.pids = {u"1"_s, u"101"_s, u"102"_s, u"103"_s};
+        for (const auto &pid : app.pids)
+            app.scopes.insert(pid, scope);
+        const About::GraphicalDisplays displays{{}, ":3"};
+        const auto verified = About::prepareEndTask(app, displays, f.source);
+        QCOMPARE(About::endTargetCount(*verified), 1);
+        QCOMPARE(About::endTargetSkips(*verified).identity, 3);
+
+        ++f.source.uid;
+        const auto wrongOwner = About::prepareEndTask(app, displays, f.source);
+        QCOMPARE(About::endTargetCount(*wrongOwner), 0);
+        QCOMPARE(About::endTargetSkips(*wrongOwner).identity, 4);
+        --f.source.uid;
+
+        const auto reattributed = [](const QString &, const auto &) { return QSet<QString>{}; };
+        f.source.attributedPids = reattributed;
+        const auto movedWithinUnit = About::prepareEndTask(app, displays, f.source);
+        QCOMPARE(About::endTargetCount(*movedWithinUnit), 0);
+        QCOMPARE(About::endTargetSkips(*movedWithinUnit).identity, 4);
+        QVERIFY(f.sent.isEmpty());
+    }
+
+    void endTaskRechecksIdentity_data()
+    {
+        QTest::addColumn<QByteArray>("cgroup");
+        QTest::addColumn<QByteArray>("environment");
+        QTest::addColumn<QString>("exe");
+        QTest::addColumn<bool>("reattributed");
+        QTest::addColumn<bool>("sessionFailure");
+        QTest::newRow("moved-unit") << QByteArray("/app-other.scope") << QByteArray("DISPLAY=:3")
+            << u"/usr/bin/sleep"_s << false << false;
+        QTest::newRow("executable-swap") << QByteArray("/app-example.scope") << QByteArray("DISPLAY=:3")
+            << u"/usr/bin/true"_s << false << false;
+        QTest::newRow("display-swap") << QByteArray("/app-example.scope") << QByteArray("DISPLAY=:4")
+            << u"/usr/bin/sleep"_s << false << true;
+        QTest::newRow("moved-within-unit") << QByteArray("/app-example.scope") << QByteArray("DISPLAY=:3")
+            << u"/usr/bin/sleep"_s << true << false;
+    }
+
+    void endTaskRechecksIdentity()
+    {
+        QFETCH(QByteArray, cgroup);
+        QFETCH(QByteArray, environment);
+        QFETCH(QString, exe);
+        QFETCH(bool, reattributed);
+        QFETCH(bool, sessionFailure);
+        EndTaskFixture f;
+        f.process(101, "/app-example.scope", "DISPLAY=:3");
+        QSet<QString> current{u"101"_s};
+        f.source.attributedPids = [&](const QString &, const auto &) { return current; };
+        About::AppMemory app;
+        app.id = u"example"_s;
+        app.pids = current;
+        app.scopes.insert(u"101"_s, u"/app-example.scope"_s);
+        const auto prepared = About::prepareEndTask(app, {{}, ":3"}, f.source);
+        QCOMPARE(About::endTargetCount(*prepared), 1);
+        f.process(101, cgroup, environment, exe);
+        if (reattributed)
+            current.clear();
+        const auto result = About::endTask(*prepared);
+        QCOMPARE(result.ended, 0);
+        QCOMPARE(result.failed, 0);
+        QCOMPARE(result.skipped.identity, sessionFailure ? 0 : 1);
+        QCOMPARE(result.skipped.session, sessionFailure ? 1 : 0);
+        QVERIFY(f.sent.isEmpty());
+        QCOMPARE(f.sessionReads, 0);
+    }
+
+    void endTaskOwnRow_data()
+    {
+        QTest::addColumn<QString>("rowId");
+        QTest::addColumn<bool>("targetSelf");
+        QTest::newRow("own") << QString(About::TaskManagerId) << true;
+        QTest::newRow("foreign") << u"some-other-app"_s << false;
+    }
+
+    void endTaskOwnRow()
+    {
+        QFETCH(QString, rowId);
+        QFETCH(bool, targetSelf);
+        const int self = getpid();
+        const int other = self + 1;
+        EndTaskFixture f;
+        f.process(self, "/app-task-manager.scope", "DISPLAY=:3");
+        f.process(other, "/app-task-manager.scope", "DISPLAY=:3");
+        About::AppMemory app;
+        app.id = rowId;
+        app.pids = {QString::number(self), QString::number(other)};
+        for (const auto &pid : app.pids)
+            app.scopes.insert(pid, u"/app-task-manager.scope"_s);
+        const auto prepared = About::prepareEndTask(app, {{}, ":3"}, f.source);
+        QCOMPARE(About::endTargetCount(*prepared), targetSelf ? 2 : 1);
+        QCOMPARE(About::endTargetSkips(*prepared).identity, targetSelf ? 0 : 1);
+        QCOMPARE(About::endTask(*prepared).ended, targetSelf ? 2 : 1);
+        QList<std::pair<int, int>> expected{{other, SIGKILL}};
+        if (targetSelf)
+            expected.append({self, SIGKILL});
+        QCOMPARE(f.sent, expected);
+    }
+
+    void endTaskWindowlessDelete()
+    {
+        EndTaskFixture f;
+        const int self = getpid();
+        const int editorPid = self + 1;
+        f.app(u"editor"_s, editorPid, "Editor");
+        f.app(QString(About::TaskManagerId), self, "Task Manager");
+        f.pss(editorPid, 128);
+        f.pss(self, 128);
+        const auto scope = u"/user.slice/user-%1.slice/user@%1.service/app.slice/app-editor-123.scope"_s.arg(f.paths.uid);
+        f.process(editorPid, scope.toLatin1());
+
+        About::AboutWindow window(f.paths);
+        window.m_endTaskSource = std::make_shared<About::EndTaskSource>(f.source);
+        window.show();
+        window.activateWindow();
+        auto *tree = window.m_apps;
+        QTRY_COMPARE(tree->model()->rowCount(), 3);
+        const auto row = [&](int i) { return tree->model()->index(i, 0); };
+        QCOMPARE(row(0).data().toString(), u"Editor"_s);
+        QCOMPARE(row(2).data().toString(), u"Task Manager"_s);
+        tree->setCurrentIndex(row(1));
+        QVERIFY(!window.m_endTask->isEnabled());
+        tree->setCurrentIndex(row(2));
+        QVERIFY(window.m_endTask->isEnabled());
+        QVERIFY(!window.m_closeApplication->isEnabled());
+        tree->setCurrentIndex(row(0));
+        QVERIFY(window.m_endTask->isEnabled());
+        QVERIFY(!window.m_closeApplication->isEnabled());
+        QVERIFY(!window.m_tasks);
+
+        tree->setFocus();
+        QTRY_VERIFY(tree->hasFocus());
+        QTest::keyClick(tree, Qt::Key_Delete);
+        QVERIFY(!window.m_endTask->isEnabled());
+        QTRY_VERIFY(window.findChild<QMessageBox *>());
+        auto *confirm = window.findChild<QMessageBox *>();
+        QVERIFY(confirm->text().startsWith(u"End Editor?"_s));
+        QCOMPARE(confirm->defaultButton(), confirm->button(QMessageBox::Cancel));
+        QTest::keyClick(confirm, Qt::Key_Return);
+        QTRY_VERIFY(!window.findChild<QMessageBox *>());
+        QVERIFY(window.m_endTask->isEnabled());
+        QCOMPARE(f.sessionReads, 1);
+        QVERIFY(f.sent.isEmpty());
+    }
+
+    void endTaskWindowlessMenu()
+    {
+        const bool hasDisplay = qEnvironmentVariableIsSet("DISPLAY") || qEnvironmentVariableIsSet("WAYLAND_DISPLAY");
+        if (!hasDisplay)
+            qputenv("DISPLAY", ":ptm-windowless-test");
+        const auto restoreDisplay = qScopeGuard([&] {
+            if (!hasDisplay)
+                qunsetenv("DISPLAY");
+        });
+        const auto executable = QFileInfo(QStandardPaths::findExecutable(u"sleep"_s)).canonicalFilePath();
+        QVERIFY(!executable.isEmpty());
+        QProcess selected;
+        QProcess sibling;
+        const auto cleanup = qScopeGuard([&] {
+            for (auto *child : {&selected, &sibling}) {
+                if (child->state() != QProcess::NotRunning) {
+                    child->kill();
+                    child->waitForFinished();
+                }
+            }
+        });
+        for (auto *child : {&selected, &sibling}) {
+            child->start(executable, {u"30"_s});
+            QVERIFY(child->waitForStarted());
+        }
+
+        TestWindowTasks noWindows;
+        About::AboutWindow window(About::systemPaths());
+        window.m_taskPlugin = &noWindows;
+        window.m_timer->disconnect(&window);
+        window.show();
+        window.activateWindow();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        QTRY_VERIFY(window.m_samplingCadence && !window.m_refreshActive && !window.m_immediateSamplePending);
+
+        About::AppMemory app;
+        app.id = u"test-owned-windowless"_s;
+        app.name = u"Windowless Test App"_s;
+        const auto pid = QString::number(selected.processId());
+        app.pids.insert(pid);
+        app.controlExecutables.insert(pid, executable);
+        About::AboutWindow::Refresh refresh{};
+        refresh.task.page = About::AboutWindow::Page::Applications;
+        refresh.memory.emplace().apps = {app};
+        window.m_watcher.setFuture(QtFuture::makeReadyValueFuture(std::move(refresh)));
+        auto *tree = window.m_apps;
+        QTRY_COMPARE(tree->model()->rowCount(), 1);
+        const auto row = tree->model()->index(0, 0);
+        QCOMPARE(row.data().toString(), app.name);
+        requestContextMenu(tree, tree->visualRect(row).center());
+        QTRY_VERIFY(window.m_applicationMenu && window.m_applicationMenu->isVisible());
+        QCOMPARE(noWindows.model->rowCount(), 0);
+        QVERIFY(!window.m_closeApplication->isEnabled());
+        QVERIFY(window.m_endTask->isEnabled());
+        auto *menu = window.m_applicationMenu;
+        QTest::mouseClick(menu, Qt::LeftButton, {}, menu->actionGeometry(window.m_endTask).center());
+        QTRY_VERIFY(window.findChild<QMessageBox *>());
+        auto *confirm = window.findChild<QMessageBox *>();
+        QVERIFY(confirm->text().startsWith(u"End Windowless Test App?"_s));
+        for (auto *button : confirm->buttons()) {
+            if (confirm->buttonRole(button) == QMessageBox::DestructiveRole)
+                button->click();
+        }
+        QTRY_COMPARE(selected.state(), QProcess::NotRunning);
+        QCOMPARE(selected.exitCode(), SIGKILL);
+        QCOMPARE(sibling.state(), QProcess::Running);
+        QTRY_VERIFY(!window.m_endingTask);
+    }
+
     void endTaskKeepsVerifiedProcessIdentity()
     {
         const auto executable = QStandardPaths::findExecutable(u"sleep"_s);
         QVERIFY(!executable.isEmpty());
-        const auto start = [&](QProcess &process, const QString &display) {
-            auto env = QProcessEnvironment::systemEnvironment();
-            env.insert(u"DISPLAY"_s, display);
-            process.setProcessEnvironment(env);
-            process.start(executable, {u"30"_s});
-            if (!process.waitForStarted()) return false;
-            return QTest::qWaitFor([&] {
-                QFile environment(u"/proc/%1/environ"_s.arg(process.processId()));
-                return environment.open(QIODevice::ReadOnly)
-                    && About::graphicalDisplay("DISPLAY", environment.readAll()) == display.toLatin1();
-            });
-        };
         QProcess selected;
         QProcess otherSession;
-        QProcess unassociated;
-        QVERIFY(start(selected, u":72"_s));
-        QVERIFY(start(otherSession, u":73"_s));
-        QVERIFY(start(unassociated, u":72"_s));
+        QProcess windowless;
+        QProcess otherScope;
+        const auto cleanup = qScopeGuard([&] {
+            for (auto *child : {&selected, &otherSession, &windowless, &otherScope}) {
+                if (child->state() != QProcess::NotRunning) {
+                    child->kill();
+                    child->waitForFinished();
+                }
+            }
+        });
+        QVERIFY(startEndTaskChild(selected, executable, ":72"));
+        QVERIFY(startEndTaskChild(otherSession, executable, ":73"));
+        QVERIFY(startEndTaskChild(windowless, executable, ":72"));
+        QVERIFY(startEndTaskChild(otherScope, executable, ":72"));
+
+        QFile cgroup(u"/proc/self/cgroup"_s);
+        QVERIFY(cgroup.open(QIODevice::ReadOnly));
+        QString scope;
+        for (const auto &line : cgroup.readAll().split('\n')) {
+            if (line.startsWith("0::"))
+                scope = QString::fromUtf8(line.mid(3));
+        }
+        if (scope.isEmpty())
+            QSKIP("Requires a unified cgroup hierarchy");
 
         const auto pid = [](const QProcess &process) { return QString::number(process.processId()); };
         About::AppMemory app;
-        const auto expectedExe = QFileInfo(executable).canonicalFilePath();
-        app.pids = {pid(selected), pid(otherSession), pid(unassociated)};
-        for (const auto &id : app.pids) app.controlExecutables.insert(id, expectedExe);
-        const auto confirmed = About::prepareEndTask(app, {pid(selected), pid(otherSession)}, "DISPLAY", ":72");
-        QCOMPARE(About::endTargetCount(*confirmed), 1);
+        app.id = u"test-owned-children"_s;
+        app.pids = {pid(selected), pid(otherSession), pid(windowless), pid(otherScope)};
+        for (const auto &id : app.pids)
+            app.scopes.insert(id, scope);
+        app.scopes[pid(otherScope)] = scope + u"-other"_s;
+        auto source = About::systemEndTaskSource(About::systemPaths());
+        // The children share the test runner's cgroup and have no installed entry.
+        source.attributedPids = [&](const QString &, const auto &) { return app.pids; };
+        const auto prepared = About::prepareEndTask(app, {{}, ":72"}, source);
+        QCOMPARE(About::endTargetCount(*prepared), 2);
+        QCOMPARE(About::endTargetSkips(*prepared).session, 1);
+        QCOMPARE(About::endTargetSkips(*prepared).identity, 1);
+        const auto result = About::endTask(*prepared);
+        QCOMPARE(result.ended, 2);
+        QCOMPARE(result.failed, 0);
+        for (auto *process : {&selected, &windowless}) {
+            QVERIFY(process->waitForFinished());
+            QCOMPARE(process->exitStatus(), QProcess::CrashExit);
+            QCOMPARE(process->exitCode(), SIGKILL);
+        }
+        QCOMPARE(otherSession.state(), QProcess::Running);
+        QCOMPARE(otherScope.state(), QProcess::Running);
+    }
 
-        // An old confirmation cannot pick up a replacement process.
-        selected.kill();
-        QVERIFY(selected.waitForFinished());
-        QVERIFY(start(selected, u":72"_s));
-        const auto expired = About::endTask(*confirmed);
+    void endTaskPidReuse()
+    {
+        const auto executable = QStandardPaths::findExecutable(u"sleep"_s);
+        QVERIFY(!executable.isEmpty());
+        const QByteArray outer = qgetenv("PTM_TEST_OUTER_PID_NAMESPACE");
+        struct stat pidNamespace{};
+        QCOMPARE(stat("/proc/self/ns/pid", &pidNamespace), 0);
+        const auto ownNamespace = QByteArray::number(qulonglong(pidNamespace.st_ino));
+        if (outer.isEmpty()) {
+            const auto unshare = QStandardPaths::findExecutable(u"unshare"_s);
+            const QStringList nsArgs{u"--user"_s, u"--map-root-user"_s, u"--pid"_s, u"--fork"_s, u"--mount-proc"_s};
+            QProcess probe;
+            probe.start(unshare, nsArgs + QStringList{u"/usr/bin/test"_s, u"-w"_s, u"/proc/sys/kernel/ns_last_pid"_s});
+            if (!probe.waitForStarted() || !probe.waitForFinished() || probe.exitCode() != 0)
+                QSKIP("Requires an isolated PID namespace with a writable ns_last_pid");
+            auto env = QProcessEnvironment::systemEnvironment();
+            env.insert(u"PTM_TEST_OUTER_PID_NAMESPACE"_s, QString::fromLatin1(ownNamespace));
+            QProcess nested;
+            nested.setProcessEnvironment(env);
+            nested.start(unshare, nsArgs + QStringList{QCoreApplication::applicationFilePath(), u"endTaskPidReuse"_s,
+                                                       u"-platform"_s, u"offscreen"_s});
+            QVERIFY(nested.waitForStarted());
+            QVERIFY(nested.waitForFinished());
+            const auto log = nested.readAllStandardOutput() + nested.readAllStandardError();
+            QVERIFY2(nested.exitCode() == 0 && log.contains("PASS   : AboutWindowTest::endTaskPidReuse()"), log.constData());
+            return;
+        }
+        // ns_last_pid below affects only the namespace this test launched.
+        QCOMPARE(getpid(), 1);
+        QVERIFY(outer != ownNamespace);
+
+        QProcess child;
+        const auto cleanup = qScopeGuard([&] {
+            if (child.state() != QProcess::NotRunning) {
+                child.kill();
+                child.waitForFinished();
+            }
+        });
+        QVERIFY(startEndTaskChild(child, executable, ":72"));
+        const auto id = child.processId();
+        const auto pid = QString::number(id);
+        About::AppMemory app;
+        app.id = u"test-owned-child"_s;
+        app.pids.insert(pid);
+        app.controlExecutables.insert(pid, QFileInfo(executable).canonicalFilePath());
+        const auto prepared = About::prepareEndTask(app, {{}, ":72"}, About::systemEndTaskSource(About::systemPaths()));
+        QCOMPARE(About::endTargetCount(*prepared), 1);
+        child.kill();
+        QVERIFY(child.waitForFinished());
+
+        QFile lastPid(u"/proc/sys/kernel/ns_last_pid"_s);
+        QVERIFY(lastPid.open(QIODevice::WriteOnly));
+        const auto before = QByteArray::number(id - 1);
+        QCOMPARE(lastPid.write(before), before.size());
+        QVERIFY(lastPid.flush());
+        lastPid.close();
+        QVERIFY(startEndTaskChild(child, executable, ":72"));
+        QCOMPARE(child.processId(), id);
+        const auto expired = About::endTask(*prepared);
         QCOMPARE(expired.ended, 0);
         QCOMPARE(expired.failed, 0);
-
-        app.pids.insert(pid(selected));
-        app.controlExecutables.insert(pid(selected), expectedExe);
-        const auto fresh = About::prepareEndTask(app, {pid(selected), pid(otherSession)}, "DISPLAY", ":72");
-        const auto ended = About::endTask(*fresh);
-        QCOMPARE(ended.ended, 1);
-        QCOMPARE(ended.failed, 0);
-        QVERIFY(selected.waitForFinished());
-        for (auto *process : {&otherSession, &unassociated}) {
-            QCOMPARE(process->state(), QProcess::Running);
-            process->kill();
-            QVERIFY(process->waitForFinished());
-        }
+        QCOMPARE(child.state(), QProcess::Running);
     }
 
     void refreshAndFocus()

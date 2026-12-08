@@ -1,5 +1,44 @@
 # Changelog
 
+## 2026-12-07, Codex (GPT-6) — App control step 2 End Task
+
+- End Task is available on every Applications row except System. Delete
+  and the row menu use the same confirmation with Cancel as the default.
+  Close Application keeps its existing window checks.
+- The worker verifies the row's own PIDs by owner, cgroup or executable,
+  and both display variables. A process with neither display needs
+  exactly one graphical session from logind's runtime state. The worker
+  keeps the pidfds through confirmation and checks the targets again
+  before sending SIGKILL. It reports identity and session skips. On the
+  task manager's row, verified siblings are signalled before its own PID.
+- Before confirmation and before signalling, the worker revisits
+  only the selected row's units through the existing launcher and
+  identity cache. This catches a launcher or ancestor changing row
+  membership in the same unit. The action reads PID identity and cgroup
+  files. It does no PSS or CPU sampling. The Applications sampler
+  keeps the step 1 attribution rules.
+- The fixture tests now require End Task on selected app rows before
+  any window appears. They still require both actions disabled with no
+  selection, on System, and off Applications. The popup test still pins
+  actions to their original row. The verified windowless child is now a
+  target, and siblings in another display or unit still survive.
+- Release measurements put median preparation at 0.262 ms for Steam,
+  0.314 ms for Antigravity and 0.230 ms for the 24-PID split fixture.
+  Separating menu timing from confirmation reduced the apparent
+  windowless menu increase to roughly 8 µs. The baseline reproduces
+  that cost when the action is enabled. The user accepted the two
+  costs after remeasurement. Idle process CPU was 1.30% to 1.30%
+  and 1.37% to 1.25% across the two orders. Worker tick and delivery
+  medians did not increase. Results and commands are in
+  `docs/PERFORMANCE.md`.
+- Warning-clean Release and leak-checked ASan/UBSan passed 7/7 each.
+  All three mutations failed as expected and passed after byte-compared
+  restoration. The nested KWin check ended only the test-owned
+  windowless child. Live preparation sent nothing. Counts and the
+  Firefox and own-row limits are in `AUDIT.md`.
+- Step 2 remains uncommitted on `5d783a4`. Regular desktop review is
+  pending.
+
 ## 2026-12-07, Codex (GPT-6) — App control step 1 attribution
 
 - In a unit with multiple executables, a unique foreign launcher match

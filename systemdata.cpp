@@ -1410,17 +1410,18 @@ std::optional<QString> appId(const QString &unit, const DesktopFiles &files)
     return autostart ? std::nullopt : std::optional<QString>(QString());
 }
 
-void collectPids(const QString &path, QSet<QString> &pids)
+bool collectPids(const QString &path, QSet<QString> &pids)
 {
-    if (const auto bytes = readFile(QDir(path).filePath(u"cgroup.procs"_s))) {
-        for (const auto &line : bytes->split('\n')) {
-            bool ok = false;
-            const uint pid = line.toUInt(&ok);
-            if (ok && pid > 0) {
-                pids.insert(QString::number(pid));
-            }
-        }
+    const auto bytes = readFile(QDir(path).filePath(u"cgroup.procs"_s));
+    if (!bytes)
+        return false;
+    for (const auto &line : bytes->split('\n')) {
+        bool ok = false;
+        const uint pid = line.toUInt(&ok);
+        if (ok && pid > 0)
+            pids.insert(QString::number(pid));
     }
+    return true;
 }
 
 void cgroupApps(const QDir &slice, const DesktopFiles &files, ProcessGroups &groups,
@@ -1508,6 +1509,7 @@ struct ProcessStatSample {
 //   field 15: stime (clock ticks in kernel mode)
 //   field 22: starttime (clock ticks since boot; guards against PID reuse)
 // Zombies and dead states ('Z', 'X', 'x') return std::nullopt.
+template <bool IdentityOnly = false>
 std::optional<ProcessStatSample> processStatSample(const QDir &process, QByteArray &buffer,
                                                    uint *parent = nullptr, char *stateOut = nullptr)
 {
@@ -1551,7 +1553,7 @@ std::optional<ProcessStatSample> processStatSample(const QDir &process, QByteArr
         if (token.isEmpty()) {
             return std::nullopt;
         }
-        if (field == 14 || field == 15 || field == 22) {
+        if (field == 22 || (!IdentityOnly && (field == 14 || field == 15))) {
             bool ok = false;
             const quint64 value = token.toULongLong(&ok);
             if (!ok) {
@@ -1740,6 +1742,22 @@ QString plasmaVersion(const SystemPaths &paths, std::stop_token stop)
     const auto prefix = u"plasmashell "_s;
     return output.startsWith(prefix) ? output.mid(prefix.size()) : QString();
 }
+}
+
+bool processInScope(const QDir &process, const QString &scope)
+{
+    const auto cgroup = readFile(process.filePath(u"cgroup"_s));
+    if (!cgroup)
+        return false;
+    const auto expected = "0::" + scope.toUtf8();
+    bool matches = false;
+    forEachLine(*cgroup, [&](QByteArrayView line) {
+        if (!line.startsWith("0::"))
+            return true;
+        matches = line == expected || (line.startsWith(expected) && line.sliced(expected.size()).startsWith('/'));
+        return false;
+    });
+    return matches;
 }
 
 QString normalizedProcessExe(QString exe)
@@ -2181,9 +2199,144 @@ std::optional<MemoryCollector::ScopeCpuTime> MemoryCollector::readScopeCpu(const
     return sample;
 }
 
+MemoryCollector::CachedProcessIdentity &MemoryCollector::processIdentity(
+    const QString &pid, const QDir &process, quint64 startTime, size_t nameHash, const QString *currentExe)
+{
+    auto found = m_processIdentities.find(pid);
+    // exec normally changes comm. Action verification also checks the link
+    // even when two different executables happen to have the same comm.
+    if (found != m_processIdentities.end() && found->startTime == startTime && found->nameHash == nameHash
+        && (!currentExe || found->executable == *currentExe)) {
+        return *found;
+    }
+    return *m_processIdentities.insert(pid, {startTime, nameHash, currentExe ? *currentExe : processExe(process),
+                                            {}, {}, {}});
+}
+
+const QString &MemoryCollector::identityLauncher(CachedProcessIdentity &identity)
+{
+    if (!identity.launcher)
+        identity.launcher = launcherOwner(identity.executable, m_launchers, m_wrapperDirs);
+    return *identity.launcher;
+}
+
+QSet<QString> MemoryCollector::scopedControlPids(const QString &app, const QHash<QString, QString> &targetScopes)
+{
+    if (app.isEmpty() || targetScopes.isEmpty())
+        return {};
+    const std::lock_guard lock(m_collectionMutex);
+    if (desktopFilesChanged())
+        refreshDesktopFiles();
+    if (!ensureProcessIndex({}))
+        return {};
+
+    const auto slice = u"/user.slice/user-%1.slice/user@%1.service/app.slice/"_s.arg(m_paths.uid);
+    const auto cgroupRoot = m_paths.path(u"sys/fs/cgroup"_s);
+    const QDir proc(m_paths.path(u"proc"_s));
+    const auto hostMount = mountNamespace(QDir(proc.filePath(u"self"_s)));
+    QHash<QString, QSet<QString>> units;
+    for (auto target = targetScopes.cbegin(); target != targetScopes.cend(); ++target) {
+        if (target->startsWith(slice) && QDir::cleanPath(*target) == *target)
+            units[*target].insert(target.key());
+    }
+
+    QSet<QString> verified;
+    QByteArray statBuffer;
+    for (auto unit = units.cbegin(); unit != units.cend(); ++unit) {
+        const auto &scope = unit.key();
+        const auto unitName = scope.section(u'/', -1);
+        const auto id = appId(unitName, m_files);
+        if (!id || excludedUnit(unitName) || (!id->isEmpty() && m_entries.value(*id).name.isEmpty()))
+            continue;
+        const bool sandboxed = unitName.startsWith(u"app-flatpak-"_s) || unitName.startsWith(u"snap."_s);
+        const auto path = cgroupRoot + scope;
+        QSet<QString> members;
+        bool complete = collectPids(path, members);
+        QDirIterator children(path, QDir::Dirs | QDir::NoDotAndDotDot | QDir::NoSymLinks,
+                              QDirIterator::Subdirectories);
+        while (complete && children.hasNext())
+            complete = collectPids(children.next(), members);
+        if (!complete)
+            continue;
+
+        struct Identity {
+            uint parent;
+            QString launcher;
+            bool sameMount;
+        };
+        QHash<QString, std::optional<Identity>> observed;
+        const auto identityFor = [&](const QString &pid) -> std::optional<Identity> {
+            if (const auto cached = observed.constFind(pid); cached != observed.cend())
+                return *cached;
+            std::optional<Identity> identity;
+            const QDir process(proc.filePath(pid));
+            uint parent = 0;
+            if (processInScope(process, scope)
+                && (!id->isEmpty() || QFileInfo(process.path()).ownerId() == m_paths.uid)) {
+                const auto sample = processStatSample<true>(process, statBuffer, &parent);
+                const auto executable = processExe(process);
+                const auto nameSpace = mountNamespace(process);
+                if (sample && !executable.isEmpty() && !nameSpace.isEmpty() && !hostMount.isEmpty()) {
+                    auto &cached = processIdentity(pid, process, sample->startTime, sample->nameHash, &executable);
+                    identity = Identity{parent, identityLauncher(cached), nameSpace == hostMount};
+                }
+            }
+            observed.insert(pid, identity);
+            return identity;
+        };
+
+        for (const auto &pid : *unit) {
+            if (!members.contains(pid))
+                continue;
+            if (sandboxed) {
+                if (*id == app)
+                    verified.insert(pid);
+                continue;
+            }
+
+            const auto candidate = identityFor(pid);
+            if (!candidate)
+                continue;
+            if (!candidate->sameMount) {
+                if (*id == app)
+                    verified.insert(pid);
+                continue;
+            }
+
+            // Matched units start with their launcher and inherit the nearest
+            // foreign launcher's ownership. Unmatched units use the highest
+            // launcher found within the unit, as in ancestry attribution.
+            QString owner = *id;
+            auto ancestor = pid;
+            qsizetype remaining = members.size();
+            while (members.contains(ancestor) && remaining-- > 0) {
+                const auto identity = identityFor(ancestor);
+                if (!identity) {
+                    owner.clear();
+                    break;
+                }
+                if (identity->sameMount && !identity->launcher.isEmpty()
+                    && (id->isEmpty() || identity->launcher != *id)) {
+                    owner = identity->launcher;
+                    if (!id->isEmpty()) {
+                        ancestor.clear();
+                        break;
+                    }
+                }
+                ancestor = QString::number(identity->parent);
+            }
+            if (owner == app && remaining >= 0
+                && (ancestor.isEmpty() || !processInScope(QDir(proc.filePath(ancestor)), scope)))
+                verified.insert(pid);
+        }
+    }
+    return verified;
+}
+
 MemorySnapshot MemoryCollector::read(const QString &prettyName, std::stop_token stop, PssMode pssMode,
                                      const ReadSystemCpu &sharedCpu)
 {
+    const std::lock_guard lock(m_collectionMutex);
     if (stop.stop_requested()) {
         return {};
     }
@@ -2253,19 +2406,7 @@ MemorySnapshot MemoryCollector::read(const QString &prettyName, std::stop_token 
     };
     const auto identityFor = [&](const QString &pid, const QDir &process, const ProcessStatSample &sample)
         -> CachedProcessIdentity & {
-        auto found = m_processIdentities.find(pid);
-        // exec normally changes comm without changing the PID's start time.
-        if (found != m_processIdentities.end() && found->startTime == sample.startTime
-            && found->nameHash == sample.nameHash) {
-            return *found;
-        }
-        return *m_processIdentities.insert(pid, {sample.startTime, sample.nameHash, processExe(process), {}, {}, {}});
-    };
-    const auto ownerFor = [&](CachedProcessIdentity &identity) -> const QString & {
-        if (!identity.launcher) {
-            identity.launcher = launcherOwner(identity.executable, m_launchers, m_wrapperDirs);
-        }
-        return *identity.launcher;
+        return processIdentity(pid, process, sample.startTime, sample.nameHash);
     };
     const auto sameMount = [&](CachedProcessIdentity &identity, const QDir &process) {
         if (!m_mountNamespace) {
@@ -2298,7 +2439,7 @@ MemorySnapshot MemoryCollector::read(const QString &prettyName, std::stop_token 
                     continue;
                 }
                 auto &identity = identityFor(pid, process, *sample.cpu);
-                const auto &owner = ownerFor(identity);
+                const auto &owner = identityLauncher(identity);
                 if (!owner.isEmpty() && owner != scope->app && sameMount(identity, process)) {
                     foreign.insert(pid, owner);
                 }
@@ -2362,7 +2503,7 @@ MemorySnapshot MemoryCollector::read(const QString &prettyName, std::stop_token 
                 identity.ownedByUser = QFileInfo(process.path()).ownerId() == paths.uid;
             }
             return *identity.ownedByUser
-                ? ProcessOwner{QString::number(sample.parent), sandboxed ? QString() : ownerFor(identity)}
+                ? ProcessOwner{QString::number(sample.parent), sandboxed ? QString() : identityLauncher(identity)}
                 : ProcessOwner{};
         };
         attributeProcesses(paths, readOwner, unmatched, excluded, fallback, groups, stop);

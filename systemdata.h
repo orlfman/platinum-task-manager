@@ -14,8 +14,11 @@
 #include <chrono>
 #include <functional>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <stop_token>
+
+class QDir;
 
 namespace About
 {
@@ -123,6 +126,7 @@ struct MemorySnapshot {
 };
 
 QString normalizedProcessExe(QString target);
+bool processInScope(const QDir &process, const QString &scope);
 SystemPaths systemPaths();
 MachineInfo readMachineInfo(const SystemPaths &paths, std::stop_token stop = {});
 MemorySnapshot readMemory(const SystemPaths &paths, const QString &prettyName, std::stop_token stop = {});
@@ -145,6 +149,7 @@ public:
     MemoryCollector &operator=(const MemoryCollector &) = delete;
     MemorySnapshot read(const QString &prettyName, std::stop_token stop = {}, PssMode pssMode = PssMode::Uncached,
                         const ReadSystemCpu &sharedCpu = {});
+    QSet<QString> scopedControlPids(const QString &app, const QHash<QString, QString> &targetScopes);
 
 private:
     struct FileStamp {
@@ -217,10 +222,14 @@ private:
     void refreshDesktopFiles();
     void refreshDesktopEntry(const QString &id, const QByteArray &nativePath);
     bool ensureProcessIndex(std::stop_token stop);
+    CachedProcessIdentity &processIdentity(const QString &pid, const QDir &process, quint64 startTime,
+                                           size_t nameHash, const QString *currentExe = nullptr);
+    const QString &identityLauncher(CachedProcessIdentity &identity);
     std::optional<SystemCpuSample> readSystemCpu();
     std::optional<ScopeCpuTime> readScopeCpu(const QString &path);
 
     SystemPaths m_paths;
+    std::mutex m_collectionMutex; // Sampling and on-demand attribution share the identity and launcher caches.
     QList<WatchedDir> m_watchedDirs;
     QList<WatchedLink> m_watchedLinks;
     QSet<int> m_desktopWatchIds;
