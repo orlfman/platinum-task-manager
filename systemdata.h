@@ -149,9 +149,25 @@ public:
     MemoryCollector &operator=(const MemoryCollector &) = delete;
     MemorySnapshot read(const QString &prettyName, std::stop_token stop = {}, PssMode pssMode = PssMode::Uncached,
                         const ReadSystemCpu &sharedCpu = {});
+    // A process already sampled by the Processes collector.
+    struct OwnerProcess {
+        uint pid, parent;
+        quint64 startTime;
+        size_t nameHash;
+        QString executable;
+        bool terminal;
+    };
+    // Applications attribution without memory, swap or CPU sampling. A capture
+    // limits ownership to its verified processes and supplies their stat and exe.
+    QHash<uint, QString> readProcessOwners(std::stop_token stop = {}, const QList<OwnerProcess> *capture = nullptr);
     QSet<QString> scopedControlPids(const QString &app, const QHash<QString, QString> &targetScopes);
 
 private:
+    struct AppAttribution;
+    bool readAppInventory(AppAttribution &data, std::stop_token stop);
+    bool resolveAppAttribution(AppAttribution &data, std::stop_token stop);
+    void pruneProcessIdentities(const AppAttribution &data);
+
     struct FileStamp {
         qint64 mtimeSec = 0;
         qint64 mtimeNsec = 0;

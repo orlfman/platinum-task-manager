@@ -24,7 +24,7 @@ include(GNUInstallDirs)
 set(PTM_ID io.github.orlfman.PlatinumTaskManager)
 set(PTM_PLUGIN_INSTALL_DIR "${CMAKE_INSTALL_LIBDIR}/platinum-task-manager")
 
-add_library(about-system-data STATIC systemdata.cpp cpudata.cpp memdata.cpp netdata.cpp)
+add_library(about-system-data STATIC systemdata.cpp cpudata.cpp memdata.cpp netdata.cpp procdata.cpp)
 target_include_directories(about-system-data PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(about-system-data PUBLIC Qt6::Core PRIVATE KF6::ConfigCore KF6::CoreAddons)
 if(TARGET PkgConfig::UDEV)
@@ -86,6 +86,11 @@ if(BUILD_TESTING)
     target_link_options(memory-data-test PRIVATE "LINKER:--wrap=open")
     add_test(NAME memory-data COMMAND memory-data-test)
 
+    add_executable(process-data-test tests/procdata-test.cpp)
+    target_link_libraries(process-data-test PRIVATE about-system-data Qt6::Test)
+    target_link_options(process-data-test PRIVATE "LINKER:--wrap=openat,--wrap=fstatat,--wrap=fstat,--wrap=close,--wrap=read,--wrap=readlinkat")
+    add_test(NAME process-data COMMAND process-data-test)
+
     add_executable(network-data-test tests/netdata-test.cpp)
     target_link_libraries(network-data-test PRIVATE about-system-data Qt6::Test)
     add_test(NAME network-data COMMAND network-data-test)
@@ -119,12 +124,15 @@ if(BUILD_TESTING)
         "${CMAKE_CURRENT_SOURCE_DIR}/tools/preview-plasma.sh")
     set_tests_properties(preview-plasma PROPERTIES TIMEOUT 10)
     # Leak checking stays on in sanitizer builds; see tests/lsan.supp.
-    set_tests_properties(about-system-data memory-data network-data cpu-data about-window memory-page network-page network-page-150 cpu-page PROPERTIES
+    set_tests_properties(about-system-data memory-data network-data process-data cpu-data about-window memory-page network-page network-page-150 cpu-page PROPERTIES
         ENVIRONMENT "LSAN_OPTIONS=suppressions=${CMAKE_CURRENT_SOURCE_DIR}/tests/lsan.supp:print_suppressions=1")
 endif()
 
 option(PTM_BENCHMARKS "Build benchmarks in tools/" OFF)
 if(PTM_BENCHMARKS)
+    add_executable(ptm-process-sample-bench tools/process-sample-bench.cpp)
+    target_link_libraries(ptm-process-sample-bench PRIVATE about-system-data)
+    target_link_options(ptm-process-sample-bench PRIVATE "LINKER:--wrap=openat,--wrap=read,--wrap=close,--wrap=readdir,--wrap=readlinkat,--wrap=readlink")
     add_executable(ptm-network-sample-bench tools/network-sample-bench.cpp)
     target_link_libraries(ptm-network-sample-bench PRIVATE about-system-data)
     add_executable(ptm-memory-sample-bench tools/memory-sample-bench.cpp)

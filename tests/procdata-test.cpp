@@ -1,0 +1,752 @@
+// SPDX-FileCopyrightText: 2026 orlfman
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#include "procdata.h"
+
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QTemporaryDir>
+#include <QtTest>
+
+#include <cerrno>
+#include <fcntl.h>
+#include <functional>
+#include <string_view>
+#include <sys/stat.h>
+#include <unistd.h>
+
+using namespace About;
+using namespace Qt::StringLiterals;
+
+namespace
+{
+using Sweep = ProcessCollector::Sweep;
+using CpuUpdate = ProcessCollector::CpuUpdate;
+
+struct Access {
+    QHash<QByteArray, uint> owners;
+    QSet<QByteArray> missingDirectories;
+    QHash<QByteArray, int> failures;
+    QHash<QByteArray, int> opens, reads;
+    QHash<QByteArray, qint64> rollupCosts;
+    std::chrono::nanoseconds rollupTime{};
+    int clockReads = 0;
+    QHash<int, QByteArray> files;
+    int exeReads = 0;
+    int readError = 0;
+    int commandReadBytes = 0;
+    std::function<void()> afterPss;
+};
+
+Access *accessLog = nullptr;
+
+QByteArray relativeFile(int directory, const char *name)
+{
+    char path[64], target[4096];
+    snprintf(path, sizeof(path), "/proc/self/fd/%d", directory);
+    const auto length = ::readlink(path, target, sizeof(target));
+    if (length < 0) {
+        return name;
+    }
+    const QByteArray dir(target, length);
+    return dir.last(dir.size() - dir.lastIndexOf('/') - 1) + '/' + name;
+}
+
+struct Fixture {
+    QTemporaryDir dir;
+    Access access;
+    quint64 boot = 100;
+    ProcessPaths paths;
+
+    Fixture()
+    {
+        paths.root = QFile::encodeName(dir.path());
+        paths.pageSize = 4096;
+        paths.bootTicks = [this] { return boot; };
+        paths.rollupClock = [this] {
+            ++access.clockReads;
+            return std::chrono::steady_clock::time_point(access.rollupTime);
+        };
+        accessLog = &access;
+    }
+
+    ~Fixture() { accessLog = nullptr; }
+
+    void write(const QString &path, const QByteArray &bytes)
+    {
+        QFile out(dir.filePath(path));
+        QVERIFY(QDir().mkpath(QFileInfo(out).absolutePath()));
+        QVERIFY(out.open(QIODevice::WriteOnly));
+        QCOMPARE(out.write(bytes), bytes.size());
+    }
+
+    void stat(uint pid, char state = 'S', quint64 start = 10, int user = 4, int system = 2,
+              const QByteArray &comm = "fixture", quint64 flags = 0, quint64 rssPages = 16)
+    {
+        QHash<int, QByteArray> fields{{4, "1"}, {9, QByteArray::number(flags)},
+                                    {14, QByteArray::number(user)}, {15, QByteArray::number(system)},
+                                    {16, "4000"}, {17, "5000"}, {20, "3"},
+                                    {22, QByteArray::number(start)}, {24, QByteArray::number(rssPages)}};
+        QByteArray line = QByteArray::number(pid) + " (" + comm + ") " + state;
+        for (int field = 4; field <= 24; ++field) {
+            line += ' ' + fields.value(field, "0");
+        }
+        write(u"%1/stat"_s.arg(pid), line + '\n');
+    }
+
+    void pss(uint pid, int kib)
+    {
+        write(u"%1/smaps_rollup"_s.arg(pid), "Rss: 110 kB\nPss_Dirty: 1 kB\nPss: "
+              + QByteArray::number(kib) + " kB\n");
+    }
+
+    void process(uint pid, char state = 'S', const QByteArray &comm = "fixture")
+    {
+        stat(pid, state, 10, 4, 2, comm);
+        pss(pid, 21);
+    }
+
+    void exe(uint pid, const char *target)
+    {
+        const auto link = QFile::encodeName(dir.filePath(u"%1/exe"_s.arg(pid)));
+        QCOMPARE(::symlink(target, link.constData()), 0);
+    }
+
+    void command(uint pid, const QByteArray &text)
+    {
+        write(u"%1/cmdline"_s.arg(pid), text);
+    }
+};
+
+ProcessRow row(const std::optional<QList<ProcessRow>> &rows, uint pid)
+{
+    if (rows) {
+        const auto found = std::ranges::find_if(*rows, [pid](const ProcessRow &item) {
+            return item.identity.pid == pid;
+        });
+        if (found != rows->end()) {
+            return *found;
+        }
+    }
+    return {};
+}
+
+constexpr auto systemCpu(quint64 ticks, quint64 iowait = 0)
+{
+    return CpuTicks{ticks, 0, 0, 0, iowait, 0, 0, 0};
+}
+}
+
+extern "C" int __real_openat(int, const char *, int, ...);
+extern "C" int __wrap_openat(int directory, const char *name, int flags, ...)
+{
+    if (!accessLog) {
+        return __real_openat(directory, name, flags);
+    }
+    if (flags & O_DIRECTORY) {
+        const int fd = __real_openat(directory, name, flags);
+        if (fd >= 0 && accessLog->owners.contains(name)) {
+            accessLog->files.insert(fd, name);
+        }
+        return fd;
+    }
+    const auto file = relativeFile(directory, name);
+    ++accessLog->opens[file];
+    if (const int error = accessLog->failures.value(file)) {
+        errno = error;
+        return -1;
+    }
+    const int fd = __real_openat(directory, name, flags);
+    if (fd >= 0) {
+        accessLog->files.insert(fd, file);
+    }
+    return fd;
+}
+
+extern "C" int __real_fstatat(int, const char *, struct stat *, int);
+extern "C" int __wrap_fstatat(int fd, const char *name, struct stat *info, int flags)
+{
+    if (accessLog && accessLog->missingDirectories.contains(name)) {
+        errno = ENOENT;
+        return -1;
+    }
+    const int result = __real_fstatat(fd, name, info, flags);
+    if (result == 0 && accessLog && accessLog->owners.contains(name)) {
+        info->st_uid = accessLog->owners.value(name);
+    }
+    return result;
+}
+
+extern "C" int __real_fstat(int, struct stat *);
+extern "C" int __wrap_fstat(int fd, struct stat *info)
+{
+    const int result = __real_fstat(fd, info);
+    if (result == 0 && accessLog && S_ISDIR(info->st_mode)) {
+        const auto name = accessLog->files.value(fd);
+        if (accessLog->owners.contains(name)) {
+            info->st_uid = accessLog->owners.value(name);
+        }
+    }
+    return result;
+}
+
+extern "C" int __real_close(int);
+extern "C" int __wrap_close(int fd)
+{
+    if (accessLog) {
+        accessLog->files.remove(fd);
+    }
+    return __real_close(fd);
+}
+
+extern "C" ssize_t __real_read(int, void *, size_t);
+extern "C" ssize_t __wrap_read(int fd, void *buffer, size_t length)
+{
+    if (!accessLog || !accessLog->files.contains(fd)) {
+        return __real_read(fd, buffer, length);
+    }
+    const auto file = accessLog->files.value(fd);
+    ++accessLog->reads[file];
+    if (file.endsWith("/cmdline")) {
+        accessLog->commandReadBytes = length;
+    }
+    if (file.endsWith("/smaps_rollup")) {
+        accessLog->rollupTime += std::chrono::nanoseconds(accessLog->rollupCosts.value(file, 1000));
+        if (accessLog->readError) {
+            errno = accessLog->readError;
+            return -1;
+        }
+        auto callback = std::exchange(accessLog->afterPss, {});
+        const auto size = __real_read(fd, buffer, length);
+        if (callback) {
+            callback();
+        }
+        return size;
+    }
+    return __real_read(fd, buffer, length);
+}
+
+extern "C" ssize_t __real_readlinkat(int, const char *, char *, size_t);
+extern "C" ssize_t __wrap_readlinkat(int fd, const char *name, char *target, size_t size)
+{
+    if (accessLog && std::string_view(name) == "exe") {
+        ++accessLog->exeReads;
+        if (const int error = accessLog->failures.value(relativeFile(fd, name))) {
+            errno = error;
+            return -1;
+        }
+    }
+    return __real_readlinkat(fd, name, target, size);
+}
+
+class ProcessDataTest : public QObject
+{
+    Q_OBJECT
+
+private Q_SLOTS:
+    void ownerAndVisibility()
+    {
+        Fixture f;
+        for (const uint pid : {1, 10, 11, 12, 13, 14, 15, 16, 17}) {
+            f.process(pid);
+        }
+        // Synthetic ownership models another user and a setuid-root program.
+        f.paths.uid = 1000;
+        for (const auto name : {"1", "10", "11", "12", "13", "14", "15", "16", "17"}) {
+            f.access.owners.insert(name, 1000);
+        }
+        f.access.owners["10"] = 2000;
+        f.access.owners["11"] = 0;
+        f.stat(12, 'I', 10, 0, 0, "fixture", 0x80200000);
+        f.stat(1, 'S', 10, 4, 2, "fixture", 0x80000000);
+        f.access.failures["13/smaps_rollup"] = EACCES; // setgid, unchanged effective UID
+        f.access.failures["14/smaps_rollup"] = EPERM; // capability-raised, same owner
+        f.access.failures["15/stat"] = EPERM; // hidepid=1
+        f.access.missingDirectories.insert("16"); // hidepid=2/4
+        f.access.failures["17/stat"] = ENOENT; // disappears after directory enumeration
+
+        ProcessCollector collector(f.paths);
+        const auto rows = collector.sample({}, Sweep::Full);
+        QVERIFY(rows);
+        QCOMPARE(rows->size(), 3);
+        QCOMPARE(row(rows, 1).threads, 3);
+        QCOMPARE(row(rows, 1).memory.kib, 21);
+        for (const uint pid : {13, 14}) {
+            QCOMPARE(row(rows, pid).memory.source, ProcessMemorySource::Rss);
+            QCOMPARE(row(rows, pid).memory.kib, 64);
+        }
+        for (const auto name : {"10/stat", "11/stat", "16/stat", "12/cmdline", "15/smaps_rollup"}) {
+            QCOMPARE(f.access.opens.value(name), 0);
+        }
+    }
+
+    void states_data()
+    {
+        QTest::addColumn<char>("state");
+        QTest::addColumn<QString>("label");
+        QTest::newRow("running") << 'R' << u"Running"_s;
+        QTest::newRow("sleeping") << 'S' << u"Sleeping"_s;
+        QTest::newRow("disk") << 'D' << u"Waiting (disk)"_s;
+        QTest::newRow("stopped") << 'T' << u"Stopped"_s;
+        QTest::newRow("tracing-stop") << 't' << u"Tracing stop"_s;
+        QTest::newRow("zombie") << 'Z' << u"Zombie"_s;
+        QTest::newRow("dead-upper") << 'X' << u"Dead"_s;
+        QTest::newRow("dead-lower") << 'x' << u"Dead"_s;
+        QTest::newRow("idle") << 'I' << u"Idle"_s;
+        QTest::newRow("parked") << 'P' << u"Parked"_s;
+        QTest::newRow("legacy-w") << 'W' << u"W"_s;
+        QTest::newRow("legacy-k") << 'K' << u"K"_s;
+        QTest::newRow("unknown") << 'V' << u"V"_s;
+    }
+
+    void states()
+    {
+        QFETCH(char, state);
+        QFETCH(QString, label);
+        Fixture f;
+        f.process(2);
+        ProcessCollector collector(f.paths);
+        QVERIFY(collector.sample(collector.captureCpu(systemCpu(100)), Sweep::Full, CpuUpdate::Seed));
+        f.stat(2, state, 10, 9, 4);
+        f.boot = 102;
+        const auto rows = collector.sample(collector.captureCpu(systemCpu(200)), Sweep::Even);
+        const auto result = row(rows, 2);
+        QCOMPARE(result.state, state);
+        QCOMPARE(processStatusLabel(result.state), label);
+        if (state == 'Z' || state == 'X' || state == 'x') {
+            QCOMPARE(result.memory.source, ProcessMemorySource::Hidden);
+            QCOMPARE(result.memory.reason, ProcessMemoryReason::NoAddressSpace);
+            QVERIFY(!result.cpuPercent);
+        } else {
+            QCOMPARE(result.cpuPercent, 7);
+        }
+    }
+
+    void memoryErrors_data()
+    {
+        QTest::addColumn<int>("locked");
+        QTest::newRow("one") << 1;
+        QTest::newRow("several") << 2;
+        QTest::newRow("all") << 4;
+    }
+
+    void memoryErrors()
+    {
+        QFETCH(int, locked);
+        Fixture f;
+        for (int pid = 2; pid < 6; ++pid) {
+            f.process(pid);
+            if (pid - 2 < locked) {
+                f.access.failures[QByteArray::number(pid) + "/smaps_rollup"] = (pid & 1) ? EPERM : EACCES;
+            }
+        }
+        f.process(7);
+        f.process(9, 'Z');
+        f.access.failures["7/smaps_rollup"] = ENOENT;
+        f.access.failures["9/smaps_rollup"] = EACCES;
+        ProcessCollector collector(f.paths);
+        const auto rows = collector.sample({}, Sweep::Full);
+        QVERIFY(rows);
+        QCOMPARE(rows->size(), 5);
+        QCOMPARE(row(rows, 9).memory.reason, ProcessMemoryReason::NoAddressSpace);
+        QCOMPARE(row(rows, 9).memory.source, ProcessMemorySource::Hidden);
+        QCOMPARE(std::ranges::count_if(*rows, [](const ProcessRow &r) {
+            return r.memory.source == ProcessMemorySource::Rss && r.memory.reason == ProcessMemoryReason::AccessDenied;
+        }), locked);
+    }
+
+    void rollupReadErrorsAndOldKernel()
+    {
+        Fixture f;
+        f.process(2);
+        ProcessCollector collector(f.paths);
+        f.access.readError = ESRCH;
+        auto rows = collector.sample({}, Sweep::Full);
+        QCOMPARE(row(rows, 2).memory.source, ProcessMemorySource::Hidden);
+        QCOMPARE(row(rows, 2).memory.reason, ProcessMemoryReason::NoAddressSpace);
+
+        f.access.readError = EIO;
+        rows = collector.sample({}, Sweep::Full);
+        QCOMPARE(row(rows, 2).memory.reason, ProcessMemoryReason::ReadFailed);
+
+        f.access.readError = 0;
+        f.write(u"self/stat"_s, {});
+        QVERIFY(QFile::remove(f.dir.filePath(u"2/smaps_rollup"_s)));
+        rows = collector.sample({}, Sweep::Full);
+        QCOMPARE(row(rows, 2).memory.reason, ProcessMemoryReason::RollupUnavailable);
+        QCOMPARE(row(rows, 2).memory.source, ProcessMemorySource::Rss);
+        QCOMPARE(row(rows, 2).memory.kib, 64);
+    }
+
+    void exitAndReuseDuringPss()
+    {
+        Fixture f;
+        f.process(2);
+        ProcessCollector collector(f.paths);
+        f.access.afterPss = [&] { f.stat(2, 'S', 15); };
+        auto rows = collector.sample({}, Sweep::Full);
+        QVERIFY(rows && rows->isEmpty());
+        f.pss(2, 35);
+        rows = collector.sample({}, Sweep::Even);
+        QCOMPARE(row(rows, 2).identity.startTime, 15);
+        QCOMPARE(row(rows, 2).memory.kib, 35);
+        f.access.afterPss = [&] { f.stat(2, 'Z', 15); };
+        rows = collector.sample({}, Sweep::Full);
+        QCOMPARE(row(rows, 2).state, 'Z');
+        QCOMPARE(row(rows, 2).memory.source, ProcessMemorySource::Hidden);
+        QVERIFY(!row(rows, 2).cpuPercent);
+        f.stat(2, 'S', 15);
+        f.access.afterPss = [&] { QVERIFY(QDir(f.dir.filePath(u"2"_s)).removeRecursively()); };
+        rows = collector.sample({}, Sweep::Full);
+        QVERIFY(rows && rows->isEmpty());
+    }
+
+    void staggering()
+    {
+        Fixture f;
+        f.process(2);
+        f.process(3);
+        f.command(2, "/fixture/fixture\0"_ba);
+        f.exe(2, "/fixture/fixture");
+        ProcessCollector collector(f.paths);
+        const auto tick = [&](Sweep sweep) {
+            f.access.opens.clear();
+            f.access.reads.clear();
+            f.access.exeReads = 0;
+            return collector.sample({}, sweep);
+        };
+        QVERIFY(tick(Sweep::Full));
+        QCOMPARE(f.access.reads.value("2/smaps_rollup"), 1);
+        QCOMPARE(f.access.reads.value("3/smaps_rollup"), 1);
+        QCOMPARE(f.access.exeReads, 2);
+        f.pss(2, 22);
+        f.pss(3, 33);
+        auto rows = tick(Sweep::Even);
+        QCOMPARE(row(rows, 2).memory.kib, 22);
+        QCOMPARE(row(rows, 3).memory.kib, 21);
+        QCOMPARE(f.access.opens.value("3/smaps_rollup"), 1);
+        QCOMPARE(f.access.reads.value("3/smaps_rollup"), 0);
+        QCOMPARE(f.access.opens.value("3/stat"), 1);
+        QCOMPARE(f.access.opens.value("2/stat"), 2);
+        QCOMPARE(f.access.exeReads, 0);
+        QCOMPARE(f.access.opens.value("2/cmdline"), 0);
+        QCOMPARE(f.access.opens.value("3/cmdline"), 0);
+
+        f.process(4);
+        f.access.failures["2/smaps_rollup"] = EPERM;
+        rows = tick(Sweep::Odd);
+        QCOMPARE(f.access.reads.value("2/smaps_rollup"), 0);
+        QCOMPARE(f.access.opens.value("2/smaps_rollup"), 1);
+        QCOMPARE(row(rows, 2).memory.source, ProcessMemorySource::Rss);
+        QCOMPARE(row(rows, 3).memory.kib, 33);
+        QCOMPARE(row(rows, 4).memory.kib, 21);
+        QCOMPARE(f.access.reads.value("3/smaps_rollup"), 1);
+        QCOMPARE(f.access.reads.value("4/smaps_rollup"), 1);
+
+        // Keep the denial through the next designated refresh, then unlock
+        // on its cached tick. An open alone cannot publish the old PSS.
+        QVERIFY(tick(Sweep::Even));
+        f.access.failures.clear();
+        rows = tick(Sweep::Odd);
+        QCOMPARE(row(rows, 2).memory.reason, ProcessMemoryReason::AwaitingSweep);
+        QCOMPARE(f.access.reads.value("2/smaps_rollup"), 0);
+        rows = tick(Sweep::Full);
+        QCOMPARE(row(rows, 2).memory.source, ProcessMemorySource::Pss);
+        QCOMPARE(f.access.reads.value("2/smaps_rollup"), 1);
+        QCOMPARE(f.access.reads.value("3/smaps_rollup"), 1);
+        QCOMPARE(f.access.reads.value("4/smaps_rollup"), 1);
+        QCOMPARE(f.access.opens.value("2/statm"), 0);
+    }
+
+    void balancesCostAndReadsOncePerCycle()
+    {
+        Fixture f;
+        const QHash<uint, qint64> costs{{2, 6}, {3, 90}, {4, 6}, {5, 80}, {6, 6}, {7, 20}};
+        for (auto it = costs.cbegin(); it != costs.cend(); ++it) {
+            f.process(it.key());
+            f.access.rollupCosts[QByteArray::number(it.key()) + "/smaps_rollup"] = it.value() * 1000000;
+        }
+        ProcessCollector collector(f.paths);
+        QVERIFY(collector.sample({}, Sweep::Full));
+        for (int cycle = 0; cycle < 3; ++cycle) {
+            f.access.reads.clear();
+            f.access.clockReads = 0;
+            const auto start = f.access.rollupTime;
+            QVERIFY(collector.sample({}, Sweep::Even));
+            const auto middle = f.access.rollupTime;
+            QVERIFY(collector.sample({}, Sweep::Odd));
+            const auto end = f.access.rollupTime;
+            // Parity gives 18 and 190 ms. Greedy placement gives 102 and 106 ms.
+            const auto spread = qAbs(((middle - start) - (end - middle)).count());
+            QVERIFY2(spread <= 4000000, qPrintable(QString::number(spread) + u" ns spread"_s));
+            for (const auto pid : costs.keys()) {
+                QCOMPARE(f.access.reads.value(QByteArray::number(pid) + "/smaps_rollup"), 1);
+            }
+            QCOMPARE(f.access.clockReads, costs.size() + 2);
+        }
+    }
+
+    void balancesUnmeasuredByRss()
+    {
+        Fixture f;
+        f.process(2);
+        f.process(3);
+        f.stat(3, 'S', 10, 4, 2, "fixture", 0, 256);
+        f.access.failures["3/smaps_rollup"] = EACCES;
+        ProcessCollector collector(f.paths);
+        QVERIFY(collector.sample({}, Sweep::Full));
+        f.access.failures.clear();
+        f.access.reads.clear();
+        QVERIFY(collector.sample({}, Sweep::Even));
+        QCOMPARE(f.access.reads.value("3/smaps_rollup"), 1);
+        QCOMPARE(f.access.reads.value("2/smaps_rollup"), 0);
+        QVERIFY(collector.sample({}, Sweep::Odd));
+        QCOMPARE(f.access.reads.value("3/smaps_rollup"), 1);
+        QCOMPARE(f.access.reads.value("2/smaps_rollup"), 1);
+    }
+
+    void cycleMembershipAndFullRestart()
+    {
+        Fixture f;
+        f.process(2);
+        f.process(3);
+        f.process(4);
+        f.access.rollupCosts["2/smaps_rollup"] = 8000;
+        ProcessCollector collector(f.paths);
+        QVERIFY(collector.sample({}, Sweep::Full));
+
+        f.process(5);
+        f.access.rollupCosts["5/smaps_rollup"] = 10000;
+        f.access.reads.clear();
+        QVERIFY(collector.sample({}, Sweep::Even));
+        QCOMPARE(f.access.reads.value("5/smaps_rollup"), 1);
+        QCOMPARE(f.access.reads.value("4/smaps_rollup"), 0);
+        QVERIFY(QDir(f.dir.filePath(u"4"_s)).removeRecursively());
+        f.process(6);
+        const auto second = collector.sample({}, Sweep::Odd);
+        QVERIFY(second);
+        QCOMPARE(second->size(), 4);
+        QCOMPARE(f.access.reads.value("4/smaps_rollup"), 0);
+        QCOMPARE(f.access.reads.value("5/smaps_rollup"), 1);
+        QCOMPARE(f.access.reads.value("6/smaps_rollup"), 1);
+
+        f.access.reads.clear();
+        QVERIFY(collector.sample({}, Sweep::Even));
+        QCOMPARE(f.access.reads.value("5/smaps_rollup"), 1);
+        QCOMPARE(f.access.reads.value("2/smaps_rollup"), 0);
+
+        f.access.rollupCosts["2/smaps_rollup"] = 20000;
+        f.access.reads.clear();
+        QVERIFY(collector.sample({}, Sweep::Full));
+        for (const uint pid : {2, 3, 5, 6}) {
+            QCOMPARE(f.access.reads.value(QByteArray::number(pid) + "/smaps_rollup"), 1);
+        }
+        f.access.reads.clear();
+        QVERIFY(!collector.sample({}, Sweep::Odd));
+        QVERIFY(f.access.reads.isEmpty());
+        QVERIFY(collector.sample({}, Sweep::Even));
+        QCOMPARE(f.access.reads.value("2/smaps_rollup"), 1);
+        QCOMPARE(f.access.reads.value("5/smaps_rollup"), 0);
+        QVERIFY(collector.sample({}, Sweep::Odd));
+        QCOMPARE(f.access.reads.value("5/smaps_rollup"), 1);
+        QCOMPARE(f.access.reads.value("2/smaps_rollup"), 1);
+    }
+
+    void cpuIntervals()
+    {
+        Fixture f;
+        f.process(2);
+        f.process(3);
+        ProcessCollector collector(f.paths);
+        auto rows = collector.sample(collector.captureCpu(systemCpu(100, 10)), Sweep::Full, CpuUpdate::Seed);
+        QVERIFY(!row(rows, 2).cpuPercent);
+        f.boot = 110;
+        f.stat(2, 'R', 10, 10, 6);
+        f.stat(3, 'R', 105, 20, 1); // Reused PID, born in the interval.
+        f.process(4);
+        f.stat(4, 'R', 90, 60); // New to the walk, already alive at the seed.
+        f.process(5);
+        f.stat(5, 'R', 110, 101, 0);
+        rows = collector.sample(collector.captureCpu(systemCpu(200, 9)), Sweep::Even);
+        QCOMPARE(row(rows, 2).cpuPercent, 10);
+        QCOMPARE(row(rows, 3).cpuPercent, 21);
+        QVERIFY(!row(rows, 4).cpuPercent);
+        QCOMPARE(row(rows, 5).cpuPercent, 100);
+        f.stat(2, 'R', 10, 20, 6);
+        rows = collector.sample(collector.captureCpu(systemCpu(250)), Sweep::Full, CpuUpdate::Keep);
+        QCOMPARE(row(rows, 2).cpuPercent, 10);
+        f.boot = 120;
+        f.stat(2, 'R', 10, 30, 6);
+        f.stat(3, 'R', 105, 1, 1); // Process counter rollback.
+        rows = collector.sample(collector.captureCpu(systemCpu(300)), Sweep::Even);
+        QCOMPARE(row(rows, 2).cpuPercent, 20);
+        QVERIFY(!row(rows, 3).cpuPercent);
+        rows = collector.sample(collector.captureCpu(systemCpu(299)), Sweep::Odd);
+        QVERIFY(!row(rows, 2).cpuPercent);
+        rows = collector.sample(collector.captureCpu(systemCpu(400)), Sweep::Full, CpuUpdate::Seed);
+        QVERIFY(!row(rows, 2).cpuPercent);
+    }
+
+    void names_data()
+    {
+        QTest::addColumn<QByteArray>("comm");
+        QTest::addColumn<QByteArray>("exe");
+        QTest::addColumn<QByteArray>("argv");
+        QTest::addColumn<QByteArray>("expected");
+        QTest::newRow("extended") << "application-lon"_ba << "/fixture/wrapper"_ba
+            << "/fixture/application-long-name\0--synthetic\0"_ba << "application-long-name"_ba;
+        QTest::newRow("deleted") << "application-lon"_ba << "/fixture/application-long-name (deleted)"_ba
+            << "fixture\0"_ba << "application-long-name"_ba;
+        QTest::newRow("self-exe") << "application-lon"_ba << "/fixture/application-long-name"_ba
+            << "/proc/self/exe\0--synthetic\0"_ba << "application-long-name"_ba;
+        QTest::newRow("login") << "fixture-shell-l"_ba << QByteArray()
+            << "-fixture-shell-long\0"_ba << "fixture-shell-long"_ba;
+        QTest::newRow("flattened") << "application-lon"_ba << QByteArray()
+            << "/fixture/application-long-name --synthetic /another/path\0"_ba << "application-long-name"_ba;
+        QTest::newRow("space-in-path") << "fixture with sp"_ba << "/fixture/fixture with spaces"_ba
+            << "/fixture/fixture with spaces\0"_ba << "fixture with spaces"_ba;
+        QTest::newRow("custom-comm") << "(synthetic)"_ba << "/fixture/launcher"_ba
+            << "/fixture/launcher\0"_ba << "(synthetic)"_ba;
+        QTest::newRow("script") << "fixture.sh"_ba << "/fixture/interpreter"_ba
+            << "/fixture/interpreter\0--flag\0/fixture/fixture.sh\0"_ba << "fixture.sh"_ba;
+        QTest::newRow("locked") << "application-lon"_ba << QByteArray()
+            << "/fixture/application-long-name\0"_ba << "application-long-name"_ba;
+        QTest::newRow("empty") << "fixture"_ba << "/fixture/application-long-name"_ba
+            << QByteArray() << "fixture"_ba;
+        QTest::newRow("stat-delimiter") << "a) b\n("_ba << "/fixture/launcher"_ba
+            << "fixture\0"_ba << "a) b\n("_ba;
+    }
+
+    void names()
+    {
+        QFETCH(QByteArray, comm);
+        QFETCH(QByteArray, exe);
+        QFETCH(QByteArray, argv);
+        QFETCH(QByteArray, expected);
+        Fixture f;
+        f.process(2, 'S', comm);
+        if (!exe.isEmpty()) {
+            f.exe(2, exe.constData());
+        } else if (QByteArray(QTest::currentDataTag()) == "locked") {
+            f.access.failures["2/smaps_rollup"] = EACCES;
+            f.access.failures["2/exe"] = EACCES;
+        }
+        f.command(2, argv);
+        ProcessCollector collector(f.paths);
+        const auto rows = collector.sample({}, Sweep::Full);
+        const auto item = row(rows, 2);
+        QVERIFY(item.name == QString::fromUtf8(expected));
+        const auto path = exe.endsWith(" (deleted)") ? exe.chopped(10) : exe;
+        QVERIFY(item.programPath == QString::fromUtf8(path));
+    }
+
+    void execNameCache()
+    {
+        Fixture f;
+        f.process(2, 'S', "first");
+        f.exe(2, "/fixture/first");
+        f.command(2, "first\0"_ba);
+        ProcessCollector collector(f.paths);
+        auto rows = collector.sample({}, Sweep::Full);
+        QVERIFY(row(rows, 2).name == u"first"_s);
+        QVERIFY(collector.sample({}, Sweep::Even));
+        f.stat(2, 'S', 10, 4, 2, "second");
+        QVERIFY(QFile::remove(f.dir.filePath(u"2/exe"_s)));
+        f.exe(2, "/fixture/second");
+        f.command(2, "second\0"_ba);
+        rows = collector.sample({}, Sweep::Odd);
+        QCOMPARE(row(rows, 2).identity.startTime, 10);
+        QVERIFY(row(rows, 2).name == u"second"_s);
+        QVERIFY(row(rows, 2).programPath == u"/fixture/second"_s);
+        f.stat(2, 'Z', 10, 4, 2, "second");
+        rows = collector.sample({}, Sweep::Even);
+        QVERIFY(row(rows, 2).name == u"second"_s);
+        QVERIFY(row(rows, 2).programPath.isEmpty());
+    }
+
+    void commandLineReader()
+    {
+        Fixture f;
+        f.process(2);
+        ProcessCollector collector(f.paths);
+        const ProcessIdentity selected{2, 10};
+        QVERIFY(!collector.readCommandLine(selected));
+        f.command(2, u"made-up\0word\u061c\u200e\u200f\u202e\u2067\u2069\u206d\n\t\u007f\u0085"_s.toUtf8() + '\xff' + '\0');
+        auto text = collector.readCommandLine(selected);
+        const auto clean = u"made-up word\ufffd"_s;
+        QVERIFY(text && *text == clean);
+        f.command(2, QByteArray(9000, 'q'));
+        f.access.reads.clear();
+        text = collector.readCommandLine(selected);
+        QVERIFY(text && text->size() == 512 && text->endsWith(u'\u2026'));
+        QCOMPARE(f.access.commandReadBytes, 4096);
+        QCOMPARE(f.access.reads.value("2/cmdline"), 1);
+
+        const auto glyph = u"\U0001f42d"_s;
+        f.command(2, glyph.repeated(512).toUtf8());
+        text = collector.readCommandLine(selected);
+        QVERIFY(text && *text == glyph.repeated(512));
+        f.command(2, glyph.repeated(513).toUtf8());
+        text = collector.readCommandLine(selected);
+        QVERIFY(text && *text == glyph.repeated(511) + u'\u2026');
+        f.access.failures["2/cmdline"] = EACCES;
+        QVERIFY(!collector.readCommandLine(selected));
+        f.access.failures.clear();
+        f.stat(2, 'S', 11);
+        QVERIFY(!collector.readCommandLine(selected));
+    }
+
+    void owningApplication()
+    {
+        Fixture f;
+        const auto root = f.dir.path();
+        const SystemPaths appPaths{root, {root + u"/data"_s}, {}, f.paths.uid, {}};
+        QVERIFY(QFile::link(root, f.dir.filePath(u"proc"_s)));
+        f.write(u"data/applications/editor.desktop"_s,
+                "[Desktop Entry]\nType=Application\nName=Editor\nExec=/fixture/editor\n");
+        f.process(2, 'S', "editor");
+        f.exe(2, "/fixture/editor");
+        f.process(3);
+        MemoryCollector apps(appPaths);
+        ProcessCollector collector(f.paths);
+        auto rows = collector.sample({}, Sweep::Full, CpuUpdate::Seed, &apps);
+        QCOMPARE(row(rows, 2).appId, u"editor"_s);
+        QVERIFY(row(rows, 3).appId.isEmpty());
+        QVERIFY(collector.sample({}, Sweep::Even, CpuUpdate::Regular, &apps));
+        f.access.opens.clear();
+        f.access.exeReads = 0;
+        rows = collector.sample({}, Sweep::Odd, CpuUpdate::Regular, &apps);
+        QCOMPARE(row(rows, 2).appId, u"editor"_s);
+        QCOMPARE(f.access.opens.value("2/stat"), 1);
+        QCOMPARE(f.access.exeReads, 0);
+    }
+
+    void thousandProcesses()
+    {
+        Fixture f;
+        for (uint pid = 1; pid <= 1000; ++pid) {
+            f.process(pid);
+        }
+        ProcessCollector collector(f.paths);
+        auto rows = collector.sample({}, Sweep::Full);
+        QVERIFY(rows);
+        QCOMPARE(rows->size(), 1000);
+        const auto countReads = [&] {
+            return std::ranges::count_if(f.access.reads.keys(), [](const auto &name) {
+                return name.endsWith("/smaps_rollup");
+            });
+        };
+        f.access.reads.clear();
+        QVERIFY(collector.sample({}, Sweep::Even));
+        QCOMPARE(countReads(), 500);
+        f.access.reads.clear();
+        rows = collector.sample({}, Sweep::Odd);
+        QVERIFY(rows);
+        QCOMPARE(rows->size(), 1000);
+        QCOMPARE(countReads(), 500);
+    }
+};
+
+QTEST_GUILESS_MAIN(ProcessDataTest)
+#include "procdata-test.moc"

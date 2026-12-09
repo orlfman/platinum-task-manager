@@ -1,5 +1,33 @@
 # Changelog
 
+## 2026-12-08, Codex (GPT-6) — Processes page step 1
+
+- Added `procdata.cpp` and `procdata.h` to the data library. The
+  collector filters by proc directory owner, skips kernel threads,
+  retains zombie and dead rows, and reports CPU, threads, status,
+  memory and application ownership. Full and staggered sweeps share
+  the per-process PSS cache and recheck access on cached ticks.
+- The name cache retains derived names and program paths. The
+  separate dialog reader bounds its read at 4 KiB and sanitizes and
+  elides its output at 512 characters.
+- Applications and the new attribution-only entry share desktop,
+  cgroup and launcher resolution and the #135 move rule. Processes
+  can supply its captured stat fields and executable paths.
+- Release, leak-checked ASan/UBSan and no-libudev passed 11/11 suites
+  each. The three requested mutations failed as intended, with a
+  byte-for-byte restore. Desktop-file validation and the offscreen
+  sanitizer launch passed.
+- On the paired Release runs against `d0812bf`, full process sweeps
+  took 102.3 / 101.8 ms wall at the median. The heavier half took
+  73.7 / 73.4 ms. The final live snapshot counted 136 rows, with 132
+  PSS, 4 marked RSS and 0 hidden. Startup, idle, allocation and
+  read-count results are recorded in `docs/PERFORMANCE.md`.
+- #155 balances the halves by measured rollup cost, using RSS until
+  measured. Staggering fixtures now use ordered cycle ticks and
+  deterministic read costs while retaining the cache and error checks.
+- The step is uncommitted on `main` at `76c16d9`. Claims are clear.
+  Page integration is the next step.
+
 ## 2026-12-08, Codex (GPT-6) — Network page step 3
 
 - Network has its own Update Interval preference. Settings offers

@@ -5671,3 +5671,178 @@ Use `paused` with interval `0`, `hidden` with interval `2000`, and
 `baseline` with `2000` for the baseline Network runs. The baseline
 offers shown and hidden Network profiles. Use `cpu`, `memory` or
 `apps` to measure off-page scheduler wakeups.
+
+
+## 2026-12-08, Codex (GPT-6) — Processes step 1
+
+Release with `-Wall -Wextra`, on the Core Ultra 7 270K Plus and
+CachyOS kernel 7.3.7-2. The paired data run used P-core 1 with the
+`powersave` governor and 1-minute load 1.39 at entry. The base
+is `d0812bf`. The candidate is the working tree on `76c16d9`, whose
+two intervening commits are documentation and README images.
+
+### Process walk, PSS and attribution
+
+Each cell shows the medians of two 21-sample runs in base/candidate and
+candidate/base order. Cold means new collector caches with the kernel
+cache in its normal state. The process walk ends after the initial PID
+directory, ownership and `stat` pass. The sweep timings include the
+walk, PSS access checks and the published snapshot. The baseline PSS
+phase includes Applications' per-app row bookkeeping. Direct
+instrumentation brackets the baseline's existing inventory and
+attribution work around its CPU capture. The new standalone entry's
+time includes forming the PID-to-application result.
+
+| Operation | CPU ms, first / second | Wall ms, first / second |
+| --- | ---: | ---: |
+| Cold process walk through stat | 1.33 / 1.34 | 1.36 / 1.38 |
+| Steady process walk through stat | 1.33 / 1.33 | 1.36 / 1.34 |
+| Cold Processes full sweep | 98.64 / 99.60 | 102.37 / 103.28 |
+| Steady Processes full sweep | 98.53 / 98.64 | 102.34 / 101.80 |
+| Steady Processes half 0 | 31.31 / 31.27 | 32.22 / 32.38 |
+| Steady Processes half 1 | 71.30 / 71.39 | 73.74 / 73.41 |
+| Steady half 0 with attribution | 32.83 / 32.73 | 34.12 / 33.82 |
+| Steady half 1 with attribution | 72.77 / 72.76 | 76.05 / 75.76 |
+| Applications full PSS phase at d0812bf | 90.97 / 91.01 | 94.65 / 94.49 |
+| Applications cold attribution at d0812bf | 5.48 / 5.51 | 5.59 / 5.64 |
+| Attribution-only cold | 5.51 / 5.52 | 5.67 / 5.65 |
+| Applications steady attribution at d0812bf | 1.61 / 1.61 | 1.65 / 1.64 |
+| Attribution-only steady | 1.21 / 1.20 | 1.22 / 1.21 |
+
+The half-to-half median wall spread was 41.5 / 41.0 ms. The larger
+half took 73.7 / 73.4 ms wall at the median against 102.3 / 101.8 ms
+for a full sweep. The largest staggered ticks were 78.6 / 77.1 ms
+against full-sweep maxima of 107.9 / 103.6 ms, a reduction of
+27.2 / 25.6%. The split follows PID parity, with the read counts
+and per-process page-table work determining each half's cost.
+
+| Sweep | Successful rollup opens followed by reads, total per run | Allocations per tick |
+| --- | ---: | ---: |
+| Full | 2771 / 2770 | 3 / 3 |
+| Half 0 | 1125 / 1122 | 3 / 3 |
+| Half 1 | 1646 / 1649 | 3 / 3 |
+| Half 0 with attribution | 1123 / 1113 | 10319 / 10320 |
+| Half 1 with attribution | 1649 / 1659 | 10319 / 10320 |
+
+Standalone attribution used 10990 / 10992
+allocations per tick, including the existing Qt cgroup and desktop
+inventory work. The fixture counters verify zero executable and
+command-line reads for unchanged rows and one refresh when the comm
+changes. The live runs include process arrivals and exits. These are
+the total executable and command-line read counts over 21 ticks.
+
+| Sweep | Executable reads, first / second | Command-line reads, first / second |
+| --- | ---: | ---: |
+| Full | 1 / 1 | 1 / 1 |
+| Half 0 | 1 / 1 | 1 / 1 |
+| Half 1 | 0 / 0 | 0 / 0 |
+| Half 0 with attribution | 0 / 0 | 0 / 0 |
+| Half 1 with attribution | 1 / 1 | 1 / 1 |
+| Attribution only | 2 / 3 | 0 / 0 |
+
+The final live snapshot had 136 processes. It counted 132 with PSS,
+4 with marked RSS and 0 with hidden memory. State counts were 1 running
+and 135 sleeping, with zero in every other state. There were 99 rows
+with an application owner.
+The earlier network-namespace pilot hit permission fallback for 143 of
+144 rows. The reported pair ran with the normal desktop credentials and
+read-only inputs.
+
+### Existing startup and Applications idle
+
+Offscreen Breeze, private configuration and an isolated D-Bus address.
+The first-paint harness uses each build's main code and exits through
+the event loop. P-core 4, 21 alternating launches per build. Startup
+medians moved from 39.73 to 39.33 ms from launch to first paint
+and from 36.70 to 36.66 ms of GUI CPU.
+
+The idle crossover ran the two builds together and swapped P-cores 1
+and 4. Entry load was 1.59. Each sample covered 30 seconds after
+a 5-second warmup with Applications visible at its 2-second update
+interval. CPU is percent of one core from the task `schedstat`
+counters. Switches sum the task status counters.
+
+| Core | Process CPU % | GUI CPU % | Other threads CPU % | RSS KiB | PSS KiB | Switches |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 2.376 → 2.421 | 0.025 → 0.030 | 2.350 → 2.391 | 91200 → 90964 | 24797 → 24714 | 1465 → 1437 |
+| 4 | 2.388 → 2.382 | 0.032 → 0.025 | 2.357 → 2.357 | 90812 → 91180 | 24752 → 24847 | 1625 → 1646 |
+
+Process CPU varied by +0.045 and −0.006 percentage points on cores
+1 and 4. PSS shifts were −83 and +95 KiB, respectively. The
+crossover and startup timings show no consistent increase. The
+production executable links zero Processes collector symbols.
+The data collection path starts when a caller constructs and samples
+the collector. The process-page measurement matrix belongs to step 2.
+
+Raw count-only data and probe scripts are in
+`build/processes-step1/` (`quiet-*.log`, `final-startup.jsonl`
+and `idle-crossover.jsonl`). Reproduction from the project directory
+
+```bash
+cmake -S . -B build/release -G Ninja -DCMAKE_BUILD_TYPE=Release \
+    -DCMAKE_CXX_FLAGS="-Wall -Wextra" -DPTM_BENCHMARKS=ON
+cmake --build build/release --target ptm-process-sample-bench
+taskset -c 1 build/release/ptm-process-sample-bench 21
+taskset -c 1 build/processes-step1/base-attribution
+python build/processes-step1/startup-idle.py startup 4
+taskset -c 1,4 python build/processes-step1/startup-idle.py crossover 4
+```
+
+## 2026-12-08, Codex (GPT-6) — Balance Processes PSS sweeps (#155)
+
+Paired Release builds with `-Wall -Wextra`, pinned to P-core 1 on
+the Core Ultra 7 270K Plus. Kernel 7.3.7-2-cachyos, `powersave` governor,
+one-minute load 1.32 at entry. The baseline was copied
+from the uncommitted step 1 parity sources on `76c16d9` before the
+fix. The same benchmark ran parity/balanced and balanced/parity,
+with 21 samples per mode per run. Timings cover each complete
+collector tick.
+
+| Run | Processes (PSS / RSS / hidden) | First half CPU / wall ms | Second half CPU / wall ms | Full CPU / wall ms | Median wall spread ms | Largest half / full wall ms |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Parity 1 | 135 (131 / 4 / 0) | 31.29 / 32.47 | 72.48 / 75.30 | 100.17 / 103.93 | 42.83 | 78.13 / 107.11 |
+| Balanced 1 | 135 (131 / 4 / 0) | 51.68 / 53.09 | 52.31 / 53.75 | 100.11 / 102.88 | 0.67 | 58.23 / 107.40 |
+| Parity 2 | 135 (131 / 4 / 0) | 31.19 / 32.09 | 72.71 / 75.39 | 99.90 / 103.08 | 43.30 | 76.46 / 105.59 |
+| Balanced 2 | 135 (131 / 4 / 0) | 51.55 / 53.42 | 52.03 / 54.27 | 99.87 / 103.63 | 0.85 | 56.89 / 106.44 |
+
+The median spread fell from 42.8 / 43.3 ms to 0.7 / 0.9 ms.
+The heavier balanced half cut median wall time by 47.8 / 47.6%,
+close to the 50% goal. The largest observed balanced ticks were
+45.8 / 46.5% shorter than the largest full tick in each run. Each half pays the PID walk
+and cached-access checks. A single rollup stays whole, so the
+greedy assignment balances estimated totals and actual tick time
+still varies with page-table and scheduler activity.
+
+| Run | Allocations in 21 first halves | Allocations in 21 second halves | Allocations in 21 full sweeps |
+| --- | ---: | ---: | ---: |
+| Parity 1 | 63 | 63 | 63 |
+| Balanced 1 | 63 | 63 | 63 |
+| Parity 2 | 63 | 63 | 63 |
+| Balanced 2 | 63 | 63 | 63 |
+
+For a stable inventory, steady sweeps keep the existing three
+allocations per tick. The balancing scratch array is reserved on
+a full sweep and reused on later cycles. Capture-set growth
+can grow its capacity. On each half tick with fresh reads, the
+first read seeds a monotonic timestamp. Each rollup then takes
+one completion timestamp, shared as the next read's starting
+boundary. These service-time estimates include intervening
+bookkeeping. The separate `strace -c -e clock_gettime` run counted
+22 kernel clock calls for each version with one sample per mode. The fixture counts one userspace clock read per
+actual read plus one seed per half.
+
+The `Full`, `Even` and `Odd` API is retained. The half selectors
+now mean first and second tick of the cycle. A full sweep resets
+the order. Each member is assigned once per cycle. If a process
+changes halves across cycles, successive reads can be 2 or 6
+seconds apart at the planned 2-second tick.
+
+Raw timings and counts are in `build/pss-155/` (`parity-*.log`,
+`balanced-*.log`). The baseline uses the preserved source in
+`build/pss-155/parity-src`. Run from the project directory.
+
+```bash
+taskset -c 1 build/pss-155/parity/ptm-process-sample-bench 21
+taskset -c 1 build/release/ptm-process-sample-bench 21
+strace -c -e trace=clock_gettime -- taskset -c 1 build/release/ptm-process-sample-bench 1
+```

@@ -2333,43 +2333,50 @@ QSet<QString> MemoryCollector::scopedControlPids(const QString &app, const QHash
     return verified;
 }
 
-MemorySnapshot MemoryCollector::read(const QString &prettyName, std::stop_token stop, PssMode pssMode,
-                                     const ReadSystemCpu &sharedCpu)
+// The two attribution phases bracket the existing Applications CPU capture.
+struct MemoryCollector::AppAttribution {
+    struct Sample {
+        std::optional<ProcessStatSample> cpu;
+        uint parent = 0;
+        const QString *executable = nullptr;
+    };
+    ProcessGroups groups;
+    QSet<QString> unmatched, excluded;
+    QHash<QString, QString> scopes;
+    AppScopes appScopes;
+    QString cgroupRoot;
+    bool fallback = false;
+    bool needsProcessIndex = false;
+    bool captured = false;
+    QHash<QString, Sample> samples;
+};
+
+bool MemoryCollector::readAppInventory(AppAttribution &data, std::stop_token stop)
 {
-    const std::lock_guard lock(m_collectionMutex);
-    if (stop.stop_requested()) {
-        return {};
-    }
-    const auto &paths = m_paths;
-    const auto sampleStarted = std::chrono::steady_clock::now();
-    const bool trackPss = pssMode != PssMode::Uncached;
-    const bool resetCpuBaseline = pssMode == PssMode::Refresh;
-    const bool mayReusePss = pssMode == PssMode::Scheduled && sampleStarted - m_previousSample < PssInterval;
-    QHash<QString, CachedPss> nextPss;
-    if (m_readBuffer.capacity() < 4096) {
-        m_readBuffer.reserve(4096);
-    }
-    MemorySnapshot result = memoryReaders().readApplications();
     if (desktopFilesChanged()) {
         refreshDesktopFiles();
     }
 
+    const auto &paths = m_paths;
     const QDir userManager(paths.path(u"sys/fs/cgroup/user.slice/user-%1.slice/user@%1.service"_s.arg(paths.uid)));
     // systemd can have no app units or release its app slice when idle.
     // Keep its app inventory scoped to the slice for the life of the manager.
-    const bool fallback = !userManager.exists();
-    QSet<QString> unmatched;
-    QSet<QString> excluded;
-    ProcessGroups groups;
-    QHash<QString, QString> scopes;
-    AppScopes appScopes;
-    const auto cgroupRoot = paths.path(u"sys/fs/cgroup"_s);
+    data.fallback = !userManager.exists();
+    auto &groups = data.groups;
+    auto &unmatched = data.unmatched;
+    auto &excluded = data.excluded;
+    auto &scopes = data.scopes;
+    auto &appScopes = data.appScopes;
+    auto &fallback = data.fallback;
+    auto &needsProcessIndex = data.needsProcessIndex;
+    auto &cgroupRoot = data.cgroupRoot;
+    cgroupRoot = paths.path(u"sys/fs/cgroup"_s);
     cgroupApps(QDir(userManager.filePath(u"app.slice"_s)), m_files, groups, unmatched, excluded,
                scopes, appScopes, cgroupRoot);
-    const bool needsProcessIndex = fallback || !unmatched.isEmpty()
+    needsProcessIndex = fallback || !unmatched.isEmpty()
         || std::ranges::any_of(appScopes, [](const AppScope &scope) { return !scope.app.isEmpty(); });
     if (needsProcessIndex && !ensureProcessIndex(stop)) {
-        return {};
+        return false;
     }
     for (auto it = groups.begin(); it != groups.end();) {
         const auto entry = m_entries.constFind(it.key());
@@ -2380,33 +2387,36 @@ MemorySnapshot MemoryCollector::read(const QString &prettyName, std::stop_token 
             ++it;
         }
     }
-    // Take CPU snapshots together, before any PSS page walks. Keep the same
-    // process stat reads for PSS identity checks.
-    const auto bootTicks = readBootTicks(paths, m_readBuffer);
-    if (stop.stop_requested()) {
-        return {};
-    }
-    const auto systemCpuSample = sharedCpu ? sharedCpu(stop) : readSystemCpu();
-    const auto interval = !resetCpuBaseline && systemCpuSample && m_previousSystemCpu
-        ? cpuInterval(*m_previousSystemCpu, *systemCpuSample) : std::nullopt;
+    return true;
+}
+
+bool MemoryCollector::resolveAppAttribution(AppAttribution &data, std::stop_token stop)
+{
+    const auto &paths = m_paths;
     const QDir proc(paths.path(u"proc"_s));
-    struct Sample {
-        std::optional<ProcessStatSample> cpu;
-        uint parent = 0;
-    };
-    QHash<QString, Sample> attributionSamples;
-    const auto sampleFor = [&](const QString &pid, const QDir &process) -> const Sample & {
+    auto &groups = data.groups;
+    auto &unmatched = data.unmatched;
+    const auto &excluded = data.excluded;
+    const auto &scopes = data.scopes;
+    auto &appScopes = data.appScopes;
+    const bool fallback = data.fallback;
+    auto &attributionSamples = data.samples;
+    const AppAttribution::Sample missing;
+    const auto sampleFor = [&](const QString &pid, const QDir &process) -> const AppAttribution::Sample & {
         const auto found = attributionSamples.constFind(pid);
         if (found != attributionSamples.cend()) {
             return *found;
         }
-        Sample sample;
+        if (data.captured) {
+            return missing;
+        }
+        AppAttribution::Sample sample;
         sample.cpu = processStatSample(process, m_readBuffer, &sample.parent);
         return *attributionSamples.insert(pid, sample);
     };
-    const auto identityFor = [&](const QString &pid, const QDir &process, const ProcessStatSample &sample)
+    const auto identityFor = [&](const QString &pid, const QDir &process, const AppAttribution::Sample &sample)
         -> CachedProcessIdentity & {
-        return processIdentity(pid, process, sample.startTime, sample.nameHash);
+        return processIdentity(pid, process, sample.cpu->startTime, sample.cpu->nameHash, sample.executable);
     };
     const auto sameMount = [&](CachedProcessIdentity &identity, const QDir &process) {
         if (!m_mountNamespace) {
@@ -2428,7 +2438,7 @@ MemorySnapshot MemoryCollector::read(const QString &prettyName, std::stop_token 
             QHash<QString, QString> foreign;
             for (const auto &pid : scope->pids) {
                 if (stop.stop_requested()) {
-                    return {};
+                    return false;
                 }
                 if (excluded.contains(pid) || scopes.value(pid) != scope.key()) {
                     continue;
@@ -2438,7 +2448,7 @@ MemorySnapshot MemoryCollector::read(const QString &prettyName, std::stop_token 
                 if (!sample.cpu) {
                     continue;
                 }
-                auto &identity = identityFor(pid, process, *sample.cpu);
+                auto &identity = identityFor(pid, process, sample);
                 const auto &owner = identityLauncher(identity);
                 if (!owner.isEmpty() && owner != scope->app && sameMount(identity, process)) {
                     foreign.insert(pid, owner);
@@ -2449,7 +2459,7 @@ MemorySnapshot MemoryCollector::read(const QString &prettyName, std::stop_token 
             }
             for (const auto &pid : scope->pids) {
                 if (stop.stop_requested()) {
-                    return {};
+                    return false;
                 }
                 if (excluded.contains(pid) || scopes.value(pid) != scope.key()) {
                     continue;
@@ -2474,7 +2484,7 @@ MemorySnapshot MemoryCollector::read(const QString &prettyName, std::stop_token 
                     continue;
                 }
                 const QDir process(proc.filePath(pid));
-                if (sameMount(identityFor(pid, process, *sample->cpu), process)) {
+                if (sameMount(identityFor(pid, process, *sample), process)) {
                     groups[owner].insert(pid);
                     groups[scope->app].remove(pid);
                     scope->reassigned = true;
@@ -2498,16 +2508,125 @@ MemorySnapshot MemoryCollector::read(const QString &prettyName, std::stop_token 
                 return {QString::number(sample.parent), sandboxed ? QString()
                     : launcherOwner(processExe(process), m_launchers, m_wrapperDirs)};
             }
-            auto &identity = identityFor(pid, process, *sample.cpu);
-            if (!identity.ownedByUser) {
-                identity.ownedByUser = QFileInfo(process.path()).ownerId() == paths.uid;
+            auto &identity = identityFor(pid, process, sample);
+            if (sample.executable || !identity.ownedByUser) {
+                identity.ownedByUser = sample.executable || QFileInfo(process.path()).ownerId() == paths.uid;
             }
             return *identity.ownedByUser
                 ? ProcessOwner{QString::number(sample.parent), sandboxed ? QString() : identityLauncher(identity)}
                 : ProcessOwner{};
         };
-        attributeProcesses(paths, readOwner, unmatched, excluded, fallback, groups, stop);
+        if (fallback && data.captured) {
+            for (auto process = attributionSamples.cbegin(); process != attributionSamples.cend(); ++process) {
+                unmatched.insert(process.key());
+            }
+        }
+        attributeProcesses(paths, readOwner, unmatched, excluded, fallback && !data.captured, groups, stop);
     }
+
+    return !stop.stop_requested();
+}
+
+void MemoryCollector::pruneProcessIdentities(const AppAttribution &data)
+{
+    const auto &attributionSamples = data.samples;
+    m_processIdentities.removeIf([&](QHash<QString, CachedProcessIdentity>::iterator entry) {
+        const auto sample = attributionSamples.constFind(entry.key());
+        return sample == attributionSamples.cend() || !sample->cpu || sample->cpu->startTime != entry->startTime;
+    });
+}
+
+QHash<uint, QString> MemoryCollector::readProcessOwners(std::stop_token stop, const QList<OwnerProcess> *capture)
+{
+    const std::lock_guard lock(m_collectionMutex);
+    if (stop.stop_requested()) {
+        return {};
+    }
+    if (m_readBuffer.capacity() < 4096) {
+        m_readBuffer.reserve(4096);
+    }
+    AppAttribution data;
+    if (!readAppInventory(data, stop)) {
+        return {};
+    }
+    if (capture) {
+        data.captured = true;
+        data.samples.reserve(capture->size());
+        for (const auto &process : *capture) {
+            AppAttribution::Sample sample;
+            if (!process.terminal) {
+                sample = {ProcessStatSample{process.startTime, 0, process.nameHash}, process.parent, &process.executable};
+            }
+            data.samples.insert(QString::number(process.pid), sample);
+        }
+    }
+    if (!resolveAppAttribution(data, stop)) {
+        return {};
+    }
+    QHash<uint, QString> owners;
+    for (auto group = data.groups.cbegin(); group != data.groups.cend(); ++group) {
+        const auto entry = m_entries.constFind(group.key());
+        if (entry == m_entries.cend() || entry->name.isEmpty()) {
+            continue;
+        }
+        for (const auto &pid : *group) {
+            if (!data.excluded.contains(pid) && (!data.captured || data.samples.contains(pid))) {
+                const auto id = pid.toUInt();
+                if (!owners.contains(id)) {
+                    owners.insert(id, group.key());
+                }
+            }
+        }
+    }
+    if (stop.stop_requested()) {
+        return {};
+    }
+    pruneProcessIdentities(data);
+    return owners;
+}
+
+MemorySnapshot MemoryCollector::read(const QString &prettyName, std::stop_token stop, PssMode pssMode,
+                                     const ReadSystemCpu &sharedCpu)
+{
+    const std::lock_guard lock(m_collectionMutex);
+    if (stop.stop_requested()) {
+        return {};
+    }
+    const auto &paths = m_paths;
+    const auto sampleStarted = std::chrono::steady_clock::now();
+    const bool trackPss = pssMode != PssMode::Uncached;
+    const bool resetCpuBaseline = pssMode == PssMode::Refresh;
+    const bool mayReusePss = pssMode == PssMode::Scheduled && sampleStarted - m_previousSample < PssInterval;
+    QHash<QString, CachedPss> nextPss;
+    if (m_readBuffer.capacity() < 4096) {
+        m_readBuffer.reserve(4096);
+    }
+    MemorySnapshot result = memoryReaders().readApplications();
+    AppAttribution attribution;
+    if (!readAppInventory(attribution, stop)) {
+        return {};
+    }
+
+    // Take CPU snapshots together, before any PSS page walks. Keep the same
+    // process stat reads for PSS identity checks.
+    const auto bootTicks = readBootTicks(paths, m_readBuffer);
+    if (stop.stop_requested()) {
+        return {};
+    }
+    const auto systemCpuSample = sharedCpu ? sharedCpu(stop) : readSystemCpu();
+    const auto interval = !resetCpuBaseline && systemCpuSample && m_previousSystemCpu
+        ? cpuInterval(*m_previousSystemCpu, *systemCpuSample) : std::nullopt;
+    if (!resolveAppAttribution(attribution, stop)) {
+        return {};
+    }
+    const QDir proc(paths.path(u"proc"_s));
+    const auto &groups = attribution.groups;
+    const auto &scopes = attribution.scopes;
+    const auto &excluded = attribution.excluded;
+    const auto &cgroupRoot = attribution.cgroupRoot;
+    const auto &appScopes = attribution.appScopes;
+    const auto &attributionSamples = attribution.samples;
+    const bool needsProcessIndex = attribution.needsProcessIndex;
 
     QHash<QString, double> appCpuTicks;
     QHash<QString, ScopeCpuTime> nextScopeCpu;
@@ -2720,10 +2839,7 @@ MemorySnapshot MemoryCollector::read(const QString &prettyName, std::stop_token 
         return {};
     }
     m_recentPss.swap(nextPss);
-    m_processIdentities.removeIf([&](QHash<QString, CachedProcessIdentity>::iterator entry) {
-        const auto sample = attributionSamples.constFind(entry.key());
-        return sample == attributionSamples.cend() || !sample->cpu || sample->cpu->startTime != entry->startTime;
-    });
+    pruneProcessIdentities(attribution);
     m_previousCpu.swap(nextCpu);
     m_previousScopeCpu.swap(nextScopeCpu);
     m_previousSystemCpu = systemCpuSample;

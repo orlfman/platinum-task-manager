@@ -1,0 +1,111 @@
+// SPDX-FileCopyrightText: 2026 orlfman
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#pragma once
+
+#include "cpudata.h"
+
+#include <QHash>
+#include <QList>
+#include <QString>
+
+#include <chrono>
+#include <functional>
+#include <optional>
+#include <stop_token>
+
+namespace About
+{
+class MemoryCollector;
+
+enum class ProcessMemorySource { Hidden, Pss, Rss };
+enum class ProcessMemoryReason { None, AccessDenied, NoAddressSpace, RollupUnavailable, ReadFailed, AwaitingSweep };
+
+struct ProcessMemory {
+    ProcessMemorySource source = ProcessMemorySource::Hidden;
+    ProcessMemoryReason reason = ProcessMemoryReason::ReadFailed;
+    quint64 kib = 0;
+};
+
+struct ProcessIdentity {
+    uint pid = 0;
+    quint64 startTime = 0; // /proc/<pid>/stat field 22, in ticks since boot.
+};
+
+struct ProcessRow {
+    ProcessIdentity identity;
+    QString name;
+    QString programPath;
+    char state = '?'; // Kernel state letter, including previously unknown states.
+    uint threads = 0;
+    std::optional<double> cpuPercent; // Of aggregate machine capacity.
+    ProcessMemory memory;
+    QString appId;
+};
+
+QString processStatusLabel(char state);
+
+struct ProcessPaths {
+    QByteArray root = "/proc";
+    uint uid;
+    quint64 pageSize;
+    // CLOCK_BOOTTIME in USER_HZ ticks. Fixtures can supply a clock with the same units.
+    std::function<std::optional<quint64>()> bootTicks;
+    std::function<std::chrono::steady_clock::time_point()> rollupClock;
+
+    ProcessPaths();
+};
+
+struct ProcessCpuCapture {
+    std::optional<CpuTicks> system;
+    std::optional<quint64> bootTicks;
+};
+
+class ProcessCollector
+{
+public:
+    // Even and Odd select the first and second tick of a cycle. Full restarts it.
+    enum class Sweep { Full, Even, Odd };
+    enum class CpuUpdate { Regular, Seed, Keep }; // Keep shows the last rates without advancing the baseline.
+
+    explicit ProcessCollector(ProcessPaths paths = {});
+    ProcessCpuCapture captureCpu(std::optional<CpuTicks> system) const;
+    std::optional<QList<ProcessRow>> sample(const ProcessCpuCapture &cpu, Sweep sweep,
+                                            CpuUpdate update = CpuUpdate::Regular,
+                                            MemoryCollector *apps = nullptr, std::stop_token stop = {});
+
+    // For the on-demand dialog. The caller owns the result and its lifetime.
+    std::optional<QString> readCommandLine(ProcessIdentity identity) const;
+
+private:
+    struct CachedProcess {
+        quint64 startTime = 0;
+        size_t nameHash = 0;
+        bool terminal = false;
+        QString name;
+        QString programPath;
+        bool memoryAttempted = false;
+        std::optional<Sweep> sweepHalf;
+        std::chrono::nanoseconds rollupTime{};
+        std::optional<quint64> pss;
+        std::optional<quint64> cpuTicks;
+        std::optional<double> cpuPercent;
+        quint64 seen = 0;
+    };
+
+    struct SweepWeight {
+        uint pid;
+        quint64 rssPages;
+        double nanoseconds;
+    };
+
+    void assignSweepHalves();
+
+    ProcessPaths m_paths;
+    QHash<uint, CachedProcess> m_cache;
+    QList<SweepWeight> m_sweepWeights;
+    Sweep m_nextHalf = Sweep::Even;
+    ProcessCpuCapture m_previousCpu;
+    quint64 m_sampleNumber = 0;
+};
+}

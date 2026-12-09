@@ -96,6 +96,28 @@ struct Fixture {
         mount(QString::number(pid), ns);
         pss(pid, 100);
     }
+    void verifyProcessOwners(const QList<AppMemory> &apps)
+    {
+        MemoryCollector attribution(paths);
+        verifyProcessOwners(attribution, apps);
+    }
+
+    void verifyProcessOwners(MemoryCollector &attribution, const QList<AppMemory> &apps)
+    {
+        QHash<uint, QString> expected;
+        for (const auto &app : apps) {
+            if (!app.id.isEmpty()) {
+                for (const auto &pid : app.pids) {
+                    expected.insert(pid.toUInt(), app.id);
+                }
+            }
+        }
+        // Keep the original Applications link-read assertions independent.
+        auto *previous = std::exchange(attributionReads, nullptr);
+        const auto restore = qScopeGuard([previous] { attributionReads = previous; });
+        QCOMPARE(attribution.readProcessOwners(), expected);
+    }
+
 };
 
 const QByteArray SwapHeader = "Filename\tType\tSize\tUsed\tPriority\n";
@@ -140,6 +162,7 @@ private Q_SLOTS:
     void sandboxedScopes();
     void loginApplications();
     void attributionCache();
+    void attributionOnlyReads();
     void appPssCadence();
     void sharedExecutableAttribution();
     void excludesDbusSubtree_data();
@@ -340,6 +363,7 @@ void SystemDataTest::systemdApps()
     fixture.pss(210, 150);
 
     const auto memory = readMemory(fixture.paths, u"Linux"_s);
+    fixture.verifyProcessOwners(memory.apps);
     QCOMPARE(memory.total, 10000);
     QCOMPARE(memory.available, 5000);
     QCOMPARE(memory.apps.size(), 6);
@@ -382,6 +406,7 @@ void SystemDataTest::processFallback()
     fixture.pss(304, 400);
     fixture.pss(305, 500);
     const auto apps = readMemory(fixture.paths, u"Linux"_s).apps;
+    fixture.verifyProcessOwners(apps);
     QCOMPARE(apps.size(), 3);
     QCOMPARE(apps[0].id, u"editor"_s);
     QCOMPARE(apps[0].kib, 400);
@@ -407,7 +432,9 @@ void SystemDataTest::systemdAppInventory()
     MemoryCollector collector(fixture.paths);
     const auto ids = [&] {
         QStringList result;
-        for (const auto &app : collector.read(u"Linux"_s).apps) {
+        const auto apps = collector.read(u"Linux"_s).apps;
+        fixture.verifyProcessOwners(apps);
+        for (const auto &app : apps) {
             result.append(app.id);
         }
         return result;
@@ -461,6 +488,7 @@ void SystemDataTest::launcherPrefixes()
     fixture.cgroup(unit, "101\n");
 
     const auto apps = readMemory(fixture.paths, u"System"_s).apps;
+    fixture.verifyProcessOwners(apps);
     QCOMPARE(apps.size(), expected.isEmpty() ? 1 : 2);
     if (!expected.isEmpty()) {
         const auto row = std::ranges::find(apps, expected, &AppMemory::id);
@@ -487,6 +515,7 @@ void SystemDataTest::splitApplication()
     fixture.pss(201, 100);
     fixture.pss(202, 700);
     const auto apps = readMemory(fixture.paths, u"Linux"_s).apps;
+    fixture.verifyProcessOwners(apps);
     QCOMPARE(apps.size(), 3);
     QCOMPARE(apps[0].id, u"c++"_s);
     QCOMPARE(apps[0].kib, 300);
@@ -525,6 +554,7 @@ void SystemDataTest::chatGptScope()
     }
 
     const auto apps = readMemory(fixture.paths, u"System"_s).apps;
+    fixture.verifyProcessOwners(apps);
     QCOMPARE(apps.size(), chromiumInstalled ? 3 : 2);
     QCOMPARE(apps[0].id, u"chatgpt"_s);
     QCOMPARE(apps[0].kib, 800);
@@ -578,7 +608,12 @@ void SystemDataTest::singleExecutableScope()
     attributionReads = &reads;
     const auto reset = qScopeGuard([] { attributionReads = nullptr; });
     MemoryCollector collector(fixture.paths);
-    const auto read = [&] { return collector.read(u"System"_s, {}, MemoryCollector::PssMode::Scheduled).apps; };
+    MemoryCollector attribution(fixture.paths);
+    const auto read = [&] {
+        const auto apps = collector.read(u"System"_s, {}, MemoryCollector::PssMode::Scheduled).apps;
+        fixture.verifyProcessOwners(attribution, apps);
+        return apps;
+    };
     const auto first = read();
     QCOMPARE(first.size(), 5);
     QCOMPARE(first[0].id, u"chatgpt"_s);
@@ -710,6 +745,7 @@ void SystemDataTest::terminalScope()
     fixture.stat(21, 20, 10);
     fixture.file(cpuFile, "usage_usec 11000000\n");
     const auto rows = collector.read(u"System"_s, {}, MemoryCollector::PssMode::Scheduled).apps;
+    fixture.verifyProcessOwners(rows);
     QCOMPARE(rows.size(), 3);
     QCOMPARE(rows[0].id, u"editor"_s);
     const QSet<QString> editor{u"20"_s, u"21"_s};
@@ -727,6 +763,7 @@ void SystemDataTest::terminalScope()
 
     fixture.desktop(u"editor"_s, "Editor", "Exec=/fixture/editor\nHidden=true\n");
     const auto unsplit = collector.read(u"System"_s).apps;
+    fixture.verifyProcessOwners(unsplit);
     QCOMPARE(unsplit.size(), 2);
     QCOMPARE(unsplit[1].pids, editor | terminal);
     QCOMPARE(unsplit[1].kib, *rows[0].kib + *rows[2].kib);
@@ -754,6 +791,7 @@ void SystemDataTest::steamService()
     fixture.appProcess(105, 102, u"/fixture/games/game"_s);
 
     const auto apps = readMemory(fixture.paths, u"System"_s).apps;
+    fixture.verifyProcessOwners(apps);
     QCOMPARE(apps.size(), 2);
     QCOMPARE(apps[0].id, u"steam"_s);
     const QSet<QString> expected{u"100"_s, u"101"_s, u"102"_s, u"103"_s, u"104"_s, u"105"_s};
@@ -779,6 +817,7 @@ void SystemDataTest::sandboxedScopes()
     fixture.appProcess(32, 30, u"/fixture/host"_s);
     fixture.appProcess(33, 32, u"/fixture/helper"_s, "mnt:[2]");
     const auto apps = readMemory(fixture.paths, u"System"_s).apps;
+    fixture.verifyProcessOwners(apps);
     QCOMPARE(apps.size(), 5);
     const QSet<QString> flatpak{u"10"_s, u"11"_s};
     const QSet<QString> snap{u"20"_s, u"21"_s};
@@ -811,6 +850,7 @@ void SystemDataTest::loginApplications()
     }
     fixture.file(u"proc/meminfo"_s, "MemTotal: 10000 kB\nMemAvailable: 5000 kB\n");
     const auto apps = readMemory(fixture.paths, u"System"_s).apps;
+    fixture.verifyProcessOwners(apps);
     QCOMPARE(apps.size(), 2);
     QCOMPARE(apps[0].id, u"login-app"_s);
     QCOMPARE(apps[0].pids, QSet<QString>{u"100"_s});
@@ -833,7 +873,12 @@ void SystemDataTest::attributionCache()
     attributionReads = &reads;
     const auto reset = qScopeGuard([] { attributionReads = nullptr; });
     MemoryCollector collector(fixture.paths);
-    const auto read = [&] { return collector.read(u"System"_s, {}, MemoryCollector::PssMode::Scheduled).apps; };
+    MemoryCollector attribution(fixture.paths);
+    const auto read = [&] {
+        const auto apps = collector.read(u"System"_s, {}, MemoryCollector::PssMode::Scheduled).apps;
+        fixture.verifyProcessOwners(attribution, apps);
+        return apps;
+    };
     QCOMPARE(read().size(), 3);
     QCOMPARE(reads.executables, 2);
     QCOMPARE(reads.namespaces, 2); // self and the editor
@@ -863,6 +908,57 @@ void SystemDataTest::attributionCache()
     QCOMPARE(reads.namespaces, 1);
 }
 
+void SystemDataTest::attributionOnlyReads()
+{
+    Fixture fixture;
+    fixture.mount(u"self"_s);
+    fixture.desktop(u"editor"_s, "Editor", "Exec=/fixture/editor\n");
+    const auto unit = u"app-editor-10.scope"_s;
+    fixture.cgroup(unit, "10\n");
+    fixture.appProcess(10, 1, u"/fixture/editor"_s);
+    QFile cpu(fixture.paths.path(u"sys/fs/cgroup/user.slice/user-%1.slice/user@%1.service/app.slice/%2/cpu.stat"_s
+                                  .arg(fixture.paths.uid).arg(unit)));
+    QVERIFY(cpu.open(QIODevice::WriteOnly));
+    QVERIFY(cpu.write("usage_usec 20\n") > 0);
+    cpu.close();
+    fixture.file(u"proc/swaps"_s, SwapHeader);
+    fixture.file(u"proc/stat"_s, "cpu 1 0 0 1\n");
+    fixture.file(u"proc/meminfo"_s, "MemTotal: 50000 kB\nMemAvailable: 10000 kB\n");
+    MemoryCollector collector(fixture.paths);
+    const auto applicationRows = collector.read(u"System"_s).apps;
+    QCOMPARE(applicationRows.size(), 2);
+
+    const int watch = ::inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
+    QVERIFY(watch >= 0);
+    const auto close = qScopeGuard([watch] { ::close(watch); });
+    for (const auto &path : {cpu.fileName(), fixture.paths.path(u"proc/swaps"_s),
+                             fixture.paths.path(u"proc/10/smaps_rollup"_s),
+                             fixture.paths.path(u"proc/stat"_s), fixture.paths.path(u"proc/meminfo"_s)}) {
+        QVERIFY(::inotify_add_watch(watch, QFile::encodeName(path).constData(), IN_OPEN) >= 0);
+    }
+    AttributionReads links;
+    attributionReads = &links;
+    const auto reset = qScopeGuard([] { attributionReads = nullptr; });
+    const QHash<uint, QString> expected{{10, u"editor"_s}};
+    QCOMPARE(collector.readProcessOwners(), expected);
+    QCOMPARE(links.executables, 0);
+    QCOMPARE(links.namespaces, 0);
+    char events[4096];
+    QCOMPARE(::read(watch, events, sizeof(events)), -1);
+    QCOMPARE(errno, EAGAIN);
+
+    // Positive control for the I/O sentinel.
+    collector.read(u"System"_s);
+    QVERIFY(::read(watch, events, sizeof(events)) > 0);
+    QVERIFY(::inotify_add_watch(watch, QFile::encodeName(fixture.paths.path(u"proc/10/stat"_s)).constData(),
+                               IN_OPEN) >= 0);
+    const QList<MemoryCollector::OwnerProcess> capture{{10, 1, 10, qHash(QByteArrayView("worker")),
+                                                        u"/fixture/editor"_s, false}};
+    QCOMPARE(collector.readProcessOwners({}, &capture), expected);
+    QCOMPARE(::read(watch, events, sizeof(events)), -1);
+    QCOMPARE(errno, EAGAIN);
+}
+
 void SystemDataTest::sharedExecutableAttribution()
 {
     Fixture fixture;
@@ -884,6 +980,7 @@ void SystemDataTest::sharedExecutableAttribution()
     fixture.pss(300, 2000);
     fixture.pss(301, 100);
     const auto apps = readMemory(fixture.paths, u"Linux"_s).apps;
+    fixture.verifyProcessOwners(apps);
     QCOMPARE(apps.size(), 2);
     QCOMPARE(apps[1].id, u"terminal"_s);
     QCOMPARE(apps[1].kib, 1200);
@@ -918,6 +1015,7 @@ void SystemDataTest::excludesDbusSubtree()
     fixture.pss(201, 5000);
     fixture.pss(202, 2000);
     const auto apps = readMemory(fixture.paths, u"Linux"_s).apps;
+    fixture.verifyProcessOwners(apps);
     QCOMPARE(apps.size(), matchedAppScope ? 2 : 1);
     if (matchedAppScope) {
         QCOMPARE(apps[0].id, u"editor"_s);
@@ -958,6 +1056,7 @@ void SystemDataTest::directoryCacheAndParser()
     MemoryCollector collector(fixture.paths);
     // First read: applications directory does not exist yet.
     const auto before = collector.read(u"Linux"_s);
+    fixture.verifyProcessOwners(before.apps);
     QCOMPARE(before.total, 10000);
     QCOMPARE(before.available, 6000);
     QCOMPARE(before.apps.size(), 1);
@@ -965,6 +1064,7 @@ void SystemDataTest::directoryCacheAndParser()
     // Create applications directory and add a desktop file: cache must notice immediately.
     fixture.desktop(u"later"_s, "Later App", "Exec=/fixture/later\n");
     const auto afterAdd = collector.read(u"Linux"_s);
+    fixture.verifyProcessOwners(afterAdd.apps);
     QCOMPARE(afterAdd.apps.size(), 2);
     QCOMPARE(afterAdd.apps[0].id, u"later"_s);
     QCOMPARE(afterAdd.apps[0].kib, 400);
@@ -975,6 +1075,7 @@ void SystemDataTest::directoryCacheAndParser()
     fixture.proc(200, 1, u"/fixture/subtool"_s);
     fixture.file(u"proc/200/smaps_rollup"_s, "Pss: 300 kB\r\nPss_File: 500 kB\r\n");
     const auto afterSub = collector.read(u"Linux"_s);
+    fixture.verifyProcessOwners(afterSub.apps);
     QCOMPARE(afterSub.apps.size(), 3);
     QCOMPARE(afterSub.apps[2].id, u"sub-tool"_s);
     QCOMPARE(afterSub.apps[2].kib, 300);
@@ -982,6 +1083,7 @@ void SystemDataTest::directoryCacheAndParser()
     // Remove the desktop file: cache must drop it on the next read.
     QVERIFY(QFile::remove(fixture.dir.filePath(u"usr/share/applications/later.desktop"_s)));
     const auto afterRemove = collector.read(u"Linux"_s);
+    fixture.verifyProcessOwners(afterRemove.apps);
     QCOMPARE(afterRemove.apps.size(), 2);
     QCOMPARE(afterRemove.apps[1].id, u"sub-tool"_s);
 }
@@ -1008,6 +1110,7 @@ void SystemDataTest::launcherMetadataChanges()
     MemoryCollector collector(fixture.paths);
     const auto verifyVisible = [&] {
         const auto apps = collector.read(u"System"_s).apps;
+        fixture.verifyProcessOwners(apps);
         QCOMPARE(apps.size(), 2);
         QCOMPARE(apps[0].id, u"editor"_s);
         QCOMPARE(apps[0].name, u"Editor"_s);
@@ -1024,6 +1127,7 @@ void SystemDataTest::launcherMetadataChanges()
 
     fixture.desktop(u"editor"_s, "Editor", "Exec=/fixture/editor-replacement\nHidden=true\n");
     const auto hidden = collector.read(u"System"_s).apps;
+    fixture.verifyProcessOwners(hidden);
     QCOMPARE(hidden.size(), 1);
     QVERIFY(hidden[0].id.isEmpty());
     QCOMPARE(hidden[0].kib, 5000);
@@ -1056,6 +1160,7 @@ void SystemDataTest::desktopLinkTargets()
     MemoryCollector collector(fixture.paths);
     const auto verifyUnavailable = [&] {
         const auto apps = collector.read(u"System"_s).apps;
+        fixture.verifyProcessOwners(apps);
         QCOMPARE(apps.size(), lowerPriorityEntry ? 2 : 1);
         if (lowerPriorityEntry) {
             QCOMPARE(apps[0].id, u"link"_s);
@@ -1066,6 +1171,7 @@ void SystemDataTest::desktopLinkTargets()
 
     fixture.file(u"external/target.desktop"_s, "[Desktop Entry]\nType=Application\nName=Higher priority\n");
     const auto available = collector.read(u"System"_s).apps;
+    fixture.verifyProcessOwners(available);
     QCOMPARE(available.size(), 2);
     QCOMPARE(available[0].id, u"link"_s);
     QCOMPARE(available[0].name, u"Higher priority"_s);

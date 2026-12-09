@@ -2,12 +2,24 @@
 
 ## Status
 
+**Processes page step 1 built, 2026-12-08 (Codex, GPT-6).**
+The working tree on `76c16d9` adds the Processes collector and the
+attribution-only entry. The collector provides the owned-process
+snapshot, CPU intervals, staggered PSS with marked RSS, cached names
+and paths, and the bounded dialog reader. Release, leak-checked
+ASan/UBSan and no-libudev passed 11/11 each. Three mutations failed
+their intended assertions and the restored source byte-matched.
+Paired `d0812bf` results are in `docs/PERFORMANCE.md`. Claims are clear.
+The #155 follow-up balances PSS cycles by measured cost. The paired
+follow-up results are in `docs/PERFORMANCE.md`. The next
+implementation step is the Processes page.
+
 **Processes plan revised after Gemini's audit, 2026-12-08 (Claude Code, Claude Opus 5.5).**
 All seven findings (#148–#154) verified (key claims reproduced live) and
 written into `docs/PLAN-PROCESSES-PAGE.md`, with the user's call that
 command lines are shown only on request (right-click > Show Command
-Line). Not built. Next: commit the plan, then a handoff for step 1
-(data layer).
+Line). The plan was committed at `d0812bf` and the step 1 handoff at
+`cdf1a06`.
 
 **Processes page planned, 2026-12-08 (Claude Code, Claude Opus 5.5).**
 `docs/PLAN-PROCESSES-PAGE.md`: a Processes page directly under
@@ -16,8 +28,7 @@ user's own processes in a flat, sortable list with a filter box; Name,
 PID, Status, CPU, Memory, Threads and Application columns; Ask to Quit
 and End Process with a strong warning for desktop-critical processes.
 Memory is PSS, with RSS and a mark where Linux won't give PSS. Decision
-29. Before the GPU page. Not audited, not built. Next: an audit of the
-plan.
+29 places it before the GPU page.
 
 **Network page step 3 implemented, 2026-12-08 (Codex, GPT-6).**
 The working tree on `90ab759` adds Network's independent Update Interval,
