@@ -2,6 +2,21 @@
 
 ## Status
 
+**Screenshot plan revised after Gemini's audit, 2026-12-09 (Claude Code, Claude Opus 5.5).**
+All seven findings (#161–#167) verified (#164's removed permission check
+confirmed in the installed KWin 6.8.4) and written into
+`docs/PLAN-SCREENSHOT-DECORATION.md`: identity proven through KWin's
+getWindowInfo before reading any pixels, fail closed; bounded, validated
+pipe reads; a clean post-close frame; tests that can never reach the real
+KWin. Not built. Next: commit the plan, then a build handoff.
+
+**Screenshots with the window decoration planned, 2026-12-09 (Claude Code, Claude Opus 5.5).**
+`docs/PLAN-SCREENSHOT-DECORATION.md`: Take Screenshot captures the title
+bar, border and shadow through KWin's screenshot service, as Spectacle
+does, after checking the captured window is this app's own; it falls
+back to today's contents-only grab otherwise. Decision 30. Not audited,
+not built.
+
 **Processes page step 3 built, 2026-12-09 (Codex, GPT-6).**
 The working tree on `c67e406` adds the row-pinned Processes actions,
 desktop-critical confirmation and pidfd identity checks. Release,
@@ -1268,3 +1283,15 @@ manager with bars and graphs, with speed and low resource use above all.
     one per 2 s update, so each process stays fresh every 4 s without a
     single burst (user, from Gemini's htop and KDE System Monitor
     notes). Planned, not built.
+30. 2026-12-09: Take Screenshot includes the window's title bar, border
+    and shadow through KWin's `org.kde.KWin.ScreenShot2` service when
+    allowed (desktop-file permission key), and falls back to today's
+    contents-only grab on other desktops or on any failure; it runs
+    only when the user takes a screenshot, and captures only this
+    app's own window, verified before saving (user;
+    `docs/PLAN-SCREENSHOT-DECORATION.md`). After Gemini's audit
+    (#161–#167): the window is verified through KWin's getWindowInfo
+    (our PID, desktop file, not a dialog) before any pixels are read,
+    failing closed to the contents-only grab; Plasma 6.8 no longer
+    checks the desktop-file key, which stays for 6.7 and earlier.
+    Planned, not built.
