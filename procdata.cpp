@@ -5,17 +5,21 @@
 #include "systemdata.h"
 
 #include <QCoreApplication>
+#include <QDirIterator>
+#include <QFile>
 
 #include <algorithm>
 #include <array>
 #include <cerrno>
 #include <charconv>
 #include <climits>
+#include <cstring>
 #include <dirent.h>
 #include <fcntl.h>
 #include <limits>
 #include <memory>
 #include <string_view>
+#include <sys/inotify.h>
 #include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
@@ -34,6 +38,13 @@ struct Fd {
     int value;
     ~Fd() { if (value >= 0) ::close(value); }
 };
+
+QByteArray mountNamespaceAt(int directory, const char *path)
+{
+    char target[64];
+    const auto length = ::readlinkat(directory, path, target, sizeof(target));
+    return length > 0 && length < ssize_t(sizeof(target)) ? QByteArray(target, length) : QByteArray();
+}
 
 template <typename Number>
 bool parseNumber(std::string_view text, Number &value)
@@ -311,8 +322,63 @@ ProcessPaths::ProcessPaths()
 {
 }
 
+struct ProcessCollector::Ownership {
+    QHash<uint, quint64> identities;
+    QHash<uint, QString> owners;
+    QHash<QString, MemoryCollector::ProcessApplication> applications;
+    Fd watch{-1};
+    quint64 reads = 0;
+    bool dirty = true;
+
+    bool cgroupsChanged()
+    {
+        if (watch.value < 0)
+            return false;
+        alignas(inotify_event) char events[4096];
+        bool changed = false;
+        ssize_t count;
+        do {
+            count = ::read(watch.value, events, sizeof(events));
+            changed |= count > 0;
+        } while (count > 0 || (count < 0 && errno == EINTR));
+        return changed;
+    }
+
+    void watchCgroups(const QString &slice)
+    {
+        if (slice.isEmpty())
+            return;
+        if (watch.value >= 0)
+            ::close(watch.value);
+        watch.value = ::inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
+        if (watch.value < 0)
+            return;
+        const auto add = [&](const QString &path, uint events) {
+            ::inotify_add_watch(watch.value, QFile::encodeName(path).constData(), events);
+        };
+        const auto watchGroup = [&](const QString &group) {
+            using namespace Qt::StringLiterals;
+            add(group, IN_CREATE | IN_DELETE | IN_MOVED_FROM | IN_MOVED_TO | IN_ONLYDIR);
+            add(group + u"/cgroup.events"_s, IN_MODIFY);
+        };
+        add(QFileInfo(slice).absolutePath(), IN_CREATE | IN_DELETE | IN_MOVED_FROM | IN_MOVED_TO | IN_ONLYDIR);
+        watchGroup(slice);
+        QDirIterator groups(slice, QDir::Dirs | QDir::NoDotAndDotDot | QDir::NoSymLinks,
+                            QDirIterator::Subdirectories);
+        while (groups.hasNext())
+            watchGroup(groups.next());
+    }
+};
+
 ProcessCollector::ProcessCollector(ProcessPaths paths) : m_paths(std::move(paths))
 {
+}
+
+ProcessCollector::~ProcessCollector() = default;
+
+quint64 ProcessCollector::ownershipReads() const
+{
+    return m_ownership ? m_ownership->reads : 0;
 }
 
 ProcessCpuCapture ProcessCollector::captureCpu(std::optional<CpuTicks> system) const
@@ -355,7 +421,7 @@ void ProcessCollector::assignSweepHalves()
 }
 
 std::optional<QList<ProcessRow>> ProcessCollector::sample(const ProcessCpuCapture &cpu, Sweep sweep, CpuUpdate update,
-                                                        MemoryCollector *apps, std::stop_token stop)
+                                                        MemoryCollector *apps, std::stop_token stop, bool refreshOwners)
 {
     if (stop.stop_requested() || (sweep != Sweep::Full && sweep != m_nextHalf)) {
         return std::nullopt;
@@ -425,11 +491,7 @@ std::optional<QList<ProcessRow>> ProcessCollector::sample(const ProcessCpuCaptur
     const auto sampleNumber = ++m_sampleNumber;
     std::optional<bool> rollupUnavailable;
     QList<ProcessRow> rows;
-    QList<MemoryCollector::OwnerProcess> attribution;
     rows.reserve(scanned.size());
-    if (apps) {
-        attribution.reserve(scanned.size());
-    }
     for (auto &process : scanned) {
         if (stop.stop_requested()) {
             return std::nullopt;
@@ -562,15 +624,72 @@ std::optional<QList<ProcessRow>> ProcessCollector::sample(const ProcessCpuCaptur
         }
         rows.append(ProcessRow{{process.pid, stat.startTime}, cache.name, cache.programPath, stat.state,
                                stat.threads, percent, memory, {}});
-        if (apps) {
-            attribution.append(MemoryCollector::OwnerProcess{process.pid, stat.parent, stat.startTime,
-                                                             stat.nameHash, cache.programPath, isTerminal});
-        }
     }
     if (apps && !stop.stop_requested()) {
-        const auto owners = apps->readProcessOwners(stop, &attribution);
+        if (!m_ownership)
+            m_ownership = std::make_unique<Ownership>();
+        auto &ownership = *m_ownership;
+        const bool desktopChanged = apps->refreshProcessDesktopFiles();
+        const bool cgroupsChanged = ownership.cgroupsChanged();
+        ownership.dirty |= refreshOwners || desktopChanged || cgroupsChanged
+            || rows.size() != ownership.identities.size()
+            || std::ranges::any_of(std::as_const(rows), [&](const ProcessRow &row) {
+                const auto it = ownership.identities.constFind(row.identity.pid);
+                return it == ownership.identities.cend() || *it != row.identity.startTime;
+            });
+        if (ownership.dirty) {
+            ownership.watchCgroups(m_paths.appSlice);
+            QList<MemoryCollector::OwnerProcess> attribution;
+            attribution.reserve(rows.size());
+            auto source = scanned.cbegin();
+            for (const auto &row : std::as_const(rows)) {
+                if (stop.stop_requested())
+                    return std::nullopt;
+                while (source->pid != row.identity.pid)
+                    ++source;
+                QByteArray nameSpace;
+                if (!terminal(row.state) && !row.programPath.isEmpty()) {
+                    // Match the directory captured by the walk before and after
+                    // reading the link. No process file is opened for attribution.
+                    char path[std::numeric_limits<uint>::digits10 + sizeof("/ns/mnt") + 1];
+                    const auto end = std::to_chars(path, path + sizeof(path), source->pid).ptr;
+                    *end = '\0';
+                    struct stat info{};
+                    const auto stillOwned = [&] {
+                        return ::fstatat(fd, path, &info, AT_SYMLINK_NOFOLLOW) == 0
+                            && info.st_ino == source->inode && info.st_uid == m_paths.uid;
+                    };
+                    if (stillOwned()) {
+                        std::memcpy(end, "/ns/mnt", sizeof("/ns/mnt"));
+                        nameSpace = mountNamespaceAt(fd, path);
+                        *end = '\0';
+                        if (!stillOwned())
+                            nameSpace.clear();
+                    }
+                }
+                attribution.append(MemoryCollector::OwnerProcess{source->pid, source->stat.parent,
+                    source->stat.startTime, source->stat.nameHash, row.programPath, terminal(row.state), nameSpace});
+            }
+            const auto hostMount = mountNamespaceAt(fd, "self/ns/mnt");
+            QHash<QString, MemoryCollector::ProcessApplication> applications;
+            ++ownership.reads;
+            auto owners = apps->readProcessOwners(stop, &attribution, &hostMount, &applications);
+            if (stop.stop_requested())
+                return std::nullopt;
+            ownership.owners = std::move(owners);
+            ownership.applications = std::move(applications);
+            ownership.identities.clear();
+            ownership.identities.reserve(rows.size());
+            for (const auto &row : std::as_const(rows))
+                ownership.identities.insert(row.identity.pid, row.identity.startTime);
+            ownership.dirty = false;
+        }
         for (auto &row : rows) {
-            row.appId = owners.value(row.identity.pid);
+            row.appId = ownership.owners.value(row.identity.pid);
+            if (const auto app = ownership.applications.constFind(row.appId); app != ownership.applications.cend()) {
+                row.appName = app->name;
+                row.appIcon = app->icon;
+            }
         }
     }
     if (stop.stop_requested()) {

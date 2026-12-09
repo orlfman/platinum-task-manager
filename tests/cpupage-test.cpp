@@ -81,7 +81,7 @@ private slots:
             QVERIFY(page->findChild<QAbstractScrollArea *>()->isVisible());
             QTest::keyClick(&w, Qt::Key_1, Qt::ControlModifier);
             QTRY_VERIFY(!page->isVisible());
-            QTest::keyClick(&w, Qt::Key_2, Qt::ControlModifier);
+            QTest::keyClick(&w, Qt::Key_3, Qt::ControlModifier);
             QTRY_VERIFY(page->isVisible());
         }
     }

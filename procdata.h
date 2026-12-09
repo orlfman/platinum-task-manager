@@ -11,6 +11,7 @@
 
 #include <chrono>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <stop_token>
 
@@ -30,6 +31,7 @@ struct ProcessMemory {
 struct ProcessIdentity {
     uint pid = 0;
     quint64 startTime = 0; // /proc/<pid>/stat field 22, in ticks since boot.
+    bool operator==(const ProcessIdentity &) const = default;
 };
 
 struct ProcessRow {
@@ -41,6 +43,8 @@ struct ProcessRow {
     std::optional<double> cpuPercent; // Of aggregate machine capacity.
     ProcessMemory memory;
     QString appId;
+    QString appName{};
+    QString appIcon{};
 };
 
 QString processStatusLabel(char state);
@@ -52,6 +56,7 @@ struct ProcessPaths {
     // CLOCK_BOOTTIME in USER_HZ ticks. Fixtures can supply a clock with the same units.
     std::function<std::optional<quint64>()> bootTicks;
     std::function<std::chrono::steady_clock::time_point()> rollupClock;
+    QString appSlice; // Optional cgroup directory used for attribution invalidation.
 
     ProcessPaths();
 };
@@ -69,10 +74,13 @@ public:
     enum class CpuUpdate { Regular, Seed, Keep }; // Keep shows the last rates without advancing the baseline.
 
     explicit ProcessCollector(ProcessPaths paths = {});
+    ~ProcessCollector();
     ProcessCpuCapture captureCpu(std::optional<CpuTicks> system) const;
     std::optional<QList<ProcessRow>> sample(const ProcessCpuCapture &cpu, Sweep sweep,
                                             CpuUpdate update = CpuUpdate::Regular,
-                                            MemoryCollector *apps = nullptr, std::stop_token stop = {});
+                                            MemoryCollector *apps = nullptr, std::stop_token stop = {},
+                                            bool refreshOwners = false);
+    quint64 ownershipReads() const;
 
     // For the on-demand dialog. The caller owns the result and its lifetime.
     std::optional<QString> readCommandLine(ProcessIdentity identity) const;
@@ -101,6 +109,8 @@ private:
 
     void assignSweepHalves();
 
+    struct Ownership;
+    std::unique_ptr<Ownership> m_ownership;
     ProcessPaths m_paths;
     QHash<uint, CachedProcess> m_cache;
     QList<SweepWeight> m_sweepWeights;

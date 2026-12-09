@@ -7,7 +7,7 @@
 //   QT_QPA_PLATFORM=offscreen build/release/ptm-resize-bench [steps] [runs] [case]
 //
 // case: expanded-{vertical,horizontal,diagonal}, folded-{vertical,horizontal,diagonal},
-// crossing, transitions, cpu, cpu-live, cpu-cores-live, memory, memory-dense, network, or none (default: all), e.g. to run one
+// crossing, transitions, cpu, cpu-live, cpu-cores-live, memory, memory-dense, network, processes, or none (default: all), e.g. to run one
 // case under `perf record -e cycles:u --user-callchains --call-graph dwarf`.
 //
 // The window opens collapsed; expanded cases open the rail first.
@@ -22,6 +22,8 @@
 #include "cpu-presets.h"
 #include "memory-preset.h"
 #include "network-preset.h"
+#include "processes-preset.h"
+#include "allocation-counter_p.h"
 #include <QPushButton>
 #include <QAbstractScrollArea>
 #include <QFontDatabase>
@@ -34,6 +36,8 @@
 #include <QEventLoop>
 #include <QTimer>
 #include <QToolButton>
+#include <QLineEdit>
+#include <QTableView>
 #include <QAction>
 
 #include <algorithm>
@@ -144,8 +148,9 @@ int main(int argc, char *argv[])
     app.installEventFilter(&paints);
     const bool memory = only == "memory" || only == "memory-dense";
     const bool network = only == "network";
+    const bool processes = only == "processes";
     std::optional<QTemporaryDir> fixture;
-    if (memory || network)
+    if (memory || network || processes)
         fixture.emplace();
     const auto paths = fixture ? About::Mockup::memoryFixturePaths(*fixture) : std::optional(About::systemPaths());
     if (!paths)
@@ -232,7 +237,7 @@ int main(int argc, char *argv[])
         pair("overlay open + close", click, click);
         QAction *cpu = nullptr, *apps = nullptr;
         for (auto *action : window.actions()) {
-            if (action->shortcut() == QKeySequence("Ctrl+2"))
+            if (action->shortcut() == QKeySequence("Ctrl+3"))
                 cpu = action;
             if (action->shortcut() == QKeySequence("Ctrl+1"))
                 apps = action;
@@ -278,6 +283,90 @@ int main(int argc, char *argv[])
         std::printf("%d Memory points, sync %.1f us, through paint %.1f us, paint %.1f us, hover %.1f us (%d paints)\n",
                     memoryHistory.size(), median(sync), median(delivery), median(paint), median(hover), app.paintCount);
         QToolTip::hideText();
+        app.timedWidget = nullptr;
+    }
+    if (processes) {
+        using About::Mockup::ProcessPreview;
+        const auto start = threadCpuUs();
+        auto *page = ProcessPreview::open(window);
+        page->applySample(ProcessPreview::rows(140));
+        flush();
+        const auto cold = threadCpuUs() - start;
+        ProcessPreview::freeze(window);
+        auto *filter = page->findChild<QLineEdit *>();
+        auto *table = page->findChild<QTableView *>();
+        for (const bool folded : {false, true}) {
+            window.resize(folded ? floor : threshold + 17, 490);
+            flush();
+            if ((rail->width() == rail->minimumSizeHint().width()) != folded)
+                toggle->click();
+            flush();
+            for (const QByteArray axis : {"vertical", "horizontal", "diagonal"})
+                measure(only + (folded ? "-folded-" : "-expanded-") + axis, axis != "vertical", axis != "horizontal");
+        }
+
+        app.timedWidget = table->viewport();
+        const auto median = [](auto &values) {
+            std::ranges::sort(values);
+            return values[values.size() / 2];
+        };
+        for (const int count : {140, 1000}) {
+            const auto first = ProcessPreview::rows(count);
+            auto second = first;
+            for (int row = 0; row < second.size(); row += 4)
+                second[row].cpuPercent = 1.9;
+            page->applySample(first);
+            flush();
+            std::vector<double> same, diff, paint, delivery, sort, input, warm;
+            std::vector<size_t> sameAllocations, diffAllocations;
+            const auto applications = [&] {
+                for (auto *action : window.actions())
+                    if (action->shortcut() == QKeySequence("Ctrl+1"))
+                        action->trigger();
+            };
+            for (int i = 0; i < 61; ++i) {
+                const auto &sample = i % 2 ? first : second;
+                allocations = 0;
+                countAllocations = true;
+                auto now = threadCpuUs();
+                page->applySample(sample);
+                const auto applied = threadCpuUs() - now;
+                countAllocations = false;
+                diff.push_back(applied);
+                diffAllocations.push_back(allocations);
+                app.paintUs = 0;
+                flush();
+                delivery.push_back(threadCpuUs() - now);
+                paint.push_back(app.paintUs);
+                allocations = 0;
+                countAllocations = true;
+                now = threadCpuUs();
+                page->applySample(sample);
+                const auto repeat = threadCpuUs() - now;
+                countAllocations = false;
+                same.push_back(repeat);
+                sameAllocations.push_back(allocations);
+                now = threadCpuUs();
+                table->sortByColumn(4, i % 2 ? Qt::AscendingOrder : Qt::DescendingOrder);
+                sort.push_back(threadCpuUs() - now);
+                now = threadCpuUs();
+                filter->setText(i % 2 ? QStringLiteral("atlas") : QStringLiteral("sync"));
+                input.push_back(threadCpuUs() - now);
+                filter->clear();
+                flush();
+            }
+            for (int i = 0; i < 61; ++i) {
+                applications();
+                flush();
+                const auto now = threadCpuUs();
+                ProcessPreview::open(window);
+                flush();
+                warm.push_back(threadCpuUs() - now);
+            }
+            std::printf("%d rows: diff %.1f us (%zu alloc), unchanged %.1f us (%zu alloc), paint %.1f us, delivery %.1f us, sort %.1f us, filter %.1f us, warm switch %.1f us; cold open %.1f us\n",
+                        count, median(diff), median(diffAllocations), median(same), median(sameAllocations),
+                        median(paint), median(delivery), median(sort), median(input), median(warm), cold);
+        }
         app.timedWidget = nullptr;
     }
     if (network) {

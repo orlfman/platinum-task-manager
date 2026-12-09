@@ -1,5 +1,47 @@
 # Changelog
 
+## 2026-12-08, Codex (GPT-6) — Processes page step 2
+
+- Added the lazy Processes page with seven sortable columns, name or PID
+  filtering, path-only tooltips, marked RSS and selection preserved by
+  PID and start time. The rail and all shortcut entry points use
+  Ctrl+1 Applications, Ctrl+2 Processes, Ctrl+3 CPU, Ctrl+4 Memory and
+  Ctrl+5 Network. Processes has no interval submenu or action shortcuts.
+- The fixed 2-second sampling cadence starts with a full sweep and CPU
+  seed, then alternates the cost-balanced halves. CPU and Memory
+  histories use the same tick's captures. Processes reads stop off
+  the page and when the window is hidden or minimized.
+- #156 reuses ownership until the set of process identities or an observed
+  cgroup or desktop-file change invalidates it. The approved
+  `systemdata.*` changes return existing desktop names and icons, expose
+  the desktop change detector, and accept captured mount namespaces.
+  Attribution opens no more per-process files with the capture.
+  Applications collection uses the existing behavior, and its
+  systemdata tests pass unchanged.
+- Release, leak-checked ASan/UBSan and no-libudev each passed 13/13
+  CTest suites. Three targeted Release mutations failed their
+  intended assertions, and the restored source matched byte-for-byte.
+  Desktop-file validation and the leak-checked Processes launch passed.
+- Paired Release results against `9c3e7f2` are in
+  `docs/PERFORMANCE.md`. Applications' idle differences reversed across
+  cores. Processes added 0.146–0.163 percentage points of one core
+  compared with Applications, primarily in PSS collection. First-paint GUI
+  CPU differences were small but repeatable (+0.266 ms median
+  within pairs). The visible rail entry and shortcut add startup work.
+  The measured costs and desktop review await user acceptance.
+- The 12 mockup captures are in `build/processes-step2/screenshots/`.
+- **#158 fixed (Gemini 4 Neon, 2026-12-08):** Applications now uses
+  `view-list-icons` (lazy fallback `applications-other`, then
+  `SP_DesktopIcon`) and Processes uses `view-list-details` (lazy
+  fallback `system-run`, then `SP_FileDialogDetailedView`), per the
+  user's choice; all rail icon fallbacks are now lazy. Verified with
+  `railProcessAndAppIcons`, two byte-compared mutations (identical icon
+  and eager fallback), paired 21-launch startup (`−0.185 ms` GUI CPU),
+  12 updated mockup captures in `build/issue-158/screenshots/final/`,
+  and Release + leak-checked ASan/UBSan 13/13 CTest.
+  Work is uncommitted on `main` at `01dc5b7`. Step 3 is the next
+  implementation step after user review.
+
 ## 2026-12-08, Codex (GPT-6) — Processes page step 1
 
 - Added `procdata.cpp` and `procdata.h` to the data library. The

@@ -9,6 +9,7 @@
 #include "memdata.h"
 #include "mempage.h"
 #include "netdata.h"
+#include "procdata.h"
 
 #include <QDeadlineTimer>
 #include <QFont>
@@ -42,7 +43,8 @@ class ApplicationsMenu;
 class ApplicationsView;
 class NavigationRail;
 class NetworkPage;
-namespace Mockup { struct NetworkPreview; }
+class ProcessPage;
+namespace Mockup { struct NetworkPreview; struct ProcessPreview; }
 struct EndTargets;
 struct EndTaskSource;
 
@@ -73,7 +75,8 @@ private:
     friend class SettingsMenu;
     friend class ApplicationsView;
     friend struct Mockup::NetworkPreview;
-    enum class Page { Applications, Cpu, Memory, Network };
+    friend struct Mockup::ProcessPreview;
+    enum class Page { Applications, Processes, Cpu, Memory, Network };
     enum class PageInterval { Paused, HalfSecond = 500, OneSecond = 1000, TwoSeconds = 2000, FiveSeconds = 5000 };
     using CpuInterval = PageInterval;
     enum class SampleKind { Regular, Seed, CoreTemperatures };
@@ -85,6 +88,7 @@ private:
         bool resetPower = false;
         bool reopenMemory = false;
         bool resyncNetwork = false;
+        bool processEntry = false;
         int networkIfindex = 0;
         MemoryCollector::PssMode pssMode = MemoryCollector::PssMode::Scheduled;
         std::stop_token stop;
@@ -100,6 +104,7 @@ private:
         std::optional<MemorySnapshot> memory;
         std::optional<CpuSnapshot> cpu;
         std::optional<MemoryPageSnapshot> memoryPage;
+        std::optional<QList<ProcessRow>> processes;
         std::optional<MemoryHistoryReading> memoryGraph;
         std::optional<CpuPoint> graphPoint;
         std::optional<double> pCapacity;
@@ -182,6 +187,9 @@ private:
     // Accessed by the serialized worker tasks.
     std::unique_ptr<CpuCollector> m_cpuCollector;
     std::unique_ptr<MemoryPageCollector> m_memoryCollector;
+    std::unique_ptr<ProcessCollector> m_processCollector;
+    ProcessCollector::Sweep m_processSweep = ProcessCollector::Sweep::Full;
+    std::optional<CpuSampleTime> m_processSampleTime;
     struct NetworkCapture;
     std::unique_ptr<NetworkCapture> m_networkCapture;
     // The factory hooks are used only by transport fixtures.
@@ -228,6 +236,8 @@ private:
     std::optional<CpuSampleTime> m_memorySampleTime;
     std::optional<quint64> m_memoryHistoryTotal;
     MemoryPage *m_memoryPage = nullptr;
+    ProcessPage *m_processPage = nullptr;
+    bool m_processEntryPending = false;
     NetworkPage *m_networkPage = nullptr;
     std::unique_ptr<NetworkWatcher> m_networkWatcher;
     std::unique_ptr<QSocketNotifier> m_networkNotifier;

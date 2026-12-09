@@ -184,7 +184,7 @@ int main(int argc, char **argv)
     using Cpu = ProcessCollector::CpuUpdate;
     ProcessCollector collector;
     MemoryCollector apps(systemPaths());
-    Measure cold, full, even, odd, coldAttribution, attribution, combinedEven, combinedOdd;
+    Measure cold, full, even, odd, coldAttribution, attribution, combinedEven, combinedOdd, invalidatedEven, invalidatedOdd;
     for (int i = 0; i < samples; ++i) {
         ProcessCollector fresh;
         const auto capture = fresh.captureCpu(cpu());
@@ -220,6 +220,11 @@ int main(int argc, char **argv)
                 return 1;
             }
         }
+        for (const auto &[sweep, measurement] : {std::pair{Sweep::Even, &invalidatedEven}, {Sweep::Odd, &invalidatedOdd}}) {
+            const auto capture = collector.captureCpu(cpu());
+            if (!measurement->run([&] { return collector.sample(capture, sweep, Cpu::Regular, &apps, {}, true); }, true))
+                return 1;
+        }
     }
     printCounts(*publish);
     const auto attributed = std::ranges::count_if(*publish, [](const ProcessRow &row) { return !row.appId.isEmpty(); });
@@ -230,6 +235,8 @@ int main(int argc, char **argv)
     odd.print("steady_half_1");
     coldAttribution.print("cold_attribution");
     attribution.print("steady_attribution");
-    combinedEven.print("steady_half_0_with_attribution");
-    combinedOdd.print("steady_half_1_with_attribution");
+    combinedEven.print("steady_half_0_cached_owners");
+    combinedOdd.print("steady_half_1_cached_owners");
+    invalidatedEven.print("steady_half_0_refresh_owners");
+    invalidatedOdd.print("steady_half_1_refresh_owners");
 }

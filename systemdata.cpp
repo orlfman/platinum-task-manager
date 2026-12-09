@@ -2339,6 +2339,7 @@ struct MemoryCollector::AppAttribution {
         std::optional<ProcessStatSample> cpu;
         uint parent = 0;
         const QString *executable = nullptr;
+        const QByteArray *mountNamespace = nullptr;
     };
     ProcessGroups groups;
     QSet<QString> unmatched, excluded;
@@ -2348,6 +2349,7 @@ struct MemoryCollector::AppAttribution {
     bool fallback = false;
     bool needsProcessIndex = false;
     bool captured = false;
+    const QByteArray *hostMount = nullptr;
     QHash<QString, Sample> samples;
 };
 
@@ -2418,7 +2420,11 @@ bool MemoryCollector::resolveAppAttribution(AppAttribution &data, std::stop_toke
         -> CachedProcessIdentity & {
         return processIdentity(pid, process, sample.cpu->startTime, sample.cpu->nameHash, sample.executable);
     };
-    const auto sameMount = [&](CachedProcessIdentity &identity, const QDir &process) {
+    const auto sameMount = [&](CachedProcessIdentity &identity, const QDir &process,
+                               const AppAttribution::Sample &sample) {
+        if (data.captured) {
+            return data.hostMount && !data.hostMount->isEmpty() && sample.mountNamespace && *sample.mountNamespace == *data.hostMount;
+        }
         if (!m_mountNamespace) {
             m_mountNamespace = mountNamespace(QDir(proc.filePath(u"self"_s)));
         }
@@ -2450,7 +2456,7 @@ bool MemoryCollector::resolveAppAttribution(AppAttribution &data, std::stop_toke
                 }
                 auto &identity = identityFor(pid, process, sample);
                 const auto &owner = identityLauncher(identity);
-                if (!owner.isEmpty() && owner != scope->app && sameMount(identity, process)) {
+                if (!owner.isEmpty() && owner != scope->app && sameMount(identity, process, sample)) {
                     foreign.insert(pid, owner);
                 }
             }
@@ -2484,7 +2490,7 @@ bool MemoryCollector::resolveAppAttribution(AppAttribution &data, std::stop_toke
                     continue;
                 }
                 const QDir process(proc.filePath(pid));
-                if (sameMount(identityFor(pid, process, *sample), process)) {
+                if (sameMount(identityFor(pid, process, *sample), process, *sample)) {
                     groups[owner].insert(pid);
                     groups[scope->app].remove(pid);
                     scope->reassigned = true;
@@ -2536,7 +2542,18 @@ void MemoryCollector::pruneProcessIdentities(const AppAttribution &data)
     });
 }
 
-QHash<uint, QString> MemoryCollector::readProcessOwners(std::stop_token stop, const QList<OwnerProcess> *capture)
+bool MemoryCollector::refreshProcessDesktopFiles()
+{
+    const std::lock_guard lock(m_collectionMutex);
+    if (!desktopFilesChanged())
+        return false;
+    refreshDesktopFiles();
+    return true;
+}
+
+QHash<uint, QString> MemoryCollector::readProcessOwners(std::stop_token stop, const QList<OwnerProcess> *capture,
+                                                       const QByteArray *hostMount,
+                                                       QHash<QString, ProcessApplication> *applications)
 {
     const std::lock_guard lock(m_collectionMutex);
     if (stop.stop_requested()) {
@@ -2551,11 +2568,13 @@ QHash<uint, QString> MemoryCollector::readProcessOwners(std::stop_token stop, co
     }
     if (capture) {
         data.captured = true;
+        data.hostMount = hostMount;
         data.samples.reserve(capture->size());
         for (const auto &process : *capture) {
             AppAttribution::Sample sample;
             if (!process.terminal) {
-                sample = {ProcessStatSample{process.startTime, 0, process.nameHash}, process.parent, &process.executable};
+                sample = {ProcessStatSample{process.startTime, 0, process.nameHash}, process.parent,
+                          &process.executable, &process.mountNamespace};
             }
             data.samples.insert(QString::number(process.pid), sample);
         }
@@ -2574,6 +2593,8 @@ QHash<uint, QString> MemoryCollector::readProcessOwners(std::stop_token stop, co
                 const auto id = pid.toUInt();
                 if (!owners.contains(id)) {
                     owners.insert(id, group.key());
+                    if (applications && !applications->contains(group.key()))
+                        applications->insert(group.key(), {entry->name, entry->icon});
                 }
             }
         }

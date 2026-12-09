@@ -113,7 +113,7 @@ inline std::optional<SystemPaths> memoryFixturePaths(const QTemporaryDir &fixtur
 inline MemoryPage *openMemory(QWidget &window)
 {
     for (auto *action : window.actions()) {
-        if (action->shortcut() == QKeySequence("Ctrl+3")) {
+        if (action->shortcut() == QKeySequence("Ctrl+4")) {
             action->trigger();
             break;
         }

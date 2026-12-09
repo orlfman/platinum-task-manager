@@ -6,6 +6,7 @@
 #include "cpupage.h"
 #include "memorysize_p.h"
 #include "netpage.h"
+#include "procpage.h"
 
 #include <KIconLoader>
 #include "windowtasks.h"
@@ -79,9 +80,10 @@ constexpr int CloseSettleCapMs = 1000;
 constexpr int CloseWindowsMs = 3000;
 constexpr int CloseGraceMs = 2000;
 constexpr auto ApplicationsPageShortcut = Qt::CTRL | Qt::Key_1;
-constexpr auto CpuPageShortcut = Qt::CTRL | Qt::Key_2;
-constexpr auto MemoryPageShortcut = Qt::CTRL | Qt::Key_3;
-constexpr auto NetworkPageShortcut = Qt::CTRL | Qt::Key_4;
+constexpr auto ProcessesPageShortcut = Qt::CTRL | Qt::Key_2;
+constexpr auto CpuPageShortcut = Qt::CTRL | Qt::Key_3;
+constexpr auto MemoryPageShortcut = Qt::CTRL | Qt::Key_4;
+constexpr auto NetworkPageShortcut = Qt::CTRL | Qt::Key_5;
 enum Column { Application, Cpu, Memory, Share, ColumnCount };
 constexpr int ShareRole = Qt::UserRole;
 
@@ -814,7 +816,9 @@ public:
     void popupAbove(const QWidget *anchor)
     {
         const auto page = m_window->m_page;
-        const bool hasInterval = page != AboutWindow::Page::Applications;
+        using Page = AboutWindow::Page;
+        const bool hasInterval = page == Page::Cpu || page == Page::Memory || page == Page::Network;
+        m_window->m_toggleShareMetric->setVisible(page == Page::Applications);
         m_intervalMenu->menuAction()->setVisible(hasInterval);
         m_intervalSeparator->setVisible(hasInterval);
         if (hasInterval) {
@@ -875,6 +879,8 @@ protected:
         using Page = AboutWindow::Page;
         if (key == ApplicationsPageShortcut)
             m_window->selectPage(Page::Applications);
+        else if (key == ProcessesPageShortcut)
+            m_window->selectPage(Page::Processes);
         else if (key == CpuPageShortcut)
             m_window->selectPage(Page::Cpu);
         else if (key == MemoryPageShortcut)
@@ -1124,7 +1130,7 @@ public:
         list->setIconSize(QSize(IconSize, IconSize));
         list->setAccessibleName(tr("Pages"));
         column->addWidget(list);
-        for (const auto &name : {tr("Applications"), tr("CPU"), tr("Memory"), tr("Network")}) {
+        for (const auto &name : {tr("Applications"), tr("Processes"), tr("CPU"), tr("Memory"), tr("Network")}) {
             auto *item = new QListWidgetItem(name, list);
             item->setData(Qt::AccessibleTextRole, name);
         }
@@ -1144,21 +1150,26 @@ public:
 
     void reloadIcons()
     {
-        toggle->setIcon(QIcon::fromTheme(u"application-menu"_s, QIcon::fromTheme(u"sidebar-collapse"_s)));
-        list->item(0)->setIcon(QIcon(new RailIconEngine(QIcon::fromTheme(u"view-list-details"_s))));
-        list->item(1)->setIcon(QIcon::fromTheme(u"cpu"_s, QIcon::fromTheme(u"computer"_s)));
-        auto memory = QIcon::fromTheme(u"dialog-memory"_s);
-        if (memory.isNull())
-            memory = QIcon::fromTheme(u"memory"_s, QIcon::fromTheme(u"computer"_s));
-        if (memory.isNull())
-            memory = style()->standardIcon(QStyle::SP_ComputerIcon, nullptr, list);
-        list->item(2)->setIcon(QIcon(new RailIconEngine(std::move(memory))));
-        auto network = QIcon::fromTheme(u"network-wired"_s, QIcon::fromTheme(u"network-workgroup"_s));
-        if (network.isNull())
-            network = style()->standardIcon(QStyle::SP_DriveNetIcon, nullptr, list);
-        list->item(3)->setIcon(QIcon(new RailIconEngine(std::move(network))));
-        const auto gear = QIcon::fromTheme(u"configure"_s);
-        settings->setIcon(gear.isNull() ? QIcon::fromTheme(u"settings-configure"_s) : gear);
+        const auto themed = [](std::initializer_list<QString> names) {
+            for (const auto &name : names) {
+                if (auto icon = QIcon::fromTheme(name); !icon.isNull())
+                    return icon;
+            }
+            return QIcon();
+        };
+        const auto railIcon = [&](std::initializer_list<QString> names, QStyle::StandardPixmap fallback) {
+            auto icon = themed(names);
+            if (icon.isNull())
+                icon = style()->standardIcon(fallback, nullptr, list);
+            return QIcon(new RailIconEngine(std::move(icon)));
+        };
+        toggle->setIcon(themed({u"application-menu"_s, u"sidebar-collapse"_s}));
+        list->item(0)->setIcon(railIcon({u"view-list-icons"_s, u"applications-other"_s}, QStyle::SP_DesktopIcon));
+        list->item(1)->setIcon(railIcon({u"view-list-details"_s, u"system-run"_s}, QStyle::SP_FileDialogDetailedView));
+        list->item(2)->setIcon(themed({u"cpu"_s, u"computer"_s}));
+        list->item(3)->setIcon(railIcon({u"dialog-memory"_s, u"memory"_s, u"computer"_s}, QStyle::SP_ComputerIcon));
+        list->item(4)->setIcon(railIcon({u"network-wired"_s, u"network-workgroup"_s}, QStyle::SP_DriveNetIcon));
+        settings->setIcon(themed({u"configure"_s, u"settings-configure"_s}));
     }
 
     void updateWidths()
@@ -1432,6 +1443,17 @@ void AboutWindow::selectPage(Page page)
         m_memoryReopenPending = page == Page::Memory;
         QWidget *selected = m_applicationsPage;
         switch (page) {
+        case Page::Processes:
+            if (!m_processPage) {
+                m_processPage = new ProcessPage;
+                connect(KIconLoader::global(), &KIconLoader::iconChanged, m_processPage, &ProcessPage::reloadIcons);
+                m_pages->addWidget(m_processPage);
+            }
+            selected = m_processPage;
+            m_processEntryPending = true;
+            m_resetPowerOnNextSample = true;
+            updateSampling(true);
+            break;
         case Page::Cpu:
             if (!m_cpuPage) {
                 m_cpuPage = new CpuPage(nullptr, &m_cpuHistory);
@@ -1564,6 +1586,7 @@ void AboutWindow::createWindowActions()
 {
     m_quit = addAction(tr("Quit"), QKeySequence(Qt::CTRL | Qt::Key_Q), this, &AboutWindow::quit);
     addAction(tr("Applications"), QKeySequence(ApplicationsPageShortcut), this, [this] { selectPage(Page::Applications); });
+    addAction(tr("Processes"), QKeySequence(ProcessesPageShortcut), this, [this] { selectPage(Page::Processes); });
     addAction(tr("CPU"), QKeySequence(CpuPageShortcut), this, [this] { selectPage(Page::Cpu); });
     addAction(tr("Memory"), QKeySequence(MemoryPageShortcut), this, [this] { selectPage(Page::Memory); });
     addAction(tr("Network"), QKeySequence(NetworkPageShortcut), this, [this] { selectPage(Page::Network); });
@@ -2133,7 +2156,16 @@ bool AboutWindow::event(QEvent *ev)
         break;
     case QEvent::Show:
     case QEvent::WindowStateChange:
-        updateSampling();
+        // Wait for a fresh expose after a Processes resume. During Show
+        // and restore the platform handle may still carry the old expose.
+        if (m_page != Page::Processes || isMinimized()) {
+            updateSampling();
+        } else {
+            QTimer::singleShot(0, this, [this] {
+                if (m_page == Page::Processes)
+                    updateSampling();
+            });
+        }
         break;
     case QEvent::FontChange:
     case QEvent::ApplicationFontChange:
@@ -2213,7 +2245,8 @@ bool AboutWindow::visibleForSampling() const
 AboutWindow::PageInterval AboutWindow::pageInterval(Page page) const
 {
     switch (page) {
-    case Page::Applications: return PageInterval::TwoSeconds;
+    case Page::Applications:
+    case Page::Processes: return PageInterval::TwoSeconds;
     case Page::Network: return m_networkInterval;
     case Page::Cpu: return m_cpuInterval;
     case Page::Memory: return m_memoryInterval;
@@ -2228,6 +2261,7 @@ void AboutWindow::setPageInterval(Page page, PageInterval interval)
     const bool paused = interval == PageInterval::Paused;
     switch (page) {
     case Page::Applications:
+    case Page::Processes:
         return;
     case Page::Cpu:
         m_cpuInterval = interval;
@@ -2285,6 +2319,8 @@ void AboutWindow::updateSampling(bool pageChanged)
     // event, but only page entry and resume need a full inventory.
     if (m_page == Page::Network && (!wasSampling || pageChanged))
         m_networkResyncPending = true;
+    if (m_page == Page::Processes && (!wasSampling || pageChanged))
+        m_processPage->clearCpu();
     if (m_page == Page::Cpu) {
         m_coreReadPending = m_cpuPage->showingLiveCores();
         if (m_cpuResumeBreak) {
@@ -2682,6 +2718,7 @@ void AboutWindow::refresh()
     task.page = m_page;
     task.cadence = *m_samplingCadence;
     task.kind = seed ? SampleKind::Seed : SampleKind::Regular;
+    task.processEntry = task.page == Page::Processes && m_processEntryPending;
     task.reopenMemory = task.page == Page::Memory && (m_memoryReopenPending || m_memoryPauseBreak);
     if (task.page == Page::Network) {
         task.resyncNetwork = std::exchange(m_networkResyncPending, false);
@@ -2735,7 +2772,7 @@ AboutWindow::Refresh AboutWindow::collect(SampleTask task, bool needMachine, boo
         m_cpuCollector->resetPowerBaseline();
     if (task.resetUsage)
         m_cpuCollector->resetUsageBaseline();
-    const bool seed = task.kind == SampleKind::Seed;
+    bool seed = task.kind == SampleKind::Seed;
     const auto part = seed ? CpuSamplePart::UsageBaseline : CpuSamplePart::Usage;
     const CpuSnapshot *cpu = nullptr;
     MeminfoSummary meminfo;
@@ -2747,6 +2784,34 @@ AboutWindow::Refresh AboutWindow::collect(SampleTask task, bool needMachine, boo
         cpu = m_cpuCollector->finishCapturedUsage(stop, part, task.cadence);
         result.preserveAppCpu = seed && task.pssMode == MemoryCollector::PssMode::Scheduled;
         meminfo = {result.memory->total, result.memory->free, result.memory->available};
+    } else if (task.page == Page::Processes) {
+        using Sweep = ProcessCollector::Sweep;
+        using CpuUpdate = ProcessCollector::CpuUpdate;
+        if (!m_processCollector) {
+            ProcessPaths paths;
+            paths.root = QFile::encodeName(m_paths.path(u"proc"_s));
+            paths.uid = m_paths.uid;
+            paths.appSlice = m_paths.path(u"sys/fs/cgroup/user.slice/user-%1.slice/user@%1.service/app.slice"_s.arg(paths.uid));
+            m_processCollector = std::make_unique<ProcessCollector>(std::move(paths));
+        }
+        const auto stat = m_cpuCollector->captureStat(stop);
+        if (stop.stop_requested())
+            return result;
+        const auto captured = m_processCollector->captureCpu(stat);
+        meminfo = m_collector->memoryReaders().readMeminfo();
+        seed |= m_processSweep == Sweep::Full || (m_processSampleTime && cpuSuspendedSince(*m_processSampleTime));
+        const auto sweep = seed ? Sweep::Full : m_processSweep;
+        result.processes = m_processCollector->sample(captured, sweep, seed ? CpuUpdate::Seed : CpuUpdate::Regular,
+                                                       m_collector.get(), stop, task.processEntry);
+        if (!result.processes || stop.stop_requested()) {
+            m_processSweep = Sweep::Full;
+            return result;
+        }
+        cpu = m_cpuCollector->finishCapturedUsage(stop, seed ? CpuSamplePart::UsageBaseline : part, task.cadence);
+        if (cpu) {
+            m_processSampleTime = cpu->sampleTime;
+            m_processSweep = sweep == Sweep::Even ? Sweep::Odd : Sweep::Even;
+        }
     } else if (task.page == Page::Memory) {
         // Capture at the tick. Commit the baseline only after the Memory read,
         // which may block in a DIMM transfer or be cancelled on a page switch.
@@ -2954,7 +3019,7 @@ void AboutWindow::updateDisplay()
 {
     auto result = m_watcher.result();
     const auto &task = result.task;
-    const bool immediate = task.kind == SampleKind::Seed;
+    const bool immediate = task.kind == SampleKind::Seed || result.seeded;
     const bool stale = task.stop.stop_requested() || task.page != m_page;
     m_refreshActive = false;
     if (task.kind == SampleKind::CoreTemperatures) {
@@ -2986,6 +3051,7 @@ void AboutWindow::updateDisplay()
             m_usageBreakPending = true;
             switch (task.page) {
             case Page::Applications:
+            case Page::Processes:
                 break;
             case Page::Cpu:
                 m_memoryResumeBreak |= std::exchange(m_cpuResumeBreak, false);
@@ -3051,6 +3117,10 @@ void AboutWindow::updateDisplay()
         } else {
             appendMemoryPoint(*result.memoryGraph, task.cadence);
         }
+    }
+    if (result.processes) {
+        m_processEntryPending = false;
+        m_processPage->applySample(*result.processes);
     }
     if (task.page == Page::Network && result.memoryGraph)
         updateNetworkPage(task, result.memoryGraph->time);

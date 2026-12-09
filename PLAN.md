@@ -2,6 +2,20 @@
 
 ## Status
 
+**Processes page step 2 built, 2026-12-08 (Codex, GPT-6).**
+The page and shortcut shift are in the working tree on `01dc5b7`.
+Sampling runs at 2 seconds on the page, with full entry and resume
+seeds, balanced halves and cached ownership (#156). Release,
+leak-checked ASan/UBSan and no-libudev each passed 13/13. Three
+targeted mutations failed and the restored files byte-matched.
+Paired results against `9c3e7f2` are in `docs/PERFORMANCE.md`.
+Applications idle was unchanged within the crossover. Processes
+added 0.146–0.163 percentage points of one CPU core. First paint used
+a median 0.266 ms more GUI CPU within pairs (#157). Acceptance of these
+costs and desktop review remain pending. The 12 synthetic captures
+are listed in `AUDIT.md`. Claims are clear. The next implementation
+step, after review, is Processes actions.
+
 **Processes page step 1 built, 2026-12-08 (Codex, GPT-6).**
 The working tree on `76c16d9` adds the Processes collector and the
 attribution-only entry. The collector provides the owned-process

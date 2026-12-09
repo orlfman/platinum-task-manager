@@ -156,10 +156,18 @@ public:
         size_t nameHash;
         QString executable;
         bool terminal;
+        QByteArray mountNamespace{};
     };
+    struct ProcessApplication {
+        QString name, icon;
+    };
+    // Consume pending desktop changes without losing the inventory invalidation.
+    bool refreshProcessDesktopFiles();
     // Applications attribution without memory, swap or CPU sampling. A capture
     // limits ownership to its verified processes and supplies their stat and exe.
-    QHash<uint, QString> readProcessOwners(std::stop_token stop = {}, const QList<OwnerProcess> *capture = nullptr);
+    QHash<uint, QString> readProcessOwners(std::stop_token stop = {}, const QList<OwnerProcess> *capture = nullptr,
+                                          const QByteArray *hostMount = nullptr,
+                                          QHash<QString, ProcessApplication> *applications = nullptr);
     QSet<QString> scopedControlPids(const QString &app, const QHash<QString, QString> &targetScopes);
 
 private:

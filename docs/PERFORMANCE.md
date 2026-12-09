@@ -5846,3 +5846,136 @@ taskset -c 1 build/pss-155/parity/ptm-process-sample-bench 21
 taskset -c 1 build/release/ptm-process-sample-bench 21
 strace -c -e trace=clock_gettime -- taskset -c 1 build/release/ptm-process-sample-bench 1
 ```
+
+## 2026-12-08, Codex (GPT-6) — Processes page step 2
+
+Comparison base is `9c3e7f2`, built from a local Git archive in
+`build/processes-step2/base-src` with Release, `-Wall -Wextra` and
+`PTM_BENCHMARKS=ON`. Paired run results follow below.
+
+Machine was the Core Ultra 7 270K Plus on the `powersave` governor, Qt
+6.12.1, offscreen Breeze at 100%, private D-Bus and temporary config.
+The load average during the work was roughly 1.5–2.5. Each pair used
+the same theme and scale. The idle crossover swapped P-cores 2 and 3
+for Applications and kept Processes on P-core 5. Raw results, launch
+probes and private-session wrapper are in `build/processes-step2/`.
+
+### Idle at 2 seconds
+
+Process and GUI CPU percentages use per-thread `schedstat` elapsed CPU
+time, as a share of one core. Switches are voluntary plus involuntary,
+summed over the app's threads. The first 60-second interval followed
+125 seconds of warmup. The second followed a 15-second warmup and
+separated the sampling worker from the housekeeping thread.
+
+| Run | Build and page | Process CPU | GUI CPU | Worker CPU | Switches | RSS KiB | PSS KiB |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Sustained | 9c3e7f2 Applications | 2.044% | 0.024% | 2.019% with housekeeping | 108 | 91,560 | 22,056 |
+| Sustained | Step 2 Applications | 2.084% | 0.022% | 2.062% with housekeeping | 103 | 91,776 | 21,382 |
+| Sustained | Step 2 Processes | 2.229% | 0.041% | 2.188% with housekeeping | 203 | 92,032 | 21,721 |
+| Crossover | 9c3e7f2 Applications | 2.170% | 0.023% | 2.147% | 155 | 91,160 | 20,667 |
+| Crossover | Step 2 Applications | 2.131% | 0.024% | 2.108% | 199 | 91,220 | 19,965 |
+| Crossover | Step 2 Processes | 2.294% | 0.033% | 2.261% | 165 | 91,796 | 20,419 |
+
+The two Applications comparisons were +0.040 and −0.038 percentage
+points. Processes was +0.146 and +0.163 points relative to Applications
+in the same build (7.0% and 7.6%). The additional worker time measures
+PSS for all owned processes, including those outside Applications.
+The table adds 0.009–0.019 percentage points of GUI CPU. Processes
+RSS was 256–576 KiB higher. PSS includes shared pages from the three
+concurrent probes. The switch count varied between runs.
+
+### Worker collection and #156
+
+Medians in milliseconds, worker CPU / wall, 17 rounds pinned to
+P-core 6, candidate followed by base. Both count snapshots had 143
+processes and 4 RSS fallbacks. The candidate's cached-owner half
+sweeps read no executable links or argument data in these 34 ticks.
+
+| Sample | 9c3e7f2 | Step 2 |
+| --- | ---: | ---: |
+| Full sweep | 80.35 / 80.97 | 81.99 / 82.64 |
+| Half 1, plain at base / cached owners at step 2 | 42.14 / 42.60 | 42.10 / 42.43 |
+| Half 2, plain at base / cached owners at step 2 | 41.78 / 42.11 | 41.51 / 41.81 |
+| Half 1 with ownership read | 42.02 / 42.32 | 43.04 / 43.39 |
+| Half 2 with ownership read | 42.92 / 43.27 | 42.95 / 43.26 |
+
+Worst cached half was 44.70 ms wall versus 84.90 ms for a full sweep
+in Step 2. The two cached half medians differed by 0.63 ms. A cached
+tick had three worker allocations in the scoped collector benchmark.
+Refreshing owners added about 10,223 allocations and 0.95–1.45 ms
+median wall per half. The standalone ownership path and captured path
+have separate I/O tests. The captured path uses the walk's identity,
+executable and namespace data without opening more per-process files.
+The off-page fixture counted zero Processes reads on the four other
+pages, including startup.
+
+### Table and resize
+
+Synthetic data from the Processes preset. Each row count used 61
+Release samples on P-core 7. Changed samples alternated CPU data on a
+quarter of the rows with formatting caches warm. Switching pages
+was measured separately from tick updates. Times are GUI CPU in µs.
+
+| Rows | Changed model / allocations | Unchanged model / allocations | Viewport paint | Through paint | Sort | Filter |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 140 | 17.3 / 11 | 2.7 / 0 | 145.2 | 171.7 | 10.7 | 16.6 |
+| 1,000 | 98.1 / 13 | 17.7 / 0 | 774.5 | 901.4 | 68.8 | 86.8 |
+
+In `ptm-resize-bench 500 5 processes`, vertical, horizontal and
+diagonal steps cost 335.8 / 372.2 / 412.2 µs expanded and 265.4 /
+340.6 / 377.9 µs folded. Expanded diagonal Applications cost 819.6
+µs at the base and 821.3 µs in Step 2, with matching counts in the
+Applications table and rail paint paths. Both opened at the same
+883 px minimum under the benchmark theme. The standalone page layout
+tests fit the seven columns and sort marker at 548 px in German and
+Russian at 100% and 150%.
+
+### First paint and page switches
+
+P-core 4, 21 alternating launch pairs. Process launch to first
+Applications paint had medians 34.11 → 34.60 ms wall and 32.56 →
+32.86 ms GUI CPU. The median *within-pair* changes were +0.339 ms
+wall and +0.266 ms GUI CPU. The 95% paired bootstrap intervals were
+−0.148 to +0.591 ms wall and +0.125 to +0.522 ms GUI CPU. The
+earlier run showed +0.271 ms wall and +0.228 ms GUI CPU within pairs.
+The additional startup work is on the rail and shortcut paths.
+Processes collection and model creation remain lazy. The graphics
+startup increase is pending the user's acceptance.
+
+Each page received one cold switch followed by eight warm switches
+from Applications. Each cell gives milliseconds to publish its
+sample / through the following GUI repaint. The first Processes
+open with a populated table includes a full live PSS sweep. A
+preloaded synthetic Processes view cost 3.93 ms GUI CPU to open and
+1.07 / 1.13 ms on warm switches at 140 / 1,000 rows.
+
+| Page | 9c3e7f2 cold | Step 2 cold | 9c3e7f2 warm | Step 2 warm |
+| --- | ---: | ---: | ---: | ---: |
+| CPU | 4.86 / 5.17 | 4.03 / 4.37 | 0.98 / 1.24 | 1.00 / 1.26 |
+| Memory | 3.95 / 4.41 | 3.52 / 3.98 | 0.85 / 1.10 | 0.86 / 1.12 |
+| Network | 2.23 / 3.28 | 2.25 / 3.33 | 1.28 / 1.56 | 1.28 / 1.54 |
+| Processes | — | 87.30 / 87.69 | — | 84.71 / 85.14 |
+
+The comparison uses offscreen window timings. The synthetic captures
+use a private virtual KWin session. Suspend was exercised with a
+fixture clock offset, and the user's desktop review remains pending.
+
+## 2026-12-08, Antigravity (Gemini 4 Neon) — #158 rail icons and lazy fallbacks
+
+Paired Release run on P-core 4, 21 alternating launch pairs, comparing
+the pre-#158 step 2 working tree (`build/issue-158/probe-base`) against
+the #158 fix (`build/issue-158/probe-candidate`, lazy rail icon
+fallbacks + Applications `view-list-icons` / Processes
+`view-list-details`), offscreen Breeze at 100%, private D-Bus and
+throwaway config (`build/processes-step2/private.sh python3
+build/issue-158/measure.py startup`). Raw data in
+`build/issue-158/startup.jsonl`.
+
+- First-paint wall: `34.98 → 34.62 ms`, within-pair median `−0.023 ms`
+  (95% paired bootstrap interval `−0.612` to `+0.128 ms`).
+- First-paint GUI CPU: `33.08 → 32.90 ms`, within-pair median
+  `−0.185 ms` (95% paired bootstrap interval `−0.457` to `+0.162 ms`).
+
+Same to slightly lower as expected after removing the eager fallback
+`QIcon::fromTheme()` calls in `NavigationRail::reloadIcons()`.

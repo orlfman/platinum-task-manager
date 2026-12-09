@@ -14,6 +14,7 @@
 #include <functional>
 #include <string_view>
 #include <sys/stat.h>
+#include <sys/inotify.h>
 #include <unistd.h>
 
 using namespace About;
@@ -34,6 +35,7 @@ struct Access {
     int clockReads = 0;
     QHash<int, QByteArray> files;
     int exeReads = 0;
+    int attributionLinks = 0;
     int readError = 0;
     int commandReadBytes = 0;
     std::function<void()> afterPss;
@@ -225,6 +227,15 @@ extern "C" ssize_t __wrap_read(int fd, void *buffer, size_t length)
         return size;
     }
     return __real_read(fd, buffer, length);
+}
+
+extern "C" ssize_t __real_readlink(const char *name, char *target, size_t size);
+extern "C" ssize_t __wrap_readlink(const char *name, char *target, size_t size)
+{
+    const QByteArrayView path(name);
+    if (accessLog && (path.endsWith("/exe") || path.endsWith("/ns/mnt")))
+        ++accessLog->attributionLinks;
+    return __real_readlink(name, target, size);
 }
 
 extern "C" ssize_t __real_readlinkat(int, const char *, char *, size_t);
@@ -720,6 +731,79 @@ private Q_SLOTS:
         QCOMPARE(row(rows, 2).appId, u"editor"_s);
         QCOMPARE(f.access.opens.value("2/stat"), 1);
         QCOMPARE(f.access.exeReads, 0);
+    }
+
+    void capturedAttributionReadsNoProcessFiles()
+    {
+        Fixture f;
+        const auto root = f.dir.path();
+        const SystemPaths paths{root, {root + u"/data"_s}, {}, f.paths.uid, {}};
+        QVERIFY(QFile::link(root, f.dir.filePath(u"proc"_s)));
+        const auto slice = u"sys/fs/cgroup/user.slice/user-%1.slice/user@%1.service/app.slice"_s.arg(f.paths.uid);
+        f.write(slice + u"/app-editor-123.scope/cgroup.procs"_s, "21\n");
+        f.write(u"data/applications/editor.desktop"_s,
+                "[Desktop Entry]\nType=Application\nName=Editor\nExec=/fixture/editor\n");
+        f.write(u"data/applications/foreign.desktop"_s,
+                "[Desktop Entry]\nType=Application\nName=Foreign\nIcon=foreign-icon\nExec=/fixture/foreign\n");
+        f.process(21);
+        f.exe(21, "/fixture/foreign");
+        f.write(u"21/cgroup"_s, "");
+        f.write(u"21/status"_s, "");
+        const int monitor = ::inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
+        QVERIFY(monitor >= 0);
+        const auto close = qScopeGuard([&] { ::close(monitor); });
+        for (const auto &name : {u"21"_s, u"21/stat"_s, u"21/smaps_rollup"_s, u"21/cgroup"_s, u"21/status"_s}) {
+            QVERIFY(::inotify_add_watch(monitor, QFile::encodeName(f.dir.filePath(name)).constData(), IN_OPEN) >= 0);
+        }
+        const QByteArray hostMount = "mnt:[42]";
+        const QList<MemoryCollector::OwnerProcess> capture{
+            {21, 1, 10, 0, u"/fixture/foreign"_s, false, hostMount},
+        };
+        MemoryCollector apps(paths);
+        QHash<QString, MemoryCollector::ProcessApplication> metadata;
+        QCOMPARE(apps.readProcessOwners({}, &capture, &hostMount, &metadata).value(21), u"foreign"_s);
+        QCOMPARE(metadata.value(u"foreign"_s).name, u"Foreign"_s);
+        QCOMPARE(metadata.value(u"foreign"_s).icon, u"foreign-icon"_s);
+        QCOMPARE(f.access.attributionLinks, 0);
+        char events[4096];
+        QCOMPARE(::read(monitor, events, sizeof(events)), -1);
+        QCOMPARE(errno, EAGAIN);
+        QFile control(f.dir.filePath(u"21/stat"_s));
+        QVERIFY(control.open(QIODevice::ReadOnly));
+        QVERIFY(::read(monitor, events, sizeof(events)) > 0);
+    }
+
+    void ownershipInvalidation()
+    {
+        Fixture f;
+        const auto root = f.dir.path();
+        const SystemPaths paths{root, {root + u"/data"_s}, {}, f.paths.uid, {}};
+        QVERIFY(QFile::link(root, f.dir.filePath(u"proc"_s)));
+        const auto slice = u"sys/fs/cgroup/user.slice/user-%1.slice/user@%1.service/app.slice"_s.arg(f.paths.uid);
+        f.paths.appSlice = f.dir.filePath(slice);
+        f.write(slice + u"/app-editor-123.scope/cgroup.procs"_s, "21\n");
+        const auto desktop = u"data/applications/editor.desktop"_s;
+        f.write(desktop, "[Desktop Entry]\nType=Application\nName=Editor\nExec=/fixture/editor\n");
+        f.process(21);
+        MemoryCollector apps(paths);
+        ProcessCollector collector(f.paths);
+        auto rows = collector.sample({}, Sweep::Full, CpuUpdate::Seed, &apps);
+        QCOMPARE(collector.ownershipReads(), 1u);
+        QCOMPARE(row(rows, 21).appName, u"Editor"_s);
+
+        rows = collector.sample({}, Sweep::Even, CpuUpdate::Regular, &apps);
+        QCOMPARE(collector.ownershipReads(), 1u);
+        QCOMPARE(row(rows, 21).appName, u"Editor"_s);
+
+        f.write(desktop, "[Desktop Entry]\nType=Application\nName=Revised Editor\nExec=/fixture/editor\n");
+        rows = collector.sample({}, Sweep::Odd, CpuUpdate::Regular, &apps);
+        QCOMPARE(collector.ownershipReads(), 2u);
+        QCOMPARE(row(rows, 21).appName, u"Revised Editor"_s);
+
+        QVERIFY(QDir(f.dir.filePath(slice + u"/app-editor-123.scope"_s)).removeRecursively());
+        rows = collector.sample({}, Sweep::Even, CpuUpdate::Regular, &apps);
+        QCOMPARE(collector.ownershipReads(), 3u);
+        QVERIFY(row(rows, 21).appName.isEmpty());
     }
 
     void thousandProcesses()

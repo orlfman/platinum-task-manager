@@ -113,7 +113,7 @@ inline CpuPageView preset(const QString &name)
 inline CpuPage *open(QWidget &window)
 {
     for (auto *action : window.actions()) {
-        if (action->shortcut() == QKeySequence("Ctrl+2"))
+        if (action->shortcut() == QKeySequence("Ctrl+3"))
             action->trigger();
     }
     return window.findChild<CpuPage *>();
