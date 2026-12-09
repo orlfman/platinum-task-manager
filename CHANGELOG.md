@@ -1,5 +1,40 @@
 # Changelog
 
+## 2026-12-08, Codex (GPT-6) — Network page step 3
+
+- Network has its own Update Interval preference. Settings offers
+  0.5, 1, 2 and 5 seconds plus Paused, with 2 seconds on each launch.
+  The interval menu uses the active page's preference and discards
+  late choices after a page switch. Take Screenshot remains available.
+- A running cadence change re-baselines CPU usage and Network counters
+  with no graph point or break. Network Pause closes the watcher and
+  freezes the details, history and graph endpoint. Cached adapter
+  switching, tooltips and reformatting work during Pause. Resume
+  reopens the watcher, reads inventory and breaks the next point.
+- Warning-clean Release, leak-checked ASan/UBSan and no-libudev passed
+  10/10 suites each. The three requested mutations failed their
+  intended assertions, and the restored sources byte-matched.
+  The ASan first-paint launch and desktop-file validation passed.
+- In the paired high-resolution run against `660f986`, 2 s idle
+  was 0.0390% Ethernet and 0.0308% Wi-Fi against 0.0469% CPU Total.
+  At 0.5 s, median spacing was 500 ms, with zero late ticks in either
+  trace. The steady collection body allocated zero. Native Settings
+  timing and the remaining comparisons are in `docs/PERFORMANCE.md`.
+  The Applications idle crossover varied by core (+0.0811 and
+  +0.0021 percentage points). The larger Applications worker replay
+  delta occurred on the other core, so the measurements did not
+  isolate a code regression. Scheduler tracepoint performance was
+  not measured in the sandbox.
+- #146 replaces the mockup addresses, tests them through the real
+  filter, and refreshes all 25 Network captures.
+- The 13 requested captures are in `build/network-step3/screenshots/`.
+  At 150% in the nested Wayland checks, Qt places the submenu partly
+  over the parent menu. Baseline CPU and Memory have the same overlap.
+- The working tree is uncommitted on `main` at `90ab759`. Desktop review
+  and the collector cancellation decision are pending. An inventory
+  or Wi-Fi call already inside the collector may finish issuing its
+  component local queries after Pause. Its result is discarded.
+
 ## 2026-12-08, Codex (GPT-6) — Network page step 2
 
 - Added the lazy Network page after Memory, with Ctrl+4, a physical

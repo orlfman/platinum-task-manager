@@ -814,7 +814,7 @@ public:
     void popupAbove(const QWidget *anchor)
     {
         const auto page = m_window->m_page;
-        const bool hasInterval = page == AboutWindow::Page::Cpu || page == AboutWindow::Page::Memory;
+        const bool hasInterval = page != AboutWindow::Page::Applications;
         m_intervalMenu->menuAction()->setVisible(hasInterval);
         m_intervalSeparator->setVisible(hasInterval);
         if (hasInterval) {
@@ -1426,7 +1426,7 @@ void AboutWindow::selectPage(Page page)
     if (page != m_page) {
         if (m_settingsMenu)
             static_cast<SettingsMenu *>(m_settingsMenu)->dismissForPageChange();
-        if (m_page == Page::Network)
+        if (m_page == Page::Network && m_networkInterval != PageInterval::Paused)
             m_networkPage->stop(cpuHistoryTimeMs());
         m_page = page;
         m_memoryReopenPending = page == Page::Memory;
@@ -1466,7 +1466,9 @@ void AboutWindow::selectPage(Page page)
                 m_pages->addWidget(m_networkPage);
             }
             selected = m_networkPage;
-            m_networkPage->stop(cpuHistoryTimeMs());
+            // Network history stays unchanged off-page while Paused.
+            if (m_networkInterval != PageInterval::Paused)
+                m_networkPage->stop(cpuHistoryTimeMs());
             m_resetPowerOnNextSample = true;
             updateSampling(true);
             break;
@@ -2211,8 +2213,8 @@ bool AboutWindow::visibleForSampling() const
 AboutWindow::PageInterval AboutWindow::pageInterval(Page page) const
 {
     switch (page) {
-    case Page::Applications:
-    case Page::Network: return PageInterval::TwoSeconds;
+    case Page::Applications: return PageInterval::TwoSeconds;
+    case Page::Network: return m_networkInterval;
     case Page::Cpu: return m_cpuInterval;
     case Page::Memory: return m_memoryInterval;
     }
@@ -2221,19 +2223,25 @@ AboutWindow::PageInterval AboutWindow::pageInterval(Page page) const
 
 void AboutWindow::setPageInterval(Page page, PageInterval interval)
 {
-    if (page != Page::Cpu && page != Page::Memory)
+    if (pageInterval(page) == interval)
         return;
-    auto &target = page == Page::Cpu ? m_cpuInterval : m_memoryInterval;
-    if (target == interval)
+    const bool paused = interval == PageInterval::Paused;
+    switch (page) {
+    case Page::Applications:
         return;
-    target = interval;
-    if (interval == PageInterval::Paused) {
-        if (page == Page::Cpu) {
-            m_cpuResumeBreak = true;
-        } else {
-            m_memoryPauseBreak = true;
-            m_memoryReopenPending = true;
-        }
+    case Page::Cpu:
+        m_cpuInterval = interval;
+        m_cpuResumeBreak |= paused;
+        break;
+    case Page::Memory:
+        m_memoryInterval = interval;
+        m_memoryPauseBreak |= paused;
+        m_memoryReopenPending |= paused;
+        break;
+    case Page::Network:
+        m_networkInterval = interval;
+        m_networkPauseBreak |= paused;
+        break;
     }
     if (m_page == page)
         updateSampling();
@@ -2242,12 +2250,12 @@ void AboutWindow::setPageInterval(Page page, PageInterval interval)
 void AboutWindow::updateSampling(bool pageChanged)
 {
     const bool visible = visibleForSampling();
-    if (m_page == Page::Network || m_networkWatcher)
-        updateNetworkWatcher(visible && m_page == Page::Network);
     const auto interval = pageInterval(m_page);
     std::optional<std::chrono::milliseconds> cadence;
     if (visible && interval != PageInterval::Paused)
         cadence = std::chrono::milliseconds(int(interval));
+    if (m_page == Page::Network || m_networkWatcher)
+        updateNetworkWatcher(cadence.has_value() && m_page == Page::Network);
 
     if (cadence == m_samplingCadence && !pageChanged)
         return;
@@ -2260,7 +2268,7 @@ void AboutWindow::updateSampling(bool pageChanged)
         m_immediateSamplePending = !visible && interval != PageInterval::Paused;
         m_stop.request_stop();
         if (wasSampling) {
-            if (m_page == Page::Network)
+            if (m_page == Page::Network && interval != PageInterval::Paused)
                 m_networkPage->stop(cpuHistoryTimeMs());
             m_resetPowerOnNextSample = true;
             m_resetUsageOnNextSample = true;
@@ -2273,6 +2281,10 @@ void AboutWindow::updateSampling(bool pageChanged)
         return;
     }
 
+    // A running cadence change needs fresh counters, even with no watcher
+    // event, but only page entry and resume need a full inventory.
+    if (m_page == Page::Network && (!wasSampling || pageChanged))
+        m_networkResyncPending = true;
     if (m_page == Page::Cpu) {
         m_coreReadPending = m_cpuPage->showingLiveCores();
         if (m_cpuResumeBreak) {
@@ -2672,7 +2684,7 @@ void AboutWindow::refresh()
     task.kind = seed ? SampleKind::Seed : SampleKind::Regular;
     task.reopenMemory = task.page == Page::Memory && (m_memoryReopenPending || m_memoryPauseBreak);
     if (task.page == Page::Network) {
-        task.resyncNetwork = std::exchange(m_networkResyncPending, false) || seed;
+        task.resyncNetwork = std::exchange(m_networkResyncPending, false);
         task.networkIfindex = m_networkPage->selectedIfindex();
     }
     if (task.page == Page::Applications && m_refreshPssOnNextSample)
@@ -2680,8 +2692,10 @@ void AboutWindow::refresh()
     if (seed) {
         const bool resumeCpu = task.page == Page::Cpu && m_cpuResumeBreak;
         const bool resumeMemory = task.page == Page::Memory && m_memoryPauseBreak;
-        task.resetUsage = m_resetUsageOnNextSample || resumeCpu || resumeMemory;
-        task.resetPower = m_resetPowerOnNextSample || resumeCpu || resumeMemory;
+        const bool resumeNetwork = task.page == Page::Network && m_networkPauseBreak;
+        const bool resume = resumeCpu || resumeMemory || resumeNetwork;
+        task.resetUsage = m_resetUsageOnNextSample || resume;
+        task.resetPower = m_resetPowerOnNextSample || resume;
     }
     m_counters.memoryReadRequests += task.page == Page::Applications;
     dispatchSample(task, task.page == Page::Cpu && !seed && m_cpuPage->showingLiveCores());
@@ -2957,6 +2971,8 @@ void AboutWindow::updateDisplay()
             refresh();
         return;
     }
+    if (stale || (task.page == Page::Network && !result.memoryGraph))
+        m_networkResyncPending |= task.resyncNetwork;
     if (stale) {
         if (result.graphPoint && result.graphPoint->breakBefore)
             m_usageBreakPending = true;
@@ -2968,13 +2984,21 @@ void AboutWindow::updateDisplay()
         if (task.resetUsage) {
             m_resetUsageOnNextSample = false;
             m_usageBreakPending = true;
-            if (task.page == Page::Cpu && m_cpuResumeBreak) {
-                m_cpuResumeBreak = false;
-                m_memoryResumeBreak = true;
-            }
-            if (task.page == Page::Memory && m_memoryPauseBreak) {
-                m_memoryPauseBreak = false;
-                m_memoryResumeBreak = true;
+            switch (task.page) {
+            case Page::Applications:
+                break;
+            case Page::Cpu:
+                m_memoryResumeBreak |= std::exchange(m_cpuResumeBreak, false);
+                break;
+            case Page::Memory:
+                m_memoryResumeBreak |= std::exchange(m_memoryPauseBreak, false);
+                break;
+            case Page::Network:
+                if (std::exchange(m_networkPauseBreak, false)) {
+                    m_memoryResumeBreak = true;
+                    m_networkPage->breakHistory();
+                }
+                break;
             }
         }
         if (task.resetPower)

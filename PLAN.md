@@ -2,6 +2,17 @@
 
 ## Status
 
+**Network page step 3 implemented, 2026-12-08 (Codex, GPT-6).**
+The working tree on `90ab759` adds Network's independent Update Interval,
+cached pause, watcher shutdown and resume resync. Release, leak-checked
+ASan/UBSan and no-libudev passed 10/10 each. Three targeted mutations
+failed and restored sources byte-matched. Paired `660f986` results are
+in `docs/PERFORMANCE.md`; scheduler tracepoint performance was not
+measured in the sandbox. Thirteen synthetic captures are under
+`build/network-step3/screenshots/`. Claims are clear. The user decision
+on cancellation within an in-flight collector call and desktop review
+remain pending.
+
 **Network page step 2 built, 2026-12-08 (Codex, GPT-6).**
 Decision 28's Network page is in the working tree on `d6da399`.
 Ctrl+4 opens the lazy page. It samples at 2 s while visible, keeps

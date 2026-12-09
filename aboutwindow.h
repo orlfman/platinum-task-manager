@@ -204,9 +204,11 @@ private:
     bool m_memoryReopenPending = false;
     bool m_cpuResumeBreak = false; // A CPU pause survives visits to other pages.
     bool m_memoryPauseBreak = false; // A Memory pause survives visits to other pages.
+    bool m_networkPauseBreak = false; // A Network pause survives visits to other pages.
     std::optional<std::chrono::milliseconds> m_samplingCadence;
     PageInterval m_cpuInterval = PageInterval::TwoSeconds;
     PageInterval m_memoryInterval = PageInterval::TwoSeconds;
+    PageInterval m_networkInterval = PageInterval::TwoSeconds;
     bool m_layoutPending = false;
     bool m_metricsDirty = true;
     quint64 m_fontGeneration = 1;

@@ -38,9 +38,9 @@ struct NetworkPreview
         ethernet.connected = true;
         ethernet.adminDown = false;
         ethernet.speedMbps = 2500;
-        ethernet.addresses = {{u"192.0.2.24"_s, NetworkAddressKind::IPv4, false, false},
-                              {u"192.0.2.25"_s, NetworkAddressKind::IPv4, false, false},
-                              {u"2001:db8:1::24"_s, NetworkAddressKind::IPv6UniqueLocal, false, false}};
+        ethernet.addresses = {{u"10.0.0.24"_s, NetworkAddressKind::IPv4, false, false},
+                              {u"10.0.0.25"_s, NetworkAddressKind::IPv4, false, false},
+                              {u"fd00:db8:1::24"_s, NetworkAddressKind::IPv6UniqueLocal, false, false}};
 
         NetworkAdapter spare;
         spare.ifindex = 2;
@@ -56,8 +56,8 @@ struct NetworkPreview
         wireless.adminDown = false;
         wireless.model = u"Example Tri-Band Wi-Fi 7 Adapter"_s;
         wireless.fullModel = u"Example Networks Tri-Band Wi-Fi 7 Adapter"_s;
-        wireless.addresses = {{u"198.51.100.31"_s, NetworkAddressKind::IPv4, false, false},
-                              {u"2001:db8:2::31"_s, NetworkAddressKind::IPv6UniqueLocal, false, false}};
+        wireless.addresses = {{u"192.168.0.31"_s, NetworkAddressKind::IPv4, false, false},
+                              {u"fe80::24"_s, NetworkAddressKind::IPv6LinkLocal, false, false}};
 
         NetworkInventory inventory;
         inventory.adapters = {ethernet, spare, wireless};

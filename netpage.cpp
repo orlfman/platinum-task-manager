@@ -109,7 +109,7 @@ void NetworkSeries::stop()
 {
     counters.reset();
     rates.reset();
-    m_breakPending = true;
+    breakHistory();
 }
 
 void NetworkSeries::sample(const std::optional<NetworkCounters> &reading, std::chrono::milliseconds cadence,
@@ -532,6 +532,12 @@ void NetworkPage::stop(qint64 end)
         view.series.stop();
     showRates(series(m_selected));
     showHistory();
+}
+
+void NetworkPage::breakHistory()
+{
+    for (auto &[index, view] : m_adapters)
+        view.series.breakHistory();
 }
 
 void NetworkPage::applySample(std::span<const std::optional<NetworkCounters>> readings, std::chrono::milliseconds cadence,

@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "netpage.h"
+#include "network-fixture.h"
+#include "tools/network-preset.h"
 
 #include <QComboBox>
 #include <QHelpEvent>
@@ -9,6 +11,8 @@
 #include <QToolTip>
 #include <QTranslator>
 #include <QtTest>
+
+#include <algorithm>
 
 using namespace About;
 using namespace Qt::StringLiterals;
@@ -67,6 +71,37 @@ class NetworkPageTest : public QObject
     Q_OBJECT
 
 private Q_SLOTS:
+    void mockupAddressesPassFilter()
+    {
+        NetworkPage page;
+        Mockup::NetworkPreview::populate(page, false);
+        const auto &preset = page.inventory();
+
+        // Feed the preset's addresses back through the real collector using
+        // synthetic RTM_NEWADDR replies and temporary physical adapters.
+        NetworkTestFixture::Fixture fixture;
+        for (const auto &adapter : preset.adapters) {
+            fixture.device(u"mock%1"_s.arg(adapter.ifindex), adapter.ifindex,
+                           adapter.kind == NetworkKind::Wifi ? "DEVTYPE=wlan" : "");
+            for (const auto &address : adapter.addresses)
+                fixture.addresses.append(NetworkTestFixture::addr(adapter.ifindex, address.text.toLatin1().constData()));
+        }
+        QVERIFY(!fixture.addresses.isEmpty());
+
+        const auto filtered = fixture.collector.readInventory();
+        QVERIFY(filtered);
+        for (const auto &adapter : preset.adapters) {
+            const auto actual = std::ranges::find(filtered->adapters, adapter.ifindex, &NetworkAdapter::ifindex);
+            QVERIFY(actual != filtered->adapters.end());
+            for (const auto &address : adapter.addresses) {
+                const auto match = std::ranges::find(actual->addresses, address.text, &NetworkAddress::text);
+                QVERIFY2(match != actual->addresses.end(), qPrintable(address.text));
+                QCOMPARE(match->kind, address.kind);
+            }
+            QCOMPARE(actual->addresses.size(), adapter.addresses.size());
+        }
+    }
+
     void switcherAndDetails()
     {
         NetworkPage page;

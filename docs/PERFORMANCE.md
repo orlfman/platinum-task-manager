@@ -5376,3 +5376,298 @@ to its GUI thread and live worker threads.
 cd /home/pieman/Files/Archive/projects/platinum-task-manager/platinum-tm
 python3 build/network-step2/wakeups.py candidate ethernet 3
 ```
+
+## 2026-12-08, Codex (GPT-6) — Network page step 3 against `660f986`
+
+Both binaries are warning-clean Release builds, using Qt 6.12.1 on the
+Core Ultra 7 270K Plus. The baseline is from a local archive. Live probes
+used read-only local kernel queries and recorded only timings and counts.
+GUI measurements used private D-Bus sessions and temporary config.
+
+### Idle, switches and memory
+
+The idle matrix used Breeze at 100% offscreen, a 40 s warm-up and a
+150 s measurement on the listed cores. Each comparable baseline and
+candidate ran concurrently on the same core. Load average was
+1.19 → 1.90. CPU is percent of one core and uses `/proc` clock ticks,
+with about 0.0067 percentage points of resolution over 150 s.
+Switches are voluntary plus involuntary. Memory is in KiB after about
+three minutes. A dash in the worker column means the pool thread had
+already expired. The baseline Network page offered the fixed 2 s
+interval, and those baseline rows are the reference for the new
+Network-only intervals.
+
+| Profile | Core | Build | Process / GUI / worker CPU % | Process / GUI / worker switches | RSS / PSS KiB |
+| --- | ---: | --- | ---: | ---: | ---: |
+| Applications, 2 s | 6 | baseline | 2.4199 / 0.0267 / 2.4066 | 401 / 213 / 188 | 88,088 / 16,060 |
+| Applications, 2 s | 6 | candidate | 2.4466 / 0.0267 / 2.4266 | 272 / 162 / 110 | 88,376 / 16,038 |
+| CPU Total, 0.5 s | 9 | baseline | 0.3467 / 0.2800 / 0.0733 | 2499 / 1281 / 1218 | 87,504 / 15,216 |
+| CPU Total, 0.5 s | 9 | candidate | 0.3467 / 0.2733 / 0.0667 | 2513 / 1302 / 1211 | 87,508 / 15,174 |
+| CPU Total, 1 s | 10 | baseline | 0.1600 / 0.1200 / 0.0267 | 720 / 353 / 367 | 87,528 / 15,246 |
+| CPU Total, 1 s | 10 | candidate | 0.1533 / 0.1200 / 0.0400 | 703 / 343 / 360 | 87,612 / 15,213 |
+| CPU Total, 2 s | 2 | baseline | 0.0400 / 0.0333 / 0.0067 | 417 / 213 / 204 | 87,624 / 15,214 |
+| CPU Total, 2 s | 2 | candidate | 0.0467 / 0.0400 / 0.0133 | 421 / 212 / 209 | 87,476 / 15,185 |
+| CPU Total, 5 s | 11 | baseline | 0.0267 / 0.0200 / 0.0000 | 248 / 127 / 121 | 87,548 / 15,232 |
+| CPU Total, 5 s | 11 | candidate | 0.0267 / 0.0200 / 0.0067 | 243 / 123 / 120 | 87,580 / 15,193 |
+| CPU Total, Paused | 12 | baseline | 0.0000 / 0.0000 / — | 4 / 4 / — | 87,300 / 15,157 |
+| CPU Total, Paused | 12 | candidate | 0.0000 / 0.0000 / — | 4 / 4 / — | 87,356 / 15,137 |
+| Memory, 0.5 s | 13 | baseline | 0.2200 / 0.1533 / 0.0600 | 2151 / 1282 / 869 | 87,684 / 15,232 |
+| Memory, 0.5 s | 13 | candidate | 0.2133 / 0.1600 / 0.0600 | 1984 / 1182 / 802 | 87,860 / 15,194 |
+| Memory, 1 s | 14 | baseline | 0.1200 / 0.0867 / 0.0267 | 614 / 371 / 243 | 87,860 / 15,224 |
+| Memory, 1 s | 14 | candidate | 0.1133 / 0.0800 / 0.0267 | 540 / 331 / 209 | 87,988 / 15,221 |
+| Memory, 2 s | 5 | baseline | 0.0467 / 0.0333 / 0.0133 | 335 / 192 / 143 | 87,908 / 15,236 |
+| Memory, 2 s | 5 | candidate | 0.0333 / 0.0400 / 0.0133 | 330 / 186 / 144 | 87,876 / 15,209 |
+| Memory, 5 s | 15 | baseline | 0.0267 / 0.0200 / 0.0067 | 115 / 63 / 52 | 87,696 / 15,259 |
+| Memory, 5 s | 15 | candidate | 0.0200 / 0.0200 / 0.0000 | 132 / 72 / 60 | 87,784 / 15,206 |
+| Memory, Paused | 16 | baseline | 0.0000 / 0.0000 / — | 3 / 3 / — | 87,380 / 15,214 |
+| Memory, Paused | 16 | candidate | 0.0000 / 0.0000 / — | 3 / 3 / — | 87,648 / 15,175 |
+| Network Ethernet, 2 s | 2 | baseline | 0.0467 / 0.0267 / 0.0067 | 328 / 184 / 144 | 88,192 / 15,420 |
+| Network Ethernet, 2 s | 2 | candidate | 0.0533 / 0.0267 / 0.0133 | 588 / 285 / 303 | 88,216 / 15,390 |
+| Network Ethernet, hidden | 2 | baseline | 0.0000 / 0.0000 / — | 3 / 3 / — | 87,868 / 15,340 |
+| Network Ethernet, hidden | 2 | candidate | 0.0000 / 0.0000 / — | 3 / 3 / — | 87,924 / 15,331 |
+| Network Wi-Fi, 2 s | 3 | baseline | 0.0333 / 0.0200 / 0.0200 | 804 / 281 / 523 | 87,828 / 15,384 |
+| Network Wi-Fi, 2 s | 3 | candidate | 0.0467 / 0.0200 / 0.0267 | 682 / 266 / 416 | 87,988 / 15,355 |
+| Network Wi-Fi, hidden | 3 | baseline | 0.0000 / 0.0000 / — | 3 / 3 / — | 88,048 / 15,378 |
+| Network Wi-Fi, hidden | 3 | candidate | 0.0000 / 0.0000 / — | 3 / 3 / — | 88,232 / 15,340 |
+| Network Ethernet, 0.5 s | 2 | candidate | 0.2067 / 0.1333 / 0.0733 | 1640 / 959 / 681 | 87,928 / 15,310 |
+| Network Ethernet, 1 s | 2 | candidate | 0.0933 / 0.0667 / 0.0267 | 778 / 457 / 321 | 88,004 / 15,427 |
+| Network Ethernet, 5 s | 2 | candidate | 0.0133 / 0.0133 / 0.0067 | 139 / 82 / 57 | 87,908 / 15,317 |
+| Network Ethernet, Paused | 2 | candidate | 0.0000 / 0.0000 / — | 3 / 3 / — | 87,860 / 15,330 |
+| Network Wi-Fi, 0.5 s | 3 | candidate | 0.1867 / 0.0867 / 0.1067 | 2908 / 1200 / 1708 | 87,984 / 15,408 |
+| Network Wi-Fi, 1 s | 3 | candidate | 0.0800 / 0.0333 / 0.0533 | 1339 / 492 / 847 | 88,028 / 15,386 |
+| Network Wi-Fi, 5 s | 3 | candidate | 0.0200 / 0.0067 / 0.0067 | 195 / 84 / 111 | 88,080 / 15,418 |
+| Network Wi-Fi, Paused | 3 | candidate | 0.0000 / 0.0000 / — | 3 / 3 / — | 88,272 / 15,785 |
+
+The same-core repeat used the Linux process CPU clock and per-thread
+`schedstat` runtime, with the same 40 s warm-up and 150 s window. Load was
+1.85 → 0.63. Both Network 2 s profiles and CPU Total ran on core 2.
+
+| Profile | Core | Build | Process / GUI / worker CPU % | Process / GUI / worker switches | RSS / PSS KiB |
+| --- | ---: | --- | ---: | ---: | ---: |
+| Applications, 2 s | 6 | candidate | 2.39695 / 0.02689 / 2.37006 | 309 / 168 / 141 | 88,136 / 18,565 |
+| Applications, 2 s | 6 | baseline | 2.36130 / 0.02698 / 2.33432 | 314 / 181 / 133 | 88,408 / 18,631 |
+| CPU Total, 2 s | 2 | candidate | 0.04694 / 0.03425 / 0.01269 | 583 / 275 / 308 | 87,624 / 17,954 |
+| CPU Total, 2 s | 2 | baseline | 0.04426 / 0.03396 / 0.01030 | 506 / 261 / 245 | 87,488 / 17,940 |
+| Network Ethernet, 2 s | 2 | candidate | 0.03898 / 0.02514 / 0.01384 | 315 / 194 / 121 | 87,804 / 18,078 |
+| Network Ethernet, 2 s | 2 | baseline | 0.03478 / 0.02315 / 0.01163 | 385 / 224 / 161 | 87,988 / 18,163 |
+| Network Wi-Fi, 2 s | 2 | candidate | 0.03078 / 0.01346 / 0.01732 | 617 / 281 / 336 | 88,036 / 18,062 |
+| Network Wi-Fi, 2 s | 2 | baseline | 0.03292 / 0.01427 / 0.01865 | 569 / 258 / 311 | 88,088 / 18,092 |
+
+The higher-resolution comparison put Network Ethernet at 0.03898% and
+Network Wi-Fi at 0.03078% against 0.04694% for CPU Total at 2 s. The
+Ethernet repeat's release-to-release difference was +0.00420 percentage
+points of one core. The worker replay isolates steady Ethernet
+collection within 0.2 µs at 2 s. The process-level difference includes
+Qt delivery, display updates and live traffic. At 0.5 s, Network idle was
+0.2067% on Ethernet and 0.1867% on Wi-Fi. Each Paused and hidden Network
+profile rounded to 0.0000%, with three GUI context switches total and
+no live worker. Network's watcher had no descriptor while Paused,
+hidden, minimized or off-page, so it had zero activations there. The
+fixture also checked that pausing stopped the timer and outstanding
+work, and made zero transport requests before resume.
+
+The Applications crossover used the finer clock, 40 s warm-up and 120 s
+windows, with launch order swapped on cores 6 and 7.
+
+| Profile | Core | Build | Process / GUI / worker CPU % | Process / GUI / worker switches | RSS / PSS KiB |
+| --- | ---: | --- | ---: | ---: | ---: |
+| Applications, 2 s | 6 | baseline | 2.09508 / 0.03037 / 2.06471 | 233 / 140 / 93 | 88,196 / 18,455 |
+| Applications, 2 s | 6 | candidate | 2.17615 / 0.02761 / 2.14854 | 283 / 151 / 132 | 88,004 / 18,399 |
+| Applications, 2 s | 7 | candidate | 1.95864 / 0.02448 / 1.93416 | 2115 / 269 / 1846 | 88,124 / 18,415 |
+| Applications, 2 s | 7 | baseline | 1.95658 / 0.02289 / 1.93368 | 2185 / 299 / 1886 | 88,144 / 18,393 |
+
+Load was 1.08 → 0.41. The observed Applications increase was
++0.08107 percentage points on core 6 and +0.00206 on core 7. An
+alternating worker replay checked both the scheduled and forced exact
+PSS paths with 61 calls per launch and four launch pairs per core.
+Median baseline → candidate CPU was 1.956 → 1.959 ms scheduled and
+69.504 → 69.462 ms exact on core 6. Core 7 measured
+1.973 → 1.990 ms scheduled and 69.837 → 71.040 ms exact, with the
+individual exact medians spanning 69.689–73.128 ms across both
+builds. The idle increase followed core 6, and the larger replay
+difference followed core 7. The idle worker contains the live
+process walk and PSS reads, whose costs varied by core and run.
+The cadence and collection code in the Applications branch is
+unchanged. These measurements do not isolate a product regression.
+
+
+A separate 150 s repeat used the finer clock and populated the selected
+adapter's details before pausing or hiding. Load was 0.48 → 0.54.
+
+| Profile | Core | Build | Process / GUI / worker CPU % | Process / GUI / worker switches | RSS / PSS KiB |
+| --- | ---: | --- | ---: | ---: | ---: |
+| Network Ethernet, hidden | 2 | baseline | 0.00008 / 0.00008 / — | 3 / 3 / — | 87,912 / 19,071 |
+| Network Ethernet, hidden | 2 | candidate | 0.00007 / 0.00007 / — | 3 / 3 / — | 88,028 / 18,745 |
+| Network Ethernet, Paused | 2 | candidate | 0.00010 / 0.00010 / — | 3 / 3 / — | 87,832 / 18,737 |
+| Network Wi-Fi, hidden | 3 | baseline | 0.00008 / 0.00008 / — | 3 / 3 / — | 87,892 / 19,104 |
+| Network Wi-Fi, hidden | 3 | candidate | 0.00013 / 0.00013 / — | 3 / 3 / — | 87,864 / 18,726 |
+| Network Wi-Fi, Paused | 3 | candidate | 0.00011 / 0.00011 / — | 3 / 3 / — | 88,172 / 18,752 |
+
+### Worker collection and cadence
+
+Three alternating pairs of 201 synchronous steady calls for each
+adapter and cadence on core 5. The replay includes the CPU and Memory
+data used for those histories. Times are medians in µs. The 0.5 s
+baseline measurement passes 500 ms to the worker directly. Its running
+Network page samples at 2 s. Allocation counts cover glibc, C++ and Qt
+allocations in the collection body. QtConcurrent dispatch and delivery
+are included in the idle measurements.
+
+| Adapter shown / cadence | CPU, baseline → step 3 | Wall, baseline → step 3 | Allocations, baseline / step 3 |
+| --- | ---: | ---: | ---: |
+| Ethernet / 0.5 s | 114.825 → 114.622 | 114.988 → 114.880 | 0 / 0 |
+| Ethernet / 2 s | 114.542 → 114.726 | 114.732 → 114.979 | 0 / 0 |
+| Wi-Fi / 0.5 s | 132.942 → 127.918 | 193.664 → 183.454 | 0 / 0 |
+| Wi-Fi / 2 s | 133.808 → 133.641 | 200.767 → 198.512 | 0 / 0 |
+
+For the 60 s trace, load was 1.50 → 0.75. Each baseline and candidate
+used the same core for a shown adapter. Spacing uses captured
+`/proc/stat` boottime. Late is above 110% of the nominal interval and
+a long gap is above 150%. The delivery column measures capture to the
+first graph paint on the offscreen platform. All recorded ticks painted.
+
+| Adapter and build | Ticks | First spacing, ms | Min / median / max, ms | Late / long gaps | Capture to paint, µs |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Ethernet baseline, 2 s | 30 | 1900.719 | 1900.395 / 1999.985 / 2002.816 | 0 / 0 | 1027.229 |
+| Ethernet step 3, 0.5 s | 120 | 476.006 | 474.686 / 500.002 / 500.877 | 0 / 0 | 651.776 |
+| Wi-Fi baseline, 2 s | 29 | 2102.341 | 1998.821 / 2000.005 / 2102.341 | 0 / 0 | 2420.093 |
+| Wi-Fi step 3, 0.5 s | 119 | 523.125 | 499.049 / 500.006 / 525.897 | 0 / 0 | 2475.283 |
+
+Both live adapters reported zero watcher activations in the 60 s traces.
+Fixtures cover active watcher events and show that 0.5 s ticks read
+counters, `/proc/stat`, `/proc/meminfo` and selected Wi-Fi details,
+with inventory, speed and routes unchanged until resync. Sleeping or
+admin-down adapters generated no counter or Wi-Fi requests.
+
+### Startup, page opens, adapter switches and graph
+
+Startup used 25 alternating launches at 100% in Breeze on core 5. Median
+elapsed first paint was 69.303 → 68.277 ms, with wide ranges
+32.532–71.858 → 32.413–72.949 ms. GUI CPU was 33.275 → 33.243 ms.
+Fifteen alternating pairs on the same core measured page opens through
+seed delivery and event processing. The warm adapter column is GUI CPU
+over 101 switches per launch. Values are median µs.
+
+| Operation | Baseline | Step 3 |
+| --- | ---: | ---: |
+| Cold Memory open | 5,997 | 5,965 |
+| Cold Network open | 5,596 | 5,627 |
+| Warm Network reopen | 1,374 | 1,352 |
+| First adapter switch | 376 | 378 |
+| Warm adapter switch, GUI CPU | 339 | 338 |
+
+The paired offscreen Network preset uses 241 points in each series.
+Resize values are median µs per one-pixel step across three alternating
+pairs of seven 150-step runs on core 5. Rows below resize are in µs per
+operation. One candidate repeat was slower for several resize
+directions together. The other repeats stayed close to baseline.
+
+| Operation | Baseline | Step 3 |
+| --- | ---: | ---: |
+| Expanded vertical | 323.2 | 323.4 |
+| Expanded horizontal | 298.3 | 299.2 |
+| Expanded diagonal | 339.6 | 340.3 |
+| Folded vertical | 265.6 | 265.3 |
+| Folded horizontal | 272.4 | 272.6 |
+| Folded diagonal | 305.7 | 305.3 |
+| Graph sync | 1.9 | 1.9 |
+| Graph sync through paint | 32.4 | 32.4 |
+| Graph paint | 16.7 | 16.7 |
+| Graph hover | 1.5 | 1.5 |
+
+### Native Wayland Settings
+
+Paired launches in nested KWin on core 2, Breeze Light at 100%, rail
+folded. Each launch measured one first open and five warm opens. The
+Qt paint and show timings start at Settings button activation or
+submenu key dispatch. Times are median milliseconds. Native popup
+buffers and compositor presentation are outside the paint timestamp.
+
+First run used nine launch pairs per page, with load 1.65 → 2.23.
+
+| Popup | First paint, baseline → step 3 | Warm paint, baseline → step 3 | First GUI CPU to Show, baseline → step 3 |
+| --- | ---: | ---: | ---: |
+| CPU root | 2.493 → 2.509 | 1.425 → 1.381 | 0.667 → 0.666 |
+| CPU submenu | 1.397 → 1.352 | 1.592 → 1.512 | 0.151 → 0.111 |
+| Memory root | 2.706 → 2.762 | 1.412 → 1.402 | 0.663 → 0.696 |
+| Memory submenu | 1.368 → 1.381 | 1.447 → 1.601 | 0.111 → 0.134 |
+| Network root | 2.337 → 2.291 | 1.447 → 1.384 | 0.689 → 0.670 |
+| Network submenu | — → 1.385 | — → 1.582 | — → 0.116 |
+
+Repeat used nine launch pairs per page, with load 0.57 → 1.00.
+
+| Popup | First paint, baseline → step 3 | Warm paint, baseline → step 3 | First GUI CPU to Show, baseline → step 3 |
+| --- | ---: | ---: | ---: |
+| CPU root | 2.518 → 2.581 | 1.448 → 1.441 | 0.671 → 0.646 |
+| CPU submenu | 1.384 → 1.369 | 1.661 → 1.757 | 0.150 → 0.122 |
+| Memory root | 2.717 → 2.755 | 1.429 → 1.446 | 0.648 → 0.659 |
+| Memory submenu | 1.348 → 1.374 | 1.638 → 1.681 | 0.132 → 0.104 |
+| Network root | 2.293 → 2.408 | 1.466 → 1.446 | 0.653 → 0.667 |
+| Network submenu | — → 1.375 | — → 1.690 | — → 0.115 |
+
+The Memory submenu warm-paint increase was 0.154 ms in the first
+run and 0.043 ms in the repeat. First-show Memory GUI CPU changed
+by +0.023 ms and −0.028 ms in the two runs. These are Qt popup
+and event-delivery timings. The Memory submenu takes the same
+actions and popup path in both builds.
+
+A native geometry check used `QT_SCALE_FACTOR=1.5`. The CPU and
+Memory parent menus measured 193 logical pixels wide and the
+submenu opened 126 pixels to the right of them in both builds.
+Network measured the same. A native compositor capture of the
+synthetic mockup confirmed this partial overlap also occurs on
+screen at that scale.
+
+
+### Reproduction
+
+Logs and probe sources are under `build/network-step3/`. The baseline
+and candidate Network traces use live data without emitting reading
+values. The 13 screenshots are exclusively from the synthetic mockup.
+The two native commands run in approved nested KWin sessions.
+
+```bash
+cd /home/pieman/Files/Archive/projects/platinum-task-manager/platinum-tm
+mkdir -p build/network-step3/base-src
+git archive 660f986 | tar -x -C build/network-step3/base-src
+cmake -S build/network-step3/base-src -B build/network-step3/base -G Ninja \
+    -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_FLAGS='-Wall -Wextra' \
+    -DPTM_BENCHMARKS=ON -DBUILD_TESTING=OFF
+cmake --build build/network-step3/base --target platinum-task-manager ptm-resize-bench
+cmake -S . -B build/release -G Ninja -DCMAKE_BUILD_TYPE=Release \
+    -DCMAKE_CXX_FLAGS='-Wall -Wextra' -DPTM_BENCHMARKS=ON
+cmake --build build/release
+python3 build/network-step3/build-probe.py
+python3 build/network-step3/build-timing.py
+python3 build/network-step3/build-stops.py
+python3 build/network-step3/build-first-paint.py
+python3 build/network-step3/build-apps-worker.py
+python3 build/network-step3/idle.py
+python3 build/network-step3/idle.py repeat
+python3 build/network-step3/idle.py apps-crossover
+python3 build/network-step3/idle.py stops
+python3 build/network-step3/private.py python3 build/network-step3/timings.py
+python3 build/network-step3/private.py python3 build/network-step3/timings.py trace
+python3 build/network-step3/private.py python3 build/network-step3/startup.py
+python3 build/network-step3/private.py python3 build/network-step3/apps-worker.py
+python3 build/network-step3/native-menu.py
+PTM_NETWORK_MENU_GEOMETRY=1 python3 build/network-step3/native-menu.py
+python3 build/network-step3/screenshots.py
+```
+
+Kernel scheduler wakeups were **not measured: sandbox**. Tracefs denied
+access to `sched:sched_wakeup`. With tracefs access, run this command
+from any directory, once per desired profile and build. The probe's
+arguments are build, page, CPU core, interval in milliseconds and
+visibility. The script owns the launched process and counts only its
+existing GUI and worker threads.
+
+```bash
+python3 /home/pieman/Files/Archive/projects/platinum-task-manager/platinum-tm/build/network-step3/wakeups.py \
+    candidate wifi 3 500 shown
+```
+
+Use `paused` with interval `0`, `hidden` with interval `2000`, and
+`baseline` with `2000` for the baseline Network runs. The baseline
+offers shown and hidden Network profiles. Use `cpu`, `memory` or
+`apps` to measure off-page scheduler wakeups.

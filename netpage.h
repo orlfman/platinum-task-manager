@@ -34,6 +34,7 @@ class NetworkSeries
 {
 public:
     void stop();
+    void breakHistory() { m_breakPending = true; }
     void sample(const std::optional<NetworkCounters> &counters, std::chrono::milliseconds cadence,
                 bool seed, bool suspended);
 
@@ -59,6 +60,7 @@ public:
     void setInventory(const NetworkInventory &inventory);
     void selectAdapter(int ifindex);
     void stop(qint64 end);
+    void breakHistory();
     void showHistoryThrough(qint64 end);
     void applySample(std::span<const std::optional<NetworkCounters>> counters, std::chrono::milliseconds cadence,
                      bool seed, bool suspended, qint64 end);
