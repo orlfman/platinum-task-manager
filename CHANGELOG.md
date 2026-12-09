@@ -1,5 +1,23 @@
 # Changelog
 
+## 2026-12-09, Codex (GPT-6) — Processes cgroup ownership watches (#168–#172)
+
+- A process start or exit refreshes the Application column using the
+  existing watches. First setup, cgroup changes, page entry and retries
+  after a watch failure rebuild the watch set before refreshing owners.
+- The watcher covers `cgroup.procs` so a move into an already-populated
+  scope updates ownership. Each directory is watched before it is read.
+  Incomplete setups release their partial watches and retry on the
+  Processes sampling cadence. Idle systemd sessions keep the parent
+  watch so a returning `app.slice` is picked up.
+- Release, leak-checked ASan/UBSan and no-libudev passed 13/13 suites
+  each. All five mutations failed their targeted assertions and the
+  sources byte-matched after restoration.
+- Against `d356572`, churn ticks saved 513 µs median wall within pairs
+  and rebuilt zero watches. Cgroup-change ticks used 5 µs more median
+  worker CPU within pairs while installing the new migration watches.
+  Unchanged ticks kept three worker allocations. See `docs/PERFORMANCE.md`.
+
 ## 2026-12-09, Codex (GPT-6) — Screenshot window decoration
 
 - Settings > Take Screenshot can save the title bar, border and shadow

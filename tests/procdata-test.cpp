@@ -10,12 +10,14 @@
 #include <QtTest>
 
 #include <cerrno>
+#include <cstring>
 #include <fcntl.h>
 #include <functional>
 #include <string_view>
 #include <sys/stat.h>
 #include <sys/inotify.h>
 #include <unistd.h>
+#include <utility>
 
 using namespace About;
 using namespace Qt::StringLiterals;
@@ -120,6 +122,146 @@ struct Fixture {
         write(u"%1/cmdline"_s.arg(pid), text);
     }
 };
+
+struct CgroupFixture : Fixture {
+    const QString parent = u"sys/fs/cgroup/user.slice/user-%1.slice/user@%1.service"_s.arg(paths.uid);
+    const QString slice = parent + u"/app.slice"_s;
+    const QString editor = slice + u"/app-editor-123.scope"_s;
+    const QString viewer = slice + u"/app-viewer-123.scope"_s;
+
+    CgroupFixture()
+    {
+        paths.appSlice = dir.filePath(slice);
+        write(u"data/applications/editor.desktop"_s,
+              "[Desktop Entry]\nType=Application\nName=Editor\nExec=/fixture/editor\n");
+        write(u"data/applications/viewer.desktop"_s,
+              "[Desktop Entry]\nType=Application\nName=Viewer\nExec=/fixture/viewer\n");
+    }
+
+    SystemPaths system() const
+    {
+        return {dir.path(), {dir.filePath(u"data"_s)}, {}, paths.uid, {}};
+    }
+
+    void group(const QString &path, const QByteArray &pids)
+    {
+        write(path + u"/cgroup.events"_s, pids.isEmpty() ? "populated 0\n" : "populated 1\n");
+        write(path + u"/cgroup.procs"_s, pids);
+    }
+};
+
+struct WatchProbe {
+    enum class Read { Normal, Overflow, Error, Eof };
+    static inline WatchProbe *active = nullptr;
+    int initError = 0;
+    QByteArray addFailure, openFailure;
+    int addError = ENOSPC, openError = EACCES, dirReadError = 0;
+    Read nextRead = Read::Normal;
+    bool interruptRead = false;
+    int lastFd = -1;
+    int successfulAdds = 0;
+    bool watchedBeforeOpen = true, directoryFlags = true;
+    QSet<QByteArray> watchedDirectories, openedDirectories;
+
+    explicit WatchProbe(ProcessPaths &paths)
+    {
+        active = this;
+        paths.cgroupWatch = {init, add, read, openDir, readDir};
+    }
+
+    ~WatchProbe() { active = nullptr; }
+
+    static int init(int flags)
+    {
+        active->successfulAdds = 0;
+        active->watchedDirectories.clear();
+        if (active->initError) {
+            errno = active->initError;
+            return -1;
+        }
+        return active->lastFd = ::inotify_init1(flags);
+    }
+
+    static int add(int fd, const char *path, uint32_t mask)
+    {
+        if (active->addFailure == path) {
+            errno = active->addError;
+            return -1;
+        }
+        const int wd = ::inotify_add_watch(fd, path, mask);
+        if (wd >= 0) {
+            ++active->successfulAdds;
+            if (mask & IN_ONLYDIR)
+                active->watchedDirectories.insert(path);
+        }
+        return wd;
+    }
+
+    static ssize_t read(int fd, void *buffer, size_t size)
+    {
+        if (std::exchange(active->interruptRead, false)) {
+            errno = EINTR;
+            return -1;
+        }
+        switch (std::exchange(active->nextRead, Read::Normal)) {
+        case Read::Overflow: {
+            const inotify_event overflow{-1, IN_Q_OVERFLOW, 0, 0};
+            std::memcpy(buffer, &overflow, sizeof(overflow));
+            return sizeof(overflow);
+        }
+        case Read::Error:
+            errno = EIO;
+            return -1;
+        case Read::Eof:
+            return 0;
+        case Read::Normal:
+            return ::read(fd, buffer, size);
+        }
+        return -1;
+    }
+
+    static DIR *openDir(const char *path)
+    {
+        active->watchedBeforeOpen &= active->watchedDirectories.contains(path);
+        active->openedDirectories.insert(path);
+        if (active->openFailure == path) {
+            errno = active->openError;
+            return nullptr;
+        }
+        auto *dir = ::opendir(path);
+        if (dir) {
+            const int fd = ::dirfd(dir);
+            active->directoryFlags &= (::fcntl(fd, F_GETFD) & FD_CLOEXEC) && (::fcntl(fd, F_GETFL) & O_DIRECTORY);
+        }
+        return dir;
+    }
+
+    static dirent *readDir(DIR *dir)
+    {
+        if (active->dirReadError) {
+            errno = active->dirReadError;
+            return nullptr;
+        }
+        return ::readdir(dir);
+    }
+};
+
+QPair<int, int> inotifyCounts()
+{
+    QPair<int, int> counts{};
+    for (const auto &fd : QDir(u"/proc/self/fd"_s).entryList(QDir::AllEntries | QDir::System | QDir::NoDotAndDotDot)) {
+        char name[64];
+        const auto path = "/proc/self/fd/" + fd.toLatin1();
+        const auto length = ::readlink(path.constData(), name, sizeof(name));
+        if (length <= 0 || std::string_view(name, length) != "anon_inode:inotify")
+            continue;
+        ++counts.first;
+        QFile info(u"/proc/self/fdinfo/"_s + fd);
+        if (info.open(QIODevice::ReadOnly))
+            counts.second += info.readAll().count("inotify wd:");
+    }
+    return counts;
+}
 
 ProcessRow row(const std::optional<QList<ProcessRow>> &rows, uint pid)
 {
@@ -804,6 +946,314 @@ private Q_SLOTS:
         rows = collector.sample({}, Sweep::Even, CpuUpdate::Regular, &apps);
         QCOMPARE(collector.ownershipReads(), 3u);
         QVERIFY(row(rows, 21).appName.isEmpty());
+    }
+
+    void ownershipChurn()
+    {
+        CgroupFixture f;
+        f.group(f.slice, "");
+        f.group(f.editor, "21\n");
+        f.process(21);
+        MemoryCollector apps(f.system());
+        ProcessCollector collector(f.paths);
+        const auto tick = [&] { return collector.sample({}, Sweep::Cached, CpuUpdate::Keep, &apps); };
+        QCOMPARE(row(tick(), 21).appId, u"editor"_s);
+        QCOMPARE(collector.watchRebuilds(), 1u);
+        quint64 reads = 1;
+        for (uint pid = 30; pid < 34; ++pid) {
+            f.process(pid);
+            QCOMPARE(row(tick(), pid).identity.pid, pid);
+            QCOMPARE(collector.ownershipReads(), ++reads);
+            QCOMPARE(collector.watchRebuilds(), 1u);
+            QVERIFY(QDir(f.dir.filePath(QString::number(pid))).removeRecursively());
+            QCOMPARE(row(tick(), pid).identity.pid, 0u);
+            QCOMPARE(collector.ownershipReads(), ++reads);
+            QCOMPARE(collector.watchRebuilds(), 1u);
+        }
+    }
+
+    void ownershipNewAndRecreatedScopes()
+    {
+        CgroupFixture f;
+        f.group(f.slice, "");
+        f.process(21);
+        f.process(22);
+        MemoryCollector apps(f.system());
+        apps.refreshProcessDesktopFiles();
+        const auto before = inotifyCounts();
+        {
+            ProcessCollector collector(f.paths);
+            const auto tick = [&] { return collector.sample({}, Sweep::Cached, CpuUpdate::Keep, &apps); };
+            QVERIFY(row(tick(), 21).appId.isEmpty());
+            QCOMPARE(inotifyCounts(), qMakePair(before.first + 1, before.second + 4));
+
+            f.group(f.editor, "21\n");
+            QCOMPARE(row(tick(), 21).appId, u"editor"_s);
+            QCOMPARE(collector.ownershipReads(), 2u);
+            QCOMPARE(collector.watchRebuilds(), 2u);
+            const auto twoGroups = qMakePair(before.first + 1, before.second + 7);
+            QCOMPARE(inotifyCounts(), twoGroups);
+
+            QVERIFY(QDir(f.dir.filePath(f.editor)).removeRecursively());
+            f.group(f.editor, "22\n");
+            const auto rows = tick();
+            QVERIFY(row(rows, 21).appId.isEmpty());
+            QCOMPARE(row(rows, 22).appId, u"editor"_s);
+            QCOMPARE(collector.ownershipReads(), 3u);
+            QCOMPARE(collector.watchRebuilds(), 3u);
+            QCOMPARE(inotifyCounts(), twoGroups);
+
+            f.write(f.editor + u"/cgroup.procs"_s, "21\n22\n");
+            QCOMPARE(row(tick(), 21).appId, u"editor"_s);
+            QCOMPARE(collector.ownershipReads(), 4u);
+            QCOMPARE(collector.watchRebuilds(), 4u);
+            QCOMPARE(inotifyCounts(), twoGroups);
+        }
+        QCOMPARE(inotifyCounts(), before);
+    }
+
+    void ownershipNestedWatchBeforeScan()
+    {
+        CgroupFixture f;
+        WatchProbe probe(f.paths);
+        const auto nested = f.slice + u"/test.slice"_s;
+        const auto scope = nested + u"/app-editor-123.scope"_s;
+        f.group(f.slice, "");
+        f.group(nested, "");
+        f.group(scope, "21\n");
+        f.process(21);
+        QVERIFY(QFile::link(f.dir.filePath(nested), f.dir.filePath(f.slice + u"/symlink"_s)));
+        MemoryCollector apps(f.system());
+        ProcessCollector collector(f.paths);
+        QCOMPARE(row(collector.sample({}, Sweep::Full, CpuUpdate::Seed, &apps), 21).appId, u"editor"_s);
+        QVERIFY(probe.watchedBeforeOpen);
+        QVERIFY(probe.directoryFlags);
+        QCOMPARE(probe.openedDirectories, (QSet<QByteArray>{
+            QFile::encodeName(f.paths.appSlice), QFile::encodeName(f.dir.filePath(nested)),
+            QFile::encodeName(f.dir.filePath(scope)),
+        }));
+        QCOMPARE(probe.successfulAdds, 10);
+    }
+
+    void ownershipOccupiedMove()
+    {
+        CgroupFixture f;
+        f.group(f.slice, "");
+        f.group(f.editor, "21\n22\n");
+        f.group(f.viewer, "23\n");
+        for (uint pid = 21; pid <= 23; ++pid)
+            f.process(pid);
+        MemoryCollector apps(f.system());
+        ProcessCollector collector(f.paths);
+        const auto tick = [&] { return collector.sample({}, Sweep::Cached, CpuUpdate::Keep, &apps); };
+        QCOMPARE(row(tick(), 21).appId, u"editor"_s);
+        QCOMPARE(collector.watchRebuilds(), 1u);
+
+        // Mirror the kernel's silent update to the source list with a mapped
+        // write. Only the write to the destination list emits IN_MODIFY.
+        QFile source(f.dir.filePath(f.editor + u"/cgroup.procs"_s));
+        QVERIFY(source.open(QIODevice::ReadWrite));
+        auto *bytes = source.map(0, 3);
+        QVERIFY(bytes);
+        std::memcpy(bytes, "\n\n\n", 3);
+        QVERIFY(source.unmap(bytes));
+        source.close();
+        QCOMPARE(row(tick(), 21).appId, u"editor"_s);
+        QCOMPARE(collector.ownershipReads(), 1u);
+        f.write(f.viewer + u"/cgroup.procs"_s, "21\n23\n");
+        const auto rows = tick();
+        QCOMPARE(row(rows, 21).appId, u"viewer"_s);
+        QCOMPARE(row(rows, 22).appId, u"editor"_s);
+        QCOMPARE(row(rows, 23).appId, u"viewer"_s);
+        QCOMPARE(collector.ownershipReads(), 2u);
+        QCOMPARE(collector.watchRebuilds(), 2u);
+    }
+
+    void ownershipSetupFailures_data()
+    {
+        QTest::addColumn<QByteArray>("failure");
+        QTest::newRow("init") << QByteArray("init");
+        QTest::newRow("add-enospc") << QByteArray("file");
+        QTest::newRow("open-dir") << QByteArray("open");
+        QTest::newRow("read-dir") << QByteArray("read");
+        QTest::newRow("parent") << QByteArray("parent");
+        QTest::newRow("slice") << QByteArray("slice");
+    }
+
+    void ownershipSetupFailures()
+    {
+        QFETCH(QByteArray, failure);
+        CgroupFixture f;
+        WatchProbe probe(f.paths);
+        f.group(f.slice, "");
+        f.group(f.editor, "21\n");
+        f.process(21);
+        f.process(22);
+        if (failure == "init")
+            probe.initError = EMFILE;
+        else if (failure == "file")
+            probe.addFailure = QFile::encodeName(f.dir.filePath(f.editor + u"/cgroup.procs"_s));
+        else if (failure == "open")
+            probe.openFailure = QFile::encodeName(f.dir.filePath(f.editor));
+        else if (failure == "read")
+            probe.dirReadError = EIO;
+        else if (failure == "parent")
+            probe.addFailure = QFile::encodeName(f.dir.filePath(f.parent));
+        else
+            probe.addFailure = QFile::encodeName(f.paths.appSlice);
+        MemoryCollector apps(f.system());
+        apps.refreshProcessDesktopFiles();
+        const auto before = inotifyCounts();
+        ProcessCollector collector(f.paths);
+        const auto tick = [&] { return collector.sample({}, Sweep::Cached, CpuUpdate::Keep, &apps); };
+        QCOMPARE(row(tick(), 21).appId, u"editor"_s);
+        QCOMPARE(collector.watchRebuilds(), 1u);
+        QCOMPARE(inotifyCounts(), before);
+        if (failure == "file")
+            QVERIFY(probe.successfulAdds > 1);
+        if (probe.lastFd >= 0) {
+            QCOMPARE(::fcntl(probe.lastFd, F_GETFD), -1);
+            QCOMPARE(errno, EBADF);
+        }
+        f.write(f.editor + u"/cgroup.procs"_s, "22\n");
+        QCOMPARE(row(tick(), 22).appId, u"editor"_s);
+        QCOMPARE(collector.ownershipReads(), 2u);
+        QCOMPARE(collector.watchRebuilds(), 2u);
+        QCOMPARE(inotifyCounts(), before);
+
+        probe.initError = probe.dirReadError = 0;
+        probe.addFailure.clear();
+        probe.openFailure.clear();
+        QCOMPARE(row(tick(), 22).appId, u"editor"_s);
+        QCOMPARE(collector.ownershipReads(), 3u);
+        QCOMPARE(collector.watchRebuilds(), 3u);
+        QCOMPARE(inotifyCounts(), qMakePair(before.first + 1, before.second + 7));
+        QCOMPARE(row(tick(), 22).appId, u"editor"_s);
+        QCOMPARE(collector.ownershipReads(), 3u);
+        QCOMPARE(collector.watchRebuilds(), 3u);
+    }
+
+    void ownershipMidWalkEnoent()
+    {
+        CgroupFixture f;
+        WatchProbe probe(f.paths);
+        f.group(f.slice, "");
+        f.group(f.editor, "21\n");
+        f.group(f.viewer, "");
+        f.process(21);
+        probe.addFailure = QFile::encodeName(f.dir.filePath(f.viewer));
+        probe.addError = ENOENT;
+        probe.openFailure = QFile::encodeName(f.dir.filePath(f.editor));
+        probe.openError = ENOENT;
+        MemoryCollector apps(f.system());
+        apps.refreshProcessDesktopFiles();
+        const auto before = inotifyCounts();
+        ProcessCollector collector(f.paths);
+        for (int tick = 0; tick < 3; ++tick) {
+            QCOMPARE(row(collector.sample({}, Sweep::Cached, CpuUpdate::Keep, &apps), 21).appId, u"editor"_s);
+            QCOMPARE(collector.ownershipReads(), 1u);
+            QCOMPARE(collector.watchRebuilds(), 1u);
+            QCOMPARE(inotifyCounts(), qMakePair(before.first + 1, before.second + 7));
+        }
+    }
+
+    void ownershipReadEvents_data()
+    {
+        QTest::addColumn<int>("event");
+        QTest::newRow("overflow") << int(WatchProbe::Read::Overflow);
+        QTest::newRow("read-error") << int(WatchProbe::Read::Error);
+        QTest::newRow("eof") << int(WatchProbe::Read::Eof);
+    }
+
+    void ownershipReadEvents()
+    {
+        QFETCH(int, event);
+        CgroupFixture f;
+        WatchProbe probe(f.paths);
+        f.group(f.slice, "");
+        f.group(f.editor, "21\n");
+        f.process(21);
+        MemoryCollector apps(f.system());
+        apps.refreshProcessDesktopFiles();
+        const auto before = inotifyCounts();
+        ProcessCollector collector(f.paths);
+        const auto tick = [&] { return collector.sample({}, Sweep::Cached, CpuUpdate::Keep, &apps); };
+        QCOMPARE(row(tick(), 21).appId, u"editor"_s);
+        probe.interruptRead = true;
+        probe.nextRead = WatchProbe::Read(event);
+        QCOMPARE(row(tick(), 21).appId, u"editor"_s);
+        QCOMPARE(collector.ownershipReads(), 2u);
+        QCOMPARE(collector.watchRebuilds(), 2u);
+        QCOMPARE(inotifyCounts(), qMakePair(before.first + 1, before.second + 7));
+        QCOMPARE(row(tick(), 21).appId, u"editor"_s);
+        QCOMPARE(collector.ownershipReads(), 2u);
+        QCOMPARE(collector.watchRebuilds(), 2u);
+    }
+
+    void ownershipNoRetry_data()
+    {
+        QTest::addColumn<bool>("enabled");
+        QTest::addColumn<bool>("systemd");
+        QTest::newRow("disabled") << false << false;
+        QTest::newRow("non-systemd") << true << false;
+        QTest::newRow("idle-systemd") << true << true;
+    }
+
+    void ownershipNoRetry()
+    {
+        QFETCH(bool, enabled);
+        QFETCH(bool, systemd);
+        CgroupFixture f;
+        f.process(21);
+        if (!enabled)
+            f.paths.appSlice.clear();
+        if (systemd) {
+            QVERIFY(QDir().mkpath(f.dir.filePath(f.parent)));
+        } else {
+            QVERIFY(QFile::link(f.dir.path(), f.dir.filePath(u"proc"_s)));
+            f.exe(21, "/fixture/editor");
+        }
+        MemoryCollector apps(f.system());
+        apps.refreshProcessDesktopFiles();
+        const auto before = inotifyCounts();
+        const auto expected = qMakePair(before.first + int(systemd), before.second + int(systemd));
+        ProcessCollector collector(f.paths);
+        const auto tick = [&] { return collector.sample({}, Sweep::Cached, CpuUpdate::Keep, &apps); };
+        for (int i = 0; i < 4; ++i) {
+            QCOMPARE(row(tick(), 21).appId, systemd ? QString() : u"editor"_s);
+            QCOMPARE(collector.ownershipReads(), 1u);
+            QCOMPARE(collector.watchRebuilds(), quint64(enabled));
+            QCOMPARE(inotifyCounts(), expected);
+        }
+        if (systemd) {
+            f.group(f.slice, "");
+            f.group(f.editor, "21\n");
+            QCOMPARE(row(tick(), 21).appId, u"editor"_s);
+            QCOMPARE(collector.ownershipReads(), 2u);
+            QCOMPARE(collector.watchRebuilds(), 2u);
+        }
+    }
+
+    void ownershipRefreshRebuilds()
+    {
+        CgroupFixture f;
+        f.group(f.slice, "");
+        f.group(f.editor, "21\n");
+        f.process(21);
+        MemoryCollector apps(f.system());
+        ProcessCollector collector(f.paths);
+        const auto tick = [&](bool refresh = false) {
+            return collector.sample({}, Sweep::Cached, CpuUpdate::Keep, &apps, {}, refresh);
+        };
+        QCOMPARE(row(tick(), 21).appId, u"editor"_s);
+        f.write(u"data/applications/editor.desktop"_s,
+                "[Desktop Entry]\nType=Application\nName=New Editor\nExec=/fixture/editor\n");
+        QCOMPARE(row(tick(), 21).appName, u"New Editor"_s);
+        QCOMPARE(collector.ownershipReads(), 2u);
+        QCOMPARE(collector.watchRebuilds(), 1u);
+        QCOMPARE(row(tick(true), 21).appName, u"New Editor"_s);
+        QCOMPARE(collector.ownershipReads(), 3u);
+        QCOMPARE(collector.watchRebuilds(), 2u);
     }
 
     void thousandProcesses()

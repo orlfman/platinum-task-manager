@@ -7,8 +7,8 @@
 #include "systemdata.h"
 
 #include <QCoreApplication>
-#include <QDirIterator>
 #include <QFile>
+#include <QFileInfo>
 
 #include <algorithm>
 #include <array>
@@ -25,6 +25,7 @@
 #include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
+#include <utility>
 
 namespace About
 {
@@ -324,7 +325,8 @@ QString processStatusLabel(char state)
 
 ProcessPaths::ProcessPaths()
     : uid(::getuid()), pageSize(std::max(0L, ::sysconf(_SC_PAGESIZE))), bootTicks(currentBootTicks),
-      rollupClock(std::chrono::steady_clock::now)
+      rollupClock(std::chrono::steady_clock::now),
+      cgroupWatch{::inotify_init1, ::inotify_add_watch, ::read, ::opendir, ::readdir}
 {
 }
 
@@ -334,9 +336,13 @@ struct ProcessCollector::Ownership {
     QHash<QString, MemoryCollector::ProcessApplication> applications;
     Fd watch{-1};
     quint64 reads = 0;
+    quint64 rebuilds = 0;
     bool dirty = true;
+    bool rebuildWatches;
 
-    bool cgroupsChanged()
+    explicit Ownership(bool watchEnabled) : rebuildWatches(watchEnabled) {}
+
+    bool cgroupsChanged(const ProcessPaths::CgroupWatchOps &ops)
     {
         if (watch.value < 0)
             return false;
@@ -344,35 +350,107 @@ struct ProcessCollector::Ownership {
         bool changed = false;
         ssize_t count;
         do {
-            count = ::read(watch.value, events, sizeof(events));
+            count = ops.read(watch.value, events, sizeof(events));
             changed |= count > 0;
         } while (count > 0 || (count < 0 && errno == EINTR));
+        if (count == 0 || (errno != EAGAIN && errno != EWOULDBLOCK)) {
+            rebuildWatches = true;
+            return true;
+        }
+        // Any event invalidates attribution, including IN_Q_OVERFLOW.
         return changed;
     }
 
-    void watchCgroups(const QString &slice)
+    bool watchCgroups(const ProcessPaths &paths)
     {
-        if (slice.isEmpty())
-            return;
+        ++rebuilds;
         if (watch.value >= 0)
-            ::close(watch.value);
-        watch.value = ::inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
-        if (watch.value < 0)
-            return;
-        const auto add = [&](const QString &path, uint events) {
-            ::inotify_add_watch(watch.value, QFile::encodeName(path).constData(), events);
+            ::close(std::exchange(watch.value, -1));
+        const auto &ops = paths.cgroupWatch;
+        Fd next{ops.init(IN_NONBLOCK | IN_CLOEXEC)};
+        if (next.value < 0)
+            return false;
+
+        const auto add = [&](const QByteArray &path, uint32_t events) {
+            return ops.add(next.value, path.constData(), events) >= 0 ? 0 : errno;
         };
-        const auto watchGroup = [&](const QString &group) {
-            using namespace Qt::StringLiterals;
-            add(group, IN_CREATE | IN_DELETE | IN_MOVED_FROM | IN_MOVED_TO | IN_ONLYDIR);
-            add(group + u"/cgroup.events"_s, IN_MODIFY);
+        constexpr uint32_t directoryEvents = IN_CREATE | IN_DELETE | IN_MOVED_FROM | IN_MOVED_TO | IN_ONLYDIR;
+        const QFileInfo slice(paths.appSlice);
+        const int parentError = add(QFile::encodeName(slice.absolutePath()), directoryEvents);
+        if (parentError)
+            return parentError == ENOENT; // No systemd user manager.
+
+        auto root = QFile::encodeName(slice.absoluteFilePath());
+        const int rootError = add(root, directoryEvents);
+        if (rootError && rootError != ENOENT)
+            return false;
+        // A missing app.slice can come back under the watched parent.
+        if (!rootError && !watchGroups(ops, std::move(root), add, directoryEvents))
+            return false;
+        watch.value = std::exchange(next.value, -1);
+        return true;
+    }
+
+    static bool watchGroups(const ProcessPaths::CgroupWatchOps &ops, QByteArray root,
+                            const auto &add, uint32_t directoryEvents)
+    {
+        QList<QByteArray> pending;
+        pending.append(std::move(root));
+        const auto missingOrWatched = [](int error) {
+            return error == 0 || error == ENOENT;
         };
-        add(QFileInfo(slice).absolutePath(), IN_CREATE | IN_DELETE | IN_MOVED_FROM | IN_MOVED_TO | IN_ONLYDIR);
-        watchGroup(slice);
-        QDirIterator groups(slice, QDir::Dirs | QDir::NoDotAndDotDot | QDir::NoSymLinks,
-                            QDirIterator::Subdirectories);
-        while (groups.hasNext())
-            watchGroup(groups.next());
+        while (!pending.isEmpty()) {
+            auto group = pending.takeLast();
+            const auto watchFile = [&](QByteArrayView suffix) {
+                group.append(suffix);
+                const int error = add(group, IN_MODIFY);
+                group.chop(suffix.size());
+                return missingOrWatched(error);
+            };
+            if (!watchFile("/cgroup.events") || !watchFile("/cgroup.procs"))
+                return false;
+
+            // The directory was watched before it was queued. Linux opendir()
+            // opens with O_DIRECTORY and O_CLOEXEC. Keep only one DIR open.
+            const auto closeDir = [](DIR *dir) { ::closedir(dir); };
+            const std::unique_ptr<DIR, decltype(closeDir)> dir(ops.openDir(group.constData()));
+            if (!dir) {
+                if (errno == ENOENT)
+                    continue;
+                return false;
+            }
+            for (;;) {
+                errno = 0;
+                const auto *entry = ops.readDir(dir.get());
+                if (!entry) {
+                    if (!missingOrWatched(errno))
+                        return false;
+                    break;
+                }
+                const std::string_view name(entry->d_name);
+                if (name == "." || name == "..")
+                    continue;
+                if (entry->d_type == DT_UNKNOWN) {
+                    struct stat info{};
+                    if (::fstatat(::dirfd(dir.get()), entry->d_name, &info, AT_SYMLINK_NOFOLLOW) < 0) {
+                        if (errno == ENOENT)
+                            continue;
+                        return false;
+                    }
+                    if (!S_ISDIR(info.st_mode))
+                        continue;
+                } else if (entry->d_type != DT_DIR) {
+                    continue;
+                }
+                auto child = group + '/' + entry->d_name;
+                const int error = add(child, directoryEvents);
+                if (!missingOrWatched(error))
+                    return false;
+                if (!error)
+                    pending.append(std::move(child));
+            }
+        }
+        return true;
     }
 };
 
@@ -385,6 +463,11 @@ ProcessCollector::~ProcessCollector() = default;
 quint64 ProcessCollector::ownershipReads() const
 {
     return m_ownership ? m_ownership->reads : 0;
+}
+
+quint64 ProcessCollector::watchRebuilds() const
+{
+    return m_ownership ? m_ownership->rebuilds : 0;
 }
 
 ProcessCpuCapture ProcessCollector::captureCpu(std::optional<CpuTicks> system) const
@@ -633,18 +716,20 @@ std::optional<QList<ProcessRow>> ProcessCollector::sample(const ProcessCpuCaptur
     }
     if (apps && !stop.stop_requested()) {
         if (!m_ownership)
-            m_ownership = std::make_unique<Ownership>();
+            m_ownership = std::make_unique<Ownership>(!m_paths.appSlice.isEmpty());
         auto &ownership = *m_ownership;
         const bool desktopChanged = apps->refreshProcessDesktopFiles();
-        const bool cgroupsChanged = ownership.cgroupsChanged();
-        ownership.dirty |= refreshOwners || desktopChanged || cgroupsChanged
+        const bool cgroupsChanged = ownership.cgroupsChanged(m_paths.cgroupWatch);
+        ownership.rebuildWatches |= cgroupsChanged || (refreshOwners && !m_paths.appSlice.isEmpty());
+        ownership.dirty |= refreshOwners || desktopChanged || ownership.rebuildWatches
             || rows.size() != ownership.identities.size()
             || std::ranges::any_of(std::as_const(rows), [&](const ProcessRow &row) {
                 const auto it = ownership.identities.constFind(row.identity.pid);
                 return it == ownership.identities.cend() || *it != row.identity.startTime;
             });
         if (ownership.dirty) {
-            ownership.watchCgroups(m_paths.appSlice);
+            if (ownership.rebuildWatches)
+                ownership.rebuildWatches = !ownership.watchCgroups(m_paths);
             QList<MemoryCollector::OwnerProcess> attribution;
             attribution.reserve(rows.size());
             auto source = scanned.cbegin();

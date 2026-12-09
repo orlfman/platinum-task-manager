@@ -10,6 +10,8 @@
 #include <QString>
 
 #include <chrono>
+#include <cstdint>
+#include <dirent.h>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -70,6 +72,13 @@ struct ProcessPaths {
     std::function<std::optional<quint64>()> bootTicks;
     std::function<std::chrono::steady_clock::time_point()> rollupClock;
     QString appSlice; // Optional cgroup directory used for attribution invalidation.
+    struct CgroupWatchOps {
+        int (*init)(int flags);
+        int (*add)(int fd, const char *path, uint32_t mask);
+        ssize_t (*read)(int fd, void *buffer, size_t size);
+        DIR *(*openDir)(const char *path);
+        dirent *(*readDir)(DIR *dir);
+    } cgroupWatch; // Defaults to Linux inotify and libc directory reads.
 
     ProcessPaths();
 };
@@ -94,6 +103,7 @@ public:
                                             MemoryCollector *apps = nullptr, std::stop_token stop = {},
                                             bool refreshOwners = false);
     quint64 ownershipReads() const;
+    quint64 watchRebuilds() const;
 
     // For the on-demand dialog. The caller owns the result and its lifetime.
     std::optional<QString> readCommandLine(ProcessIdentity identity) const;

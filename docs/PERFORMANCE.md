@@ -6161,3 +6161,68 @@ bash tests/private-gui-session.sh taskset -c 5 python3 build/screenshot-decorati
 bash tests/private-gui-session.sh taskset -c 5 python3 build/screenshot-decoration/monitor.py idle
 bash tests/private-gui-session.sh taskset -c 5 python3 build/screenshot-decoration/monitor.py shot
 ```
+
+## 2026-12-09, Codex (GPT-6) — Processes cgroup ownership watches (#168–#172)
+
+Paired Release builds (`-O3 -DNDEBUG -Wall -Wextra`) compared
+`d356572` with the working tree. Both ran the same collector harness
+on P-core 6 of the Core Ultra 7 270K Plus, with kernel
+`7.3.8-1-cachyos`, Qt 6.12.1 and the existing `powersave` governor.
+The one-minute load was 1.00 before and 1.14 after on the 24-CPU host.
+Builds and test suites had finished before timing.
+
+Eight pairs alternated which binary ran first. Each run warmed up with
+a full sweep and 20 ticks per workload, then timed 200 back-to-back
+ticks per workload. A worker thread ran alternating PSS half sweeps
+with the ownership cache enabled. The fixture used 140 synthetic
+processes and 16 cgroups under a temporary root, including
+`app.slice`. On churn ticks one synthetic PID directory alternated
+between present and absent. On cgroup-change ticks one empty scope
+with both cgroup files alternated between created and removed.
+Fixture changes happened before the timed sample. No live cgroups or
+processes were changed.
+
+Wall percentiles and median thread CPU are pooled over 1,600 ticks for
+each row. Allocation counts are means per tick using the collector
+benchmark's glibc allocator counter. Successful rebuilds were counted
+at `inotify_init1()`. Descriptor and watch counts are for the cgroup
+watch set, with the warmed desktop-file watcher subtracted. The two
+cgroup-change counts correspond to the two tree sizes.
+
+| Tick | Build | Wall p50 / p90 / p95 (µs) | Worker CPU p50 (µs) | Allocations/tick | Rebuilds / 1,600 | Active inotify fds / watches |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Unchanged | `d356572` | 312.6 / 318.9 / 322.2 | 311.8 | 3 | 0 | 1 / 33 |
+| Unchanged | Working tree | 313.2 / 319.8 / 322.2 | 312.6 | 3 | 0 | 1 / 49 |
+| Churn | `d356572` | 982.4 / 4,374.7 / 4,942.5 | 544.1 | 2,531.5 | 1,600 | 1 / 33 |
+| Churn | Working tree | 467.7 / 475.7 / 480.8 | 466.5 | 2,028.5 | 0 | 1 / 49 |
+| Cgroup change | `d356572` | 991.6 / 4,636.2 / 5,010.3 | 557.5 | 2,574 | 1,600 | 1 / 33–35 |
+| Cgroup change | Working tree | 1,002.3 / 4,670.8 / 4,973.6 | 567.1 | 2,115 | 1,600 | 1 / 49–52 |
+
+Median differences within pairs (wall / worker CPU) were +0.16 /
++0.23 µs on unchanged ticks, −513.35 / −75.45 µs on churn, and
++8.97 / +5.25 µs on cgroup changes. Unchanged differences reversed
+across pairs. A cgroup rebuild now installs 16–17 additional
+`cgroup.procs` watches for moves into populated groups. That work
+runs on rebuilds. Worker allocations on cgroup changes fell by
+459 per tick with the explicit directory walk. Both builds returned
+to their pre-collector inotify fd and watch counts at destruction.
+
+The private-bus `AboutWindowTest::processSampling()` fixture passed
+against both builds. It counted zero Processes walks on the four
+other pages and verified that the walk count stayed fixed when
+leaving Processes for CPU. The collector benchmark measures the
+worker sample only. The timing does not include GUI delivery.
+
+A move out of an occupied scope to a group outside `app.slice`
+can leave the old owner visible until the next process change,
+cgroup event or page re-entry. The populated-to-populated migration
+event was tested using the mirror.
+
+`build/cgroup-watch/` contains the harness (`measure.cpp`), paired
+CSV files, and `paired-results.log`. With the baseline and candidate
+Release data libraries built, rerun from the project root.
+
+```bash
+bash build/cgroup-watch/build-measure.sh
+python3 build/cgroup-watch/run-pairs.py
+```
