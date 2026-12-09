@@ -18,11 +18,13 @@ What it does right now:
 - A Memory page with a live graph that shows what's using your RAM and swap.
 - A Network page for your Ethernet and Wi-Fi, with a live graph, link speed,
   signal strength and your local addresses.
+- A Processes page that lists every one of your processes, with a filter box.
+  Right click one to ask it to quit, end it, or see its command line.
 - You can choose how often it updates, or pause it.
 - Press F10 or click the gear for settings and to take a screenshot of the
   window.
 
-A Processes page and a GPU page are on the way.
+A GPU page is on the way.
 
 It started out as the About This Computer window in my Mac OS 9 theme for
 Plasma and grew into its own app. You can have both installed at the same
@@ -33,6 +35,10 @@ time.
 The Applications page with the sidebar open:
 
 ![The Applications page with the sidebar open](screenshots/applications-expanded.png)
+
+The Processes page:
+
+![The Processes page](screenshots/processes.png)
 
 The CPU page, as one graph or per core:
 
