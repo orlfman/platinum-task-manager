@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "procdata.h"
+
+#include <QCryptographicHash>
 #include "systemdata.h"
 
 #include <QCoreApplication>
@@ -71,11 +73,6 @@ std::string_view takeWord(std::string_view &line)
     return word;
 }
 
-bool terminal(char state)
-{
-    return state == 'Z' || state == 'X' || state == 'x';
-}
-
 struct StatSample {
     char state = '?';
     uint parent = 0;
@@ -90,8 +87,8 @@ struct StatSample {
     std::string_view comm() const { return {name.data(), nameSize}; }
 };
 
-template <bool VerifyOnly = false>
-std::optional<StatSample> readStat(int directory)
+template <bool VerifyOnly = false, bool Control = false>
+std::optional<StatSample> readStat(int directory, ProcessControlStat *control = nullptr)
 {
     const Fd file{::openat(directory, "stat", O_RDONLY | O_CLOEXEC)};
     char buffer[4096];
@@ -122,7 +119,12 @@ std::optional<StatSample> readStat(int directory)
         if (token.empty() || (field == 22 && !parseNumber(token, sample.startTime))) {
             return std::nullopt;
         }
-        if constexpr (!VerifyOnly) {
+        if constexpr (Control) {
+            if ((field == 4 && !parseNumber(token, control->parent))
+                || (field == 6 && !parseNumber(token, control->session))) {
+                return std::nullopt;
+            }
+        } else if constexpr (!VerifyOnly) {
             if ((field == 4 && !parseNumber(token, sample.parent))
                 || (field == 9 && !parseNumber(token, flags))
                 || (field == 14 && !parseNumber(token, utime))
@@ -140,7 +142,11 @@ std::optional<StatSample> readStat(int directory)
     sample.ticks = utime + stime;
     sample.rssPages = std::max<qint64>(0, rss);
     sample.nameHash = qHash(QByteArrayView(name.data(), name.size()));
-    if constexpr (!VerifyOnly) {
+    if constexpr (Control) {
+        control->startTime = sample.startTime;
+        control->state = sample.state;
+        control->comm = QByteArray(name.data(), name.size());
+    } else if constexpr (!VerifyOnly) {
         sample.nameSize = name.size();
         std::copy(name.begin(), name.end(), sample.name.begin());
     }
@@ -185,7 +191,7 @@ ProcessName readName(int directory, const StatSample &stat)
 {
     const auto comm = stat.comm();
     const auto commText = QString::fromUtf8(comm.data(), comm.size());
-    if (terminal(stat.state)) {
+    if (terminalProcess(stat.state)) {
         return {commText, {}};
     }
 
@@ -423,7 +429,7 @@ void ProcessCollector::assignSweepHalves()
 std::optional<QList<ProcessRow>> ProcessCollector::sample(const ProcessCpuCapture &cpu, Sweep sweep, CpuUpdate update,
                                                         MemoryCollector *apps, std::stop_token stop, bool refreshOwners)
 {
-    if (stop.stop_requested() || (sweep != Sweep::Full && sweep != m_nextHalf)) {
+    if (stop.stop_requested() || (sweep != Sweep::Full && sweep != Sweep::Cached && sweep != m_nextHalf)) {
         return std::nullopt;
     }
     const auto closeDirectory = [](DIR *value) { ::closedir(value); };
@@ -466,7 +472,7 @@ std::optional<QList<ProcessRow>> ProcessCollector::sample(const ProcessCpuCaptur
         }
     }
 
-    if (sweep != Sweep::Odd) {
+    if (sweep == Sweep::Full || sweep == Sweep::Even) {
         // Prepare the first plan's storage on a full sweep. Subsequent cycles
         // reuse it, growing only when the inventory outgrows its capacity.
         m_sweepWeights.reserve(scanned.size());
@@ -475,7 +481,7 @@ std::optional<QList<ProcessRow>> ProcessCollector::sample(const ProcessCpuCaptur
         m_sweepWeights.clear();
         for (const auto &process : std::as_const(scanned)) {
             const auto cached = m_cache.constFind(process.pid);
-            if (!terminal(process.stat.state) && cached != m_cache.cend() && cached->seen
+            if (!terminalProcess(process.stat.state) && cached != m_cache.cend() && cached->seen
                 && cached->startTime == process.stat.startTime) {
                 m_sweepWeights.append(SweepWeight{process.pid, process.stat.rssPages,
                                                   double(cached->rollupTime.count())});
@@ -512,7 +518,7 @@ std::optional<QList<ProcessRow>> ProcessCollector::sample(const ProcessCpuCaptur
             cache = {};
             cache.startTime = stat.startTime;
         }
-        bool isTerminal = terminal(stat.state);
+        bool isTerminal = terminalProcess(stat.state);
         bool refreshName = !sameProcess || cache.nameHash != stat.nameHash || cache.terminal != isTerminal;
         const bool fresh = !cache.memoryAttempted || sweep == Sweep::Full || cache.sweepHalf == sweep;
         std::chrono::nanoseconds rollupTime{};
@@ -548,7 +554,7 @@ std::optional<QList<ProcessRow>> ProcessCollector::sample(const ProcessCpuCaptur
                 || !ownsDirectory(directory.value, m_paths.uid)) {
                 continue;
             }
-            if (terminal(verify->state)) {
+            if (terminalProcess(verify->state)) {
                 stat.state = verify->state;
                 if (!isTerminal) {
                     isTerminal = true;
@@ -648,7 +654,7 @@ std::optional<QList<ProcessRow>> ProcessCollector::sample(const ProcessCpuCaptur
                 while (source->pid != row.identity.pid)
                     ++source;
                 QByteArray nameSpace;
-                if (!terminal(row.state) && !row.programPath.isEmpty()) {
+                if (!terminalProcess(row.state) && !row.programPath.isEmpty()) {
                     // Match the directory captured by the walk before and after
                     // reading the link. No process file is opened for attribution.
                     char path[std::numeric_limits<uint>::digits10 + sizeof("/ns/mnt") + 1];
@@ -668,7 +674,7 @@ std::optional<QList<ProcessRow>> ProcessCollector::sample(const ProcessCpuCaptur
                     }
                 }
                 attribution.append(MemoryCollector::OwnerProcess{source->pid, source->stat.parent,
-                    source->stat.startTime, source->stat.nameHash, row.programPath, terminal(row.state), nameSpace});
+                    source->stat.startTime, source->stat.nameHash, row.programPath, terminalProcess(row.state), nameSpace});
             }
             const auto hostMount = mountNamespaceAt(fd, "self/ns/mnt");
             QHash<QString, MemoryCollector::ProcessApplication> applications;
@@ -700,7 +706,7 @@ std::optional<QList<ProcessRow>> ProcessCollector::sample(const ProcessCpuCaptur
         for (const auto &process : std::as_const(scanned)) {
             auto cached = m_cache.find(process.pid);
             if (cached != m_cache.end() && cached->seen == sampleNumber) {
-                cached->cpuTicks = terminal(process.stat.state) ? std::nullopt : std::optional(process.stat.ticks);
+                cached->cpuTicks = terminalProcess(process.stat.state) ? std::nullopt : std::optional(process.stat.ticks);
             }
         }
         for (const auto &row : std::as_const(rows)) {
@@ -709,36 +715,74 @@ std::optional<QList<ProcessRow>> ProcessCollector::sample(const ProcessCpuCaptur
         m_previousCpu = cpu;
     }
     m_cache.removeIf([sampleNumber](auto entry) { return entry.value().seen != sampleNumber; });
-    m_nextHalf = sweep == Sweep::Even ? Sweep::Odd : Sweep::Even;
+    if (sweep != Sweep::Cached)
+        m_nextHalf = sweep == Sweep::Even ? Sweep::Odd : Sweep::Even;
     return rows;
+}
+
+bool terminalProcess(char state)
+{
+    return state == 'Z' || state == 'X' || state == 'x';
+}
+
+std::optional<ProcessControlStat> readProcessControlStat(int directory)
+{
+    ProcessControlStat control{};
+    if (!readStat<true, true>(directory, &control))
+        return std::nullopt;
+    return control;
+}
+
+std::optional<QByteArray> processCommandFingerprint(int directory)
+{
+    char buffer[CommandLineLimit];
+    const auto size = readCommandBytes(directory, buffer);
+    if (size < 0)
+        return std::nullopt;
+    return QCryptographicHash::hash(QByteArrayView(buffer, size), QCryptographicHash::Sha256);
+}
+
+namespace
+{
+bool commandLineMatches(int directory, uint uid, ProcessIdentity identity)
+{
+    if (!ownsDirectory(directory, uid))
+        return false;
+    const auto stat = readStat<true>(directory);
+    return stat && stat->startTime == identity.startTime && !terminalProcess(stat->state);
+}
+}
+
+bool ProcessCollector::commandLineAvailable(const QByteArray &root, uint uid, ProcessIdentity identity)
+{
+    if (identity.pid == 0)
+        return false;
+    const Fd proc{::open(root.constData(), DirectoryFlags)};
+    const Fd directory{::openat(proc.value, QByteArray::number(identity.pid).constData(), DirectoryFlags)};
+    if (!commandLineMatches(directory.value, uid, identity))
+        return false;
+    const Fd file{::openat(directory.value, "cmdline", O_RDONLY | O_CLOEXEC)};
+    return file.value >= 0;
 }
 
 std::optional<QString> ProcessCollector::readCommandLine(ProcessIdentity identity) const
 {
-    if (identity.pid == 0) {
+    return readCommandLine(m_paths.root, m_paths.uid, identity);
+}
+
+std::optional<QString> ProcessCollector::readCommandLine(const QByteArray &root, uint uid, ProcessIdentity identity)
+{
+    if (identity.pid == 0)
         return std::nullopt;
-    }
-    const Fd root{::open(m_paths.root.constData(), DirectoryFlags)};
-    if (root.value < 0) {
+    const Fd proc{::open(root.constData(), DirectoryFlags)};
+    const Fd directory{::openat(proc.value, QByteArray::number(identity.pid).constData(), DirectoryFlags)};
+    if (!commandLineMatches(directory.value, uid, identity))
         return std::nullopt;
-    }
-    const auto pid = QByteArray::number(identity.pid);
-    const Fd directory{::openat(root.value, pid.constData(), DirectoryFlags)};
-    const auto matches = [&] {
-        if (!ownsDirectory(directory.value, m_paths.uid)) {
-            return false;
-        }
-        const auto stat = readStat<true>(directory.value);
-        return stat && stat->startTime == identity.startTime;
-    };
-    if (!matches()) {
-        return std::nullopt;
-    }
+
     char buffer[CommandLineLimit];
     auto size = readCommandBytes(directory.value, buffer);
-    if (size < 0 || !matches()) {
+    if (size < 0 || !commandLineMatches(directory.value, uid, identity))
         return std::nullopt;
-    }
 
     const bool hitBound = size == ssize_t(sizeof(buffer));
     while (size && buffer[size - 1] == '\0') {

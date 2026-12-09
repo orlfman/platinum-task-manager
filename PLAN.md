@@ -2,6 +2,19 @@
 
 ## Status
 
+**Processes page step 3 built, 2026-12-09 (Codex, GPT-6).**
+The working tree on `c67e406` adds the row-pinned Processes actions,
+desktop-critical confirmation and pidfd identity checks. Release,
+leak-checked ASan/UBSan and no-libudev each passed 13/13 CTest suites.
+The three targeted mutations failed and were restored byte-for-byte.
+The approved virtual KWin replay used only test-owned children.
+Paired results in `docs/PERFORMANCE.md` show no repeatable idle CPU
+change. The 24 synthetic captures are listed in `AUDIT.md`.
+Claims are clear. Independent verification of #148–#156 and the
+user's regular desktop review are pending. #159 remains open.
+The #160 follow-up fixes two placeholder substitutions. No performance
+measurement was required for the formatting change.
+
 **Processes page step 2 built, 2026-12-08 (Codex, GPT-6).**
 The page and shortcut shift are in the working tree on `01dc5b7`.
 Sampling runs at 2 seconds on the page, with full entry and resume

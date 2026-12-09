@@ -5,7 +5,7 @@ request: a Processes page directly under Applications, modeled on
 Windows 11 Task Manager's Details tab (look only, `AGENTS.md` Legal).
 It's the next big item, before the GPU page. Decision 29. Revised the
 same day after Gemini's audit (`AUDIT.md` #148–#154), with the user's
-call on command lines (choice 6). Not built.
+call on command lines (choice 6). Build and review status is in `PLAN.md`.
 
 ## 1. What it's for
 
@@ -424,6 +424,19 @@ Standard `/proc` interfaces only. The tests cover:
 - kernels before 4.14 without `smaps_rollup` (show marked RSS, and say
   why);
 - a 1,000-process system.
+
+The non-systemd fallback uses local socket peer credentials and process
+ancestry. When those sources and the systemd/logind records are
+unavailable, there is no desktop-critical classification for that
+process. This can occur with remote X11, an inherited Wayland
+connection with no usable socket path, or inaccessible procfs ancestry.
+The ordinary action rules apply in that case.
+
+Signals require pidfds. The kernel pins delivery to the same process
+even if its numeric PID is reused. Procfs checks and delivery are
+separate kernel operations, so an exec after the final check remains a
+race. For an unreadable executable, a same-`comm` exec with identical
+first 4 KiB of command line has the same fingerprint.
 
 Reference projects (`AGENTS.md`), as pinned by Gemini:
 - htop 3.5.3 (`342dcaf9`);

@@ -461,7 +461,7 @@ private Q_SLOTS:
     void processSampling()
     {
         using Page = Window::Page;
-        Fixture fixture;
+        EndTaskFixture fixture;
         const auto system = [&](int counter) {
             const auto value = QByteArray::number(counter);
             fixture.write(u"proc/stat"_s, "cpu " + value + " 0 0 " + value + "\ncpu0 " + value + " 0 0 " + value + "\n");
@@ -487,9 +487,14 @@ private Q_SLOTS:
             trace.rollups.append(inode(u"proc/%1/smaps_rollup"_s.arg(pid)));
         }
         fixture.app(u"editor"_s, 20, "Editor");
+        const auto uid = QByteArray::number(fixture.paths.uid);
+        fixture.write(u"proc/20/status"_s, "Tgid:\t20\nPid:\t20\nUid:\t" + uid + '\t' + uid + '\t' + uid + '\t' + uid + '\n');
+        fixture.write(u"process-image"_s, "made-up executable");
+        QVERIFY(QFile::link(fixture.dir.filePath(u"process-image"_s), fixture.dir.filePath(u"proc/20/exe"_s)));
         processReadTrace = &trace;
         const auto reset = qScopeGuard([] { processReadTrace = nullptr; });
         Window window(fixture.paths);
+        window.m_endTaskSource = std::make_shared<About::EndTaskSource>(fixture.source);
         window.m_makeNetworkCollector = [] { return std::unique_ptr<About::NetworkCollector>{}; };
         window.m_makeNetworkWatcher = [] { return std::unique_ptr<About::NetworkWatcher>{}; };
         window.m_timer->disconnect(&window);
@@ -534,6 +539,35 @@ private Q_SLOTS:
         QVERIFY(firstHalf > 0 && firstHalf < 4);
         QCOMPARE(window.m_processCollector->ownershipReads(), 1u);
         QCOMPARE(table->model()->index(0, 3).data().toString(), u"0.0%"_s);
+        const auto sweep = window.m_processSweep;
+        const auto readCount = trace.walks;
+        trace.freshRollups = 0;
+        window.activateWindow();
+        table->selectRow(0);
+        QCOMPARE(table->model()->index(0, 1).data().toString(), u"20"_s);
+        table->setFocus();
+        QTRY_VERIFY(table->hasFocus());
+        QTest::keyClick(table, Qt::Key_Delete);
+        const auto confirmation = [&] {
+            return window.m_processPage->findChild<QMessageBox *>(u"processConfirmation"_s);
+        };
+        QTRY_VERIFY(confirmation());
+        QSignalSpy actionRefresh(window.m_processPage, &About::ProcessPage::actionRefreshRequested);
+        for (auto *button : confirmation()->buttons()) {
+            if (confirmation()->buttonRole(button) == QMessageBox::DestructiveRole) {
+                button->click();
+                break;
+            }
+        }
+        QTRY_COMPARE(actionRefresh.size(), 1);
+        QTRY_VERIFY(trace.walks > readCount && !window.m_refreshActive);
+        QCOMPARE(trace.freshRollups, 0);
+        QCOMPARE(window.m_processSweep, sweep);
+        QCOMPARE(table->model()->index(0, 3).data().toString(), u"0.0%"_s);
+        QCOMPARE(window.m_cpuHistory.size(), cpuPoints + 1);
+        QCOMPARE(window.m_memoryHistory.size(), points + 1);
+        QCOMPARE(fixture.sent, (QList{qMakePair(20, SIGKILL)}));
+
         tick(120);
         QCOMPARE(trace.freshRollups + firstHalf, 4);
         QCOMPARE(window.m_processCollector->ownershipReads(), 1u);
@@ -6809,7 +6843,7 @@ private Q_SLOTS:
         };
 
         f.write(u"proc/meminfo"_s, "MemTotal: 67108864 kB\nMemAvailable: 50000000 kB\n");
-        f.app(u"editor"_s, 101, "Editor");
+        f.app(u"editor"_s, 101, "Editor %1 %2 %%");
         f.pss(101, 262144);
         setProcStat(1000, 9000);
         setPidStat(101, 200, 50, 500);
@@ -6838,6 +6872,8 @@ private Q_SLOTS:
         QCOMPARE(model->index(1, 1).data().toString(), u"22.5%"_s);
         QCOMPARE(model->index(0, 1).data(Qt::AccessibleTextRole).toString(), u"12.5% CPU"_s);
         QVERIFY(plainTooltip(model->index(0, 1).data(Qt::ToolTipRole).toString()).contains(u"12.5%"_s));
+        QCOMPARE(plainTooltip(model->index(0, 1).data(Qt::ToolTipRole).toString()),
+                 u"Editor %1 %2 %%: 12.5% of total CPU over the last 2 seconds."_s);
         QVERIFY(model->index(1, 1).data(Qt::ToolTipRole).toString().contains(u"system CPU"_s));
 
         // Sub-display change (+1254 / 10000 = 12.54%, still rounds to 12.5%;

@@ -5979,3 +5979,98 @@ build/issue-158/measure.py startup`). Raw data in
 
 Same to slightly lower as expected after removing the eager fallback
 `QIcon::fromTheme()` calls in `NavigationRail::reloadIcons()`.
+
+## 2026-12-09, Codex (GPT-6) — Processes step 3 actions vs c67e406
+
+Release with `-Wall -Wextra`, Qt 6.12.1, CachyOS on the Core Ultra 7
+270K Plus in powersave. Both builds used offscreen Breeze at 100%,
+a private D-Bus session and temporary config. The interactive replay
+ran on P-core 6 in base/candidate/candidate/base order with 140 made-up
+rows. The baseline has no action surfaces. Its right-click and Delete
+numbers below measure input dispatch only. Candidate wall time is input
+to first paint of the surface. Show Command Line starts with an open menu.
+
+| Path | Baseline median wall | Step 3 median wall | Step 3 median GUI CPU | Step 3 p95 wall |
+| --- | ---: | ---: | ---: | ---: |
+| Right-click menu | 0.57 µs (dispatch) | 1.918 ms | 1.900 ms | 1.946 ms |
+| Delete to ordinary confirmation | 0.78 µs (dispatch) | 1.541 ms | 1.509 ms | 1.565 ms |
+| Show Command Line | No dialog | 1.110 ms | 1.093 ms | 1.147 ms |
+| Bounded command-line reader alone | 2.64 µs | 2.60 µs | 2.60 µs | 2.67 µs |
+
+Each menu/dialog median uses 120 warm opens. The two first-open pairs
+took 1.44–1.46 ms for the menu, 1.99–2.01 ms for Delete, and
+1.73–1.75 ms for Show Command Line. The 200 warm reader calls measure
+the bounded read and sanitization API present in both builds. Opening
+the menu only probes access. The dialog reads once on its worker and
+clears its text on closure.
+
+Preparation used synthetic procfs entries and an eventfd pidfd seam.
+Locked mode injects `EACCES` at the executable link. Critical mode puts
+the target in a synthetic `plasma-*` background service. Each median
+uses 200 warm preparations. No baseline action preparation exists.
+
+| Preparation | Median wall | Median CPU | p95 wall | First call per run |
+| --- | ---: | ---: | ---: | ---: |
+| Ordinary app | 5.84 µs | 5.85 µs | 6.25 µs | 30.63–33.45 µs |
+| Locked executable | 6.31 µs | 6.33 µs | 6.96 µs | 416.88–437.52 µs |
+| Critical background service | 5.76 µs | 5.77 µs | 5.99 µs | 7.65–7.79 µs |
+
+These costs apply on demand. The first locked preparation includes the
+first fingerprint hash. Fixture timings exclude live procfs and socket
+latency. The test-owned non-dumpable child separately exercises the
+real procfs and pidfd path.
+
+The live Processes page ran with its normal 2 s cadence in both builds.
+The first pair warmed for 125 s before measuring for 44 s. The second
+pair swapped cores, warmed for 32 s and measured for 44 s. CPU is percent
+of one core, sampled with per-thread `schedstat`. Switches are summed
+from each thread's status and memory is from `smaps_rollup`.
+
+| Pair | Build | Core | Total CPU | GUI CPU | Worker CPU | Switches | RSS KiB | PSS KiB | Threads |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | c67e406 | 2 | 1.5168% | 0.0298% | 1.4871% | 127 | 83,444 | 21,166 | 3 |
+| 1 | Step 3 | 3 | 1.5206% | 0.0294% | 1.4912% | 133 | 83,652 | 21,214 | 3 |
+| 2 | c67e406 | 3 | 1.5193% | 0.0304% | 1.4890% | 219 | 83,260 | 21,049 | 3 |
+| 2 | Step 3 | 2 | 1.5121% | 0.0296% | 1.4825% | 121 | 83,004 | 21,028 | 3 |
+
+Paired idle CPU differences were +0.0037 and −0.0073 percentage points.
+RSS differences were +208 and −256 KiB. PSS differences were +48 and
+−21 KiB. The crossover found no repeatable idle regression. There is
+no action timer, worker or procfs read until interaction. The immediate
+post-action refresh preserves displayed CPU rates, refreshes the
+inventory using cached PSS for existing rows and leaves the staggered
+PSS phase and graph histories in place.
+
+From the repository root, rebuild the local probes and repeat the runs:
+
+```bash
+python3 build/processes-step3/build-timing.py
+build/processes-step2/private.sh bash -c '
+    for variant in base candidate candidate base; do
+        taskset -c 6 "build/processes-step3/timing-$variant"
+    done'
+python3 build/processes-step3/build-probes.py
+build/processes-step2/private.sh python3 build/processes-step3/idle.py idle
+```
+
+Raw records are `build/processes-step3/timing-{base,candidate}-final.tsv`
+and `build/processes-step3/idle.jsonl`. Kernel scheduler wakeups were
+**not measured: sandbox**. Tracefs denied access to `sched:sched_wakeup`.
+With tracepoint access already available, count only wakeups whose
+target TID belongs to a local probe:
+
+```bash
+build/processes-step2/private.sh bash -c '
+    set -eu
+    for variant in base candidate; do
+        PTM_MODE=proc PTM_DURATION=178000 taskset -c 2 "build/processes-step3/probe-$variant" &
+        probe=$!
+        sleep 125
+        filter=
+        for task in /proc/"$probe"/task/*; do
+            filter="${filter:+$filter || }pid == ${task##*/}"
+        done
+        perf stat -a -e sched:sched_wakeup --filter "$filter" -- sleep 44
+        wait "$probe"
+    done'
+```

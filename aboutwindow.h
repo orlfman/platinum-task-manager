@@ -79,7 +79,7 @@ private:
     enum class Page { Applications, Processes, Cpu, Memory, Network };
     enum class PageInterval { Paused, HalfSecond = 500, OneSecond = 1000, TwoSeconds = 2000, FiveSeconds = 5000 };
     using CpuInterval = PageInterval;
-    enum class SampleKind { Regular, Seed, CoreTemperatures };
+    enum class SampleKind { Regular, Seed, CoreTemperatures, ProcessKeep };
     struct SampleTask {
         Page page = Page::Applications;
         std::chrono::milliseconds cadence = MemoryCollector::SampleInterval;
@@ -152,6 +152,7 @@ private:
     void confirmEndTask(const QString &name, std::shared_ptr<const EndTargets> targets);
     void refresh();
     void refreshCoreTemperatures();
+    void refreshProcessesAfterAction();
     void changeCpuView(bool showCores);
     void restartSampling(bool refreshPss = true);
     void updateSampling(bool pageChanged = false);
@@ -238,6 +239,7 @@ private:
     MemoryPage *m_memoryPage = nullptr;
     ProcessPage *m_processPage = nullptr;
     bool m_processEntryPending = false;
+    bool m_processKeepPending = false;
     NetworkPage *m_networkPage = nullptr;
     std::unique_ptr<NetworkWatcher> m_networkWatcher;
     std::unique_ptr<QSocketNotifier> m_networkNotifier;

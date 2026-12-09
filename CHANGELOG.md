@@ -1,5 +1,37 @@
 # Changelog
 
+## 2026-12-09, Codex (GPT-6) — Processes page step 3
+
+- Added Ask to Quit, End Process and Show Command Line to the
+  Processes popup. Delete confirms End only with table focus.
+  Shift+F10 and Menu open the popup. The target stays pinned by PID
+  and start time, and terminal rows explain their disabled actions.
+- Desktop-critical targets get an explicit session-loss warning for
+  both signals. PID, thread-group, liveness, owner, real/effective/saved
+  uid, start time and executable checks run at preparation and before
+  delivery. Locked executable identity uses an in-memory hash of up to
+  4 KiB of command line plus `comm`.
+- The command-line dialog uses a fresh bounded, sanitized read. Actions
+  refresh the inventory without clearing the displayed CPU rates or
+  advancing the normal sampling phase.
+- Warning-clean Release, leak-checked ASan/UBSan and no-libudev each
+  passed 13/13 CTest suites. The PID namespace reuse test, real
+  test-child signal checks and approved virtual KWin replay passed.
+  The saved-UID, Plasma background service and locked fingerprint
+  mutations failed their intended assertions, then the restored
+  assertions passed. Live read-only counts are in `AUDIT.md`.
+- Paired against `c67e406`, median menu, Delete confirmation and
+  command-line opens took 1.918, 1.541 and 1.110 ms. Idle CPU differences
+  were +0.0037 and −0.0073 percentage points after swapping cores.
+  Scheduler wakeups were not measured because tracefs access was denied.
+- The working tree contains the UI, control, data, tests, mockup and
+  documentation changes. The 24 synthetic captures are listed in
+  `AUDIT.md`. Claims are clear. Independent verification and regular
+  desktop review remain pending.
+- #160 preserves literal placeholders in Processes confirmations and
+  Applications CPU tooltips. No performance measurement was required
+  for this string-formatting fix.
+
 ## 2026-12-08, Codex (GPT-6) — Processes page step 2
 
 - Added the lazy Processes page with seven sortable columns, name or PID

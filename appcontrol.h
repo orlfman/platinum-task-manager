@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include "procdata.h"
 #include "systemdata.h"
 
 #include <atomic>
@@ -22,6 +23,21 @@ struct GraphicalDisplays {
     bool valid = true;
 };
 
+struct DesktopPeers {
+    int sessionBus = 0;
+    QSet<int> windowServers;
+    int sessionLeader = 0;
+};
+
+struct DesktopCriticalSource {
+    QString logindRoot;
+    QString cgroupRoot;
+    // With a session.slice, only resolve the bus. Otherwise also resolve displays and the leader.
+    std::function<DesktopPeers(bool includeWindowing)> peers;
+};
+
+enum class DesktopCritical { None, Manager, SessionSlice, SessionScope, BackgroundService, SessionBus, Windowing };
+
 struct EndTaskSource {
     QString procRoot;
     uint uid = 0;
@@ -30,9 +46,19 @@ struct EndTaskSource {
     std::function<int(int fd, int signal)> sendSignal;
     // Scoped PIDs can change rows without leaving a shared unit.
     std::function<QSet<QString>(const QString &id, const QHash<QString, QString> &scopes)> attributedPids;
+    DesktopCriticalSource desktop{};
 };
 
 struct EndTargets;
+struct PreparedProcess;
+
+enum class ProcessActionResult { Ready, Exited, Unverified, SendFailed, Cancelled };
+
+struct ProcessPreparation {
+    ProcessActionResult result = ProcessActionResult::Unverified;
+    std::shared_ptr<const PreparedProcess> target;
+    DesktopCritical critical = DesktopCritical::None;
+};
 
 struct EndSkips {
     int identity = 0;
@@ -51,10 +77,10 @@ class SignalGuard {
 public:
     explicit SignalGuard(std::stop_token teardown) : m_teardown(std::move(teardown)) {}
     void cancel();
+    int deliver(const std::function<int(int, int)> &send, int fd, int number);
     bool cancelled() const { return m_teardown.stop_requested() || m_cancelled.load(); }
 
 private:
-    friend EndResult signalTargets(const EndTargets &, int, SignalGuard *);
     std::stop_token m_teardown;
     std::atomic_bool m_cancelled = false;
     std::mutex m_delivery;
@@ -67,6 +93,10 @@ EndTaskSource systemEndTaskSource(const SystemPaths &paths, std::shared_ptr<Memo
 
 std::shared_ptr<const EndTargets> prepareEndTask(const AppMemory &app, const GraphicalDisplays &displays,
                                                 const EndTaskSource &source, std::stop_token stop = {});
+DesktopCritical desktopCritical(int pid, const EndTaskSource &source);
+ProcessPreparation prepareProcess(ProcessIdentity identity, const EndTaskSource &source, SignalGuard &guard);
+ProcessActionResult actOnProcess(const PreparedProcess &process, int number, SignalGuard &guard);
+
 int endTargetCount(const EndTargets &targets);
 EndSkips endTargetSkips(const EndTargets &targets);
 QSet<int> otherTargetPids(const EndTargets &targets);

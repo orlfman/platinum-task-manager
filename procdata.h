@@ -48,6 +48,19 @@ struct ProcessRow {
 };
 
 QString processStatusLabel(char state);
+bool terminalProcess(char state);
+
+struct ProcessControlStat {
+    quint64 startTime;
+    uint parent;
+    uint session;
+    char state;
+    QByteArray comm;
+};
+
+// On-demand reads from an already opened /proc/<pid> directory.
+std::optional<ProcessControlStat> readProcessControlStat(int directory);
+std::optional<QByteArray> processCommandFingerprint(int directory);
 
 struct ProcessPaths {
     QByteArray root = "/proc";
@@ -70,7 +83,7 @@ class ProcessCollector
 {
 public:
     // Even and Odd select the first and second tick of a cycle. Full restarts it.
-    enum class Sweep { Full, Even, Odd };
+    enum class Sweep { Full, Even, Odd, Cached }; // Cached refreshes inventory without advancing the sweep.
     enum class CpuUpdate { Regular, Seed, Keep }; // Keep shows the last rates without advancing the baseline.
 
     explicit ProcessCollector(ProcessPaths paths = {});
@@ -84,6 +97,8 @@ public:
 
     // For the on-demand dialog. The caller owns the result and its lifetime.
     std::optional<QString> readCommandLine(ProcessIdentity identity) const;
+    static std::optional<QString> readCommandLine(const QByteArray &root, uint uid, ProcessIdentity identity);
+    static bool commandLineAvailable(const QByteArray &root, uint uid, ProcessIdentity identity);
 
 private:
     struct CachedProcess {

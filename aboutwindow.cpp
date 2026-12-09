@@ -492,8 +492,7 @@ public:
             if (index.column() == Cpu) {
                 return entry.cpuTenths
                     ? textTooltip(tr("%1: %2 of total CPU over the last %3 seconds.")
-                                      .arg(app.name, entry.cpuText)
-                                      .arg(MemoryCollector::SampleInterval.count()))
+                                      .arg(app.name, entry.cpuText, QString::number(MemoryCollector::SampleInterval.count())))
                     : textTooltip(tr("%1: CPU usage is measured across two samples.").arg(app.name));
             }
             if (app.partial && !(index.column() == Share && m_shareMetric == ShareMetric::Cpu)) {
@@ -1440,12 +1439,17 @@ void AboutWindow::selectPage(Page page)
         if (m_page == Page::Network && m_networkInterval != PageInterval::Paused)
             m_networkPage->stop(cpuHistoryTimeMs());
         m_page = page;
+        m_processKeepPending = false;
         m_memoryReopenPending = page == Page::Memory;
         QWidget *selected = m_applicationsPage;
         switch (page) {
         case Page::Processes:
             if (!m_processPage) {
                 m_processPage = new ProcessPage;
+                m_processPage->setActions([this] {
+                    return m_endTaskSource ? *m_endTaskSource : systemEndTaskSource(m_paths, m_collector);
+                }, [this] { quit(); });
+                connect(m_processPage, &ProcessPage::actionRefreshRequested, this, &AboutWindow::refreshProcessesAfterAction);
                 connect(KIconLoader::global(), &KIconLoader::iconChanged, m_processPage, &ProcessPage::reloadIcons);
                 m_pages->addWidget(m_processPage);
             }
@@ -2299,6 +2303,7 @@ void AboutWindow::updateSampling(bool pageChanged)
     if (!cadence) {
         m_timer->stop();
         m_regularSamplePending = false;
+        m_processKeepPending = false;
         m_immediateSamplePending = !visible && interval != PageInterval::Paused;
         m_stop.request_stop();
         if (wasSampling) {
@@ -2738,6 +2743,20 @@ void AboutWindow::refresh()
     dispatchSample(task, task.page == Page::Cpu && !seed && m_cpuPage->showingLiveCores());
 }
 
+void AboutWindow::refreshProcessesAfterAction()
+{
+    if (m_page != Page::Processes || !m_samplingCadence || m_processEntryPending)
+        return;
+    m_processKeepPending = m_refreshActive;
+    if (m_refreshActive)
+        return;
+    SampleTask task;
+    task.page = Page::Processes;
+    task.kind = SampleKind::ProcessKeep;
+    task.cadence = *m_samplingCadence;
+    dispatchSample(task, false);
+}
+
 void AboutWindow::dispatchSample(SampleTask task, bool readCores)
 {
     m_refreshActive = true;
@@ -2793,6 +2812,10 @@ AboutWindow::Refresh AboutWindow::collect(SampleTask task, bool needMachine, boo
             paths.uid = m_paths.uid;
             paths.appSlice = m_paths.path(u"sys/fs/cgroup/user.slice/user-%1.slice/user@%1.service/app.slice"_s.arg(paths.uid));
             m_processCollector = std::make_unique<ProcessCollector>(std::move(paths));
+        }
+        if (task.kind == SampleKind::ProcessKeep) {
+            result.processes = m_processCollector->sample({}, Sweep::Cached, CpuUpdate::Keep, m_collector.get(), stop);
+            return result;
         }
         const auto stat = m_cpuCollector->captureStat(stop);
         if (stop.stop_requested())
@@ -3022,6 +3045,15 @@ void AboutWindow::updateDisplay()
     const bool immediate = task.kind == SampleKind::Seed || result.seeded;
     const bool stale = task.stop.stop_requested() || task.page != m_page;
     m_refreshActive = false;
+    if (task.kind == SampleKind::ProcessKeep) {
+        if (!stale && result.processes)
+            m_processPage->applySample(*result.processes);
+        if (m_immediateSamplePending)
+            refresh();
+        else if (m_processKeepPending)
+            refreshProcessesAfterAction();
+        return;
+    }
     if (task.kind == SampleKind::CoreTemperatures) {
         m_coreReadActive = false;
         if (!stale && !m_coreReadPending && result.cpu) {
@@ -3121,6 +3153,8 @@ void AboutWindow::updateDisplay()
     if (result.processes) {
         m_processEntryPending = false;
         m_processPage->applySample(*result.processes);
+        if (m_processKeepPending)
+            refreshProcessesAfterAction();
     }
     if (task.page == Page::Network && result.memoryGraph)
         updateNetworkPage(task, result.memoryGraph->time);

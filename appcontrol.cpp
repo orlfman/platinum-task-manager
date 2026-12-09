@@ -4,14 +4,20 @@
 #include "appcontrol.h"
 
 #include <QDir>
+#include <QFileInfo>
+#include <QUrl>
 #include <QFile>
 
 #include <algorithm>
 #include <cerrno>
 #include <climits>
 #include <csignal>
+#include <cstring>
+#include <fcntl.h>
 #include <poll.h>
+#include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/un.h>
 #include <sys/syscall.h>
 #include <unistd.h>
 #include <utility>
@@ -65,11 +71,23 @@ struct ProcessHandle {
     ProcessHandle(const ProcessHandle &) = delete;
     ProcessHandle &operator=(const ProcessHandle &) = delete;
 
-    bool alive() const
+    int liveness() const
     {
+        if (fd < 0)
+            return EBADF;
         pollfd request{fd, POLLIN, 0};
-        return fd >= 0 && poll(&request, 1, 0) == 0;
+        int ready;
+        do {
+            ready = poll(&request, 1, 0);
+        } while (ready < 0 && errno == EINTR);
+        if (ready < 0)
+            return errno;
+        if (request.revents & (POLLIN | POLLHUP))
+            return ESRCH;
+        return ready == 0 ? 0 : EIO;
     }
+
+    bool alive() const { return liveness() == 0; }
 
     int fd;
 };
@@ -90,6 +108,173 @@ std::optional<Executable> processExecutable(const QDir &process)
     if (size <= 0 || size == ssize_t(sizeof(target)) || stat(link.constData(), &info) != 0)
         return {};
     return Executable{QFile::decodeName(QByteArrayView(target, size).toByteArray()), info.st_dev, info.st_ino};
+}
+
+constexpr int ProcessDirectoryFlags = O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC;
+
+bool graphicalSessionType(QByteArrayView type)
+{
+    return type == "wayland" || type == "x11";
+}
+
+std::optional<QByteArray> logindSession(const QDir &root, QByteArrayView id, const QByteArray &uid)
+{
+    if (id.isEmpty() || id.contains('/') || id == "." || id == "..")
+        return {};
+    auto state = readFile(root.filePath(u"sessions/"_s + QString::fromLatin1(id)));
+    if (!state || field(*state, "UID=") != uid)
+        return {};
+    return state;
+}
+
+int unixSocketPeer(const QByteArray &address, bool abstract = false)
+{
+    sockaddr_un endpoint{};
+    if (address.isEmpty() || address.contains('\0') || address.size() >= qsizetype(sizeof(endpoint.sun_path)))
+        return 0;
+    endpoint.sun_family = AF_UNIX;
+    std::memcpy(endpoint.sun_path + int(abstract), address.constData(), address.size());
+    const ProcessHandle socketFd(socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0));
+    // The abstract namespace includes only the bytes explicitly passed.
+    const auto size = offsetof(sockaddr_un, sun_path) + address.size() + 1;
+    if (socketFd.fd < 0 || connect(socketFd.fd, reinterpret_cast<sockaddr *>(&endpoint), size) != 0)
+        return 0;
+    ucred credentials{};
+    socklen_t length = sizeof(credentials);
+    if (getsockopt(socketFd.fd, SOL_SOCKET, SO_PEERCRED, &credentials, &length) != 0 || length != sizeof(credentials))
+        return 0;
+    return credentials.pid;
+}
+
+int sessionBusPeer(QByteArrayView addresses)
+{
+    while (!addresses.isEmpty()) {
+        auto address = takeToken(addresses, ';');
+        if (!address.startsWith("unix:"))
+            continue;
+        address = address.sliced(5);
+        while (!address.isEmpty()) {
+            const auto option = takeToken(address, ',');
+            const bool abstract = option.startsWith("abstract=");
+            if (abstract || option.startsWith("path=")) {
+                const auto path = QByteArray::fromPercentEncoding(option.sliced(abstract ? 9 : 5).toByteArray());
+                if (abstract || path.startsWith('/')) {
+                    if (const int pid = unixSocketPeer(path, abstract); pid > 0)
+                        return pid;
+                }
+            }
+        }
+    }
+    return 0;
+}
+
+DesktopPeers currentDesktopPeers(bool includeWindowing)
+{
+    DesktopPeers peers;
+    peers.sessionBus = sessionBusPeer(qgetenv("DBUS_SESSION_BUS_ADDRESS"));
+    if (!includeWindowing)
+        return peers;
+
+    const auto displays = currentGraphicalDisplays();
+    if (displays.wayland.startsWith('/')) {
+        if (const int pid = unixSocketPeer(displays.wayland); pid > 1)
+            peers.windowServers.insert(pid);
+    }
+    if (displays.x11.startsWith(':') || displays.x11.startsWith("unix:")) {
+        auto number = QByteArrayView(displays.x11).sliced(displays.x11.indexOf(':') + 1);
+        number = takeToken(number, '.');
+        bool valid = false;
+        const uint display = number.toUInt(&valid);
+        if (valid && number == QByteArray::number(display)) {
+            const auto path = "/tmp/.X11-unix/X" + QByteArray::number(display);
+            int pid = unixSocketPeer(path, true);
+            if (pid <= 1)
+                pid = unixSocketPeer(path);
+            if (pid > 1)
+                peers.windowServers.insert(pid);
+        }
+    }
+    if (!peers.windowServers.isEmpty())
+        peers.sessionLeader = getsid(0);
+    return peers;
+}
+
+bool ownedDirectory(int directory, uint uid)
+{
+    struct stat info{};
+    return fstat(directory, &info) == 0 && info.st_uid == uid;
+}
+
+bool windowingProcess(int pid, const QByteArray &proc, uint uid, const DesktopPeers &peers)
+{
+    if (peers.windowServers.contains(pid) || pid == peers.sessionLeader)
+        return true;
+    for (int server : peers.windowServers) {
+        // Windowing ancestry ends at the session leader, PID 1 or a UID boundary.
+        QSet<int> visited;
+        while (server > 1 && !visited.contains(server)) {
+            visited.insert(server);
+            const ProcessHandle directory(open((proc + '/' + QByteArray::number(server)).constData(), ProcessDirectoryFlags));
+            if (!ownedDirectory(directory.fd, uid))
+                break;
+            const auto info = readProcessControlStat(directory.fd);
+            if (!info || terminalProcess(info->state))
+                break;
+            if (pid == int(info->session) || pid == int(info->parent))
+                return true;
+            if (server == int(info->session))
+                break;
+            server = int(info->parent);
+        }
+    }
+    return false;
+}
+
+struct ExecutableFingerprint {
+    QByteArray path;
+    dev_t device = 0;
+    ino_t inode = 0;
+    QByteArray comm;
+    QByteArray command;
+    bool operator==(const ExecutableFingerprint &) const = default;
+};
+
+std::optional<ExecutableFingerprint> processFingerprint(int directory, const QByteArray &comm)
+{
+    char path[PATH_MAX];
+    const auto size = readlinkat(directory, "exe", path, sizeof(path));
+    if (size >= 0) {
+        struct stat info{};
+        if (size == 0 || size == ssize_t(sizeof(path)) || fstatat(directory, "exe", &info, 0) != 0)
+            return {};
+        return ExecutableFingerprint{QByteArray(path, size), info.st_dev, info.st_ino, {}, {}};
+    }
+    if (errno != EACCES && errno != EPERM)
+        return {};
+    if (auto digest = processCommandFingerprint(directory))
+        return ExecutableFingerprint{{}, 0, 0, comm, std::move(*digest)};
+    return {};
+}
+
+bool matchingCredentials(int directory, uint pid, uint uid)
+{
+    if (!ownedDirectory(directory, uid))
+        return false;
+    const ProcessHandle status(openat(directory, "status", O_RDONLY | O_CLOEXEC));
+    if (status.fd < 0)
+        return false;
+    // These fields precede supplementary groups and signal masks in procfs.
+    char buffer[4096];
+    const auto size = read(status.fd, buffer, sizeof(buffer));
+    if (size <= 0)
+        return false;
+    const QByteArrayView bytes(buffer, size);
+    const auto id = QByteArray::number(pid);
+    if (field(bytes, "Tgid:").trimmed() != id || field(bytes, "Pid:").trimmed() != id)
+        return false;
+    const auto ids = field(bytes, "Uid:").toByteArray().simplified().split(' ');
+    const auto user = QByteArray::number(uid);
+    return ids.size() == 4 && ids[0] == user && ids[1] == user && ids[2] == user;
 }
 
 struct Target {
@@ -212,14 +397,11 @@ int graphicalSessionCount(const QString &logindRoot, uint uid)
         const auto id = takeToken(sessions, ' ');
         if (id.isEmpty())
             continue;
-        // Session IDs are filenames. Reject corrupt or partial state.
-        if (id.contains('/') || id == "." || id == "..")
-            return -1;
-        const auto state = readFile(logind.filePath(u"sessions/"_s + QString::fromLatin1(id)));
-        if (!state || field(*state, "UID=") != user)
+        const auto state = logindSession(logind, id, user);
+        if (!state)
             return -1;
         const auto type = field(*state, "TYPE=");
-        if (type == "wayland" || type == "x11")
+        if (graphicalSessionType(type))
             ++count;
         else if (type != "tty" && type != "unspecified" && type != "web")
             return -1;
@@ -241,8 +423,166 @@ EndTaskSource systemEndTaskSource(const SystemPaths &paths, std::shared_ptr<Memo
         [](int fd, int signal) { return int(syscall(SYS_pidfd_send_signal, fd, signal, nullptr, 0)); },
         [collector = std::move(collector)](const QString &id, const QHash<QString, QString> &scopes) {
             return collector->scopedControlPids(id, scopes);
-        }
+        },
+        {u"/run/systemd"_s, u"/sys/fs/cgroup"_s, currentDesktopPeers}
     };
+}
+
+DesktopCritical desktopCritical(int pid, const EndTaskSource &source)
+{
+    if (pid <= 1)
+        return DesktopCritical::None;
+    const QDir proc(source.procRoot);
+    const QByteArray uid = QByteArray::number(source.uid);
+    const auto manager = "user@" + uid + ".service";
+    bool inSessionSlice = false;
+    if (const auto cgroups = readFile(proc.filePath(u"%1/cgroup"_s.arg(pid)))) {
+        auto rows = QByteArrayView(*cgroups);
+        while (!rows.isEmpty()) {
+            auto row = takeToken(rows, '\n');
+            const auto hierarchy = takeToken(row, ':');
+            const auto controllers = takeToken(row, ':');
+            if (!(hierarchy == "0" && controllers.isEmpty()) && controllers != "name=systemd")
+                continue;
+            const auto parts = row.toByteArray().split('/');
+            if (parts.contains("app.slice"))
+                return DesktopCritical::None;
+            const auto userService = parts.indexOf(manager);
+            if (userService >= 0 && userService + 1 < parts.size()) {
+                const auto &slice = parts[userService + 1];
+                if (slice == "init.scope")
+                    return DesktopCritical::Manager;
+                if (slice == "session.slice")
+                    inSessionSlice = true;
+                if (slice == "background.slice" && userService + 2 < parts.size()) {
+                    const auto &unit = parts[userService + 2];
+                    if (unit.startsWith("plasma-") && unit.endsWith(".service"))
+                        return DesktopCritical::BackgroundService;
+                }
+                // The bus listener may have been created by the user manager
+                // (socket activation). Its service contains the launcher and broker.
+                const auto &unit = parts[userService + (userService + 2 < parts.size() ? 2 : 1)];
+                if (unit == "dbus.service" || unit == "dbus-broker.service")
+                    return DesktopCritical::SessionBus;
+            }
+            if (!source.desktop.logindRoot.isEmpty()) {
+                for (const auto &part : parts) {
+                    if (!part.startsWith("session-") || !part.endsWith(".scope"))
+                        continue;
+                    const auto id = QByteArrayView(part).sliced(8, part.size() - 14);
+                    const auto state = logindSession(QDir(source.desktop.logindRoot), id, uid);
+                    if (state && graphicalSessionType(field(*state, "TYPE=")))
+                        return DesktopCritical::SessionScope;
+                }
+            }
+        }
+    }
+    if (inSessionSlice)
+        return DesktopCritical::SessionSlice;
+
+    if (source.desktop.peers) {
+        const bool fallback = source.desktop.cgroupRoot.isEmpty()
+            || !QFileInfo::exists(source.desktop.cgroupRoot
+                                 + u"/user.slice/user-%1.slice/user@%1.service/session.slice"_s.arg(source.uid));
+        const auto peers = source.desktop.peers(fallback);
+        if (pid == peers.sessionBus)
+            return DesktopCritical::SessionBus;
+        if (fallback && windowingProcess(pid, QFile::encodeName(source.procRoot), source.uid, peers))
+            return DesktopCritical::Windowing;
+    }
+    return DesktopCritical::None;
+}
+
+struct PreparedProcess {
+    PreparedProcess(ProcessIdentity id, int fd, const EndTaskSource &files)
+        : identity(id), handle(fd), source(files) {}
+
+    ProcessActionResult verify(ExecutableFingerprint *capture = nullptr) const
+    {
+        const auto failure = [this] {
+            return handle.liveness() == ESRCH ? ProcessActionResult::Exited : ProcessActionResult::Unverified;
+        };
+        if (!handle.alive() || !matchingCredentials(directory->fd, identity.pid, source.uid))
+            return failure();
+        const auto stat = readProcessControlStat(directory->fd);
+        if (!stat || stat->startTime != identity.startTime)
+            return failure();
+        if (terminalProcess(stat->state))
+            return ProcessActionResult::Exited;
+        const auto current = processFingerprint(directory->fd, stat->comm);
+        if (!current || (!capture && fingerprint != *current)
+            || !matchingCredentials(directory->fd, identity.pid, source.uid) || !handle.alive())
+            return failure();
+        if (current->path.isEmpty()) {
+            // comm was read before cmdline. Verify it again on the same proc
+            // directory so an exec during the fingerprint read can't mix them.
+            const auto after = readProcessControlStat(directory->fd);
+            if (!after || after->startTime != stat->startTime || after->comm != stat->comm)
+                return failure();
+            if (terminalProcess(after->state))
+                return ProcessActionResult::Exited;
+        }
+        if (capture)
+            *capture = *current;
+        return ProcessActionResult::Ready;
+    }
+
+    ProcessIdentity identity;
+    ProcessHandle handle;
+    std::unique_ptr<ProcessHandle> directory;
+    EndTaskSource source;
+    ExecutableFingerprint fingerprint;
+    DesktopCritical critical = DesktopCritical::None;
+};
+
+ProcessPreparation prepareProcess(ProcessIdentity identity, const EndTaskSource &source, SignalGuard &guard)
+{
+    if (guard.cancelled())
+        return {ProcessActionResult::Cancelled, {}, {}};
+    if (identity.pid <= 1 || identity.pid > INT_MAX || source.procRoot.isEmpty() || !source.openPidfd || !source.sendSignal)
+        return {};
+    const int fd = source.openPidfd(int(identity.pid));
+    if (fd < 0)
+        return {errno == ESRCH ? ProcessActionResult::Exited : ProcessActionResult::Unverified, {}, {}};
+    auto target = std::make_shared<PreparedProcess>(identity, fd, source);
+    const auto path = QFile::encodeName(QDir(source.procRoot).filePath(QString::number(identity.pid)));
+    target->directory = std::make_unique<ProcessHandle>(open(path.constData(), ProcessDirectoryFlags));
+    const auto status = target->verify(&target->fingerprint);
+    if (status != ProcessActionResult::Ready)
+        return {status, {}, {}};
+    target->critical = desktopCritical(int(identity.pid), source);
+    if (target->handle.liveness() == ESRCH)
+        return {ProcessActionResult::Exited, {}, {}};
+    if (guard.cancelled())
+        return {ProcessActionResult::Cancelled, {}, {}};
+    return {ProcessActionResult::Ready, target, target->critical};
+}
+
+ProcessActionResult actOnProcess(const PreparedProcess &process, int number, SignalGuard &guard)
+{
+    if (guard.cancelled())
+        return ProcessActionResult::Cancelled;
+    if (number != SIGTERM && number != SIGKILL)
+        return ProcessActionResult::Unverified;
+    if (process.handle.liveness() == ESRCH)
+        return ProcessActionResult::Exited;
+    // An ordinary process can move into a protected group while its dialog
+    // is open. Require a fresh action if it now needs the stronger warning.
+    if (process.critical == DesktopCritical::None
+        && desktopCritical(int(process.identity.pid), process.source) != DesktopCritical::None) {
+        return process.handle.liveness() == ESRCH ? ProcessActionResult::Exited : ProcessActionResult::Unverified;
+    }
+    const auto status = process.verify();
+    if (status != ProcessActionResult::Ready)
+        return status;
+    if (int(process.identity.pid) == getpid() && number == SIGTERM)
+        return ProcessActionResult::Ready; // The GUI performs normal Quit.
+    const int error = guard.deliver(process.source.sendSignal, process.handle.fd, number);
+    if (error == ECANCELED)
+        return ProcessActionResult::Cancelled;
+    if (error == ESRCH)
+        return ProcessActionResult::Exited;
+    return error ? ProcessActionResult::SendFailed : ProcessActionResult::Ready;
 }
 
 std::shared_ptr<const EndTargets> prepareEndTask(const AppMemory &app, const GraphicalDisplays &displays,
@@ -348,6 +688,14 @@ void SignalGuard::cancel()
     const std::lock_guard lock(m_delivery);
 }
 
+int SignalGuard::deliver(const std::function<int(int, int)> &send, int fd, int number)
+{
+    const std::lock_guard lock(m_delivery);
+    if (cancelled())
+        return ECANCELED;
+    return send(fd, number) == 0 ? 0 : errno;
+}
+
 EndResult signalTargets(const EndTargets &targets, int number, SignalGuard *guard)
 {
     EndResult result;
@@ -366,15 +714,11 @@ EndResult signalTargets(const EndTargets &targets, int number, SignalGuard *guar
         } else if (!target.matchesIdentity(targets.uid)) {
             ++result.skipped.identity;
         } else {
-            std::unique_lock<std::mutex> delivery;
-            if (guard) {
-                delivery = std::unique_lock(guard->m_delivery);
-                if (guard->cancelled())
-                    return;
-            }
-            if (targets.sendSignal(target.handle.fd, number) == 0)
+            const int error = guard ? guard->deliver(targets.sendSignal, target.handle.fd, number)
+                                    : (targets.sendSignal(target.handle.fd, number) == 0 ? 0 : errno);
+            if (!error)
                 ++result.ended;
-            else if (errno != ESRCH)
+            else if (error != ESRCH && error != ECANCELED)
                 ++result.failed;
         }
     };
