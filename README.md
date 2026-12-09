@@ -2,7 +2,7 @@
 
 A simple task manager for Linux, made for KDE Plasma.
 
-![The Applications, CPU and Memory pages](screenshots/task-manager.png)
+![The Applications page](screenshots/applications.png)
 
 I wanted something that opens fast, shows me what my computer is doing, and
 doesn't eat up resources while it's at it. Most of the ones I tried were
@@ -16,15 +16,39 @@ What it does right now:
   Right click an app to close it, or end it if it's stuck.
 - A CPU page with a live graph, plus a view of every core.
 - A Memory page with a live graph that shows what's using your RAM and swap.
+- A Network page for your Ethernet and Wi-Fi, with a live graph, link speed,
+  signal strength and your local addresses.
 - You can choose how often it updates, or pause it.
 - Press F10 or click the gear for settings and to take a screenshot of the
   window.
 
-A GPU page and more are on the way.
+A Processes page and a GPU page are on the way.
 
 It started out as the About This Computer window in my Mac OS 9 theme for
 Plasma and grew into its own app. You can have both installed at the same
 time.
+
+## Screenshots
+
+The Applications page with the sidebar open:
+
+![The Applications page with the sidebar open](screenshots/applications-expanded.png)
+
+The CPU page, as one graph or per core:
+
+![The CPU page](screenshots/cpu.png)
+
+![The CPU page showing every core](screenshots/cpu-per-core.png)
+
+The Memory page:
+
+![The Memory page](screenshots/memory.png)
+
+The Network page, for Ethernet and Wi-Fi:
+
+![The Network page showing Ethernet](screenshots/network-ethernet.png)
+
+![The Network page showing Wi-Fi](screenshots/network-wifi.png)
 
 ## Installing
 
