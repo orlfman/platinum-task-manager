@@ -2,6 +2,23 @@
 
 ## Status
 
+**Processes plan revised after Gemini's audit, 2026-12-08 (Claude Code, Claude Opus 5.5).**
+All seven findings (#148–#154) verified (key claims reproduced live) and
+written into `docs/PLAN-PROCESSES-PAGE.md`, with the user's call that
+command lines are shown only on request (right-click > Show Command
+Line). Not built. Next: commit the plan, then a handoff for step 1
+(data layer).
+
+**Processes page planned, 2026-12-08 (Claude Code, Claude Opus 5.5).**
+`docs/PLAN-PROCESSES-PAGE.md`: a Processes page directly under
+Applications, modeled on Windows 11's Details tab (look only): the
+user's own processes in a flat, sortable list with a filter box; Name,
+PID, Status, CPU, Memory, Threads and Application columns; Ask to Quit
+and End Process with a strong warning for desktop-critical processes.
+Memory is PSS, with RSS and a mark where Linux won't give PSS. Decision
+29. Before the GPU page. Not audited, not built. Next: an audit of the
+plan.
+
 **Network page step 3 implemented, 2026-12-08 (Codex, GPT-6).**
 The working tree on `90ab759` adds Network's independent Update Interval,
 cached pause, watcher shutdown and resume resync. Release, leak-checked
@@ -1197,3 +1214,19 @@ manager with bars and graphs, with speed and low resource use above all.
     the Network page, so its graph doesn't fill on other pages (an
     Ethernet read costs about 93 µs on this machine's `igc` NIC) (user).
     Planned, not built.
+29. 2026-12-08: a Processes page directly under Applications, before
+    the GPU page, modeled on Windows 11's Details tab (look only): only
+    the user's own processes (no system, other users' or kernel
+    threads); Memory is PSS like Applications, with RSS and a mark
+    wherever Linux won't give PSS (any number of processes, not just
+    this machine's four); ending a desktop-critical process is allowed
+    with a strong warning; a flat sortable list with a filter box, no
+    tree view; shortcuts follow the new rail order (Ctrl+1 Applications,
+    Ctrl+2 Processes, Ctrl+3 CPU, Ctrl+4 Memory, Ctrl+5 Network) (user;
+    `docs/PLAN-PROCESSES-PAGE.md`). After Gemini's audit (#148–#154):
+    command lines are shown only on request, through right-click > Show
+    Command Line (bounded and sanitized); hovering a name shows only the
+    program's file path (user). PSS is read in two staggered halves,
+    one per 2 s update, so each process stays fresh every 4 s without a
+    single burst (user, from Gemini's htop and KDE System Monitor
+    notes). Planned, not built.
