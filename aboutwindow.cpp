@@ -7,6 +7,7 @@
 #include "memorysize_p.h"
 #include "netpage.h"
 #include "procpage.h"
+#include "screenshot.h"
 
 #include <KIconLoader>
 #include "windowtasks.h"
@@ -1616,10 +1617,7 @@ void AboutWindow::openSettingsMenu()
     if (!m_settingsMenu) {
         auto *menu = new SettingsMenu(this);
         menu->setObjectName(u"settingsMenu"_s);
-        m_screenshotAction = menu->addAction(tr("Take Screenshot"), this, [this] {
-            closeOverlay();
-            QTimer::singleShot(0, this, &AboutWindow::takeScreenshot);
-        });
+        m_screenshotAction = menu->addAction(tr("Take Screenshot"), this, &AboutWindow::takeScreenshot);
         menu->addAction(m_toggleShareMetric);
         menu->addSeparator();
         menu->addAction(tr("GitHub Repository"), this, [this] {
@@ -1711,14 +1709,28 @@ void AboutWindow::toggleShareMetric()
 
 void AboutWindow::takeScreenshot()
 {
-    const auto image = grab().toImage();
-    const auto directory = QStandardPaths::writableLocation(QStandardPaths::PicturesLocation);
+    if (m_screenshotInFlight)
+        return;
+    m_screenshotInFlight = true;
+    if (m_settingsMenu)
+        m_settingsMenu->hide();
+    closeOverlay();
+    auto fallback = grab().toImage();
     const auto prefix = u"Platinum Task Manager %1 "_s.arg(QDateTime::currentDateTime().toString(u"yyyy-MM-dd HH-mm-ss"_s));
+    m_screenshotCapture = Screenshot::capture(*this, std::move(fallback), m_screenshotSource,
+        [this, prefix](QImage image) { saveScreenshot(std::move(image), prefix); });
+}
+
+void AboutWindow::saveScreenshot(QImage image, const QString &prefix)
+{
+    const auto directory = QStandardPaths::writableLocation(QStandardPaths::PicturesLocation);
     using SaveResult = std::pair<QString, QString>;
     auto *watcher = new QFutureWatcher<SaveResult>(this);
     connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher, directory] {
         const auto [path, error] = watcher->result();
         watcher->deleteLater();
+        m_screenshotCapture.reset();
+        m_screenshotInFlight = false;
         auto *message = new QMessageBox(error.isEmpty() ? QMessageBox::Information : QMessageBox::Warning,
             tr("Take Screenshot"), QString(), QMessageBox::Ok, this);
         message->setTextFormat(Qt::PlainText);
@@ -1727,7 +1739,10 @@ void AboutWindow::takeScreenshot()
         message->setAttribute(Qt::WA_DeleteOnClose);
         message->open();
     });
-    watcher->setFuture(QtConcurrent::run([image, directory, prefix]() -> SaveResult {
+    watcher->setFuture(QtConcurrent::run([image = std::move(image), directory, prefix]() mutable -> SaveResult {
+        // Release the PNG source as soon as encoding ends, even if Qt keeps
+        // the runnable alive until sometime after publishing its result.
+        auto source = std::exchange(image, {});
         if (directory.isEmpty()) {
             return {{}, tr("The Pictures directory is unavailable.")};
         }
@@ -1738,7 +1753,7 @@ void AboutWindow::takeScreenshot()
         if (!file.open(QIODevice::WriteOnly | QIODevice::NewOnly)) {
             return {{}, file.errorString()};
         }
-        if (!image.save(&file, "PNG") || !file.flush()) {
+        if (!source.save(&file, "PNG") || !file.flush()) {
             const auto error = file.error() == QFileDevice::NoError ? tr("PNG encoding failed.") : file.errorString();
             file.close();
             QFile::remove(file.fileName());
@@ -2124,6 +2139,7 @@ void AboutWindow::confirmEndTask(const QString &name, std::shared_ptr<const EndT
 
 AboutWindow::~AboutWindow()
 {
+    m_screenshotCapture.reset();
     cancelAllCloses();
     // QWidget::~QWidget() clears focus while closing the window, after this
     // destructor finishes; disconnect before focusChanged can touch *this (#57).

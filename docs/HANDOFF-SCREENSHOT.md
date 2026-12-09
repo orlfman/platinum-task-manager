@@ -50,9 +50,11 @@ Follow plan sections 3 to 8. In short:
 - **Trigger order:**
   1. Ignore the request if a capture is already in flight
      (single-flight).
-  2. Take the fallback `grab()` image first.
-  3. Close the menu and the floating rail, and wait for the post-close
-     frame to be committed, with a bounded wait (#165).
+  2. Close the Settings menu and floating rail synchronously, then take
+     the fallback `grab()` in the same action so it shows the uncovered
+     page.
+  3. Wait for the post-close frame to be committed, with a bounded
+     wait (#165).
   4. Check `isActiveWindow()`, then call `CaptureActiveWindow`
      asynchronously with `include-decoration`, `include-shadow`,
      `native-resolution` true and `include-cursor` false. Use

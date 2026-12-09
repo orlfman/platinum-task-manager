@@ -2,7 +2,7 @@
 
 Started 2026-12-09 by Claude Code (Claude Opus 5.5) at the user's
 request. Decision 30. Revised the same day after Gemini's audit
-(`AUDIT.md` #161–#167). Not built.
+(`AUDIT.md` #161–#167). Built in the working tree on `4f8743e`.
 
 ## 1. Today
 
@@ -63,14 +63,13 @@ so the app can't capture them itself.
 
 - **One capture at a time.** A second Take Screenshot while one is in
   flight is ignored.
-- **The fallback image comes first.** Take today's `grab()` image when
-  the user acts, before anything else, so the fallback shows that
-  moment.
-- **A clean frame (#165).** The Settings menu and the floating rail
-  close first. Request a repaint, and wait for the post-close frame to
-  be committed (a bounded frame wait, or a Wayland round trip after the
-  paint) before calling KWin. Check `isActiveWindow()` right before the
-  call.
+- **Close the Settings menu and floating rail synchronously.** Take
+  today's contents-only `grab()` in the same action, after closing
+  both, so the fallback shows the uncovered page.
+- **A clean frame (#165).** Request a repaint and wait for the
+  post-close frame to be committed (a bounded frame wait, or a Wayland
+  round trip after the paint) before calling KWin. Check
+  `isActiveWindow()` right before the call.
 - **After the reply, before touching the pipe:** call
   `org.kde.KWin /KWin getWindowInfo(windowId)` with a bounded timeout,
   and require **all** of:
@@ -87,7 +86,7 @@ so the app can't capture them itself.
   out or returns nothing, any field is missing (older Plasma) or
   disagrees:
   - close the read end of the pipe **without reading a byte**;
-  - save the up-front `grab()` image instead.
+  - save the post-close `grab()` image.
 - **No size-only fallback.** Qt can't know KWin's decoration and shadow
   sizes, so a size tolerance could accept another app's window.
 - **Considered and rejected for now:** `CaptureWindow` with our own
@@ -136,7 +135,7 @@ so the app can't capture them itself.
 
 ## 6. Fallback and messages
 
-- **Silent fallback to the up-front `grab()` image** on:
+- **Silent fallback to the post-close `grab()` image** on:
   - not KDE, or no service;
   - any D-Bus error, including `NoAuthorized`, `AccessDenied` and
     `ServiceUnknown`;

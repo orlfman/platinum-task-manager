@@ -6074,3 +6074,90 @@ build/processes-step2/private.sh bash -c '
         wait "$probe"
     done'
 ```
+
+## 2026-12-09, Codex (GPT-6) — screenshot decoration against `9ea62f4`
+
+Release, `-Wall -Wextra`, Qt 6.12.1, Core Ultra 7 270K Plus,
+`powersave`, Breeze, host load about 1.1–2.2, offscreen on a private
+D-Bus session with a throwaway config. Start and screenshot runs used P-core 4. Idle used
+P-cores 2 and 3 with the builds swapping cores. The paired runs
+used the same probe and alternated startup order or rotated the
+screenshot order. Baseline and candidate probes use each build's
+normal `main.cpp` startup and app window.
+
+### Startup and idle
+
+21 paired launches at 100% scale. Wall time runs from the parent's
+launch timestamp to the first completed top-level paint. GUI and
+process CPU time run through that paint.
+
+| Metric | `9ea62f4` median | Candidate median | Paired candidate − base median (range) |
+| --- | ---: | ---: | ---: |
+| First paint wall | 35.727 ms | 35.781 ms | −0.045 ms (−1.644 to +1.709) |
+| First paint GUI CPU | 33.273 ms | 33.481 ms | +0.073 ms (−1.368 to +0.829) |
+| Launch process CPU | 33.838 ms | 33.829 ms | +0.101 ms (−1.746 to +0.857) |
+
+The paired startup differences are small relative to the run-to-run
+spread. Private-bus monitoring counted zero calls to ScreenShot2 or
+`getWindowInfo`, and zero screenshot name-owner lookups, in both the
+startup and idle runs. The same monitor saw all 11 synthetic capture
+calls, 11 identity calls and 22 name-owner lookups in the action runs.
+
+Two 30-second Applications idle windows at the default 2 s update
+interval followed a 125-second warmup per pair. CPU is a percentage
+of one core from summed thread `schedstat` clocks. RSS and PSS are
+from `smaps_rollup` at the end of each window.
+
+| Pair | Base / candidate cores | Base / candidate CPU | Base / candidate RSS, KiB | Base / candidate PSS, KiB |
+| ---: | --- | ---: | ---: | ---: |
+| 1 | 2 / 3 | 1.560% / 1.577% | 91,564 / 91,384 | 23,363 / 23,227 |
+| 2 | 3 / 2 | 1.291% / 1.270% | 91,088 / 91,284 | 26,857 / 26,881 |
+
+CPU differences reversed with the core assignment (+0.0175 and
+−0.0207 percentage points). RSS differences were −180 and +196 KiB,
+and PSS differences were −136 and +24 KiB. There was no repeatable
+idle increase.
+
+### Take Screenshot
+
+11 paired runs per path at 150% scale. Trigger-to-save wall and GUI
+thread CPU end at the PNG's `IN_CLOSE_WRITE` notification. Peak RSS is
+`VmHWM` and after-save RSS is `smaps_rollup` sampled 180 ms after the
+notification. The probe takes one screenshot per fresh process. The
+client contents are synthetic and the fake KWin fixture runs in a
+separate process on the same private bus. The contents-only PNG was
+882 × 566, and the simulated decorated PNG was 906 × 620.
+
+| Path | Wall median (range), ms | GUI CPU median (range), ms | Before RSS, KiB | Peak RSS, KiB | After RSS, KiB |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `9ea62f4` contents-only | 7.566 (5.322–8.545) | 1.914 (1.148–2.540) | 89,872 | 94,624 | 94,624 |
+| Candidate fallback | 6.850 (5.293–8.944) | 1.707 (1.147–2.699) | 89,912 | 94,688 | 94,688 |
+| Candidate fake KWin | 43.230 (40.137–49.812) | 3.317 (2.092–6.471) | 89,880 | 94,672 | 94,672 |
+
+Within pairs, fallback was −0.730 ms wall, −0.044 ms GUI CPU and
++84 KiB peak and after-save RSS. Decorated capture was +36.994 ms
+wall, +1.373 ms GUI CPU and +20 KiB peak and after-save RSS against
+the base. The offscreen fixture uses the 32 ms repaint wait. The
+additional GUI CPU includes the requested repaint and the asynchronous
+dispatch. The unused image is released before encoding, and the
+selected image is released when encoding ends. The RSS numbers
+include the save dialog and allocator pages.
+
+Native Plasma capture and compositor timing (not measured: sandbox)
+are pending desktop review. After installing, select
+Settings > Take Screenshot on Applications. Switch to Network, narrow
+the window until the rail folds, open it with the navigation toggle
+and select Settings > Take Screenshot while the rail is floating.
+Open both PNGs from the paths in the saved-file messages. Check for
+the title bar, border, shadow and the correct uncovered page.
+
+`build/screenshot-decoration/` holds the generated probes, paired
+JSONL files, D-Bus profile logs and `summarize.py`. From the checkout,
+with the baseline archive and candidate Release already built:
+
+```bash
+python3 build/screenshot-decoration/build-probes.py base candidate
+bash tests/private-gui-session.sh taskset -c 5 python3 build/screenshot-decoration/monitor.py startup
+bash tests/private-gui-session.sh taskset -c 5 python3 build/screenshot-decoration/monitor.py idle
+bash tests/private-gui-session.sh taskset -c 5 python3 build/screenshot-decoration/monitor.py shot
+```

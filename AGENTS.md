@@ -111,6 +111,7 @@ systemdata.{h,cpp}       data layer: os-release, meminfo, swaps, cgroups, PSS,
                          desktop entries, CPU topology (plain functions + MemoryCollector)
 cpudata.{h,cpp}          CPU data layer: /proc/stat, clocks, temperatures, RAPL, load
 aboutwindow.{h,cpp}      main window, menus, application table, sampling timer
+screenshot.{h,cpp}       on-demand KWin capture, window verification and bounded pipe reads
 cpupage.{h,cpp}          lazy CPU page, display snapshot and custom graph widgets
 appcontrol.{h,cpp}       Close Application / End Task target checks
 windowtasks.{h,cpp}      LibTaskManager plugin (MODULE), loaded on demand

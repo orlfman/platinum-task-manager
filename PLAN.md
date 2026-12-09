@@ -2,20 +2,34 @@
 
 ## Status
 
+**Screenshot decoration built, 2026-12-09 (Codex, GPT-6).**
+Decision 30 is in the working tree on `4f8743e`. As approved by the
+user, the action closes Settings and the floating rail synchronously,
+takes the fallback grab in the same action, and waits for the clean
+frame before calling KWin. The capture and verification use the same
+D-Bus owner. Window identity is checked before the bounded pixel read.
+The launcher carries the Plasma 6.7-and-earlier permission key.
+The Wayland frame fence uses libwayland-client, already loaded by the
+application's desktop libraries. Release, leak-checked ASan/UBSan
+and no-libudev each passed 13/13. The three targeted mutations failed,
+and the restored copies byte-matched. Paired Release measurements
+against `9ea62f4` are in `docs/PERFORMANCE.md`. Claims are clear.
+Live Plasma review and acceptance of the decorated-path cost are
+pending.
+
 **Screenshot plan revised after Gemini's audit, 2026-12-09 (Claude Code, Claude Opus 5.5).**
 All seven findings (#161–#167) verified (#164's removed permission check
 confirmed in the installed KWin 6.8.4) and written into
 `docs/PLAN-SCREENSHOT-DECORATION.md`: identity proven through KWin's
 getWindowInfo before reading any pixels, fail closed; bounded, validated
 pipe reads; a clean post-close frame; tests that can never reach the real
-KWin. Not built. Next: commit the plan, then a build handoff.
+KWin. The revised plan and handoff were committed as `9ea62f4` and `4f8743e`.
 
 **Screenshots with the window decoration planned, 2026-12-09 (Claude Code, Claude Opus 5.5).**
 `docs/PLAN-SCREENSHOT-DECORATION.md`: Take Screenshot captures the title
 bar, border and shadow through KWin's screenshot service, as Spectacle
 does, after checking the captured window is this app's own; it falls
-back to today's contents-only grab otherwise. Decision 30. Not audited,
-not built.
+back to today's contents-only grab otherwise. Decision 30.
 
 **Processes page step 3 built, 2026-12-09 (Codex, GPT-6).**
 The working tree on `c67e406` adds the row-pinned Processes actions,
@@ -1294,4 +1308,7 @@ manager with bars and graphs, with speed and low resource use above all.
     (our PID, desktop file, not a dialog) before any pixels are read,
     failing closed to the contents-only grab; Plasma 6.8 no longer
     checks the desktop-file key, which stays for 6.7 and earlier.
-    Planned, not built.
+    Built in the working tree on `4f8743e`. Close Settings and the
+    floating rail before grabbing the fallback, as approved by the user.
+    The Wayland frame fence uses the connection's display sync before
+    sending the capture request.

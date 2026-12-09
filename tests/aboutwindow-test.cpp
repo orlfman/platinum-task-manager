@@ -6,6 +6,7 @@
 #include "netpage.h"
 #include "procpage.h"
 #include "network-fixture.h"
+#include "screenshot-fixture.h"
 #include "windowtasks.h"
 
 #include <KIconLoader>
@@ -16,6 +17,7 @@
 #include <QContextMenuEvent>
 #include <QDir>
 #include <QEnterEvent>
+#include <QEventLoop>
 #include <QFile>
 #include <QFileInfo>
 #include <QFontDatabase>
@@ -59,6 +61,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <limits>
 #include <memory>
 #include <unistd.h>
 #include <csignal>
@@ -87,6 +90,7 @@ struct ProcessReadTrace {
 };
 
 std::atomic<ProcessReadTrace *> processReadTrace{};
+std::atomic<ScreenshotFixture::ReadTrace *> screenshotReadTrace{};
 
 class NetworkEventTransport final : public NetworkTestFixture::FakeTransport
 {
@@ -180,7 +184,16 @@ extern "C" ssize_t __wrap_read(int fd, void *buffer, size_t count)
             ++trace->freshRollups;
         }
     }
-    return __real_read(fd, buffer, count);
+    auto *screenshot = screenshotReadTrace.load();
+    bool screenshotPipe = false;
+    if (screenshot && screenshot->pipe.load()) {
+        struct stat info{};
+        screenshotPipe = ::fstat(fd, &info) == 0 && info.st_ino == screenshot->pipe.load();
+    }
+    const auto bytes = __real_read(fd, buffer, count);
+    if (screenshotPipe && bytes > 0)
+        screenshot->bytes += bytes;
+    return bytes;
 }
 
 namespace
@@ -322,6 +335,8 @@ class AboutWindowTest : public QObject
     Q_OBJECT
 
     using Window = About::AboutWindow;
+    std::unique_ptr<ScreenshotFixture::FakeKWin> m_fakeScreenshot;
+    std::optional<About::Screenshot::Source> m_screenshotSource;
 
     static About::AppMemory closeRow(const QString &id, std::initializer_list<int> pids)
     {
@@ -370,6 +385,27 @@ class AboutWindowTest : public QObject
     }
 
 private Q_SLOTS:
+    void initTestCase()
+    {
+        QVERIFY2(ScreenshotFixture::privateBus(), "Run via tests/private-gui-session.sh or CTest.");
+        // The nested PID namespace runs only the process-action case.
+        const auto args = QCoreApplication::arguments();
+        if (args.size() == 2 && args.at(1) == u"endTaskPidReuse"
+            && qEnvironmentVariableIsSet("PTM_TEST_OUTER_PID_NAMESPACE"))
+            return;
+        m_screenshotSource.emplace(About::Screenshot::Source{
+            .bus = QDBusConnection::sessionBus(), .pid = int(getpid()),
+            .captureTimeoutMs = 250, .identityTimeoutMs = 200, .readTimeoutMs = 225});
+        m_fakeScreenshot = std::make_unique<ScreenshotFixture::FakeKWin>();
+        QVERIFY(m_fakeScreenshot->bind(*m_screenshotSource));
+    }
+
+    void cleanupTestCase()
+    {
+        m_fakeScreenshot.reset();
+        m_screenshotSource.reset();
+    }
+
     void processShortcutsAndFocus()
     {
         using Page = Window::Page;
@@ -5373,6 +5409,294 @@ private Q_SLOTS:
         auto *message = window.findChild<QMessageBox *>();
         QCOMPARE(message->icon(), QMessageBox::Warning);
         QVERIFY(message->text().contains(u"Blocked Pictures"_s));
+    }
+
+    void decoratedScreenshot_data()
+    {
+        QTest::addColumn<QString>("scenario");
+        for (const auto *row : {"success", "padded", "non-kde", "desktop-unset", "offscreen-default",
+            "no-service", "NoAuthorized", "NoActiveWindow", "Cancelled", "FileDescriptor", "InvalidWindow",
+            "AccessDenied", "ServiceUnknown", "capture-timeout", "identity-timeout", "stalled-pipe",
+            "bad-type", "wrong-dbus-type", "zero-width", "short-height", "oversized", "byte-cap",
+            "bad-stride", "bad-scale", "infinite-scale", "mismatched-scale", "bad-format", "short-read",
+            "long-read", "other-pid", "transient", "missing-transient", "non-normal", "wrong-desktop",
+            "wrong-caption", "empty-identity", "partial-identity", "bad-window-id", "reentry", "destroy", "destroy-capture",
+            "destroy-identity", "inactive", "overlay"}) {
+            QTest::newRow(row) << QString::fromLatin1(row);
+        }
+    }
+
+    void decoratedScreenshot()
+    {
+        QFETCH(QString, scenario);
+        auto &fake = *m_fakeScreenshot;
+        Fixture fixture;
+        const auto oldConfig = qgetenv("XDG_CONFIG_HOME");
+        const auto oldDesktop = qgetenv("XDG_CURRENT_DESKTOP");
+        const auto restore = qScopeGuard([&] {
+            qputenv("XDG_CONFIG_HOME", oldConfig);
+            if (oldDesktop.isNull())
+                qunsetenv("XDG_CURRENT_DESKTOP");
+            else
+                qputenv("XDG_CURRENT_DESKTOP", oldDesktop);
+            fake.reset();
+        });
+        qputenv("XDG_CONFIG_HOME", QFile::encodeName(fixture.dir.path()));
+        if (scenario == u"desktop-unset")
+            qunsetenv("XDG_CURRENT_DESKTOP");
+        else
+            qputenv("XDG_CURRENT_DESKTOP", scenario == u"non-kde" ? "GNOME" : "X-CUSTOM:KDE");
+        const auto pictures = fixture.dir.filePath(u"Pictures"_s);
+        const QDir directory(pictures);
+        fixture.write(u"user-dirs.dirs"_s, "XDG_PICTURES_DIR=\"" + QFile::encodeName(pictures) + "\"\n");
+
+        auto source = *m_screenshotSource;
+        auto window = std::make_unique<Window>(fixture.paths);
+        if (scenario != u"offscreen-default")
+            window->m_screenshotSource = &source;
+        window->show();
+        window->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(window.get()));
+        QTRY_VERIFY(window->m_machine && !window->m_refreshActive);
+        window->m_timer->stop();
+        window->m_timer->disconnect(window.get());
+        if (scenario == u"success" || scenario == u"offscreen-default") {
+            QTest::qWait(150);
+            QCOMPARE(fake.captureCalls, 0);
+            QCOMPARE(fake.infoCalls, 0);
+        }
+        window->openSettingsMenu();
+        auto *capture = window->m_screenshotAction;
+        QVERIFY(capture->isVisible());
+
+        fake.prepare(window->size(), window->devicePixelRatioF(), window->windowTitle(), source, scenario == u"padded");
+        using Stream = ScreenshotFixture::FakeKWin::Stream;
+        bool identityRejected = true;
+        if (scenario == u"other-pid")
+            fake.identity[u"pid"_s] = source.pid + 1;
+        else if (scenario == u"transient")
+            fake.identity[u"hasTransientParent"_s] = true;
+        else if (scenario == u"missing-transient")
+            fake.identity.remove(u"hasTransientParent"_s);
+        else if (scenario == u"non-normal")
+            fake.identity[u"type"_s] = 6;
+        else if (scenario == u"wrong-desktop")
+            fake.identity[u"desktopFile"_s] = u"org.example.Other"_s;
+        else if (scenario == u"wrong-caption")
+            fake.identity[u"caption"_s] = u"Another window"_s;
+        else if (scenario == u"empty-identity")
+            fake.identity.clear();
+        else if (scenario == u"partial-identity")
+            fake.identity.remove(u"pid"_s);
+        else if (scenario == u"identity-timeout")
+            fake.stream = Stream::IdentityTimeout;
+        else
+            identityRejected = false;
+
+        bool badMetadata = true;
+        if (scenario == u"bad-type")
+            fake.metadata[u"type"_s] = u"png"_s;
+        else if (scenario == u"wrong-dbus-type")
+            fake.metadata[u"width"_s] = fake.metadata.value(u"width"_s).toString();
+        else if (scenario == u"zero-width")
+            fake.metadata[u"width"_s] = 0u;
+        else if (scenario == u"short-height")
+            fake.metadata[u"height"_s] = 12u;
+        else if (scenario == u"oversized")
+            fake.metadata[u"height"_s] = std::numeric_limits<uint>::max();
+        else if (scenario == u"byte-cap")
+            fake.metadata[u"stride"_s] = std::numeric_limits<uint>::max();
+        else if (scenario == u"bad-stride")
+            fake.metadata[u"stride"_s] = 8u;
+        else if (scenario == u"bad-scale")
+            fake.metadata[u"scale"_s] = 0.0;
+        else if (scenario == u"infinite-scale")
+            fake.metadata[u"scale"_s] = std::numeric_limits<double>::infinity();
+        else if (scenario == u"mismatched-scale")
+            fake.metadata[u"scale"_s] = 0.5;
+        else if (scenario == u"bad-format")
+            fake.metadata[u"format"_s] = uint(QImage::Format_Indexed8);
+        else if (scenario == u"bad-window-id")
+            fake.metadata[u"windowId"_s] = QString();
+        else
+            badMetadata = false;
+
+        if (scenario == u"no-service")
+            source.captureService = u"org.kde.KWin.NonexistentTestService"_s;
+        if (scenario == u"AccessDenied" || scenario == u"ServiceUnknown")
+            fake.error = u"org.freedesktop.DBus.Error."_s + scenario;
+        else if (!scenario.isEmpty() && scenario.front().isUpper())
+            fake.error = u"org.kde.KWin.ScreenShot2.Error."_s + scenario;
+        if (scenario == u"capture-timeout")
+            fake.stream = Stream::CaptureTimeout;
+        if (scenario == u"stalled-pipe" || scenario == u"destroy")
+            fake.stream = Stream::Stall;
+        if (scenario == u"destroy")
+            source.readTimeoutMs = 6000;
+        if (scenario == u"destroy-capture") {
+            fake.stream = Stream::CaptureTimeout;
+            source.captureTimeoutMs = 6000;
+        }
+        if (scenario == u"destroy-identity") {
+            fake.stream = Stream::IdentityTimeout;
+            source.identityTimeoutMs = 6000;
+        }
+        if (scenario == u"short-read")
+            fake.stream = Stream::Short;
+        if (scenario == u"long-read")
+            fake.stream = Stream::Long;
+
+        // Simulate the normal menu popup dismissal before an action is emitted.
+        window->m_settingsMenu->hide();
+        window->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(window.get()));
+        if (scenario == u"overlay") {
+            auto *list = window->findChild<QListWidget *>();
+            auto *dock = list->parentWidget()->parentWidget();
+            auto *toggle = window->findChild<QToolButton *>(u"navigationToggle"_s);
+            window->resize(window->minimumSizeHint().width(), window->height());
+            QTRY_VERIFY(window->width() < window->m_foldThreshold);
+            toggle->click();
+            QTRY_VERIFY(!window->m_overlay->isHidden());
+            QTest::keyClick(list, Qt::Key_F10);
+            QVERIFY(window->m_settingsMenu->isVisible());
+            fake.prepare(window->size(), window->devicePixelRatioF(), window->windowTitle(), source);
+            fake.onCapture = [&window, list, dock] {
+                QVERIFY(window->m_overlay->isHidden());
+                QVERIFY(!window->m_settingsMenu->isVisible());
+                QCOMPARE(list->parentWidget()->parentWidget(), dock);
+            };
+        }
+        QWidget other;
+        if (scenario == u"inactive") {
+            other.show();
+            other.activateWindow();
+            QVERIFY(QTest::qWaitForWindowActive(&other));
+        }
+
+        const auto pipeDescriptors = [](ino_t inode) {
+            const auto target = u"pipe:[%1]"_s.arg(inode);
+            const QDir fds(u"/proc/self/fd"_s);
+            return std::ranges::count_if(fds.entryList(QDir::AllEntries | QDir::System | QDir::NoDotAndDotDot),
+                [&](const QString &entry) {
+                    std::array<char, 128> link;
+                    const auto path = QFile::encodeName(fds.filePath(entry));
+                    const auto n = ::readlink(path.constData(), link.data(), link.size());
+                    return n > 0 && QByteArrayView(link.data(), n) == target.toLatin1();
+                });
+        };
+        const auto pushTrace = qScopeGuard([] { screenshotReadTrace = nullptr; });
+        screenshotReadTrace = &fake.trace;
+        capture->trigger();
+        if (scenario == u"overlay") {
+            QVERIFY(window->m_overlay->isHidden());
+            QVERIFY(!window->m_settingsMenu->isVisible());
+            window->activateWindow();
+        }
+        const auto fallback = window->grab().toImage();
+        if (scenario == u"reentry") {
+            capture->trigger();
+            QTRY_COMPARE_WITH_TIMEOUT(fake.captureCalls, 1, 1000);
+            capture->trigger();
+        }
+        if (scenario.startsWith(u"destroy")) {
+            QTRY_VERIFY_WITH_TIMEOUT(fake.sent > 0, 1000);
+            if (scenario == u"destroy")
+                QTRY_VERIFY_WITH_TIMEOUT(fake.trace.bytes.load() > 0, 1000);
+            if (scenario == u"destroy-identity")
+                QTRY_COMPARE_WITH_TIMEOUT(fake.infoCalls, 1, 1000);
+            window.reset();
+            QTRY_VERIFY_WITH_TIMEOUT(fake.readerClosed(), 500);
+            QVERIFY(directory.entryList(QDir::Files).isEmpty());
+            const auto pipe = fake.trace.pipe.load();
+            QVERIFY(pipe != 0);
+            fake.reset();
+            QTRY_COMPARE_WITH_TIMEOUT(pipeDescriptors(pipe), 0, 500);
+            return;
+        }
+
+        QEventLoop untilSaved;
+        QTimer checkSaved;
+        connect(&checkSaved, &QTimer::timeout, &untilSaved, [&] {
+            if (window->findChild<QMessageBox *>())
+                untilSaved.quit();
+        });
+        checkSaved.start(5);
+        QTimer::singleShot(1600, &untilSaved, &QEventLoop::quit);
+        untilSaved.exec();
+        auto *message = window->findChild<QMessageBox *>();
+        QVERIFY(message);
+        QCOMPARE(message->icon(), QMessageBox::Information);
+        const auto files = directory.entryList({u"*.png"_s}, QDir::Files);
+        QCOMPARE(files.size(), 1);
+        QVERIFY(message->text().contains(directory.filePath(files.front())));
+        const QImage saved(directory.filePath(files.front()), "PNG");
+        QVERIFY(!saved.isNull());
+
+        const bool decorated = scenario == u"success" || scenario == u"padded" || scenario == u"reentry" || scenario == u"overlay";
+        const auto pixels = [](const QImage &image) {
+            return image.convertToFormat(QImage::Format_RGBA8888);
+        };
+        if (identityRejected || badMetadata || scenario == u"capture-timeout") {
+            QVERIFY(fake.sent > 0);
+            QVERIFY(fake.readerClosed());
+            QCOMPARE(fake.trace.bytes.load(), 0);
+        }
+        if (scenario == u"short-read" || scenario == u"long-read") {
+            QCOMPARE(fake.sent, fake.payload.size());
+            QCOMPARE(fake.trace.bytes.load(), fake.payload.size());
+        }
+        if (scenario == u"stalled-pipe")
+            QCOMPARE(fake.trace.bytes.load(), 16);
+        if (decorated) {
+            QCOMPARE(saved.size(), fake.expected.size());
+            QCOMPARE(pixels(saved), pixels(fake.expected));
+            QCOMPARE(fake.trace.bytes.load(), fake.payload.size());
+            QCOMPARE(fake.windowId, fake.id);
+            QCOMPARE(fake.options, (QVariantMap{{u"include-decoration"_s, true}, {u"include-shadow"_s, true},
+                {u"include-cursor"_s, false}, {u"native-resolution"_s, true}}));
+        } else {
+            QCOMPARE(saved.size(), fallback.size());
+            QCOMPARE(pixels(saved), pixels(fallback));
+        }
+
+        const bool noCapture = scenario == u"no-service" || scenario == u"non-kde" || scenario == u"desktop-unset"
+            || scenario == u"offscreen-default" || scenario == u"inactive";
+        QCOMPARE(fake.captureCalls, noCapture ? 0 : 1);
+        const bool sawIdentity = !noCapture && !badMetadata && fake.error.isEmpty() && scenario != u"capture-timeout";
+        QCOMPARE(fake.infoCalls, sawIdentity ? 1 : 0);
+        message->accept();
+        const auto pipe = fake.trace.pipe.load();
+        fake.reset();
+        if (pipe)
+            QTRY_COMPARE_WITH_TIMEOUT(pipeDescriptors(pipe), 0, 500);
+    }
+
+    void screenshotEveryPage()
+    {
+        Fixture fixture;
+        const auto previous = qgetenv("XDG_CONFIG_HOME");
+        const auto restore = qScopeGuard([&] { qputenv("XDG_CONFIG_HOME", previous); });
+        qputenv("XDG_CONFIG_HOME", QFile::encodeName(fixture.dir.path()));
+        const auto pictures = fixture.dir.filePath(u"Pictures"_s);
+        fixture.write(u"user-dirs.dirs"_s, "XDG_PICTURES_DIR=\"" + QFile::encodeName(pictures) + "\"\n");
+        Window window(fixture.paths);
+        window.show();
+        for (const auto page : {Window::Page::Applications, Window::Page::Processes, Window::Page::Cpu,
+                                Window::Page::Memory, Window::Page::Network}) {
+            window.selectPage(page);
+            window.activateWindow();
+            QVERIFY(QTest::qWaitForWindowActive(&window));
+            window.openSettingsMenu();
+            QVERIFY(window.m_screenshotAction->isVisible());
+            window.m_screenshotAction->trigger();
+            QTRY_VERIFY(window.findChild<QMessageBox *>());
+            auto *message = window.findChild<QMessageBox *>();
+            QCOMPARE(message->icon(), QMessageBox::Information);
+            message->accept();
+            QTRY_VERIFY(!window.findChild<QMessageBox *>());
+        }
+        QCOMPARE(QDir(pictures).entryList({u"*.png"_s}, QDir::Files).size(), 5);
     }
 
     void endTaskVerifiedRows_data()

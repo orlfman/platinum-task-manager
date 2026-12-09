@@ -34,7 +34,7 @@ class QStackedWidget;
 class QVBoxLayout;
 
 class QAbstractItemModel;
-namespace About { struct WindowTasks; }
+namespace About { struct WindowTasks; namespace Screenshot { struct Source; } }
 
 namespace About
 {
@@ -135,6 +135,7 @@ private:
     void toggleShareMetric();
     void headerClicked(int section);
     void takeScreenshot();
+    void saveScreenshot(QImage image, const QString &prefix);
     void updateApplicationActions();
     const AppMemory *selectedApplication() const;
     struct CloseRequest;
@@ -269,6 +270,9 @@ private:
     std::optional<QPersistentModelIndex> m_applicationMenuRow;
     QAction *m_toggleShareMetric = nullptr;
     QAction *m_screenshotAction = nullptr;
+    bool m_screenshotInFlight = false;
+    const Screenshot::Source *m_screenshotSource = nullptr; // Private-bus fixtures only.
+    std::unique_ptr<QObject> m_screenshotCapture;
     WindowTasks *m_taskPlugin = nullptr;
     QAbstractItemModel *m_tasks = nullptr;
     QHash<QString, CloseRequest *> m_closes;

@@ -1,5 +1,35 @@
 # Changelog
 
+## 2026-12-09, Codex (GPT-6) — Screenshot window decoration
+
+- Settings > Take Screenshot can save the title bar, border and shadow
+  through KWin. It pins capture and verification to the same unique
+  D-Bus owner, checks window identity before reading the pipe and uses
+  bounded, cancellable reads. It falls back silently to the contents-only
+  grab. The save location, filename format, confirmation and disk-error
+  dialogs are preserved.
+- The user corrected the trigger order in the plan and handoff. Settings
+  and the floating rail close synchronously, the action grabs the
+  uncovered page, then it waits for the committed frame before calling
+  KWin. The existing `screenshotSaves()` test is byte-for-byte unchanged.
+- The launcher includes the ScreenShot2 key for Plasma 6.7 and earlier.
+  The Wayland frame fence uses libwayland-client. Capture adds no startup
+  or idle D-Bus traffic.
+- Private-bus tests exercise successful and rejected transfers, error
+  fallbacks, deadline and exact byte-count checks, single flight, and
+  destruction while each capture phase is pending. The tests also
+  cover all five pages. The three targeted mutations failed, and the
+  restored sources byte-matched. Warning-clean Release, leak-checked
+  ASan/UBSan and no-libudev each passed 13/13. The generated desktop
+  file passed `desktop-file-validate`.
+- Paired `9ea62f4` measurements show a −0.730 ms median shift for the
+  fallback. The fake KWin path added 36.994 ms wall and 1.373 ms GUI
+  CPU within pairs, including the 32 ms test frame wait and the
+  repaint. See `docs/PERFORMANCE.md` for startup, idle and RSS results.
+  The working tree is uncommitted. Desktop review of the title bar, border,
+  shadow and post-close frame, and acceptance of the decorated-path
+  cost, remain pending.
+
 ## 2026-12-09, Codex (GPT-6) — Processes page step 3
 
 - Added Ask to Quit, End Process and Show Command Line to the
