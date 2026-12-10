@@ -2,6 +2,14 @@
 
 ## Status
 
+**Temperature colour plan written, 2026-12-09 (Claude Code, Claude Opus 5.5).**
+`docs/PLAN-TEMPERATURE-COLOURS.md` (decision 32) has the user's four
+choices: steps, AMD fallback, values and per-core numbers, and KDE
+scheme colours. Gemini's audit (#190–#194) was folded in on
+2026-12-10. The re-audit found no new problems, and its four notes are
+applied. The user accepted it on 2026-12-10. Not built; handed to
+Codex in `docs/HANDOFF-TEMPERATURE-COLOURS.md`.
+
 **AMD CPU temperatures built in the working tree, 2026-12-09 (Codex, GPT-6).**
 Decision 31 (#182–#187) is implemented on `6efde55`. Discovery picks
 one hwmon driver group and reports the hottest AMD node, with node
@@ -1146,6 +1154,12 @@ manager with bars and graphs, with speed and low resource use above all.
 
 ## Dependencies
 
+- **KF6 ColorScheme (planned, decision 32):** gives the colour scheme's
+  own warning colours (NeutralText, NegativeText) for every scheme,
+  light or dark, so the app doesn't parse `kdeglobals` itself. It
+  already loads at runtime through KF6 IconThemes, so the process gains
+  no new library. Linked into the 8 targets that compile `cpupage.cpp`.
+
 - **libudev (optional):** fetches systemd's decoded `MEMORY_DEVICE_*`
   properties as an ordinary user. This provides slot and module metadata
   without reading root-only SMBIOS tables or invoking an external
@@ -1365,3 +1379,27 @@ manager with bars and graphs, with speed and low resource use above all.
     - gates on every core-read path.
 
     Accepted by the user, 2026-12-09.
+32. 2026-12-09: CPU temperature colours, in steps, not a gradient (user;
+    `docs/PLAN-TEMPERATURE-COLOURS.md`). Normal text below the high
+    limit, the colour scheme's orange (NeutralText) at or above it, and
+    its red (NegativeText) at or above the critical limit. They apply to
+    the Details Temperature value and each per-core °C number; the bars
+    are unchanged.
+    - Limits come from Intel `coretemp` (`tempN_max` and `tempN_crit`;
+      85 and 105 °C here). AMD and anything without usable limits uses
+      a fixed 80 and 95 °C.
+    - Tooltips and accessibility add "high" or "critical" and the
+      limits used.
+    - A contrast guard raises colours to 4.5:1.
+    - `KF6::ColorScheme` is a new dependency.
+
+    Revised 2026-12-10 after Gemini's audit (#190–#194):
+    - states come from the rounded displayed °C;
+    - an Intel chip reporting only its critical limit keeps it, with
+      high derived as critical − 15 °C;
+    - Window colours for Details, View colours for the per-core view;
+    - Active, Inactive and Disabled colours cached;
+    - a bounded contrast guard against each widget's own background;
+    - full tooltip, accessibility and reset rules.
+
+    Accepted by the user, 2026-12-10.
