@@ -323,12 +323,14 @@ QString processStatusLabel(char state)
 
 ProcessPaths::ProcessPaths()
     : uid(::getuid()), pageSize(std::max(0L, ::sysconf(_SC_PAGESIZE))), bootTicks(currentBootTicks),
-      rollupClock(std::chrono::steady_clock::now),
+      rollupClock(std::chrono::steady_clock::now), watchClock(std::chrono::steady_clock::now),
       cgroupWatch{::inotify_init1, ::inotify_add_watch, ::read, ::opendir, ::readdir}
 {
 }
 
 struct ProcessCollector::Ownership {
+    enum class CgroupChange { None, Modified, Topology };
+
     QHash<uint, quint64> identities;
     QHash<uint, QString> owners;
     QHash<QString, MemoryCollector::ProcessApplication> applications;
@@ -337,26 +339,40 @@ struct ProcessCollector::Ownership {
     quint64 rebuilds = 0;
     bool dirty = true;
     bool rebuildWatches;
+    std::optional<std::chrono::steady_clock::time_point> lastWatchFailure;
 
     explicit Ownership(bool watchEnabled) : rebuildWatches(watchEnabled) {}
 
-    bool cgroupsChanged(const ProcessPaths::CgroupWatchOps &ops)
+    CgroupChange cgroupsChanged(const ProcessPaths::CgroupWatchOps &ops)
     {
         if (watch.value < 0)
-            return false;
-        alignas(inotify_event) char events[4096];
-        bool changed = false;
-        ssize_t count;
-        do {
-            count = ops.read(watch.value, events, sizeof(events));
-            changed |= count > 0;
-        } while (count > 0 || (count < 0 && errno == EINTR));
-        if (count == 0 || (errno != EAGAIN && errno != EWOULDBLOCK)) {
-            rebuildWatches = true;
-            return true;
+            return CgroupChange::None;
+        char events[4096];
+        auto change = CgroupChange::None;
+        for (;;) {
+            const auto count = ops.read(watch.value, events, sizeof(events));
+            if (count < 0) {
+                if (errno == EINTR)
+                    continue;
+                if (errno == EAGAIN || errno == EWOULDBLOCK)
+                    return change;
+                return CgroupChange::Topology;
+            }
+            if (count == 0 || size_t(count) > sizeof(events))
+                return CgroupChange::Topology;
+            size_t remaining = size_t(count);
+            while (remaining) {
+                inotify_event event;
+                if (remaining < sizeof(event))
+                    return CgroupChange::Topology;
+                std::memcpy(&event, events + size_t(count) - remaining, sizeof(event));
+                remaining -= sizeof(event);
+                if (event.len > remaining || event.mask != IN_MODIFY || event.wd < 0)
+                    return CgroupChange::Topology;
+                remaining -= event.len;
+                change = CgroupChange::Modified;
+            }
         }
-        // Any event invalidates attribution, including IN_Q_OVERFLOW.
-        return changed;
     }
 
     bool watchCgroups(const ProcessPaths &paths)
@@ -718,17 +734,31 @@ std::optional<QList<ProcessRow>> ProcessCollector::sample(const ProcessCpuCaptur
             m_ownership = std::make_unique<Ownership>(!m_paths.appSlice.isEmpty());
         auto &ownership = *m_ownership;
         const bool desktopChanged = apps->refreshProcessDesktopFiles();
-        const bool cgroupsChanged = ownership.cgroupsChanged(m_paths.cgroupWatch);
-        ownership.rebuildWatches |= cgroupsChanged || (refreshOwners && !m_paths.appSlice.isEmpty());
-        ownership.dirty |= refreshOwners || desktopChanged || ownership.rebuildWatches
+        const auto change = ownership.cgroupsChanged(m_paths.cgroupWatch);
+        const bool unhealthy = ownership.lastWatchFailure.has_value();
+        std::chrono::steady_clock::time_point now;
+        ownership.rebuildWatches |= change == Ownership::CgroupChange::Topology
+            || (refreshOwners && !m_paths.appSlice.isEmpty());
+        if (unhealthy) {
+            now = m_paths.watchClock();
+            ownership.rebuildWatches = refreshOwners
+                || (now >= *ownership.lastWatchFailure && now - *ownership.lastWatchFailure >= 30s);
+        }
+        ownership.dirty |= refreshOwners || desktopChanged || ownership.rebuildWatches || unhealthy
+            || change != Ownership::CgroupChange::None
             || rows.size() != ownership.identities.size()
             || std::ranges::any_of(std::as_const(rows), [&](const ProcessRow &row) {
                 const auto it = ownership.identities.constFind(row.identity.pid);
                 return it == ownership.identities.cend() || *it != row.identity.startTime;
             });
         if (ownership.dirty) {
-            if (ownership.rebuildWatches)
-                ownership.rebuildWatches = !ownership.watchCgroups(m_paths);
+            if (ownership.rebuildWatches) {
+                ownership.rebuildWatches = false;
+                if (ownership.watchCgroups(m_paths))
+                    ownership.lastWatchFailure.reset();
+                else
+                    ownership.lastWatchFailure = unhealthy ? now : m_paths.watchClock();
+            }
             QList<MemoryCollector::OwnerProcess> attribution;
             attribution.reserve(rows.size());
             auto source = scanned.cbegin();

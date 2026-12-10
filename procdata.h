@@ -72,6 +72,7 @@ struct ProcessPaths {
     std::function<std::optional<quint64>()> bootTicks;
     std::function<std::chrono::steady_clock::time_point()> rollupClock;
     QString appSlice; // Optional cgroup directory used for attribution invalidation.
+    std::function<std::chrono::steady_clock::time_point()> watchClock;
     struct CgroupWatchOps {
         int (*init)(int flags);
         int (*add)(int fd, const char *path, uint32_t mask);

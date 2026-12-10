@@ -6279,3 +6279,68 @@ cmake --build build/release --target ptm-process-sample-bench
 taskset -c 6 build/fd-173/baseline/ptm-process-sample-bench 21
 taskset -c 6 build/release/ptm-process-sample-bench 21
 ```
+
+## 2026-12-09, Codex (GPT-6) — cgroup watch cooldown and classification (#177–#181)
+
+Paired Release builds compared `04eee36` with the working tree.
+Both used GCC 16.2.1, Qt 6.12.1 and
+`-O3 -DNDEBUG -Wall -Wextra -DPTM_BENCHMARKS=ON`. Runs were pinned
+to CPU 6, a P-core on the Core Ultra 7 270K Plus, on kernel
+`7.3.8-1-cachyos` with the existing `powersave` governor. Builds
+and test suites had finished. One-minute load was 0.96 before and
+1.47 after on the 24-CPU host.
+
+Eight pairs alternated which build ran first. Each workload warmed
+up with a full sweep and 30 ticks, then timed 210 worker samples
+with alternating PSS half sweeps. The fixture used 140 synthetic
+processes and 16 temporary cgroup directories, including
+`app.slice`. The modify-only workload wrote one existing
+`cgroup.events` file. The topology workload alternated creating
+and removing one scope. Fixture writes ran before timing. For
+persistent failure, the watch-add seam returned `ENOSPC` on the
+49th add, after 48 successful watches. The watch clock advanced
+2 seconds per tick, giving one retry every 15 ticks. The baseline
+had no watch clock.
+
+The timing percentiles pool 1,680 ticks per build and workload.
+CPU is worker thread CPU. The allocations column gives the glibc
+allocator counter mean. Rebuilds count attempts, including failed
+ones. Inotify counts are for active cgroup watches after samples,
+with the warmed desktop-file watcher subtracted. Failed attempts
+held one fd and 48 watches during setup and released them before
+the sample returned. Both builds returned to their pre-collector
+fd and watch counts at destruction.
+
+| Tick | Build | Wall p50 / p90 / p95 (µs) | Worker CPU p50 (µs) | Allocations/tick | Rebuilds / 1,680 | Active inotify fds / watches | Watch clock calls / 1,680 |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Unchanged | `04eee36` | 310.5 / 315.1 / 320.1 | 309.6 | 3 | 0 | 1 / 49 | 0 |
+| Unchanged | Working tree | 310.9 / 316.5 / 320.1 | 310.2 | 3 | 0 | 1 / 49 | 0 |
+| Modify-only | `04eee36` | 990.3 / 5,039.4 / 5,650.6 | 544.3 | 2,086 | 1,680 | 1 / 49 | 0 |
+| Modify-only | Working tree | 467.6 / 475.7 / 480.3 | 466.4 | 2,028 | 0 | 1 / 49 | 0 |
+| Topology | `04eee36` | 1,074.1 / 5,038.4 / 5,544.8 | 581.6 | 2,115 | 1,680 | 1 / 49–52 | 0 |
+| Topology | Working tree | 1,017.9 / 5,048.3 / 5,438.8 | 575.2 | 2,115 | 1,680 | 1 / 49–52 | 0 |
+| Persistent failure | `04eee36` | 1,029.6 / 5,103.7 / 5,709.1 | 573.8 | 2,085 | 1,680 | 0 / 0 | 0 |
+| Persistent failure | Working tree | 469.5 / 488.4 / 776.0 | 467.9 | 2,031.8 | 112 | 0 / 0 | 1,680 |
+
+The median within-pair wall and worker CPU differences were
++0.80 and +0.68 µs for unchanged ticks, −528.66 and −76.33 µs
+for modify-only ticks, −21.13 and −4.11 µs for topology, and
+−542.80 and −105.75 µs for persistent failure. Unchanged and
+topology differences went in both directions across pairs.
+Modify-only and persistent-failure timings improved in all eight
+pairs. In the failure workload both builds refreshed owners on
+all 1,680 ticks.
+
+The private-bus `AboutWindowTest::processSampling()` fixture verified
+zero Processes walks on other pages. The benchmark measured worker
+sampling on temporary mirrors. It did not time GUI delivery or
+exercise live cgroup changes.
+
+`build/cgroup-177/` contains the harness, 16 paired CSV files and
+`paired-results.log`. With baseline and candidate Release data
+libraries built, rerun from the project root.
+
+```bash
+bash build/cgroup-177/build-measure.sh
+python3 build/cgroup-177/run-pairs.py
+```

@@ -1,5 +1,24 @@
 # Changelog
 
+## 2026-12-09, Codex (GPT-6) — Processes cgroup watch retries and rebuilds (#177–#181)
+
+- Processes refreshes owners each tick after a watch setup failure.
+  Page entry retries setup immediately. Timed retries wait 30 seconds
+  after the last failure. Healthy ticks make zero watch-clock calls.
+- A plain `IN_MODIFY` refreshes owners using the existing watch set.
+  Topology events, malformed records and broken reads request a rebuild.
+- Release with benchmarks enabled built without warnings. Release,
+  leak-checked ASan/UBSan and no-libudev passed 13/13 suites each.
+  The generated desktop file validated. All five mutations failed
+  their targeted checks, and the restored source byte-matched each time.
+- Eight paired Release runs against `04eee36` saved 76.3 µs median
+  worker CPU within pairs for modify-only ticks and 105.7 µs for
+  persistent failure. Failure retries dropped from 1,680 to 112.
+  Unchanged ticks kept three allocations and varied by −0.64 to
+  +2.06 µs worker CPU across pairs. See `docs/PERFORMANCE.md`.
+- The fix is uncommitted. Tests and timing used temporary mirrors and
+  isolated GUI fixtures. Regular desktop review is pending.
+
 ## 2026-12-09, Codex (GPT-6) — descriptor ownership (#173–#176)
 
 - Processes uses the shared move-only `Detail::Fd`. Its explicit

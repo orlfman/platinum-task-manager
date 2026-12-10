@@ -15,6 +15,7 @@
 #include <cstring>
 #include <fcntl.h>
 #include <functional>
+#include <limits>
 #include <optional>
 #include <string_view>
 #include <sys/stat.h>
@@ -24,6 +25,7 @@
 
 using namespace About;
 using namespace Qt::StringLiterals;
+using namespace std::chrono_literals;
 
 namespace
 {
@@ -161,7 +163,11 @@ struct WatchProbe {
     QByteArray addFailure, openFailure;
     int addError = ENOSPC, openError = EACCES, dirReadError = 0;
     Read nextRead = Read::Normal;
+    QList<QByteArray> batches;
+    int readCalls = 0;
     bool interruptRead = false;
+    std::chrono::steady_clock::time_point now{};
+    int clockCalls = 0;
     int lastFd = -1;
     int successfulAdds = 0;
     bool watchedBeforeOpen = true, directoryFlags = true;
@@ -171,6 +177,10 @@ struct WatchProbe {
     {
         active = this;
         paths.cgroupWatch = {init, add, read, openDir, readDir};
+        paths.watchClock = [this] {
+            ++clockCalls;
+            return now;
+        };
     }
 
     ~WatchProbe() { active = nullptr; }
@@ -203,9 +213,16 @@ struct WatchProbe {
 
     static ssize_t read(int fd, void *buffer, size_t size)
     {
+        ++active->readCalls;
         if (std::exchange(active->interruptRead, false)) {
             errno = EINTR;
             return -1;
+        }
+        if (!active->batches.isEmpty()) {
+            const auto bytes = active->batches.takeFirst();
+            if (size_t(bytes.size()) <= size)
+                std::memcpy(buffer, bytes.constData(), bytes.size());
+            return bytes.size();
         }
         switch (std::exchange(active->nextRead, Read::Normal)) {
         case Read::Overflow: {
@@ -249,6 +266,12 @@ struct WatchProbe {
         return ::readdir(dir);
     }
 };
+
+QByteArray watchEvent(uint32_t mask, int wd = 1, uint32_t len = 0)
+{
+    const inotify_event event{wd, mask, 0, len};
+    return QByteArray(reinterpret_cast<const char *>(&event), sizeof(event));
+}
 
 QPair<int, int> inotifyCounts()
 {
@@ -1078,7 +1101,7 @@ private Q_SLOTS:
             f.write(f.editor + u"/cgroup.procs"_s, "21\n22\n");
             QCOMPARE(row(tick(), 21).appId, u"editor"_s);
             QCOMPARE(collector.ownershipReads(), 4u);
-            QCOMPARE(collector.watchRebuilds(), 4u);
+            QCOMPARE(collector.watchRebuilds(), 3u);
             QCOMPARE(inotifyCounts(), twoGroups);
         }
         QCOMPARE(inotifyCounts(), before);
@@ -1138,7 +1161,35 @@ private Q_SLOTS:
         QCOMPARE(row(rows, 22).appId, u"editor"_s);
         QCOMPARE(row(rows, 23).appId, u"viewer"_s);
         QCOMPARE(collector.ownershipReads(), 2u);
-        QCOMPARE(collector.watchRebuilds(), 2u);
+        QCOMPARE(collector.watchRebuilds(), 1u);
+    }
+
+    void ownershipPopulatedFlip()
+    {
+        CgroupFixture f;
+        WatchProbe probe(f.paths);
+        f.group(f.slice, "");
+        f.group(f.editor, "21\n");
+        f.process(21);
+        MemoryCollector apps(f.system());
+        apps.refreshProcessDesktopFiles();
+        const auto before = inotifyCounts();
+        ProcessCollector collector(f.paths);
+        const auto tick = [&] { return collector.sample({}, Sweep::Cached, CpuUpdate::Keep, &apps); };
+        QCOMPARE(row(tick(), 21).appId, u"editor"_s);
+        QCOMPARE(collector.ownershipReads(), 1u);
+        QCOMPARE(collector.watchRebuilds(), 1u);
+        QCOMPARE(probe.clockCalls, 0);
+
+        f.write(f.editor + u"/cgroup.events"_s, "populated 0\n");
+        QCOMPARE(row(tick(), 21).appId, u"editor"_s);
+        QCOMPARE(collector.ownershipReads(), 2u);
+        QCOMPARE(collector.watchRebuilds(), 1u);
+        QCOMPARE(inotifyCounts(), qMakePair(before.first + 1, before.second + 7));
+        QCOMPARE(row(tick(), 21).appId, u"editor"_s);
+        QCOMPARE(collector.ownershipReads(), 2u);
+        QCOMPARE(collector.watchRebuilds(), 1u);
+        QCOMPARE(probe.clockCalls, 0);
     }
 
     void ownershipSetupFailures_data()
@@ -1181,6 +1232,7 @@ private Q_SLOTS:
         QCOMPARE(row(tick(), 21).appId, u"editor"_s);
         QCOMPARE(collector.watchRebuilds(), 1u);
         QCOMPARE(inotifyCounts(), before);
+        QCOMPARE(probe.clockCalls, 1);
         if (failure == "file")
             QVERIFY(probe.successfulAdds > 1);
         if (probe.lastFd >= 0) {
@@ -1188,21 +1240,76 @@ private Q_SLOTS:
             QCOMPARE(errno, EBADF);
         }
         f.write(f.editor + u"/cgroup.procs"_s, "22\n");
+        probe.now += 29s;
         QCOMPARE(row(tick(), 22).appId, u"editor"_s);
         QCOMPARE(collector.ownershipReads(), 2u);
+        QCOMPARE(collector.watchRebuilds(), 1u);
+        QCOMPARE(inotifyCounts(), before);
+
+        probe.now += 1s;
+        QCOMPARE(row(tick(), 22).appId, u"editor"_s);
+        QCOMPARE(collector.ownershipReads(), 3u);
         QCOMPARE(collector.watchRebuilds(), 2u);
         QCOMPARE(inotifyCounts(), before);
 
         probe.initError = probe.dirReadError = 0;
         probe.addFailure.clear();
         probe.openFailure.clear();
+        probe.now += 29s;
         QCOMPARE(row(tick(), 22).appId, u"editor"_s);
-        QCOMPARE(collector.ownershipReads(), 3u);
+        QCOMPARE(collector.ownershipReads(), 4u);
+        QCOMPARE(collector.watchRebuilds(), 2u);
+        QCOMPARE(inotifyCounts(), before);
+
+        probe.now += 1s;
+        QCOMPARE(row(tick(), 22).appId, u"editor"_s);
+        QCOMPARE(collector.ownershipReads(), 5u);
         QCOMPARE(collector.watchRebuilds(), 3u);
         QCOMPARE(inotifyCounts(), qMakePair(before.first + 1, before.second + 7));
+        const int clockCalls = probe.clockCalls;
+        probe.now += 31s;
         QCOMPARE(row(tick(), 22).appId, u"editor"_s);
-        QCOMPARE(collector.ownershipReads(), 3u);
+        QCOMPARE(collector.ownershipReads(), 5u);
         QCOMPARE(collector.watchRebuilds(), 3u);
+        QCOMPARE(probe.clockCalls, clockCalls);
+    }
+
+    void ownershipRefreshFailureRestartsCooldown()
+    {
+        CgroupFixture f;
+        WatchProbe probe(f.paths);
+        f.group(f.slice, "");
+        f.group(f.editor, "21\n");
+        f.process(21);
+        probe.addFailure = QFile::encodeName(f.dir.filePath(f.editor + u"/cgroup.procs"_s));
+        MemoryCollector apps(f.system());
+        apps.refreshProcessDesktopFiles();
+        const auto before = inotifyCounts();
+        ProcessCollector collector(f.paths);
+        const auto tick = [&](bool refresh = false) {
+            return collector.sample({}, Sweep::Cached, CpuUpdate::Keep, &apps, {}, refresh);
+        };
+        QCOMPARE(row(tick(), 21).appId, u"editor"_s);
+        QCOMPARE(collector.watchRebuilds(), 1u);
+
+        probe.now += 20s;
+        QCOMPARE(row(tick(true), 21).appId, u"editor"_s);
+        QCOMPARE(collector.ownershipReads(), 2u);
+        QCOMPARE(collector.watchRebuilds(), 2u);
+        QCOMPARE(inotifyCounts(), before);
+        probe.addFailure.clear();
+
+        probe.now += 29s;
+        QCOMPARE(row(tick(), 21).appId, u"editor"_s);
+        QCOMPARE(collector.ownershipReads(), 3u);
+        QCOMPARE(collector.watchRebuilds(), 2u);
+        QCOMPARE(inotifyCounts(), before);
+
+        probe.now += 1s;
+        QCOMPARE(row(tick(), 21).appId, u"editor"_s);
+        QCOMPARE(collector.ownershipReads(), 4u);
+        QCOMPARE(collector.watchRebuilds(), 3u);
+        QCOMPARE(inotifyCounts(), qMakePair(before.first + 1, before.second + 7));
     }
 
     void ownershipMidWalkEnoent()
@@ -1262,6 +1369,67 @@ private Q_SLOTS:
         QCOMPARE(collector.watchRebuilds(), 2u);
     }
 
+    void ownershipEventBatches_data()
+    {
+        QTest::addColumn<QList<QByteArray>>("batches");
+        QTest::addColumn<bool>("errorAfterBatches");
+        QTest::addColumn<int>("reads");
+        QTest::addColumn<bool>("topology");
+        const auto modify = watchEvent(IN_MODIFY);
+        const auto create = watchEvent(IN_CREATE | IN_ISDIR);
+        QTest::newRow("modify-then-create") << QList{modify + create} << false << 1 << true;
+        QTest::newRow("create-then-modify") << QList{create + modify} << false << 1 << true;
+        QTest::newRow("modify-read-then-create-read") << QList{modify, create} << false << 2 << true;
+        QTest::newRow("modify-read-then-error") << QList{modify} << true << 2 << true;
+        QTest::newRow("modify-drains-to-eagain") << QList{modify + modify, modify} << false << 3 << false;
+        QTest::newRow("unmount") << QList{watchEvent(IN_UNMOUNT)} << false << 1 << true;
+        QTest::newRow("ignored-alone") << QList{watchEvent(IN_IGNORED)} << false << 1 << true;
+        QTest::newRow("unexpected-mask") << QList{watchEvent(IN_ATTRIB)} << false << 1 << true;
+        QTest::newRow("modify-with-extra-bit") << QList{watchEvent(IN_MODIFY | IN_ISDIR)} << false << 1 << true;
+        QTest::newRow("modify-negative-wd") << QList{watchEvent(IN_MODIFY, -1)} << false << 1 << true;
+        QTest::newRow("short-header") << QList{modify.chopped(1)} << false << 1 << true;
+        QTest::newRow("oversized-read-count") << QList{QByteArray(4097, '\0')} << false << 1 << true;
+        QTest::newRow("oversized-len") << QList{watchEvent(IN_MODIFY, 1, 1)} << false << 1 << true;
+        QTest::newRow("max-len")
+            << QList{watchEvent(IN_MODIFY, 1, std::numeric_limits<uint32_t>::max())} << false << 1 << true;
+        QTest::newRow("trailing-short-header") << QList{modify + modify.chopped(1)} << false << 1 << true;
+        // The second header starts at an unaligned address in the read buffer.
+        QTest::newRow("unaligned-header")
+            << QList{watchEvent(IN_MODIFY, 1, 1) + '\0' + create} << false << 1 << true;
+    }
+
+    void ownershipEventBatches()
+    {
+        QFETCH(QList<QByteArray>, batches);
+        QFETCH(bool, errorAfterBatches);
+        QFETCH(int, reads);
+        QFETCH(bool, topology);
+        CgroupFixture f;
+        WatchProbe probe(f.paths);
+        f.group(f.slice, "");
+        f.group(f.editor, "21\n");
+        f.process(21);
+        MemoryCollector apps(f.system());
+        apps.refreshProcessDesktopFiles();
+        const auto before = inotifyCounts();
+        ProcessCollector collector(f.paths);
+        const auto tick = [&] { return collector.sample({}, Sweep::Cached, CpuUpdate::Keep, &apps); };
+        QCOMPARE(row(tick(), 21).appId, u"editor"_s);
+        QCOMPARE(collector.watchRebuilds(), 1u);
+        probe.batches = batches;
+        if (errorAfterBatches)
+            probe.nextRead = WatchProbe::Read::Error;
+        QCOMPARE(row(tick(), 21).appId, u"editor"_s);
+        QCOMPARE(collector.ownershipReads(), 2u);
+        QCOMPARE(collector.watchRebuilds(), 1u + uint(topology));
+        QCOMPARE(probe.readCalls, reads);
+        QCOMPARE(inotifyCounts(), qMakePair(before.first + 1, before.second + 7));
+        QCOMPARE(row(tick(), 21).appId, u"editor"_s);
+        QCOMPARE(collector.ownershipReads(), 2u);
+        QCOMPARE(collector.watchRebuilds(), 1u + uint(topology));
+        QCOMPARE(probe.clockCalls, 0);
+    }
+
     void ownershipNoRetry_data()
     {
         QTest::addColumn<bool>("enabled");
@@ -1276,6 +1444,7 @@ private Q_SLOTS:
         QFETCH(bool, enabled);
         QFETCH(bool, systemd);
         CgroupFixture f;
+        WatchProbe probe(f.paths);
         f.process(21);
         if (!enabled)
             f.paths.appSlice.clear();
@@ -1296,6 +1465,8 @@ private Q_SLOTS:
             QCOMPARE(collector.ownershipReads(), 1u);
             QCOMPARE(collector.watchRebuilds(), quint64(enabled));
             QCOMPARE(inotifyCounts(), expected);
+            QCOMPARE(probe.clockCalls, 0);
+            probe.now += 31s;
         }
         if (systemd) {
             f.group(f.slice, "");
@@ -1303,6 +1474,7 @@ private Q_SLOTS:
             QCOMPARE(row(tick(), 21).appId, u"editor"_s);
             QCOMPARE(collector.ownershipReads(), 2u);
             QCOMPARE(collector.watchRebuilds(), 2u);
+            QCOMPARE(probe.clockCalls, 0);
         }
     }
 

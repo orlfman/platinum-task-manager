@@ -2,6 +2,15 @@
 
 ## Status
 
+**Processes cgroup watch fixes #177–#181 in the working tree, 2026-12-09 (Codex, GPT-6).**
+On `04eee36`, modify-only cgroup events refresh owners with the existing
+watch set. Watch setup failures keep owner polling active and delay retries
+for 30 seconds unless the page is entered. Release, leak-checked ASan/UBSan
+and no-libudev each passed 13/13 CTest suites. All five mutations failed
+their targeted checks and were restored byte-for-byte. Eight paired
+Release runs are recorded in `docs/PERFORMANCE.md`. Regular desktop
+review is pending. Claims are clear.
+
 **Descriptor ownership #173–#176 fixed in the working tree, 2026-12-09 (Codex, GPT-6).**
 On `43d7ac6`, Processes uses the shared move-only descriptor and
 preserves all five cgroup-watch setup paths. The five new descriptor rows
