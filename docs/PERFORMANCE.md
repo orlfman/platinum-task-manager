@@ -6226,3 +6226,56 @@ Release data libraries built, rerun from the project root.
 bash build/cgroup-watch/build-measure.sh
 python3 build/cgroup-watch/run-pairs.py
 ```
+
+## 2026-12-09, Codex (GPT-6) — descriptor ownership (#173–#176)
+
+Paired `ptm-process-sample-bench` Release builds compared `43d7ac6`
+with the working tree. Both used GCC 16.2.1, Qt 6.12.1 and
+`-O3 -DNDEBUG -Wall -Wextra -DPTM_BENCHMARKS=ON`. Every run
+was pinned to CPU 6, a P-core on the Core Ultra 7 270K Plus, under
+kernel `7.3.8-1-cachyos` with the existing `powersave` governor.
+Builds and tests had finished before timing. One-minute load was
+1.04 before and 1.69 after on the 24-CPU host. Each run reported
+111 owned processes, with 107 PSS rows and four RSS rows.
+
+Eight pairs alternated which binary ran first. Each invocation measured
+21 samples per workload. The table gives milliseconds per sample.
+The first two numbers in each timing column are medians of the eight
+run medians, baseline → working tree. The paired delta is the median
+of the eight within-pair differences, with their minimum and maximum
+in brackets. Thread CPU uses `CLOCK_THREAD_CPUTIME_ID` for the
+collector work that runs on the worker in the app.
+
+| Sweep | Thread CPU | Paired CPU delta [min, max] | Wall | Paired wall delta [min, max] |
+| --- | ---: | ---: | ---: | ---: |
+| Cold full | 59.347 → 59.459 | +0.058 [−0.160, +0.218] | 59.762 → 59.841 | +0.030 [−0.198, +0.224] |
+| Steady full | 59.103 → 59.031 | +0.005 [−0.196, +0.513] | 59.481 → 59.420 | +0.025 [−0.210, +0.502] |
+| Steady half 0 | 31.472 → 31.466 | +0.012 [−0.344, +0.452] | 31.685 → 31.670 | −0.012 [−0.366, +0.484] |
+| Steady half 1 | 31.245 → 31.247 | 0.000 [−0.324, +0.139] | 31.456 → 31.453 | +0.016 [−0.340, +0.110] |
+| Half 0, cached owners | 31.456 → 31.447 | −0.047 [−0.628, +0.768] | 31.659 → 31.650 | −0.035 [−0.629, +0.775] |
+| Half 1, cached owners | 31.689 → 31.338 | −0.109 [−0.768, +1.159] | 31.911 → 31.533 | −0.122 [−0.847, +1.207] |
+| Half 0, forced owner refresh | 32.175 → 32.367 | −0.092 [−0.532, +0.948] | 32.374 → 32.567 | −0.101 [−0.531, +0.938] |
+| Half 1, forced owner refresh | 32.454 → 32.295 | −0.172 [−0.965, +0.971] | 32.657 → 32.535 | −0.191 [−0.917, +0.981] |
+
+Every workload changed direction across pairs for CPU and wall time.
+The largest absolute median paired shift was 0.172 ms CPU and
+0.191 ms wall, both on half 1 with forced owner refresh. These
+runs show no repeatable sweep-cost change.
+
+The 16 individual summaries and paired results are in `build/fd-173/`.
+From the project root, rebuild the two binaries and alternate the
+last two commands for eight pairs.
+
+```bash
+mkdir -p build/fd-173/baseline-src
+git archive 43d7ac6 | tar -x -C build/fd-173/baseline-src
+cmake -S build/fd-173/baseline-src -B build/fd-173/baseline -G Ninja \
+    -DCMAKE_BUILD_TYPE=Release '-DCMAKE_CXX_FLAGS=-Wall -Wextra' \
+    -DPTM_BENCHMARKS=ON -DBUILD_TESTING=OFF
+cmake --build build/fd-173/baseline --target ptm-process-sample-bench
+cmake -S . -B build/release -G Ninja -DCMAKE_BUILD_TYPE=Release \
+    '-DCMAKE_CXX_FLAGS=-Wall -Wextra' -DPTM_BENCHMARKS=ON -DBUILD_TESTING=ON
+cmake --build build/release --target ptm-process-sample-bench
+taskset -c 6 build/fd-173/baseline/ptm-process-sample-bench 21
+taskset -c 6 build/release/ptm-process-sample-bench 21
+```

@@ -2,10 +2,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "procdata.h"
+#include "samplefile_p.h"
 
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QScopedValueRollback>
 #include <QTemporaryDir>
 #include <QtTest>
 
@@ -13,6 +15,7 @@
 #include <cstring>
 #include <fcntl.h>
 #include <functional>
+#include <optional>
 #include <string_view>
 #include <sys/stat.h>
 #include <sys/inotify.h>
@@ -44,6 +47,7 @@ struct Access {
 };
 
 Access *accessLog = nullptr;
+int *closeCount = nullptr;
 
 QByteArray relativeFile(int directory, const char *name)
 {
@@ -338,6 +342,9 @@ extern "C" int __wrap_fstat(int fd, struct stat *info)
 extern "C" int __real_close(int);
 extern "C" int __wrap_close(int fd)
 {
+    if (closeCount) {
+        ++*closeCount;
+    }
     if (accessLog) {
         accessLog->files.remove(fd);
     }
@@ -398,6 +405,71 @@ class ProcessDataTest : public QObject
     Q_OBJECT
 
 private Q_SLOTS:
+    void fdOwnership_data()
+    {
+        QTest::addColumn<QByteArray>("operation");
+        QTest::newRow("moved-from") << QByteArray("moved-from");
+        QTest::newRow("move-assign") << QByteArray("move-assign");
+        QTest::newRow("self-move") << QByteArray("self-move");
+        QTest::newRow("self-reset") << QByteArray("self-reset");
+        QTest::newRow("invalid") << QByteArray("invalid");
+    }
+
+    void fdOwnership()
+    {
+        using Detail::Fd;
+        QFETCH(QByteArray, operation);
+        int closes = 0;
+        const QScopedValueRollback countCloses(closeCount, &closes);
+        if (operation == "invalid") {
+            {
+                Fd empty{-1};
+                empty.reset();
+            }
+            QCOMPARE(closes, 0);
+            return;
+        }
+
+        int ends[2];
+        QCOMPARE(::pipe2(ends, O_CLOEXEC), 0);
+        Fd writer{ends[1]};
+        if (operation == "moved-from") {
+            std::optional<Fd> reader;
+            {
+                Fd source{ends[0]};
+                reader.emplace(std::move(source));
+            }
+            QCOMPARE(closes, 0);
+            QCOMPARE(reader->value, ends[0]);
+            QCOMPARE(::fcntl(ends[0], F_GETFD), FD_CLOEXEC);
+            return;
+        }
+        if (operation == "move-assign") {
+            {
+                Fd source{ends[0]};
+                writer = std::move(source);
+                QCOMPARE(closes, 1);
+                QCOMPARE(::fcntl(ends[1], F_GETFD), -1);
+                QCOMPARE(errno, EBADF);
+            }
+            QCOMPARE(closes, 1);
+            QCOMPARE(writer.value, ends[0]);
+            QCOMPARE(::fcntl(ends[0], F_GETFD), FD_CLOEXEC);
+            return;
+        }
+
+        Fd reader{ends[0]};
+        if (operation == "self-move") {
+            auto &sameReader = reader;
+            reader = std::move(sameReader);
+        } else {
+            reader.reset(reader.value);
+        }
+        QCOMPARE(closes, 0);
+        QCOMPARE(reader.value, ends[0]);
+        QCOMPARE(::fcntl(ends[0], F_GETFD), FD_CLOEXEC);
+    }
+
     void ownerAndVisibility()
     {
         Fixture f;

@@ -97,6 +97,8 @@ class NetworkEventTransport final : public NetworkTestFixture::FakeTransport
 public:
     NetworkEventTransport(int &opened, int &closed, int &drains)
         : m_opened(opened), m_closed(closed), m_drains(drains) {}
+    NetworkEventTransport(const NetworkEventTransport &) = delete;
+    NetworkEventTransport &operator=(const NetworkEventTransport &) = delete;
     ~NetworkEventTransport() override { close(); }
 
     bool open(quint32) override

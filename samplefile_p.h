@@ -9,6 +9,7 @@
 #include <charconv>
 #include <fcntl.h>
 #include <optional>
+#include <type_traits>
 #include <unistd.h>
 #include <utility>
 
@@ -28,7 +29,10 @@ std::optional<T> number(QByteArrayView bytes)
 
 struct Fd {
     int value = -1;
-    Fd() = default;
+    Fd() noexcept = default;
+    explicit Fd(int newValue) noexcept : value(newValue) {}
+    Fd(const Fd &) = delete;
+    Fd &operator=(const Fd &) = delete;
     Fd(Fd &&other) noexcept : value(std::exchange(other.value, -1)) {}
     Fd &operator=(Fd &&other) noexcept
     {
@@ -36,14 +40,23 @@ struct Fd {
         return *this;
     }
     ~Fd() { reset(); }
-    void reset(int newValue = -1)
+    void reset(int newValue = -1) noexcept
     {
+        if (newValue == value) {
+            return;
+        }
         if (value >= 0) {
             ::close(value);
         }
         value = newValue;
     }
 };
+
+static_assert(!std::is_copy_constructible_v<Fd>);
+static_assert(!std::is_copy_assignable_v<Fd>);
+static_assert(std::is_nothrow_move_constructible_v<Fd>);
+static_assert(std::is_nothrow_move_assignable_v<Fd>);
+static_assert(!std::is_convertible_v<int, Fd>);
 
 struct SampleFile {
     QByteArray path;

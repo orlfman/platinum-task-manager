@@ -1,5 +1,25 @@
 # Changelog
 
+## 2026-12-09, Codex (GPT-6) — descriptor ownership (#173–#176)
+
+- Processes uses the shared move-only `Detail::Fd`. Its explicit
+  integer constructor, guarded reset and compile-time assertions
+  enforce descriptor ownership. Cgroup watch rebuilds release the
+  previous watch before initialization and move in the replacement.
+  The test-only network event transport also deletes copying.
+- Added five descriptor test rows and retained the existing
+  ownership tests. Both runtime mutations counted one unexpected
+  close, and removing `explicit` failed compilation. The restored
+  header byte-matched after each mutation.
+- Warning-clean Release with benchmarks enabled, leak-checked
+  ASan/UBSan and no-libudev passed 13/13 suites each. The isolated
+  ASan launch passed.
+- Eight paired Release runs against `43d7ac6` on P-core 6 showed
+  no repeatable sampling shift. The steady full sweep moved
+  +0.005 ms in thread CPU and +0.025 ms in wall time within pairs.
+  The sweep and ownership-refresh results are in
+  `docs/PERFORMANCE.md`. The fix is in the uncommitted working tree.
+
 ## 2026-12-09, Codex (GPT-6) — Processes cgroup ownership watches (#168–#172)
 
 - A process start or exit refreshes the Application column using the

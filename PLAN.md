@@ -2,6 +2,15 @@
 
 ## Status
 
+**Descriptor ownership #173–#176 fixed in the working tree, 2026-12-09 (Codex, GPT-6).**
+On `43d7ac6`, Processes uses the shared move-only descriptor and
+preserves all five cgroup-watch setup paths. The five new descriptor rows
+and the existing tests passed. Release, leak-checked ASan/UBSan and
+no-libudev passed 13/13 suites each. All three mutations failed at their
+intended checks and the restored header byte-matched after each one.
+Eight paired Release runs showed no repeatable change in sweep cost.
+Results are in `docs/PERFORMANCE.md`. Claims are clear.
+
 **Screenshot decoration built, 2026-12-09 (Codex, GPT-6).**
 Decision 30 is in the working tree on `4f8743e`. As approved by the
 user, the action closes Settings and the floating rail synchronously,

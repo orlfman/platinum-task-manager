@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "procdata.h"
+#include "samplefile_p.h"
 
 #include <QCryptographicHash>
 #include "systemdata.h"
@@ -24,6 +25,7 @@
 #include <sys/inotify.h>
 #include <sys/stat.h>
 #include <time.h>
+#include <type_traits>
 #include <unistd.h>
 #include <utility>
 
@@ -32,15 +34,11 @@ namespace About
 namespace
 {
 using namespace std::literals;
+using Detail::Fd;
 
 constexpr size_t CommandLineLimit = 4096;
 constexpr qsizetype DialogLimit = 512;
 constexpr int DirectoryFlags = O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC;
-
-struct Fd {
-    int value;
-    ~Fd() { if (value >= 0) ::close(value); }
-};
 
 QByteArray mountNamespaceAt(int directory, const char *path)
 {
@@ -364,8 +362,7 @@ struct ProcessCollector::Ownership {
     bool watchCgroups(const ProcessPaths &paths)
     {
         ++rebuilds;
-        if (watch.value >= 0)
-            ::close(std::exchange(watch.value, -1));
+        watch.reset();
         const auto &ops = paths.cgroupWatch;
         Fd next{ops.init(IN_NONBLOCK | IN_CLOEXEC)};
         if (next.value < 0)
@@ -387,7 +384,7 @@ struct ProcessCollector::Ownership {
         // A missing app.slice can come back under the watched parent.
         if (!rootError && !watchGroups(ops, std::move(root), add, directoryEvents))
             return false;
-        watch.value = std::exchange(next.value, -1);
+        watch = std::move(next);
         return true;
     }
 
@@ -456,6 +453,8 @@ struct ProcessCollector::Ownership {
 
 ProcessCollector::ProcessCollector(ProcessPaths paths) : m_paths(std::move(paths))
 {
+    static_assert(!std::is_copy_constructible_v<Ownership>);
+    static_assert(!std::is_copy_assignable_v<Ownership>);
 }
 
 ProcessCollector::~ProcessCollector() = default;
