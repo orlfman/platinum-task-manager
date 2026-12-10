@@ -2,6 +2,13 @@
 
 ## Status
 
+**AMD CPU temperature plan written, 2026-12-09 (Claude Code, Claude Opus 5.5).**
+`docs/PLAN-AMD-CPU-TEMPERATURE.md` (decision 31, #182) is drawn from the
+kernel `k10temp` driver, KDE ksystemstats, btop, htop, Mission Center
+and Resources. Gemini audited it (#183–#187), the plan was revised, and
+the user accepted it. Not built; handed to Codex in
+`docs/HANDOFF-AMD-CPU-TEMPERATURE.md`.
+
 **Processes cgroup watch fixes #177–#181 in the working tree, 2026-12-09 (Codex, GPT-6).**
 On `04eee36`, modify-only cgroup events refresh owners with the existing
 watch set. Watch setup failures keep owner polling active and delay retries
@@ -1330,3 +1337,27 @@ manager with bars and graphs, with speed and low resource use above all.
     floating rail before grabbing the fallback, as approved by the user.
     The Wayland frame fence uses the connection's display sync before
     sending the capture request.
+31. 2026-12-09: AMD CPU temperatures, modelled on established monitors
+    because there's no AMD hardware here (user;
+    `docs/PLAN-AMD-CPU-TEMPERATURE.md`, `AUDIT.md` #182). The plan is
+    recommended and not yet confirmed: `k10temp` and `zenpower` beside
+    `coretemp`; the package value is `Tdie` if present, else `Tctl`,
+    matched by label (as KDE and btop do, and the kernel describes); no
+    per-CCD values on AMD; several nodes shown as the hottest, with a
+    "Node N" tooltip; neutral wording. User, same day: when a processor
+    has no per-core temperature sensors (AMD, or any CPU without them),
+    per-core temperature isn't shown at all. There's no °C row, no
+    tooltip line and no core-temperature reads in Per core view. And
+    with no CPU temperature sensor at all (VMs, Arm), the Details
+    Temperature row is hidden, not "Unavailable"; a sensor that fails to
+    read keeps the row. Revised after Gemini's audit (#183–#187):
+    - driver priority `coretemp` > `k10temp` > `zenpower`;
+    - zenpower's `cpu<N> Tdie` labels;
+    - the pre-Zen guard;
+    - PCI node numbering;
+    - "Reading…" until discovery, then hidden only when there's no
+      sensor, remembered across page switches;
+    - Power moving into Temperature's cell;
+    - gates on every core-read path.
+
+    Accepted by the user, 2026-12-09.

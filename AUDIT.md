@@ -1,6 +1,6 @@
 # Audit log
 
-Status: open P1 0, P2 2, P3 1. Claude Code verified the #177–#181 fix (2026-12-09): a cooldown-reset mutation was caught by ownershipRefreshFailureRestartsCooldown and all six ownershipSetupFailures rows, the three changed existing assertions are the planned tightenings, Release 13/13; #177–#181 closed. `#177–#181` implementation verified by Gemini 4 Neon (2026-12-09) in the working tree on `04eee36`: explicit `lastWatchFailure` health tracking (zero `watchClock` calls on healthy disabled/non-systemd/systemd ticks, 30 s cooldown with immediate `refreshOwners` retry and cooldown reset on failed retry, owner polling while unhealthy), fail-closed `cgroupsChanged()` (`std::memcpy` header copy, overflow-safe `remaining`/`event.len` bounds, `event.mask == IN_MODIFY && event.wd >= 0` allowlist covering `IN_UNMOUNT`/unexpected masks, full drain to `EAGAIN`/`EWOULDBLOCK` on `Modified` and immediate `Topology` return on topology/malformed/EOF/error), `ProcessDataTest` 84/84 passing (including strict `UBSAN_OPTIONS=halt_on_error=1`, 3 planned tightened updates + 18 new rows, zero loosened assertions), 6 independent Release mutations (`retry-every-tick`, `modify-as-topology`, `ignore-IN_IGNORED`, `denylist-no-IN_UNMOUNT`, `watch-fd-lt-zero`, `drop-wd-check`) failing exact intended assertions with byte-identical restore (`sha256=5011aad79d3a224ca7e5d2b6bb48a0be3254fb68bfcd5bb34c4d3e6489e7e776`), all 16 raw `build/cgroup-177/pairs/*.csv` logs recomputed and matching `docs/PERFORMANCE.md` (modify-only `−528.66 µs` wall / `−76.33 µs` CPU / `0` rebuilds; persistent failure `−542.80 µs` wall / `−105.75 µs` CPU / `1,680 → 112` retries; unchanged flat at `3` allocs/tick and `0` clock calls) plus independent 30-tick P-core 6 spot-check, SPDX/Claims/scope clean, `desktop-file-validate` clean, and warning-clean Release (`-Wall -Wextra -DPTM_BENCHMARKS=ON`), leak-checked ASan/UBSan, and no-libudev (`0` `PTM_HAVE_LIBUDEV`) CTest suites all verified passing (12/12 binary/GUI suites each plus `preview-plasma` 1/1); no new findings (closure, commit, and desktop review remain pending). #177–#181 fixed in the working tree on `04eee36` (Codex, 2026-12-09). All five mutations failed and were restored byte-for-byte. Release, leak-checked ASan/UBSan and no-libudev each passed 13/13. Paired Release results are in `docs/PERFORMANCE.md`. Claude Code reviewed Gemini's #177/#178 plan audit (2026-12-09): #179–#181 accepted as P3 and folded into one revised plan for #177–#181, in that entry. #177 and #178 fix plans audited by Gemini 4 Neon (2026-12-09) on `04eee36` (working-tree `AUDIT.md`): core direction sound, 3 P3 findings logged (#179–#181) covering explicit unhealthy-watch state (never `watch.value < 0`, which would regress non-systemd/disabled `#171`) + dedicated clock seam & zero healthy-tick clock calls (`#179`), fail-closed `event.mask == IN_MODIFY && event.wd >= 0` allowlist (covering `IN_UNMOUNT`/unexpected masks) + `std::memcpy`/overflow-safe UBSan parsing & drain rules (`#180`), and the broken `IN_IGNORED` mutation on normal scope removal (still caught by parent `IN_DELETE`), naming the 3 existing tests in `tests/procdata-test.cpp` that intentionally change, missing edge-case rows, and benchmark/check gaps (`#181`). #177 and #178 (P3, original findings): while watch setup keeps failing, the watch rebuild is retried every Processes tick; and a modify-only cgroup event rebuilds every watch. Both verified in the code by Claude Code 2026-12-09; both paths are rare (an idle desktop saw zero cgroup events in 90 s). Claude Code verified the #173–#176 fix (2026-12-09): a move-assignment mutation was caught by fdOwnership(move-assign) and 16 ownership rows, Release 13/13, no existing test line removed; #173–#176 closed. `#173–#176` implementation verified by Gemini 4 Neon (2026-12-09) in the working tree on `43d7ac6`: shared `About::Detail::Fd` in `samplefile_p.h` (`Fd() noexcept = default`, `explicit Fd(int) noexcept`, deleted copy ops, `noexcept` move ops, self-reset guard + `noexcept` on `reset()`, 5 `static_assert`s), `procdata.cpp` using `Detail::Fd` across all 12 sites with `watch.reset()` before `ops.init` and `watch = std::move(next)` preserving all 5 `watchCgroups()` paths plus `Ownership` copy `static_assert`s, `NetworkEventTransport` copy ops deleted in `tests/aboutwindow-test.cpp` (`netdata.h` untouched), 5 new `ProcessDataTest::fdOwnership` rows (66/66 passing, zero existing test lines modified/removed), 4 independent mutations (`self-reset`, `moved-from`, `move-assign`, and dropping `explicit`) failing exact intended assertions/compile checks with byte-identical restore (`sha256=e30777f51df5af104f1b7456fd50d56f564e7023b9dd8aa4c2164cb4e1e0c296`), all 80 paired numbers across 16 raw `build/fd-173/pair-*.log` files matching `docs/PERFORMANCE.md` (no repeatable shift; `procdata.cpp.o` `.text` `86,428 → 86,392` B) plus independent 5-sample P-core 6 spot-check, SPDX/Claims/scope clean, `desktop-file-validate` clean, and warning-clean Release (`-Wall -Wextra -DPTM_BENCHMARKS=ON`) 13/13, leak-checked ASan/UBSan 13/13, and no-libudev (`0` `PTM_HAVE_LIBUDEV`) 13/13 CTest runs all verified; no new findings (closure and commit remain pending). #173–#176 fixed in the working tree on `43d7ac6` (Codex, 2026-12-09). Release, leak-checked ASan/UBSan and no-libudev passed 13/13 each. All three targeted mutations failed and the restored header byte-matched. Paired Release sweep timings were within run-to-run variation. Claude Code verified the #168–#172 fix (2026-12-09): two extra mutations (missing app.slice treated as a failure; watch after opening) were caught, Release 13/13, no existing test line removed; #168–#172 closed. `#168–#172` implementation verified by Gemini 4 Neon (2026-12-09) in the working tree on `d356572`: decoupled `Ownership::rebuildWatches` (zero rebuilds on process churn and desktop edits, rebuild before `readProcessOwners()` on first setup/cgroup events/`refreshOwners`/incomplete prior setup), `cgroup.procs` `IN_MODIFY` watch for occupied-scope moves (`#169`), explicit-stack watch-before-scan `opendir()`/`readdir()` walk skipping symlinks and exposing errors (`#170`), exact `ENOENT`/disabled/non-systemd/idle-systemd/fatal-`read()`/EOF/partial-fd-cleanup state machine (`#171`), 20 new `ProcessDataTest` rows (61/61 passing; `ownershipInvalidation()` byte-identical to `d356572`; `/proc/self/fd` & `fdinfo` leak checks; sandbox-clean), all 5 independent Release mutations failing exact intended assertions with byte-identical restore (`sha256=0735ac5c0502bb78e5381261640f7a77d97c6587cf224a6d7002978a6c805178`), all 16 raw `build/cgroup-watch/pairs/*.csv` logs matching `docs/PERFORMANCE.md` (churn `−513.35 µs` median wall / `4,375 → 476 µs` p90 / `0` rebuilds; unchanged flat at `3` allocs/tick; cgroup change `+5.25 µs` median CPU / `−459` allocs/tick) plus independent 20-tick spot-check and off-page `processSampling()` zero-walk verification, SPDX/Claims/scope clean, `desktop-file-validate` clean, and warning-clean Release (`-Wall -Wextra`) 13/13, leak-checked ASan/UBSan 13/13, and no-libudev 13/13 CTest runs all verified; no new findings (desktop verification and closure remain pending). #168–#172 are fixed in the working tree on `d356572` (Codex, 2026-12-09). Release, leak-checked ASan/UBSan and no-libudev passed 13/13 each. Claude Code reviewed Gemini's #168 plan audit (2026-12-09): #169 and #171 accepted as P2, #170 confirmed (QDirIterator lookahead reproduced on Qt 6.12.1) and lowered to P3, #172 accepted, including the correction to Claude's "+25%" wording; the revised #168 plan is in that entry and #168–#172 were assigned to Codex as one fix. #168 fix plan audited by Gemini 4 Neon (2026-12-09) on `d356572`: core direction sound, 4 findings logged (#169–#171 P2, #172 P3) covering silent moves between occupied scopes without `cgroup.procs` (`IN_MODIFY`), `QDirIterator` lookahead watch-after-scan race (replace with watch-before-scan `opendir`/`readdir`), missing `ENOENT` boundary rules (idle-spin regression on non-systemd, idle systemd, and empty `appSlice`, plus existing `ownershipInvalidation()` fixture without `cgroup.events`), unhandled fatal `read()` errors and partial-watch cleanup on `ENOSPC`, and measurement/test/mutation/sandbox-benchmark gaps. #168 (P3, original finding): the Processes cgroup watches are rebuilt on every process-set change and watch setup errors are ignored; verified and measured by Claude Code 2026-12-09. Claude Code verified the screenshot decoration build (2026-12-09): a transient-check mutation failed both dialog rows, and a full Release run under a read-only monitor on the user's real session bus saw zero ScreenShot2 or getWindowInfo calls; #161–#167 closed as built and verified, the user's desktop check pending. Screenshot decoration build (decision 30, working tree on `4f8743e`) audited by Gemini 4 Neon (2026-12-09): `#161–#167` implementation verified across privacy/identity (unique-owner pinning confirmed live `:1.10`, pre-read `getWindowInfo` with strict `QMetaType` checks on PID/desktopFile/hasTransientParent/type/caption, fail-closed pipe close unread, zero peer metadata logging, single-flight), real-KWin isolation (`offscreen` gate, `tests/private-gui-session.sh` activation-free private bus, direct-run guard failing before any test on real session bus, and read-only `dbus-monitor --session` recording `0` `ScreenShot2`/`getWindowInfo` calls across full 13/13 Release CTest), safe pipe reading and lifetime (`pipe2(O_CLOEXEC)` + `O_NONBLOCK`, RAII `Fd`, synchronous `toDBusMessage()` verified in `libQt6DBus.so.6` before `takeFileDescriptor()`, bounded 25 ms `poll()` slices with `std::stop_token`, C++20 `std::stop_callback` destruction order before `QEventLoop`, overflow-safe 256 MiB / 16384 px / 6-format allow-list / stride padding / exact-EOF validation), user-approved trigger order & clean-frame fence (`QWaylandShmBackingStore::flush()` -> `QWaylandWindow::commit()` synchronous commit and GUI-thread `QWaylandDisplay::flushRequests()` dispatch verified in `libQt6WaylandClient.so.6`, `wl_display_sync` 250 ms bounded fence, double `active()` check), silent fallback + preserved disk-error warnings + `#145` all-5-page saves, 8-target `ptm-screenshot` / `Qt6::DBus` / `libwayland-client` linkage and desktop key (`desktop-file-validate` clean), 44 `decoratedScreenshot` rows + 150% DPR `success`/`padded` + byte-identical `screenshotSaves()` (zero loosened assertions), all three independent Release mutations failing intended assertions with byte-identical restore (`sha256=5d329c9e7a1a559d470140589bedb90f3ea10dd904aa8c0cb7bae5ce58406200`), raw `build/screenshot-decoration/` JSONL/bus logs matching `docs/PERFORMANCE.md` (flat startup/idle/fallback, real on-demand decorated work), SPDX/GPL-3.0-or-later licensing, and warning-clean Release (`-Wall -Wextra`, `-DPTM_BENCHMARKS=ON`) 13/13, leak-checked ASan/UBSan 13/13 (only accepted `#4` `QImage::save` suppression), and clean no-libudev 13/13 CTest runs all verified; no new findings (desktop review, `#161–#167` closure, and decorated-path cost acceptance remain pending). Decision 30 builds #161–#167 in the working tree on `4f8743e` (Codex, 2026-12-09). Desktop review and acceptance of the decorated-path cost are pending. Claude Code reviewed Gemini's screenshot plan audit (2026-12-09): #161–#167 confirmed at Gemini's severities (#164's removed permission check verified in the installed KWin 6.8.4 binaries; getWindowInfo present); #161–#167 addressed in the revised `docs/PLAN-SCREENSHOT-DECORATION.md` (Claude Code, 2026-12-09). Screenshot decoration plan (`docs/PLAN-SCREENSHOT-DECORATION.md`, decision 30, working tree on `a11bf00`) audited by Gemini 4 Neon (2026-12-09): 7 findings logged (#161–#163 P1, #164–#166 P2, #167 P3) against KWin `v6.8.4` (`0fc378024a`), Spectacle `v6.8.4` (`1a3305b78c`), live read-only D-Bus introspection (`Version = 5`), and current code, covering opaque `windowId` + impossible/unsafe size-based identity check + focus/dialog races (`getWindowInfo` pre-read PID/transient/type/desktopFile/caption verification and fail-closed rule), pipe-read hang / fd & shutdown lifetime / raw-metadata validation (including Spectacle's traps), existing `screenshotSaves()` calling real KWin unless isolated + missing test matrix, KWin 6.8.4 having dropped `X-KDE-DBUS-Restricted-Interfaces` in `0ea31ae72` (while Plasma ≤ 6.7 still enforces it via `/proc/<pid>/exe` + `Exec=` full path), Wayland vs D-Bus socket ordering race at `singleShot(0)` capturing the floating rail, missing `Qt6::DBus` linkage on 7 test/bench targets + GUI-thread D-Bus traps + incomplete Section 5 measurement matrix, and minor code/KWin 6.8.4 doc inaccuracies. #159 closed as a non-issue by the user (2026-12-09): blank icons when the theme lacks every name is the same freedesktop icon-theme limit most Linux apps share, and it never triggers on a normal Plasma desktop. Claude Code verified the #160 fix (2026-12-09): both sites now fill placeholders once; Release 13/13; Processes step 3 ready to commit. #160 fix verified by Gemini 4 Neon (2026-12-09) in the working tree on `c67e406`: single multi-argument `.arg()` in `ProcessPage::confirmAction()` (`procpage.cpp:773`) and `ApplicationMemoryModel::data()` (`aboutwindow.cpp:495`), full-tree grep of all 192 `.arg()` lines (all remaining chains use only integers/hex/translated labels; zero variable-receiver second-pass substitutions on formatted strings) and rich-text/HTML audit (`Qt::PlainText` on `QMessageBox`/labels and `toHtmlEscaped()`/`textTooltip`/`plainTooltip`/`tipText` on tooltips across `procpage.cpp`, `aboutwindow.cpp`, `netpage.cpp`, `mempage.cpp`, `cpupage.cpp`), zero loosened test assertions, both independent Release mutations (chained `.arg()` restored in `procpage.cpp` and `aboutwindow.cpp` failed `processConfirmationPreservesPlaceholders` 2/2 and `cpuColumnDisplayAndSteadyState`; byte-compared restore), clean scope, and warning-clean Release 13/13, leak-checked ASan/UBSan 13/13, and no-libudev 13/13 CTest runs all verified; no new findings. #160 is fixed in the working tree (Codex, 2026-12-09). Claude Code reviewed Processes step 3 (2026-12-09) and closed the Network findings #136–#142 and the Processes findings #148–#154 and #156 as built and verified across their steps; #160 (P3, the confirmation's chained .arg() lets a process name containing %1 alter the text) logged; #159 stays open; Release 13/13. Processes page step 3 (actions, working tree on `c67e406`) audited by Gemini 4 Neon (2026-12-09): `#149` preparation and pre-signal identity checks (`pidfd_open(pid, 0)` without `PIDFD_THREAD`, `pid <= 1` / `> INT_MAX` refused, `liveness()` `POLLIN|POLLHUP` → `ESRCH`, pinned `/proc/<pid>` directory fd, `st_uid`, `status` `Tgid == Pid` and `ruid == euid == suid == uid` checked before and after fingerprint, `stat` startTime + non-terminal state, readable `exe` `(path, st_dev, st_ino)` vs locked `(comm, SHA-256(cmdline <= 4 KiB))` with post-read `stat` recheck and in-memory-only hash, silent `ESRCH` refresh vs warning message on verification/`EPERM` failure, shared `EndTaskSource`/`SignalGuard::deliver()` seams), `#82` `(pid, startTime)` pinning across sort/filter/sample/exit/selection/hide/teardown and single-flight gating, `#148` structural desktop-critical detection (systemd `init.scope`, `session.slice`, logind graphical `session-<id>.scope`, `background.slice/plasma-*.service`, `dbus.service`/`dbus-broker.service` + bus peer, `app.slice` precedence, pre-delivery re-classification on ordinary targets, non-systemd `SO_PEERCRED` + `getsid(0)`/windowing ancestry and documented undetectable fallback, zero name matching, live read-only host counts confirming `Manager: 2`, `SessionSlice: 17`, `SessionScope: 2`, `BackgroundService: 7`, `SessionBus: 2`, `Windowing: 0`, `None (app.slice): 80`, `None (other): 0`), confirmations (no confirmation for ordinary Ask to Quit, process+PID End Process, strong session-loss warning for critical Ask to Quit & End Process, Cancel default everywhere, `Qt::PlainText`), Show Command Line (0-byte access probe on menu open, fresh bounded/sanitized/512-elided selectable read on worker, cleared on close, disabled when unreadable/terminal, zero `environ` reads), own-process injected quit/SIGKILL, zombie/dead disabled actions with tooltips (`setToolTipsVisible(true)`), focus-scoped Delete/Shift+F10/Menu, `SampleKind::ProcessKeep` (`Sweep::Cached` + `CpuUpdate::Keep`), unchanged Applications/CPU/Memory/Network pages and justified `docs/PLAN-PROCESSES-PAGE.md` diff, privacy and 24 synthetic mockup screenshots, existing test diffs (zero loosened assertions, zero `systemd-run`/systemd-manager calls), 50/50 non-skipped `ProcessPageTest` checks (including real `QProcess` children, non-dumpable child, and isolated PID-namespace reuse), three independent Release mutations (saved-uid, `background.slice`, locked fingerprint; byte-compared restore), raw `build/processes-step3/` logs matching `docs/PERFORMANCE.md` (real on-demand costs, flat idle), SPDX headers, `desktop-file-validate`, and warning-clean Release 13/13, leak-checked ASan/UBSan 13/13, and no-libudev 13/13 CTest runs all verified; no new findings (action parts of `#148`, `#149`, `#153`, `#154` verified; regular desktop review and `#148–#156` closure remain pending). Claude Code reviewed the #158 fix and Codex's audit (2026-12-08): #158 verified (Option C); #159 reproduced and reclassified P3 (pre-existing, only when the icon theme lacks every name in a chain and the widget style has no standard icon); Release 13/13. Codex (GPT-6) independently audited #158 on `01dc5b7` (2026-12-08). The Option C pairing, lazy lookups, six folded mockups and paired startup results are verified. Release and leak-checked ASan/UBSan passed 13/13 each. #159 (P2) tracks blank rail rows when Breeze widget style has no matching themed or standard icon. Regular desktop review is pending. #158 is fixed in the working tree on `01dc5b7` (Gemini 4 Neon, 2026-12-08): user picked Option C (Applications `view-list-icons` → `applications-other` → `SP_DesktopIcon`; Processes `view-list-details` → `system-run` → `SP_FileDialogDetailedView`, both through `RailIconEngine`), all rail fallbacks made lazy, verified by `railProcessAndAppIcons` and two byte-compared mutations (identical icon and eager fallback), paired 21-launch first-paint GUI CPU `−0.185 ms` (`33.08 → 32.90 ms`), and warning-clean Release 13/13 and leak-checked ASan/UBSan 13/13 CTest. The user accepted the Processes step 2 costs after a closer look (2026-12-08): Processes idle about 7% above Applications at a 4 s PSS refresh, and #157's +0.27 ms first paint (closed); the eager fallback-icon lookup is folded into #158 (Gemini). Claude Code reviewed Processes step 2 (2026-12-08): sound; #158 (P3, the Applications and Processes rail icons look identical in Breeze) logged; #157 is a measured cost (real work) awaiting the user's acceptance with the Processes idle cost; Release 13/13. Processes page step 2 (the page, working tree on `01dc5b7`) audited by Gemini 4 Neon (2026-12-08): page shift (`Page::Processes` at index 1, `Ctrl+1`–`Ctrl+5` in rail/Settings menu/window actions, `reloadIcons()`, accessible names, `tools/resize-bench.cpp` `Ctrl+3`, `tools/cpu-presets.h`, `tools/memory-preset.h`, and all test indexes/keys), explicit Settings submenu allow-list (hidden on Applications/Processes, shown on CPU/Memory/Network, Share Applications-only, Take Screenshot everywhere `#145`), fixed 2 s on-page sampling (zero off-page/startup reads, full sweep + CPU seed on entry/resume/suspend, alternating balanced halves, `/proc/stat` → `meminfo` → walk → PSS capture order, commit-only-if-not-stopped, CPU/Memory histories filling, unchanged Applications/Network rules), `#156` cached ownership with desktop/cgroup/identity invalidation and minimal approved `systemdata.*` changes (unchanged `read()` and `tests/systemdata-test.cpp`, zero extra per-process opens with captured `ns/mnt`), `procpage.{h,cpp}` against plan section 3 (7 sortable columns, mixed PSS/RSS/hidden sort + empty Application last + PID tie-breaker, case-insensitive name/exact PID filter with no re-reads and empty state, `Ctrl+F` Processes-only, Esc/Delete isolation `#45`/`#53`, Memory text/accessible text/reason tooltips, `"—"` CPU after seed, path-only HTML-escaped name tooltip, `(pid, startTime)` selection preservation, diffed model updates without resets, 548 px German/Russian widths `#43`/`#48`/`#78`, language/locale/font/style/palette reformatting `#100`/`#105`, 150% DPR, `view-process-all`/`system-run` rail icon `#119`), privacy and mockup screenshots, existing test diffs (zero loosened assertions), three independent mutations (byte-compared restore), raw `build/processes-step2/` logs matching `docs/PERFORMANCE.md` (with `#157` +0.266 ms first-paint GUI CPU and Processes idle cost awaiting user acceptance), SPDX headers, `desktop-file-validate`, and warning-clean Release 13/13, leak-checked ASan/UBSan 13/13, and no-libudev 13/13 CTest runs all verified; no new findings (page parts of `#151`–`#154` and `#156` verified; `#157`, Processes idle cost, regular desktop review, and step 3 actions remain open). Processes page parts of #151–#154 and #156 are built in the working tree on `01dc5b7`. #157 records a small first-paint GUI CPU increase awaiting user acceptance. Claude Code verified the #155 fix live (2026-12-08): halves 47.5 / 45.8 ms against a 89.8 ms full sweep (about 47% smaller bursts); Release 11/11; Processes step 1 ready to commit, #156 carried into the step 2 handoff. #155 fix verified by Gemini 4 Neon (2026-12-08) in the working tree on `76c16d9`: greedy cost-balanced cycle assignment (`assignSweepHalves()`), scaled RSS proxy for unmeasured processes, shared-boundary `rollupClock`, cycle/cancellation state machine (`m_nextHalf`), 3 new `ProcessDataTest` cases (41/41 passing, zero loosened assertions), independent PID-parity mutation (failed at `172 ms` spread; byte-compared restore), raw `build/pss-155/` logs matching `docs/PERFORMANCE.md`, independent live bench spot-check (`54.5` vs `55.4 ms` wall, `0.87 ms` spread, 3 steady allocations/tick, 0 steady `exe`/`cmdline` reads), zero `ProcessCollector` symbols in `platinum-task-manager`, and warning-clean Release, leak-checked ASan/UBSan, and no-libudev 5/5 data suites all verified; no new findings. #155 is fixed in the working tree on 76c16d9 (Codex, 2026-12-08). Claude Code reviewed Processes step 1 (2026-12-08): sound; #155 (P3, PID-parity halves are uneven, 31 vs 72 ms) and #156 (P3, attribution allocates about 10,000 times per call; the Processes page must not run it every tick; pre-existing on Applications) logged; Release 11/11. Processes page step 1 (data layer, working tree on `76c16d9`) audited by Gemini 4 Neon (2026-12-08): owner-first `fstatat`/`fstat` walk, unsigned `PF_KTHREAD` skip, single-pass `stat` parser with zombies and field-24 RSS (zero `statm`), full state table, CPU deltas/rollback/newborn/seed/keep, `smaps_rollup` error map (`EACCES`/`EPERM` vs `ESRCH` vs `ENOENT` + legacy-kernel `self/smaps_rollup` fallback), staggered parity + per-`(pid, startTime)` PSS cache with `#5`/`#6` access and start-time rechecks, `(pid, startTime, commHash)` name/path cache (`cmdline[0]` prefix, `" (deleted)"`, `/proc/self/exe`, space-flattened, login shell, `PR_SET_NAME`), bounded/sanitized 4 KiB → 512-char dialog reader (zero `environ` reads), attribution-only `MemoryCollector::readProcessOwners()` matching `read()` with zero `smaps_rollup`/`swaps`/`cpu.stat` opens, zero `ProcessCollector` symbols in `platinum-task-manager`, SPDX headers, scope, 38-case `ProcessDataTest` and 3 independent mutations (byte-compared restore), raw `docs/PERFORMANCE.md` logs, live read-only bench spot-check, and warning-clean Release 11/11, leak-checked ASan/UBSan 11/11, and no-libudev 5/5 data suites all verified; no new findings (data-layer parts of `#149`–`#152` and `#154` and sanitization primitive for `#153` verified; page and action parts remain open for steps 2–3). Processes step 1 builds the data-layer parts of #149–#152 and #154 in the working tree on 76c16d9 (Codex, 2026-12-08). Release, leak-checked ASan/UBSan and no-libudev passed 11/11 each. Page and action findings remain open. Claude Code reviewed Gemini's Processes plan audit (2026-12-08): #148–#154 confirmed at Gemini's severities (key claims reproduced live); #148–#154 addressed in the revised `docs/PLAN-PROCESSES-PAGE.md` (Claude Code, 2026-12-08), with the user's call that command lines show only on request; the fixes are plan text until built. Processes page plan (`docs/PLAN-PROCESSES-PAGE.md`, decision 29, working tree on `0da9c16`) audited by Gemini 4 Neon (2026-12-08): 7 findings logged (#148–#149 P1, #150–#153 P2, #154 P3) covering missing `session-<N>.scope` (`startplasma-wayland`), `background.slice` (`plasma-polkit-agent.service`) and non-systemd desktop-critical detection; `readlink("/proc/<pid>/exe")` `EACCES` breaking actions on all four locked processes plus `execve()`/`kill_ok_by_cred` identity gaps; wrong Yama `ptrace_scope` / `hidepid` / setuid kernel reasoning and avoidable `statm` reads (`stat` field 24 already carries `get_mm_rss`); misattributed `htop` naming rule, locked-process `exe` fallback, `argv[1]` flag trap, stale `(pid, startTime)` cache on `execve()`, and incomplete `stat` states/CPU edge cases; shared-walk contradiction, unrealistic idle cost target (`+4.6%` live `smaps_rollup` delta over `app.slice`), and missing `SettingsMenu::popupAbove()` / `collect()` / `NavigationRail` / `tools/resize-bench.cpp` / test touchpoints; command-line hover-tooltip privacy risk (needs user call), 7-column `W_page` fit, and Qt `QMenu::setToolTipsVisible(true)` / `#82` / focus-isolation traps; and `#72`→`#5`/`#6` reference fix plus missing Section 6–8 tests and measurements. #146 fix (`dfa9bee`, audited on `ea98e77`) verified by Gemini 4 Neon (2026-12-08): all five preset addresses are non-routable allowed private/ULA/link-local with exact kinds and non-EUI-64 binary IIDs, `mockupAddressesPassFilter()` exercises the real `NetworkCollector::readInventory()` filter over every adapter/address and failed all three independent mutations (RFC 5737 IPv4, global IPv6 `2001:db8:2::31`, mislabelled ULA kind; byte-compared restore), hidden-address tests in `tests/netdata-test.cpp` unchanged, all 25 retaken screenshots verified present with inspected step 2/3 captures showing only the new private addresses and made-up SSID, scope clean, and warning-clean Release and leak-checked ASan/UBSan 10/10 CTest runs clean; no new findings. #147 closed (2026-12-08): the user checked the real desktop at 150% and 200% and the Update Interval submenu doesn't overlap the Settings menu; the offset is specific to the nested test session. Claude Code verified the #146 fix (2026-12-08): a global IPv6 put back into the preset fails `mockupAddressesPassFilter`; screenshots now show allowed private addresses; Release 10/10; Network step 3 ready to commit, #147 awaits the user's 150% check. #146 is fixed in the working tree on `90ab759` (Codex, 2026-12-08). Claude Code reviewed Network step 3 (2026-12-08): sound; #146 (P3, mockup addresses the real filter would hide, from Claude's handoff) and #147 (P3, pre-existing submenu overlap at 150%) logged; the user accepted Codex's in-flight-call limit (2026-12-08) and will check #147 at 150% on the real desktop; Release 10/10. Network page step 3 (update interval on Network, working tree on `90ab759`) audited by Gemini 4 Neon (2026-12-08): explicit three-page `switch`es with zero crossed state, Network Paused freeze/watcher-close/resume-break/visit-survival, running-interval seed without break, 0.5 s event-driven inventory & sleeping-NIC skip, Settings submenu (`#99`, `#126`, `#127`, `#145`), unchanged CPU/Memory/Applications/`#121`/`#113`/`#118`, existing test diffs and three independent mutations (byte-compared), raw `docs/PERFORMANCE.md` logs, mockup screenshots and privacy, scope, and warning-clean Release, leak-checked ASan/UBSan, and no-libudev 10/10 CTest runs all verified; no new findings (interval and Paused parts of `#140` and `#142` verified; desktop review and `#136–#142` closure remain with Claude/user). Claude Code corrected its #145 test-gap note (2026-12-08): `screenshotSaves()` already drives `takeScreenshot()` with a temporary Pictures folder; Network step 2 ready to commit. #145 fix verified by Gemini 4 Neon (2026-12-08) in the working tree on `d6da399`: zero remaining Network screenshot blocks, `m_screenshotAction` visibility never toggled/stuck, `takeScreenshot()` identical to `d6da399`, `networkNavigation()` update and independent mutation (byte-compared), step 2 privacy intact, and warning-clean Release and leak-checked ASan/UBSan 10/10 CTest runs all verified; no new findings. #145 fixed by Claude Code at the user's call (2026-12-08): Take Screenshot works on the Network page again; verified by mutation; Release 10/10. Claude Code reviewed Network step 2 (2026-12-08): sound. Network step 2 builds the page and fixed-interval sampling parts of #136–#142 in the working tree on `d6da399` (Codex, 2026-12-08); the user accepted the fourth rail row's measured resize cost. Network page step 2 (the page, working tree on `d6da399`) audited by Gemini 4 Neon (2026-12-08): zero off-page/startup/hidden network work, watcher lifecycle, capture order and rate/history/stop rules (`#67`, `#70`, `#113`, `#118`), page layout/formatting/cache/150% DPR (`#100`, `#105`, `#117`), rail icon/Ctrl+4/Settings submenu (`#99`, `#119`, `#126`, `#127`), privacy and mockup screenshots, existing test diffs and three independent mutations (byte-compared), raw `docs/PERFORMANCE.md` logs, live read-only private check (counts only), scope, and warning-clean Release, leak-checked ASan/UBSan, and no-libudev 10/10 CTest runs all verified; no new findings (page and fixed-2 s sampling parts of `#136–#142` verified; step 3 Update Interval on Network and desktop review remain open). Claude Code verified #143 and #144 by mutation (2026-12-08); Network step 1 ready to commit. #143 and #144 fixes verified by Gemini 4 Neon (2026-12-08) in the working tree on `bff2a11`: `rtm_src_len == 0` route filter and whole-byte `readableSize(ByteSize)` formatting, caller grep, test diffs against `bff2a11` and step 1, both independent mutations (byte-compared), scope, and warning-clean Release (37/37 `NetworkDataTest`), leak-checked ASan/UBSan, and no-libudev 8/8 CTest runs all verified; no new findings. #143 and #144 fixed in the working tree on `bff2a11` (Codex, 2026-12-08). Claude Code reviewed Network step 1 (2026-12-08): sound; #143 (P3, source-specific IPv6 default routes) and #144 (P3, sub-KiB totals shown as "321.0 B") logged from Gemini's non-blocking notes; an extra MAC-name filter mutation failed `privacy()`; Release 8/8. Network page step 1 (data layer, working tree on `bff2a11`) audited by Gemini 4 Neon (2026-12-08): privacy, plan/reference compliance (including the user-approved `NL80211_ATTR_STA_DUMP_LINK_STATS` plan update), netlink parser invariants, sleeping-device skip, licensing, scope, 33-check fixture suite and three independent mutations (byte-compared), raw `docs/PERFORMANCE.md` logs, live read-only bench and sanitized sysfs/proc/iw checks, and warning-clean Release, leak-checked ASan/UBSan, and no-libudev 8/8 CTest runs all verified; no new findings (data-layer parts of #136–#141 verified; page/sampling/cost parts of #136–#142 remain open for steps 2–3). Network step 1 builds the data-layer parts of #136–#141 in the working tree on `bff2a11` (Codex, 2026-12-08). Claude Code reviewed Gemini's Network plan audit (2026-12-08): #136–#142 confirmed at Gemini's severities (#137's counter cost and #138's MLO nesting reproduced live); #136–#142 addressed in the revised `docs/PLAN-NETWORK-PAGE.md` (Claude Code, 2026-12-08), with the user's call that counters are read only on the Network page; the fixes are plan text until built. Network page plan (`docs/PLAN-NETWORK-PAGE.md`, decision 28, working tree on `d3ca6bd`) audited by Gemini 4 Neon (2026-12-08): 7 findings logged (#136 P1, #137–#141 P2, #142 P3) covering MAC-name fallback / netlink fixture privacy & IPv6 rules, 2× sysfs `dev_get_stats()` cost (`183.4 µs` live on `eno1`) & runtime-PM wakeups, `nl80211` MLO/TDLS/32-bit-rate/netlink-parser gaps, physical-adapter/operstate/speed/default-route bugs, `#113`/`#118`/netlink-threading/code-alignment gaps, overfitted hwdb name shortening & graph scaling/totals/wrap contradictions, and Section 7–10 measurement/icon/test completeness. #128–#134 fixed and verified across app control steps 1–3 (Claude Code, 2026-12-08); decision 27 is complete in the working tree. Claude Code reviewed app control step 3 (2026-12-08): no new findings; an extra grace-window cancel mutation failed two cancellation rows. Step 3 measured costs (the deliberate Close waits; selection RSS 7.8 MiB lower; idle flat) accepted by the user (2026-12-08). App control step 3 (working tree on `a7227f4`) audited by Gemini 4 Neon (2026-12-08): Close state machine, target-PID window matching, SIGTERM parent-before-child ordering and identity/session re-checks, own-row handling, model/timer/pidfd lifetime, raw performance logs, live read-only window matching, existing test diffs and independent mutations (byte-compared), scope, and warning-clean Release and leak-checked ASan/UBSan 7/7 CTest runs all verified; no new findings (step 3 measured costs and regular desktop review await the user). App control step 3 implements the Close parts of #128–#134 in the working tree on `a7227f4` (Codex, 2026-12-08). Release and leak-checked ASan/UBSan 7/7, three mutations and the approved nested KWin cases passed. Independent verification and regular desktop review are pending. Claude Code reviewed app control step 2 (2026-12-08): no new findings; an extra DISPLAY-check mutation failed both cross-session rows; Release 7/7. App control step 2 (working tree on `5d783a4`) audited by Gemini 4 Neon (2026-12-07): target identity and session rules, logind runtime-state lookup, own-row handling, scope, tests and independent mutations (byte-compared), raw performance logs, read-only live preparation dry run, and warning-clean Release and leak-checked ASan/UBSan 7/7 CTest runs all verified; no new findings (regular desktop review and step 3 Close Application remain). App control step 2 implements the End Task parts of #128, #129, #133 and #134 in the working tree. The user accepted the remeasured preparation and enabled-item menu costs (2026-12-07). Claude Code verified the #135 fix (2026-12-07): its own probe (a ChatGPT-only Chromium-named scope with Chromium installed) now lands in ChatGPT; Release 7/7. Step 1 measured costs (idle CPU within noise, RSS +80–152 KiB, PSS about +100–130 KiB, one-time cold index build about 0.6–0.9 ms) accepted by the user (2026-12-07). #135 is fixed and verified (Gemini 4 Neon, 2026-12-07) in the step 1 working tree on `05b2f4e`: single-process and single-executable unit checks, cross-app edge cases, `singleExecutableScope` tests and independent mutation (byte-compared), raw performance logs and inotify stat trace, live read-only desktop check, and warning-clean Release and leak-checked ASan/UBSan 7/7 CTest runs all verified; no new findings. Paired measurements (including #135's cold singleton index build) and desktop review remain part of the step 1 handback. Claude Code reviewed app control step 1 (2026-12-07): #135 (P1, a mislabelled unit holding only one executable is never checked, so a ChatGPT-only scope named for Chromium counts as Chromium when Chromium is installed) found and reproduced; caused by the plan's own cost rule, now corrected in `docs/PLAN-APP-CONTROL.md` 3.1. Step 1's costs await the user's acceptance. App control step 1 (working tree on `05b2f4e`) audited by Gemini 4 Neon (2026-12-07): move rule, unit CPU accounting, autostart, live ChatGPT scope, tests and independent mutations (byte-compared), raw performance logs, scope, and warning-clean Release and leak-checked ASan/UBSan 7/7 CTest runs all verified; no new findings (step 1 measured costs and regular desktop review await the user, and the process-control parts of #128–#134 remain open). #128–#134 addressed in the revised `docs/PLAN-APP-CONTROL.md` (Claude Code, 2026-12-07), with the user's call on autostarted apps (decision 27.5); the attribution part of #128 and autostart part of #132 are built in the step 1 working tree. #131's attribution measurements and remaining acceptance are recorded below. The process-control parts of the findings remain open. Claude Code reviewed Gemini's app control plan audit (2026-12-07): #128–#134 confirmed at Gemini's severities. `docs/PLAN-APP-CONTROL.md` (decision 27, working tree on `829a9b4`) audited by Gemini 4 Neon (2026-12-07): 7 findings logged (#128–#130 P1, #131–#133 P2, #134 P3) covering mislabelled-scope child helpers and Flatpak/Snap collisions, Electron NUL-clobbered `environ` and cross-session Wayland/X11 checks, Close Application async `WindowTasksModel` / 2 s wait races, on-demand desktop indexing to avoid idle work, `@autostart.service` / shared-launcher gaps, testability without `systemd --user`, and own-row / code-reference fixes. Claude Code reviewed the #127 fix (2026-12-06): agreed fixed, MouseMove mutation fails all 12 new rows; #126 and #127 ready to commit. #127 fix verified by Gemini 4 Neon in the working tree on `0c4c9c3` (2026-12-06): both Qt 6.12.1 MouseMove close paths, 12-row MouseMove mutation test (12/12 fail without `case QEvent::MouseMove:`, 30/30 pass restored, byte-compared), zero existing test edits, and warning-clean Release/ASan 7/7 CTest clean; no new findings. #127 fixed by Codex in the working tree on `0c4c9c3` (2026-12-06), with both Qt MouseMove paths covered and verified by mutation. Claude Code verified #126 by mutation per guarded event. #126 fix verified by Gemini 4 Neon in the working tree on `0c4c9c3` (2026-12-06): Qt 6.12.1 close paths, 18-row mutation test (all 18 fail pre-fix, pass post-fix, byte-compared), test diffs, raw bench and 36 KWin replay logs, and warning-clean Release/ASan 7/7 CTest clean; no new findings. #126 fixed and verified by Codex in the working tree on `0c4c9c3` (2026-12-06), with offscreen mutations and native KWin replays. The user's desktop review of the fix is pending. #125 also verified by Claude Code by mutation (2026-12-06). #125 fix and #123–#124 documentation updates verified by Gemini 4 Neon in the working tree on `bdf9a65` (2026-12-06): code, tests, raw logs, Release/ASan 7/7 CTest, and `ptm-memory-sample-bench` spot-check clean; no new findings. #125 fixed and verified by Codex in the working tree on `bdf9a65` (2026-12-06), with all six allocation cases failing before the fix. #123 and #124 documentation is fixed. Codex verified #121 and #122 by mutation. #111, #112 and #114 await final user review. Claude Code reviewed Memory step 4 (2026-12-06): #121 confirmed P2, #122 and #123 confirmed as P3 (test and measurement gaps; the code is right), #124 confirmed P3. Codex's Memory step 4 audit on `bdf9a65` added #121–#124. #120 (Memory details GUI cost) accepted by the user (2026-12-05). Memory step 3 reviewed by Claude Code (2026-12-05): no new findings; #120 resize cost measured as inherent (Memory now matches the CPU Total page per step). Memory page step 3 (working tree on `30600a1`) audited by Gemini 4 Neon (2026-12-05): code, tests, builds (Release and leak-checked ASan/UBSan 7/7 each, plus 150% DPR offscreen tests), `docs/PERFORMANCE.md` numbers against `build/memory-step3/summary.log`, `#107–#110`/`#114` step-3 requirements, and screenshots verified; no new findings (`#120` GUI cost and user desktop review remain open). Memory step 3 verified the page parts of #107–#110 and #114 in the working tree on `30600a1`. The measured Memory GUI cost awaits acceptance (#120). #117–#119 fixed by Codex in the Memory step 2 working tree on `3fde337` and verified (Gemini 4 Neon; Claude, 2026-12-05, #118 and #119 by mutation). Memory step 2 reviewed by Claude Code (2026-12-05): #118 (P2, page switch breaks the memory line) found and reproduced; #117 agreed; #119 (P3, selected rail icons white on pale highlight, pre-existing) logged. Memory page step 2 (working tree on `3fde337`) audited by Gemini 4 Neon (2026-12-05): code, tests, builds (Release and leak-checked ASan/UBSan 6/6 unit tests each), `docs/PERFORMANCE.md` numbers, `#112`/`#113` step-2 requirements, and screenshots verified; one minor P3 visual finding logged (`#117`, graph top border clipped at 150% scale). Memory step 2 implements the #113 data, page-indexing, stop and menu rules for the current three pages and exercises #112 cancellation. #115 and #116 fixed by Codex in the working tree and verified (Gemini 4 Neon; Claude, 2026-12-05). Memory page step 1 (working tree on `e44d952`) audited by Gemini 4 Neon (2026-12-05): code, fixtures, builds (Release, ASan/UBSan with leak checking, no-libudev), live bench spot-check, and `#107–#114` step-1 data parts verified; two minor P3 findings logged (`#115`, `#116`). Memory page plan (`f4680c0`) audited by Gemini 4 Neon (2026-12-05): #107–#114 verified by Claude and written into `docs/PLAN-MEMORY-PAGE.md` (2026-12-05), with the user's calls on #108 (keep GB/MB) and #112 (DIMM temperature every 10 s); data fixes now exercised in the Memory step 1 working tree. The remaining page and sampling work is tracked below. Update interval steps 1–2 done; #99 verified, #103 and #106 accepted by the user. Update interval step 1 audited in the working tree on `8dbed5e` (Gemini 4 Neon, 2026-12-04): #93–#98, #101–#102 and #104 verified; #100 verified. Per core `LocaleChange` (#105, P2) fixed by Codex in the working tree and verified (Claude, 2026-12-04: the new `cachedPerCoreLocaleChange` test fails in both rows with the fix removed and passes with it; Release 5/5). #99 is fixed in the step 2 working tree (Codex, 2026-12-04) and verified (Gemini 4 Neon; Claude, 2026-12-04). #106 (first-use popup buffers, +320 KiB shared RSS) accepted by the user (2026-12-04). #103 (0.5 s Total resize, about +200 µs per folded step) accepted by the user (2026-12-04); native numbers are in `docs/PERFORMANCE.md`, and the user's desktop review is pending. Menu plan steps 1–2 built and verified (#80–#92), step 2 costs accepted by the user (2026-12-03). #90 and #91 fixed (Codex) and verified (Claude, 2026-12-03); the step 1 readiness increase was the test harness, not the app. #89's step 1 readiness isolation is recorded in `docs/PERFORMANCE.md`. Menu step 1 addresses #80–#82 and the Close/End part of #86 in the working tree (Codex, 2026-12-03). #89's step 1 measurements are recorded. #83–#88 have offscreen and native verification. #92 found and fixed native outside dismissal of the Settings overlay. #89 has paired offscreen and Wayland measurements. Cost acceptance and the user's regular desktop review are pending. #79 (Per core paint text cost) fixed (Codex) and verified (Claude, 2026-12-03). #77 (P-core label contrast) fixed (Codex) and verified (Claude, 2026-12-03). #76 and #78 were accepted by the user and committed with decision 23. #75 fixed in the step 5 working tree (Claude, 2026-12-03). #66's Per core cases fixed in the step 5 working tree (Codex) and verified (Gemini, 2026-12-03). #72–#74 fixed in the step 4 working tree (Codex) and verified (Claude, 2026-12-03). #71 (live Total resize cost) accepted by the user (2026-12-03). #65 fixed and #66's Total view cases fixed in the step 4 working tree (Codex, 2026-12-03). #67–#70 fixed in the step 3 working tree (Claude, 2026-12-03). #60–#64 (CPU step 2 audit findings) fixed (Gemini) and verified (Claude, 2026-12-03); step 2's measured costs accepted by the user. #58–#59 (CPU layout) fixed and verified in the step 2 working tree. #57 (overlay destruction crash, P1) fixed in the working tree (Gemini) and verified (Claude, 2026-12-03). #54–#56 fixed in `6f269d7` and verified (Gemini, 2026-12-03). #50 (CPU rail resize cost) accepted by the user; #51–#53 (rail polish) and collapsed start committed in `e9be321` (#51–#52 verified, #53 completed by #54). #44–#49 (CPU page plan audit) verified and addressed in the plan (Claude, 2026-12-03); #45 and #48 by the user's choices. #42 accepted by the user; #41 and #43 fixed in `9eda6c9`. #36 is documented in the CPU tooltips,
+Status: open P1 0, P2 6, P3 3. Claude Code reviewed Gemini's AMD plan audit (2026-12-09): #183–#187 accepted as planned, with code citations spot-checked, and folded into the revised docs/PLAN-AMD-CPU-TEMPERATURE.md; #182–#187 stay open until built. AMD CPU temperature plan (`docs/PLAN-AMD-CPU-TEMPERATURE.md`, decision 31, #182, working tree on `3fb49eb`) audited by Gemini 4 Neon (2026-12-09): core direction sound (k10temp/zenpower, `Tdie`-over-`Tctl` by label, no `Tccd` reads, hottest node with PCI-slot node order, user hiding rules), 5 findings logged (#183–#185 P2, #186–#187 P3) against pinned Linux `v7.3` (`091b06388b11`; plus `v5.4`/`v5.6`/`v5.7`/`v7.4-rc6`), `ocerman/zenpower` (`5e2f56fa`), `aliemresenel/zenpower3` (`a05f47c7`), KDE `ksystemstats` `v6.8.4`, `btop` `v1.4.8`, `htop-gpu` `342dcaf9`, Mission Center `gng` `1e0692e4`/`a5272b3c`, `Resources` `45b4c122`, and current code, covering Details Temperature sitting in the 2×2 `left` grid next to Power (not a full row like Favored/Max clock) + hidden-until-discovery Power jump/flicker + `updateCpuPage(nullptr, false)` re-hiding across page switches/unminimize + stranded open tooltip (`#183`), unguarded `aboutwindow.cpp:2346` `m_coreReadPending` + `CpuCoresView::sync()`/`minimumRowHeight()`/`accessibleValues()`/`shares` SMT tooltip & hotplug re-discovery gaps (`#184`), multi-socket `zenpower` `"cpuN Tdie"`/`"cpuN Tctl"` labels + `coretemp` > `k10temp` > `zenpower` precedence (`tests/cpudata-test.cpp:511`) + pre-Zen unlabelled guard + PCI-slot sysfs parsing/fallback & single-node tooltip ambiguity (`#185`), omitted `tools/cpu-presets.h` & 5 affected existing test sites (including `#63 item 1` regression) + missing test/mutation/`--root` bench/resize-paint/Plasma-screenshot checks (`#186`), and pinned kernel/reference-table inaccuracies + explicit `k8temp` out-of-scope note (`#187`). #182 (P2, open, planned): CPU temperatures come only from Intel coretemp, so AMD shows "no coretemp sensor"; the user asked for a plan modelled on established monitors, which is in docs/PLAN-AMD-CPU-TEMPERATURE.md (decision 31). Claude Code verified the #177–#181 fix (2026-12-09): a cooldown-reset mutation was caught by ownershipRefreshFailureRestartsCooldown and all six ownershipSetupFailures rows, the three changed existing assertions are the planned tightenings, Release 13/13; #177–#181 closed. `#177–#181` implementation verified by Gemini 4 Neon (2026-12-09) in the working tree on `04eee36`: explicit `lastWatchFailure` health tracking (zero `watchClock` calls on healthy disabled/non-systemd/systemd ticks, 30 s cooldown with immediate `refreshOwners` retry and cooldown reset on failed retry, owner polling while unhealthy), fail-closed `cgroupsChanged()` (`std::memcpy` header copy, overflow-safe `remaining`/`event.len` bounds, `event.mask == IN_MODIFY && event.wd >= 0` allowlist covering `IN_UNMOUNT`/unexpected masks, full drain to `EAGAIN`/`EWOULDBLOCK` on `Modified` and immediate `Topology` return on topology/malformed/EOF/error), `ProcessDataTest` 84/84 passing (including strict `UBSAN_OPTIONS=halt_on_error=1`, 3 planned tightened updates + 18 new rows, zero loosened assertions), 6 independent Release mutations (`retry-every-tick`, `modify-as-topology`, `ignore-IN_IGNORED`, `denylist-no-IN_UNMOUNT`, `watch-fd-lt-zero`, `drop-wd-check`) failing exact intended assertions with byte-identical restore (`sha256=5011aad79d3a224ca7e5d2b6bb48a0be3254fb68bfcd5bb34c4d3e6489e7e776`), all 16 raw `build/cgroup-177/pairs/*.csv` logs recomputed and matching `docs/PERFORMANCE.md` (modify-only `−528.66 µs` wall / `−76.33 µs` CPU / `0` rebuilds; persistent failure `−542.80 µs` wall / `−105.75 µs` CPU / `1,680 → 112` retries; unchanged flat at `3` allocs/tick and `0` clock calls) plus independent 30-tick P-core 6 spot-check, SPDX/Claims/scope clean, `desktop-file-validate` clean, and warning-clean Release (`-Wall -Wextra -DPTM_BENCHMARKS=ON`), leak-checked ASan/UBSan, and no-libudev (`0` `PTM_HAVE_LIBUDEV`) CTest suites all verified passing (12/12 binary/GUI suites each plus `preview-plasma` 1/1); no new findings (closure, commit, and desktop review remain pending). #177–#181 fixed in the working tree on `04eee36` (Codex, 2026-12-09). All five mutations failed and were restored byte-for-byte. Release, leak-checked ASan/UBSan and no-libudev each passed 13/13. Paired Release results are in `docs/PERFORMANCE.md`. Claude Code reviewed Gemini's #177/#178 plan audit (2026-12-09): #179–#181 accepted as P3 and folded into one revised plan for #177–#181, in that entry. #177 and #178 fix plans audited by Gemini 4 Neon (2026-12-09) on `04eee36` (working-tree `AUDIT.md`): core direction sound, 3 P3 findings logged (#179–#181) covering explicit unhealthy-watch state (never `watch.value < 0`, which would regress non-systemd/disabled `#171`) + dedicated clock seam & zero healthy-tick clock calls (`#179`), fail-closed `event.mask == IN_MODIFY && event.wd >= 0` allowlist (covering `IN_UNMOUNT`/unexpected masks) + `std::memcpy`/overflow-safe UBSan parsing & drain rules (`#180`), and the broken `IN_IGNORED` mutation on normal scope removal (still caught by parent `IN_DELETE`), naming the 3 existing tests in `tests/procdata-test.cpp` that intentionally change, missing edge-case rows, and benchmark/check gaps (`#181`). #177 and #178 (P3, original findings): while watch setup keeps failing, the watch rebuild is retried every Processes tick; and a modify-only cgroup event rebuilds every watch. Both verified in the code by Claude Code 2026-12-09; both paths are rare (an idle desktop saw zero cgroup events in 90 s). Claude Code verified the #173–#176 fix (2026-12-09): a move-assignment mutation was caught by fdOwnership(move-assign) and 16 ownership rows, Release 13/13, no existing test line removed; #173–#176 closed. `#173–#176` implementation verified by Gemini 4 Neon (2026-12-09) in the working tree on `43d7ac6`: shared `About::Detail::Fd` in `samplefile_p.h` (`Fd() noexcept = default`, `explicit Fd(int) noexcept`, deleted copy ops, `noexcept` move ops, self-reset guard + `noexcept` on `reset()`, 5 `static_assert`s), `procdata.cpp` using `Detail::Fd` across all 12 sites with `watch.reset()` before `ops.init` and `watch = std::move(next)` preserving all 5 `watchCgroups()` paths plus `Ownership` copy `static_assert`s, `NetworkEventTransport` copy ops deleted in `tests/aboutwindow-test.cpp` (`netdata.h` untouched), 5 new `ProcessDataTest::fdOwnership` rows (66/66 passing, zero existing test lines modified/removed), 4 independent mutations (`self-reset`, `moved-from`, `move-assign`, and dropping `explicit`) failing exact intended assertions/compile checks with byte-identical restore (`sha256=e30777f51df5af104f1b7456fd50d56f564e7023b9dd8aa4c2164cb4e1e0c296`), all 80 paired numbers across 16 raw `build/fd-173/pair-*.log` files matching `docs/PERFORMANCE.md` (no repeatable shift; `procdata.cpp.o` `.text` `86,428 → 86,392` B) plus independent 5-sample P-core 6 spot-check, SPDX/Claims/scope clean, `desktop-file-validate` clean, and warning-clean Release (`-Wall -Wextra -DPTM_BENCHMARKS=ON`) 13/13, leak-checked ASan/UBSan 13/13, and no-libudev (`0` `PTM_HAVE_LIBUDEV`) 13/13 CTest runs all verified; no new findings (closure and commit remain pending). #173–#176 fixed in the working tree on `43d7ac6` (Codex, 2026-12-09). Release, leak-checked ASan/UBSan and no-libudev passed 13/13 each. All three targeted mutations failed and the restored header byte-matched. Paired Release sweep timings were within run-to-run variation. Claude Code verified the #168–#172 fix (2026-12-09): two extra mutations (missing app.slice treated as a failure; watch after opening) were caught, Release 13/13, no existing test line removed; #168–#172 closed. `#168–#172` implementation verified by Gemini 4 Neon (2026-12-09) in the working tree on `d356572`: decoupled `Ownership::rebuildWatches` (zero rebuilds on process churn and desktop edits, rebuild before `readProcessOwners()` on first setup/cgroup events/`refreshOwners`/incomplete prior setup), `cgroup.procs` `IN_MODIFY` watch for occupied-scope moves (`#169`), explicit-stack watch-before-scan `opendir()`/`readdir()` walk skipping symlinks and exposing errors (`#170`), exact `ENOENT`/disabled/non-systemd/idle-systemd/fatal-`read()`/EOF/partial-fd-cleanup state machine (`#171`), 20 new `ProcessDataTest` rows (61/61 passing; `ownershipInvalidation()` byte-identical to `d356572`; `/proc/self/fd` & `fdinfo` leak checks; sandbox-clean), all 5 independent Release mutations failing exact intended assertions with byte-identical restore (`sha256=0735ac5c0502bb78e5381261640f7a77d97c6587cf224a6d7002978a6c805178`), all 16 raw `build/cgroup-watch/pairs/*.csv` logs matching `docs/PERFORMANCE.md` (churn `−513.35 µs` median wall / `4,375 → 476 µs` p90 / `0` rebuilds; unchanged flat at `3` allocs/tick; cgroup change `+5.25 µs` median CPU / `−459` allocs/tick) plus independent 20-tick spot-check and off-page `processSampling()` zero-walk verification, SPDX/Claims/scope clean, `desktop-file-validate` clean, and warning-clean Release (`-Wall -Wextra`) 13/13, leak-checked ASan/UBSan 13/13, and no-libudev 13/13 CTest runs all verified; no new findings (desktop verification and closure remain pending). #168–#172 are fixed in the working tree on `d356572` (Codex, 2026-12-09). Release, leak-checked ASan/UBSan and no-libudev passed 13/13 each. Claude Code reviewed Gemini's #168 plan audit (2026-12-09): #169 and #171 accepted as P2, #170 confirmed (QDirIterator lookahead reproduced on Qt 6.12.1) and lowered to P3, #172 accepted, including the correction to Claude's "+25%" wording; the revised #168 plan is in that entry and #168–#172 were assigned to Codex as one fix. #168 fix plan audited by Gemini 4 Neon (2026-12-09) on `d356572`: core direction sound, 4 findings logged (#169–#171 P2, #172 P3) covering silent moves between occupied scopes without `cgroup.procs` (`IN_MODIFY`), `QDirIterator` lookahead watch-after-scan race (replace with watch-before-scan `opendir`/`readdir`), missing `ENOENT` boundary rules (idle-spin regression on non-systemd, idle systemd, and empty `appSlice`, plus existing `ownershipInvalidation()` fixture without `cgroup.events`), unhandled fatal `read()` errors and partial-watch cleanup on `ENOSPC`, and measurement/test/mutation/sandbox-benchmark gaps. #168 (P3, original finding): the Processes cgroup watches are rebuilt on every process-set change and watch setup errors are ignored; verified and measured by Claude Code 2026-12-09. Claude Code verified the screenshot decoration build (2026-12-09): a transient-check mutation failed both dialog rows, and a full Release run under a read-only monitor on the user's real session bus saw zero ScreenShot2 or getWindowInfo calls; #161–#167 closed as built and verified, the user's desktop check pending. Screenshot decoration build (decision 30, working tree on `4f8743e`) audited by Gemini 4 Neon (2026-12-09): `#161–#167` implementation verified across privacy/identity (unique-owner pinning confirmed live `:1.10`, pre-read `getWindowInfo` with strict `QMetaType` checks on PID/desktopFile/hasTransientParent/type/caption, fail-closed pipe close unread, zero peer metadata logging, single-flight), real-KWin isolation (`offscreen` gate, `tests/private-gui-session.sh` activation-free private bus, direct-run guard failing before any test on real session bus, and read-only `dbus-monitor --session` recording `0` `ScreenShot2`/`getWindowInfo` calls across full 13/13 Release CTest), safe pipe reading and lifetime (`pipe2(O_CLOEXEC)` + `O_NONBLOCK`, RAII `Fd`, synchronous `toDBusMessage()` verified in `libQt6DBus.so.6` before `takeFileDescriptor()`, bounded 25 ms `poll()` slices with `std::stop_token`, C++20 `std::stop_callback` destruction order before `QEventLoop`, overflow-safe 256 MiB / 16384 px / 6-format allow-list / stride padding / exact-EOF validation), user-approved trigger order & clean-frame fence (`QWaylandShmBackingStore::flush()` -> `QWaylandWindow::commit()` synchronous commit and GUI-thread `QWaylandDisplay::flushRequests()` dispatch verified in `libQt6WaylandClient.so.6`, `wl_display_sync` 250 ms bounded fence, double `active()` check), silent fallback + preserved disk-error warnings + `#145` all-5-page saves, 8-target `ptm-screenshot` / `Qt6::DBus` / `libwayland-client` linkage and desktop key (`desktop-file-validate` clean), 44 `decoratedScreenshot` rows + 150% DPR `success`/`padded` + byte-identical `screenshotSaves()` (zero loosened assertions), all three independent Release mutations failing intended assertions with byte-identical restore (`sha256=5d329c9e7a1a559d470140589bedb90f3ea10dd904aa8c0cb7bae5ce58406200`), raw `build/screenshot-decoration/` JSONL/bus logs matching `docs/PERFORMANCE.md` (flat startup/idle/fallback, real on-demand decorated work), SPDX/GPL-3.0-or-later licensing, and warning-clean Release (`-Wall -Wextra`, `-DPTM_BENCHMARKS=ON`) 13/13, leak-checked ASan/UBSan 13/13 (only accepted `#4` `QImage::save` suppression), and clean no-libudev 13/13 CTest runs all verified; no new findings (desktop review, `#161–#167` closure, and decorated-path cost acceptance remain pending). Decision 30 builds #161–#167 in the working tree on `4f8743e` (Codex, 2026-12-09). Desktop review and acceptance of the decorated-path cost are pending. Claude Code reviewed Gemini's screenshot plan audit (2026-12-09): #161–#167 confirmed at Gemini's severities (#164's removed permission check verified in the installed KWin 6.8.4 binaries; getWindowInfo present); #161–#167 addressed in the revised `docs/PLAN-SCREENSHOT-DECORATION.md` (Claude Code, 2026-12-09). Screenshot decoration plan (`docs/PLAN-SCREENSHOT-DECORATION.md`, decision 30, working tree on `a11bf00`) audited by Gemini 4 Neon (2026-12-09): 7 findings logged (#161–#163 P1, #164–#166 P2, #167 P3) against KWin `v6.8.4` (`0fc378024a`), Spectacle `v6.8.4` (`1a3305b78c`), live read-only D-Bus introspection (`Version = 5`), and current code, covering opaque `windowId` + impossible/unsafe size-based identity check + focus/dialog races (`getWindowInfo` pre-read PID/transient/type/desktopFile/caption verification and fail-closed rule), pipe-read hang / fd & shutdown lifetime / raw-metadata validation (including Spectacle's traps), existing `screenshotSaves()` calling real KWin unless isolated + missing test matrix, KWin 6.8.4 having dropped `X-KDE-DBUS-Restricted-Interfaces` in `0ea31ae72` (while Plasma ≤ 6.7 still enforces it via `/proc/<pid>/exe` + `Exec=` full path), Wayland vs D-Bus socket ordering race at `singleShot(0)` capturing the floating rail, missing `Qt6::DBus` linkage on 7 test/bench targets + GUI-thread D-Bus traps + incomplete Section 5 measurement matrix, and minor code/KWin 6.8.4 doc inaccuracies. #159 closed as a non-issue by the user (2026-12-09): blank icons when the theme lacks every name is the same freedesktop icon-theme limit most Linux apps share, and it never triggers on a normal Plasma desktop. Claude Code verified the #160 fix (2026-12-09): both sites now fill placeholders once; Release 13/13; Processes step 3 ready to commit. #160 fix verified by Gemini 4 Neon (2026-12-09) in the working tree on `c67e406`: single multi-argument `.arg()` in `ProcessPage::confirmAction()` (`procpage.cpp:773`) and `ApplicationMemoryModel::data()` (`aboutwindow.cpp:495`), full-tree grep of all 192 `.arg()` lines (all remaining chains use only integers/hex/translated labels; zero variable-receiver second-pass substitutions on formatted strings) and rich-text/HTML audit (`Qt::PlainText` on `QMessageBox`/labels and `toHtmlEscaped()`/`textTooltip`/`plainTooltip`/`tipText` on tooltips across `procpage.cpp`, `aboutwindow.cpp`, `netpage.cpp`, `mempage.cpp`, `cpupage.cpp`), zero loosened test assertions, both independent Release mutations (chained `.arg()` restored in `procpage.cpp` and `aboutwindow.cpp` failed `processConfirmationPreservesPlaceholders` 2/2 and `cpuColumnDisplayAndSteadyState`; byte-compared restore), clean scope, and warning-clean Release 13/13, leak-checked ASan/UBSan 13/13, and no-libudev 13/13 CTest runs all verified; no new findings. #160 is fixed in the working tree (Codex, 2026-12-09). Claude Code reviewed Processes step 3 (2026-12-09) and closed the Network findings #136–#142 and the Processes findings #148–#154 and #156 as built and verified across their steps; #160 (P3, the confirmation's chained .arg() lets a process name containing %1 alter the text) logged; #159 stays open; Release 13/13. Processes page step 3 (actions, working tree on `c67e406`) audited by Gemini 4 Neon (2026-12-09): `#149` preparation and pre-signal identity checks (`pidfd_open(pid, 0)` without `PIDFD_THREAD`, `pid <= 1` / `> INT_MAX` refused, `liveness()` `POLLIN|POLLHUP` → `ESRCH`, pinned `/proc/<pid>` directory fd, `st_uid`, `status` `Tgid == Pid` and `ruid == euid == suid == uid` checked before and after fingerprint, `stat` startTime + non-terminal state, readable `exe` `(path, st_dev, st_ino)` vs locked `(comm, SHA-256(cmdline <= 4 KiB))` with post-read `stat` recheck and in-memory-only hash, silent `ESRCH` refresh vs warning message on verification/`EPERM` failure, shared `EndTaskSource`/`SignalGuard::deliver()` seams), `#82` `(pid, startTime)` pinning across sort/filter/sample/exit/selection/hide/teardown and single-flight gating, `#148` structural desktop-critical detection (systemd `init.scope`, `session.slice`, logind graphical `session-<id>.scope`, `background.slice/plasma-*.service`, `dbus.service`/`dbus-broker.service` + bus peer, `app.slice` precedence, pre-delivery re-classification on ordinary targets, non-systemd `SO_PEERCRED` + `getsid(0)`/windowing ancestry and documented undetectable fallback, zero name matching, live read-only host counts confirming `Manager: 2`, `SessionSlice: 17`, `SessionScope: 2`, `BackgroundService: 7`, `SessionBus: 2`, `Windowing: 0`, `None (app.slice): 80`, `None (other): 0`), confirmations (no confirmation for ordinary Ask to Quit, process+PID End Process, strong session-loss warning for critical Ask to Quit & End Process, Cancel default everywhere, `Qt::PlainText`), Show Command Line (0-byte access probe on menu open, fresh bounded/sanitized/512-elided selectable read on worker, cleared on close, disabled when unreadable/terminal, zero `environ` reads), own-process injected quit/SIGKILL, zombie/dead disabled actions with tooltips (`setToolTipsVisible(true)`), focus-scoped Delete/Shift+F10/Menu, `SampleKind::ProcessKeep` (`Sweep::Cached` + `CpuUpdate::Keep`), unchanged Applications/CPU/Memory/Network pages and justified `docs/PLAN-PROCESSES-PAGE.md` diff, privacy and 24 synthetic mockup screenshots, existing test diffs (zero loosened assertions, zero `systemd-run`/systemd-manager calls), 50/50 non-skipped `ProcessPageTest` checks (including real `QProcess` children, non-dumpable child, and isolated PID-namespace reuse), three independent Release mutations (saved-uid, `background.slice`, locked fingerprint; byte-compared restore), raw `build/processes-step3/` logs matching `docs/PERFORMANCE.md` (real on-demand costs, flat idle), SPDX headers, `desktop-file-validate`, and warning-clean Release 13/13, leak-checked ASan/UBSan 13/13, and no-libudev 13/13 CTest runs all verified; no new findings (action parts of `#148`, `#149`, `#153`, `#154` verified; regular desktop review and `#148–#156` closure remain pending). Claude Code reviewed the #158 fix and Codex's audit (2026-12-08): #158 verified (Option C); #159 reproduced and reclassified P3 (pre-existing, only when the icon theme lacks every name in a chain and the widget style has no standard icon); Release 13/13. Codex (GPT-6) independently audited #158 on `01dc5b7` (2026-12-08). The Option C pairing, lazy lookups, six folded mockups and paired startup results are verified. Release and leak-checked ASan/UBSan passed 13/13 each. #159 (P2) tracks blank rail rows when Breeze widget style has no matching themed or standard icon. Regular desktop review is pending. #158 is fixed in the working tree on `01dc5b7` (Gemini 4 Neon, 2026-12-08): user picked Option C (Applications `view-list-icons` → `applications-other` → `SP_DesktopIcon`; Processes `view-list-details` → `system-run` → `SP_FileDialogDetailedView`, both through `RailIconEngine`), all rail fallbacks made lazy, verified by `railProcessAndAppIcons` and two byte-compared mutations (identical icon and eager fallback), paired 21-launch first-paint GUI CPU `−0.185 ms` (`33.08 → 32.90 ms`), and warning-clean Release 13/13 and leak-checked ASan/UBSan 13/13 CTest. The user accepted the Processes step 2 costs after a closer look (2026-12-08): Processes idle about 7% above Applications at a 4 s PSS refresh, and #157's +0.27 ms first paint (closed); the eager fallback-icon lookup is folded into #158 (Gemini). Claude Code reviewed Processes step 2 (2026-12-08): sound; #158 (P3, the Applications and Processes rail icons look identical in Breeze) logged; #157 is a measured cost (real work) awaiting the user's acceptance with the Processes idle cost; Release 13/13. Processes page step 2 (the page, working tree on `01dc5b7`) audited by Gemini 4 Neon (2026-12-08): page shift (`Page::Processes` at index 1, `Ctrl+1`–`Ctrl+5` in rail/Settings menu/window actions, `reloadIcons()`, accessible names, `tools/resize-bench.cpp` `Ctrl+3`, `tools/cpu-presets.h`, `tools/memory-preset.h`, and all test indexes/keys), explicit Settings submenu allow-list (hidden on Applications/Processes, shown on CPU/Memory/Network, Share Applications-only, Take Screenshot everywhere `#145`), fixed 2 s on-page sampling (zero off-page/startup reads, full sweep + CPU seed on entry/resume/suspend, alternating balanced halves, `/proc/stat` → `meminfo` → walk → PSS capture order, commit-only-if-not-stopped, CPU/Memory histories filling, unchanged Applications/Network rules), `#156` cached ownership with desktop/cgroup/identity invalidation and minimal approved `systemdata.*` changes (unchanged `read()` and `tests/systemdata-test.cpp`, zero extra per-process opens with captured `ns/mnt`), `procpage.{h,cpp}` against plan section 3 (7 sortable columns, mixed PSS/RSS/hidden sort + empty Application last + PID tie-breaker, case-insensitive name/exact PID filter with no re-reads and empty state, `Ctrl+F` Processes-only, Esc/Delete isolation `#45`/`#53`, Memory text/accessible text/reason tooltips, `"—"` CPU after seed, path-only HTML-escaped name tooltip, `(pid, startTime)` selection preservation, diffed model updates without resets, 548 px German/Russian widths `#43`/`#48`/`#78`, language/locale/font/style/palette reformatting `#100`/`#105`, 150% DPR, `view-process-all`/`system-run` rail icon `#119`), privacy and mockup screenshots, existing test diffs (zero loosened assertions), three independent mutations (byte-compared restore), raw `build/processes-step2/` logs matching `docs/PERFORMANCE.md` (with `#157` +0.266 ms first-paint GUI CPU and Processes idle cost awaiting user acceptance), SPDX headers, `desktop-file-validate`, and warning-clean Release 13/13, leak-checked ASan/UBSan 13/13, and no-libudev 13/13 CTest runs all verified; no new findings (page parts of `#151`–`#154` and `#156` verified; `#157`, Processes idle cost, regular desktop review, and step 3 actions remain open). Processes page parts of #151–#154 and #156 are built in the working tree on `01dc5b7`. #157 records a small first-paint GUI CPU increase awaiting user acceptance. Claude Code verified the #155 fix live (2026-12-08): halves 47.5 / 45.8 ms against a 89.8 ms full sweep (about 47% smaller bursts); Release 11/11; Processes step 1 ready to commit, #156 carried into the step 2 handoff. #155 fix verified by Gemini 4 Neon (2026-12-08) in the working tree on `76c16d9`: greedy cost-balanced cycle assignment (`assignSweepHalves()`), scaled RSS proxy for unmeasured processes, shared-boundary `rollupClock`, cycle/cancellation state machine (`m_nextHalf`), 3 new `ProcessDataTest` cases (41/41 passing, zero loosened assertions), independent PID-parity mutation (failed at `172 ms` spread; byte-compared restore), raw `build/pss-155/` logs matching `docs/PERFORMANCE.md`, independent live bench spot-check (`54.5` vs `55.4 ms` wall, `0.87 ms` spread, 3 steady allocations/tick, 0 steady `exe`/`cmdline` reads), zero `ProcessCollector` symbols in `platinum-task-manager`, and warning-clean Release, leak-checked ASan/UBSan, and no-libudev 5/5 data suites all verified; no new findings. #155 is fixed in the working tree on 76c16d9 (Codex, 2026-12-08). Claude Code reviewed Processes step 1 (2026-12-08): sound; #155 (P3, PID-parity halves are uneven, 31 vs 72 ms) and #156 (P3, attribution allocates about 10,000 times per call; the Processes page must not run it every tick; pre-existing on Applications) logged; Release 11/11. Processes page step 1 (data layer, working tree on `76c16d9`) audited by Gemini 4 Neon (2026-12-08): owner-first `fstatat`/`fstat` walk, unsigned `PF_KTHREAD` skip, single-pass `stat` parser with zombies and field-24 RSS (zero `statm`), full state table, CPU deltas/rollback/newborn/seed/keep, `smaps_rollup` error map (`EACCES`/`EPERM` vs `ESRCH` vs `ENOENT` + legacy-kernel `self/smaps_rollup` fallback), staggered parity + per-`(pid, startTime)` PSS cache with `#5`/`#6` access and start-time rechecks, `(pid, startTime, commHash)` name/path cache (`cmdline[0]` prefix, `" (deleted)"`, `/proc/self/exe`, space-flattened, login shell, `PR_SET_NAME`), bounded/sanitized 4 KiB → 512-char dialog reader (zero `environ` reads), attribution-only `MemoryCollector::readProcessOwners()` matching `read()` with zero `smaps_rollup`/`swaps`/`cpu.stat` opens, zero `ProcessCollector` symbols in `platinum-task-manager`, SPDX headers, scope, 38-case `ProcessDataTest` and 3 independent mutations (byte-compared restore), raw `docs/PERFORMANCE.md` logs, live read-only bench spot-check, and warning-clean Release 11/11, leak-checked ASan/UBSan 11/11, and no-libudev 5/5 data suites all verified; no new findings (data-layer parts of `#149`–`#152` and `#154` and sanitization primitive for `#153` verified; page and action parts remain open for steps 2–3). Processes step 1 builds the data-layer parts of #149–#152 and #154 in the working tree on 76c16d9 (Codex, 2026-12-08). Release, leak-checked ASan/UBSan and no-libudev passed 11/11 each. Page and action findings remain open. Claude Code reviewed Gemini's Processes plan audit (2026-12-08): #148–#154 confirmed at Gemini's severities (key claims reproduced live); #148–#154 addressed in the revised `docs/PLAN-PROCESSES-PAGE.md` (Claude Code, 2026-12-08), with the user's call that command lines show only on request; the fixes are plan text until built. Processes page plan (`docs/PLAN-PROCESSES-PAGE.md`, decision 29, working tree on `0da9c16`) audited by Gemini 4 Neon (2026-12-08): 7 findings logged (#148–#149 P1, #150–#153 P2, #154 P3) covering missing `session-<N>.scope` (`startplasma-wayland`), `background.slice` (`plasma-polkit-agent.service`) and non-systemd desktop-critical detection; `readlink("/proc/<pid>/exe")` `EACCES` breaking actions on all four locked processes plus `execve()`/`kill_ok_by_cred` identity gaps; wrong Yama `ptrace_scope` / `hidepid` / setuid kernel reasoning and avoidable `statm` reads (`stat` field 24 already carries `get_mm_rss`); misattributed `htop` naming rule, locked-process `exe` fallback, `argv[1]` flag trap, stale `(pid, startTime)` cache on `execve()`, and incomplete `stat` states/CPU edge cases; shared-walk contradiction, unrealistic idle cost target (`+4.6%` live `smaps_rollup` delta over `app.slice`), and missing `SettingsMenu::popupAbove()` / `collect()` / `NavigationRail` / `tools/resize-bench.cpp` / test touchpoints; command-line hover-tooltip privacy risk (needs user call), 7-column `W_page` fit, and Qt `QMenu::setToolTipsVisible(true)` / `#82` / focus-isolation traps; and `#72`→`#5`/`#6` reference fix plus missing Section 6–8 tests and measurements. #146 fix (`dfa9bee`, audited on `ea98e77`) verified by Gemini 4 Neon (2026-12-08): all five preset addresses are non-routable allowed private/ULA/link-local with exact kinds and non-EUI-64 binary IIDs, `mockupAddressesPassFilter()` exercises the real `NetworkCollector::readInventory()` filter over every adapter/address and failed all three independent mutations (RFC 5737 IPv4, global IPv6 `2001:db8:2::31`, mislabelled ULA kind; byte-compared restore), hidden-address tests in `tests/netdata-test.cpp` unchanged, all 25 retaken screenshots verified present with inspected step 2/3 captures showing only the new private addresses and made-up SSID, scope clean, and warning-clean Release and leak-checked ASan/UBSan 10/10 CTest runs clean; no new findings. #147 closed (2026-12-08): the user checked the real desktop at 150% and 200% and the Update Interval submenu doesn't overlap the Settings menu; the offset is specific to the nested test session. Claude Code verified the #146 fix (2026-12-08): a global IPv6 put back into the preset fails `mockupAddressesPassFilter`; screenshots now show allowed private addresses; Release 10/10; Network step 3 ready to commit, #147 awaits the user's 150% check. #146 is fixed in the working tree on `90ab759` (Codex, 2026-12-08). Claude Code reviewed Network step 3 (2026-12-08): sound; #146 (P3, mockup addresses the real filter would hide, from Claude's handoff) and #147 (P3, pre-existing submenu overlap at 150%) logged; the user accepted Codex's in-flight-call limit (2026-12-08) and will check #147 at 150% on the real desktop; Release 10/10. Network page step 3 (update interval on Network, working tree on `90ab759`) audited by Gemini 4 Neon (2026-12-08): explicit three-page `switch`es with zero crossed state, Network Paused freeze/watcher-close/resume-break/visit-survival, running-interval seed without break, 0.5 s event-driven inventory & sleeping-NIC skip, Settings submenu (`#99`, `#126`, `#127`, `#145`), unchanged CPU/Memory/Applications/`#121`/`#113`/`#118`, existing test diffs and three independent mutations (byte-compared), raw `docs/PERFORMANCE.md` logs, mockup screenshots and privacy, scope, and warning-clean Release, leak-checked ASan/UBSan, and no-libudev 10/10 CTest runs all verified; no new findings (interval and Paused parts of `#140` and `#142` verified; desktop review and `#136–#142` closure remain with Claude/user). Claude Code corrected its #145 test-gap note (2026-12-08): `screenshotSaves()` already drives `takeScreenshot()` with a temporary Pictures folder; Network step 2 ready to commit. #145 fix verified by Gemini 4 Neon (2026-12-08) in the working tree on `d6da399`: zero remaining Network screenshot blocks, `m_screenshotAction` visibility never toggled/stuck, `takeScreenshot()` identical to `d6da399`, `networkNavigation()` update and independent mutation (byte-compared), step 2 privacy intact, and warning-clean Release and leak-checked ASan/UBSan 10/10 CTest runs all verified; no new findings. #145 fixed by Claude Code at the user's call (2026-12-08): Take Screenshot works on the Network page again; verified by mutation; Release 10/10. Claude Code reviewed Network step 2 (2026-12-08): sound. Network step 2 builds the page and fixed-interval sampling parts of #136–#142 in the working tree on `d6da399` (Codex, 2026-12-08); the user accepted the fourth rail row's measured resize cost. Network page step 2 (the page, working tree on `d6da399`) audited by Gemini 4 Neon (2026-12-08): zero off-page/startup/hidden network work, watcher lifecycle, capture order and rate/history/stop rules (`#67`, `#70`, `#113`, `#118`), page layout/formatting/cache/150% DPR (`#100`, `#105`, `#117`), rail icon/Ctrl+4/Settings submenu (`#99`, `#119`, `#126`, `#127`), privacy and mockup screenshots, existing test diffs and three independent mutations (byte-compared), raw `docs/PERFORMANCE.md` logs, live read-only private check (counts only), scope, and warning-clean Release, leak-checked ASan/UBSan, and no-libudev 10/10 CTest runs all verified; no new findings (page and fixed-2 s sampling parts of `#136–#142` verified; step 3 Update Interval on Network and desktop review remain open). Claude Code verified #143 and #144 by mutation (2026-12-08); Network step 1 ready to commit. #143 and #144 fixes verified by Gemini 4 Neon (2026-12-08) in the working tree on `bff2a11`: `rtm_src_len == 0` route filter and whole-byte `readableSize(ByteSize)` formatting, caller grep, test diffs against `bff2a11` and step 1, both independent mutations (byte-compared), scope, and warning-clean Release (37/37 `NetworkDataTest`), leak-checked ASan/UBSan, and no-libudev 8/8 CTest runs all verified; no new findings. #143 and #144 fixed in the working tree on `bff2a11` (Codex, 2026-12-08). Claude Code reviewed Network step 1 (2026-12-08): sound; #143 (P3, source-specific IPv6 default routes) and #144 (P3, sub-KiB totals shown as "321.0 B") logged from Gemini's non-blocking notes; an extra MAC-name filter mutation failed `privacy()`; Release 8/8. Network page step 1 (data layer, working tree on `bff2a11`) audited by Gemini 4 Neon (2026-12-08): privacy, plan/reference compliance (including the user-approved `NL80211_ATTR_STA_DUMP_LINK_STATS` plan update), netlink parser invariants, sleeping-device skip, licensing, scope, 33-check fixture suite and three independent mutations (byte-compared), raw `docs/PERFORMANCE.md` logs, live read-only bench and sanitized sysfs/proc/iw checks, and warning-clean Release, leak-checked ASan/UBSan, and no-libudev 8/8 CTest runs all verified; no new findings (data-layer parts of #136–#141 verified; page/sampling/cost parts of #136–#142 remain open for steps 2–3). Network step 1 builds the data-layer parts of #136–#141 in the working tree on `bff2a11` (Codex, 2026-12-08). Claude Code reviewed Gemini's Network plan audit (2026-12-08): #136–#142 confirmed at Gemini's severities (#137's counter cost and #138's MLO nesting reproduced live); #136–#142 addressed in the revised `docs/PLAN-NETWORK-PAGE.md` (Claude Code, 2026-12-08), with the user's call that counters are read only on the Network page; the fixes are plan text until built. Network page plan (`docs/PLAN-NETWORK-PAGE.md`, decision 28, working tree on `d3ca6bd`) audited by Gemini 4 Neon (2026-12-08): 7 findings logged (#136 P1, #137–#141 P2, #142 P3) covering MAC-name fallback / netlink fixture privacy & IPv6 rules, 2× sysfs `dev_get_stats()` cost (`183.4 µs` live on `eno1`) & runtime-PM wakeups, `nl80211` MLO/TDLS/32-bit-rate/netlink-parser gaps, physical-adapter/operstate/speed/default-route bugs, `#113`/`#118`/netlink-threading/code-alignment gaps, overfitted hwdb name shortening & graph scaling/totals/wrap contradictions, and Section 7–10 measurement/icon/test completeness. #128–#134 fixed and verified across app control steps 1–3 (Claude Code, 2026-12-08); decision 27 is complete in the working tree. Claude Code reviewed app control step 3 (2026-12-08): no new findings; an extra grace-window cancel mutation failed two cancellation rows. Step 3 measured costs (the deliberate Close waits; selection RSS 7.8 MiB lower; idle flat) accepted by the user (2026-12-08). App control step 3 (working tree on `a7227f4`) audited by Gemini 4 Neon (2026-12-08): Close state machine, target-PID window matching, SIGTERM parent-before-child ordering and identity/session re-checks, own-row handling, model/timer/pidfd lifetime, raw performance logs, live read-only window matching, existing test diffs and independent mutations (byte-compared), scope, and warning-clean Release and leak-checked ASan/UBSan 7/7 CTest runs all verified; no new findings (step 3 measured costs and regular desktop review await the user). App control step 3 implements the Close parts of #128–#134 in the working tree on `a7227f4` (Codex, 2026-12-08). Release and leak-checked ASan/UBSan 7/7, three mutations and the approved nested KWin cases passed. Independent verification and regular desktop review are pending. Claude Code reviewed app control step 2 (2026-12-08): no new findings; an extra DISPLAY-check mutation failed both cross-session rows; Release 7/7. App control step 2 (working tree on `5d783a4`) audited by Gemini 4 Neon (2026-12-07): target identity and session rules, logind runtime-state lookup, own-row handling, scope, tests and independent mutations (byte-compared), raw performance logs, read-only live preparation dry run, and warning-clean Release and leak-checked ASan/UBSan 7/7 CTest runs all verified; no new findings (regular desktop review and step 3 Close Application remain). App control step 2 implements the End Task parts of #128, #129, #133 and #134 in the working tree. The user accepted the remeasured preparation and enabled-item menu costs (2026-12-07). Claude Code verified the #135 fix (2026-12-07): its own probe (a ChatGPT-only Chromium-named scope with Chromium installed) now lands in ChatGPT; Release 7/7. Step 1 measured costs (idle CPU within noise, RSS +80–152 KiB, PSS about +100–130 KiB, one-time cold index build about 0.6–0.9 ms) accepted by the user (2026-12-07). #135 is fixed and verified (Gemini 4 Neon, 2026-12-07) in the step 1 working tree on `05b2f4e`: single-process and single-executable unit checks, cross-app edge cases, `singleExecutableScope` tests and independent mutation (byte-compared), raw performance logs and inotify stat trace, live read-only desktop check, and warning-clean Release and leak-checked ASan/UBSan 7/7 CTest runs all verified; no new findings. Paired measurements (including #135's cold singleton index build) and desktop review remain part of the step 1 handback. Claude Code reviewed app control step 1 (2026-12-07): #135 (P1, a mislabelled unit holding only one executable is never checked, so a ChatGPT-only scope named for Chromium counts as Chromium when Chromium is installed) found and reproduced; caused by the plan's own cost rule, now corrected in `docs/PLAN-APP-CONTROL.md` 3.1. Step 1's costs await the user's acceptance. App control step 1 (working tree on `05b2f4e`) audited by Gemini 4 Neon (2026-12-07): move rule, unit CPU accounting, autostart, live ChatGPT scope, tests and independent mutations (byte-compared), raw performance logs, scope, and warning-clean Release and leak-checked ASan/UBSan 7/7 CTest runs all verified; no new findings (step 1 measured costs and regular desktop review await the user, and the process-control parts of #128–#134 remain open). #128–#134 addressed in the revised `docs/PLAN-APP-CONTROL.md` (Claude Code, 2026-12-07), with the user's call on autostarted apps (decision 27.5); the attribution part of #128 and autostart part of #132 are built in the step 1 working tree. #131's attribution measurements and remaining acceptance are recorded below. The process-control parts of the findings remain open. Claude Code reviewed Gemini's app control plan audit (2026-12-07): #128–#134 confirmed at Gemini's severities. `docs/PLAN-APP-CONTROL.md` (decision 27, working tree on `829a9b4`) audited by Gemini 4 Neon (2026-12-07): 7 findings logged (#128–#130 P1, #131–#133 P2, #134 P3) covering mislabelled-scope child helpers and Flatpak/Snap collisions, Electron NUL-clobbered `environ` and cross-session Wayland/X11 checks, Close Application async `WindowTasksModel` / 2 s wait races, on-demand desktop indexing to avoid idle work, `@autostart.service` / shared-launcher gaps, testability without `systemd --user`, and own-row / code-reference fixes. Claude Code reviewed the #127 fix (2026-12-06): agreed fixed, MouseMove mutation fails all 12 new rows; #126 and #127 ready to commit. #127 fix verified by Gemini 4 Neon in the working tree on `0c4c9c3` (2026-12-06): both Qt 6.12.1 MouseMove close paths, 12-row MouseMove mutation test (12/12 fail without `case QEvent::MouseMove:`, 30/30 pass restored, byte-compared), zero existing test edits, and warning-clean Release/ASan 7/7 CTest clean; no new findings. #127 fixed by Codex in the working tree on `0c4c9c3` (2026-12-06), with both Qt MouseMove paths covered and verified by mutation. Claude Code verified #126 by mutation per guarded event. #126 fix verified by Gemini 4 Neon in the working tree on `0c4c9c3` (2026-12-06): Qt 6.12.1 close paths, 18-row mutation test (all 18 fail pre-fix, pass post-fix, byte-compared), test diffs, raw bench and 36 KWin replay logs, and warning-clean Release/ASan 7/7 CTest clean; no new findings. #126 fixed and verified by Codex in the working tree on `0c4c9c3` (2026-12-06), with offscreen mutations and native KWin replays. The user's desktop review of the fix is pending. #125 also verified by Claude Code by mutation (2026-12-06). #125 fix and #123–#124 documentation updates verified by Gemini 4 Neon in the working tree on `bdf9a65` (2026-12-06): code, tests, raw logs, Release/ASan 7/7 CTest, and `ptm-memory-sample-bench` spot-check clean; no new findings. #125 fixed and verified by Codex in the working tree on `bdf9a65` (2026-12-06), with all six allocation cases failing before the fix. #123 and #124 documentation is fixed. Codex verified #121 and #122 by mutation. #111, #112 and #114 await final user review. Claude Code reviewed Memory step 4 (2026-12-06): #121 confirmed P2, #122 and #123 confirmed as P3 (test and measurement gaps; the code is right), #124 confirmed P3. Codex's Memory step 4 audit on `bdf9a65` added #121–#124. #120 (Memory details GUI cost) accepted by the user (2026-12-05). Memory step 3 reviewed by Claude Code (2026-12-05): no new findings; #120 resize cost measured as inherent (Memory now matches the CPU Total page per step). Memory page step 3 (working tree on `30600a1`) audited by Gemini 4 Neon (2026-12-05): code, tests, builds (Release and leak-checked ASan/UBSan 7/7 each, plus 150% DPR offscreen tests), `docs/PERFORMANCE.md` numbers against `build/memory-step3/summary.log`, `#107–#110`/`#114` step-3 requirements, and screenshots verified; no new findings (`#120` GUI cost and user desktop review remain open). Memory step 3 verified the page parts of #107–#110 and #114 in the working tree on `30600a1`. The measured Memory GUI cost awaits acceptance (#120). #117–#119 fixed by Codex in the Memory step 2 working tree on `3fde337` and verified (Gemini 4 Neon; Claude, 2026-12-05, #118 and #119 by mutation). Memory step 2 reviewed by Claude Code (2026-12-05): #118 (P2, page switch breaks the memory line) found and reproduced; #117 agreed; #119 (P3, selected rail icons white on pale highlight, pre-existing) logged. Memory page step 2 (working tree on `3fde337`) audited by Gemini 4 Neon (2026-12-05): code, tests, builds (Release and leak-checked ASan/UBSan 6/6 unit tests each), `docs/PERFORMANCE.md` numbers, `#112`/`#113` step-2 requirements, and screenshots verified; one minor P3 visual finding logged (`#117`, graph top border clipped at 150% scale). Memory step 2 implements the #113 data, page-indexing, stop and menu rules for the current three pages and exercises #112 cancellation. #115 and #116 fixed by Codex in the working tree and verified (Gemini 4 Neon; Claude, 2026-12-05). Memory page step 1 (working tree on `e44d952`) audited by Gemini 4 Neon (2026-12-05): code, fixtures, builds (Release, ASan/UBSan with leak checking, no-libudev), live bench spot-check, and `#107–#114` step-1 data parts verified; two minor P3 findings logged (`#115`, `#116`). Memory page plan (`f4680c0`) audited by Gemini 4 Neon (2026-12-05): #107–#114 verified by Claude and written into `docs/PLAN-MEMORY-PAGE.md` (2026-12-05), with the user's calls on #108 (keep GB/MB) and #112 (DIMM temperature every 10 s); data fixes now exercised in the Memory step 1 working tree. The remaining page and sampling work is tracked below. Update interval steps 1–2 done; #99 verified, #103 and #106 accepted by the user. Update interval step 1 audited in the working tree on `8dbed5e` (Gemini 4 Neon, 2026-12-04): #93–#98, #101–#102 and #104 verified; #100 verified. Per core `LocaleChange` (#105, P2) fixed by Codex in the working tree and verified (Claude, 2026-12-04: the new `cachedPerCoreLocaleChange` test fails in both rows with the fix removed and passes with it; Release 5/5). #99 is fixed in the step 2 working tree (Codex, 2026-12-04) and verified (Gemini 4 Neon; Claude, 2026-12-04). #106 (first-use popup buffers, +320 KiB shared RSS) accepted by the user (2026-12-04). #103 (0.5 s Total resize, about +200 µs per folded step) accepted by the user (2026-12-04); native numbers are in `docs/PERFORMANCE.md`, and the user's desktop review is pending. Menu plan steps 1–2 built and verified (#80–#92), step 2 costs accepted by the user (2026-12-03). #90 and #91 fixed (Codex) and verified (Claude, 2026-12-03); the step 1 readiness increase was the test harness, not the app. #89's step 1 readiness isolation is recorded in `docs/PERFORMANCE.md`. Menu step 1 addresses #80–#82 and the Close/End part of #86 in the working tree (Codex, 2026-12-03). #89's step 1 measurements are recorded. #83–#88 have offscreen and native verification. #92 found and fixed native outside dismissal of the Settings overlay. #89 has paired offscreen and Wayland measurements. Cost acceptance and the user's regular desktop review are pending. #79 (Per core paint text cost) fixed (Codex) and verified (Claude, 2026-12-03). #77 (P-core label contrast) fixed (Codex) and verified (Claude, 2026-12-03). #76 and #78 were accepted by the user and committed with decision 23. #75 fixed in the step 5 working tree (Claude, 2026-12-03). #66's Per core cases fixed in the step 5 working tree (Codex) and verified (Gemini, 2026-12-03). #72–#74 fixed in the step 4 working tree (Codex) and verified (Claude, 2026-12-03). #71 (live Total resize cost) accepted by the user (2026-12-03). #65 fixed and #66's Total view cases fixed in the step 4 working tree (Codex, 2026-12-03). #67–#70 fixed in the step 3 working tree (Claude, 2026-12-03). #60–#64 (CPU step 2 audit findings) fixed (Gemini) and verified (Claude, 2026-12-03); step 2's measured costs accepted by the user. #58–#59 (CPU layout) fixed and verified in the step 2 working tree. #57 (overlay destruction crash, P1) fixed in the working tree (Gemini) and verified (Claude, 2026-12-03). #54–#56 fixed in `6f269d7` and verified (Gemini, 2026-12-03). #50 (CPU rail resize cost) accepted by the user; #51–#53 (rail polish) and collapsed start committed in `e9be321` (#51–#52 verified, #53 completed by #54). #44–#49 (CPU page plan audit) verified and addressed in the plan (Claude, 2026-12-03); #45 and #48 by the user's choices. #42 accepted by the user; #41 and #43 fixed in `9eda6c9`. #36 is documented in the CPU tooltips,
 #39–#40 are fixed in the working tree and verified (Claude), and the user accepted #37–#38. #28–#32 and #34–#35 fixed
 in `1b03680` and verified (Claude); #31 accepted by the user (the
 meter cache was reverted, the resize cost stays). The user accepted #33. #26–#27 fixed in `108724c`.
@@ -10508,3 +10508,647 @@ Reviewed Codex's fix and Gemini's audit in the working tree on
     2 s per tick.
   - Unchanged ticks: 3 allocations and zero clock calls.
 - **Closed:** #177–#181.
+
+## 2026-12-09, Claude Code (Claude Opus 5.5) — #182, CPU temperatures only from Intel coretemp
+
+Reported in a review the user pasted. Verified at `3fb49eb`. **Accurate.
+It's a documented known limit, not a defect.** The user decides whether
+to plan it now.
+
+### #182 (P2, open, decision pending) — no CPU temperature on AMD or other non-coretemp CPUs
+
+- **Code.** `CpuCollector::Data::discoverTemperatures()`
+  (`cpudata.cpp:437–500`) keeps only hwmons whose `name` is `coretemp`,
+  and reads only `Package id N` and `Core N` labels.
+  - On AMD (`k10temp`, or the out-of-tree `zenpower`), Arm, or a VM, it
+    finds nothing.
+  - The Details Temperature row shows "no CPU temperature sensor"
+    (`cpupage.cpp:988`).
+  - The per-core tooltip says "unavailable (no coretemp sensor)"
+    (`cpupage.cpp:774`). That names an Intel driver to an AMD user.
+- **Already known.**
+  - `docs/PLAN-CPU-TAB.md` §6 says "AMD `k10temp` has no per-core values
+    and isn't mapped yet". Its source table (`:392`) says "AMD
+    (`k10temp`) later, per Target".
+  - `AGENTS.md` Target (the user's decision, 2026-12-02) puts x86_64 on
+    this machine first and requires honest fallbacks elsewhere. That's
+    what happens today.
+- **Why raise it now.** The repo is public, and the README is aimed at
+  ordinary Linux users, many of whom run Ryzen. The report's RAPL point
+  is right too: package power already works on AMD, so temperature is
+  the odd one out.
+- **What AMD support would look like**, if the user wants it planned:
+  - **Package temperature.** From `k10temp`, preferring `Tdie` when
+    present and otherwise `Tctl`. Older Ryzen and Threadripper parts
+    report `Tctl` with a +10 or +20 °C offset, and the driver exposes
+    `Tdie` exactly when an offset applies. `zenpower` uses the same
+    labels.
+  - **Per core.** `k10temp` has no per-core sensors, only per-CCD
+    `TccdN`. The per-core column would show an honest
+    "not reported by this CPU", with the CCD temperatures possibly in
+    the tooltip.
+  - **Several sockets.** There's one `k10temp` per node. Mapping it to a
+    package needs the PCI function, or the readings are marked
+    ambiguous, as #47 does for coretemp.
+  - **Wording.** Replace "no coretemp sensor" with a driver-neutral
+    phrase on every CPU.
+  - **Testing.** Fixtures only, as with the Network page: there's no
+    AMD hardware here.
+  - **Cost.** Discovery is a one-time hwmon scan. Reading a few
+    `k10temp` inputs per tick is in line with today's coretemp reads,
+    but needs measuring.
+  - **Not covered.** Arm (`thermal_zone` types such as `cpu-thermal`)
+    and VMs stay out of scope under Target, unless the user widens it.
+
+## 2026-12-09, Claude Code (Claude Opus 5.5) — #182 planned (decision 31)
+
+The user asked for AMD temperature support modelled on projects that
+already handle AMD, since none of us can test on it. The plan is in
+`docs/PLAN-AMD-CPU-TEMPERATURE.md`.
+
+- **Sources.**
+  - The kernel `k10temp` driver and its documentation (torvalds
+    `master`), which settles disagreements;
+  - KDE ksystemstats `linuxcpuplugin.cpp` (`master`);
+  - btop v1.4.8 (local copy in `build/network-refs/btop/`);
+  - htop 3.5.3 (htop-gpu `342dcaf9`);
+  - Mission Center's magpie (gng `1e0692e4`);
+  - Resources (`main`, archived).
+
+  Web reads came through a fetch agent, so line numbers are approximate.
+  Gemini should re-check the kernel facts against a pinned tree.
+- **Recommended:**
+  - `k10temp` and `zenpower`, with `k10temp` winning if both are
+    present;
+  - `Tdie` if present, else `Tctl`, matched by label;
+  - `temp1_input` on pre-Zen;
+  - no per-core or per-CCD values on AMD, and no `Tccd` reads;
+  - several nodes shown as the hottest, listed as "Node N";
+  - neutral wording.
+- **Disagreements, and why this choice.**
+  - htop, magpie and Resources show `Tctl`; KDE and btop prefer
+    `Tdie`. The kernel defines `Tdie` as the real die temperature, and
+    it exists only on six offset models, where `Tctl` reads 10–27 °C
+    high. Everywhere else they're the same value.
+  - htop and btop map CCDs to cores by stated guesswork; KDE leaves it
+    as a TODO. The kernel says the CCD registers are unconfirmed and can
+    falsely appear valid.
+- **Status.** #182 stays open until it's built.
+- **The user's decision, same day.** When a processor has no per-core
+  temperature sensors, per-core temperature isn't shown at all, rather
+  than a "–" with a reason:
+  - Per core view drops the °C row and its label, and the bars take the
+    height;
+  - tooltips have no Temperature line;
+  - core-temperature reads don't run.
+
+  This applies to every CPU without per-core sensors, not just AMD.
+  Intel with `coretemp` keeps "–" for a single core missing its sensor.
+  Plan §3 rule 3, the wording rule and the tests and mutations are
+  revised.
+- **The user's second decision, same day.** With no CPU temperature
+  sensor at all (a VM, Arm, any machine with none of the drivers), the
+  Details Temperature caption and value are hidden, like the Favored
+  and Max clock rows, instead of "Unavailable (no CPU temperature
+  sensor)". A sensor that exists but fails to read keeps the row and
+  its "could not read" reason. The row is hidden until discovery finds
+  a sensor. Added as plan §3 rule 4, with tests and mutations.
+
+## 2026-12-09, Gemini 4 Neon — audit of AMD CPU temperature plan (decision 31, #182)
+
+Audited `docs/PLAN-AMD-CPU-TEMPERATURE.md` (new), `PLAN.md` (decision 31),
+and `AUDIT.md` (#182) in the working tree on `3fb49eb` against pinned
+upstream sources and the current codebase (`cpudata.{h,cpp}`,
+`samplefile_p.h`, `cpupage.{h,cpp}`, `graphhover_p.h`, `aboutwindow.cpp`,
+`tools/cpu-presets.h`, `tools/cpu-sample-bench.cpp`,
+`tests/cpudata-test.cpp`, `tests/cpupage-test.cpp`,
+`tests/aboutwindow-test.cpp`). Audit only; no code modified.
+
+### Pinned sources verified
+
+- **Linux kernel `v7.3` (`091b06388b11`, GPL-2.0-only — studied only, no code adapted):**
+  `drivers/hwmon/k10temp.c`, `Documentation/hwmon/k10temp.rst`,
+  `arch/x86/include/asm/amd/node.h`, `arch/x86/kernel/amd_node.c`,
+  `drivers/hwmon/k8temp.c`, `Documentation/hwmon/k8temp.rst`,
+  `drivers/hwmon/fam15h_power.c`; checked `v7.4-rc6` (`k10temp.c` adds
+  Family 1Ah M80h PCI ID and drops Family 18h from the CCD switch, no
+  channel/label/offset changes), `v5.4`/`v5.6`/`v5.7` (historical label
+  swap), and `v5.10` (`drivers/hwmon/amd_energy.c`, removed in 5.13).
+- **`zenpower` (out-of-tree):** `ocerman/zenpower` (`5e2f56fabeba`,
+  `v0.1.12`, `zenpower.c`) and maintained fork `aliemresenel/zenpower3`
+  (`a05f47c704f5`, `zenpower.c`).
+- **KDE `ksystemstats` `v6.8.4`:** `plugins/cpu/linuxcpuplugin.cpp`
+  (identical in `addSensors*` to `master`).
+- **`btop` `v1.4.8`:** local `build/network-refs/btop/btop_collect.cpp`.
+- **`htop` 3.5.3 (`htop-gpu` `342dcaf9`):** local
+  `~/Files/Archive/projects/htop-gpu/src/htop/linux/LibSensors.c` and
+  `LinuxMachine.c`.
+- **Mission Center / `magpie`:** `gng` `1e0692e4` (identical to
+  `a5272b3c`), `platform-linux/src/cpu/cpu.rs`.
+- **Resources:** `nokyan/resources` `45b4c122` (`main`, archived),
+  `src/utils/cpu.rs`.
+
+### Verdicts by audit point
+
+1. **Kernel facts & `zenpower` — mostly verified, with 2 kernel nuances
+   and 1 critical `zenpower` gap (#185, #187).**
+   - **Channel/label layout:** Verified in `k10temp.c` (`v7.3`, `:111–113`,
+     `:195–214`, `:374–397`): `TCTL_BIT=0` (`temp1` = `"Tctl"`),
+     `TDIE_BIT=1` (`temp2` = `"Tdie"`), `TCCD_BIT(x)=x+2` (`temp3..18` =
+     `"Tccd1".."Tccd16"`). Note `k10temp.rst` (`:131–134`) is itself
+     outdated (still says up to 8 CCDs on Family 17h/18h), whereas
+     `k10temp.c` (`:500–535`) supports Family 19h (up to 12 CCDs) and
+     Family 1Ah (up to 16 CCDs).
+   - **Labels only on Zen:** Verified (`k10temp.c:325–329, 464`):
+     `hwmon_temp_label` is visible only when `data->is_zen`
+     (`X86_FEATURE_ZEN`). Pre-Zen (Families 10h–16h) exposes only
+     unlabelled `temp1_input` (plus `max`/HTC `crit`).
+   - **`Tdie` offset table & existence:** Verified (`k10temp.c:123–130,
+     245–248, 537–546`): exact six Family 17h entries (`1600X`/`1700X`/
+     `1800X` +20 °C, `2700X` +10 °C, `Threadripper 19`/`29` +27 °C), and
+     `TDIE_BIT` is set only on those models in Linux ≥ 5.7.
+   - **`Tctl` vs `Tdie` semantics:** Verified (`k10temp.rst:108–114,
+     122–129`; `k10temp.c:182–193, 240–248`): `Tctl` is non-physical
+     for fan control on pre-Zen and carries the model offset on those six
+     Zen/Zen+ models; everywhere else on Zen, `Tctl` has zero offset and
+     equals die temperature.
+   - **`0xFFFFFFFF` false-valid CCD note (nuance, #187):** In Linux
+     `v7.3`, `k10temp.c:416–427` comments why `:426` checks
+     `read_ccd_temp_reg()`'s return code, and `amd_node.c:119–129`
+     catches `PCI_POSSIBLE_ERROR(*value)` (`0xFFFFFFFF`) and returns
+     `-ENODEV`. Thus modern `k10temp` guards against `0xFFFFFFFF`; the
+     false-valid CCD hazard applies to older kernels and to `zenpower`
+     (which ignores `amd_smn_read`'s return code and tests
+     `(val & 0xfff) > 0`, `ocerman/zenpower.c:450–453, 625–629`). CCD
+     registers remain unconfirmed by AMD datasheets (`k10temp.c:10–13`).
+   - **One instance per node & PCI slot mapping:** Verified
+     (`k10temp.c:163–166, 548–597`; `arch/x86/include/asm/amd/node.h:22–23`;
+     `arch/x86/kernel/amd_node.c:18–35`): `AMD_NODE0_PCI_SLOT = 0x18`,
+     `MAX_AMD_NUM_NODES = 8`, `node = PCI_SLOT(pdev->devfn) - 0x18`, all
+     on PCI segment 0 bus 0 slots `0x18..0x1f`.
+   - **Signed values ("3255"):** Verified (`k10temp.c:79–84, 242–248,
+     459–462`). `SampleFile::readSensor<int>` (`samplefile_p.h:18–28,
+     90–105`) and `cpudata.cpp:558–562` already parse signed `int` via
+     `std::from_chars`, round `-0.4` to `0` (no `"-0 °C"`), and compare
+     `std::optional<int>` safely (`std::nullopt < std::optional(-5)`).
+   - **No `crit`/`max` on Zen:** Verified (`k10temp.c:306–324, 465–467`).
+   - **Uncached SMN reads:** Verified (`k10temp.c:168–193`;
+     `amd_node.c:105–129`): every read acquires `smn_mutex` and performs
+     a PCI config write+read pair. Note also `read_tempreg_nb_zen`
+     (`k10temp.c:170–172`) swallows SMN errors by setting `*regval = 0`
+     (unlike `Tccd`, which returns `ret`).
+   - **Older kernel channel/label swap:** Verified: `v5.4` (`k10temp.c:166,
+     196–198, 317`) and `v5.6` (`k10temp.c:182–184, 585`) exposed
+     `temp1 = Tdie`, `temp2 = Tctl` on all Zen 1/2 CPUs; `v5.7`
+     (`k10temp.c:189–191`, commit `b02c6857389d`) swapped them to
+     `temp1 = Tctl`, `temp2 = Tdie` (offset models only).
+   - **`zenpower` / `zenpower3`:** Both `ocerman/zenpower` (`5e2f56fa`,
+     `:250–260, 330–367, 417–428, 643`) and `aliemresenel/zenpower3`
+     (`a05f47c7`, `:302–312, 382–419, 469–480, 754–775`) register hwmon
+     name `"zenpower"`, bind the same DF_F3 PCI device IDs (conflicting
+     with `k10temp` at the PCI driver layer), expose `temp1 = Tdie`
+     (always, with hardcoded `temp1_max = 95000`), `temp2 = Tctl`,
+     `temp3..10 = Tccd1..8`, **and on multi-socket systems (`multicpu`)
+     prefix labels with `"cpu0 "` / `"cpu1 "` (`"cpu0 Tdie"`,
+     `"cpu0 Tctl"`, `"cpu1 Tdie"`, `"cpu1 Tctl"`), which exact-match
+     `"Tdie"`/`"Tctl"` would miss (#185).**
+
+2. **Reference projects — §2 table has several misstatements (#187).**
+   - **KDE `ksystemstats` (`v6.8.4`, `linuxcpuplugin.cpp:194–283`):**
+     Plan accurate on `Tdie`-else-`Tctl`, `Tccd` TODO, and multi-node
+     overwrite bug. Missed: no `zenpower` support (`:200–204`), accepts
+     `"temp1"`/`"temp2"` from libsensors for pre-Zen (`:260–263`), and
+     has a stack buffer overflow `tccd[8]` indexed by
+     `name.mid(4).toUInt()` (`3..18`, `:250, 265`) on 6+ CCD systems.
+   - **`btop` (`v1.4.8`, `btop_collect.cpp:168, 492–647, 760–820`):**
+     Plan misstates fallback: `:608–614` iterates an `unordered_map` in
+     arbitrary hash order for `"cpu"` OR `"k10temp"` (real btop bug on
+     Zen 2–5 lacking `Tdie`: grabs 0 °C SuperIO sensors containing `"cpu"`
+     or `k10temp/Tccd1` ahead of `Tctl`), doesn't check `"zenpower"` in
+     `:610`, and falls back to `/sys/class/thermal` (`:571`) or a random
+     sensor (`:616`).
+   - **`htop` (`htop-gpu` `342dcaf9`, `LibSensors.c:135–455`,
+     `LinuxMachine.c:766–804`):** Plan simplifies AMD handling to
+     "`Tctl`": `LibSensors.c:352–415` matches `"Tccd"` and `"Tctl"` but
+     **not `"Tdie"`**, so `"Tdie"` falls through (`skip = false`, `:395`)
+     to positional `tempID`: on `zenpower` (`temp1 = Tdie`) `data[0]`
+     gets `Tdie`, while on offset `k10temp` ≥ 5.7 (`temp2 = Tdie`)
+     `Tdie` falls into `data[1]` (Core 0) while `data[0]` stays `Tctl`.
+     Also includes `via_cputemp` and `acpitz` (`:141, 167`).
+   - **Mission Center / `magpie` (`gng` `1e0692e4`/`a5272b3c`,
+     `cpu.rs:79–126`):** Table accurate; note `magpie` parses with
+     `.parse::<u32>()` (`:113`), failing on negative temperatures, and
+     reads `temp1_input` blindly (`Tctl` on `k10temp` ≥ 5.7, +10–27 °C
+     too hot on offset models).
+   - **Resources (`45b4c122`, `src/utils/cpu.rs:15–126`):** Table
+     misstates both columns: `search_for_cpu_temp()` (`:46–74`) DOES
+     check labels first for `"core"` (`:53`, picking `Core N` over
+     `Package id 0` on `coretemp`!) before falling back to lexicographic
+     first `temp*_input`, and `hwmon_map.insert` (`:87`) overwrites
+     earlier hwmons of the same driver (returns one `Option<PathBuf>`,
+     priority `zenpower > coretemp > k10temp > ibmpowernv`, `:15`).
+
+3. **Decisions — core choices sound; 4 specification gaps (#185, #187).**
+   - `"Tdie if present, else Tctl"` by label: **Sound** (must also match
+     `zenpower`'s `"cpu<N> Tdie"` / `"cpu<N> Tctl"`).
+   - `"Never read Tccd"`: **Sound** (avoids unverified mapping guesswork
+     and 1–16 uncached SMN reads/node/tick).
+   - `"Hottest node, Node N in tooltip"` via PCI slot `18h + N`: **Sound**
+     across desktop/laptop Ryzen (`18.3` = Node 0), Zen 1/Zen+
+     Threadripper (`18.3..1b.3` = Nodes 0–1/0–3), Zen 2+ Threadripper
+     (`18.3`), Zen 1 EPYC (`18.3..1b.3` 1S / `18.3..1f.3` 2S), and Zen
+     2–5 EPYC (`18.3` 1S / `18.3, 19.3` 2S), **provided** the plan
+     specifies sysfs PCI-slot reading, fallback when `device` is missing/
+     unparseable/out-of-range/duplicate, and single-node tooltip wording
+     (`"Node 0: 41 °C"` matching Intel's `"Package 0: 41 °C"`, or
+     omitted) (#185).
+   - `k10temp`-over-`zenpower`: **Sound**, and must be extended to
+     `coretemp > k10temp > zenpower` so Intel + decoy `k10temp` never mix
+     (`tests/cpudata-test.cpp:511`, #185).
+   - Other AMD drivers: `fam15h_power` (`drivers/hwmon/fam15h_power.c`
+     `v7.3`) is power-only; `amd_energy` (removed in Linux 5.13, checked
+     in `v5.10`) was energy-only; `k8temp` (`drivers/hwmon/k8temp.c`
+     `v7.3`, 2003–2008 K8, unlabelled `temp1..4_input` + unexported
+     `TjOffset`) is rightly out of scope and should be named explicitly
+     in §3.9 / §7 (#187).
+
+4. **User's hiding rules — 2 major design/code traps (#183, #184).**
+   - **Discovery reliability:** Reliable if `hasCoreTemperatureSensors`
+     is defined as `any(sensor.core >= 0)` (not `hasCoretemp`, which
+     would show an empty °C row on a package-only `coretemp`; and not
+     `any(cpu.temperature)`, which would break `temperatureFallback`'s
+     ambiguous 2-socket `Core 0` test at `cpudata-test.cpp:558`).
+   - **Per core °C hiding vs narrow-window / decision 23 / min width /
+     `#44`:** Minimum width (`ColumnMetrics` / `CpuPage::requiredWidth`,
+     `cpupage.cpp:51–66, 1237–1242`) is unaffected (`"GHz"` > `"°C"`).
+     Narrow-window rule (`cpupage.cpp:704, 831`) stays clean if
+     `minimumRowHeight()` (`:440–446`) keeps decision 23's `usageRoom`
+     (`2 * smallHeight + UsagePadding - 1`) unchanged while shrinking
+     only the bottom row count from `2` to `1`, and `CpuPage::apply()`
+     (`:1386–1388`) keeps `d->views->minimumHeight` stable. However,
+     `CpuCoresView::sync()` (`:620–628`) fails to call `geometry()` when
+     only `showCoreTemperatures` changes, `accessibleValues()` /
+     `retranslate()` (`:413–436, 456`) and `shares` (`:654`, offline SMT
+     siblings at `:765–781`) still emit temperature text, and
+     `aboutwindow.cpp:2346` (`restartSampling()`) unconditionally sets
+     `m_coreReadPending = showingLiveCores()` (#184).
+   - **Details Temperature layout & flicker (#183):** Temperature (`i=2`)
+     is cell `(row=2..3, col=0)` of the 2×2 `left` grid beside Power at
+     `(2..3, 1)` (`cpupage.cpp:1159–1167`), NOT a full row like Favored/
+     Max clock in `right` (`:1163–1164, 1475–1489`). Plain `setVisible`
+     leaves a blank hole under Usage; reflowing Power to `(2..3, 0)`
+     combined with "hidden until discovery" makes Power jump horizontally
+     on frame 1 → Seed return on every desktop with sensors. Worse,
+     `aboutwindow.cpp:1476` and `:2350` call `updateCpuPage(nullptr,
+     false)` on every page return and unminimize, which would re-hide and
+     re-pop Temperature (and Per core °C) unless `CpuPage` preserves last
+     discovered sensor presence across `sample == nullptr`. Also, hiding
+     `values[2]` leaves an owned tooltip visible (`graphhover_p.h:39–43`).
+   - **Re-discovery:** `CpuCollector` only sets `temperatureRefresh` on
+     CPU hotplug online (`cpudata.cpp:299, 303`), never every tick
+     (`cpudata-test.cpp:201–205`). `AboutWindow::updateDisplay()` must
+     handle `hasCoreTemperatureSensors` flipping `false -> true` while in
+     Per core view (kick off `refreshCoreTemperatures()`) and
+     `true -> false` (clear cached core readings/pending/active read)
+     (#184).
+
+5. **Intel regressions & every existing assertion that changes on
+   purpose (#185, #186).**
+   - With `coretemp > k10temp > zenpower` and preserved sensor-presence
+     across `updateCpuPage(nullptr, false)`, Intel `coretemp` steady
+     behavior is unchanged.
+   - Existing files/assertions that **must** change on purpose (plan §5
+     only named one):
+     1. `tools/cpu-presets.h:89`: `CpuCoreTemperatureReason::NoCoretemp`
+        (compile break when removed; also update preset fields).
+     2. `tests/cpudata-test.cpp:200` (`missingAndStop`): asserts
+        `CpuCoreTemperatureReason::NoCoretemp`.
+     3. `tests/cpupage-test.cpp:76–78` (`emptyAndSwitch`): asserts
+        `valueLabel(*page, "Temperature")->text() == "Reading…"` before
+        first sample (conflicts with hidden-until-discovery).
+     4. `tests/cpupage-test.cpp:403, 419` (`cachedLanguageAndLiveThreads`):
+        translates removed `"no CPU temperature sensor"` string and sets
+        `CpuTemperatureReason::NoSensor`.
+     5. `tests/cpupage-test.cpp:1010–1022` (`tooltipAndLabelFormatting`,
+        `#63 item 1`): asserts `"unavailable (no coretemp sensor)"` and
+        `!contains("(package")` via `Mockup::preset("missing")` — must
+        preserve the `#63 item 1` check via `NoCoreSensor`/`ReadFailed`
+        and separately test hidden °C row / no Temperature line.
+     6. `tests/cpupage-test.cpp:222–308` (`livePerCoreAdapter`):
+        hand-constructed `CpuSnapshot` needs `hasCoreTemperatureSensors =
+        true` if defaulting to `false`.
+     7. `tests/cpudata-test.cpp:511` (`temperatures`): existing decoy
+        `k10temp` `"Package id 9"` alongside `coretemp` — must stay
+        passing unchanged.
+
+6. **Tests, mutations, and measurements — gaps logged in #186.**
+   - Planned fixtures/mutations are a good base but miss multi-socket
+     `zenpower`, out-of-order PCI-slot node sorting & missing-`device`
+     fallback, package-only `coretemp`, `AboutWindow` `:2346` /
+     `updateCpuPage(nullptr, false)` / hotplug transitions, accessibility
+     & offline SMT sibling checks, narrow-window + decision 23
+     `usageRoom`, and `inotify` `IN_OPEN` specification for zero `Tccd`
+     opens.
+   - Measurements (§6) honestly note SMN latency cannot be measured on
+     this Intel machine, but miss: adding `--root` to
+     `tools/cpu-sample-bench.cpp` (and noting fixture `keepOpen = false`
+     vs live `keepOpen = true`), paired resize/paint checks for the
+     `CpuCoresView` / Details changes (`AGENTS.md:328–334`), and stock
+     Plasma light/dark screenshots at 100% and 150% scale
+     (`AGENTS.md:482–486`).
+
+### Findings
+
+### #183 (P2, open, plan) — Details Temperature is a 2×2 `left` grid cell beside Power, not a full row; hiding it leaves a hole or jumps Power on first-frame pop-in, and `updateCpuPage(nullptr, false)` re-hides it on page returns
+
+- **Where:** `docs/PLAN-AMD-CPU-TEMPERATURE.md` §3.4 (`:107–123`), §4
+  (`:173–175`); `cpupage.cpp:1147–1170, 1269–1293, 1428–1458`;
+  `aboutwindow.cpp:1475–1477, 2349–2351`; `graphhover_p.h:39–43`.
+- **Problem:**
+  1. `cpupage.cpp:1159–1166` places Usage (`0`), Speed (`1`), Temperature
+     (`2`), and Power (`3`) in `left` (`2×2` grid: Temperature at
+     `(row=2..3, col=0)`, Power at `(row=2..3, col=1)` with
+     `left->setColumnStretch(1, 1)` and `values[3]->setWordWrap(true)`),
+     whereas Favored (`6`) and Max clock (`7`) are full rows in `right`
+     (`:1163–1164, 1475–1489`). Calling `setVisible(false)` on
+     `captions[2]`/`values[2]` punches a blank cell under Usage while
+     Power remains pushed into column 1. Conversely, reflowing Power into
+     `(2..3, 0)` avoids the hole on VMs/Arm, **but** combined with
+     "hidden until discovery", Power visibly jumps from column 0 to
+     column 1 on frame 1 → Seed return on every Intel/AMD desktop.
+  2. Even without reflow, "hidden until discovery" pops Temperature in
+     after frame 1 on every machine with sensors (and hides Temperature
+     even while `v.reading == true` `"Reading…"`). Worse,
+     `aboutwindow.cpp:1476` (`selectPage(Page::Cpu)`) and `:2350`
+     (`restartSampling()` on unminimize/resume) call
+     `updateCpuPage(nullptr, false)` → `setSampleView(nullptr, ...)`,
+     passing an empty `CpuPageReadings{}` — without preserving the last
+     discovered sensor-presence state across `sample == nullptr`, every
+     page switch back to CPU and every unminimize would re-hide and
+     re-pop Temperature (and Per core °C).
+  3. Hiding `values[2]` triggers `QEvent::Hide` (`graphhover_p.h:39–43`),
+     which releases `Hover::owner` without calling `QToolTip::hideText()`,
+     leaving an open Temperature tooltip stranded on screen if sensors
+     disappear while hovered.
+- **Suggested plan text (needs user call on layout/pop-in):**
+  - Clarify the `left` 2×2 grid layout when Temperature is hidden: either
+    reflow Power into `(row=2..3, col=0)` (optionally spanning columns
+    0–1 for wrapped RAPL unavailability text) or accept the fixed column
+    1 position; note explicitly to the user that hidden-until-discovery
+    causes a one-tick pop-in (and a horizontal Power jump if reflowed) on
+    first CPU-page open on desktops with sensors (whereas showing `"—"`
+    until discovery reports `NoSensor` avoids desktop flicker and only
+    hides once on VMs/Arm).
+  - Track discovered sensor presence in `CpuPage` (initialized hidden if
+    hidden-until-discovery is kept; updated in `apply()`, not
+    `applyStaticTexts()`, with `changedValues[2]` updating font size
+    between `d->large` and `font()`), and **preserve** the last known
+    presence flags across `setSampleView(nullptr, ...)` so page switches
+    and unminimize show `"—"` without hiding/re-popping.
+  - When hiding `values[2]`, call `QToolTip::hideText()` if
+    `values[2]->hover.owns(values[2])`.
+
+### #184 (P2, open, plan) — Missing `aboutwindow.cpp:2346` core-read gate, `CpuCoresView` geometry/decision-23/accessibility/SMT-tooltip bugs when hiding the °C row, and hotplug re-discovery transitions
+
+- **Where:** `docs/PLAN-AMD-CPU-TEMPERATURE.md` §3.3 (`:75–106`), §4
+  (`:160–179`); `aboutwindow.cpp:2346, 2759, 2986–3009, 3025–3039,
+  3073–3085, 3185–3189`; `cpupage.cpp:413–459, 620–628, 652–683,
+  695–723, 764–782, 831–852, 1386–1388`; `cpudata.cpp:299–304, 495–502`.
+- **Problem:**
+  1. `aboutwindow.cpp:2346` (`restartSampling()`) sets
+     `m_coreReadPending = m_cpuPage->showingLiveCores()` unconditionally
+     (outside plan §4's `:2795–3085` range). On AMD/VMs in Per core view,
+     returning to the CPU page, unminimizing, or changing cadence would
+     still queue `SampleKind::CoreTemperatures`.
+  2. `CpuCoresView::sync()` (`cpupage.cpp:620–628`) only calls
+     `geometry()` on topology `rebuild`. When `showCoreTemperatures`
+     flips on discovery or hotplug re-discovery, `barHeight`/`rowHeight`
+     remain stale until the next resize.
+  3. `CpuCoresView::minimumRowHeight()` (`cpupage.cpp:440–446`) uses
+     `2 * smallHeight` in two places: `usageRoom = 2 * smallHeight +
+     UsagePadding - 1` (decision 23's in-bar usage label room, which must
+     stay `2 * smallHeight` whenever `numbers` is true) and the bottom
+     number rows (`2 * smallHeight`, which must become
+     `numberRows * smallHeight`, i.e., `1 * smallHeight` when °C is
+     hidden and `0` when `numbers` is false). `CpuPage::apply()`
+     (`:1386–1388`) must keep `d->views->minimumHeight` fixed at the
+     2-row minimum so discovery never alters the window's minimum height.
+  4. When `showCoreTemperatures` is false, `CpuCoresView::accessibleValues()`
+     (`:423–432`) and `retranslate()` (`:456`) still report
+     `", temperature —"` / `"and temperature"`, and `shares` (`:654`)
+     must be forced `false` so offline SMT siblings on AMD do not get
+     `cell.temperatureOwner` set and emit `"Temperature: —\nTemperature
+     shared with CPU N"` (`:765–781`).
+  5. `CpuCollector` only sets `temperatureRefresh` on CPU hotplug online
+     (`cpudata.cpp:299, 303`). If discovery later flips
+     `hasCoreTemperatureSensors` `false -> true` while `showingLiveCores()`
+     is active (including first Intel Seed when the user clicked Per core
+     early, or hotplug re-discovery), `AboutWindow::updateDisplay()` must
+     kick off `refreshCoreTemperatures()`; on `true -> false`, it must
+     clear `m_coreTemperatures`, `m_cpuReadingsHaveTemperatures`,
+     `m_coreReadPending`, and cancel any active `m_coreReadActive`.
+  6. `hasCoreTemperatureSensors` should be defined explicitly as
+     `any(sensor.core >= 0)` (not `hasCoretemp`, which would keep an
+     empty °C row on a package-only `coretemp`; and not
+     `any(cpu.temperature)`, which would break `temperatureFallback()`'s
+     ambiguous 2-socket `Core 0` test at `cpudata-test.cpp:558`).
+- **Suggested plan text:**
+  - Define `CpuSnapshot::hasCoreTemperatureSensors` as true iff discovery
+    found at least one per-core sensor (`sensor.core >= 0`).
+  - Gate all four `aboutwindow.cpp` core-read paths (`restartSampling()`
+    `:2346`, `refresh()` `:2759`, `changeCpuView()` `:2991–2995`,
+    `refreshCoreTemperatures()` `:2998–3009`) on
+    `m_hasCoreTemperatureSensors`, and handle `false -> true` and
+    `true -> false` transitions in `updateDisplay()` (preserving state
+    across `updateCpuPage(nullptr, false)`).
+  - In `CpuCoresView`: re-run `geometry()` and refresh hover whenever
+    `showCoreTemperatures` changes; keep `usageRoom = 2 * smallHeight +
+    UsagePadding - 1` intact while scaling only the bottom row count
+    (`1` vs `2`) in `minimumRowHeight()` and `labelHeight()`; keep
+    `d->views->minimumHeight` fixed at 2 rows; gate `shares`, `tip()`,
+    `paintEvent()`, `accessibleValues()`, and `accessibleName()` on
+    `showCoreTemperatures`.
+
+### #185 (P2, open, plan) — AMD discovery gaps: multi-socket `zenpower` `"cpuN Tdie"`/`"cpuN Tctl"` labels, `coretemp > k10temp > zenpower` precedence, pre-Zen guard, and PCI-slot parsing/fallback & single-node tooltip
+
+- **Where:** `docs/PLAN-AMD-CPU-TEMPERATURE.md` §3.1 (`:61–65`), §3.2
+  (`:66–74`), §3.5 (`:124–131`), §4 (`:160–169`);
+  `ocerman/zenpower` (`5e2f56fa`, `zenpower.c:330–367, 417–428, 563–567`);
+  `aliemresenel/zenpower3` (`a05f47c7`, `zenpower.c:382–419, 469–480`);
+  `tests/cpudata-test.cpp:511`; `cpupage.cpp:1188–1197`.
+- **Problem:**
+  1. On multi-socket systems (`multicpu == true`), both `zenpower` and
+     `zenpower3` emit `"cpu0 Tdie"`, `"cpu0 Tctl"`, `"cpu1 Tdie"`,
+     `"cpu1 Tctl"` instead of `"Tdie"` / `"Tctl"`. Exact matching drops
+     temperature completely on multi-socket `zenpower`.
+  2. Plan §3.1 specifies `k10temp` over `zenpower` but omits `coretemp`
+     over AMD. Existing `CpuDataTest::temperatures()`
+     (`tests/cpudata-test.cpp:511`) places a `k10temp` hwmon alongside
+     `coretemp`. Without explicit `coretemp > k10temp > zenpower`
+     precedence, Intel and AMD hwmons could mix.
+  3. Pre-Zen unlabelled `temp1_input` fallback is underspecified: it must
+     only apply when the hwmon directory has **no** `temp*_label` files
+     and `temp1_input` exists — never when `temp*_label` exists with
+     unrecognized labels (e.g. `"Package id 9"` or `Tccd*` only).
+  4. Plan §3.5 cites PCI slot `18h + N` without specifying: (a) how to
+     extract the PCI address in sysfs (`::readlink(hwmonN/device)`
+     basename, falling back to `device/uevent` `PCI_SLOT_NAME=`, parsing
+     `0000:00:<slot>.<func>` with `0x18 <= slot <= 0x1f`,
+     `node = slot - 0x18`); (b) fallback ordering/numbering if `device`
+     is missing, non-PCI, out of range, or duplicates a node ID
+     (deterministic fallback by `hwmon` index / sequential numbering);
+     (c) single-node tooltip text (on one-package Intel,
+     `cpupage.cpp:1192–1193` shows `"Package 0: 41 °C"` — clarify whether
+     one-node AMD shows `"Node 0: 41 °C"` to match, and add an explicit
+     `CpuTemperatureScope` `{ Package, Node }` field to
+     `CpuPackageTemperature` / `PackageTemperature`).
+- **Suggested plan text:**
+  - Match driver groups in priority order: `coretemp` if present, else
+    `k10temp` if present, else `zenpower`.
+  - On AMD hwmons, match labels `"Tdie"` / `"Tctl"` and (for `zenpower`
+    multi-socket) `"cpu<N> Tdie"` / `"cpu<N> Tctl"` where `<N>` is a
+    non-negative integer. Only when a hwmon has zero `temp*_label` files
+    and `temp1_input` exists, fall back to `temp1_input` (pre-Zen).
+  - Read the node ID from the basename of `::readlink(hwmonN/device)`
+    (falling back to `device/uevent` `PCI_SLOT_NAME=`), parsing
+    `0000:00:<SS>.<F>` with `0x18 <= SS <= 0x1f` → `node = SS - 0x18`;
+    if missing, unparseable, out of range, or colliding, assign
+    deterministic sequential node IDs in `hwmon` numeric order. Sort AMD
+    nodes by node ID.
+  - Carry an explicit `Package` vs `Node` kind on
+    `CpuPackageTemperature` / `PackageTemperature`; show `"Node N: X °C"`
+    in the tooltip (including single-node `"Node 0: X °C"`, matching
+    one-package Intel's `"Package 0: X °C"`, unless the user prefers no
+    tooltip on single-node/single-package).
+
+### #186 (P3, open, plan) — Omitted existing test/tool touchpoints (`tools/cpu-presets.h` and 5 test sites) plus missing test, mutation, benchmark, and visual checks
+
+- **Where:** `docs/PLAN-AMD-CPU-TEMPERATURE.md` §4 (`:158–179`), §5
+  (`:181–228`), §6 (`:230–237`); `tools/cpu-presets.h:17–93`;
+  `tools/cpu-sample-bench.cpp:152–177`; `tests/cpudata-test.cpp:200, 511,
+  558`; `tests/cpupage-test.cpp:76–78, 222–308, 403, 419, 1010–1022`;
+  `docs/PLAN-CPU-TAB.md` §6 (`:530–532`).
+- **Problem:**
+  1. §4 omits `tools/cpu-presets.h` (`:89` references
+     `CpuCoreTemperatureReason::NoCoretemp`, which fails to compile once
+     removed; `amd-32` sets fake per-core temperatures; presets need
+     consistent `hasCoreTemperatures` / `hasTemperatureSensor` flags) and
+     `docs/PLAN-CPU-TAB.md` §6 (contradicts the new behavior once built).
+  2. §5 (`:213–214`) understates intentional existing test updates:
+     besides `cpudata-test.cpp:200` and `cpupage-test.cpp:1020`,
+     `emptyAndSwitch()` (`cpupage-test.cpp:76–78`),
+     `cachedLanguageAndLiveThreads()` (`:403, 419`), and
+     `livePerCoreAdapter()` (`:222–308`) are all affected, and updating
+     `tooltipAndLabelFormatting()` (`:1010–1022`) must preserve the
+     `#63 item 1` regression assertion (`!contains("(package")` on
+     unavailable core temp) via `NoCoreSensor`/`ReadFailed` rather than
+     dropping it.
+  3. Missing fixture/UI tests & mutations: multi-socket `zenpower`
+     (`"cpu0 Tdie"`/`"cpu1 Tdie"`), out-of-order `hwmon` vs PCI slot
+     sorting & missing-`device` fallback, package-only `coretemp`,
+     `AboutWindow` hide/show/page-switch (`:1476, :2346, :2350`) and
+     hotplug re-discovery (including open tooltip dismissal on hide),
+     `accessibleValues()` without temperature & offline SMT sibling
+     without `"shared with"`, narrow-window + decision 23 `usageRoom`
+     with °C hidden, `inotify` `IN_OPEN` proof for zero `Tccd` opens, and
+     mutations for `coretemp > k10temp`, `zenpower` `"cpuN "` prefix,
+     PCI-slot sort order, and `aboutwindow.cpp:2346`.
+  4. §6 measurement/check gaps: `tools/cpu-sample-bench.cpp` lacks a
+     `--root` flag for AMD fixture benchmarks (and fixture runs use
+     `keepOpen = false` vs live `keepOpen = true`, which must be noted);
+     missing paired resize/paint checks (`ptm-resize-bench` / Per core
+     paint) for the `CpuCoresView` and Details layout changes
+     (`AGENTS.md:328–334`); missing visual checks (stock Plasma light and
+     dark screenshots at 100% and 150% scale, `AGENTS.md:482–486`).
+- **Suggested plan text:** Add `tools/cpu-presets.h`,
+  `tools/cpu-sample-bench.cpp` (`--root`), and `docs/PLAN-CPU-TAB.md` §6
+  to §4; list all 6 affected existing test sites explicitly in §5 (preserving
+  `#63 item 1` and `cpudata-test.cpp:511`); add the missing fixture/UI
+  rows and mutations above (specifying `inotify` `IN_OPEN` for zero
+  `Tccd` opens); add paired resize/paint benchmarks, the `keepOpen =
+  false` fixture caveat, and 100%/150% light/dark Plasma screenshot
+  checks to §6.
+
+### #187 (P3, open, plan) — Unpinned / partially inaccurate kernel, `zenpower`, and reference-project facts in plan §2, plus undocumented `k8temp` scope
+
+- **Where:** `docs/PLAN-AMD-CPU-TEMPERATURE.md` §2 (`:24–58`), §3.3
+  (`:80`), §3.9 (`:153–156`), §7 (`:238–246`).
+- **Problem:**
+  1. §2 cites unpinned `master`/`main` branches with approximate line
+     numbers and misstates `btop` `v1.4.8` (`:33` — actually scans
+     `unordered_map` for `"cpu"` OR `"k10temp"` at `btop_collect.cpp:608–614`),
+     `htop` (`:34` — `"Tdie"` isn't label-matched and falls through to
+     positional `tempID` at `LibSensors.c:395–414`), and `Resources`
+     (`:36` — checks `"core"` labels first at `src/utils/cpu.rs:51–67`
+     and keeps only the last hwmon per driver at `:87`).
+  2. §2 (`:50–53`) and §3.3 (`:80`) read `k10temp.c:422–425` as if
+     current `k10temp` still exposes `0xFFFFFFFF` CCDs; in Linux `v7.3`,
+     `k10temp.c:426` + `amd_node.c:123–126` filter `PCI_POSSIBLE_ERROR`
+     (`-ENODEV`), leaving the false-valid hazard on older kernels and
+     `zenpower`.
+  3. `k8temp` (AMD K8 Family 0Fh) is not mentioned in §3.9 / §7.
+- **Suggested plan text:** Pin the §2 table to Linux `v7.3`
+  (`091b06388b11`; noting the `v5.7` `b02c6857389d` label swap),
+  `ocerman/zenpower` `5e2f56fa` / `aliemresenel/zenpower3` `a05f47c7`,
+  KDE `ksystemstats` `v6.8.4`, `btop` `v1.4.8`, `htop-gpu` `342dcaf9`,
+  `gng` `1e0692e4`, and `Resources` `45b4c122` with exact line numbers
+  and the corrected notes above; explicitly list `k8temp` alongside Arm
+  and VMs as out of scope in §3.9 / §7 (noting `fam15h_power` and
+  removed `amd_energy` are power/energy-only).
+
+### Limits of this audit
+
+- Plan-only audit; no code was built, executed, or benchmarked, and no
+  real AMD hardware is available here (SMN read latency and real-hardware
+  `k10temp`/`zenpower` behavior remain verified only from pinned kernel/
+  driver source and reference monitors).
+
+## 2026-12-09, Claude Code (Claude Opus 5.5) — review of Gemini's AMD plan audit (#183–#187), and the revised plan
+
+All five findings hold, at Gemini's severities.
+
+- **Spot checks** against `3fb49eb`:
+  - Temperature is the 2×2 `left` grid cell beside Power
+    (`cpupage.cpp:1159–1167`);
+  - page returns call `updateCpuPage(nullptr, false)`
+    (`aboutwindow.cpp:1476`);
+  - `restartSampling()` sets `m_coreReadPending` with no sensor check
+    (`:2346`);
+  - `emptyAndSwitch()` expects "Reading…" for Temperature
+    (`tests/cpupage-test.cpp:76–78`);
+  - `tools/cpu-presets.h:89` uses `NoCoretemp`;
+  - the decoy `k10temp` sits beside `coretemp` at
+    `tests/cpudata-test.cpp:511`.
+
+  The kernel, zenpower and reference-project facts are taken from
+  Gemini's pinned reads. They replace my unpinned web-read table.
+- **My mistakes, now corrected:**
+  - the table misdescribed btop's fallback, htop's `Tdie` handling and
+    Resources' label check;
+  - I treated the kernel's false-valid CCD note as current;
+  - I missed zenpower's `cpu<N>` label prefix, the driver priority, the
+    pre-Zen guard and the PCI parsing;
+  - I listed only one of the six existing test sites that change.
+- **One change to a rule I set, not the user's.** Plan §3 rule 4 had
+  the Temperature value "hidden until discovery". That would pop it in
+  on every machine with sensors, and re-hide it on page returns
+  (#183). The plan now:
+  - keeps today's "Reading…" until discovery, and hides the value only
+    once discovery reports no sensor;
+  - remembers that result across page switches and unminimize;
+  - moves Power into Temperature's cell when the value is hidden.
+
+  The user's rule is unchanged: a machine without sensors doesn't show
+  Temperature.
+- **Revised plan,** in `docs/PLAN-AMD-CPU-TEMPERATURE.md`:
+  - driver priority `coretemp` > `k10temp` > `zenpower`;
+  - `Tdie`/`Tctl` label matching, including `cpu<N>`;
+  - the pre-Zen guard;
+  - PCI node numbering with a fallback, and a Package or Node kind;
+  - the four `aboutwindow.cpp` core-read gates and the flag
+    transitions;
+  - `CpuCoresView` geometry, accessibility and `shares`;
+  - the tooltip closing;
+  - every existing test site named;
+  - eleven mutations;
+  - `--root` benchmarks, resize and paint, and screenshots.
