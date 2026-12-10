@@ -56,6 +56,26 @@ std::optional<CpuTicks> parseTicks(const char *pos, const char *end)
     return fields;
 }
 
+int wholeCelsius(int milliCelsius)
+{
+    return int(std::round(double(milliCelsius) / 1000));
+}
+
+CpuTemperatureLimits intelTemperatureLimits(const QString &pathPrefix)
+{
+    // coretemp exposes Ttarget (max) and TjMax (crit) in signed millidegrees.
+    const auto limit = [&](const QString &suffix) {
+        return wholeCelsius(SampleFile(pathPrefix + suffix).readSensor<int>(false).value_or(0));
+    };
+    const int high = limit(u"max"_s);
+    const int critical = limit(u"crit"_s);
+    if (critical > 0 && high > 0 && high < critical)
+        return {high, critical, CpuTemperatureLimitSource::Chip};
+    if (critical > 15)
+        return {critical - 15, critical, CpuTemperatureLimitSource::Derived};
+    return {};
+}
+
 QByteArray readAttribute(const QDir &dir, const QString &name)
 {
     QFile file(dir.filePath(name));
@@ -192,6 +212,15 @@ bool parseProcStat(QByteArrayView bytes, ProcStat &result)
     return !bytes.isEmpty() && (bytes.contains('\n') || !QByteArrayView("cpu").startsWith(bytes));
 }
 
+CpuTemperatureState CpuTemperatureLimits::state(int celsius) const
+{
+    if (celsius >= criticalCelsius)
+        return CpuTemperatureState::Critical;
+    if (celsius >= highCelsius)
+        return CpuTemperatureState::High;
+    return CpuTemperatureState::Normal;
+}
+
 QString cpuPowerReasonText(CpuPowerReason reason)
 {
     switch (reason) {
@@ -220,6 +249,8 @@ struct CpuCollector::Data {
         bool mapped = false, online = false;
         std::optional<int> celsius;
         CpuTemperatureKind kind = CpuTemperatureKind::Package;
+        CpuTemperatureLimits limits{};
+        CpuTemperatureState state = CpuTemperatureState::Normal;
     };
 
     struct RaplPackage {
@@ -533,16 +564,20 @@ bool CpuCollector::Data::discoverIntelTemperatures(const QList<QDir> &coretemp,
                 return false;
             }
             const auto label = readAttribute(device, file);
-            const auto input = [&] { return SampleFile(device.filePath(file.chopped(5) + u"input"_s)); };
+            const auto addSensor = [&](int packageId, int core) {
+                const auto prefix = device.filePath(file.chopped(5));
+                found.push_back({packageId, core, SampleFile(prefix + u"input"_s), false, false, {},
+                                 CpuTemperatureKind::Package, intelTemperatureLimits(prefix)});
+            };
             if (label.startsWith("Package id ")) {
                 if (const auto id = number<int>(QByteArrayView(label).sliced(11)); id && *id >= 0) {
                     ambiguousPackage |= package && package != id;
                     package = id;
-                    found.push_back({*id, -1, input(), false, false, {}});
+                    addSensor(*id, -1);
                 }
             } else if (label.startsWith("Core ")) {
                 if (const auto core = number<int>(QByteArrayView(label).sliced(5)); core && *core >= 0) {
-                    found.push_back({-1, *core, input(), false, false, {}});
+                    addSensor(-1, *core);
                 }
             }
         }
@@ -657,6 +692,8 @@ bool CpuCollector::Data::readTemperatures(CpuSampleParts parts, std::stop_token 
     const bool fallback = readPackages && std::ranges::none_of(temperatures, [](const Temperature &sensor) {
         return sensor.core == -1;
     });
+    const Temperature *hottestCore = nullptr;
+    const Temperature *mostSevereCore = nullptr;
     for (auto &sensor : temperatures) {
         if (stop.stop_requested()) {
             return false;
@@ -666,19 +703,32 @@ bool CpuCollector::Data::readTemperatures(CpuSampleParts parts, std::stop_token 
             continue;
         }
         sensor.celsius.reset();
+        sensor.state = CpuTemperatureState::Normal;
         if (const auto milliC = sensor.input.readSensor<int>(keepOpen)) {
-            sensor.celsius = int(std::round(double(*milliC) / 1000));
+            sensor.celsius = wholeCelsius(*milliC);
+            sensor.state = sensor.limits.state(*sensor.celsius);
             if (package) {
-                out.packageTemperatures.push_back({sensor.package, *sensor.celsius, sensor.kind});
+                out.packageTemperatures.push_back({sensor.package, *sensor.celsius, sensor.kind, sensor.limits, sensor.state});
                 out.temperatureCelsius = std::max(out.temperatureCelsius, sensor.celsius);
             } else {
-                out.hottestCoreCelsius = std::max(out.hottestCoreCelsius, sensor.celsius);
+                if (sensor.celsius > out.hottestCoreCelsius) {
+                    out.hottestCoreCelsius = sensor.celsius;
+                    hottestCore = &sensor;
+                }
+                if (fallback && (!mostSevereCore || sensor.state > mostSevereCore->state))
+                    mostSevereCore = &sensor;
             }
         }
     }
-    if (fallback && out.hottestCoreCelsius) {
+    if (fallback && hottestCore) {
         out.temperatureCelsius = out.hottestCoreCelsius;
         out.temperatureFromCore = true;
+        const auto reading = [](const Temperature &sensor) {
+            return CpuCoreTemperature{sensor.core, *sensor.celsius, sensor.limits, sensor.state};
+        };
+        out.coreTemperatureFallback = CpuTemperatureFallback{reading(*hottestCore), {}};
+        if (mostSevereCore->state > hottestCore->state)
+            out.coreTemperatureFallback->moreSevere = reading(*mostSevereCore);
     }
     if (readPackages && out.hasTemperatureSensors && !out.temperatureCelsius) {
         out.temperatureReason = CpuTemperatureReason::ReadFailed;
@@ -691,7 +741,9 @@ bool CpuCollector::Data::readTemperatures(CpuSampleParts parts, std::stop_token 
             if (reading.online != true)
                 continue;
             if (cpu.temperature) {
-                reading.coreCelsius = temperatures[*cpu.temperature].celsius;
+                const auto &sensor = temperatures[*cpu.temperature];
+                reading.coreCelsius = sensor.celsius;
+                reading.coreTemperatureState = sensor.state;
                 reading.coreTemperatureReason = reading.coreCelsius ? Reason::None : Reason::ReadFailed;
             } else {
                 reading.coreTemperatureReason = Reason::NoCoreSensor;

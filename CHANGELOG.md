@@ -1,5 +1,29 @@
 # Changelog
 
+## 2026-12-10, Codex (GPT-6) — CPU temperature colours (#190–#194)
+
+- CPU Details and the online Per core temperature numbers use normal,
+  high and critical text. Rounded readings use limits cached at Intel
+  discovery, preserve a usable critical-only limit with a 15 °C
+  margin, and use the 80/95 °C fallback for AMD.
+- Details follows the most severe reading. Tooltips give the state and
+  limits, and accessible text includes severity. Details and Per core
+  cache KDE Window and View colours, including inactive and disabled
+  groups, with a bounded contrast adjustment.
+- Release with benchmarks, leak-checked ASan/UBSan and no-libudev
+  each passed 13/13 CTest suites. The desktop file validated. All
+  eleven mutations failed their intended checks and were restored
+  byte-for-byte. The 56 mockup screenshots cover both views.
+- Paired against `1084c1d`, Intel discovery added about 1.5 ms wall
+  time for 50 one-time limit reads. Steady worker ticks stayed within
+  noise and retained zero allocations. Warning glyphs added
+  0.4–0.6 µs to Per core widget paint on Wayland and offscreen.
+  A threshold crossing cost about
+  4.7–4.8 µs through the next paint, including the Details palette and
+  accessibility update. See `docs/PERFORMANCE.md`.
+- The change is uncommitted. Regular desktop review and cost
+  acceptance are pending. AMD coverage used fixture trees.
+
 ## 2026-12-09, Codex (GPT-6) — AMD CPU temperatures (#182–#187)
 
 - CPU discovery chooses `coretemp`, `k10temp` or `zenpower` in that

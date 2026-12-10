@@ -59,6 +59,18 @@ inline bool sampleCrossedSuspend(const CpuSampleTime &previous, const CpuSampleT
 
 enum class CpuCoreTemperatureReason : quint8 { NotSampled, None, NoCoreSensor, ReadFailed };
 
+enum class CpuTemperatureState : quint8 { Normal, High, Critical };
+enum class CpuTemperatureLimitSource : quint8 { Default, Chip, Derived };
+
+struct CpuTemperatureLimits {
+    int highCelsius = 80;
+    int criticalCelsius = 95;
+    CpuTemperatureLimitSource source = CpuTemperatureLimitSource::Default;
+    bool operator==(const CpuTemperatureLimits &) const = default;
+
+    CpuTemperatureState state(int celsius) const;
+};
+
 struct CpuReading {
     int cpu;
     std::optional<bool> online;
@@ -66,6 +78,7 @@ struct CpuReading {
     std::optional<double> usagePercent;
     std::optional<double> clockMHz;
     std::optional<int> coreCelsius;
+    CpuTemperatureState coreTemperatureState = CpuTemperatureState::Normal;
 };
 
 struct CpuClockReading {
@@ -79,6 +92,22 @@ struct CpuPackageTemperature {
     int packageId;
     int celsius;
     CpuTemperatureKind kind = CpuTemperatureKind::Package;
+    CpuTemperatureLimits limits{};
+    CpuTemperatureState state = CpuTemperatureState::Normal;
+};
+
+struct CpuCoreTemperature {
+    int core;
+    int celsius;
+    CpuTemperatureLimits limits;
+    CpuTemperatureState state;
+    bool operator==(const CpuCoreTemperature &) const = default;
+};
+
+struct CpuTemperatureFallback {
+    CpuCoreTemperature hottest;
+    std::optional<CpuCoreTemperature> moreSevere;
+    bool operator==(const CpuTemperatureFallback &) const = default;
 };
 
 enum class CpuTemperatureReason { None, ReadFailed };
@@ -105,6 +134,7 @@ struct CpuSnapshot {
     bool noClocks = false, idleMean = false;
     std::vector<CpuPackageTemperature> packageTemperatures;
     std::optional<int> temperatureCelsius, hottestCoreCelsius;
+    std::optional<CpuTemperatureFallback> coreTemperatureFallback;
     bool temperatureFromCore = false;
     bool temperatureSensorsKnown = false;
     bool hasTemperatureSensors = false, hasCoreTemperatureSensors = false;

@@ -2,8 +2,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "cpupage.h"
-#include "cpudata.h"
 #include "graphhover_p.h"
+
+#include <KColorScheme>
 
 #include <QButtonGroup>
 #include <QApplication>
@@ -71,6 +72,112 @@ QColor efficiencyColor(QColor p)
             p.hslHue(), p.hslSaturation(), p.lightness() < 128 ? p.lightness() + 72 : p.lightness() - 72);
     return QColor::fromHsl((p.hslHue() + 70) % 360, p.hslSaturation(), p.lightness());
 }
+constexpr std::array temperatureGroups = {QPalette::Active, QPalette::Inactive, QPalette::Disabled};
+
+QString temperatureStateText(CpuTemperatureState state)
+{
+    using State = CpuTemperatureState;
+    if (state == State::High)
+        return QCoreApplication::translate("CpuTemperature", "high");
+    if (state == State::Critical)
+        return QCoreApplication::translate("CpuTemperature", "critical");
+    return {};
+}
+
+QString temperatureLimitsText(const CpuTemperatureLimits &limits, const QLocale &locale, bool inlineLimits = false)
+{
+    const auto high = locale.toString(limits.highCelsius);
+    const auto critical = locale.toString(limits.criticalCelsius);
+    using Source = CpuTemperatureLimitSource;
+    switch (limits.source) {
+    case Source::Chip:
+        return (inlineLimits ? QCoreApplication::translate("CpuTemperature", "high %1 °C, critical %2 °C")
+                             : QCoreApplication::translate("CpuTemperature", "High %1 °C · critical %2 °C")).arg(high, critical);
+    case Source::Derived:
+        return (inlineLimits ? QCoreApplication::translate("CpuTemperature", "high %1 °C (derived), critical %2 °C")
+                             : QCoreApplication::translate("CpuTemperature", "High %1 °C (derived) · critical %2 °C")).arg(high, critical);
+    case Source::Default:
+        return QCoreApplication::translate("CpuTemperature", "Limits not reported by this processor; using %1 °C and %2 °C")
+            .arg(high, critical);
+    }
+    return {};
+}
+
+QString temperatureLine(QString line, CpuTemperatureState state, const QString &limits = {})
+{
+    const auto severity = temperatureStateText(state);
+    if (severity.isEmpty() && limits.isEmpty())
+        return line;
+    if (severity.isEmpty() || limits.isEmpty())
+        return QCoreApplication::translate("CpuTemperature", "%1 (%2)").arg(line, severity + limits);
+    return QCoreApplication::translate("CpuTemperature", "%1 (%2; %3)").arg(line, severity, limits);
+}
+
+double relativeLuminance(QColor color)
+{
+    const auto linear = [](double c) {
+        return c <= 0.04045 ? c / 12.92 : std::pow((c + 0.055) / 1.055, 2.4);
+    };
+    return 0.2126 * linear(color.redF()) + 0.7152 * linear(color.greenF()) + 0.0722 * linear(color.blueF());
+}
+
+double contrastRatio(double a, double b)
+{
+    a += 0.05;
+    b += 0.05;
+    return std::max(a, b) / std::min(a, b);
+}
+
+QColor contrastingTemperatureText(QColor color, QColor normal, QColor background, bool disabled)
+{
+    constexpr double minimum = 4.5;
+    const double bg = relativeLuminance(background);
+    const auto contrast = [bg](QColor candidate) { return contrastRatio(relativeLuminance(candidate), bg); };
+    const double normalRatio = contrast(normal);
+    const double target = disabled ? std::min(minimum, normalRatio) : minimum;
+    const double ratio = contrast(color);
+    const bool reduce = disabled && ratio > target;
+    if (!reduce && ratio >= target)
+        return color;
+
+    QColor end = normal;
+    if (reduce)
+        end = background;
+    else if (!disabled && normalRatio < minimum)
+        end = contrastRatio(0, bg) > contrastRatio(1, bg) ? Qt::black : Qt::white;
+
+    QColor previous = color;
+    for (int step = 1; step <= 100; ++step) {
+        const double fraction = step / 100.0;
+        const auto mix = [fraction](int from, int to) { return qRound(from + fraction * (to - from)); };
+        const QColor candidate(mix(color.red(), end.red()), mix(color.green(), end.green()), mix(color.blue(), end.blue()));
+        const double current = contrast(candidate);
+        if (reduce ? current <= target : current >= target)
+            return disabled && current > target ? previous : candidate;
+        previous = candidate;
+    }
+    return end;
+}
+
+using TemperatureColors = std::array<std::array<QColor, 2>, QPalette::NColorGroups>;
+
+TemperatureColors temperatureColors(const QPalette &palette, KColorScheme::ColorSet set,
+                                    QPalette::ColorRole text, QPalette::ColorRole background)
+{
+    TemperatureColors colors;
+    for (const auto group : temperatureGroups) {
+        const KColorScheme scheme(group, set);
+        const auto normal = palette.color(group, text);
+        const auto bg = palette.color(group, background);
+        const bool disabled = group == QPalette::Disabled;
+        colors[group] = {
+            contrastingTemperatureText(scheme.foreground(KColorScheme::NeutralText).color(), normal, bg, disabled),
+            contrastingTemperatureText(scheme.foreground(KColorScheme::NegativeText).color(), normal, bg, disabled),
+        };
+    }
+    return colors;
+}
+
 class InfoLabel final : public QLabel
 {
 public:
@@ -393,6 +500,7 @@ class CpuCoresView final : public QAbstractScrollArea
     bool textDirty = true;
     QBrush track, pFill, eFill;
     QPen text, muted, divider, pUsage, eUsage;
+    std::array<std::array<QPen, 2>, QPalette::NColorGroups> temperaturePens;
     Hover hover;
     int columns = 1, rowHeight = 1, barHeight = 1;
     bool numbers = true;
@@ -404,6 +512,7 @@ class CpuCoresView final : public QAbstractScrollArea
     std::array<int, ColumnCap + 1> edges { };
     int xAt(int col) const { return edges[col]; }
     void updateColors();
+    void updateTemperaturePens();
     void prepareText();
     void refreshText();
     void geometry();
@@ -426,8 +535,11 @@ public:
             } else {
                 row += cpu.online ? tr(", offline") : tr(", online state unavailable");
             }
-            if (hasCoreTemperatureSensors && (cpu.online == true || cpu.temperature))
+            if (hasCoreTemperatureSensors && (cpu.online == true || cpu.temperature)) {
                 row += tr(", temperature %1").arg(value(cpu.temperature, 0, u" °C"_s, locale()));
+                if (cpu.temperatureState != CpuTemperatureState::Normal && cpu.temperature)
+                    row += tr(", %1").arg(temperatureStateText(cpu.temperatureState));
+            }
             if (cell.temperatureOwner)
                 row += tr(", shared with CPU %1").arg(locale().toString(*cell.temperatureOwner));
             rows.append(row);
@@ -450,6 +562,7 @@ public:
         setFrameShape(QFrame::NoFrame);
         setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
         updateColors();
+        updateTemperaturePens();
     }
     void updateAccessibleName()
     {
@@ -499,6 +612,8 @@ protected:
     }
     bool viewportEvent(QEvent *e) override
     {
+        if (e->type() == QEvent::PaletteChange)
+            updateTemperaturePens();
         if (e->type() == QEvent::DevicePixelRatioChange)
             refreshText();
         if (hover.handle(viewport(), e, [this](QPoint pos) { return tip(pos); }))
@@ -511,19 +626,12 @@ QColor contrastingUsageText(const QPalette &palette, QColor fillColor)
 {
     // Measure contrast in linear sRGB so a saturated hue does not look
     // brighter than it is. Text and Base supply both sides of the palette.
-    const auto luminance = [](QColor color) {
-        const auto linear = [](double c) {
-            return c <= 0.04045 ? c / 12.92 : std::pow((c + 0.055) / 1.055, 2.4);
-        };
-        return 0.2126 * linear(color.redF()) + 0.7152 * linear(color.greenF()) + 0.0722 * linear(color.blueF());
-    };
-    const double fill = luminance(fillColor) + 0.05;
+    const double fill = relativeLuminance(fillColor);
     QColor best;
     double bestRatio = 0;
     for (const auto role : { QPalette::HighlightedText, QPalette::Text, QPalette::Base }) {
         const QColor color = palette.color(QPalette::Active, role);
-        const double label = luminance(color) + 0.05;
-        const double ratio = std::max(label, fill) / std::min(label, fill);
+        const double ratio = contrastRatio(relativeLuminance(color), fill);
         if (ratio > bestRatio) {
             bestRatio = ratio;
             best = color;
@@ -544,6 +652,12 @@ void CpuCoresView::updateColors()
     divider = pal.color(QPalette::Mid);
     pUsage = contrastingUsageText(pal, pColor);
     eUsage = contrastingUsageText(pal, eColor);
+}
+void CpuCoresView::updateTemperaturePens()
+{
+    const auto colors = temperatureColors(viewport()->palette(), KColorScheme::View, QPalette::Text, QPalette::Base);
+    for (const auto group : temperatureGroups)
+        temperaturePens[group] = {QPen(colors[group][0]), QPen(colors[group][1])};
 }
 void CpuCoresView::prepareText()
 {
@@ -670,6 +784,7 @@ void CpuCoresView::sync(const CpuPageView &view)
                 temperatureOwner = sensor->cpu;
                 cpu.temperature = sensor->temperature;
                 cpu.temperatureReason = sensor->temperatureReason;
+                cpu.temperatureState = sensor->temperatureState;
             }
             const bool online = cpu.online == true;
             const bool onlineChanged = cpu.online != cell.data.online;
@@ -782,8 +897,15 @@ QString CpuCoresView::tip(QPoint pos) const
         return text;
     if (d.temperature) {
         text += tr("\nTemperature: %1").arg(value(d.temperature, 0, u" °C"_s, loc));
-        if (d.package && d.core)
-            text += tr(" (package %1, core %2)").arg(loc.toString(*d.package), loc.toString(*d.core));
+        const auto severity = temperatureStateText(d.temperatureState);
+        if (d.package && d.core) {
+            if (severity.isEmpty())
+                text += tr(" (package %1, core %2)").arg(loc.toString(*d.package), loc.toString(*d.core));
+            else
+                text += tr(" (%1; package %2, core %3)").arg(severity, loc.toString(*d.package), loc.toString(*d.core));
+        } else if (!severity.isEmpty()) {
+            text += tr(" (%1)").arg(severity);
+        }
     } else {
         switch (d.temperatureReason) {
         case CpuCoreTemperatureReason::NoCoreSensor: text += tr("\nTemperature: unavailable (no sensor for this core)"); break;
@@ -805,6 +927,7 @@ void CpuCoresView::paintEvent(QPaintEvent *)
     const int nh = metrics.normalHeight, sh = metrics.smallHeight;
     const int offset = verticalScrollBar()->value(), visibleHeight = viewport()->height();
     const auto titleAlignment = QStyle::visualAlignment(layoutDirection(), Qt::AlignLeft);
+    const auto &warningPens = temperaturePens[palette().currentColorGroup()];
     for (int first = offset / rowHeight * columns; first < cells.size(); first += columns) {
         const int y = first / columns * rowHeight - offset;
         if (y >= visibleHeight)
@@ -856,8 +979,12 @@ void CpuCoresView::paintEvent(QPaintEvent *)
             const bool online = c.data.online == true;
             p.setPen(online ? text : muted);
             smallText.entries.at(c.clockText).draw(p, QRect(x, clockY, w, sh));
-            if (hasCoreTemperatureSensors)
+            if (hasCoreTemperatureSensors) {
+                const auto state = c.data.temperatureState;
+                if (state != CpuTemperatureState::Normal && online && c.data.temperature && !c.temperatureOwner)
+                    p.setPen(warningPens[static_cast<size_t>(state) - 1]);
                 smallText.entries.at(c.tempText).draw(p, QRect(x, clockY + sh, w, sh));
+            }
 
             const int filled = fills[col], fillTop = bottom - filled;
             const bool inside = filled >= sh + UsagePadding;
@@ -930,6 +1057,7 @@ void updateColumnReadings(QList<CpuColumn> &columns, const MachineInfo *machine,
         const bool haveSensor = sensor != temperatures.end() && sensor->cpu == column.cpu && column.online == true;
         column.temperature = haveSensor ? sensor->coreCelsius : std::nullopt;
         column.temperatureReason = haveSensor ? sensor->coreTemperatureReason : CpuCoreTemperatureReason::NotSampled;
+        column.temperatureState = haveSensor ? sensor->coreTemperatureState : CpuTemperatureState::Normal;
     }
 }
 
@@ -977,9 +1105,11 @@ CpuPageReadings cpuReadings(const CpuSnapshot *sample, bool regular)
     updateOnlineDetails(view, sample->cpus);
     view.load = sample->load;
     for (const auto &pkg : sample->packageTemperatures)
-        view.packages.append({pkg.packageId, double(pkg.celsius), pkg.kind});
-    if (sample->temperatureFromCore)
+        view.packages.append({pkg.packageId, double(pkg.celsius), pkg.kind, pkg.limits, pkg.state});
+    if (sample->temperatureFromCore) {
         view.hottestCore = sample->hottestCoreCelsius;
+        view.coreTemperatureFallback = sample->coreTemperatureFallback;
+    }
     view.temperatureReason = sample->temperatureReason;
     if (sample->temperatureSensorsKnown) {
         view.hasTemperatureSensors = sample->hasTemperatureSensors;
@@ -1085,6 +1215,8 @@ struct CpuPage::Contents {
     QLabel *heading, *graphCaption;
     std::array<QPushButton *, 2> toggles;
     bool appearanceDirty = true;
+    TemperatureColors temperatureColors;
+    CpuTemperatureState temperatureState = CpuTemperatureState::Normal;
     QFont large;
     bool plotDirty = true, coresDirty = true;
     CpuGraph *graph;
@@ -1184,6 +1316,8 @@ CpuPage::CpuPage(QWidget *parent, const CpuHistory *history)
             right->addWidget(label, i - 4, 1);
         }
     }
+    d->temperatureColors = temperatureColors(d->values[2]->palette(), KColorScheme::Window,
+                                              QPalette::WindowText, QPalette::Window);
     d->values[3]->setWordWrap(true);
     details->addLayout(left, 1);
     details->addLayout(right);
@@ -1206,15 +1340,38 @@ CpuPage::CpuPage(QWidget *parent, const CpuHistory *history)
         return tip;
     };
     d->values[2]->tip = [this] {
-        if (d->v.temperatureReason != CpuTemperatureReason::None)
-            return tr("Unavailable (%1)").arg(temperatureReasonText(d->v.temperatureReason));
+        const auto &v = d->v;
+        if (v.reading || v.hasTemperatureSensors == false)
+            return QString{};
+        if (v.temperatureReason != CpuTemperatureReason::None)
+            return tr("Unavailable (%1)").arg(temperatureReasonText(v.temperatureReason));
+        const auto loc = locale();
         QStringList lines;
-        for (const auto &pkg : d->v.packages) {
-            const auto format = pkg.kind == CpuTemperatureKind::Node ? tr("Node %1: %2 °C") : tr("Package %1: %2 °C");
-            lines << format.arg(locale().toString(pkg.package), number(pkg.celsius, 0, locale()));
+        if (!v.packages.isEmpty()) {
+            const auto &limits = v.packages.first().limits;
+            const bool mixed = std::ranges::any_of(v.packages, [&](const auto &pkg) { return pkg.limits != limits; });
+            for (const auto &pkg : v.packages) {
+                const auto format = pkg.kind == CpuTemperatureKind::Node ? tr("Node %1: %2 °C") : tr("Package %1: %2 °C");
+                const auto line = format.arg(loc.toString(pkg.package), number(pkg.celsius, 0, loc));
+                lines << temperatureLine(line, pkg.state, mixed ? temperatureLimitsText(pkg.limits, loc, true) : QString{});
+            }
+            if (!mixed)
+                lines << temperatureLimitsText(limits, loc);
+        } else if (v.hottestCore) {
+            const auto line = tr("Hottest core: %1 °C").arg(number(*v.hottestCore, 0, loc));
+            if (const auto &fallback = v.coreTemperatureFallback) {
+                const auto &hottest = fallback->hottest;
+                if (const auto &other = fallback->moreSevere) {
+                    lines << temperatureLine(line, hottest.state, temperatureLimitsText(hottest.limits, loc, true));
+                    lines << temperatureLine(tr("Core %1: %2 °C").arg(loc.toString(other->core), loc.toString(other->celsius)),
+                                             other->state, temperatureLimitsText(other->limits, loc, true));
+                } else {
+                    lines << temperatureLine(line, hottest.state) << temperatureLimitsText(hottest.limits, loc);
+                }
+            } else {
+                lines << line << temperatureLimitsText({}, loc);
+            }
         }
-        if (lines.isEmpty() && d->v.hottestCore)
-            lines << tr("Hottest core: %1 °C").arg(number(*d->v.hottestCore, 0, locale()));
         return lines.join(u'\n');
     };
     d->values[3]->tip = [this] {
@@ -1366,6 +1523,7 @@ void CpuPage::applyReadings(CpuPageReadings readings, bool refreshPlot)
         readings.hasCoreTemperatureSensors = v.hasCoreTemperatureSensors;
     }
     const bool temperature = v.packages != readings.packages || v.hottestCore != readings.hottestCore
+        || v.coreTemperatureFallback != readings.coreTemperatureFallback
         || v.temperatureReason != readings.temperatureReason || v.hasTemperatureSensors != readings.hasTemperatureSensors;
     d->coresDirty |= v.hasCoreTemperatureSensors != readings.hasCoreTemperatureSensors;
     const bool power = v.watts != readings.watts || v.powerReason != readings.powerReason;
@@ -1404,6 +1562,8 @@ void CpuPage::changeEvent(QEvent *e)
             || e->type() == QEvent::LanguageChange)) {
         if (e->type() == QEvent::LanguageChange)
             retranslate();
+        if (e->type() == QEvent::PaletteChange)
+            d->temperatureColors = temperatureColors(palette(), KColorScheme::Window, QPalette::WindowText, QPalette::Window);
         if (e->type() != QEvent::PaletteChange)
             d->staticDirty = d->formatDirty = true;
         d->pending = true;
@@ -1420,8 +1580,8 @@ void CpuPage::apply()
 {
     const auto &v = d->v;
     d->pending = false;
-    if (d->appearanceDirty) {
-        d->appearanceDirty = false;
+    const bool appearance = std::exchange(d->appearanceDirty, false);
+    if (appearance) {
         const int oneRow = CpuCoresView::minimumRowHeight(
             fontMetrics().height(), QFontMetrics(smallFont()).height(), false);
         d->views->setMinimumHeight(std::max(6 * fontMetrics().lineSpacing(), oneRow));
@@ -1483,6 +1643,30 @@ void CpuPage::apply()
         const auto chosen = unavailable ? font() : d->large;
         if (labels[i]->font() != chosen)
             labels[i]->setFont(chosen);
+    }
+    if (d->changedValues[2] || appearance) {
+        using State = CpuTemperatureState;
+        State state = State::Normal;
+        if (showTemperature && !v.reading && v.temperatureReason == CpuTemperatureReason::None
+            && (d->preview || v.hasTemperatureSensors.has_value())) {
+            if (!v.packages.isEmpty())
+                state = std::ranges::max(v.packages, {}, &PackageTemperature::state).state;
+            else if (const auto &fallback = v.coreTemperatureFallback)
+                state = fallback->moreSevere ? fallback->moreSevere->state : fallback->hottest.state;
+        }
+        const auto prior = std::exchange(d->temperatureState, state);
+        if (state != State::Normal && (prior != state || appearance)) {
+            QPalette warning;
+            for (const auto group : temperatureGroups)
+                warning.setColor(group, QPalette::WindowText, d->temperatureColors[group][static_cast<size_t>(state) - 1]);
+            labels[2]->setPalette(warning);
+        } else if (prior != state) {
+            labels[2]->setPalette(QPalette());
+        }
+        if (prior != state || format) {
+            labels[2]->setAccessibleDescription(state == State::High ? tr("High")
+                : state == State::Critical ? tr("Critical") : QString{});
+        }
     }
     if (v.reading) {
         for (const int i : {0, 1, 2, 3, 8})

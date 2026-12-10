@@ -2,13 +2,18 @@
 
 ## Status
 
-**Temperature colour plan written, 2026-12-09 (Claude Code, Claude Opus 5.5).**
-`docs/PLAN-TEMPERATURE-COLOURS.md` (decision 32) has the user's four
-choices: steps, AMD fallback, values and per-core numbers, and KDE
-scheme colours. Gemini's audit (#190–#194) was folded in on
-2026-12-10. The re-audit found no new problems, and its four notes are
-applied. The user accepted it on 2026-12-10. Not built; handed to
-Codex in `docs/HANDOFF-TEMPERATURE-COLOURS.md`.
+**CPU temperature colours built in the working tree, 2026-12-10 (Codex, GPT-6).**
+Decision 32 and #190–#194 are implemented on `791a9c8`. Details uses the
+most severe state and Per core colours online numeric readings.
+Limits are cached at discovery and applied to the rounded °C value.
+The KDE Window and View colours are cached for all three palette
+groups, with the bounded contrast guard. Release, leak-checked
+ASan/UBSan and no-libudev passed 13/13 suites each. All eleven mutations
+failed their intended checks and were restored byte-for-byte.
+The paired `1084c1d` measurements and 56 synthetic captures are in
+`docs/PERFORMANCE.md`. Intel discovery added about 1.5 ms wall time.
+Regular desktop review and acceptance of the measured costs are pending.
+Claims are clear.
 
 **AMD CPU temperatures built in the working tree, 2026-12-09 (Codex, GPT-6).**
 Decision 31 (#182–#187) is implemented on `6efde55`. Discovery picks
@@ -1154,7 +1159,7 @@ manager with bars and graphs, with speed and low resource use above all.
 
 ## Dependencies
 
-- **KF6 ColorScheme (planned, decision 32):** gives the colour scheme's
+- **KF6 ColorScheme (decision 32):** gives the colour scheme's
   own warning colours (NeutralText, NegativeText) for every scheme,
   light or dark, so the app doesn't parse `kdeglobals` itself. It
   already loads at runtime through KF6 IconThemes, so the process gains
@@ -1402,4 +1407,4 @@ manager with bars and graphs, with speed and low resource use above all.
     - a bounded contrast guard against each widget's own background;
     - full tooltip, accessibility and reset rules.
 
-    Accepted by the user, 2026-12-10.
+    Accepted by the user, 2026-12-10. Built in the working tree.

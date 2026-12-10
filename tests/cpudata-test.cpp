@@ -122,6 +122,12 @@ private Q_SLOTS:
     void amdTemperatures();
     void ignoresCcdInputs();
     void hotplugTemperature();
+    void temperatureLimits_data();
+    void temperatureLimits();
+    void temperatureLimitOpens_data();
+    void temperatureLimitOpens();
+    void hottestCoreSeverity();
+    void temperatureLimitsReload();
     void power();
     void invalidRange_data();
     void invalidRange();
@@ -736,6 +742,169 @@ void CpuDataTest::hotplugTemperature()
     const auto out = collector.sample(parts);
     QCOMPARE(out->cpus[1].coreCelsius, 49);
     QVERIFY(!out->cpus[1].usagePercent);
+}
+
+void CpuDataTest::temperatureLimits_data()
+{
+    using State = CpuTemperatureState;
+    using Source = CpuTemperatureLimitSource;
+    QTest::addColumn<QByteArray>("max");
+    QTest::addColumn<QByteArray>("crit");
+    QTest::addColumn<int>("input");
+    QTest::addColumn<int>("celsius");
+    QTest::addColumn<CpuTemperatureLimits>("limits");
+    QTest::addColumn<State>("state");
+    const CpuTemperatureLimits chip{85, 105, Source::Chip};
+    const CpuTemperatureLimits derived{85, 100, Source::Derived};
+    const CpuTemperatureLimits nominal{};
+    QTest::newRow("below-high") << QByteArray("85000") << QByteArray("105000") << 84499 << 84 << chip << State::Normal;
+    QTest::newRow("high-boundary") << QByteArray("85000") << QByteArray("105000") << 85000 << 85 << chip << State::High;
+    QTest::newRow("critical-boundary") << QByteArray("85000") << QByteArray("105000") << 105000 << 105 << chip << State::Critical;
+    QTest::newRow("rounded-high") << QByteArray("85000") << QByteArray("105000") << 84500 << 85 << chip << State::High;
+    QTest::newRow("rounded-critical-and-limits") << QByteArray("84500") << QByteArray("104500") << 104500 << 105 << chip << State::Critical;
+    QTest::newRow("negative") << QByteArray("85000") << QByteArray("105000") << -1500 << -2 << chip << State::Normal;
+    QTest::newRow("equal") << QByteArray("100000") << QByteArray("100000") << 99000 << 99 << derived << State::High;
+    QTest::newRow("missing-max") << QByteArray() << QByteArray("100000") << 100000 << 100 << derived << State::Critical;
+    QTest::newRow("malformed-max") << QByteArray("junk") << QByteArray("100000") << 85000 << 85 << derived << State::High;
+    QTest::newRow("negative-max") << QByteArray("-85000") << QByteArray("100000") << 85000 << 85 << derived << State::High;
+    QTest::newRow("above-critical-max") << QByteArray("107000") << QByteArray("100000") << 85000 << 85 << derived << State::High;
+    QTest::newRow("missing-crit") << QByteArray("85000") << QByteArray() << 80000 << 80 << nominal << State::High;
+    QTest::newRow("low-crit") << QByteArray("85000") << QByteArray("15000") << 95000 << 95 << nominal << State::Critical;
+    QTest::newRow("negative-crit") << QByteArray("85000") << QByteArray("-105000") << 80000 << 80 << nominal << State::High;
+}
+
+void CpuDataTest::temperatureLimits()
+{
+    QFETCH(QByteArray, max);
+    QFETCH(QByteArray, crit);
+    QFETCH(int, input);
+    QFETCH(int, celsius);
+    QFETCH(CpuTemperatureLimits, limits);
+    QFETCH(CpuTemperatureState, state);
+    Fixture f;
+    f.temp(0, 1, "Package id 0", input);
+    f.temp(0, 2, "Core 0", input);
+    for (int channel : {1, 2}) {
+        const auto path = u"sys/class/hwmon/hwmon0/temp%1_"_s.arg(channel);
+        if (!max.isNull())
+            f.write(path + u"max", max + '\n');
+        if (!crit.isNull())
+            f.write(path + u"crit", crit + '\n');
+    }
+    auto collector = f.collector();
+    const auto out = collector.sample(Part::PackageTemperatures | Part::CoreTemperatures);
+    QCOMPARE(out->packageTemperatures.size(), size_t(1));
+    const auto &package = out->packageTemperatures.front();
+    QCOMPARE(package.limits, limits);
+    QCOMPARE(package.celsius, celsius);
+    QCOMPARE(package.state, state);
+    QCOMPARE(out->cpus.front().coreCelsius, celsius);
+    QCOMPARE(out->cpus.front().coreTemperatureState, state);
+}
+
+void CpuDataTest::temperatureLimitOpens_data()
+{
+    QTest::addColumn<QByteArray>("driver");
+    QTest::addColumn<QByteArray>("label");
+    QTest::newRow("intel") << QByteArray("coretemp") << QByteArray("Package id 0");
+    QTest::newRow("k10temp") << QByteArray("k10temp") << QByteArray("Tdie");
+    QTest::newRow("zenpower") << QByteArray("zenpower") << QByteArray("Tctl");
+    QTest::newRow("pre-zen") << QByteArray("k10temp") << QByteArray();
+}
+
+void CpuDataTest::temperatureLimitOpens()
+{
+    QFETCH(QByteArray, driver);
+    QFETCH(QByteArray, label);
+    Fixture f;
+    f.temp(0, 1, label, 79000, driver);
+    const QString prefix = u"sys/class/hwmon/hwmon0/temp1_"_s;
+    if (label.isNull())
+        QVERIFY(QFile::remove(f.paths.path(prefix + u"label")));
+    f.write(prefix + u"max", "70000\n");
+    f.write(prefix + u"crit", "78000\n");
+
+    const int notify = inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
+    QVERIFY(notify >= 0);
+    const auto closeNotify = qScopeGuard([notify] { ::close(notify); });
+    const auto watch = [&](const QString &suffix) {
+        const auto path = QFile::encodeName(f.paths.path(prefix + suffix));
+        return inotify_add_watch(notify, path.constData(), IN_OPEN);
+    };
+    const int high = watch(u"max"_s), critical = watch(u"crit"_s);
+    QVERIFY(high >= 0 && critical >= 0);
+    auto collector = f.collector();
+    const bool intel = driver == "coretemp";
+    for (int i = 0; i < 3; ++i) {
+        const auto out = collector.sample(Part::PackageTemperatures);
+        QCOMPARE(out->packageTemperatures.size(), size_t(1));
+        const auto &package = out->packageTemperatures.front();
+        if (!intel) {
+            QCOMPARE(package.limits, CpuTemperatureLimits{});
+            QCOMPARE(package.state, CpuTemperatureState::Normal);
+        }
+        QHash<int, int> opened;
+        alignas(inotify_event) char events[512];
+        const auto length = ::read(notify, events, sizeof events);
+        QVERIFY(length > 0 || (length == -1 && errno == EAGAIN));
+        for (ssize_t offset = 0; offset < length;) {
+            const auto *event = reinterpret_cast<const inotify_event *>(events + offset);
+            if (event->mask & IN_OPEN)
+                ++opened[event->wd];
+            offset += sizeof(inotify_event) + event->len;
+        }
+        QCOMPARE(opened.value(high), int(intel && i == 0));
+        QCOMPARE(opened.value(critical), int(intel && i == 0));
+    }
+}
+
+void CpuDataTest::hottestCoreSeverity()
+{
+    Fixture f({CpuKind::Plain, CpuKind::Plain, CpuKind::Plain});
+    f.machine.cpuTopology[2].online = false;
+    f.temp(0, 1, "Core 0", 94000);
+    f.temp(0, 2, "Core 1", 86000);
+    f.temp(0, 3, "Core 2", 115000); // Mapped to an offline CPU.
+    f.temp(0, 4, "Core 9", 91000); // Unmapped but readable.
+    f.write(u"sys/class/hwmon/hwmon0/temp1_max"_s, "95000\n");
+    f.write(u"sys/class/hwmon/hwmon0/temp1_crit"_s, "105000\n");
+    f.write(u"sys/class/hwmon/hwmon0/temp2_max"_s, "70000\n");
+    f.write(u"sys/class/hwmon/hwmon0/temp2_crit"_s, "85000\n");
+    auto collector = f.collector();
+    const auto out = collector.sample(Part::PackageTemperatures | Part::CoreTemperatures);
+    QCOMPARE(out->temperatureCelsius, 94);
+    QVERIFY(out->coreTemperatureFallback.has_value());
+    const auto &fallback = *out->coreTemperatureFallback;
+    QCOMPARE(fallback.hottest.core, 0);
+    QCOMPARE(fallback.hottest.state, CpuTemperatureState::Normal);
+    QVERIFY(fallback.moreSevere.has_value());
+    QCOMPARE(fallback.moreSevere->core, 1);
+    QCOMPARE(fallback.moreSevere->state, CpuTemperatureState::Critical);
+    QCOMPARE(fallback.moreSevere->limits.highCelsius, 70);
+    QVERIFY(!out->cpus[2].coreCelsius);
+}
+
+void CpuDataTest::temperatureLimitsReload()
+{
+    Fixture f({CpuKind::Plain, CpuKind::Plain});
+    f.stat("cpu0 1 0 0 10\ncpu1 1 0 0 10\n");
+    f.temp(0, 1, "Package id 0", 85000);
+    f.temp(0, 2, "Core 0", 85000);
+    const auto max = u"sys/class/hwmon/hwmon0/temp1_max"_s;
+    f.write(max, "85000\n");
+    f.write(u"sys/class/hwmon/hwmon0/temp1_crit"_s, "105000\n");
+    auto collector = f.collector();
+    const auto parts = Part::Usage | Part::PackageTemperatures;
+    QCOMPARE(collector.sample(parts)->packageTemperatures.front().state, CpuTemperatureState::High);
+    f.write(max, "90000\n");
+    QCOMPARE(collector.sample(parts)->packageTemperatures.front().state, CpuTemperatureState::High);
+    f.stat("cpu0 1 0 0 20\n");
+    collector.sample(parts);
+    f.stat("cpu0 1 0 0 30\ncpu1 1 0 0 20\n");
+    const auto &reading = collector.sample(parts)->packageTemperatures.front();
+    QCOMPARE(reading.celsius, 85);
+    QCOMPARE(reading.limits.highCelsius, 90);
+    QCOMPARE(reading.state, CpuTemperatureState::Normal);
 }
 
 void CpuDataTest::power()

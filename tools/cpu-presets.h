@@ -14,20 +14,25 @@
 namespace About::Mockup
 {
 inline const QStringList presets
-    = { "this", "plain-8", "smt-hybrid", "amd-32", "amd-nodes", "no-sensors", "many-128", "many-256", "missing", "long-name", "dense", "empty" };
+    = { "this", "plain-8", "smt-hybrid", "amd-32", "amd-nodes", "temp-high", "temp-critical", "temp-derived", "temp-default", "temp-amd",
+        "no-sensors", "many-128", "many-256", "missing", "long-name", "dense", "empty" };
 
 inline CpuPageView preset(const QString &name)
 {
     CpuPageView v;
     if (name == "empty")
         return v;
-    const bool amd = name == "amd-32" || name == "amd-nodes";
+    const bool amd = name == "amd-32" || name == "amd-nodes" || name == "temp-amd";
     const bool smt = name == "smt-hybrid" || amd;
     const bool hybrid = name != "plain-8" && !amd && !name.startsWith("many-");
     const bool noSensors = name == "no-sensors";
     v.hasTemperatureSensors = !noSensors;
     v.hasCoreTemperatureSensors = !amd && !noSensors;
     const bool missing = name == "missing";
+    using Source = CpuTemperatureLimitSource;
+    const auto limits = name == "temp-derived" ? CpuTemperatureLimits{90, 105, Source::Derived}
+        : amd || name == "temp-default"         ? CpuTemperatureLimits{}
+                                               : CpuTemperatureLimits{85, 105, Source::Chip};
     const int threads = name == "plain-8" ? 8
         : smt                             ? 32
         : name == "many-128"              ? 128
@@ -62,11 +67,17 @@ inline CpuPageView preset(const QString &name)
         v.fastest = CpuClock { 4, 5500 };
         v.plainMeanMHz = 2811;
         if (amd) {
-            v.packages = {{0, 41, CpuTemperatureKind::Node}};
-            if (name == "amd-nodes")
-                v.packages.append({2, 54, CpuTemperatureKind::Node});
+            const int celsius = name == "temp-amd" ? 82 : 41;
+            v.packages = {{0, double(celsius), CpuTemperatureKind::Node, limits, limits.state(celsius)}};
+            if (name == "amd-nodes" || name == "temp-amd") {
+                const int second = name == "temp-amd" ? 96 : 54;
+                v.packages.append({2, double(second), CpuTemperatureKind::Node, limits, limits.state(second)});
+            }
         } else if (!noSensors) {
-            v.packages = {{0, 41}};
+            const int celsius = name == "temp-critical" ? limits.criticalCelsius
+                : name.startsWith("temp-")              ? limits.highCelsius
+                                                        : 41;
+            v.packages = {{0, double(celsius), CpuTemperatureKind::Package, limits, limits.state(celsius)}};
         }
         v.watts = 18.3;
         if (hybrid) {
@@ -95,7 +106,13 @@ inline CpuPageView preset(const QString &name)
                 c.clockMHz = i == 1 ? 4327 : i == 4 ? 5500 : 800 + (i * 173) % 3100;
                 c.maxMHz = c.type == CpuType::Efficiency ? 4700 : c.favored ? 5500 : 5400;
                 if (*v.hasCoreTemperatureSensors) {
-                    c.temperature = c.core == 1 ? 52 : 34 + *c.core % 13;
+                    int celsius = c.core == 1 ? 52 : 34 + *c.core % 13;
+                    if (name.startsWith("temp-") && i == 1)
+                        celsius = limits.highCelsius;
+                    if (name == "temp-critical" && i == 4)
+                        celsius = limits.criticalCelsius;
+                    c.temperature = celsius;
+                    c.temperatureState = limits.state(celsius);
                     c.temperatureReason = CpuCoreTemperatureReason::None;
                 }
             } else {

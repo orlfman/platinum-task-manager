@@ -3020,6 +3020,7 @@ void AboutWindow::updateCoreTemperatureSensors(const CpuSnapshot &sample)
         m_cpuReadingsHaveTemperatures = false;
         for (auto &reading : m_cpuReadings) {
             reading.coreCelsius.reset();
+            reading.coreTemperatureState = CpuTemperatureState::Normal;
             reading.coreTemperatureReason = CpuCoreTemperatureReason::NotSampled;
         }
         m_coreTemperatures.clear();

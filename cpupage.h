@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include "cpudata.h"
 #include "historyring.h"
 
 #include <QList>
@@ -17,14 +18,6 @@
 
 namespace About
 {
-struct CpuSnapshot;
-struct CpuReading;
-struct MachineInfo;
-enum class CpuCoreTemperatureReason : quint8;
-enum class CpuTemperatureReason;
-enum class CpuTemperatureKind : quint8;
-enum class CpuPowerReason;
-
 enum class CpuType { Plain, Performance, Efficiency };
 struct CpuColumn {
     int cpu = 0;
@@ -35,6 +28,7 @@ struct CpuColumn {
     std::optional<bool> online;
     bool noClock = false; // A regular sample read no clock for this online CPU (#75).
     CpuCoreTemperatureReason temperatureReason{};
+    CpuTemperatureState temperatureState = CpuTemperatureState::Normal;
     auto topologyKey() const { return std::tie(cpu, type, favored, package, core, sibling, siblingLeader, maxMHz); }
     bool operator==(const CpuColumn &) const = default;
 };
@@ -56,6 +50,8 @@ struct PackageTemperature {
     int package;
     double celsius;
     CpuTemperatureKind kind{};
+    CpuTemperatureLimits limits{};
+    CpuTemperatureState state = CpuTemperatureState::Normal;
     bool operator==(const PackageTemperature &) const = default;
 };
 struct CpuPageHardware {
@@ -76,6 +72,7 @@ struct CpuPageReadings {
     bool noClocks = false, idleMean = false, onlineUnknown = false;
     QList<PackageTemperature> packages;
     std::optional<double> hottestCore;
+    std::optional<CpuTemperatureFallback> coreTemperatureFallback;
     QList<int> offline;
     CpuPowerReason powerReason{};
     CpuTemperatureReason temperatureReason{};

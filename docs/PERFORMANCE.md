@@ -6491,3 +6491,174 @@ python3 build/amd-temps/build-probes.py base candidate
 bash tests/private-gui-session.sh python3 build/amd-temps/app-measure.py startup
 bash tests/private-gui-session.sh python3 build/amd-temps/app-measure.py idle
 ```
+
+## 2026-12-10, Codex (GPT-6) — CPU temperature colours (decision 32, #190–#194)
+
+Release working tree on `791a9c8` paired against `1084c1d`, with
+`-Wall -Wextra -DPTM_BENCHMARKS=ON` on both. Intel Core Ultra 7
+270K Plus, CachyOS 7.3.8, Qt 6.12.1, KF 6.32, KWin 6.8.4, powersave
+governor. Load average was 1.35 / 1.88 / 1.28 at the start of the
+worker run. Each pair used one P-core, CPU 3 for CPU-page probes and
+CPU 5 for Applications. Unless specified, pairs ran sequentially with
+launch order reversed on alternate pairs. GUI runs used a private
+D-Bus session and temporary configuration.
+
+### Worker discovery and CPU-page ticks
+
+Nine pairs per case, 11 fresh collector constructions and first
+samples per run, then 1,000 warm ticks at nominal 2 s cadence
+without sleeping. Values are medians of run medians in µs. The baseline
+uses the identical benchmark tool with discovery allocation counting.
+The host's 25 Intel sensors report 85/105 °C. The AMD fixtures have
+synthetic limit files and use ordinary file I/O. AMD hardware access
+was outside the measurement.
+
+| Workload | Discovery CPU | Discovery wall | Discovery allocations | Steady CPU | Steady wall |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Intel Total | 269.78 → 392.28 | 340.22 → 1,757.14 | 1,931 → 2,081 | 19.05 → 18.82 | 20.51 → 20.29 |
+| Intel Per core | 298.59 → 418.47 | 303.30 → 1,768.59 | 1,931 → 2,081 | 23.33 → 23.19 | 24.73 → 24.70 |
+| AMD k10temp Tdie | 28.05 → 28.18 | 28.20 → 28.36 | 215 → 215 | 1.87 → 1.88 | 1.97 → 1.99 |
+| AMD zenpower Tctl | 28.05 → 28.21 | 28.21 → 28.34 | 215 → 215 | 1.87 → 1.87 | 1.98 → 1.98 |
+| AMD pre-Zen k10temp | 26.74 → 26.79 | 26.90 → 26.91 | 196 → 196 | 1.87 → 1.87 | 1.97 → 1.98 |
+| AMD zenpower, two nodes | 43.83 → 43.78 | 43.97 → 43.92 | 335 → 335 | 2.44 → 2.44 | 2.55 → 2.55 |
+
+The 50 Intel limit reads added a paired median 1.47–1.48 ms wall time,
+about 120–122 µs worker CPU and 150 temporary allocations at discovery.
+The paired steady CPU change was −0.12 µs [−0.96, +0.28] for Total
+and −0.13 µs [−0.81, +1.02] for Per core. Both builds had zero warm
+allocations in all measured rows. Intel retained 28 descriptors in Total
+and 52 in Per core. The fixtures retained zero.
+
+### Applications startup and idle
+
+First normal Applications paint was measured offscreen in 21 startup
+pairs. Wall time starts at process launch. CPU clocks stop at the first
+paint. Times are in ms.
+
+| Metric | Base → tree | Median paired change [range] |
+| --- | ---: | ---: |
+| Wall | 35.483 → 35.832 | +0.233 [−1.523, +4.313] |
+| GUI CPU | 34.463 → 34.532 | +0.080 [−1.502, +3.761] |
+| Process CPU | 34.896 → 34.884 | +0.130 [−1.163, +3.830] |
+
+Two idle pairs used simultaneous processes on CPU 5, with the order
+reversed in the second pair. Each run warmed for 125 s before the 30 s
+interval at the normal 2 s Applications cadence. CPU is the sum of the
+thread `schedstat` deltas. Memory is from `smaps_rollup`.
+
+| Pair | CPU %, base → tree | RSS KiB, base → tree | PSS KiB, base → tree |
+| --- | ---: | ---: | ---: |
+| Base launched first | 1.909 → 1.915 | 82,972 → 82,848 | 20,039 → 19,998 |
+| Tree launched first | 1.370 → 1.373 | 82,820 → 82,680 | 21,440 → 21,430 |
+
+Startup and idle differences were within the observed variation.
+`ldd` resolved the same runtime libraries in both builds, including
+`libKF6ColorScheme.so.6`.
+
+### CPU-page delivery, paint and resize
+
+The resize probe wraps `ptm-resize-bench` with a wide 24-thread preset
+and the same numbers and layout in both builds. The normal preset is
+41 °C in Details. The warning preset is 105 °C, with one high core and
+one critical core. The two warning numbers have the same glyphs in
+both builds. Offscreen used seven pairs with 150 one-pixel drag steps
+× five repeats. The delivery loop changes usage and drains the event
+queue. It records 101 actual widget paints per view per run. All times
+are GUI thread CPU in µs.
+
+| Offscreen preset | Total diagonal resize, expanded | Per core diagonal resize, folded | Total delivery | Per core delivery | Per core widget paint |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Normal | 438.5 → 441.4 | 340.9 → 343.3 | 74.4 → 72.0 | 77.1 → 75.2 | 44.3 → 44.4 |
+| Warning | 439.8 → 441.5 | 343.6 → 343.3 | 74.7 → 74.8 | 77.9 → 78.6 | 44.5 → 45.0 |
+
+Five pairs per preset ran on Wayland in private virtual KWin with
+the same drag and delivery counts.
+
+| Wayland preset | Total diagonal resize, expanded | Per core diagonal resize, folded | Total delivery | Per core delivery | Per core widget paint |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Normal | 1,155.4 → 1,162.0 | 1,008.2 → 994.1 | 79.6 → 78.2 | 80.5 → 80.0 | 45.5 → 45.4 |
+| Warning | 1,158.1 → 1,150.1 | 1,004.3 → 978.9 | 78.5 → 77.9 | 80.5 → 80.8 | 45.6 → 45.9 |
+
+For the warning preset, median paired Per core paint CPU rose
+0.6 µs [+0.4, +0.6] offscreen and 0.4 µs [+0.1, +0.8] on Wayland.
+The warning glyphs pick a different pen before drawing. Normal
+widget paint changed by +0.1 µs [−0.3, +0.5] offscreen and
+−0.1 µs [−0.5, +0.5] on Wayland. Raw results include all drag
+axes, folded and expanded rail cases, and cold CPU page opening.
+
+The normal native run initially reported +669.5 µs paired GUI CPU
+for the first Total to Per core switch. The warning run reported
++7.1 µs [−668.9, +52.8]. Nine focused pairs on P-core 4 measured the
+normal switch through the first actual paint at 538.9 → 567.7 µs,
+paired +32.2 [−732.7, +607.9]. With a 120 ms gap before switching,
+it was 3,026.0 → 3,108.1 µs, paired +324.5 [−1,595.1, +2,065.6].
+Both focused runs recorded one window and one viewport paint per
+switch, with zero palette events. The initial difference did not
+repeat consistently.
+
+A separate nine-pair probe on P-core 4 alternated 84/85 °C in
+Details and on one core every update. Total delivery was
+82.5 → 87.3 µs, paired +4.7 [+2.2, +13.2], and Per core was
+85.5 → 90.2 µs, paired +4.8 [+1.1, +7.3]. These updates apply or
+clear the Details palette and change the accessible description.
+Stable states skip those writes.
+
+### Focus switching
+
+Seven offscreen pairs used the warning preset and two top-level
+windows. Each sample activates the other window, drains events,
+reactivates the CPU window, and drains events. The probe checks
+the actual active window on both transitions. The table uses
+medians of 101 switch pairs per view per run, in µs.
+
+| View | GUI CPU | Wall | Paired GUI CPU change [range] |
+| --- | ---: | ---: | ---: |
+| Total | 633.47 → 631.18 | 635.24 → 632.86 | −3.22 [−6.67, +4.00] |
+| Per core | 452.17 → 450.87 | 453.31 → 452.21 | −1.30 [−5.36, +3.89] |
+
+Median paired allocation counts were unchanged in both views. The
+test changed the scheme file path before deactivation and observed
+the old Inactive colours on the next paint. Rebuilding the cache on
+a palette change then applied the new scheme.
+
+### Visual checks and reproduction
+
+All 56 captures came from the CPU mockup with synthetic CPU readings
+and a synthetic system banner. The private virtual KWin captures use
+stock Plasma light and dark at 100% and 150%. Both views cover normal,
+high, critical, derived, default, AMD default and no sensors. AMD shows
+the critical node in Details and has no Per core °C row. With no sensors
+Power moves into the Temperature cell. Raw captures and contact sheets
+are under `build/temperature-colours/screenshots/` and the complete
+capture list is `build/temperature-colours/screenshot-paths.txt`.
+
+Run the saved probes from the project root. The baseline source is a
+`git archive 1084c1d` extraction in `build/temperature-colours/base-source`
+with the matching `tools/cpu-sample-bench.cpp`. Baseline and candidate
+binaries use the same Release flags. The scratch probes reuse their
+Ninja compile and link commands.
+
+```bash
+area=build/temperature-colours
+python3 "$area/sample-pairs.py"
+python3 "$area/build-probes.py" resize base tree
+for workload in normal hot focus-hot; do
+    bash tests/private-gui-session.sh env QT_SCALE_FACTOR=1 python3 "$area/resize-pairs.py" offscreen "$workload"
+done
+for workload in normal hot; do
+    bash tests/private-gui-session.sh bash "$area/virtual-resize.sh" "$workload"
+done
+bash tests/private-gui-session.sh bash "$area/virtual-first-view.sh"
+bash tests/private-gui-session.sh env QT_QPA_PLATFORM=offscreen QT_SCALE_FACTOR=1 python3 "$area/crossing-pairs.py"
+python3 "$area/build-probes.py" app base tree
+bash tests/private-gui-session.sh python3 "$area/app-measure.py" startup
+bash tests/private-gui-session.sh python3 "$area/app-measure.py" idle
+python3 "$area/build-probes.py" mockup tree
+for theme in light dark; do
+    for scale in 1 1.5; do
+        taskset -c 16-23 bash tests/private-gui-session.sh bash "$area/capture.sh" "$theme" "$scale" \
+            this temp-high temp-critical temp-derived temp-default temp-amd no-sensors
+    done
+done
+python3 "$area/contact-sheets.py"
+```

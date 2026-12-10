@@ -4,7 +4,10 @@
 #include "aboutwindow.h"
 #include "tools/cpu-presets.h"
 
+#include <KColorScheme>
+
 #include <QAbstractScrollArea>
+#include <QFile>
 #include <QAccessible>
 #include <QDir>
 #include <QTemporaryDir>
@@ -38,6 +41,74 @@ void tip(QWidget *widget, QPoint p)
 {
     QHelpEvent e(QEvent::ToolTip, p, widget->mapToGlobal(p));
     QApplication::sendEvent(widget, &e);
+}
+
+void writeScheme(const QString &path, const QByteArray &window, const QByteArray &view)
+{
+    QFile file(path);
+    QVERIFY(file.open(QIODevice::WriteOnly));
+    const QByteArray scheme =
+        "[ColorEffects:Inactive]\nEnable=true\nColor=0,0,0\nColorEffect=2\nColorAmount=0.30\n"
+        "ContrastEffect=0\nIntensityEffect=0\n"
+        "[ColorEffects:Disabled]\nColorEffect=0\nContrastEffect=0\nIntensityEffect=0\n"
+        "[Colors:Window]\n" + window + "[Colors:View]\n" + view;
+    QCOMPARE(file.write(scheme), scheme.size());
+}
+
+const QByteArray windowColors = "ForegroundNeutral=146,57,0\nForegroundNegative=153,0,38\n";
+const QByteArray viewColors = "ForegroundNeutral=0,110,54\nForegroundNegative=74,12,162\n";
+
+QPalette temperatureTestPalette(const QWidget &widget, QColor background, QColor ink)
+{
+    auto pal = widget.palette();
+    for (const auto role : {QPalette::Window, QPalette::Base})
+        pal.setColor(role, background);
+    for (const auto role : {QPalette::WindowText, QPalette::Text})
+        pal.setColor(role, ink);
+    return pal;
+}
+
+double testContrast(QColor fg, QColor bg)
+{
+    const auto luminance = [](QColor color) {
+        const auto linear = [](double channel) {
+            return channel <= .04045 ? channel / 12.92 : std::pow((channel + .055) / 1.055, 2.4);
+        };
+        return .05 + .2126 * linear(color.redF()) + .7152 * linear(color.greenF()) + .0722 * linear(color.blueF());
+    };
+    const auto a = luminance(fg), b = luminance(bg);
+    return std::max(a, b) / std::min(a, b);
+}
+
+QRect temperatureCell(QAbstractScrollArea *area, int column)
+{
+    const QFontMetrics small(QFontDatabase::systemFont(QFontDatabase::SmallestReadableFont).resolve(area->font()));
+    const int origin = small.horizontalAdvance("GHz") + 10;
+    const int columns = area->property("columnsPerRow").toInt();
+    const int available = area->viewport()->width() - origin;
+    const int left = origin + available * column / columns;
+    const int right = origin + available * (column + 1) / columns;
+    const int y = 2 * area->fontMetrics().height() + area->property("barHeight").toInt() + small.height();
+    return {left, y, right - left, small.height()};
+}
+
+QImage temperaturePixels(QAbstractScrollArea *area, int column)
+{
+    const auto rect = temperatureCell(area, column);
+    return area->viewport()->grab(rect).toImage();
+}
+
+bool hasInk(const QImage &image, QColor ink)
+{
+    for (int y = 0; y < image.height(); ++y) {
+        for (int x = 0; x < image.width(); ++x) {
+            const auto pixel = image.pixelColor(x, y);
+            if (std::abs(pixel.red() - ink.red()) <= 12 && std::abs(pixel.green() - ink.green()) <= 12
+                && std::abs(pixel.blue() - ink.blue()) <= 12)
+                return true;
+        }
+    }
+    return false;
 }
 }
 class CpuPageTest final : public QObject
@@ -988,6 +1059,376 @@ private slots:
                                 .arg(area->property("barHeight").toInt())
                                 .arg(2 * page.fontMetrics().height())));
     }
+    void temperatureDetailsSeverityAndResets()
+    {
+        using State = CpuTemperatureState;
+        using Source = CpuTemperatureLimitSource;
+        const auto path = qApp->property("KDE_COLOR_SCHEME_PATH");
+        const auto restore = qScopeGuard([&] {
+            QToolTip::hideText();
+            qApp->setProperty("KDE_COLOR_SCHEME_PATH", path);
+        });
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const auto scheme = dir.filePath("fixture.colors");
+        writeScheme(scheme, windowColors, viewColors);
+        qApp->setProperty("KDE_COLOR_SCHEME_PATH", scheme);
+
+        CpuPage page;
+        page.setPalette(temperatureTestPalette(page, Qt::white, Qt::black));
+        page.resize(700, 350);
+        page.show();
+        auto *label = valueLabel(page, "Temperature");
+        const auto ink = [&] { return label->palette().color(QPalette::Active, QPalette::WindowText); };
+        const auto text = [&] {
+            tip(label, label->rect().center());
+            return QToolTip::text();
+        };
+        const auto normal = page.palette().color(QPalette::Active, QPalette::WindowText);
+        const QColor orange(146, 57, 0), red(153, 0, 38);
+        const CpuTemperatureLimits chip{85, 105, Source::Chip};
+        const CpuTemperatureLimits stricter{70, 85, Source::Chip};
+        const CpuTemperatureLimits derived{85, 100, Source::Derived};
+        auto view = Mockup::preset("this");
+        QCOMPARE(ink(), normal);
+        view.packages = {{0, 88, CpuTemperatureKind::Package, chip, State::High},
+                         {1, 104, CpuTemperatureKind::Package, chip, State::High}};
+        page.setView(view);
+        QCOMPARE(label->text(), QString("104 °C"));
+        QCOMPARE(ink(), orange);
+        QCOMPARE(label->accessibleDescription(), QString("High"));
+        QCOMPARE(text(), QString("Package 0: 88 °C (high)\nPackage 1: 104 °C (high)\nHigh 85 °C · critical 105 °C"));
+        view.packages[0].limits = stricter;
+        view.packages[0].state = State::Critical;
+        page.setView(view);
+        QCOMPARE(label->text(), QString("104 °C"));
+        QCOMPARE(ink(), red);
+        QCOMPARE(label->accessibleDescription(), QString("Critical"));
+        QCOMPARE(text(), QString("Package 0: 88 °C (critical; high 70 °C, critical 85 °C)\n"
+                                 "Package 1: 104 °C (high; high 85 °C, critical 105 °C)"));
+        view.packages[0].limits = {72, 86, Source::Chip};
+        page.setView(view);
+        QVERIFY(QToolTip::text().contains("high 72 °C, critical 86 °C"));
+        view.packages = {{0, 88, CpuTemperatureKind::Package, derived, State::High}};
+        page.setView(view);
+        QVERIFY(text().endsWith("High 85 °C (derived) · critical 100 °C"));
+
+        view.packages.clear();
+        view.hottestCore = 94;
+        view.coreTemperatureFallback = CpuTemperatureFallback{
+            {0, 94, chip, State::High}, CpuCoreTemperature{5, 86, stricter, State::Critical}};
+        page.setView(view);
+        QCOMPARE(label->text(), QString("94 °C"));
+        QCOMPARE(ink(), red);
+        QCOMPARE(text(), QString("Hottest core: 94 °C (high; high 85 °C, critical 105 °C)\n"
+                                 "Core 5: 86 °C (critical; high 70 °C, critical 85 °C)"));
+        view.coreTemperatureFallback->moreSevere.reset();
+        page.setView(view);
+        QCOMPARE(ink(), orange);
+        QCOMPARE(text(), QString("Hottest core: 94 °C (high)\nHigh 85 °C · critical 105 °C"));
+
+        const auto warning = view;
+        view.packages = {{0, 40, CpuTemperatureKind::Package, chip, State::Normal}};
+        view.hottestCore.reset();
+        view.coreTemperatureFallback.reset();
+        page.setView(view);
+        QCOMPARE(ink(), normal);
+        QVERIFY(label->accessibleDescription().isEmpty());
+
+        page.setView(warning);
+        QCOMPARE(ink(), orange);
+        view = warning;
+        view.temperatureReason = CpuTemperatureReason::ReadFailed;
+        page.setView(view);
+        QCOMPARE(label->text(), QString("Unavailable"));
+        QCOMPARE(ink(), normal);
+        QVERIFY(label->accessibleDescription().isEmpty());
+        QCOMPARE(text(), QString("Unavailable (could not read CPU temperature)"));
+
+        page.setView(warning);
+        view = warning;
+        view.reading = true;
+        page.setView(view);
+        QCOMPARE(label->text(), QString("Reading…"));
+        QCOMPARE(ink(), normal);
+        QVERIFY(label->accessibleDescription().isEmpty());
+
+        page.setView(warning);
+        view = warning;
+        view.hottestCore.reset();
+        view.coreTemperatureFallback.reset();
+        page.setView(view);
+        QCOMPARE(label->text(), QString("—"));
+        QCOMPARE(ink(), normal);
+        QVERIFY(label->accessibleDescription().isEmpty());
+
+        page.setView(warning);
+        view = warning;
+        view.hasTemperatureSensors = false;
+        page.setView(view);
+        QVERIFY(label->isHidden());
+        QCOMPARE(ink(), normal);
+        QVERIFY(label->accessibleDescription().isEmpty());
+    }
+
+    void temperaturePerCoreColoursAndWords()
+    {
+        using State = CpuTemperatureState;
+        const auto path = qApp->property("KDE_COLOR_SCHEME_PATH");
+        const auto restore = qScopeGuard([&] {
+            QToolTip::hideText();
+            qApp->setProperty("KDE_COLOR_SCHEME_PATH", path);
+        });
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const auto scheme = dir.filePath("fixture.colors");
+        writeScheme(scheme, windowColors, viewColors);
+        qApp->setProperty("KDE_COLOR_SCHEME_PATH", scheme);
+
+        CpuPage page;
+        auto pal = temperatureTestPalette(page, Qt::white, Qt::black);
+        pal.setColor(QPalette::PlaceholderText, QColor(70, 70, 70));
+        page.setPalette(pal);
+        page.resize(1250, 400);
+        page.show();
+        page.activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(&page));
+        auto *area = page.findChild<QAbstractScrollArea *>();
+        page.findChildren<QPushButton *>().at(1)->click();
+        auto view = Mockup::preset("smt-hybrid");
+        view.cpus[0].temperature = 88;
+        view.cpus[1].temperature = 105;
+        view.cpus[2].temperature.reset();
+        view.cpus[2].temperatureReason = CpuCoreTemperatureReason::ReadFailed;
+        view.cpus[9].online = false;
+        page.setView(view);
+        QTRY_VERIFY(area->property("numberRowsVisible").toBool());
+        QCOMPARE(area->property("columnsPerRow").toInt(), 32);
+        const auto sibling = temperaturePixels(area, 1);
+        const auto offline = temperaturePixels(area, 3);
+        const auto missing = temperaturePixels(area, 4);
+        const auto normal = temperaturePixels(area, 0);
+
+        view.cpus[0].temperatureState = State::High;
+        view.cpus[1].temperatureState = State::Critical;
+        view.cpus[2].temperatureState = State::Critical; // Even stale states cannot colour a missing value.
+        page.setView(view);
+        const QColor high(0, 110, 54), critical(74, 12, 162);
+        QVERIFY(hasInk(temperaturePixels(area, 0), high));
+        QVERIFY(hasInk(temperaturePixels(area, 2), critical));
+        QVERIFY(temperaturePixels(area, 0) != normal);
+        QCOMPARE(temperaturePixels(area, 1), sibling);
+        QCOMPARE(temperaturePixels(area, 3), offline);
+        QCOMPARE(temperaturePixels(area, 4), missing);
+        const auto hover = [&](int column) {
+            const auto cell = temperatureCell(area, column);
+            tip(area->viewport(), {cell.center().x(), 20});
+            return QToolTip::text();
+        };
+        QVERIFY(hover(0).contains("Temperature: 88 °C (high; package 0, core 0)"));
+        QVERIFY(hover(1).contains("Temperature: 88 °C (high; package 0, core 0)\nTemperature shared with CPU 0"));
+        QVERIFY(hover(3).contains("Temperature: 105 °C (critical; package 0, core 1)\nTemperature shared with CPU 1"));
+        auto *accessible = QAccessible::queryAccessibleInterface(area);
+        QVERIFY(accessible);
+        const auto rows = accessible->text(QAccessible::Description).split(u'\n');
+        QVERIFY(rows[0].contains("temperature 88 °C, high"));
+        QVERIFY(rows[1].contains("temperature 88 °C, high, shared with CPU 0"));
+        QVERIFY(rows[3].contains("temperature 105 °C, critical, shared with CPU 1"));
+
+        area->setFixedWidth(300);
+        QTRY_VERIFY(!area->property("numberRowsVisible").toBool());
+        QVERIFY(!hasInk(area->viewport()->grab().toImage(), high));
+    }
+
+    void temperatureFocusAndPalette()
+    {
+        const auto path = qApp->property("KDE_COLOR_SCHEME_PATH");
+        const auto restore = qScopeGuard([&] { qApp->setProperty("KDE_COLOR_SCHEME_PATH", path); });
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const auto first = dir.filePath("first.colors");
+        const auto second = dir.filePath("second.colors");
+        writeScheme(first, windowColors, viewColors);
+        writeScheme(second, viewColors, windowColors);
+        qApp->setProperty("KDE_COLOR_SCHEME_PATH", first);
+
+        CpuPage page;
+        page.setPalette(temperatureTestPalette(page, Qt::white, Qt::black));
+        page.resize(1200, 400);
+        const auto view = Mockup::preset("temp-high");
+        page.setView(view);
+        page.show();
+        page.activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(&page));
+        page.findChildren<QPushButton *>().at(1)->click();
+        auto *area = page.findChild<QAbstractScrollArea *>();
+        auto *label = valueLabel(page, "Temperature");
+        const auto ink = [&] { return label->palette().color(QPalette::WindowText); };
+        const auto neutral = [](QPalette::ColorGroup group, KColorScheme::ColorSet set) {
+            return KColorScheme(group, set).foreground(KColorScheme::NeutralText).color();
+        };
+        const auto activeWindow = neutral(QPalette::Active, KColorScheme::Window);
+        const auto inactiveWindow = neutral(QPalette::Inactive, KColorScheme::Window);
+        const auto activeView = neutral(QPalette::Active, KColorScheme::View);
+        const auto inactiveView = neutral(QPalette::Inactive, KColorScheme::View);
+        QVERIFY(activeWindow != inactiveWindow && activeView != inactiveView);
+        QCOMPARE(ink(), activeWindow);
+        QVERIFY(hasInk(temperaturePixels(area, 1), activeView));
+
+        struct PaintCounter : QObject {
+            int count = 0;
+            bool eventFilter(QObject *, QEvent *event) override
+            {
+                if (event->type() == QEvent::Paint)
+                    ++count;
+                return false;
+            }
+        } paints;
+        area->viewport()->installEventFilter(&paints);
+        // A different .colors file is available, but focus alone must use the original cache.
+        qApp->setProperty("KDE_COLOR_SCHEME_PATH", second);
+        QWidget other;
+        other.show();
+        other.activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(&other));
+        QVERIFY(!page.isActiveWindow());
+        QTRY_VERIFY(paints.count > 0);
+        QCOMPARE(label->palette().currentColorGroup(), QPalette::Inactive);
+        QCOMPARE(ink(), inactiveWindow);
+        const auto inactivePixels = temperaturePixels(area, 1);
+        QVERIFY(hasInk(inactivePixels, inactiveView));
+        QVERIFY(!hasInk(inactivePixels, activeView));
+
+        auto pal = page.palette();
+        pal.setColor(QPalette::Base, QColor(253, 253, 253));
+        pal.setColor(QPalette::Window, QColor(254, 254, 254));
+        page.setPalette(pal);
+        page.activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(&page));
+        QCOMPARE(ink(), activeView);
+        QVERIFY(hasInk(temperaturePixels(area, 1), activeWindow));
+    }
+
+    void temperatureContrast_data()
+    {
+        QTest::addColumn<QColor>("window");
+        QTest::addColumn<QColor>("base");
+        QTest::addColumn<QColor>("normal");
+        QTest::addColumn<bool>("dark");
+        QTest::addColumn<bool>("lowContrast");
+        QTest::newRow("breeze-light") << QColor(239, 240, 241) << QColor(255, 255, 255)
+                                     << QColor(35, 38, 41) << false << false;
+        QTest::newRow("breeze-dark") << QColor(32, 35, 38) << QColor(20, 22, 24)
+                                    << QColor(252, 252, 252) << true << false;
+        QTest::newRow("low-contrast-to-black") << QColor(215, 215, 215) << QColor(220, 220, 220)
+                                              << QColor(194, 194, 194) << false << true;
+        QTest::newRow("low-contrast-to-white") << QColor(35, 35, 35) << QColor(40, 40, 40)
+                                              << QColor(60, 60, 60) << true << true;
+    }
+
+    void temperatureContrast()
+    {
+        QFETCH(QColor, window);
+        QFETCH(QColor, base);
+        QFETCH(QColor, normal);
+        QFETCH(bool, dark);
+        QFETCH(bool, lowContrast);
+        const auto path = qApp->property("KDE_COLOR_SCHEME_PATH");
+        const auto restore = qScopeGuard([&] { qApp->setProperty("KDE_COLOR_SCHEME_PATH", path); });
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const auto scheme = dir.filePath("breeze-colours.colors");
+        const QColor orange(246, 116, 0), red(218, 68, 83);
+        const QByteArray colours = lowContrast
+            ? "ForegroundNeutral=170,139,120\nForegroundNegative=148,108,110\n"
+            : "ForegroundNeutral=246,116,0\nForegroundNegative=218,68,83\n";
+        writeScheme(scheme, colours, colours);
+        qApp->setProperty("KDE_COLOR_SCHEME_PATH", scheme);
+
+        CpuPage page;
+        auto pal = temperatureTestPalette(page, window, normal);
+        const QColor disabled = dark && !lowContrast ? normal
+            : dark ? QColor(62, 62, 62) : QColor(160, 160, 160);
+        pal.setColor(QPalette::Disabled, QPalette::WindowText, disabled);
+        page.setPalette(pal);
+        page.resize(1200, 400);
+        page.show();
+        page.activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(&page));
+        auto *label = valueLabel(page, "Temperature");
+        auto *area = page.findChild<QAbstractScrollArea *>();
+        auto viewPalette = area->viewport()->palette();
+        viewPalette.setColor(QPalette::Base, base);
+        area->viewport()->setPalette(viewPalette); // The View background differs from the Window background.
+        page.findChildren<QPushButton *>().at(1)->click();
+        for (const auto &preset : { "temp-high", "temp-critical" }) {
+            const bool high = preset == QByteArray("temp-high");
+            page.setView(Mockup::preset(preset));
+            const auto ink = label->palette().color(QPalette::Active, QPalette::WindowText);
+            QVERIFY2(testContrast(ink, window) >= 4.5, qPrintable(ink.name()));
+            const auto dimmed = label->palette().color(QPalette::Disabled, QPalette::WindowText);
+            const double cap = std::min(4.5, testContrast(disabled, window));
+            QVERIFY(testContrast(dimmed, window) <= cap + 0.00001);
+            QVERIFY(testContrast(dimmed, window) >= cap - 0.13);
+
+            const auto pixels = temperaturePixels(area, high ? 1 : 4);
+            double best = 1;
+            for (int y = 0; y < pixels.height(); ++y)
+                for (int x = 0; x < pixels.width(); ++x)
+                    best = std::max(best, testContrast(pixels.pixelColor(x, y), base));
+            QVERIFY2(best >= 4.5, qPrintable(QString::number(best)));
+            if (!lowContrast) {
+                if (high && dark) {
+                    QCOMPARE(ink, orange);
+                    QVERIFY(hasInk(pixels, orange));
+                } else {
+                    QVERIFY(ink != (high ? orange : red));
+                }
+            }
+        }
+    }
+
+    void temperatureLanguageAndLocale()
+    {
+        struct Translator : QTranslator {
+            bool isEmpty() const override { return false; }
+            QString translate(const char *, const char *word, const char *, int) const override
+            {
+                const QByteArray text(word);
+                if (text == "high") return QStringLiteral("élevée");
+                if (text == "High") return QStringLiteral("Élevée");
+                if (text == "High %1 °C · critical %2 °C") return QStringLiteral("Élevée %1 °C · critique %2 °C");
+                return {};
+            }
+        } translator;
+        CpuPage page;
+        page.resize(1200, 400);
+        page.setView(Mockup::preset("temp-high"));
+        page.show();
+        page.findChildren<QPushButton *>().at(1)->click();
+        auto *label = valueLabel(page, "Temperature");
+        auto *area = page.findChild<QAbstractScrollArea *>();
+        QCoreApplication::processEvents();
+        tip(label, label->rect().center());
+        QVERIFY(QToolTip::text().contains("(high)"));
+        QVERIFY(qApp->installTranslator(&translator));
+        const auto restore = qScopeGuard([&] {
+            qApp->removeTranslator(&translator);
+            QToolTip::hideText();
+        });
+        QTRY_COMPARE(label->accessibleDescription(), QString("Élevée"));
+        QVERIFY(QToolTip::text().contains("(élevée)"));
+        QVERIFY(QToolTip::text().contains("Élevée 85 °C · critique 105 °C"));
+        page.setLocale(QLocale("ar_EG"));
+        QVERIFY(QToolTip::text().contains(page.locale().toString(85)));
+        const auto cell = temperatureCell(area, 1);
+        tip(area->viewport(), {cell.center().x(), 20});
+        QVERIFY(QToolTip::text().contains("(élevée; package"));
+        QVERIFY(QToolTip::text().contains(page.locale().toString(85)));
+        auto *accessible = QAccessible::queryAccessibleInterface(area);
+        QVERIFY(accessible && accessible->text(QAccessible::Description).contains(", élevée"));
+    }
+
     void temperatureDetails()
     {
         CpuPage page;
@@ -1018,13 +1459,13 @@ private slots:
         page.setSampleView(&sample, {}, {}, 2000, true, false);
         QCOMPARE(temperature->text(), QString("41 °C"));
         tip(temperature, temperature->rect().center());
-        QCOMPARE(QToolTip::text(), QString("Node 0: 41 °C"));
+        QCOMPARE(QToolTip::text(), QString("Node 0: 41 °C\nLimits not reported by this processor; using 80 °C and 95 °C"));
 
         sample.packageTemperatures.push_back({3, 57, CpuTemperatureKind::Node});
         page.setSampleView(&sample, {}, {}, 3000, true, false);
         QCOMPARE(temperature->text(), QString("57 °C"));
         tip(temperature, temperature->rect().center());
-        QCOMPARE(QToolTip::text(), QString("Node 0: 41 °C\nNode 3: 57 °C"));
+        QCOMPARE(QToolTip::text(), QString("Node 0: 41 °C\nNode 3: 57 °C\nLimits not reported by this processor; using 80 °C and 95 °C"));
 
         sample.packageTemperatures.clear();
         sample.temperatureReason = CpuTemperatureReason::ReadFailed;

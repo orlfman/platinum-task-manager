@@ -92,15 +92,21 @@ void sampleBench(const SystemPaths &paths, int samples, int gapMs, milliseconds 
              {"Usage + clocks + cores + power + load",
               Part::Usage | Part::Clocks | Part::CoreTemperatures | Part::Power | Part::Load},
              {"Core temperatures only", Part::CoreTemperatures},
+             {"Total page", Part::Usage | Part::Clocks | Part::Power | Part::Load | Part::PackageTemperatures},
              {"Everything", Part::Usage | Part::Clocks | Part::CoreTemperatures | Part::Power | Part::Load
                  | Part::PackageTemperatures},
          }) {
         std::vector<double> discoverCpu, discoverWall, cpu, wall;
+        std::vector<double> discoverAllocations;
         for (int i = 0; i < 11; ++i) {
+            allocations = 0;
             const auto startWall = wallMicros(), startCpu = cpuMicros();
+            countAllocations = true;
             CpuCollector collector(paths, machine);
             collector.sample(parts, {}, cadence);
+            countAllocations = false;
             const auto endCpu = cpuMicros(), endWall = wallMicros();
+            discoverAllocations.push_back(allocations);
             discoverCpu.push_back(endCpu - startCpu);
             discoverWall.push_back(endWall - startWall);
         }
@@ -137,7 +143,8 @@ void sampleBench(const SystemPaths &paths, int samples, int gapMs, milliseconds 
                   << "; package temperatures " << snapshot->packageTemperatures.size()
                   << "; watts " << wattSamples << '/' << samples << "; load " << bool(snapshot->load);
 #ifdef PTM_COUNT_ALLOCATIONS
-        std::cout << "; allocations " << totalAllocations << '/' << samples << " samples (max " << maxAllocations << ')';
+        std::cout << "; discovery allocations " << median(discoverAllocations)
+                  << "; allocations " << totalAllocations << '/' << samples << " samples (max " << maxAllocations << ')';
 #else
         std::cout << "; allocation count unavailable with this libc";
 #endif

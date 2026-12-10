@@ -62,7 +62,7 @@ There's no package yet, so for now you build it yourself. It only takes a
 minute. On Arch or CachyOS, install what it needs first:
 
 ```bash
-sudo pacman -S --needed git cmake ninja qt6-base kconfig kcoreaddons kiconthemes kwindowsystem plasma-workspace
+sudo pacman -S --needed git cmake ninja qt6-base kcolorscheme kconfig kcoreaddons kiconthemes kwindowsystem plasma-workspace
 ```
 
 Then download it, build it and install it:
