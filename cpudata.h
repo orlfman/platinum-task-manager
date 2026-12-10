@@ -57,7 +57,7 @@ inline bool sampleCrossedSuspend(const CpuSampleTime &previous, const CpuSampleT
     return now.boottime - now.monotonic > previous.boottime - previous.monotonic + previous.uncertainty;
 }
 
-enum class CpuCoreTemperatureReason : quint8 { NotSampled, None, NoCoretemp, NoCoreSensor, ReadFailed };
+enum class CpuCoreTemperatureReason : quint8 { NotSampled, None, NoCoreSensor, ReadFailed };
 
 struct CpuReading {
     int cpu;
@@ -73,12 +73,15 @@ struct CpuClockReading {
     std::optional<double> mhz;
 };
 
+enum class CpuTemperatureKind : quint8 { Package, Node };
+
 struct CpuPackageTemperature {
     int packageId;
     int celsius;
+    CpuTemperatureKind kind = CpuTemperatureKind::Package;
 };
 
-enum class CpuTemperatureReason { None, NoSensor, ReadFailed };
+enum class CpuTemperatureReason { None, ReadFailed };
 enum class CpuPowerState { Baseline, Available, Unavailable };
 enum class CpuPowerReason { None, Access, NoInterface, ReadFailed };
 QString cpuPowerReasonText(CpuPowerReason reason);
@@ -103,6 +106,8 @@ struct CpuSnapshot {
     std::vector<CpuPackageTemperature> packageTemperatures;
     std::optional<int> temperatureCelsius, hottestCoreCelsius;
     bool temperatureFromCore = false;
+    bool temperatureSensorsKnown = false;
+    bool hasTemperatureSensors = false, hasCoreTemperatureSensors = false;
     CpuTemperatureReason temperatureReason = CpuTemperatureReason::None;
     std::optional<CpuPowerReading> power;
     std::optional<std::array<double, 3>> load;

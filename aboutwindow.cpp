@@ -2343,7 +2343,7 @@ void AboutWindow::updateSampling(bool pageChanged)
     if (m_page == Page::Processes && (!wasSampling || pageChanged))
         m_processPage->clearCpu();
     if (m_page == Page::Cpu) {
-        m_coreReadPending = m_cpuPage->showingLiveCores();
+        m_coreReadPending = m_hasCoreTemperatureSensors && m_cpuPage->showingLiveCores();
         if (m_cpuResumeBreak) {
             m_currentUsageSample.reset();
         } else if (!wasSampling && !pageChanged) {
@@ -2756,7 +2756,7 @@ void AboutWindow::refresh()
         task.resetPower = m_resetPowerOnNextSample || resume;
     }
     m_counters.memoryReadRequests += task.page == Page::Applications;
-    dispatchSample(task, task.page == Page::Cpu && !seed && m_cpuPage->showingLiveCores());
+    dispatchSample(task, task.page == Page::Cpu && !seed && m_hasCoreTemperatureSensors && m_cpuPage->showingLiveCores());
 }
 
 void AboutWindow::refreshProcessesAfterAction()
@@ -2989,15 +2989,17 @@ void AboutWindow::changeCpuView(bool showCores)
             ? std::span<const CpuReading>(m_cpuReadings) : std::span<const CpuReading>(m_coreTemperatures);
         m_cpuPage->setCoreReadings(machine, m_cpuReadings, m_cpuReadingsRegular, temperatures);
     } else if (m_samplingCadence) {
-        m_coreReadPending = true;
         m_cpuPage->setCoreReadings(machine, m_cpuReadings, m_cpuReadingsRegular, {});
-        refreshCoreTemperatures();
+        if (m_hasCoreTemperatureSensors) {
+            m_coreReadPending = true;
+            refreshCoreTemperatures();
+        }
     }
 }
 
 void AboutWindow::refreshCoreTemperatures()
 {
-    if (m_refreshActive || m_immediateSamplePending || !m_samplingCadence || !m_machine)
+    if (!m_hasCoreTemperatureSensors || m_refreshActive || m_immediateSamplePending || !m_samplingCadence || !m_machine)
         return;
     m_coreReadPending = false;
     m_coreReadActive = true;
@@ -3008,8 +3010,31 @@ void AboutWindow::refreshCoreTemperatures()
     dispatchSample(task);
 }
 
+void AboutWindow::updateCoreTemperatureSensors(const CpuSnapshot &sample)
+{
+    if (!sample.temperatureSensorsKnown || m_hasCoreTemperatureSensors == sample.hasCoreTemperatureSensors)
+        return;
+
+    m_hasCoreTemperatureSensors = sample.hasCoreTemperatureSensors;
+    if (!m_hasCoreTemperatureSensors) {
+        m_cpuReadingsHaveTemperatures = false;
+        for (auto &reading : m_cpuReadings) {
+            reading.coreCelsius.reset();
+            reading.coreTemperatureReason = CpuCoreTemperatureReason::NotSampled;
+        }
+        m_coreTemperatures.clear();
+        m_coreReadPending = false;
+        if (std::exchange(m_coreReadActive, false))
+            m_stop.request_stop();
+    } else {
+        m_coreReadPending = m_samplingCadence.has_value() && m_cpuPage->showingLiveCores();
+    }
+}
+
 void AboutWindow::updateCpuPage(CpuSnapshot *sample, bool regular)
 {
+    if (sample)
+        updateCoreTemperatureSensors(*sample);
     const qint64 end = sample ? sample->timeMs : cpuHistoryTimeMs();
     std::optional<double> usage;
     if (m_currentUsageSample && (sample || !cpuSuspendedSince(*m_currentUsageSample))) {
@@ -3022,7 +3047,8 @@ void AboutWindow::updateCpuPage(CpuSnapshot *sample, bool regular)
     m_cpuPage->setMachine(machine);
     m_cpuPage->setSampleView(sample, usage, capacity, end, regular,
                             !regular && usage.has_value() && m_currentPointHasSpeed);
-    const bool readTemperatures = regular && m_cpuPage->showingLiveCores() && !m_coreReadPending;
+    const bool readTemperatures = m_hasCoreTemperatureSensors && regular
+        && m_cpuPage->showingLiveCores() && !m_coreReadPending;
     if (m_cpuReadingsHaveTemperatures && !readTemperatures)
         m_coreTemperatures.swap(m_cpuReadings);
     if (sample)
@@ -3073,7 +3099,10 @@ void AboutWindow::updateDisplay()
     if (task.kind == SampleKind::CoreTemperatures) {
         m_coreReadActive = false;
         if (!stale && !m_coreReadPending && result.cpu) {
-            m_coreTemperatures = std::move(result.cpu->cpus);
+            updateCoreTemperatureSensors(*result.cpu);
+            m_cpuPage->setTemperatureSensorPresence(*result.cpu);
+            if (m_hasCoreTemperatureSensors)
+                m_coreTemperatures = std::move(result.cpu->cpus);
             m_cpuPage->setCoreReadings(&*m_machine, m_cpuReadings, m_cpuReadingsRegular, m_coreTemperatures);
         }
         if (m_immediateSamplePending)

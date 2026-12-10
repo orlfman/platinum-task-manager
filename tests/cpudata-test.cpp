@@ -9,6 +9,7 @@
 #include <QTemporaryDir>
 #include <QtTest>
 
+#include <sys/inotify.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -117,6 +118,9 @@ private Q_SLOTS:
     void unavailableSpeed();
     void temperatures();
     void temperatureFallback();
+    void amdTemperatures_data();
+    void amdTemperatures();
+    void ignoresCcdInputs();
     void hotplugTemperature();
     void power();
     void invalidRange_data();
@@ -197,7 +201,9 @@ void CpuDataTest::missingAndStop()
     QCOMPARE(out->power->state, Power::Unavailable);
     QCOMPARE(out->power->reason, CpuPowerReason::NoInterface);
     f.stat("cpu0 1 0 0 10\n");
-    QCOMPARE(collector.sample(parts)->cpus.front().coreTemperatureReason, CpuCoreTemperatureReason::NoCoretemp);
+    const auto withoutSensors = collector.sample(parts);
+    QVERIFY(withoutSensors->temperatureSensorsKnown);
+    QVERIFY(!withoutSensors->hasCoreTemperatureSensors && !withoutSensors->hasTemperatureSensors);
     f.zone(Primary, "package-0", "10000000", {});
     f.temp(71, 1, "Package id 0", 38000);
     const auto stillMissing = collector.sample(Part::Power | Part::PackageTemperatures);
@@ -514,6 +520,7 @@ void CpuDataTest::temperatures()
     QVERIFY(!out->hottestCoreCelsius && !out->cpus[0].coreCelsius);
     QCOMPARE(out->temperatureCelsius, 51);
     QCOMPARE(out->packageTemperatures.size(), 2);
+    QVERIFY(out->hasCoreTemperatureSensors && out->hasTemperatureSensors);
     QCOMPARE(out->packageTemperatures[0].packageId, 0);
     QCOMPARE(out->packageTemperatures[0].celsius, 39);
     QCOMPARE(out->packageTemperatures[1].packageId, 1);
@@ -556,6 +563,159 @@ void CpuDataTest::temperatureFallback()
     QCOMPARE(out->temperatureCelsius, 50);
     QVERIFY(!out->cpus[0].coreCelsius && !out->cpus[1].coreCelsius);
     QCOMPARE(out->cpus[0].coreTemperatureReason, CpuCoreTemperatureReason::NoCoreSensor);
+    QVERIFY(out->hasCoreTemperatureSensors);
+}
+
+namespace
+{
+struct FixtureTemperature {
+    int hwmon;
+    int channel;
+    QByteArray label;
+    int milliC;
+    QByteArray driver = "k10temp";
+};
+struct FixturePciAddress {
+    int hwmon;
+    QByteArray address;
+    bool uevent = false;
+};
+}
+
+void CpuDataTest::amdTemperatures_data()
+{
+    using Sensors = QList<FixtureTemperature>;
+    using Pci = QList<FixturePciAddress>;
+    using Readings = QList<int>;
+    QTest::addColumn<Sensors>("sensors");
+    QTest::addColumn<Pci>("pci");
+    QTest::addColumn<Readings>("nodesAndCelsius");
+    QTest::addColumn<bool>("readFailed");
+
+    QTest::newRow("zen-desktop") << Sensors{{2, 1, "Tctl", 41000}, {2, 3, "Tccd1", 89000}, {2, 4, "Tccd2", 99000}}
+                                << Pci{} << Readings{0, 41} << false;
+    QTest::newRow("offset") << Sensors{{0, 1, "Tctl", 70000}, {0, 2, "Tdie", 50000}}
+                           << Pci{} << Readings{0, 50} << false;
+    QTest::newRow("linux-5.4-to-5.6") << Sensors{{0, 1, "Tdie", 50000}, {0, 2, "Tctl", 70000}}
+                                    << Pci{} << Readings{0, 50} << false;
+    QTest::newRow("zenpower-alone") << Sensors{{0, 1, "Tdie", 43000, "zenpower"}, {0, 2, "Tctl", 70000, "zenpower"}}
+                                   << Pci{} << Readings{0, 43} << false;
+    QTest::newRow("zenpower-sockets") << Sensors{{2, 1, "cpu0 Tdie", 52000, "zenpower"},
+                                                 {2, 2, "cpu0 Tctl", 79000, "zenpower"},
+                                                 {19, 1, "cpu1 Tdie", 49000, "zenpower"},
+                                                 {19, 2, "cpu1 Tctl", 76000, "zenpower"}}
+                                     << Pci{{2, "0000:00:18.3"}, {19, "0000:80:19.3"}}
+                                     << Readings{0, 52, 1, 49} << false;
+    QTest::newRow("zenpower-prefixed-tctl") << Sensors{{0, 9, "cpu12 Tctl", 45000, "zenpower"}}
+                                           << Pci{} << Readings{0, 45} << false;
+    QTest::newRow("invalid-zenpower-prefix") << Sensors{{0, 1, "cpu-1 Tdie", 81000, "zenpower"},
+                                                       {0, 2, "cpuX Tdie", 80000, "zenpower"},
+                                                       {0, 6, "Tctl", 42000, "zenpower"}}
+                                            << Pci{} << Readings{0, 42} << false;
+    QTest::newRow("priority-k10temp") << Sensors{{3, 1, "Tdie", 52000, "zenpower"}, {9, 4, "Tctl", 44000}}
+                                     << Pci{} << Readings{0, 44} << false;
+    QTest::newRow("priority-coretemp") << Sensors{{1, 1, "Tdie", 81000}, {2, 1, "Package id 9", 48000, "coretemp"}}
+                                      << Pci{} << Readings{9, 48} << false;
+    QTest::newRow("empty-preferred-driver") << Sensors{{1, 1, "Tdie", 81000}, {2, 1, "Tctl", 48000, "coretemp"}}
+                                           << Pci{} << Readings{} << false;
+    QTest::newRow("pre-zen") << Sensors{{5, 1, {}, 47000}} << Pci{} << Readings{0, 47} << false;
+    QTest::newRow("labelled-ccd-only") << Sensors{{5, 1, "Tccd1", 99000}} << Pci{} << Readings{} << false;
+    QTest::newRow("unlabelled-zenpower") << Sensors{{5, 1, {}, 47000, "zenpower"}} << Pci{} << Readings{} << false;
+    QTest::newRow("package-only-coretemp") << Sensors{{4, 1, "Package id 0", 41000, "coretemp"}}
+                                          << Pci{} << Readings{0, 41} << false;
+    QTest::newRow("four-nodes-out-of-order") << Sensors{{1, 7, "Tctl", 56000}, {3, 9, "Tdie", 47000},
+                                                        {12, 8, "Tctl", 41000}, {7, 2, "Tdie", 51000}}
+                                            << Pci{{1, "0000:00:1b.3"}, {3, "0000:00:19.3"},
+                                                   {12, "0000:00:18.3"}, {7, "0000:00:1a.3"}}
+                                            << Readings{0, 41, 1, 47, 2, 51, 3, 56} << false;
+    QTest::newRow("pci-fallbacks") << Sensors{{10, 1, "Tctl", 51000}, {2, 1, "Tctl", 49000}, {1, 1, "Tctl", 41000},
+                                              {3, 1, "Tctl", 46000}, {12, 1, "Tctl", 53000}, {24, 1, "Tctl", 55000}}
+                                    << Pci{{1, "0000:00:1F.3", true}, {3, "0000:01:1f.7"},
+                                           {10, "0000:00:17.3"}, {24, "zzzz:00:18.3"}}
+                                    << Readings{7, 41, 8, 49, 9, 46, 10, 51, 11, 53, 12, 55} << false;
+    QTest::newRow("negative") << Sensors{{5, 7, "Tctl", -5000}} << Pci{} << Readings{0, -5} << false;
+    QTest::newRow("read-failed") << Sensors{{4, 1, "Tctl", 71000}, {4, 2, "Tdie", 44000}}
+                                << Pci{} << Readings{} << true;
+}
+
+void CpuDataTest::amdTemperatures()
+{
+    QFETCH(QList<FixtureTemperature>, sensors);
+    QFETCH(QList<FixturePciAddress>, pci);
+    QFETCH(QList<int>, nodesAndCelsius);
+    QFETCH(bool, readFailed);
+    Fixture f;
+    const auto base = [](int hwmon) { return u"sys/class/hwmon/hwmon%1/"_s.arg(hwmon); };
+    for (const auto &sensor : sensors) {
+        f.temp(sensor.hwmon, sensor.channel, sensor.label, sensor.milliC, sensor.driver);
+        if (sensor.label.isEmpty())
+            QVERIFY(QFile::remove(f.paths.path(base(sensor.hwmon) + u"temp%1_label"_s.arg(sensor.channel))));
+    }
+    for (const auto &entry : pci) {
+        if (entry.uevent) {
+            f.write(base(entry.hwmon) + u"device/uevent"_s,
+                    "DRIVER=k10temp\nMODALIAS=" + QByteArray(130, 'x') + "\nPCI_SLOT_NAME=" + entry.address + '\n');
+        } else {
+            const auto target = f.paths.path(u"sys/devices/"_s + QString::fromLatin1(entry.address));
+            QVERIFY(QDir().mkpath(target));
+            QVERIFY(QFile::link(target, f.paths.path(base(entry.hwmon) + u"device"_s)));
+        }
+    }
+    if (readFailed)
+        f.write(base(4) + u"temp2_input"_s, "bad sensor value\n");
+
+    auto collector = f.collector();
+    const auto *out = collector.sample(Part::PackageTemperatures | Part::CoreTemperatures);
+    QVERIFY(out->temperatureSensorsKnown);
+    QCOMPARE(out->hasTemperatureSensors, !nodesAndCelsius.isEmpty() || readFailed);
+    QVERIFY(!out->hasCoreTemperatureSensors && !out->hottestCoreCelsius && !out->cpus.front().coreCelsius);
+    QCOMPARE(out->temperatureReason, readFailed ? CpuTemperatureReason::ReadFailed : CpuTemperatureReason::None);
+    QCOMPARE(out->packageTemperatures.size(), size_t(nodesAndCelsius.size() / 2));
+    std::optional<int> hottest;
+    const auto kind = sensors.last().driver == "coretemp" ? CpuTemperatureKind::Package : CpuTemperatureKind::Node;
+    for (size_t i = 0; i < out->packageTemperatures.size(); ++i) {
+        const auto &reading = out->packageTemperatures[i];
+        QCOMPARE(reading.kind, kind);
+        QCOMPARE(reading.packageId, nodesAndCelsius[2 * i]);
+        QCOMPARE(reading.celsius, nodesAndCelsius[2 * i + 1]);
+        hottest = std::max(hottest, std::optional(reading.celsius));
+    }
+    QCOMPARE(out->temperatureCelsius, hottest);
+}
+
+void CpuDataTest::ignoresCcdInputs()
+{
+    Fixture f;
+    f.temp(2, 1, "Tctl", 41000, "k10temp");
+    f.temp(2, 3, "Tccd1", 89000, "k10temp");
+    f.temp(2, 4, "Tccd2", 99000, "k10temp");
+    const int notify = inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
+    QVERIFY(notify >= 0);
+    const auto closeNotify = qScopeGuard([&] { ::close(notify); });
+    const auto watch = [&](int channel) {
+        const auto path = f.paths.path(u"sys/class/hwmon/hwmon2/temp%1_input"_s.arg(channel));
+        return inotify_add_watch(notify, QFile::encodeName(path).constData(), IN_OPEN);
+    };
+    const int ctl = watch(1), ccd1 = watch(3), ccd2 = watch(4);
+    QVERIFY(ctl >= 0 && ccd1 >= 0 && ccd2 >= 0);
+    auto collector = f.collector();
+    const auto parts = Part::PackageTemperatures | Part::CoreTemperatures;
+    for (int i = 0; i < 2; ++i) {
+        QCOMPARE(collector.sample(parts)->temperatureCelsius, 41);
+        QHash<int, int> opened;
+        alignas(inotify_event) char events[512];
+        const auto length = ::read(notify, events, sizeof events);
+        QVERIFY(length > 0);
+        for (ssize_t offset = 0; offset < length;) {
+            const auto *event = reinterpret_cast<const inotify_event *>(events + offset);
+            if (event->mask & IN_OPEN)
+                ++opened[event->wd];
+            offset += sizeof(inotify_event) + event->len;
+        }
+        QCOMPARE(opened.value(ctl), 1);
+        QCOMPARE(opened.value(ccd1), 0);
+        QCOMPARE(opened.value(ccd2), 0);
+    }
 }
 
 void CpuDataTest::hotplugTemperature()

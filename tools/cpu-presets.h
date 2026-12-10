@@ -14,15 +14,19 @@
 namespace About::Mockup
 {
 inline const QStringList presets
-    = { "this", "plain-8", "smt-hybrid", "amd-32", "many-128", "many-256", "missing", "long-name", "dense", "empty" };
+    = { "this", "plain-8", "smt-hybrid", "amd-32", "amd-nodes", "no-sensors", "many-128", "many-256", "missing", "long-name", "dense", "empty" };
 
 inline CpuPageView preset(const QString &name)
 {
     CpuPageView v;
     if (name == "empty")
         return v;
-    const bool smt = name == "smt-hybrid" || name == "amd-32";
-    const bool hybrid = name != "plain-8" && name != "amd-32" && !name.startsWith("many-");
+    const bool amd = name == "amd-32" || name == "amd-nodes";
+    const bool smt = name == "smt-hybrid" || amd;
+    const bool hybrid = name != "plain-8" && !amd && !name.startsWith("many-");
+    const bool noSensors = name == "no-sensors";
+    v.hasTemperatureSensors = !noSensors;
+    v.hasCoreTemperatureSensors = !amd && !noSensors;
     const bool missing = name == "missing";
     const int threads = name == "plain-8" ? 8
         : smt                             ? 32
@@ -31,6 +35,8 @@ inline CpuPageView preset(const QString &name)
                                           : 24;
     const int pThreads = smt ? 16 : 8;
     v.processor = hybrid ? "Intel Core Ultra 7 270K Plus" : QString("Example %1-thread processor").arg(threads);
+    if (amd)
+        v.processor = "Example AMD Ryzen processor";
     if (name == "smt-hybrid")
         v.processor = "Example 8P + 16E SMT processor";
     if (name == "long-name")
@@ -55,7 +61,13 @@ inline CpuPageView preset(const QString &name)
         v.busiest = CpuClock { 1, 4327 };
         v.fastest = CpuClock { 4, 5500 };
         v.plainMeanMHz = 2811;
-        v.packages = { { 0, 41 } };
+        if (amd) {
+            v.packages = {{0, 41, CpuTemperatureKind::Node}};
+            if (name == "amd-nodes")
+                v.packages.append({2, 54, CpuTemperatureKind::Node});
+        } else if (!noSensors) {
+            v.packages = {{0, 41}};
+        }
         v.watts = 18.3;
         if (hybrid) {
             v.favoredPClocks = {5500, 3700};
@@ -82,11 +94,13 @@ inline CpuPageView preset(const QString &name)
             if (!missing) {
                 c.clockMHz = i == 1 ? 4327 : i == 4 ? 5500 : 800 + (i * 173) % 3100;
                 c.maxMHz = c.type == CpuType::Efficiency ? 4700 : c.favored ? 5500 : 5400;
-                c.temperature = c.core == 1 ? 52 : 34 + *c.core % 13;
-                c.temperatureReason = CpuCoreTemperatureReason::None;
+                if (*v.hasCoreTemperatureSensors) {
+                    c.temperature = c.core == 1 ? 52 : 34 + *c.core % 13;
+                    c.temperatureReason = CpuCoreTemperatureReason::None;
+                }
             } else {
                 c.noClock = true;
-                c.temperatureReason = CpuCoreTemperatureReason::NoCoretemp;
+                c.temperatureReason = CpuCoreTemperatureReason::NoCoreSensor;
             }
         }
         v.cpus.append(c);

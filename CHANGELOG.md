@@ -1,5 +1,28 @@
 # Changelog
 
+## 2026-12-09, Codex (GPT-6) — AMD CPU temperatures (#182–#187)
+
+- CPU discovery chooses `coretemp`, `k10temp` or `zenpower` in that
+  order. AMD reads the channel labelled `Tdie` or, if absent, `Tctl`.
+  The Details value shows the hottest node and the tooltip lists nodes
+  in PCI-slot order. Pre-Zen unlabelled `k10temp` uses its single input.
+- Per core omits the temperature row, tooltip text and reads when
+  discovery finds no core sensors. Details shows Reading… during
+  discovery. With zero sensors it moves Power into the Temperature
+  cell. Read failures keep Temperature visible with a tooltip reason.
+  Both visibility decisions persist across page switches and resume.
+- Release with benchmarks, leak-checked ASan/UBSan and no-libudev each
+  passed 13/13 suites. The desktop file validated. Eleven mutations
+  failed their intended checks and were restored byte-for-byte.
+- Intel worker CPU medians were 19.13 → 19.16 µs for Total and
+  23.95 → 24.04 µs for Per core, with zero steady allocations. AMD
+  fixture ticks cost roughly 0.6 µs per readable node against the
+  base that skipped them. Paired measurements and screenshots are
+  recorded in `docs/PERFORMANCE.md`.
+- The change is uncommitted. AMD readings were exercised with
+  fixture trees. The user's regular Intel desktop review and a
+  check on real Ryzen hardware are pending.
+
 ## 2026-12-09, Codex (GPT-6) — Processes cgroup watch retries and rebuilds (#177–#181)
 
 - Processes refreshes owners each tick after a watch setup failure.

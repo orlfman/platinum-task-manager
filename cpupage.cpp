@@ -396,6 +396,7 @@ class CpuCoresView final : public QAbstractScrollArea
     Hover hover;
     int columns = 1, rowHeight = 1, barHeight = 1;
     bool numbers = true;
+    bool hasCoreTemperatureSensors = true;
     int scrollWidth = style()->pixelMetric(QStyle::PM_ScrollBarExtent);
     static constexpr int Gap = 6;
     static constexpr int UsagePadding = 2;
@@ -420,14 +421,13 @@ public:
             if (cpu.favored)
                 row += tr(", favored");
             if (cpu.online == true) {
-                row += tr(", usage %1, clock %2, temperature %3")
-                           .arg(value(cpu.usage, 1, u"%"_s, locale()), cpu.clockMHz ? mhz(*cpu.clockMHz, locale()) : dash,
-                               value(cpu.temperature, 0, u" °C"_s, locale()));
+                row += tr(", usage %1, clock %2")
+                           .arg(value(cpu.usage, 1, u"%"_s, locale()), cpu.clockMHz ? mhz(*cpu.clockMHz, locale()) : dash);
             } else {
                 row += cpu.online ? tr(", offline") : tr(", online state unavailable");
-                if (cpu.temperature)
-                    row += tr(", temperature %1").arg(value(cpu.temperature, 0, u" °C"_s, locale()));
             }
+            if (hasCoreTemperatureSensors && (cpu.online == true || cpu.temperature))
+                row += tr(", temperature %1").arg(value(cpu.temperature, 0, u" °C"_s, locale()));
             if (cell.temperatureOwner)
                 row += tr(", shared with CPU %1").arg(locale().toString(*cell.temperatureOwner));
             rows.append(row);
@@ -437,12 +437,12 @@ public:
     bool numberRowsVisible() const { return numbers; }
     int columnsPerRow() const { return columns; }
     int currentBarHeight() const { return barHeight; }
-    static int minimumRowHeight(int normalHeight, int smallHeight, bool wrapped)
+    static int minimumRowHeight(int normalHeight, int smallHeight, bool wrapped, int numberRows = 2)
     {
         const int minBar = wrapped ? 2 * normalHeight : 10;
         // Even the tallest fill that needs its label above leaves a full line above it.
         const int usageRoom = 2 * smallHeight + UsagePadding - 1;
-        return 2 * normalHeight + 2 * smallHeight + std::max(minBar, usageRoom) + 2;
+        return 2 * normalHeight + numberRows * smallHeight + std::max(minBar, usageRoom) + 2;
     }
     CpuCoresView()
     {
@@ -451,9 +451,14 @@ public:
         setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
         updateColors();
     }
+    void updateAccessibleName()
+    {
+        setAccessibleName(hasCoreTemperatureSensors ? tr("Per core CPU usage, clock and temperature")
+                                                    : tr("Per core CPU usage and clock"));
+    }
     void retranslate()
     {
-        setAccessibleName(tr("Per core CPU usage, clock and temperature"));
+        updateAccessibleName();
         titles = { tr("CPUs"), tr("P-cores"), tr("E-cores") };
         textDirty = true;
     }
@@ -548,8 +553,9 @@ void CpuCoresView::prepareText()
     for (size_t i = 0; i < titleText.size(); ++i)
         titleText[i] = normalText.prepare(titles.at(i), normalFont, device);
     dashText = normalText.prepare(dash, normalFont, device);
-    for (size_t i = 0; i < unitText.size(); ++i)
-        unitText[i] = smallText.prepare(units.at(i), numberFont, device);
+    unitText[0] = smallText.prepare(units.at(0), numberFont, device);
+    if (hasCoreTemperatureSensors)
+        unitText[1] = smallText.prepare(units.at(1), numberFont, device);
     const auto loc = locale();
     for (auto &cell : cells) {
         cell.id = loc.toString(cell.data.cpu);
@@ -558,7 +564,8 @@ void CpuCoresView::prepareText()
         cell.idText = normalText.prepare(cell.id, normalFont, device);
         cell.usageText = smallText.prepare(cell.usage, numberFont, device);
         cell.clockText = smallText.prepare(cell.clock, numberFont, device);
-        cell.tempText = smallText.prepare(cell.temp, numberFont, device);
+        if (hasCoreTemperatureSensors)
+            cell.tempText = smallText.prepare(cell.temp, numberFont, device);
     }
 }
 void CpuCoresView::refreshText()
@@ -580,11 +587,15 @@ void CpuCoresView::sync(const CpuPageView &view)
         });
     };
     const bool rebuild = !sameTopology();
-    const bool reformat = textDirty;
+    const bool coreSensors = view.hasCoreTemperatureSensors.value_or(true);
+    const bool sensorsChanged = std::exchange(hasCoreTemperatureSensors, coreSensors) != coreSensors;
+    const bool reformat = textDirty || sensorsChanged;
     const int hovered = hover.owns(viewport()) ? cellAt(hover.position()) : -1;
     bool tipChanged = rebuild || reformat;
+    bool geometryChanged = sensorsChanged || cells.size() != cpus.size();
+    if (sensorsChanged)
+        updateAccessibleName();
     if (rebuild) {
-        const auto oldCount = cells.size();
         cells.clear();
         cells.reserve(cpus.size());
         int highestCpu = 0;
@@ -617,15 +628,14 @@ void CpuCoresView::sync(const CpuPageView &view)
             cells[start].groupEnd = end;
             start = end;
         }
-        bool geometryChanged = oldCount != cells.size();
         if (!cells.isEmpty() && highestCpu != maxCpuId) {
             maxCpuId = highestCpu;
             metrics = ColumnMetrics(font(), small, maxCpuId, locale());
             geometryChanged = true;
         }
-        if (geometryChanged)
-            geometry();
     }
+    if (geometryChanged)
+        geometry();
     const auto loc = locale();
     auto *device = viewport();
     const QFont numberFont(small.resolve(font()), device);
@@ -651,7 +661,7 @@ void CpuCoresView::sync(const CpuPageView &view)
         }
         const auto owner = leader.onlineSibling;
         const auto *sensor = owner >= 0 ? &cpus.at(cells.at(owner).source) : nullptr;
-        const bool shares = sensor && sensor->temperatureReason != CpuCoreTemperatureReason::NotSampled;
+        const bool shares = hasCoreTemperatureSensors && sensor && sensor->temperatureReason != CpuCoreTemperatureReason::NotSampled;
         for (auto i = start; i < end; ++i) {
             auto &cell = cells[i];
             auto cpu = cpus.at(cell.source);
@@ -674,8 +684,10 @@ void CpuCoresView::sync(const CpuPageView &view)
                 set(cell.usage, cell.usageText, online ? value(cpu.usage, 0, {}, loc) : dash);
             if (allText || onlineChanged || cpu.clockMHz != cell.data.clockMHz)
                 set(cell.clock, cell.clockText, online && cpu.clockMHz ? number(*cpu.clockMHz / 1000., 1, loc) : dash);
-            if (allText || onlineChanged || cpu.temperature != cell.data.temperature || temperatureOwner != cell.temperatureOwner)
+            if (hasCoreTemperatureSensors && (allText || onlineChanged || cpu.temperature != cell.data.temperature
+                                               || temperatureOwner != cell.temperatureOwner)) {
                 set(cell.temp, cell.tempText, temperatureOwner ? u"–"_s : online ? value(cpu.temperature, 0, {}, loc) : dash);
+            }
             if (i == hovered && (cpu != cell.data || temperatureOwner != cell.temperatureOwner))
                 tipChanged = true;
             cell.data = cpu;
@@ -704,9 +716,10 @@ void CpuCoresView::geometry()
         numbers = pixels / columns >= metrics.cell;
     };
     auto rowCount = [&] { return std::max(1, (int(cells.size()) + columns - 1) / columns); };
-    auto labelHeight = [&] { return 2 * metrics.normalHeight + (numbers ? 2 * metrics.smallHeight : 0); };
+    const int numberRows = hasCoreTemperatureSensors ? 2 : 1;
+    auto labelHeight = [&] { return 2 * metrics.normalHeight + (numbers ? numberRows * metrics.smallHeight : 0); };
     auto minRowHeight = [&] {
-        return minimumRowHeight(metrics.normalHeight, numbers ? metrics.smallHeight : 0, rowCount() > 1);
+        return minimumRowHeight(metrics.normalHeight, numbers ? metrics.smallHeight : 0, rowCount() > 1, numberRows);
     };
     fit(available);
     if (rowCount() * minRowHeight() > full.height())
@@ -765,13 +778,14 @@ QString CpuCoresView::tip(QPoint pos) const
         if (!cell.temperatureOwner)
             return text;
     }
+    if (!hasCoreTemperatureSensors)
+        return text;
     if (d.temperature) {
         text += tr("\nTemperature: %1").arg(value(d.temperature, 0, u" °C"_s, loc));
         if (d.package && d.core)
             text += tr(" (package %1, core %2)").arg(loc.toString(*d.package), loc.toString(*d.core));
     } else {
         switch (d.temperatureReason) {
-        case CpuCoreTemperatureReason::NoCoretemp: text += tr("\nTemperature: unavailable (no coretemp sensor)"); break;
         case CpuCoreTemperatureReason::NoCoreSensor: text += tr("\nTemperature: unavailable (no sensor for this core)"); break;
         case CpuCoreTemperatureReason::ReadFailed: text += tr("\nTemperature: unavailable (read failed)"); break;
         default: text += tr("\nTemperature: %1").arg(dash); break;
@@ -834,14 +848,16 @@ void CpuCoresView::paintEvent(QPaintEvent *)
         const int clockY = bottom + nh;
         p.setPen(text);
         smallText.entries.at(unitText[0]).draw(p, QRect(0, clockY, metrics.units, sh));
-        smallText.entries.at(unitText[1]).draw(p, QRect(0, clockY + sh, metrics.units, sh));
+        if (hasCoreTemperatureSensors)
+            smallText.entries.at(unitText[1]).draw(p, QRect(0, clockY + sh, metrics.units, sh));
         for (int col = 0; col < count; ++col) {
             const auto &c = cells.at(first + col);
             const int x = xAt(col), w = xAt(col + 1) - x;
             const bool online = c.data.online == true;
             p.setPen(online ? text : muted);
             smallText.entries.at(c.clockText).draw(p, QRect(x, clockY, w, sh));
-            smallText.entries.at(c.tempText).draw(p, QRect(x, clockY + sh, w, sh));
+            if (hasCoreTemperatureSensors)
+                smallText.entries.at(c.tempText).draw(p, QRect(x, clockY + sh, w, sh));
 
             const int filled = fills[col], fillTop = bottom - filled;
             const bool inside = filled >= sh + UsagePadding;
@@ -961,10 +977,14 @@ CpuPageReadings cpuReadings(const CpuSnapshot *sample, bool regular)
     updateOnlineDetails(view, sample->cpus);
     view.load = sample->load;
     for (const auto &pkg : sample->packageTemperatures)
-        view.packages.append({pkg.packageId, double(pkg.celsius)});
+        view.packages.append({pkg.packageId, double(pkg.celsius), pkg.kind});
     if (sample->temperatureFromCore)
         view.hottestCore = sample->hottestCoreCelsius;
     view.temperatureReason = sample->temperatureReason;
+    if (sample->temperatureSensorsKnown) {
+        view.hasTemperatureSensors = sample->hasTemperatureSensors;
+        view.hasCoreTemperatureSensors = sample->hasCoreTemperatureSensors;
+    }
     if (regular) {
         view.speedMHz = sample->speedMHz;
         view.plainMeanMHz = sample->plainMeanMHz;
@@ -985,7 +1005,6 @@ CpuPageReadings cpuReadings(const CpuSnapshot *sample, bool regular)
 QString temperatureReasonText(CpuTemperatureReason reason)
 {
     switch (reason) {
-    case CpuTemperatureReason::NoSensor: return QObject::tr("no CPU temperature sensor");
     case CpuTemperatureReason::ReadFailed: return QObject::tr("could not read CPU temperature");
     case CpuTemperatureReason::None: return {};
     }
@@ -1073,6 +1092,7 @@ struct CpuPage::Contents {
     QStackedWidget *views;
     QLabel *legendP, *legendE, *legendPMark, *legendEMark;
     InfoLabel *processor;
+    QGridLayout *detailsGrid;
     std::array<QLabel *, 9> captions;
     std::array<InfoLabel *, 9> values;
 };
@@ -1144,7 +1164,7 @@ CpuPage::CpuPage(QWidget *parent, const CpuHistory *history)
     });
     auto *details = new QHBoxLayout;
     details->setSpacing(12);
-    auto *left = new QGridLayout;
+    auto *left = d->detailsGrid = new QGridLayout;
     auto *right = new QGridLayout;
     left->setVerticalSpacing(1);
     right->setVerticalSpacing(2);
@@ -1189,8 +1209,10 @@ CpuPage::CpuPage(QWidget *parent, const CpuHistory *history)
         if (d->v.temperatureReason != CpuTemperatureReason::None)
             return tr("Unavailable (%1)").arg(temperatureReasonText(d->v.temperatureReason));
         QStringList lines;
-        for (const auto &pkg : d->v.packages)
-            lines << tr("Package %1: %2 °C").arg(locale().toString(pkg.package), number(pkg.celsius, 0, locale()));
+        for (const auto &pkg : d->v.packages) {
+            const auto format = pkg.kind == CpuTemperatureKind::Node ? tr("Node %1: %2 °C") : tr("Package %1: %2 °C");
+            lines << format.arg(locale().toString(pkg.package), number(pkg.celsius, 0, locale()));
+        }
         if (lines.isEmpty() && d->v.hottestCore)
             lines << tr("Hottest core: %1 °C").arg(number(*d->v.hottestCore, 0, locale()));
         return lines.join(u'\n');
@@ -1291,6 +1313,18 @@ void CpuPage::setSampleView(const CpuSnapshot *sample, std::optional<double> usa
     }
     applyReadings(std::move(view), regular || !sample);
 }
+void CpuPage::setTemperatureSensorPresence(const CpuSnapshot &sample)
+{
+    if (!sample.temperatureSensorsKnown
+        || (d->v.hasTemperatureSensors == sample.hasTemperatureSensors
+            && d->v.hasCoreTemperatureSensors == sample.hasCoreTemperatureSensors)) {
+        return;
+    }
+    CpuPageReadings readings = d->v;
+    readings.hasTemperatureSensors = sample.hasTemperatureSensors;
+    readings.hasCoreTemperatureSensors = sample.hasCoreTemperatureSensors;
+    applyReadings(std::move(readings), false);
+}
 void CpuPage::setCoreReadings(const MachineInfo *machine, std::span<const CpuReading> readings, bool regular,
                               std::span<const CpuReading> temperatures)
 {
@@ -1327,8 +1361,13 @@ void CpuPage::applyReadings(CpuPageReadings readings, bool refreshPlot)
     const auto &v = d->v;
     const bool usage = v.usage != readings.usage;
     const bool speed = v.speedMHz != readings.speedMHz || v.noClocks != readings.noClocks;
+    if (!d->preview && !readings.hasTemperatureSensors.has_value()) {
+        readings.hasTemperatureSensors = v.hasTemperatureSensors;
+        readings.hasCoreTemperatureSensors = v.hasCoreTemperatureSensors;
+    }
     const bool temperature = v.packages != readings.packages || v.hottestCore != readings.hottestCore
-        || v.temperatureReason != readings.temperatureReason;
+        || v.temperatureReason != readings.temperatureReason || v.hasTemperatureSensors != readings.hasTemperatureSensors;
+    d->coresDirty |= v.hasCoreTemperatureSensors != readings.hasCoreTemperatureSensors;
     const bool power = v.watts != readings.watts || v.powerReason != readings.powerReason;
     d->changedValues |= std::bitset<9>((usage << 0) | (speed << 1) | (temperature << 2) | (power << 3)
                                       | ((v.load != readings.load) << 8));
@@ -1411,6 +1450,26 @@ void CpuPage::apply()
     }
     const auto loc = locale();
     auto &labels = d->values;
+    const bool showTemperature = v.hasTemperatureSensors.value_or(true);
+    if (labels[2]->isHidden() == showTemperature) {
+        if (!showTemperature && labels[2]->hover.owns(labels[2]))
+            QToolTip::hideText();
+        labels[2]->setVisible(showTemperature);
+        d->captions[2]->setVisible(showTemperature);
+        const int column = showTemperature ? 1 : 0;
+        auto *grid = d->detailsGrid;
+        if (showTemperature) {
+            grid->addWidget(d->captions[2], 2, 0);
+            grid->addWidget(labels[2], 3, 0, Qt::AlignTop);
+        } else {
+            grid->removeWidget(d->captions[2]);
+            grid->removeWidget(labels[2]);
+        }
+        grid->removeWidget(d->captions[3]);
+        grid->removeWidget(labels[3]);
+        grid->addWidget(d->captions[3], 2, column);
+        grid->addWidget(labels[3], 3, column, 1, showTemperature ? 1 : 2, Qt::AlignTop);
+    }
     const bool format = std::exchange(d->formatDirty, false);
     if (format) {
         d->changedValues.set();
@@ -1437,8 +1496,11 @@ void CpuPage::apply()
             auto temp = v.hottestCore;
             if (!v.packages.isEmpty())
                 temp = std::ranges::max(v.packages, {}, &PackageTemperature::celsius).celsius;
-            labels[2]->sync(v.temperatureReason == CpuTemperatureReason::None
-                                ? value(temp, 0, u" °C"_s, loc) : tr("Unavailable"));
+            if (!d->preview && !v.hasTemperatureSensors.has_value())
+                labels[2]->sync(tr("Reading…"));
+            else
+                labels[2]->sync(v.temperatureReason == CpuTemperatureReason::None
+                                    ? value(temp, 0, u" °C"_s, loc) : tr("Unavailable"));
         }
         if (d->changedValues[3])
             labels[3]->sync(v.powerReason == CpuPowerReason::None

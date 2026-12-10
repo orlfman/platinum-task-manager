@@ -19,9 +19,9 @@ namespace
 {
 using Part = CpuSamplePart;
 
-qsizetype fdCount(const SystemPaths &paths)
+qsizetype fdCount()
 {
-    return QDir(paths.path(u"proc/self/fd"_s)).entryList(QDir::AllEntries | QDir::NoDotAndDotDot | QDir::System).size();
+    return QDir(u"/proc/self/fd"_s).entryList(QDir::AllEntries | QDir::NoDotAndDotDot | QDir::System).size();
 }
 
 void machineBench(const SystemPaths &paths, int iterations)
@@ -104,7 +104,7 @@ void sampleBench(const SystemPaths &paths, int samples, int gapMs, milliseconds 
             discoverCpu.push_back(endCpu - startCpu);
             discoverWall.push_back(endWall - startWall);
         }
-        const auto before = fdCount(paths);
+        const auto before = fdCount();
         CpuCollector collector(paths, machine);
         collector.sample(parts, {}, cadence);
         const CpuSnapshot *snapshot = nullptr;
@@ -132,7 +132,7 @@ void sampleBench(const SystemPaths &paths, int samples, int gapMs, milliseconds 
         });
         std::cout << name << ": discovery " << median(discoverCpu) << " CPU / " << median(discoverWall)
                   << " wall us; steady " << median(cpu) << " CPU / " << median(wall) << " wall us"
-                  << "; fds +" << fdCount(paths) - before
+                  << "; fds +" << fdCount() - before
                   << "; clocks " << clocks << "; core temperatures " << cores
                   << "; package temperatures " << snapshot->packageTemperatures.size()
                   << "; watts " << wattSamples << '/' << samples << "; load " << bool(snapshot->load);
@@ -152,8 +152,17 @@ void sampleBench(const SystemPaths &paths, int samples, int gapMs, milliseconds 
 int main(int argc, char **argv)
 {
     QCoreApplication app(argc, argv);
-    const auto args = app.arguments();
-    const auto paths = systemPaths();
+    auto args = app.arguments();
+    auto paths = systemPaths();
+    if (args.value(1) == u"--root"_s) {
+        const auto root = args.value(2);
+        if (root.isEmpty() || !QDir(root).exists()) {
+            std::cerr << "--root requires an existing directory\n";
+            return 2;
+        }
+        paths.root = QDir(root).absolutePath();
+        args.remove(1, 2);
+    }
     if (args.value(1) == u"--machine"_s) {
         bool valid = false;
         const int repeats = args.value(2, u"101"_s).toInt(&valid);
@@ -169,7 +178,7 @@ int main(int argc, char **argv)
         const int cadence = args.value(3, u"2000"_s).toInt(&validCadence);
         if (!validSamples || !validGap || !validCadence || samples < 1 || gapMs < 0
             || cadence < 1 || args.size() > 4) {
-            std::cerr << "Usage: ptm-cpu-sample-bench [samples=40] [gap-ms=50] [cadence-ms=2000] or --machine [runs=101]\n";
+            std::cerr << "Usage: ptm-cpu-sample-bench [--root DIRECTORY] [samples=40] [gap-ms=50] [cadence-ms=2000] or --machine [runs=101]\n";
             return 2;
         }
         parserBench();

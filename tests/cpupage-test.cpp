@@ -11,6 +11,8 @@
 #include <sched.h>
 #include <QFontDatabase>
 #include <QHelpEvent>
+#include <QGridLayout>
+#include <QStackedWidget>
 #include <QLabel>
 #include <QPainter>
 #include <QPushButton>
@@ -220,6 +222,8 @@ private slots:
                                cpu(16, 0, 5, 0, 1, CpuKind::Performance),
                                cpu(32, 1, 6, 32, 0, CpuKind::Efficiency)};
         CpuSnapshot sample;
+        sample.temperatureSensorsKnown = true;
+        sample.hasTemperatureSensors = sample.hasCoreTemperatureSensors = true;
         sample.cpus = {{0, false, Reason::NotSampled, {}, {}, {}},
                        {1, true, Reason::NoCoreSensor, 5., {}, {}},
                        {2, true, Reason::NoCoreSensor, 12., 4134., {}},
@@ -400,7 +404,7 @@ private slots:
                 if (text == "CPU usage over 2 minutes") return QStringLiteral("Activité CPU");
                 if (text == "Offline CPUs: %1") return QStringLiteral("CPU hors ligne %1");
                 if (text == "Current %1") return QStringLiteral("Actuel %1");
-                if (text == "no CPU temperature sensor") return QStringLiteral("aucun capteur");
+                if (text == "could not read CPU temperature") return QStringLiteral("lecture de température impossible");
                 return {};
             }
         } translator;
@@ -416,7 +420,8 @@ private slots:
         CpuSnapshot sample;
         sample.cpus = {{0, true, {}, {}, {}, {}}, {1, false, {}, {}, {}, {}}};
         sample.speedMHz = 4321;
-        sample.temperatureReason = CpuTemperatureReason::NoSensor;
+        sample.temperatureSensorsKnown = sample.hasTemperatureSensors = true;
+        sample.temperatureReason = CpuTemperatureReason::ReadFailed;
         page.setSampleView(&sample, 16.5, {}, 2000, true, false);
         auto *threads = valueLabel(page, "Threads");
         QCOMPARE(threads->text(), QString("2"));
@@ -456,6 +461,10 @@ private slots:
         QVERIFY(QToolTip::text().contains("CPU hors ligne 4"));
         QVERIFY(!QToolTip::text().contains("unavailable"));
         QCOMPARE(threads->text(), QString("2"));
+        auto *temperature = valueLabel(page, "Temperature");
+        tip(temperature, temperature->rect().center());
+        QVERIFY(QToolTip::text().contains("lecture de température impossible"));
+        QToolTip::hideText();
     }
 
     void firstSampleCorrectsOpeningWidth()
@@ -979,6 +988,143 @@ private slots:
                                 .arg(area->property("barHeight").toInt())
                                 .arg(2 * page.fontMetrics().height())));
     }
+    void temperatureDetails()
+    {
+        CpuPage page;
+        page.resize(850, 400);
+        page.show();
+        MachineInfo machine;
+        machine.cpuModel = "Fixture CPU";
+        page.setMachine(&machine);
+        page.setSampleView(nullptr, {}, {}, 1000, false, false);
+        auto *temperature = valueLabel(page, "Temperature");
+        auto *power = valueLabel(page, "Power");
+        QLabel *temperatureCaption = nullptr;
+        QGridLayout *grid = nullptr;
+        for (auto *layout : page.findChildren<QGridLayout *>()) {
+            if (layout->indexOf(power) >= 0)
+                grid = layout;
+        }
+        QVERIFY(grid);
+        temperatureCaption = qobject_cast<QLabel *>(grid->itemAtPosition(2, 0)->widget());
+        QCOMPARE(temperatureCaption->text(), QString("Temperature"));
+        QCOMPARE(temperature->text(), QString("Reading…"));
+        QVERIFY(temperature->isVisible() && temperatureCaption->isVisible());
+        QCOMPARE(grid->itemAtPosition(3, 1)->widget(), power);
+
+        CpuSnapshot sample;
+        sample.temperatureSensorsKnown = sample.hasTemperatureSensors = true;
+        sample.packageTemperatures = {{0, 41, CpuTemperatureKind::Node}};
+        page.setSampleView(&sample, {}, {}, 2000, true, false);
+        QCOMPARE(temperature->text(), QString("41 °C"));
+        tip(temperature, temperature->rect().center());
+        QCOMPARE(QToolTip::text(), QString("Node 0: 41 °C"));
+
+        sample.packageTemperatures.push_back({3, 57, CpuTemperatureKind::Node});
+        page.setSampleView(&sample, {}, {}, 3000, true, false);
+        QCOMPARE(temperature->text(), QString("57 °C"));
+        tip(temperature, temperature->rect().center());
+        QCOMPARE(QToolTip::text(), QString("Node 0: 41 °C\nNode 3: 57 °C"));
+
+        sample.packageTemperatures.clear();
+        sample.temperatureReason = CpuTemperatureReason::ReadFailed;
+        page.setSampleView(&sample, {}, {}, 4000, true, false);
+        QVERIFY(temperature->isVisible() && temperatureCaption->isVisible());
+        QCOMPARE(temperature->text(), QString("Unavailable"));
+        tip(temperature, temperature->rect().center());
+        QCOMPARE(QToolTip::text(), QString("Unavailable (could not read CPU temperature)"));
+        QVERIFY(QToolTip::isVisible());
+
+        sample.temperatureReason = CpuTemperatureReason::None;
+        sample.hasTemperatureSensors = false;
+        page.setSampleView(&sample, {}, {}, 5000, true, false);
+        QVERIFY(temperature->isHidden() && temperatureCaption->isHidden());
+        QCOMPARE(grid->itemAtPosition(3, 0)->widget(), power);
+        QTRY_VERIFY(!QToolTip::isVisible());
+        page.setSampleView(nullptr, {}, {}, 6000, false, false);
+        QVERIFY(temperature->isHidden() && temperatureCaption->isHidden());
+        QCOMPARE(grid->itemAtPosition(3, 0)->widget(), power);
+
+        sample.hasTemperatureSensors = true;
+        sample.packageTemperatures = {{0, 39}};
+        page.setSampleView(&sample, {}, {}, 7000, true, false);
+        QVERIFY(temperature->isVisible() && temperatureCaption->isVisible());
+        QCOMPARE(grid->itemAtPosition(3, 1)->widget(), power);
+        QCOMPARE(temperature->text(), QString("39 °C"));
+        page.setSampleView(nullptr, {}, {}, 8000, false, false);
+        QVERIFY(temperature->isVisible() && temperatureCaption->isVisible());
+    }
+
+    void perCoreWithoutSensors()
+    {
+        CpuPage page;
+        const auto small = QFontDatabase::systemFont(QFontDatabase::SmallestReadableFont);
+        page.resize(CpuPage::requiredWidth(page.font(), small, 32) + 32, 370);
+        page.show();
+        page.findChildren<QPushButton *>().at(1)->click();
+        auto *area = page.findChild<QAbstractScrollArea *>();
+        auto *viewport = area->viewport();
+        auto *views = page.findChild<QStackedWidget *>();
+        const QFontMetrics metrics(small);
+        const int sh = metrics.height();
+        const int unitWidth = metrics.horizontalAdvance("GHz") + 4;
+        const int origin = unitWidth + 6;
+        auto view = Mockup::preset("smt-hybrid");
+        view.cpus[0].usage = 2;
+        view.cpus[8].online = false;
+        page.setView(view);
+        QTRY_COMPARE(area->property("columnsPerRow").toInt(), 32);
+        QVERIFY(area->property("numberRowsVisible").toBool());
+        const int minimum = views->minimumHeight();
+        const int heightWithSensors = area->property("barHeight").toInt();
+        const int col = (viewport->width() - origin) / 32;
+        tip(viewport, QPoint(origin + col + col / 2, 23));
+        QVERIFY(QToolTip::text().contains("Temperature shared with CPU 0"));
+
+        view.hasCoreTemperatureSensors = false;
+        page.setView(view);
+        QCOMPARE(views->minimumHeight(), minimum);
+        QCOMPARE(area->property("barHeight").toInt(), heightWithSensors + sh);
+        auto *accessible = QAccessible::queryAccessibleInterface(area);
+        QVERIFY(accessible);
+        QCOMPARE(accessible->text(QAccessible::Name), QString("Per core CPU usage and clock"));
+        const auto description = accessible->text(QAccessible::Description);
+        QVERIFY(description.contains("usage") && description.contains("clock") && description.contains("offline"));
+        QVERIFY(!description.contains("temperature") && !description.contains("shared with"));
+        tip(viewport, QPoint(origin + col / 2, 23));
+        QVERIFY(QToolTip::text().contains("Clock:"));
+        QVERIFY(!QToolTip::text().contains("Temperature"));
+        tip(viewport, QPoint(origin + col + col / 2, 23));
+        QVERIFY(QToolTip::text().contains("Offline"));
+        QVERIFY(!QToolTip::text().contains("Temperature") && !QToolTip::text().contains("shared with"));
+
+        // A two-row paint would draw °C and the readings below the new GHz row, outside the graph.
+        // Check the actual label and data pixels with an oversized render target.
+        QImage actual(viewport->size() + QSize(0, sh), QImage::Format_RGB32);
+        actual.fill(viewport->palette().color(QPalette::Window));
+        viewport->render(&actual);
+        const int clockY = 2 * area->fontMetrics().height() + area->property("barHeight").toInt();
+        QImage expected(unitWidth, sh, QImage::Format_RGB32);
+        expected.fill(actual.pixelColor(0, 0));
+        QPainter painter(&expected);
+        painter.setFont(small);
+        painter.setPen(area->palette().color(QPalette::Text));
+        painter.drawText(QRect(0, 0, unitWidth, sh), Qt::AlignCenter, QStringLiteral("GHz"));
+        painter.end();
+        QCOMPARE(actual.copy(0, clockY, unitWidth, sh), expected);
+        QImage blank(origin + col, 2, QImage::Format_RGB32);
+        blank.fill(actual.pixelColor(0, 0));
+        QCOMPARE(actual.copy(0, clockY + sh, blank.width(), blank.height()), blank);
+
+        // At a forced short viewport, in-bar usage still reserves two small lines.
+        const int usageRoom = 2 * sh + 1; // UsagePadding is 2.
+        area->setFixedHeight(2 * area->fontMetrics().height() + sh + usageRoom);
+        QTRY_COMPARE(area->property("barHeight").toInt(), usageRoom);
+        area->setFixedWidth(160);
+        QTRY_VERIFY(!area->property("numberRowsVisible").toBool());
+        QToolTip::hideText();
+    }
+
     void tooltipAndLabelFormatting()
     {
         const auto previous = QLocale();
@@ -1017,7 +1163,7 @@ private slots:
             + 10;
         int col = (vp->width() - origin) / 24;
         tip(vp, QPoint(origin + col / 2, 30));
-        QVERIFY2(QToolTip::text().contains("Temperature: unavailable (no coretemp sensor)"),
+        QVERIFY2(QToolTip::text().contains("Temperature: unavailable (no sensor for this core)"),
                  qPrintable(QToolTip::text()));
         QVERIFY2(!QToolTip::text().contains("(package"), qPrintable(QToolTip::text()));
     }

@@ -22,6 +22,7 @@ struct CpuReading;
 struct MachineInfo;
 enum class CpuCoreTemperatureReason : quint8;
 enum class CpuTemperatureReason;
+enum class CpuTemperatureKind : quint8;
 enum class CpuPowerReason;
 
 enum class CpuType { Plain, Performance, Efficiency };
@@ -54,6 +55,7 @@ struct CpuClock {
 struct PackageTemperature {
     int package;
     double celsius;
+    CpuTemperatureKind kind{};
     bool operator==(const PackageTemperature &) const = default;
 };
 struct CpuPageHardware {
@@ -77,6 +79,7 @@ struct CpuPageReadings {
     QList<int> offline;
     CpuPowerReason powerReason{};
     CpuTemperatureReason temperatureReason{};
+    std::optional<bool> hasTemperatureSensors, hasCoreTemperatureSensors;
     std::optional<std::array<double, 3>> load;
     std::optional<double> pCapacity; // Online P-thread fraction. Absent on plain CPUs.
     std::optional<qint64> endTimeMs;
@@ -102,6 +105,7 @@ public:
     void setMachine(const MachineInfo *machine);
     void setSampleView(const CpuSnapshot *sample, std::optional<double> usage, std::optional<double> capacity,
                        qint64 end, bool regular, bool retainSpeed);
+    void setTemperatureSensorPresence(const CpuSnapshot &sample);
     void setCoreReadings(const MachineInfo *machine, std::span<const CpuReading> readings, bool regular,
                          std::span<const CpuReading> temperatures);
     void showHistoryThrough(qint64 end);

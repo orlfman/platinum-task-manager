@@ -2,12 +2,16 @@
 
 ## Status
 
-**AMD CPU temperature plan written, 2026-12-09 (Claude Code, Claude Opus 5.5).**
-`docs/PLAN-AMD-CPU-TEMPERATURE.md` (decision 31, #182) is drawn from the
-kernel `k10temp` driver, KDE ksystemstats, btop, htop, Mission Center
-and Resources. Gemini audited it (#183–#187), the plan was revised, and
-the user accepted it. Not built; handed to Codex in
-`docs/HANDOFF-AMD-CPU-TEMPERATURE.md`.
+**AMD CPU temperatures built in the working tree, 2026-12-09 (Codex, GPT-6).**
+Decision 31 (#182–#187) is implemented on `6efde55`. Discovery picks
+one hwmon driver group and reports the hottest AMD node, with node
+readings in the tooltip. Sensor discovery controls the Per core
+temperature row and the Details Temperature cell. Release,
+leak-checked ASan/UBSan and no-libudev passed 13/13 CTest suites each.
+All eleven mutations failed their intended checks and were restored
+byte-for-byte. Paired Release measurements against `c8db184` are in
+`docs/PERFORMANCE.md`. The user's Intel desktop review and a check on
+real Ryzen hardware are pending. Claims are clear.
 
 **Processes cgroup watch fixes #177–#181 in the working tree, 2026-12-09 (Codex, GPT-6).**
 On `04eee36`, modify-only cgroup events refresh owners with the existing

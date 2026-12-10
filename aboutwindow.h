@@ -169,6 +169,7 @@ private:
     void dispatchSample(SampleTask task, bool readCores = false);
     Refresh collect(SampleTask task, bool needMachine, bool readCores, const QString &prettyName);
     void updateCpuPage(CpuSnapshot *sample, bool regular);
+    void updateCoreTemperatureSensors(const CpuSnapshot &sample);
     void appendMemoryPoint(const MemoryHistoryReading &reading, std::chrono::milliseconds cadence);
     // metrics: fonts, column widths, minimum width (font, style and DPR
     // changes). Without it only the width-dependent text fitting reruns.
@@ -204,6 +205,7 @@ private:
     bool m_refreshActive = false;
     bool m_coreReadActive = false;
     bool m_coreReadPending = false;
+    bool m_hasCoreTemperatureSensors = false;
     bool m_regularSamplePending = false;
     bool m_refreshPssOnNextSample = true;
     bool m_immediateSamplePending = true;

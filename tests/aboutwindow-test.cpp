@@ -3628,6 +3628,136 @@ private Q_SLOTS:
         QCOMPARE(freshReads.value(u"proc/stat"_s), 1);
     }
 
+    void absentCoreTemperatureSampling()
+    {
+        using namespace About;
+        Fixture f;
+        const auto hwmon = u"sys/class/hwmon/hwmon0/"_s;
+        const auto package = hwmon + u"temp1_input"_s, core = hwmon + u"temp2_input"_s;
+        const auto stat = [&](int tick, bool secondCpu) {
+            const auto row = QByteArray::number(tick) + " 0 0 100 0 0 0 0\n";
+            f.write(u"proc/stat"_s, "cpu " + row + "cpu0 " + row + (secondCpu ? "cpu1 " + row : "") + "intr 0\n");
+        };
+        stat(10, true);
+        f.write(u"sys/devices/system/cpu/online"_s, "0-1\n");
+        for (int cpu : {0, 1}) {
+            const auto topology = u"sys/devices/system/cpu/cpu%1/topology/"_s.arg(cpu);
+            f.write(topology + u"core_cpus_list"_s, QByteArray::number(cpu) + '\n');
+            f.write(topology + u"core_id"_s, QByteArray::number(cpu) + '\n');
+            f.write(topology + u"physical_package_id"_s, "0\n");
+        }
+        f.write(hwmon + u"name"_s, "coretemp\n");
+        f.write(package, "42000\n");
+        f.write(core, "46000\n");
+
+        const int notify = inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
+        QVERIFY(notify >= 0);
+        const auto closeNotify = qScopeGuard([&] { ::close(notify); });
+        const int watch = inotify_add_watch(notify, QFile::encodeName(f.dir.filePath(core)).constData(), IN_OPEN);
+        QVERIFY(watch >= 0);
+        const auto coreOpens = [&] {
+            int count = 0;
+            alignas(inotify_event) char buffer[256];
+            ssize_t length;
+            while ((length = ::read(notify, buffer, sizeof buffer)) > 0) {
+                for (ssize_t offset = 0; offset < length;) {
+                    const auto *event = reinterpret_cast<const inotify_event *>(buffer + offset);
+                    count += (event->mask & IN_OPEN) && event->wd == watch;
+                    offset += sizeof(inotify_event) + event->len;
+                }
+            }
+            return count;
+        };
+
+        Window window(f.paths);
+        window.m_timer->disconnect(&window);
+        window.show();
+        QTRY_VERIFY(window.m_machine && !window.m_refreshActive);
+        window.selectPage(Window::Page::Cpu);
+        QTRY_VERIFY(!window.m_refreshActive);
+        auto *page = window.m_cpuPage;
+        auto *cores = page->findChild<QWidget *>(u"cpuCores"_s);
+        const auto buttons = page->findChildren<QPushButton *>();
+        QLabel *temperature = nullptr;
+        for (auto *label : page->findChildren<QLabel *>()) {
+            if (label->accessibleName() == u"Temperature")
+                temperature = label;
+        }
+        QVERIFY(temperature);
+        const auto description = [&] {
+            return QAccessible::queryAccessibleInterface(cores)->text(QAccessible::Description);
+        };
+        QVERIFY(temperature->isHidden());
+
+        // Switching to Per core and requesting a follow-up cannot dispatch a sensor task.
+        buttons[1]->click();
+        QVERIFY(!window.m_refreshActive && !window.m_coreReadPending);
+        window.refreshCoreTemperatures();
+        QVERIFY(!window.m_refreshActive && !window.m_coreReadActive);
+        QVERIFY(!description().contains("temperature"));
+        QCOMPARE(coreOpens(), 0);
+
+        // Returning to the page, resuming the window and changing cadence all seed a CPU sample.
+        window.selectPage(Window::Page::Applications);
+        QTRY_VERIFY(!window.m_refreshActive);
+        window.selectPage(Window::Page::Cpu);
+        QVERIFY(!window.m_coreReadPending);
+        QVERIFY(temperature->isHidden());
+        QVERIFY(!description().contains("temperature"));
+        QTRY_VERIFY(!window.m_refreshActive);
+        QCOMPARE(window.m_watcher.result().task.kind, Window::SampleKind::Seed);
+        QCOMPARE(coreOpens(), 0);
+        window.showMinimized();
+        QTRY_VERIFY(!window.m_timer->isActive());
+        window.showNormal();
+        QVERIFY(temperature->isHidden());
+        QVERIFY(!description().contains("temperature"));
+        QTRY_VERIFY(window.m_timer->isActive() && !window.m_refreshActive);
+        QVERIFY(!window.m_coreReadPending);
+        QCOMPARE(window.m_watcher.result().task.kind, Window::SampleKind::Seed);
+        QCOMPARE(coreOpens(), 0);
+        window.setCpuInterval(Window::CpuInterval::OneSecond);
+        QVERIFY(!window.m_coreReadPending);
+        QTRY_VERIFY(!window.m_refreshActive);
+        QCOMPARE(window.m_watcher.result().task.kind, Window::SampleKind::Seed);
+        QCOMPARE(coreOpens(), 0);
+
+        stat(20, false);
+        window.refresh();
+        QTRY_VERIFY(!window.m_refreshActive);
+        QCOMPARE(window.m_watcher.result().task.kind, Window::SampleKind::Regular);
+        QCOMPARE(coreOpens(), 0);
+
+        // The regular tick discovers returning sensors. The follow-up owns the only core read.
+        f.write(hwmon + u"temp1_label"_s, "Package id 0\n");
+        f.write(hwmon + u"temp2_label"_s, "Core 0\n");
+        stat(30, true);
+        window.refresh();
+        QTRY_VERIFY(!window.m_refreshActive && description().contains("46 °C"));
+        QCOMPARE(window.m_watcher.result().task.kind, Window::SampleKind::CoreTemperatures);
+        QVERIFY(window.m_hasCoreTemperatureSensors);
+        QCOMPARE(coreOpens(), 1);
+        QVERIFY(temperature->isVisible());
+        QCOMPARE(temperature->text(), QString("42 °C"));
+
+        // A second hotplug pass removes the core sensor but keeps the package.
+        stat(40, false);
+        window.refresh();
+        QTRY_VERIFY(!window.m_refreshActive);
+        QCOMPARE(coreOpens(), 1);
+        QVERIFY(QFile::remove(f.dir.filePath(hwmon + u"temp2_label"_s)));
+        stat(50, true);
+        window.refresh();
+        QTRY_VERIFY(!window.m_refreshActive);
+        QVERIFY(!window.m_hasCoreTemperatureSensors && !window.m_coreReadActive && !window.m_coreReadPending);
+        QVERIFY(window.m_coreTemperatures.empty() && !window.m_cpuReadingsHaveTemperatures);
+        QVERIFY(!description().contains("temperature"));
+        QCOMPARE(window.m_watcher.result().task.kind, Window::SampleKind::Regular);
+        QCOMPARE(coreOpens(), 0);
+        QVERIFY(temperature->isVisible());
+        QCOMPARE(temperature->text(), QString("42 °C"));
+    }
+
     void immediatePageSwitchSeedsUsage_data()
     {
         QTest::addColumn<int>("delay");

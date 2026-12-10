@@ -527,9 +527,14 @@ Each step ends with tests, numbers, screenshots (light, dark, Platinum;
 ## 6. Known limits
 
 - Hybrid split only from Intel's PMU masks; other CPUs show one group.
-- Temperatures need `coretemp` (Intel); AMD `k10temp` has no per-core
-  values and isn't mapped yet. Arm and VMs: missing values show
-  "Unavailable", per `AGENTS.md` Target.
+- Intel package and core readings come from `coretemp`. AMD node
+  readings come from `k10temp` or `zenpower` and follow decision 31
+  in [the AMD temperature plan](PLAN-AMD-CPU-TEMPERATURE.md). AMD
+  node temperatures are verified with fixtures. AMD, and any other CPU
+  without per-core sensors, shows usage and clock in Per core view.
+  On systems where discovery finds no supported sensor, Details omits
+  Temperature. Arm thermal zones, K8 and VM-specific sources are outside
+  the current target.
 - Package power is unavailable on stock systems without a rule granting
   read access to `energy_uj`.
 - Multi-socket, AMD, SMT hybrid and fractional-scale behavior can only be

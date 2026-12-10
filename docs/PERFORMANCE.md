@@ -6344,3 +6344,150 @@ libraries built, rerun from the project root.
 bash build/cgroup-177/build-measure.sh
 python3 build/cgroup-177/run-pairs.py
 ```
+
+## 2026-12-09, Codex (GPT-6) — AMD CPU temperatures against `c8db184`
+
+Paired Release builds used GCC 16.2.1, Qt 6.12.1 and
+`-O3 -DNDEBUG -Wall -Wextra -DPTM_BENCHMARKS=ON`. The Intel Core
+Ultra 7 270K Plus ran kernel `7.3.8-1-cachyos` with the existing
+`powersave` governor. Each pair ran on the same P-core and alternated
+which build went first. The desktop stayed running. One-minute load
+during the measurements ranged from about 1.4 to 3.2 on the 24-CPU host.
+
+### Worker sampling
+
+CPU 5. Nine Intel pairs and five pairs per fixture, with 500 warm
+ticks per build per pair, nominal cadence 2 s and no sleep. The
+benchmarks report each run's median thread CPU and wall time. The
+table gives the median of those run medians. CPU and wall times
+are in microseconds. Intel read counts were 24 cores and one package
+in Per core, and one package in Total. Only live sensor counts are
+reported. The base bench was given the same `--root` argument parser
+for fixture comparisons. The Intel Total row uses the same benchmark
+with the Total sample parts.
+
+| Live Intel view | Worker CPU, base → tree | Wall, base → tree | Paired CPU delta, median [range] | Open fds | Allocations per tick |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Total | 19.13 → 19.16 | 20.54 → 20.53 | +0.06 [−0.43, +0.36] | 28 → 28 | 0 → 0 |
+| Per core | 23.95 → 24.04 | 25.41 → 25.46 | +0.09 [−0.29, +0.52] | 52 → 52 | 0 → 0 |
+
+Intel discovery with Per core parts took 297.64 → 299.69 µs CPU.
+The steady Intel tick differences were within pair-to-pair variation.
+Fixture trees use ordinary files with `keepOpen = false`. They reopen
+inputs each tick and hold zero extra descriptors between reads. All
+fixture cases had zero steady allocations in both builds. Discovery
+timing includes collector construction and the first sample.
+
+| Fixture | Discovery CPU, base → tree | Steady CPU, base → tree | Steady wall, base → tree | Paired CPU delta | Successful node or package readings |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| zen-desktop | 20.43 → 38.55 | 6.28 → 6.94 | 6.39 → 7.05 | +0.66 | 0 → 1 |
+| offset | 20.53 → 36.60 | 6.29 → 6.96 | 6.39 → 7.07 | +0.68 | 0 → 1 |
+| linux-5.4-to-5.6 | 20.55 → 36.91 | 6.31 → 7.00 | 6.42 → 7.11 | +0.67 | 0 → 1 |
+| zenpower-alone | 20.55 → 36.80 | 6.29 → 6.93 | 6.40 → 7.04 | +0.62 | 0 → 1 |
+| zenpower-sockets | 22.49 → 56.86 | 6.29 → 7.57 | 6.41 → 7.69 | +1.26 | 0 → 2 |
+| zenpower-prefixed-tctl | 21.11 → 35.15 | 6.79 → 7.36 | 6.91 → 7.48 | +0.59 | 0 → 1 |
+| invalid-zenpower-prefix | 21.06 → 39.01 | 6.79 → 7.39 | 6.90 → 7.51 | +0.62 | 0 → 1 |
+| priority-k10temp | 22.37 → 36.55 | 6.34 → 6.96 | 6.45 → 7.07 | +0.62 | 0 → 1 |
+| priority-coretemp | 35.34 → 35.39 | 6.90 → 6.97 | 7.02 → 7.08 | +0.04 | 1 → 1 |
+| empty-preferred-driver | 34.89 → 34.86 | 6.80 → 6.83 | 6.91 → 6.95 | +0.04 | 0 → 0 |
+| pre-zen | 20.56 → 33.19 | 6.30 → 6.92 | 6.41 → 7.04 | +0.59 | 0 → 1 |
+| labelled-ccd-only | 20.53 → 32.77 | 6.35 → 6.38 | 6.46 → 6.49 | +0.08 | 0 → 0 |
+| unlabelled-zenpower | 20.72 → 32.80 | 6.35 → 6.40 | 6.46 → 6.51 | +0.03 | 0 → 0 |
+| package-only-coretemp | 33.78 → 33.73 | 7.39 → 7.43 | 7.50 → 7.54 | +0.04 | 1 → 1 |
+| four-nodes-out-of-order | 26.77 → 87.14 | 6.80 → 9.21 | 6.91 → 9.32 | +2.42 | 0 → 4 |
+| pci-fallbacks | 30.07 → 119.02 | 6.29 → 9.86 | 6.40 → 9.98 | +3.58 | 0 → 6 |
+| negative | 20.54 → 35.34 | 6.28 → 6.93 | 6.40 → 7.04 | +0.63 | 0 → 1 |
+| read-failed | 20.57 → 36.91 | 6.32 → 6.36 | 6.43 → 6.46 | +0.04 | 0 → 0 |
+| no-sensors | 11.50 → 11.52 | 6.34 → 6.34 | 6.45 → 6.45 | +0.02 | 0 → 0 |
+
+Reading a single synthetic AMD node added about 0.6–0.7 µs per tick.
+Four nodes added 2.42 µs and the six-node fallback fixture added
+3.58 µs. The base skipped those sensors. These runs measure ordinary
+file handling. The cost of SMN accesses on real AMD hardware remains
+unmeasured.
+
+### Resize, paint and Details layout
+
+Three pairs per preset and backend. CPU 4 for Breeze offscreen and
+CPU 3 for Breeze in a private virtual KWin. Each drag run used 120
+steps × 3 repeats, with 200 × 5 for the offscreen Intel row.
+The wide mockup permits all number rows. The base AMD preset drew
+synthetic core values. The working tree shows usage and clock only.
+The base no-sensor case showed Unavailable. The working tree shows
+Power in column 0 and uses the available width for its value. Delivery
+measures 101 synthetic updates from `setView` through the next paint.
+Times are GUI thread CPU, in µs.
+
+| Backend and preset | Total diagonal resize, expanded | Per core diagonal resize, folded | Total delivery | Per core delivery | Per core widget paint |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Offscreen, Intel | 448.1 → 446.5 | 350.6 → 352.0 | 67.9 → 67.5 | 71.9 → 71.7 | 42.0 → 41.6 |
+| Offscreen, AMD, one node | 369.8 → 368.1 | 338.2 → 329.4 | 53.5 → 53.1 | 89.1 → 84.1 | 54.8 → 49.9 |
+| Offscreen, No sensors | 444.0 → 469.5 | 331.9 → 335.0 | 68.3 → 69.3 | 69.1 → 69.7 | 38.3 → 39.6 |
+| Wayland, Intel | 1133.7 → 1161.6 | 979.1 → 1018.7 | 69.2 → 68.3 | 73.5 → 73.5 | 41.4 → 41.4 |
+| Wayland, AMD, one node | 1047.8 → 1039.6 | 967.7 → 967.4 | 53.9 → 53.9 | 87.2 → 82.4 | 50.6 → 46.0 |
+| Wayland, No sensors | 1126.0 → 1129.1 | 968.4 → 954.7 | 68.4 → 69.8 | 70.8 → 69.4 | 38.8 → 36.8 |
+
+Dropping the row saved 4.6–4.8 µs of widget paint CPU for the
+32-thread AMD preset. Intel Per core paint matched on Wayland.
+The no-sensor expanded Total diagonal case initially rose by
+31.7 µs per step in offscreen pairs. On Wayland its median paired
+change was +3.1 µs, with individual differences from −61.7 to
++20.4 µs. QLabel paints per step fell by two in the offscreen case.
+Eleven offscreen pairs focused on that drag measured 444.8 → 437.6 µs
+per step, with a paired difference of -10.5 µs [-15.6, +4.1].
+
+### Applications startup and idle
+
+Startup used 21 alternating pairs on CPU 6, with a private D-Bus
+session and throwaway Qt configuration. First paint came from
+the normal Applications window. Wall time covers the process launch
+through first paint. CPU is process CPU at that paint.
+
+| First-paint metric | Base median | Working-tree median | Median paired change |
+| --- | ---: | ---: | ---: |
+| Wall time (ms) | 35.808 | 36.120 | +0.216 |
+| GUI CPU (ms) | 33.859 | 33.997 | +0.092 |
+| Process CPU (ms) | 34.199 | 34.335 | +0.088 |
+
+The widest startup wall difference was a single +36.6 ms pair. Its
+GUI CPU difference was within the observed range in the other runs.
+
+Idle was measured for 30 s after 125 s of warm-up, with both test
+instances pinned to CPU 6 and their launch order reversed for the
+second pair. The normal Applications interval was 2 s. CPU comes
+from summed thread `schedstat` deltas and memory from `smaps_rollup`.
+
+| Idle pair | App CPU %, base → tree | RSS KiB, base → tree | PSS KiB, base → tree |
+| --- | ---: | ---: | ---: |
+| 1 | 2.332 → 2.302 | 92,132 → 91,928 | 21,856 → 21,719 |
+| 2 | 1.824 → 1.822 | 91,852 → 91,832 | 25,800 → 25,733 |
+
+The between-pair spread exceeded the CPU and memory differences
+within a pair. There was no repeatable increase at startup or idle.
+
+### Visual checks and reproduction
+
+The 16 stock Plasma screenshots were captured with synthetic CPU
+data for Intel, AMD one node, AMD several nodes and no sensors.
+The cropped Intel window matched the baseline pixel for pixel at
+both scales and in both themes. In the no-sensor mockup, Power
+sits below Usage and Per core still shows the GHz row. Contact
+sheets and raw captures are in `build/amd-temps/`. See
+`build/amd-temps/screenshot-paths.txt` for the complete list.
+
+Run from the project root with the recorded Release builds under
+`build/release` and `build/amd-temps/base-release`.
+
+```bash
+python3 build/amd-temps/sample-pairs.py
+python3 build/amd-temps/intel-total.py
+python3 build/amd-temps/build-resize-probes.py
+bash tests/private-gui-session.sh env QT_SCALE_FACTOR=1 PTM_RESIZE_STEPS=200 PTM_RESIZE_RUNS=5 python3 build/amd-temps/resize-pairs.py offscreen this
+bash tests/private-gui-session.sh env QT_SCALE_FACTOR=1 python3 build/amd-temps/resize-pairs.py offscreen amd-32 no-sensors
+PTM_BENCH_CORE=3 bash tests/private-gui-session.sh bash build/amd-temps/virtual-resize.sh
+PTM_FOCUS=1 python3 build/amd-temps/build-resize-probes.py
+bash tests/private-gui-session.sh env QT_QPA_PLATFORM=offscreen QT_SCALE_FACTOR=1 python3 build/amd-temps/resize-focus.py
+python3 build/amd-temps/build-probes.py base candidate
+bash tests/private-gui-session.sh python3 build/amd-temps/app-measure.py startup
+bash tests/private-gui-session.sh python3 build/amd-temps/app-measure.py idle
+```

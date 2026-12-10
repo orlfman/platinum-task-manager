@@ -6,11 +6,14 @@
 
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QObject>
 
 #include <algorithm>
+#include <bitset>
 #include <cerrno>
 #include <charconv>
+#include <climits>
 #include <cmath>
 #include <tuple>
 #include <time.h>
@@ -57,6 +60,38 @@ QByteArray readAttribute(const QDir &dir, const QString &name)
 {
     QFile file(dir.filePath(name));
     return file.open(QIODevice::ReadOnly | QIODevice::Unbuffered) ? file.read(128).trimmed() : QByteArray();
+}
+
+// AMD node numbers use the PCI slot, independently of the hwmon index.
+std::optional<int> amdNodeFromPciAddress(QByteArrayView address)
+{
+    if (address.size() != 12 || address[4] != ':' || address[7] != ':' || address[10] != '.')
+        return {};
+    const auto hex = [](char c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F'); };
+    if (!std::ranges::all_of(address.first(4), hex) || !std::ranges::all_of(address.sliced(5, 2), hex)
+        || !std::ranges::all_of(address.sliced(8, 2), hex) || address[11] < '0' || address[11] > '7') {
+        return {};
+    }
+    int slot = 0;
+    std::from_chars(address.data() + 8, address.data() + 10, slot, 16);
+    return slot >= 0x18 && slot <= 0x1f ? std::optional(slot - 0x18) : std::nullopt;
+}
+
+std::optional<int> amdNode(const QDir &hwmon)
+{
+    const auto target = QFile::symLinkTarget(hwmon.filePath(u"device"_s));
+    if (const auto node = amdNodeFromPciAddress(QFileInfo(target).fileName().toLatin1()))
+        return node;
+
+    QFile uevent(hwmon.filePath(u"device/uevent"_s));
+    if (uevent.open(QIODevice::ReadOnly)) {
+        while (!uevent.atEnd()) {
+            const auto line = uevent.readLine();
+            if (line.startsWith("PCI_SLOT_NAME="))
+                return amdNodeFromPciAddress(QByteArrayView(line).sliced(14).trimmed());
+        }
+    }
+    return {};
 }
 
 CpuSampleTime liveTime()
@@ -179,11 +214,12 @@ struct CpuCollector::Data {
     };
 
     struct Temperature {
-        int package;
-        int core; // -1 denotes a package sensor. A package of -1 is unmapped.
+        int package; // Package ID or AMD node number. -1 is unmapped.
+        int core; // -1 denotes a package or node sensor.
         SampleFile input;
         bool mapped = false, online = false;
         std::optional<int> celsius;
+        CpuTemperatureKind kind = CpuTemperatureKind::Package;
     };
 
     struct RaplPackage {
@@ -202,7 +238,7 @@ struct CpuCollector::Data {
     std::vector<Temperature> temperatures;
     std::vector<RaplPackage> rapl;
     bool temperaturesKnown = false, temperatureRefresh = false, raplKnown = false;
-    bool hasCoretemp = false;
+    bool hasCoreTemperatureSensors = false;
     bool hybrid = false;
     bool pendingBreak = false; // The next point with usage values follows a gap.
     std::optional<CpuSampleTime> usageTime, powerTime;
@@ -223,6 +259,8 @@ struct CpuCollector::Data {
     void mapTemperatures();
     void updateTemperatureOnline();
     bool discoverTemperatures(std::stop_token stop);
+    bool discoverIntelTemperatures(const QList<QDir> &coretemp, std::vector<Temperature> &found, std::stop_token stop);
+    bool discoverAmdTemperatures(QList<QDir> devices, bool zenpower, std::vector<Temperature> &found, std::stop_token stop);
     bool readTemperatures(CpuSampleParts parts, std::stop_token stop);
     bool discoverRapl(std::stop_token stop);
     bool readPower(const CpuSampleTime &now, std::stop_token stop, milliseconds cadence);
@@ -437,17 +475,42 @@ void CpuCollector::Data::calculateSpeed()
 bool CpuCollector::Data::discoverTemperatures(std::stop_token stop)
 {
     const QDir hwmon(paths.path(u"sys/class/hwmon"_s));
-    QList<QDir> coretemp;
+    QList<QDir> coretemp, k10temp, zenpower;
     for (const auto &entry : hwmon.entryList({u"hwmon*"_s}, QDir::Dirs | QDir::NoDotAndDotDot)) {
         if (stop.stop_requested()) {
             return false;
         }
         QDir device(hwmon.filePath(entry));
-        // The name is driver metadata. Only coretemp sensor attributes are read.
-        if (readAttribute(device, u"name"_s) == "coretemp") {
+        const auto driver = readAttribute(device, u"name"_s);
+        if (driver == "coretemp")
             coretemp.append(std::move(device));
-        }
+        else if (driver == "k10temp")
+            k10temp.append(std::move(device));
+        else if (driver == "zenpower")
+            zenpower.append(std::move(device));
     }
+
+    std::vector<Temperature> found;
+    const bool complete = !coretemp.isEmpty() ? discoverIntelTemperatures(coretemp, found, stop)
+        : !k10temp.isEmpty() ? discoverAmdTemperatures(std::move(k10temp), false, found, stop)
+                            : discoverAmdTemperatures(std::move(zenpower), true, found, stop);
+    if (!complete)
+        return false;
+
+    std::ranges::sort(found, {}, [](const Temperature &sensor) { return std::pair(sensor.package, sensor.core); });
+    temperatures = std::move(found);
+    temperaturesKnown = true;
+    temperatureRefresh = false;
+    const auto packageCount = std::ranges::count(temperatures, -1, &Temperature::core);
+    hasCoreTemperatureSensors = size_t(packageCount) != temperatures.size();
+    out.packageTemperatures.reserve(packageCount);
+    mapTemperatures();
+    return true;
+}
+
+bool CpuCollector::Data::discoverIntelTemperatures(const QList<QDir> &coretemp,
+                                                     std::vector<Temperature> &found, std::stop_token stop)
+{
     int onlyPackage = -1;
     if (coretemp.size() == 1) {
         for (const auto &cpu : cpus) {
@@ -461,7 +524,6 @@ bool CpuCollector::Data::discoverTemperatures(std::stop_token stop)
         }
     }
 
-    std::vector<Temperature> found;
     for (const auto &device : coretemp) {
         const auto firstSensor = found.size();
         std::optional<int> package;
@@ -490,14 +552,60 @@ bool CpuCollector::Data::discoverTemperatures(std::stop_token stop)
             }
         }
     }
-    // Label file order is arbitrary, including where the package label appears.
-    std::ranges::sort(found, {}, [](const Temperature &sensor) { return std::pair(sensor.package, sensor.core); });
-    temperatures = std::move(found);
-    temperaturesKnown = true;
-    temperatureRefresh = false;
-    hasCoretemp = !coretemp.isEmpty();
-    out.packageTemperatures.reserve(std::ranges::count(temperatures, -1, &Temperature::core));
-    mapTemperatures();
+    return true;
+}
+
+bool CpuCollector::Data::discoverAmdTemperatures(QList<QDir> devices, bool zenpower,
+                                                   std::vector<Temperature> &found, std::stop_token stop)
+{
+    std::ranges::stable_sort(devices, {}, [](const QDir &device) {
+        return number<unsigned>(device.dirName().sliced(5).toLatin1()).value_or(UINT_MAX);
+    });
+    std::bitset<8> used;
+    int nextNode = 0;
+    for (const auto &device : std::as_const(devices)) {
+        if (stop.stop_requested())
+            return false;
+        const auto labels = device.entryList({u"temp*_label"_s}, QDir::Files | QDir::System);
+        QString die, control;
+        for (const auto &file : labels) {
+            if (stop.stop_requested())
+                return false;
+            const auto attribute = readAttribute(device, file);
+            QByteArrayView label(attribute);
+            if (zenpower && label.startsWith("cpu")) {
+                const auto space = label.indexOf(' ');
+                if (space <= 3 || !std::ranges::all_of(label.sliced(3, space - 3), [](char c) { return c >= '0' && c <= '9'; }))
+                    continue;
+                label = label.sliced(space + 1);
+            }
+            if (label == "Tdie")
+                die = file;
+            else if (label == "Tctl")
+                control = file;
+        }
+
+        const auto &label = die.isEmpty() ? control : die;
+        QString input;
+        if (!label.isEmpty())
+            input = label.chopped(5) + u"input"_s;
+        else if (!zenpower && labels.isEmpty() && device.exists(u"temp1_input"_s))
+            input = u"temp1_input"_s;
+        else
+            continue;
+
+        int id = -1;
+        if (const auto node = amdNode(device); node && !used.test(*node)) {
+            id = *node;
+            used.set(id);
+            nextNode = std::max(nextNode, id + 1);
+        }
+        found.push_back({id, -1, SampleFile(device.filePath(input)), false, false, {}, CpuTemperatureKind::Node});
+    }
+    for (auto &sensor : found) {
+        if (sensor.package < 0)
+            sensor.package = nextNode++;
+    }
     return true;
 }
 
@@ -542,7 +650,10 @@ bool CpuCollector::Data::readTemperatures(CpuSampleParts parts, std::stop_token 
         return false;
     }
     const bool readPackages = parts.testFlag(CpuSamplePart::PackageTemperatures);
-    const bool readCores = parts.testFlag(CpuSamplePart::CoreTemperatures);
+    out.temperatureSensorsKnown = true;
+    out.hasTemperatureSensors = !temperatures.empty();
+    out.hasCoreTemperatureSensors = hasCoreTemperatureSensors;
+    const bool readCores = hasCoreTemperatureSensors && parts.testFlag(CpuSamplePart::CoreTemperatures);
     const bool fallback = readPackages && std::ranges::none_of(temperatures, [](const Temperature &sensor) {
         return sensor.core == -1;
     });
@@ -558,7 +669,7 @@ bool CpuCollector::Data::readTemperatures(CpuSampleParts parts, std::stop_token 
         if (const auto milliC = sensor.input.readSensor<int>(keepOpen)) {
             sensor.celsius = int(std::round(double(*milliC) / 1000));
             if (package) {
-                out.packageTemperatures.push_back({sensor.package, *sensor.celsius});
+                out.packageTemperatures.push_back({sensor.package, *sensor.celsius, sensor.kind});
                 out.temperatureCelsius = std::max(out.temperatureCelsius, sensor.celsius);
             } else {
                 out.hottestCoreCelsius = std::max(out.hottestCoreCelsius, sensor.celsius);
@@ -569,8 +680,8 @@ bool CpuCollector::Data::readTemperatures(CpuSampleParts parts, std::stop_token 
         out.temperatureCelsius = out.hottestCoreCelsius;
         out.temperatureFromCore = true;
     }
-    if (readPackages && !out.temperatureCelsius) {
-        out.temperatureReason = temperatures.empty() ? CpuTemperatureReason::NoSensor : CpuTemperatureReason::ReadFailed;
+    if (readPackages && out.hasTemperatureSensors && !out.temperatureCelsius) {
+        out.temperatureReason = CpuTemperatureReason::ReadFailed;
     }
     if (readCores) {
         for (size_t i = 0; i < cpus.size(); ++i) {
@@ -583,7 +694,7 @@ bool CpuCollector::Data::readTemperatures(CpuSampleParts parts, std::stop_token 
                 reading.coreCelsius = temperatures[*cpu.temperature].celsius;
                 reading.coreTemperatureReason = reading.coreCelsius ? Reason::None : Reason::ReadFailed;
             } else {
-                reading.coreTemperatureReason = hasCoretemp ? Reason::NoCoreSensor : Reason::NoCoretemp;
+                reading.coreTemperatureReason = Reason::NoCoreSensor;
             }
         }
     }
