@@ -1,5 +1,28 @@
 # Changelog
 
+## 2026-12-10, Codex (GPT-6) — CPU collector fixes (#195–#197)
+
+- Round `scaling_cur_freq` to whole MHz before comparing clocks or
+  calculating Speed. CPU 0 still wins the 4,001 MHz tie. The
+  collector and Per core tooltip tests cover the rounding boundary
+  and the 3,699,600 kHz reading.
+- Stop growing the `/proc/stat` buffer at 8 MiB and treat an incomplete
+  CPU prefix at the cap as a failed read. RAPL takes its own timestamp
+  after discovery for watts and suspend detection. Usage and history
+  keep the tick-start timestamp.
+- Two window fixtures now derive expected watts from the RAPL
+  timestamps at their existing precision. Release with benchmarks
+  built without warnings. Release, leak-checked ASan/UBSan and
+  no-libudev each passed 13/13 CTest suites. The isolated ASan launch
+  and desktop file validation passed.
+- The three mutations failed their intended checks. The power
+  mutation also failed all eight updated window rows. Each source
+  restore byte-matched. In 26 Release pairs against `5a7b507`, median
+  worker CPU shifted +0.119 µs for Total and +0.201 µs for Per core,
+  within the control's variation. See `AUDIT.md` and
+  `docs/PERFORMANCE.md`.
+- The fixes are uncommitted. Regular desktop review is pending.
+
 ## 2026-12-10, Codex (GPT-6) — CPU temperature colours (#190–#194)
 
 - CPU Details and the online Per core temperature numbers use normal,

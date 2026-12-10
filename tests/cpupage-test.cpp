@@ -1566,6 +1566,47 @@ private slots:
         QToolTip::hideText();
     }
 
+    void roundedClockTooltip()
+    {
+        const auto previous = QLocale();
+        QLocale::setDefault(QLocale("en_US"));
+        const auto reset = qScopeGuard([&] {
+            QLocale::setDefault(previous);
+            QToolTip::hideText();
+        });
+        QTemporaryDir fixture;
+        QVERIFY(fixture.isValid());
+        SystemPaths paths;
+        paths.root = fixture.path();
+        const auto cpufreq = paths.path(QStringLiteral("sys/devices/system/cpu/cpu0/cpufreq"));
+        QVERIFY(QDir().mkpath(cpufreq));
+        QFile clock(cpufreq + QStringLiteral("/scaling_cur_freq"));
+        QVERIFY(clock.open(QIODevice::WriteOnly));
+        QCOMPARE(clock.write("3699600\n"), 8);
+        clock.close();
+
+        MachineInfo machine;
+        CpuTopology cpu;
+        cpu.online = true;
+        machine.cpuTopology.append(cpu);
+        CpuCollector collector(paths, machine);
+        const auto *sample = collector.sample(CpuSamplePart::Clocks);
+        QVERIFY(sample);
+
+        CpuPage page;
+        page.resize(850, 400);
+        page.setView(cpuPageView(&machine, sample, {}, {}, true, true));
+        page.show();
+        page.findChildren<QPushButton *>().at(1)->click();
+        auto *area = page.findChild<QAbstractScrollArea *>();
+        auto *viewport = area->viewport();
+        const int origin = QFontMetrics(QFontDatabase::systemFont(QFontDatabase::SmallestReadableFont))
+                               .horizontalAdvance("GHz") + 10;
+        const int columns = area->property("columnsPerRow").toInt();
+        tip(viewport, QPoint(origin + (viewport->width() - origin) / (2 * columns), 30));
+        QVERIFY2(QToolTip::text().contains("Clock: 3,700 MHz"), qPrintable(QToolTip::text()));
+    }
+
     void tooltipAndLabelFormatting()
     {
         const auto previous = QLocale();

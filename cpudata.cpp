@@ -294,7 +294,7 @@ struct CpuCollector::Data {
     bool discoverAmdTemperatures(QList<QDir> devices, bool zenpower, std::vector<Temperature> &found, std::stop_token stop);
     bool readTemperatures(CpuSampleParts parts, std::stop_token stop);
     bool discoverRapl(std::stop_token stop);
-    bool readPower(const CpuSampleTime &now, std::stop_token stop, milliseconds cadence);
+    bool readPower(std::stop_token stop, milliseconds cadence);
     void readLoad();
     const CpuSnapshot *sample(CpuSampleParts parts, std::stop_token stop, milliseconds cadence,
                               std::optional<StatCapture> capture = {});
@@ -331,6 +331,7 @@ CpuCollector::Data::Cpu CpuCollector::Data::makeCpu(const CpuTopology &entry) co
 
 bool CpuCollector::Data::readStat(std::stop_token stop)
 {
+    constexpr qsizetype MaxStatBuffer = 8 * 1024 * 1024;
     while (!stop.stop_requested()) {
         const auto n = statFile.read(statBuffer.data(), size_t(statBuffer.size()), keepOpen);
         if (n <= 0) {
@@ -342,7 +343,11 @@ bool CpuCollector::Data::readStat(std::stop_token stop)
             return stat.aggregate.has_value();
         }
         // A full prefix ending at a newline may still omit the next CPU line.
-        statBuffer.resize(statBuffer.size() * 2);
+        if (statBuffer.size() >= MaxStatBuffer) {
+            statFile.fd.reset();
+            return false;
+        }
+        statBuffer.resize(std::min(statBuffer.size() * 2, MaxStatBuffer));
     }
     return false;
 }
@@ -460,7 +465,7 @@ bool CpuCollector::Data::readClocks(std::stop_token stop)
         if (!khz || *khz == 0) {
             continue;
         }
-        const auto mhz = double(*khz / 1000);
+        const auto mhz = double(*khz / 1000 + (*khz % 1000 >= 500));
         reading.clockMHz = mhz;
         if (!out.fastest || mhz > *out.fastest->mhz) {
             out.fastest = CpuClockReading{reading.cpu, mhz};
@@ -785,15 +790,24 @@ bool CpuCollector::Data::discoverRapl(std::stop_token stop)
     return true;
 }
 
-bool CpuCollector::Data::readPower(const CpuSampleTime &now, std::stop_token stop, milliseconds cadence)
+bool CpuCollector::Data::readPower(std::stop_token stop, milliseconds cadence)
 {
     if (!raplKnown && !discoverRapl(stop)) {
         return false;
     }
-    auto reason = rapl.empty() ? CpuPowerReason::NoInterface : CpuPowerReason::None;
-    bool canCalculate = powerTime && now.monotonic > powerTime->monotonic
-        && now.monotonic - powerTime->monotonic <= 3 * cadence
-        && !sampleCrossedSuspend(*powerTime, now);
+    if (stop.stop_requested()) {
+        return false;
+    }
+    if (rapl.empty()) {
+        powerTime.reset();
+        out.power = CpuPowerReading{CpuPowerState::Unavailable, CpuPowerReason::NoInterface, {}};
+        return true;
+    }
+    const auto powerNow = clock();
+    auto reason = CpuPowerReason::None;
+    bool canCalculate = powerTime && powerNow.monotonic > powerTime->monotonic
+        && powerNow.monotonic - powerTime->monotonic <= 3 * cadence
+        && !sampleCrossedSuspend(*powerTime, powerNow);
     double energyUj = 0;
     for (auto &package : rapl) {
         if (stop.stop_requested()) {
@@ -829,14 +843,14 @@ bool CpuCollector::Data::readPower(const CpuSampleTime &now, std::stop_token sto
     }
     out.power = CpuPowerReading{CpuPowerState::Baseline, CpuPowerReason::None, {}};
     if (canCalculate) {
-        const auto elapsed = duration<double>(now.monotonic - powerTime->monotonic).count();
+        const auto elapsed = duration<double>(powerNow.monotonic - powerTime->monotonic).count();
         out.power->state = CpuPowerState::Available;
         out.power->watts = energyUj / (1000000 * elapsed);
     }
     for (auto &package : rapl) {
         package.previous = package.current;
     }
-    powerTime = now;
+    powerTime = powerNow;
     return true;
 }
 
@@ -896,7 +910,7 @@ const CpuSnapshot *CpuCollector::Data::sample(CpuSampleParts parts, std::stop_to
     if (parts.testFlag(CpuSamplePart::Load) && !stop.stop_requested()) {
         readLoad();
     }
-    if (stop.stop_requested() || (parts.testFlag(CpuSamplePart::Power) && !readPower(now, stop, cadence))) {
+    if (stop.stop_requested() || (parts.testFlag(CpuSamplePart::Power) && !readPower(stop, cadence))) {
         return nullptr;
     }
     if (usage || seedUsage) {

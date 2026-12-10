@@ -2,6 +2,15 @@
 
 ## Status
 
+**CPU collector fixes #195–#197 built in the working tree, 2026-12-10 (Codex, GPT-6).**
+On `5a7b507`, clocks round to whole MHz, incomplete `/proc/stat` reads
+stop growing at 8 MiB, and RAPL uses a timestamp taken after discovery.
+Usage and history use the tick-start time. Release, leak-checked
+ASan/UBSan and no-libudev each passed 13/13 CTest suites. All mutations
+failed their intended checks and restored source byte-matched. The
+paired CPU-page measurements are in `docs/PERFORMANCE.md`. Regular
+desktop review is pending. Claims are clear.
+
 **CPU temperature colours built in the working tree, 2026-12-10 (Codex, GPT-6).**
 Decision 32 and #190–#194 are implemented on `791a9c8`. Details uses the
 most severe state and Per core colours online numeric readings.

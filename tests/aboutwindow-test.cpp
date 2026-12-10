@@ -225,6 +225,24 @@ struct Fixture {
     }
 };
 
+struct CpuClockTrace {
+    QList<std::chrono::nanoseconds> reads;
+
+    About::CpuSampleTime read()
+    {
+        const auto clock = [](clockid_t id) {
+            timespec ts{};
+            clock_gettime(id, &ts);
+            return std::chrono::seconds(ts.tv_sec) + std::chrono::nanoseconds(ts.tv_nsec);
+        };
+        const auto before = clock(CLOCK_MONOTONIC);
+        const auto boot = clock(CLOCK_BOOTTIME);
+        const auto after = clock(CLOCK_MONOTONIC);
+        reads.append(after);
+        return {after, boot, after - before};
+    }
+};
+
 struct EndTaskFixture : Fixture {
     About::EndTaskSource source{
         paths.path(u"proc"_s), paths.uid,
@@ -3121,6 +3139,7 @@ private Q_SLOTS:
         stat(100, 100, 1000000);
         std::atomic_bool gate = false;
         QSemaphore entered, unblock;
+        CpuClockTrace clockTrace;
         auto *pool = QThreadPool::globalInstance();
         const int previous = pool->maxThreadCount();
         About::AboutWindow window(f.paths);
@@ -3138,15 +3157,7 @@ private Q_SLOTS:
                     entered.release();
                     unblock.acquire();
                 }
-                const auto clock = [](clockid_t id) {
-                    timespec ts{};
-                    clock_gettime(id, &ts);
-                    return std::chrono::seconds(ts.tv_sec) + std::chrono::nanoseconds(ts.tv_nsec);
-                };
-                const auto before = clock(CLOCK_MONOTONIC);
-                const auto boot = clock(CLOCK_BOOTTIME);
-                const auto after = clock(CLOCK_MONOTONIC);
-                return About::CpuSampleTime{after, boot, after - before};
+                return clockTrace.read();
             });
         });
         pool->waitForDone();
@@ -3200,12 +3211,17 @@ private Q_SLOTS:
         QVERIFY(finalSeed.task.resetPower && finalSeed.seeded);
         QCOMPARE(finalSeed.cpu->power->state, About::CpuPowerState::Baseline);
         QCOMPARE(window.m_cpuHistory.size(), 1);
+        const auto sampleClockStart = clockTrace.reads.size();
+        QVERIFY(sampleClockStart >= 2);
+        QCOMPARE(finalSeed.cpu->sampleTime.monotonic, clockTrace.reads.at(sampleClockStart - 2));
+        const auto seedPowerTime = clockTrace.reads.last();
         stat(580, 520, 6000000);
         window.refresh();
         QTRY_VERIFY(!window.m_refreshActive);
         const auto sample = window.m_watcher.result().cpu;
-        const auto elapsed = std::chrono::duration<double>(sample->sampleTime.monotonic
-                                                            - finalSeed.cpu->sampleTime.monotonic).count();
+        QCOMPARE(clockTrace.reads.size(), sampleClockStart + 2);
+        QCOMPARE(sample->sampleTime.monotonic, clockTrace.reads.at(sampleClockStart));
+        const auto elapsed = std::chrono::duration<double>(clockTrace.reads.last() - seedPowerTime).count();
         QVERIFY(sample->power->watts);
         QVERIFY(qAbs(*sample->power->watts * elapsed - 1.) < 1e-9);
         QCOMPARE(window.m_cpuHistory.size(), 2);
@@ -3462,12 +3478,15 @@ private Q_SLOTS:
             return counts;
         };
 
+        CpuClockTrace clockTrace;
         About::AboutWindow window(f.paths);
         // This test supplies its own regular ticks. Keep the timer running
         // for the sampling gates and timer-ID checks.
         window.m_timer->disconnect(&window);
         window.show();
         QTRY_VERIFY(window.m_machine && !window.m_refreshActive);
+        window.m_cpuCollector = std::make_unique<About::CpuCollector>(f.paths, *window.m_machine,
+            [&] { return clockTrace.read(); });
         QCOMPARE(reads().value(core), 0);
         window.selectPage(Window::Page::Cpu);
         QTRY_VERIFY(!window.m_refreshActive);
@@ -3481,6 +3500,7 @@ private Q_SLOTS:
         QVERIFY(buttons[0]->isChecked());
         stat(200, 1000);
         f.write(energy, "1200000\n");
+        const auto totalClockStart = clockTrace.reads.size();
         window.refresh();
         QTRY_VERIFY(!window.m_refreshActive);
         auto totalResult = window.m_watcher.result();
@@ -3505,6 +3525,7 @@ private Q_SLOTS:
         stat(240, 1160);
         f.write(energy, "1500000\n");
         f.write(clock, "3200000\n");
+        const auto inFlightClockStart = clockTrace.reads.size();
         if (inFlight) {
             pool->waitForDone();
             pool->setMaxThreadCount(1);
@@ -3536,14 +3557,21 @@ private Q_SLOTS:
         QVERIFY(!sensorResult.cpu->cpus[0].usagePercent && !sensorResult.cpu->cpus[0].clockMHz);
 
         const auto baseline = window.m_currentUsageSample->monotonic;
+        const auto baselineClockStart = inFlight ? inFlightClockStart : totalClockStart;
+        QVERIFY(clockTrace.reads.size() >= baselineClockStart + 2);
+        QCOMPARE(baseline, clockTrace.reads.at(baselineClockStart));
+        const auto baselinePowerTime = clockTrace.reads.at(baselineClockStart + 1);
         stat(300, 1300);
         f.write(energy, "2200000\n");
+        const auto regularClockStart = clockTrace.reads.size();
         window.refresh();
         QTRY_VERIFY(!window.m_refreshActive);
         const auto regular = window.m_watcher.result();
         QCOMPARE(reads().value(core), 1);
         QCOMPARE(regular.cpu->cpus[0].usagePercent, inFlight ? 30. : 25.);
-        const auto elapsed = std::chrono::duration<double>(regular.cpu->sampleTime.monotonic - baseline).count();
+        QCOMPARE(clockTrace.reads.size(), regularClockStart + 2);
+        QCOMPARE(regular.cpu->sampleTime.monotonic, clockTrace.reads.at(regularClockStart));
+        const auto elapsed = std::chrono::duration<double>(clockTrace.reads.last() - baselinePowerTime).count();
         QVERIFY(regular.cpu->power->watts);
         const double expected = (inFlight ? 0.7 : 1.0) / elapsed;
         QVERIFY(qAbs(*regular.cpu->power->watts - expected) < expected * 1e-9);

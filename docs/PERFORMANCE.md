@@ -6662,3 +6662,57 @@ for theme in light dark; do
 done
 python3 "$area/contact-sheets.py"
 ```
+
+## 2026-12-10, Codex (GPT-6) — CPU collector fixes (#195–#197)
+
+Initial Release baseline at `5a7b507` on P-core 3. The 1,000-tick
+warmed medians were 18.76 µs thread CPU and 20.24 µs wall for Total,
+and 23.11 µs thread CPU and 24.58 µs wall for Per core. Both views
+reported watts on all 1,000 ticks with zero steady allocations.
+The raw run is in `build/cpu-audit-195-197/baseline-initial.log`.
+
+Paired the working tree with `5a7b507` in Release using
+`-Wall -Wextra -DPTM_BENCHMARKS=ON` for both builds. The host was an
+Intel Core Ultra 7 270K Plus on CachyOS 7.3.8 with GCC 16.2.1, Qt
+6.12.1 and the powersave governor. Both binaries ran on P-core 3.
+The one-minute load average at the run boundaries was 0.80–1.18.
+
+Two batches of 13 base/tree pairs alternated launch order. Each run
+measured 11 fresh collector discoveries and 1,000 warmed samples at
+nominal 2 s cadence with zero sleep. The benchmark's `Total page` and
+`Everything` cases match Total and Per core. Times are in µs.
+Per-build numbers are medians of run medians. Paired changes are
+candidate minus baseline within each pair.
+
+| View and phase | Thread CPU, base → tree | Paired CPU median [range] | Wall, base → tree | Paired wall median [range] |
+| --- | ---: | ---: | ---: | ---: |
+| Total steady | 18.892 → 19.008 | +0.119 [−0.747, +0.743] | 20.346 → 20.474 | +0.073 [−0.992, +0.763] |
+| Per core steady | 23.239 → 23.410 | +0.201 [−0.169, +0.866] | 24.736 → 24.924 | +0.234 [−0.413, +1.088] |
+| Total discovery | 390.816 → 392.315 | +0.707 [−14.025, +25.123] | 1,832.000 → 1,920.460 | +196.680 [−239.340, +675.090] |
+| Per core discovery | 420.481 → 422.183 | +2.159 [−8.698, +27.102] | 1,856.530 → 1,911.645 | +45.720 [−711.210, +931.760] |
+
+In 13 control pairs that ran the baseline binary twice, the paired
+steady CPU medians were +0.076 µs [−0.263, +0.730] for Total and
++0.224 µs [−0.444, +0.838] for Per core. The paired steady wall
+medians were +0.149 and +0.327 µs. The changes are within the
+run-to-run variation observed in the control.
+
+Every measured Total and Per core run returned watts on all 1,000
+ticks, with zero steady allocations and 28 and 52 retained
+descriptors respectively. Zero sleep exercises the warm sensor path.
+These are worker timings with live sysfs and procfs data.
+
+Raw logs and the pairing script are in `build/cpu-audit-195-197/`.
+To reproduce from the project root with the current Release build:
+
+```bash
+area=build/cpu-audit-195-197
+mkdir -p "$area/base-source"
+git archive 5a7b507 | tar -x -C "$area/base-source"
+cmake -S "$area/base-source" -B "$area/base-release" -G Ninja \
+    -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_FLAGS="-Wall -Wextra" -DPTM_BENCHMARKS=ON
+cmake --build "$area/base-release" --target ptm-cpu-sample-bench
+python3 "$area/sample-pairs.py"
+python3 "$area/sample-pairs.py" repeat
+python3 "$area/sample-pairs.py" control
+```

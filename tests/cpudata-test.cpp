@@ -106,6 +106,7 @@ private Q_SLOTS:
     void parse();
     void largeStat_data();
     void largeStat();
+    void oversizedStat();
     void missingAndStop();
     void usageAndHotplug();
     void usageGaps();
@@ -115,6 +116,7 @@ private Q_SLOTS:
     void immediateUsageBaselineAfterSuspend();
     void smtCapacity();
     void speed();
+    void speedBoundary();
     void unavailableSpeed();
     void temperatures();
     void temperatureFallback();
@@ -129,6 +131,7 @@ private Q_SLOTS:
     void hottestCoreSeverity();
     void temperatureLimitsReload();
     void power();
+    void powerClockAdvance();
     void invalidRange_data();
     void invalidRange();
     void powerUnavailable();
@@ -191,6 +194,20 @@ void CpuDataTest::largeStat()
     QCOMPARE(out->cpus.back().cpu, count - 1);
     QCOMPARE(out->cpus.back().usagePercent, 100.);
     QCOMPARE(out->totalPercent, 100.);
+}
+
+void CpuDataTest::oversizedStat()
+{
+    Fixture f;
+    QByteArray stat = "cpu 1 2 3 4 5 6 7 8 99 99 ";
+    stat.resize(8 * 1024 * 1024 + 1, '0');
+    stat += "\nintr 0\n";
+    f.write(u"proc/stat"_s, stat);
+
+    auto collector = f.collector();
+    const auto *out = collector.sample(Part::Usage);
+    QVERIFY(out);
+    QVERIFY(!out->aggregateTicks);
 }
 
 void CpuDataTest::missingAndStop()
@@ -467,7 +484,8 @@ void CpuDataTest::speed()
     auto collector = f.collector();
     auto out = collector.sample(Part::Clocks | Part::Load);
     QVERIFY(!out->speedMHz && !out->noClocks);
-    QCOMPARE(out->fastest->cpu, 0);
+    QCOMPARE(out->fastest->cpu, 0); // Both 4,001 MHz readings tie.
+    QCOMPARE(out->fastest->mhz, 4001.);
     QCOMPARE(out->load, (std::array<double, 3>{1.21, 0.98, 0.87}));
 
     const auto sample = [&](const QByteArray &bytes) {
@@ -477,13 +495,13 @@ void CpuDataTest::speed()
     };
     sample("cpu0 10 0 0 10\ncpu1 10 0 0 10\ncpu2 10 0 0 10\n");
     out = sample("cpu0 40 0 0 20\ncpu1 20 0 0 20\ncpu2 40 0 0 20\n");
-    QCOMPARE(out->speedMHz, (60 * 4000. + 10 * 2000.) / 70.);
+    QCOMPARE(out->speedMHz, (60 * 4001. + 10 * 2001.) / 70.);
     QCOMPARE(out->busiest->cpu, 0);
-    QCOMPARE(out->busiest->mhz, 4000.);
+    QCOMPARE(out->busiest->mhz, 4001.);
     QVERIFY(!out->idleMean && !out->pCapacity && !out->pPercent);
     out = sample("cpu0 40 0 0 40\ncpu1 20 0 0 40\ncpu2 40 0 0 40\n");
     QVERIFY(out->idleMean);
-    QCOMPARE(out->speedMHz, 10000. / 3.);
+    QCOMPARE(out->speedMHz, 10003. / 3.);
     QCOMPARE(out->speedMHz, out->plainMeanMHz);
 
     // The busiest CPU is still identifiable when its clock is unavailable.
@@ -491,7 +509,19 @@ void CpuDataTest::speed()
     out = sample("cpu0 60 0 0 40\ncpu1 30 0 0 40\ncpu2 40 0 0 50\n");
     QCOMPARE(out->busiest->cpu, 0);
     QVERIFY(!out->busiest->mhz);
-    QCOMPARE(out->speedMHz, 2000.);
+    QCOMPARE(out->speedMHz, 2001.);
+}
+
+void CpuDataTest::speedBoundary()
+{
+    Fixture f({CpuKind::Plain, CpuKind::Plain});
+    f.freq(0, 4000499);
+    f.freq(1, 4000500);
+    auto collector = f.collector();
+    const auto *out = collector.sample(Part::Clocks);
+    QCOMPARE(out->cpus[0].clockMHz, 4000.);
+    QCOMPARE(out->cpus[1].clockMHz, 4001.);
+    QCOMPARE(out->fastest->cpu, 1);
 }
 
 void CpuDataTest::unavailableSpeed()
@@ -950,6 +980,37 @@ void CpuDataTest::power()
     f.joules(Secondary, "50000000");
     f.time += 2s;
     QCOMPARE(power().state, Power::Baseline);
+}
+
+void CpuDataTest::powerClockAdvance()
+{
+    Fixture f;
+    f.zone(Primary, "package-0", "1000000", "100000000");
+    f.stat("cpu0 0 0 0 100\n");
+    f.time = 1s;
+    f.slept = 10s;
+    CpuCollector collector(f.paths, f.machine, [&] {
+        const CpuSampleTime now{f.time, f.time + f.slept};
+        if (f.time == 1s)
+            f.time += 500ms; // Reads between the tick start and the RAPL baseline.
+        return now;
+    });
+    const auto parts = Part::Usage | Part::Power;
+    const auto *out = collector.sample(parts);
+    QCOMPARE(out->power->state, Power::Baseline);
+    QCOMPARE(out->sampleTime.monotonic, 1s);
+    QCOMPARE(out->sampleTime.boottime, 11s);
+    QCOMPARE(out->timeMs, 11000);
+
+    f.time = 4s;
+    f.stat("cpu0 10 0 0 110\n");
+    f.joules(Primary, "6000000");
+    out = collector.sample(parts);
+    QCOMPARE(out->power->watts, 2.); // 5 J over 2.5 s.
+    QCOMPARE(out->sampleTime.monotonic, 4s);
+    QCOMPARE(out->sampleTime.boottime, 14s);
+    QCOMPARE(out->timeMs, 14000);
+    QCOMPARE(out->totalPercent, 50.);
 }
 
 void CpuDataTest::invalidRange_data()
