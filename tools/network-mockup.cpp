@@ -3,44 +3,12 @@
 
 #include "memory-preset.h"
 #include "network-preset.h"
+#include "interval-preview.h"
 
 #include <QApplication>
 #include <QCommandLineParser>
-#include <QKeyEvent>
-#include <QMenu>
-#include <QPainter>
-#include <QToolButton>
 
 using namespace Qt::StringLiterals;
-
-namespace
-{
-void press(QMenu &menu, Qt::Key key)
-{
-    QKeyEvent event(QEvent::KeyPress, key, Qt::NoModifier);
-    QApplication::sendEvent(&menu, &event);
-}
-
-bool savePreview(QWidget &window, const QString &path, QMenu *root, QMenu *submenu)
-{
-    if (!root)
-        return window.grab().save(path, "PNG");
-    const auto origin = window.mapToGlobal(QPoint());
-    const auto position = [origin](const QWidget *widget) { return widget->mapToGlobal(QPoint()) - origin; };
-    const auto bounds = window.rect().united(QRect(position(root), root->size()))
-                                   .united(QRect(position(submenu), submenu->size()));
-    const auto scale = window.devicePixelRatioF();
-    QPixmap preview((QSizeF(bounds.size()) * scale).toSize());
-    preview.setDevicePixelRatio(scale);
-    preview.fill(Qt::transparent);
-    QPainter painter(&preview);
-    painter.drawPixmap(-bounds.topLeft(), window.grab());
-    painter.drawPixmap(position(root) - bounds.topLeft(), root->grab());
-    painter.drawPixmap(position(submenu) - bounds.topLeft(), submenu->grab());
-    painter.end();
-    return preview.save(path, "PNG");
-}
-}
 
 int main(int argc, char **argv)
 {
@@ -77,38 +45,16 @@ int main(int argc, char **argv)
             });
         });
     }
-    QMenu *root = nullptr;
-    QMenu *submenu = nullptr;
+    About::Mockup::IntervalPreview menu;
     if (options.isSet(settings) || options.isSet(paused)) {
         QTimer::singleShot(240, &window, [&] {
-            window.findChild<QToolButton *>(u"navigationSettings"_s)->click();
-            root = window.findChild<QMenu *>(u"settingsMenu"_s);
-            if (!root || !root->isVisible()) {
+            if (!menu.open(window, options.isSet(paused)))
                 app.exit(2);
-                return;
-            }
-            auto *entry = root->actions().first();
-            submenu = entry->menu();
-            if (!entry->isVisible() || !submenu) {
-                app.exit(2);
-                return;
-            }
-            root->setActiveAction(entry);
-            press(*root, Qt::Key_Right);
-            if (options.isSet(paused)) {
-                submenu->setActiveAction(submenu->actions().last());
-                press(*submenu, Qt::Key_Return);
-            }
         });
     }
     if (options.isSet(output)) {
         QTimer::singleShot(550, &window, [&] {
-            const bool showMenu = options.isSet(settings) && !options.isSet(paused);
-            if (showMenu && (!root || !submenu || !root->isVisible() || !submenu->isVisible())) {
-                app.exit(2);
-                return;
-            }
-            app.exit(savePreview(window, options.value(output), showMenu ? root : nullptr, submenu) ? 0 : 1);
+            app.exit(menu.save(window, options.value(output), options.isSet(settings) && !options.isSet(paused)));
         });
     }
     return app.exec();

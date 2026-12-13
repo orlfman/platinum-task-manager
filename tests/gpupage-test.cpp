@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "gpupage.h"
+#include "graphhover_p.h"
 #include "memorysize_p.h"
 #include "tools/gpu-preset.h"
 #include <QComboBox>
@@ -67,7 +68,7 @@ private Q_SLOTS:
         for (auto driver : {u"i915"_s,u"xe"_s,u"nouveau"_s}) {
             cards(p, 1, driver);
             for (auto state : {S::Active,S::Asleep,S::Gone,S::Unavailable,S::Unsupported}) {
-                p.apply(sample(0,state));
+                p.apply(sample(0,state), 2000);
                 QVERIFY(!plot(p,0)->isVisible());
                 QCOMPARE(value(p,u"Driver"_s)->text(),driver);
                 QCOMPARE(value(p,u"Status"_s)->isVisible(), state != S::Unsupported);
@@ -80,7 +81,7 @@ private Q_SLOTS:
             s.state = state;
             s.index = 0;
             s.failure.reason = GpuError::Denied;
-            p.apply(s);
+            p.apply(s, 2000);
             QCOMPARE(value(p,u"Status"_s)->toolTip(),u"Access denied"_s);
             QCOMPARE(value(p,u"Usage"_s)->text(),u"—"_s);
         }
@@ -88,13 +89,13 @@ private Q_SLOTS:
         s.videoPercent.state = V::Failed;
         s.videoPercent.failure.reason = GpuError::Read;
         s.limitUw.state = V::Failed;
-        p.apply(s);
+        p.apply(s, 2000);
         QCOMPARE(value(p,u"Video"_s)->text(),u"Unavailable"_s);
         QCOMPARE(value(p,u"Video"_s)->toolTip(),u"Couldn't read it"_s);
         QVERIFY(!value(p,u"Power"_s)->toolTip().contains(u" W"));
         s.videoPercent.state = V::Kept;
         s.state = S::Quiet;
-        p.apply(s);
+        p.apply(s, 2000);
         QCOMPARE(value(p,u"Video"_s)->text(),u"0%"_s);
     }
 
@@ -102,7 +103,7 @@ private Q_SLOTS:
     {
         GpuPage p;
         cards(p, 1, u"i915"_s);
-        p.apply(sample(1));
+        p.apply(sample(1), 2000);
         QApplication::processEvents();
         auto *name = value(p, u"Name"_s);
         auto *status = value(p, u"Status"_s);
@@ -123,7 +124,7 @@ private Q_SLOTS:
         using State = CpuTemperatureState;
         for (auto severity : {State::High, State::Critical, State::Normal}) {
             s.edge.severity = s.junction.severity = s.memory.severity = severity;
-            p.apply(s);
+            p.apply(s, 2000);
             const auto expected = severity == State::Normal ? QString()
                 : severity == State::High ? u"High"_s : u"Critical"_s;
             for (auto field : {u"Temperature"_s, u"Hotspot"_s, u"MemoryTemp"_s})
@@ -141,7 +142,7 @@ private Q_SLOTS:
             sleep.index = 0;
             sleep.state = S::Asleep;
             sleep.usagePercent.state = V::Fresh;
-            p.apply(sleep);
+            p.apply(sleep, 2000);
             QVERIFY(plot(p,1)->isVisible());
             QCOMPARE(value(p,u"Video"_s)->text(),u"—"_s);
             QCOMPARE(value(p,u"Usage"_s)->text(),u"0%"_s);
@@ -149,13 +150,13 @@ private Q_SLOTS:
             s.dedicatedUsed.value = 926ULL << 20;
             if (absent)
                 s.videoPercent.state = s.fanRpm.state = V::Absent;
-            p.apply(s);
+            p.apply(s, 2000);
             QApplication::processEvents();
             QCOMPARE(value(p,u"Memory"_s)->text(),u"0.9 of 15.9 GB"_s);
             QCOMPARE(value(p,u"Memory"_s)->toolTip(),u"926.0 MB"_s);
             QCOMPARE(plot(p,0)->width(), absent ? plot(p,2)->width() : plot(p,1)->width());
             sleep.time.boottime = std::chrono::seconds(4);
-            p.apply(sleep);
+            p.apply(sleep, 2000);
             QCOMPARE(plot(p,1)->isVisible(),!absent);
             QCOMPARE(value(p,u"Fan"_s)->isVisible(),!absent);
             QCOMPARE(value(p,u"Memory"_s)->text(),u"—"_s);
@@ -164,12 +165,12 @@ private Q_SLOTS:
                 return l->isVisible() && l->text() == u"15.9 GB";
             }));
             s.time.boottime = std::chrono::seconds(6);
-            p.apply(s);
+            p.apply(s, 2000);
             QCOMPARE(plot(p,1)->isVisible(),!absent);
             ++s.generation;
             s.videoPercent.state = V::NoReading;
             s.dedicatedTotal.state = V::Absent;
-            p.apply(s);
+            p.apply(s, 2000);
             QVERIFY(!plot(p,2)->isVisible());
             QVERIFY(plot(p,1)->isVisible());
             QCOMPARE(value(p,u"Memory"_s)->text(),u"926.0 MB"_s);
@@ -187,7 +188,7 @@ private Q_SLOTS:
         s.defaultLimit = true;
         s.junction.severity = CpuTemperatureState::High;
         s.memory.severity = CpuTemperatureState::Critical;
-        p.apply(s);
+        p.apply(s, 2000);
         QCOMPARE(value(p,u"Memory"_s)->text(),u"400.0 of 512.0 MB"_s);
         QCOMPARE(value(p,u"Fan"_s)->text(),u"1,193 RPM"_s);
         QVERIFY(value(p,u"Power"_s)->toolTip().contains(u"Default limit 304 W"));
@@ -228,7 +229,7 @@ private Q_SLOTS:
         QVERIFY(value(p,u"Memory"_s)->wordWrap());
         s.fanRpm.state = V::Failed;
         s.fanRpm.failure.reason = GpuError::Denied;
-        p.apply(s);
+        p.apply(s, 2000);
         auto *fan = value(p,u"Fan"_s);
         QVERIFY(fan->text().endsWith(u'…'));
         QVERIFY(fan->toolTip().contains(u"Nicht verfügbar"));
@@ -245,11 +246,11 @@ private Q_SLOTS:
         GpuPage p;
         cards(p,2);
         const auto &h = p.history(0);
-        p.apply(sample(1));
+        p.apply(sample(1), 2000);
         for (int i = 2; i < 5; ++i)
-            p.apply(sample(i,S::Quiet));
+            p.apply(sample(i,S::Quiet), 2000);
         QCOMPARE(h.size(),1);
-        p.apply(sample(5));
+        p.apply(sample(5), 2000);
         QVERIFY(!h.last().breakBefore);
         for (int ms = 2000; ms <= 10000; ms += 100) {
             const auto *point = gpuPointAt(h,10000,ms);
@@ -258,30 +259,70 @@ private Q_SLOTS:
         }
         auto s = sample(6);
         s.videoPercent.state = V::Failed;
-        p.apply(s);
+        p.apply(s, 2000);
         QVERIFY(h.last().breaks[1] && !h.last().breaks[0] && !h.last().breakBefore);
-        p.apply(sample(9));
+        p.apply(sample(9), 2000);
         QVERIFY(h.last().breakBefore);
         QVERIFY(!gpuPointAt(h,18000,15000));
         int t = 10;
         for (auto state : {S::Gone,S::Unavailable,S::Unsupported}) {
             const int before = h.size();
-            p.apply(sample(t++,state));
+            p.apply(sample(t++,state), 2000);
             QCOMPARE(h.size(),before);
-            p.apply(sample(t++));
+            p.apply(sample(t++), 2000);
             QVERIFY(h.last().breakBefore);
         }
         s = sample(t++);
         s.crossedSuspend = true;
-        p.apply(s);
+        p.apply(s, 2000);
         QVERIFY(h.last().breakBefore);
         p.stop();
-        p.apply(sample(t++));
+        p.apply(sample(t++), 2000);
         QVERIFY(h.last().breakBefore);
         s = sample(t++);
         ++s.generation;
-        p.apply(s);
+        p.apply(s, 2000);
         QCOMPARE(h.size(),1);
+    }
+
+    void intervalChanges()
+    {
+        GpuPage p;
+        cards(p);
+        auto push = [&](int ms, int cadence, S state = S::Active) {
+            auto s = sample(0, state);
+            s.time.boottime = std::chrono::milliseconds(ms);
+            p.apply(s, cadence);
+        };
+        const auto &h = p.history(0);
+        int now = 0;
+        for (int cadence : {500, 1000, 2000, 5000}) {
+            const int start = now += cadence;
+            push(now, cadence);
+            do {
+                now += cadence;
+                push(now, cadence, now - start < 6300 ? S::Quiet : S::Active);
+            } while (now - start < 6300);
+            QVERIFY(!h.last().breakBefore);
+            for (int t = start; t <= now; t += 100) {
+                const auto *point = gpuPointAt(h, now, t);
+                QVERIFY(point);
+                QCOMPARE(point->timeMs, t - start < now - t ? start : now);
+                QCOMPARE(point->cadenceMs, cadence);
+                QCOMPARE(historyPointAge(now, *point, QLocale::c()).contains(u'.'), cadence == 500);
+            }
+        }
+
+        for (bool quiet : {false, true}) {
+            push(now += 5000, 5000);
+            push(now += 4900, 500, quiet ? S::Quiet : S::Active);
+            push(now += 750, 500);
+            QVERIFY(!h.last().breakBefore);
+            push(now += 5000, 5000);
+            push(now += 4900, 500, quiet ? S::Quiet : S::Active);
+            push(now += 751, 500);
+            QVERIFY(h.last().breakBefore);
+        }
     }
 
     void linkedHover()

@@ -819,7 +819,7 @@ public:
     {
         const auto page = m_window->m_page;
         using Page = AboutWindow::Page;
-        const bool hasInterval = page == Page::Cpu || page == Page::Memory || page == Page::Network;
+        const bool hasInterval = page == Page::Cpu || page == Page::Memory || page == Page::Network || page == Page::Gpu;
         m_window->m_toggleShareMetric->setVisible(page == Page::Applications);
         m_intervalMenu->menuAction()->setVisible(hasInterval);
         m_intervalSeparator->setVisible(hasInterval);
@@ -2294,8 +2294,8 @@ AboutWindow::PageInterval AboutWindow::pageInterval(Page page) const
 {
     switch (page) {
     case Page::Applications:
-    case Page::Gpu:
     case Page::Processes: return PageInterval::TwoSeconds;
+    case Page::Gpu: return m_gpuInterval;
     case Page::Network: return m_networkInterval;
     case Page::Cpu: return m_cpuInterval;
     case Page::Memory: return m_memoryInterval;
@@ -2310,9 +2310,11 @@ void AboutWindow::setPageInterval(Page page, PageInterval interval)
     const bool paused = interval == PageInterval::Paused;
     switch (page) {
     case Page::Applications:
-    case Page::Gpu:
     case Page::Processes:
         return;
+    case Page::Gpu:
+        m_gpuInterval = interval;
+        break;
     case Page::Cpu:
         m_cpuInterval = interval;
         m_cpuResumeBreak |= paused;
@@ -2804,6 +2806,7 @@ void AboutWindow::refreshGpu()
     SampleTask task;
     task.page = Page::Gpu;
     task.kind = SampleKind::GpuOnly;
+    task.cadence = *m_samplingCadence;
     task.gpuIndex = m_gpuPage->selected();
     task.gpuVisit = m_gpuVisit;
     task.gpuEntry = true;
@@ -3275,7 +3278,7 @@ void AboutWindow::updateDisplay()
     }
     if (task.page == Page::Gpu) {
         if (result.gpu && task.gpuVisit == m_gpuVisit && task.gpuIndex == m_gpuPage->selected())
-            m_gpuPage->apply(*result.gpu);
+            m_gpuPage->apply(*result.gpu, task.cadence.count());
         if (std::exchange(m_regularSamplePending, false))
             refresh();
         else

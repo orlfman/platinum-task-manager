@@ -36,7 +36,7 @@ public:
     void setCards(const QList<GpuInfo> &cards);
     int selected() const { return m_selected; }
     void stop();
-    void apply(const GpuSnapshot &sample, int cadenceMs = 2000);
+    void apply(const GpuSnapshot &sample, int cadenceMs);
     const GpuHistory &history(int index) const { return m_cards.at(index).history; }
 
 Q_SIGNALS:
@@ -58,6 +58,7 @@ private:
         std::bitset<Count> absent;
         quint64 total = 0;
         qint64 end = 0;
+        int cadenceMs = 0;
         bool hideMemory = false, pending = true, sampled = false;
     };
     void translate();

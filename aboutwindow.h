@@ -227,6 +227,7 @@ private:
     std::optional<std::chrono::milliseconds> m_samplingCadence;
     PageInterval m_cpuInterval = PageInterval::TwoSeconds;
     PageInterval m_memoryInterval = PageInterval::TwoSeconds;
+    PageInterval m_gpuInterval = PageInterval::TwoSeconds;
     PageInterval m_networkInterval = PageInterval::TwoSeconds;
     bool m_layoutPending = false;
     bool m_metricsDirty = true;

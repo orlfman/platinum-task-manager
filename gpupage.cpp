@@ -372,7 +372,10 @@ void GpuPage::apply(const GpuSnapshot &s, int cadence)
     }
     const auto now = std::chrono::duration_cast<std::chrono::milliseconds>(s.time.boottime).count();
     // Quiet advances the clock but leaves the last point and any pending break intact.
-    c.pending |= s.crossedSuspend || now < c.end || now - c.end > 3 * cadence / 2;
+    // Only the first result after a change can span the previous interval.
+    const int allowed = std::max(c.cadenceMs, cadence);
+    c.pending |= s.crossedSuspend || now < c.end || now - c.end > 3 * allowed / 2;
+    c.cadenceMs = cadence;
     c.end = now;
     c.sampled = true;
     c.sample = s;
