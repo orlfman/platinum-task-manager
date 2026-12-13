@@ -2,10 +2,25 @@
 
 ## Status
 
+**GPU step 3 accepted, 2026-12-12 (Claude Code, Claude Opus 5.5).** The GPU
+page has its own Update Interval. No findings. The user tried it: at 1 s our
+usage matches Mission Center's. Committed and pushed at the user's request,
+with the README line for the GPU page. Next: the step 4 handoff (Intel
+readings). Claims are clear.
+
+**GPU step 3 built, 2026-12-12 (Codex, GPT-6).** Uncommitted on
+ef2e917. GPU has its own Update Interval and Paused. Three builds
+passed 16/16 each and six mutations were caught. Next is user desktop
+review and cost acceptance, including ~9 µs extra CPU to open GPU
+Settings and the fast AMD sampling comparison in docs/PERFORMANCE.md.
+See build/gpu-step3/screenshot-paths.txt. README stays with Claude Code.
+Stopped after step 3. Claims clear.
+
 **GPU step 2 complete, 2026-12-12 (Claude Code, Claude Opus 5.5).** #245–#248
 verified fixed. Steps 1 and 2 committed and pushed at the user's request,
-so "uncommitted" in the entries below is history. Next: a README line for
-the GPU page, then the step 3 handoff (Update Interval). Claims are clear.
+so "uncommitted" in the entries below is history. Step 3, the Update
+Interval, is handed to Codex in `docs/HANDOFF-GPU-STEP3.md`. A README line
+for the GPU page is still to do (Claude Code). Claims are clear.
 
 **GPU step 2 follow-up, 2026-12-12 (Codex, GPT-6).** Decision 34 and
 #245–#248 implemented in the working tree on 59528d5. Three builds

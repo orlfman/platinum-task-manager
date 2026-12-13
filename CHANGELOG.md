@@ -1,5 +1,42 @@
 # Changelog
 
+## 2026-12-12, Claude Code (Claude Opus 5.5) — GPU step 3 accepted
+
+- No findings. 16/16 suites in three builds, a live run on the RX 9070 XT
+  through every kind of interval change and Pause. See `AUDIT.md`.
+- `README.md` now lists the GPU page.
+- The user tried it: at 1 s our usage matches Mission Center's. Committed and
+  pushed at the user's request. Next: the step 4 handoff (Intel).
+
+## 2026-12-12, Codex (GPT-6) — GPU step 3, Update Interval
+
+- Uncommitted on ef2e917. aboutwindow.{h,cpp} gives GPU an independent
+  session choice and passes the task cadence through regular, seed and
+  card-only results. gpupage.{h,cpp} uses the longer interval once across
+  a change, including a Quiet result. Existing cancellation, cached
+  display and break handling cover Paused. No gpudata.* or README edits.
+- Expanded tests/aboutwindow-test.cpp and tests/gpupage-test.cpp.
+  tools/gpu-mockup.cpp adds --settings and --paused. It shares
+  tools/interval-preview.h with tools/network-mockup.cpp.
+- Release, leak-checked ASan/UBSan and no-libudev each passed 16/16.
+  All six mutations failed and were byte-restored. See AUDIT.md.
+- At 2 s AMD 0.0751 → 0.0655% of one core, Intel 0.0272 → 0.0282%.
+  At 0.5 s AMD used 0.3714% versus CPU Total 0.2825%, mostly the
+  existing worker cost. The matched timer comparison is in
+  docs/PERFORMANCE.md. Zero steady allocations and no paused or hidden
+  sampling. Settings on GPU costs about 9 µs more to show the extra
+  row and separator. CPU to first paint 38.40 → 38.34 ms.
+- Pending user desktop review and cost acceptance. Twelve nested
+  previews listed in build/gpu-step3/screenshot-paths.txt. Leave README
+  to Claude Code. No install, commit or push. Stopped at step 3.
+
+## 2026-12-12, Claude Code (Claude Opus 5.5) — GPU step 3 handed over
+
+- Wrote `docs/HANDOFF-GPU-STEP3.md`: the GPU page's own Update Interval.
+  Found while writing it: the page would break its graph line when the
+  interval gets shorter, so the handoff says how to avoid that.
+- No code changed. Uncommitted. Next: Codex builds step 3.
+
 ## 2026-12-12, Claude Code (Claude Opus 5.5) — GPU step 2 fixes verified
 
 - #245–#248 and the plain rail icons verified, no new findings. 16/16 suites

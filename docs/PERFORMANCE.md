@@ -7470,3 +7470,130 @@ Raw logs and the scripts below are in `build/gpu-245/`.
 
 Same setup as the review measurements above, 12 alternating pairs, step 1 →
 current: instructions 462.89 → 460.62 M, process CPU 39.55 → 39.33 ms.
+
+## 2026-12-12, Codex (GPT-6) — GPU step 3
+
+Before edits, ef2e917 Release, offscreen, load 0.43, RX 9070 XT.
+build/gpu-step3/base 5 2000 0 in tests/private-gui-session.sh,
+20 steady regular collect calls at 500 ms spacing with the existing
+2 s task, median CPU 838.17 µs, zero counted allocations, Settings
+302.73 µs. CPU 5 ptm-resize-bench 50 3 gpu, 241 points, sync 28.7 µs,
+through paint 131.4 µs. Paired runs below.
+
+Paired runs against ef2e917, Core Ultra 7 270K Plus, RX 9070 XT and
+i915, Qt 6.12.1 offscreen. Private test bus, Release with benchmarks,
+-Wall -Wextra. Load 0.79 at the first idle launch, about 1–3 later.
+Builds, tests and previews overlapped some periods. Intel runtime status
+varied between suspended and active. No helper or load on that card.
+The Intel page shows the step 2 placeholder. Scripts, binaries and raw
+logs below are local to build/gpu-step3.
+
+**Actual page timers.** run.py with base and probe linked to the Release
+window objects, 36 s warmup then two 60 s periods, simultaneous windows.
+From the project root run
+`bash tests/private-gui-session.sh env QT_QPA_PLATFORM=offscreen python build/gpu-step3/run.py`.
+CPU is schedstat % of one core, process / GUI / pooled worker. Switches
+sum voluntary and involuntary counts over both periods. Memory is final
+RSS / PSS KiB from smaps_rollup, affected by sharing. See idle.log.
+
+| Page | Seconds | Process | GUI | Worker | Switches | RSS / PSS |
+|---|---:|---:|---:|---:|---:|---:|
+| AMD base | 2 | 0.0751 | 0.0586 | 0.0165 | 181 | 74784 / 13907 |
+| AMD | 0.5 | 0.3714 | 0.2317 | 0.1396 | 748 | 74752 / 13824 |
+| AMD | 1 | 0.1667 | 0.1163 | 0.0504 | 373 | 74592 / 13860 |
+| AMD | 2 | 0.0655 | 0.0504 | 0.0151 | 185 | 74700 / 13845 |
+| AMD | 5 | 0.0324 | 0.0198 | 0.0125 | 75 | 74408 / 13847 |
+| Intel base | 2 | 0.0272 | 0.0147 | 0.0126 | 183 | 76172 / 15366 |
+| Intel | 0.5 | 0.0924 | 0.0379 | 0.0545 | 724 | 76176 / 15364 |
+| Intel | 1 | 0.0475 | 0.0215 | 0.0259 | 363 | 76072 / 15351 |
+| Intel | 2 | 0.0282 | 0.0152 | 0.0129 | 183 | 76148 / 15358 |
+| Intel | 5 | 0.0134 | 0.0083 | 0.0051 | 72 | 76200 / 15351 |
+| CPU Total | 0.5 | 0.2825 | 0.2130 | 0.0694 | 921 | 72900 / 12388 |
+| CPU Total | 1 | 0.1377 | 0.1049 | 0.0327 | 493 | 73116 / 12366 |
+| CPU Total | 2 | 0.0712 | 0.0534 | 0.0178 | 250 | 73184 / 12361 |
+| CPU Total | 5 | 0.0258 | 0.0194 | 0.0064 | 90 | 73252 / 12422 |
+
+Paused and hidden on **both** cards had zero timer ticks and worker CPU.
+In the last 60 s all four had **zero process CPU and zero switches**.
+In the first 60 s each had three GUI switches (0.00029–0.00036% CPU),
+also three on both hidden baseline windows. A second 60 s sample
+(quiet.py, bus disabled, 50 s warmup) also had three switches on each,
+including both hidden controls. Whole-process silence depends on the
+measurement window. Paused / hidden RSS and PSS were 74792 / 13798 and
+74732 / 13820 AMD, 76072 / 15302 and 76132 / 15327 Intel. No GPU pause
+choice exists on the base. Tests count dispatched work and file reads.
+
+At 0.5 s the first 328 timer gaps per card (first/probe-{5,6}-500)
+were min / median / max 498.67 / 500.02 / 501.15 ms AMD and
+498.50 / 500.10 / 525.88 ms Intel. 172 / 201 exceeded nominal by any
+amount, 4 / 13 by over 1 ms and 0 / 9 by over 5 ms. None over 750 ms.
+The second run had 239 / 240 gaps, maxima 525.43 / 501.19 ms. These
+are QTimer deliveries, including initial alignment, before worker cost.
+
+Other pages at 2 s, base → candidate process %, same 120 s run.
+Applications 2.1056 → 2.1114, Processes 2.3156 → 2.2325, CPU Total
+0.0706 → 0.0712, Memory 0.0586 → 0.0590 and Network 0.0654 → 0.0703.
+Per-period ranges overlap. CPU Total at 0.5 / 1 / 5 s was
+0.3122 / 0.1425 / 0.0328 on the base. No change to those sampling paths.
+
+**Startup and painting.** bench.sh, stats.py, CPU 5. In 24 alternating
+pairs median process CPU to first paint 38.404 → 38.343 ms, GUI
+37.525 → 37.426 ms, whole-launch user instructions 460.93 → 461.08 M.
+Five pairs of ptm-resize-bench 50 3 gpu, median µs per expanded
+vertical / horizontal / diagonal step 349.9 / 350.7 / 371.9 →
+352.1 / 350.4 / 372.9, folded 286.0 / 289.9 / 309.2 →
+286.1 / 288.4 / 308.3. 241 points, sync 30.2 → 29.9 µs, through
+paint 132.8 → 132.7, graph paint 34.1 → 34.1, moving hover
+80.4 → 80.2, repeated 3.6 → 3.6.
+
+**Opening Settings.** open.sh, 14 alternating pairs on CPU 5, median
+of 61 warm openings per window, timer stopped. GUI CPU in µs including
+event drain, AMD 215.93 → 225.07, Intel 116.63 → 126.02, CPU Total
+188.69 → 188.78. GPU pays about 9 µs once per opening to synchronize
+the checked choice and show the additional row and separator. This
+measurable cost awaits user acceptance.
+
+**Matched rates.** matched.sh and matched.py, two 35 s periods after
+12 s of warmup, concurrent with tests and some measurement work.
+The old build only offers 2 s. For this comparison a friend probe set
+its sampling cadence and timer directly and restarted sampling. The old
+page still labels each point as 2 s. No baseline preference is implied.
+The new build used setPageInterval. Cells give process / GUI / worker %
+and total switches (matched.log).
+
+| Card | Seconds | Base with timer set by probe | Step 3 | CPU Total process % |
+|---|---:|---|---|---:|
+| AMD | 0.5 | .2961 / .1966 / .0995, 418 | .2596 / .1530 / .1067, 424 | .2258 |
+| AMD | 1 | .1154 / .0817 / .0336, 210 | .1146 / .0772 / .0374, 211 | .0765 |
+| AMD | 2 | .0608 / .0446 / .0162, 103 | .0535 / .0395 / .0140, 105 | .0405 |
+| AMD | 5 | .0226 / .0184 / .0042, 36 | .0223 / .0169 / .0054, 37 | .0268 |
+| Intel | 0.5 | .0737 / .0307 / .0430, 415 | .0731 / .0292 / .0439, 414 | .2258 |
+| Intel | 1 | .0251 / .0124 / .0127, 203 | .0366 / .0177 / .0189, 204 | .0765 |
+| Intel | 2 | .0183 / .0100 / .0083, 97 | .0180 / .0102 / .0078, 103 | .0405 |
+| Intel | 5 | .0114 / .0089 / .0025, 36 | .0125 / .0086 / .0039, 40 | .0268 |
+
+The AMD page can cost more than CPU Total. At 0.5 s, the first run's
+difference was 0.089 percentage points of one core, 0.070 in the worker.
+The matched run's difference was 0.034 points, with the GPU worker
+using 0.055 more and GUI using 0.021 less. The old page with the timer
+set to 0.5 s also exceeded CPU Total. This is consistent with existing
+sensor costs. No evidence of an AMD increase from the cadence plumbing.
+Driver load and thread placement vary, so the lower paired AMD figures
+are not a claimed speedup.
+
+**Latency and allocations.** latency.sh and repeat.sh, three paired
+runs pinned to P-cores 2–5 with assignments swapped, 500 ms. Median
+of 40 dispatches through worker completion and offscreen event drain,
+including paint, excludes compositor presentation. AMD wall time
+1567 → 1548 µs, GUI CPU 711 → 728 µs. Intel wall 456 → 437 µs,
+GUI CPU 102 → 97 µs. Separate direct regular collect calls (20 after
+two warmups per run and card) had zero counted allocations throughout.
+Median worker CPU AMD 648 → 692 µs (ranges 617–673 → 443–774),
+Intel 136 → 150 µs (130–143 → 129–180). Ranges overlap. The initial
+unpinned-within-set run (lat-*.log) gave wall 944 → 894 µs AMD and
+362 → 517 µs Intel. The Intel latency increase did not repeat.
+
+Intel 1 s follow-up (intel.py, intel.log). The matched run's 0.0115
+point increase shrank to 0.0007 when each pair shared a P-core.
+Four pairs, alternating starting order on CPUs 2–5, two 25 s periods
+after 6 s warmup, mean 0.03518 → 0.03586% of one core.
