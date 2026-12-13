@@ -2,6 +2,67 @@
 
 ## Status
 
+**GPU step 2 complete, 2026-12-12 (Claude Code, Claude Opus 5.5).** #245–#248
+verified fixed. Steps 1 and 2 committed and pushed at the user's request,
+so "uncommitted" in the entries below is history. Next: a README line for
+the GPU page, then the step 3 handoff (Update Interval). Claims are clear.
+
+**GPU step 2 follow-up, 2026-12-12 (Codex, GPT-6).** Decision 34 and
+#245–#248 implemented in the working tree on 59528d5. Three builds
+passed 16/16 each, three mutations caught. Paired startup CPU to first
+paint 39.77 → 39.01 ms. See docs/PERFORMANCE.md and AUDIT.md.
+Next is regular desktop review of these changes. Nested captures listed
+in build/gpu-245/screenshot-paths.txt. Claims clear. Step 3 has not begun.
+
+**GPU step 2 reviewed and accepted, 2026-12-12 (Claude Code, Claude Opus 5.5).**
+No P1 or P2. Four P3s open, #245–#248. The user tried the app and picked
+the rail icons (decision 34). Next: Codex changes the two icons and fixes
+the four. Step 3 comes after that. Claims are clear.
+
+**GPU step 2 built, 2026-12-12 (Codex, GPT-6).** Uncommitted on
+59528d5 with step 1. Ctrl+6 opens GPU, fixed 2 s. #244 accepted, width
+unchanged and all-page minimum unchanged at 10 and 14 pt. All three
+configurations passed 16/16, ten mutations caught. Claims clear.
+Next is user desktop review, icon choice and cost acceptance (including
+~3 ms extra CPU to first paint). See build/gpu-step2/screenshot-paths.txt,
+AUDIT.md and docs/PERFORMANCE.md. Stop here before step 3.
+
+**GPU step 1 accepted, step 2 handed over, 2026-12-12 (Claude Code, Claude Opus 5.5).**
+The AMD data layer has no open findings apart from #235, which the user
+accepted. `docs/HANDOFF-GPU-STEP2.md` covers the page. Gemini audited it
+(#239–#243) and it's fixed. Next: Codex builds it. Claims are clear.
+
+**GPU step 1 built in the working tree, 2026-12-12 (Codex, GPT-6).**
+Decision 33 on `59528d5`. AMD collector, fixtures and benchmark only.
+The user authorized the documented corrections including #226 and #227.
+No UI or caller. Release, leak-checked ASan/UBSan and no-libudev passed
+14/14 suites each. All 14 mutations caught and restored. The RX 9070 XT
+steady median was 1.020 ms CPU at 2 s, above the plan estimate. See
+`docs/PERFORMANCE.md` and the step 1 mapping in `AUDIT.md`. The Release
+app byte-matches the baseline. AMD sleep, hotplug and other generations
+are fixture-only. Claude Code's four P3 findings #228–#231 are now
+fixed in the working tree (Codex, GPT-6, 2026-12-12). Follow the settled
+sleep rules in `docs/PLAN-GPU-PAGE.md` §§3 and 4.3. GPU tests passed
+67/67 and all three configurations passed 14/14 after the fixes.
+Updated steady RX 9070 XT medians were 0.567 and 0.581 ms CPU at 2 s,
+zero steady allocations. See the latest audit and performance entries.
+Claude Code verified those fixes. Gemini's audit then found #232–#237,
+all confirmed. Codex rechecked both audits on 2026-12-12. See the latest
+audit for #236's long-return case and #238 (metrics lookup failure can
+hide video and start a quiet window). GPU 67/67 in all three builds.
+Codex (GPT-6) fixed #232–#234 and #236–#238 in the working tree on
+2026-12-12. #235 stays accepted. Release, leak-checked ASan/UBSan and
+no-libudev passed 14/14 each, GPU 76/76. Live steady CPU 711 → 722 µs
+at 2 s. See the latest performance log for fixture costs and live spread.
+Step 1 handed back before step 2. Claims clear.
+
+**GPU page planned, 2026-12-11 (Claude Code, Claude Opus 5.5).**
+`docs/PLAN-GPU-PAGE.md`: one GPU page with a card switcher, usage,
+video engine and memory graphs, and details. AMD first, then Intel,
+NVIDIA last. Decision 33. Codex audited and re-checked it (#198–#218).
+All were addressed in the plan. Claude Code then audited the step 1
+handoff, #219–#225. See the newer implementation entry above.
+
 **CPU collector fixes #195–#197 built in the working tree, 2026-12-10 (Codex, GPT-6).**
 On `5a7b507`, clocks round to whole MHz, incomplete `/proc/stat` reads
 stop growing at 8 MiB, and RAPL uses a timestamp taken after discovery.
@@ -1417,3 +1478,24 @@ manager with bars and graphs, with speed and low resource use above all.
     - full tooltip, accessibility and reset rules.
 
     Accepted by the user, 2026-12-10. Built in the working tree.
+33. 2026-12-11: a GPU page with a switcher for the cards, built like the
+    Network page (user; `docs/PLAN-GPU-PAGE.md`):
+    - three graphs over 2 minutes: usage and video engine in separate
+      boxes side by side, memory below, with linked hover across them;
+    - readings only while the page is shown, and only for the selected
+      card;
+    - last in the rail, with `Ctrl+6`;
+    - AMD first, then Intel, NVIDIA last;
+    - Intel usage on `i915` from KDE's `ksystemstats` helper when it's
+      installed, else added up from the user's readable apps and captioned
+      App usage; an Intel Usage submenu in the Settings menu switches
+      between them.
+
+    After Codex's audit (#198–#208): `xe` starts on App usage, and KDE's
+    helper can be chosen there, marked as keeping that GPU awake (user);
+    App usage scans every app each time,
+    at most every 2 s; the video engine is the average over the card's
+    video engines. Steps 1 and 2 are built.
+34. 2026-12-12: all rail icons are plain (user). GPU uses the plain monitor
+    (`monitor`, then `video-display`). CPU uses the plain chip, which Breeze
+    calls `show-gpu-effects`, then `cpu-symbolic`, `cpu` and `computer`.

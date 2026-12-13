@@ -1,5 +1,313 @@
 # Changelog
 
+## 2026-12-12, Claude Code (Claude Opus 5.5) — GPU step 2 fixes verified
+
+- #245–#248 and the plain rail icons verified, no new findings. 16/16 suites
+  in three builds. Startup is back to the step 1 level. See `AUDIT.md`.
+- `docs/PLAN-GPU-PAGE.md`: measured why our video figure reads higher than
+  Mission Center's (about 0.85 ms per frame). No code changed.
+- Steps 1 and 2 committed and pushed at the user's request, in four commits
+  on `59528d5`. Next: a README line for the GPU page, then the step 3
+  handoff.
+
+## 2026-12-12, Codex (GPT-6) — GPU step 2 review fixes #245–#248
+
+- Decision 34 in aboutwindow.cpp and tools/gpu-mockup.cpp. CPU and
+  GPU use the plain chip and monitor with lazy theme and style fallbacks.
+  Removed --chip. Updated tests/aboutwindow-test.cpp because selected CPU
+  now uses normal colours like the other rows. Tested all four themes.
+- gpupage.cpp and tests/gpupage-test.cpp cover long right-column values
+  with full tooltips, wrapping large values, centred unsupported text,
+  switcher naming and all three temperature descriptions.
+- Added delayed-tick and entry/resume checks to gpuSampling. All three
+  scratch mutations caught. No collector or scheduling changes.
+- Final Release, leak-checked ASan/UBSan and no-libudev passed 16/16
+  each, no compiler warnings. Native process actions skip offscreen.
+  24 paired launches, median 470.94 → 459.32 M user instructions and
+  39.77 → 39.01 ms process CPU to first paint. See docs/PERFORMANCE.md.
+- Uncommitted on 59528d5 with steps 1 and 2. Regular desktop review
+  pending. See build/gpu-245/screenshot-paths.txt. Step 3 untouched.
+
+## 2026-12-12, Claude Code (Claude Opus 5.5) — GPU step 2 reviewed
+
+- Accepted. 16/16 suites in Release, ASan/UBSan and no-libudev, 120,000
+  random updates matched a separate model, live check on the RX 9070 XT.
+- #245 and #247 confirmed, #246 partly. Added #248: two window rules
+  without a test. All are P3. Details in `AUDIT.md`.
+- Startup cost is about 0.6 ms, not 3 ms. See `docs/PERFORMANCE.md`.
+- No code changed. Uncommitted. Next: the user picks the rail icon and
+  looks at the page, then Codex fixes #245–#248.
+
+## 2026-12-12, Codex (GPT-6) — GPU step 2, fixed two-second page
+
+- Added gpupage.* and wired the sixth rail item, Ctrl+6 and sampling
+  in aboutwindow.*. One persistent worker collector, selected card only,
+  per-card histories and linked hover. Card changes preserve regular CPU
+  and Memory ticks. No step 3 settings or Intel metrics.
+- Shared CPU temperature colours via temperaturecolors_p.h and added
+  chosen-unit formatting to memorysize_p.h. Added GPU mockup presets,
+  resize measurements, two page suites, window coverage and CMake targets.
+  Updated the AGENTS layout and the handoff for the user's #244 decision.
+  Existing five-page and icon assertions now include GPU. All-page
+  minimum stays 465/619 px at 10/14 pt. Opening width stays 883 px.
+- Warning-free Release, leak-checked ASan/UBSan and no-libudev passed
+  16/16 each. Sanitized launch, desktop-file-validate and ten mutation
+  checks passed. See AUDIT.md for development failures and fixes.
+- AMD idle .0864% of one core vs CPU Total .0552%, Intel .0194%,
+  hidden zero. Zero steady worker allocations. The extra rail item and
+  theme checks run before first paint, which grew 44.24 → 47.29 ms GUI
+  CPU. The GPU page itself loads on demand. A simulated 250 ms read
+  let navigation return in 1 ms but held shutdown for 254 ms.
+- Uncommitted. No install. User desktop review, icon choice and cost
+  acceptance pending. See build/gpu-step2/screenshot-paths.txt for 36
+  previews. Stop at step 2. README and the step 1 collector unchanged.
+
+## 2026-12-12, Codex (GPT-6) — GPU step 2 paused on height
+
+- Scratch Qt layout grew the opening window 70 px at 10 pt and 134 px
+  at 14 pt. Even zero spacing fell short. Recorded #244 in AUDIT.md,
+  measurements in docs/PERFORMANCE.md and status in PLAN.md.
+- Uncommitted logs only. No page code, suites or screenshots yet.
+  Awaiting the user's layout decision before implementation.
+
+## 2026-12-12, Claude Code (Claude Opus 5.5) — GPU step 2 handoff fixed after Gemini's audit
+
+- Checked #239–#243. The parts that hold are addressed in
+  `docs/HANDOFF-GPU-STEP2.md`. Those that don't are listed in `AUDIT.md`.
+- Main changes: switching cards no longer disturbs the CPU and Memory
+  graphs, hover works across a quiet window, rows stay put on sleeping
+  cards, and the page fits the minimum window size.
+- No code changed. Uncommitted. Next: Codex builds step 2.
+
+## 2026-12-12, Claude Code (Claude Opus 5.5) — GPU step 1 accepted, step 2 handed over
+
+- Verified the fixes for #232–#234 and #236–#238. No new findings.
+- Wrote `docs/HANDOFF-GPU-STEP2.md`: the GPU page with fixed 2 s updates.
+- No code changed. Uncommitted. Next: an audit of the handoff, then Codex
+  builds step 2.
+
+## 2026-12-12, Codex (GPT-6) — AMD collector #232–#234 and #236–#238
+
+- In `gpudata.cpp`, restart sampling after system suspend, read a
+  replacement card's status immediately, skip connector rescans with a
+  negative delay and reset interrupted windows on re-entry. Defer denied
+  or malformed temperature limits until rechecking the card. Preserve
+  lookup errors for metrics-dependent video and power. #235 unchanged.
+- Nine new cases in `tests/gpudata-test.cpp` failed before the changes.
+  Each isolated reversal failed its intended test. GPU 76/76 and full
+  suites 14/14 each in Release, leak-checked ASan/UBSan and no-libudev.
+  Sanitized offscreen launch and launcher validation passed. Native
+  process actions skipped offscreen.
+- Steady CPU at 2 s was 711 → 722 µs, zero allocations. Desktop fixtures
+  cost 7–12 ns more with the extra state checks. Negative delay dropped
+  from 10.935 to 1.607 µs and 62 allocations to zero. See
+  `docs/PERFORMANCE.md` for the spread in live results and `AUDIT.md`
+  for tests and limits. User review before commit.
+- Uncommitted on top of the existing step 1 work. No UI changes. App
+  binary unchanged. Sleep, replacement and RDNA 2 remain fixture-only.
+  `PLAN.md` updated. Hand back before step 2.
+
+## 2026-12-12, Claude Code (Claude Opus 5.5) — one fix list for GPU step 1
+
+- Reproduced #238 and agreed that my #236 fix was incomplete. The final
+  list of six fixes is at the end of `AUDIT.md`.
+- No code changed. Uncommitted. Next: Codex fixes them, then the step 2
+  handoff.
+
+## 2026-12-12, Codex (GPT-6) — rechecked both GPU audits
+
+- Reproduced #232–#237. The proposed #236 low-count reset misses
+  long returns. Added #238 for failed metrics lookup hiding video and
+  causing an early pause. Details and corrected totals in `AUDIT.md`.
+- GPU 67/67 in Release, leak-checked ASan/UBSan and no-libudev.
+  Negative delay cost 10.977 vs 1.419 µs steady fixture CPU and
+  62 vs zero allocations. See `docs/PERFORMANCE.md`.
+- Audit only, uncommitted. Updated `PLAN.md` status. No product or test
+  edits, hardware trials or full application runs. Fix the six open
+  GPU findings before step 2. #235 remains accepted.
+
+## 2026-12-12, Claude Code (Claude Opus 5.5) — checked the fixes and Gemini's audit
+
+- #228–#231 verified fixed. Gemini's #232–#237 are all real. Proposed
+  actions per finding are in `AUDIT.md`, including accepting #235.
+- `docs/PLAN-GPU-PAGE.md` §4.3: suspending the computer ends a window.
+- No code changed. Uncommitted. Next: Codex fixes #232–#234, #236 and
+  #237, then the step 2 handoff.
+
+## 2026-12-12, Codex (GPT-6) — GPU step 1 fixes #228–#231
+
+- `gpudata.cpp` remembers video availability per card, ends a quiet
+  window on confirmed sleep, keeps saved readings through an uncertain
+  transition and parses signed temperature inputs and limits.
+- In `tests/gpudata-test.cpp`, deliberately changed `sleep()` to require
+  a fresh sample on wake. Six cases failed against the old collector.
+  The new entry test failed at 14 s with the existing reset removed.
+  See `AUDIT.md` for the evidence and `PLAN.md` for status.
+- Release, leak-checked ASan/UBSan and no-libudev passed 14/14 suites
+  each, GPU 67/67 each. Isolated sanitizer launch and desktop file checks
+  passed. Native process actions skipped offscreen. Sleep, replacement,
+  RDNA 2 and negative temperatures were tested with fixtures.
+- Live 2 s median CPU per steady read was 564 → 567 and 508 → 581 µs
+  with zero allocations. Driver timing varies. Desktop fixture median
+  1.407 → 1.402 µs over 40 extra pairs. See `docs/PERFORMANCE.md`.
+- Uncommitted on top of the existing step 1 work. No UI or header changes.
+  Release app binary unchanged. Hand back before step 2.
+
+## 2026-12-12, Claude Code (Claude Opus 5.5) — sleep rules settled for #228 and #229
+
+- Reproduced Codex's results. Both of its corrections to my findings are
+  right, see `AUDIT.md`.
+- `docs/PLAN-GPU-PAGE.md` now says what video shows while a card sleeps,
+  and that confirmed sleep ends a quiet window.
+- No code changed. Uncommitted. Next: Codex fixes #228–#231, then a
+  handoff for step 2.
+
+## 2026-12-12, Codex (GPT-6) — checked Claude's GPU findings
+
+- Reproduced #228–#231 on `59528d5` plus the uncommitted step 1 work.
+  Video availability needs to survive sleep. An early wake can miss a
+  full update. Subzero temperatures fail parsing. The entry reset works,
+  but removing it still passes all 61 Release GPU cases. An independent
+  fixture caught the difference on the tick after entry.
+- Recorded evidence and recommendations in `AUDIT.md`, status in
+  `PLAN.md` and timings in `docs/PERFORMANCE.md`. Steady fixture CPU
+  medians were 1.292 µs old, 1.422 µs desktop and 0.220 µs quiet.
+- Audit only, uncommitted. No source, test or UI edits. No new hardware,
+  sanitizer or full application runs. All four P3s remain open for step 1
+  before starting the page.
+
+## 2026-12-12, Claude Code (Claude Opus 5.5) — GPU step 1 reviewed
+
+- Reviewed Codex's AMD data layer. No P1 or P2. Four P3 findings,
+  #228–#231, are open in `AUDIT.md` for Codex to fix before the page.
+- Clean Release, ASan/UBSan and no-libudev builds passed 14/14 suites
+  each. A simulated sleep timer, 24,000 reads with random errors and 20 new
+  breakages back it up. Cost matches plain reads of the same files.
+- No code changed. Uncommitted. Next: Codex fixes #228–#231, then a
+  handoff for step 2, the page.
+
+## 2026-12-12, Codex (GPT-6) — GPU step 1, AMD data only
+
+- Built `gpudata.{h,cpp}`, `tests/gpudata-test.cpp` and
+  `tools/gpu-sample-bench.cpp` on `59528d5`. Registered them in
+  `CMakeLists.txt` and the `AGENTS.md` layout. No UI or application
+  caller. The Release executable byte-matches the baseline.
+- With user approval, corrected the GPU plan and handoff. #226 checks
+  for sleep after EBUSY as well as EPERM. #227 detects a driver
+  disappearing while status stays suspended. The audit maps earlier
+  findings to this step and the work left for the page.
+- GPU QtTest 61 passed. All 14 mutations failed their target tests
+  and were restored byte-for-byte. Release, leak-checked ASan/UBSan
+  and no-libudev passed 14/14 suites each. Isolated sanitizer launch
+  and launcher validation passed. Native process actions skip offscreen.
+- At 2 s, RX 9070 XT steady median 1.020 ms CPU, 1.037 ms wall and
+  zero allocations. A due power limit brought CPU to 2.091 ms.
+  Higher than the plan estimate. Paired direct reads had similar
+  costs. Applications startup and idle were unchanged within noise.
+  See `docs/PERFORMANCE.md` for all runs and the amdgpu_top comparison.
+- Uncommitted. Real AMD sleep, other AMD generations and hotplug remain
+  unverified outside fixtures. Hand back for review of step 1 and costs.
+  The page, interval controls and other backends remain future work.
+
+## 2026-12-12, Codex (GPT-6) — GPU step 1 paused on #221
+
+- Linux v7.3 can return EBUSY during runtime suspend before the EPERM
+  check. Logged #226 in `AUDIT.md` and reviewed the existing status
+  timings in `docs/PERFORMANCE.md`. Awaiting the user's decision on
+  rechecking status after either error.
+- Uncommitted log and `PLAN.md` status updates only. No code, UI, test,
+  handoff or GPU plan edits. No suites or live checks run. Resume the
+  preflight before building step 1.
+
+## 2026-12-11, Claude Code (Claude Opus 5.5) — GPU step 1 handoff audited
+
+- Audited my own handoff and logged #219–#225 (4 P2, 3 P3). All are
+  addressed in `docs/HANDOFF-GPU-STEP1.md` and `docs/PLAN-GPU-PAGE.md`.
+- The main one: AMD cards with a display connected can't sleep, so they no
+  longer get quiet windows. Without this, the page would have updated
+  about every 6 s on an idle one-card desktop.
+- Also: injected file operations for the tests, what happens when a card
+  falls asleep mid-read, and what's shown while it's asleep.
+- No code changed, no suites run. Uncommitted. Next: Codex builds step 1.
+
+## 2026-12-11, Claude Code (Claude Opus 5.5) — GPU plan revised after the re-check
+
+- Verified #209–#218 and addressed all ten in `docs/PLAN-GPU-PAGE.md`.
+  Review in `AUDIT.md`, with one part of #214 not adopted and the reason.
+- Main changes: no power reading on older AMD cards, where it can block
+  for seconds; one failed sensor no longer resets the page; quiet windows
+  have a clear scope; fixes to both helper parsers; linked hover uses only
+  what the graphs show.
+- Withdrew my claim that starting KDE's helper costs about 4 s of awake
+  time. Codex's matched runs found none.
+- Wrote `docs/HANDOFF-GPU-STEP1.md` for Codex: the AMD data layer, no UI.
+- No code changed, no suites run. Uncommitted. Next: Codex builds step 1.
+
+## 2026-12-11, Codex (GPT-6) — revised GPU plan re-check (decision 33)
+
+- Mapped #198–#208 in `AUDIT.md` and logged #209–#218 (8 P2, 2 P3).
+  Before step 1, address SMU7 power reads with 0.5–5 s of driver
+  sleeps, sensor failure versus identity loss, quiet-window timing,
+  and APU/limit handling. Intel helper, scan and hover findings cover
+  later steps. The user's source choices stand.
+- Added matched i915 and Qt checks to `docs/PERFORMANCE.md`. With
+  Steam closed, steady awake time averaged 24,016 ms without the
+  helper and 24,055 ms with it per 45 s. The GPU slept repeatedly
+  with the helper running. No Xe run, older AMD or live AMD sleep.
+- Audit only, uncommitted. No plan or application changes, no suites.
+  Next is the author's revision before the AMD data-layer handoff.
+
+## 2026-12-11, Claude Code (Claude Opus 5.5) — GPU plan revised after Codex's audit
+
+- Verified #198–#208 and addressed all eleven in
+  `docs/PLAN-GPU-PAGE.md`. Review in `AUDIT.md`, with one part of #198 not
+  adopted and the reason.
+- Main changes: on xe, KDE's helper runs only when the user picks it and
+  is marked as keeping the GPU awake (user), quiet windows that don't depend on
+  usage alone, the open-file shortcut dropped, the power limit read once a
+  minute, the video fallback limited to RDNA 2, one owner each for the
+  helper and the linked hover.
+- Measured: starting KDE's helper keeps the i915 GPU awake about 4.4 s
+  longer. Leaving it running showed no effect. See `docs/PERFORMANCE.md`.
+- No code changed, no suites run. Uncommitted. Next: Codex re-checks the
+  revision, then a handoff for step 1.
+
+## 2026-12-11, Codex (GPT-6) — GPU plan audit (decision 33)
+
+- Recorded #198–#208 in `AUDIT.md` and source probes in
+  `docs/PERFORMANCE.md`. Ten P2 and one P3 open. Resolve Xe power
+  holds, sleep and scan rules, helper lifecycle and formats, AMD
+  units and costs, hover and identity handling before implementation.
+- Six i915 windows per condition gave zero suspended time in both.
+  The sleep effect remains unverified. AMD median thread CPU was
+  582 µs for status plus busy, 622 µs for 12 reads, 854 µs with
+  current power cap. Full proc metadata walk 9.42 ms. Qt tooltip
+  expiry reproduced without a graph repaint at 100% and 150%.
+- Audit only, uncommitted. Both plans and app code left untouched.
+  No app suites, live Xe, AMD suspend or GPU-page desktop test.
+  The next plan revision stays with the author.
+
+## 2026-12-11, Claude Code (Claude Opus 5.5) — GPU page planned (decision 33)
+
+- Added `docs/PLAN-GPU-PAGE.md` and a status entry in `PLAN.md`. No code
+  changed, so no suites were run.
+- Read costs measured on the RX 9070 XT are in `docs/PERFORMANCE.md`.
+  One sensor file costs about as much as all of them read together.
+- From the v7.3 source: reading an awake amdgpu card restarts its sleep
+  timer, so the plan backs off on idle cards that may sleep. This
+  machine's card never sleeps, so that wasn't reproduced.
+- Revised the same day after reading the GPU code of Mission Center,
+  nvtop, KDE System Monitor, Resources, btop, MangoHud and amdgpu_top
+  (plan 4.4). The first draft had only searched some of them. Added:
+  KDE's privileged Intel helper (the user's choice on `i915`, with App
+  usage as the fallback and a Settings menu switch), never opening
+  `/dev/dri`, the power limit fallback and the over-100% rule. NVIDIA is
+  last (user).
+- Not verified: Intel readings and their cost inside the app. Intel's
+  `intel_gpu_top` and `gputop` weren't read.
+- The user settled every choice. Uncommitted. Next: an audit of the
+  plan, then a handoff for step 1.
+
 ## 2026-12-10, Codex (GPT-6) — CPU collector fixes (#195–#197)
 
 - Round `scaling_cur_freq` to whole MHz before comparing clocks or

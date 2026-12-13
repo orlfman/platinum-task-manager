@@ -6716,3 +6716,757 @@ python3 "$area/sample-pairs.py"
 python3 "$area/sample-pairs.py" repeat
 python3 "$area/sample-pairs.py" control
 ```
+
+## 2026-12-11, Claude Code (Claude Opus 5.5) — GPU read costs for the GPU page plan
+
+Source reads only, from throwaway C programs (`-O2`), not the app.
+RX 9070 XT, kernel 7.3.8-1-cachyos, normal desktop use, not pinned.
+`pread` on kept-open files, 100 ms apart, 60 runs (12 at 2 s apart),
+`CLOCK_THREAD_CPUTIME_ID`.
+
+| Read | CPU median | Wall median / p95 |
+| --- | ---: | ---: |
+| `power/runtime_status` | 12.0 µs | 9.0 / 10.1 µs |
+| `mem_info_vram_used` | 9.5 µs | 7.2 / 10.9 µs |
+| `gpu_busy_percent` | 580 µs | 596 / 943 µs |
+| `gpu_metrics` | 555 µs | 561 / 935 µs |
+| each hwmon temperature, power, clock or fan file | 452–676 µs | 465–686 / 837–1,516 µs |
+| 13 sysfs and hwmon files together | 551 µs | 548 / 757 µs |
+| the same 13, 2 s apart | 588 µs | 585 / 790 µs |
+| status, `gpu_metrics`, VRAM and GTT, 2 s apart | 617 µs | 614 / 840 µs |
+
+Finding graphics clients through `/proc/<pid>/fd`: 8,968 µs CPU median
+for a full walk (86 processes, 3,328 descriptors, 38 DRM), 30 runs.
+Re-reading only the 38 known `fdinfo` files: 116 µs. `stat` on the 86
+`/proc/<pid>/fd` folders: 54 µs, timed from Python, so an upper bound.
+
+## 2026-12-11, Codex (GPT-6) — decision 33 source probes (#198–#208)
+
+Audit of the plan on `59528d5`. No application code changed. No
+before/after app comparison. Linux 7.3.8-1-cachyos HZ=1000, normal
+Plasma desktop, 270K Plus, RX 9070 XT, unpinned, load average around
+0.4–0.9 (1 min). Probes and logs under ignored `build/gpu-plan-audit/`.
+
+### AMD selected, active, power/control on
+
+GCC 16.2.1 `-O2`, kept-open `pread`, thread CPU and monotonic wall.
+The 12 are runtime status, used VRAM, used GTT, GPU and VCN busy,
+three temperatures, average power, both clocks and fan. The 13th
+is `power1_cap`. The initial sweep checked status and control before
+timing. The paired test checked control outside and status inside
+each group. Initial rotating sweep of 60 samples per case, 100 ms
+between cases, plus 12 at 2 s. Medians and wall p95 in µs.
+
+| Group | CPU | Wall | p95 wall |
+| --- | ---: | ---: | ---: |
+| Status | 4.8 | 1.9 | 2.0 |
+| Used VRAM | 7.8 | 5.1 | 6.3 |
+| GPU busy | 208.6 | 205.6 | 999.3 |
+| VCN busy | 531.9 | 544.8 | 929.9 |
+| All 13 | 849.5 | 863.2 | 1916.1 |
+| Status, used VRAM/GTT and gpu_metrics | 573.5 | 571.4 | 925.7 |
+| All 13 at 2 s | 812.0 | 820.4 | 1759.1 |
+
+Second run in repeated ABCDDCBA order, 100 observations per case
+100 ms apart. Per-file CPU timestamps included, so absolute costs
+include instrumentation. Group p95 is sorted element 96 of 100.
+
+| Group | CPU | Wall | p95 wall |
+| --- | ---: | ---: | ---: |
+| A status + GPU busy | 581.9 | 588.8 | 972.5 |
+| B 12 | 622.0 | 628.8 | 979.4 |
+| C 13 | 854.3 | 859.0 | 1788.0 |
+| D 13 with extra gpu_metrics immediately before busy | 858.7 | 867.9 | 1885.6 |
+
+In C the median CPU slot for busy was 533.9 µs, the following
+VCN/temperature/power/clock/fan slots 3.0–3.6 µs each and current
+cap 203.1 µs. In D busy fell to 4.9 µs and cap stayed 204.8 µs.
+The first sweep's isolated busy reading was unusually cheap. The
+paired comparison and firmware paths support batching but not a
+universal 0.6 ms cost. The earlier entry does not identify its 13th
+path. No claim that an application regressed.
+
+### Intel helper versus passive baseline
+
+`0000:00:02.0`, i915, auto, 10,000 ms autosuspend, perf paranoia 2,
+ksystemstats 6.8.4-1.1. A polled runtime status every 100 ms and
+sampled active/suspended counters at each boundary. B did the same
+with a fresh `/usr/lib/ksystemstats_intel_helper 0000:00:02.0`,
+stdout and stderr separated. Start only when naturally active,
+terminate the test child on leaving active or at window end. No
+DRM node, client scan, clock read or induced Intel wake. ABBAABBA
+at 32 s, then BAAB at 38 s. The second series ran without the
+AMD benchmark. Same desktop, uncontrolled background work.
+
+| Mode | Active ms by window | Suspended ms total |
+| --- | --- | ---: |
+| A | 32036, 32030, 32028, 32036, 38046, 38059 | 0 |
+| B | 32039, 32039, 32024, 32039, 38052, 38064 | 0 |
+
+204,235 vs 204,257 ms active. The 22 ms difference is elapsed
+window length, not a power effect. All 210 helper lines included
+Render/Video, all six runs had nonzero Render deltas and the class
+4 stderr diagnostic. Child user+system CPU 38.08 ms over 204.26 s
+(about 0.019% of one core including launches, excluding parent and
+unattributed kernel sampling). No idle baseline with suspension, so
+the sleep effect remains unresolved. No Xe helper launched.
+
+### Discovery and hover
+
+`scan.cpp`, GCC `-O2`, fixed set of readable proc directories, 30
+runs after one warm-up, 100 ms apart, thread CPU. Median 100
+processes, 3,886 FD entries, 64 DRM path matches. Directory stat
+346.8 µs and full enumeration with `readlinkat` 9,417 µs. No fdinfo
+reads in this probe. These are snapshot costs, not a lower bound
+for every machine. Adding one such walk per 10 s to those counts
+every 2 s already models about 0.112% of one core before discovery
+churn, client reads, helper and painting. The earlier 54 µs count
+measurement is not a portable bound.
+
+`hover.cpp` linked the existing header against Qt 6.12.1 Widgets
+offscreen with scale factors 1 and 1.5. One paint before and after
+natural tooltip expiry, 1 → 0 visible and owned. Width samples in
+#207. No GPU page to measure repaint cost, memory or latency yet.
+
+To repeat in the ignored directory on this machine, check the same
+PCI bindings and PM settings first. Run `cc -O2 amd.c -o amd` and
+`cc -O2 pair.c -o pair`, then `./amd > amd.log` and `./pair > pair.log`.
+Build `g++ -O2 scan.cpp -o scan`, run `./scan > scan.log`, then
+`python3 results.py` and `python3 pair.py`. Run `python3 trial.py` in
+the probe directory and `python3 quiet.py` inside `quiet/` for the
+second series. `python3 lifetime.py` checks closed pipes on owned
+children. For the tooltip use
+`g++ -O2 -fPIC -std=c++20 -I../.. hover.cpp -o hover $(pkg-config --cflags --libs Qt6Widgets)`
+and `QT_QPA_PLATFORM=offscreen QT_SCALE_FACTOR=1 ./hover`, then 1.5.
+
+## 2026-12-11, Claude Code (Claude Opus 5.5) — KDE's i915 helper and GPU sleep, power limit (#198–#208)
+
+Kernel 7.3.8-1-cachyos, normal Plasma desktop, i915 `0000:00:02.0`,
+`control` auto, 10,000 ms autosuspend, ksystemstats 6.8.4-1.1. Deltas of
+`runtime_active_time` and `runtime_suspended_time`. A is nothing running,
+B is `/usr/lib/ksystemstats_intel_helper 0000:00:02.0`.
+
+Helper started fresh for every window, 28 s each, in this order:
+
+| Window | Awake ms | Asleep ms |
+| --- | ---: | ---: |
+| A | 13,300 | 14,702 |
+| B | 17,522 | 10,484 |
+| B | 17,526 | 10,483 |
+| A | 13,973 | 14,037 |
+| A | 12,241 | 15,762 |
+| B | 17,086 | 10,918 |
+| B | 18,017 | 9,992 |
+| A | 12,850 | 15,161 |
+
+Mean awake 13,091 ms without and 17,538 ms with it, +4,447 ms.
+
+One helper left running, 60 s windows:
+
+| Window | Awake ms | Asleep ms |
+| --- | ---: | ---: |
+| A, before | 33,215 | 26,792 |
+| B, first 15 s after starting | 11,255 | 3,750 |
+| B, next 60 s | 28,859 | 31,149 |
+| B, next 60 s | 32,661 | 27,350 |
+| A, after (12 s pause first) | 29,293 | 30,713 |
+
+No steady effect was visible, though two windows can't rule out a small
+one. **The startup cost is withdrawn:** these windows didn't start at the
+same point in the GPU's sleep cycle. Codex's matched runs below found none
+(#217).
+
+Steam was closed for all of these (it exited at 21:44:50). It was open
+during Codex's runs above, and it uses the Intel GPU here (user), which
+fits their zero sleep. With Steam closed and no helper, a later 90 s window
+gave 49,425 ms awake and 40,598 ms asleep, with no readable app doing any
+work on it.
+
+RX 9070 XT, `pread` on kept-open files, 100 ms apart, 60 runs, two rounds,
+thread CPU median: status and busy 518 and 544 µs; the plan's 12 files 637
+and 558 µs; with `power1_cap` 977 and 902 µs; `power1_cap` alone 669 and
+649 µs.
+
+## 2026-12-11, Codex (GPT-6) — revised GPU plan, phase-matched i915 repeat
+
+Decision 33 working-tree re-check on `59528d5`, findings #209–#218.
+No application code changes. Rechecked the preceding paired AMD
+and proc measurements. At the paired medians (622 µs for 12 paths,
+854 µs including current cap), refreshing the limit in an existing
+batch once per minute costs roughly 232 µs per minute extra, or
+0.00039% of one core, excluding entry/resume. This is an estimate.
+9.0–9.4 ms per full walk gives 0.45–0.47% at 2 s or 0.09–0.094%
+at 10 s before helper, rendering and additional validation. These
+do not bound wall latency on older cards (see #209). The earlier
+R9 report and Linux's 500 ms sleep loop are external evidence.
+
+### i915 sleep with Steam closed
+
+Kernel 7.3.8-1-cachyos, 270K Plus, i915 `0000:00:02.0`, automatic
+runtime PM, 10,000 ms delay, Plasma desktop, ksystemstats 6.8.4-1.1.
+Steam and other monitors checked absent before and between windows.
+No clock, client or DRM reads in this experiment. A sampled runtime
+status every 100 ms and active/suspended time at boundaries. B did
+the same with `/usr/lib/ksystemstats_intel_helper 0000:00:02.0`.
+Waited for suspended and then naturally active each time. Checked
+active again before starting each child. Left it running through
+subsequent sleep, stopped and reaped only that child at the end.
+ABBA, 22:10–22:15 Phoenix time. Times in ms from the device counters.
+
+| Run | First 16 s active | Suspended | Next 45 s active | Suspended |
+| --- | ---: | ---: | ---: | ---: |
+| A | 11564 | 4499 | 24031 | 21054 |
+| B | 11135 | 4933 | 24238 | 20852 |
+| B | 11735 | 4337 | 23871 | 21135 |
+| A | 13006 | 3060 | 24001 | 21087 |
+
+Steady B minus A mean awake +38.5 ms per 45 s. Early difference
+−850 ms per 16 s. Two observations per condition, background wakes
+about 22 s apart, timing resolution and scheduler noise. No evidence
+for a fixed startup increment in this matched design. It establishes
+that suspension occurs with the helper alive here. It cannot establish
+zero cost. Both runs produced 62 complete records with increasing time
+and the expected class-4 stderr warning. Total child CPU 11.57 ms
+over about 122 s (0.0095% of one core, excludes parent and external
+kernel work). No child left running.
+
+### Offscreen and source checks
+
+Qt 6.12.1, GCC 16.2.1 `-O2`, default offscreen scale. Tooltip handoff
+gave zero Hide events, expiry gave one. The actual nearest-point
+helper selected three hidden-only intermediate observations out of
+five synthetic points. A finite dummy writer under QProcess with its
+parent exiting returned SIGPIPE with ignored disposition reset, exit 0
+when the mask blocked SIGPIPE, SIGPIPE with ResetSignalHandlers.
+The probe reaped all three writers. No real app crash or Xe run.
+
+Local probes and logs are in `build/gpu-plan-audit/recheck/`. To
+repeat on this setup with Steam closed, `python3 compare.py` waits for
+natural wakes. For the Qt checks, from that directory build with
+`g++ -O2 -fPIC -std=c++20 qtcheck.cpp -o qtcheck $(pkg-config --cflags --libs Qt6Widgets)`,
+then `python3 childcheck.py` and `QT_QPA_PLATFORM=offscreen ./qtcheck`.
+No GPU page or application performance claim.
+
+## 2026-12-12, Codex (GPT-6) — GPU preflight #226
+
+Source review on `59528d5`. Rechecked the 2026-12-11 AMD probe numbers:
+one kept-open status read measured 4.8 µs median thread CPU and 1.9 µs
+median wall, versus 622 µs CPU for a 12-file batch in the paired run.
+The proposed change adds one status read only on batches with EBUSY
+and no EPERM. Those active-card timings do not measure a suspend race.
+No code changed or new measurement taken. Step 1 awaits a decision.
+
+## 2026-12-12, Codex (GPT-6) — step 1 baseline
+
+Release on unchanged application sources at `59528d5`, -Wall -Wextra,
+benchmarks on. Saved the executable to `build/gpu-step1/app-base`.
+Offscreen first-paint probe smoke run on CPU 5, 35.75 ms GUI and
+36.48 ms process CPU. No GPU collector, reads from it or GPU paints
+in the app. Compare the new standalone path with the 2026-12-11 probes
+above (12 reads 622 µs, 13 reads 854 µs CPU). Pair startup and idle
+after building. No painting or sampling changes to the running app.
+
+## 2026-12-12, Codex (GPT-6) — GPU step 1 results, decision 33
+
+Working tree on `59528d5`. Linux 7.3.8-1-cachyos, Core Ultra 7 270K
+Plus, RX 9070 XT, i915, GCC 16.2.1, Qt 6.12.1, Release -Wall -Wextra
+with PTM_BENCHMARKS. Normal desktop, no induced GPU load. Pinned to
+CPU 5 except where noted. The final AMD series ran 17:03–17:06 Phoenix
+time, 1 min load 0.61 at the start and 0.25 at the end. Builds and
+offscreen tests overlapped parts of the run. The desktop and driver
+were not isolated. Logs and scratch probes in `build/gpu-step1/`.
+
+### Live source cost
+
+Thread CPU and steady-clock wall in µs, median / nearest-rank p95.
+60 observations per phase with 100 ms sleeps or 12 per phase at
+2,000 ms (the latter p95 is the maximum). Allocations are glibc
+calls, median = maximum in these rows. FDs are the increase at the
+end of each phase. First includes constructing a new collector, card
+lookup within the supplied PCI directory, label and limit reads and
+the initial live batch. Cold runs reuse the OS cache. The last
+collector runs both later phases. The due pass advances the injected
+clocks by 60 s each tick to isolate a refresh from page-entry lookup.
+This is safe here with control on. The tool refuses repeated AMD live
+passes without active status and control on.
+
+| Card / gap / phase | CPU µs | Wall µs | Allocs | FDs |
+| --- | ---: | ---: | ---: | ---: |
+| AMD 100 ms first | 1976.6 / 3418.9 | 2082.6 / 3935.0 | 618 | 13 |
+| AMD 100 ms steady | 1348.4 / 1927.0 | 1358.1 / 1931.8 | 0 | 14 |
+| AMD 100 ms limit due | 1967.4 / 3177.5 | 1986.8 / 3198.7 | 0 | 14 |
+| AMD 2 s first | 2750.5 / 4092.0 | 2803.4 / 4137.3 | 618 | 13 |
+| AMD 2 s steady | 1020.0 / 1973.8 | 1036.7 / 2004.1 | 0 | 14 |
+| AMD 2 s limit due | 2091.3 / 3230.6 | 2111.4 / 3243.6 | 0 | 14 |
+| i915 100 ms status | 14.3 / 20.0 | 16.9 / 23.3 | 0 | 1 |
+| i915 2 s status | 14.5 / 35.1 | 16.9 / 41.2 | 0 | 1 |
+
+AMD retains the cap descriptor between refreshes. With low usage it
+also reads control after the third low, so steady idle here has 13
+reads including control. At high activity before the forced check
+it has 12. The extra cap query when due makes 14 at idle. No AMD
+quiet or unavailable results. The i915 2 s pass used CPU 6 alongside
+the first AMD series, 6/12 status ticks asleep. At 100 ms on CPU 5
+it was 60/60. No helper, engine, clock, process or other Intel device
+reads by the collector. This only checks status sampling.
+
+The 2 s steady median is about **0.051% of one core** at that cadence,
+before drawing or any other sampling. The measured limit increment
+at 2 s is about 1.07 ms per minute using the difference of medians.
+The plan's 0.55–0.65 ms steady and 0.2–0.35 ms increment were optimistic
+for today's conditions. The earlier 12/13-file probes also omitted
+control. These are new standalone costs. Nothing calls this code in
+the app.
+
+### Separating collector and source time
+
+- A separate `--timed` pass brackets each pread with thread CPU reads.
+  At 100 ms, steady CPU 910.9 µs with 17.0 / 26.4 µs median / p95
+  outside pread, limit due 1770.8 with 19.0 / 24.8 outside. At 2 s,
+  steady 886.2 with 18.0 / 49.8 outside and limit due 1693.5 with
+  21.0 / 27.2 outside. The remainder includes clock and probe overhead.
+  These are separate runs, so do not subtract from the main table.
+- `direct.cpp` used the benchmark's injected operations to record the
+  exact steady descriptor order and alternate a direct read of the same
+  descriptors with the collector. It checked active and control on first,
+  status first in each batch. Three runs of 60 pairs per case, alternating
+  order, 100 ms sleeps. CPU medians in µs, direct / collector. Steady
+  829.8 / 814.4, 816.2 / 842.6, 901.8 / 907.8. Limit due 1762.5 /
+  1774.7, 1736.8 / 1783.5, 2190.6 / 1870.2. Median within-pair CPU
+  deltas were −10.7, +40.9, +1.7 steady and +86.5, +31.2, −63.6 due.
+  No stable difference resolvable against that variation.
+- `replay.cpp` on CPU 6 timed 31 blocks of 10,000 ticks after warmup
+  with the default clock. Desktop fixture files 1.459 µs per tick,
+  same values copied from memory instead of pread 0.192 µs. Inside a
+  quiet window 0.155 and 0.061 µs respectively. Zero allocations in
+  every block. This isolates the collector, parsing and snapshot cost
+  for hot inputs without the live driver's wait or long gaps.
+
+### Fixtures
+
+1,000 samples per phase, no sleep. Steady median / p95 µs.
+For the quiet case 998/1,000 ticks were inside the window. The one
+window setup allocated 62 times to relist disconnected connectors,
+allowed by the handoff. The replay check above isolates quiet ticks.
+The broken fan fixture supplies malformed data every time.
+
+| Fixture | CPU | Wall | Allocs median / max | FDs |
+| --- | ---: | ---: | ---: | ---: |
+| Old AMD without metrics | 1.224 / 1.279 | 1.333 / 1.386 | 0 / 0 | 11 |
+| Integrated AMD, input power only | 1.008 / 1.034 | 1.115 / 1.141 | 0 / 0 | 10 |
+| Full AMD | 1.395 / 1.416 | 1.503 / 1.525 | 0 / 0 | 14 |
+| Broken fan | 1.981 / 2.030 | 2.092 / 2.143 | 0 / 0 | 13 |
+| Auto with connected display | 1.483 / 1.501 | 1.591 / 1.610 | 0 / 0 | 15 |
+| Auto, disconnected | 0.227 / 0.240 | 0.334 / 0.347 | 0 / 62 | 16 |
+
+### Live value comparison
+
+`--raw` printed the scalar inputs from the same batch as the result.
+The collector matched the files, including 17,095,983,104 B total,
+971,595,776 B used and 48,181,248 B GTT, and a 304 W current cap.
+Immediately afterwards `amdgpu_top --json --no-pc -n 1` (0.11.5-1.1)
+showed 16,304, 926 and 45 MiB respectively, consistent with truncation.
+Both showed 0% graphics and media, 32/34/32 °C, critical 110/110/108 °C,
+0/96 MHz and 0 RPM. Average power was 9 W then 11 W, different
+samples. Only the reference tool opened the AMD device. No nvtop,
+load generator or change to power settings. No live laptop sleep or
+other AMD generation available.
+
+### Applications and startup
+
+The baseline and rebuilt Release executables byte-match, SHA-256
+`3f15b6c197fb4f1ae6da140386ca3dccbc69f2234ab20424c53c00eec6d861e4`.
+The static archive contributes no GPU code without a caller. Offscreen
+Breeze in a private bus, isolated config and unique display names,
+CPU 5. A scratch preload probe queued a callback on the first top-level
+paint and closed the app cleanly. Across 21 alternating pairs, process
+start to callback wall median 44.81 → 44.55 ms, GUI CPU 42.91 → 42.75 ms,
+process CPU 43.72 → 43.55 ms. No claim of a speedup.
+
+Two concurrent baseline/tree pairs in reversed launch order, 125 s
+warmup then 30 s at 2 s cadence. CPU from summed thread schedstat
+over elapsed time, RSS/PSS from smaps_rollup in KiB.
+
+| Pair | CPU % of one core | RSS | PSS |
+| --- | ---: | ---: | ---: |
+| A | 0.380 → 0.382 | 90448 → 90208 | 26875 → 26726 |
+| B | 0.396 → 0.389 | 90168 → 90048 | 26755 → 26753 |
+
+No repeatable increase. GPU sample-to-screen latency and interaction
+cost apply once there is a page. No new UI, idle work or timer here.
+
+### Reproduction
+
+From the project directory, configure Release with PTM_BENCHMARKS on.
+Use the local PCI slot for the Intel placeholder, without printing it.
+The scratch scripts and raw logs remain in ignored `build/gpu-step1/`.
+
+```bash
+area=build/gpu-step1
+bench=build/release/ptm-gpu-sample-bench
+taskset -c 5 "$bench" --raw 1 10
+bash "$area/live.sh"
+taskset -c 5 "$bench" --device i915 "$INTEL_PCI" 60 100
+taskset -c 6 "$bench" --device i915 "$INTEL_PCI" 12 2000
+python3 "$area/fixtures.py"
+for name in old integrated fan desktop connected quiet; do
+    taskset -c 5 "$bench" --root "$area/$name" 1000 0
+done
+taskset -c 6 "$area/replay" "$PWD/$area/desktop"
+taskset -c 6 "$area/replay" "$PWD/$area/quiet"
+taskset -c 5 "$area/direct"
+bash tests/private-gui-session.sh python3 "$area/app.py" startup
+bash tests/private-gui-session.sh python3 "$area/app.py" idle
+```
+
+## 2026-12-12, Claude Code (Claude Opus 5.5) — GPU step 1 re-measured
+
+Release with benchmarks, RX 9070 XT, desktop in normal use (4–6% usage,
+27 W, memory at 456 MHz), load 0.3. `plain` is a small C program that reads
+the same 12 files. Alternating, thread CPU, median / p95 in µs.
+
+| Run | Plain reads | Collector, steady | Collector, limit due |
+| --- | ---: | ---: | ---: |
+| 100 ms, not pinned | 724 / 982 | 737 / 1,017 | 902 / 1,898 |
+| 100 ms, CPU 5 | 643 / 1,002 | 550 / 962 | 921 / 2,267 |
+| 100 ms, not pinned | 671 / 1,037 | 724 / 1,057 | 879 / 1,899 |
+| 100 ms, CPU 5 | 586 / 954 | 519 / 962 | 844 / 1,572 |
+| 2 s, not pinned | 691 / 986 | 681 / 1,003 | 1,050 / 2,049 |
+
+The collector adds nothing measurable to the plain reads. Zero steady
+allocations. In all 420 plain batches only the first sensor read was slow,
+so the driver's table lasts the whole batch.
+
+Steady is 0.52–0.74 ms here against Codex's 1.02 ms at 2 s. Codex's card
+was in a deeper idle (0% usage, 9–11 W, memory at 96 MHz), so the driver
+may take longer to answer then. That wasn't tested separately. Either way
+it's 0.03–0.05% of one core at a 2 s update.
+
+## 2026-12-12, Codex (GPT-6) — audit of #228–#231
+
+Same working tree collector on `59528d5`. No code change. Repeated
+Release fixture checks pinned to CPU 5, load 0.33, 1,000 steady samples
+per fixture with no sleep. Thread CPU median / p95 in µs.
+
+| Fixture | CPU | Allocations median / max |
+| --- | ---: | ---: |
+| old | 1.292 / 1.325 | 0 / 0 |
+| desktop | 1.422 / 1.440 | 0 / 0 |
+| quiet | 0.220 / 0.233 | 0 / 62 |
+
+998/1,000 quiet ticks, consistent with the earlier window setup count.
+The #228 sleeping ticks and #229 empty tick each read only the status
+through the fixture hook. Filesystem identity checks bypass that hook.
+
+```bash
+for name in old desktop quiet; do
+    bwrap --ro-bind / / --dev /dev --proc /proc --tmpfs /sys --tmpfs /tmp -- \
+        taskset -c 5 build/release/ptm-gpu-sample-bench --root "$PWD/build/gpu-step1/$name" 1000 0
+done
+```
+
+Reviewed Claude's live 2 s medians (691 µs plain, 681 µs collector)
+against the earlier paired descriptor replays. Both support no consistent
+difference above run variation. The fixed 12-file comparison does not
+cover every branch, e.g. a policy read after three lows. No new live
+measurements or evidence isolating power state as the cause of the spread.
+
+## 2026-12-12, Codex (GPT-6) — GPU #228–#231
+
+Before edits, Release on `59528d5` plus step 1 (`gpudata.cpp` 86072b38),
+RX 9070 XT, ordinary desktop, load 0.22–0.84. Unpinned
+`ptm-gpu-sample-bench 12 2000`, 12 samples per phase. Steady thread CPU
+median/p95 564/917 µs, wall 569/925 µs, 13 descriptors, zero allocations.
+Last sample 7% usage, 29 W, 456 MHz memory. Release fixtures on CPU 5,
+1,000 samples, zero gap, steady CPU median/p95 in µs before edits.
+Desktop 1.415/1.442, old 1.223/1.248, quiet 0.219/0.233, sleeping
+1.263/1.309, desktop with −5000 m°C edge 1.970/2.074.
+
+Rebuilt from 8142634a. Compared the saved and rebuilt benchmarks in
+alternating order on CPU 5, ten pairs per fixture. Median of each run's
+steady median/p95, thread CPU in µs. The same 1,000 ticks and zero gap
+as above. Local script `build/gpu-228-fix/paired.py` uses
+`taskset -c 5 "$bench" --root "$fixture" 1000 0`. Sleep and subzero use
+copies of the desktop fixture with only the indicated field changed.
+
+| Fixture | Before | After |
+| --- | ---: | ---: |
+| Desktop | 1.407 / 1.430 | 1.403 / 1.512 |
+| Old card | 1.224 / 1.276 | 1.216 / 1.240 |
+| Quiet | 0.218 / 0.231 | 0.218 / 0.233 |
+| Suspended | 1.254 / 1.308 | 1.256 / 1.304 |
+| Edge −5000 m°C | 1.951 / 2.011 | 1.429 / 1.530 |
+
+The first desktop p95 increase did not repeat in 40 more alternating
+pairs (1.407/1.433 → 1.402/1.431). Valid negative readings now keep the
+descriptor open and avoid a retry. No steady allocations except the
+existing connector scan on window setup (62 maximum, 998 quiet ticks).
+A separate wake probe at 10.1 s changed from one status read to 13 reads
+including the fresh limit, as required after confirmed sleep. The two
+unconfirmed cases still read status only.
+
+The Release app SHA-256 still matches the step 1 baseline above
+(`3f15b6c1…`). The collector has no caller, so the earlier Applications
+idle, RSS/PSS and first-paint measurements apply to the identical binary.
+There is no GPU sample-to-screen path yet. Live `--raw 1 0` and the next
+`amdgpu_top --json --no-pc -n 1` (v0.11.5, already active AMD card
+with runtime control on) agreed on 38/40/40 °C edge/junction/memory.
+Raw limits and the reference tool agreed on 110/110/108 °C.
+
+**Live steady reads.** Repeated in reverse order. All four unpinned
+2 s runs used 12 samples per phase, 13 steady descriptors and zero steady
+allocations. Last samples 7–8% usage, 29–30 W, 456 MHz memory. Normal
+desktop with the suites and some compilation overlapping the first
+post-change run. Load up to 1.32. Median/p95 in µs.
+
+| Order | CPU before | CPU after | Wall before | Wall after |
+| --- | ---: | ---: | ---: | ---: |
+| Before then after | 564 / 917 | 567 / 933 | 569 / 925 | 574 / 936 |
+| After then before | 508 / 1824 | 581 / 957 | 518 / 1849 | 587 / 966 |
+
+Both live medians were higher after the change (+3 and +73 µs). The
+second old run also had the slowest tail. At this sample count p95 is
+the maximum. The two new medians are about 0.029% of one core at 2 s.
+
+After the suites finished, `taskset -c 5 "$bench" 40 100`, load
+0.62–0.74, showed steady CPU median/p95 in µs of 577/850 → 586/963,
+then 597/943 after vs 654/1060 before in reverse order. Zero steady
+allocations. 13–14 descriptors depending on whether the control file
+was needed. The old runs bracket the new ones here. The variation in
+live results and the paired fixtures do not establish a consistent added
+collector cost. Keep the higher 2 s readings in view for page budgeting.
+
+## 2026-12-12, Codex (GPT-6) — GPU audit recheck #232–#238
+
+Release on 59528d5 plus step 1, gpudata.cpp 8142634a. No production
+changes. CPU 5, load 0.54–0.58, three runs of 1,000 steady ticks with
+no sleep. Median of run medians and p95s, thread CPU in µs. Isolated
+fixtures with separate device and driver links, usage 5%, video 0%,
+one disconnected output. Each row changes only the stated settings.
+
+| Case | CPU median / p95 | Allocations median / max | FDs added |
+| --- | ---: | ---: | ---: |
+| Desktop, control on | 1.419 / 1.442 | 0 / 0 | 14 |
+| Auto, delay −1 ms | 10.977 / 11.224 | 62 / 62 | 16 |
+| temp1_crit denied | 1.885 / 1.959 | 0 / 0 | 14 |
+| temp1_crit invalid | 2.039 / 2.095 | 0 / 0 | 14 |
+
+Reproduce from the project root with the local ignored fixtures.
+Avoid copying absolute symlinks that still point to the original tree.
+
+```bash
+for name in baseline negative denied invalid; do
+    bwrap --ro-bind / / --dev /dev --proc /proc --tmpfs /sys --tmpfs /tmp -- \
+        taskset -c 5 build/release/ptm-gpu-sample-bench \
+        --root "$PWD/build/gpu-review-check/$name" 1000 0
+done
+```
+
+This reproduces Gemini's #234 and #237 costs. The extra 9.56 µs is
+about 0.00048% of a core at 2 s, plus repeated allocations. The driver
+cost on a laptop with negative delay remains unknown. For #238 the
+fixture showed no cap reads while metrics lookup was denied and one
+on recovery. No live GPU, GUI or system suspend measurement this pass.
+
+## 2026-12-12, Codex (GPT-6) — GPU fixes #232–#234 and #236–#238
+
+Before edits, same Release collector 8142634a and fixtures as the preceding
+audit. Baseline CPU medians 1.419 µs desktop, 10.977 µs negative delay,
+1.885 µs denied limit and 2.039 µs invalid limit. Saved the benchmark
+and app under ignored build/gpu-232 for paired comparisons.
+RX 9070 XT before, 12 samples per phase 2 s apart, unpinned, desktop
+load 0.22. Steady CPU 711/1056 µs, wall 715/1077 µs median/p95,
+13 descriptors, zero steady allocations. Last sample 7%, 29 W.
+
+After edits (c98d921a), same benchmark `ptm-gpu-sample-bench 12 2000`
+on the already active AMD card with runtime control on. Steady CPU
+722/945 µs, wall 729/959 µs, 13 descriptors and zero allocations.
+Last sample again 7%, 29 W, 456 MHz memory. Load about 1 with test
+suites running. Median +11 µs and p95 −110 µs. With only 12 samples
+p95 is the maximum. Median CPU about 0.036% of one core at 2 s.
+
+Ten alternating pairs with the preceding fixture command, CPU 5, same
+1,000 steady samples per run. Local `build/gpu-232/paired.py` uses the
+saved and rebuilt Release binaries. Median of run medians/p95 in µs.
+
+| Fixture | CPU before | CPU after |
+| --- | ---: | ---: |
+| Desktop | 1.407 / 1.430 | 1.419 / 1.441 |
+| Negative delay | 10.935 / 11.172 | 1.607 / 1.640 |
+| Denied critical limit | 1.833 / 1.882 | 1.421 / 1.442 |
+| Invalid critical limit | 2.049 / 2.112 | 1.422 / 1.471 |
+| Quiet window | 0.218 / 0.232 | 0.219 / 0.233 |
+| Connected display | 1.497 / 1.621 | 1.509 / 1.529 |
+
+Negative delay dropped from 62 allocations each tick to zero. No other
+steady allocations except the existing connector scan during quiet
+window setup (62 maximum, 998/1,000 quiet). Forty more alternating
+pairs showed desktop 1.413/1.440 → 1.420/1.449 and connected display
+1.502/1.546 → 1.510/1.538. Small consistent median cost of 7–12 ns
+on these fixtures with the new state checks. No new steady file reads.
+The Release application still byte-matches the original 3f15b6c1 binary.
+The earlier idle, RSS/PSS and startup measurements apply unchanged.
+The data layer has no caller or GPU sample-to-screen path yet.
+
+Additional RX 9070 XT runs pinned to CPU 5, load about 1, suites
+overlapping. `taskset -c 5 "$bench" 40 100`, old/new/new/old, gave
+steady CPU medians 436/530/655/221 µs. To locate the difference,
+`taskset -c 5 "$bench" --timed 20 100` in the same order gave
+427/640/630/410 µs total and 17.2/13.0/13.7/10.4 µs outside pread.
+After the suites, reversing order to new/old/old/new gave
+540/649/596/389 µs total and 12.4/11.5/19.1/14.9 µs outside pread.
+The larger differences occurred inside reads and reversed with run
+order. No consistent live effect isolated. All live steady passes
+had zero allocations.
+
+## 2026-12-12, Codex (GPT-6) — GPU step 2 height checkpoint (#244)
+
+Working tree on 59528d5, step 1 Release objects, load 0.47. Private
+offscreen Qt, Breeze, two synthetic GPU names on the Memory fixture,
+four-row opening target. Scratch layout in the real AboutWindow stack
+with a combo above the header, graph titles, two three-line plot minima,
+time caption, six large-column lines and seven normal small-column lines.
+Network spacing is 4 px between sections and 2 px between detail rows.
+No extra allowance for wrapped values. Dimensions in logical pixels.
+
+| Noto Sans | Opening | Stack space | Existing all-page minimum height | GPU layout height | Window after adding GPU | GPU height with zero spacing |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 10 pt | 883×396 | 292 | 465 | 362 | 883×466 | 338 |
+| 14 pt | 883×490 | 372 | 619 | 506 | 883×624 | 482 |
+
+Direct opening and visiting all existing pages first gave the same
+final sizes. Reproduce locally with `bash build/gpu-step2/run.sh` and
+`ALL_PAGES=1 bash build/gpu-step2/run.sh`. Logs direct.log and all.log
+in that ignored directory. This is a layout feasibility probe, not
+a finished page. No app changes or GPU sampling. Page cost, screenshots
+and live checks pending the layout decision.
+
+## 2026-12-12, Codex (GPT-6) — GPU step 2
+
+Before edits, saved Release step 1 binary and sources in build/gpu-step2.
+Private offscreen Breeze, load 0.4, CPU 5, ptm-resize-bench 50 3 network.
+Folded vertical/horizontal/diagonal 263.8/257.5/278.7 µs. Network paint
+16.8 µs, hover 1.6 µs. Opening sizes above. No GPU page on this baseline.
+
+### Step 2 measurements, 2026-12-12, Codex (GPT-6)
+
+Private D-Bus, offscreen Qt 6.12.1, Breeze, Release, same Step 1 baseline
+as above. Raw probes and logs below are under ignored build/gpu-step2.
+Host load 3.75 at the second start. Builds, tests, nested previews and
+other desktop activity overlapped. These are comparisons on a busy host.
+
+**Idle.** idle.py and idle.so opened one instance per page and variant,
+using separate session names, sampled /proc task schedstat and switches,
+then smaps_rollup. See final-idle.log, seconds
+96–186, just before the rail icon correction. CPU as % of one core.
+RSS and PSS in KiB reflect shared libraries across concurrent instances.
+The hidden worker exited before this interval. Discard its negative
+first-window delta from summing only threads still present.
+
+| Page | Step 1 CPU | Step 2 CPU | GUI | Worker | Switches/90 s | RSS | PSS |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Applications | 2.1433 | 2.2234 | .0368 | 2.1865 | 367 | 90740 | 17217 |
+| Processes | 2.1738 | 2.0856 | .0517 | 2.0339 | 301 | 91736 | 17576 |
+| CPU Total | .0565 | .0552 | .0420 | .0133 | 206 | 91020 | 17011 |
+| Memory | .0550 | .0547 | .0418 | .0129 | 164 | 92828 | 18519 |
+| Network | .0531 | .0544 | .0334 | .0210 | 136 | 93144 | 18694 |
+| GPU AMD | — | .0864 | .0358 | .0506 | 145 | 92696 | 18493 |
+| GPU Intel status | — | .0194 | .0093 | .0101 | 135 | 92732 | 18461 |
+| GPU hidden | — | 0 | 0 | 0 | 0 | 92740 | 18462 |
+
+The first paired run (idle.log) had .0832/.0211/0% for AMD/Intel/hidden
+and .0644% on CPU Total. Applications and Processes varied substantially
+with PSS walks. The new GPU path doesn't run on either. No consistent
+change across the other pages established from these two runs.
+
+**Cost per update.** cadence.sh links a probe into the Release window
+objects and calls collect serially with 2 s between calls, discarding
+the first in each group. Nine RX 9070 XT samples per mode gave medians
+of 924 µs regular vs 749 µs GPU-only (individual ranges 254–2943 and
+154–1106 µs). Independent runs, so their difference includes driver
+variation. In the tight loop with cached sensor reads, 18.9 vs 2.8 µs,
+Intel 14.6 vs 0.3 µs. Zero steady malloc-family calls in both modes
+on both cards, excluding Qt task scheduling. See cadence.log and probe.log.
+First GPU open through offscreen paint 3.34 ms wall, Intel switch 1.19 ms,
+AMD return 1.93 ms. With an injected 250 ms read, switching away returned
+in 1.00 ms and the replacement sample and paint completed in 254 ms.
+Destruction waited 254 ms in the existing worker join. A blocked kernel
+read still delays exit until it returns.
+
+**Opening and layout.** Alternating CPU 5 launches to first paint via
+step 1 paint.so, repeat.sh, 24 pairs. Median GUI CPU 44.24 → 47.29 ms,
+process CPU 44.99 → 48.02 ms. Ten earlier pairs gave 44.78 → 47.57 ms
+GUI. This repeatable ~3 ms startup cost needs user acceptance. The
+sixth rail item and theme lookup run on startup, the page and collector
+do not. No separate attribution within Qt icon lookup. With the same
+two-card fixture as #244, opening 883×396 → 883×451 and 883×490 →
+883×609 at 10/14 pt. Visiting every other page first gives 883×465
+and 883×619, unchanged by GPU (icon-direct.log, icon-after.log).
+
+**Rendering.** Same CPU 5 benchmark as above, 50 steps × 3. Network
+folded vertical/horizontal/diagonal 265.2/257.9/277.7 µs, paint 17.0 µs.
+GPU folded 291.9/296.3/318.8 µs, expanded 417.6/368.3/406.7 µs,
+or 3.50–5.01% GUI at 120 steps/s. GPU has two graph rows and three
+series. With 241 synthetic points at 499 ms (a full ring), median sync
+29.7 µs, through paint 140.8 µs, graph paints 38.4 µs. Moving linked
+hover including flush 79.9 µs, repeated same position 3.5 µs. A still
+pointer needs no polling. See icon-resize-gpu and icon-resize-network.
+
+### Step 2 review measurements, 2026-12-12, Claude Code (Claude Opus 5.5)
+
+Release, offscreen, user's KDE theme, CPU 5. The sanitizer and no-libudev
+suites were running on other cores.
+
+**Startup**, 12 alternating pairs, step 1 → step 2, whole process:
+instructions 462.97 → 472.23 M (+2.0%), CPU 38.73 → 39.41 ms. Instruction
+counts varied by under 1 M per side, so the earlier ~3 ms was mostly clock
+speed. See `build/claude-gpu-review/start.log`.
+
+**Idle at 2 s**, one live window, 39.9 s per page, two rounds, % of one core:
+
+| Page | Round 1 | Round 2 |
+| --- | ---: | ---: |
+| GPU (AMD) | .0538 | .0863 |
+| CPU | .0382 | .0548 |
+| Network | .0409 | .0523 |
+
+### GPU #245–248, 2026-12-12, Codex (GPT-6)
+
+Before editing, saved the step 2 tree on 59528d5 and Release executables
+in build/gpu-245. Prior baseline above, 472.23 M instructions, 39.41 ms
+process CPU, 29.7 µs GPU sync and 140.8 µs through paint.
+
+**Paired Release measurements.** The saved step 2 build → decision 34
+and #246–247, on the Core Ultra 7 270K Plus, offscreen, KDE platform
+theme, load average 1.04 / 0.74 / 0.84 at start. Two idle GPU windows
+were running. Reproduce from the project root with
+`bash build/gpu-245/bench.sh` and `python build/gpu-245/stats.py`.
+Raw logs and the scripts below are in `build/gpu-245/`.
+
+- Startup, 24 pairs on CPU 5 with starting order reversed each pair.
+  Median whole-launch user instructions (perf cpu_core/instructions/)
+  **470.94 → 459.32 million** (−2.47%). Median CPU through first paint
+  (step 1 paint.so) **39.77 → 39.01 ms** process, 38.73 → 38.01 ms GUI.
+  Whole-launch task-clock 93.88 → 92.25 ms includes worker activity
+  during the 50 ms post-paint hold and shutdown. See start.log.
+- GPU rendering, five pairs of `ptm-resize-bench 50 3 gpu` on CPU 5.
+  Median µs per step, vertical / horizontal / diagonal, expanded
+  410.6 / 414.3 / 440.3 → 409.2 / 409.4 / 433.5, folded
+  332.4 / 341.5 / 364.4 → 331.3 / 337.3 / 360.8. With 241 points,
+  sync 35.1 → 35.1 µs, through paint 151.7 → 151.0, graph painting
+  35.5 → 35.5, moving hover 91.9 → 92.0 and repeated hover 3.6 → 3.7.
+  Hover ranges overlap. See gpu-245-[1-5].log and release-[1-5].log.
+- Idle, two simultaneous private offscreen windows on the RX 9070 XT
+  at 2 s. Run with `bash tests/private-gui-session.sh env QT_QPA_PLATFORM=offscreen QT_QPA_PLATFORMTHEME=kde python build/gpu-245/idle.py`.
+  Two 90 s periods after 6 s warmup, including concurrent build/test
+  activity. CPU as % of one core from schedstat, process / GUI / worker
+  0.0801 / 0.0546 / 0.0255 → 0.0778 / 0.0533 / 0.0245, then
+  0.0769 / 0.0462 / 0.0308 → 0.0694 / 0.0387 / 0.0307.
+  Context switches 103 → 96 and 138 → 136. Final RSS / PSS in KiB
+  88728 / 22480 → 88192 / 22269. One paired observation, with driver
+  variation and shared pages. See idle.log. No sampling changes.
+
+### Step 2 fixes, startup, 2026-12-12, Claude Code (Claude Opus 5.5)
+
+Same setup as the review measurements above, 12 alternating pairs, step 1 →
+current: instructions 462.89 → 460.62 M, process CPU 39.55 → 39.33 ms.

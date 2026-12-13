@@ -1,6 +1,6 @@
 # Audit log
 
-Status: open P1 0, P2 2, P3 3. Claude Code verified the #195–#197 fixes (2026-12-10): a rounding-boundary mutation was caught by speedBoundary(), the changed test lines are the planned speed() values and the user-approved #197 wattage fixtures (tick-start checks kept), Release 13/13; #195–#197 closed. `#195–#197` implementation verified by Gemini 4 Neon (2026-12-10) in the working tree on `5a7b507`: overflow-safe nearest-whole-MHz rounding (`*khz / 1000 + (*khz % 1000 >= 500)`, preserving equal-MHz `fastest->cpu` tie-breaking), exact 8 MiB `readStat()` cap (`>= MaxStatBuffer` fails with `statFile.fd.reset()`, `std::min(statBuffer.size() * 2, MaxStatBuffer)` clamp), `readPower()` post-discovery/post-`rapl.empty()`/post-stop `clock()` timestamp for watts & suspend while keeping tick-start `now` for usage/`sampleTime`/`timeMs`, `CpuDataTest` 70/70 (`speed()` updated for rounded MHz + `speedBoundary()` + `oversizedStat()` + `powerClockAdvance()`), `CpuPageTest` 31/31 (`roundedClockTooltip()`), and user-approved `CpuClockTrace` updates across the 8 `AboutWindowTest` wattage rows (`intervalTransitions` 6/6, `perCoreSampling` 2/2; exact tolerances preserved, lifetime/synchronization clean), all 4 independent Release mutations (`truncate-clock`, `fractional-clock`, `uncapped-stat`, `reuse-tick-now-in-power`) failing exact targeted assertions with byte-identical restore (`cpudata.cpp` `sha256=57247d55fe04...`), all raw `build/cpu-audit-195-197/` paired (26) and control (13) logs recomputed and matching `docs/PERFORMANCE.md` (zero steady allocs, 28/52 fds, 1,000/1,000 watts, flat within control variation) plus independent 3-pair P-core 5 bench spot-check (`−0.11 µs` Total & Per core), SPDX/Claims/`desktop-file-validate`/scope clean, and warning-clean Release (`-Wall -Wextra -DPTM_BENCHMARKS=ON`, 0 warnings, 13/13), leak-checked ASan/UBSan (`UBSAN_OPTIONS=halt_on_error=1`, 13/13), and no-libudev (`0` `PTM_HAVE_LIBUDEV`, 13/13) CTest suites all verified passing; no new findings (closure, commit, and regular desktop review remain pending). #195–#197 fixed in the working tree on `5a7b507` (Codex, 2026-12-10). The revised fixtures, mutations, three 13/13 test runs and paired measurements are recorded below. Claude Code reviewed Gemini's #195–#197 audit (2026-12-10): all refinements accepted; #195's fix changes to rounding to the nearest whole MHz (the CPU plan's whole-MHz rule stays), and the revised fix text for all three is in that entry. #195–#197 and the `CpuTemperatureLimits` non-issue audited by Gemini 4 Neon (2026-12-10) on `5a7b507` (working-tree `AUDIT.md`): all four verdicts and P3 severities confirmed, with refinements noted before implementation — `#195` breaks 5 existing assertions in `CpuDataTest::speed()` (`tests/cpudata-test.cpp:470, :480, :482, :486, :494`, flipping `:470`'s tie-breaker from CPU 0 to CPU 2, so the fix needs explicit updates + a preserved equal-kHz tie check + a `CpuPageTest` fractional-MHz tooltip check, and Details Speed tooltip/boundary GHz notes), `#196` needs exact-cap clamping (`std::min(statBuffer.size() * 2, MaxStatBuffer)` before failing at `>= MaxStatBuffer` + `statFile.fd.reset()`) and an ASan-friendly fixture (no allocation counter needed for the mutation), and `#197` corrects `Data::sample()` lines (`cpudata.cpp:854–920`, not `:960–1005`), `liveTime()`'s three vDSO `clock_gettime` calls (`:117–128`), placing the second `clock()` after `discoverRapl(stop)` and `rapl.empty()`, real-cadence Per-core `coretemp` IPI (`0.64–0.85 ms`, `PLAN.md:606`) / 0.5 s cadence bounds, and clearer clock-advancing test phrasing. #195–#197 (P3, open): clock speeds truncated to whole MHz, an uncapped /proc/stat buffer, and the RAPL timestamp taken before the other CPU reads. A fourth reported point (CpuTemperatureLimits defaulting to 0) was checked and isn't a problem. Claude Code verified the temperature colour build (2026-12-10): a Disabled-cap mutation was caught by temperatureContrast(low-contrast-to-white), only the two planned tooltip assertions changed, Release 13/13, light and dark 100% contact sheets checked by eye; #190–#194 closed, the costs are real work. Decision 32 (`#190–#194`) implementation verified by Gemini 4 Neon (2026-12-10) in the working tree on `791a9c8`: Intel `coretemp` signed-millidegree discovery limits rounded to whole °C (`Chip` / `Derived` `crit − 15` / `Default` `80/95`), rounded-°C state classification, AMD fixed `80/95` with zero limit-file opens (`inotify` `IN_OPEN`), hottest-core fallback tracking both hottest °C and more-severe core with limits, `KColorScheme::Window` (Details) vs `KColorScheme::View` (`CpuCoresView`), all three `QPalette::ColorGroup`s (`Active`, `Inactive`, `Disabled`) cached on construction/`PaletteChange` with zero-recompute deactivation switching, bounded 100-step contrast guard against each widget's own `palette()` background sharing `relativeLuminance`/`contrastRatio` with `contrastingUsageText()`, black/white low-contrast fallback and `Disabled` `min(4.5, normalRatio)` cap, Details resets (`setPalette(QPalette())`, `accessibleDescription`), `aboutwindow.cpp:3021–3024` core-state reset, `CpuCoresView` online-leader-only colouring + shared SMT sibling tooltip/accessible text + combined parenthetical + shared/inline limits + `LanguageChange`/`LocaleChange`, `KF6::ColorScheme` in all 8 CMake targets & `README.md` (`ldd` confirms no new runtime library), `tools/cpu-presets.h` & `tools/cpu-sample-bench.cpp`, `CpuDataTest` 67/67 + `CpuPageTest` 30/30 (only planned `:1021, :1027` updates; `:773` & `:1035` preserved; zero loosened assertions), 6 independent Release mutations (`strict-gt`, `drop-derived`, `raw-milliC`, `view-uses-window`, `active-only-pens`, `drop-black-white`) failing exact targeted assertions with byte-identical restore (`cpudata.cpp` `sha256=f8b7840791ee...`, `cpupage.cpp` `sha256=2621cb410d85...`), raw `build/temperature-colours/` logs recomputed and matching `docs/PERFORMANCE.md` (Intel discovery `+1.47–1.48 ms` wall / `+120–122 µs` CPU / `+150` temp allocs; steady ticks flat at `0` allocs; warning Per core paint `+0.4–0.6 µs`; threshold crossing `+4.7–4.8 µs`; focus/startup/idle flat) plus independent P-core 5 bench spot-check and visual inspection of all 8 light/dark 100%/150% Total/Per core contact sheets (56 captures), SPDX/Claims/`desktop-file-validate`/scope clean, and warning-clean Release (`-Wall -Wextra -DPTM_BENCHMARKS=ON`, 0 warnings, 13/13), leak-checked ASan/UBSan (`UBSAN_OPTIONS=halt_on_error=1`, 13/13), and no-libudev (`0` `PTM_HAVE_LIBUDEV`, 13/13) CTest suites all verified passing; no new findings (closure, commit, cost acceptance, and regular desktop review remain pending). CPU temperature colours (decision 32, #190–#194) are built and exercised in the working tree on `791a9c8` (Codex, 2026-12-10). The paired `1084c1d` measurements and visual checks are recorded in `docs/PERFORMANCE.md`. Regular desktop review is pending. #189 (P3, open): RAPL zone ids are hex in sysfs but parsed as decimal, so top-level zones 10 and up (intel-rapl:a, …) would be skipped; Xeon 6 TPMI zones otherwise already work. #188 (P3, open, decided): the AMD tooltip's "Node N" can be read as a NUMA node on EPYC; the user chose to keep "Node N" and add a clarifying line. Claude Code verified the AMD CPU temperature build (2026-12-09): a duplicate-PCI-slot mutation was caught by amdTemperatures(pci-fallbacks), the four replaced test lines are the planned ones (#63 item 1 kept), Release 13/13, and the dark 150% contact sheet checked by eye; #182–#187 closed, real Ryzen check pending. Decision 31 (`#182–#187`) implementation verified by Gemini 4 Neon (2026-12-09) in the working tree on `6efde55`: driver-group priority (`coretemp > k10temp > zenpower`), `Tdie`-over-`Tctl` label matching including `zenpower` `"cpu<N> "` prefixes, pre-Zen unlabelled `temp1_input` guard (never on labelled hwmons or `zenpower`), zero `Tccd` opens (verified via `inotify` `IN_OPEN`), PCI-slot node parsing (`readlink(device)` + `device/uevent` `PCI_SLOT_NAME=`, `0x18..0x1f`, deterministic numeric-`hwmon` fallback on missing/invalid/duplicate slots) and `CpuTemperatureKind` (`Package`/`Node`), `hasCoreTemperatureSensors` (`any(sensor.core >= 0)`), all four `aboutwindow.cpp` core-read gates (`:2346, :2759, :2991–2995, :2998–3009`) and hotplug transitions, `CpuCoresView` geometry/decision-23 `usageRoom`/fixed minimum height/paint/tooltip/`shares`/accessibility gating, Details `Reading…` before discovery + Power relocation into `(2..3, 0)` spanning 2 cols when no sensors + `QToolTip::hideText()` on hide + preserved sensor presence across `setSampleView(nullptr, …)`, `tools/cpu-presets.h` & `tools/cpu-sample-bench.cpp --root` & `docs/PLAN-CPU-TAB.md` §6, `CpuDataTest` 47/47 + `CpuPageTest` 22/22 + `AboutWindowTest::absentCoreTemperatureSampling()` (only the planned 5 existing test updates; decoy `cpudata-test.cpp:511` & `#63 item 1` preserved; zero loosened assertions), 6 independent Release mutations (`prefer-tctl`, `ignore-zenpower-prefix`, `drop-driver-priority`, `open-tccd`, `forget-null-sample`, `ungate-restart-sampling`) caught on exact intended assertions with byte-identical restore (`cpudata.cpp` `sha256=d5d26607...`, `cpupage.cpp` `sha256=d4349a33...`, `aboutwindow.cpp` `sha256=9fce084c...`), raw `build/amd-temps/` logs recomputed and matching `docs/PERFORMANCE.md` (live Intel flat at `19.13 → 19.16 µs` Total / `23.95 → 24.04 µs` Per core, `0` allocs; AMD fixture `+0.6–0.7 µs`/node; Per core paint `−4.6–4.8 µs` on AMD; startup/idle flat) plus independent P-core 5 bench spot-check and visual inspection of all 4 light/dark 100%/150% contact sheets + individual captures (`Intel` pixel-identical `4/4`), SPDX/Claims/`desktop-file-validate`/scope clean, and warning-clean Release (`-Wall -Wextra -DPTM_BENCHMARKS=ON`, 13/13), leak-checked ASan/UBSan (`UBSAN_OPTIONS=halt_on_error=1`, 13/13), and no-libudev (`0` `PTM_HAVE_LIBUDEV`, 13/13) CTest suites all verified passing; no new findings (closure, commit, Intel desktop review, and real Ryzen hardware check remain pending). Decision 31 (#182–#187) is built in the working tree on `6efde55` (Codex, 2026-12-09). Release, leak-checked ASan/UBSan and no-libudev each passed 13/13, and all eleven mutations failed their targeted checks and were restored byte-for-byte. Paired Release results against `c8db184` and stock Plasma mockups are recorded in `docs/PERFORMANCE.md`. The user’s Intel desktop review and real AMD verification are pending. Claude Code verified the #177–#181 fix (2026-12-09): a cooldown-reset mutation was caught by ownershipRefreshFailureRestartsCooldown and all six ownershipSetupFailures rows, the three changed existing assertions are the planned tightenings, Release 13/13; #177–#181 closed. `#177–#181` implementation verified by Gemini 4 Neon (2026-12-09) in the working tree on `04eee36`: explicit `lastWatchFailure` health tracking (zero `watchClock` calls on healthy disabled/non-systemd/systemd ticks, 30 s cooldown with immediate `refreshOwners` retry and cooldown reset on failed retry, owner polling while unhealthy), fail-closed `cgroupsChanged()` (`std::memcpy` header copy, overflow-safe `remaining`/`event.len` bounds, `event.mask == IN_MODIFY && event.wd >= 0` allowlist covering `IN_UNMOUNT`/unexpected masks, full drain to `EAGAIN`/`EWOULDBLOCK` on `Modified` and immediate `Topology` return on topology/malformed/EOF/error), `ProcessDataTest` 84/84 passing (including strict `UBSAN_OPTIONS=halt_on_error=1`, 3 planned tightened updates + 18 new rows, zero loosened assertions), 6 independent Release mutations (`retry-every-tick`, `modify-as-topology`, `ignore-IN_IGNORED`, `denylist-no-IN_UNMOUNT`, `watch-fd-lt-zero`, `drop-wd-check`) failing exact intended assertions with byte-identical restore (`sha256=5011aad79d3a224ca7e5d2b6bb48a0be3254fb68bfcd5bb34c4d3e6489e7e776`), all 16 raw `build/cgroup-177/pairs/*.csv` logs recomputed and matching `docs/PERFORMANCE.md` (modify-only `−528.66 µs` wall / `−76.33 µs` CPU / `0` rebuilds; persistent failure `−542.80 µs` wall / `−105.75 µs` CPU / `1,680 → 112` retries; unchanged flat at `3` allocs/tick and `0` clock calls) plus independent 30-tick P-core 6 spot-check, SPDX/Claims/scope clean, `desktop-file-validate` clean, and warning-clean Release (`-Wall -Wextra -DPTM_BENCHMARKS=ON`), leak-checked ASan/UBSan, and no-libudev (`0` `PTM_HAVE_LIBUDEV`) CTest suites all verified passing (12/12 binary/GUI suites each plus `preview-plasma` 1/1); no new findings (closure, commit, and desktop review remain pending). #177–#181 fixed in the working tree on `04eee36` (Codex, 2026-12-09). All five mutations failed and were restored byte-for-byte. Release, leak-checked ASan/UBSan and no-libudev each passed 13/13. Paired Release results are in `docs/PERFORMANCE.md`. Claude Code reviewed Gemini's #177/#178 plan audit (2026-12-09): #179–#181 accepted as P3 and folded into one revised plan for #177–#181, in that entry. #177 and #178 fix plans audited by Gemini 4 Neon (2026-12-09) on `04eee36` (working-tree `AUDIT.md`): core direction sound, 3 P3 findings logged (#179–#181) covering explicit unhealthy-watch state (never `watch.value < 0`, which would regress non-systemd/disabled `#171`) + dedicated clock seam & zero healthy-tick clock calls (`#179`), fail-closed `event.mask == IN_MODIFY && event.wd >= 0` allowlist (covering `IN_UNMOUNT`/unexpected masks) + `std::memcpy`/overflow-safe UBSan parsing & drain rules (`#180`), and the broken `IN_IGNORED` mutation on normal scope removal (still caught by parent `IN_DELETE`), naming the 3 existing tests in `tests/procdata-test.cpp` that intentionally change, missing edge-case rows, and benchmark/check gaps (`#181`). #177 and #178 (P3, original findings): while watch setup keeps failing, the watch rebuild is retried every Processes tick; and a modify-only cgroup event rebuilds every watch. Both verified in the code by Claude Code 2026-12-09; both paths are rare (an idle desktop saw zero cgroup events in 90 s). Claude Code verified the #173–#176 fix (2026-12-09): a move-assignment mutation was caught by fdOwnership(move-assign) and 16 ownership rows, Release 13/13, no existing test line removed; #173–#176 closed. `#173–#176` implementation verified by Gemini 4 Neon (2026-12-09) in the working tree on `43d7ac6`: shared `About::Detail::Fd` in `samplefile_p.h` (`Fd() noexcept = default`, `explicit Fd(int) noexcept`, deleted copy ops, `noexcept` move ops, self-reset guard + `noexcept` on `reset()`, 5 `static_assert`s), `procdata.cpp` using `Detail::Fd` across all 12 sites with `watch.reset()` before `ops.init` and `watch = std::move(next)` preserving all 5 `watchCgroups()` paths plus `Ownership` copy `static_assert`s, `NetworkEventTransport` copy ops deleted in `tests/aboutwindow-test.cpp` (`netdata.h` untouched), 5 new `ProcessDataTest::fdOwnership` rows (66/66 passing, zero existing test lines modified/removed), 4 independent mutations (`self-reset`, `moved-from`, `move-assign`, and dropping `explicit`) failing exact intended assertions/compile checks with byte-identical restore (`sha256=e30777f51df5af104f1b7456fd50d56f564e7023b9dd8aa4c2164cb4e1e0c296`), all 80 paired numbers across 16 raw `build/fd-173/pair-*.log` files matching `docs/PERFORMANCE.md` (no repeatable shift; `procdata.cpp.o` `.text` `86,428 → 86,392` B) plus independent 5-sample P-core 6 spot-check, SPDX/Claims/scope clean, `desktop-file-validate` clean, and warning-clean Release (`-Wall -Wextra -DPTM_BENCHMARKS=ON`) 13/13, leak-checked ASan/UBSan 13/13, and no-libudev (`0` `PTM_HAVE_LIBUDEV`) 13/13 CTest runs all verified; no new findings (closure and commit remain pending). #173–#176 fixed in the working tree on `43d7ac6` (Codex, 2026-12-09). Release, leak-checked ASan/UBSan and no-libudev passed 13/13 each. All three targeted mutations failed and the restored header byte-matched. Paired Release sweep timings were within run-to-run variation. Claude Code verified the #168–#172 fix (2026-12-09): two extra mutations (missing app.slice treated as a failure; watch after opening) were caught, Release 13/13, no existing test line removed; #168–#172 closed. `#168–#172` implementation verified by Gemini 4 Neon (2026-12-09) in the working tree on `d356572`: decoupled `Ownership::rebuildWatches` (zero rebuilds on process churn and desktop edits, rebuild before `readProcessOwners()` on first setup/cgroup events/`refreshOwners`/incomplete prior setup), `cgroup.procs` `IN_MODIFY` watch for occupied-scope moves (`#169`), explicit-stack watch-before-scan `opendir()`/`readdir()` walk skipping symlinks and exposing errors (`#170`), exact `ENOENT`/disabled/non-systemd/idle-systemd/fatal-`read()`/EOF/partial-fd-cleanup state machine (`#171`), 20 new `ProcessDataTest` rows (61/61 passing; `ownershipInvalidation()` byte-identical to `d356572`; `/proc/self/fd` & `fdinfo` leak checks; sandbox-clean), all 5 independent Release mutations failing exact intended assertions with byte-identical restore (`sha256=0735ac5c0502bb78e5381261640f7a77d97c6587cf224a6d7002978a6c805178`), all 16 raw `build/cgroup-watch/pairs/*.csv` logs matching `docs/PERFORMANCE.md` (churn `−513.35 µs` median wall / `4,375 → 476 µs` p90 / `0` rebuilds; unchanged flat at `3` allocs/tick; cgroup change `+5.25 µs` median CPU / `−459` allocs/tick) plus independent 20-tick spot-check and off-page `processSampling()` zero-walk verification, SPDX/Claims/scope clean, `desktop-file-validate` clean, and warning-clean Release (`-Wall -Wextra`) 13/13, leak-checked ASan/UBSan 13/13, and no-libudev 13/13 CTest runs all verified; no new findings (desktop verification and closure remain pending). #168–#172 are fixed in the working tree on `d356572` (Codex, 2026-12-09). Release, leak-checked ASan/UBSan and no-libudev passed 13/13 each. Claude Code reviewed Gemini's #168 plan audit (2026-12-09): #169 and #171 accepted as P2, #170 confirmed (QDirIterator lookahead reproduced on Qt 6.12.1) and lowered to P3, #172 accepted, including the correction to Claude's "+25%" wording; the revised #168 plan is in that entry and #168–#172 were assigned to Codex as one fix. #168 fix plan audited by Gemini 4 Neon (2026-12-09) on `d356572`: core direction sound, 4 findings logged (#169–#171 P2, #172 P3) covering silent moves between occupied scopes without `cgroup.procs` (`IN_MODIFY`), `QDirIterator` lookahead watch-after-scan race (replace with watch-before-scan `opendir`/`readdir`), missing `ENOENT` boundary rules (idle-spin regression on non-systemd, idle systemd, and empty `appSlice`, plus existing `ownershipInvalidation()` fixture without `cgroup.events`), unhandled fatal `read()` errors and partial-watch cleanup on `ENOSPC`, and measurement/test/mutation/sandbox-benchmark gaps. #168 (P3, original finding): the Processes cgroup watches are rebuilt on every process-set change and watch setup errors are ignored; verified and measured by Claude Code 2026-12-09. Claude Code verified the screenshot decoration build (2026-12-09): a transient-check mutation failed both dialog rows, and a full Release run under a read-only monitor on the user's real session bus saw zero ScreenShot2 or getWindowInfo calls; #161–#167 closed as built and verified, the user's desktop check pending. Screenshot decoration build (decision 30, working tree on `4f8743e`) audited by Gemini 4 Neon (2026-12-09): `#161–#167` implementation verified across privacy/identity (unique-owner pinning confirmed live `:1.10`, pre-read `getWindowInfo` with strict `QMetaType` checks on PID/desktopFile/hasTransientParent/type/caption, fail-closed pipe close unread, zero peer metadata logging, single-flight), real-KWin isolation (`offscreen` gate, `tests/private-gui-session.sh` activation-free private bus, direct-run guard failing before any test on real session bus, and read-only `dbus-monitor --session` recording `0` `ScreenShot2`/`getWindowInfo` calls across full 13/13 Release CTest), safe pipe reading and lifetime (`pipe2(O_CLOEXEC)` + `O_NONBLOCK`, RAII `Fd`, synchronous `toDBusMessage()` verified in `libQt6DBus.so.6` before `takeFileDescriptor()`, bounded 25 ms `poll()` slices with `std::stop_token`, C++20 `std::stop_callback` destruction order before `QEventLoop`, overflow-safe 256 MiB / 16384 px / 6-format allow-list / stride padding / exact-EOF validation), user-approved trigger order & clean-frame fence (`QWaylandShmBackingStore::flush()` -> `QWaylandWindow::commit()` synchronous commit and GUI-thread `QWaylandDisplay::flushRequests()` dispatch verified in `libQt6WaylandClient.so.6`, `wl_display_sync` 250 ms bounded fence, double `active()` check), silent fallback + preserved disk-error warnings + `#145` all-5-page saves, 8-target `ptm-screenshot` / `Qt6::DBus` / `libwayland-client` linkage and desktop key (`desktop-file-validate` clean), 44 `decoratedScreenshot` rows + 150% DPR `success`/`padded` + byte-identical `screenshotSaves()` (zero loosened assertions), all three independent Release mutations failing intended assertions with byte-identical restore (`sha256=5d329c9e7a1a559d470140589bedb90f3ea10dd904aa8c0cb7bae5ce58406200`), raw `build/screenshot-decoration/` JSONL/bus logs matching `docs/PERFORMANCE.md` (flat startup/idle/fallback, real on-demand decorated work), SPDX/GPL-3.0-or-later licensing, and warning-clean Release (`-Wall -Wextra`, `-DPTM_BENCHMARKS=ON`) 13/13, leak-checked ASan/UBSan 13/13 (only accepted `#4` `QImage::save` suppression), and clean no-libudev 13/13 CTest runs all verified; no new findings (desktop review, `#161–#167` closure, and decorated-path cost acceptance remain pending). Decision 30 builds #161–#167 in the working tree on `4f8743e` (Codex, 2026-12-09). Desktop review and acceptance of the decorated-path cost are pending. Claude Code reviewed Gemini's screenshot plan audit (2026-12-09): #161–#167 confirmed at Gemini's severities (#164's removed permission check verified in the installed KWin 6.8.4 binaries; getWindowInfo present); #161–#167 addressed in the revised `docs/PLAN-SCREENSHOT-DECORATION.md` (Claude Code, 2026-12-09). Screenshot decoration plan (`docs/PLAN-SCREENSHOT-DECORATION.md`, decision 30, working tree on `a11bf00`) audited by Gemini 4 Neon (2026-12-09): 7 findings logged (#161–#163 P1, #164–#166 P2, #167 P3) against KWin `v6.8.4` (`0fc378024a`), Spectacle `v6.8.4` (`1a3305b78c`), live read-only D-Bus introspection (`Version = 5`), and current code, covering opaque `windowId` + impossible/unsafe size-based identity check + focus/dialog races (`getWindowInfo` pre-read PID/transient/type/desktopFile/caption verification and fail-closed rule), pipe-read hang / fd & shutdown lifetime / raw-metadata validation (including Spectacle's traps), existing `screenshotSaves()` calling real KWin unless isolated + missing test matrix, KWin 6.8.4 having dropped `X-KDE-DBUS-Restricted-Interfaces` in `0ea31ae72` (while Plasma ≤ 6.7 still enforces it via `/proc/<pid>/exe` + `Exec=` full path), Wayland vs D-Bus socket ordering race at `singleShot(0)` capturing the floating rail, missing `Qt6::DBus` linkage on 7 test/bench targets + GUI-thread D-Bus traps + incomplete Section 5 measurement matrix, and minor code/KWin 6.8.4 doc inaccuracies. #159 closed as a non-issue by the user (2026-12-09): blank icons when the theme lacks every name is the same freedesktop icon-theme limit most Linux apps share, and it never triggers on a normal Plasma desktop. Claude Code verified the #160 fix (2026-12-09): both sites now fill placeholders once; Release 13/13; Processes step 3 ready to commit. #160 fix verified by Gemini 4 Neon (2026-12-09) in the working tree on `c67e406`: single multi-argument `.arg()` in `ProcessPage::confirmAction()` (`procpage.cpp:773`) and `ApplicationMemoryModel::data()` (`aboutwindow.cpp:495`), full-tree grep of all 192 `.arg()` lines (all remaining chains use only integers/hex/translated labels; zero variable-receiver second-pass substitutions on formatted strings) and rich-text/HTML audit (`Qt::PlainText` on `QMessageBox`/labels and `toHtmlEscaped()`/`textTooltip`/`plainTooltip`/`tipText` on tooltips across `procpage.cpp`, `aboutwindow.cpp`, `netpage.cpp`, `mempage.cpp`, `cpupage.cpp`), zero loosened test assertions, both independent Release mutations (chained `.arg()` restored in `procpage.cpp` and `aboutwindow.cpp` failed `processConfirmationPreservesPlaceholders` 2/2 and `cpuColumnDisplayAndSteadyState`; byte-compared restore), clean scope, and warning-clean Release 13/13, leak-checked ASan/UBSan 13/13, and no-libudev 13/13 CTest runs all verified; no new findings. #160 is fixed in the working tree (Codex, 2026-12-09). Claude Code reviewed Processes step 3 (2026-12-09) and closed the Network findings #136–#142 and the Processes findings #148–#154 and #156 as built and verified across their steps; #160 (P3, the confirmation's chained .arg() lets a process name containing %1 alter the text) logged; #159 stays open; Release 13/13. Processes page step 3 (actions, working tree on `c67e406`) audited by Gemini 4 Neon (2026-12-09): `#149` preparation and pre-signal identity checks (`pidfd_open(pid, 0)` without `PIDFD_THREAD`, `pid <= 1` / `> INT_MAX` refused, `liveness()` `POLLIN|POLLHUP` → `ESRCH`, pinned `/proc/<pid>` directory fd, `st_uid`, `status` `Tgid == Pid` and `ruid == euid == suid == uid` checked before and after fingerprint, `stat` startTime + non-terminal state, readable `exe` `(path, st_dev, st_ino)` vs locked `(comm, SHA-256(cmdline <= 4 KiB))` with post-read `stat` recheck and in-memory-only hash, silent `ESRCH` refresh vs warning message on verification/`EPERM` failure, shared `EndTaskSource`/`SignalGuard::deliver()` seams), `#82` `(pid, startTime)` pinning across sort/filter/sample/exit/selection/hide/teardown and single-flight gating, `#148` structural desktop-critical detection (systemd `init.scope`, `session.slice`, logind graphical `session-<id>.scope`, `background.slice/plasma-*.service`, `dbus.service`/`dbus-broker.service` + bus peer, `app.slice` precedence, pre-delivery re-classification on ordinary targets, non-systemd `SO_PEERCRED` + `getsid(0)`/windowing ancestry and documented undetectable fallback, zero name matching, live read-only host counts confirming `Manager: 2`, `SessionSlice: 17`, `SessionScope: 2`, `BackgroundService: 7`, `SessionBus: 2`, `Windowing: 0`, `None (app.slice): 80`, `None (other): 0`), confirmations (no confirmation for ordinary Ask to Quit, process+PID End Process, strong session-loss warning for critical Ask to Quit & End Process, Cancel default everywhere, `Qt::PlainText`), Show Command Line (0-byte access probe on menu open, fresh bounded/sanitized/512-elided selectable read on worker, cleared on close, disabled when unreadable/terminal, zero `environ` reads), own-process injected quit/SIGKILL, zombie/dead disabled actions with tooltips (`setToolTipsVisible(true)`), focus-scoped Delete/Shift+F10/Menu, `SampleKind::ProcessKeep` (`Sweep::Cached` + `CpuUpdate::Keep`), unchanged Applications/CPU/Memory/Network pages and justified `docs/PLAN-PROCESSES-PAGE.md` diff, privacy and 24 synthetic mockup screenshots, existing test diffs (zero loosened assertions, zero `systemd-run`/systemd-manager calls), 50/50 non-skipped `ProcessPageTest` checks (including real `QProcess` children, non-dumpable child, and isolated PID-namespace reuse), three independent Release mutations (saved-uid, `background.slice`, locked fingerprint; byte-compared restore), raw `build/processes-step3/` logs matching `docs/PERFORMANCE.md` (real on-demand costs, flat idle), SPDX headers, `desktop-file-validate`, and warning-clean Release 13/13, leak-checked ASan/UBSan 13/13, and no-libudev 13/13 CTest runs all verified; no new findings (action parts of `#148`, `#149`, `#153`, `#154` verified; regular desktop review and `#148–#156` closure remain pending). Claude Code reviewed the #158 fix and Codex's audit (2026-12-08): #158 verified (Option C); #159 reproduced and reclassified P3 (pre-existing, only when the icon theme lacks every name in a chain and the widget style has no standard icon); Release 13/13. Codex (GPT-6) independently audited #158 on `01dc5b7` (2026-12-08). The Option C pairing, lazy lookups, six folded mockups and paired startup results are verified. Release and leak-checked ASan/UBSan passed 13/13 each. #159 (P2) tracks blank rail rows when Breeze widget style has no matching themed or standard icon. Regular desktop review is pending. #158 is fixed in the working tree on `01dc5b7` (Gemini 4 Neon, 2026-12-08): user picked Option C (Applications `view-list-icons` → `applications-other` → `SP_DesktopIcon`; Processes `view-list-details` → `system-run` → `SP_FileDialogDetailedView`, both through `RailIconEngine`), all rail fallbacks made lazy, verified by `railProcessAndAppIcons` and two byte-compared mutations (identical icon and eager fallback), paired 21-launch first-paint GUI CPU `−0.185 ms` (`33.08 → 32.90 ms`), and warning-clean Release 13/13 and leak-checked ASan/UBSan 13/13 CTest. The user accepted the Processes step 2 costs after a closer look (2026-12-08): Processes idle about 7% above Applications at a 4 s PSS refresh, and #157's +0.27 ms first paint (closed); the eager fallback-icon lookup is folded into #158 (Gemini). Claude Code reviewed Processes step 2 (2026-12-08): sound; #158 (P3, the Applications and Processes rail icons look identical in Breeze) logged; #157 is a measured cost (real work) awaiting the user's acceptance with the Processes idle cost; Release 13/13. Processes page step 2 (the page, working tree on `01dc5b7`) audited by Gemini 4 Neon (2026-12-08): page shift (`Page::Processes` at index 1, `Ctrl+1`–`Ctrl+5` in rail/Settings menu/window actions, `reloadIcons()`, accessible names, `tools/resize-bench.cpp` `Ctrl+3`, `tools/cpu-presets.h`, `tools/memory-preset.h`, and all test indexes/keys), explicit Settings submenu allow-list (hidden on Applications/Processes, shown on CPU/Memory/Network, Share Applications-only, Take Screenshot everywhere `#145`), fixed 2 s on-page sampling (zero off-page/startup reads, full sweep + CPU seed on entry/resume/suspend, alternating balanced halves, `/proc/stat` → `meminfo` → walk → PSS capture order, commit-only-if-not-stopped, CPU/Memory histories filling, unchanged Applications/Network rules), `#156` cached ownership with desktop/cgroup/identity invalidation and minimal approved `systemdata.*` changes (unchanged `read()` and `tests/systemdata-test.cpp`, zero extra per-process opens with captured `ns/mnt`), `procpage.{h,cpp}` against plan section 3 (7 sortable columns, mixed PSS/RSS/hidden sort + empty Application last + PID tie-breaker, case-insensitive name/exact PID filter with no re-reads and empty state, `Ctrl+F` Processes-only, Esc/Delete isolation `#45`/`#53`, Memory text/accessible text/reason tooltips, `"—"` CPU after seed, path-only HTML-escaped name tooltip, `(pid, startTime)` selection preservation, diffed model updates without resets, 548 px German/Russian widths `#43`/`#48`/`#78`, language/locale/font/style/palette reformatting `#100`/`#105`, 150% DPR, `view-process-all`/`system-run` rail icon `#119`), privacy and mockup screenshots, existing test diffs (zero loosened assertions), three independent mutations (byte-compared restore), raw `build/processes-step2/` logs matching `docs/PERFORMANCE.md` (with `#157` +0.266 ms first-paint GUI CPU and Processes idle cost awaiting user acceptance), SPDX headers, `desktop-file-validate`, and warning-clean Release 13/13, leak-checked ASan/UBSan 13/13, and no-libudev 13/13 CTest runs all verified; no new findings (page parts of `#151`–`#154` and `#156` verified; `#157`, Processes idle cost, regular desktop review, and step 3 actions remain open). Processes page parts of #151–#154 and #156 are built in the working tree on `01dc5b7`. #157 records a small first-paint GUI CPU increase awaiting user acceptance. Claude Code verified the #155 fix live (2026-12-08): halves 47.5 / 45.8 ms against a 89.8 ms full sweep (about 47% smaller bursts); Release 11/11; Processes step 1 ready to commit, #156 carried into the step 2 handoff. #155 fix verified by Gemini 4 Neon (2026-12-08) in the working tree on `76c16d9`: greedy cost-balanced cycle assignment (`assignSweepHalves()`), scaled RSS proxy for unmeasured processes, shared-boundary `rollupClock`, cycle/cancellation state machine (`m_nextHalf`), 3 new `ProcessDataTest` cases (41/41 passing, zero loosened assertions), independent PID-parity mutation (failed at `172 ms` spread; byte-compared restore), raw `build/pss-155/` logs matching `docs/PERFORMANCE.md`, independent live bench spot-check (`54.5` vs `55.4 ms` wall, `0.87 ms` spread, 3 steady allocations/tick, 0 steady `exe`/`cmdline` reads), zero `ProcessCollector` symbols in `platinum-task-manager`, and warning-clean Release, leak-checked ASan/UBSan, and no-libudev 5/5 data suites all verified; no new findings. #155 is fixed in the working tree on 76c16d9 (Codex, 2026-12-08). Claude Code reviewed Processes step 1 (2026-12-08): sound; #155 (P3, PID-parity halves are uneven, 31 vs 72 ms) and #156 (P3, attribution allocates about 10,000 times per call; the Processes page must not run it every tick; pre-existing on Applications) logged; Release 11/11. Processes page step 1 (data layer, working tree on `76c16d9`) audited by Gemini 4 Neon (2026-12-08): owner-first `fstatat`/`fstat` walk, unsigned `PF_KTHREAD` skip, single-pass `stat` parser with zombies and field-24 RSS (zero `statm`), full state table, CPU deltas/rollback/newborn/seed/keep, `smaps_rollup` error map (`EACCES`/`EPERM` vs `ESRCH` vs `ENOENT` + legacy-kernel `self/smaps_rollup` fallback), staggered parity + per-`(pid, startTime)` PSS cache with `#5`/`#6` access and start-time rechecks, `(pid, startTime, commHash)` name/path cache (`cmdline[0]` prefix, `" (deleted)"`, `/proc/self/exe`, space-flattened, login shell, `PR_SET_NAME`), bounded/sanitized 4 KiB → 512-char dialog reader (zero `environ` reads), attribution-only `MemoryCollector::readProcessOwners()` matching `read()` with zero `smaps_rollup`/`swaps`/`cpu.stat` opens, zero `ProcessCollector` symbols in `platinum-task-manager`, SPDX headers, scope, 38-case `ProcessDataTest` and 3 independent mutations (byte-compared restore), raw `docs/PERFORMANCE.md` logs, live read-only bench spot-check, and warning-clean Release 11/11, leak-checked ASan/UBSan 11/11, and no-libudev 5/5 data suites all verified; no new findings (data-layer parts of `#149`–`#152` and `#154` and sanitization primitive for `#153` verified; page and action parts remain open for steps 2–3). Processes step 1 builds the data-layer parts of #149–#152 and #154 in the working tree on 76c16d9 (Codex, 2026-12-08). Release, leak-checked ASan/UBSan and no-libudev passed 11/11 each. Page and action findings remain open. Claude Code reviewed Gemini's Processes plan audit (2026-12-08): #148–#154 confirmed at Gemini's severities (key claims reproduced live); #148–#154 addressed in the revised `docs/PLAN-PROCESSES-PAGE.md` (Claude Code, 2026-12-08), with the user's call that command lines show only on request; the fixes are plan text until built. Processes page plan (`docs/PLAN-PROCESSES-PAGE.md`, decision 29, working tree on `0da9c16`) audited by Gemini 4 Neon (2026-12-08): 7 findings logged (#148–#149 P1, #150–#153 P2, #154 P3) covering missing `session-<N>.scope` (`startplasma-wayland`), `background.slice` (`plasma-polkit-agent.service`) and non-systemd desktop-critical detection; `readlink("/proc/<pid>/exe")` `EACCES` breaking actions on all four locked processes plus `execve()`/`kill_ok_by_cred` identity gaps; wrong Yama `ptrace_scope` / `hidepid` / setuid kernel reasoning and avoidable `statm` reads (`stat` field 24 already carries `get_mm_rss`); misattributed `htop` naming rule, locked-process `exe` fallback, `argv[1]` flag trap, stale `(pid, startTime)` cache on `execve()`, and incomplete `stat` states/CPU edge cases; shared-walk contradiction, unrealistic idle cost target (`+4.6%` live `smaps_rollup` delta over `app.slice`), and missing `SettingsMenu::popupAbove()` / `collect()` / `NavigationRail` / `tools/resize-bench.cpp` / test touchpoints; command-line hover-tooltip privacy risk (needs user call), 7-column `W_page` fit, and Qt `QMenu::setToolTipsVisible(true)` / `#82` / focus-isolation traps; and `#72`→`#5`/`#6` reference fix plus missing Section 6–8 tests and measurements. #146 fix (`dfa9bee`, audited on `ea98e77`) verified by Gemini 4 Neon (2026-12-08): all five preset addresses are non-routable allowed private/ULA/link-local with exact kinds and non-EUI-64 binary IIDs, `mockupAddressesPassFilter()` exercises the real `NetworkCollector::readInventory()` filter over every adapter/address and failed all three independent mutations (RFC 5737 IPv4, global IPv6 `2001:db8:2::31`, mislabelled ULA kind; byte-compared restore), hidden-address tests in `tests/netdata-test.cpp` unchanged, all 25 retaken screenshots verified present with inspected step 2/3 captures showing only the new private addresses and made-up SSID, scope clean, and warning-clean Release and leak-checked ASan/UBSan 10/10 CTest runs clean; no new findings. #147 closed (2026-12-08): the user checked the real desktop at 150% and 200% and the Update Interval submenu doesn't overlap the Settings menu; the offset is specific to the nested test session. Claude Code verified the #146 fix (2026-12-08): a global IPv6 put back into the preset fails `mockupAddressesPassFilter`; screenshots now show allowed private addresses; Release 10/10; Network step 3 ready to commit, #147 awaits the user's 150% check. #146 is fixed in the working tree on `90ab759` (Codex, 2026-12-08). Claude Code reviewed Network step 3 (2026-12-08): sound; #146 (P3, mockup addresses the real filter would hide, from Claude's handoff) and #147 (P3, pre-existing submenu overlap at 150%) logged; the user accepted Codex's in-flight-call limit (2026-12-08) and will check #147 at 150% on the real desktop; Release 10/10. Network page step 3 (update interval on Network, working tree on `90ab759`) audited by Gemini 4 Neon (2026-12-08): explicit three-page `switch`es with zero crossed state, Network Paused freeze/watcher-close/resume-break/visit-survival, running-interval seed without break, 0.5 s event-driven inventory & sleeping-NIC skip, Settings submenu (`#99`, `#126`, `#127`, `#145`), unchanged CPU/Memory/Applications/`#121`/`#113`/`#118`, existing test diffs and three independent mutations (byte-compared), raw `docs/PERFORMANCE.md` logs, mockup screenshots and privacy, scope, and warning-clean Release, leak-checked ASan/UBSan, and no-libudev 10/10 CTest runs all verified; no new findings (interval and Paused parts of `#140` and `#142` verified; desktop review and `#136–#142` closure remain with Claude/user). Claude Code corrected its #145 test-gap note (2026-12-08): `screenshotSaves()` already drives `takeScreenshot()` with a temporary Pictures folder; Network step 2 ready to commit. #145 fix verified by Gemini 4 Neon (2026-12-08) in the working tree on `d6da399`: zero remaining Network screenshot blocks, `m_screenshotAction` visibility never toggled/stuck, `takeScreenshot()` identical to `d6da399`, `networkNavigation()` update and independent mutation (byte-compared), step 2 privacy intact, and warning-clean Release and leak-checked ASan/UBSan 10/10 CTest runs all verified; no new findings. #145 fixed by Claude Code at the user's call (2026-12-08): Take Screenshot works on the Network page again; verified by mutation; Release 10/10. Claude Code reviewed Network step 2 (2026-12-08): sound. Network step 2 builds the page and fixed-interval sampling parts of #136–#142 in the working tree on `d6da399` (Codex, 2026-12-08); the user accepted the fourth rail row's measured resize cost. Network page step 2 (the page, working tree on `d6da399`) audited by Gemini 4 Neon (2026-12-08): zero off-page/startup/hidden network work, watcher lifecycle, capture order and rate/history/stop rules (`#67`, `#70`, `#113`, `#118`), page layout/formatting/cache/150% DPR (`#100`, `#105`, `#117`), rail icon/Ctrl+4/Settings submenu (`#99`, `#119`, `#126`, `#127`), privacy and mockup screenshots, existing test diffs and three independent mutations (byte-compared), raw `docs/PERFORMANCE.md` logs, live read-only private check (counts only), scope, and warning-clean Release, leak-checked ASan/UBSan, and no-libudev 10/10 CTest runs all verified; no new findings (page and fixed-2 s sampling parts of `#136–#142` verified; step 3 Update Interval on Network and desktop review remain open). Claude Code verified #143 and #144 by mutation (2026-12-08); Network step 1 ready to commit. #143 and #144 fixes verified by Gemini 4 Neon (2026-12-08) in the working tree on `bff2a11`: `rtm_src_len == 0` route filter and whole-byte `readableSize(ByteSize)` formatting, caller grep, test diffs against `bff2a11` and step 1, both independent mutations (byte-compared), scope, and warning-clean Release (37/37 `NetworkDataTest`), leak-checked ASan/UBSan, and no-libudev 8/8 CTest runs all verified; no new findings. #143 and #144 fixed in the working tree on `bff2a11` (Codex, 2026-12-08). Claude Code reviewed Network step 1 (2026-12-08): sound; #143 (P3, source-specific IPv6 default routes) and #144 (P3, sub-KiB totals shown as "321.0 B") logged from Gemini's non-blocking notes; an extra MAC-name filter mutation failed `privacy()`; Release 8/8. Network page step 1 (data layer, working tree on `bff2a11`) audited by Gemini 4 Neon (2026-12-08): privacy, plan/reference compliance (including the user-approved `NL80211_ATTR_STA_DUMP_LINK_STATS` plan update), netlink parser invariants, sleeping-device skip, licensing, scope, 33-check fixture suite and three independent mutations (byte-compared), raw `docs/PERFORMANCE.md` logs, live read-only bench and sanitized sysfs/proc/iw checks, and warning-clean Release, leak-checked ASan/UBSan, and no-libudev 8/8 CTest runs all verified; no new findings (data-layer parts of #136–#141 verified; page/sampling/cost parts of #136–#142 remain open for steps 2–3). Network step 1 builds the data-layer parts of #136–#141 in the working tree on `bff2a11` (Codex, 2026-12-08). Claude Code reviewed Gemini's Network plan audit (2026-12-08): #136–#142 confirmed at Gemini's severities (#137's counter cost and #138's MLO nesting reproduced live); #136–#142 addressed in the revised `docs/PLAN-NETWORK-PAGE.md` (Claude Code, 2026-12-08), with the user's call that counters are read only on the Network page; the fixes are plan text until built. Network page plan (`docs/PLAN-NETWORK-PAGE.md`, decision 28, working tree on `d3ca6bd`) audited by Gemini 4 Neon (2026-12-08): 7 findings logged (#136 P1, #137–#141 P2, #142 P3) covering MAC-name fallback / netlink fixture privacy & IPv6 rules, 2× sysfs `dev_get_stats()` cost (`183.4 µs` live on `eno1`) & runtime-PM wakeups, `nl80211` MLO/TDLS/32-bit-rate/netlink-parser gaps, physical-adapter/operstate/speed/default-route bugs, `#113`/`#118`/netlink-threading/code-alignment gaps, overfitted hwdb name shortening & graph scaling/totals/wrap contradictions, and Section 7–10 measurement/icon/test completeness. #128–#134 fixed and verified across app control steps 1–3 (Claude Code, 2026-12-08); decision 27 is complete in the working tree. Claude Code reviewed app control step 3 (2026-12-08): no new findings; an extra grace-window cancel mutation failed two cancellation rows. Step 3 measured costs (the deliberate Close waits; selection RSS 7.8 MiB lower; idle flat) accepted by the user (2026-12-08). App control step 3 (working tree on `a7227f4`) audited by Gemini 4 Neon (2026-12-08): Close state machine, target-PID window matching, SIGTERM parent-before-child ordering and identity/session re-checks, own-row handling, model/timer/pidfd lifetime, raw performance logs, live read-only window matching, existing test diffs and independent mutations (byte-compared), scope, and warning-clean Release and leak-checked ASan/UBSan 7/7 CTest runs all verified; no new findings (step 3 measured costs and regular desktop review await the user). App control step 3 implements the Close parts of #128–#134 in the working tree on `a7227f4` (Codex, 2026-12-08). Release and leak-checked ASan/UBSan 7/7, three mutations and the approved nested KWin cases passed. Independent verification and regular desktop review are pending. Claude Code reviewed app control step 2 (2026-12-08): no new findings; an extra DISPLAY-check mutation failed both cross-session rows; Release 7/7. App control step 2 (working tree on `5d783a4`) audited by Gemini 4 Neon (2026-12-07): target identity and session rules, logind runtime-state lookup, own-row handling, scope, tests and independent mutations (byte-compared), raw performance logs, read-only live preparation dry run, and warning-clean Release and leak-checked ASan/UBSan 7/7 CTest runs all verified; no new findings (regular desktop review and step 3 Close Application remain). App control step 2 implements the End Task parts of #128, #129, #133 and #134 in the working tree. The user accepted the remeasured preparation and enabled-item menu costs (2026-12-07). Claude Code verified the #135 fix (2026-12-07): its own probe (a ChatGPT-only Chromium-named scope with Chromium installed) now lands in ChatGPT; Release 7/7. Step 1 measured costs (idle CPU within noise, RSS +80–152 KiB, PSS about +100–130 KiB, one-time cold index build about 0.6–0.9 ms) accepted by the user (2026-12-07). #135 is fixed and verified (Gemini 4 Neon, 2026-12-07) in the step 1 working tree on `05b2f4e`: single-process and single-executable unit checks, cross-app edge cases, `singleExecutableScope` tests and independent mutation (byte-compared), raw performance logs and inotify stat trace, live read-only desktop check, and warning-clean Release and leak-checked ASan/UBSan 7/7 CTest runs all verified; no new findings. Paired measurements (including #135's cold singleton index build) and desktop review remain part of the step 1 handback. Claude Code reviewed app control step 1 (2026-12-07): #135 (P1, a mislabelled unit holding only one executable is never checked, so a ChatGPT-only scope named for Chromium counts as Chromium when Chromium is installed) found and reproduced; caused by the plan's own cost rule, now corrected in `docs/PLAN-APP-CONTROL.md` 3.1. Step 1's costs await the user's acceptance. App control step 1 (working tree on `05b2f4e`) audited by Gemini 4 Neon (2026-12-07): move rule, unit CPU accounting, autostart, live ChatGPT scope, tests and independent mutations (byte-compared), raw performance logs, scope, and warning-clean Release and leak-checked ASan/UBSan 7/7 CTest runs all verified; no new findings (step 1 measured costs and regular desktop review await the user, and the process-control parts of #128–#134 remain open). #128–#134 addressed in the revised `docs/PLAN-APP-CONTROL.md` (Claude Code, 2026-12-07), with the user's call on autostarted apps (decision 27.5); the attribution part of #128 and autostart part of #132 are built in the step 1 working tree. #131's attribution measurements and remaining acceptance are recorded below. The process-control parts of the findings remain open. Claude Code reviewed Gemini's app control plan audit (2026-12-07): #128–#134 confirmed at Gemini's severities. `docs/PLAN-APP-CONTROL.md` (decision 27, working tree on `829a9b4`) audited by Gemini 4 Neon (2026-12-07): 7 findings logged (#128–#130 P1, #131–#133 P2, #134 P3) covering mislabelled-scope child helpers and Flatpak/Snap collisions, Electron NUL-clobbered `environ` and cross-session Wayland/X11 checks, Close Application async `WindowTasksModel` / 2 s wait races, on-demand desktop indexing to avoid idle work, `@autostart.service` / shared-launcher gaps, testability without `systemd --user`, and own-row / code-reference fixes. Claude Code reviewed the #127 fix (2026-12-06): agreed fixed, MouseMove mutation fails all 12 new rows; #126 and #127 ready to commit. #127 fix verified by Gemini 4 Neon in the working tree on `0c4c9c3` (2026-12-06): both Qt 6.12.1 MouseMove close paths, 12-row MouseMove mutation test (12/12 fail without `case QEvent::MouseMove:`, 30/30 pass restored, byte-compared), zero existing test edits, and warning-clean Release/ASan 7/7 CTest clean; no new findings. #127 fixed by Codex in the working tree on `0c4c9c3` (2026-12-06), with both Qt MouseMove paths covered and verified by mutation. Claude Code verified #126 by mutation per guarded event. #126 fix verified by Gemini 4 Neon in the working tree on `0c4c9c3` (2026-12-06): Qt 6.12.1 close paths, 18-row mutation test (all 18 fail pre-fix, pass post-fix, byte-compared), test diffs, raw bench and 36 KWin replay logs, and warning-clean Release/ASan 7/7 CTest clean; no new findings. #126 fixed and verified by Codex in the working tree on `0c4c9c3` (2026-12-06), with offscreen mutations and native KWin replays. The user's desktop review of the fix is pending. #125 also verified by Claude Code by mutation (2026-12-06). #125 fix and #123–#124 documentation updates verified by Gemini 4 Neon in the working tree on `bdf9a65` (2026-12-06): code, tests, raw logs, Release/ASan 7/7 CTest, and `ptm-memory-sample-bench` spot-check clean; no new findings. #125 fixed and verified by Codex in the working tree on `bdf9a65` (2026-12-06), with all six allocation cases failing before the fix. #123 and #124 documentation is fixed. Codex verified #121 and #122 by mutation. #111, #112 and #114 await final user review. Claude Code reviewed Memory step 4 (2026-12-06): #121 confirmed P2, #122 and #123 confirmed as P3 (test and measurement gaps; the code is right), #124 confirmed P3. Codex's Memory step 4 audit on `bdf9a65` added #121–#124. #120 (Memory details GUI cost) accepted by the user (2026-12-05). Memory step 3 reviewed by Claude Code (2026-12-05): no new findings; #120 resize cost measured as inherent (Memory now matches the CPU Total page per step). Memory page step 3 (working tree on `30600a1`) audited by Gemini 4 Neon (2026-12-05): code, tests, builds (Release and leak-checked ASan/UBSan 7/7 each, plus 150% DPR offscreen tests), `docs/PERFORMANCE.md` numbers against `build/memory-step3/summary.log`, `#107–#110`/`#114` step-3 requirements, and screenshots verified; no new findings (`#120` GUI cost and user desktop review remain open). Memory step 3 verified the page parts of #107–#110 and #114 in the working tree on `30600a1`. The measured Memory GUI cost awaits acceptance (#120). #117–#119 fixed by Codex in the Memory step 2 working tree on `3fde337` and verified (Gemini 4 Neon; Claude, 2026-12-05, #118 and #119 by mutation). Memory step 2 reviewed by Claude Code (2026-12-05): #118 (P2, page switch breaks the memory line) found and reproduced; #117 agreed; #119 (P3, selected rail icons white on pale highlight, pre-existing) logged. Memory page step 2 (working tree on `3fde337`) audited by Gemini 4 Neon (2026-12-05): code, tests, builds (Release and leak-checked ASan/UBSan 6/6 unit tests each), `docs/PERFORMANCE.md` numbers, `#112`/`#113` step-2 requirements, and screenshots verified; one minor P3 visual finding logged (`#117`, graph top border clipped at 150% scale). Memory step 2 implements the #113 data, page-indexing, stop and menu rules for the current three pages and exercises #112 cancellation. #115 and #116 fixed by Codex in the working tree and verified (Gemini 4 Neon; Claude, 2026-12-05). Memory page step 1 (working tree on `e44d952`) audited by Gemini 4 Neon (2026-12-05): code, fixtures, builds (Release, ASan/UBSan with leak checking, no-libudev), live bench spot-check, and `#107–#114` step-1 data parts verified; two minor P3 findings logged (`#115`, `#116`). Memory page plan (`f4680c0`) audited by Gemini 4 Neon (2026-12-05): #107–#114 verified by Claude and written into `docs/PLAN-MEMORY-PAGE.md` (2026-12-05), with the user's calls on #108 (keep GB/MB) and #112 (DIMM temperature every 10 s); data fixes now exercised in the Memory step 1 working tree. The remaining page and sampling work is tracked below. Update interval steps 1–2 done; #99 verified, #103 and #106 accepted by the user. Update interval step 1 audited in the working tree on `8dbed5e` (Gemini 4 Neon, 2026-12-04): #93–#98, #101–#102 and #104 verified; #100 verified. Per core `LocaleChange` (#105, P2) fixed by Codex in the working tree and verified (Claude, 2026-12-04: the new `cachedPerCoreLocaleChange` test fails in both rows with the fix removed and passes with it; Release 5/5). #99 is fixed in the step 2 working tree (Codex, 2026-12-04) and verified (Gemini 4 Neon; Claude, 2026-12-04). #106 (first-use popup buffers, +320 KiB shared RSS) accepted by the user (2026-12-04). #103 (0.5 s Total resize, about +200 µs per folded step) accepted by the user (2026-12-04); native numbers are in `docs/PERFORMANCE.md`, and the user's desktop review is pending. Menu plan steps 1–2 built and verified (#80–#92), step 2 costs accepted by the user (2026-12-03). #90 and #91 fixed (Codex) and verified (Claude, 2026-12-03); the step 1 readiness increase was the test harness, not the app. #89's step 1 readiness isolation is recorded in `docs/PERFORMANCE.md`. Menu step 1 addresses #80–#82 and the Close/End part of #86 in the working tree (Codex, 2026-12-03). #89's step 1 measurements are recorded. #83–#88 have offscreen and native verification. #92 found and fixed native outside dismissal of the Settings overlay. #89 has paired offscreen and Wayland measurements. Cost acceptance and the user's regular desktop review are pending. #79 (Per core paint text cost) fixed (Codex) and verified (Claude, 2026-12-03). #77 (P-core label contrast) fixed (Codex) and verified (Claude, 2026-12-03). #76 and #78 were accepted by the user and committed with decision 23. #75 fixed in the step 5 working tree (Claude, 2026-12-03). #66's Per core cases fixed in the step 5 working tree (Codex) and verified (Gemini, 2026-12-03). #72–#74 fixed in the step 4 working tree (Codex) and verified (Claude, 2026-12-03). #71 (live Total resize cost) accepted by the user (2026-12-03). #65 fixed and #66's Total view cases fixed in the step 4 working tree (Codex, 2026-12-03). #67–#70 fixed in the step 3 working tree (Claude, 2026-12-03). #60–#64 (CPU step 2 audit findings) fixed (Gemini) and verified (Claude, 2026-12-03); step 2's measured costs accepted by the user. #58–#59 (CPU layout) fixed and verified in the step 2 working tree. #57 (overlay destruction crash, P1) fixed in the working tree (Gemini) and verified (Claude, 2026-12-03). #54–#56 fixed in `6f269d7` and verified (Gemini, 2026-12-03). #50 (CPU rail resize cost) accepted by the user; #51–#53 (rail polish) and collapsed start committed in `e9be321` (#51–#52 verified, #53 completed by #54). #44–#49 (CPU page plan audit) verified and addressed in the plan (Claude, 2026-12-03); #45 and #48 by the user's choices. #42 accepted by the user; #41 and #43 fixed in `9eda6c9`. #36 is documented in the CPU tooltips,
+Status: #245–#248 verified fixed by Claude Code (Claude Opus 5.5, 2026-12-12), no new findings. open P1 0, P2 2, P3 3. Decision 34 and GPU `#245–#248` fixes verified by Gemini (Gemini 4 Neon, 2026-12-12) in the working tree on `59528d5` (`aboutwindow.cpp` `2c583515…`, `gpupage.cpp` `97a81f41…`, `tools/gpu-mockup.cpp` `6ce79d08…`, `tests/gpupage-test.cpp` `ff349e6e…`, `tests/aboutwindow-test.cpp` `90d29753…`; step 1 `gpudata.{h,cpp}` untouched): all four fixes verified line-by-line against `build/gpu-245/before/` diffs (zero loosened assertions), Release (`4/4` + `5/5`), leak-checked ASan/UBSan (`4/4` + `5/5`), and no-libudev (`3/3`) GPU/page/icon tests passing alongside Codex's 16/16 warning-free logs, `desktop-file-validate` and `git diff --check` clean, Codex's 3 `#248` mutations and independent `#247` scratch mutation caught, `build/gpu-245/stats.py` and `idle.log` matching `docs/PERFORMANCE.md` (`470.94 → 459.32 M` instructions, `39.77 → 39.01 ms` process CPU, `38.73 → 38.01 ms` GUI CPU, resize/idle flat), and `icons.jpg` / `preview.jpg` / `preview150.jpg` visually verified across all 6 themes/scales; no new findings. GPU #245–#248 fixed in the working tree by Codex (GPT-6), 2026-12-12. See final entry. Earlier status: open P1 0, P2 2, P3 7. GPU step 2 reviewed and accepted by Claude Code (Claude Opus 5.5, 2026-12-12): 16/16 in three builds, #245–#247 checked (#246.1 only affects longer translations), #248 (two missing tests) added. Earlier status: open P1 0, P2 2, P3 6. GPU step 2 implementation (`gpupage.{h,cpp}`, `temperaturecolors_p.h`, `memorysize_p.h`, `cpupage.cpp`, `aboutwindow.{h,cpp}`, `CMakeLists.txt`, `tests/gpupage-test.cpp`, `tests/aboutwindow-test.cpp`, `tools/gpu-{mockup.cpp,preset.h}`, `tools/resize-bench.cpp`, working tree on `59528d5`) audited by Gemini (Gemini 4 Neon, 2026-12-12): core implementation verified solid across `#239–#244` (state table, per-card `generation`-keyed cache & history rings, quiet-window timeline joining & `gpuPointAt()`, `QTipLabel::reuseTip()`/`Hide`/`destroyed` linked hover, `SampleKind::GpuOnly` card switching leaving CPU/Memory histories untouched, `captureStat`→GPU→`meminfo`→`finishCapturedUsage` order, zero off-page/startup GPU reads, step 1 `gpudata.{h,cpp}` byte-identical, zero loosened test assertions, Release/ASan-UBSan/no-udev GPU & affected suites passing, 2 independent scratch mutations caught, raw `build/gpu-step2/` logs & `paired.json` matching `docs/PERFORMANCE.md`, independent `ptm-resize-bench` spot-check matching, 0 warnings, SPDX/Claims/`desktop-file-validate` clean). Logged 3 P3 findings (`#245–#247`): startup icon probe (`QIcon::hasThemeIcon("video-card")` adds `+193` ENOENT `access()` calls and `~153 µs`; isolated warm Breeze lookup+pixmap is `~587 µs` for `video-display` vs `~80 µs` for `show-gpu-effects`, while idle-host pairs show Codex's `+3.05 ms` in `repeat.log` was largely bimodal P-core clock noise under load `3.75`) plus `tools/gpu-mockup.cpp:40` missing `RailIconEngine` (washing out `show-gpu-effects` to white on light blue in `light-100-chip.png` / `current-150-chip.png`, `#245`); right-column `"Unavailable"` clipping mid-word (`104 px > 97 px`) at `516 px`/`14 pt` and `i915`/`xe` placeholder message pushed up to `centerY = 25.9%` because empty `plots` retains stretch `1` (`#246`); and missing decision-32 `accessibleDescription` on High/Critical GPU temperatures and `accessibleName` on `m_switcher` (`#247`). GPU step 2 tested in the working tree, 16/16 in three configurations. #244 height growth accepted by the user. See the final entry. Claude Code checked #239–#243 and addressed what holds in the handoff (2026-12-12), see the end. GPU step 2 handoff (`docs/HANDOFF-GPU-STEP2.md`) audited by Gemini (Gemini 4 Carbon, 2026-12-12) against `docs/PLAN-GPU-PAGE.md`, `gpudata.{h,cpp}`, `graphhover_p.h`, `memorysize_p.h`, and existing pages/window code (`netpage`, `cpupage`, `mempage`, `aboutwindow`) plus offscreen Qt 6.12 layout/font/tooltip probes: 5 findings logged (`#239–#242` P2, `#243` P3) covering `nearestHistoryPoint()`/`historyPointAge()` quiet-window dead zones & wrong-point snapping + `right->breakBefore` vs per-series break flags + omitted card-switch timeline break + `QTipLabel::reuseTip()` in-place takeover (`#239`); card switching via `restartSampling()` (`SampleKind::Seed`) dropping CPU points and advancing `m_memorySampleTime` without a point (masking `> 1.5 * cadence` Memory gaps) + unstated initial `GpuPoint` on page-entry/card-switch seed before a 6 s `Quiet` window (`#240`); `GpuSnapshot` resetting `dedicatedTotal` and sensor presence to `{0, NoReading}` on `Asleep`/`Gone`/`Unavailable` + first-seen-asleep row visibility vs "No jumping" + `Driver` retention + `i915`/`xe` `Gone`/`Unavailable` falling into Row 4 graphs + missing 0-GPU/pre-`m_machine` empty state (`#241`); measured minimum-window-size layout failures (`"95.0 MB of 15.9 GB"` at `142–145 px` and `"1023.9 MB of 15.9 GB"` at `160–162 px` eliding inside `NetworkPage`'s `122 px` `1:1` large cells at the `548 px` floor, and two `6 * lineSpacing()` graph rows force-growing `AboutWindow` from `382/442 px` to `523 px` and locking `QStackedWidget`'s minimum height across all pages, `#242`); and `readableSize(ByteSize)` unit-splitting / partial-`Failed` formatting, APU `Absent` power-limit tooltip, `cpupage.cpp` `"this processor"` temperature tooltip text, Breeze `video-card` absence / `QStyle::StandardPixmap` fallback, and `SettingsMenu::keyPressEvent` `Ctrl+6` / `aboutwindow-test.cpp:463` wiring (`#243`). GPU `#232–#234` and `#236–#238` fixes verified by Gemini (Gemini 4 Neon, 2026-12-12) in the working tree on `59528d5` (`gpudata.cpp` `c98d921a…`, `tests/gpudata-test.cpp` `bdb80ec4…`, `#235` accepted): all six fixes and edge cases verified line-by-line against `build/gpu-232/` diff (zero loosened test assertions), independent isolated `audit_probe` confirms `#232`/`#233`/`#234`/`#237` fixed, isolated Release (`37 ms`) and leak-checked ASan/UBSan (`132 ms`) `gpu-data-test` 76/76 passing with empty `/sys`, independent Release `bwrap` bench confirms negative-delay drop (`10.859 → 1.610 µs`, `62/62 → 0/0` allocs) and denied `temp1_crit` drop (`1.854 → 1.416 µs`), all `build/gpu-232/` paired fixture logs (10+40 pairs) and 8 mutation logs verified against `docs/PERFORMANCE.md`, `-Wall -Wextra` clean, `desktop-file-validate` OK, Release app binary byte-identical (`3f15b6c1…`); no new findings. GPU #232–#234 and #236–#238 fixed in the working tree by Codex (GPT-6, 2026-12-12). #235 remains accepted. See the final entry for regression evidence. GPU step 1 built on 59528d5 (Codex, GPT-6, 2026-12-12), including #226 and #227 fixed in the working tree. Claude Code reviewed it on 2026-12-12 and opened #228–#231 (P3). Codex reproduced and fixed #228–#231 in the working tree on 2026-12-12 after the sleep rules were settled. See the final entry for regression tests and limits. All three configurations passed 14/14. See the step 1 entry at the end for the split between implemented data and future page work. Earlier status follows. Codex (GPT-6) audited and re-checked the decision 33 GPU plan on 2026-12-11 (#198–#218). Claude Code verified every finding and addressed them in the plan, then audited the step 1 handoff (#219–#225, all addressed in the plan and handoff). Nothing is built, so the code still has to be checked against them. Claude Code verified the #195–#197 fixes (2026-12-10): a rounding-boundary mutation was caught by speedBoundary(), the changed test lines are the planned speed() values and the user-approved #197 wattage fixtures (tick-start checks kept), Release 13/13; #195–#197 closed. `#195–#197` implementation verified by Gemini 4 Neon (2026-12-10) in the working tree on `5a7b507`: overflow-safe nearest-whole-MHz rounding (`*khz / 1000 + (*khz % 1000 >= 500)`, preserving equal-MHz `fastest->cpu` tie-breaking), exact 8 MiB `readStat()` cap (`>= MaxStatBuffer` fails with `statFile.fd.reset()`, `std::min(statBuffer.size() * 2, MaxStatBuffer)` clamp), `readPower()` post-discovery/post-`rapl.empty()`/post-stop `clock()` timestamp for watts & suspend while keeping tick-start `now` for usage/`sampleTime`/`timeMs`, `CpuDataTest` 70/70 (`speed()` updated for rounded MHz + `speedBoundary()` + `oversizedStat()` + `powerClockAdvance()`), `CpuPageTest` 31/31 (`roundedClockTooltip()`), and user-approved `CpuClockTrace` updates across the 8 `AboutWindowTest` wattage rows (`intervalTransitions` 6/6, `perCoreSampling` 2/2; exact tolerances preserved, lifetime/synchronization clean), all 4 independent Release mutations (`truncate-clock`, `fractional-clock`, `uncapped-stat`, `reuse-tick-now-in-power`) failing exact targeted assertions with byte-identical restore (`cpudata.cpp` `sha256=57247d55fe04...`), all raw `build/cpu-audit-195-197/` paired (26) and control (13) logs recomputed and matching `docs/PERFORMANCE.md` (zero steady allocs, 28/52 fds, 1,000/1,000 watts, flat within control variation) plus independent 3-pair P-core 5 bench spot-check (`−0.11 µs` Total & Per core), SPDX/Claims/`desktop-file-validate`/scope clean, and warning-clean Release (`-Wall -Wextra -DPTM_BENCHMARKS=ON`, 0 warnings, 13/13), leak-checked ASan/UBSan (`UBSAN_OPTIONS=halt_on_error=1`, 13/13), and no-libudev (`0` `PTM_HAVE_LIBUDEV`, 13/13) CTest suites all verified passing; no new findings (closure, commit, and regular desktop review remain pending). #195–#197 fixed in the working tree on `5a7b507` (Codex, 2026-12-10). The revised fixtures, mutations, three 13/13 test runs and paired measurements are recorded below. Claude Code reviewed Gemini's #195–#197 audit (2026-12-10): all refinements accepted; #195's fix changes to rounding to the nearest whole MHz (the CPU plan's whole-MHz rule stays), and the revised fix text for all three is in that entry. #195–#197 and the `CpuTemperatureLimits` non-issue audited by Gemini 4 Neon (2026-12-10) on `5a7b507` (working-tree `AUDIT.md`): all four verdicts and P3 severities confirmed, with refinements noted before implementation — `#195` breaks 5 existing assertions in `CpuDataTest::speed()` (`tests/cpudata-test.cpp:470, :480, :482, :486, :494`, flipping `:470`'s tie-breaker from CPU 0 to CPU 2, so the fix needs explicit updates + a preserved equal-kHz tie check + a `CpuPageTest` fractional-MHz tooltip check, and Details Speed tooltip/boundary GHz notes), `#196` needs exact-cap clamping (`std::min(statBuffer.size() * 2, MaxStatBuffer)` before failing at `>= MaxStatBuffer` + `statFile.fd.reset()`) and an ASan-friendly fixture (no allocation counter needed for the mutation), and `#197` corrects `Data::sample()` lines (`cpudata.cpp:854–920`, not `:960–1005`), `liveTime()`'s three vDSO `clock_gettime` calls (`:117–128`), placing the second `clock()` after `discoverRapl(stop)` and `rapl.empty()`, real-cadence Per-core `coretemp` IPI (`0.64–0.85 ms`, `PLAN.md:606`) / 0.5 s cadence bounds, and clearer clock-advancing test phrasing. #195–#197 (P3, open): clock speeds truncated to whole MHz, an uncapped /proc/stat buffer, and the RAPL timestamp taken before the other CPU reads. A fourth reported point (CpuTemperatureLimits defaulting to 0) was checked and isn't a problem. Claude Code verified the temperature colour build (2026-12-10): a Disabled-cap mutation was caught by temperatureContrast(low-contrast-to-white), only the two planned tooltip assertions changed, Release 13/13, light and dark 100% contact sheets checked by eye; #190–#194 closed, the costs are real work. Decision 32 (`#190–#194`) implementation verified by Gemini 4 Neon (2026-12-10) in the working tree on `791a9c8`: Intel `coretemp` signed-millidegree discovery limits rounded to whole °C (`Chip` / `Derived` `crit − 15` / `Default` `80/95`), rounded-°C state classification, AMD fixed `80/95` with zero limit-file opens (`inotify` `IN_OPEN`), hottest-core fallback tracking both hottest °C and more-severe core with limits, `KColorScheme::Window` (Details) vs `KColorScheme::View` (`CpuCoresView`), all three `QPalette::ColorGroup`s (`Active`, `Inactive`, `Disabled`) cached on construction/`PaletteChange` with zero-recompute deactivation switching, bounded 100-step contrast guard against each widget's own `palette()` background sharing `relativeLuminance`/`contrastRatio` with `contrastingUsageText()`, black/white low-contrast fallback and `Disabled` `min(4.5, normalRatio)` cap, Details resets (`setPalette(QPalette())`, `accessibleDescription`), `aboutwindow.cpp:3021–3024` core-state reset, `CpuCoresView` online-leader-only colouring + shared SMT sibling tooltip/accessible text + combined parenthetical + shared/inline limits + `LanguageChange`/`LocaleChange`, `KF6::ColorScheme` in all 8 CMake targets & `README.md` (`ldd` confirms no new runtime library), `tools/cpu-presets.h` & `tools/cpu-sample-bench.cpp`, `CpuDataTest` 67/67 + `CpuPageTest` 30/30 (only planned `:1021, :1027` updates; `:773` & `:1035` preserved; zero loosened assertions), 6 independent Release mutations (`strict-gt`, `drop-derived`, `raw-milliC`, `view-uses-window`, `active-only-pens`, `drop-black-white`) failing exact targeted assertions with byte-identical restore (`cpudata.cpp` `sha256=f8b7840791ee...`, `cpupage.cpp` `sha256=2621cb410d85...`), raw `build/temperature-colours/` logs recomputed and matching `docs/PERFORMANCE.md` (Intel discovery `+1.47–1.48 ms` wall / `+120–122 µs` CPU / `+150` temp allocs; steady ticks flat at `0` allocs; warning Per core paint `+0.4–0.6 µs`; threshold crossing `+4.7–4.8 µs`; focus/startup/idle flat) plus independent P-core 5 bench spot-check and visual inspection of all 8 light/dark 100%/150% Total/Per core contact sheets (56 captures), SPDX/Claims/`desktop-file-validate`/scope clean, and warning-clean Release (`-Wall -Wextra -DPTM_BENCHMARKS=ON`, 0 warnings, 13/13), leak-checked ASan/UBSan (`UBSAN_OPTIONS=halt_on_error=1`, 13/13), and no-libudev (`0` `PTM_HAVE_LIBUDEV`, 13/13) CTest suites all verified passing; no new findings (closure, commit, cost acceptance, and regular desktop review remain pending). CPU temperature colours (decision 32, #190–#194) are built and exercised in the working tree on `791a9c8` (Codex, 2026-12-10). The paired `1084c1d` measurements and visual checks are recorded in `docs/PERFORMANCE.md`. Regular desktop review is pending. #189 (P3, open): RAPL zone ids are hex in sysfs but parsed as decimal, so top-level zones 10 and up (intel-rapl:a, …) would be skipped; Xeon 6 TPMI zones otherwise already work. #188 (P3, open, decided): the AMD tooltip's "Node N" can be read as a NUMA node on EPYC; the user chose to keep "Node N" and add a clarifying line. Claude Code verified the AMD CPU temperature build (2026-12-09): a duplicate-PCI-slot mutation was caught by amdTemperatures(pci-fallbacks), the four replaced test lines are the planned ones (#63 item 1 kept), Release 13/13, and the dark 150% contact sheet checked by eye; #182–#187 closed, real Ryzen check pending. Decision 31 (`#182–#187`) implementation verified by Gemini 4 Neon (2026-12-09) in the working tree on `6efde55`: driver-group priority (`coretemp > k10temp > zenpower`), `Tdie`-over-`Tctl` label matching including `zenpower` `"cpu<N> "` prefixes, pre-Zen unlabelled `temp1_input` guard (never on labelled hwmons or `zenpower`), zero `Tccd` opens (verified via `inotify` `IN_OPEN`), PCI-slot node parsing (`readlink(device)` + `device/uevent` `PCI_SLOT_NAME=`, `0x18..0x1f`, deterministic numeric-`hwmon` fallback on missing/invalid/duplicate slots) and `CpuTemperatureKind` (`Package`/`Node`), `hasCoreTemperatureSensors` (`any(sensor.core >= 0)`), all four `aboutwindow.cpp` core-read gates (`:2346, :2759, :2991–2995, :2998–3009`) and hotplug transitions, `CpuCoresView` geometry/decision-23 `usageRoom`/fixed minimum height/paint/tooltip/`shares`/accessibility gating, Details `Reading…` before discovery + Power relocation into `(2..3, 0)` spanning 2 cols when no sensors + `QToolTip::hideText()` on hide + preserved sensor presence across `setSampleView(nullptr, …)`, `tools/cpu-presets.h` & `tools/cpu-sample-bench.cpp --root` & `docs/PLAN-CPU-TAB.md` §6, `CpuDataTest` 47/47 + `CpuPageTest` 22/22 + `AboutWindowTest::absentCoreTemperatureSampling()` (only the planned 5 existing test updates; decoy `cpudata-test.cpp:511` & `#63 item 1` preserved; zero loosened assertions), 6 independent Release mutations (`prefer-tctl`, `ignore-zenpower-prefix`, `drop-driver-priority`, `open-tccd`, `forget-null-sample`, `ungate-restart-sampling`) caught on exact intended assertions with byte-identical restore (`cpudata.cpp` `sha256=d5d26607...`, `cpupage.cpp` `sha256=d4349a33...`, `aboutwindow.cpp` `sha256=9fce084c...`), raw `build/amd-temps/` logs recomputed and matching `docs/PERFORMANCE.md` (live Intel flat at `19.13 → 19.16 µs` Total / `23.95 → 24.04 µs` Per core, `0` allocs; AMD fixture `+0.6–0.7 µs`/node; Per core paint `−4.6–4.8 µs` on AMD; startup/idle flat) plus independent P-core 5 bench spot-check and visual inspection of all 4 light/dark 100%/150% contact sheets + individual captures (`Intel` pixel-identical `4/4`), SPDX/Claims/`desktop-file-validate`/scope clean, and warning-clean Release (`-Wall -Wextra -DPTM_BENCHMARKS=ON`, 13/13), leak-checked ASan/UBSan (`UBSAN_OPTIONS=halt_on_error=1`, 13/13), and no-libudev (`0` `PTM_HAVE_LIBUDEV`, 13/13) CTest suites all verified passing; no new findings (closure, commit, Intel desktop review, and real Ryzen hardware check remain pending). Decision 31 (#182–#187) is built in the working tree on `6efde55` (Codex, 2026-12-09). Release, leak-checked ASan/UBSan and no-libudev each passed 13/13, and all eleven mutations failed their targeted checks and were restored byte-for-byte. Paired Release results against `c8db184` and stock Plasma mockups are recorded in `docs/PERFORMANCE.md`. The user’s Intel desktop review and real AMD verification are pending. Claude Code verified the #177–#181 fix (2026-12-09): a cooldown-reset mutation was caught by ownershipRefreshFailureRestartsCooldown and all six ownershipSetupFailures rows, the three changed existing assertions are the planned tightenings, Release 13/13; #177–#181 closed. `#177–#181` implementation verified by Gemini 4 Neon (2026-12-09) in the working tree on `04eee36`: explicit `lastWatchFailure` health tracking (zero `watchClock` calls on healthy disabled/non-systemd/systemd ticks, 30 s cooldown with immediate `refreshOwners` retry and cooldown reset on failed retry, owner polling while unhealthy), fail-closed `cgroupsChanged()` (`std::memcpy` header copy, overflow-safe `remaining`/`event.len` bounds, `event.mask == IN_MODIFY && event.wd >= 0` allowlist covering `IN_UNMOUNT`/unexpected masks, full drain to `EAGAIN`/`EWOULDBLOCK` on `Modified` and immediate `Topology` return on topology/malformed/EOF/error), `ProcessDataTest` 84/84 passing (including strict `UBSAN_OPTIONS=halt_on_error=1`, 3 planned tightened updates + 18 new rows, zero loosened assertions), 6 independent Release mutations (`retry-every-tick`, `modify-as-topology`, `ignore-IN_IGNORED`, `denylist-no-IN_UNMOUNT`, `watch-fd-lt-zero`, `drop-wd-check`) failing exact intended assertions with byte-identical restore (`sha256=5011aad79d3a224ca7e5d2b6bb48a0be3254fb68bfcd5bb34c4d3e6489e7e776`), all 16 raw `build/cgroup-177/pairs/*.csv` logs recomputed and matching `docs/PERFORMANCE.md` (modify-only `−528.66 µs` wall / `−76.33 µs` CPU / `0` rebuilds; persistent failure `−542.80 µs` wall / `−105.75 µs` CPU / `1,680 → 112` retries; unchanged flat at `3` allocs/tick and `0` clock calls) plus independent 30-tick P-core 6 spot-check, SPDX/Claims/scope clean, `desktop-file-validate` clean, and warning-clean Release (`-Wall -Wextra -DPTM_BENCHMARKS=ON`), leak-checked ASan/UBSan, and no-libudev (`0` `PTM_HAVE_LIBUDEV`) CTest suites all verified passing (12/12 binary/GUI suites each plus `preview-plasma` 1/1); no new findings (closure, commit, and desktop review remain pending). #177–#181 fixed in the working tree on `04eee36` (Codex, 2026-12-09). All five mutations failed and were restored byte-for-byte. Release, leak-checked ASan/UBSan and no-libudev each passed 13/13. Paired Release results are in `docs/PERFORMANCE.md`. Claude Code reviewed Gemini's #177/#178 plan audit (2026-12-09): #179–#181 accepted as P3 and folded into one revised plan for #177–#181, in that entry. #177 and #178 fix plans audited by Gemini 4 Neon (2026-12-09) on `04eee36` (working-tree `AUDIT.md`): core direction sound, 3 P3 findings logged (#179–#181) covering explicit unhealthy-watch state (never `watch.value < 0`, which would regress non-systemd/disabled `#171`) + dedicated clock seam & zero healthy-tick clock calls (`#179`), fail-closed `event.mask == IN_MODIFY && event.wd >= 0` allowlist (covering `IN_UNMOUNT`/unexpected masks) + `std::memcpy`/overflow-safe UBSan parsing & drain rules (`#180`), and the broken `IN_IGNORED` mutation on normal scope removal (still caught by parent `IN_DELETE`), naming the 3 existing tests in `tests/procdata-test.cpp` that intentionally change, missing edge-case rows, and benchmark/check gaps (`#181`). #177 and #178 (P3, original findings): while watch setup keeps failing, the watch rebuild is retried every Processes tick; and a modify-only cgroup event rebuilds every watch. Both verified in the code by Claude Code 2026-12-09; both paths are rare (an idle desktop saw zero cgroup events in 90 s). Claude Code verified the #173–#176 fix (2026-12-09): a move-assignment mutation was caught by fdOwnership(move-assign) and 16 ownership rows, Release 13/13, no existing test line removed; #173–#176 closed. `#173–#176` implementation verified by Gemini 4 Neon (2026-12-09) in the working tree on `43d7ac6`: shared `About::Detail::Fd` in `samplefile_p.h` (`Fd() noexcept = default`, `explicit Fd(int) noexcept`, deleted copy ops, `noexcept` move ops, self-reset guard + `noexcept` on `reset()`, 5 `static_assert`s), `procdata.cpp` using `Detail::Fd` across all 12 sites with `watch.reset()` before `ops.init` and `watch = std::move(next)` preserving all 5 `watchCgroups()` paths plus `Ownership` copy `static_assert`s, `NetworkEventTransport` copy ops deleted in `tests/aboutwindow-test.cpp` (`netdata.h` untouched), 5 new `ProcessDataTest::fdOwnership` rows (66/66 passing, zero existing test lines modified/removed), 4 independent mutations (`self-reset`, `moved-from`, `move-assign`, and dropping `explicit`) failing exact intended assertions/compile checks with byte-identical restore (`sha256=e30777f51df5af104f1b7456fd50d56f564e7023b9dd8aa4c2164cb4e1e0c296`), all 80 paired numbers across 16 raw `build/fd-173/pair-*.log` files matching `docs/PERFORMANCE.md` (no repeatable shift; `procdata.cpp.o` `.text` `86,428 → 86,392` B) plus independent 5-sample P-core 6 spot-check, SPDX/Claims/scope clean, `desktop-file-validate` clean, and warning-clean Release (`-Wall -Wextra -DPTM_BENCHMARKS=ON`) 13/13, leak-checked ASan/UBSan 13/13, and no-libudev (`0` `PTM_HAVE_LIBUDEV`) 13/13 CTest runs all verified; no new findings (closure and commit remain pending). #173–#176 fixed in the working tree on `43d7ac6` (Codex, 2026-12-09). Release, leak-checked ASan/UBSan and no-libudev passed 13/13 each. All three targeted mutations failed and the restored header byte-matched. Paired Release sweep timings were within run-to-run variation. Claude Code verified the #168–#172 fix (2026-12-09): two extra mutations (missing app.slice treated as a failure; watch after opening) were caught, Release 13/13, no existing test line removed; #168–#172 closed. `#168–#172` implementation verified by Gemini 4 Neon (2026-12-09) in the working tree on `d356572`: decoupled `Ownership::rebuildWatches` (zero rebuilds on process churn and desktop edits, rebuild before `readProcessOwners()` on first setup/cgroup events/`refreshOwners`/incomplete prior setup), `cgroup.procs` `IN_MODIFY` watch for occupied-scope moves (`#169`), explicit-stack watch-before-scan `opendir()`/`readdir()` walk skipping symlinks and exposing errors (`#170`), exact `ENOENT`/disabled/non-systemd/idle-systemd/fatal-`read()`/EOF/partial-fd-cleanup state machine (`#171`), 20 new `ProcessDataTest` rows (61/61 passing; `ownershipInvalidation()` byte-identical to `d356572`; `/proc/self/fd` & `fdinfo` leak checks; sandbox-clean), all 5 independent Release mutations failing exact intended assertions with byte-identical restore (`sha256=0735ac5c0502bb78e5381261640f7a77d97c6587cf224a6d7002978a6c805178`), all 16 raw `build/cgroup-watch/pairs/*.csv` logs matching `docs/PERFORMANCE.md` (churn `−513.35 µs` median wall / `4,375 → 476 µs` p90 / `0` rebuilds; unchanged flat at `3` allocs/tick; cgroup change `+5.25 µs` median CPU / `−459` allocs/tick) plus independent 20-tick spot-check and off-page `processSampling()` zero-walk verification, SPDX/Claims/scope clean, `desktop-file-validate` clean, and warning-clean Release (`-Wall -Wextra`) 13/13, leak-checked ASan/UBSan 13/13, and no-libudev 13/13 CTest runs all verified; no new findings (desktop verification and closure remain pending). #168–#172 are fixed in the working tree on `d356572` (Codex, 2026-12-09). Release, leak-checked ASan/UBSan and no-libudev passed 13/13 each. Claude Code reviewed Gemini's #168 plan audit (2026-12-09): #169 and #171 accepted as P2, #170 confirmed (QDirIterator lookahead reproduced on Qt 6.12.1) and lowered to P3, #172 accepted, including the correction to Claude's "+25%" wording; the revised #168 plan is in that entry and #168–#172 were assigned to Codex as one fix. #168 fix plan audited by Gemini 4 Neon (2026-12-09) on `d356572`: core direction sound, 4 findings logged (#169–#171 P2, #172 P3) covering silent moves between occupied scopes without `cgroup.procs` (`IN_MODIFY`), `QDirIterator` lookahead watch-after-scan race (replace with watch-before-scan `opendir`/`readdir`), missing `ENOENT` boundary rules (idle-spin regression on non-systemd, idle systemd, and empty `appSlice`, plus existing `ownershipInvalidation()` fixture without `cgroup.events`), unhandled fatal `read()` errors and partial-watch cleanup on `ENOSPC`, and measurement/test/mutation/sandbox-benchmark gaps. #168 (P3, original finding): the Processes cgroup watches are rebuilt on every process-set change and watch setup errors are ignored; verified and measured by Claude Code 2026-12-09. Claude Code verified the screenshot decoration build (2026-12-09): a transient-check mutation failed both dialog rows, and a full Release run under a read-only monitor on the user's real session bus saw zero ScreenShot2 or getWindowInfo calls; #161–#167 closed as built and verified, the user's desktop check pending. Screenshot decoration build (decision 30, working tree on `4f8743e`) audited by Gemini 4 Neon (2026-12-09): `#161–#167` implementation verified across privacy/identity (unique-owner pinning confirmed live `:1.10`, pre-read `getWindowInfo` with strict `QMetaType` checks on PID/desktopFile/hasTransientParent/type/caption, fail-closed pipe close unread, zero peer metadata logging, single-flight), real-KWin isolation (`offscreen` gate, `tests/private-gui-session.sh` activation-free private bus, direct-run guard failing before any test on real session bus, and read-only `dbus-monitor --session` recording `0` `ScreenShot2`/`getWindowInfo` calls across full 13/13 Release CTest), safe pipe reading and lifetime (`pipe2(O_CLOEXEC)` + `O_NONBLOCK`, RAII `Fd`, synchronous `toDBusMessage()` verified in `libQt6DBus.so.6` before `takeFileDescriptor()`, bounded 25 ms `poll()` slices with `std::stop_token`, C++20 `std::stop_callback` destruction order before `QEventLoop`, overflow-safe 256 MiB / 16384 px / 6-format allow-list / stride padding / exact-EOF validation), user-approved trigger order & clean-frame fence (`QWaylandShmBackingStore::flush()` -> `QWaylandWindow::commit()` synchronous commit and GUI-thread `QWaylandDisplay::flushRequests()` dispatch verified in `libQt6WaylandClient.so.6`, `wl_display_sync` 250 ms bounded fence, double `active()` check), silent fallback + preserved disk-error warnings + `#145` all-5-page saves, 8-target `ptm-screenshot` / `Qt6::DBus` / `libwayland-client` linkage and desktop key (`desktop-file-validate` clean), 44 `decoratedScreenshot` rows + 150% DPR `success`/`padded` + byte-identical `screenshotSaves()` (zero loosened assertions), all three independent Release mutations failing intended assertions with byte-identical restore (`sha256=5d329c9e7a1a559d470140589bedb90f3ea10dd904aa8c0cb7bae5ce58406200`), raw `build/screenshot-decoration/` JSONL/bus logs matching `docs/PERFORMANCE.md` (flat startup/idle/fallback, real on-demand decorated work), SPDX/GPL-3.0-or-later licensing, and warning-clean Release (`-Wall -Wextra`, `-DPTM_BENCHMARKS=ON`) 13/13, leak-checked ASan/UBSan 13/13 (only accepted `#4` `QImage::save` suppression), and clean no-libudev 13/13 CTest runs all verified; no new findings (desktop review, `#161–#167` closure, and decorated-path cost acceptance remain pending). Decision 30 builds #161–#167 in the working tree on `4f8743e` (Codex, 2026-12-09). Desktop review and acceptance of the decorated-path cost are pending. Claude Code reviewed Gemini's screenshot plan audit (2026-12-09): #161–#167 confirmed at Gemini's severities (#164's removed permission check verified in the installed KWin 6.8.4 binaries; getWindowInfo present); #161–#167 addressed in the revised `docs/PLAN-SCREENSHOT-DECORATION.md` (Claude Code, 2026-12-09). Screenshot decoration plan (`docs/PLAN-SCREENSHOT-DECORATION.md`, decision 30, working tree on `a11bf00`) audited by Gemini 4 Neon (2026-12-09): 7 findings logged (#161–#163 P1, #164–#166 P2, #167 P3) against KWin `v6.8.4` (`0fc378024a`), Spectacle `v6.8.4` (`1a3305b78c`), live read-only D-Bus introspection (`Version = 5`), and current code, covering opaque `windowId` + impossible/unsafe size-based identity check + focus/dialog races (`getWindowInfo` pre-read PID/transient/type/desktopFile/caption verification and fail-closed rule), pipe-read hang / fd & shutdown lifetime / raw-metadata validation (including Spectacle's traps), existing `screenshotSaves()` calling real KWin unless isolated + missing test matrix, KWin 6.8.4 having dropped `X-KDE-DBUS-Restricted-Interfaces` in `0ea31ae72` (while Plasma ≤ 6.7 still enforces it via `/proc/<pid>/exe` + `Exec=` full path), Wayland vs D-Bus socket ordering race at `singleShot(0)` capturing the floating rail, missing `Qt6::DBus` linkage on 7 test/bench targets + GUI-thread D-Bus traps + incomplete Section 5 measurement matrix, and minor code/KWin 6.8.4 doc inaccuracies. #159 closed as a non-issue by the user (2026-12-09): blank icons when the theme lacks every name is the same freedesktop icon-theme limit most Linux apps share, and it never triggers on a normal Plasma desktop. Claude Code verified the #160 fix (2026-12-09): both sites now fill placeholders once; Release 13/13; Processes step 3 ready to commit. #160 fix verified by Gemini 4 Neon (2026-12-09) in the working tree on `c67e406`: single multi-argument `.arg()` in `ProcessPage::confirmAction()` (`procpage.cpp:773`) and `ApplicationMemoryModel::data()` (`aboutwindow.cpp:495`), full-tree grep of all 192 `.arg()` lines (all remaining chains use only integers/hex/translated labels; zero variable-receiver second-pass substitutions on formatted strings) and rich-text/HTML audit (`Qt::PlainText` on `QMessageBox`/labels and `toHtmlEscaped()`/`textTooltip`/`plainTooltip`/`tipText` on tooltips across `procpage.cpp`, `aboutwindow.cpp`, `netpage.cpp`, `mempage.cpp`, `cpupage.cpp`), zero loosened test assertions, both independent Release mutations (chained `.arg()` restored in `procpage.cpp` and `aboutwindow.cpp` failed `processConfirmationPreservesPlaceholders` 2/2 and `cpuColumnDisplayAndSteadyState`; byte-compared restore), clean scope, and warning-clean Release 13/13, leak-checked ASan/UBSan 13/13, and no-libudev 13/13 CTest runs all verified; no new findings. #160 is fixed in the working tree (Codex, 2026-12-09). Claude Code reviewed Processes step 3 (2026-12-09) and closed the Network findings #136–#142 and the Processes findings #148–#154 and #156 as built and verified across their steps; #160 (P3, the confirmation's chained .arg() lets a process name containing %1 alter the text) logged; #159 stays open; Release 13/13. Processes page step 3 (actions, working tree on `c67e406`) audited by Gemini 4 Neon (2026-12-09): `#149` preparation and pre-signal identity checks (`pidfd_open(pid, 0)` without `PIDFD_THREAD`, `pid <= 1` / `> INT_MAX` refused, `liveness()` `POLLIN|POLLHUP` → `ESRCH`, pinned `/proc/<pid>` directory fd, `st_uid`, `status` `Tgid == Pid` and `ruid == euid == suid == uid` checked before and after fingerprint, `stat` startTime + non-terminal state, readable `exe` `(path, st_dev, st_ino)` vs locked `(comm, SHA-256(cmdline <= 4 KiB))` with post-read `stat` recheck and in-memory-only hash, silent `ESRCH` refresh vs warning message on verification/`EPERM` failure, shared `EndTaskSource`/`SignalGuard::deliver()` seams), `#82` `(pid, startTime)` pinning across sort/filter/sample/exit/selection/hide/teardown and single-flight gating, `#148` structural desktop-critical detection (systemd `init.scope`, `session.slice`, logind graphical `session-<id>.scope`, `background.slice/plasma-*.service`, `dbus.service`/`dbus-broker.service` + bus peer, `app.slice` precedence, pre-delivery re-classification on ordinary targets, non-systemd `SO_PEERCRED` + `getsid(0)`/windowing ancestry and documented undetectable fallback, zero name matching, live read-only host counts confirming `Manager: 2`, `SessionSlice: 17`, `SessionScope: 2`, `BackgroundService: 7`, `SessionBus: 2`, `Windowing: 0`, `None (app.slice): 80`, `None (other): 0`), confirmations (no confirmation for ordinary Ask to Quit, process+PID End Process, strong session-loss warning for critical Ask to Quit & End Process, Cancel default everywhere, `Qt::PlainText`), Show Command Line (0-byte access probe on menu open, fresh bounded/sanitized/512-elided selectable read on worker, cleared on close, disabled when unreadable/terminal, zero `environ` reads), own-process injected quit/SIGKILL, zombie/dead disabled actions with tooltips (`setToolTipsVisible(true)`), focus-scoped Delete/Shift+F10/Menu, `SampleKind::ProcessKeep` (`Sweep::Cached` + `CpuUpdate::Keep`), unchanged Applications/CPU/Memory/Network pages and justified `docs/PLAN-PROCESSES-PAGE.md` diff, privacy and 24 synthetic mockup screenshots, existing test diffs (zero loosened assertions, zero `systemd-run`/systemd-manager calls), 50/50 non-skipped `ProcessPageTest` checks (including real `QProcess` children, non-dumpable child, and isolated PID-namespace reuse), three independent Release mutations (saved-uid, `background.slice`, locked fingerprint; byte-compared restore), raw `build/processes-step3/` logs matching `docs/PERFORMANCE.md` (real on-demand costs, flat idle), SPDX headers, `desktop-file-validate`, and warning-clean Release 13/13, leak-checked ASan/UBSan 13/13, and no-libudev 13/13 CTest runs all verified; no new findings (action parts of `#148`, `#149`, `#153`, `#154` verified; regular desktop review and `#148–#156` closure remain pending). Claude Code reviewed the #158 fix and Codex's audit (2026-12-08): #158 verified (Option C); #159 reproduced and reclassified P3 (pre-existing, only when the icon theme lacks every name in a chain and the widget style has no standard icon); Release 13/13. Codex (GPT-6) independently audited #158 on `01dc5b7` (2026-12-08). The Option C pairing, lazy lookups, six folded mockups and paired startup results are verified. Release and leak-checked ASan/UBSan passed 13/13 each. #159 (P2) tracks blank rail rows when Breeze widget style has no matching themed or standard icon. Regular desktop review is pending. #158 is fixed in the working tree on `01dc5b7` (Gemini 4 Neon, 2026-12-08): user picked Option C (Applications `view-list-icons` → `applications-other` → `SP_DesktopIcon`; Processes `view-list-details` → `system-run` → `SP_FileDialogDetailedView`, both through `RailIconEngine`), all rail fallbacks made lazy, verified by `railProcessAndAppIcons` and two byte-compared mutations (identical icon and eager fallback), paired 21-launch first-paint GUI CPU `−0.185 ms` (`33.08 → 32.90 ms`), and warning-clean Release 13/13 and leak-checked ASan/UBSan 13/13 CTest. The user accepted the Processes step 2 costs after a closer look (2026-12-08): Processes idle about 7% above Applications at a 4 s PSS refresh, and #157's +0.27 ms first paint (closed); the eager fallback-icon lookup is folded into #158 (Gemini). Claude Code reviewed Processes step 2 (2026-12-08): sound; #158 (P3, the Applications and Processes rail icons look identical in Breeze) logged; #157 is a measured cost (real work) awaiting the user's acceptance with the Processes idle cost; Release 13/13. Processes page step 2 (the page, working tree on `01dc5b7`) audited by Gemini 4 Neon (2026-12-08): page shift (`Page::Processes` at index 1, `Ctrl+1`–`Ctrl+5` in rail/Settings menu/window actions, `reloadIcons()`, accessible names, `tools/resize-bench.cpp` `Ctrl+3`, `tools/cpu-presets.h`, `tools/memory-preset.h`, and all test indexes/keys), explicit Settings submenu allow-list (hidden on Applications/Processes, shown on CPU/Memory/Network, Share Applications-only, Take Screenshot everywhere `#145`), fixed 2 s on-page sampling (zero off-page/startup reads, full sweep + CPU seed on entry/resume/suspend, alternating balanced halves, `/proc/stat` → `meminfo` → walk → PSS capture order, commit-only-if-not-stopped, CPU/Memory histories filling, unchanged Applications/Network rules), `#156` cached ownership with desktop/cgroup/identity invalidation and minimal approved `systemdata.*` changes (unchanged `read()` and `tests/systemdata-test.cpp`, zero extra per-process opens with captured `ns/mnt`), `procpage.{h,cpp}` against plan section 3 (7 sortable columns, mixed PSS/RSS/hidden sort + empty Application last + PID tie-breaker, case-insensitive name/exact PID filter with no re-reads and empty state, `Ctrl+F` Processes-only, Esc/Delete isolation `#45`/`#53`, Memory text/accessible text/reason tooltips, `"—"` CPU after seed, path-only HTML-escaped name tooltip, `(pid, startTime)` selection preservation, diffed model updates without resets, 548 px German/Russian widths `#43`/`#48`/`#78`, language/locale/font/style/palette reformatting `#100`/`#105`, 150% DPR, `view-process-all`/`system-run` rail icon `#119`), privacy and mockup screenshots, existing test diffs (zero loosened assertions), three independent mutations (byte-compared restore), raw `build/processes-step2/` logs matching `docs/PERFORMANCE.md` (with `#157` +0.266 ms first-paint GUI CPU and Processes idle cost awaiting user acceptance), SPDX headers, `desktop-file-validate`, and warning-clean Release 13/13, leak-checked ASan/UBSan 13/13, and no-libudev 13/13 CTest runs all verified; no new findings (page parts of `#151`–`#154` and `#156` verified; `#157`, Processes idle cost, regular desktop review, and step 3 actions remain open). Processes page parts of #151–#154 and #156 are built in the working tree on `01dc5b7`. #157 records a small first-paint GUI CPU increase awaiting user acceptance. Claude Code verified the #155 fix live (2026-12-08): halves 47.5 / 45.8 ms against a 89.8 ms full sweep (about 47% smaller bursts); Release 11/11; Processes step 1 ready to commit, #156 carried into the step 2 handoff. #155 fix verified by Gemini 4 Neon (2026-12-08) in the working tree on `76c16d9`: greedy cost-balanced cycle assignment (`assignSweepHalves()`), scaled RSS proxy for unmeasured processes, shared-boundary `rollupClock`, cycle/cancellation state machine (`m_nextHalf`), 3 new `ProcessDataTest` cases (41/41 passing, zero loosened assertions), independent PID-parity mutation (failed at `172 ms` spread; byte-compared restore), raw `build/pss-155/` logs matching `docs/PERFORMANCE.md`, independent live bench spot-check (`54.5` vs `55.4 ms` wall, `0.87 ms` spread, 3 steady allocations/tick, 0 steady `exe`/`cmdline` reads), zero `ProcessCollector` symbols in `platinum-task-manager`, and warning-clean Release, leak-checked ASan/UBSan, and no-libudev 5/5 data suites all verified; no new findings. #155 is fixed in the working tree on 76c16d9 (Codex, 2026-12-08). Claude Code reviewed Processes step 1 (2026-12-08): sound; #155 (P3, PID-parity halves are uneven, 31 vs 72 ms) and #156 (P3, attribution allocates about 10,000 times per call; the Processes page must not run it every tick; pre-existing on Applications) logged; Release 11/11. Processes page step 1 (data layer, working tree on `76c16d9`) audited by Gemini 4 Neon (2026-12-08): owner-first `fstatat`/`fstat` walk, unsigned `PF_KTHREAD` skip, single-pass `stat` parser with zombies and field-24 RSS (zero `statm`), full state table, CPU deltas/rollback/newborn/seed/keep, `smaps_rollup` error map (`EACCES`/`EPERM` vs `ESRCH` vs `ENOENT` + legacy-kernel `self/smaps_rollup` fallback), staggered parity + per-`(pid, startTime)` PSS cache with `#5`/`#6` access and start-time rechecks, `(pid, startTime, commHash)` name/path cache (`cmdline[0]` prefix, `" (deleted)"`, `/proc/self/exe`, space-flattened, login shell, `PR_SET_NAME`), bounded/sanitized 4 KiB → 512-char dialog reader (zero `environ` reads), attribution-only `MemoryCollector::readProcessOwners()` matching `read()` with zero `smaps_rollup`/`swaps`/`cpu.stat` opens, zero `ProcessCollector` symbols in `platinum-task-manager`, SPDX headers, scope, 38-case `ProcessDataTest` and 3 independent mutations (byte-compared restore), raw `docs/PERFORMANCE.md` logs, live read-only bench spot-check, and warning-clean Release 11/11, leak-checked ASan/UBSan 11/11, and no-libudev 5/5 data suites all verified; no new findings (data-layer parts of `#149`–`#152` and `#154` and sanitization primitive for `#153` verified; page and action parts remain open for steps 2–3). Processes step 1 builds the data-layer parts of #149–#152 and #154 in the working tree on 76c16d9 (Codex, 2026-12-08). Release, leak-checked ASan/UBSan and no-libudev passed 11/11 each. Page and action findings remain open. Claude Code reviewed Gemini's Processes plan audit (2026-12-08): #148–#154 confirmed at Gemini's severities (key claims reproduced live); #148–#154 addressed in the revised `docs/PLAN-PROCESSES-PAGE.md` (Claude Code, 2026-12-08), with the user's call that command lines show only on request; the fixes are plan text until built. Processes page plan (`docs/PLAN-PROCESSES-PAGE.md`, decision 29, working tree on `0da9c16`) audited by Gemini 4 Neon (2026-12-08): 7 findings logged (#148–#149 P1, #150–#153 P2, #154 P3) covering missing `session-<N>.scope` (`startplasma-wayland`), `background.slice` (`plasma-polkit-agent.service`) and non-systemd desktop-critical detection; `readlink("/proc/<pid>/exe")` `EACCES` breaking actions on all four locked processes plus `execve()`/`kill_ok_by_cred` identity gaps; wrong Yama `ptrace_scope` / `hidepid` / setuid kernel reasoning and avoidable `statm` reads (`stat` field 24 already carries `get_mm_rss`); misattributed `htop` naming rule, locked-process `exe` fallback, `argv[1]` flag trap, stale `(pid, startTime)` cache on `execve()`, and incomplete `stat` states/CPU edge cases; shared-walk contradiction, unrealistic idle cost target (`+4.6%` live `smaps_rollup` delta over `app.slice`), and missing `SettingsMenu::popupAbove()` / `collect()` / `NavigationRail` / `tools/resize-bench.cpp` / test touchpoints; command-line hover-tooltip privacy risk (needs user call), 7-column `W_page` fit, and Qt `QMenu::setToolTipsVisible(true)` / `#82` / focus-isolation traps; and `#72`→`#5`/`#6` reference fix plus missing Section 6–8 tests and measurements. #146 fix (`dfa9bee`, audited on `ea98e77`) verified by Gemini 4 Neon (2026-12-08): all five preset addresses are non-routable allowed private/ULA/link-local with exact kinds and non-EUI-64 binary IIDs, `mockupAddressesPassFilter()` exercises the real `NetworkCollector::readInventory()` filter over every adapter/address and failed all three independent mutations (RFC 5737 IPv4, global IPv6 `2001:db8:2::31`, mislabelled ULA kind; byte-compared restore), hidden-address tests in `tests/netdata-test.cpp` unchanged, all 25 retaken screenshots verified present with inspected step 2/3 captures showing only the new private addresses and made-up SSID, scope clean, and warning-clean Release and leak-checked ASan/UBSan 10/10 CTest runs clean; no new findings. #147 closed (2026-12-08): the user checked the real desktop at 150% and 200% and the Update Interval submenu doesn't overlap the Settings menu; the offset is specific to the nested test session. Claude Code verified the #146 fix (2026-12-08): a global IPv6 put back into the preset fails `mockupAddressesPassFilter`; screenshots now show allowed private addresses; Release 10/10; Network step 3 ready to commit, #147 awaits the user's 150% check. #146 is fixed in the working tree on `90ab759` (Codex, 2026-12-08). Claude Code reviewed Network step 3 (2026-12-08): sound; #146 (P3, mockup addresses the real filter would hide, from Claude's handoff) and #147 (P3, pre-existing submenu overlap at 150%) logged; the user accepted Codex's in-flight-call limit (2026-12-08) and will check #147 at 150% on the real desktop; Release 10/10. Network page step 3 (update interval on Network, working tree on `90ab759`) audited by Gemini 4 Neon (2026-12-08): explicit three-page `switch`es with zero crossed state, Network Paused freeze/watcher-close/resume-break/visit-survival, running-interval seed without break, 0.5 s event-driven inventory & sleeping-NIC skip, Settings submenu (`#99`, `#126`, `#127`, `#145`), unchanged CPU/Memory/Applications/`#121`/`#113`/`#118`, existing test diffs and three independent mutations (byte-compared), raw `docs/PERFORMANCE.md` logs, mockup screenshots and privacy, scope, and warning-clean Release, leak-checked ASan/UBSan, and no-libudev 10/10 CTest runs all verified; no new findings (interval and Paused parts of `#140` and `#142` verified; desktop review and `#136–#142` closure remain with Claude/user). Claude Code corrected its #145 test-gap note (2026-12-08): `screenshotSaves()` already drives `takeScreenshot()` with a temporary Pictures folder; Network step 2 ready to commit. #145 fix verified by Gemini 4 Neon (2026-12-08) in the working tree on `d6da399`: zero remaining Network screenshot blocks, `m_screenshotAction` visibility never toggled/stuck, `takeScreenshot()` identical to `d6da399`, `networkNavigation()` update and independent mutation (byte-compared), step 2 privacy intact, and warning-clean Release and leak-checked ASan/UBSan 10/10 CTest runs all verified; no new findings. #145 fixed by Claude Code at the user's call (2026-12-08): Take Screenshot works on the Network page again; verified by mutation; Release 10/10. Claude Code reviewed Network step 2 (2026-12-08): sound. Network step 2 builds the page and fixed-interval sampling parts of #136–#142 in the working tree on `d6da399` (Codex, 2026-12-08); the user accepted the fourth rail row's measured resize cost. Network page step 2 (the page, working tree on `d6da399`) audited by Gemini 4 Neon (2026-12-08): zero off-page/startup/hidden network work, watcher lifecycle, capture order and rate/history/stop rules (`#67`, `#70`, `#113`, `#118`), page layout/formatting/cache/150% DPR (`#100`, `#105`, `#117`), rail icon/Ctrl+4/Settings submenu (`#99`, `#119`, `#126`, `#127`), privacy and mockup screenshots, existing test diffs and three independent mutations (byte-compared), raw `docs/PERFORMANCE.md` logs, live read-only private check (counts only), scope, and warning-clean Release, leak-checked ASan/UBSan, and no-libudev 10/10 CTest runs all verified; no new findings (page and fixed-2 s sampling parts of `#136–#142` verified; step 3 Update Interval on Network and desktop review remain open). Claude Code verified #143 and #144 by mutation (2026-12-08); Network step 1 ready to commit. #143 and #144 fixes verified by Gemini 4 Neon (2026-12-08) in the working tree on `bff2a11`: `rtm_src_len == 0` route filter and whole-byte `readableSize(ByteSize)` formatting, caller grep, test diffs against `bff2a11` and step 1, both independent mutations (byte-compared), scope, and warning-clean Release (37/37 `NetworkDataTest`), leak-checked ASan/UBSan, and no-libudev 8/8 CTest runs all verified; no new findings. #143 and #144 fixed in the working tree on `bff2a11` (Codex, 2026-12-08). Claude Code reviewed Network step 1 (2026-12-08): sound; #143 (P3, source-specific IPv6 default routes) and #144 (P3, sub-KiB totals shown as "321.0 B") logged from Gemini's non-blocking notes; an extra MAC-name filter mutation failed `privacy()`; Release 8/8. Network page step 1 (data layer, working tree on `bff2a11`) audited by Gemini 4 Neon (2026-12-08): privacy, plan/reference compliance (including the user-approved `NL80211_ATTR_STA_DUMP_LINK_STATS` plan update), netlink parser invariants, sleeping-device skip, licensing, scope, 33-check fixture suite and three independent mutations (byte-compared), raw `docs/PERFORMANCE.md` logs, live read-only bench and sanitized sysfs/proc/iw checks, and warning-clean Release, leak-checked ASan/UBSan, and no-libudev 8/8 CTest runs all verified; no new findings (data-layer parts of #136–#141 verified; page/sampling/cost parts of #136–#142 remain open for steps 2–3). Network step 1 builds the data-layer parts of #136–#141 in the working tree on `bff2a11` (Codex, 2026-12-08). Claude Code reviewed Gemini's Network plan audit (2026-12-08): #136–#142 confirmed at Gemini's severities (#137's counter cost and #138's MLO nesting reproduced live); #136–#142 addressed in the revised `docs/PLAN-NETWORK-PAGE.md` (Claude Code, 2026-12-08), with the user's call that counters are read only on the Network page; the fixes are plan text until built. Network page plan (`docs/PLAN-NETWORK-PAGE.md`, decision 28, working tree on `d3ca6bd`) audited by Gemini 4 Neon (2026-12-08): 7 findings logged (#136 P1, #137–#141 P2, #142 P3) covering MAC-name fallback / netlink fixture privacy & IPv6 rules, 2× sysfs `dev_get_stats()` cost (`183.4 µs` live on `eno1`) & runtime-PM wakeups, `nl80211` MLO/TDLS/32-bit-rate/netlink-parser gaps, physical-adapter/operstate/speed/default-route bugs, `#113`/`#118`/netlink-threading/code-alignment gaps, overfitted hwdb name shortening & graph scaling/totals/wrap contradictions, and Section 7–10 measurement/icon/test completeness. #128–#134 fixed and verified across app control steps 1–3 (Claude Code, 2026-12-08); decision 27 is complete in the working tree. Claude Code reviewed app control step 3 (2026-12-08): no new findings; an extra grace-window cancel mutation failed two cancellation rows. Step 3 measured costs (the deliberate Close waits; selection RSS 7.8 MiB lower; idle flat) accepted by the user (2026-12-08). App control step 3 (working tree on `a7227f4`) audited by Gemini 4 Neon (2026-12-08): Close state machine, target-PID window matching, SIGTERM parent-before-child ordering and identity/session re-checks, own-row handling, model/timer/pidfd lifetime, raw performance logs, live read-only window matching, existing test diffs and independent mutations (byte-compared), scope, and warning-clean Release and leak-checked ASan/UBSan 7/7 CTest runs all verified; no new findings (step 3 measured costs and regular desktop review await the user). App control step 3 implements the Close parts of #128–#134 in the working tree on `a7227f4` (Codex, 2026-12-08). Release and leak-checked ASan/UBSan 7/7, three mutations and the approved nested KWin cases passed. Independent verification and regular desktop review are pending. Claude Code reviewed app control step 2 (2026-12-08): no new findings; an extra DISPLAY-check mutation failed both cross-session rows; Release 7/7. App control step 2 (working tree on `5d783a4`) audited by Gemini 4 Neon (2026-12-07): target identity and session rules, logind runtime-state lookup, own-row handling, scope, tests and independent mutations (byte-compared), raw performance logs, read-only live preparation dry run, and warning-clean Release and leak-checked ASan/UBSan 7/7 CTest runs all verified; no new findings (regular desktop review and step 3 Close Application remain). App control step 2 implements the End Task parts of #128, #129, #133 and #134 in the working tree. The user accepted the remeasured preparation and enabled-item menu costs (2026-12-07). Claude Code verified the #135 fix (2026-12-07): its own probe (a ChatGPT-only Chromium-named scope with Chromium installed) now lands in ChatGPT; Release 7/7. Step 1 measured costs (idle CPU within noise, RSS +80–152 KiB, PSS about +100–130 KiB, one-time cold index build about 0.6–0.9 ms) accepted by the user (2026-12-07). #135 is fixed and verified (Gemini 4 Neon, 2026-12-07) in the step 1 working tree on `05b2f4e`: single-process and single-executable unit checks, cross-app edge cases, `singleExecutableScope` tests and independent mutation (byte-compared), raw performance logs and inotify stat trace, live read-only desktop check, and warning-clean Release and leak-checked ASan/UBSan 7/7 CTest runs all verified; no new findings. Paired measurements (including #135's cold singleton index build) and desktop review remain part of the step 1 handback. Claude Code reviewed app control step 1 (2026-12-07): #135 (P1, a mislabelled unit holding only one executable is never checked, so a ChatGPT-only scope named for Chromium counts as Chromium when Chromium is installed) found and reproduced; caused by the plan's own cost rule, now corrected in `docs/PLAN-APP-CONTROL.md` 3.1. Step 1's costs await the user's acceptance. App control step 1 (working tree on `05b2f4e`) audited by Gemini 4 Neon (2026-12-07): move rule, unit CPU accounting, autostart, live ChatGPT scope, tests and independent mutations (byte-compared), raw performance logs, scope, and warning-clean Release and leak-checked ASan/UBSan 7/7 CTest runs all verified; no new findings (step 1 measured costs and regular desktop review await the user, and the process-control parts of #128–#134 remain open). #128–#134 addressed in the revised `docs/PLAN-APP-CONTROL.md` (Claude Code, 2026-12-07), with the user's call on autostarted apps (decision 27.5); the attribution part of #128 and autostart part of #132 are built in the step 1 working tree. #131's attribution measurements and remaining acceptance are recorded below. The process-control parts of the findings remain open. Claude Code reviewed Gemini's app control plan audit (2026-12-07): #128–#134 confirmed at Gemini's severities. `docs/PLAN-APP-CONTROL.md` (decision 27, working tree on `829a9b4`) audited by Gemini 4 Neon (2026-12-07): 7 findings logged (#128–#130 P1, #131–#133 P2, #134 P3) covering mislabelled-scope child helpers and Flatpak/Snap collisions, Electron NUL-clobbered `environ` and cross-session Wayland/X11 checks, Close Application async `WindowTasksModel` / 2 s wait races, on-demand desktop indexing to avoid idle work, `@autostart.service` / shared-launcher gaps, testability without `systemd --user`, and own-row / code-reference fixes. Claude Code reviewed the #127 fix (2026-12-06): agreed fixed, MouseMove mutation fails all 12 new rows; #126 and #127 ready to commit. #127 fix verified by Gemini 4 Neon in the working tree on `0c4c9c3` (2026-12-06): both Qt 6.12.1 MouseMove close paths, 12-row MouseMove mutation test (12/12 fail without `case QEvent::MouseMove:`, 30/30 pass restored, byte-compared), zero existing test edits, and warning-clean Release/ASan 7/7 CTest clean; no new findings. #127 fixed by Codex in the working tree on `0c4c9c3` (2026-12-06), with both Qt MouseMove paths covered and verified by mutation. Claude Code verified #126 by mutation per guarded event. #126 fix verified by Gemini 4 Neon in the working tree on `0c4c9c3` (2026-12-06): Qt 6.12.1 close paths, 18-row mutation test (all 18 fail pre-fix, pass post-fix, byte-compared), test diffs, raw bench and 36 KWin replay logs, and warning-clean Release/ASan 7/7 CTest clean; no new findings. #126 fixed and verified by Codex in the working tree on `0c4c9c3` (2026-12-06), with offscreen mutations and native KWin replays. The user's desktop review of the fix is pending. #125 also verified by Claude Code by mutation (2026-12-06). #125 fix and #123–#124 documentation updates verified by Gemini 4 Neon in the working tree on `bdf9a65` (2026-12-06): code, tests, raw logs, Release/ASan 7/7 CTest, and `ptm-memory-sample-bench` spot-check clean; no new findings. #125 fixed and verified by Codex in the working tree on `bdf9a65` (2026-12-06), with all six allocation cases failing before the fix. #123 and #124 documentation is fixed. Codex verified #121 and #122 by mutation. #111, #112 and #114 await final user review. Claude Code reviewed Memory step 4 (2026-12-06): #121 confirmed P2, #122 and #123 confirmed as P3 (test and measurement gaps; the code is right), #124 confirmed P3. Codex's Memory step 4 audit on `bdf9a65` added #121–#124. #120 (Memory details GUI cost) accepted by the user (2026-12-05). Memory step 3 reviewed by Claude Code (2026-12-05): no new findings; #120 resize cost measured as inherent (Memory now matches the CPU Total page per step). Memory page step 3 (working tree on `30600a1`) audited by Gemini 4 Neon (2026-12-05): code, tests, builds (Release and leak-checked ASan/UBSan 7/7 each, plus 150% DPR offscreen tests), `docs/PERFORMANCE.md` numbers against `build/memory-step3/summary.log`, `#107–#110`/`#114` step-3 requirements, and screenshots verified; no new findings (`#120` GUI cost and user desktop review remain open). Memory step 3 verified the page parts of #107–#110 and #114 in the working tree on `30600a1`. The measured Memory GUI cost awaits acceptance (#120). #117–#119 fixed by Codex in the Memory step 2 working tree on `3fde337` and verified (Gemini 4 Neon; Claude, 2026-12-05, #118 and #119 by mutation). Memory step 2 reviewed by Claude Code (2026-12-05): #118 (P2, page switch breaks the memory line) found and reproduced; #117 agreed; #119 (P3, selected rail icons white on pale highlight, pre-existing) logged. Memory page step 2 (working tree on `3fde337`) audited by Gemini 4 Neon (2026-12-05): code, tests, builds (Release and leak-checked ASan/UBSan 6/6 unit tests each), `docs/PERFORMANCE.md` numbers, `#112`/`#113` step-2 requirements, and screenshots verified; one minor P3 visual finding logged (`#117`, graph top border clipped at 150% scale). Memory step 2 implements the #113 data, page-indexing, stop and menu rules for the current three pages and exercises #112 cancellation. #115 and #116 fixed by Codex in the working tree and verified (Gemini 4 Neon; Claude, 2026-12-05). Memory page step 1 (working tree on `e44d952`) audited by Gemini 4 Neon (2026-12-05): code, fixtures, builds (Release, ASan/UBSan with leak checking, no-libudev), live bench spot-check, and `#107–#114` step-1 data parts verified; two minor P3 findings logged (`#115`, `#116`). Memory page plan (`f4680c0`) audited by Gemini 4 Neon (2026-12-05): #107–#114 verified by Claude and written into `docs/PLAN-MEMORY-PAGE.md` (2026-12-05), with the user's calls on #108 (keep GB/MB) and #112 (DIMM temperature every 10 s); data fixes now exercised in the Memory step 1 working tree. The remaining page and sampling work is tracked below. Update interval steps 1–2 done; #99 verified, #103 and #106 accepted by the user. Update interval step 1 audited in the working tree on `8dbed5e` (Gemini 4 Neon, 2026-12-04): #93–#98, #101–#102 and #104 verified; #100 verified. Per core `LocaleChange` (#105, P2) fixed by Codex in the working tree and verified (Claude, 2026-12-04: the new `cachedPerCoreLocaleChange` test fails in both rows with the fix removed and passes with it; Release 5/5). #99 is fixed in the step 2 working tree (Codex, 2026-12-04) and verified (Gemini 4 Neon; Claude, 2026-12-04). #106 (first-use popup buffers, +320 KiB shared RSS) accepted by the user (2026-12-04). #103 (0.5 s Total resize, about +200 µs per folded step) accepted by the user (2026-12-04); native numbers are in `docs/PERFORMANCE.md`, and the user's desktop review is pending. Menu plan steps 1–2 built and verified (#80–#92), step 2 costs accepted by the user (2026-12-03). #90 and #91 fixed (Codex) and verified (Claude, 2026-12-03); the step 1 readiness increase was the test harness, not the app. #89's step 1 readiness isolation is recorded in `docs/PERFORMANCE.md`. Menu step 1 addresses #80–#82 and the Close/End part of #86 in the working tree (Codex, 2026-12-03). #89's step 1 measurements are recorded. #83–#88 have offscreen and native verification. #92 found and fixed native outside dismissal of the Settings overlay. #89 has paired offscreen and Wayland measurements. Cost acceptance and the user's regular desktop review are pending. #79 (Per core paint text cost) fixed (Codex) and verified (Claude, 2026-12-03). #77 (P-core label contrast) fixed (Codex) and verified (Claude, 2026-12-03). #76 and #78 were accepted by the user and committed with decision 23. #75 fixed in the step 5 working tree (Claude, 2026-12-03). #66's Per core cases fixed in the step 5 working tree (Codex) and verified (Gemini, 2026-12-03). #72–#74 fixed in the step 4 working tree (Codex) and verified (Claude, 2026-12-03). #71 (live Total resize cost) accepted by the user (2026-12-03). #65 fixed and #66's Total view cases fixed in the step 4 working tree (Codex, 2026-12-03). #67–#70 fixed in the step 3 working tree (Claude, 2026-12-03). #60–#64 (CPU step 2 audit findings) fixed (Gemini) and verified (Claude, 2026-12-03); step 2's measured costs accepted by the user. #58–#59 (CPU layout) fixed and verified in the step 2 working tree. #57 (overlay destruction crash, P1) fixed in the working tree (Gemini) and verified (Claude, 2026-12-03). #54–#56 fixed in `6f269d7` and verified (Gemini, 2026-12-03). #50 (CPU rail resize cost) accepted by the user; #51–#53 (rail polish) and collapsed start committed in `e9be321` (#51–#52 verified, #53 completed by #54). #44–#49 (CPU page plan audit) verified and addressed in the plan (Claude, 2026-12-03); #45 and #48 by the user's choices. #42 accepted by the user; #41 and #43 fixed in `9eda6c9`. #36 is documented in the CPU tooltips,
 #39–#40 are fixed in the working tree and verified (Claude), and the user accepted #37–#38. #28–#32 and #34–#35 fixed
 in `1b03680` and verified (Claude); #31 accepted by the user (the
 meter cache was reverted, the resize cost stays). The user accepted #33. #26–#27 fixed in `108724c`.
@@ -12624,3 +12624,2349 @@ Reviewed Codex's fixes and Gemini's audit in the working tree on
   +0.20 µs (Per core). A same-binary control showed +0.08 and +0.22 µs,
   so the difference is noise.
 - **Closed:** #195–#197.
+
+## 2026-12-11, Codex (GPT-6) — GPU page plan audit, decision 33
+
+Reviewed the working-tree `docs/PLAN-GPU-PAGE.md` on `59528d5`.
+This is a design review. No GPU page exists to benchmark or exercise.
+The section 2 decisions, source switch and linked hover stand. One
+combination cannot meet the sleep requirement on Linux v7.3 (#198).
+Measurements and reproduction details are in the 2026-12-11 Codex
+entry in [PERFORMANCE.md](docs/PERFORMANCE.md). All findings below are
+open. No plan, application, test, package or desktop changes.
+
+### #198 (P2, open) — Xe Whole card prevents the very suspension meant to stop it
+
+Sections 3.1, 4.3–4.4. On v7.3 [xe_pmu.c](https://github.com/torvalds/linux/blob/v7.3/drivers/gpu/drm/xe/xe_pmu.c#L133-L157)
+takes GT forcewake for **engine events too**. Each top-level event
+[gets runtime PM until its destruction](https://github.com/torvalds/linux/blob/v7.3/drivers/gpu/drm/xe/xe_pmu.c#L210-L274).
+[KDE's XeHelper](https://invent.kde.org/plasma/ksystemstats/-/blob/a22dd3853bd8ef15a5fc2b822d8e4565d3e17cb5/plugins/gpu/XeHelper.cpp)
+probes engine events, then holds active/total pairs and actual frequency.
+Once started, waiting for `suspended` to stop it is circular. Polling its
+output less often or omitting just the frequency counter cannot fix that.
+[nvtop's warning](https://github.com/Syllo/nvtop/blob/fbe10276768919657ea608e48b92569727d67c99/src/extract_gpuinfo_intel.c#L311-L321)
+about frequency is correct but incomplete for this use. Keep the switch,
+treat that backend as unavailable with a reason on affected Xe systems
+and use the chosen Apps fallback. Test that no probe runs to discover
+whether this helper can start. This restriction does not follow for i915.
+
+Xe Apps also needs a precise safety boundary. [act_freq](https://github.com/torvalds/linux/blob/v7.3/drivers/gpu/drm/xe/xe_gt_freq.c#L66-L76)
+and [show_run_ticks](https://github.com/torvalds/linux/blob/v7.3/drivers/gpu/drm/xe/xe_drm_client.c#L327-L392)
+take runtime PM. Even reading fdinfo just for memory invokes the driver.
+Reading [drm-pdev](https://github.com/torvalds/linux/blob/v7.3/drivers/gpu/drm/drm_file.c#L974-L1004)
+and filtering afterwards is too late. First restrict candidates to the
+selected PCI device's current DRM nodes, including cached FDs, then
+validate returned identity. Neither a tick-start status check before
+a long walk nor a check immediately before read is atomic with suspend
+or FD replacement. For a strict no-wake guarantee, omit wake-capable
+reads where runtime suspend is possible until there is a safe interface.
+Exercise a status change mid-walk and a cached FD replaced by a different,
+sleeping GPU. Do not test this race by waking hardware.
+
+### #199 (P2, open) — AMD idle detection and the sleep deadline are underspecified
+
+The main premise in 4.3 checks out for the listed **sensor** paths.
+[amdgpu_pm.c](https://github.com/torvalds/linux/blob/v7.3/drivers/gpu/drm/amd/pm/amdgpu_pm.c#L1448-L1464)
+gets access only if active and puts it after the read, including after a
+sensor error. [pm_runtime_put_autosuspend](https://github.com/torvalds/linux/blob/v7.3/include/linux/pm_runtime.h#L599-L603)
+marks last busy. This is not universal. [VRAM usage](https://github.com/torvalds/linux/blob/v7.3/drivers/gpu/drm/amd/amdgpu/amdgpu_vram_mgr.c#L138-L147)
+reads TTM accounting. The [driver](https://github.com/torvalds/linux/blob/v7.3/drivers/gpu/drm/amd/amdgpu/amdgpu_drv.c#L2505-L2510)
+sets 5,000 ms when enabling autosuspend. A 2 s sensor poll can indeed
+prevent sleep.
+
+[Runtime PM](https://github.com/torvalds/linux/blob/v7.3/drivers/base/power/runtime.c#L603-L636)
+allows 25% timer slack after the delay from last busy. 6,500 ms from
+the **end** of a 5,000 ms card's last PM-touching batch covers the
+6,250 ms timer range. It gives an opportunity, never a deadline for
+completion. Worker scheduling, other clients and the driver's display
+and user-queue checks can still delay or veto suspend. htop-gpu
+`linux/IntelGPU.c:1203–1217` at `342dcaf9` uses `D + floor(D/4) + 50 ms`,
+as [#28](https://github.com/orlfman/htop-gpu/blob/2c8318123be8ec0870f05cec07608bd006ead5ec/AUDIT.md#L576)
+records. At 250 ms that's 362 ms versus 325 ms in this plan. At
+1,000 ms both give 1,300 ms. Xe tests do not establish AMD behavior.
+
+An idle decision based on exact zero can keep refreshing a nonzero
+idle floor forever. Section 9 itself admits stuck-high load.
+[amdgpu_top](https://github.com/Umio-Yasuno/amdgpu_top/blob/2dd52abf79c2bf3e0720b116228deafa94ace8a3/crates/libamdgpu_top/src/app.rs#L295-L344)
+also considers client activity and KFD. Its initial all-suspended
+fallback at lines 75–85 is unsafe to copy. Give every sleep-capable
+card quiet windows independent of a noisy busy percentage. Preserve
+the deadline across re-entry, source changes and cancellation. Use
+monotonic completion time, include failed reads and discovery, and
+test 0, negative, missing, denied and overflowing delays. This host's
+AMD delay read returns EIO with control `on`. In [sysfs](https://github.com/torvalds/linux/blob/v7.3/drivers/base/power/sysfs.c#L149-L177)
+`unsupported` means PM disabled at that instant. Distinguish genuine
+absence from removal, denial, `error` and unknown text. Fail closed
+on uncertainty. Keep the old reading's time during backoff, break
+baselines on sleep, and do not add fictitious fresh samples.
+
+### #200 (P2, open) — KDE's helpers have incompatible wire formats and can silently omit data
+
+Sections 3.1, 4.4, 5 and 7 need separate protocol fixtures. Pass the
+validated selected PCI address to both installed helpers. Omitting it
+silently selects `0000:00:02.0` on i915 and fails on Xe.
+
+- [IntelHelper.cpp](https://invent.kde.org/plasma/ksystemstats/-/blob/a22dd3853bd8ef15a5fc2b822d8e4565d3e17cb5/plugins/gpu/IntelHelper.cpp)
+  prints cumulative perf `time_enabled` in ns then pipe-delimited
+  key/value pairs. Render and Video are cumulative busy ns **already
+  averaged over engines of their class**. Seed, then use
+  `100 × Δclass / Δtime_enabled` with checked unsigned 64-bit input,
+  widening before multiplication. Here 171112 → 1000374165 and
+  Render 0 → 34954375 gives 3.495%. Frequency and Interrupts are
+  separate counters. The first line, unchanged time, backwards data,
+  restart, sleep and source changes must not generate zero or a spike.
+  At 0.5 s one line is not two observations. At 2/5 s retain cumulative
+  endpoints over the displayed interval. Use the helper's time only
+  for the denominator, not the application's graph epoch.
+- XeHelper starts with a blank baseline line, emits leading `|` pairs
+  with **integer percentages**, no leading timestamp, and may omit
+  a class with no valid delta. It would be wrong to difference these.
+  See also KDE's `LinuxIntelGpu::readPerfData` and
+  `LinuxXeGpu::readPerfData` at the same pin.
+- Here each successful i915 run warned about class 4 (`ccs0-busy`)
+  on stderr. Keep stderr separate. Skipping compute is expected.
+  i915 counts discovered engines before opening them, ignores individual
+  open failures and prints zero even for an absent class. A syntactically
+  valid line cannot prove complete coverage. Check expected class
+  presence from PMU metadata, hide absent video, and document undetectable
+  partial failures. Test partial/multiple lines, duplicate keys, overflow,
+  optional fields, warning-only stderr and frequency-only output.
+
+Six windows per condition totalled about 204 s per condition,
+all active, zero suspended in both. Render advanced during
+every helper window. No incremental hold demonstrated, no proof of
+sleep neutrality. [i915 PMU](https://github.com/torvalds/linux/blob/v7.3/drivers/gpu/drm/i915/i915_pmu.c#L300-L338)
+stops its sampling timer when all GTs park. Event setup holds a DRM
+device reference, unlike Xe's lasting runtime-PM and forcewake holds.
+Frequency sampling uses an already-awake GT (lines 460–502), as does
+[GuC busy accounting](https://github.com/torvalds/linux/blob/v7.3/drivers/gpu/drm/i915/gt/uc/intel_guc_submission.c#L1347-L1366).
+The frequency event can enable 200 Hz kernel sampling while unparked.
+Repeat on a naturally idling desktop before claiming no effect.
+
+### #201 (P2, open) — a sampling job cannot own the helper's lifetime by itself
+
+Sections 3.1, 4.4–5 and 7. Both helpers loop until stopped or an error.
+Neither monitors its parent. With stdout closed after the first
+line, the installed i915 child exited on default SIGPIPE in about a
+second. With SIGPIPE ignored it was still running after
+2.5 s and I terminated and reaped it. The installed executables have
+`cap_perfmon=ep`. KDE installs under its [libexec directory](https://invent.kde.org/plasma/ksystemstats/-/blob/a22dd3853bd8ef15a5fc2b822d8e4565d3e17cb5/plugins/gpu/CMakeLists.txt),
+which varies. Resolve a trusted absolute location without a shell.
+`aboutwindow.cpp:2780–2788` uses `QtConcurrent::run`. Successive
+calls need not share a thread or a running event loop, and after
+pause/hide there may be no next tick to clean up. `updateDisplay()`
+checks page and stop token, which alone do not distinguish late
+helper output after A → B → A on the GPU page.
+
+Specify one event-loop owner, bounded asynchronous draining of both
+pipes, first-line and progress deadlines independent of display interval,
+and generation checks for card, source and run. Stop on sleep, hide,
+minimize, loss of exposure, pause, leave, failure, switch and shutdown,
+including while starting. Reap just the owned child with bounded
+termination and kill escalation. No GUI waits or matching by name.
+Latch failure through subsequent ticks and visits until explicit retry.
+Automatic fallback must also break/clear both activity series and
+seed Apps again, keeping memory. Memory needs discovery even with
+Whole card selected. Test a child ignoring termination, an unterminated
+output flood, a stalled valid counter, late exit after a switch, and
+quit during startup. Include helper CPU, memory, PMU and wakeup costs
+in section 8. The executable's own CPU time misses kernel sampling.
+
+### #202 (P2, open) — the FD count shortcut can miss an entire workload
+
+Section 4.2 correctly dates the change to [v6.2](https://github.com/torvalds/linux/blob/v6.2/fs/proc/fd.c#L347-L369)
+versus [v6.1](https://github.com/torvalds/linux/blob/v6.1/fs/proc/fd.c).
+[v7.3](https://github.com/torvalds/linux/blob/v7.3/fs/proc/fd.c#L286-L300)
+counts set bits. It supplies no change sequence or file identity.
+A local probe replaced an FD via `dup2` and again via close/open.
+The target changed null → zero → null, directory size 5 throughout.
+No DRM open was needed.
+
+At t=0 cache a non-DRM FD. At t=1 replace it with a render FD.
+At t=9 replace it back. All four 2 s ticks miss the client and t=10
+cannot recover its activity or memory. If it persists, t=10 gets
+only a baseline and t=12 the first delta, later with slow updates
+or backoff. This affects helper-mode memory too. A full scan every
+10 s bounds rediscovery only for persistent clients under successful
+scans. It cannot support the current claim that permission is the
+only omission. A full walk each tick can still miss shorter bursts.
+
+Use complete discovery per actual Apps observation for accurate
+snapshots, or quantify and disclose any bounded sampling compromise
+before accepting its cost. Count changes can accelerate discovery,
+never prove stability. Key caches by process lifetime as well as FD,
+revalidate even when counts match, invalidate on loss/reuse, rescan
+on wake and resume, and deduplicate across processes by card and
+client ID. Test a client wholly between rescans and a surviving client
+with known first valid interval. Avoid following arbitrary proc links
+into network/FUSE filesystems. Cap work, check cancellation between
+processes and FDs, and mark partial walks. The live metadata-only
+walk already cost 9.42 ms (about 0.47% of one core every 2 s, 1.88% at
+0.5 s). A 10 s average conceals that spike.
+
+### #203 (P2, open) — pin down Intel Video's denominator and allocated memory
+
+Section 4.2 can produce two legitimate but different answers. Here the
+PMU exposes `vcs0` and `vcs1`. With one of two engines saturated for a
+second, KDE's class average is 50%. htop-gpu `IntelGPU.c:925–1014`
+sums time or cycle ratios, bounds by capacity for sanity and caps
+display at 100%, giving 100%. [Intel's gputop](https://gitlab.freedesktop.org/drm/igt-gpu-tools/-/blob/f1f2f3426fdce979c1d19f486ab7150d43f1dcb0/tools/gputop.c#L452-476)
+divides by capacity. Keep the chosen render-plus-compute Apps semantics.
+Specify the Video policy and tooltip in each mode and assert the actual
+numbers, including both engines busy. The difference when switching
+cannot be attributed just to inaccessible apps.
+
+Use [DRM accounting](https://github.com/torvalds/linux/blob/v7.3/Documentation/gpu/drm-usage-stats.rst)
+and the pinned htop-gpu parser (`IntelGPU.c:501–577`). i915 uses
+`drm-engine-{render,compute,video}` ns and `drm-total-system0`.
+Xe uses paired deltas of `drm-cycles-{rcs,ccs,vcs}` and corresponding
+`drm-total-cycles-*`, with `drm-total-system` plus `drm-total-gtt`
+for visible integrated allocations. Never sum every `drm-total-*`
+as bytes. Support bytes/KiB/MiB with checked sums, exclude resident
+and shared subsets, and treat missing fields separately from zero.
+Per-engine capacity defaults to one. Retain paired baselines across
+temporary busy reversals and stalled clocks, reset on identity or
+total-clock loss. Test missing compute, missing cycles, conflicts
+between duplicates, caps, and unavailable versus empty scans.
+Section 9's app-visibility caveat applies to Apps and memory. The
+helper sees whole-card render/video including inaccessible clients,
+but excludes compute. The actual i915 clock path here is
+`card1/gt/gt0/rps_act_freq_mhz`. [intel_rps.c](https://github.com/torvalds/linux/blob/v7.3/drivers/gpu/drm/i915/gt/intel_rps.c#L2150-L2160)
+can return zero when not in use.
+
+### #204 (P2, open) — the AMD estimate misses a second firmware path
+
+Sections 4.1 and 8. The original measurement does not list all 13
+paths. I reproduced the saving for a batch of **12 including status**
+(622 µs CPU versus 582 µs status plus GPU busy). Adding the current
+power cap gave 854 µs. Its median timed slot alone was 203 µs even
+at the end of the hot batch. [smu_get_ppt_limit](https://github.com/torvalds/linux/blob/v7.3/drivers/gpu/drm/amd/pm/swsmu/amdgpu_smu.c#L2991-L2999)
+queries the ASIC for the current cap and reads the default from memory.
+[SMU 14.0.2](https://github.com/torvalds/linux/blob/v7.3/drivers/gpu/drm/amd/pm/swsmu/smu14/smu_v14_0_2_ppt.c#L1639-L1661)
+queries PPT and the overdrive table. Specify which limits are live,
+how stale cached limits may be and how a default is labelled. Measure
+with the actual list. At that median 2 s costs about 0.043% of a core,
+0.5 s about 0.171%, before painting.
+
+[smu_cmn_get_metrics_table](https://github.com/torvalds/linux/blob/v7.3/drivers/gpu/drm/amd/pm/swsmu/smu_cmn.c#L1197-L1225)
+uses strict `time_after` and [msecs_to_jiffies(1)](https://github.com/torvalds/linux/blob/v7.3/include/linux/jiffies.h#L486-L520).
+With one tick rounded up and strict greater-than, normal expiration
+is at the second tick edge after filling. Nominal reuse is about
+1–2 ms at HZ=1000 here, 4–8 at 250 and 10–20 at 100. Lower HZ
+extends reuse. Preemption can still split a batch. This applies
+only to consumers of the same non-bypassed cache. [Sienna Cichlid](https://github.com/torvalds/linux/blob/v7.3/drivers/gpu/drm/amd/pm/swsmu/smu11/sienna_cichlid_ppt.c#L2695-L2724)
+and SMU 14.0.2 force refresh for binary metrics. If needed for video,
+read those **first** to seed the scalar cache. Older [SMU7](https://github.com/torvalds/linux/blob/v7.3/drivers/gpu/drm/amd/pm/powerplay/hwmgr/smu7_hwmgr.c#L4126-L4160)
+uses separate SMC messages, register and thermal reads. No universal
+per-card timing follows.
+
+### #205 (P2, open) — magnitude cannot identify the video unit
+
+[MangoHud](https://github.com/flightlessmango/MangoHud/blob/992103e4fb744897826de04ea00a2f71e7018214/src/amdgpu.cpp#L277-L286)
+applies that heuristic to graphics activity. It does not establish
+the units of `average_mm_activity`. A raw 50 in hundredths is 0.5%,
+while a raw 50 on a whole-percent path is 50%. On the latter path
+101 is invalid, not 1.01%. [Renoir](https://github.com/torvalds/linux/blob/v7.3/drivers/gpu/drm/amd/pm/swsmu/smu12/renoir_ppt.c#L1204-L1213)
+divides by 100 for the scalar sensor but exports raw activity at
+line 1389. Sienna Cichlid above writes percentages and can average
+two VCN instances. SMU 14.0.2 takes a maximum. [SMU 14.0.0](https://github.com/torvalds/linux/blob/v7.3/drivers/gpu/drm/amd/pm/swsmu/smu14/smu_v14_0_0_ppt.c#L615-L625)
+uses `average_vcn_activity`. The scalar file's [availability](https://github.com/torvalds/linux/blob/v7.3/drivers/gpu/drm/amd/pm/amdgpu_pm.c#L2649-L2667)
+is an IP list, not a generation boundary.
+
+Prefer the scalar. Only decode a proven producer/layout/unit pairing
+on absence, check actual length, declared size and both revisions,
+and reject unset `0xffff` before conversion. Test 0, 50, 100, 101,
+10,000, unset, unknown, truncated and same-size/different-version
+blobs. htop-gpu `AMDGPU.c:48–54,350–364` supports v1.3 specifically.
+Its broader [agnostic plan](https://github.com/orlfman/htop-gpu/blob/2c8318123be8ec0870f05cec07608bd006ead5ec/PLAN-AMD-AGNOSTIC.md)
+is research. It does not verify every layout in production.
+
+### #206 (P2, open) — linked markers can outlive the tooltip or pick different times
+
+Section 3 is feasible with a GPU-page hover owner. `graphhover_p.h:15–60`
+tracks a single widget's last Help event. Release changes a pointer,
+with no repaint or callback to siblings. `owns()` polls global tooltip
+visibility. On Qt 6.12.1 offscreen at both scales I sent one ToolTip
+event and held still. After 0.5 s the tip was visible and owned.
+At 12.5 s both were false with **no further graph paint**. A line
+painted when the tip appeared can persist indefinitely while Paused.
+Replacement by another widget, empty text, leave, hide, press and
+destruction also need explicit clearing. Observe the actual tip's
+hide/destruction while claimed and invalidate the old strips on all
+graphs. No polling or global mouse-move handler is needed.
+
+Use one bounded lookup in the common card timeline, then project its
+timestamp into each plot using its own width minus one (`netpage.cpp:320–369`). A shared pixel x is wrong for the double-width memory graph.
+`nearestHistoryPoint` accepts only within 0.6 cadence, suppresses
+mid-gap ties and uses the supplied validity predicate. Independent
+lookups can disagree or snap to an adjacent valid reading. Use optional
+fields at the selected time, per-series breaks and a source generation
+that blanks older activity but retains memory. Ignore all-invalid points.
+Refresh old and new strips on resize and advancing end time even when
+the chosen point stays the same. A different age can need new tooltip
+text too. Test stationary expiry, cross-widget transfer, asymmetric
+missing values, source reset with old memory, 241-point wrap, half-second
+cadence and 150% border clipping. Leave other pages' hover unchanged.
+
+### #207 (P3, open) — the headings fit, but the width budget includes margins
+
+`aboutwindow.cpp:1268,2535–2547` includes 16 px on each side in
+`W_page`. With a 12 px gap like Network's columns, (548 − 32 − 12)/2
+gives 252 logical px per box, or 270 at 584. At the floor the 251 px
+time axis spans 240 half-second intervals, about 1.05 px each. Qt
+offscreen at 100% and 150% gave 80 + 34 px for Video engine and 100%
+in SF Pro Text 10 pt, 98 + 41 in Noto Sans 12 pt. The English headings
+fit. The two detail grids are tighter. Example French strings
+“Température de la mémoire” and “Indisponible” measured 170 + 76 px in
+Noto Sans 10 pt before spacing, and 209 + 93 at 12 pt. These are test
+strings, not shipped translations. Give labels bounded size hints,
+elision with full accessible text, and protect numeric values. Test
+minimum height too, since Network reserves six line heights per plot,
+the new page stacks two rows, and the rail adds a sixth item. Verify
+opening the lazy page cannot widen the whole stack or clip Settings.
+
+### #208 (P2, open) — stale identity can cross a rebind or a same-page switch
+
+Sections 3, 5 and 7. `systemdata.cpp:936–1035,1819` already reads
+inventory for System Information at startup, sorts boot first and keeps
+some non-PCI devices with **empty** PCI addresses. `readGpus()` is
+internal. Reuse the finished `MachineInfo::gpus` order. Interpret the
+startup promise as no new live reads, helper or app scan. Distinguish
+name-only entries by inventory identity. Never merge them under an
+empty key. PCI address alone also survives unbind and replacement.
+
+Renumbering tests only at entry miss removal while selected. Recheck
+the selected device's driver, node mapping and identity on invalidation,
+close stale descriptors, rediscover per-channel labels and limits on
+the worker after the sleep gate, and invalidate related baselines and
+history on replacement. A reused card number must never redirect a
+read to another GPU. Include failure/recovery while visible, two
+non-PCI rows, removal during a scan and A → B → A with old results
+in flight. Preserve the restart-only inventory policy.
+
+### Corroboration and test limits
+
+- [Intel GPU Top](https://gitlab.freedesktop.org/drm/igt-gpu-tools/-/blob/f1f2f3426fdce979c1d19f486ab7150d43f1dcb0/tools/intel_gpu_top.c#L1998-2022)
+  groups i915 PMU engine deltas by class and normalizes by engine
+  count. It redirects Xe to gputop at lines 2755–2775. At this same
+  upstream revision [client scanning](https://gitlab.freedesktop.org/drm/igt-gpu-tools/-/blob/f1f2f3426fdce979c1d19f486ab7150d43f1dcb0/lib/igt_drm_clients.c#L492-601)
+  enumerates descriptors, tracks surviving clients and retires unseen
+  ones. [Xe PMU support](https://gitlab.freedesktop.org/drm/igt-gpu-tools/-/blob/f1f2f3426fdce979c1d19f486ab7150d43f1dcb0/tools/gputop/xe_gputop.c)
+  also discovers engine topology and uses active/total ticks. Neither
+  program is installed here. Their DRM access is unsuitable for this
+  page's sleep rule.
+- [Mission Center](https://gitlab.com/mission-center-devs/mission-center/-/tree/193e3729367035cf184da004c3246efe79d5c53e)
+  pins [magpie](https://gitlab.com/mission-center-devs/gng/-/blob/a5272b3c1d853caa4044b737cf49257bfc4c86f2/platform-linux/src/gpus/mod.rs#L187-214).
+  Confirmed every third process refresh, separate GTT queries in
+  `util.rs`, and the patch removing integrated GTT from VRAM.
+  Its [nvtop archive](https://github.com/Syllo/nvtop/tree/3d4a953da02bc18886734613bb9f60ff80669de7/src)
+  matched the pinned SHA-256. Both that and [3.4.0](https://github.com/Syllo/nvtop/tree/fbe10276768919657ea608e48b92569727d67c99/src)
+  have separate i915 and Xe parsers. Render plus compute and separate
+  video are reasonable comparisons, not guarantees of identical
+  aggregation. Stock nvtop combines integrated AMD heaps and falls
+  back to the default cap. [KDE AMD](https://invent.kde.org/plasma/ksystemstats/-/blob/a22dd3853bd8ef15a5fc2b822d8e4565d3e17cb5/plugins/gpu/LinuxAmdGpu.cpp)
+  corroborates busy and VRAM sysfs. [btop](https://github.com/aristocratos/btop/blob/cf1da5900b1e9eaa1c20fd7148dd812b43340b8a/src/linux/btop_collect.cpp)
+  takes the busiest Intel engine and has an AMD sysfs fallback.
+- [Resources](https://github.com/nokyan/resources/blob/45b4c122d5acd29788934469fd123ae62296bea2/src/ui/window.rs#L663-L719)
+  takes the larger process/device fraction. Its `lib/process_data`
+  uses render for i915 and separate render/compute cycles for Xe.
+  [MangoHud](https://github.com/flightlessmango/MangoHud/blob/992103e4fb744897826de04ea00a2f71e7018214/src/gpu_fdinfo.cpp)
+  deduplicates its own clients, a narrower problem than #202.
+  [Upstream htop](https://github.com/htop-dev/htop/blob/4cc5576f0b1942e2fbded60901457f45242a4b32/linux/GPU.c#L80-L202)
+  has a five-second skip for inactive processes and sums engine ns.
+  The user's patched htop and its hardware-specific tests are stronger
+  evidence for Xe. A source search of [GNOME System Monitor](https://gitlab.gnome.org/GNOME/gnome-system-monitor/-/tree/d464bed88296cf219564e28a1232d151f801ab50)
+  and [procps-ng](https://gitlab.com/procps-ng/procps/-/tree/75585684ab45fa10dc30223670fa71e6fb2e1ccd)
+  found no comparable DRM engine parser.
+- Live hardware was the RX 9070 XT with runtime control on and the
+  270K Plus i915 with control auto. AMD labels, 110/110/108 °C limits,
+  304 W current/default and 17,095,983,104 B VRAM agree with the plan.
+  No live AMD suspend, Xe, other generations, full GUI, loaded comparison,
+  fallback implementation or app suites tested. No DRM nodes opened by
+  the probes and no user processes signalled. Section 7's proposed live
+  comparisons must isolate tools that open nodes, enumerate sleeping
+  cards or change residency from any sleep measurement.
+
+## 2026-12-11, Claude Code (Claude Opus 5.5) — review of #198–#208, GPU plan revised
+
+Checked against the working tree on `59528d5`, the v7.3 source, KDE's
+helpers at `a22dd38`, htop-gpu `342dcaf9` and this machine. **All eleven
+verified and addressed in `docs/PLAN-GPU-PAGE.md`.** Nothing is built, so
+"addressed" means the plan, not code. Codex hasn't re-checked it.
+
+- **#198, confirmed** in `xe_pmu.c` (`event_gt_forcewake()`,
+  `xe_pmu_event_init()`). On xe the app starts on Apps only. The user chose
+  to keep Whole card available there as an explicit choice, marked as
+  keeping the GPU awake. The app never starts that helper by itself.
+  **One part not adopted:** Codex suggests leaving
+  out every xe read that can wake the card, because a status check and the
+  read aren't atomic. That would leave no xe readings on most machines.
+  The plan checks the status right before those reads, limits them to the
+  selected card's nodes, spaces them, and lists the leftover race as a
+  known limit. That follows `AGENTS.md` and htop-gpu.
+- **#199, confirmed** (`runtime.c` 25% slack, 5,000 ms in
+  `amdgpu_drv.c`). Quiet windows use htop-gpu's formula and also come at
+  least every 2 minutes whatever the usage. A window between **all** reads
+  would leave a busy laptop GPU updating every 6 s, so that's only for xe.
+- **#200, confirmed** in both helpers' source and the i915 helper's live
+  output. The plan has a separate parser for each format.
+- **#201, confirmed.** One `QProcess` owner on the GUI thread. The plan
+  differs on one point: the helper **keeps running** while the GPU sleeps,
+  based on the measurement below.
+- **#202, reproduced:** replacing `/dev/null` with `/dev/zero` by `dup2`
+  kept the count at 4. The shortcut is dropped. Apps only does a full walk
+  per reading, at most every 2 s.
+- **#203, confirmed.** The i915 PMU lists `vcs0` and `vcs1`. Video is the
+  average over engines in both modes.
+- **#204, reproduced:** 12 files 558–637 µs, with `power1_cap`
+  902–977 µs. The unnamed 13th file in my first measurement was
+  `mem_busy_percent`, which the plan doesn't use.
+- **#205, confirmed** in `renoir_ppt.c` and `sienna_cichlid_ppt.c`. The
+  divide-by-100 rule is gone. The fallback is RDNA 2 only.
+- **#206, reproduced** with Codex's probe: the tooltip was gone at 12.5 s
+  with no repaint. One hover owner, which watches the tooltip.
+- **#207, confirmed** from the margins: 252 and 270 px.
+- **#208, confirmed.** The cards come from `MachineInfo::gpus`.
+
+**Codex's open question, whether KDE's helper keeps the i915 GPU awake,
+is answered for this machine.** Starting it cost about 4.4 s of extra
+awake time per 28 s run (four runs each way, no overlap). Leaving it
+running showed no effect over two 60 s stretches, and the GPU slept while
+it ran. Why starting it costs time wasn't investigated. Numbers are in
+`docs/PERFORMANCE.md`.
+
+**Why Codex's runs never saw it sleep:** Steam was open, and it draws on
+the Intel GPU here (user). The logs agree: Steam ran from 21:19:38 to
+21:44:50, Codex's windows were 21:29 to 21:36, and mine started at about
+21:45. Close Steam before any sleep test on this machine.
+
+**Limits:** no xe or sleeping AMD hardware. The tooltip timing was checked
+offscreen only. No app code, no suites. No helper was left running.
+
+## 2026-12-11, Codex (GPT-6) — decision 33 revised GPU plan re-check
+
+Reviewed Claude Code's response first, then the working-tree
+`docs/PLAN-GPU-PAGE.md` (blob `8abf588` on `59528d5`). **Revise step 1
+before handing it off**, especially the old AMD power path and the
+distinction between a failed sensor and a changed card. The RX 9070 XT
+batch and RDNA 2 decoder are specified well enough. No app code or plan
+changed. These are plan dispositions, not implementation verification.
+Residual issues are counted once under their new numbers.
+
+| Original | Disposition in this revision |
+| --- | --- |
+| #198 | The user's explicit Xe exception and Apps default resolve the policy. The link/status checks reduce risk. See #214 for launch lifetime and #215 for a different FD race. |
+| #199 | Partly resolved. Formula, completion time, status table and forced opportunities are present. Scope and precedence still matter (#211). |
+| #200 | Partly resolved. Two formats and correct basic arithmetic, but valid records still fail and Xe aggregation lacks state (#212–#213). |
+| #201 | Partly resolved. GUI owner, generations, watchdog and retry latch are sound. Keeping the i915 child through sleep is supported here. See #214 for teardown and launch guards. |
+| #202 | Count shortcut removed. Full walks and coverage limits resolve the central issue. Retain client continuity and bounded cancellation (#215). |
+| #203 | Resolved for the intended metrics. Field names, units, clock path and capacity-normalized Video are right. Apply capacity once to the summed class rate. KDE has already normalized its output. |
+| #204 | Resolved for this host. The 12 reads, slower limit refresh and costs agree with both logs. Older SMU7 has a separate latency problem (#209). |
+| #205 | Resolved. Restricting the binary fallback by producer, full size and both revisions removes the unit guess. |
+| #206 | Partly resolved. One lookup, per-plot mapping and watching expiry work. See #216 for hidden-only points, real cadence and tooltip reuse. |
+| #207 | Resolved at design level. With 32 px margins and a 12 px gap the columns are 252/270 px. Elision, accessibility and height checks are present. Actual translated UI remains to be built. |
+| #208 | Partly resolved. Startup inventory, non-PCI indices and visit generations are right. Separate sensor retry from identity loss (#210). |
+
+### #209 (P2, open) — a single legacy amdgpu power read can block for seconds
+
+Step 1, §§4.1, 5, 7–8. This goes beyond unknown timing on older cards.
+Linux v7.3 [SMU7](https://github.com/torvalds/linux/blob/v7.3/drivers/gpu/drm/amd/pm/powerplay/hwmgr/smu7_hwmgr.c#L4068-L4111)
+takes up to ten 500 ms sleeps to get power. [The sensor dispatch](https://github.com/torvalds/linux/blob/v7.3/drivers/gpu/drm/amd/pm/powerplay/hwmgr/smu7_hwmgr.c#L4167-L4184)
+routes Hawaii, Bonaire, Fiji and Tonga average power straight there.
+On other SMU7 devices input power can enter the same loop if the fast
+query returns zero. [hwmgr.c](https://github.com/torvalds/linux/blob/v7.3/drivers/gpu/drm/amd/pm/powerplay/hwmgr/hwmgr.c#L97-L164)
+selects this backend. [amdgpu_dpm_read_sensor](https://github.com/torvalds/linux/blob/v7.3/drivers/gpu/drm/amd/pm/amdgpu_dpm.c#L519-L537)
+holds the PM mutex. This is `power1_average`/`power1_input`, separate
+from the once-a-minute cap. [MangoHud v0.8.4](https://github.com/flightlessmango/MangoHud/blob/992103e4fb744897826de04ea00a2f71e7018214/src/amdgpu.cpp#L395-L427)
+guards these reads. [Its R9 285/380 report](https://github.com/flightlessmango/MangoHud/issues/1604)
+measured 506.6 ms for the average file and reported stutter.
+
+One call can consume the entire fast interval or several normal ticks.
+It delays meminfo and replacement jobs, and `aboutwindow.cpp:2152`
+waits for the worker on destruction. A stop token cannot interrupt an
+in-flight sysfs read. Specify a conservative, metadata-based power
+eligibility check before even probing those files. Skip unsafe paths
+and keep other readings. Include legacy, ambiguous and modern fixtures
+with an access trace. Measure worst wall latency and cancellation as
+well as thread CPU. No affected hardware was exercised here.
+
+### #210 (P2, open) — a recoverable read error resets unrelated history
+
+Step 1, lines 79–80, 159, 180–182, 420–433. Section 5 says to restart
+baselines and history whenever a kept-open file fails. A recurring fan
+error could therefore erase every graph every tick and force repeated
+rediscovery. A minute-cap failure could periodically erase healthy
+usage, video and memory. That conflicts with the independent series
+and the unavailable-row rule.
+
+Return per-field validity and reason, next due time and explicit device
+generation. Reopen/recheck failed sources without discarding good data.
+Only break affected graph series. Invalidate the whole card on confirmed
+identity loss or replacement. Verify the current PCI device, binding and
+nodes against the startup slot before reusing a mapping. Same-address
+replacement can retain the same driver and numbers. Test a persistent
+bad fan, a failing cap at 60 s, recovery, and replacement at the same
+address. Assert healthy history survives the former cases only.
+
+[amdgpu_pm.c](https://github.com/torvalds/linux/blob/v7.3/drivers/gpu/drm/amd/pm/amdgpu_pm.c#L3393-L3421)
+can return just a newline on a failed limit query. [nvtop 3.4.0](https://github.com/Syllo/nvtop/blob/fbe10276768919657ea608e48b92569727d67c99/src/extract_gpuinfo_amdgpu.c#L978-L999)
+tries the default on failed parsing too. The plan only names missing
+or zero. Specify blank/error handling, require a positive fallback and
+never present a stale current cap as fresh. A deferred refresh stays due
+until the next permitted batch. Test just before and at 60 s, pause,
+quiet, entry and card change. Keep this on the sampling clock.
+
+### #211 (P2, open) — quiet windows need an explicit scope and priority
+
+Step 1 and Intel, lines 256–298, 347–357, 432–435. The status rows match
+[Linux's strings](https://github.com/torvalds/linux/blob/v7.3/drivers/base/power/sysfs.c#L149-L177).
+`unsupported` means PM is disabled at the instant checked. Treat only
+confirmed absence on the same bound device as missing. An old FD
+failing after removal, unreadable control, unknown status or a truncated
+value cannot establish that it is safe to poll. Define conservative
+behavior when `control` cannot be read. [Linux's timer slack](https://github.com/torvalds/linux/blob/v7.3/drivers/base/power/runtime.c#L603-L636)
+supports `D + floor(D/4) + 50 ms`. Use wide monotonic arithmetic, with
+5,000 ms as fallback **input**, yielding 6,300 ms. Negative disables
+autosuspend and zero gives 50 ms. The formula permits sleep without
+guaranteeing it.
+
+- Scope the 3-low/120 s rule to AMD auto. As written “a card” includes
+  this i915 auto device. Three idle samples would silence reads for
+  12.55 s even though §4.5 keeps receiving helper lines. Xe Apps needs
+  spacing between whole batches. Treat the user-selected Xe helper
+  exception separately. Continue checking identity and bad status.
+- Define low against fresh successful values. Usage 3%, Video 100%
+  for three ticks is a real counterexample to using Usage alone.
+  [amdgpu_top](https://github.com/Umio-Yasuno/amdgpu_top/blob/2dd52abf79c2bf3e0720b116228deafa94ace8a3/crates/libamdgpu_top/src/app.rs#L297-L344)
+  checks media as well. Specify missing video versus failed video,
+  streak reset and whether continued lows extend or retrigger backoff.
+  The unconditional opportunity must survive failures and repeated
+  visits. Track elapsed time independently of successful or low ticks.
+- Status and an outstanding deadline override discovery, retry, cap
+  refresh, card return and resume. A status poll must never push the
+  deadline forward. For low samples at 0, 2 and 4 s with negligible
+  batch time, skip 6, 8 and 10 s, next eligible tick 12 s. Test 5%,
+  6%, mixed video, interrupted streaks, cancelled reads, a due limit
+  during quiet, stuck-high at 120 s and actual sleep during quiet.
+  A real sleep, failure or visit break wins over the quiet-window join.
+
+### #212 (P2, open) — the Xe parser can reject good samples and lose interval averages
+
+Lines 376–401. [KDE XeHelper](https://invent.kde.org/plasma/ksystemstats/-/blob/a22dd3853bd8ef15a5fc2b822d8e4565d3e17cb5/plugins/gpu/XeHelper.cpp#L239-297)
+does emit an empty initial record, then optional key/value pairs.
+`|Frequency|1200|Render|20|Video|50` is valid. “A value over 100”
+would reject its frequency. A split preserving the leading empty
+token has seven fields. Require one leading delimiter, then an even
+number of tokens. Parse bounded nonnegative integers and apply the
+0–100 limit only to Render and Video. Frequency is a different
+quantity ([Xe PMU](https://github.com/torvalds/linux/blob/v7.3/drivers/gpu/drm/xe/xe_pmu.c#L325-L335)).
+Class 2 is correctly video decode in the userspace ABI, translated by
+[xe_hw_engine_lookup](https://github.com/torvalds/linux/blob/v7.3/drivers/gpu/drm/xe/xe_hw_engine.c#L1214-L1252).
+The helper takes the ratio of summed active and total deltas over
+valid engine pairs, truncates, and omits classes without valid totals.
+
+“Only ... newest totals” loses the samples needed for Xe. Accumulate
+bounded per-field sums and counts per display interval, consume
+each line once, exclude missing fields independently and skip the
+initial blank from the failure count. Example Render 20 then 80,
+Video missing then 50, gives 50 and 50. Test 0.5 s without repeats,
+multiple records in one delivery, invalid data including >100%
+with a Render key, frequency-only and blank streams. Three bad
+records must lead to fallback even when bytes keep arriving. No Xe
+helper executed.
+
+### #213 (P2, open) — i915 can check the wrong card and reject optional fields
+
+Lines 359–374 and 545–548. [Linux](https://github.com/torvalds/linux/blob/v7.3/drivers/gpu/drm/i915/i915_pmu.c#L1163-L1174)
+registers integrated `i915` and a separate PMU per discrete GPU
+(e.g. `i915_0000_03_00.0`). [IntelHelper](https://invent.kde.org/plasma/ksystemstats/-/blob/a22dd3853bd8ef15a5fc2b822d8e4565d3e17cb5/plugins/gpu/IntelHelper.cpp#L104-207)
+uses bare i915 for `0000:00:02.0`. Hardcoding bare i915 for Video
+discovery can check a different device or hide working video on
+an Arc-only machine. Resolve the same PMU as the selected helper
+and require matching render metadata. Test two differing event sets.
+
+Frequency and Interrupts are emitted only for events successfully
+opened and read. Engine fields are always emitted, including synthetic
+zeros. Make auxiliary pairs optional, parse by name, and require the
+expected engine/time fields. Missing compute is expected. Partial
+engine opens can still undercount, even with metadata present. Keep
+that limit explicit. Drain output through sleep but suppress sleeping
+data and re-seed on wake so the first rate excludes sleep.
+
+### #214 (P2, open) — bind Xe starts to the explicit choice and finish teardown before disposal
+
+Lines 119–139, 349–357 and 393–407. Keep the chosen label and default.
+The text forbids automatic starts but does not say what becomes of a
+previous selection or a pending request after hiding, stopping, changing
+cards or revisiting. A persisted checked state must not itself launch
+a child. Tie the explicit request to that card and visit. Honor a
+deliberate choice while Paused on resume and while asleep on natural
+wake, provided still current. Invalidate stale pending starts on exit
+or cancellation. Test passive return, pause/resume of a previously
+running helper, queued wake after switching, startup failure, and a
+retry. No probing by execution. A stop requested by the app must
+not latch a failure. Guard deadlines as well as output by run identity.
+
+Require fresh active status immediately before launching, not an old
+queued worker result. [Xe event creation](https://github.com/torvalds/linux/blob/v7.3/drivers/gpu/drm/xe/xe_pmu.c#L231-L273)
+itself takes runtime PM. A start racing suspension could hold the card
+until stop, longer than the brief Apps read race. Only relax ordinary
+spacing once the requested backend has actually established its
+counters. Keep status, removal and error handling in force.
+
+[Qt 6.12.1](https://github.com/qt/qtbase/blob/v6.12.1/src/corelib/io/qprocess.cpp#L1395-L1405)
+waits in the destructor of a running QProcess. Keep the event loop
+and owner alive to reap it, including during quit. A one-second timer
+alone cannot do that after exit. [Qt's Unix launch path](https://github.com/qt/qtbase/blob/v6.12.1/src/corelib/io/qprocess_unix.cpp#L964-L990)
+resets ignored SIGPIPE by default but can inherit a blocked mask.
+A Qt parent-exit probe saw the writer die at its next write with
+ordinary setup, survive with SIGPIPE blocked, and die with
+`ResetSignalHandlers`. Set that flag for the helper. The pipe
+argument only covers a child that writes again. A silent stalled
+child cannot detect closure this way. Test those cases separately
+and narrow the crash guarantee accordingly.
+
+### #215 (P2, open) — shared client baselines and the scope of the Xe race
+
+Lines 210–212, 244–252. [DRM](https://github.com/torvalds/linux/blob/v7.3/Documentation/gpu/drm-usage-stats.rst)
+identifies a client with an open file description. If A and B share
+one client and A exits, keying the delta by the first observed process
+start time loses B's next interval. Use device generation and client
+ID across scans. Use PID and start time for process validation and
+reuse protection. [IGT's scanner](https://gitlab.freedesktop.org/drm/igt-gpu-tools/-/blob/f1f2f3426fdce979c1d19f486ab7150d43f1dcb0/lib/igt_drm_clients.c#L567-586)
+looks up the device/client before refreshing PID metadata. Exercise
+reversed enumeration, an original owner exiting and two independent
+opens of the same node. Preserve the baseline only across verified
+continuity. Stage observations until a scan finishes.
+
+A single process can itself own thousands of FDs. Check cancellation
+inside the loop and before each driver read. The accepted last-moment
+sleep race is real. There is also a separate replacement race between
+reading a link and reading fdinfo. A selected-node FD can become an
+unselected Xe FD even when the selected card is i915. [DRM's callback](https://github.com/torvalds/linux/blob/v7.3/drivers/gpu/drm/drm_file.c#L974-L1004)
+can run [Xe PM access](https://github.com/torvalds/linux/blob/v7.3/drivers/gpu/drm/xe/xe_drm_client.c#L343-L354)
+before userspace can reject the returned PCI address. Minimize the
+gap, verify driver/address/client after reading, drop mismatches and
+document the distinct residual limit. Test with fixtures only.
+
+At 0.5/1/2 s bound Apps discovery to one scan per 2 s, at 5 s one
+per actual tick, Whole card memory every 10 s, always subject to
+sleep and pause. No catch-up walks. Use elapsed time between actual
+observations. A 1 s busy delta over a 2 s scan interval is 50% even
+on a 0.5 s page. Section 8's “not missing apps” overstates coverage.
+Even a visible client seen just once may yield memory but no rate.
+
+### #216 (P2, open) — a hidden field can win linked hover, and transfer need not hide the tip
+
+Lines 55–78 and 429–435. Intel has memory readings but no memory
+graph. A memory-only point can satisfy “any” while every visible
+tooltip value is missing. A detail-only clock tick must not become
+a graph point either. In a synthetic 0.5 s timeline the actual
+`nearestHistoryPoint` returned all three hidden-only middle points
+between visible endpoints. It only considers immediate neighbors and
+snaps within 0.6 cadence. Merely changing the predicate can leave a
+dead zone. Use a common timeline of real visible-series observations,
+preserve genuine gaps, and set cadence from the source. Test a 1 s
+helper and 2 s scan at 0.5 s display, an Intel memory-only update,
+cleared activity with retained memory, and no new helper record.
+Do not append fake observations or treat an unscheduled field as a
+failed read.
+
+Watching tooltip Hide is right for expiry. [Qt reuses the visible
+label](https://github.com/qt/qtbase/blob/v6.12.1/src/widgets/kernel/qtooltip.cpp#L418-L438)
+on transfer. The offscreen probe switched widgets, observed the new
+text on the old visible label with zero hides, then one hide on
+expiry. Also invalidate on ownership transfer, including another
+widget's tooltip event, and guard against late hide/destruction of
+a previous tip. No polling or per-move work required.
+
+### #217 (P3, open) — keep the i915 sleep result, qualify the startup attribution
+
+Sections 4.5 and 7. Claude's ABBAABBA arithmetic checks out. The
+28 s observations differ by 4,447 ms on average. The log does not
+match the starting power phase. With Steam closed, I repeated ABBA
+from **natural suspended → active transitions**, starting the installed
+i915 helper only in the two B windows. In the first 16 s, awake means
+were 12,285 ms A and 11,435 ms B. In the next 45 s they were 24,016
+and 24,055 ms. Both B runs suspended repeatedly while output continued.
+This supports leaving i915 running through sleep. The new measurements
+do not reproduce a fixed four-second penalty at the proposed start
+point. Neither experiment isolates causation or rules out a small
+steady cost. Report the original observation as window-specific.
+[Linux i915 PMU](https://github.com/torvalds/linux/blob/v7.3/drivers/gpu/drm/i915/i915_pmu.c#L300-L338)
+can stop sampling on park. The helper still wakes once per second.
+The repeat measured the helper alone, not the complete future page.
+
+### #218 (P3, open) — step 1 needs an explicit APU and missing-limit contract
+
+`GpuInfo` (`systemdata.h:35–46`) has no integrated flag. Section 4.1
+promises an APU-specific CPU power explanation. [nvtop](https://github.com/Syllo/nvtop/blob/fbe10276768919657ea608e48b92569727d67c99/src/extract_gpuinfo_amdgpu.c#L834-L837)
+uses a queried fusion flag, outside this plan's no-DRM-open path.
+Avoid guessing from a small heap, missing fan or boot order. A
+conditional tooltip explaining that AMD APU power includes CPU power
+works without adding discovery. Keep dedicated and GTT amounts separate.
+
+[amdgpu hwmon](https://github.com/torvalds/linux/blob/v7.3/drivers/gpu/drm/amd/pm/amdgpu_pm.c#L3768-L3783)
+can omit `temp1_crit` on APUs. Spell out the handoff for missing,
+invalid and too-low critical limits. Decision 32 has both a CPU-specific
+AMD fallback and derived-high rules. Preserve usable GPU limits and
+their provenance, use the documented fallback when unusable, and test
+each channel independently. Distinguish absent features from present
+but unreadable ones for the future UI.
+
+### Additional evidence and limits
+
+- [GC discovery](https://github.com/torvalds/linux/blob/v7.3/drivers/gpu/drm/amd/amdgpu/amdgpu_discovery.c#L1268-L1328)
+  exposes `ip_discovery/die/0/GC/0/{major,minor,revision}` here.
+  Compiling the [v7.3 v1.3 definition](https://github.com/torvalds/linux/blob/v7.3/drivers/gpu/drm/amd/include/kgd_pp_interface.h#L877-L947)
+  on x86_64 gave 120 bytes, 16-bit field at offset 20.
+  [Sienna Cichlid](https://github.com/torvalds/linux/blob/v7.3/drivers/gpu/drm/amd/pm/swsmu/smu11/sienna_cichlid_ppt.c#L2695-L2724)
+  forces a table refresh and writes whole-percent activity.
+  [amdgpu_top](https://github.com/Umio-Yasuno/amdgpu_top/blob/2dd52abf79c2bf3e0720b116228deafa94ace8a3/crates/libamdgpu_top/src/stat/gpu_activity.rs#L43-L67)
+  also rejects the unset sentinel. Test a read large enough to detect
+  excess length, unsupported GC with an identical header, and denied
+  scalar versus absent scalar. The live GC 12.0.1 card also returned
+  120/1.3, so it is a useful negative case for that whitelist.
+- Checked the §10 pins again. [Mission Center's magpie](https://gitlab.com/mission-center-devs/gng/-/blob/a5272b3c1d853caa4044b737cf49257bfc4c86f2/platform-linux/src/gpus/mod.rs#L187-214)
+  separately throttles its process pass. [Resources](https://github.com/nokyan/resources/blob/45b4c122d5acd29788934469fd123ae62296bea2/lib/process_data/src/lib.rs#L563-L632)
+  rechecks descriptor targets. [Intel gputop](https://gitlab.freedesktop.org/drm/igt-gpu-tools/-/blob/f1f2f3426fdce979c1d19f486ab7150d43f1dcb0/tools/gputop.c#L452-466)
+  divides by capacity. [KDE AMD](https://invent.kde.org/plasma/ksystemstats/-/blob/a22dd3853bd8ef15a5fc2b822d8e4565d3e17cb5/plugins/gpu/LinuxAmdGpu.cpp#L87-96)
+  and [btop](https://github.com/aristocratos/btop/blob/cf1da5900b1e9eaa1c20fd7148dd812b43340b8a/src/linux/btop_collect.cpp#L2098-L2116)
+  support the scalar choices. These projects provide independent
+  evidence for specific decisions, not universal timings.
+- See [the measurement log](docs/PERFORMANCE.md) for raw-window
+  results, prior 12/13-file and scan costs, and probe limits. No
+  application change or CTest run. No live Xe, AMD suspend, RDNA 2,
+  SMU7 or translated GPU page. No DRM nodes opened, forced wakes,
+  user-process signals, installation or configuration changes.
+
+## 2026-12-11, Claude Code (Claude Opus 5.5) — review of #209–#218, GPU plan revised again
+
+Checked on `59528d5` against the v7.3 source, Qt 6.12.1, KDE's helpers at
+`a22dd38`, MangoHud v0.8.4 and this machine. **All ten verified and
+addressed in `docs/PLAN-GPU-PAGE.md`.** Plan only, nothing built.
+
+- **#209, confirmed** in `smu7_hwmgr.c`: ten `msleep(500)` calls. The
+  plan reads power and its limit only on cards with a `gpu_metrics` file.
+  The kernel creates that from graphics version 9.1 on
+  (`amdgpu_pm.c:2704`), which leaves out all SMU7 cards. The other
+  power-management backends' files I searched (`vega10`, `vega12`,
+  `vega20`, `smu10`) have no long sleep. MangoHud carries the same
+  warning.
+- **#210, confirmed.** That was my wording. State is now per value, and
+  only a card that's gone or replaced resets everything. The empty line on
+  a failed limit is in `amdgpu_hwmon_show_power_cap_generic()`.
+- **#211, confirmed.** A table says which cards get quiet windows. Low
+  means usage and video. `i915_drm_client.c` has no runtime power calls,
+  so i915 needs none.
+- **#212, confirmed.** My "over 100" rule would have rejected every line
+  with a normal clock.
+- **#213, confirmed** in `i915_pmu.c:1163–1174`.
+- **#214, confirmed** in Qt's source, and adopted except for one part.
+  Codex suggests that a Whole card choice on xe shouldn't start the helper
+  again after leaving the page. The plan keeps it for the window's life,
+  like every other choice in the app. The user picked it knowing its
+  effect, the label stays visible, and it runs only while the page shows.
+- **#215, confirmed.** Baselines are kept by card and client.
+- **#216, reproduced** with Codex's probe: hidden-only points were picked,
+  and the tooltip changed hands with no hide event.
+- **#217, accepted.** Codex's runs started from the same point in the
+  GPU's sleep cycle and mine didn't. My "about 4 s to start" claim is
+  withdrawn.
+- **#218, confirmed** in `amdgpu_pm.c:3768`. The tooltip wording covers
+  integrated graphics without having to detect them.
+
+**Limits:** no old AMD, xe or sleeping AMD hardware here. The slow power
+read is from source and a MangoHud report that Codex cited. No suites run.
+
+## 2026-12-11, Claude Code (Claude Opus 5.5) — audit of my own step 1 handoff
+
+Audited `docs/HANDOFF-GPU-STEP1.md` and the plan sections it relies on
+against the v7.3 source, the app's code at `59528d5` and this machine.
+Nothing was built yet. Seven findings, **all addressed in the plan and the
+handoff**. This is a self-audit, so nobody else has checked the fixes.
+
+- **#219 (P2). Quiet windows would slow the page on ordinary desktops for
+  nothing.** The driver refuses to sleep while any display is connected to
+  the card (`amdgpu_drv.c:2758`, `amdgpu_runtime_idle_check_display()`).
+  It also turns runtime power management on by default for cards that
+  support BACO (`amdgpu_device.c:637–666`), so `power/control` is `auto`
+  on a typical one-card desktop. An idle desktop sits at or below 5%, so
+  the page would update about every 6 s at any setting. This machine hides
+  it, because `amdgpu.runpm=0` is set. Fix: no windows while a connector's
+  `status` is `connected`. That read is `READ_ONCE(connector->status)`
+  (`drm_sysfs.c:229`) and took 0.23 µs here. Missed in both plan audits.
+- **#220 (P2). The tests as specified couldn't test the driver's errors.**
+  Files in a fixture tree can't answer `EPERM`, `EBUSY`, `EIO`, `ENODEV`
+  or `EOPNOTSUPP`. The CPU collector also closes its files whenever the
+  root isn't `/` (`cpudata.cpp:306`), which would hide stale handles, and
+  the `IN_OPEN` pattern I pointed to doesn't see reads of open files. Fix:
+  injected file operations.
+- **#221 (P2). A card falling asleep mid-read looked like a broken card.**
+  `amdgpu_pm_get_access_if_active()` returns `EPERM` then. Every value
+  would have shown as failed and triggered an identity check. Fix: check
+  the status again on `EPERM`.
+- **#222 (P2). Undefined results.** The handoff didn't say what values look
+  like while asleep, so old temperatures could have been shown as current.
+  Nor did it say what happens after being away, waking, a system suspend
+  or a cancelled read. With the 2-minute clock running while away, coming
+  back could have begun with a pause.
+- **#223 (P3). Missing sources.** No file was named for the graphics
+  version, the card's folder, or when to read `power/control` and the
+  delay. A status of `unsupported` with `auto` would have got pointless
+  windows.
+- **#224 (P3). The handoff contradicted itself.** It asked for a live
+  status-only measurement on a card that never gets a window, limited
+  sysfs reads to the AMD card, and suggested `nvtop`, which also opens the
+  Intel card (`extract_gpuinfo_intel.c:201`).
+- **#225 (P3). Identity gaps.** A card that lost its driver can report
+  `suspended`, so it could have stayed "Asleep" until the next page visit.
+  A fan that always fails would have caused an identity check on every
+  tick. Test folders can get a recycled inode number. `EOPNOTSUPP` should
+  count as "not there".
+
+**Limits:** source reading and read-only checks. The display rule can't be
+exercised live here, because this card's `control` is `on`. No suites run.
+
+## 2026-12-12, Codex (GPT-6) — GPU step 1 preflight stopped on #221
+
+Working-tree handoff on `59528d5`, AMD only. **#226 (P2, fixed in the working tree below).**
+The status recheck in `docs/HANDOFF-GPU-STEP1.md` lines 99–101 and
+127–131 and `docs/PLAN-GPU-PAGE.md` §4.3 misses a sleep path.
+
+- Linux v7.3 [runtime suspend](https://github.com/torvalds/linux/blob/v7.3/drivers/gpu/drm/amd/amdgpu/amdgpu_drv.c#L2883-L2906)
+  calls [amdgpu_device_suspend](https://github.com/torvalds/linux/blob/v7.3/drivers/gpu/drm/amd/amdgpu/amdgpu_device.c#L4532-L4586),
+  which sets `in_suspend` and leaves it set on success.
+- [GPU busy](https://github.com/torvalds/linux/blob/v7.3/drivers/gpu/drm/amd/pm/amdgpu_pm.c#L1448-L1488)
+  calls [amdgpu_pm_get_access_if_active](https://github.com/torvalds/linux/blob/v7.3/drivers/gpu/drm/amd/pm/amdgpu_pm.c#L141-L199).
+  Its first check passes false, so even with `in_runpm` set it returns
+  `-EBUSY` on `in_suspend` before reaching the possible `-EPERM`.
+  Reset and incomplete initialization can also return `-EBUSY`.
+- Counterexample for a fixture: status active, worker descheduled until
+  runtime suspend finishes, then busy and other sensors return EBUSY
+  without any EPERM. Step 10 never runs. The tick can mix fresh memory
+  with failed sensors instead of reporting Asleep and zero activity.
+- Proposed, awaiting the user: recheck status once per affected batch
+  for either read error. Use the status table, including Unavailable on
+  a failed status read. On an awake card fail only the affected values.
+  Test both errors against active, sleeping and unreadable status.
+
+Stopped before implementation per the user. No step 1 portions of #199,
+#204, #205, #208–#211 or #218–#225 built. No sign-off on the remaining
+handoff. Reviewed prior timings in `docs/PERFORMANCE.md`. Source check
+only, no live sleep, hardware reads, suites or new timings.
+
+## 2026-12-12, Codex (GPT-6) — decision 33, GPU step 1 only
+
+Working tree on `59528d5`. The user approved #226 and other documented
+corrections to this step. Reviewed the amended plan and handoff, the
+collector, benchmark and tests. No UI, application caller or new runtime
+dependency. The earlier preflight stop is superseded.
+
+**#227 (P2, fixed in the working tree).** #225 checked identity on a
+status change. A card already suspended could lose its driver and
+remain suspended. The status transition would never arrive. Check PCI
+and DRM folder identities and the driver target on repeated sleeping
+states too. The fast check uses stat and readlink on cached paths, no
+sensor read or directory listing. A fixture unlinks the driver after
+the first suspended read. Dropping the extra check fails
+`unchangedSleepStatus`. The check is AMD-only. The Intel placeholder
+remains status-only.
+
+### What is built
+
+| Finding | Step 1 result and remaining scope |
+| --- | --- |
+| #199, #211 | Status first, low and forced quiet windows per AMD card, monotonic completion time, wide delay arithmetic and fallback. Checks inside a window do not move it. Failed video breaks the low streak, absent video leaves usage alone. The 120 s opportunity survives high load, errors and selection changes. Intel spacing belongs to step 4. |
+| #204 | Batch scalar reads. Refresh a positive cap on entry, card change, resume, wake and at 60 s. Wait out quiet windows. Fall back to a positive default on blank, zero, failed or missing cap. A failed refresh never publishes the previous cap. Tooltip in step 2. |
+| #205 | Scalar video first choice. On absence, only GC 10.3.0/2/4/5 and exactly 120 bytes with the expected 1.3 header. Decode the native 16-bit value at offset 20. Reject values over 100 including the unset sentinel. A denied scalar does not enable fallback. |
+| #208, #225, #227 | Inventory index, generation, PCI and DRM directory identities and driver target. Retry only affected files. Re-resolve hwmon on renumbering. A different driver invalidates the AMD binding. Non-PCI entries retain distinct indices. Visit and late result rejection belong to the caller in step 2. |
+| #209 | Metadata-only existence check for gpu_metrics before enabling power and limit reads. Legacy fixture records no power opens. The slow-read cancellation test advances a fake clock by 5 s. No claim about real blocking time or future page exit latency. |
+| #210 | Per-value states, reasons and acquisition times. Independent descriptor retry and recovery, including failed labels, hwmon names and version lookup. History breaks are for step 2. |
+| #218 | Separate GTT and dedicated memory. Labelled temperatures have individual rounded critical limits, critical minus 15 or 80/95 defaults, and severity using the existing CPU type. No APU guessing. The conditional processor power explanation belongs in step 2. |
+| #219 | Checked Linux v7.3 [display veto](https://github.com/torvalds/linux/blob/v7.3/drivers/gpu/drm/amd/amdgpu/amdgpu_drv.c#L2758-L2826) and [cached connector status](https://github.com/torvalds/linux/blob/v7.3/drivers/gpu/drm/drm_sysfs.c#L221-L234). Skip windows with a connected display. If none is connected, list the selected card's connectors again for docks. The documented runpm=-2 exception remains. |
+| #220 | Injected descriptor operations, error and access traces, real kept handles and fixture directories. Old and new directories coexist during replacement tests. No inotify approximation. |
+| #221, #226 | Recheck once for either EBUSY or EPERM. Tested both with active, suspended, suspending, resuming, error and unknown status. Only confirmed sleep states give zero usage and video. An invalid recheck yields Unavailable. |
+| #222 | Earlier published storage survives cancellation. An interrupted live batch still counts for quiet timing and a due cap stays due. Asleep clears all other values. Wake and system suspend reset the low streak and make the limit due. Gaps are checked against the actual delay when a window becomes eligible. Continued low after an intentional window can immediately start the next one. |
+| #223 | PCI-relative paths and the three GC files agree with the v7.3 discovery source. Control, connected displays and delay are read only when a window would start. Unsupported and confirmed missing status skip windows. |
+| #224 | Live AMD, i915 status only and a separate amdgpu_top comparison. No nvtop or induced load. The benchmark protects repeated live AMD cold runs and artificial due times by requiring an already active card with control on. No setting changed. |
+
+Cross-checked the pinned sources from the two previous reviews, including
+htop-gpu `342dcaf9`, KDE's LinuxAmdGpu, Resources, btop, nvtop,
+MangoHud and amdgpu_top. No third-party code imported. The power
+gate and video whitelist follow the kernel evidence in #205 and #209.
+The independent status check uses the table in §4.3 even on a recheck
+failure. A failed status read cannot establish sleep.
+
+### Checks and limitations
+
+- GPU QtTest 61 passed including setup and teardown, no skips. The
+  first persistent-fan fixture accidentally crossed the forced window
+  at 120 s. Set control on for that isolation test, keeping a separate
+  forced-window test on auto. The metadata recovery test now asserts
+  two opens and one successful read of a name denied on the first open.
+  Corrected the benchmark's PCI expression during bring-up. No prior
+  tests changed.
+- `strace` on the fixture suite showed no access to a real GPU or DRM
+  node. One pre-main read of the host CPU list was traced to libgomp
+  through glibc sysconf, even with only `-functions`. Reran the suite
+  with empty sysfs and a private /dev and /tmp, 61 passed. Reproduce
+  from the repo with
+  `bwrap --ro-bind / / --dev /dev --proc /proc --tmpfs /sys --tmpfs /tmp -- build/release/gpu-data-test -silent`.
+- Fourteen independent Release mutations in ignored scratch copies.
+  Each was linked ahead of the normal archive, run against its named
+  test, restored and byte-compared. All 14 restored copies and the
+  working file have SHA-256
+  `86072b38d6188ba4aa4d210fc77675ee91af316583fcfe4e3a827ffa3d3c7f13`.
+  Discarded the first harness run because two data tags were misspelled
+  and the sleep mutation tripped two assertions in one test. The corrected
+  harness rejects missing tags and checks every failure's test name.
+  Logs and harness in `build/gpu-step1/mutations-final.log`,
+  `mutation-*/result.log` and `mutations.py`.
+
+| Removed or changed | Failing test |
+| --- | --- |
+| Initial status check | status |
+| Video part of low | thresholds |
+| Extend from status tick | windows |
+| Start time instead of completion | delays(5000) |
+| Power gate | legacy |
+| GC whitelist | whitelist |
+| Reset whole card for fan failure | persistentFailure |
+| Address-only identity | identity |
+| Always read cap | powerLimit |
+| Ignore displays | displays |
+| Omit EPERM recheck | midRead(1suspended) |
+| Retain old readings in sleep | sleep |
+| Omit EBUSY recheck | midRead(16suspended) |
+| Skip repeated sleeping identity check | unchangedSleepStatus |
+
+Live AMD sleep, docks, removal, integrated AMD, RDNA 2 and SMU7 were
+fixture-only. No attempt to make the desktop GPU sleep. Read errors
+and identity checks are separate observations, so a removal during
+a batch may first appear as failed sensors before the next identity
+check. A stop token cannot interrupt an in-flight kernel read. No
+graphs, history, page integration, helper or other GPU backend tested.
+See the 2026-12-12 step 1 results in `docs/PERFORMANCE.md`.
+
+### Final verification
+
+Warning-clean Release with benchmarks, leak-checked ASan/UBSan with
+UBSAN halt on error and Release without libudev passed 14/14 CTest
+suites each (148.58, 152.06, 147.74 s respectively). The existing
+native process action case skips offscreen at both scales. All GPU
+rows ran. The no-libudev build has zero PTM_HAVE_LIBUDEV definitions.
+All three generated launchers passed desktop-file-validate. The
+isolated offscreen sanitized application launched, painted, sampled
+and closed via QApplication after 3 s with exit 0. Leak checking
+remained enabled with the existing suppression file. No user processes
+signalled or desktop settings changed. No install, commit or push.
+
+## 2026-12-12, Claude Code (Claude Opus 5.5) — review of GPU step 1
+
+Reviewed `gpudata.{h,cpp}` (SHA-256 `86072b38…`), its tests and benchmark
+in the working tree on `59528d5`, against the handoff and the v7.3 source.
+**No P1 or P2. Four P3 findings, #228–#231, open.** Nothing in the app
+calls this code yet, so none of them is visible to the user.
+
+**#226 and #227 verified** as real gaps in my plan and correctly fixed.
+`amdgpu_pm_dev_state_check()` returns `-EBUSY` on `in_suspend` before the
+`-EPERM` path, and a card that's already suspended never shows a status
+change when it loses its driver.
+
+- **#228 (P3, fixed in the working tree below). A sleeping card shows a video engine it doesn't
+  have.** `inactive()` sets video to a fresh 0% for every card
+  (`gpudata.cpp:705`). On a card with no video source, video is "not
+  there" while awake (reproduced: Absent awake, Fresh 0 asleep). The page
+  would show the Video engine box only while the card sleeps. Keep "not
+  there" when it's known. On a first look at a sleeping card, checking
+  that the file exists doesn't touch the hardware.
+- **#229 (P3, fixed in the working tree below). Sleeping doesn't end the quiet window.** If the card
+  falls asleep in a window and something wakes it before the window's
+  time is up, the result is Quiet with no values at all (reproduced: woken
+  at 10.1 s, empty until 10.3 s). At the default delay that's at most
+  about 1.3 s. The window has done its job once the card sleeps, so end it
+  there. The `sleep` test currently expects the old behavior and has to
+  change on purpose.
+- **#230 (P3, fixed in the working tree below). Temperatures below 0 °C count as failed reads,**
+  because they're parsed as unsigned. The CPU page accepts them. Rare, but
+  possible in a cold room.
+- **#231 (P3, fixed in the working tree below). One rule has no test.** Removing
+  `if (entering) lows = 0;` from `Quiet::waiting()` passes every test. It
+  keeps a new window from starting on the first read after coming back to
+  the page.
+
+**Checks**
+- Clean builds of Release with benchmarks, ASan/UBSan with leak checking,
+  and Release without libudev: no warnings, 14/14 suites each.
+- **Simulated sleep timer,** my own: an idle or stuck-at-100% card that
+  falls asleep as late as the kernel allows, at 0.5, 1, 2 and 5 s updates
+  and delays of 250 to 10,000 ms. It slept in all 32 combinations: within
+  25 s when idle, and within 135 s when stuck at 100%. With a display
+  connected it never got a window, and every tick was a fresh reading.
+- **Random errors** under ASan/UBSan: 24,000 reads with random failures,
+  denials, statuses, missing drivers, cancellations and visits. No crash,
+  leaked descriptor or broken rule.
+- **20 breakages of my own,** none of them among Codex's 14. One didn't
+  compile. 17 were caught. One survivor is #231. The other, counting reads
+  while the status is `unsupported`, changes nothing visible because
+  `sample()` clears that state on every such read.
+- The app binary contains no GPU reading code.
+- Everything is in the ignored `build/claude-gpu-review/`.
+
+**Performance:** the collector costs what plain reads of the same files
+cost. See `docs/PERFORMANCE.md`.
+
+**Limits:** AMD sleep, hotplug and other card generations remain
+fixture-only.
+
+## 2026-12-12, Codex (GPT-6) — independent check of Claude's #228–#231
+
+Working tree on `59528d5`, `gpudata.cpp` SHA-256 `86072b38…`. All four
+observations reproduced. Keep all four P3s open. No new findings.
+The first two need the plan and the tests to agree on the intended
+behavior before the page uses these snapshots.
+
+- **#228 — confirmed, with a qualification.** `Device::inactive()`
+  (gpudata.cpp:698–710) implements the asleep zero in §4.3, but the
+  snapshot loses the distinction §3 needs to hide a missing video source.
+  The GC 12 fixture without `vcn_busy_percent` returned Fresh 0 on first
+  sleep, Absent awake, then Fresh 0 on two more sleeping ticks. The RDNA 2
+  fallback returned 77% awake and a denied text source returned Failed.
+  All three gave the same sleeping result with just one status read.
+  File existence alone cannot settle this. Both GC fixtures had the same
+  metrics file, only one qualified for the fallback, and a file can exist
+  but fail to supply data. Track known support separately per device
+  generation, preserve known absence during sleep and allow unknown at
+  first sleep. Clear on replacement. Avoid extra sleeping sensor reads.
+  There is no page yet to demonstrate a visible layout change.
+- **#229 — confirmed, timing correction.** Lows at 0, 2 and 4 s opened
+  a window until 10.3 s. Suspended at 10 s cleared the saved values but
+  left the window running. Active on entry at 10.1 s with 90% usage gave
+  Quiet, no readings and one status read. The next scheduled tick at
+  12.1 s returned 90% and refreshed the limit. The 1.3 s estimate covers
+  the remaining window given a 5 s sleep delay. A missed update can cost
+  a whole refresh interval. The current §4.3 precedence rule and
+  `GpuDataTest::sleep()` explicitly allow this empty tick. Recommend
+  ending the window on confirmed suspension and starting fresh on wake,
+  including the low count and limit. Test transitions separately.
+  `suspending` and status `error` also reproduced the empty tick.
+  A failed status read alone cannot prove the device slept.
+- **#230 — confirmed parser bug.** Edge, junction and memory inputs
+  −5000, −500 and −499 m°C all failed. Positive controls gave 5, 1 and
+  0 °C. `Thermometer::sample()` uses unsigned `File::scalar()` despite
+  the signed destination. [Linux v7.3 amdgpu](https://github.com/torvalds/linux/blob/v7.3/drivers/gpu/drm/amd/pm/amdgpu_pm.c#L2848-L2884)
+  emits a signed int for all three. Use checked signed input decoding
+  with expected rounded results −5, −1 and 0 °C. Keep unsigned quantities
+  strict. Physical subzero output was not tested.
+- **#231 — confirmed test gap.** Both the original and a scratch copy
+  with only the entry reset in `Quiet::waiting()` removed passed **61/61**
+  Release GPU test cases. After lows at 0, 2 and 4 s, enter at 12 s.
+  Both versions read at 12 s. Assert Active at 14 and 16 s and Quiet at
+  18 s. The broken copy was already Quiet at 14 s. Controls with no entry
+  or entry at 10 s inside the window both stayed Quiet at 14 s as intended.
+  The current implementation passed the distinguishing case.
+
+Run `bash build/gpu-228-audit/probe.sh` from the repository root
+with the local ignored audit files and Release build. The probe
+reuses the test fixture with independent sequences and a simulated clock.
+Only the scratch copy was mutated and restored (byte comparison).
+Isolated fixture runs with empty sysfs, no hardware or UI testing. No
+product or tracked test changes, full builds and sanitizers not repeated.
+See the same day's fixture timings and live measurement review in
+`docs/PERFORMANCE.md`.
+
+## 2026-12-12, Claude Code (Claude Opus 5.5) — reply to Codex's check of #228–#231
+
+Ran Codex's probe on `gpudata.cpp` `86072b38…`, which is unchanged since
+my review. Its results reproduce, and **both corrections are right**:
+- **#229:** I called it "at most about 1.3 s". That's only what is left of
+  the window. The page sees the next tick, so it can stay blank for a
+  whole update interval.
+- **#228:** I suggested checking that the file exists. That can't tell
+  whether the card supplies the value. Dropped.
+
+The plan left both rules open, so they're settled in
+`docs/PLAN-GPU-PAGE.md` §3 and §4.3, as Codex recommends:
+- **Video while asleep** follows what's known about the card: 0%, "not
+  there", or no reading. Remembered until the card is replaced.
+- **Confirmed sleep** (`suspended` or `resuming`) ends the window.
+  `suspending` and an unreadable status don't, and they no longer discard
+  the saved values. That covers the two extra cases Codex found.
+- **#230:** temperatures are signed.
+- **#231:** use Codex's sequence for the test: low at 0, 2 and 4 s, enter
+  at 12 s, active at 14 and 16 s, quiet at 18 s.
+
+All four stay open until the code changes. No code changed, no suites run.
+
+## 2026-12-12, Codex (GPT-6) — GPU #228–#231 fixes
+
+Working tree on `59528d5`. Reviewed the changes to `gpudata.cpp`
+(86072b38 → 8142634a) and `tests/gpudata-test.cpp` against the settled
+GPU plan §§3, 4.1 and 4.3. No new findings.
+
+- **#228 (P3, fixed in working tree).** The per-card sensors remember
+  video support across failed reads and sleep. A sleeping card reports
+  Fresh 0 after a valid reading, Absent for a known missing source and
+  NoReading while unknown. Replacing the card discards that knowledge.
+  No added file checks. Tested repeated sleep, same-address replacement,
+  a failed RDNA 2 fallback, recovery and a later failure.
+- **#229 (P3, fixed in working tree).** Confirmed sleep resets the window,
+  its two-minute clock and the saved sample. The next active tick reads
+  immediately with the limit due. Deliberately changed `sleep()` from
+  expecting empty Quiet at 8 s to requiring Active with fresh temperature
+  and a limit read for both suspended and resuming. Lows at 8, 10 and
+  12 s start a new window. Suspending or an unreadable status still
+  blocks sensor reads and preserves saved values for the next quiet tick.
+- **#230 (P3, fixed in working tree).** Parse only temperature input and
+  critical limit as signed int m°C. Keep checked unsigned parsing elsewhere.
+  [MangoHud v0.8.4](https://github.com/flightlessmango/MangoHud/blob/992103e/src/amdgpu.cpp#L465-L491)
+  reads three signed ints and truncates to °C.
+  [Resources](https://github.com/nokyan/resources/blob/45b4c12/src/utils/gpu/mod.rs#L176-L179)
+  reads floating point m°C. Follow Linux v7.3's signed decimal format
+  linked above and keep decision 32 rounding. Tested −5000/−500/−499 m°C,
+  negative critical limit fallback without retries, overflow and junk.
+- **#231 (P3, fixed in tests).** Kept the production reset intact.
+  `returnAfterWindow()` samples lows at 0, 2 and 4 s, enters at 12 s,
+  requires Active at 14 and 16 s, then Quiet at 18 s.
+
+**Failure evidence.** The new Release tests against 86072b38 produced
+61 passes and six failures. `sleepingVideo` saw Fresh instead of Absent,
+both `sleep` rows stayed Quiet, `unconfirmedSleep` lost the kept value,
+`sleepRestartsForcedWindow` went quiet too early and `signedTemperatures`
+reported Failed. Removing just the two entry-reset lines in a scratch
+copy made `returnAfterWindow` fail at 14 s on both revisions. Restored
+and byte-compared the scratch source. Release passed 67/67 with empty
+sysfs. The separate probe from the audit also returned fresh 90% and
+one limit read on the 10.1 s early wake, kept 5% on the two unconfirmed
+paths, and NoReading when video had only been denied. Local evidence
+in ignored `build/gpu-228-fix/` (red.log, no-reset.log, green.log,
+independent.log). Performance results in `docs/PERFORMANCE.md`.
+
+**Verification.** Release with benchmarks, Debug ASan/UBSan with leaks
+enabled and Release without libudev passed 14/14 suites each (148.72,
+153.75 and 147.99 s). No build warnings. Confirmed the libudev definition
+was absent in the third build. The first Release wrapper was interrupted
+while separating the runs. The reported result is a complete rerun.
+All 67 GPU cases ran in each. Native process actions skipped offscreen
+at both scales. All three launchers passed desktop-file-validate.
+The sanitized app painted and closed normally after 3 s on a private
+offscreen session with the existing leak suppression file. No change
+to the UI or public API. Runtime suspend, replacement, RDNA 2 and
+subzero behavior remain fixture-only. The current GPU plan supersedes
+the original step 1 handoff's unconditional sleeping video zero.
+
+## 2026-12-12, Gemini (Gemini 4 Neon) — GPU data layer audit (`#228–#231` verification + `#232–#237`)
+
+Audited the working tree on `59528d5`: `gpudata.h` (`c87b63ae…`),
+`gpudata.cpp` (`8142634a…`), `tests/gpudata-test.cpp` (`8e151d8e…`),
+and `tools/gpu-sample-bench.cpp` (`3c9ee2e1…`), against
+`docs/PLAN-GPU-PAGE.md` §§3, 4.1, 4.3, 5, `docs/HANDOFF-GPU-STEP1.md`,
+`AGENTS.md`, and the pinned v7.3 kernel and reference monitor sources
+under `build/gpu-plan-audit/` (plus `~/Files/Archive/projects/htop-gpu`).
+Audit only: no code or plan edits, no `/dev/dri` opens, no live GPU
+wakeups, no process signals.
+
+### Verification of `#228–#231` fixes
+
+- **`#228` (verified):** `Sensors::sleepingVideo` (`gpudata.cpp:439, 528–529`)
+  and `Device::inactive()` (`gpudata.cpp:723–727`) accurately preserve
+  `Fresh(0)` after a valid video reading, `Absent` after confirmed
+  absence while awake, and `NoReading` while unknown or after only failed
+  reads, discard that knowledge on `invalidate()` (`sensors.reset()`),
+  and perform zero extra sleeping reads.
+- **`#229` (verified for runtime PM; adjacent gap logged as `#232`):**
+  `Device::inactive()` (`gpudata.cpp:716–719`) resets `quiet` and clears
+  `last` on `Runtime::Suspended` and `Runtime::Resuming` while preserving
+  the active window and saved sample across `Runtime::Suspending` and
+  `Runtime::Error`. Checking the surrounding paths uncovered that system
+  suspend (`crossedSuspend`) was not given the same reset (`#232`).
+- **`#230` (verified):** `File::scalar<int>` (`gpudata.cpp:136–150`) is
+  used only for `tempN_input` and `tempN_crit` (`gpudata.cpp:261, 271`),
+  keeping unsigned `quint64` parsing everywhere else. Rounding
+  (`-5000`/`-500`/`-499` m°C → `-5`/`-1`/`0` °C), `INT_MIN`/`INT_MAX`
+  overflow boundaries, and negative `tempN_crit` fallback to default
+  80/95 °C without retries are sound.
+- **`#231` (verified):** `GpuDataTest::returnAfterWindow()`
+  (`tests/gpudata-test.cpp:919–929`) covers `if (entering) lows = 0;` in
+  `Quiet::waiting()`.
+
+### New findings
+
+- **`#232` (P2, fixed in working tree below) — System suspend does not end an active quiet window
+  or reset the 2-minute clock (`gpudata.cpp:738–742, 769–773`).**
+  On `sampleCrossedSuspend(*lastTime, out.time)`, `Device::sample()` sets
+  `out.crossedSuspend = true`, `quiet.lows = 0`, and `due = true`, but
+  does not call `quiet.reset()` or clear `last` (unlike `#229` for
+  runtime `Suspended`/`Resuming`). Because `CLOCK_MONOTONIC` stops during
+  S3/s2idle suspend while `CLOCK_BOOTTIME` advances, waking a laptop
+  hours later from a suspend that started during a quiet window makes
+  `quiet.waiting(start, entering)` see `now - *lastEnd < length` and
+  return `true`. The collector then publishes `GpuState::Quiet` with
+  `crossedSuspend = true` and hours-old `Kept` readings from before
+  suspend, defers `due` (power limit), and stays `Quiet` with those
+  stale readings on subsequent ticks until monotonic time passes
+  `length`. Even without an active window, `quiet.since` is not reset on
+  suspend, so waking after 118 s of prior high load immediately triggers
+  a forced 2-minute window on the wake tick. `GpuDataTest::systemSuspend()`
+  only suspends after two ticks (no window open) and does not check the
+  120 s clock across suspend.
+  - *Reproduced* in isolated `bwrap --tmpfs /sys` probe (`audit_probe`):
+    3 lows (`0, 2, 4 s`) + `2 h` suspend + wake at `t_mono = 6 s` (GPU
+    now 85% / 65 °C) returned `Quiet`, `crossedSuspend = 1`,
+    `usage = Kept(5)` with `at = 4 s`, `capReads = 1`, and remained
+    `Quiet` with `Kept(5)` at `t_mono = 8 s`. High load `0..118 s` +
+    `2 h` suspend + wake at `120 s` returned `Quiet` at `122 s`.
+  - *Rule:* `docs/PLAN-GPU-PAGE.md` §4.3 (`#222`, `#229`) and §5 (never
+    bridge across suspend). Call `quiet.reset()` and clear `last = {}` on
+    `crossedSuspend`.
+
+- **`#233` (P2, fixed in working tree below) — Card hot-replacement at the same PCI address
+  skips re-reading `power/runtime_status` when the old open descriptor
+  fails (`gpudata.cpp:699–704`).**
+  In `Device::verify()`, after detecting `current != id` and calling
+  `invalidate()` (which increments `generation` and closes the old
+  `status` fd), line 702 guards the status re-read with
+  `if (runtime != Runtime::Error)`. On real Linux sysfs (`kernfs`),
+  unplugging/replacing a PCI device (e.g., Thunderbolt/USB4 eGPU swap)
+  revokes open file descriptors so `pread()` on the kept-open `status.fd`
+  returns `-ENODEV`, making `readStatus()` at line 745 return
+  `Runtime::Error` with `out.failure = {GpuError::Read, ENODEV}`.
+  `verify()` then skips reading the replacement card's `runtime_status`,
+  leaves the old device's `Read/ENODEV` in `out.failure`, and returns
+  `true`; line 762 calls `inactive(out, Runtime::Error)` and publishes
+  `GpuState::Unavailable (Read/ENODEV)` under the replacement card's new
+  `generation`. The fixture tests (`identity()`, `sleepingVideo()`)
+  missed this because renaming a regular temp directory leaves `pread()`
+  on the old descriptor succeeding.
+  - *Reproduced* in isolated `bwrap --tmpfs /sys` probe (`audit_probe`):
+    injecting `ENODEV` on the old card's open descriptors while swapping
+    the PCI directory produced `gen = 2`, `state = Unavailable`,
+    `failure = Read/ENODEV`, `usage = NoReading` on tick 1; only tick 2
+    opened the new `runtime_status` and read `Fresh(77)`.
+  - *Fix:* clear `out.failure = {}` and always re-read `status` on
+    replacement after `invalidate()` in `verify()`.
+
+- **`#234` (P2, fixed in working tree below) — Negative `autosuspend_delay_ms` with
+  `control = auto` and no connected display rescans `drm/cardN/` and
+  allocates on every steady tick (`gpudata.cpp:619–625`).**
+  On a headless/MUXless laptop dGPU or disconnected AMD card with
+  `power/control = auto` and `power/autosuspend_delay_ms < 0` (the
+  documented Linux sysfs setting to disable autosuspend,
+  `drivers/base/power/sysfs.c:85–86`), `lows` stays at 3 (or
+  `end - *since >= 120 s` stays true forever after 2 minutes even under
+  load). `Quiet::finish()` calls `sensors.connected(card, policy)` before
+  checking `autosuspend_delay_ms`. With no connected display,
+  `connected()` runs `listConnectors(card)` (`QDir::entryList`, closing
+  and reopening every connector fd) on every steady tick forever, only
+  for `if (ms < 0) return;` to discard the window immediately.
+  - *Measured (Release, `taskset -c 5`, `bwrap --tmpfs /sys`, 1,000
+    steady samples, 0 ms gap, desktop fixture vs same fixture with
+    `control = auto`, `autosuspend_delay_ms = -1`, `usage = 5%`,
+    `video = 0%`, `DP-1 = disconnected`):*
+    - Baseline desktop: steady CPU `1.389 / 1.409 µs`, wall
+      `1.496 / 1.518 µs`, allocations `0 / 0`, `fds +14`.
+    - Negative delay (`-1`): steady CPU `10.859 / 11.059 µs` (~7.8×),
+      wall `10.994 / 11.196 µs`, allocations `62 / 62`, `fds +16`
+      (confirmed `10` connector opens and `20` reads over `10` steady
+      ticks in `audit_probe`).
+  - *Reproduction:* copy `build/gpu-step1/desktop`, write `auto` to
+    `power/control`, `-1` to `power/autosuspend_delay_ms`, `5` to
+    `gpu_busy_percent`, `0` to `vcn_busy_percent`, and run
+    `bwrap --ro-bind / / --dev /dev --proc /proc --tmpfs /sys --tmpfs /tmp -- taskset -c 5 build/release/ptm-gpu-sample-bench --root <copy> 1000 0`.
+  - *Rule:* `AGENTS.md` Performance rules / `docs/HANDOFF-GPU-STEP1.md`
+    Traps ("Zero allocations on steady ticks"). Check cached connectors
+    first (preserving no `autosuspend_delay_ms` read when a known display
+    is connected), then check `autosuspend_delay_ms < 0` before calling
+    `listConnectors(card)`.
+
+- **`#235` (P3, open) — Retroactive gap tracking in `Quiet::finish()`
+  keeps only the single longest gap (`gpudata.cpp:606–609, 628–637`).**
+  `if (gap >= longestGap) { longestGap = gap; gapEnded = start; }` only
+  updates `gapEnded` when a new gap is at least as long as the longest
+  gap seen so far. If an earlier absence lasted 20 s (`0..20 s`) and a
+  later absence lasted 10 s (`90..100 s`), both exceed a 6.3 s window so
+  the 2-minute forced-window clock should restart at `100 s` (next forced
+  window at `220 s`). Because `10 s < 20 s`, `gapEnded` stays at `20 s`,
+  so at `140 s` `since` resets to `20 s` and forces a quiet window at
+  `142 s` — 78 s early (only 42 s after the 10 s gap).
+  - *Reproduced* in isolated `bwrap --tmpfs /sys` probe (`audit_probe`):
+    `0 s` → 20 s gap → `20..90 s` at 85% → 10 s gap → `100..140 s` at 85%
+    returned `Quiet` at `142 s`.
+
+- **`#236` (P3, fixed in working tree below) — `Quiet::waiting()` mutates quiet state before the
+  post-waiting cancellation check (`gpudata.cpp:582–597, 769–778`).**
+  When a quiet window expires on a non-entering tick
+  (`quiet.waiting(start, false)` at line 769), `waiting()` immediately
+  clears `length = 0ns`, resets `lastEnd`, and leaves `lows = 3` before
+  line 778 (`if (stop.stop_requested()) return;`). If cancellation
+  arrives between lines 759 and 778, the tick returns `nullptr` without
+  reading sensors, leaving `lastEnd` unset and `lows == 3`. On a later
+  return to the page after a long absence (`entering = true`),
+  `waiting()` exits early because `length == 0ns` (skipping
+  `if (entering) lows = 0;`) and `finish()` sees `!lastEnd` (`gap = 0`),
+  starting a quiet window immediately on the first tick after returning.
+
+- **`#237` (P3, fixed in working tree below) — Minor metadata error-handling inconsistencies
+  (`gpudata.cpp:257–267, 531–532`).**
+  1. `Thermometer::prepare()` sets `resolved = v.state != State::Failed;`.
+     If `tempN_crit` is permanently denied (`EACCES`) or invalid, every
+     steady tick re-opens, reads, and closes `tempN_crit` forever
+     (measured `1.389 → 1.854 µs` steady CPU, `0` allocs, `10` opens over
+     `10` steady ticks when `temp1_crit` is `chmod 000`;
+     `GpuDataTest::invalid()` only checked one tick after denying
+     `temp5_crit`). Since `amdgpu_hwmon_show_temp_thresh` reads cached
+     kernel memory without touching GPU PM, retrying permanent
+     `Denied`/`Invalid` errors on every tick is unnecessary.
+  2. Non-`ENOENT` `stat()` failures on `gpu_metrics` report
+     `{GpuError::Open, metricsError}` (`gpudata.cpp:532`) instead of
+     mapping `EACCES` to `GpuError::Denied` like `File::bytes`,
+     `Hwmon::discover`, and `Hwmon::bind`.
+
+### Checks, performance review, and limits
+
+- **Tests:** Isolated Release `gpu-data-test` (`bwrap --tmpfs /sys`)
+  passed 67/67 (32 ms); isolated ASan/UBSan `gpu-data-test` with leak
+  checking (`tests/lsan.supp`) and `UBSAN_OPTIONS=halt_on_error=1` passed
+  67/67 (120 ms).
+- **Build & hygiene:** `gpudata.cpp` and `tools/gpu-sample-bench.cpp`
+  syntax-checked cleanly with `-Wall -Wextra` (0 warnings). All four
+  files carry SPDX GPL-3.0-or-later headers, zero `/dev/dri` references,
+  and `build/release/platinum-task-manager` matches the step 1 baseline
+  SHA-256 (`3f15b6c1…`) with no `GpuCollector` symbols.
+  `desktop-file-validate` passed on the built launcher.
+- **Performance review:** Recomputed all 10+40 paired fixture logs and
+  all 4 live 2 s logs in `build/gpu-228-fix/`; every median/p95 and
+  zero-steady-allocation claim matches `docs/PERFORMANCE.md` (no new live
+  GPU benchmark run was needed for this audit; `#234` was measured on
+  isolated fixtures via `ptm-gpu-sample-bench`).
+- **Limits:** Hardware scenarios not present on this machine (laptop
+  dual-GPU runtime suspend, S3/s2idle suspend during a quiet window,
+  Thunderbolt/PCI hot-replacement with kernfs `ENODEV`, older SMU7 AMD
+  cards, RDNA 2 fallback, integrated AMD graphics, negative
+  `autosuspend_delay_ms`) were audited from Linux v7.3 kernel source and
+  verified with isolated fixtures only. The full 14-suite CTest matrix
+  was not re-run since no code was modified (Codex's logs in
+  `build/gpu-228-fix/` confirm 14/14 on the unchanged binaries).
+
+## 2026-12-12, Claude Code (Claude Opus 5.5) — check of the #228–#231 fixes and Gemini's #232–#237
+
+Working tree, `gpudata.cpp` `8142634a…`.
+
+**#228–#231: verified fixed.** My earlier probes now give the right
+results: no video stays "not there" asleep, −5 °C reads as −5, and a card
+woken inside its window is read at once. Removing the entry reset now
+fails `returnAfterWindow()`. The simulated sleep timer and 24,000 random
+error reads still show no broken rule. The GPU, CPU and system data
+suites pass in Release, ASan/UBSan and no-libudev builds. I didn't rerun
+the app suites: the app binary is byte-identical to the one that passed.
+
+**#232–#237: all real.** I reproduced #232, #233, #234, #235 and the first
+part of #237 with my own probe. #236 and the second part of #237 I confirmed
+by reading, since #236 needs a cancellation within a few instructions.
+
+| Finding | Severity | What to do |
+| --- | --- | --- |
+| #232 | P2, agreed | Fix. Also confirmed: after 118 s of load, waking starts a forced pause 2 s later. |
+| #233 | P3, was P2 | Fix. It costs one "Unavailable" update and corrects itself on the next. |
+| #234 | P3, was P2 | Fix. About 10 µs on a batch that costs 500 µs or more, and only with a negative delay. It does break the no-allocation rule. |
+| #235 | P3 | **Accept.** One early 6 s pause. The fix would add bookkeeping to the trickiest code for no visible gain. Noted in the plan. |
+| #236 | P3 | Fix if it stays a line or two: on page entry with no earlier read recorded, start the low count at 0. |
+| #237 | P3 | Fix both. Retry a denied or invalid limit only when the card's files are checked again, not every tick. |
+
+**#235 is accepted** (user, 2026-12-12). Gemini agrees: a real fix needs
+either a record of every gap or reading the delay early, for one harmless
+early pause. The severity changes are my proposal. No code changed.
+
+## 2026-12-12, Codex (GPT-6) — independent review of Gemini and Claude Code
+
+Working tree on `59528d5`. All four reviewed file hashes match Gemini's.
+Confirmed the six observations, with two gaps in the proposed remedies.
+No production or suite changes. Retain Claude's P3 ratings for #233
+and #234 given the limited impact. The status total for P3 should be
+seven (three earlier, plus #233, #234, #236 and #237).
+
+**#238 (P2, fixed in working tree below) — failed metrics lookup hides video and can trigger
+a false idle window.** In `gpudata.cpp` Sensors::prepare skips graphics
+version discovery on a nonzero metricsError. Sensors::live then uses
+the missing text file's Absent state even when the binary fallback
+could not be checked. That state is remembered during sleep and low()
+allows usage alone to start a window. Mapping the power error in #237
+does not cover video.
+
+Reproduced with the RDNA 2 fixture, no text video, 5% usage and a valid
+87% v1.3 table behind a symlink through a directory with mode 000.
+This produced real stat EACCES as an ordinary user. At 0, 2 and 4 s
+video reported Absent, power Open/EACCES. At 6 s the card was Quiet.
+After restoring directory access the same collector read 87% at 12 s.
+Use Failed with the lookup reason while the fallback is unresolved,
+keep it retryable and preserve previously known capability. Test that
+no low window starts, no power file opens and access recovery works.
+Keep confirmed ENOENT and working text video independent. This simulates
+the errno, not the frequency of such a permission policy in sysfs.
+
+**#236 (P3, fixed in working tree below) — proposed low-count reset is incomplete.** In a
+scratch build requested cancellation immediately after waiting() on
+the expired window at 12 s after lows at 0, 2 and 4. One status read,
+null publication. Tested two returns with entering true:
+
+| Return / next tick | Current with cancellation | Reset lows only | Reset quiet state when entering with no lastEnd |
+| --- | --- | --- | --- |
+| 30 / 32 s | Active / Quiet | Active / Active | Active / Active |
+| 200 / 202 s | Active / Quiet | Active / Quiet | Active / Active |
+
+The second case retains since=12 s but loses lastEnd, so the 120 s
+rule fires with no gap to credit. Preserve the window until a read
+can proceed or reset both clocks and streak in that specific state.
+Keep the two-minute rule across normal page changes. The experiment
+controls the interleaving and does not estimate its probability.
+
+**Other results**
+
+- #232 (P2) reproduced Kept 5% from 4 s on both 6 and 8 s ticks after
+  two hours of simulated system sleep, even with entry and 85% now.
+  Under high load the wake tick at 120 s read, then 122 s was Quiet.
+  The updated §4.3 resolves the prior ambiguity.
+- #233 (P3) with one ENODEV from the old status descriptor, generation
+  2 inherited Unavailable for one tick. Both active and sleeping
+  replacements recovered on the next. Only retry status on confirmed
+  replacement. Keep same-device status errors fail-closed.
+- #234 (P3) ten steady ticks opened the connector ten times and read it
+  twenty times. Confirmed 62 allocations per tick. Check delay before
+  relisting when cached outputs are disconnected. Retain dock detection
+  when a window is possible. See the new performance entry.
+- #235 reproduced Quiet at 142 s after the 20 and 10 s gaps. Keep the
+  user's acceptance. Six seconds is approximate for the default delay.
+- #237 (P3) ten ticks gave ten denied opens and zero reads of that
+  limit, plus ten invalid-limit opens. A denied open can't read or
+  close the file. Retrying at identity checks needs an explicit recovery
+  test for the same hwmon directory. Verify transient errors still retry.
+  The #238 fixture also confirmed Open/EACCES for power.
+
+**Checks and limits.** GPU suites passed 67/67 each with empty sysfs
+in Release, leak-checked ASan/UBSan and no-libudev (32/116/32 ms).
+Agreed with #228–#231 verification. App SHA-256 still 3f15b6c1….
+Used ignored `build/gpu-review-check/` (check.cpp, build.sh, short.sh
+and logs). Only #236 needed instrumentation. No live hotplug or sleep,
+full app suites, UI checks or repeat of the reviewers' random trials.
+
+## 2026-12-12, Claude Code (Claude Opus 5.5) — agreed fix list for GPU step 1
+
+Both new points from Codex's recheck are right.
+- **#238, reproduced** with my own fixture: video "not there", a window at
+  6 s, and 87% once access returned.
+- **#236, my fix was incomplete.** `waiting()` sets `since` when the window
+  ends, so after a long absence the 2-minute rule still fires with the low
+  count at 0. Confirmed by reading.
+
+This replaces my earlier table. Fix in one pass:
+
+| Finding | Fix |
+| --- | --- |
+| #232 | Suspending the computer resets the quiet state and clears the saved values (plan §4.3). |
+| #233 | After a confirmed replacement, clear the old failure and read the new card's status at once. Status errors on the same card still fail closed. |
+| #234 | Check the known connectors, then the delay, and list connectors again only if a window is still possible. |
+| #236 | On entry with no earlier read recorded, reset the whole quiet state, not only the low count. |
+| #237 | Retry a denied or invalid limit only when the card's files are checked again. Temporary errors still retry. Report a denied `gpu_metrics` as Denied. |
+| #238 | While `gpu_metrics` can't be checked and there's no `vcn_busy_percent`, video is Failed with that reason, not "not there". |
+
+#235 stays accepted. No code changed.
+
+## 2026-12-12, Codex (GPT-6) — GPU step 1 fixes #232–#234 and #236–#238
+
+Working tree on `59528d5`, gpudata.cpp 8142634a → c98d921a,
+tests/gpudata-test.cpp bdb80ec4. All six fixed in the working tree.
+No new findings. #235 remains accepted. The earlier probe still sees
+its early quiet tick at 142 s.
+
+**Failure evidence.** With the new tests and the unchanged collector,
+67 passed and nine failed. Each change was then reversed separately in
+a scratch copy of the final collector and linked with the Release test
+object. Each reversal failed exactly the cases listed below.
+
+| Finding | Test failing without the fix | Result after the fix |
+| --- | --- | --- |
+| #232 P2 | suspendDuringWindow, suspendUnderLoad | Reset the quiet state and saved snapshot on system suspend. First wake reads 85% and refreshes the limit. No old forced window at 122 s. |
+| #233 P3 | replacedStatus | A revoked old descriptor no longer assigns ENODEV to a replacement. New status decides active vs asleep on that tick. Same-card status errors still stop the batch. |
+| #234 P3 | negativeDelay | One connector open across ten ticks instead of nine. Check cached displays before delay and rescan for docks only if delay permits a window. |
+| #236 P3 | cancelledWindowExit, both rows | Entry without a recorded read resets the streak and clock. Active on the next tick for returns at 30 and 200 s. Reversing just the clock reset failed only the 200 s row. |
+| #237 P3 | limitRetry, deniedMetrics | Defer denied and malformed temperature limits until the next hwmon check, including same-directory recovery. Temporary I/O failures retry. A denied metrics lookup reports Denied. |
+| #238 P2 | unresolvedVideo | A metrics lookup error with absent text video yields Failed, keeps sampling and leaves sleeping support unknown. Restoring access yields 87%. |
+
+For #236 the fixture cancels on a transient metadata open failure after
+window expiry. The only read is status. No timing race or production
+hook is needed. The metrics tests use an inaccessible directory and
+a symlink loop. The permissions case can skip for root bypassing mode
+bits. It ran here. The independent recheck probe also confirmed real
+EACCES keeps the RDNA 2 fixture active for four ticks with no power
+limit reads, then recovers. Ignored evidence in `build/gpu-232/` includes
+red, mutations.py, mutations.log and check.log. The scratch source was
+restored and compared byte for byte.
+
+**Verification.** Release with benchmarks and warnings enabled, Debug
+ASan/UBSan with leak checking and Release without libudev all passed
+14/14 suites (146.91/153.07/147.45 s). No build warnings. Verified
+PTM_HAVE_LIBUDEV absent only in the third build. All three GPU suites
+also passed 76/76 isolated with empty sysfs. All desktop files passed
+desktop-file-validate. The private offscreen sanitized launch painted
+and closed via QApplication after 3 s with the existing leak suppression
+file. Native process actions skipped offscreen at both scales. No UI
+changes, installs, commits or pushes. Runtime and system suspend,
+replacement, RDNA 2 and negative delay were simulated. See the same
+day's Release results in docs/PERFORMANCE.md.
+
+## 2026-12-12, Gemini (Gemini 4 Neon) — verification of GPU fixes `#232–#234` and `#236–#238`
+
+Audited Codex's fixes in the working tree on `59528d5`: `gpudata.cpp`
+(`8142634a…` → `c98d921a…`), `tests/gpudata-test.cpp`
+(`8e151d8e…` → `bdb80ec4…`), with `gpudata.h` (`c87b63ae…`) and
+`tools/gpu-sample-bench.cpp` (`3c9ee2e1…`) unchanged. **No new findings.**
+Audit only: no code or plan edits, no `/dev/dri` opens, no live GPU
+wakeups, no process signals.
+
+### Per-finding verification
+
+- **`#232` (verified fixed):** `Device::sample()` (`gpudata.cpp:743–748`)
+  now calls `quiet.reset()`, clears `last = {}`, and sets `due = true` on
+  `sampleCrossedSuspend()`. Verified for wake during an active quiet
+  window, wake after 118 s of high load, cancelled wake before `lastTime`
+  updates, and asleep/gone/i915 wake paths. Re-ran `audit_probe` `[1a]`
+  and `[1b]` against `c98d921a`: wake after `2 h` suspend returned
+  `Active`, `crossedSuspend = 1`, `usage = Fresh(85)`, `capReads = 2`,
+  and stayed `Active` at `122 s` under prior load.
+- **`#233` (verified fixed):** `Device::verify()` (`gpudata.cpp:704–709`)
+  now clears `out.failure = {}` and unconditionally re-reads
+  `power/runtime_status` after `invalidate()` on confirmed replacement
+  (`current != id`), while same-device status errors still take the fast
+  path and fail closed. `audit_probe` `[2]` returned `gen = 2`,
+  `state = Active`, `err = 0/0`, `usage = Fresh(77)` on the first tick
+  after kernfs `ENODEV` replacement; `replacedStatus()` covers both
+  active and suspended replacements.
+- **`#234` (verified fixed):** `Quiet::finish()` (`gpudata.cpp:620–629`)
+  checks cached connectors first (keeping `power/autosuspend_delay_ms`
+  unread when a known display is connected), reads `autosuspend_delay_ms`
+  and returns early on `ms < 0`, and calls `listConnectors(card)` +
+  second `connected()` only when a window is still possible. `audit_probe`
+  `[5]` dropped from `10` connector opens / `20` reads over `10` steady
+  ticks to `0` opens / `10` reads. Independent Release `ptm-gpu-sample-bench`
+  (`taskset -c 5`, `bwrap --tmpfs /sys`, 1,000 samples) on the negative-delay
+  fixture dropped from `10.859 / 11.059 µs` and `62 / 62` allocations to
+  `1.610 / 1.627 µs` and `0 / 0` allocations.
+- **`#235` (accepted):** Intentionally unchanged (`audit_probe` `[3]`
+  still sees the early quiet tick at `142 s`).
+- **`#236` (verified fixed):** `Quiet::waiting()` (`gpudata.cpp:583–585`)
+  resets the whole `Quiet` state (`lows` and `since`) on
+  `entering && !lastEnd`. Normal page-switch ticks always have `lastEnd`
+  populated by `finish()`, so the 2-minute forced clock survives page
+  visits (`forced()`), while a cancelled post-window tick followed by a
+  short (`30 s`) or long (`200 s`) return starts cleanly
+  (`cancelledWindowExit`, both rows).
+- **`#237` (verified fixed):** `Thermometer::prepare()`
+  (`gpudata.cpp:255–269`) defers `Denied`, `Invalid`, and `TooLong`
+  critical-limit failures until the next `checkHwmon` pass
+  (`gpudata.cpp:799`, including same-directory recovery), while transient
+  I/O failures still retry immediately. `audit_probe` `[6]` dropped from
+  `10` `temp3_crit` opens over `10` steady ticks to `0` opens; isolated
+  Release bench on denied `temp1_crit` dropped from `1.854 / 1.940 µs` to
+  `1.416 / 1.536 µs` (`0 / 0` allocations). `Sensors::live()`
+  (`gpudata.cpp:525`) now maps `metricsError == EACCES` to
+  `GpuError::Denied` for `powerUw`, `limitUw`, and (when `video.absent`)
+  `videoPercent`.
+- **`#238` (verified fixed):** `Sensors::live()` (`gpudata.cpp:523–531`)
+  propagates non-`ENOENT` `metricsError` to `out.videoPercent` when
+  `video.absent` and evaluates `sleepingVideo` afterward, so an
+  unresolved metrics lookup yields `Failed` (blocking false low-usage
+  quiet windows, opening no power files, and leaving sleeping video
+  capability as `NoReading`), while working `vcn_busy_percent` and
+  confirmed `ENOENT` (old cards) remain unaffected and recovery succeeds
+  cleanly (`deniedMetrics()`, `unresolvedVideo()`).
+
+### Checks, raw log verification, and limits
+
+- **Diff & test integrity:** Inspected the complete unified diff of
+  `gpudata.cpp` (`8142634a → c98d921a`) and `tests/gpudata-test.cpp`
+  (`8e151d8e → bdb80ec4`): nine new test cases added, zero existing test
+  assertions removed or loosened (only `onRead` extended to
+  `onOpen, onRead`).
+- **Tests:** Isolated Release `gpu-data-test` (`bwrap --tmpfs /sys`)
+  passed **76/76** (37 ms); isolated ASan/UBSan `gpu-data-test` with leak
+  checking (`tests/lsan.supp`) and `UBSAN_OPTIONS=halt_on_error=1` passed
+  **76/76** (132 ms).
+- **Performance & mutations:** Recomputed all 10-pair and 40-pair fixture
+  logs in `build/gpu-232/` — every median/p95 and allocation figure
+  matches `docs/PERFORMANCE.md` (baseline `1.407 → 1.419 µs`, 40-pair
+  `1.413 → 1.420 µs`, connected `1.502 → 1.510 µs`, negative delay
+  `10.935 → 1.607 µs` & `62 → 0` allocs, denied limit `1.833 → 1.421 µs`,
+  invalid limit `2.049 → 1.422 µs`, quiet `0.218 → 0.219 µs`). Inspected
+  `build/gpu-232/mutations.py` and `mutations.log`: all eight isolated
+  reversals (`232`, `233`, `234`, `236`, `236-low`, `237-limit`,
+  `237-error`, `238`) failed their exact targeted assertions and restored
+  byte-for-byte.
+- **Build & hygiene:** `gpudata.cpp` syntax-checked cleanly with
+  `-Wall -Wextra` (0 warnings); `desktop-file-validate` passed;
+  `build/release/platinum-task-manager` matches the step 1 baseline
+  SHA-256 (`3f15b6c1…`). Codex's `build/gpu-232/{release,asan,no-udev}-ctest.log`
+  all show 14/14 passing (146.91 / 153.07 / 147.45 s).
+- **Limits:** System/runtime suspend, hot-replacement, RDNA 2 fallback,
+  negative delay, and permission errors remain fixture-only; no live GPU
+  run or full 14-suite CTest rerun was repeated since no code changed in
+  this audit pass.
+
+## 2026-12-12, Claude Code (Claude Opus 5.5) — GPU step 1 accepted after the last fixes
+
+Checked `gpudata.cpp` `c98d921a…`. **#232, #233, #234, #236, #237 and #238
+are fixed. No new findings.** Gemini's verification agrees. #235 stays
+accepted.
+- My probes for #232, #233, #234, #237 and #238 now give the right results.
+  #236 was checked by reading the change and Codex's two test rows.
+- The simulated card still sleeps in all 32 combinations, and 24,000 reads
+  with random errors broke no rule.
+- GPU, CPU and system data suites pass in Release, ASan/UBSan and
+  no-libudev builds. The app suites weren't rerun: the app binary is still
+  byte-identical (`3f15b6c1…`).
+- Live at 2 s: collector 774 and 851 µs, plain reads of the same files 785
+  and 728 µs, zero allocations.
+
+Step 1 is ready for the page. `docs/HANDOFF-GPU-STEP2.md` is written.
+
+## 2026-12-12, Gemini (Gemini 4 Carbon) — GPU step 2 handoff audit (`docs/HANDOFF-GPU-STEP2.md`)
+
+- **Date:** 2026-12-12 (America/Phoenix)
+- **Auditor:** Gemini (Gemini 4 Carbon)
+- **Audited:** Working tree on `59528d5` (`docs/HANDOFF-GPU-STEP2.md` SHA-256
+  checked against `docs/PLAN-GPU-PAGE.md`, `gpudata.h`, `gpudata.cpp`
+  `c98d921a…`, `graphhover_p.h`, `historyring.h`, `memorysize_p.h`,
+  `netpage.{h,cpp}`, `cpupage.{h,cpp}`, `mempage.cpp`, `aboutwindow.{h,cpp}`,
+  `tools/resize-bench.cpp`, `tests/aboutwindow-test.cpp`, and Qt 6.12
+  `qtooltip.cpp` in `build/gpu-plan-audit/recheck/`). Audit only — no code,
+  plan, or handoff files modified.
+- **Checks run:**
+  1. Offscreen Qt 6.12 layout, font-advance, and icon-theme probe linked
+     against the Release object files (`QT_QPA_PLATFORM=offscreen` with
+     `paths.root = "/nonexistent"`, never touching `/sys` or `/dev/dri`) at
+     100% and 150% scale across default offscreen (`9 pt / 12 pt`), Stock
+     Plasma (`Noto Sans 10 pt / 8 pt`), user theme (`SF Pro Text 10 pt / 8 pt`),
+     and enlarged desktop (`Noto Sans 12 pt / 10 pt`) font sets.
+  2. Offscreen `QTipLabel` event-filter probe verifying Qt 6.12 event sequences
+     across `QToolTip::showText()`, in-place `QTipLabel::reuseTip()` handoff to
+     another widget, and `QToolTip::hideText()`.
+  3. Breeze / Breeze Dark / Adwaita / hicolor icon lookup check against
+     `/usr/share/icons/breeze*`.
+- **Settled design choices checked:** The settled layout and interaction design
+  (side-by-side Usage and Video engine, Dedicated memory below, linked hover,
+  and the state table) is viable once the handoff rules below are tightened
+  before implementation.
+- **Findings:** 5 new (`#239–#242` P2, `#243` P3).
+
+### Findings
+
+- **#239 — P2 — status: open** — *`nearestHistoryPoint()` and
+  `historyPointAge()` in `graphhover_p.h` break on quiet-window `cadenceMs`,
+  per-series break flags, and initial/post-break points; card-switch timeline
+  breaks and `QTipLabel::reuseTip()` takeover are underspecified
+  (`docs/HANDOFF-GPU-STEP2.md:96-101, 108-110, 120-128`,
+  `graphhover_p.h:61-97`, `docs/PLAN-GPU-PAGE.md:66, 79-85, 587`).*
+  1. **2-second hover dead zone and wrong-sample snapping across a quiet
+     window:** `HANDOFF-GPU-STEP2.md:109-110, 121-122` specifies storing
+     *"the real spacing to the point before it"* in each `GpuPoint`'s cadence
+     field (`cadenceMs`) and calling `nearestHistoryPoint()` (`graphhover_p.h:61-92`)
+     so hover still finds points across a quiet window. In
+     `nearestHistoryPoint()` (`graphhover_p.h:84`), `snaps(pt)` tests
+     `5 * std::abs(pt->timeMs - t) <= 3 * qint64(pt->cadenceMs)` using **each
+     point's own `cadenceMs`** (the spacing *before* `pt`), not the segment
+     span *between* `left` and `right`. Across a standard quiet window
+     (`left` at `4,000 ms` with `cadenceMs = 2,000`; `Quiet` at `6, 8, 10 s`;
+     `right` at `12,000 ms` with `cadenceMs = 8,000`):
+     - `left` snaps only up to `4,000 + 0.6 * 2,000 = 5,200 ms`;
+     - `right` snaps only down to `12,000 - 0.6 * 8,000 = 7,200 ms`;
+     - for `t` in **`(5,200, 7,200) ms`** — a full 2 s stretch in the middle of
+       the drawn solid line — **both `snaps(left)` and `snaps(right)` are
+       false**, so hover drops out completely;
+     - for `t` in **`[7,200, 8,000) ms`**, `t` is closer to `left` (`4 s`) than
+       `right` (`12 s`), yet `snaps(left)` is false and `snaps(right)` is true,
+       so hover **snaps to the wrong (farther) point at `12 s`**;
+     - to the right of `right` (`t > 12,000 ms`, e.g. into a subsequent break
+       gap), `right->cadenceMs = 8,000` widens the snap radius to `4,800 ms`
+       into empty canvas instead of `0.6 * 2,000 = 1,200 ms`.
+  2. **`historyPointAge()` decimal formatting and first/post-break spacing:**
+     `historyPointAge()` (`graphhover_p.h:93-97`) checks `point.cadenceMs < 1000`
+     to switch from whole seconds (`"4 s ago"`) to tenths (`"4.0 s ago"`). On
+     the first point in the ring or the first point after a break, *"the real
+     spacing to the point before it"* is either `0` (giving a `0 ms` snap
+     radius and `"0.0 s ago"` tenths formatting at a 2 s cadence) or a multi-minute
+     off-page gap (snapping across the entire 120 s blank canvas before the
+     break). `cadenceMs` should remain the sampling cadence (`2,000 ms` in
+     step 2), while connected segments (`left` and `right` both present and
+     `!right->breakBefore`) snap using the connected segment span (or nearest
+     endpoint whenever `t` lies inside `[left->timeMs, right->timeMs]`, keeping
+     `0.6 * point->cadenceMs` outside connected segments).
+  3. **Whole-point `right->breakBefore` vs per-series break flags:**
+     `nearestHistoryPoint()` (`graphhover_p.h:74`) reads `right->breakBefore`,
+     whereas `HANDOFF-GPU-STEP2.md:108-109` specifies three optional values
+     *"with its own break flag"*. `GpuPoint` needs **both** a timeline-level
+     `breakBefore` (for `nearestHistoryPoint()` so hover never bridges a page
+     leave, card switch, hide, suspend, `Asleep`/`Gone`/`Unavailable`, or
+     unexplained gap) **and** per-series break flags (for single-sensor read
+     failures where the remaining series draw continuously).
+  4. **Missing card-switch break & quiet-gap rule:** `PLAN-GPU-PAGE.md:587`
+     explicitly states *"Leaving the page, **switching cards**, hiding,
+     suspending or a failed read breaks the line"*, while
+     `HANDOFF-GPU-STEP2.md:123-125` omits *"switching cards"* from *"These
+     break every line"*. Switching Card A → Card B → Card A within `< 3 s` (at
+     the 2 s cadence) leaves a gap `<= 1.5 * cadence` on Card A and would
+     falsely join Card A's line across the switch unless card switch sets Card
+     A's pending break flag. Also make *"that no quiet window explains"*
+     explicit: a `> 1.5 * cadence` gap between two plotted `Active` points is
+     bridged only when every intermediate tick on that card was a timely
+     `GpuState::Quiet` (`dt <= 1.5 * cadence` and `!crossedSuspend`).
+  5. **`QTipLabel` in-place reuse & replacement:** In Qt 6.12
+     (`qtooltip.cpp:101, 128-141`, verified by `tip_probe`), when a widget that
+     does not use `Hover` (such as the `QComboBox` card switcher or a folded
+     rail button) takes over `QToolTip`, `QTipLabel::reuseTip()` updates the
+     existing `QTipLabel` in place (`QEvent::UpdateRequest` / `QEvent::Paint`)
+     with **zero `QEvent::Hide` events**, or `new QTipLabel` `delete`s the
+     previous `QTipLabel::instance`. Watching `QTipLabel` must handle
+     `QObject::destroyed` and in-place text/paint takeovers (plus `Hover::owner`
+     handoff), not `QEvent::Hide` alone.
+
+- **#240 — P2 — status: open** — *Switching GPU cards through
+  `AboutWindow::restartSampling()` (`SampleKind::Seed`) disturbs `m_cpuHistory`
+  and `m_memoryHistory`, and the handoff leaves unstated whether the immediate
+  page-entry / card-switch sample plots a `GpuPoint`
+  (`docs/HANDOFF-GPU-STEP2.md:112, 139-142, 152`,
+  `aboutwindow.cpp:2385-2396, 2735-2757, 2870-2904, 3069-3082, 3188-3198`).*
+  1. **CPU and Memory history corruption on card switch:** On `NetworkPage`,
+     switching adapters (`netpage.cpp:516-526`) is purely local on the GUI
+     thread because `NetworkCapture` already sampled all adapters. On `GpuPage`,
+     only the selected card is sampled, so `HANDOFF-GPU-STEP2.md:152` requires:
+     *"Switching cards stops the running task and reads the new card at once."*
+     If card switching calls `restartSampling()`, `AboutWindow` cancels the
+     in-flight worker, resets the 2 s `m_timer`, runs `SampleKind::Seed`
+     (`CpuSamplePart::UsageBaseline`, overwriting the `/proc/stat` baseline and
+     emitting **no `CpuPoint`**), and in `updateDisplay()`
+     (`aboutwindow.cpp:3189-3195`) overwrites `m_memorySampleTime = now`
+     **without** calling `appendMemoryPoint()`. Consequently, switching cards
+     at e.g. `t = 1.8 s` advances `m_memorySampleTime` to `1.8 s` without a
+     point, so the next regular tick at `t = 3.8 s` sees
+     `3.8 - 1.8 = 2.0 s <= 3.0 s` (`1.5 * cadence`) and **silently draws a
+     continuous Memory line across a `3.8 s` gap without `breakBefore`**, while
+     repeated card switches (`< 2 s` apart) starve both `m_cpuHistory` and
+     `m_memoryHistory` indefinitely. A card-switch immediate read should behave
+     like an out-of-band GPU refresh (similar to `SampleKind::ProcessKeep`,
+     `aboutwindow.cpp:2762-2774, 3091-3098`, except cancelling any in-flight
+     GPU task and re-queuing a displaced regular tick if a regular tick was the
+     one cancelled) without resetting `m_timer`, `m_cpuCollector`'s usage
+     baseline, or `m_memorySampleTime`. Also ensure `collect()` on `Page::Gpu`
+     follows `Page::Network`'s `captureStat` → GPU sample → `stop` check →
+     `readMeminfo` → `finishCapturedUsage` order (`aboutwindow.cpp:2870-2878`)
+     so a cancelled slow GPU read never commits `/proc/stat`, and ensure
+     `updateDisplay()` drops GPU results whose card index no longer matches the
+     currently selected card.
+  2. **Immediate sample vs `GpuPoint` before a `Quiet` window:** On CPU,
+     Memory, and Network, `SampleKind::Seed` captures counter baselines and
+     plots no graph point. GPU readings (`gpu_busy_percent`, `vram_used`,
+     `vcn_activity`) are instantaneous gauges, and an idle awake `amdgpu` card
+     can enter a 6 s `Quiet` window (`t = 2, 4, 6 s`, adding no points per line
+     112) right after the immediate page-entry or card-switch read (`t = 0`).
+     If the immediate sample only populated Details without appending an
+     initial `GpuPoint`, all three graphs would stay completely blank (and
+     unhoverable) for up to 8 seconds while `Active` numbers are shown. Specify
+     explicitly that an `Active` immediate sample on GPU page entry or card
+     switch appends a `GpuPoint` (with `breakBefore = true` when prior points
+     exist).
+
+- **#241 — P2 — status: open** — *State and Details rules have four gaps
+  against what `gpudata.{h,cpp}` actually returns across `Asleep`, `Gone`,
+  `Unavailable`, `i915`/`xe`, and 0-GPU systems
+  (`docs/HANDOFF-GPU-STEP2.md:45-49, 62, 79-94, 187`, `gpudata.h:15-59`,
+  `gpudata.cpp:757-773, 884-896`, `aboutwindow.cpp:2668`).*
+  1. **`GpuSnapshot` resets `dedicatedTotal` and sensor presence to
+     `{0, NoReading}` on `Asleep`, `Gone`, and `Unavailable`:** In
+     `gpudata.cpp:768-770`, every non-`Active` snapshot leaves `dedicatedTotal`
+     and all other `GpuReading` fields at their default `{0, NoReading}` — it
+     does not carry forward `dedicatedTotal` or `Absent` flags from earlier
+     awake samples. Without caching per-card `knownDedicatedTotal` and per-row
+     `Absent`/known presence in `GpuPage` (and resetting that cache when
+     `GpuSnapshot::generation` changes or `dedicatedTotal.state == Absent`),
+     transitioning `Active` → `Asleep`:
+     - drops the Memory graph's total to `0`, either formatting `"0 B"` at the
+       top right (`HANDOFF-GPU-STEP2.md:49, 90`) or blanking the previously
+       recorded Memory history instead of letting it scroll off (`line 82`);
+     - forgets which optional rows (`Video engine`, `Memory`, `Power`,
+       `Hot spot`, `Memory temp`, `Fan`, `memClockMhz`) were `Absent` while
+       awake, causing hidden rows on APUs/fanless cards to pop back in on sleep.
+     Likewise, on a card **first seen `Asleep`** (no `Fresh`/`Kept`
+     `dedicatedTotal` seen yet in the current `generation`), the Memory graph's
+     top-right scale label must stay blank (not `"0 B"`).
+  2. **Contradiction on a card first seen `Asleep` ("rows that the card is
+     known to have" vs "No jumping") and `Driver` row retention:**
+     `HANDOFF-GPU-STEP2.md:82-83` says *"Other rows that the card is known to
+     have show `—`"*, whereas `lines 89-91` keep `Video engine` on `"—"` while
+     `NoReading` and say *"`Absent` hides the row"*, and `line 187` requires
+     *"**No jumping:** awake, asleep and awake again, with and without a video
+     engine, **and a card first seen asleep**"*. Because `gpudata.h` sets every
+     sensor to `NoReading` while `Asleep`, a card first seen `Asleep` has zero
+     confirmed sensors: hiding unconfirmed rows would hide 6–9 rows while
+     asleep and jump the entire Details section on first wake. State one rule
+     explicitly: keep rows visible showing `"—"` while `NoReading` and hide
+     only once confirmed `Absent` in the current `generation` (so a full dGPU
+     never jumps on first wake, and only truly absent rows on an APU/fanless
+     card hide once on first wake). Also exempt `Driver` from `"—"` during
+     `Asleep`/`Gone`/`Unavailable`: `GpuSnapshot::driver` (`gpudata.cpp:891`)
+     remains populated (`"amdgpu"`) and should keep showing the driver name
+     (matching Row 5 on `line 84`), hiding or showing `"—"` only if
+     `driver.isEmpty()` on a driverless `Unsupported` entry.
+  3. **`i915` / `xe` returning `Gone` or `Unavailable`:** In
+     `gpudata.cpp:757-770`, an `i915` or `xe` card returns
+     `GpuState::Unavailable` when `power/runtime_status` fails to read and
+     `GpuState::Gone` when `runtime_status` and the PCI directory are missing.
+     In the state table (`HANDOFF-GPU-STEP2.md:83-84`), Row 5 only matches
+     *"`Active` or `Asleep` on `i915` or `xe`"*, so `Gone` or `Unavailable` on
+     an Intel card falls into Row 4 and replaces *"Live readings aren't
+     supported for this card yet"* with three empty AMD graphs. Row 5's
+     no-live-readings placeholder should apply to **all** states on `i915`/`xe`
+     in step 2, updating `Status` to `Gone` or `Unavailable` (with failure
+     tooltip) when inactive/unreadable.
+  4. **Missing 0-GPU and pre-`m_machine` states:** Before the first worker
+     `readMachineInfo()` finishes (`m_machine == std::nullopt`) or on systems /
+     test fixtures with `m_machine->gpus.isEmpty()` (`aboutwindow.cpp:2668`,
+     including `AboutWindowTest`'s default `Fixture` in
+     `tests/aboutwindow-test.cpp:443-470`), `GpuCollector::sample()` returns
+     `nullptr` (`gpudata.cpp:886`). Like `NetworkPage` (`netpage.cpp:400-405,
+     511`), `GpuPage` needs a defined pre-inventory blank state (before
+     `m_machine` arrives) and an empty state (e.g. centered *"No GPUs found"*,
+     hiding switcher, heading, graphs, and details) when `gpus.isEmpty()`.
+
+- **#242 — P2 — status: open** — *Minimum-window-size layout failures:
+  `NetworkPage`-style `1:1` eliding large cells cut off `Memory` numbers at the
+  `548 px` floor, and two `6 * lineSpacing()` graph rows force-grow
+  `AboutWindow` by `+141 px` on `Ctrl+6` and lock all pages to the taller floor
+  (`docs/HANDOFF-GPU-STEP2.md:47-63, 66-67, 171-172`,
+  `docs/PLAN-GPU-PAGE.md:118`, `netpage.cpp:19-38, 442-455, 722`,
+  `aboutwindow.cpp:1279, 2535-2555`).*
+  1. **Horizontal number truncation in `Memory` (`"X MB of Y GB"`):** On 4- to
+     16-thread machines (`CpuPage::requiredWidth()` = `111–400 px` in Stock
+     Plasma `Noto Sans 10/8 pt` and `SF Pro Text 10/8 pt`, measured by
+     `step2_probe`), `AboutWindow::updateMetrics()` (`aboutwindow.cpp:2537`)
+     clamps `pageWidth` at `548 px`, leaving `548 - 32 = 516 px` for `m_pages`.
+     `HANDOFF-GPU-STEP2.md:52` says *"Details, laid out like the Network page"*;
+     in `NetworkPage` (`netpage.cpp:19-38, 442-455`), `columns` splits `1:1`
+     (`252 px` left, `252 px` right) so each of the two large `+2 pt` columns
+     gets **`(252 - 8) / 2 = 122 px`**, and `DetailLabel` sets
+     `QSizePolicy::Ignored` and **elides right with `…`**. Measured `+2 pt`
+     advances whenever VRAM in use is under `1 GiB` (normal on an idle or
+     secondary `16 GB` card):
+     - Stock Plasma (`Noto Sans 12 pt` large): `"95.0 MB of 15.9 GB"` =
+       **`142 px`**, `"999.9 MB of 15.9 GB"` = **`151 px`**,
+       `"1023.9 MB of 15.9 GB"` = **`160 px`** (all **> `122 px`**; the latter
+       two also exceed `MemoryPage`'s `3:2` cell width of **`147 px`**);
+     - User theme (`SF Pro Text 12 pt` large): `"95.0 MB of 15.9 GB"` =
+       **`145 px`**, `"999.9 MB of 15.9 GB"` = **`156 px`**,
+       `"1023.9 MB of 15.9 GB"` = **`162 px`**;
+     - Enlarged desktop font (`Noto Sans 12/10 pt`, `14 pt` large): even
+       same-unit **`"1.2 of 15.9 GB"` (`123 px`)** and **`"15.9 of 15.9 GB"`
+       (`134 px`)** exceed `122 px` and elide!
+     Using `DetailLabel`'s `elidedText` on numeric values directly violates
+     `PLAN-GPU-PAGE.md:118` (*"Numbers never shorten"*) and
+     `HANDOFF-GPU-STEP2.md:171` (*"never cuts off a number"*). Keep the
+     approved 3-column arrangement, give the two large columns a wider share
+     relative to the single small-font right column (e.g. `MemoryPage`'s `3:2`
+     or `2:1`), and allow numeric value labels to word-wrap (`setWordWrap(true)`
+     like `MemoryPage`, `mempage.cpp:487`) instead of eliding digits with `…`.
+  2. **Vertical window jump and sticky minimum height across all pages:** CPU,
+     Memory, and Network each have **one** graph row with
+     `minimumSizeHint().height() = 6 * lineSpacing()` (`netpage.cpp:722`,
+     `mempage.cpp:69`, `cpupage.cpp:176`). Measured offscreen on `AboutWindow`:
+     the window opens at **`875×382`** (`m_pages` height `283 px`, window
+     `minimumHeight` `305 px`; after creating CPU/Memory/Network, `MemoryPage`'s
+     `343 px` floor puts the window at `442 px`). Stacking **two** graph rows
+     that each reserve `6 * lineSpacing()` (`12 * lineSpacing()` of graph floor
+     plus switcher, heading, two scale headers, `"Last 2 minutes"`, and Details)
+     raises `GpuPage::minimumSizeHint().height()` to **`424 px`**, which
+     **force-grows `AboutWindow` to `523 px` (`+141 px` taller than opening
+     height) the first time the user presses `Ctrl+6`** — and because
+     `QStackedLayout::minimumSize()` takes the maximum across all added pages
+     (even when hidden), **permanently locks Applications, Processes, CPU,
+     Memory, and Network to the `523 px` minimum height** for the rest of the
+     session. Give each of the two stacked GPU graph rows half that floor (e.g.
+     `3 * lineSpacing()`, so both stacked rows together reserve the same
+     `6 * lineSpacing()` total graph height as the single-graph pages).
+
+- **#243 — P3 — status: open** — *Helper, tooltip, rail-icon, and shortcut
+  mismatches between `HANDOFF-GPU-STEP2.md` and existing code
+  (`docs/HANDOFF-GPU-STEP2.md:66-76, 133-137, 149, 178-179`,
+  `memorysize_p.h:33-51`, `cpupage.cpp:87-104`,
+  `aboutwindow.cpp:820, 875-892, 1160-1172`,
+  `tests/aboutwindow-test.cpp:443-470, 1564-1584`).*
+  1. **`readableSize(ByteSize)` and partial-`Failed` sensor pairs:**
+     `HANDOFF-GPU-STEP2.md:66-67` specifies formatting `"1.2 of 15.9 GB"` (and
+     `"95.0 MB of 15.9 GB"` when units differ) *"Through `readableSize(ByteSize)`"*,
+     but `readableSize(ByteSize)` (`memorysize_p.h:33-51`) always returns a
+     single string with the unit already appended (`MemoryPage` at
+     `mempage.cpp:651` formats `"1.2 GB of 15.9 GB"`). Expose unit-tier
+     splitting in `memorysize_p.h` (building on `ByteSize`) rather than parsing
+     formatted strings. Also define partial-failure formatting where two
+     `GpuReading`s feed one row:
+     - `Memory`: if either `dedicatedUsed` or the known `dedicatedTotal` is
+       missing/`Failed`, show `Unavailable` rather than formatting `0`;
+     - `Clocks`: if `gfxClockMhz` is `Fresh`/`Kept` and `memClockMhz` is
+       `Failed` (distinct from `Absent`), show `1,825 / — MHz` (or `Unavailable`
+       tooltip) instead of collapsing to single-clock APU format;
+     - `Fan`: `fan1_input` and `pwm1_enable` are read independently
+       (`gpudata.cpp:695-713`), so if `fanRpm.state == Failed` while
+       `fanEnable` is `Fresh`/`Kept`, show `Unavailable` rather than
+       `0 RPM (automatic)`.
+  2. **`Power` tooltip when `limitUw` is `Absent` or `Failed`:** On AMD APUs
+     (`amdgpu_pm.c:3805-3814`), `powerUw` is `Fresh` while `limitUw` is
+     `Absent` (`value == 0`), and on an unreadable cap with no default
+     `limitUw` is `Failed` (`value == 0`). `HANDOFF-GPU-STEP2.md:69-71` must
+     only include the limit line when `limitUw` is `Fresh` or `Kept` (keeping
+     the built-in graphics note alone when `limitUw` is `Absent`, and never
+     formatting `0 W`).
+  3. **Shared temperature-limit tooltip wording (`"this processor"`):**
+     `HANDOFF-GPU-STEP2.md:72-74` asks to share `cpupage.cpp`'s temperature
+     code, while `PLAN-GPU-PAGE.md:112` specifies *"say 'default limits'"*.
+     `cpupage.cpp:100` currently hardcodes
+     `tr("Limits not reported by this processor; using %1 °C and %2 °C")`,
+     which would call a graphics card *"this processor"* if reused verbatim.
+  4. **Rail icon & `SettingsMenu` / test touchpoints:**
+     - `QIcon::fromTheme("video-card")` is absent in `breeze`, `breeze-dark`,
+       `Adwaita`, and `hicolor` (`step2_probe` returned `0` in all four; they
+       all resolve `video-display`, a 64 px monitor icon, whereas Breeze's
+       22/24 px PCIe GPU icon is `show-gpu-effects`), and `NavigationRail::railIcon()`
+       (`aboutwindow.cpp:1160`) also needs a `QStyle::StandardPixmap` fallback
+       (e.g. `QStyle::SP_ComputerIcon`) so theme-less runs stay non-null
+       (`tests/aboutwindow-test.cpp:1564-1584`).
+     - `SettingsMenu::keyPressEvent` (`aboutwindow.cpp:875-892`) has its own
+       hardcoded `Ctrl+1..Ctrl+5` switch separate from `createWindowActions()`
+       that must gain `GpuPageShortcut` (`Ctrl+6`) so `Ctrl+6` works while the
+       Settings popup holds the keyboard grab (`tests/aboutwindow-test.cpp:466`),
+       and `tests/aboutwindow-test.cpp:463` (`target >= 2` for Update Speed
+       visibility) needs `target >= 2 && target <= 4` while Step 2 keeps GPU
+       sampling fixed at 2 s.
+
+- **Limits of the audit:** Audit-only review of `docs/HANDOFF-GPU-STEP2.md`
+  before Step 2 exists; offscreen probes tested Qt 6.12 layout/font/tooltip
+  mechanics under `QT_QPA_PLATFORM=offscreen` without waking any GPU or
+  touching `/sys` or `/dev/dri`. Real Wayland/Plasma rendering and runtime
+  measurements belong to the Step 2 build and verification pass.
+
+## 2026-12-12, Claude Code (Claude Opus 5.5) — check of #239–#243, step 2 handoff fixed
+
+Checked against the code and with a small Qt probe. **All five have real
+problems in them, now addressed in `docs/HANDOFF-GPU-STEP2.md`. Parts of
+#240, #241 and #243 don't hold.**
+
+- **#239, confirmed.** Reproduced: with points at 4 and 12 s, hover finds
+  nothing from 5.3 to 7.2 s and then picks the farther point. Card switches
+  were missing from the list of breaks. Qt reusing the tooltip without a
+  hide event is in `qtooltip.cpp:128`.
+- **#240, confirmed, the most important one.** A seed adds no CPU or Memory
+  point but sets `m_memorySampleTime`, so the next point joins across a gap.
+  Card switches now read only the card and don't cancel a running task.
+  Page switches already behave this way on every page, which is a separate,
+  existing matter. *Doesn't hold:* the handoff did say that the first sample
+  on page entry adds a point. It now says so for card switches too.
+- **#241, parts 1 to 3 confirmed.** *Part 4 doesn't hold:* "No graphics
+  cards found" and the page before the machine info arrives were both in
+  the handoff.
+- **#242, confirmed.** "95.0 MB of 15.9 GB" needs 142 px where Network's
+  columns give 122. Memory now always uses the total's unit (104 px), with
+  wider columns and wrapping for large fonts. Each graph row reserves three
+  text lines instead of six. I didn't re-measure the window heights.
+- **#243, partly.** The unit helper, the power tooltip, "this processor"
+  and the icon fallback are fixed. *The clock and fan points don't hold:*
+  `gfxClockMhz`, `memClockMhz`, `fanEnable`, `pwm1_enable` and "0 RPM
+  (automatic)" exist nowhere in this project, and `gpudata.cpp:695–713` is
+  other code. The quoted line "never cuts off a number" isn't in the
+  handoff either.
+
+No code changed, no suites run.
+
+## 2026-12-12, Codex (GPT-6) — step 2 preflight on 59528d5 plus step 1
+
+**#244 (P2, accepted) — #242 still blocks the opening-height requirement.**
+Checked the revised handoff and Claude's dispositions. With three lines
+per graph, a two-card Qt layout in the existing stack still increased
+the opening height 396 → 466 px at 10 pt and 490 → 624 at 14 pt. It
+exceeded the existing all-page floor by 1 and 5 px. Even a zero-spacing
+control exceeded the available opening space by 46 and 110 px. See
+docs/PERFORMANCE.md for setup and limits. Stopped as requested before
+choosing a compact layout, scroll behavior or a larger window. No source
+changes or suites. This concerns vertical fit only.
+
+**#244 user decision, 2026-12-12.** Allow height growth to the GPU minimum as on Memory. Keep the opening width and stay close to Memory’s minimum height. Updated the handoff and size test requirement.
+
+## 2026-12-12, Codex (GPT-6) — GPU page step 2 on 59528d5, working tree
+
+Rechecked #239–#244 against the handoff and Claude Code's dispositions.
+No new unresolved correctness finding. #235 unchanged. #244 follows the
+user's decision above. The test opens a two-card fixture asleep so the
+minimum includes every initially visible row, then wakes it for switching.
+A sparse awake fixture can subsequently lose rows and reduce the minimum.
+Existing five-page tests now cover six rows, including selected icons,
+fallback order and lazy theme loads. Only pages 3–5 offer Update Interval.
+
+The first tests exposed a leftover 12 px gap without Video, clipping of
+wrapped large values, an outdated five-icon fixture and a UBSan report
+on child hide after owner destruction. Fixed in the working tree. Nested
+Breeze and Breeze Dark returned video-x-generic for missing video-card.
+Exact theme checks now reach video-display. The chip is preview-only.
+
+All ten independent mutations failed. The scratch source was restored and
+compared byte-for-byte to the untouched working source each time. See
+build/gpu-step2/icon-mutations.log and mutations/*.log.
+
+| Mutation | Failed check |
+| --- | --- |
+| GPU read on Memory | gpuSampling, extra sensor reads |
+| Recreate on entry | gpuSampling, collector identity |
+| Break on Quiet | timeline, joined point |
+| Restart on card switch | gpuSampling, missing CPU tick |
+| Forget sleeping total | memoryAndRows, missing 15.9 GB scale |
+| Append Quiet | timeline, extra point |
+| Failed video interrupts usage | timeline, usage break bit |
+| Retain markers on tooltip reuse | linkedHover, marker pixels |
+| Accept old visit | gpuSampling, three points instead of two |
+| Hide NoReading video | memoryAndRows, first sleep |
+
+Private live Release check against amdgpu_top 0.11.5 with
+`amdgpu_top --json --no-pc -n 1` on the active RX 9070 XT. Window vs
+tool, adjacent samples in live-window.log and paired.json under
+build/gpu-step2. 1.8 of 15.9 GB vs 1798 of 16304 MiB, 10 W both,
+35/38/36 vs 35/38/35 °C, stopped vs 0 RPM, memory clock 96 MHz both,
+1/0 vs 0/0% usage/video, 6 vs 0 MHz GPU. The changing values aren't
+synchronized. Intel was awake during that comparison and slept afterward.
+In isolated.log it was suspended before selection, showed Asleep and
+remained suspended. No Intel live metrics. AMD sleep tested by fixture.
+
+Performance and caveats are in docs/PERFORMANCE.md. In particular,
+startup cost and the ordinary desktop review await the user. The 36
+nested captures are indexed by build/gpu-step2/screenshot-paths.txt.
+
+Final icon build checks passed 16/16 each in Release (142.08 s),
+ASan/UBSan with leak detection (146.36 s) and no-libudev (141.69 s).
+No compiler warnings. Sanitized launch through both cards and
+desktop-file-validate passed. No change to the suppression list.
+
+## 2026-12-12, Gemini (Gemini 4 Neon) — GPU step 2 implementation audit (`59528d5` working tree)
+
+- **Date:** 2026-12-12 (America/Phoenix)
+- **Auditor:** Gemini (Gemini 4 Neon)
+- **Audited:** Working tree on `59528d5` (`gpupage.h` `3168e1c9…`,
+  `gpupage.cpp` `a32348dc…`, `temperaturecolors_p.h` `18a07f73…`,
+  `memorysize_p.h` `ab42748b…`, `cpupage.cpp`, `aboutwindow.h`,
+  `aboutwindow.cpp` `9626146c…`, `CMakeLists.txt`, `AGENTS.md`,
+  `tests/gpupage-test.cpp`, `tests/aboutwindow-test.cpp`,
+  `tools/gpu-mockup.cpp`, `tools/gpu-preset.h`, `tools/resize-bench.cpp`,
+  plus raw logs and screenshots in `build/gpu-step2/`). Confirmed step 1
+  data layer (`gpudata.h` `c87b63ae…`, `gpudata.cpp` `c98d921a…`) is
+  byte-identical and untouched. Audit only — no code, plan, or handoff
+  files modified.
+- **Core verification:**
+  - **Requirements (`docs/HANDOFF-GPU-STEP2.md`, `#239–#244`):** Verified
+    line-by-line across all 7 state-table rows (`Active`, `Quiet`,
+    `Asleep`, `Gone`/`Unavailable`, `i915`/`xe`, `Unsupported`, 0-GPU and
+    pre-`m_machine` empty states), per-card `generation`-keyed `absent` and
+    `total` caching (no row jumping, memory scale & scroll-off preserved
+    through `Asleep`, reset on new `generation`), `sizeUnit()`/`sizeNumber()`
+    in `memorysize_p.h` (`"0.9 of 15.9 GB"` with `"926.0 MB"` tooltip and
+    used-only fallback when total missing), `Power` tooltip (`>= 500000 µW`
+    guard prevents `"0 W"`), shared `temperaturecolors_p.h` (`cpupage.cpp`
+    behavior preserved; GPU tooltip uses `"by this card"`), `gpuPointAt()`
+    joined quiet-window snapping + whole-timeline `breakBefore` +
+    per-series `breaks` + stalled-`Quiet` break (`gpupage.cpp:373`),
+    linked hover `QEvent::Hide` + `QToolTip::text() != m_text` +
+    `QObject::destroyed` handling, zero chained `.arg()` or unescaped HTML
+    tooltips, lazy `GpuPage` and persistent worker `GpuCollector`,
+    `SampleKind::GpuOnly` card switching leaving `m_timer`/`m_cpuHistory`/
+    `m_memoryHistory` untouched while dropping stale `gpuVisit`/`gpuIndex`
+    results, `captureStat` → GPU → `readMeminfo` → `finishCapturedUsage`
+    order, `Ctrl+6` in window actions and `SettingsMenu::keyPressEvent`,
+    and Update Interval submenu hidden on `Page::Gpu`.
+  - **Tests & builds:**
+    - Verified `tests/aboutwindow-test.cpp` diff has zero loosened
+      assertions (only expected 5→6 page/rail/icon updates and `target >= 2 && target <= 4`
+      for Update Interval visibility).
+    - Ran Release `ctest -R '^(gpu-data|gpu-page|gpu-page-150|cpu-page|memory-page|network-page|network-page-150)$'`
+      (7/7 passed, `21.99 s`), leak-checked ASan/UBSan (`UBSAN_OPTIONS=halt_on_error=1`)
+      `gpu-data`/`gpu-page`/`gpu-page-150`/`cpu-page` (4/4 passed, `21.10 s`)
+      and `about-window-test` `gpuSampling`/`networkNavigation`/`railProcessAndAppIcons`
+      (5/5 passed in Release `468 ms` and ASan/UBSan `720 ms`), and
+      `build/gpu-step1/no-udev` `gpu-data`/`gpu-page`/`gpu-page-150` (3/3
+      passed, `20.35 s`).
+    - Verified all 6 build logs (`icon-{release,asan,no-udev}-build.log`
+      and `{release,asan,no-udev}-build.log`) have `0` compiler warnings,
+      all three `icon-*-ctest.log` runs passed 16/16, `desktop-file-validate`
+      passed, `ldd` against step 1 baseline is identical, all 6 new files
+      carry `SPDX-FileCopyrightText: 2026 orlfman` / `GPL-3.0-or-later`,
+      `PLAN.md` Claims are clear, and no leftover `platinum-task-manager`
+      processes remain.
+  - **Mutations:** Verified Codex's `build/gpu-step2/mutate.py` and
+    `icon-mutations.log` (10/10 caught) and ran 3 additional out-of-tree
+    scratch mutations (source hashes unchanged): dropping `joined ||` in
+    `gpuPointAt()` failed `GpuPageTest::timeline()` (`gpupage-test.cpp:209`);
+    forcing `only = false` on `SampleKind::GpuOnly` failed
+    `AboutWindowTest::gpuSampling()` (`aboutwindow-test.cpp:840`); removing
+    `m_destroyed` still passed `delete tip` because `~QWidget()` delivers
+    `QEvent::Hide` to `eventFilter` before `destroyed` (belt-and-suspenders).
+  - **Performance & screenshots:**
+    - Recomputed `build/gpu-step2/repeat.log` (`24/24` pairs: `44.24 → 47.29 ms`
+      GUI, `44.99 → 48.02 ms` proc), checked `final-idle.log`, `cadence.log`,
+      `probe.log`, `icon-resize-{gpu,network}`, `live-window.log`,
+      `isolated.log` (Intel `suspended` before and after selection), and
+      `paired.json` (all match `docs/PERFORMANCE.md` and `AUDIT.md`).
+    - Independent `ptm-resize-bench 50 3 gpu` spot-check (offscreen, KDE
+      theme, CPU 5): folded `288.4 / 296.6 / 337.3 µs`, `241` points sync
+      `31.9 µs`, through paint `137.0 µs`, paint `34.1 µs`, hover `81.6 µs`,
+      repeated `3.7 µs` — consistent with Codex's `icon-resize-gpu`.
+    - Visually inspected 9 of 36 captures in `build/gpu-step2/previews/`
+      (`light-100-gaming`, `dark-100-encoding`, `light-100-asleep`,
+      `dark-100-no-video`, `light-100-intel`, `dark-150-gaming`,
+      `light-100-chip`, `dark-100-chip`, `current-150-chip`).
+- **Findings:** 3 new (`#245–#247`, all P3). No P1 or P2 findings.
+
+### Findings
+
+- **#245 — P3 — status: open** — *Startup icon probe (`QIcon::hasThemeIcon("video-card")`)
+  causes `+193` failing `access()` calls (`~153 µs`) on every Breeze launch,
+  and `tools/gpu-mockup.cpp:40` previews `show-gpu-effects` without
+  `RailIconEngine` (`aboutwindow.cpp:1176-1180`, `tools/gpu-mockup.cpp:40`,
+  `docs/PERFORMANCE.md:7396-7401`).*
+  1. **Startup cost attribution:** `strace -c` comparing step 1
+     (`build/gpu-step2/platinum-task-manager`) and step 2
+     (`build/release/platinum-task-manager`) under `QT_QPA_PLATFORM=offscreen`
+     + `QT_QPA_PLATFORMTHEME=kde` shows step 2 adds **`+193` `access()` calls
+     (`+187` ENOENT misses, `2,045 → 2,238`)**, `+9` `statx`, and `+1`
+     `openat` (`devices/64/video-display.svg`). An isolated warm-`reloadIcons()`
+     timing probe pinned to CPU 5 (`5` runs) measured the exact deterministic
+     extra CPU per launch under Breeze:
+     - `QIcon::hasThemeIcon("video-card")` (miss): **`153.6 µs`**
+     - `QIcon::hasThemeIcon("video-display")` (hit): **`32.7 µs`**
+     - `QIcon::fromTheme("video-display").pixmap(16, 16)`: **`400.7 µs`**
+       (**`~587 µs`** total; by comparison, `fromTheme("show-gpu-effects").pixmap(16, 16)`
+       is **`80.0 µs`**).
+     Six alternating idle-host launches on CPU 5 gave medians `45.66 ms`
+     (step 1) vs `45.19 ms` (step 2), with both binaries flipping bimodally
+     between `~41.5 ms` and `~47.5 ms` (matching the same bimodal clusters in
+     `build/gpu-step2/repeat.log`, which ran at host load `3.75`). So the
+     real added startup cost is **`~0.59 ms`**, not `3 ms` — and once the
+     user chooses the final icon, avoiding a missing-name `hasThemeIcon("video-card")`
+     first probe on Breeze drops those `193` failing `access()` calls and
+     `~153 µs` (or drops total added icon cost to `~80 µs` if `show-gpu-effects`
+     is chosen).
+  2. **Broken chip-icon preview on light themes:** `tools/gpu-mockup.cpp:40`
+     calls `item(5)->setIcon(QIcon::fromTheme(u"show-gpu-effects"_s))`
+     directly without wrapping in `RailIconEngine`. Because the GPU row is
+     selected, Qt renders the symbolic icon in `QIcon::Selected` (solid
+     white) on the light-blue selection highlight in `light-100-chip.png`
+     and `current-150-chip.png`, making it nearly invisible and misrepresenting
+     how it would actually render through `RailIconEngine` (dark, matching
+     Applications/Processes/Memory/Network).
+
+- **#246 — P3 — status: open** — *Right-column `"Unavailable"` clips mid-word
+  at `516 px` / `14 pt`, and the `i915`/`xe`/`Unsupported` placeholder sits
+  in the upper quarter of the page (`gpupage.cpp:260-286, 307-319`,
+  `build/gpu-step2/previews/light-100-intel.png`).*
+  1. At `516 px` page width and `14 pt` `Noto Sans` (offscreen `audit_step2`
+     probe), right-column value labels (`gpuHotspot`, `gpuFan`, etc.) are
+     `97 px` wide plain `QLabel`s with `QSizePolicy::Ignored` and
+     `setWordWrap(true)`. All numeric values fit cleanly (`1,249 MHz` =
+     `94 px`, `9.2 of 15.9 GB` = `136 <= 147 px`), and `10 pt` `"Unavailable"`
+     fits (`71 <= 97 px`), but `14 pt` `"Unavailable"` (`104 px`) has no
+     space to wrap on and clips mid-letter (`104 > 97 px`) without an
+     ellipsis.
+  2. On `i915`/`xe`/`Unsupported` cards (`light-100-intel.png`, verified in
+     `audit_step2` on a `700×500` `GpuPage`), `v->addLayout(plots, 1)`
+     retains stretch `1` even when every widget inside `plots` is hidden,
+     allocating the bottom half of the plot area to empty space and pushing
+     `"Live readings aren't supported for this card yet"` up to `y = 18..241`
+     (`centerY = 25.9%`) instead of vertically centered between the header
+     and the `Status`/`Driver` rows. Wrapping `plots` in a container widget
+     hidden when `!live` (or setting its layout stretch to `0` when `!live`)
+     centers the message cleanly.
+
+- **#247 — P3 — status: open** — *Missing screen-reader severity text on
+  High/Critical GPU temperatures and accessible name on the card switcher
+  (`gpupage.cpp:251, 552-573`, compare `cpupage.cpp:1600-1601` and
+  `netpage.cpp:707`).*
+  - `cpupage.cpp:1600-1601` sets `accessibleDescription` (`"High"`,
+    `"Critical"`, or empty) on the temperature value label so decision 32
+    does not rely on colour alone for screen readers, and `netpage.cpp:707`
+    sets `m_switcher->setAccessibleName(...)`. In `gpupage.cpp`,
+    `gpuTemperature`, `gpuHotspot`, and `gpuMemoryTemp` leave
+    `accessibleDescription()` empty when `High`/`Critical`, and `m_switcher`
+    has no `accessibleName()`.
+
+- **Limits of the audit:** All tests and probes ran offscreen/isolated
+  without waking the Intel GPU or opening `/dev/dri`; full 16/16 CTest runs
+  were verified from Codex's logs plus our targeted Release, ASan/UBSan,
+  and no-udev reruns (covering every GPU and affected page test). Real
+  Wayland desktop review, icon choice (`video-display` vs properly-rendered
+  `show-gpu-effects`), and cost acceptance remain with the user.
+
+## 2026-12-12, Claude Code (Claude Opus 5.5) — GPU step 2 review, #245–#247 checked
+
+Working tree on `59528d5`, `gpupage.cpp` `a32348dc…`. **Accepted. No P1
+or P2.** One new P3, #248. No code changed.
+
+**Checks**
+
+- Fresh builds, no warnings. All suites passed 16/16 in Release, ASan/UBSan
+  and no-libudev. The app binary matches Codex's byte for byte.
+- 120,000 random updates on two cards against a separate model of the
+  handoff's history, row and hover rules: no mismatch.
+- The real window at its minimum size, English and German-length labels,
+  10/12/14 pt, normal and all readings failed. English never clips.
+- Live on the RX 9070 XT: every value filled in, CPU and Memory each gained
+  20 points in 40 s. `strace`: no `/dev/dri`, and only `runtime_status` of
+  the Intel card during readings. The Intel card wakes about every 20 s here
+  with none of our windows open.
+
+**Findings**
+
+- **#245, confirmed.** The startup cost is about 0.6 ms, not 3 ms: 462.97 →
+  472.23 M instructions (+2.0%, each side within 0.5 M over 12 pairs), median
+  process CPU 38.73 → 39.41 ms. The chip preview bug is in the mockup only.
+- **#246.1, partly.** In the real window the page is never 516 px wide at
+  14 pt. It's 588 px, and "Unavailable" fits. A longer translation
+  ("Nicht verfügbar") does clip, because a wrapped value gets one line.
+  Still worth fixing: show the right column's values with `DetailLabel`.
+- **#246.2 and #247, confirmed** as written.
+- **#248 — P3 — status: open.** *Two window rules have no test.* The code is
+  right, but `gpuSampling` still passes with either one removed:
+  1. `refresh()`: a regular update that falls due during a card-only read
+     must run right after it. Removing `|| m_page == Page::Gpu` loses the CPU
+     and Memory point.
+  2. `refresh()`: page entry and resume must pass `gpuEntry`. Removing
+     `|| seed` goes unnoticed.
+
+**Left for the user:** the rail icon, and seeing the page on the desktop.
+`build/claude-gpu-review/shots/gpu-icon-choices.png` shows three icons as the
+rail really draws them: `video-display`, `show-gpu-effects` and `monitor`.
+**Limits:** offscreen and private sessions only. AMD sleep by fixture.
+
+## 2026-12-12, Codex (GPT-6) — GPU step 2 follow-up on 59528d5, working tree
+
+Rechecked Claude Code's corrections to Gemini's review. Evidence under
+`build/gpu-245/`. No new findings.
+
+- **#245 (P3, fixed in working tree).** Decision 34 replaces the coloured
+  CPU exception with the same normal-pixmap selection rule as every other
+  row. The icon tests now require the chip and monitor primaries, every
+  fallback in order, lazy lookups and a non-null style fallback. Removed
+  the mockup-only override. Inspected all six selected-mode pixmaps under
+  Breeze, Breeze Dark, Papirus and Adwaita. KDE resolved show-gpu-effects
+  and monitor throughout. With Qt's fallback theme disabled, Adwaita
+  used computer for CPU and Memory and video-display for GPU. No empty
+  rows or filmstrip. See icons.log, isolated.log and icons.jpg.
+- **#246 (P3, fixed in working tree).** The clipping case is a long
+  translation. Tested “Nicht verfügbar” at 516 px and 14 pt with
+  ellipsis, full text plus denial reason, and expansion restoring the
+  reason alone. Large values still wrap. Checked the message midpoint
+  against the actual header and details. Both page scales covered.
+- **#247 (P3, fixed in working tree).** Tested the switcher's accessible
+  name and High → Critical → normal on edge, junction and memory.
+  Checked Qt properties, no external screen reader.
+- **#248 (P3, fixed in working tree).** The disconnected timer and held
+  fixture read make the deadline deterministic. One refresh during that
+  read yields one regular result and both history points. Entry, return,
+  show and restore check the completed task's gpuEntry directly.
+  Removing the GPU pending-deadline condition failed at line 866 (CPU
+  3 vs 4). Removing the seed condition failed at 817. Suppressing it
+  only on usage reset failed at 897 on resume. Three scratch builds,
+  all caught, restored copies compared byte for byte. See
+  final-mutations.log and mutations/*.log. Production sampling unchanged.
+
+The paired startup and rendering measurements are in docs/PERFORMANCE.md.
+The private 5.1 s AMD run (open.log) opened no /dev/dri path and only
+AMD runtime_status for sampling. Startup enumerated both cards. Intel
+was suspended before and active after that run. With the window closed,
+runtime.log also shows repeated transitions about 22 s apart. Status
+alone does not establish the cause. Intel previews use fixtures.
+
+Final Release, leak-checked ASan/UBSan and no-libudev runs each passed
+16/16, no compiler warnings. The first Release run caught a stray change
+to the Memory fallback fixture hue. Restored that fixture unchanged.
+Two initial runs were interrupted (143). See final-*-ctest.log for the
+full reruns. The offscreen process suites skip nativeProcessActions.
+Leak-checked launch, desktop-file-validate and git diff --check passed.
+Nested previews at 100% and 150% reviewed. Regular desktop review pending.
+
+## 2026-12-12, Gemini (Gemini 4 Neon) — Decision 34 and `#245–#248` verification (`59528d5` working tree)
+
+- **Date:** 2026-12-12 (America/Phoenix)
+- **Auditor:** Gemini (Gemini 4 Neon)
+- **Audited:** Working tree on `59528d5` diffed against `build/gpu-245/before/`
+  (`aboutwindow.cpp` `2c583515…`, `gpupage.h` `3168e1c9…`, `gpupage.cpp`
+  `97a81f41…`, `tools/gpu-mockup.cpp` `6ce79d08…`, `tests/gpupage-test.cpp`
+  `ff349e6e…`, `tests/aboutwindow-test.cpp` `90d29753…`, plus
+  `build/gpu-245/` logs and screenshots). Confirmed `gpudata.h` (`c87b63ae…`)
+  and `gpudata.cpp` (`c98d921a…`) remain byte-identical to step 1. Audit
+  only — no code, plan, or handoff files modified.
+- **Verification of Decision 34 & `#245–#248`:**
+  - **#245 & Decision 34 (`aboutwindow.cpp:1173-1177`, `tools/gpu-mockup.cpp`):**
+    CPU uses `railIcon({show-gpu-effects, cpu-symbolic, cpu, computer}, SP_ComputerIcon)`
+    and GPU uses `railIcon({monitor, video-display}, SP_ComputerIcon)`.
+    `QIcon::hasThemeIcon("video-card")` miss probe removed; mockup `--chip`
+    override removed; `tests/aboutwindow-test.cpp` updated cleanly (selected
+    CPU now matches `normal`, 4-entry CPU fallback chain uses `j * 90` hues,
+    Papirus/Adwaita/lazy-lookup coverage added; zero loosened assertions).
+  - **#246 (`gpupage.cpp:94-103, 288, 309-315, 475-478, 497-500`):**
+    Right-column values (`field >= Status`) now use `DetailLabel` with
+    `plainTooltip(m_full + '\n' + m_tip)` when elided and plain `m_tip`
+    restored when widened (large values keep `QLabel` + `setWordWrap(true)`).
+    `m_plots` starts at stretch `0` and toggles via `setStretchFactor(m_plots, live)`
+    on `live` transitions; `GpuPageTest::placeholder()` verifies vertical
+    centering within `2 px` on `i915` (minor note: `placeholder()` tests
+    initial `i915` only and not an `amdgpu → i915` switch, though
+    `setStretchFactor(m_plots, live)` handles both directions cleanly).
+  - **#247 (`gpupage.cpp:427, 567-569`):** `m_switcher->setAccessibleName(tr("Graphics card"))`
+    and `High` / `Critical` / empty `accessibleDescription` on `Temperature`,
+    `Hotspot`, and `MemoryTemp`, verified by `GpuPageTest::states()` and
+    `temperatureDescriptions()`.
+  - **#248 (`tests/aboutwindow-test.cpp:817, 856-898`):** Delayed regular
+    tick during held `GpuOnly` read (`cpu + 4`, `memory + 4`, `SampleKind::Regular`,
+    `!gpuEntry`, `1 → stat → meminfo` order) and `gpuEntry` checks on entry,
+    return, show, and restore. Verified `build/gpu-245/mutate.py` and
+    `final-mutations.log` (all 3 `#248` mutations caught at lines `817`,
+    `866`, `897`) plus independent out-of-tree scratch mutation removing
+    `setAccessibleDescription` caught at `tests/gpupage-test.cpp:130`.
+- **Tests, builds, performance, and visuals:**
+  - Ran Release (`gpu-data`, `gpu-page`, `gpu-page-150`, `cpu-page` 4/4 in
+    `21.13 s` + `about-window-test` `gpuSampling`/`railProcessAndAppIcons`/
+    `memoryIconFallback` 5/5 in `628 ms`), leak-checked ASan/UBSan
+    (`UBSAN_OPTIONS=halt_on_error=1`, 4/4 in `21.20 s` + 5/5), and
+    `build/gpu-step1/no-udev` (`gpu-data`, `gpu-page`, `gpu-page-150` 3/3),
+    plus `desktop-file-validate` and `git diff --check` (all clean).
+  - Verified Codex's `final-{release,asan,no-udev}-ctest.log` (16/16 each)
+    and all 6 build logs (`0` warnings).
+  - Recomputed `build/gpu-245/stats.py` and checked `idle.log` — every
+    number matches `docs/PERFORMANCE.md` (`470.94 → 459.32 M` instructions
+    `−2.47%`, `39.77 → 39.01 ms` process CPU, `38.73 → 38.01 ms` GUI CPU;
+    resize and idle flat/slightly improved).
+  - Visually inspected `build/gpu-245/icons.jpg`, `preview.jpg`, and
+    `preview150.jpg`: all six monochrome rail icons render crisply in light,
+    dark, and current themes at 100% and 150%, and the Intel unsupported
+    message is vertically centered in all six panels.
+- **Findings:** None. `#245–#248` are verified fixed in the working tree.
+- **Limits:** Offscreen/private-session verification only (no live GPU
+  wakeups or `/dev/dri` opens); full 16/16 suites verified from Codex's
+  logs plus targeted reruns. Regular desktop review remains with the user.
+
+## 2026-12-12, Claude Code (Claude Opus 5.5) — #245–#248 and decision 34 checked
+
+Working tree on `59528d5`, `gpupage.cpp` `97a81f41…`, `aboutwindow.cpp`
+`2c583515…`. **All four verified fixed. No new findings.**
+
+- Fresh builds, no warnings. 16/16 suites in Release, ASan/UBSan and
+  no-libudev. App binary identical to Codex's.
+- The 120,000-update model check still matches. At the minimum window size no
+  label clips any more, also with German-length text and every reading failed.
+- The unsupported message appears and goes when switching AMD → Intel → AMD,
+  and never shows on an AMD card before the first reading. `placeholder()`
+  covers only a first Intel card.
+- Startup against step 1: 462.89 → 460.62 M instructions, so the cost of the
+  sixth row is gone.
+- Limits: offscreen and private sessions. The user hasn't seen these last
+  changes on the desktop.
