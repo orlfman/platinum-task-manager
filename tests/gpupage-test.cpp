@@ -1,0 +1,358 @@
+// SPDX-FileCopyrightText: 2026 orlfman
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#include "gpupage.h"
+#include "memorysize_p.h"
+#include "tools/gpu-preset.h"
+#include <QComboBox>
+#include <QLabel>
+#include <QToolTip>
+#include <QTranslator>
+#include <QtTest>
+
+using namespace About;
+using namespace Qt::StringLiterals;
+using V = GpuValueState;
+using S = GpuState;
+using Preview = Mockup::GpuPreview;
+
+class GpuPageTest : public QObject
+{
+    Q_OBJECT
+    static GpuSnapshot sample(int tick, S state = S::Active)
+    {
+        auto s = Preview::sample(0);
+        s.time.boottime = std::chrono::seconds(tick * 2);
+        s.state = state;
+        return s;
+    }
+    static void cards(GpuPage &p, int count = 1, QString driver = u"amdgpu"_s)
+    {
+        GpuInfo card;
+        card.name = QString(300, 'W');
+        card.driver = driver;
+        p.setCards(QList<GpuInfo>(count, card));
+        p.resize(516, 550);
+        p.show();
+        QApplication::processEvents();
+    }
+    static QLabel *value(GpuPage &p, QString name)
+    {
+        return p.findChild<QLabel *>(u"gpu"_s + name);
+    }
+    static QWidget *plot(GpuPage &p, int i)
+    {
+        return p.findChild<QWidget *>(u"gpuPlot%1"_s.arg(i));
+    }
+private Q_SLOTS:
+    void states()
+    {
+        GpuPage p;
+        p.setLocale(QLocale::c());
+        auto *combo = p.findChild<QComboBox *>();
+        QCOMPARE(combo->accessibleName(), u"Graphics card"_s);
+        for (int n : {0,1,2,5}) {
+            cards(p, n);
+            QCOMPARE(combo->count(), n);
+            QCOMPARE(combo->isVisible(), n > 1);
+            if (!n) {
+                QVERIFY(std::ranges::any_of(p.findChildren<QLabel *>(), [](auto *l) {
+                    return l->isVisible() && l->text() == u"No graphics cards found";
+                }));
+                continue;
+            }
+            QVERIFY(combo->itemData(n - 1, Qt::ToolTipRole).toString().contains(QString(300, 'W')));
+            QVERIFY(!value(p, u"Name"_s)->toolTip().isEmpty());
+        }
+        for (auto driver : {u"i915"_s,u"xe"_s,u"nouveau"_s}) {
+            cards(p, 1, driver);
+            for (auto state : {S::Active,S::Asleep,S::Gone,S::Unavailable,S::Unsupported}) {
+                p.apply(sample(0,state));
+                QVERIFY(!plot(p,0)->isVisible());
+                QCOMPARE(value(p,u"Driver"_s)->text(),driver);
+                QCOMPARE(value(p,u"Status"_s)->isVisible(), state != S::Unsupported);
+                QVERIFY(p.history(0).isEmpty());
+            }
+        }
+        cards(p);
+        for (auto state : {S::Gone,S::Unavailable}) {
+            auto s = GpuSnapshot{};
+            s.state = state;
+            s.index = 0;
+            s.failure.reason = GpuError::Denied;
+            p.apply(s);
+            QCOMPARE(value(p,u"Status"_s)->toolTip(),u"Access denied"_s);
+            QCOMPARE(value(p,u"Usage"_s)->text(),u"—"_s);
+        }
+        auto s = sample(1);
+        s.videoPercent.state = V::Failed;
+        s.videoPercent.failure.reason = GpuError::Read;
+        s.limitUw.state = V::Failed;
+        p.apply(s);
+        QCOMPARE(value(p,u"Video"_s)->text(),u"Unavailable"_s);
+        QCOMPARE(value(p,u"Video"_s)->toolTip(),u"Couldn't read it"_s);
+        QVERIFY(!value(p,u"Power"_s)->toolTip().contains(u" W"));
+        s.videoPercent.state = V::Kept;
+        s.state = S::Quiet;
+        p.apply(s);
+        QCOMPARE(value(p,u"Video"_s)->text(),u"0%"_s);
+    }
+
+    void placeholder()
+    {
+        GpuPage p;
+        cards(p, 1, u"i915"_s);
+        p.apply(sample(1));
+        QApplication::processEvents();
+        auto *name = value(p, u"Name"_s);
+        auto *status = value(p, u"Status"_s);
+        QLabel *message = nullptr;
+        for (auto *label : p.findChildren<QLabel *>())
+            if (label->text().startsWith(u"Live readings"))
+                message = label;
+        QVERIFY(message && message->isVisible());
+        const int center = (name->geometry().bottom() + status->geometry().top()) / 2;
+        QVERIFY(qAbs(message->geometry().center().y() - center) <= 2);
+    }
+
+    void temperatureDescriptions()
+    {
+        GpuPage p;
+        cards(p);
+        auto s = sample(1);
+        using State = CpuTemperatureState;
+        for (auto severity : {State::High, State::Critical, State::Normal}) {
+            s.edge.severity = s.junction.severity = s.memory.severity = severity;
+            p.apply(s);
+            const auto expected = severity == State::Normal ? QString()
+                : severity == State::High ? u"High"_s : u"Critical"_s;
+            for (auto field : {u"Temperature"_s, u"Hotspot"_s, u"MemoryTemp"_s})
+                QCOMPARE(value(p, field)->accessibleDescription(), expected);
+        }
+    }
+
+    void memoryAndRows()
+    {
+        GpuPage p;
+        p.setLocale(QLocale::c());
+        for (bool absent : {false,true}) {
+            cards(p);
+            GpuSnapshot sleep;
+            sleep.index = 0;
+            sleep.state = S::Asleep;
+            sleep.usagePercent.state = V::Fresh;
+            p.apply(sleep);
+            QVERIFY(plot(p,1)->isVisible());
+            QCOMPARE(value(p,u"Video"_s)->text(),u"—"_s);
+            QCOMPARE(value(p,u"Usage"_s)->text(),u"0%"_s);
+            auto s = sample(1);
+            s.dedicatedUsed.value = 926ULL << 20;
+            if (absent)
+                s.videoPercent.state = s.fanRpm.state = V::Absent;
+            p.apply(s);
+            QApplication::processEvents();
+            QCOMPARE(value(p,u"Memory"_s)->text(),u"0.9 of 15.9 GB"_s);
+            QCOMPARE(value(p,u"Memory"_s)->toolTip(),u"926.0 MB"_s);
+            QCOMPARE(plot(p,0)->width(), absent ? plot(p,2)->width() : plot(p,1)->width());
+            sleep.time.boottime = std::chrono::seconds(4);
+            p.apply(sleep);
+            QCOMPARE(plot(p,1)->isVisible(),!absent);
+            QCOMPARE(value(p,u"Fan"_s)->isVisible(),!absent);
+            QCOMPARE(value(p,u"Memory"_s)->text(),u"—"_s);
+            QVERIFY(!p.history(0).last().values[2]);
+            QVERIFY(std::ranges::any_of(p.findChildren<QLabel *>(), [](auto *l) {
+                return l->isVisible() && l->text() == u"15.9 GB";
+            }));
+            s.time.boottime = std::chrono::seconds(6);
+            p.apply(s);
+            QCOMPARE(plot(p,1)->isVisible(),!absent);
+            ++s.generation;
+            s.videoPercent.state = V::NoReading;
+            s.dedicatedTotal.state = V::Absent;
+            p.apply(s);
+            QVERIFY(!plot(p,2)->isVisible());
+            QVERIFY(plot(p,1)->isVisible());
+            QCOMPARE(value(p,u"Memory"_s)->text(),u"926.0 MB"_s);
+        }
+    }
+
+    void formatting()
+    {
+        GpuPage p;
+        cards(p,2);
+        p.setLocale(QLocale(QLocale::English, QLocale::UnitedStates));
+        auto s = sample(1);
+        s.dedicatedUsed.value = 400ULL << 20;
+        s.dedicatedTotal.value = 512ULL << 20;
+        s.defaultLimit = true;
+        s.junction.severity = CpuTemperatureState::High;
+        s.memory.severity = CpuTemperatureState::Critical;
+        p.apply(s);
+        QCOMPARE(value(p,u"Memory"_s)->text(),u"400.0 of 512.0 MB"_s);
+        QCOMPARE(value(p,u"Fan"_s)->text(),u"1,193 RPM"_s);
+        QVERIFY(value(p,u"Power"_s)->toolTip().contains(u"Default limit 304 W"));
+        QVERIFY(value(p,u"Temperature"_s)->toolTip().contains(u"this card"));
+        for (auto color : {Qt::white,Qt::black}) {
+            auto pal = p.palette();
+            pal.setColor(QPalette::Window,color);
+            pal.setColor(QPalette::WindowText,color == Qt::white ? Qt::black : Qt::white);
+            p.setPalette(pal);
+            QVERIFY(value(p,u"Hotspot"_s)->palette().windowText() != pal.windowText());
+            QVERIFY(value(p,u"MemoryTemp"_s)->palette().windowText() != value(p,u"Hotspot"_s)->palette().windowText());
+        }
+        p.setLocale(QLocale(QLocale::German));
+        p.setFont(QFont(u"Noto Sans"_s,14));
+        struct Translation : QTranslator {
+            QString translate(const char *, const char *key, const char *, int) const override
+            {
+                if (QByteArrayView(key) == "Unavailable")
+                    return u"Nicht verfügbar"_s;
+                return QByteArrayView(key) == "Memory temperature" ? u"Grafikspeichertemperatur"_s : QString();
+            }
+            bool isEmpty() const override { return false; }
+        } translation;
+        QVERIFY(qApp->installTranslator(&translation));
+        QEvent change(QEvent::LanguageChange);
+        QApplication::sendEvent(&p,&change);
+        QApplication::processEvents();
+        QCOMPARE(value(p,u"Memory"_s)->text(),u"400,0 of 512,0 MB"_s);
+        auto *caption = value(p,u"MemoryTempCaption"_s);
+        QCOMPARE(caption->accessibleName(),u"Grafikspeichertemperatur"_s);
+        QVERIFY(caption->toolTip().contains(caption->accessibleName()));
+        QCOMPARE(p.width(),516);
+        for (auto field : {u"Memory"_s,u"Clock"_s,u"Fan"_s,u"MemoryClock"_s}) {
+            auto *l = value(p,field);
+            QVERIFY2(l->heightForWidth(l->width()) <= l->height(), qPrintable(field));
+        }
+        QCOMPARE(p.history(0).size(),1);
+        QVERIFY(value(p,u"Memory"_s)->wordWrap());
+        s.fanRpm.state = V::Failed;
+        s.fanRpm.failure.reason = GpuError::Denied;
+        p.apply(s);
+        auto *fan = value(p,u"Fan"_s);
+        QVERIFY(fan->text().endsWith(u'…'));
+        QVERIFY(fan->toolTip().contains(u"Nicht verfügbar"));
+        QVERIFY(fan->toolTip().contains(u"Access denied"));
+        p.resize(1200, p.height());
+        QTRY_COMPARE(fan->text(), u"Nicht verfügbar"_s);
+        QCOMPARE(fan->toolTip(), u"Access denied"_s);
+        QCOMPARE(sizeUnit({(1ULL << 30) - 52428}), 1ULL << 30);
+        QCOMPARE(sizeUnit({(1ULL << 30) - 52429}), 1ULL << 20);
+    }
+
+    void timeline()
+    {
+        GpuPage p;
+        cards(p,2);
+        const auto &h = p.history(0);
+        p.apply(sample(1));
+        for (int i = 2; i < 5; ++i)
+            p.apply(sample(i,S::Quiet));
+        QCOMPARE(h.size(),1);
+        p.apply(sample(5));
+        QVERIFY(!h.last().breakBefore);
+        for (int ms = 2000; ms <= 10000; ms += 100) {
+            const auto *point = gpuPointAt(h,10000,ms);
+            QVERIFY(point);
+            QCOMPARE(point->timeMs,ms < 6000 ? 2000 : 10000);
+        }
+        auto s = sample(6);
+        s.videoPercent.state = V::Failed;
+        p.apply(s);
+        QVERIFY(h.last().breaks[1] && !h.last().breaks[0] && !h.last().breakBefore);
+        p.apply(sample(9));
+        QVERIFY(h.last().breakBefore);
+        QVERIFY(!gpuPointAt(h,18000,15000));
+        int t = 10;
+        for (auto state : {S::Gone,S::Unavailable,S::Unsupported}) {
+            const int before = h.size();
+            p.apply(sample(t++,state));
+            QCOMPARE(h.size(),before);
+            p.apply(sample(t++));
+            QVERIFY(h.last().breakBefore);
+        }
+        s = sample(t++);
+        s.crossedSuspend = true;
+        p.apply(s);
+        QVERIFY(h.last().breakBefore);
+        p.stop();
+        p.apply(sample(t++));
+        QVERIFY(h.last().breakBefore);
+        s = sample(t++);
+        ++s.generation;
+        p.apply(s);
+        QCOMPARE(h.size(),1);
+    }
+
+    void linkedHover()
+    {
+        GpuPage p;
+        cards(p,2);
+        for (int i = 0; i <= 240; ++i)
+            p.apply(Preview::sample(i),500);
+        QCOMPARE(p.history(0).size(),241);
+        auto *g = plot(p,2);
+        auto hover = [&](int x) {
+            const QPoint pos(x,10);
+            QHelpEvent e(QEvent::ToolTip,pos,g->mapToGlobal(pos));
+            QApplication::sendEvent(g,&e);
+        };
+        auto marked = [&] {
+            const auto color = p.palette().color(QPalette::Text);
+            for (int i : {0,1,2}) {
+                auto *w = plot(p,i);
+                auto image = w->grab().toImage();
+                if (image.pixelColor(image.width()-1,10) != color &&
+                    image.pixelColor(image.width()-2,10) != color)
+                    return false;
+            }
+            return true;
+        };
+        p.setLocale(QLocale::c());
+        hover(0);
+        QVERIFY(QToolTip::text().contains(u"119.8"));
+        hover(g->width()-1);
+        QVERIFY(marked());
+        auto s = Preview::sample(241);
+        s.videoPercent.state = V::Failed;
+        p.apply(s,500);
+        QVERIFY(QToolTip::text().contains(u"Video engine: —"));
+        auto *combo = p.findChild<QComboBox *>();
+        QToolTip::showText(combo->mapToGlobal(QPoint(1,1)),u"Other owner"_s,combo);
+        QTRY_VERIFY_WITH_TIMEOUT(!marked(),500);
+        QVERIFY(QToolTip::isVisible());
+        hover(g->width()-1);
+        QVERIFY(marked());
+        QTRY_VERIFY_WITH_TIMEOUT(!QToolTip::isVisible(), 16000);
+        QVERIFY(!marked());
+        for (int i : {0,1,2,3,4}) {
+            hover(g->width()-1);
+            QVERIFY(marked());
+            QWidget *tip = nullptr;
+            for (auto *w : QApplication::topLevelWidgets())
+                if (w->isVisible() && w->windowType() == Qt::ToolTip)
+                    tip = w;
+            QVERIFY(tip);
+            if (i == 0)
+                tip->hide();
+            else if (i == 1)
+                delete tip;
+            else if (i == 2)
+                QTest::mousePress(g,Qt::LeftButton);
+            else if (i == 3) {
+                QEvent leave(QEvent::Leave);
+                QApplication::sendEvent(g,&leave);
+            } else
+                combo->setCurrentIndex(1);
+            QVERIFY(!marked());
+        }
+        combo->setCurrentIndex(0);
+        s = Preview::sample(242);
+        s.videoPercent.state = V::Absent;
+        p.apply(s,500);
+        hover(g->width()-1);
+        QVERIFY(!QToolTip::text().contains(u"Video engine"));
+    }
+};
+QTEST_MAIN(GpuPageTest)
+#include "gpupage-test.moc"

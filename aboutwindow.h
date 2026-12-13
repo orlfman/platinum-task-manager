@@ -9,6 +9,7 @@
 #include "memdata.h"
 #include "mempage.h"
 #include "netdata.h"
+#include "gpudata.h"
 #include "procdata.h"
 
 #include <QDeadlineTimer>
@@ -42,9 +43,10 @@ class ApplicationMemoryModel;
 class ApplicationsMenu;
 class ApplicationsView;
 class NavigationRail;
+class GpuPage;
 class NetworkPage;
 class ProcessPage;
-namespace Mockup { struct NetworkPreview; struct ProcessPreview; }
+namespace Mockup { struct GpuPreview; struct NetworkPreview; struct ProcessPreview; }
 struct EndTargets;
 struct EndTaskSource;
 
@@ -74,12 +76,13 @@ private:
     friend class ApplicationsMenu;
     friend class SettingsMenu;
     friend class ApplicationsView;
+    friend struct Mockup::GpuPreview;
     friend struct Mockup::NetworkPreview;
     friend struct Mockup::ProcessPreview;
-    enum class Page { Applications, Processes, Cpu, Memory, Network };
+    enum class Page { Applications, Processes, Cpu, Memory, Network, Gpu };
     enum class PageInterval { Paused, HalfSecond = 500, OneSecond = 1000, TwoSeconds = 2000, FiveSeconds = 5000 };
     using CpuInterval = PageInterval;
-    enum class SampleKind { Regular, Seed, CoreTemperatures, ProcessKeep };
+    enum class SampleKind { Regular, Seed, CoreTemperatures, ProcessKeep, GpuOnly };
     struct SampleTask {
         Page page = Page::Applications;
         std::chrono::milliseconds cadence = MemoryCollector::SampleInterval;
@@ -89,6 +92,9 @@ private:
         bool reopenMemory = false;
         bool resyncNetwork = false;
         bool processEntry = false;
+        int gpuIndex = 0;
+        quint64 gpuVisit = 0;
+        bool gpuEntry = false;
         int networkIfindex = 0;
         MemoryCollector::PssMode pssMode = MemoryCollector::PssMode::Scheduled;
         std::stop_token stop;
@@ -102,6 +108,7 @@ private:
         bool seeded = false;
         std::optional<MachineInfo> machine; // Populated on the first poll only (#12).
         std::optional<MemorySnapshot> memory;
+        std::optional<GpuSnapshot> gpu;
         std::optional<CpuSnapshot> cpu;
         std::optional<MemoryPageSnapshot> memoryPage;
         std::optional<QList<ProcessRow>> processes;
@@ -243,6 +250,12 @@ private:
     ProcessPage *m_processPage = nullptr;
     bool m_processEntryPending = false;
     bool m_processKeepPending = false;
+    void refreshGpu();
+    GpuPage *m_gpuPage = nullptr;
+    std::unique_ptr<GpuCollector> m_gpuCollector;
+    GpuFiles *m_gpuFiles = nullptr;
+    quint64 m_gpuVisit = 0;
+    bool m_gpuPending = false;
     NetworkPage *m_networkPage = nullptr;
     std::unique_ptr<NetworkWatcher> m_networkWatcher;
     std::unique_ptr<QSocketNotifier> m_networkNotifier;

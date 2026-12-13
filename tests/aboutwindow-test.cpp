@@ -4,6 +4,8 @@
 #include "aboutwindow.h"
 #include "appcontrol.h"
 #include "netpage.h"
+#include "gpupage.h"
+#include <QComboBox>
 #include "procpage.h"
 #include "network-fixture.h"
 #include "screenshot-fixture.h"
@@ -440,7 +442,7 @@ private Q_SLOTS:
         QVERIFY(!window.m_processPage && !window.m_processCollector);
         const int floor = window.minimumWidth();
         auto *rail = window.findChild<QListWidget *>();
-        const QStringList names{u"Applications"_s, u"Processes"_s, u"CPU"_s, u"Memory"_s, u"Network"_s};
+        const QStringList names{u"Applications"_s, u"Processes"_s, u"CPU"_s, u"Memory"_s, u"Network"_s, u"GPU"_s};
         QCOMPARE(rail->count(), names.size());
         for (int i = 0; i < names.size(); ++i) {
             QCOMPARE(rail->item(i)->data(Qt::AccessibleTextRole).toString(), names[i]);
@@ -460,7 +462,7 @@ private Q_SLOTS:
             QCOMPARE(window.m_page, targetPage);
             window.openSettingsMenu();
             QVERIFY(window.m_settingsMenu->isVisible());
-            QCOMPARE(window.m_settingsMenu->actions().first()->isVisible(), target >= 2);
+            QCOMPARE(window.m_settingsMenu->actions().first()->isVisible(), target >= 2 && target <= 4);
             QCOMPARE(window.m_toggleShareMetric->isVisible(), target == 0);
             QVERIFY(window.m_screenshotAction->isVisible());
             QTest::keyClick(window.m_settingsMenu, Qt::Key(Qt::Key_1 + int(other)), Qt::ControlModifier);
@@ -681,7 +683,7 @@ private Q_SLOTS:
         QTRY_VERIFY(window.m_machine && !window.m_refreshActive);
         QVERIFY(!window.m_networkPage && !window.m_networkWatcher);
         auto *rail = window.findChild<QListWidget *>();
-        QCOMPARE(rail->count(), 5);
+        QCOMPARE(rail->count(), 6);
         auto *item = rail->item(4);
         QCOMPARE(item->data(Qt::AccessibleTextRole).toString(), u"Network"_s);
         QVERIFY(!item->icon().isNull());
@@ -721,6 +723,188 @@ private Q_SLOTS:
         window.selectPage(Page::Cpu);
         QTest::keyClick(&window, Qt::Key_5, Qt::ControlModifier);
         QCOMPARE(window.m_page, Page::Network);
+    }
+
+    void gpuSampling()
+    {
+        using Page = Window::Page;
+        Fixture fixture;
+        fixture.write(u"proc/meminfo"_s, "MemTotal: 1048576 kB\nMemAvailable: 600000 kB\n");
+        auto stat = [&](int tick) {
+            fixture.write(u"proc/stat"_s, "cpu " + QByteArray::number(tick) + " 0 0 100\ncpu0 100 0 0 100\n");
+        };
+        stat(100);
+        for (int i : {1, 2}) {
+            const auto path = u"sys/bus/pci/devices/0000:0%1:00.0/"_s.arg(i);
+            fixture.write(path + u"class"_s, "0x030000");
+            fixture.write(path + u"vendor"_s, "0x1002");
+            fixture.write(path + u"device"_s, "0x7550");
+            fixture.write(path + u"power/runtime_status"_s, "suspended\n");
+            fixture.write(path + u"gpu_busy_percent"_s, QByteArray::number(i * 10));
+            fixture.write(path + u"vcn_busy_percent"_s, "0");
+            fixture.write(path + u"mem_info_vram_used"_s, "1024");
+            fixture.write(path + u"mem_info_vram_total"_s, "2048");
+            const auto hw = path + u"hwmon/hwmon1/"_s;
+            fixture.write(hw + u"name"_s, "amdgpu");
+            fixture.write(hw + u"temp1_label"_s, "edge");
+            fixture.write(hw + u"temp1_input"_s, "43000");
+            fixture.write(hw + u"freq1_label"_s, "sclk");
+            fixture.write(hw + u"freq1_input"_s, "1300000000");
+            const auto card = u"card%1"_s.arg(i);
+            QVERIFY(QDir().mkpath(fixture.paths.path(path + u"drm/"_s + card)));
+            QVERIFY(QFile::link(u"amdgpu"_s, fixture.paths.path(path + u"driver"_s)));
+            auto drm = fixture.paths.path(u"sys/class/drm/"_s + card);
+            QVERIFY(QDir().mkpath(drm));
+            QVERIFY(QFile::link(fixture.paths.path(path.chopped(1)), drm + u"/device"_s));
+        }
+        NetworkReadTrace trace;
+        for (auto [name, inode] : {std::pair{u"proc/stat"_s, &trace.stat},
+                                  std::pair{u"proc/meminfo"_s, &trace.meminfo}}) {
+            struct stat info{};
+            QCOMPARE(::stat(QFile::encodeName(fixture.paths.path(name)).constData(), &info), 0);
+            *inode = info.st_ino;
+        }
+        networkReadTrace = &trace;
+        const auto clearTrace = qScopeGuard([] { networkReadTrace = nullptr; });
+        struct Files final : About::GpuFiles {
+            QSemaphore started, resume;
+            bool hold = false;
+            QHash<int, QString> cards;
+            int reads = 0;
+            int open(const char *path) override
+            {
+                const int fd = GpuFiles::open(path);
+                if (fd >= 0 && QByteArrayView(path).endsWith("runtime_status"))
+                    cards[fd] = QByteArrayView(path).contains("01:00") ? u"1"_s : u"2"_s;
+                return fd;
+            }
+            void close(int fd) override
+            {
+                cards.remove(fd);
+                GpuFiles::close(fd);
+            }
+            int read(int fd, char *data, size_t n) override
+            {
+                ++reads;
+                if (cards.contains(fd)) {
+                    networkReadTrace.load()->calls << cards[fd];
+                    if (std::exchange(hold, false)) {
+                        started.release();
+                        resume.tryAcquire(1, 5000);
+                    }
+                }
+                return GpuFiles::read(fd, data, n);
+            }
+        } files;
+        Window window(fixture.paths);
+        window.m_gpuFiles = &files;
+        window.m_timer->disconnect(&window);
+        window.show();
+        window.activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(&window));
+        QTRY_VERIFY(window.m_machine && !window.m_refreshActive);
+        QCOMPARE(window.m_machine->gpus.size(), 2);
+        QVERIFY(!window.m_gpuPage && !window.m_gpuCollector);
+        QCOMPARE(files.reads, 0);
+        const auto opening = window.size();
+        auto *rail = window.findChild<QListWidget *>();
+        QVERIFY(!rail->item(5)->icon().isNull());
+        trace.calls.clear();
+        window.openSettingsMenu();
+        QTest::keyClick(window.m_settingsMenu, Qt::Key_6, Qt::ControlModifier);
+        QCOMPARE(window.m_page, Page::Gpu);
+        QTRY_VERIFY(!window.m_refreshActive);
+        QVERIFY(window.m_watcher.result().task.gpuEntry);
+        auto *page = window.m_gpuPage;
+        QVERIFY(page);
+        QCOMPARE(page->selected(), 0);
+        QCOMPARE(window.width(), opening.width());
+        QCOMPARE(window.height(), std::max(opening.height(), window.minimumHeight()));
+        QCOMPARE(window.m_timer->interval(), 2000);
+        QCOMPARE(page->history(0).size(), 1);
+        QCOMPARE(page->history(0).last().values[0].value_or(1), 0);
+        for (int i : {1, 2})
+            fixture.write(u"sys/bus/pci/devices/0000:0%1:00.0/power/runtime_status"_s.arg(i), "active\n");
+        QVERIFY(!trace.calls.contains(u"2"_s));
+        auto *combo = page->findChild<QComboBox *>();
+        const int cpu = window.m_cpuHistory.size(), memory = window.m_memoryHistory.size();
+        for (int tick = 1; tick <= 3; ++tick) {
+            trace.calls.clear();
+            stat(100 + tick);
+            files.hold = true;
+            window.refresh();
+            QVERIFY(files.started.tryAcquire(1, 2000));
+            for (int i = 0; i < 10; ++i)
+                combo->setCurrentIndex(1 - i % 2);
+            files.resume.release();
+            QTRY_VERIFY(!window.m_refreshActive);
+            QCOMPARE(window.m_cpuHistory.size(), cpu + tick);
+            QCOMPARE(window.m_memoryHistory.size(), memory + tick);
+            QCOMPARE(page->history(0).size(), 1 + tick); // late same-index result was dropped
+            QCOMPARE(page->history(0).last().values[0].value_or(0), 10);
+            QVERIFY(page->history(0).last().breakBefore);
+            trace.calls.removeDuplicates();
+            QCOMPARE(trace.calls, (QStringList{u"stat"_s, u"1"_s, u"meminfo"_s}));
+        }
+        trace.calls.clear();
+        combo->setCurrentIndex(1);
+        QTRY_VERIFY(!window.m_refreshActive);
+        QCOMPARE(page->history(1).size(), 1);
+        QCOMPARE(page->history(1).last().values[0].value_or(0), 20);
+        trace.calls.removeDuplicates();
+        QCOMPARE(trace.calls, QStringList{u"2"_s});
+
+        // A deadline during a card-only read must run without another timer tick.
+        trace.calls.clear();
+        stat(104);
+        files.hold = true;
+        combo->setCurrentIndex(0);
+        QVERIFY(files.started.tryAcquire(1, 2000));
+        window.refresh();
+        files.resume.release();
+        QTRY_VERIFY(!window.m_refreshActive);
+        QCOMPARE(window.m_cpuHistory.size(), cpu + 4);
+        QCOMPARE(window.m_memoryHistory.size(), memory + 4);
+        QCOMPARE(window.m_watcher.result().task.kind, Window::SampleKind::Regular);
+        QVERIFY(!window.m_watcher.result().task.gpuEntry);
+        QCOMPARE(trace.calls.first(), u"1"_s);
+        QVERIFY(trace.calls.indexOf(u"stat"_s) > 0);
+        QCOMPARE(trace.calls.last(), u"meminfo"_s);
+        combo->setCurrentIndex(1);
+        QTRY_VERIFY(!window.m_refreshActive);
+        auto *collector = window.m_gpuCollector.get();
+        const auto before = files.reads;
+        window.selectPage(Page::Memory);
+        QTRY_VERIFY(!window.m_refreshActive);
+        QCOMPARE(files.reads, before);
+        window.selectPage(Page::Gpu);
+        QTRY_VERIFY(!window.m_refreshActive);
+        QCOMPARE(window.m_gpuCollector.get(), collector);
+        QVERIFY(window.m_watcher.result().task.gpuEntry);
+        QVERIFY(page->history(1).last().breakBefore);
+        for (bool minimize : {false, true}) {
+            if (minimize)
+                window.showMinimized();
+            else
+                window.hide();
+            QTRY_VERIFY(!window.m_samplingCadence);
+            auto count = files.reads;
+            window.refresh();
+            QCOMPARE(files.reads, count);
+            window.showNormal();
+            QTRY_VERIFY(window.m_samplingCadence && !window.m_refreshActive);
+            QVERIFY(files.reads > count);
+            QVERIFY(window.m_watcher.result().task.gpuEntry);
+            QVERIFY(page->history(1).last().breakBefore);
+        }
+        Window early(fixture.paths);
+        early.selectPage(Page::Gpu);
+        QVERIFY(!early.m_machine);
+        for (auto *label : early.m_gpuPage->findChildren<QLabel *>())
+            QVERIFY(label->text() != u"No graphics cards found");
+        early.show();
+        QTRY_VERIFY(early.m_machine && !early.m_refreshActive);
+        QCOMPARE(early.m_gpuPage->history(0).size(), 1);
     }
 
     void networkSamplingAndWatcher()
@@ -1599,7 +1783,7 @@ private Q_SLOTS:
         fixture.write(theme + u"/index.theme"_s, "[Icon Theme]\nName=Rail\nDirectories=apps\n\n"
                       "[apps]\nSize=16\nType=Fixed\nContext=Applications\n");
         QVERIFY(QDir().mkpath(fixture.dir.filePath(theme + u"/apps"_s)));
-        const QStringList names{u"view-list-icons"_s, u"view-list-details"_s, u"cpu"_s, u"dialog-memory"_s, u"network-wired"_s};
+        const QStringList names{u"view-list-icons"_s, u"view-list-details"_s, u"show-gpu-effects"_s, u"dialog-memory"_s, u"network-wired"_s, u"monitor"_s};
         for (const auto &name : names) {
             QImage image(16, 16, QImage::Format_ARGB32);
             image.fill(QColor(32, 64, 96));
@@ -1622,7 +1806,7 @@ private Q_SLOTS:
             QVERIFY(normal != selected);
             const auto icon = item->icon();
             QCOMPARE(icon.pixmap(size, QIcon::Normal).toImage(), normal);
-            QCOMPARE(icon.pixmap(size, QIcon::Selected).toImage(), row == int(Window::Page::Cpu) ? selected : normal);
+            QCOMPARE(icon.pixmap(size, QIcon::Selected).toImage(), normal);
         }
     }
 
@@ -1671,6 +1855,25 @@ private Q_SLOTS:
             }
         }
 
+        // Adwaita can use the generic computer for both CPU and Memory.
+        for (const auto &theme : {u"Papirus"_s, u"Adwaita"_s}) {
+            if (!QFileInfo::exists(u"/usr/share/icons/"_s + theme + u"/index.theme"_s))
+                continue;
+            QIcon::setThemeSearchPaths({u"/usr/share/icons"_s});
+            QIcon::setFallbackThemeName({});
+            QIcon::setFallbackSearchPaths({});
+            QIcon::setThemeName(theme);
+            About::AboutWindow window(fixture.paths);
+            auto *rail = window.findChild<QListWidget *>();
+            QVERIFY(rail);
+            for (int row = 0; row < rail->count(); ++row) {
+                const auto icon = rail->item(row)->icon();
+                QVERIFY(!icon.pixmap(rail->iconSize(), QIcon::Selected).isNull());
+            }
+            const auto gpu = rail->item(5)->icon().name();
+            QVERIFY(gpu.isEmpty() || gpu == u"monitor" || gpu == u"video-display");
+        }
+
         // 2. Fallback chains when primary icons are missing.
         QIcon::setThemeSearchPaths({fixture.dir.path()});
         QIcon::setFallbackThemeName(u"fixture-missing"_s);
@@ -1684,6 +1887,8 @@ private Q_SLOTS:
         const QList<std::pair<int, QStringList>> chains{
             {0, {u"view-list-icons"_s, u"applications-other"_s}},
             {1, {u"view-list-details"_s, u"system-run"_s}},
+            {2, {u"show-gpu-effects"_s, u"cpu-symbolic"_s, u"cpu"_s, u"computer"_s}},
+            {5, {u"monitor"_s, u"video-display"_s}},
         };
         for (const auto &[row, chain] : chains) {
             for (int i = 0; i <= chain.size(); ++i) {
@@ -1691,7 +1896,7 @@ private Q_SLOTS:
                 fixture.write(theme + u"/index.theme"_s, "[Icon Theme]\nName=Chain\nDirectories=apps\n\n"
                               "[apps]\nSize=16\nType=Fixed\nContext=Applications\n");
                 for (int j = i; j < chain.size(); ++j)
-                    saveIcon(theme, chain[j], QColor::fromHsv(j * 120, 255, 255));
+                    saveIcon(theme, chain[j], QColor::fromHsv(j * 90, 255, 255));
                 QIcon::setThemeName(theme);
                 About::AboutWindow window(fixture.paths);
                 const auto icon = window.findChild<QListWidget *>()->item(row)->icon();
@@ -1710,14 +1915,14 @@ private Q_SLOTS:
         fixture.write(fallbackTheme + u"/index.theme"_s, "[Icon Theme]\nName=Fallback\nDirectories=apps\n\n"
                       "[apps]\nSize=16\nType=Fixed\nContext=Applications\n");
         const QStringList fallbacks{u"sidebar-collapse"_s, u"applications-other"_s, u"system-run"_s,
-                                    u"computer"_s, u"memory"_s, u"network-workgroup"_s, u"settings-configure"_s};
+                                    u"cpu-symbolic"_s, u"cpu"_s, u"computer"_s, u"memory"_s, u"network-workgroup"_s, u"video-display"_s, u"settings-configure"_s};
         for (const auto &name : fallbacks)
             saveIcon(fallbackTheme, name, Qt::red);
         const auto primaryTheme = u"fixture-lazy-primary"_s;
         fixture.write(primaryTheme + u"/index.theme"_s, "[Icon Theme]\nName=Primary\nInherits=fixture-lazy-fallback\nDirectories=apps\n\n"
                       "[apps]\nSize=16\nType=Fixed\nContext=Applications\n");
         const QStringList primaries{u"application-menu"_s, u"view-list-icons"_s, u"view-list-details"_s,
-                                    u"cpu"_s, u"dialog-memory"_s, u"network-wired"_s, u"configure"_s,
+                                    u"show-gpu-effects"_s, u"dialog-memory"_s, u"network-wired"_s, u"monitor"_s, u"configure"_s,
                                     u"application-x-executable"_s};
         for (const auto &name : primaries)
             saveIcon(primaryTheme, name, Qt::blue);
@@ -1740,6 +1945,8 @@ private Q_SLOTS:
             QCOMPARE(rail->item(0)->icon().name(), u"view-list-icons"_s);
             QCOMPARE(rail->item(1)->icon().name(), u"view-list-details"_s);
             QCOMPARE(rail->item(4)->icon().name(), u"network-wired"_s);
+            QCOMPARE(rail->item(2)->icon().name(), u"show-gpu-effects"_s);
+            QCOMPARE(rail->item(5)->icon().name(), u"monitor"_s);
         }
         QCOMPARE(::read(monitor, events, sizeof(events)), -1);
         QCOMPARE(errno, EAGAIN);
@@ -4095,10 +4302,10 @@ private Q_SLOTS:
         QVERIFY(panel->height() >= dock->minimumSizeHint().height());
         QVERIFY(dock->minimumSizeHint().height() >=
                 toggle->sizeHint().height() + gear->sizeHint().height() + list->sizeHintForRow(0) + list->sizeHintForRow(1));
-        QCOMPARE(list->count(), 5);
+        QCOMPARE(list->count(), 6);
         QVERIFY(dock->minimumSizeHint().height() >= toggle->sizeHint().height() + gear->sizeHint().height()
                 + list->sizeHintForRow(0) + list->sizeHintForRow(1) + list->sizeHintForRow(2) + list->sizeHintForRow(3)
-                + list->sizeHintForRow(4));
+                + list->sizeHintForRow(4) + list->sizeHintForRow(5));
         QTRY_VERIFY(list->visualItemRect(list->item(1)).height() > 0);
         QVERIFY(list->visualItemRect(list->item(0)).top() >= 0);
         QVERIFY(list->visualItemRect(list->item(1)).bottom() < list->viewport()->height());

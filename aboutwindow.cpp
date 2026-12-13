@@ -6,6 +6,7 @@
 #include "cpupage.h"
 #include "memorysize_p.h"
 #include "netpage.h"
+#include "gpupage.h"
 #include "procpage.h"
 #include "screenshot.h"
 
@@ -84,6 +85,7 @@ constexpr auto ApplicationsPageShortcut = Qt::CTRL | Qt::Key_1;
 constexpr auto ProcessesPageShortcut = Qt::CTRL | Qt::Key_2;
 constexpr auto CpuPageShortcut = Qt::CTRL | Qt::Key_3;
 constexpr auto MemoryPageShortcut = Qt::CTRL | Qt::Key_4;
+constexpr auto GpuPageShortcut = Qt::CTRL | Qt::Key_6;
 constexpr auto NetworkPageShortcut = Qt::CTRL | Qt::Key_5;
 enum Column { Application, Cpu, Memory, Share, ColumnCount };
 constexpr int ShareRole = Qt::UserRole;
@@ -885,6 +887,8 @@ protected:
             m_window->selectPage(Page::Cpu);
         else if (key == MemoryPageShortcut)
             m_window->selectPage(Page::Memory);
+        else if (key == GpuPageShortcut)
+            m_window->selectPage(Page::Gpu);
         else if (key == NetworkPageShortcut)
             m_window->selectPage(Page::Network);
         else
@@ -1130,7 +1134,7 @@ public:
         list->setIconSize(QSize(IconSize, IconSize));
         list->setAccessibleName(tr("Pages"));
         column->addWidget(list);
-        for (const auto &name : {tr("Applications"), tr("Processes"), tr("CPU"), tr("Memory"), tr("Network")}) {
+        for (const auto &name : {tr("Applications"), tr("Processes"), tr("CPU"), tr("Memory"), tr("Network"), tr("GPU")}) {
             auto *item = new QListWidgetItem(name, list);
             item->setData(Qt::AccessibleTextRole, name);
         }
@@ -1166,9 +1170,11 @@ public:
         toggle->setIcon(themed({u"application-menu"_s, u"sidebar-collapse"_s}));
         list->item(0)->setIcon(railIcon({u"view-list-icons"_s, u"applications-other"_s}, QStyle::SP_DesktopIcon));
         list->item(1)->setIcon(railIcon({u"view-list-details"_s, u"system-run"_s}, QStyle::SP_FileDialogDetailedView));
-        list->item(2)->setIcon(themed({u"cpu"_s, u"computer"_s}));
+        list->item(2)->setIcon(railIcon({u"show-gpu-effects"_s, u"cpu-symbolic"_s, u"cpu"_s, u"computer"_s},
+                                   QStyle::SP_ComputerIcon));
         list->item(3)->setIcon(railIcon({u"dialog-memory"_s, u"memory"_s, u"computer"_s}, QStyle::SP_ComputerIcon));
         list->item(4)->setIcon(railIcon({u"network-wired"_s, u"network-workgroup"_s}, QStyle::SP_DriveNetIcon));
+        list->item(5)->setIcon(railIcon({u"monitor"_s, u"video-display"_s}, QStyle::SP_ComputerIcon));
         settings->setIcon(themed({u"configure"_s, u"settings-configure"_s}));
     }
 
@@ -1437,6 +1443,11 @@ void AboutWindow::selectPage(Page page)
     if (page != m_page) {
         if (m_settingsMenu)
             static_cast<SettingsMenu *>(m_settingsMenu)->dismissForPageChange();
+        if (m_page == Page::Gpu) {
+            m_gpuPage->stop();
+            m_gpuPending = false;
+            ++m_gpuVisit;
+        }
         if (m_page == Page::Network && m_networkInterval != PageInterval::Paused)
             m_networkPage->stop(cpuHistoryTimeMs());
         m_page = page;
@@ -1486,6 +1497,22 @@ void AboutWindow::selectPage(Page page)
             updateSampling(true);
             if (!m_memoryHistory.isEmpty())
                 m_memoryPage->showHistoryThrough(m_memoryHistory.last().timeMs, m_memoryHistoryTotal);
+            break;
+        case Page::Gpu:
+            if (!m_gpuPage) {
+                m_gpuPage = new GpuPage;
+                m_pages->addWidget(m_gpuPage);
+                if (m_machine)
+                    m_gpuPage->setCards(m_machine->gpus);
+                connect(m_gpuPage, &GpuPage::cardChanged, this, [this] {
+                    ++m_gpuVisit;
+                    m_gpuPending = true;
+                    refreshGpu();
+                });
+            }
+            selected = m_gpuPage;
+            m_resetPowerOnNextSample = true;
+            updateSampling(true);
             break;
         case Page::Network:
             if (!m_networkPage) {
@@ -1594,6 +1621,7 @@ void AboutWindow::createWindowActions()
     addAction(tr("Processes"), QKeySequence(ProcessesPageShortcut), this, [this] { selectPage(Page::Processes); });
     addAction(tr("CPU"), QKeySequence(CpuPageShortcut), this, [this] { selectPage(Page::Cpu); });
     addAction(tr("Memory"), QKeySequence(MemoryPageShortcut), this, [this] { selectPage(Page::Memory); });
+    addAction(tr("GPU"), QKeySequence(GpuPageShortcut), this, [this] { selectPage(Page::Gpu); });
     addAction(tr("Network"), QKeySequence(NetworkPageShortcut), this, [this] { selectPage(Page::Network); });
     m_toggleShareMetric = new QAction(tr("Show Share of CPU"), this);
     connect(m_toggleShareMetric, &QAction::triggered, this, &AboutWindow::toggleShareMetric);
@@ -2266,6 +2294,7 @@ AboutWindow::PageInterval AboutWindow::pageInterval(Page page) const
 {
     switch (page) {
     case Page::Applications:
+    case Page::Gpu:
     case Page::Processes: return PageInterval::TwoSeconds;
     case Page::Network: return m_networkInterval;
     case Page::Cpu: return m_cpuInterval;
@@ -2281,6 +2310,7 @@ void AboutWindow::setPageInterval(Page page, PageInterval interval)
     const bool paused = interval == PageInterval::Paused;
     switch (page) {
     case Page::Applications:
+    case Page::Gpu:
     case Page::Processes:
         return;
     case Page::Cpu:
@@ -2323,6 +2353,8 @@ void AboutWindow::updateSampling(bool pageChanged)
         m_immediateSamplePending = !visible && interval != PageInterval::Paused;
         m_stop.request_stop();
         if (wasSampling) {
+            if (m_page == Page::Gpu)
+                m_gpuPage->stop();
             if (m_page == Page::Network && interval != PageInterval::Paused)
                 m_networkPage->stop(cpuHistoryTimeMs());
             m_resetPowerOnNextSample = true;
@@ -2727,7 +2759,7 @@ void AboutWindow::refresh()
         return;
     if (m_refreshActive) {
         // Keep the next nominal deadline when a sensor read delays this tick.
-        if (m_coreReadActive && !m_immediateSamplePending)
+        if ((m_coreReadActive || m_page == Page::Gpu) && !m_immediateSamplePending)
             m_regularSamplePending = true;
         return;
     }
@@ -2741,6 +2773,11 @@ void AboutWindow::refresh()
     task.kind = seed ? SampleKind::Seed : SampleKind::Regular;
     task.processEntry = task.page == Page::Processes && m_processEntryPending;
     task.reopenMemory = task.page == Page::Memory && (m_memoryReopenPending || m_memoryPauseBreak);
+    if (task.page == Page::Gpu) {
+        task.gpuIndex = std::max(0, m_gpuPage->selected());
+        task.gpuVisit = m_gpuVisit;
+        task.gpuEntry = std::exchange(m_gpuPending, false) || seed;
+    }
     if (task.page == Page::Network) {
         task.resyncNetwork = std::exchange(m_networkResyncPending, false);
         task.networkIfindex = m_networkPage->selectedIfindex();
@@ -2757,6 +2794,21 @@ void AboutWindow::refresh()
     }
     m_counters.memoryReadRequests += task.page == Page::Applications;
     dispatchSample(task, task.page == Page::Cpu && !seed && m_hasCoreTemperatureSensors && m_cpuPage->showingLiveCores());
+}
+
+// A card change leaves the regular deadline and both shared clocks alone.
+void AboutWindow::refreshGpu()
+{
+    if (m_page != Page::Gpu || !m_samplingCadence || m_refreshActive || !m_gpuPending)
+        return;
+    SampleTask task;
+    task.page = Page::Gpu;
+    task.kind = SampleKind::GpuOnly;
+    task.gpuIndex = m_gpuPage->selected();
+    task.gpuVisit = m_gpuVisit;
+    task.gpuEntry = true;
+    m_gpuPending = false;
+    dispatchSample(task, false);
 }
 
 void AboutWindow::refreshProcessesAfterAction()
@@ -2865,6 +2917,22 @@ AboutWindow::Refresh AboutWindow::collect(SampleTask task, bool needMachine, boo
             result.memoryPage = *memory;
             meminfo = memory->meminfo.summary;
         }
+        cpu = m_cpuCollector->finishCapturedUsage(stop, part, task.cadence);
+    } else if (task.page == Page::Gpu) {
+        const bool only = task.kind == SampleKind::GpuOnly;
+        if (!only)
+            m_cpuCollector->captureStat(stop);
+        if (stop.stop_requested())
+            return result;
+        if (!m_gpuCollector) {
+            const auto &cards = result.machine ? result.machine->gpus : m_machine->gpus;
+            m_gpuCollector = std::make_unique<GpuCollector>(m_paths, cards, CpuCollector::Clock{}, m_gpuFiles);
+        }
+        if (const auto *snapshot = m_gpuCollector->sample(task.gpuIndex, task.gpuEntry, stop))
+            result.gpu = *snapshot;
+        if (only || stop.stop_requested())
+            return result;
+        meminfo = m_collector->memoryReaders().readMeminfo();
         cpu = m_cpuCollector->finishCapturedUsage(stop, part, task.cadence);
     } else if (task.page == Page::Network) {
         m_cpuCollector->captureStat(stop);
@@ -3129,6 +3197,7 @@ void AboutWindow::updateDisplay()
             m_usageBreakPending = true;
             switch (task.page) {
             case Page::Applications:
+            case Page::Gpu:
             case Page::Processes:
                 break;
             case Page::Cpu:
@@ -3156,6 +3225,8 @@ void AboutWindow::updateDisplay()
         ++m_counters.machineInfoTransfers;
         if (!m_machine) {
             m_machine = std::move(*result.machine);
+            if (m_gpuPage)
+                m_gpuPage->setCards(m_machine->gpus);
             const auto kernel = m_machine->kernelRelease.isEmpty() ? tr("Linux")
                                                                    : tr("Linux %1").arg(m_machine->kernelRelease);
             m_systemText = m_machine->plasmaVersion.isEmpty() ? kernel
@@ -3201,6 +3272,14 @@ void AboutWindow::updateDisplay()
         m_processPage->applySample(*result.processes);
         if (m_processKeepPending)
             refreshProcessesAfterAction();
+    }
+    if (task.page == Page::Gpu) {
+        if (result.gpu && task.gpuVisit == m_gpuVisit && task.gpuIndex == m_gpuPage->selected())
+            m_gpuPage->apply(*result.gpu);
+        if (std::exchange(m_regularSamplePending, false))
+            refresh();
+        else
+            refreshGpu();
     }
     if (task.page == Page::Network && result.memoryGraph)
         updateNetworkPage(task, result.memoryGraph->time);

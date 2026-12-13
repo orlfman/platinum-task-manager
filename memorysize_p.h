@@ -30,23 +30,31 @@ inline QString readableSize(quint64 kib, const QLocale &locale = QLocale(),
 
 struct ByteSize { quint64 bytes; };
 
-inline QString readableSize(ByteSize size, const QLocale &locale = QLocale())
+inline quint64 sizeUnit(ByteSize size)
 {
     constexpr quint64 kib = 1024, mib = kib * 1024, gib = mib * 1024, tib = gib * 1024;
-    const auto scaled = [&](quint64 divisor) { return locale.toString(size.bytes / double(divisor), 'f', 1); };
     // Promote when the smaller unit would round to 1024.0.
-    if (size.bytes >= tib - gib / 20) {
-        return QObject::tr("%1 TB").arg(scaled(tib));
+    if (size.bytes >= tib - gib / 20) return tib;
+    if (size.bytes >= gib - mib / 20) return gib;
+    if (size.bytes >= mib - kib / 20) return mib;
+    return size.bytes >= kib ? kib : 1;
+}
+
+inline QString sizeNumber(ByteSize size, quint64 unit, const QLocale &locale)
+{
+    return unit == 1 ? locale.toString(size.bytes) : locale.toString(size.bytes / double(unit), 'f', 1);
+}
+
+inline QString readableSize(ByteSize size, const QLocale &locale = QLocale())
+{
+    const auto unit = sizeUnit(size);
+    const auto number = sizeNumber(size, unit, locale);
+    switch (unit) {
+    case 1: return QObject::tr("%1 B").arg(number);
+    case 1ULL << 10: return QObject::tr("%1 KB").arg(number);
+    case 1ULL << 20: return QObject::tr("%1 MB").arg(number);
+    case 1ULL << 30: return QObject::tr("%1 GB").arg(number);
+    default: return QObject::tr("%1 TB").arg(number);
     }
-    if (size.bytes >= gib - mib / 20) {
-        return QObject::tr("%1 GB").arg(scaled(gib));
-    }
-    if (size.bytes >= mib - kib / 20) {
-        return QObject::tr("%1 MB").arg(scaled(mib));
-    }
-    if (size.bytes >= kib) {
-        return QObject::tr("%1 KB").arg(scaled(kib));
-    }
-    return QObject::tr("%1 B").arg(locale.toString(size.bytes));
 }
 }

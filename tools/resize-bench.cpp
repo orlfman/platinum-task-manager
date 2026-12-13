@@ -7,7 +7,7 @@
 //   QT_QPA_PLATFORM=offscreen build/release/ptm-resize-bench [steps] [runs] [case]
 //
 // case: expanded-{vertical,horizontal,diagonal}, folded-{vertical,horizontal,diagonal},
-// crossing, transitions, cpu, cpu-live, cpu-cores-live, memory, memory-dense, network, processes, or none (default: all), e.g. to run one
+// crossing, transitions, cpu, cpu-live, cpu-cores-live, memory, memory-dense, network, gpu, processes, or none (default: all), e.g. to run one
 // case under `perf record -e cycles:u --user-callchains --call-graph dwarf`.
 //
 // The window opens collapsed; expanded cases open the rail first.
@@ -22,6 +22,7 @@
 #include "cpu-presets.h"
 #include "memory-preset.h"
 #include "network-preset.h"
+#include "gpu-preset.h"
 #include "processes-preset.h"
 #include "allocation-counter_p.h"
 #include <QPushButton>
@@ -60,12 +61,13 @@ class BenchApplication final : public QApplication
 {
 public:
     using QApplication::QApplication;
+    QWidget *video = nullptr, *vram = nullptr;
     QWidget *timedWidget = nullptr;
     double paintUs = 0;
     int paintCount = 0;
     bool notify(QObject *receiver, QEvent *event) override
     {
-        if (receiver != timedWidget || event->type() != QEvent::Paint)
+        if ((receiver != timedWidget && receiver != video && receiver != vram) || event->type() != QEvent::Paint)
             return QApplication::notify(receiver, event);
         const double start = threadCpuUs();
         const bool result = QApplication::notify(receiver, event);
@@ -147,10 +149,11 @@ int main(int argc, char *argv[])
     PaintCounter paints;
     app.installEventFilter(&paints);
     const bool memory = only == "memory" || only == "memory-dense";
+    const bool gpu = only == "gpu";
     const bool network = only == "network";
     const bool processes = only == "processes";
     std::optional<QTemporaryDir> fixture;
-    if (memory || network || processes)
+    if (memory || gpu || network || processes)
         fixture.emplace();
     const auto paths = fixture ? About::Mockup::memoryFixturePaths(*fixture) : std::optional(About::systemPaths());
     if (!paths)
@@ -368,6 +371,54 @@ int main(int argc, char *argv[])
                         median(paint), median(delivery), median(sort), median(input), median(warm), cold);
         }
         app.timedWidget = nullptr;
+    }
+    if (gpu) {
+        auto *page = About::Mockup::GpuPreview::open(window);
+        About::Mockup::GpuPreview::populate(*page);
+        for (const bool folded : {false, true}) {
+            window.resize(folded ? floor : threshold + 17, 490);
+            flush();
+            if ((rail->width() == rail->minimumSizeHint().width()) != folded)
+                toggle->click();
+            flush();
+            for (const QByteArray axis : {"vertical", "horizontal", "diagonal"})
+                measure(only + (folded ? "-folded-" : "-expanded-") + axis, axis != "vertical", axis != "horizontal");
+        }
+
+        app.timedWidget = page->findChild<QWidget *>("gpuPlot0");
+        app.paintCount = 0;
+        app.video = page->findChild<QWidget *>("gpuPlot1");
+        app.vram = page->findChild<QWidget *>("gpuPlot2");
+        std::vector<double> still;
+        std::vector<double> sync, paint, hover, delivery;
+        for (int i = 0; i < 101; ++i) {
+            app.paintUs = 0;
+            const auto start = threadCpuUs();
+            page->apply(About::Mockup::GpuPreview::sample(241 + i), 500);
+            sync.push_back(threadCpuUs() - start);
+            flush();
+            delivery.push_back(threadCpuUs() - start);
+            paint.push_back(app.paintUs);
+            const QPoint pos(app.timedWidget->width() - 3 - i % 20, app.timedWidget->height() / 2);
+            QHelpEvent help(QEvent::ToolTip, pos, app.timedWidget->mapToGlobal(pos));
+            const auto input = threadCpuUs();
+            QApplication::sendEvent(app.timedWidget, &help);
+            flush();
+            hover.push_back(threadCpuUs() - input);
+            const auto same = threadCpuUs();
+            QApplication::sendEvent(app.timedWidget, &help);
+            flush();
+            still.push_back(threadCpuUs() - same);
+        }
+        const auto median = [](auto &values) {
+            std::ranges::sort(values);
+            return values[values.size() / 2];
+        };
+        std::printf("%d GPU points, three graphs, sync %.1f us, through paint %.1f us, paint %.1f us, hover %.1f us, repeated %.1f us (%d paints)\n",
+                    page->history(0).size(), median(sync), median(delivery),
+                    median(paint), median(hover), median(still), app.paintCount);
+        QToolTip::hideText();
+        app.video = app.vram = app.timedWidget = nullptr;
     }
     if (network) {
         auto *page = About::Mockup::NetworkPreview::open(window);
