@@ -25,7 +25,7 @@ include(GNUInstallDirs)
 set(PTM_ID io.github.orlfman.PlatinumTaskManager)
 set(PTM_PLUGIN_INSTALL_DIR "${CMAKE_INSTALL_LIBDIR}/platinum-task-manager")
 
-add_library(about-system-data STATIC systemdata.cpp cpudata.cpp memdata.cpp netdata.cpp procdata.cpp)
+add_library(about-system-data STATIC systemdata.cpp cpudata.cpp gpudata.cpp memdata.cpp netdata.cpp procdata.cpp)
 target_include_directories(about-system-data PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(about-system-data PUBLIC Qt6::Core PRIVATE KF6::ConfigCore KF6::CoreAddons)
 if(TARGET PkgConfig::UDEV)
@@ -103,6 +103,10 @@ if(BUILD_TESTING)
     target_link_libraries(network-data-test PRIVATE about-system-data Qt6::Test)
     add_test(NAME network-data COMMAND network-data-test)
 
+    add_executable(gpu-data-test tests/gpudata-test.cpp)
+    target_link_libraries(gpu-data-test PRIVATE about-system-data Qt6::Test)
+    add_test(NAME gpu-data COMMAND gpu-data-test)
+
     add_executable(cpu-data-test tests/cpudata-test.cpp)
     target_link_libraries(cpu-data-test PRIVATE about-system-data Qt6::Test)
     add_test(NAME cpu-data COMMAND cpu-data-test)
@@ -140,7 +144,7 @@ if(BUILD_TESTING)
         "${CMAKE_CURRENT_SOURCE_DIR}/tools/preview-plasma.sh")
     set_tests_properties(preview-plasma PROPERTIES TIMEOUT 10)
     # Leak checking stays on in sanitizer builds; see tests/lsan.supp.
-    set_tests_properties(about-system-data memory-data network-data process-data cpu-data about-window memory-page process-page process-page-150 network-page network-page-150 cpu-page PROPERTIES
+    set_tests_properties(about-system-data memory-data network-data process-data cpu-data gpu-data about-window memory-page process-page process-page-150 network-page network-page-150 cpu-page PROPERTIES
         ENVIRONMENT "LSAN_OPTIONS=suppressions=${CMAKE_CURRENT_SOURCE_DIR}/tests/lsan.supp:print_suppressions=1")
 endif()
 
@@ -153,6 +157,8 @@ if(PTM_BENCHMARKS)
     target_link_libraries(ptm-network-sample-bench PRIVATE about-system-data)
     add_executable(ptm-memory-sample-bench tools/memory-sample-bench.cpp)
     target_link_libraries(ptm-memory-sample-bench PRIVATE about-system-data)
+    add_executable(ptm-gpu-sample-bench tools/gpu-sample-bench.cpp)
+    target_link_libraries(ptm-gpu-sample-bench PRIVATE about-system-data)
     add_executable(ptm-cpu-sample-bench tools/cpu-sample-bench.cpp)
     target_link_libraries(ptm-cpu-sample-bench PRIVATE about-system-data)
     add_executable(ptm-resize-bench tools/resize-bench.cpp aboutwindow.cpp cpupage.cpp mempage.cpp netpage.cpp procpage.cpp appcontrol.cpp)
