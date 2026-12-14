@@ -29,7 +29,7 @@ Not in this version:
 | # | Question | Choice |
 | --- | --- | --- |
 | 1 | Graphs | Three boxes: **Usage** and **Video engine** side by side on top, **Memory** across the full width below. Usage and video shared one graph at first; the user split them because the lines are hard to tell apart where they overlap. |
-| 2 | When to read | Only while the GPU page is shown, and only the selected card. Same rule as Network (decision 28), for a read about six times as expensive. The graph has a gap after a visit to another page. |
+| 2 | When to read | Only while the GPU page is shown, and only the selected card. Same rule as Network (decision 28), for a read about six times as expensive. The graph has a gap after a visit to another page. **Changed 2026-12-14 (decision 35):** the graphs keep recording on other pages, see section 11. |
 | 3 | Intel usage | On `i915`, use KDE's helper, which sees the whole card, and fall back to **App usage** (4.2) if it's missing or fails. The user can switch between the two in the Settings menu (3.1). On `xe`, start on App usage. Whole card is there to choose, marked as keeping the GPU awake (#198). |
 | 4 | NVIDIA | Postponed to a later date (user, 2026-12-14), was last. Name only until then. Live readings through NVIDIA's NVML library, loaded only if installed. There's no NVIDIA card here to test on. |
 | 5 | Place in the rail | Last, after Network, with `Ctrl+6`. No existing shortcut moves. |
@@ -563,7 +563,7 @@ never guessed from the text.
   it exits. Then fall back (3.1). It was 3 s at first, but a busy computer
   shouldn't cost the source for good. When the time is up, allow one more
   second in the event loop, so lines that are waiting get read (#260).
-- **Stop** on page change, hide, minimize, not exposed, Pause, card or
+- **Stop** on page change (unless it goes on recording, section 11), hide, minimize, not exposed, Pause, card or
   source change, and quit, also while it's still starting. Ask it to end,
   and kill it after 1 s. A stop we asked for is never a failure. Never
   touch any process but our own child.
@@ -792,3 +792,29 @@ estimates from the single reads above, not app measurements.
   `smu11/sienna_cichlid_ppt.c`, `powerplay/hwmgr/smu7_hwmgr.c`.
 - Qt 6.12.1 `qprocess.cpp`, `qprocess_unix.cpp`, `qtooltip.cpp`.
 - NVIDIA, for step 5: nvtop and btop use NVML. KDE runs `nvidia-smi`.
+
+## 11. History on other pages
+
+User, 2026-12-14 (decision 35). Once the GPU page has been opened, its graphs
+keep filling while another page is shown. Hand-off:
+`docs/HANDOFF-GPU-HISTORY.md`.
+
+| Card | On other pages |
+| --- | --- |
+| `amdgpu` that can't sleep anyway (4.3: a connected display, `control` `on`, status `unsupported` or missing) | Recorded |
+| `amdgpu` that could sleep, or is asleep | Not recorded. Reading it all day would take away its chances to sleep. |
+| `i915` on Whole card | Recorded. Nothing in it keeps the GPU awake. |
+| Any Intel card on Apps only | Not recorded. The search through all apps costs about 0.33% of one core. |
+| `xe` | Not recorded. Whole card keeps it awake, Apps only is too expensive. |
+
+- **Only the selected card,** only what the graphs show, and only after the page
+  was opened once. Before that, nothing changes.
+- **Not while** the window is hidden or minimized, the GPU page's interval is
+  Paused, or the shown page is Paused.
+- **How often:** with the shown page's updates, but no more often than the GPU
+  page's own interval. At 0.5 s on the CPU page and 2 s on the GPU page it's
+  read every 2 s.
+- **Its own small task** after the shown page's result is on screen, like the
+  core temperatures, so the page never waits for the GPU.
+- **Cost,** measured 2026-12-14 on the RX 9070 XT: 0.55–0.70 ms per reading of the
+  graph values, about 0.03% of one core at 2 s.

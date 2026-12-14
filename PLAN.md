@@ -2,6 +2,32 @@
 
 ## Status
 
+**GPU history on other pages accepted, 2026-12-14 (Claude Code, Claude Opus 5.5).**
+#272 verified, nothing open. The user accepted the cost. Committed and pushed at
+the user's request. Claims are clear.
+
+**#272 fixed and retested, 2026-12-14 (Codex, GPT-6).** The i915 worker
+keeps the latest usage and video across visits. All 16 regression rows
+failed before and passed after. All three builds passed 17/17. Measurements
+in `docs/PERFORMANCE.md`. Uncommitted on `8390645`. Next is the user's
+desktop review and cost acceptance for GPU history. Claims clear.
+
+**GPU history on other pages reviewed, 2026-12-14 (Claude Code, Claude Opus 5.5).**
+Works live on both GPUs. Codex still has to fix #272 (P2, old Intel usage right
+after coming back). Then the user's look, accepting the cost, and the commit.
+Claims are clear.
+
+**GPU history on other pages built, 2026-12-14 (Codex, GPT-6).**
+Decision 35, uncommitted on `8390645`. All three builds passed 17/17,
+13 mutations caught, real i915 helper and natural sleep measured.
+See `AUDIT.md` and `docs/PERFORMANCE.md` for the helper PSS limit,
+paired results and live process timing variation. Next is regular
+desktop review and cost acceptance by the user. Claims clear.
+
+**GPU history on other pages planned, 2026-12-14 (Claude Code, Claude Opus 5.5).**
+Decision 35, `docs/HANDOFF-GPU-HISTORY.md`. Gemini audited it (#267–#271) and it's
+fixed. Next: Codex builds it. Claims are clear.
+
 **GPU graph fills reviewed, 2026-12-14 (Claude Code, Claude Opus 5.5).** No new
 findings. The user accepted the resize cost (#266). Committed and pushed at the
 user's request. Claims are clear.
@@ -1601,3 +1627,8 @@ manager with bars and graphs, with speed and low resource use above all.
 34. 2026-12-12: all rail icons are plain (user). GPU uses the plain monitor
     (`monitor`, then `video-display`). CPU uses the plain chip, which Breeze
     calls `show-gpu-effects`, then `cpu-symbolic`, `cpu` and `computer`.
+
+35. 2026-12-14: the GPU graphs keep recording on other pages once the GPU page
+    was opened (user; `docs/PLAN-GPU-PAGE.md` section 11). Only the selected
+    card, and only where it doesn't keep a card awake or need the search
+    through all apps. Replaces "only while the page is shown" in 33.

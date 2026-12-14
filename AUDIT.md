@@ -1,6 +1,16 @@
 # Audit log
 
-Status: GPU graph fills reviewed by Claude Code (Claude Opus 5.5, 2026-12-14), no new findings, #266 (P2) accepted by the user. open P1 0, P2 2, P3 3. Earlier status: GPU graph fills (`gpupage.cpp` `44e4fd54…`, `tests/gpupage-test.cpp` `93c303aa…`, `docs/PLAN-GPU-PAGE.md`, working tree on `f9b9e69`) audited by Gemini (Gemini 4 Neon, 2026-12-14): removal of the `series == Memory` guard cleanly extends the alpha-55 accent polygon fill to Usage and Video on AMD and Intel while preserving zero-allocation `line` capacity, timeline/per-series gaps, isolated dots, and top-layer hover markers; zero loosened test assertions, Release/ASan-UBSan (`UBSAN_OPTIONS=halt_on_error=1`)/no-libudev `gpu-page` + `gpu-page-150` + `graphFill` (7/7 at 100% and 150%) passing alongside Codex's warning-free 17/17 logs, 2 independent out-of-tree scratch mutations caught (`drop-isolated-dot` 7/7, `memory-only-fill` 6/7), `build/gpu-graph-fill/` baseline (`gpupage.cpp` identical to `HEAD`) and raw logs matching `docs/PERFORMANCE.md` plus independent CPU-5 `ptm-resize-bench 800 3 gpu` spot-check reproducing `#266` (`354.9 → 490.9 µs/step` expanded diagonal, `paint 38.0 → 111.1 µs`), all 9 nested KWin captures in `screenshots-preview.png` visually verified, and SPDX/`desktop-file-validate`/`git diff --check`/Claims clean; no new findings (`#266` P2 open pending user cost acceptance and desktop review). Open P1 0, P2 3, P3 3.
+Status: #272 verified by Claude Code (Claude Opus 5.5, 2026-12-14), GPU history on other pages has nothing open. open P1 0, P2 2, P3 3. Earlier status: #272 (P2) verified fixed by Gemini (Gemini 4 Neon, 2026-12-14) in the working tree on `8390645` (`gpudata.cpp:1015–1018`, `tests/gpudata-test.cpp` 16 new `historyIntelReturn` rows): copies only `usagePercent` and `videoPercent` on non-`Quiet` `i915` `historyOnly` readings (including sleep zeroes and timestamps), leaving `Quiet`, `sharedUsed`, clock reads, and scan deadlines untouched; zero loosened assertions, Release 4/4 and leak-checked ASan/UBSan (`UBSAN_OPTIONS=halt_on_error=1`) 4/4 GPU suites passing, `build/gpu-272/{pairs.log,before-back.log,after-back.log,live.json,verify.log}` matching `docs/PERFORMANCE.md` (+3.01 ns fresh, 0 allocs) and 3/3 mutations caught, `git diff --check`/`desktop-file-validate`/Claims clean; no new findings (user desktop review and cost acceptance pending). Open P1 0, P2 2, P3 3.
+
+Earlier status: #272 (P2) fixed and retested in the working tree by Codex
+(GPT-6, 2026-12-14). No new findings. Open P1 0, P2 2, P3 3.
+
+Earlier status: GPU history on other pages reviewed by Claude Code (Claude Opus 5.5, 2026-12-14), live on both GPUs, #272 (P2) open. open P1 0, P2 3, P3 3. Earlier status: GPU history on other pages implementation (`aboutwindow.{h,cpp}`, `gpudata.{h,cpp}`, `gpupage.{h,cpp}`, `tests/{aboutwindow,gpudata,gpupage}-test.cpp`, working tree on `8390645`) audited by Gemini (Gemini 4 Neon, 2026-12-14): `#267–#271` and `docs/HANDOFF-GPU-HISTORY.md` verified line-by-line across worker/GUI/page code, zero loosened test assertions, Release 16/17 + ASan/UBSan (`UBSAN_OPTIONS=halt_on_error=1`, leak-checked) 16/17 passing (only unchanged `preview-plasma` hit sandbox process-group isolation; Codex's `checked-*.log` 17/17 + warning-free builds + `restored.log` 13/13 mutations verified), `build/gpu-history/` baseline (`8390645` byte-identical) and raw logs (`table`, `isolated.log`, `async.log`, `sleep.log`, `probes.log`) matching `docs/PERFORMANCE.md`, SPDX/`desktop-file-validate`/`git diff --check`/Claims clean; no new findings (user desktop review and cost acceptance pending). Open P1 0, P2 2, P3 3.
+
+Earlier status: GPU history implementation checked on 8390645 (Codex, GPT-6,
+2026-12-14). No new findings. Open P1 0, P2 2, P3 3. See final entry.
+
+Earlier status: Revised GPU history handoff and plan (`docs/HANDOFF-GPU-HISTORY.md`, `docs/PLAN-GPU-PAGE.md` §11, `PLAN.md` decision 35, working tree on `8390645`) re-audited by Gemini (Gemini 4 Neon, 2026-12-14): `#267–#271` verified fixed in the handoff and plan, no new findings. open P1 0, P2 2, P3 3. Earlier status: #267–#271 checked by Claude Code (Claude Opus 5.5, 2026-12-14), all hold and are fixed in the GPU history handoff. open P1 0, P2 2, P3 3. Earlier status: GPU history on other pages handoff and plan (`docs/HANDOFF-GPU-HISTORY.md`, `docs/PLAN-GPU-PAGE.md` §11, `PLAN.md` decision 35, working tree on `8390645`) audited by Gemini (Gemini 4 Neon, 2026-12-14) against `aboutwindow.{h,cpp}`, `gpudata.{h,cpp}`, `gpupage.{h,cpp}`, `gpuhelper.{h,cpp}` and an independent timing simulation: 5 findings logged (`#267–#270` P2, `#271` P3). open P1 0, P2 6, P3 4. Earlier status: GPU graph fills reviewed by Claude Code (Claude Opus 5.5, 2026-12-14), no new findings, #266 (P2) accepted by the user. open P1 0, P2 2, P3 3. Earlier status: GPU graph fills (`gpupage.cpp` `44e4fd54…`, `tests/gpupage-test.cpp` `93c303aa…`, `docs/PLAN-GPU-PAGE.md`, working tree on `f9b9e69`) audited by Gemini (Gemini 4 Neon, 2026-12-14): removal of the `series == Memory` guard cleanly extends the alpha-55 accent polygon fill to Usage and Video on AMD and Intel while preserving zero-allocation `line` capacity, timeline/per-series gaps, isolated dots, and top-layer hover markers; zero loosened test assertions, Release/ASan-UBSan (`UBSAN_OPTIONS=halt_on_error=1`)/no-libudev `gpu-page` + `gpu-page-150` + `graphFill` (7/7 at 100% and 150%) passing alongside Codex's warning-free 17/17 logs, 2 independent out-of-tree scratch mutations caught (`drop-isolated-dot` 7/7, `memory-only-fill` 6/7), `build/gpu-graph-fill/` baseline (`gpupage.cpp` identical to `HEAD`) and raw logs matching `docs/PERFORMANCE.md` plus independent CPU-5 `ptm-resize-bench 800 3 gpu` spot-check reproducing `#266` (`354.9 → 490.9 µs/step` expanded diagonal, `paint 38.0 → 111.1 µs`), all 9 nested KWin captures in `screenshots-preview.png` visually verified, and SPDX/`desktop-file-validate`/`git diff --check`/Claims clean; no new findings (`#266` P2 open pending user cost acceptance and desktop review). Open P1 0, P2 3, P3 3.
 
 Earlier status: GPU graph fills checked on f9b9e69 (Codex, GPT-6, 2026-12-14). One P2 (#266) for the measured resize CPU cost, pending user review. Open P1 0, P2 3, P3 3.
 
@@ -16439,3 +16449,243 @@ Working tree on `f9b9e69`, `gpupage.cpp` `44e4fd54`. **No new findings.**
   it.
 - Looked at two of the previews, current theme and Breeze Dark. Not seen by the
   user on their desktop yet.
+
+## 2026-12-14, Gemini (Gemini 4 Neon) — Audit of GPU history on other pages plan & handoff
+
+Audited `docs/HANDOFF-GPU-HISTORY.md`, `docs/PLAN-GPU-PAGE.md` §11, and `PLAN.md` decision 35 (working tree on `8390645`) against `aboutwindow.{h,cpp}`, `gpudata.{h,cpp}`, `gpupage.{h,cpp}`, `gpuhelper.{h,cpp}`, and `build/claude-gpu-review/follow-sim.py`.
+
+- **Findings:**
+  - **#267 (P2, fixed in the handoff): `Device::sample()` checks `sleeping(runtime)` before the `amdgpu` "could sleep" gate, and updating `quiet.lastEnd` without clearing `quiet.length` traps returning GPU-page visits in `Quiet`.**
+    - *Sleeping `amdgpu` card:* In `gpudata.cpp:1144–1147`, `Device::sample()` runs `if (sleeping(runtime) || runtime == Runtime::Error) { inactive(out, runtime); return; }` before checking `power/control` or `sensors->connectors`. `inactive()` (`gpudata.cpp:942–949`) emits `GpuState::Asleep` with `usagePercent = Fresh(0)`. If an `amdgpu` card that could sleep (`control == auto`, no connected display) is already `suspended`/`suspending`/`resuming` while another page is shown, placing the "could sleep" check after line 1147 records 0% points for a card Plan §11 says must not be recorded (leaving a gap while awake, then plotting 0% while asleep). On `amdgpu` background reads, a sleeping status must be treated as "could sleep → not recorded" (while `Runtime::Error` and `verify()` failure/`Gone` still break the line).
+    - *Stale `quiet.length`:* Handoff lines 70–72 require preserving `quiet.lows` while updating `quiet.lastEnd` on background `amdgpu` reads. In `gpudata.cpp:591–609`, `Quiet::waiting(now, entering)` stays `true` while `length != 0ns && now - *lastEnd < length`. If a card entered a quiet window on the GPU page (`quiet.length = 6.3 s`, display unplugged), and on another page a known connector becomes `connected` (or `control` becomes `on`), updating `quiet.lastEnd` every tick without clearing `quiet.length` keeps `quiet.length` armed indefinitely; returning to the GPU page (even minutes later with the display still connected) then hits `quiet.waiting() == true` and stalls in `GpuState::Quiet` for a full window (`6.3 s`) showing stale details. Clearing `quiet.length = 0ns` whenever a background `amdgpu` read actually reads the card fixes this while keeping `quiet.lastEnd` and `quiet.lows` accurate if the display is later unplugged.
+  - **#268 (P2, fixed in the handoff): Off-page hide/minimize/Pause does not call `m_gpuPage->stop()`, and leaving the GPU page / unrecorded `amdgpu` cards need explicit break and hover rules.**
+    - *Hide/minimize/Pause on other pages:* `aboutwindow.cpp:2405–2408` only calls `m_gpuPage->stop()` when `m_page == Page::Gpu`. When the window is hidden, minimized, not exposed, or the shown page is Paused (including switching from GPU to an already-Paused CPU/Memory/Network page), `!cadence` runs with `m_page != Page::Gpu`, leaving `c.pending == false`. Resuming within `1.5 * allowed` (e.g., 1.5 s at 2 s interval, or 6 s at 5 s interval) falsely joins the GPU line across the hidden/minimized/Paused gap, violating Handoff line 116. `updateSampling()` must call `m_gpuPage->stop()` whenever `!cadence` and `m_gpuPage != nullptr`.
+    - *Leaving the GPU page (`aboutwindow.cpp:1484–1488`):* Skipping `m_gpuPage->stop()` when recording continues must still clear linked hover (`clearHover()`, Plan §3 line 89). Cards already known on the GUI thread not to record (Apps only, `xe`, `m_gpuInterval == Paused`, unsupported) must still set `c.pending = true` on leave so a quick round-trip within `1.5 * allowed` breaks the line.
+    - *Worker-determined unrecorded `amdgpu` card:* When the worker decides an `amdgpu` card could sleep ("record nothing"), it cannot simply return `nullptr` or skip notifying `GpuPage`; it must report "not recorded" so `GpuPage` sets `c.pending = true` without advancing `c.end` or adding a point. Otherwise returning to the GPU page within `1.5 * allowed` (or reconnecting a display on the next tick) falsely joins the line.
+  - **#269 (P2, fixed in the handoff): `i915` background read with missing helper falls into an `Apps` `fdinfo` walk; `i915` waking while away skips `gpu.discover()`; `xe` helper must stop on page leave.**
+    - *Missing helper on `i915`:* If the user opens the GPU page on `i915` where `ksystemstats_intel_helper` is not installed and switches away before the first GPU sample completes, `choice().source` is still `IntelSource::Whole` (`gpupage.cpp:346`) and `choice().missing` is `false`. On the first background read, `GpuCollector::sample()` (`gpudata.cpp:1277–1282`) sees `helperPath.isEmpty()` and leaves `next.source = IntelSource::Apps`. Without an explicit `out.source == IntelSource::Whole && !gpu.xe` gate in background `sampleIntel()`, it falls into `clients.scan()` (~9 ms `/proc/<pid>/fdinfo` walk) on another page, violating Plan §11 and Handoff line 64. The GUI must also sync `choice.missing = true` / `choice.source = Apps` and stop recording rather than retrying every tick.
+    - *`i915` waking while away:* If `i915` was asleep the whole time the GPU page was open, `sampleIntel()` returned at `gpudata.cpp:1007` before `gpu.discover()` (`gpudata.cpp:1030`), leaving `clients.videoEngines == 0` and `clients.videoSource == VideoSource::Unknown`. When the GPU later wakes on another page and starts the helper (Handoff lines 88–89), skipping `gpu.discover()` causes cards without video engines to plot `Fresh(0)` instead of `Absent`, and cards with video engines to emit `NoReading` instead of `Fresh(0)` on a subsequent sleep (`gpudata.cpp:798`). Running `gpu.discover()` once on first wake (cheap sysfs `engine/` + `dev` check, no `/proc` walk) prevents both.
+    - *`xe` helper stop:* Relaxing `aboutwindow.cpp:2390` (`if (m_gpuHelper && (!cadence || m_page != Page::Gpu))`) must check `driver == u"i915"` (not merely `intelCard() && source == Whole`), otherwise `ksystemstats_xe_helper` keeps running on other pages and keeps `xe` GPUs awake.
+  - **#270 (P2, fixed in the handoff): Task ordering, pending-work drains, and lazy `m_gpuCollector`/`sensors` initialization gaps across `aboutwindow.cpp` and `gpudata.cpp`.**
+    - *`ProcessKeep` drain (`aboutwindow.cpp:3235–3243`):* `ProcessKeep` completion currently drains only `m_immediateSamplePending` and `m_processKeepPending`. When a GPU history task is deferred behind `ProcessKeep` (Handoff lines 54–55), `ProcessKeep` completion must also drain `m_regularSamplePending` and the deferred GPU history task. Likewise, GPU history completion must drain `m_immediateSamplePending`, `m_coreReadPending`, `m_processKeepPending`, and `m_regularSamplePending` (with `m_regularSamplePending` superseding or draining cleanly alongside `ProcessKeep`).
+    - *`refresh()` & cancellation:* `aboutwindow.cpp:2812` must include `m_gpuHistoryActive` (not just `m_coreReadActive || m_page == Page::Gpu`) so due regular ticks on any page set `m_regularSamplePending = true`. `updateSampling()`, `restartSampling()`, and off-page `chooseIntel(IntelSource::Apps, true)` must clear `m_gpuHistoryPending = false`.
+    - *Applications apply order (`aboutwindow.cpp:3396–3463`):* `updateDisplay()` applies `result.memory` only after line 3400; starting the GPU history task before line 3463 would run before the Applications page is updated.
+    - *Lazy `m_gpuCollector` and `sensors`:* `m_gpuCollector` is only constructed inside `else if (task.page == Page::Gpu)` (`aboutwindow.cpp:3003`). If the user opens the GPU page and switches away while an earlier task is still in flight, `m_gpuPage != nullptr` while `m_gpuCollector == nullptr`; the background `collect()` branch must lazily construct `m_gpuCollector` to avoid a null dereference. Similarly, on `amdgpu`, `sensors` (including RDNA 2 `gpu_metrics` `binary` detection) is only created on an active GPU-page tick (`gpudata.cpp:1161, 1178`) and is cleared on card replacement (`invalidate()`, `gpudata.cpp:883`); a background read when `sensors == nullptr` (with `control == "on"` or `status == Unsupported/Missing`) must initialize the graph-only sensor state (including RDNA 2 `binary`, without `hwmon` discovery).
+  - **#271 (P3, fixed in the handoff): Specify `CLOCK_BOOTTIME` for the 85% elapsed check and keep `c.sampled` untouched on background-first recordings.**
+    - *85% elapsed clock:* Handoff lines 40–41 do not specify the clock for the 85% check. Using `CLOCK_MONOTONIC` / `QElapsedTimer` pauses across system suspend, delaying the first post-suspend GPU read (and suspend-break detection) by up to ~4 s on a fast page (e.g., CPU 0.5 s, GPU 5 s). Using `CLOCK_BOOTTIME` (`sample.time.boottime` vs `result.memoryGraph->time.boottime` / `cpuHistoryTimeMs()`) triggers immediately on wake and matches `GpuPage::apply()`.
+    - *Background-first `c.sampled`:* `gpupage.cpp:592` uses `c.sampled` to display `c.sample.state` (default `GpuState::Unavailable`). If a background recording runs before any full GPU-page sample (rapid switch away or after card replacement), tracking `generation` separately from `c.sampled` avoids exposing a default `"Status: Unavailable"` if `display()` runs before the first full `apply()`.
+- **Verified clean:**
+  - *Cost when GPU page was never opened:* With `m_gpuPage == nullptr`, all new paths reduce to a single null check — zero timers, tasks, collectors, helpers, sysfs reads, or allocations.
+  - *Quit teardown:* `~AboutWindow()` (`aboutwindow.cpp:2223–2224`) cancels and joins `m_watcher` before destroying `m_gpuCollector` and `m_gpuHelper` (`aboutwindow.h:258–260`), so quitting from another page cleanly terminates `m_gpuHelper` with no orphan process.
+  - *Timing simulation:* Independent Python simulation (`sim_gpu_history.py`, 320,000 steady-state ticks across all 16 `(shown, gpu)` pairs for both AMD and `i915` async 1 s helper, 1,316,282 mixed page-switch + interval-change readings across all 6 pages, ±5% coarse jitter, 10% up to 200 ms late, and up to 150 ms page worker duration) confirms the handoff's timing rules: 0 false breaks on 15 of 16 pairs and 7/1,316,282 (0.0005%) false breaks exclusively on `(shown=0.5 s, gpu=1.0 s)` when two ticks 1.5 s apart are both ~200 ms late (worst 1.557x vs 1.50x limit), matching `build/claude-gpu-review/follow-sim.py`.
+- **Limits:** Plan/handoff and static code audit plus timing simulation only; no implementation exists yet, so no build, CTest, or runtime performance measurements were run.
+
+## 2026-12-14, Claude Code (Claude Opus 5.5) — #267–#271 checked, GPU history handoff fixed
+
+All five hold. `docs/HANDOFF-GPU-HISTORY.md` and the plan are corrected. No code
+changed.
+
+- **#267.** The check for a card that could sleep comes before the handling of
+  sleep, and a sleeping `amdgpu` card is never recorded. A background read ends a
+  running quiet window.
+- **#268.** Hiding, Paused and leaving with an unrecorded card always break the
+  line, also from another page. Leaving clears the hover. The worker reports "not
+  recorded" instead of nothing.
+- **#269.** Only `i915` on Whole card, checked on both threads. A missing helper
+  never leads to a scan here. The one-time look at the engines is done if it was
+  missed.
+- **#270.** One order for all waiting work in one function, the GPU last, started
+  once Applications is applied too. Missing collector or sensor files get their
+  usual one-time setup. I left out the suggested graph-only setup without `hwmon`,
+  because a second kind of setup isn't worth saving one lookup.
+- **#271.** `CLOCK_BOOTTIME` for the 85% rule, and a recording alone doesn't mark
+  the card as sampled.
+
+Gemini's own simulation gave 7 false gaps in 1.3 million readings, mine 2 in
+804,000. Gemini traced its ones to two very late updates in a row. I didn't trace
+mine.
+
+## 2026-12-14, Gemini (Gemini 4 Neon) — Re-audit of revised GPU history plan & handoff
+
+Re-audited the revised `docs/HANDOFF-GPU-HISTORY.md` (lines 1–209), `docs/PLAN-GPU-PAGE.md` §11 (lines 796–820), and `PLAN.md` decision 35 (lines 1609–1612) against `aboutwindow.{h,cpp}`, `gpudata.{h,cpp}`, `gpupage.{h,cpp}`, and `gpuhelper.{h,cpp}` on `8390645`.
+
+- **Verified fixed in the handoff & plan:**
+  - `#267`: `PLAN-GPU-PAGE.md:805` and `HANDOFF-GPU-HISTORY.md:36–39` explicitly exclude sleeping `amdgpu` cards before sleep handling (never recording 0% on other pages) and `HANDOFF:93–94` ends any running quiet window on a background read (plus both new mutations at lines 171 and 173).
+  - `#268`: `HANDOFF:101–107` and `151–153` explicitly clear hover on leave, break on leave for unrecorded cards, break on hide/minimize/Pause from any page (`updateSampling()`), and break on worker-reported `"not recorded"` without moving `c.end`.
+  - `#269`: `HANDOFF:43–46`, `83–86`, `154–156`, `170`, and `172` explicitly require `i915` + Whole card on both threads, forbid falling back to an `Apps` scan when the helper is missing (syncing Apps only and stopping recording), run the one-time engine lookup on wake if missed, and test stopping `ksystemstats_xe_helper` on leave.
+  - `#270`: `HANDOFF:64–76` puts all pending-work draining (including `ProcessKeep` and `m_regularSamplePending`) in one function with GPU last, runs after Applications is completely applied, records missed regular ticks on every page, cancels/clears on page change/hide/interval change/helper failure, and runs the usual one-time collector/sensor setup when the GPU page was left before its first reading (Claude Code's choice to reuse the normal one-time `prepare()` rather than adding a second graph-only setup is clean: it runs only when the card is allowed to be read and never opens `hwmon` on steady ticks).
+  - `#271`: `HANDOFF:54–55` and `99–100` specify `CLOCK_BOOTTIME` for the 85% check and keep `c.sampled` untouched on background-only recordings.
+- **Findings:** None. Ready for implementation.
+- **Limits:** Plan/handoff and static code review only; no implementation or runtime performance numbers exist yet.
+
+## 2026-12-14, Codex (GPT-6) — GPU history on other pages
+
+Working tree on `8390645`, decision 35. Retested the implementation of the
+revised handoff against #267–#271. No new correctness findings.
+
+- #267. AMD sleep, transition, status error, `EBUSY` recheck, control,
+  known display disconnect/reconnect, missing and unsupported status,
+  binary video and a running quiet window covered by fixtures. No dock
+  search on steady history ticks. Checked the low count and power limit
+  deadline across history reads.
+- #268. Pauses, hide/minimize, suspend, quick switches and excluded
+  sources tested. A full two-minute ring, hover on an intermediate point,
+  unchanged hidden labels and tooltips, no paint or layout, generation
+  replacement and background-first display tested on the GPU page.
+- #269. Both source gates, missing helper with a discoverable fake client,
+  first wake with and without video engines, sleep baseline and shared
+  memory retention tested. The window starts the fake child while away,
+  keeps its run across visits, stops it for either pause and hide, handles
+  actual child exit off page and reaps on quit. Real i915 helper used in
+  the paired measurements. Xe and sleep-capable AMD are fixture-only.
+- #270. The blocked-file test observes the applied Applications result,
+  captures task order through Processes Keep and core reads on a missed
+  tick, and cancels on a switch. History has no shared graph result.
+  Also tested the early exit before any collector existed.
+- #271. All 16 cadence pairs with early, on-time and late ticks. Corrected
+  the new test's initial expectation at the 120 s left edge. A 2 s ring
+  retains 60 evenly spaced samples and a 5 s ring retains 24. The oldest
+  point expires at equality. No change to the ring or to existing gap
+  thresholds. The old Memory detour test now expects exactly one status
+  read because the worker has to check the sleep policy. It still requires
+  a gap on return for that card.
+
+All 13 mutations ran separately against scratch source copies and failed
+the tests below. Restored and byte-compared each copy with the working
+tree. Commands and individual assertion logs in
+`build/gpu-history/{all.py,restored.log,mutations/}`.
+
+| Mutation | Failing test |
+| --- | --- |
+| Inline GPU read in Applications | gpuSampling |
+| Remove the slower/equal cadence rule | gpuHistoryTiming |
+| Skip restart reading | gpuHistoryPages |
+| Ignore AMD sleep eligibility | historyAmd |
+| Allow Apps only | historyExcluded |
+| Overwrite details | historyOnly |
+| Break on leaving GPU | gpuHistoryPages |
+| Ignore failure off page | gpuHistoryHelper |
+| Keep child at GPU Pause | gpuHistoryHelper |
+| Keep xe child on exit from GPU | intelSources |
+| Record sleeping AMD zero | historyAmd |
+| Fall through to app scan without helper | historyIntel |
+| Leave quiet window armed | historyQuiet |
+
+Final `checked-*.log` runs after the timing expectation correction:
+Release with benchmarks 17/17, ASan/UBSan with leaks 17/17, no-libudev
+17/17. Each includes 301/301 window and 104/104 GPU data cases. The
+existing native process-action case skipped offscreen at both scales.
+No compiler warnings. The leak-checked app launch switched GPU → CPU
+and exited normally. Desktop validation and diff checks passed.
+
+Performance measured in `docs/PERFORMANCE.md` against 8390645. The
+warmed history collector and append allocated nothing. Larger paired
+variations on Applications and Processes remain noisy. Isolated follow-up
+costs fit the handoff estimates. Natural i915 sleep continued with KDE's
+helper. Its PSS is unavailable as in 4b. Regular desktop review and
+acceptance of the extra work remain with the user.
+
+## 2026-12-14, Gemini (Gemini 4 Neon) — Audit of GPU history on other pages implementation
+
+Audited Codex's working-tree implementation on `8390645` (`aboutwindow.{h,cpp}`, `gpudata.{h,cpp}`, `gpupage.{h,cpp}`, `tests/{aboutwindow,gpudata,gpupage}-test.cpp`, `docs/PERFORMANCE.md`, `CHANGELOG.md`, `PLAN.md`, `AUDIT.md`) against `docs/HANDOFF-GPU-HISTORY.md`, `docs/PLAN-GPU-PAGE.md` §11, and `#267–#271`.
+
+- **Findings:** None.
+- **Verified:**
+  - **#267 (AMD sleep & quiet windows):** `gpudata.cpp:1170–1176` excludes sleeping/transitioning/error `amdgpu` cards before `inactive()` (never recording 0% off-page), `gpudata.cpp:1199–1202` checks `quiet.canSleep(s, io)` (`power/control != "on"` and no known connected display, without dock search) before `s.prepare()`, `EBUSY` recheck (`:1256–1261`) returns `Unavailable` instead of `Asleep`, and `:1223–1226` updates `quiet.lastEnd` while clearing `quiet.length = 0ns` and preserving `quiet.lows`, `last`, `lastLimit`, and `due`.
+  - **#268 (Breaks, hover, and hidden page):** `aboutwindow.cpp:1485` passes `recordGpu()` to `m_gpuPage->stop()` (always clearing hover, breaking on leave for unrecorded cards); `updateSampling()` (`:2417–2418`) breaks on hide/minimize/Pause from any page; `setPageInterval()` (`:2378–2387`) cancels in-flight history and breaks/stops helper on GPU Pause from another page; `gpupage.cpp:436–439` sets `c.pending = true` without moving `c.end` on `Unavailable`/`Gone`; `historyOnly` leaves `display()`, labels, tooltips, and remembered details untouched.
+  - **#269 (Intel `i915` & helper):** Both `GpuPage::canRecord()` and `GpuCollector::sample()` gate on `amdgpu` or `i915 + Whole`; `xe` helper stops on leave (`aboutwindow.cpp:2400`); missing helper on `i915` skips `device->sample()` (`gpudata.cpp:1335`) with zero `/proc` scan and syncs `Apps` + `missing = true` (`gpupage.cpp:422–426`); first wake off-page runs `gpu.discover()` (`gpudata.cpp:1010`); helper failure off-page runs through `chooseIntel(IntelSource::Apps, true)` (`aboutwindow.cpp:2863`), clears graphs, stops recording, and does not schedule `refreshGpu()`.
+  - **#270 (Task order & lazy init):** `updateDisplay()` splits into `applyResult()` + `drainSamples()` (`aboutwindow.cpp:3257–3291`) so all early returns (including Applications layout, `ProcessKeep`, and `CoreTemperatures`) drain in one order (`m_immediateSamplePending` → `m_processKeepPending` → `m_coreReadPending` → `m_regularSamplePending` → `Page::Gpu` → `m_gpuHistoryPending`); `refresh()` (`:2824`) records missed regular ticks during `m_gpuHistoryActive`; `collect()` (`:3021–3024`) lazily constructs `m_gpuCollector` and `Device::sample()` (`:1194–1197, :1213–1218`) initializes `sensors`/`s.hw` (including RDNA 2 `binary` detection) if left before the first reading; zero work when `m_gpuPage == nullptr`.
+  - **#271 (`CLOCK_BOOTTIME` & `c.sampled`):** `gpuDue(cpuHistoryTimeMs())` uses `CLOCK_BOOTTIME` (`cpudata.cpp:979–984`) with `>=` slower/equal rule and `85%` threshold; `Card::generation` is tracked separately from `c.sampled` (`gpupage.h:70`, `gpupage.cpp:427–435`).
+  - **Tests, builds, and hygiene:** Zero loosened assertions (the single updated assertion in `gpuSampling()` documents the 1 expected sleep-policy status read and retains `breakBefore`). Release (`build/release`) passed 16/17 and leak-checked ASan/UBSan (`build/asan`, `UBSAN_OPTIONS=halt_on_error=1`) passed 16/17 (every C++ suite including `gpu-helper`, `gpu-data`, `about-window`, `gpu-page`, `gpu-page-150` passed; only unchanged `preview-plasma` failed in the sandbox due to process-group isolation). Verified Codex's `build/gpu-history/checked-no-udev.log` (17/17), warning-free build logs, `restored.log` (13/13 mutations caught and byte-identical), SPDX headers, `git diff --check`, `desktop-file-validate`, and cleared Claims table in `PLAN.md`.
+  - **Performance:** Verified `build/gpu-history/base/{aboutwindow,gpudata,gpupage}.cpp` byte-identical to `8390645`, and confirmed `table`, `isolated.log`, `async.log`, `sleep.log`, and `probes.log` match `docs/PERFORMANCE.md` (zero warm allocations in history worker/append; ~0.028–0.033% of one core AMD and ~0.004–0.007% `i915` app + ~0.002–0.003% helper at 2 s; natural `i915` sleep unchanged).
+- **Limits:** `preview-plasma` could not pass inside the sandbox (unchanged script; verified in Codex's logs); no live desktop visual check or fresh live Intel sleep re-measurement run in this audit (user desktop review and cost acceptance remain pending).
+
+## 2026-12-14, Claude Code (Claude Opus 5.5) — GPU history on other pages, review
+
+Working tree on `8390645`. App binary `314eefe5`, same as Codex's. **One fix before
+it's accepted: #272.** No code changed.
+
+- **Builds.** Clean Release, ASan/UBSan with leak checks and no-libudev, no
+  warnings, 17/17 suites each. One existing check changed, from no read to one
+  status read while away, with the reason given.
+- **Live, both GPUs** (`build/claude-gpu-review/roam.cpp`, offscreen, KDE's real
+  helper). 31 random page changes in 90 s each, AMD at 1 s and 2 s, Intel at 2 s:
+  no breaks, longest spacing 2.13 s, the helper never restarted. Hiding the
+  window or pausing the CPU page for 0.7 s breaks the line and stops the helper.
+  Apps only records nothing off the page. No process left over.
+- After a pause with the Intel GPU asleep, two breaks can follow each other,
+  because the helper only starts once the GPU is awake. That's the same on the
+  GPU page since 4b and is fine.
+- **Cost,** 12 windows for 90 s, GPU interval 2 s, against never opening the GPU
+  page: AMD +0.011 to +0.026% of one core, Intel +0.013 to +0.024% including the
+  helper. That fits Codex's isolated 0.028–0.033% and 0.004–0.007% plus the
+  helper. I recommend accepting it.
+- **#272 — P2 — status: open.** *Coming back to the Intel page can show old usage
+  and video.* Each background reading moves the helper baseline
+  (`Intel::readings()`), but its values aren't kept in the worker's `last`. If
+  the page is opened again before the next helper line, the result is `Quiet` and
+  copies usage and video from the last visit. `build/claude-gpu-review/back.cpp`:
+  80% on the page, five idle readings elsewhere, back 0.4 s later shows 80%
+  until the next reading, which can take as long as the GPU interval. The graph
+  is right, only the details are wrong. **Fix:** let background readings on
+  `i915` update usage and video in `last`, the 0% while asleep included, and
+  nothing else. My handoff didn't say so, and now does.
+
+## 2026-12-14, Codex (GPT-6) — #272 i915 details on return
+
+**#272 (P2), fixed and retested in the working tree on `8390645`.**
+Only `gpudata.cpp` and `tests/gpudata-test.cpp` changed for this fix.
+The history-only path remembers the latest usage and video, including
+sleep zeroes and acquisition times. Quiet leaves them intact. No other
+fields are copied to the worker's remembered snapshot.
+
+- Ran Claude Code's `build/claude-gpu-review/back.cpp` with both libraries.
+  After 80% on the GPU page, five idle background readings and a return
+  400 ms later without another helper line, Quiet kept 80% before the
+  fix and 0% after. The next fresh line was 0% in both.
+- New `historyIntelReturn` rows cover awake, sleep then wake, five changing
+  readings, and a repeated helper line, each at 500, 1000, 2000 and
+  5000 ms. All 16 failed on the unchanged worker with the old 80%.
+  All 16 passed after the fix. Existing tests unchanged.
+- The same rows check zero background clock reads and client walks,
+  900 → 750 MHz on return, the shared value and timestamp, the normal
+  9.7 s threshold for a 10 s walk, and the 1.7 s wake threshold. Tested
+  one millisecond before and at the deadline when still pending.
+- Independent scratch mutations dropped the video update (16 failures,
+  stale 60%), overwrote both on Quiet (4 failures), and replaced all
+  details (11 failures on shared memory). Each source copy restored and
+  byte-compared. See `build/gpu-272/{red,green,verify,video,quiet,whole}.log`
+  and `{before,after}-back.log`. No new findings.
+- Release, leak-checked ASan/UBSan and no-libudev each passed 17/17,
+  including 120/120 GPU data cases. No compiler warnings. Native process
+  actions skipped offscreen at both scales. Sanitized GPU → CPU launch,
+  desktop validation and diff checks passed. See `docs/PERFORMANCE.md`
+  for 30 pairs and a real-helper spot check. Exact helper timing tested
+  with fixtures. Regular desktop review remains with the user.
+
+## 2026-12-14, Gemini (Gemini 4 Neon) — Audit of #272 fix
+
+Audited Codex's `#272` fix in the working tree on `8390645` (`gpudata.cpp:1003–1020`, `tests/gpudata-test.cpp:375–457`, `docs/PERFORMANCE.md`, `CHANGELOG.md`, `PLAN.md`, `AUDIT.md`).
+
+- **Findings:** None.
+- **Verified:**
+  - `gpudata.cpp:1015–1018` copies only `last.usagePercent` and `last.videoPercent` when `historyOnly && out.state != GpuState::Quiet`, covering fresh helper totals, sleep zeroes (`GpuState::Asleep`), and helper-not-yet-received resets (`NoReading`), while preserving `last` on `GpuState::Quiet` and leaving `sharedUsed`, clock reads, and `memoryDue` deadlines untouched. Confirmed AMD is unaffected because `historyOnly` clears `quiet.length = 0ns` so returning to AMD never enters `Quiet`.
+  - `tests/gpudata-test.cpp:375–457` adds 16 `historyIntelReturn` rows (`awake`, `sleep`, `several`, `quiet` × `{500, 1000, 2000, 5000}` ms) checking values, `boottime` timestamps, `Kept` state, fresh clock on return, zero off-page clock/client walks, and `9.7 s` / `1.7 s` memory scan deadlines. Zero existing test lines loosened.
+  - Re-ran Release (`build/release`) and leak-checked ASan/UBSan (`build/asan`, `UBSAN_OPTIONS=halt_on_error=1`) for `gpu-helper`, `gpu-data`, `gpu-page`, and `gpu-page-150`: **4/4 passed** in both. Verified `git diff --check`, `desktop-file-validate`, and cleared Claims in `PLAN.md`.
+  - Verified `build/gpu-272/{pairs.log,before-back.log,after-back.log,live.json,verify.log}` match `docs/PERFORMANCE.md` (`143.97 → 146.64 ns`, paired `+3.01 ns`, `0` allocs; `80% → 0%` on 400 ms return; 3/3 mutations caught).
+- **Limits:** Targeted GPU suites run (4/4 in Release and ASan/UBSan); no live desktop check or fresh live helper measurement in this pass (user desktop review and cost acceptance remain pending).
+
+## 2026-12-14, Claude Code (Claude Opus 5.5) — #272 verified, GPU history accepted
+
+Working tree on `8390645`, `gpudata.cpp` as fixed by Codex, app binary
+`aaaa36f5`, same as Codex's. **No new findings.**
+
+- `back.cpp` again: 80% on the page, idle elsewhere, back 0.4 s later now shows 0%.
+  Only usage and video are remembered, and a quiet reading leaves them alone.
+- Clean Release, ASan/UBSan with leak checks and no-libudev: no warnings, 17/17
+  suites each.
+- Live again with 31 random page changes per run at a GPU interval of 1 s. AMD and
+  Intel opened awake: no breaks. Intel opened asleep: one break of about 3 s, when
+  the GPU woke by itself and the helper could start for the first time
+  (`roam2.cpp`). That rule is from 4b and is fine.
+- The user accepted the cost.

@@ -8148,3 +8148,227 @@ the median GUI CPU through the backing-store paint was 132.0 → 216.9 µs,
 `resize-repeat-*.log`. The AMD gaming trace is uneven and the resize
 steps change plot area. Those workloads exercise the two new translucent
 polygon draws beyond the flat-load isolated paint runs above.
+
+### 2026-12-14, Codex (GPT-6) — GPU history on other pages
+
+Before editing code, built `8390645` from git archive under
+`build/gpu-history/` (Release, benchmarks, -Wall -Wextra). CachyOS
+7.3.8-1-cachyos, Ultra 7 270K Plus, RX 9070 XT and i915, desktop running,
+load around 1 before build. Offscreen `before-probe 5 2000 M 0` for M=1,2,
+80 calls after 5 warmups at 50 ms spacing, median thread CPU in µs.
+Full regular worker including shared reads and GPU page apply before paint
+were 643.600 and 63.115 AMD, 189.361 and 26.681 Intel. Zero worker
+allocations. Short burst, not representative of sleep or long scan deadlines.
+See baseline.log and probe.cpp. KDE's installed helper emitted valid totals
+on a natural wake.
+
+**Intel runtime power.** Same method as 4b, using the real
+`/usr/lib/ksystemstats_intel_helper`. Started each leg on the first
+natural suspended → active transition, no load induced on the GPU.
+Read deltas of the PCI device's `power/runtime_{active,suspended}_time`.
+`build/gpu-history/sleep.py after`, first closed leg run separately.
+Both CPU and GPU at 2 s, CPU visible. Each leg about 61 s.
+
+| State | Active ms | Suspended ms | Awake |
+| --- | ---: | ---: | ---: |
+| Closed | 37581 | 23619 | 61.41% |
+| Recording | 36526 | 25005 | 59.36% |
+| Recording | 37634 | 23314 | 61.75% |
+| Closed | 36806 | 24395 | 60.14% |
+
+No sustained wake observed. This short comparison cannot exclude small
+effects. Probe shutdown hides the window, so the printed helper flag
+after quit is zero. The child was present during recording. Raw sleep.log.
+
+**Paired page runs.** The same probe linked against each tree's Release
+mockup objects (Qt 6.12.1, KF 6.33, GCC 16.2.1), offscreen with the live
+collectors. `idle.py` started 54 windows staggered by 137 ms, in pairs
+before → after, first 40 s warmup then 120 s measured. Loads 0.90–1.23
+during the measurement. `pairs.json` and `table.py` in the same directory.
+App CPU is summed per-thread schedstat time as % of one core. Switches are
+voluntary plus involuntary in 120 s. Memory from smaps_rollup at the end,
+KiB. The addend is the **real helper**, present in all nine Intel after runs,
+with RSS from VmRSS. Its PSS is unavailable (permission denied with
+cap_perfmon, user accepted this reporting limit). PSS is always the app's
+own. GPU interval 2 s. Last column is median µs from delivery of the
+visible page's timer event to completion of the next window update request
+(including backing-store paint, excluding compositor and scanout). Latency
+uses the whole 180 s run. Never means the GPU page was never visited.
+
+| Visible page and seconds | GPU | CPU % | Switches | RSS KiB | PSS KiB | Tick to paint µs |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Applications 2.0 | Never | 1.7939 → 1.7608 | 284 → 589 | 73468 → 73740 | 12652 → 12683 | 27185.7 → 27597.5 |
+| Applications 2.0 | AMD | 1.6777 → 1.7509 | 222 → 380 | 75476 → 75388 | 14207 → 14177 | 25909.5 → 26098.8 |
+| Applications 2.0 | Intel | 1.7081 → 1.7528 + 0.0017 | 341 → 522 + 120 | 75564 → 75472 + 4688 | 14173 → 14194 | 35156.5 → 35993.6 |
+| Processes 2.0 | Never | 1.5473 → 1.5853 | 683 → 428 | 74396 → 74288 | 12772 → 12804 | 32082.4 → 32397.2 |
+| Processes 2.0 | AMD | 1.5830 → 1.6064 | 297 → 379 | 76148 → 76100 | 14329 → 14288 | 32111.5 → 32066.3 |
+| Processes 2.0 | Intel | 1.6419 → 1.7086 + 0.0020 | 655 → 467 + 120 | 75844 → 76124 + 4684 | 14293 → 14349 | 33173.8 → 33819.7 |
+| CPU 2.0 | Never | 0.0349 → 0.0319 | 262 → 244 | 73416 → 73580 | 12440 → 12449 | 667.9 → 625.4 |
+| CPU 2.0 | AMD | 0.0336 → 0.0430 | 245 → 300 | 75336 → 74964 | 13931 → 13907 | 644.0 → 681.3 |
+| CPU 2.0 | Intel | 0.0367 → 0.0444 + 0.0024 | 236 → 435 + 120 | 75404 → 75336 + 4676 | 13944 → 13939 | 754.2 → 791.5 |
+| Memory 2.0 | Never | 0.0260 → 0.0257 | 210 → 228 | 75420 → 75388 | 14006 → 13998 | 637.0 → 524.2 |
+| Memory 2.0 | AMD | 0.0252 → 0.0352 | 223 → 285 | 77072 → 76872 | 15519 → 15481 | 561.4 → 682.7 |
+| Memory 2.0 | Intel | 0.0305 → 0.0386 + 0.0020 | 215 → 405 + 120 | 76940 → 77068 + 4676 | 15508 → 15488 | 626.4 → 653.8 |
+| Network 2.0 | Never | 0.0437 → 0.0416 | 184 → 184 | 75520 → 75624 | 14142 → 14148 | 869.6 → 854.6 |
+| Network 2.0 | AMD | 0.0465 → 0.0496 | 188 → 265 | 77116 → 77176 | 15614 → 15620 | 911.1 → 839.8 |
+| Network 2.0 | Intel | 0.0348 → 0.0441 + 0.0023 | 181 → 369 + 120 | 77192 → 77008 + 4672 | 15621 → 15584 | 679.7 → 723.4 |
+| CPU 0.5 | Never | 0.1461 → 0.1512 | 980 → 978 | 73508 → 73464 | 12483 → 12458 | 754.3 → 777.1 |
+| CPU 0.5 | AMD | 0.1597 → 0.1899 | 978 → 1065 | 75192 → 75320 | 13940 → 13947 | 795.5 → 851.5 |
+| CPU 0.5 | Intel | 0.1624 → 0.1788 + 0.0034 | 959 → 1168 + 120 | 75384 → 75304 + 4676 | 13975 → 13932 | 818.3 → 838.9 |
+| CPU 1.0 | Never | 0.0760 → 0.0699 | 486 → 490 | 73348 → 73700 | 12485 → 12515 | 735.5 → 720.9 |
+| CPU 1.0 | AMD | 0.0751 → 0.0970 | 484 → 591 | 75308 → 75164 | 14005 → 14022 | 797.0 → 770.7 |
+| CPU 1.0 | Intel | 0.0738 → 0.0805 + 0.0020 | 500 → 672 + 120 | 75504 → 75500 + 4684 | 13979 → 14025 | 809.9 → 769.2 |
+| Memory 0.5 | Never | 0.0960 → 0.0942 | 761 → 764 | 75400 → 75380 | 14081 → 14041 | 522.6 → 521.6 |
+| Memory 0.5 | AMD | 0.0982 → 0.1125 | 783 → 884 | 77060 → 77088 | 15557 → 15568 | 529.8 → 519.1 |
+| Memory 0.5 | Intel | 0.0965 → 0.1149 + 0.0029 | 788 → 951 + 120 | 77104 → 77232 + 4652 | 15593 → 15595 | 520.7 → 570.9 |
+| Memory 1.0 | Never | 0.0526 → 0.0521 | 409 → 415 | 75316 → 75444 | 14058 → 14070 | 550.2 → 530.2 |
+| Memory 1.0 | AMD | 0.0525 → 0.0719 | 384 → 501 | 76884 → 77212 | 15536 → 15543 | 546.5 → 515.5 |
+| Memory 1.0 | Intel | 0.0501 → 0.0604 + 0.0027 | 403 → 605 + 120 | 76972 → 77112 + 4632 | 15560 → 15554 | 524.6 → 583.1 |
+
+On CPU, Memory and Network at 2 s, the additional CPU was 0.0031–0.0100
+percentage points for AMD, 0.0101–0.0116 for i915 including the helper.
+At faster settings on CPU and Memory the corresponding ranges were
+0.0143–0.0302 and 0.0087–0.0213. These include a separate Qt task for
+each due reading, plus pipe delivery and about one wake per second for
+the helper. With no GPU visit the six CPU and Memory fast/default pairs
+and Network varied by up to 0.0061 points. Applications and Processes
+have much larger swings even without a visit. They walk the live process
+set, including the other probes. Differences up to +0.0732 points in
+these two pages include that variation. No consistent PSS increase.
+
+**Slow file.** `probes.sh`, seven runs each, CPU 5. An injected 30 ms
+wait in the first AMD file read signalled the GUI to switch pages or
+destroy the window. Medians in µs. Switching back to a previously
+created GPU page costs less than opening the CPU page for the first time.
+
+| In flight | Switch call wall / GUI CPU | Through new result and paint | Quit wall / GUI CPU |
+| --- | ---: | ---: | ---: |
+| GPU → CPU, before | 1991 / 1985 | 33187 | 30971 / 464 |
+| GPU → CPU, after | 1984 / 1978 | 33679 | 30858 / 488 |
+| CPU with recording → GPU, after | 72 / 72 | 30982 | 31099 / 589 |
+
+The switch returns without waiting on the file. The next task and final
+destruction still wait for an in-flight read, as on the GPU page. The
+Applications test separately holds the GPU read and checks the updated
+memory label before releasing it. No additional concurrent collector.
+
+**Per reading.** `isolated.sh` and `isolated.log` use the same app probe
+with GPU-only tasks (no aggregate CPU or memory read) versus history
+tasks. CPU 5, two runs per version in ABBA order. Each cell gives the two
+medians, µs of thread CPU, 80 measurements each after 5 warmups, 50 ms
+apart. Includes live AMD reads or Intel runtime status and actual helper
+totals. Short bursts sample different power states and clocks. Some
+overlapped test builds. Use the sustained table for overall cost.
+
+| Card | Full worker before | Full worker after | History worker | Full GUI before | Full GUI after | History append |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| AMD | 364.6 / 565.6 | 527.7 / 581.5 | 548.3 / 601.9 | 73.7 / 27.7 | 37.1 / 27.4 | 1.92 / 1.28 |
+| i915 | 31.4 / 28.3 | 31.7 / 45.8 | 13.5 / 29.3 | 16.1 / 17.2 | 17.7 / 26.7 | 1.40 / 1.34 |
+
+Zero allocations across the steady history worker and append in all four
+batches. The allocation counter covers collection and the history-only
+apply, excluding QtConcurrent dispatch, event delivery, child management
+and paint. Full AMD workers also had zero. Full Intel workers had 0 or 86
+per batch with discovery and memory scans. A separate pass with shared
+CPU and Memory reads (`probes.log`) gave 655.6 → 529.2 µs full versus
+515.3 µs history AMD, 228.0 → 266.7 versus 14.1 i915. AMD sensor work
+dominates even with details skipped. The independent history worker's
+roughly 0.55–0.60 ms alone costs 0.027–0.030% of a core at 2 s.
+
+**Reverse launch order.** Repeated all 15 defaults with the new binary
+first in each pair, 30 windows, warmup 20 s, measured 120 s. Load
+2.61 → 1.37 with test suites also running. Same units, values still
+shown before → after. See `reverse/`.
+
+| Visible page and seconds | GPU | CPU % | Switches | RSS KiB | PSS KiB | Tick to paint µs |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Applications 2.0 | Never | 1.7543 → 1.7376 | 213 → 230 | 73712 → 73716 | 13122 → 13150 | 24016.4 → 23884.4 |
+| Applications 2.0 | AMD | 1.6694 → 1.7484 | 1068 → 1151 | 75288 → 75376 | 14663 → 14629 | 25084.9 → 24436.8 |
+| Applications 2.0 | Intel | 1.6802 → 1.7770 + 0.0022 | 230 → 398 + 120 | 75728 → 75796 + 4688 | 14690 → 14707 | 24914.3 → 24905.9 |
+| Processes 2.0 | Never | 1.6677 → 1.5789 | 262 → 251 | 74548 → 74612 | 13428 → 13395 | 33521.4 → 31843.6 |
+| Processes 2.0 | AMD | 1.6556 → 1.6753 | 433 → 357 | 76108 → 76228 | 14811 → 14900 | 33126.2 → 32774.7 |
+| Processes 2.0 | Intel | 1.5787 → 1.7195 + 0.0031 | 497 → 410 + 120 | 76272 → 76152 + 4688 | 14889 → 14891 | 31904.0 → 34571.0 |
+| CPU 2.0 | Never | 0.0297 → 0.0315 | 234 → 240 | 73700 → 73744 | 12941 → 12956 | 745.8 → 786.5 |
+| CPU 2.0 | AMD | 0.0318 → 0.0576 | 227 → 327 | 75336 → 75464 | 14464 → 14493 | 769.5 → 786.4 |
+| CPU 2.0 | Intel | 0.0333 → 0.0408 + 0.0027 | 238 → 417 + 120 | 75408 → 75536 + 4684 | 14515 → 14454 | 788.4 → 834.7 |
+| Memory 2.0 | Never | 0.0263 → 0.0249 | 214 → 202 | 75428 → 75532 | 14521 → 14486 | 609.0 → 623.7 |
+| Memory 2.0 | AMD | 0.0321 → 0.0541 | 198 → 322 | 77060 → 77192 | 16020 → 16027 | 780.2 → 718.0 |
+| Memory 2.0 | Intel | 0.0327 → 0.0383 + 0.0023 | 208 → 382 + 120 | 77312 → 77428 + 4684 | 16061 → 16035 | 708.6 → 679.6 |
+| Network 2.0 | Never | 0.0314 → 0.0354 | 178 → 179 | 75772 → 75748 | 14646 → 14690 | 626.8 → 754.7 |
+| Network 2.0 | AMD | 0.0305 → 0.0641 | 181 → 295 | 77228 → 76960 | 16127 → 16088 | 709.9 → 863.9 |
+| Network 2.0 | Intel | 0.0316 → 0.0409 + 0.0028 | 175 → 364 + 121 | 77384 → 77496 + 4668 | 16201 → 16204 | 612.8 → 737.4 |
+
+The largest CPU difference was Processes on Intel, +0.1439 points
+including the helper. Its tick to paint was 2.67 ms longer, already
+before history work on that tick. The never-opened control on the same
+page moved −0.0888 points and −1.68 ms. Applications AMD was +0.0790
+points but painted 0.65 ms earlier. The client paint numbers vary on the
+light pages too (Network in this run +0.128 ms without a GPU visit,
++0.154 ms AMD, +0.125 ms Intel). The two runs do not establish a fixed
+latency penalty or prove identical timing. In particular, concurrent
+live process sweeps are noisy and a helper adds a process to inspect.
+
+**Isolated follow-up task check.** To distinguish that variation from
+the task itself, `after-dispatch` (source `dispatch.cpp`, results
+`async.log`) stops the shown page's timer after entry and submits only
+the pending history task through `drainSamples()`. Process CPU includes
+QtConcurrent dispatch, result delivery and apply using the normal event
+loop. 60 iterations after 5 warmups with a 200 ms sleep between calls,
+five offscreen windows per card, load around 1, tests also running.
+The Intel helper delivered real lines independently. Its own CPU and
+between-task activity are excluded here and included in the paired runs.
+
+| Visible | AMD mean µs | i915 mean µs |
+| --- | ---: | ---: |
+| Applications | 621 | 128 |
+| Processes | 551 | 87 |
+| CPU | 612 | 136 |
+| Memory | 656 | 103 |
+| Network | 619 | 103 |
+
+At one task every 2 s this is 0.0275–0.0328% of one core AMD and
+0.0043–0.0068% i915 for the app task alone. Neither Applications nor
+Processes had a consistently more expensive follow-up. The larger
+end-to-end variations on process-walking pages cannot be attributed
+to this task alone. A repeat with a fixed process workload would
+make smaller differences there easier to distinguish.
+
+### 2026-12-14, Codex (GPT-6) — #272 i915 history cache
+
+Pre-fix working tree on `8390645` including GPU history. Release,
+`-Wall -Wextra`, CPU 5, Ultra 7 270K Plus, CachyOS 7.3.8-1-cachyos,
+desktop running, load 0.81. `build/gpu-272/bench.cpp` drives the real
+collector against an i915 fixture, synthetic Whole card totals and
+2 s clock increments. Five runs, each 100 warmups then 30,000 calls per
+state. Median thread CPU before editing the worker was 142.983 ns fresh,
+135.522 ns unchanged totals and 774.421 ns asleep. Zero allocations.
+See baseline.log. This isolates the background reading from the helper,
+task dispatch, live hardware and painting.
+
+After the fix, `pairs.py` ran the unchanged probe against both static
+libraries for 30 pairs, alternating which went first, pinned to CPU 5.
+Load 2.26–2.40 with CTest running. Per-run mean thread ns per reading,
+then median across runs. The last column takes paired differences first.
+No allocations in any timed batch.
+
+| i915 background reading | Before ns | After ns | Paired difference ns |
+| --- | ---: | ---: | ---: |
+| New helper totals | 143.97 | 146.64 | +3.01 |
+| Same totals (Quiet) | 136.47 | 138.09 | +1.28 |
+| Runtime suspended | 764.42 | 765.80 | +1.77 |
+
+The worker now copies two timestamped values when a reading is available.
+At two readings per second a 3 ns difference is about 0.0000006% of
+one core. The smaller changes include run-to-run variation. No additional
+file reads or memory scans. See `build/gpu-272/{link.sh,pairs.py,pairs.log}`.
+
+Live spot check (`live.sh`, `live.py`, `live.json` in the same directory).
+Two offscreen Release probes using the same window objects with the saved
+before and after data libraries. CPU visible, i915 Whole card recording,
+2 s intervals, 25 s warmup and 100 s measured, load 1.38 → 0.87 during
+measurement with CTest running. App CPU 0.04545 → 0.04485% of one core,
+372 → 343 context switches, RSS 75236 → 75372 KiB, PSS 23198 → 23261 KiB.
+Median tick through client paint over the run 975 → 813 µs. Both kept
+60 points without helper failure. Real helper CPU 0.00299 → 0.00262%,
+100 switches each, RSS 4692 → 4656 KiB, PSS unavailable. One live pair
+cannot resolve a few nanoseconds or establish a change in memory use.

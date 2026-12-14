@@ -1,5 +1,72 @@
 # Changelog
 
+## 2026-12-14, Claude Code (Claude Opus 5.5) — #272 verified
+
+- 17/17 suites in three builds, my own test for it, and live runs on both GPUs.
+  No new findings. No code changed.
+- The user accepted the cost. Committed and pushed at the user's request.
+
+## 2026-12-14, Codex (GPT-6) — #272 i915 usage and video on return
+
+- In `gpudata.cpp`, remember only usage and video from i915 Whole card
+  background readings, including sleep zeroes. Quiet retains the latest
+  readings. Claude Code's 400 ms return case now shows 0% instead of 80%.
+- All 16 new `tests/gpudata-test.cpp` rows failed before and passed after.
+  Clock, shared memory and scan timing unchanged. Three scratch mutations
+  caught. Release, leak-checked ASan/UBSan and no-libudev passed 17/17
+  each, no compiler warnings. Native process actions skipped offscreen.
+- Release paired medians 143.97 → 146.64 ns for fresh background totals.
+  Copying the two timestamped values costs about 3 ns. Zero allocations.
+  See `docs/PERFORMANCE.md` and `build/gpu-272/`.
+- Uncommitted with the earlier GPU history work on `8390645`. No push or
+  install. Next is the user's regular desktop review and cost acceptance.
+
+## 2026-12-14, Claude Code (Claude Opus 5.5) — GPU history on other pages reviewed
+
+- 17/17 suites in three builds, and live runs with random page changes on both
+  GPUs without false gaps. Details in `AUDIT.md`.
+- Added #272 (P2): the Intel page can show usage from the last visit for one
+  interval after coming back. One line added to the handoff.
+- No code changed. Uncommitted.
+
+## 2026-12-14, Codex (GPT-6) — GPU history on other pages
+
+- Decision 35 in `aboutwindow.{h,cpp}`, `gpudata.{h,cpp}` and
+  `gpupage.{h,cpp}`. After a GPU visit, eligible AMD or Whole card i915
+  history follows the visible page. A separate worker task runs last.
+  Keeps the existing helper on i915 and handles failure while away.
+- Updated the window, GPU data and GPU page tests under `tests/`.
+  Release, leak-checked ASan/UBSan and no-libudev passed 17/17 each,
+  no compiler warnings. The native process-action case skipped offscreen.
+  All 13 mutations failed as expected. See `AUDIT.md`.
+- Before this, no history task ran. At 2 s the added task alone costs
+  0.0275–0.0328% of one core AMD and 0.0043–0.0068% i915. KDE's real
+  helper used another 0.0017–0.0034% and about 4.6 MiB RSS. Its PSS is
+  unavailable. App RSS and PSS, both launch orders, tick-to-paint
+  variation, Intel sleep and blocked reads are in `docs/PERFORMANCE.md`.
+  No consistent latency change established. Raw logs in
+  `build/gpu-history/`, final suites in `checked-*.log`.
+- Uncommitted on `8390645`, alongside the existing handoff and plan
+  edits. No install or push. Next is regular desktop and cost review
+  by the user. No README or NVIDIA changes.
+
+## 2026-12-14, Claude Code (Claude Opus 5.5) — GPU history handoff fixed after Gemini's audit
+
+- #267–#271 all hold. `docs/HANDOFF-GPU-HISTORY.md` and `docs/PLAN-GPU-PAGE.md`
+  corrected, details in `AUDIT.md`.
+- No code changed. Uncommitted. Next: Codex builds it.
+
+## 2026-12-14, Claude Code (Claude Opus 5.5) — GPU history on other pages planned
+
+- The user wants the GPU graphs to keep recording while another page is shown.
+  Decision 35, `docs/PLAN-GPU-PAGE.md` section 11 and
+  `docs/HANDOFF-GPU-HISTORY.md`.
+- Reading the graph values on the RX 9070 XT took 0.55–0.70 ms of CPU (median),
+  every 0.5 to 2 s. `build/claude-gpu-review/follow-sim.py` tested the timing
+  rules.
+- The user's installed copy was updated to `8390645` the same day.
+- No code changed. Uncommitted.
+
 ## 2026-12-14, Claude Code (Claude Opus 5.5) — GPU graph fills reviewed
 
 - 17/17 suites in three fresh builds, now against KDE Frameworks 6.33. No new
