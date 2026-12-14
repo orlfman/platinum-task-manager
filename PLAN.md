@@ -2,6 +2,22 @@
 
 ## Status
 
+**Page pause accepted, 2026-12-14 (Claude Code, Claude Opus 5.5).** #273 verified
+live, nothing open. The user accepted the cost. Committed and pushed at the user's
+request. Claims are clear.
+
+**Page pause implemented and retested, 2026-12-14 (Codex, GPT-6).**
+Decision 36, #273, working tree on `937378d`. All three builds passed
+17/17 suites. All 13 requested and four additional mutations caught.
+See `AUDIT.md` and `docs/PERFORMANCE.md` for evidence and costs.
+No commit, push or install. Next is the user's regular desktop review
+and cost acceptance. Claims clear.
+
+**Pause fix planned, 2026-12-14 (Claude Code, Claude Opus 5.5).** Pausing one page
+stops recording for all of them (#273, found by the user). Decision 36,
+`docs/HANDOFF-PAUSE.md`. Gemini audited it (#274–#277) and it's fixed. Next: Codex
+builds it. Claims are clear.
+
 **GPU history on other pages accepted, 2026-12-14 (Claude Code, Claude Opus 5.5).**
 #272 verified, nothing open. The user accepted the cost. Committed and pushed at
 the user's request. Claims are clear.
@@ -1632,3 +1648,8 @@ manager with bars and graphs, with speed and low resource use above all.
     was opened (user; `docs/PLAN-GPU-PAGE.md` section 11). Only the selected
     card, and only where it doesn't keep a card awake or need the search
     through all apps. Replaces "only while the page is shown" in 33.
+36. 2026-12-14: Paused only freezes the page it was set on (user, #273;
+    `docs/HANDOFF-PAUSE.md`). CPU and Memory keep recording every 2 s behind any
+    paused page, also their own, and so does the GPU unless its page is Paused.
+    The user accepted that Paused no longer brings the app to almost no CPU
+    use. Hiding the window still stops everything.

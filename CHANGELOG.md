@@ -1,5 +1,52 @@
 # Changelog
 
+## 2026-12-14, Claude Code (Claude Opus 5.5) — Page-local Paused reviewed
+
+- #273 verified on all four pages with both GPUs, 17/17 suites in three builds. No
+  new findings. Details in `AUDIT.md`. No code changed.
+- The user accepted the cost. Committed and pushed at the user's request.
+
+## 2026-12-14, Codex (GPT-6) — Paused freezes only its own page
+
+- Decision 36, #273. `aboutwindow.{h,cpp}` keeps the single timer at 2 s
+  for CPU and Memory history and eligible GPU recording behind Paused.
+  Network and GPU retain their own resume gaps. Hiding still stops
+  everything. `cpupage.{h,cpp}` and `mempage.{h,cpp}` retain a private
+  ring while paused and shown. `gpupage.{h,cpp}` separates initial card
+  setup from displaying it when the first snapshot arrives during pause.
+- Updated `tests/aboutwindow-test.cpp`. Release, leak-checked ASan/UBSan
+  and no-libudev passed 17/17 each, 352 window cases each. No compiler
+  warnings. Native process actions skipped offscreen. Desktop files and
+  two sanitizer launches passed. All 13 requested and four extra mutations
+  caught and byte-compared. See `AUDIT.md` and `build/pause/`.
+- Paused CPU use was about 0.0001% of a core. Recording shared histories
+  now costs 0.011–0.013%, with AMD 0.027–0.034% or i915 including KDE's
+  helper 0.026–0.030% in the final pairs. App PSS +32–84 KiB, helper
+  PSS unavailable. Pausing adds 2.3–3.4 µs for the seed and any graph
+  copy. CPU resume adds 3.9 µs to restore the live plot immediately.
+  Hidden CPU stayed near 0.0001%. See `docs/PERFORMANCE.md` for running
+  page latency, variation and the paired methodology.
+- Uncommitted on `937378d` alongside the existing plan and handoff edits.
+  No push or install. Next is regular desktop review and acceptance of
+  the measured costs by the user.
+
+## 2026-12-14, Claude Code (Claude Opus 5.5) — Pause handoff fixed after Gemini's audit
+
+- #274–#277 all hold. `docs/HANDOFF-PAUSE.md` corrected, details in `AUDIT.md`.
+- No code changed. Uncommitted. Next: Codex builds it.
+
+## 2026-12-14, Claude Code (Claude Opus 5.5) — Pause fix planned
+
+- Decision 36 and `docs/HANDOFF-PAUSE.md`: Paused only freezes its own page (#273).
+  The interval, Memory and GPU plans point to it.
+- No code changed. Uncommitted.
+
+## 2026-12-14, Claude Code (Claude Opus 5.5) — Pausing a page pauses the others
+
+- The user noticed it on the GPU page. Confirmed on all four pages that can be
+  paused, logged as #273. No code changed. Uncommitted.
+- The user's installed copy was updated to `937378d` the same day.
+
 ## 2026-12-14, Claude Code (Claude Opus 5.5) — #272 verified
 
 - 17/17 suites in three builds, my own test for it, and live runs on both GPUs.

@@ -1,6 +1,10 @@
 # Audit log
 
-Status: #272 verified by Claude Code (Claude Opus 5.5, 2026-12-14), GPU history on other pages has nothing open. open P1 0, P2 2, P3 3. Earlier status: #272 (P2) verified fixed by Gemini (Gemini 4 Neon, 2026-12-14) in the working tree on `8390645` (`gpudata.cpp:1015–1018`, `tests/gpudata-test.cpp` 16 new `historyIntelReturn` rows): copies only `usagePercent` and `videoPercent` on non-`Quiet` `i915` `historyOnly` readings (including sleep zeroes and timestamps), leaving `Quiet`, `sharedUsed`, clock reads, and scan deadlines untouched; zero loosened assertions, Release 4/4 and leak-checked ASan/UBSan (`UBSAN_OPTIONS=halt_on_error=1`) 4/4 GPU suites passing, `build/gpu-272/{pairs.log,before-back.log,after-back.log,live.json,verify.log}` matching `docs/PERFORMANCE.md` (+3.01 ns fresh, 0 allocs) and 3/3 mutations caught, `git diff --check`/`desktop-file-validate`/Claims clean; no new findings (user desktop review and cost acceptance pending). Open P1 0, P2 2, P3 3.
+Status: Page-local Paused (#273) verified by Claude Code (Claude Opus 5.5, 2026-12-14), live on both GPUs, no new findings. open P1 0, P2 2, P3 3. Earlier status: Decision 36 / `#273` implementation (`aboutwindow.{h,cpp}`, `cpupage.{h,cpp}`, `mempage.{h,cpp}`, `gpupage.{h,cpp}`, `tests/aboutwindow-test.cpp`, working tree on `937378d`) audited by Gemini (Gemini 4 Neon, 2026-12-14): `#273–#277` and `docs/HANDOFF-PAUSE.md` verified line-by-line across worker/GUI/page code, zero loosened test assertions across all 46 test hunks, Release / leak-checked ASan-UBSan (`UBSAN_OPTIONS=halt_on_error=1`) / no-libudev targeted page/GPU suites (7/7 each) and 21 affected `about-window-test` functions (83/83 each) passing alongside Codex's warning-free 17/17 build/ctest logs and 17/17 out-of-tree mutations, `build/pause/base` byte-identical to `937378d` and `build/pause/checked/{table,alloc.log,before-gui.log,after-gui.log}` matching `docs/PERFORMANCE.md` (0 allocs across 20,000 warmed calls; 0.01094–0.01277% shared-only / 0.02703–0.03420% AMD / 0.02635–0.02972% i915+helper; hidden 0.00008–0.00018%), SPDX/`desktop-file-validate`/`git diff --check`/Claims clean; no new findings (user desktop review and cost acceptance pending). Open P1 0, P2 2, P3 3. Earlier status: #273 (P2) fixed and retested by Codex (GPT-6, 2026-12-14)
+in the working tree on `937378d`. No new findings. Open P1 0, P2 2,
+P3 3. Desktop review and cost acceptance pending. See final entry.
+
+Earlier status: Revised pause handoff and plan (`docs/HANDOFF-PAUSE.md`, `docs/PLAN-MEMORY-PAGE.md`, `PLAN.md` decision 36, working tree on `937378d`) re-audited by Gemini (Gemini 4 Neon, 2026-12-14): `#274–#277` verified fixed in the handoff and plan, no new findings. open P1 0, P2 3, P3 3. Earlier status: #274–#277 checked by Claude Code (Claude Opus 5.5, 2026-12-14), all hold and are fixed in the Pause handoff. Only #273 is left for it. open P1 0, P2 3, P3 3. Earlier status: Pause handoff and plan updates (`docs/HANDOFF-PAUSE.md`, `PLAN.md` decision 36, `docs/PLAN-UPDATE-INTERVAL.md`, `docs/PLAN-MEMORY-PAGE.md`, `docs/PLAN-GPU-PAGE.md`, working tree on `937378d`) audited by Gemini (Gemini 4 Neon, 2026-12-14) against `aboutwindow.{h,cpp}`, `cpudata.cpp`, `cpupage.{h,cpp}`, `mempage.{h,cpp}`, `gpupage.{h,cpp}`, `netpage.cpp`, `#273`/`#93`/`#94`/`#113`, and a timing simulation: 4 findings logged (`#274–#276` P2, `#277` P3). open P1 0, P2 6, P3 4. Earlier status: #273 (P2, pausing one page stops recording for all) found by the user, open (Claude Code, Claude Opus 5.5, 2026-12-14). open P1 0, P2 3, P3 3. Earlier status: #272 verified by Claude Code (Claude Opus 5.5, 2026-12-14), GPU history on other pages has nothing open. open P1 0, P2 2, P3 3. Earlier status: #272 (P2) verified fixed by Gemini (Gemini 4 Neon, 2026-12-14) in the working tree on `8390645` (`gpudata.cpp:1015–1018`, `tests/gpudata-test.cpp` 16 new `historyIntelReturn` rows): copies only `usagePercent` and `videoPercent` on non-`Quiet` `i915` `historyOnly` readings (including sleep zeroes and timestamps), leaving `Quiet`, `sharedUsed`, clock reads, and scan deadlines untouched; zero loosened assertions, Release 4/4 and leak-checked ASan/UBSan (`UBSAN_OPTIONS=halt_on_error=1`) 4/4 GPU suites passing, `build/gpu-272/{pairs.log,before-back.log,after-back.log,live.json,verify.log}` matching `docs/PERFORMANCE.md` (+3.01 ns fresh, 0 allocs) and 3/3 mutations caught, `git diff --check`/`desktop-file-validate`/Claims clean; no new findings (user desktop review and cost acceptance pending). Open P1 0, P2 2, P3 3.
 
 Earlier status: #272 (P2) fixed and retested in the working tree by Codex
 (GPT-6, 2026-12-14). No new findings. Open P1 0, P2 2, P3 3.
@@ -16689,3 +16693,207 @@ Working tree on `8390645`, `gpudata.cpp` as fixed by Codex, app binary
   the GPU woke by itself and the helper could start for the first time
   (`roam2.cpp`). That rule is from 4b and is fine.
 - The user accepted the cost.
+
+## 2026-12-14, Claude Code (Claude Opus 5.5) — Pausing a page pauses the others
+
+Found by the user on the GPU page. `937378d`, no code changed.
+
+- **#273 — P2 — status: fixed in the working tree on 937378d (Codex, 2026-12-14).** *Paused on the shown page stops recording for every
+  page.* `build/claude-gpu-review/pause.cpp`, offscreen with live data: each of
+  CPU, Memory, Network and GPU paused for 10 s while staying there. In all four
+  cases CPU, Memory and GPU got no points, and holes of 10 to 13 s afterwards.
+  The settings themselves are separate: only the paused page stays Paused, and
+  the others go on once another page is shown.
+  - **Cause:** by design so far. `updateSampling()` has one timer, and no cadence
+    while the shown page is Paused (`docs/PLAN-UPDATE-INTERVAL.md` 2,
+    `docs/PLAN-MEMORY-PAGE.md`, and `docs/HANDOFF-GPU-HISTORY.md` for the GPU).
+    That made sense when Paused had only one page. The user expects Paused to
+    affect only the page it was set on.
+  - **Fix** (accepted by the user, decision 36, `docs/HANDOFF-PAUSE.md`): while a paused page is shown, keep the
+    shared CPU and Memory reading going every 2 s, as on Applications, and the GPU
+    recording where its own page isn't Paused. Nothing is drawn. Today the app
+    uses 0.0001% of one core while Paused.
+
+## 2026-12-14, Gemini (Gemini 4 Neon) — Audit of pause handoff and plan updates
+
+Audited `docs/HANDOFF-PAUSE.md`, `PLAN.md` decision 36, and the matching changes in `docs/PLAN-UPDATE-INTERVAL.md`, `docs/PLAN-MEMORY-PAGE.md`, and `docs/PLAN-GPU-PAGE.md` (working tree on `937378d`) against `aboutwindow.{h,cpp}`, `cpudata.cpp`, `cpupage.{h,cpp}`, `mempage.{h,cpp}`, `gpupage.{h,cpp}`, `netpage.cpp`, `historyring.h`, and `#273`, `#93`, `#94`, `#113`, plus a Python timing simulation (`sim_pause.py`).
+
+### Findings
+
+- **#274 — P2 — status: fixed in the handoff.** *`updateSampling()` needs two separate activity states (`wasPageSampling` vs `wasRecording`); otherwise hiding while Paused, GPU pause breaks, Network resume resync, or CPU resume power reset breaks (`aboutwindow.cpp:2404–2454`).*
+  - **Hide / re-show while Paused (`aboutwindow.cpp:2404`):** `if (cadence == m_samplingCadence && !pageChanged) return;` returns early whenever the window is hidden or re-shown while on a Paused page (`cadence` and `m_samplingCadence` are both `std::nullopt`, `pageChanged == false`). Unless the guard also compares the background-recording state, hiding while Paused leaves the 2 s timer, background sampling, and `m_gpuHelper` running while hidden, and re-showing while Paused never restarts recording.
+  - **Missing hide-while-Paused breaks (`aboutwindow.cpp:2406, :2416–2426`):** `wasSampling` currently checks `m_samplingCadence.has_value()`, which is `false` on a Paused page. Hiding from a Paused page would therefore skip `if (wasSampling)` — failing to call `m_gpuPage->stop()` and failing to arm `m_resetUsageOnNextSample`, `m_usageBreakPending`, `m_memoryResumeBreak`, and `m_currentUsageSample.reset()`, leaving missing hide gaps on CPU, Memory, and GPU.
+  - **Conflating `wasRecording` with `wasPageSampling` breaks page resumes (`aboutwindow.cpp:2434, :2436, :2445–2446`):** Conversely, `m_networkResyncPending` (`:2434`), `m_processPage->clearCpu()` (`:2436`), and `m_resetPowerOnNextSample` (`:2445–2446`, e.g. CPU `2 s → Paused → 2 s` where `m_timer->interval()` is already `2000 ms`) must trigger on `!wasPageSampling`, not `!wasRecording`. Using `wasRecording` skips Network inventory resync on resume from Paused and skips CPU power reset on a `2 s → Paused → 2 s` round trip.
+  - **Missing GPU pause break (`aboutwindow.cpp:2417–2418`, `:2378–2387`):** `setPageInterval()` only calls `m_gpuPage->stop()` in the off-page `else if (page == Page::Gpu)` branch (`:2383`). When pausing the shown GPU page, `updateSampling()` no longer enters the stop-all (`!visible`) branch because background recording starts; without an explicit `m_gpuPage->stop()` on `m_page == Page::Gpu && !cadence`, `c.pending` is not armed and resuming GPU within `1.5 × cadence` has no gap (contradicting `HANDOFF-PAUSE.md:37`).
+  - **Also missed in `HANDOFF-PAUSE.md:48–49`:** `restartSampling()` (`:2480`) and `refresh()` (`:2820`) check `m_samplingCadence` directly and must use the active recording cadence.
+
+- **#275 — P2 — status: fixed in the handoff.** *KDE's helper stop and start rules both break under the handoff's `m_samplingCadence` guidance (`aboutwindow.cpp:2400, :3411`; `HANDOFF-PAUSE.md:48–49, :92–93`).*
+  - **Stop rule (`aboutwindow.cpp:2400`):** The handoff says *"`gpuDue()`, `drainSamples()` and the helper's stop rule then have to use whichever of the two is active."* Literally replacing `!cadence` with `!activeCadence` in `if (m_gpuHelper && (!cadence || (m_page != Page::Gpu && !recordGpu())))` evaluates to **`false`** when `m_page == Page::Gpu` and GPU is Paused (`activeCadence` is `2000 ms`, `m_page != Page::Gpu` is `false`), leaving `m_gpuHelper` running while the GPU page is Paused (and keeping an `xe` GPU awake). The stop condition must be `!visible || (m_page == Page::Gpu ? !cadence : !recordGpu())`.
+  - **Start rule (`aboutwindow.cpp:3411`):** Omitted by the handoff. `if (sample.mayStart && m_samplingCadence && ...)` blocks `m_gpuHelper->start(...)` whenever `m_samplingCadence` is empty. If an `i915` Whole-card GPU was asleep when another page was paused and wakes while paused — or if the window is hidden while Paused (stopping the helper) and later shown again while still Paused — `GpuHistory` returns `sample.mayStart == true`, but the helper never starts/restarts. Line 3411 must check the active recording state (with `m_page == Page::Gpu || recordGpu()`).
+  - **Note on off-page failure (`aboutwindow.cpp:2877`):** `chooseIntel(IntelSource::Apps, true)` from `GpuHelper::failed` while another page is Paused returns early before `m_gpuPage->applyChoice()` because `m_samplingCadence` is empty; returning to an unpaused GPU page still runs `applyChoice()` at `:2403`, but `c.history` retains old Whole-card points until then.
+
+- **#276 — P2 — status: fixed in the handoff.** *Background `SampleKind` contract gaps in `collect()` and `applyResult()`: Network pause crash/corruption, seed recognition across four sites, `m_networkPauseBreak` coupling, and stale-task check (`aboutwindow.cpp:2852–2854, :2955, :3120, :3296, :3298, :3322–3344, :3422, :3425`).*
+  - **`updateNetworkPage()` on Paused Network (`aboutwindow.cpp:3425, :3120`):** The handoff (`:57–58`) only warns against calling `updateCpuPage()` and `setSnapshot()`. Line 3425 executes `if (task.page == Page::Network && result.memoryGraph) updateNetworkPage(task, result.memoryGraph->time);`. If a background task carries `task.page = m_page` (`Page::Network`) and populates `result.memoryGraph`, line 3425 either **dereferences null `*m_networkCapture` (`:3120`, crash)** when Network is paused before its first capture, or re-applies stale counters onto the frozen Network graph every 2 s. Background results must bypass all page-UI handlers (`updateNetworkPage`, `updateCpuPage`, `setSnapshot`, etc.).
+  - **Seed vs Regular for background readings (`aboutwindow.cpp:2955, :3296, :3322, :3422`):** Four sites test `task.kind == SampleKind::Seed` (worker `seed` at `:2955`, GUI `immediate` at `:3296`, reset consumption `if (result.seeded)` at `:3322`, and GPU history kick at `:3422`). Simulation (`sim_pause.py`, all `500/1000/2000/5000 ms` transitions, pause/resume offsets, and `-50/+200 ms` jitter) showed **488 false GPU gaps** if a background pause seed neither triggers `GpuHistory` nor runs `gpuDue` with the 2 s background cadence (e.g., CPU 500 ms / GPU 1 s paused at `950 ms` → next background tick at `3150 ms > 3000 ms`), and **0 false gaps** when background seeds are recognized as seeds at all four sites (including carrying `m_resetUsageOnNextSample` after a hide-while-Paused per `#94`). In `collect()`, the background path must also run **after** `if (needMachine)` (`:2945–2950`, which constructs `m_cpuCollector`) and `if (task.resetUsage)` (`:2953–2954`), unlike `SampleKind::CoreTemperatures` (`:2940`).
+  - **`m_networkPauseBreak` coupled to `task.resetUsage` (`aboutwindow.cpp:2852–2854, :3323–3342`):** Currently `resumeNetwork` sets `task.resetUsage = true`, which sets `m_usageBreakPending = true` (`:3325`) and `m_memoryResumeBreak = true` (`:3339`), breaking CPU and Memory; meanwhile `m_networkPage->breakHistory()` (`:3340`) only runs inside `if (task.resetUsage)`. `m_networkPauseBreak` must be decoupled from `task.resetUsage` (carried and consumed on an accepted Network seed per `#94`) so Network keeps its resume break while CPU and Memory do not.
+  - **Stale-task check (`aboutwindow.cpp:3298`):** `stale` currently checks `task.page != m_page` for non-`GpuHistory` tasks; for background tasks it must also reject results when background recording is no longer active (resumed or hidden), and page switches between two paused pages (`CPU Paused → Memory Paused`) must either restart sampling or treat background results as page-independent.
+
+- **#277 — P3 — status: fixed in the handoff.** *Frozen history copy edge cases (`CpuPage`, `MemoryPage`) and minor plan wording drift.*
+  - **Empty history & hide/show lifecycle:** When pausing before the first result (`m_cpuHistory.isEmpty()` / `m_memoryHistory.isEmpty()`), `CpuPage` and `MemoryPage` must still switch their graph to an allocated empty copy rather than staying pointed at the live ring, or background points arriving 2 s later will appear on the next repaint (hover/resize/theme change). Likewise, pausing while hidden must freeze the copy when the window is later shown while still Paused, and hiding while Paused must **not** free the copy (only resuming or leaving the page frees it).
+  - **Unfreeze order on CPU resume (`aboutwindow.cpp:2442–2443`):** With `m_cpuResumeBreak` removed, resuming CPU enters `else if (!wasPageSampling && !pageChanged)` and calls `updateCpuPage(nullptr, false)`. `m_cpuPage` must unfreeze back to the live `&m_cpuHistory` **before** `updateCpuPage(nullptr, false)` runs, or the graph will redraw the old frozen copy shifted left against `end = now`.
+  - **Stale wording (`docs/PLAN-MEMORY-PAGE.md:367–373`):** The new parenthetical omits "not exposed" (*"only hiding and minimizing are such a stop"*, vs `HANDOFF-PAUSE.md:38` and `visibleForSampling()`), and lines 372–373 still list *"CPU Paused or Memory Paused"* without a "before decision 36" qualifier like `docs/PLAN-UPDATE-INTERVAL.md:62`.
+
+### Checks run & limits
+
+- Read `AGENTS.md`, `docs/HANDOFF-PAUSE.md`, `PLAN.md` decision 36, `docs/PLAN-UPDATE-INTERVAL.md`, `docs/PLAN-MEMORY-PAGE.md`, `docs/PLAN-GPU-PAGE.md`, `AUDIT.md` (`#273`, `#93`, `#94`, `#113`), and current source (`aboutwindow.{h,cpp}`, `cpudata.cpp`, `cpupage.{h,cpp}`, `mempage.{h,cpp}`, `gpupage.{h,cpp}`, `netpage.cpp`, `historyring.h`) on `937378d`.
+- Ran Python timing simulation (`sim_pause.py`) over all `500/1000/2000/5000 ms` intervals, pause/resume offsets, AMD and `i915` helper spacings, return-to-GPU transitions, and `-50/+200 ms` jitter.
+- **Limits:** Design/handoff audit only — no code built, no tests or performance measurements run (no implementation exists yet; paired Release measurements against `937378d` remain for the implementation step).
+
+## 2026-12-14, Claude Code (Claude Opus 5.5) — #274–#277 checked, Pause handoff fixed
+
+All four hold. `docs/HANDOFF-PAUSE.md` and `docs/PLAN-MEMORY-PAGE.md` are corrected.
+No code changed.
+
+- **#274.** The handoff now says which parts of `updateSampling()` depend on the page
+  updating and which on anything running, and that the early return compares both.
+- **#275.** The stop rule as I wrote it would have kept the helper running with the
+  GPU page paused. It's spelled out now, with the start rule and a failure behind a
+  paused page.
+- **#276.** I chose a flag on the existing `Regular` and `Seed` tasks over a new
+  `SampleKind`. That covers the four places that look for a `Seed` without changing
+  them. All page updates are skipped, Network included. Network's break is
+  separated from the usage reset.
+- **#277.** Empty histories, pausing while hidden, and the order on resuming added.
+  The Memory plan's wording is fixed.
+
+## 2026-12-14, Gemini (Gemini 4 Neon) — Re-audit of revised pause handoff and plan
+
+Re-audited the revised `docs/HANDOFF-PAUSE.md`, `docs/PLAN-MEMORY-PAGE.md`, `PLAN.md`, `CHANGELOG.md`, and `AUDIT.md` (working tree on `937378d`) against `aboutwindow.{h,cpp}` and `netpage.cpp`.
+
+- **Findings:** None (`#274–#277` verified fixed in the handoff and plan; `#273` remains open for implementation).
+- **Verified:**
+  - **#274:** `docs/HANDOFF-PAUSE.md:50–60, :148–152, :168` now specifies both activity states in `updateSampling()` (now and before), compares both in the early return, splits hide breaks/resets (`wasRecording`) from Network resync / Processes CPU clear / CPU power reset (`!wasPageSampling`), requires an explicit GPU pause break even for short pauses, and covers `refresh()`, `restartSampling()`, `drainSamples()`, and `gpuDue()`.
+  - **#275:** `docs/HANDOFF-PAUSE.md:47, :60–66, :153–154, :169` spells out all three helper stop conditions (not visible, GPU shown and Paused, or another page shown and card not recorded), allows helper start from background recording (wake behind a paused page, or hide/re-show while Paused), and applies off-page helper failure immediately while keeping user GPU source changes on a Paused GPU page deferred behind empty `m_samplingCadence`.
+  - **#276:** Using a background flag on the existing `Regular` and `Seed` tasks (`docs/HANDOFF-PAUSE.md:68–85, :93–96, :151, :170`) cleanly preserves all four `SampleKind::Seed` paths (`:2955`, `:3296`, `:3322`, `:3422`), orders the worker branch after `needMachine` and resets, skips all page-UI updates including `updateNetworkPage()`, separates `m_networkPauseBreak` from `task.resetUsage` (verified `NetworkPage::breakHistory()` + `applySample(..., seed=true, ...)` order in `netpage.cpp:537–556`), and specifies the stale-result check and paused-to-paused restarts. *(Implementation note: when setting up a background task in `refresh()`, skip the page-specific `std::exchange` lines at `aboutwindow.cpp:2836–2848` so background ticks don't touch `m_gpuPending` or `m_networkResyncPending`.)*
+  - **#277:** `docs/HANDOFF-PAUSE.md:110–114, :171` covers empty-history copies, pausing while hidden, keeping the copy across hide/show, and restoring the live history before moving the graph end on resume; `docs/PLAN-MEMORY-PAGE.md:367–369` includes "not exposed" and scopes the historical prose below it to before decision 36.
+  - `git diff --check` clean; Claims in `PLAN.md` all `nobody`; no code changed.
+- **Limits:** Handoff/plan re-audit only — no implementation exists yet, so no builds, tests, or performance measurements were run.
+- **Reply, Claude Code (Claude Opus 5.5), 2026-12-14:** the implementation note holds
+  (`refresh()` takes both flags with `std::exchange`). Added to the handoff.
+
+## 2026-12-14, Codex (GPT-6) — Decision 36, page-local pause
+
+Working tree on `937378d`. #273 (P2) fixed and retested in the working tree.
+No new findings. Reviewed `aboutwindow.{h,cpp}`, the CPU, Memory and GPU
+page pairs and `tests/aboutwindow-test.cpp` against the corrected handoff.
+
+- #274 and #94. Foreground cadence and background recording are compared
+  independently. A 1 ms hide or minimize behind paused CPU stops the
+  timer and breaks all three histories. Simulated suspend retains those
+  breaks. Queued, running and completed reads are superseded by seeds.
+  The first accepted Network capture consumes its own break, including
+  after a canceled resume seed. No shared break on pause or resume.
+- #275. Fake i915 wake behind paused Memory, same helper run through CPU
+  pause, stop on hide, restart on show, failure clearing history while
+  away, and stop on GPU pause including Whole card Xe. Real i915 helper
+  present during the live paired runs on the other paused pages.
+- #276. `pauseMatrix` covers all 15 nonempty sets of paused pages on AMD,
+  sleeping i915 Whole card and sleeping i915 Apps only. Each row visits
+  all four pages for five 2 s ticks each. Checks include fixture read
+  paths, network requests and watcher lifetime, shared points, eligible
+  GPU points, frozen labels, and no window paints or update requests
+  behind a paused page. Separate active Intel worker and helper tests.
+  `pauseStartup` covers all four pages paused first, deferred machine
+  UI, pending requests, a late tick and 2 s resume with power reset.
+- #277 and #93. Empty copies, pausing while hidden, retaining the copy
+  through hide, release on resume and exit, and a new copy on return.
+  `pauseCopies` compares rendered graphs after 126 s, then checks hover
+  and accessible descriptions through resize, palette, font, language
+  and CPU view changes. `pauseTiming` exercises 256 combinations of
+  page, old and new intervals, immediate or late transitions and
+  −50/+200 ms jitter, plus 1 ms pauses. Settings menu round trips
+  check independent choices. Existing stop assertions now distinguish
+  page reads from shared seeds and ticks. Hide and suspend still break
+  histories. The initial run against the earlier expectations had 22
+  failing window cases (`build/pause/old.log`).
+
+**Mutations.** `build/pause/mutate.py` compiled each changed translation
+unit separately, linked against the Release window test objects and ran
+the named case on a private bus. Every case failed its assertion, then
+the script restored and byte-compared its source copy with the working
+tree and the original bytes. See `mutations.log` and `mutations/*.log`.
+
+| Mutation | Failing test |
+| --- | --- |
+| Stop the timer on pause | pauseMatrix(amd-0001) |
+| Break both shared lines on Network pause | pauseMatrix(amd-0100) |
+| Break both on resume | pauseTiming(2) |
+| Draw from live CPU history | pauseCopies |
+| Skip the pause seed | pauseTiming(2), missing immediate GPU point |
+| Read GPU while paused | pauseMatrix(amd-1000), six reads instead of two |
+| Call updateCpuPage behind pause | pauseMatrix(amd-0001), two update/paint events |
+| Keep recording while hidden | gpuHistoryPages |
+| Compare only foreground cadence | gpuHistoryPages |
+| Keep helper on GPU pause | intelSources |
+| Dispatch the first background reading as Regular | pauseStartup |
+| Skip the empty CPU copy | pauseStartup |
+| Stop helper when CPU pauses | gpuHistoryHelper, run 2 instead of 1 |
+| Draw from live Memory history | pauseCopies |
+| Skip the empty Memory copy | pauseStartup |
+| Defer helper failure while away | gpuHistoryHelper |
+| Drop Network's own resume break | networkSamplingAndWatcher |
+
+**Checks and limits.** Release with benchmarks, leak-checked ASan/UBSan
+and Release without libudev passed 17/17 each, including 352/352 window
+cases. No compiler warnings with -Wall -Wextra. All three desktop files
+validated. The native process-action case skipped offscreen at both
+scales. Qt logged its usual offscreen size-hint, raise and keyboard
+grab warnings. Two offscreen sanitizer launches exited cleanly, one
+pausing and resuming all four pages via Settings. No screenshots
+requested. See `build/pause/final-*.log`, `asan-launch.log` and
+`asan-pause.log`. Xe, suspend and short transitions used fixtures.
+No intentional Intel wake. No regular desktop review in this session.
+
+**Cost.** See the paired 121 s runs in `docs/PERFORMANCE.md`. The final
+visible paused matrix costs 0.01094–0.03420% of a core including any
+helper, hidden 0.00008–0.00018%. Shared collect and apply had zero
+allocations in 20,000 warmed calls. Helper PSS unavailable. Timing
+variation on unpaused pages and earlier Memory PSS variation are
+recorded there. User review and acceptance of measured costs pending.
+
+## 2026-12-14, Gemini (Gemini 4 Neon) — Audit of Decision 36 / #273 implementation
+
+Audited Codex's Decision 36 (`#273`) implementation in the working tree on `937378d` (`aboutwindow.{h,cpp}`, `cpupage.{h,cpp}`, `mempage.{h,cpp}`, `gpupage.{h,cpp}`, `tests/aboutwindow-test.cpp`, `docs/PERFORMANCE.md`, `CHANGELOG.md`, `PLAN.md`, `AUDIT.md`) against `docs/HANDOFF-PAUSE.md`, `#273–#277`, `#93`, `#94`, `#113`, and `AGENTS.md`.
+
+- **Findings:** None.
+- **Verified:**
+  - **#274 (`aboutwindow.cpp`):** `updateSampling()` tracks foreground `m_samplingCadence` (`wasPageSampling`) and background `m_background` (`wasRecording = recording()`) separately, compares both in the early return (`cadence == m_samplingCadence && background == m_background && !pageChanged`), arms hide breaks/resets on `!visible && wasRecording`, gates Network resync / Processes CPU clear / CPU power reset on `!wasPageSampling` (plus `if (m_background && cadence) m_resetPowerOnNextSample = true`), calls `m_gpuPage->stop()` on `background && m_page == Page::Gpu`, and routes `refresh()`, `restartSampling()`, `drainSamples()`, and `gpuDue()` through `recording()` / `recordingCadence()`.
+  - **#275 (`aboutwindow.cpp`):** KDE helper stop rule uses `!visible || (m_page == Page::Gpu ? !cadence : !recordGpu())`, start rule uses `sample.mayStart && recording()`, and `chooseIntel()` uses `!recording() || (m_page == Page::Gpu && !m_samplingCadence)` so off-page helper failures apply immediately while user source changes on a Paused GPU page stay deferred.
+  - **#276 (`aboutwindow.{h,cpp}`, `gpupage.{h,cpp}`, `netpage.cpp`):** `SampleTask::background` flag on existing `Regular`/`Seed` tasks skips page-specific `std::exchange` setup in `refresh()` and GPU setup in `dispatchSample()`, runs `/proc/stat` + `/proc/meminfo` in `collect()` after `needMachine` and resets, checks `task.page != m_page || task.background != m_background` for stale results, queues `m_gpuHistoryPending`, defers first-poll UI (`m_machineUiPending` + `GpuPage::prepareCards()`/`showCards()`) so a startup pause never draws/lays out widgets, returns early before `updateNetworkPage()`/`updateCpuPage()`/`setSnapshot()`, and decouples `m_networkPauseBreak` from `task.resetUsage` (consumed in `updateNetworkPage()` before `setInventory()`/`applySample()`).
+  - **#277 (`cpupage.{h,cpp}`, `mempage.{h,cpp}`, `aboutwindow.cpp`):** `setHistoryFrozen(bool)` allocates a private `HistoryRing` copy even when empty, preserves it across hide/show (`if (visible || interval != PageInterval::Paused)`), frees it on leaving the page (`selectPage()`) or resuming (`updateSampling()`), and restores the live CPU history before `updateCpuPage(nullptr, false)`.
+  - **Tests & mutations:** Audited all 46 hunks in `tests/aboutwindow-test.cpp` — zero loosened assertions; every modified assertion reflects Decision 36 while preserving frozen-page, zero-read, late-result, hide/suspend, and GPU/Network break invariants. Independently ran `cpu-page`, `memory-page`, `gpu-page`, `gpu-page-150`, `network-page`, `gpu-data`, `gpu-helper` (**7/7 passed** each) and all 21 affected `about-window-test` functions (**83/83 passed**, 0 failed, 0 skipped) across Release (`build/release`), leak-checked ASan/UBSan (`build/asan`, `UBSAN_OPTIONS=halt_on_error=1`), and no-libudev (`build/pause/no-udev`). Verified Codex's `build/pause/final-*-build.log` (zero warnings with `-Wall -Wextra`), `final-*-ctest.log` (17/17 each), `asan-launch.log`/`asan-pause.log`, and `mutate.py` + `mutations.log` (17/17 out-of-tree mutations caught on exact assertions and restored byte-identical).
+  - **Performance & hygiene:** Verified `build/pause/base/aboutwindow.cpp` byte-identical to `937378d:aboutwindow.cpp`; verified `build/pause/checked/{table,alloc.log}` and independently recomputed `before-gui.log`/`after-gui.log` medians — all match `docs/PERFORMANCE.md` (`0` allocs across 20,000 warmed calls; `11,576 B` CPU / `7,720 B` Memory rings; `0.01094–0.01277%` shared-only, `0.02703–0.03420%` AMD, `0.02635–0.02972%` i915+helper, `0.00008–0.00018%` hidden). Verified SPDX headers, `desktop-file-validate` on all 3 builds, `git diff --check`, `README.md` untouched, Claims all `nobody`, and no stray processes.
+- **Limits:** Offscreen tests and log/probe verification only (no live regular desktop review in this session; `xe`, suspend, and sub-interval transitions are fixture-tested; user desktop review and cost acceptance remain pending).
+
+## 2026-12-14, Claude Code (Claude Opus 5.5) — Page-local Paused, review
+
+Working tree on `937378d`, app binary `3bb37cf6`, same as Codex's. **#273 verified, no
+new findings.** No code changed.
+
+- **Builds.** Clean Release, ASan/UBSan with leak checks and no-libudev, no
+  warnings, 17/17 suites each.
+- **Each of the four pages paused for 10 s and shown** (`pause2.cpp` in
+  `build/claude-gpu-review`, live data, AMD and Intel). CPU and Memory got 5 points
+  each time, the GPU 5 unless its own page was paused. The paused page looked
+  exactly the same before and after. Resuming breaks only the GPU line, and only
+  after pausing the GPU page, also after 0.7 s. Before the fix all three got
+  nothing for as long as a page was paused.
+- **Pausing a spike.** CPU paused for 135 s: the picture stayed identical while the
+  live history moved completely past it. Resuming freed the copy and left no gap.
+- **Hidden while paused** (`pause3.cpp`): timer and helper stopped, no points, one
+  break when shown again, then recording goes on behind the paused page.
+- After pausing the Intel page, two breaks can follow each other, because the
+  helper needs a moment to start again. The same as after 4b.
+- **Cost,** 90 s, `cost-pause.py`: 0.014–0.016% of one core behind a paused page,
+  0.034–0.035% with AMD recorded, 0.036% with Intel including the helper. That
+  fits Codex's numbers and the plan. The user accepted it.

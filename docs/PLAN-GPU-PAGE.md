@@ -809,8 +809,8 @@ keep filling while another page is shown. Hand-off:
 
 - **Only the selected card,** only what the graphs show, and only after the page
   was opened once. Before that, nothing changes.
-- **Not while** the window is hidden or minimized, the GPU page's interval is
-  Paused, or the shown page is Paused.
+- **Not while** the window is hidden or minimized, or the GPU page's interval is
+  Paused. Paused on another page doesn't stop it (decision 36).
 - **How often:** with the shown page's updates, but no more often than the GPU
   page's own interval. At 0.5 s on the CPU page and 2 s on the GPU page it's
   read every 2 s.

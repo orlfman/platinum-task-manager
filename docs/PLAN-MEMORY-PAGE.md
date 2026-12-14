@@ -364,7 +364,9 @@ Builds on the CPU page's sampling (`docs/PLAN-CPU-TAB.md` 3,
   (`CLOCK_BOOTTIME − CLOCK_MONOTONIC` grew), or after any stop in
   sampling (below). Seeds (immediate samples) fill the Memory details and
   the bar but add **no** graph point; only regular ticks do, as on CPU.
-- **Any stop resets both histories' state.** Today `updateSampling()`
+- **Any stop resets both histories' state** (since decision 36, 2026-12-14, only
+  a window that's hidden, minimized or not exposed is such a stop. Paused isn't,
+  so the mentions of it below describe the state before that). Today `updateSampling()`
   arms the CPU usage and power resets only when sampling stops because
   the window is hidden, and the resume break only through
   `m_cpuResumeBreak`. With two pausable pages, every transition from

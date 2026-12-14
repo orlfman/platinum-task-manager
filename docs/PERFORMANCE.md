@@ -8372,3 +8372,154 @@ Median tick through client paint over the run 975 → 813 µs. Both kept
 60 points without helper failure. Real helper CPU 0.00299 → 0.00262%,
 100 switches each, RSS 4692 → 4656 KiB, PSS unavailable. One live pair
 cannot resolve a few nanoseconds or establish a change in memory use.
+
+### 2026-12-14, Codex (GPT-6) — page pause baseline (#273)
+
+Before source edits, archived 937378d into `build/pause/base` and built
+Release with benchmarks and -Wall -Wextra. CachyOS 7.3.8-1-cachyos,
+Core Ultra 7 270K Plus, RX 9070 XT, i915, desktop up, load 1.20 before
+build and 1.79 after. Offscreen CPU 5. Original GPU history probe
+5 2000 1 0, 80 samples after 5 warmups, median worker 399.412 µs and
+GPU page apply 60.467 µs before paint, zero worker allocations
+(`baseline.log`). The paired window probe in `build/pause/probe.cpp`
+and `gui.sh before` measured GUI thread µs for pause / resume / leave
+after 5 warmups, 45 iterations, excluding worker and subsequent paint.
+CPU 0.810 / 2.949 / 42.111, Memory 0.684 / 3.562 / 43.472, Network
+4.371 / 8.100 / 51.285 and AMD GPU 0.772 / 2.744 / 46.926.
+See `baseline-gui.log`. Old Paused has no regular worker or paint.
+
+#### #273 paired Release results, 2026-12-14, Codex (GPT-6)
+
+Same host as above, desktop running, Qt 6.12.1. All comparisons below
+use 937378d → working tree. The baseline probe links against the archived
+tree's Release objects and the other probe against the matching objects
+in build/release, including the live collectors. See `build/pause/checked/`
+for the final measurements. Offscreen throughout. No induced Intel load.
+
+**Pause, resume and leave.** `gui.sh before` and `gui.sh after`, nine
+pairs alternating order, CPU 5, medians of 45 warmed calls per run then
+median across runs. The calls include dispatch and copying or freeing
+history where applicable. They exclude the asynchronous work and deferred
+paint. Leave switches to a warmed CPU page, or Memory from CPU. Load was
+falling after the builds, with CTest and the live probes also running.
+
+| Page | Pause µs | Resume at 2 s µs | Leave paused page µs |
+| --- | ---: | ---: | ---: |
+| CPU | 0.780 → 3.892 | 3.038 → 6.957 | 41.967 → 43.219 |
+| Memory | 0.688 → 4.054 | 3.621 → 3.158 | 43.094 → 44.454 |
+| Network | 4.561 → 7.678 | 7.963 → 6.936 | 51.106 → 51.992 |
+| AMD GPU | 0.793 → 3.104 | 2.740 → 1.968 | 47.191 → 48.751 |
+
+Pausing now queues an immediate seed. CPU and Memory also copy 11,576
+and 7,720 bytes respectively. Only the current page retains a copy.
+CPU resume restores the live plot and updates the view immediately.
+The other pages can reuse the running timer. Small differences include
+scheduler and layout variation.
+
+**Shared reading.** `after-probe PAGE 0 0 -2` for PAGE 2 through 5,
+CPU 5, ten warmups and 5,000 calls each. The old build ran no task.
+Median thread CPU in µs for collect / apply was CPU 12.951 / 0.111,
+Memory 13.018 / 0.116, Network 13.008 / 0.111 and GPU 12.906 / 0.111.
+Zero allocations across all 20,000 pairs with the glibc hooks in
+`tools/allocation-counter_p.h`. This burst measures the reading and
+its publication in isolation. It excludes Qt future setup, thread
+wakeup, any follow-up GPU task and helper IPC. See `alloc.log`.
+
+**Whole window.** `idle.py` started 33 pairs 125 ms apart with unique
+Wayland names. After at least 35 s warmup it measured 121 s of app CPU
+(sum of thread schedstat deltas as % of one core) and voluntary plus
+involuntary context switches. RSS and PSS are from smaps_rollup at the
+end. Addends are the real KDE i915 helper, with RSS from VmRSS.
+Helper PSS unavailable, permission denied, checked in `memory.log`.
+Both intervals default to 2 s unless marked Paused. Tick to paint is
+median wall time from delivery of the timer event through the end of
+the next window update request over the 181 s run. It includes client
+paint and excludes compositor and scanout. A dash means no measured
+tick-to-paint pair. The fake-clock tests also count paints directly.
+
+Never means no GPU visit on the other pages. For the paused GPU page
+itself, the probe sets Paused before the first visit so there has been
+no GPU sample. AMD and i915 mean the card was selected and sampled
+before pausing. Pausing GPU itself suspends both cards' recording.
+The hidden runs start with i915 selected. No helper remained in any
+hidden or GPU-paused pair.
+
+Final run with CTest in progress. Load fell from 4.54 to 1.06 during
+the measurement after the builds. Raw `idle.log`, `pairs.json`, `table.py`
+and individual window logs in `checked/`. The helper flag printed on
+exit is after Qt hides the window. The process snapshots during the
+run show which helpers were active.
+
+**Visible, Paused**
+
+| Page | GPU | CPU % | Switches | RSS KiB | PSS KiB | Tick to paint µs |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| CPU | Never | 0.00015 → 0.01223 | 6 → 189 | 73648 → 73312 | 12248 → 12321 | — |
+| CPU | AMD | 0.00020 → 0.03420 | 5 → 305 | 75364 → 75288 | 13755 → 13787 | — |
+| CPU | i915 | 0.00014 → 0.02442 + 0.00317 | 5 → 427 + 121 | 75584 → 75200 + 4668 | 13713 → 13791 | — |
+| Memory | Never | 0.00016 → 0.01119 | 7 → 180 | 75508 → 75484 | 13775 → 13859 | — |
+| Memory | AMD | 0.00015 → 0.03030 | 6 → 311 | 77100 → 77092 | 15280 → 15340 | — |
+| Memory | i915 | 0.00014 → 0.02710 + 0.00262 | 6 → 432 + 121 | 77200 → 77164 + 4664 | 15288 → 15354 | — |
+| Network | Never | 0.00012 → 0.01277 | 3 → 185 | 75556 → 75584 | 13934 → 13977 | — |
+| Network | AMD | 0.00007 → 0.02703 | 3 → 307 | 77372 → 77152 | 15417 → 15454 | — |
+| Network | i915 | 0.00006 → 0.02311 + 0.00324 | 3 → 420 + 121 | 77372 → 77248 + 4668 | 15405 → 15479 | — |
+| GPU | Never | 0.00011 → 0.01094 | 3 → 184 | 75004 → 75260 | 13718 → 13795 | — |
+| GPU | AMD | 0.00011 → 0.01175 | 3 → 180 | 75280 → 75168 | 13749 → 13792 | — |
+| GPU | i915 | 0.00010 → 0.01235 | 3 → 180 | 75428 → 75360 | 13732 → 13806 | — |
+
+**Hidden, Paused**
+
+| Page | GPU | CPU % | Switches | RSS KiB | PSS KiB | Tick to paint µs |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| CPU | i915 | 0.00015 → 0.00015 | 5 → 5 | 75524 → 75444 | 13762 → 13775 | — |
+| Memory | i915 | 0.00017 → 0.00018 | 6 → 6 | 77004 → 77260 | 15286 → 15322 | — |
+| Network | i915 | 0.00008 → 0.00011 | 3 → 3 | 77352 → 77320 | 15440 → 15409 | — |
+| GPU | i915 | 0.00013 → 0.00008 | 3 → 3 | 75436 → 75380 | 13753 → 13770 | — |
+
+**Visible, running at 2 s**
+
+| Page | GPU | CPU % | Switches | RSS KiB | PSS KiB | Tick to paint µs |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Applications | Never | 2.31804 → 2.27558 | 1163 → 576 | 73788 → 73664 | 12577 → 12563 | 44642.1 → 43248.2 |
+| Applications | AMD | 2.26094 → 2.27940 | 377 → 439 | 75424 → 75312 | 14057 → 14064 | 43606.0 → 46164.9 |
+| Applications | i915 | 2.33393 + 0.00243 → 2.31827 + 0.00223 | 445 + 121 → 965 + 121 | 75816 + 4596 → 75540 + 4580 | 14075 → 14062 | 45402.0 → 46304.8 |
+| Processes | Never | 1.93547 → 1.89744 | 431 → 853 | 74464 → 74652 | 12777 → 12815 | 39621.5 → 39072.1 |
+| Processes | AMD | 1.94053 → 1.94059 | 333 → 305 | 76368 → 76104 | 14261 → 14262 | 38809.7 → 38678.8 |
+| Processes | i915 | 1.95279 + 0.00181 → 1.89301 + 0.00206 | 391 + 121 → 436 + 121 | 76224 + 4632 → 76096 + 4620 | 14245 → 14254 | 38609.0 → 38264.5 |
+| CPU | Never | 0.04985 → 0.05103 | 268 → 261 | 73708 → 73840 | 12385 → 12355 | 1039.7 → 1097.5 |
+| CPU | AMD | 0.06255 → 0.06137 | 322 → 347 | 75296 → 75332 | 13834 → 13817 | 1184.6 → 1137.3 |
+| CPU | i915 | 0.05089 + 0.00250 → 0.05182 + 0.00224 | 426 + 121 → 428 + 121 | 75600 + 4648 → 75620 + 4672 | 13816 → 13838 | 994.7 → 1130.8 |
+| Memory | Never | 0.03538 → 0.03753 | 213 → 225 | 75584 → 75400 | 13882 → 13874 | 810.0 → 955.8 |
+| Memory | AMD | 0.05226 → 0.05537 | 308 → 302 | 77172 → 77168 | 15366 → 15370 | 749.1 → 780.2 |
+| Memory | i915 | 0.04531 + 0.00258 → 0.04607 + 0.00245 | 398 + 121 → 409 + 121 | 77316 + 4576 → 77348 + 4556 | 15365 → 15386 | 1062.1 → 879.2 |
+| Network | Never | 0.04898 → 0.04751 | 187 → 186 | 75660 → 75616 | 14014 → 14018 | 1089.8 → 926.9 |
+| Network | AMD | 0.05806 → 0.06606 | 261 → 265 | 77388 → 77292 | 15490 → 15488 | 1068.8 → 1136.4 |
+| Network | i915 | 0.05915 + 0.00216 → 0.06083 + 0.00244 | 371 + 121 → 367 + 121 | 77532 + 4388 → 77308 + 4464 | 15506 → 15488 | 1043.0 → 1031.7 |
+| GPU | AMD | 0.06573 → 0.06388 | 183 → 184 | 75380 → 75224 | 13831 → 13814 | 1122.7 → 1165.8 |
+| GPU | i915 | 0.14525 + 0.00206 → 0.14488 + 0.00221 | 326 + 121 → 333 + 121 | 75212 + 4416 → 75108 + 4460 | 13844 → 13840 | 752.2 → 722.7 |
+
+The shared task alone cost 0.01094–0.01277% of one core including
+dispatch, versus 0.00006–0.00020% across all old paused runs in the
+final matrix. With eligible GPU recording, totals were 0.02703–0.03420%
+AMD and 0.02635–0.02972% i915 including the helper. Both cards kept 60
+points on each of CPU, Memory and Network. There were no tick-to-paint
+events while paused. App PSS rose 32–84 KiB across paused pairs, including
+the retained worker and any frozen ring. Hidden CPU was 0.00008–0.00018%
+with the same switch counts in each pair. Median paired PSS change was
+−2 KiB across the running pages. These concurrent runs share code pages
+and affect each other's process inventories.
+
+Two additional 121 s passes in `build/pause/` and `reverse/` used both
+launch orders before the final resume power reset and helper failure
+guard cleanup. Loads 1.21 → 1.10 and 1.32 → 1.28 approximately. See
+their `idle.log`, `pairs.json` and `table`. Shared-only CPU was
+0.01142–0.01577%, AMD 0.02732–0.03917% and i915 0.02464–0.03348%
+including the helper. Memory-page PSS varied more in these runs, including
+−1,937 and +3,600 KiB for the i915 pair in opposite orders. The cause
+of that variation wasn't isolated. The final i915 Memory pair differed
+by +66 KiB. On running pages, differences in tick latency changed direction
+between runs, e.g. AMD GPU +242.6, −226.2 and +43.1 µs. Live process
+and PSS scans varied by milliseconds. No consistent change across the
+running pages established. These observations do not prove identical
+cost. Desktop review and acceptance of the measured pause costs remain
+with the user.
