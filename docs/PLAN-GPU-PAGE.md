@@ -99,7 +99,7 @@ Not in this version:
 | Hot spot | 40 °C |
 | Memory temperature | 38 °C |
 | Power | 30 W (limit 304 W in the tooltip) |
-| GPU clock | 116 MHz |
+| GPU clock (on Intel under Usage, where Memory would be) | 116 MHz |
 | Memory clock | 456 MHz |
 | Fan | Stopped, or 1,193 RPM |
 | Driver | amdgpu |
@@ -140,15 +140,17 @@ Rules:
   this window, not even to test whether it works. Like the other choices,
   the pick lasts for the window's life, so it starts again on returning to
   the page or resuming.
-- **No helper installed,** or one that can't run: Whole card is greyed
-  out, its text says why, and Apps only is checked. Installed means the
-  file for that driver exists and can be run.
+- **No helper installed:** Whole card is greyed out, its text says why, and
+  Apps only is checked. Installed means the file for that driver exists and
+  can be run. The worker checks that, not the GUI thread.
 - **Helper fails while running:** fall back to Apps only, caption it App
   usage, and give the reason in the tooltip. The failure is remembered
   across page visits. Only picking Whole card again retries, once.
 - **Every change of source,** by the user or by falling back, starts the
-  usage and video graphs empty, because the two sources mean different
-  things and one line shouldn't mix them. The memory history is kept.
+  card's graphs empty, because the two sources mean different things and
+  one line shouldn't mix them. Intel cards have no memory graph to keep.
+- **The choice belongs to the card,** so an `i915` and an `xe` card in the
+  same computer each have their own.
 - **While Paused** the choice is stored, nothing is read, and the old
   readings keep their caption. It applies on resume.
 - The submenu must follow the Update Interval rules for hover, keyboard,
@@ -283,8 +285,14 @@ privileges than the app has.
 - **Spacing** (#251). A scan comes about every 2 s at any interval, so the
   points carry that spacing for the hover and the on-time check.
 - **Memory** is approximate, because shared buffers can count twice.
-- **Clock:** `gt/gt0/rps_act_freq_mhz` on i915, which reads 0 when idle.
-  `tile0/gt0/freq0/act_freq` on xe.
+- **Clock:** `gt/gt0/rps_act_freq_mhz` on i915, `tile0/gt0/freq0/act_freq` on
+  xe. The actual clock reads 0 whenever the graphics part naps, which during
+  a light video is most of the time (#259). On a 0, read the requested clock
+  next to it (`rps_cur_freq_mhz`, `cur_freq`) and show that. If both are 0,
+  it's idle and shows 0 MHz. The kernel's own i915 counter falls back the
+  same way (`i915_pmu.c`). On i915 it's one quick read, so it follows the
+  Update Interval with both sources (user, 2026-12-13). On xe with Apps only
+  it's read together with a scan.
 - **Temperature, power, fan:** hidden. This iGPU has no sensors, and the
   CPU package's readings aren't the GPU's.
 
@@ -459,8 +467,9 @@ user. It counts KWin, which the per-app way can't. Running it is fine
 rule in `AGENTS.md`.
 - **It's normally already there.** The app requires LibTaskManager from
   `plasma-workspace`, and on Arch that package depends on `ksystemstats`.
-  Find it at the KDE libexec path known at build time, as an absolute path
-  and without a shell. It stays optional at run time.
+  Look for it in the few system folders distributions use, with a CMake
+  option for others, as an absolute path and without a shell. Our own
+  install prefix says nothing about KDE's. It stays optional at run time.
 - **`xe` has its own helper,** `ksystemstats_xe_helper`, with a different
   output. It's used only when the user picks it (3.1). The `xe` driver
   keeps the GPU powered for as long as a counter is open
@@ -482,9 +491,11 @@ itself, and found no extra awake time, at the start or later (#217). My
 28 s runs didn't control for that, so they don't show a startup cost.
 
 **So the helper lets this GPU sleep.** Start it when the GPU is awake and
-leave it running through sleep. Keep reading its lines while the GPU
-sleeps, but don't use them, and take a new baseline on waking. A small
-cost can't be ruled out, and it still wakes the CPU once a second.
+leave it running through sleep. Each tick that finds the GPU asleep makes the
+newest line the baseline. Its time keeps running during sleep and its totals
+stand still (60 lines, 30 of them asleep, 2026-12-13), so the first reading
+after waking is right and leaves no hole. A small cost can't be ruled out, and
+it still wakes the CPU once a second: 7 ms of CPU in 60 s.
 
 **On `xe`,** also start it only when the GPU is already awake. If the GPU
 is asleep, show "Asleep" and wait until something else wakes it. From then
@@ -506,14 +517,13 @@ normally.
   `Frequency` and `Interrupts` are optional (#213).
 - Unchanged time, totals going back, a missing or repeated name, or a
   number that doesn't fit is a failed line. Three in a row is a failure.
-- It prints 0 for engines it couldn't open, and can't say so. Check that
-  the card lists the engine under `/sys/bus/event_source/devices/`, and
-  hide Video if not. The folder is `i915` for `0000:00:02.0`, and
-  `i915_0000_03_00.0` style for any other card, the same choice the helper
-  makes. An engine that's listed but didn't open still counts as 0. Known
-  limit.
-- It always warns about `ccs0-busy` on its error output here. Read that
-  output separately and ignore it.
+- It prints 0 for engines it couldn't open, and can't say so. Whether the
+  card has video engines at all is already known from its `engine` folder
+  (4.2). One that didn't open still counts as 0. Known limit.
+- It always warns about `ccs0-busy` on its error output here. Send that
+  output to `/dev/null`.
+- `Frequency` is a running total here too. It isn't used. The clock comes
+  from 4.2.
 
 **Output on `xe`.** Always pass the card's PCI address here too. The first
 line is empty, then one line a second:
@@ -525,8 +535,8 @@ line is empty, then one line a second:
   percentages**, whole numbers averaged over the engines of their kind.
   Never take differences of them.
 - A name is left out when the helper has no reading for it. That's a
-  missing value, not 0. A line without `Render` gives no usage point.
-  Three in a row is a failure.
+  missing value, not 0. A line without `Render` gives no usage point, but its
+  `Video` counts. Three in a row is a failure (#261).
 - `Render` or `Video` over 100, a repeated name or a missing half of a pair
   is a failed line. `Frequency` is in MHz, so it's normally over 100.
 - At 2 and 5 s, use the average of the lines received in the interval,
@@ -547,15 +557,19 @@ never guessed from the text.
   GPU to wake is cancelled by anything that would stop the helper.
 - Each start gets a number. Output from an earlier start, card or source
   is dropped.
-- **Failed** if there's no first line within 3 s, no new line for 3 s, or
-  it exits. Then fall back (3.1).
+- **Failed** if there's no first line within 5 s, no new line for 5 s, or
+  it exits. Then fall back (3.1). It was 3 s at first, but a busy computer
+  shouldn't cost the source for good. When the time is up, allow one more
+  second in the event loop, so lines that are waiting get read (#260).
 - **Stop** on page change, hide, minimize, not exposed, Pause, card or
   source change, and quit, also while it's still starting. Ask it to end,
   and kill it after 1 s. A stop we asked for is never a failure. Never
   touch any process but our own child.
 - **Never block on it** (#214). Deleting a running `QProcess` waits for it,
-  so keep the object until it reports that it has ended. On quit, hide the
-  window at once and let the app finish when the helper has ended.
+  so keep the object until it reports that it has ended. It normally ends
+  0.6 ms after being asked. On quit the window is already gone, so wait at
+  most 1 s, kill it, and wait at most 1 s more, for all that haven't ended
+  yet together (#260).
 - **If the app crashes,** the helper ends when it next writes, because the
   pipe is closed. Set `QProcess`'s `ResetSignalHandlers` flag, since an
   inherited signal mask can prevent that. A helper that has stalled and
@@ -605,8 +619,7 @@ The caption says **Usage** with the helper and **App usage** without.
   `/proc/meminfo`, so the CPU and Memory graphs keep filling as on the
   Network page. The Applications walk stays paused.
 - One `HistoryRing` per card, with usage, video and memory as separate
-  optional values and breaks, so a new source can clear two of them and
-  keep memory. Leaving the page, switching cards, hiding,
+  optional values and breaks. A new source clears the card's ring. Leaving the page, switching cards, hiding,
   suspending or a failed read breaks the line. Never bridge a gap, except
   over a quiet window (4.3).
 - Intel's first tick only sets the baseline and shows "—". AMD shows
@@ -629,7 +642,8 @@ Each step is audited and measured before the next.
 3. **Update Interval** for the page.
 4. **Intel,** in two parts. **4a:** the `fdinfo` reader on i915 and xe, shown
    on the page as App usage (`docs/HANDOFF-GPU-STEP4A.md`). **4b:** KDE's
-   helpers and the Intel Usage switch (3.1).
+   helpers, the Intel Usage switch (3.1) and the clock fix (#259)
+   (`docs/HANDOFF-GPU-STEP4B.md`).
 5. **NVIDIA through NVML,** last (user).
 
 After step 2 the Intel card shows its name, "Asleep" or awake, and that
@@ -675,7 +689,7 @@ live readings aren't supported yet.
   remembered across visits; the submenu hidden for AMD; on xe, Apps only
   at launch, no helper started until it's picked, and none started while
   the GPU is asleep; switching while Paused and during a read; the
-  graph reset with memory kept.
+  graph reset.
 - **Linked hover:** the same sample marked in every graph, missing values
   in only one of them, a hidden graph, both edges, new samples arriving
   under the pointer, a full ring, 0.5 s spacing, the tooltip timing out

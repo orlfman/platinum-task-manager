@@ -19,8 +19,8 @@ What it does right now:
 - A Network page for your Ethernet and Wi-Fi, with a live graph, link speed,
   signal strength and your local addresses.
 - A GPU page with live graphs. AMD cards show usage, video and memory, plus
-  temperatures, power, clocks and fan speed. Intel graphics show how much your
-  own apps are using them.
+  temperatures, power, clocks and fan speed. Intel graphics show usage, video,
+  shared memory and clock speed, for the whole card or just your own apps.
 - A Processes page that lists every one of your processes, with a filter box.
   Right click one to ask it to quit, end it, or see its command line.
 - You can choose how often it updates, or pause it.

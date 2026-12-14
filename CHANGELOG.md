@@ -1,5 +1,92 @@
 # Changelog
 
+## 2026-12-13, Claude Code (Claude Opus 5.5) — GPU step 4b accepted
+
+- #265 checked in three separate builds, 17/17 suites each. No new findings.
+- Committed and pushed at the user's request. Next: the step 5 handoff
+  (NVIDIA).
+
+## 2026-12-13, Codex (GPT-6) — Verified #265
+
+No new findings. GPU page suites and Intel source and menu checks passed
+at both scales in Release, ASan/UBSan and no-libudev. The regression test
+caught both scratch mutations. Paused caption CPU was 1.380 → 1.559 µs
+on repeat. See AUDIT.md and docs/PERFORMANCE.md. Offscreen only.
+No code or tests changed during review. Work remains uncommitted on fdc0957.
+
+## 2026-12-13, Codex (GPT-6.2) — #265 paused helper failure tooltip
+
+- Step 4b accepted by the user after Claude Code's real KDE helper review.
+  Fixed #265 in `gpupage.cpp` and `gpupage.h` so the failure line stays with
+  displayed Apps only readings while Paused. Card switches and language
+  changes keep the line, including after cancelling a pending retry.
+- Added four regression rows in `tests/gpupage-test.cpp`. All failed before
+  the fix and passed after it. Release, leak-checked ASan/UBSan and no-libudev
+  each passed 17/17 suites without compiler warnings. The existing native
+  process action case skipped offscreen.
+- Caption CPU after a failure was 1.554 → 1.571 µs. The paused caption with
+  a pending retry was 1.373 → 1.572 µs with the retained line. Steady
+  snapshot application was 0.370 → 0.371 µs. See `docs/PERFORMANCE.md`.
+- Uncommitted on fdc0957. The tooltip was checked offscreen. Claims clear.
+
+## 2026-12-13, Claude Code (Claude Opus 5.5) — GPU step 4b reviewed
+
+- 17/17 suites in three separate builds. KDE's real helper tested on the
+  i915 GPU, idle and during the user's video: readings match, the GPU sleeps as
+  before, the clock no longer drops to 0 MHz (#259). Details in `AUDIT.md`.
+- Whole card costs about half of Apps only or less, see `docs/PERFORMANCE.md`.
+- #265 (P3, Gemini) confirmed and left for Codex. No code changed.
+- README: Intel line updated. Uncommitted.
+
+## 2026-12-13, Codex (GPT-6) — GPU step 4b, Intel clock and usage sources
+
+Uncommitted on fdc0957. `gpudata.*`, new `gpuhelper.*`, `aboutwindow.*`
+and `gpupage.*` implement #259, the helper lifecycle, separate usage
+and memory timing and per-card Intel Usage settings. i915 defaults to
+Whole card and xe requires an explicit pick. Paused choices apply on
+resume. CMake adds the optional helper directory and compiled test
+helper. Updated the GPU and window tests, mockup presets and menu
+preview, AGENTS layout and logs. The standalone sample bench explicitly
+uses Apps only because it has no helper owner.
+
+Release with benchmarks, leak-checked ASan/UBSan and no-libudev each
+passed 17/17 suites. No build warnings. Native process actions skipped
+offscreen. Sanitized launch and launcher validation passed. All 14
+mutations caught and restored byte for byte. The 18 nested captures
+are in `build/gpu-step4b/screenshot-paths.txt`.
+
+In the first 120 s pair at 2 s, Intel used 0.350% of one core in
+4a, 0.284% on Apps only and 0.128% on Whole card plus 0.0013% for
+the fake helper. Reversed order gave 0.335%, 0.346% and 0.109% plus
+0.0015% respectively. Apps only at 0.5 s rose by 0.008–0.015 percentage
+points. Network rose 0.003–0.005 points with no identified cause.
+The clock now reads on quiet i915 ticks and may read a second file.
+Sleep and workload varied. First Intel Settings CPU went from 0.424
+to 0.487–0.525 ms for the extra submenu, reopen from 0.171 to
+0.175–0.179 ms. Whole card quit was 0.748 vs 0.693 ms with child
+cleanup. See docs/PERFORMANCE.md for the repeat, costs and commands.
+
+Real helper cost, sleep comparison and video match not measured: sandbox.
+Xe fixtures only. Next is Claude Code's live check, then regular desktop
+and cost review by the user. README stays with Claude Code. No install,
+commit or push. Stopped at 4b.
+
+## 2026-12-13, Claude Code (Claude Opus 5.5) — GPU step 4b handoff fixed after Gemini's audit
+
+- #260–#264 hold, apart from one part of #260. `docs/HANDOFF-GPU-STEP4B.md` and
+  `docs/PLAN-GPU-PAGE.md` corrected, details in `AUDIT.md`.
+- No code changed. Uncommitted. Next: Codex builds step 4b.
+
+## 2026-12-13, Claude Code (Claude Opus 5.5) — GPU step 4b handoff
+
+- `docs/HANDOFF-GPU-STEP4B.md` covers KDE's helper, the Intel Usage menu and
+  the Intel clock (#259). Plan 3, 3.1, 4.2, 4.5 and 6 updated to match.
+- Changed from the plan: the helper is looked for in fixed system folders,
+  fails after 5 s instead of 3, and its baseline moves during sleep, so waking
+  leaves no hole. The clock follows the Update Interval on `i915`, and moves
+  under usage on Intel (user).
+- No code changed. Uncommitted.
+
 ## 2026-12-13, Claude Code (Claude Opus 5.5) — GPU step 4a accepted
 
 - #256–#258 verified with separate builds and fixtures, no new findings.

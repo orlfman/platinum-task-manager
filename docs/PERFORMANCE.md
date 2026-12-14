@@ -7808,3 +7808,265 @@ python3 "$d/measure.py" before after after before before after after before befo
 bash "$d/fixed.sh" > "$d/fixed.log"
 python3 "$d/stats.py"
 ```
+
+## 2026-12-13, Codex (GPT-6) — GPU step 4b baseline
+
+Unchanged fdc0957, Release with benchmarks, build/gpu-step4b/base.
+Reference before edits from the 4a and #256–258 logs above, i915 at
+2 s 0.3715% of one core, P-core walk 5.406 ms, zero warm allocations,
+0.5 s GUI 0.0775%. Paired runs to follow.
+
+### GPU 4b measurements, 2026-12-13, Codex (GPT-6)
+
+Working tree on fdc0957. CachyOS, Core Ultra 7 270K Plus, i915 at
+0000:00:02.0 and RX 9070 XT, Qt 6.12.1, GCC 16.2.1. Xe fixtures only.
+All logs and scratch probes below live under `build/gpu-step4b/`.
+`original/` and `before/` are a git archive of fdc0957 and its isolated
+Release build. Discarded an earlier in-tree baseline build that overlapped
+header edits. `bench/` is Release with PTM_KDE_LIBEXECDIR pointing to
+`fake/`, containing the compiled test helper under KDE's i915 filename.
+The normal Release build has the empty default. No real KDE helper run.
+
+**Open window.** `idle.py`, `idle.log`. Same offscreen window probe linked
+against both builds, concurrently, 40 s warmup then 120 s by thread
+schedstat. RSS and PSS from smaps_rollup at about 160 s. Load 1.55 to
+1.53, development and test activity during the run. Context switches
+(voluntary plus involuntary) are a proxy for wakeups. Percentages are
+of one core. The 4a baseline has Apps only. Each cell below gives app
+CPU %, RSS/PSS in KiB and switches per 120 s. Last column is separate.
+
+| Interval | 4a Intel | 4b Apps only | 4b Whole card | Fake child |
+| --- | --- | --- | --- | --- |
+| 0.5 s | 0.48061, 74940/14121, 865 | 0.49610, 74876/14100, 884 | 0.21870, 75012/14084, 885 | 0.00115, 4140/251, 120 |
+| 1 s | 0.35436, 74920/14101, 533 | 0.38189, 74788/14079, 406 | 0.17242, 74996/14103, 484 | 0.00125, 4112/255, 120 |
+| 2 s | 0.34987, 74748/14084, 183 | 0.28398, 74992/14078, 252 | 0.12792, 74940/14120, 350 | 0.00132, 4064/254, 120 |
+| 5 s | 0.11195, 74840/14114, 86 | 0.14617, 74776/14075, 76 | 0.08886, 75144/14138, 217 | 0.00126, 4272/256, 120 |
+| Paused | 0.00011, 74896/14090, 3 | 0.00012, 74904/14070, 3 | 0.00008, 74816/14037, 3 | none |
+| Hidden | 0.00010, 74804/14077, 3 | 0.00009, 74876/14044, 3 | 0.00010, 74972/14058, 3 | none |
+
+| Other views | 4a | 4b |
+| --- | --- | --- |
+| Applications 2 s | 1.69320, 73360/12848, 1011 | 1.70219, 73220/12818, 522 |
+| Processes 2 s | 1.96067, 74004/13185, 216 | 1.79725, 74292/13084, 579 |
+| CPU 2 s | 0.05638, 73108/12667, 277 | 0.05803, 73120/12640, 283 |
+| Memory 2 s | 0.04872, 75040/14189, 213 | 0.04713, 75160/14189, 210 |
+| Network 2 s | 0.05272, 75392/14352, 188 | 0.05597, 75520/14327, 184 |
+| AMD 0.5 s | 0.27777, 74860/14121, 750 | 0.26986, 74824/14093, 762 |
+| AMD 1 s | 0.12819, 74888/14096, 388 | 0.12313, 74752/14080, 364 |
+| AMD 2 s | 0.06321, 74552/14105, 183 | 0.06391, 74892/14086, 186 |
+| AMD 5 s | 0.02623, 74648/14099, 72 | 0.02474, 74880/14080, 75 |
+| AMD Paused | 0.00013, 74632/14084, 3 | 0.00013, 74976/14048, 3 |
+| AMD Hidden | 0.00010, 74584/14067, 3 | 0.00011, 74740/14061, 3 |
+
+The fake emits a baseline then one record per second, even in sleep.
+It neither opens counters nor exercises the permissions of KDE's helper.
+Whole card walks clients for memory about every 10 s while awake. Apps
+only can walk about every 2 s and both now read the clock at each awake
+tick. Runtime power phase and the number of files visited affect these
+figures. Faster and slower Apps runs both occurred. Hidden and Paused
+had no surviving helper. No claim of a real helper saving from this run.
+
+**GUI and worker.** `lat.sh`, `lat-{before,bench}-{5,6}`, `lat-bench-7`.
+Forty regular 2 s dispatches through offscreen paint, then 20 warm
+collector ticks at 500 ms, medians in µs. No counted C++ allocations
+in those warm worker samples. Delivery includes event-loop polling and
+is not a physical display measurement. CPU in the last column mixes
+scan and quiet ticks and is not the cost of a full scan.
+
+| View | Dispatch to paint wall | GUI CPU | Warm worker CPU |
+| --- | ---: | ---: | ---: |
+| AMD 4a | 1903.71 | 1016.31 | 719.91 |
+| AMD 4b | 1851.52 | 957.63 | 719.25 |
+| Intel 4a | 6127.17 | 498.16 | 250.57 |
+| Intel Apps only | 6058.27 | 447.86 | 309.30 |
+| Intel Whole card | 927.86 | 462.01 | 105.44 |
+
+`start.log`, 15 starts while already awake, median 0.118 ms wall and
+0.037 ms GUI CPU to return from start, 0.784 ms wall to first line,
+0.215 ms for destruction of the running owner. `menu.py`,
+`interaction.log`, alternating order, pinned CPU 5, 16 launches per
+build, 9 Whole card launches with a running child. Startup through
+first event processing was 20.895 → 20.764 ms CPU for the paired
+Apps runs. Settings CPU for the first popup and median of repeated
+opens (31 total), then wall time to return from leaving and from
+destroying the window on alternating launches, all in ms.
+
+| View | First Settings | Reopen | Leave | Quit |
+| --- | ---: | ---: | ---: | ---: |
+| Intel 4a | 0.424 | 0.171 | 2.652 | 0.693 |
+| Intel Apps only | 0.487 | 0.179 | 2.685 | 0.509 |
+| Intel Whole card | 0.525 | 0.175 | 2.530 | 0.748 |
+
+Median RSS and PSS growth at first and repeated opens was 0 KiB in
+each series. A separate unpinned Whole card run grew 48 KiB RSS at
+first open. The extra menu and radio actions are built on first Intel
+Settings use. Quit includes bounded child cleanup. Costs await review.
+The first idle and latency runs preceded the delayed-first-line and
+cadence fixes, menu resync and retiring pipe drain. The interaction
+repeat used the updated build.
+
+**Runtime power.** `sleep.py`, `sleep.log`, `sleep2.log`, `sleep3.log`.
+Each 61 s window started just after a natural suspended → active
+transition, polling runtime_status every 25 ms beforehand. Read the
+differences of i915 runtime_active_time and runtime_suspended_time
+in ms. The closed comparison had no task manager probe. Order was
+closed, Apps only, fake Whole card, fake Whole card, Apps only,
+closed. An interrupted third window was discarded and rerun from a
+new transition. The first Apps run overlapped builds, tests, menu
+probes and preview activity. The two Whole card runs and later Apps
+run used the refreshed build. There was no forced wake.
+
+| Mode | First awake / asleep ms | Second awake / asleep ms | Awake fractions |
+| --- | ---: | ---: | --- |
+| Closed | 36448 / 24752 | 37402 / 23798 | 59.56%, 61.11% |
+| Apps only | 49425 / 12018 | 37308 / 23450 | 80.44%, 61.40% |
+| Whole card with fake | 40402 / 20794 | 36154 / 24667 | 66.02%, 59.44% |
+
+The GPU slept in every window. The higher first Apps result did not
+repeat. These runs cannot isolate the app's effect or measure PMU cost.
+
+**Wakeups and validation.** `wakeup-probe.log` records denied access
+to the kernel sched_wakeup tracepoint. Direct scheduler wakeups
+not measured: sandbox. In addition to the 120 child context switches
+in 120 s at every active interval, a separate strace of the same
+fake child showed 12 completed 1 s sleeps before the closed pipe
+ended the process (`fake-wakes.log`). The comparison script below
+matched all eight active fake samples, 35% Render and 20% Video
+(`fake-video.log`, `fake-match.log`). The handoff explicitly reserved
+KDE's helper for Claude Code. This shell showed NoNewPrivs 0, so the
+previous sandbox restriction was not independently reproduced.
+
+**Reverse order repeat.** `repeat.py`, `repeat.log`. Updated build,
+same collection method, reversed build order, other pages launched
+first. Load 0.97 to 0.53. A previous attempt ended before the second snapshot and was discarded.
+
+| Interval | 4a Intel | 4b Apps only | 4b Whole card | Fake child |
+| --- | --- | --- | --- | --- |
+| 0.5 s | 0.45489, 74848/14162, 797 | 0.46301, 74644/14163, 796 | 0.23801, 74928/14185, 884 | 0.00145, 4264/260, 120 |
+| 1 s | 0.39731, 74512/14166, 377 | 0.37840, 74464/14111, 375 | 0.16871, 74884/14164, 485 | 0.00235, 4256/255, 121 |
+| 2 s | 0.33467, 74672/14134, 219 | 0.34642, 74704/14148, 193 | 0.10858, 74708/14188, 330 | 0.00152, 4208/255, 120 |
+| 5 s | 0.13691, 74624/14190, 74 | 0.12300, 74564/14148, 82 | 0.08262, 74624/14183, 193 | 0.00132, 4260/259, 120 |
+| Paused | 0.00010, 74492/14115, 3 | 0.00010, 74624/14096, 3 | 0.00009, 74712/14118, 3 | none |
+| Hidden | 0.00006, 74620/14118, 3 | 0.00007, 74512/14115, 3 | 0.00006, 74636/14121, 3 | none |
+
+| Other views | 4a | 4b |
+| --- | --- | --- |
+| Applications 2 s | 1.59355, 72960/12865, 301 | 1.47625, 73216/12854, 715 |
+| Processes 2 s | 1.78134, 73956/13121, 309 | 1.83278, 73928/13109, 249 |
+| CPU 2 s | 0.06200, 73308/12736, 272 | 0.06181, 72960/12684, 265 |
+| Memory 2 s | 0.04215, 75072/14231, 200 | 0.05089, 74916/14264, 222 |
+| Network 2 s | 0.04430, 74976/14371, 182 | 0.04976, 75068/14338, 181 |
+| AMD 0.5 s | 0.30221, 74576/14173, 760 | 0.30290, 74636/14135, 738 |
+| AMD 1 s | 0.14012, 74688/14130, 376 | 0.13403, 74628/14131, 366 |
+| AMD 2 s | 0.06147, 74592/14133, 185 | 0.06023, 74616/14117, 180 |
+| AMD 5 s | 0.02935, 74540/14160, 76 | 0.02954, 74536/14165, 73 |
+| AMD Paused | 0.00008, 74468/14101, 3 | 0.00007, 74580/14108, 3 |
+| AMD Hidden | 0.00006, 74796/14115, 3 | 0.00010, 74648/14142, 3 |
+
+At 2 s the updated build used 0.10858% plus 0.00152% for the fake
+child, versus 0.34642% Apps only and 0.33467% on 4a. Only the 0.5 s
+Apps increase repeated across all four active Intel interval pairs
+(+0.008 and +0.015 percentage points), consistent with more frequent
+clock reads. Network also rose by 0.003 and 0.005 percentage points.
+There is no Intel lookup or child on Network and these runs cannot
+separate that small difference from background variation. No claim
+of identical performance on unrelated pages.
+
+### Claude Code follow-up on i915
+
+Real helper CPU, memory, wakeups, sleep and video comparison **not measured: sandbox**.
+Use the normal Release target, not the fake-path bench build. The scripts below
+are in the ignored measurement folder on this machine. Run each command from
+the project root in Bash outside Codex. Check that the second card is still
+i915 at 0000:00:02.0. Keep other monitors and Steam closed for idle and
+sleep. Wait for natural wakeups. Do not force the GPU awake. Xe fixtures only.
+
+```bash
+cd /home/pieman/Files/Archive/projects/platinum-task-manager/platinum-tm
+d="$PWD/build/gpu-step4b"
+grep NoNewPrivs /proc/self/status
+grep '^PTM_KDE_LIBEXECDIR:PATH=$' build/release/CMakeCache.txt
+readlink /sys/bus/pci/devices/0000:00:02.0/driver
+bash "$d/link.sh" real "$PWD/build/release"
+python3 "$d/idle.py" real > "$d/real-idle.log"
+QT_QPA_PLATFORM=offscreen "$d/real-probe" 7 2000 -1 > "$d/real-start.log"
+QT_QPA_PLATFORM=offscreen "$d/real-probe" 7 2000 -2 > "$d/real-leave.log"
+QT_QPA_PLATFORM=offscreen "$d/real-probe" 7 2000 -3 > "$d/real-quit.log"
+python3 "$d/sleep.py" real > "$d/real-sleep.log"
+```
+
+Expect four helper rows in real-idle.log. A missing row means the child
+wasn't present at the 40 s boundary. Check for a failed start or sleep.
+Repeat start/leave/quit during a natural awake period if the log says
+asleep or has no start samples. Run the following while video decode is
+active on i915. The comparison uses the helper's own cumulative time,
+Render and Video at dispatch, with independent integer rounding. This
+keeps the intervals aligned without launching a second copy of KDE's
+helper. Check that Video shows work and MHz follows the requested
+clock when actual is zero.
+
+```bash
+cd /home/pieman/Files/Archive/projects/platinum-task-manager/platinum-tm
+d="$PWD/build/gpu-step4b"
+QT_QPA_PLATFORM=offscreen VIDEO=1 "$d/real-probe" 7 2000 61000 > "$d/real-video.log"
+python3 "$d/compare.py" "$d/real-video.log"
+```
+
+### GPU 4b with KDE's real helper, 2026-12-13, Claude Code (Claude Opus 5.5)
+
+Release build `b413b471`, offscreen, load 0.2–1.0, no video or other monitor
+open. `cost4b.py` in `build/claude-gpu-review`: 45 s warmup, 120 s by thread
+schedstat, all windows at once. % of one core.
+
+| Page | App | GUI thread | KDE's helper | Switches in 120 s |
+| --- | ---: | ---: | ---: | ---: |
+| Whole card 0.5 s | 0.2857 | 0.1171 | 0.0052 | 843 + 120 |
+| Whole card 1 s | 0.1696 | 0.0672 | 0.0047 | 470 + 120 |
+| Whole card 2 s | 0.1375 | 0.0426 | 0.0052 | 300 + 120 |
+| Whole card 5 s | 0.0950 | 0.0237 | 0.0049 | 192 + 120 |
+| Apps only 1 s | 0.3342 | 0.0580 | none | 377 |
+| Apps only 2 s | 0.3426 | 0.0173 | none | 184 |
+| Paused, hidden | 0.0001 | 0.0001 | none | 3 |
+
+The helper's RSS is 4.7 MB. Its PSS can't be read by an ordinary user. Sleep
+results are in `AUDIT.md`.
+
+### 2026-12-13, Codex (GPT-6.2) — #265 GPU caption update
+
+Baseline is the accepted step 4b working tree on fdc0957 before the #265
+edits. Qt 6.12.1, GCC 16.2.1 Release, offscreen on CPU 5 of the Core Ultra 7
+270K Plus. `build/gpu-265/build-probe.py` links separate saved copies of
+`gpupage.cpp` into a small widget probe using the Release build commands.
+`measure.py` runs 12 pairs with alternating launch order. Each batch warms
+2,000 calls, then times 40,000 per case with CLOCK_THREAD_CPUTIME_ID
+and CLOCK_MONOTONIC. The full test suites were running concurrently.
+Per-call medians and batch CPU ranges follow, in µs.
+
+| Operation | CPU before → after | CPU range before → after | Wall before → after |
+| --- | ---: | --- | ---: |
+| Refresh Apps only caption after helper failure | 1.554 → 1.571 | 1.507–1.589 → 1.520–1.591 | 1.556 → 1.574 |
+| Refresh the paused Apps only caption after selecting Whole card | 1.373 → 1.572 | 1.350–1.394 → 1.522–1.592 | 1.375 → 1.574 |
+| Apply a steady Apps only snapshot | 0.370 → 0.371 | 0.363–0.404 → 0.367–0.379 | 0.371 → 0.372 |
+
+The paused caption now formats the retained failure line, accounting
+for about 0.20 µs per refresh. The other differences are within batch
+variation. Timings cover synchronous widget updates. Physical display
+latency was outside this offscreen probe. Commands and raw numbers are in
+`build/gpu-265/` (baseline.log, paired.log, captions.cpp, measure.py).
+
+The paired idle probe used one offscreen GPU widget per process, a synthetic
+Apps only snapshot every 2 s, 30 s warmup and 120 s of GUI schedstat. CPU was
+0.01676% → 0.01655% of one core, RSS 51604 → 51572 KiB and
+PSS 11072 → 11057 KiB at 150 s. This isolates the page without
+the live worker or helper. Raw results and load are in `idle.log`.
+
+### 2026-12-13, Codex (GPT-6) — #265 audit
+
+Recomputed all six CPU and wall medians from paired.log and confirmed
+the table above. Repeated the same Release probes with
+`python3 build/gpu-265/measure.py` on CPU 5, 12 alternating pairs,
+one-minute load 0.07 → 0.23. Median CPU per call in µs was 1.558 → 1.560
+after failure, 1.380 → 1.559 for the paused retry, and 0.370 → 0.373 for
+steady application. Only the paused retry had non-overlapping CPU ranges.
+The retained line cost 0.179 µs per caption rebuild in this run.
+Raw data in `build/gpu-265-audit/repeat.log`. Offscreen widget only.

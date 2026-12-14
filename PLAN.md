@@ -2,6 +2,45 @@
 
 ## Status
 
+**GPU step 4b accepted, 2026-12-13 (Claude Code, Claude Opus 5.5).** KDE's
+helper, the Intel Usage menu and the steady Intel clock. #265 verified.
+Committed and pushed at the user's request. Only step 5 of the GPU page
+(NVIDIA) remains, its handoff isn't written. Claims are clear.
+
+**#265 verified, 2026-12-13 (Codex, GPT-6).** No new findings.
+Both mutations caught. Targeted checks passed in all three builds at
+both scales. Offscreen only. Uncommitted on fdc0957. Claims clear.
+
+**GPU step 4b accepted and #265 fixed, 2026-12-13 (Codex, GPT-6.2).**
+The user accepted the real KDE helper review. The paused Apps only tooltip
+retains the helper failure line through retry selection, card switches,
+cancelling the retry, and language changes. Four regression rows failed
+before the fix and passed with it. Release, leak-checked ASan/UBSan and
+no-libudev each passed 17/17. Caption measurements are in
+`docs/PERFORMANCE.md`. The fix is uncommitted on fdc0957 and verified
+offscreen. Claims are clear.
+
+**GPU step 4b reviewed, 2026-12-13 (Claude Code, Claude Opus 5.5).** Works with
+KDE's real helper on the i915 GPU: readings, sleep, cost and clock. One small
+finding is left for Codex, #265 (P3). Then the commit. After that only step 5
+(NVIDIA) remains. Claims are clear.
+
+**GPU step 4b built, 2026-12-13 (Codex, GPT-6).** Uncommitted on
+fdc0957. Intel clock #259, per-card Intel Usage menu and optional
+KDE helper. Release, leak-checked ASan/UBSan and no-libudev 17/17
+each. All 14 mutations caught. Xe fixtures only. Real helper cost,
+sleep comparison and video check not measured: sandbox. Next is
+Claude Code's i915 check with the commands at the end of
+`docs/PERFORMANCE.md`, then regular desktop and cost review by the user.
+See `build/gpu-step4b/screenshot-paths.txt` for 18 previews. README
+stays with Claude Code. No install, commit or push. Claims clear.
+
+**GPU step 4b handoff written, 2026-12-13 (Claude Code, Claude Opus 5.5).**
+`docs/HANDOFF-GPU-STEP4B.md`: KDE's helper, the Intel Usage menu, and the Intel
+clock (#259, reads 0 MHz most of the time during video, found by the user).
+Gemini audited it (#260–#264) and it's fixed. Next: Codex builds it. Claims are
+clear.
+
 **GPU step 4a accepted, 2026-12-13 (Claude Code, Claude Opus 5.5).** #256–#258
 checked, no new findings. README mentions Intel. Committed and pushed at the user's
 request. Next: Claude Code writes the step 4b handoff. Claims are clear.
