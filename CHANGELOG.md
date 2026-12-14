@@ -1,5 +1,30 @@
 # Changelog
 
+## 2026-12-14, Claude Code (Claude Opus 5.5) — GPU graph fills reviewed
+
+- 17/17 suites in three fresh builds, now against KDE Frameworks 6.33. No new
+  findings. The resize cost (#266) is real drawing work and stays below the CPU
+  page's. The user accepted it. Details in `AUDIT.md`. No code changed.
+- Committed and pushed at the user's request.
+
+## 2026-12-14, Codex (GPT-6) — Fill GPU Usage and Video graphs
+
+- `gpupage.cpp` uses the Memory graph's fill and shade for Usage and Video
+  on AMD and Intel. Each continuous segment fills to the bottom and an
+  isolated reading draws as a dot. Updated section 3 of `docs/PLAN-GPU-PAGE.md`.
+- Added seven rows in `tests/gpupage-test.cpp`. Six failed on missing fill
+  before the change at both scales. All seven passed after it. Removing
+  either kind of break in scratch builds failed the gap check in every row.
+- Release, leak-checked ASan/UBSan and no-libudev passed 17/17 each with no
+  compiler warnings. The native process-action row skipped offscreen.
+  Sanitized GPU launch and desktop entry validation passed.
+- Added GPU paint CPU was 1.9–5.0 µs at 5% and 16.6–38.8 µs at 100%.
+  The extra blending also raised the AMD preview's expanded diagonal
+  resize cost from 350.0 to 488.6 µs per step (#266). See `docs/PERFORMANCE.md`.
+- Uncommitted on `f9b9e69`. Nine nested screenshots are listed in
+  `build/gpu-graph-fill/screenshot-paths.txt`. Regular desktop review and
+  acceptance of the resize cost are pending. Claims clear.
+
 ## 2026-12-14, Claude Code (Claude Opus 5.5) — NVIDIA postponed
 
 - The user moved step 5 of the GPU page (NVIDIA) to a later date. Changed in

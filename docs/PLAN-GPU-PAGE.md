@@ -45,8 +45,10 @@ Not in this version:
   life and isn't saved.
 - **Header:** "GPU" on the left, the card's name on the right.
 - **Usage and Video engine graphs:** two boxes side by side, the same
-  size, each 2 minutes wide and 0–100%, with one solid line. Each has its
-  name at the top left and "100%" at the top right.
+  size, each 2 minutes wide and 0–100%. Each has its name at the top left
+  and "100%" at the top right.
+  - Both use the same fill under the line as the Memory graph. Gaps stay
+    empty and isolated samples appear as dots.
   - Video needs its own box: in a 4K encode on this machine the video
     engine sat at 100% while GPU usage read 9–10%.
   - Both draw the same points in time, so they line up.

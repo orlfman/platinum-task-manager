@@ -8070,3 +8070,81 @@ after failure, 1.380 → 1.559 for the paused retry, and 0.370 → 0.373 for
 steady application. Only the paused retry had non-overlapping CPU ranges.
 The retained line cost 0.179 µs per caption rebuild in this run.
 Raw data in `build/gpu-265-audit/repeat.log`. Offscreen widget only.
+
+### 2026-12-14, Codex (GPT-6) — GPU graph fill
+
+Baseline on `f9b9e69`, before changing `gpupage.cpp`. CachyOS kernel
+7.3.8, Core Ultra 7 270K Plus, CPU 5 (`powersave`), Qt 6.12.1 and GCC
+16.2.1 Release. One-minute load 0.91 at the end. Offscreen at 100% scale,
+750 × 555 GPU page, with synthetic samples and a full two-minute history.
+The AMD memory plot stays at one-third full. Each paint batch warms 150
+renders, then measures 2,500 renders of all visible graphs into a reused
+image. Median thread CPU per batch divided by the render count, seven
+batches. Intervals determine history density.
+
+| Card | Interval | Points per graph | 5% CPU (µs) | 100% CPU (µs) |
+| --- | ---: | ---: | ---: | ---: |
+| AMD | 0.5 s | 240 | 54.098 | 54.157 |
+| AMD | 2 s | 60 | 44.662 | 44.794 |
+| Intel | 0.5 s | 240 | 41.280 | 41.309 |
+| Intel | 2 s | 60 | 36.072 | 36.032 |
+
+Raw baseline, probe source and build command are in `build/gpu-graph-fill/`.
+
+Repeating the same renders in seven before/after pairs, alternating launch
+order per batch, gave the following CPU medians. One-minute load was
+3.65 → 3.43 during the paired run, with the preview captures and test
+suites running on cores other than CPU 5. `paired.log` has CPU and wall
+times for each batch.
+
+| Card | Interval | 5% CPU before → after (µs) | 100% CPU before → after (µs) |
+| --- | ---: | ---: | ---: |
+| AMD | 0.5 s | 53.991 → 57.872 | 54.174 → 72.541 |
+| AMD | 2 s | 44.949 → 46.872 | 44.894 → 61.475 |
+| Intel | 0.5 s | 41.234 → 46.213 | 41.303 → 80.055 |
+| Intel | 2 s | 36.051 → 39.431 | 36.094 → 72.685 |
+
+At 5% the extra fill costs 1.9–5.0 µs per repaint. At 100% it costs
+16.6–38.8 µs because both polygons shade nearly every pixel. Intel's
+two plots were 369 × 423 each, compared with 369 × 183 on AMD.
+At two repaints per second the largest added paint cost is about 0.0078%
+of one core. These are raster measurements with synthetic samples.
+
+For steady sampling, `periodic.py` ran both Release probes for each
+card with staggered 2 s timers on CPU 5, using the same 5% synthetic
+readings. After a 30 s warmup it measured 120 s of per-thread schedstat
+and read smaps_rollup at about 150 s. The latency column starts at
+snapshot application and ends when the widget backing-store update
+returns. It averages 77 updates per build over the full run. One-minute
+load 3.30 → 1.69.
+
+| Card | Process CPU before → after (% of one core) | RSS before → after (KiB) | PSS before → after (KiB) | Wall to paint before → after (µs) |
+| --- | ---: | ---: | ---: | ---: |
+| AMD | 0.01790 → 0.01624 | 52628 → 52752 | 11004 → 11057 | 304.0 → 284.9 |
+| Intel | 0.01614 → 0.01452 | 52752 → 52880 | 11024 → 11049 | 271.2 → 248.6 |
+
+The periodic results are a single spot check. They include Qt event
+delivery and backing-store work. The paint batch isolates the fill cost.
+These probes exclude the live collector and measure only to client paint.
+
+The existing AMD GPU resize benchmark uses the gaming preset, a full
+history at 0.5 s, and the normal backing store. Offscreen on CPU 5,
+`ptm-resize-bench 800 5 gpu` resized by one pixel per step, with five
+runs per case. The baseline binary is in `before/` with the previous
+`gpupage.cpp` object. The current one is in `build/release/`.
+
+| Axis | Expanded rail CPU before → after (µs/step) | Folded rail CPU before → after (µs/step) |
+| --- | ---: | ---: |
+| Vertical | 324.8 → 460.4 | 262.1 → 395.2 |
+| Horizontal | 306.5 → 395.0 | 281.3 → 369.3 |
+| Diagonal | 350.0 → 488.6 | 323.0 → 457.3 |
+
+The expanded diagonal run used 4.20% → 5.86% of one core at 120 steps/s.
+With the launch order reversed it was 351.9 → 483.6 µs per step
+(4.22% → 5.80%). Paint counts per step matched. On a synthetic snapshot
+the median GUI CPU through the backing-store paint was 132.0 → 216.9 µs,
+75.1 → 119.7 µs for a changed hover position in the repeat, and
+3.3 → 3.5 µs for the same position. See `resize-*.log` and
+`resize-repeat-*.log`. The AMD gaming trace is uneven and the resize
+steps change plot area. Those workloads exercise the two new translucent
+polygon draws beyond the flat-load isolated paint runs above.

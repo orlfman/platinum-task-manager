@@ -2,6 +2,18 @@
 
 ## Status
 
+**GPU graph fills reviewed, 2026-12-14 (Claude Code, Claude Opus 5.5).** No new
+findings. The user accepted the resize cost (#266). Committed and pushed at the
+user's request. Claims are clear.
+
+**GPU graph fills checked, 2026-12-14 (Codex, GPT-6).** Usage and Video
+use the Memory graph's shade on AMD and Intel. The fill, gaps and isolated
+dots passed at both scales. Release, leak-checked ASan/UBSan and no-libudev
+passed 17/17 each with no compiler warnings. See `docs/PERFORMANCE.md`
+and `build/gpu-graph-fill/screenshot-paths.txt`. Next is regular desktop
+review and acceptance of the added repaint cost (#266). Uncommitted on
+`f9b9e69`. Claims clear.
+
 **NVIDIA postponed, 2026-12-14 (user).** Step 5 of the GPU page is for a later
 date. Don't start it or write its handoff until the user asks. Until then those
 cards show their name, their driver and a note that live readings aren't
