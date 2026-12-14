@@ -234,7 +234,7 @@ public:
     }
     void sync();
     void retranslate() { setAccessibleName(tr("CPU usage over 2 minutes")); }
-    void useViewHistory() { liveHistory = nullptr; }
+    void useHistory(const CpuHistory *history) { liveHistory = history; }
 
 protected:
     void paintEvent(QPaintEvent *) override;
@@ -1163,6 +1163,7 @@ struct CpuPage::Contents {
 };
 CpuPage::CpuPage(QWidget *parent, const CpuHistory *history)
     : QWidget(parent)
+    , m_liveHistory(history)
     , d(std::make_unique<Contents>())
 {
     static const bool accessibilityInstalled = [] {
@@ -1355,7 +1356,7 @@ int CpuPage::requiredWidth(const QFont &normal, const QFont &small, int cpus)
 void CpuPage::setView(const CpuPageView &view)
 {
     d->preview = true;
-    d->graph->useViewHistory();
+    d->graph->useHistory(nullptr);
     const auto &hardware = static_cast<const CpuPageHardware &>(view);
     if (static_cast<const CpuPageHardware &>(d->v) != hardware) {
         static_cast<CpuPageHardware &>(d->v) = hardware;
@@ -1433,6 +1434,15 @@ void CpuPage::setCoreReadings(const MachineInfo *machine, std::span<const CpuRea
     if (isVisible() && showingLiveCores())
         refreshVisibleGraph();
 }
+void CpuPage::setHistoryFrozen(bool frozen)
+{
+    if (d->preview || !m_liveHistory || frozen == bool(m_frozenHistory))
+        return;
+    // Keep the displayed end and scale even as the live ring rolls over.
+    m_frozenHistory = frozen ? std::make_unique<CpuHistory>(*m_liveHistory) : nullptr;
+    d->graph->useHistory(m_frozenHistory ? m_frozenHistory.get() : m_liveHistory);
+}
+
 void CpuPage::showHistoryThrough(qint64 end)
 {
     if (!d->v.endTimeMs || end > *d->v.endTimeMs) {

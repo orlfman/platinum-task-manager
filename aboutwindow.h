@@ -88,6 +88,7 @@ private:
         Page page = Page::Applications;
         std::chrono::milliseconds cadence = MemoryCollector::SampleInterval;
         SampleKind kind = SampleKind::Regular;
+        bool background = false; // Shared histories only, behind a paused page.
         bool resetUsage = false;
         bool resetPower = false;
         bool reopenMemory = false;
@@ -208,6 +209,7 @@ private:
     std::function<std::unique_ptr<NetworkCollector>()> m_makeNetworkCollector;
     std::function<std::unique_ptr<NetworkWatcher>()> m_makeNetworkWatcher;
     std::optional<MachineInfo> m_machine;
+    bool m_machineUiPending = false;
     bool m_appHardwareApplied = false;
     std::stop_source m_stop;
     QFutureWatcher<Refresh> m_watcher;
@@ -223,10 +225,14 @@ private:
     bool m_usageBreakPending = false; // Consumed only by a published point.
     bool m_memoryResumeBreak = false;
     bool m_memoryReopenPending = false;
-    bool m_cpuResumeBreak = false; // A CPU pause survives visits to other pages.
-    bool m_memoryPauseBreak = false; // A Memory pause survives visits to other pages.
     bool m_networkPauseBreak = false; // A Network pause survives visits to other pages.
     std::optional<std::chrono::milliseconds> m_samplingCadence;
+    bool m_background = false;
+    bool recording() const { return m_background || m_samplingCadence.has_value(); }
+    std::chrono::milliseconds recordingCadence() const
+    {
+        return m_samplingCadence.value_or(MemoryCollector::SampleInterval);
+    }
     PageInterval m_cpuInterval = PageInterval::TwoSeconds;
     PageInterval m_memoryInterval = PageInterval::TwoSeconds;
     PageInterval m_gpuInterval = PageInterval::TwoSeconds;

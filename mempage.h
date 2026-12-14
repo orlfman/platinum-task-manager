@@ -6,9 +6,12 @@
 #include "historyring.h"
 
 #include <QWidget>
+#include <memory>
 #include <optional>
 
 class QLabel;
+
+class AboutWindowTest;
 
 namespace About
 {
@@ -33,12 +36,17 @@ public:
     void setSnapshot(const MemoryPageSnapshot &snapshot, qint64 end);
     // Preview history must outlive the page, just like the live ring.
     void setView(const MemoryPageSnapshot &snapshot, const MemoryHistory &history, qint64 end);
+    void setHistoryFrozen(bool frozen);
     void showHistoryThrough(qint64 end, std::optional<quint64> total);
 
 protected:
     void changeEvent(QEvent *event) override;
 
 private:
+    friend class ::AboutWindowTest;
+    const MemoryHistory *m_liveHistory;
+    std::unique_ptr<MemoryHistory> m_frozenHistory;
+
     class Graph;
     class Details;
     void applySnapshot(const MemoryPageSnapshot &snapshot, qint64 end);

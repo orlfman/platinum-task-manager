@@ -33,6 +33,9 @@ class GpuPage final : public QWidget
 public:
     explicit GpuPage(QWidget *parent = nullptr);
     ~GpuPage() override;
+    // The first machine snapshot can arrive behind a paused page.
+    void prepareCards(const QList<GpuInfo> &cards);
+    void showCards();
     void setCards(const QList<GpuInfo> &cards);
     int selected() const { return m_selected; }
     struct Choice {

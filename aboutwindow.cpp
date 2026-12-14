@@ -1481,6 +1481,10 @@ void AboutWindow::selectPage(Page page)
     if (page != m_page) {
         if (m_settingsMenu)
             static_cast<SettingsMenu *>(m_settingsMenu)->dismissForPageChange();
+        if (m_page == Page::Cpu)
+            m_cpuPage->setHistoryFrozen(false);
+        if (m_page == Page::Memory)
+            m_memoryPage->setHistoryFrozen(false);
         if (m_page == Page::Gpu) {
             m_gpuPage->stop(recordGpu());
             m_gpuPending = false;
@@ -1521,7 +1525,7 @@ void AboutWindow::selectPage(Page page)
                 m_cpuPage->setMachine(m_machine ? &*m_machine : nullptr);
                 if (!m_cpuHistory.isEmpty())
                     m_cpuPage->showHistoryThrough(m_cpuHistory.last().timeMs);
-            } else if (m_samplingCadence && !m_cpuResumeBreak) {
+            } else if (m_samplingCadence) {
                 updateCpuPage(nullptr, false);
             }
             break;
@@ -2361,11 +2365,9 @@ void AboutWindow::setPageInterval(Page page, PageInterval interval)
         break;
     case Page::Cpu:
         m_cpuInterval = interval;
-        m_cpuResumeBreak |= paused;
         break;
     case Page::Memory:
         m_memoryInterval = interval;
-        m_memoryPauseBreak |= paused;
         m_memoryReopenPending |= paused;
         break;
     case Page::Network:
@@ -2397,23 +2399,36 @@ void AboutWindow::updateSampling(bool pageChanged)
     if (m_page == Page::Network || m_networkWatcher)
         updateNetworkWatcher(cadence.has_value() && m_page == Page::Network);
 
-    if (m_gpuHelper && (!cadence || (m_page != Page::Gpu && !recordGpu())))
+    const bool background = visible && !cadence;
+    if (m_gpuHelper && (!visible || (m_page == Page::Gpu ? !cadence : !recordGpu())))
         m_gpuHelper->stop();
     if (cadence && m_page == Page::Gpu)
         m_gpuPage->applyChoice();
-    if (cadence == m_samplingCadence && !pageChanged)
+    // Keep a frozen copy through hide/show, even when the ring was empty.
+    // On resume restore the live ring before advancing the displayed end.
+    if (visible || interval != PageInterval::Paused) {
+        if (m_page == Page::Cpu)
+            m_cpuPage->setHistoryFrozen(background);
+        if (m_page == Page::Memory)
+            m_memoryPage->setHistoryFrozen(background);
+    }
+    if (cadence == m_samplingCadence && background == m_background && !pageChanged)
         return;
-    const bool wasSampling = m_samplingCadence.has_value();
+    const bool wasPageSampling = m_samplingCadence.has_value();
+    const bool wasRecording = recording();
+    if (m_background && cadence)
+        m_resetPowerOnNextSample = true; // Background seeds never read energy.
+    m_background = background;
     m_samplingCadence = cadence;
     m_gpuHistoryPending = false;
     m_coreReadPending = false;
-    if (!cadence) {
+    if (!visible) {
         m_timer->stop();
         m_regularSamplePending = false;
         m_processKeepPending = false;
-        m_immediateSamplePending = !visible && interval != PageInterval::Paused;
+        m_immediateSamplePending = interval != PageInterval::Paused;
         m_stop.request_stop();
-        if (wasSampling) {
+        if (wasRecording) {
             if (m_gpuPage)
                 m_gpuPage->stop();
             if (m_page == Page::Network && interval != PageInterval::Paused)
@@ -2429,25 +2444,24 @@ void AboutWindow::updateSampling(bool pageChanged)
         return;
     }
 
-    // A running cadence change needs fresh counters, even with no watcher
-    // event, but only page entry and resume need a full inventory.
-    if (m_page == Page::Network && (!wasSampling || pageChanged))
+    if (background) {
+        if (m_page == Page::Gpu)
+            m_gpuPage->stop();
+    } else if (m_page == Page::Network && (!wasPageSampling || pageChanged)) {
         m_networkResyncPending = true;
-    if (m_page == Page::Processes && (!wasSampling || pageChanged))
+    } else if (m_page == Page::Processes && (!wasPageSampling || pageChanged)) {
         m_processPage->clearCpu();
-    if (m_page == Page::Cpu) {
+    } else if (m_page == Page::Cpu) {
         m_coreReadPending = m_hasCoreTemperatureSensors && m_cpuPage->showingLiveCores();
-        if (m_cpuResumeBreak) {
-            m_currentUsageSample.reset();
-        } else if (!wasSampling && !pageChanged) {
+        if (!wasPageSampling && !pageChanged)
             updateCpuPage(nullptr, false);
-        }
-        if (!wasSampling || pageChanged || cadence != std::chrono::milliseconds(m_timer->interval()))
+        if (!wasPageSampling || pageChanged || cadence != std::chrono::milliseconds(m_timer->interval()))
             m_resetPowerOnNextSample = true;
     }
-    if (m_timer->interval() != cadence->count())
-        m_timer->setInterval(*cadence);
-    if (!wasSampling) {
+    const auto active = recordingCadence();
+    if (m_timer->interval() != active.count())
+        m_timer->setInterval(active);
+    if (!wasRecording) {
         m_timer->start();
         updateApplicationActions();
     }
@@ -2477,7 +2491,7 @@ void AboutWindow::updateNetworkWatcher(bool visible)
 
 void AboutWindow::restartSampling(bool refreshPss)
 {
-    m_immediateSamplePending = m_samplingCadence.has_value();
+    m_immediateSamplePending = recording();
     m_regularSamplePending = false;
     m_gpuHistoryPending = false;
     m_refreshPssOnNextSample |= refreshPss;
@@ -2817,11 +2831,12 @@ void AboutWindow::populateHardware()
 
 void AboutWindow::refresh()
 {
-    if (!m_samplingCadence)
+    if (!recording())
         return;
     if (m_refreshActive) {
         // Keep the next nominal deadline when a sensor read delays this tick.
-        if ((m_coreReadActive || m_gpuHistoryActive || m_page == Page::Gpu) && !m_immediateSamplePending)
+        if (!m_immediateSamplePending
+            && (m_coreReadActive || m_gpuHistoryActive || (!m_background && m_page == Page::Gpu)))
             m_regularSamplePending = true;
         return;
     }
@@ -2831,31 +2846,31 @@ void AboutWindow::refresh()
         m_timer->start(); // Start the interval when the replacement task can run.
     SampleTask task;
     task.page = m_page;
-    task.cadence = *m_samplingCadence;
+    task.cadence = recordingCadence();
     task.kind = seed ? SampleKind::Seed : SampleKind::Regular;
-    task.processEntry = task.page == Page::Processes && m_processEntryPending;
-    task.reopenMemory = task.page == Page::Memory && (m_memoryReopenPending || m_memoryPauseBreak);
-    if (task.page == Page::Gpu) {
-        task.gpuIndex = std::max(0, m_gpuPage->selected());
-        task.gpuVisit = m_gpuVisit;
-        task.gpuEntry = std::exchange(m_gpuPending, false) || seed;
+    task.background = m_background;
+    if (!task.background) {
+        task.processEntry = task.page == Page::Processes && m_processEntryPending;
+        task.reopenMemory = task.page == Page::Memory && m_memoryReopenPending;
+        if (task.page == Page::Gpu) {
+            task.gpuIndex = std::max(0, m_gpuPage->selected());
+            task.gpuVisit = m_gpuVisit;
+            task.gpuEntry = std::exchange(m_gpuPending, false) || seed;
+        }
+        if (task.page == Page::Network) {
+            task.resyncNetwork = std::exchange(m_networkResyncPending, false);
+            task.networkIfindex = m_networkPage->selectedIfindex();
+        }
+        if (task.page == Page::Applications && m_refreshPssOnNextSample)
+            task.pssMode = MemoryCollector::PssMode::Refresh;
     }
-    if (task.page == Page::Network) {
-        task.resyncNetwork = std::exchange(m_networkResyncPending, false);
-        task.networkIfindex = m_networkPage->selectedIfindex();
-    }
-    if (task.page == Page::Applications && m_refreshPssOnNextSample)
-        task.pssMode = MemoryCollector::PssMode::Refresh;
     if (seed) {
-        const bool resumeCpu = task.page == Page::Cpu && m_cpuResumeBreak;
-        const bool resumeMemory = task.page == Page::Memory && m_memoryPauseBreak;
-        const bool resumeNetwork = task.page == Page::Network && m_networkPauseBreak;
-        const bool resume = resumeCpu || resumeMemory || resumeNetwork;
-        task.resetUsage = m_resetUsageOnNextSample || resume;
-        task.resetPower = m_resetPowerOnNextSample || resume;
+        task.resetUsage = m_resetUsageOnNextSample;
+        task.resetPower = m_resetPowerOnNextSample;
     }
     m_counters.memoryReadRequests += task.page == Page::Applications;
-    dispatchSample(task, task.page == Page::Cpu && !seed && m_hasCoreTemperatureSensors && m_cpuPage->showingLiveCores());
+    dispatchSample(task, !task.background && task.page == Page::Cpu && !seed
+                   && m_hasCoreTemperatureSensors && m_cpuPage->showingLiveCores());
 }
 
 void AboutWindow::chooseIntel(IntelSource source, bool failed)
@@ -2874,7 +2889,7 @@ void AboutWindow::chooseIntel(IntelSource source, bool failed)
     if (m_settingsMenu && m_settingsMenu->isVisible())
         static_cast<SettingsMenu *>(m_settingsMenu)->syncIntel();
     ++m_gpuVisit;
-    if (!m_samplingCadence)
+    if (!recording() || (m_page == Page::Gpu && !m_samplingCadence))
         return;
     m_gpuPage->applyChoice();
     if (m_page != Page::Gpu)
@@ -2918,7 +2933,7 @@ void AboutWindow::dispatchSample(SampleTask task, bool readCores)
     m_refreshActive = true;
     m_stop = std::stop_source();
     task.stop = m_stop.get_token();
-    if (task.page == Page::Gpu) {
+    if (!task.background && task.page == Page::Gpu) {
         task.intel.source = m_gpuPage->choice().source;
         if (m_gpuHelper)
             task.intel.totals = m_gpuHelper->totals();
@@ -2956,7 +2971,13 @@ AboutWindow::Refresh AboutWindow::collect(SampleTask task, bool needMachine, boo
     const auto part = seed ? CpuSamplePart::UsageBaseline : CpuSamplePart::Usage;
     const CpuSnapshot *cpu = nullptr;
     MeminfoSummary meminfo;
-    if (task.page == Page::Applications) {
+    if (task.background) {
+        m_cpuCollector->captureStat(stop);
+        if (stop.stop_requested())
+            return result;
+        meminfo = m_collector->memoryReaders().readMeminfo();
+        cpu = m_cpuCollector->finishCapturedUsage(stop, part, task.cadence);
+    } else if (task.page == Page::Applications) {
         const QString &systemName = result.machine ? result.machine->prettyName : prettyName;
         result.memory = m_collector->read(systemName, stop, task.pssMode, [this](std::stop_token token) {
             return m_cpuCollector->captureStat(token);
@@ -3120,6 +3141,8 @@ void AboutWindow::updateNetworkPage(const SampleTask &task, const CpuSampleTime 
     const auto &capture = *m_networkCapture;
     if (!capture.collector)
         return;
+    if (std::exchange(m_networkPauseBreak, false))
+        m_networkPage->breakHistory();
     if (capture.inventoryVersion != m_networkInventoryVersion) {
         m_networkPage->setInventory(capture.inventory);
         m_networkInventoryVersion = capture.inventoryVersion;
@@ -3250,13 +3273,13 @@ bool AboutWindow::recordGpu() const
 
 bool AboutWindow::gpuDue(qint64 now) const
 {
-    return m_samplingCadence->count() >= int(m_gpuInterval)
+    return recordingCadence().count() >= int(m_gpuInterval)
         || now - m_gpuLastStart >= int(m_gpuInterval) * 85 / 100;
 }
 
 void AboutWindow::drainSamples()
 {
-    if (m_refreshActive || !m_samplingCadence)
+    if (m_refreshActive || !recording())
         return;
     if (m_immediateSamplePending)
         refresh();
@@ -3274,7 +3297,7 @@ void AboutWindow::drainSamples()
         task.page = Page::Gpu;
         task.gpuVisit = m_gpuVisit;
         task.gpuIndex = m_gpuPage->selected();
-        task.cadence = std::max(*m_samplingCadence, std::chrono::milliseconds(int(m_gpuInterval)));
+        task.cadence = std::max(recordingCadence(), std::chrono::milliseconds(int(m_gpuInterval)));
         m_gpuHistoryActive = true;
         dispatchSample(task, false);
     }
@@ -3295,7 +3318,9 @@ void AboutWindow::applyResult(Refresh &result)
     const auto &task = result.task;
     const bool immediate = task.kind == SampleKind::Seed || result.seeded;
     const bool history = task.kind == SampleKind::GpuHistory;
-    const bool stale = task.stop.stop_requested() || (history ? m_page == Page::Gpu || !recordGpu() : task.page != m_page);
+    const bool stale = task.stop.stop_requested()
+        || (history ? m_page == Page::Gpu || !recordGpu()
+                    : task.page != m_page || task.background != m_background);
     if (task.kind == SampleKind::ProcessKeep) {
         if (!stale && result.processes)
             m_processPage->applySample(*result.processes);
@@ -3323,55 +3348,19 @@ void AboutWindow::applyResult(Refresh &result)
         if (task.resetUsage) {
             m_resetUsageOnNextSample = false;
             m_usageBreakPending = true;
-            switch (task.page) {
-            case Page::Applications:
-            case Page::Gpu:
-            case Page::Processes:
-                break;
-            case Page::Cpu:
-                m_memoryResumeBreak |= std::exchange(m_cpuResumeBreak, false);
-                break;
-            case Page::Memory:
-                m_memoryResumeBreak |= std::exchange(m_memoryPauseBreak, false);
-                break;
-            case Page::Network:
-                if (std::exchange(m_networkPauseBreak, false)) {
-                    m_memoryResumeBreak = true;
-                    m_networkPage->breakHistory();
-                }
-                break;
-            }
         }
         if (task.resetPower)
             m_resetPowerOnNextSample = false;
     }
     if (task.pssMode == MemoryCollector::PssMode::Refresh && result.memory)
         m_refreshPssOnNextSample = false;
-    bool textChanged = false;
-    const bool atOpeningSize = !m_openingSize.isEmpty() && size() == m_openingSize;
     if (result.machine) {
         ++m_counters.machineInfoTransfers;
         if (!m_machine) {
             m_machine = std::move(*result.machine);
             if (m_gpuPage)
-                m_gpuPage->setCards(m_machine->gpus);
-            const auto kernel = m_machine->kernelRelease.isEmpty() ? tr("Linux")
-                                                                   : tr("Linux %1").arg(m_machine->kernelRelease);
-            m_systemText = m_machine->plasmaVersion.isEmpty() ? kernel
-                : tr("%1   •   KDE Plasma %2").arg(kernel, m_machine->plasmaVersion);
-            m_banner->setToolTip(textTooltip(m_machine->bannerName));
-            m_system->setToolTip(textTooltip(m_systemText));
-            m_bannerDirty = true;
-            setElidedText(m_system, m_systemText);
-            if (m_machine->cpuThreads && *m_machine->cpuThreads > 0
-                && *m_machine->cpuThreads != m_cpuColumns) {
-                m_cpuColumns = *m_machine->cpuThreads;
-                if (atOpeningSize) {
-                    m_correctOpeningWidth = true;
-                }
-                scheduleLayout(true);
-            }
-            textChanged = true;
+                m_gpuPage->prepareCards(m_machine->gpus);
+            m_machineUiPending = true;
         }
     }
     if (result.graphPoint) {
@@ -3395,6 +3384,35 @@ void AboutWindow::applyResult(Refresh &result)
             appendMemoryPoint(*result.memoryGraph, task.cadence);
         }
     }
+    if (task.page != Page::Gpu && recordGpu() && (task.kind == SampleKind::Seed || gpuDue(cpuHistoryTimeMs())))
+        m_gpuHistoryPending = true;
+    // Even the first machine snapshot waits for a foreground task to
+    // populate widgets. Network may not have a capture at all yet.
+    if (task.background)
+        return;
+    bool textChanged = false;
+    const bool atOpeningSize = !m_openingSize.isEmpty() && size() == m_openingSize;
+    if (!history && std::exchange(m_machineUiPending, false)) {
+        if (m_gpuPage)
+            m_gpuPage->showCards();
+        const auto kernel = m_machine->kernelRelease.isEmpty() ? tr("Linux")
+                                                               : tr("Linux %1").arg(m_machine->kernelRelease);
+        m_systemText = m_machine->plasmaVersion.isEmpty() ? kernel
+            : tr("%1   •   KDE Plasma %2").arg(kernel, m_machine->plasmaVersion);
+        m_banner->setToolTip(textTooltip(m_machine->bannerName));
+        m_system->setToolTip(textTooltip(m_systemText));
+        m_bannerDirty = true;
+        setElidedText(m_system, m_systemText);
+        if (m_machine->cpuThreads && *m_machine->cpuThreads > 0
+            && *m_machine->cpuThreads != m_cpuColumns) {
+            m_cpuColumns = *m_machine->cpuThreads;
+            if (atOpeningSize) {
+                m_correctOpeningWidth = true;
+            }
+            scheduleLayout(true);
+        }
+        textChanged = true;
+    }
     if (result.processes) {
         m_processEntryPending = false;
         m_processPage->applySample(*result.processes);
@@ -3408,7 +3426,7 @@ void AboutWindow::applyResult(Refresh &result)
             m_gpuPage->apply(sample, task.cadence.count(), history);
             if (m_settingsMenu && m_settingsMenu->isVisible() && missing != m_gpuPage->choice().missing)
                 static_cast<SettingsMenu *>(m_settingsMenu)->syncIntel();
-            if (sample.mayStart && m_samplingCadence && m_gpuPage->choice().source == IntelSource::Whole
+            if (sample.mayStart && recording() && m_gpuPage->choice().source == IntelSource::Whole
                 && (!m_gpuHelper || !m_gpuHelper->running())) {
                 if (!m_gpuHelper) {
                     m_gpuHelper = std::make_unique<GpuHelper>();
@@ -3419,8 +3437,6 @@ void AboutWindow::applyResult(Refresh &result)
                 m_gpuHelper->start(sample.helperPath, *m_gpuPage->intelCard());
             }
         }
-    } else if (recordGpu() && (task.kind == SampleKind::Seed || gpuDue(cpuHistoryTimeMs()))) {
-        m_gpuHistoryPending = true;
     }
     if (task.page == Page::Network && result.memoryGraph)
         updateNetworkPage(task, result.memoryGraph->time);

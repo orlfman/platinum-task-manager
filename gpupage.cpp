@@ -354,14 +354,24 @@ void GpuPage::Card::initialize(const GpuInfo &gpu)
 void GpuPage::setCards(const QList<GpuInfo> &cards)
 {
     stop();
-    m_known = true;
+    prepareCards(cards);
+    showCards();
+}
+
+void GpuPage::prepareCards(const QList<GpuInfo> &cards)
+{
     m_cards.clear();
     m_cards.resize(cards.size());
     for (int i = 0; i < cards.size(); ++i)
         m_cards[i].initialize(cards[i]);
     m_selected = cards.isEmpty() ? -1 : 0;
-    m_empty->setVisible(cards.isEmpty());
-    m_content->setVisible(!cards.isEmpty());
+}
+
+void GpuPage::showCards()
+{
+    m_known = true;
+    m_empty->setVisible(m_cards.empty());
+    m_content->setVisible(!m_cards.empty());
     translate();
 }
 

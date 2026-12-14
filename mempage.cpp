@@ -915,7 +915,9 @@ QString MemoryPage::Details::dimmTip(const QLocale &locale) const
     return lines.join(u'\n');
 }
 
-MemoryPage::MemoryPage(const MemoryHistory &history, QWidget *parent) : QWidget(parent)
+MemoryPage::MemoryPage(const MemoryHistory &history, QWidget *parent)
+    : QWidget(parent)
+    , m_liveHistory(&history)
 {
     setObjectName(u"memoryPage"_s);
     auto *layout = new QVBoxLayout(this);
@@ -976,6 +978,15 @@ void MemoryPage::applySnapshot(const MemoryPageSnapshot &snapshot, qint64 end)
     }
     m_details->apply(snapshot);
     showHistoryThrough(end, m_total);
+}
+
+void MemoryPage::setHistoryFrozen(bool frozen)
+{
+    if (m_preview || frozen == bool(m_frozenHistory))
+        return;
+    // Keep the displayed end and scale even as the live ring rolls over.
+    m_frozenHistory = frozen ? std::make_unique<MemoryHistory>(*m_liveHistory) : nullptr;
+    m_graph->useHistory(m_frozenHistory ? *m_frozenHistory : *m_liveHistory);
 }
 
 void MemoryPage::showHistoryThrough(qint64 end, std::optional<quint64> total)

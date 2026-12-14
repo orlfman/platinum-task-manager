@@ -16,6 +16,8 @@
 #include <span>
 #include <tuple>
 
+class AboutWindowTest;
+
 namespace About
 {
 enum class CpuType { Plain, Performance, Efficiency };
@@ -105,6 +107,7 @@ public:
     void setTemperatureSensorPresence(const CpuSnapshot &sample);
     void setCoreReadings(const MachineInfo *machine, std::span<const CpuReading> readings, bool regular,
                          std::span<const CpuReading> temperatures);
+    void setHistoryFrozen(bool frozen);
     void showHistoryThrough(qint64 end);
     bool showingLiveCores() const;
     static int requiredWidth(const QFont &normal, const QFont &small, int cpus);
@@ -117,6 +120,10 @@ protected:
     void showEvent(QShowEvent *event) override;
 
 private:
+    friend class ::AboutWindowTest;
+    const CpuHistory *m_liveHistory;
+    std::unique_ptr<CpuHistory> m_frozenHistory;
+
     struct Contents;
     std::unique_ptr<Contents> d;
     void applyReadings(CpuPageReadings readings, bool refreshPlot);
