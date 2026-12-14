@@ -27,7 +27,7 @@ What it does right now:
 - Press F10 or click the gear for settings and to take a screenshot of the
   window.
 
-NVIDIA graphics cards are next.
+Live readings for NVIDIA graphics cards are planned for later.
 
 It started out as the About This Computer window in my Mac OS 9 theme for
 Plasma and grew into its own app. You can have both installed at the same

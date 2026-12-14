@@ -2,6 +2,13 @@
 
 ## Status
 
+**NVIDIA postponed, 2026-12-14 (user).** Step 5 of the GPU page is for a later
+date. Don't start it or write its handoff until the user asks. Until then those
+cards show their name, their driver and a note that live readings aren't
+supported. The GPU page is finished for AMD and Intel. The user's installed copy
+(`~/.local`) was updated to `b80e359` on 2026-12-13. The next work is the user's
+choice. Claims are clear.
+
 **GPU step 4b accepted, 2026-12-13 (Claude Code, Claude Opus 5.5).** KDE's
 helper, the Intel Usage menu and the steady Intel clock. #265 verified.
 Committed and pushed at the user's request. Only step 5 of the GPU page

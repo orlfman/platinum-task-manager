@@ -31,7 +31,7 @@ Not in this version:
 | 1 | Graphs | Three boxes: **Usage** and **Video engine** side by side on top, **Memory** across the full width below. Usage and video shared one graph at first; the user split them because the lines are hard to tell apart where they overlap. |
 | 2 | When to read | Only while the GPU page is shown, and only the selected card. Same rule as Network (decision 28), for a read about six times as expensive. The graph has a gap after a visit to another page. |
 | 3 | Intel usage | On `i915`, use KDE's helper, which sees the whole card, and fall back to **App usage** (4.2) if it's missing or fails. The user can switch between the two in the Settings menu (3.1). On `xe`, start on App usage. Whole card is there to choose, marked as keeping the GPU awake (#198). |
-| 4 | NVIDIA | Last. Name only until then. Live readings through NVIDIA's NVML library, loaded only if installed. There's no NVIDIA card here to test on. |
+| 4 | NVIDIA | Postponed to a later date (user, 2026-12-14), was last. Name only until then. Live readings through NVIDIA's NVML library, loaded only if installed. There's no NVIDIA card here to test on. |
 | 5 | Place in the rail | Last, after Network, with `Ctrl+6`. No existing shortcut moves. |
 
 ## 3. Layout
@@ -644,7 +644,8 @@ Each step is audited and measured before the next.
    on the page as App usage (`docs/HANDOFF-GPU-STEP4A.md`). **4b:** KDE's
    helpers, the Intel Usage switch (3.1) and the clock fix (#259)
    (`docs/HANDOFF-GPU-STEP4B.md`).
-5. **NVIDIA through NVML,** last (user).
+5. **NVIDIA through NVML:** postponed to a later date (user, 2026-12-14).
+   Steps 1 to 4 are done. Don't start this one until the user asks.
 
 After step 2 the Intel card shows its name, "Asleep" or awake, and that
 live readings aren't supported yet.

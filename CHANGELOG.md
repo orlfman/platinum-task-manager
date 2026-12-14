@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-14, Claude Code (Claude Opus 5.5) — NVIDIA postponed
+
+- The user moved step 5 of the GPU page (NVIDIA) to a later date. Changed in
+  `PLAN.md`, `docs/PLAN-GPU-PAGE.md` and `README.md`. No code changed.
+- The user's installed copy was updated to `b80e359` on 2026-12-13.
+- Committed and pushed at the user's request.
+
 ## 2026-12-13, Claude Code (Claude Opus 5.5) — GPU step 4b accepted
 
 - #265 checked in three separate builds, 17/17 suites each. No new findings.
