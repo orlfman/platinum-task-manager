@@ -2,11 +2,40 @@
 
 ## Status
 
+**GPU step 4a accepted, 2026-12-13 (Claude Code, Claude Opus 5.5).** #256–#258
+checked, no new findings. README mentions Intel. Committed and pushed at the user's
+request. Next: Claude Code writes the step 4b handoff. Claims are clear.
+
+**GPU step 4a #256–#258 fixed, 2026-12-13 (Codex, GPT-6).**
+Uncommitted on d69f4ef. Idle i915 video stays at 0% through sleep.
+Lost access costs one scan. Stalled counters preserve their baseline
+and healthy peers still count. All three builds passed 16/16 suites,
+GPU data 95/95. No consistent scan cost change. Repaint change declined
+by the user. Claude Code completed the live KDE comparison before the
+fixes. User desktop review still pending. Claims clear.
+
+**GPU step 4a reviewed, 2026-12-13 (Claude Code, Claude Opus 5.5).** Intel
+readings match KDE's helper live. Codex still has to fix #256–#258. After
+that: the user's look at the page, the commit, and the step 4b handoff.
+Claims are clear.
+
+**GPU step 4a built, 2026-12-13 (Codex, GPT-6).** Uncommitted on
+d69f4ef. Intel App usage, Video engine, shared memory and clock.
+Release, leak-checked ASan/UBSan and no-libudev 16/16 each, 11 mutations
+caught. Intel at 2 s used 0.3715% of one core. See docs/PERFORMANCE.md
+and build/gpu-step4a/screenshot-paths.txt. Live i915 idle only, xe
+fixtures only. KDE comparison not measured: sandbox (NoNewPrivs).
+Next is Claude Code's review and comparison (command in AUDIT.md),
+then regular desktop review. No 4b work. README stays with Claude Code.
+Claims clear.
+
 **GPU step 3 accepted, 2026-12-12 (Claude Code, Claude Opus 5.5).** The GPU
 page has its own Update Interval. No findings. The user tried it: at 1 s our
 usage matches Mission Center's. Committed and pushed at the user's request,
-with the README line for the GPU page. Next: the step 4 handoff (Intel
-readings). Claims are clear.
+with the README line for the GPU page. Step 4 (Intel) is split in two:
+`docs/HANDOFF-GPU-STEP4A.md` hands App usage to Codex, and KDE's helper with
+the menu switch follows as 4b. Gemini audited the handoff twice (#249–#255) and
+it's corrected. Next: Codex builds 4a. Claims are clear.
 
 **GPU step 3 built, 2026-12-12 (Codex, GPT-6).** Uncommitted on
 ef2e917. GPU has its own Update Interval and Paused. Three builds

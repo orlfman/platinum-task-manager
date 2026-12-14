@@ -18,15 +18,16 @@ What it does right now:
 - A Memory page with a live graph that shows what's using your RAM and swap.
 - A Network page for your Ethernet and Wi-Fi, with a live graph, link speed,
   signal strength and your local addresses.
-- A GPU page with live graphs for usage, video and memory, plus temperatures,
-  power, clocks and fan speed. This works on AMD cards for now.
+- A GPU page with live graphs. AMD cards show usage, video and memory, plus
+  temperatures, power, clocks and fan speed. Intel graphics show how much your
+  own apps are using them.
 - A Processes page that lists every one of your processes, with a filter box.
   Right click one to ask it to quit, end it, or see its command line.
 - You can choose how often it updates, or pause it.
 - Press F10 or click the gear for settings and to take a screenshot of the
   window.
 
-Intel and NVIDIA graphics cards are next.
+NVIDIA graphics cards are next.
 
 It started out as the About This Computer window in my Mac OS 9 theme for
 Plasma and grew into its own app. You can have both installed at the same

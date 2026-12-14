@@ -1,5 +1,84 @@
 # Changelog
 
+## 2026-12-13, Claude Code (Claude Opus 5.5) — GPU step 4a accepted
+
+- #256–#258 verified with separate builds and fixtures, no new findings.
+  Details in `AUDIT.md`.
+- README: the GPU page now works with Intel graphics.
+- Committed and pushed at the user's request. Next: the step 4b handoff.
+
+## 2026-12-13, Codex (GPT-6) — GPU step 4a fixes #256–#258
+
+- `gpudata.cpp` counts i915 video engines at discovery so an unused
+  sleeping card keeps its 0% video reading. `gpuclients.cpp` forgets an
+  unreadable owner after one scan and preserves stalled counters with
+  their timestamps while counting healthy peers.
+- Added four cases in `tests/gpudata-test.cpp`. All four failed before
+  the fixes. Each also failed with just its own fix omitted. No existing
+  tests changed. Release, ASan/UBSan and no-libudev each passed 16/16
+  suites, GPU data 95/95. Native process actions skipped offscreen.
+- Paired i915 scan CPU in ms, P-core 5.507 → 5.406, E-core 6.774 → 6.826.
+  The small changes fell within batch variation, with zero warm allocations.
+  See `docs/PERFORMANCE.md` and `AUDIT.md`.
+- The user considered and declined skipping repaints. The timeline needs
+  them and the whole GUI thread used 0.0775% of one core at 0.5 s. No UI
+  changes. Xe tested with fixtures only. Claude Code completed the live
+  KDE comparison before these fixes. Uncommitted, user desktop review next.
+
+## 2026-12-13, Claude Code (Claude Opus 5.5) — GPU step 4a reviewed
+
+- Intel readings match KDE's helper live, idle and under load, within about a
+  point. 16/16 suites in three builds.
+- #256 confirmed. Added #257 (P2, an app that becomes unreadable blanks the
+  readings until it exits) and #258 (P3). Details in `AUDIT.md`.
+- No code changed. Uncommitted. Next: Codex fixes the three, and the user
+  looks at the page. Then step 4b.
+
+## 2026-12-13, Codex (GPT-6) — GPU step 4a, Intel App usage
+
+- Working tree on d69f4ef. Added gpuclients.cpp and gpuclients_p.h,
+  wired through CMakeLists.txt and gpudata.{h,cpp}. Per-card DRM
+  clients, deduplicated render plus compute, mean video use, approximate
+  shared memory and actual MHz. Staged, cancellable scans, i915 sleep
+  accounting, xe guarded reads and quiet windows. Updated AGENTS.md layout.
+- gpupage.{h,cpp} uses source spacing for hover and gaps. Intel graphs,
+  details and tooltips replace the placeholder on supported cards.
+  Existing window entry and cancellation paths suffice. Extended
+  tests/{gpudata,gpupage,aboutwindow}-test.cpp, tools/gpu-preset.h,
+  tools/gpu-mockup.cpp and tools/gpu-sample-bench.cpp. Intel benchmarking
+  keeps one collector and reports aggregates only.
+- Release, leak-checked ASan/UBSan and no-libudev passed 16/16 each,
+  GPU data 91/91, 11 mutations caught and restored. Nested previews
+  indexed by build/gpu-step4a/screenshot-paths.txt.
+- Intel at 2 s used .0205 → .3715% of one core, at 0.5 s .0761 →
+  .5898%. The full descriptor walk and two graphs replace a status
+  check and message. Median walk CPU 7.78 / 11.40 ms P/E, zero steady
+  allocations. Awake fraction closed/open 55.9 / 52.7%. AMD at 2 s
+  .0707 → .0724%, CPU to first paint 38.60 → 38.66 ms. See
+  docs/PERFORMANCE.md for repeats, cancellation, latency and limits.
+- Xe fixtures only. Live i915 idle only. KDE comparison not measured:
+  sandbox (NoNewPrivs). Claude Code will run build/gpu-step4a/compare.py
+  during review (command in AUDIT.md). Regular desktop review pending.
+  Stopped at 4a. No helper integration, menu switch, README edit,
+  commit, push or install. Claims clear.
+
+## 2026-12-13, Claude Code (Claude Opus 5.5) — GPU step 4a handoff fixed after Gemini's audit
+
+- #249–#254 all hold. `docs/HANDOFF-GPU-STEP4A.md` and
+  `docs/PLAN-GPU-PAGE.md` corrected. The main change is how Intel readings
+  carry on across the GPU's sleep, now checked by simulation. See `AUDIT.md`.
+- Gemini's second audit confirmed the fixes and found one P3 (#255), fixed.
+- No code changed. Uncommitted. Next: Codex builds 4a.
+
+## 2026-12-12, Claude Code (Claude Opus 5.5) — GPU step 4a handed over
+
+- Wrote `docs/HANDOFF-GPU-STEP4A.md`: Intel readings added up from the apps,
+  on `i915` and `xe`. KDE's helper and its menu switch become step 4b.
+- Checked live that `fdinfo` reads don't wake the `i915` GPU and that its
+  counters stand still while it sleeps. The plan now keeps the graph joined
+  across its sleep, and counts new clients from zero.
+- No code changed. Uncommitted. Next: Codex builds 4a.
+
 ## 2026-12-12, Claude Code (Claude Opus 5.5) — GPU step 3 accepted
 
 - No findings. 16/16 suites in three builds, a live run on the RX 9070 XT

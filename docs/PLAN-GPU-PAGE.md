@@ -264,8 +264,24 @@ privileges than the app has.
   | Memory | `drm-total-system0` | `drm-total-system` plus `drm-total-gtt` |
 
   Accept bytes, KiB and MiB, with overflow checks. A missing field isn't
-  zero. Follow htop-gpu `342dcaf9` (`linux/IntelGPU.c`) for new clients
-  and counters that stall or go back.
+  zero. Follow htop-gpu `342dcaf9` (`linux/IntelGPU.c`) for parsing and
+  for counters that jump.
+- **New clients** (2026-12-12, #249). The kernel numbers clients from one
+  counter that only goes up (`drm_file.c`). A number above the highest seen
+  since the last fresh start counts as new, from zero, unless its total is
+  more than the GPU could have done in that time. A lower one was hidden
+  before and only sets a baseline. So does a new one on xe when the last scan
+  had no `drm-total-cycles-*`. htop-gpu shows no reading for new clients,
+  which would leave a hole in the graph whenever an app starts.
+- **Sleep on i915** (2026-12-12). Reading `fdinfo` doesn't wake it (awake
+  50–59% of the time with and without reads) and the counters stand still
+  while it sleeps. So the baselines are kept. This GPU wakes about every 20 s
+  here, and each wake would otherwise leave a hole. `runtime_active_time`
+  tells whether the GPU ran since the last scan: if it did, one scan while it
+  sleeps brings the baselines up to date. If not, the interval starts again
+  at that tick (#250).
+- **Spacing** (#251). A scan comes about every 2 s at any interval, so the
+  points carry that spacing for the hover and the on-time check.
 - **Memory** is approximate, because shared buffers can count twice.
 - **Clock:** `gt/gt0/rps_act_freq_mhz` on i915, which reads 0 when idle.
   `tile0/gt0/freq0/act_freq` on xe.
@@ -309,7 +325,7 @@ separate problems:
   | --- | --- |
   | `active` | Read. |
   | `unsupported`, or no such file on a card that's still there | Read. The card can't sleep right now. |
-  | `suspended`, `suspending`, `resuming` | Read nothing else. Plot 0% and show "Asleep". Start all baselines again afterwards. |
+  | `suspended`, `suspending`, `resuming` | Read nothing else. Plot 0% and show "Asleep". Start all baselines again afterwards. App usage on `i915` is the exception (4.2). |
   | `error`, anything unknown, denied, cut off, or an old file handle failing | Read nothing else. "Unavailable" with the reason. |
 
   **A card can fall asleep between the status check and the reads.** amdgpu
@@ -363,8 +379,8 @@ separate problems:
   - **Length:** `autosuspend_delay_ms` plus a quarter plus 50 ms, counted
     from the end of the last read, failed or not. The kernel may fire the
     timer a quarter late. This is htop-gpu's formula (its finding 28), so
-    6.3 s for AMD's default. If the delay can't be read, use 5 s as the
-    delay. A negative delay means the card never sleeps, so no windows.
+    6.3 s for AMD's default. If the delay can't be read, use the driver's
+    default: 5 s for `amdgpu`, 1 s for `xe` (#252). A negative delay means the card never sleeps, so no windows.
   - **A low reading** is usage **and** video at 5% or less, both freshly
     read. A card without a video source counts on usage alone. A failed
     read isn't low.
@@ -611,8 +627,9 @@ Each step is audited and measured before the next.
    mockup tool, and screenshots in Breeze Light, Breeze Dark and the
    user's theme at 100% and 150%.
 3. **Update Interval** for the page.
-4. **Intel:** the fdinfo reader and KDE's helpers on i915 and xe, and the
-   Intel Usage switch (3.1). Do i915 first.
+4. **Intel,** in two parts. **4a:** the `fdinfo` reader on i915 and xe, shown
+   on the page as App usage (`docs/HANDOFF-GPU-STEP4A.md`). **4b:** KDE's
+   helpers and the Intel Usage switch (3.1).
 5. **NVIDIA through NVML,** last (user).
 
 After step 2 the Intel card shows its name, "Asleep" or awake, and that
@@ -711,6 +728,8 @@ estimates from the single reads above, not app measurements.
 - App usage and Intel memory leave out programs we can't read, including
   the desktop, and programs that start and end between two scans. Whole
   card leaves out compute.
+- App usage can count an older client too high once, when it was unreadable
+  before and then becomes readable (#249).
 - On xe, a reading can rarely wake a card that fell asleep a moment before
   (4.3).
 - With the driver option `runpm=-2`, an AMD card can sleep with a display

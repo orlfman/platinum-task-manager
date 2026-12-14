@@ -7597,3 +7597,214 @@ Intel 1 s follow-up (intel.py, intel.log). The matched run's 0.0115
 point increase shrank to 0.0007 when each pair shared a P-core.
 Four pairs, alternating starting order on CPUs 2–5, two 25 s periods
 after 6 s warmup, mean 0.03518 → 0.03586% of one core.
+
+## 2026-12-13, Codex (GPT-6) — GPU step 4a baseline
+
+Before changes, d69f4ef Release, CachyOS 7.3.8, load 1.54, no Steam,
+Mission Center or nvtop detected. Saved binaries in build/gpu-step4a.
+ptm-gpu-sample-bench --device i915 0000:00:02.0 30 1, pinned CPU
+5 / 12, active status only, median 7.56 / 1.67 µs CPU, zero steady
+allocations. Offscreen ptm-resize-bench 50 3 gpu on CPU 5, 241 AMD
+points, sync 28.6 µs, through paint 131.3, graph paint 37.8, moving
+hover 74.3, repeated 3.2. Paired measurements follow below.
+
+## 2026-12-13, Codex (GPT-6) — GPU 4a, Intel app readings
+
+Working tree against d69f4ef. Logs, copied base binaries, scripts and
+scratch probes in build/gpu-step4a. Release -O3 -Wall -Wextra, same host
+as above. Live i915 0000:00:02.0 and amdgpu 0000:04:00.0, xe fixtures
+only. No synthetic Intel workload. The desktop stayed in use. The
+sampling and window tests used offscreen Qt. Several checks overlapped
+with builds and CTest, so small differences need a repeat before drawing
+conclusions.
+
+**Runtime power.** sleep.py, sleep.log. Four alternating periods using
+deltas of runtime_active_time and runtime_suspended_time in ms. Closed
+means no test app, open means one Intel page at 2 s. No other test page
+or helper ran during this series. Steam, Mission Center and nvtop were
+not running. The second open period included tooltip caching and the
+unknown-topology fallback added after the first. The i915 sleep rules
+were the same for both.
+
+| Page | Active ms | Suspended ms | Awake |
+|---|---:|---:|---:|
+| Closed | 67151 | 53049 | 55.87% |
+| Open | 61308 | 58836 | 51.03% |
+| Closed | 67222 | 52978 | 55.93% |
+| Open | 65125 | 54673 | 54.36% |
+
+No increase observed. This doesn't prove zero cost or exclude a brief
+wake. Xe power behaviour is covered only with fixtures.
+
+**Leave and quit.** leave.cpp, leave-{base,probe}.log. Eight switches
+and eight window destructions per build on CPUs 2–5. On the base the
+worker notifies the GUI at the status read, the only Intel operation.
+On 4a it notifies after reaching the 200th link. Page selection took
+542 → 595 µs median wall, 540 → 585 µs GUI CPU. Through settling the
+CPU page, 3960 → 3925 µs wall. Destruction including worker wait took
+589 → 787 µs wall, 441 → 463 µs GUI CPU. All 16 cancelled walks stopped
+at link 200. This measures cancellation between files, not a kernel
+read already in progress.
+
+**Live readings.** compare.py ran ptm-gpu-sample-bench --raw --device
+i915 0000:00:02.0 14 2000 alongside the separately approved comparison
+attempt, during the paired idle run. First awake sample 8.33 ms CPU,
+169 allocations, three additional kept descriptors. No initial engine
+rates, then 0% usage and video, shared 0 bytes and clock 0 Hz when
+awake. Five sleeping ticks. Steady 10.53 ms median, 16.52 ms p95,
+0 allocations maximum (comparison.log). No busy workload tested.
+KDE ksystemstats 6.8.4-1.1 could not open an event (helper.log).
+The session has NoNewPrivs=1 and no effective capabilities, the helper
+has cap_perfmon=ep and perf_event_paranoid is 2. No privilege changes
+attempted. Neither nvtop 3.4.0 nor Mission Center 1.2.0 was open.
+No side-by-side result.
+KDE helper comparison **not measured: sandbox (NoNewPrivs)**.
+Claude Code will compare during review. See AUDIT.md for the command.
+
+**Full scans.** cost.sh, scan.cpp, native.log. CPU 5 is a P-core and
+12 an E-core per cpu_core and cpu_atom cpus. Before each run, 107
+readable process fd folders with 4865 / 4859 files, loads 0.77 / 0.65.
+Base steady status-only CPU 10.19 / 15.31 µs (45 samples, 50 ms).
+On this i915 only, starting when already active, the scratch probe
+advanced both clocks by 2 s every 50 ms to time full walks. Excluded
+initial discovery and ticks without a walk. Included checks, parsing
+and any clock read. Counts from the link and fdinfo hooks, allocations
+from the glibc interposer. The 50 ms spacing is for timing only.
+
+| CPU | Walks | Median links | Intel fdinfo | Median CPU / wall ms | Max allocations |
+|---|---:|---:|---:|---:|---:|
+| 5 | 45 | 4871 | 11 | 7.78 / 7.80 | 0 |
+| 12 | 24 | 4972 | 11 | 11.40 / 11.45 | 0 |
+
+**Open window.** run.py, idle.log, summary.py. Concurrent pairs at
+every rate under offscreen Qt. Load 3.95 at launch, 34 probe windows
+including the other pages. Warmup 36 s, two 60 s periods. CPU from
+thread schedstat deltas as % of one core. RSS and PSS in KiB from
+smaps_rollup after the second period. Both periods and all 68 rows
+completed. The launcher was interrupted during the final wait, after
+the measurements. No test processes remained. Context switches are
+summed over 120 s. Three switches per paused or hidden process in
+the first minute, zero in the second, no worker CPU in either.
+
+| Intel interval | Base process | 4a process / GUI / worker | Switches base → 4a | RSS / PSS base → 4a |
+|---|---:|---:|---:|---:|
+| 0.5 s | .0761 | .5898 / .0775 / .5123 | 726 → 775 | 67552 / 15636 → 66080 / 14125 |
+| 1 s | .0369 | .4662 / .0354 / .4308 | 369 → 443 | 67300 / 15610 → 65780 / 14082 |
+| 2 s | .0205 | .3715 / .0204 / .3511 | 181 → 184 | 67228 / 15588 → 65732 / 14087 |
+| 5 s | .0121 | .1703 / .0105 / .1598 | 72 → 75 | 67520 / 15608 → 65708 / 14073 |
+| Paused | .0002 | .0002 / .0002 / 0 | 3 → 3 | 67448 / 15565 → 66036 / 14105 |
+| Hidden | .0001 | .0001 / .0001 / 0 | 3 → 3 | 67252 / 15554 → 65976 / 14063 |
+
+The Intel placeholder previously read status alone. The worker now
+walks readable descriptors while awake and when needed to account
+for work before i915 slept. The 0.5 s page costs more than the
+2 s page despite the same scan gate. It still dispatches four times
+as many status, CPU and Memory samples and redraws two graphs. The
+worker also varies with scheduling, scan cost and sleep timing. The
+1.5 MiB PSS decrease didn't reproduce in the pinned repeat below.
+
+AMD at 0.5 / 1 / 2 / 5 s, process CPU .3218 / .1458 / .0707 / .0296
+→ .3325 / .1468 / .0724 / .0347%. At 2 s, worker .0159 → .0174%,
+RSS/PSS 65892/14079 → 65712/14115. Paused and hidden below .0004%
+per period. At 2 s Applications 2.3305 → 2.4163%, Processes 2.1939 →
+2.1062%, CPU Total .0651 → .0578%, Memory .0481 → .0479%, Network
+.0526 → .0542%. Other pages have no Intel scan or new sampling path.
+
+**Delivery.** interact.sh, lat-*.log. CPUs 2–5, 40 regular 2 s
+dispatches through worker completion and offscreen event drain
+including paint, no compositor presentation. Median wall / GUI µs
+AMD 1759 / 871 → 1525 / 769, Intel 589 / 114 → 8963 / 425.
+The extra Intel time includes both the walk and replacing a static
+message with graphs. Direct worker calls at 500 ms (20 after warmup)
+had zero counted allocations in all four runs.
+
+**Startup and AMD paint.** bench.sh, stats.log. Load 0.50 at start.
+CPU 5, 24 alternating pairs, median CPU to first paint 38.60 →
+38.66 ms process, 37.75 → 37.73 ms GUI. Whole-launch user instructions
+458.59 → 458.65 M. Five pairs of ptm-resize-bench 50 3 gpu with
+241 AMD points. Median expanded vertical / horizontal / diagonal GUI
+µs per step 409.6 / 409.5 / 433.7 → 409.3 / 411.1 / 433.4, folded
+330.6 / 338.1 / 359.9 → 332.8 / 337.7 / 359.6. Sync 34.9 → 35.0,
+through paint 149.9 → 151.4, graph paint 35.6 → 35.5, moving hover
+92.0 → 91.5, repeated 3.6 → 3.6. Small shifts include extra card
+and tooltip state handling in the common page. No new startup I/O.
+
+**Repeat and Intel interaction.** repeat.py, repeat.log, reverse launch
+order with paired windows sharing a P-core (Applications 2, AMD 3,
+Intel 4), two 40 s periods after 10 s warmup. Applications at 2 s
+1.5048 → 1.5227%, a much smaller spread than the first run. The
+Applications worker does no GPU sampling. AMD at 0.5 / 2 / 5 s
+.2212 / .0500 / .0160 → .2185 / .0508 / .0158%, no consistent
+increase. Intel .0569 / .0135 / .0049 → .3709 / .2436 / .0814%.
+Intel at 2 s RSS/PSS 66332/15319 → 66176/15312 KiB. No savings
+claimed. Both comparisons include other running probes and real
+i915 sleep. The lower CPU time here is consistent with the smaller
+inventory and P-core placement.
+
+Offscreen Intel mockup, scratch intel-resize.cpp based on resize-bench,
+50 steps × 3, CPU 5, three runs, 60 points, two graphs. Median sync
+23.8 µs, through paint 108.9, graph paint 13.5. With the pointer moving
+one pixel per step the nearest point often stays the same at 2 s,
+median 3.0 µs, repeated 2.5. First run expanded vertical / horizontal /
+diagonal 291.8 / 282.9 / 302.6 µs, folded 212.4 / 212.4 / 231.3.
+The old Intel message has no plots or linked hover to compare.
+
+### GPU 4a live comparison, 2026-12-13, Claude Code (Claude Opus 5.5)
+
+`ptm-gpu-sample-bench --raw` next to KDE's helper under load on the i915 GPU,
+results in `AUDIT.md`. Scans under load, unpinned: 11.2–11.5 ms median CPU,
+13.2 ms p95. Allocations 0 median, at most 4 when apps came and went.
+Scripts: `cmp.py`, `cmp2.py` in `build/claude-gpu-review`.
+
+## 2026-12-13, Codex (GPT-6) — GPU #256–#258 baseline
+
+Reviewed step 4a working tree on d69f4ef, gpudata.cpp 48c0ffd9 and
+gpuclients.cpp 784e31b3. Release -Wall -Wextra, benchmarks on.
+Before fixes, build/gpu-256/measure.py before (baseline.log), pinned
+i915 scans with 80 readable processes and 3286 descriptors counted
+before the run, load 1.10. Median CPU over 30 full warm walks each
+5.020 ms on P-core 5, 7.144 ms on E-core 12, zero allocations.
+Same scan probe as 4a, injected 2 s increments and 25 ms real gaps,
+excluding ticks without walks. No extra load on the GPU.
+
+### Paired scans after #256–#258
+
+Same probe against the saved Release library and the fixes (gpudata.cpp
+740692cf, gpuclients.cpp 62049ba3). Six pairs alternating order, 30 warm
+walks per batch, 180 per build and core. Arrow Lake i915, load 0.96–1.18
+with tests running. Usually 99 readable process fd folders, 3468–3480
+median links per batch and five Intel fdinfo reads. Values below are
+medians of batch medians. Ranges give the lowest and highest batch CPU
+medians. All 720 warm walks had zero counted allocations.
+
+| Core | CPU ms before → after | CPU range ms before → after | Wall ms before → after |
+| --- | --- | --- | --- |
+| P 5 | 5.507 → 5.406 | 4.205–5.716 → 4.379–5.710 | 5.526 → 5.428 |
+| E 12 | 6.774 → 6.826 | 6.112–7.186 → 6.497–7.365 | 6.806 → 6.852 |
+
+The E-core increase of 0.052 ms was within run-to-run variation. The
+P-core moved in the other direction. No consistent change in scan cost.
+The i915 engine count uses the directory listing already read at discovery.
+
+To isolate the two client paths, repeated with one process and five
+fixture clients. Eight pairs per core, alternating order, 12 warmups
+then 600 scans per case. CPU in µs, zero counted warm allocations.
+
+| Case | P 5 before → after | E 12 before → after | Fresh usage readings per 600 |
+| --- | --- | --- | --- |
+| All readable | 10.178 → 10.182 | 15.314 → 15.186 | 600 → 600 |
+| One denied twice every three scans | 9.620 → 9.587 | 14.549 → 14.469 | 200 → 400 |
+| One backward every other scan | 10.157 → 10.122 | 15.340 → 15.175 | 300 → 600 |
+
+Local reproduction from the project root with saved probes in
+`build/gpu-256/` (paired.log, fixed.log, stats.log). The accelerated
+clock measures scan cost only. The earlier 4a end-to-end numbers stand.
+The user considered and declined skipping repaints. At 0.5 s the entire
+GUI thread used 0.0775% of one core and repaints advance the timeline.
+
+```sh
+d=build/gpu-256
+python3 "$d/measure.py" before after after before before after after before before after after before > "$d/paired.log"
+bash "$d/fixed.sh" > "$d/fixed.log"
+python3 "$d/stats.py"
+```
