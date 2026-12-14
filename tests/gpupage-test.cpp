@@ -7,6 +7,7 @@
 #include "tools/gpu-preset.h"
 #include <QComboBox>
 #include <QLabel>
+#include <QPainter>
 #include <QToolTip>
 #include <QTranslator>
 #include <QtTest>
@@ -569,6 +570,78 @@ private Q_SLOTS:
             push(now += 751, 500);
             QVERIFY(h.last().breakBefore);
         }
+    }
+
+    void graphFill_data()
+    {
+        QTest::addColumn<QString>("driver");
+        QTest::addColumn<int>("series");
+        QTest::newRow("amd-usage") << u"amdgpu"_s << 0;
+        QTest::newRow("amd-video") << u"amdgpu"_s << 1;
+        QTest::newRow("amd-memory") << u"amdgpu"_s << 2;
+        QTest::newRow("i915-usage") << u"i915"_s << 0;
+        QTest::newRow("i915-video") << u"i915"_s << 1;
+        QTest::newRow("xe-usage") << u"xe"_s << 0;
+        QTest::newRow("xe-video") << u"xe"_s << 1;
+    }
+
+    void graphFill()
+    {
+        QFETCH(QString, driver);
+        QFETCH(int, series);
+        GpuPage p;
+        cards(p, 1, driver);
+        const bool amd = driver == u"amdgpu";
+        // Skip two ticks for a timeline gap, then fail just the tested series.
+        for (const int seconds : {60, 65, 70, 85, 90, 95, 100, 105, 110, 115, 120, 125}) {
+            auto s = Preview::sample(0, amd ? u"gaming" : u"intel");
+            s.driver = driver;
+            s.time.boottime = std::chrono::seconds(seconds);
+            s.usagePercent.value = s.videoPercent.value = 80;
+            s.dedicatedUsed.value = s.dedicatedTotal.value * 4 / 5;
+            const std::array values{&s.usagePercent, &s.videoPercent, &s.dedicatedUsed};
+            if (seconds == 100 || seconds == 115 || seconds == 125)
+                values[series]->state = V::Failed;
+            p.apply(s, 5000);
+        }
+        QApplication::processEvents();
+
+        auto *graph = plot(p, series);
+        QVERIFY(graph->isVisible());
+        const QColor background(Qt::white);
+        const QColor accent(20, 100, 220);
+        auto palette = graph->palette();
+        palette.setColor(QPalette::Window, background);
+        palette.setColor(QPalette::Highlight, accent);
+        graph->setPalette(palette);
+        graph->setAutoFillBackground(true);
+        const QImage image = graph->grab().toImage();
+        const auto dpr = image.devicePixelRatio();
+        const auto x = [&](double seconds) {
+            return qRound(qRound((1 - (125 - seconds) / 120) * (graph->width() - 1)) * dpr);
+        };
+        const int belowLine = qRound((graph->height() - 1) * .62 * dpr);
+        const int aboveLine = qRound((graph->height() - 1) * .12 * dpr);
+        const QPoint single(x(120), qRound((graph->height() - 1) * .2 * dpr));
+        constexpr std::array offsets{-1, 0, 1};
+        QVERIFY(std::ranges::any_of(offsets, [&](int dx) {
+            return std::ranges::any_of(offsets, [&](int dy) {
+                return image.pixelColor(single + QPoint(dx, dy)) == accent;
+            });
+        }));
+        for (double seconds : {77.5, 100., 115., 120.})
+            QCOMPARE(image.pixelColor(x(seconds), belowLine), background);
+        QCOMPARE(image.pixelColor(x(65), aboveLine), background);
+
+        QImage reference(1, 1, QImage::Format_RGB32);
+        reference.fill(background);
+        auto fill = accent;
+        fill.setAlpha(55);
+        QPainter painter(&reference);
+        painter.fillRect(reference.rect(), fill);
+        painter.end();
+        for (double seconds : {65., 90., 107.5})
+            QCOMPARE(image.pixelColor(x(seconds), belowLine), reference.pixelColor(0, 0));
     }
 
     void linkedHover()

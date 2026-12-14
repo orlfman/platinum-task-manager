@@ -185,16 +185,14 @@ protected:
             if (line.size() == 1)
                 p.drawPoint(line.first());
             else {
-                if (series == Memory) {
-                    QColor fill = accent;
-                    fill.setAlpha(55);
-                    line << QPointF(line.last().x(), h) << QPointF(line.first().x(), h);
-                    p.setPen(Qt::NoPen);
-                    p.setBrush(fill);
-                    p.drawPolygon(line);
-                    line.resize(line.size() - 2);
-                    p.setPen(accent);
-                }
+                QColor fill = accent;
+                fill.setAlpha(55);
+                line << QPointF(line.last().x(), h) << QPointF(line.first().x(), h);
+                p.setPen(Qt::NoPen);
+                p.setBrush(fill);
+                p.drawPolygon(line);
+                line.resize(line.size() - 2);
+                p.setPen(accent);
                 p.drawPolyline(line);
             }
             line.clear();
