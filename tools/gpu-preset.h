@@ -29,9 +29,12 @@ struct GpuPreview
         const bool encoding = preset == u"encoding";
         const int noise = (i * 37 % 17);
         auto set = [](auto &v, auto n) { v.state = V::Fresh; v.value = n; };
-        if (preset == u"intel" || preset == u"intel-asleep") {
+        if (preset.startsWith(u"intel")) {
+            s.helperPath = QStringLiteral("preview");
+            if (preset == u"intel-whole")
+                s.source = IntelSource::Whole;
             s.driver = QStringLiteral("i915");
-            s.spacingMs = 2000;
+            s.spacingMs = s.source == IntelSource::Whole ? 1000 : 2000;
             s.videoEngines = 2;
             s.time.boottime = std::chrono::seconds(120 + 2 * i);
             s.dedicatedUsed.state = s.dedicatedTotal.state = s.powerUw.state = s.limitUw.state = V::Absent;
@@ -96,7 +99,7 @@ struct GpuPreview
         }
         page.setCards(cards);
         for (int i = 0; i < (preset.startsWith(u"intel") ? 61 : GpuHistory::Capacity); ++i)
-            page.apply(sample(i, preset), 500);
+            page.apply(sample(i, preset), preset == u"intel-whole" ? 2000 : 500);
     }
 };
 }

@@ -16,13 +16,13 @@ struct IntervalPreview
     QMenu *root = nullptr;
     QMenu *submenu = nullptr;
 
-    bool open(QWidget &window, bool paused)
+    bool open(QWidget &window, bool paused, bool usage = false)
     {
         window.findChild<QToolButton *>(QStringLiteral("navigationSettings"))->click();
         root = window.findChild<QMenu *>(QStringLiteral("settingsMenu"));
         if (!root || !root->isVisible())
             return false;
-        auto *entry = root->actions().first();
+        auto *entry = root->actions().at(usage ? 1 : 0);
         submenu = entry->menu();
         if (!entry->isVisible() || !submenu)
             return false;

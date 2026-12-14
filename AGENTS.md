@@ -112,6 +112,7 @@ systemdata.{h,cpp}       data layer: os-release, meminfo, swaps, cgroups, PSS,
 cpudata.{h,cpp}          CPU data layer: /proc/stat, clocks, temperatures, RAPL, load
 gpudata.{h,cpp}          worker GPU collector, AMD sensors, Intel timing and runtime power status
 gpuclients.cpp, gpuclients_p.h  Intel DRM client scan and engine accounting
+gpuhelper.{h,cpp}        KDE helper lookup on the worker, GUI process owner and line parsers
 gpupage.{h,cpp}          lazy GPU page, card histories and linked hover
 temperaturecolors_p.h    CPU and GPU temperature colours and contrast
 aboutwindow.{h,cpp}      main window, menus, application table, sampling timer
@@ -123,6 +124,7 @@ io.github.orlfman.PlatinumTaskManager.desktop.in  launcher template (@EXEC@)
 cmake/uninstall.cmake    `uninstall` target: removes what install_manifest.txt lists
 tests/                   systemdata-test and cpudata-test (fixtures),
                          gpu-data-test (GPU fixtures and injected file errors),
+                         gpuhelper-test.cpp and fake-gpu-helper.cpp (pipe and lifetime tests),
                          gpu-page-test (offscreen, 100% and 150%),
                          aboutwindow-test and cpu-page-test (offscreen),
                          preview-plasma-test.sh (preview startup and shutdown),

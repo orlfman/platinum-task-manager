@@ -17,9 +17,10 @@ int main(int argc, char **argv)
     QCommandLineParser parser;
     parser.addHelpOption();
     parser.addOptions({
-        {u"preset"_s, u"gaming, encoding, asleep, quiet, failed, no-video, no-fan, intel, intel-asleep, two, five, none"_s,
+        {u"preset"_s, u"gaming, encoding, asleep, quiet, failed, no-video, no-fan, intel, intel-whole, intel-asleep, two, five, none"_s,
          u"name"_s, u"gaming"_s},
         {u"folded"_s, u"Keep the rail folded."_s},
+        {u"usage"_s, u"Open Intel Usage."_s},
         {u"settings"_s, u"Open Settings and its Update Interval submenu."_s},
         {u"paused"_s, u"Pause the GPU page through Settings."_s},
         {u"output"_s, u"Save the window as PNG and exit."_s, u"path"_s}
@@ -33,7 +34,7 @@ int main(int argc, char **argv)
     window.resize(window.minimumWidth() + 240, 610);
     About::Mockup::IntervalPreview menu;
     const bool paused = parser.isSet(u"paused"_s);
-    const bool settings = parser.isSet(u"settings"_s);
+    const bool settings = parser.isSet(u"usage"_s) || parser.isSet(u"settings"_s);
     window.show();
     QTimer::singleShot(300, &window, [&] {
         auto *page = About::Mockup::GpuPreview::open(window);
@@ -42,7 +43,7 @@ int main(int argc, char **argv)
             window.findChild<QToolButton *>(u"navigationToggle"_s)->click();
         if (settings || paused) {
             QTimer::singleShot(120, &window, [&] {
-                if (!menu.open(window, paused))
+                if (!menu.open(window, paused, parser.isSet(u"usage"_s)))
                     app.exit(2);
             });
         }

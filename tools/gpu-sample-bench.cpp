@@ -184,7 +184,8 @@ int main(int argc, char **argv)
         countAllocations = true;
         if (cold)
             collector = std::make_unique<GpuCollector>(paths, QList<GpuInfo>{card}, clock, timed ? &probe : nullptr);
-        const auto *s = collector->sample(0);
+        // This standalone collector has no GUI helper owner.
+        const auto *s = collector->sample(0, false, {}, {IntelSource::Apps, {}});
         countAllocations = false;
         const auto cpu = cpuMicros() - c, wall = wallMicros() - w;
         t.cpu.push_back(cpu);

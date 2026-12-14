@@ -44,6 +44,7 @@ class ApplicationsMenu;
 class ApplicationsView;
 class NavigationRail;
 class GpuPage;
+class GpuHelper;
 class NetworkPage;
 class ProcessPage;
 namespace Mockup { struct GpuPreview; struct NetworkPreview; struct ProcessPreview; }
@@ -92,6 +93,7 @@ private:
         bool reopenMemory = false;
         bool resyncNetwork = false;
         bool processEntry = false;
+        IntelRequest intel;
         int gpuIndex = 0;
         quint64 gpuVisit = 0;
         bool gpuEntry = false;
@@ -252,6 +254,8 @@ private:
     bool m_processEntryPending = false;
     bool m_processKeepPending = false;
     void refreshGpu();
+    void chooseIntel(IntelSource source, bool failed = false);
+    std::unique_ptr<GpuHelper> m_gpuHelper;
     GpuPage *m_gpuPage = nullptr;
     std::unique_ptr<GpuCollector> m_gpuCollector;
     GpuFiles *m_gpuFiles = nullptr;

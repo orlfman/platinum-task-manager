@@ -5,6 +5,7 @@
 #include "appcontrol.h"
 #include "netpage.h"
 #include "gpupage.h"
+#include "gpuhelper.h"
 #include <QComboBox>
 #include "procpage.h"
 #include "network-fixture.h"
@@ -1026,6 +1027,233 @@ private Q_SLOTS:
         QCOMPARE(other->findChild<QLabel *>(u"gpuDriver"_s)->text(), u"amdgpu"_s);
         QVERIFY(other->findChild<QLabel *>(u"gpuStatus"_s)->isHidden());
         QVERIFY(other->history(1).isEmpty());
+    }
+
+    void intelSources()
+    {
+        using Page = Window::Page;
+        using Interval = Window::PageInterval;
+        using Source = About::IntelSource;
+        Fixture fixture;
+        fixture.write(u"proc/meminfo"_s, "MemTotal: 1000 kB\nMemAvailable: 400 kB\n");
+        fixture.write(u"proc/stat"_s, "cpu 100 0 0 100\ncpu0 100 0 0 100\n");
+        Window w(fixture.paths);
+        w.m_machine = About::readMachineInfo(fixture.paths);
+        w.m_machine->gpus.clear();
+        for (const auto &driver : {u"i915"_s, u"xe"_s}) {
+            About::GpuInfo card;
+            card.driver = driver;
+            card.pciAddress = driver == u"xe" ? u"0000:02:00.0"_s : u"0000:01:00.0"_s;
+            const auto path = u"sys/bus/pci/devices/"_s + card.pciAddress + u"/"_s;
+            fixture.write(path + u"power/runtime_status"_s, "active");
+            fixture.write(path + u"drm/card0/dev"_s, "1:3");
+            QVERIFY(QFile::link(driver, fixture.paths.path(path + u"driver"_s)));
+            w.m_machine->gpus.append(card);
+            const auto name = driver == u"xe" ? u"xe"_s : u"intel"_s;
+            QVERIFY(QDir().mkpath(fixture.paths.path(u"usr/lib"_s)));
+            QVERIFY(QFile::copy(QCoreApplication::applicationDirPath() + u"/fake-gpu-helper"_s,
+                                fixture.paths.path(u"usr/lib/ksystemstats_"_s + name + u"_helper"_s)));
+        }
+        w.m_cpuCollector = std::make_unique<About::CpuCollector>(fixture.paths, *w.m_machine);
+        w.m_timer->disconnect(&w);
+        qputenv("PTM_TEST_HELPER", "fast");
+        const auto cleanup = qScopeGuard([] { qunsetenv("PTM_TEST_HELPER"); });
+        w.show();
+        QTRY_VERIFY(w.m_samplingCadence && !w.m_refreshActive);
+        QVERIFY(!w.m_gpuHelper);
+        w.selectPage(Page::Gpu);
+        QTRY_VERIFY(w.m_gpuHelper && w.m_gpuHelper->totals().latest.render.base);
+        auto *page = w.m_gpuPage;
+        auto *combo = page->findChild<QComboBox *>();
+        auto *caption = page->findChild<QLabel *>(u"gpuUsageCaption"_s);
+        const auto run = w.m_gpuHelper->totals().start;
+        w.setPageInterval(Page::Gpu, Interval::FiveSeconds);
+        QTRY_VERIFY(!w.m_refreshActive);
+        QCOMPARE(w.m_gpuHelper->totals().start, run);
+        QVERIFY(!page->history(0).isEmpty());
+        const auto count = page->history(0).size();
+        w.setPageInterval(Page::Gpu, Interval::Paused);
+        QVERIFY(!w.m_gpuHelper->running());
+        w.chooseIntel(Source::Apps);
+        combo->setCurrentIndex(1);
+        QCOMPARE(page->choice().source, Source::Apps);
+        combo->setCurrentIndex(0);
+        QCOMPARE(caption->accessibleName(), u"Usage"_s);
+        QCOMPARE(page->history(0).size(), count);
+        w.chooseIntel(Source::Whole);
+        w.setPageInterval(Page::Gpu, Interval::FiveSeconds);
+        QCOMPARE(page->history(0).size(), count);
+        QTRY_VERIFY(w.m_gpuHelper->running());
+        combo->setCurrentIndex(1);
+        QTRY_VERIFY(!w.m_refreshActive);
+        QVERIFY(!w.m_gpuHelper->running());
+        w.setPageInterval(Page::Gpu, Interval::Paused);
+        w.setPageInterval(Page::Gpu, Interval::FiveSeconds);
+        QTRY_VERIFY(!w.m_refreshActive);
+        QVERIFY(!w.m_gpuHelper->running());
+        const auto status = u"sys/bus/pci/devices/0000:02:00.0/power/runtime_status"_s;
+        fixture.write(status, "suspended");
+        w.chooseIntel(Source::Whole);
+        QTRY_VERIFY(!w.m_refreshActive);
+        QVERIFY(!w.m_gpuHelper->running());
+        fixture.write(status, "active");
+        w.refresh();
+        QTRY_VERIFY(w.m_gpuHelper->totals().received);
+        w.hide();
+        QTRY_VERIFY(!w.m_gpuHelper->running());
+        w.show();
+        QTRY_VERIFY(w.m_gpuHelper->running());
+        w.showMinimized();
+        QTRY_VERIFY(!w.m_gpuHelper->running());
+        w.showNormal();
+        QTRY_VERIFY(w.m_gpuHelper->running());
+        w.selectPage(Page::Cpu);
+        QVERIFY(!w.m_gpuHelper->running());
+        qputenv("PTM_TEST_HELPER", "error");
+        w.selectPage(Page::Gpu);
+        QTRY_VERIFY_WITH_TIMEOUT(page->choice().failed && !w.m_refreshActive, 2000);
+        QCOMPARE(page->choice().source, Source::Apps);
+        QCOMPARE(caption->accessibleName(), u"App usage"_s);
+        QVERIFY(page->findChild<QLabel *>(u"gpuUsage"_s)->toolTip().contains(u"stopped working"));
+        qputenv("PTM_TEST_HELPER", "fast");
+        w.selectPage(Page::Cpu);
+        w.selectPage(Page::Gpu);
+        QTRY_VERIFY(!w.m_refreshActive);
+        QVERIFY(!w.m_gpuHelper->running());
+        QVERIFY(page->choice().failed);
+        w.setPageInterval(Page::Gpu, Interval::Paused);
+        w.chooseIntel(Source::Whole);
+        QVERIFY(!w.m_gpuHelper->running());
+        QCOMPARE(caption->accessibleName(), u"App usage"_s);
+        w.setPageInterval(Page::Gpu, Interval::FiveSeconds);
+        QTRY_VERIFY(w.m_gpuHelper->totals().latest.render.base);
+        w.refresh();
+        QTRY_VERIFY(!w.m_refreshActive);
+        QVERIFY(!page->history(1).isEmpty());
+        const auto timer = w.m_timer->id();
+        const auto cpu = w.m_cpuHistory.size(), memory = w.m_memoryHistory.size();
+        w.chooseIntel(Source::Apps);
+        QVERIFY(page->history(1).isEmpty());
+        QCOMPARE(caption->accessibleName(), u"App usage"_s);
+        w.chooseIntel(Source::Whole);
+        w.chooseIntel(Source::Apps);
+        QTRY_VERIFY(!w.m_refreshActive && !w.m_gpuPending);
+        QVERIFY(!w.m_gpuHelper->running());
+        QCOMPARE(w.m_timer->id(), timer);
+        QCOMPARE(w.m_cpuHistory.size(), cpu);
+        QCOMPARE(w.m_memoryHistory.size(), memory);
+        combo->setCurrentIndex(0);
+        QTRY_VERIFY(w.m_gpuHelper->running());
+        QCOMPARE(page->choice().source, Source::Whole);
+        w.chooseIntel(Source::Apps);
+        QTRY_VERIFY(!w.m_refreshActive);
+        w.chooseIntel(Source::Whole);
+        // The worker may have finished already, but delivery is still
+        // queued. The previous request must not start a child on return.
+        QVERIFY(w.m_refreshActive);
+        w.chooseIntel(Source::Apps);
+        w.chooseIntel(Source::Whole);
+        w.chooseIntel(Source::Apps);
+        QTRY_VERIFY(!w.m_refreshActive);
+        QCOMPARE(page->choice().source, Source::Apps);
+        QVERIFY(!w.m_gpuHelper->running());
+        w.chooseIntel(Source::Whole);
+        QTRY_VERIFY(w.m_gpuHelper->totals().received);
+        const auto nextRun = w.m_gpuHelper->totals().start;
+        w.chooseIntel(Source::Whole);
+        QCOMPARE(w.m_gpuHelper->totals().start, nextRun);
+        w.chooseIntel(Source::Apps);
+        qputenv("PTM_TEST_HELPER", "exit");
+        w.chooseIntel(Source::Whole);
+        QTRY_VERIFY_WITH_TIMEOUT(page->choice().failed, 2000);
+        qputenv("PTM_TEST_HELPER", "fast");
+        w.chooseIntel(Source::Whole);
+        QTRY_VERIFY(w.m_gpuHelper->totals().received);
+        QVERIFY(!page->choice().failed);
+    }
+
+    void intelMenu_data()
+    {
+        QTest::addColumn<int>("rail");
+        for (int i = 0; i < 3; ++i)
+            QTest::newRow(QByteArray::number(i).constData()) << i;
+    }
+
+    void intelMenu()
+    {
+        QFETCH(int, rail);
+        using Page = Window::Page;
+        using Source = About::IntelSource;
+        Fixture fixture;
+        Window w(fixture.paths);
+        w.show();
+        w.activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(&w));
+        QTRY_VERIFY(!w.m_refreshActive);
+        w.setPageInterval(Page::Gpu, Window::PageInterval::Paused);
+        w.selectPage(Page::Gpu);
+        About::GpuInfo a, b, c;
+        a.driver = u"i915"_s;
+        b.driver = u"xe"_s;
+        c.driver = u"amdgpu"_s;
+        w.m_gpuPage->setCards({a,b,c});
+        auto *combo = w.m_gpuPage->findChild<QComboBox *>();
+        if (rail == 1)
+            w.resize(w.minimumWidth() + 300, w.height());
+        if (rail)
+            w.findChild<QToolButton *>(u"navigationToggle"_s)->click();
+        w.openSettingsMenu();
+        auto *root = w.m_settingsMenu;
+        auto *entry = root->actions()[1];
+        QCOMPARE(entry->text(), u"Intel Usage"_s);
+        auto *menu = entry->menu();
+        auto *whole = menu->actions().first();
+        auto *apps = menu->actions().last();
+        QVERIFY(whole->isChecked() && whole->isEnabled());
+        auto open = [&] {
+            w.openSettingsMenu();
+            root->setActiveAction(entry);
+            QTest::keyClick(root, Qt::Key_Right);
+            QTRY_VERIFY(menu->isVisible());
+        };
+        open();
+        QTest::keyClick(menu, Qt::Key_Escape);
+        QTRY_VERIFY(!menu->isVisible() && root->isVisible());
+        open();
+        menu->setActiveAction(apps);
+        QTest::keyClick(menu, Qt::Key_Return);
+        QCOMPARE(w.m_gpuPage->choice().source, Source::Apps);
+        combo->setCurrentIndex(1);
+        open();
+        QVERIFY(whole->text().contains(u"keeps this GPU awake"));
+        QVERIFY(apps->isChecked());
+        combo->setCurrentIndex(0);
+        whole->trigger();
+        QCOMPARE(w.m_gpuPage->choice().source, Source::Apps);
+        open();
+        QTest::keyClick(menu, Qt::Key_3, Qt::ControlModifier);
+        QCOMPARE(w.m_page, Page::Cpu);
+        whole->trigger();
+        QCOMPARE(w.m_gpuPage->choice().source, Source::Apps);
+        w.openSettingsMenu();
+        QVERIFY(!entry->isVisible());
+        root->hide();
+        w.selectPage(Page::Gpu);
+        combo->setCurrentIndex(2);
+        w.openSettingsMenu();
+        QVERIFY(!entry->isVisible());
+        root->hide();
+        combo->setCurrentIndex(0);
+        About::GpuSnapshot missing;
+        missing.index = 0;
+        w.m_gpuPage->apply(missing, 2000);
+        open();
+        QVERIFY(!whole->isEnabled() && whole->text().contains(u"not installed"));
+        QCloseEvent close;
+        QSpontaneKeyEvent::setSpontaneous(&close);
+        QApplication::instance()->notify(menu->windowHandle(), &close);
+        QTRY_VERIFY(!root->isVisible());
+        open(); // Teardown while both popups own focus.
     }
 
     void intelWorker()
@@ -5592,10 +5820,10 @@ private Q_SLOTS:
         QTest::addColumn<int>("page");
         QTest::addColumn<int>("railState");
         QTest::addColumn<QByteArray>("path");
-        for (const int page : {int(Window::Page::Cpu), int(Window::Page::Memory), int(Window::Page::Network), int(Window::Page::Gpu)}) {
+        for (const int page : {int(Window::Page::Cpu), int(Window::Page::Memory), int(Window::Page::Network), int(Window::Page::Gpu), -1}) {
             for (int rail = 0; rail < 3; ++rail) {
                 for (const QByteArray &path : {QByteArray("delayed"), QByteArray("quick"), QByteArray("leave-both")}) {
-                    const auto name = QByteArray(page == int(Window::Page::Cpu) ? "cpu-" : page == int(Window::Page::Memory) ? "memory-" :
+                    const auto name = QByteArray(page == -1 ? "intel-" : page == int(Window::Page::Cpu) ? "cpu-" : page == int(Window::Page::Memory) ? "memory-" :
                                                 page == int(Window::Page::Gpu) ? "gpu-" : "network-")
                         + (rail == 0 ? "folded-" : rail == 1 ? "docked-" : "floating-") + path;
                     QTest::newRow(name.constData()) << page << rail << path;
@@ -5645,7 +5873,17 @@ private Q_SLOTS:
         window.show();
         window.activateWindow();
         QVERIFY(QTest::qWaitForWindowActive(&window));
-        window.selectPage(page);
+        const int offset = page == -1;
+        if (offset) {
+            QTRY_VERIFY(!window.m_refreshActive);
+            window.setPageInterval(Window::Page::Gpu, Window::PageInterval::Paused);
+            window.selectPage(Window::Page::Gpu);
+            About::GpuInfo card;
+            card.driver = u"i915"_s;
+            window.m_gpuPage->setCards({card});
+        } else {
+            window.selectPage(page);
+        }
         if (railState == 1)
             window.resize(window.minimumWidth() + 300, window.height());
         if (railState)
@@ -5657,8 +5895,8 @@ private Q_SLOTS:
         QTest::keyClick(list, Qt::Key_F10);
         QTRY_VERIFY(window.m_settingsMenu && window.m_settingsMenu->isVisible());
         auto *root = window.m_settingsMenu;
-        auto *entry = root->actions().at(0);
-        auto *hovered = root->actions().at(2); // Take Screenshot
+        auto *entry = root->actions().at(0 + offset);
+        auto *hovered = root->actions().at(2 + offset); // Take Screenshot
         auto *submenu = entry->menu();
         QVERIFY(submenu);
 
@@ -5700,10 +5938,10 @@ private Q_SLOTS:
         QTest::addColumn<int>("page");
         QTest::addColumn<int>("railState");
         QTest::addColumn<bool>("directional");
-        for (const int page : {int(Window::Page::Cpu), int(Window::Page::Memory), int(Window::Page::Network), int(Window::Page::Gpu)}) {
+        for (const int page : {int(Window::Page::Cpu), int(Window::Page::Memory), int(Window::Page::Network), int(Window::Page::Gpu), -1}) {
             for (int rail = 0; rail < 3; ++rail) {
                 for (const bool directional : {false, true}) {
-                    const auto name = QByteArray(page == int(Window::Page::Cpu) ? "cpu-" : page == int(Window::Page::Memory) ? "memory-" :
+                    const auto name = QByteArray(page == -1 ? "intel-" : page == int(Window::Page::Cpu) ? "cpu-" : page == int(Window::Page::Memory) ? "memory-" :
                                                 page == int(Window::Page::Gpu) ? "gpu-" : "network-")
                         + (rail == 0 ? "folded-" : rail == 1 ? "docked-" : "floating-")
                         + (directional ? "directional" : "separator");
@@ -5753,7 +5991,17 @@ private Q_SLOTS:
         window.show();
         window.activateWindow();
         QVERIFY(QTest::qWaitForWindowActive(&window));
-        window.selectPage(page);
+        const int offset = page == -1;
+        if (offset) {
+            QTRY_VERIFY(!window.m_refreshActive);
+            window.setPageInterval(Window::Page::Gpu, Window::PageInterval::Paused);
+            window.selectPage(Window::Page::Gpu);
+            About::GpuInfo card;
+            card.driver = u"i915"_s;
+            window.m_gpuPage->setCards({card});
+        } else {
+            window.selectPage(page);
+        }
         if (railState == 1)
             window.resize(window.minimumWidth() + 300, window.height());
         if (railState)
@@ -5764,7 +6012,7 @@ private Q_SLOTS:
         QTest::keyClick(list, Qt::Key_F10);
         QTRY_VERIFY(window.m_settingsMenu && window.m_settingsMenu->isVisible());
         auto *root = window.m_settingsMenu;
-        auto *entry = root->actions().at(0);
+        auto *entry = root->actions().at(0 + offset);
         auto *submenu = entry->menu();
         QVERIFY(submenu);
         root->setActiveAction(entry);
@@ -5782,7 +6030,7 @@ private Q_SLOTS:
         QAction *expected = nullptr;
         if (directional) {
             const auto from = root->actionGeometry(entry);
-            const auto to = root->actionGeometry(root->actions().at(2)); // Take Screenshot
+            const auto to = root->actionGeometry(root->actions().at(2 + offset)); // Take Screenshot
             move({from.right() - 5, from.center().y()});
             QVERIFY(submenu->isVisible());
             // Move down and sharply away from the submenu on the right.
@@ -5794,7 +6042,7 @@ private Q_SLOTS:
             QShowEvent show;
             QApplication::sendEvent(root, &show);
             QVERIFY(submenu->isVisible());
-            auto *separator = root->actions().at(1);
+            auto *separator = root->actions().at(1 + offset);
             QVERIFY(separator->isSeparator());
             const auto pos = root->actionGeometry(separator).center();
             QCOMPARE(root->actionAt(pos), separator);

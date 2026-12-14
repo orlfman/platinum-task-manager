@@ -7,6 +7,7 @@
 #include "memorysize_p.h"
 #include "netpage.h"
 #include "gpupage.h"
+#include "gpuhelper.h"
 #include "procpage.h"
 #include "screenshot.h"
 
@@ -835,13 +836,47 @@ public:
         } else {
             m_intervalPage.reset();
         }
+        syncIntel();
         popup(anchor->mapToGlobal(QPoint(0, -sizeHint().height())));
+    }
+
+    void syncIntel()
+    {
+        const auto *gpu = m_window->m_page == AboutWindow::Page::Gpu ? m_window->m_gpuPage : nullptr;
+        const auto *card = gpu ? gpu->intelCard() : nullptr;
+        m_card = card ? gpu->selected() : -1;
+        if (card) {
+            if (!m_usageMenu) {
+                m_usageMenu = new SettingsMenu(this);
+                m_usageMenu->setTitle(AboutWindow::tr("Intel Usage"));
+                insertMenu(m_intervalSeparator, m_usageMenu);
+                auto *group = new QActionGroup(m_usageMenu);
+                for (auto source : {IntelSource::Whole, IntelSource::Apps}) {
+                    auto *item = m_usageMenu->addAction(AboutWindow::tr("Apps only"), m_window, [this, source] {
+                        if (m_card >= 0 && m_window->m_page == AboutWindow::Page::Gpu
+                            && m_window->m_gpuPage->selected() == m_card)
+                            m_window->chooseIntel(source);
+                    });
+                    item->setCheckable(true);
+                    group->addAction(item);
+                }
+            }
+            const auto choice = gpu->choice();
+            const auto items = m_usageMenu->actions();
+            items.first()->setEnabled(!choice.missing);
+            items.first()->setText(choice.missing ? AboutWindow::tr("Whole card (KDE helper not installed)")
+                : card->driver == u"xe" ? AboutWindow::tr("Whole card (KDE helper, keeps this GPU awake)")
+                                        : AboutWindow::tr("Whole card (KDE helper)"));
+            items[choice.source == IntelSource::Apps]->setChecked(true);
+        }
+        if (m_usageMenu)
+            m_usageMenu->menuAction()->setVisible(card != nullptr);
     }
 
     bool containsFocus(QWidget *focus) const
     {
         const auto *widget = focus ? focus : QApplication::activePopupWidget();
-        return widget == this || widget == m_intervalMenu;
+        return widget == this || widget == m_intervalMenu || (m_usageMenu && widget == m_usageMenu);
     }
 
     void dismissForPageChange()
@@ -849,6 +884,7 @@ public:
         // QMenu hides before emitting triggered(). Invalidate the selection
         // even if a page switch occurs during that dismissal.
         m_intervalPage.reset();
+        m_card = -1;
         if (isVisible())
             hide();
     }
@@ -919,6 +955,8 @@ private:
 
     AboutWindow *const m_window;
     SettingsMenu *const m_root;
+    int m_card = -1;
+    SettingsMenu *m_usageMenu = nullptr;
     SettingsMenu *m_intervalMenu = nullptr;
     QAction *m_intervalSeparator = nullptr;
     std::optional<AboutWindow::Page> m_intervalPage;
@@ -1505,6 +1543,12 @@ void AboutWindow::selectPage(Page page)
                 if (m_machine)
                     m_gpuPage->setCards(m_machine->gpus);
                 connect(m_gpuPage, &GpuPage::cardChanged, this, [this] {
+                    if (m_settingsMenu)
+                        static_cast<SettingsMenu *>(m_settingsMenu)->dismissForPageChange();
+                    if (m_gpuHelper)
+                        m_gpuHelper->stop();
+                    if (m_samplingCadence && m_page == Page::Gpu)
+                        m_gpuPage->applyChoice();
                     ++m_gpuVisit;
                     m_gpuPending = true;
                     refreshGpu();
@@ -2343,6 +2387,10 @@ void AboutWindow::updateSampling(bool pageChanged)
     if (m_page == Page::Network || m_networkWatcher)
         updateNetworkWatcher(cadence.has_value() && m_page == Page::Network);
 
+    if (m_gpuHelper && (!cadence || m_page != Page::Gpu))
+        m_gpuHelper->stop();
+    if (cadence && m_page == Page::Gpu)
+        m_gpuPage->applyChoice();
     if (cadence == m_samplingCadence && !pageChanged)
         return;
     const bool wasSampling = m_samplingCadence.has_value();
@@ -2798,6 +2846,26 @@ void AboutWindow::refresh()
     dispatchSample(task, task.page == Page::Cpu && !seed && m_hasCoreTemperatureSensors && m_cpuPage->showingLiveCores());
 }
 
+void AboutWindow::chooseIntel(IntelSource source, bool failed)
+{
+    if (m_page != Page::Gpu || !m_gpuPage->intelCard())
+        return;
+    const auto choice = m_gpuPage->choice();
+    if (choice.source == source || (source == IntelSource::Whole && choice.missing))
+        return;
+    if (m_gpuHelper)
+        m_gpuHelper->stop();
+    m_gpuPage->choose(source, failed);
+    if (m_settingsMenu && m_settingsMenu->isVisible())
+        static_cast<SettingsMenu *>(m_settingsMenu)->syncIntel();
+    ++m_gpuVisit;
+    if (!m_samplingCadence)
+        return;
+    m_gpuPage->applyChoice();
+    m_gpuPending = true;
+    refreshGpu();
+}
+
 // A card change leaves the regular deadline and both shared clocks alone.
 void AboutWindow::refreshGpu()
 {
@@ -2833,6 +2901,11 @@ void AboutWindow::dispatchSample(SampleTask task, bool readCores)
     m_refreshActive = true;
     m_stop = std::stop_source();
     task.stop = m_stop.get_token();
+    if (task.page == Page::Gpu) {
+        task.intel.source = m_gpuPage->choice().source;
+        if (m_gpuHelper)
+            task.intel.totals = m_gpuHelper->totals();
+    }
     const bool needMachine = !m_machine.has_value();
     const QString prettyName = task.page == Page::Applications && m_machine ? m_machine->prettyName : QString();
     m_watcher.setFuture(QtConcurrent::run([this, task, readCores, needMachine, prettyName] {
@@ -2931,7 +3004,7 @@ AboutWindow::Refresh AboutWindow::collect(SampleTask task, bool needMachine, boo
             const auto &cards = result.machine ? result.machine->gpus : m_machine->gpus;
             m_gpuCollector = std::make_unique<GpuCollector>(m_paths, cards, CpuCollector::Clock{}, m_gpuFiles);
         }
-        if (const auto *snapshot = m_gpuCollector->sample(task.gpuIndex, task.gpuEntry, stop))
+        if (const auto *snapshot = m_gpuCollector->sample(task.gpuIndex, task.gpuEntry, stop, task.intel))
             result.gpu = *snapshot;
         if (only || stop.stop_requested())
             return result;
@@ -3277,8 +3350,23 @@ void AboutWindow::updateDisplay()
             refreshProcessesAfterAction();
     }
     if (task.page == Page::Gpu) {
-        if (result.gpu && task.gpuVisit == m_gpuVisit && task.gpuIndex == m_gpuPage->selected())
-            m_gpuPage->apply(*result.gpu, task.cadence.count());
+        if (result.gpu && task.gpuVisit == m_gpuVisit && task.gpuIndex == m_gpuPage->selected()) {
+            const auto &sample = *result.gpu;
+            const bool missing = m_gpuPage->choice().missing;
+            m_gpuPage->apply(sample, task.cadence.count());
+            if (m_settingsMenu && m_settingsMenu->isVisible() && missing != m_gpuPage->choice().missing)
+                static_cast<SettingsMenu *>(m_settingsMenu)->syncIntel();
+            if (sample.mayStart && m_samplingCadence && m_gpuPage->choice().source == IntelSource::Whole
+                && (!m_gpuHelper || !m_gpuHelper->running())) {
+                if (!m_gpuHelper) {
+                    m_gpuHelper = std::make_unique<GpuHelper>();
+                    connect(m_gpuHelper.get(), &GpuHelper::failed, this, [this] {
+                        chooseIntel(IntelSource::Apps, true);
+                    });
+                }
+                m_gpuHelper->start(sample.helperPath, *m_gpuPage->intelCard());
+            }
+        }
         if (std::exchange(m_regularSamplePending, false))
             refresh();
         else

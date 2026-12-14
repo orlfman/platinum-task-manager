@@ -289,7 +289,7 @@ GpuPage::GpuPage(QWidget *parent) : QWidget(parent)
 
     auto *columns = new QHBoxLayout;
     columns->setSpacing(12);
-    auto *large = new QGridLayout;
+    auto *large = m_large = new QGridLayout;
     auto *small = new QGridLayout;
     for (auto *grid : {large, small}) {
         grid->setVerticalSpacing(1);
@@ -345,6 +345,8 @@ void GpuPage::Card::initialize(const GpuInfo &gpu)
     intel = info.driver == u"i915" || info.driver == u"xe";
     if (intel) {
         // Also applies before the first sample, e.g. switching while paused.
+        choice.source = gpu.driver == u"i915" ? IntelSource::Whole : IntelSource::Apps;
+        sample.source = choice.source;
         hideMemory = true;
         for (auto field : {Memory, Power, Temperature, Hotspot, MemoryTemp, MemoryClock, Fan})
             absent.set(field);
@@ -365,6 +367,36 @@ void GpuPage::setCards(const QList<GpuInfo> &cards)
     translate();
 }
 
+const GpuInfo *GpuPage::intelCard() const
+{
+    return m_selected >= 0 && m_cards[m_selected].intel ? &m_cards[m_selected].info : nullptr;
+}
+
+void GpuPage::choose(IntelSource source, bool failed)
+{
+    auto &choice = m_cards[m_selected].choice;
+    choice.source = source;
+    choice.failed = failed;
+}
+
+void GpuPage::applyChoice()
+{
+    if (!intelCard())
+        return;
+    auto &c = m_cards[m_selected];
+    if (c.sample.source == c.choice.source)
+        return;
+    clearHover();
+    Card next;
+    next.initialize(c.info);
+    next.choice = c.choice;
+    next.sample.source = c.choice.source;
+    next.displayedHelperFailure = c.choice.failed;
+    c = std::move(next);
+    captions();
+    display();
+}
+
 void GpuPage::stop()
 {
     clearHover();
@@ -377,10 +409,14 @@ void GpuPage::apply(const GpuSnapshot &s, int cadence)
     if (m_selected < 0 || s.index != m_selected)
         return;
     auto &c = m_cards[m_selected];
-    if (c.sampled && c.sample.generation != s.generation) {
+    const bool displayedHelperFailure = c.choice.failed && s.source == IntelSource::Apps;
+    const bool changed = c.intel && (c.sample.source != s.source || c.choice.missing != s.helperPath.isEmpty()
+        || c.displayedHelperFailure != displayedHelperFailure);
+    if (c.sampled && (c.sample.generation != s.generation || c.sample.source != s.source)) {
         clearHover();
         Card next;
         next.initialize(c.info);
+        next.choice = c.choice;
         c = std::move(next);
     }
     const auto now = std::chrono::duration_cast<std::chrono::milliseconds>(s.time.boottime).count();
@@ -393,6 +429,13 @@ void GpuPage::apply(const GpuSnapshot &s, int cadence)
     c.end = now;
     c.sampled = true;
     c.sample = s;
+    if (c.intel) {
+        c.choice.source = s.source;
+        c.choice.missing = s.helperPath.isEmpty();
+        c.displayedHelperFailure = displayedHelperFailure;
+        if (changed)
+            captions();
+    }
     if ((c.intel || c.info.driver == u"amdgpu") && (s.state == S::Active || s.state == S::Asleep)) {
         const std::array fields{s.usagePercent.state, s.videoPercent.state, s.dedicatedUsed.state,
             s.powerUw.state, s.edge.state, s.gpuHz.state, V::NoReading, s.junction.state,
@@ -461,7 +504,15 @@ void GpuPage::translate()
 void GpuPage::captions()
 {
     const bool intel = m_selected >= 0 && m_cards[m_selected].intel;
-    const std::array captions{intel ? tr("App usage") : tr("Usage"), tr("Video engine"), tr("Memory"), tr("Power"), tr("Temperature"),
+    if (intel != m_intelLayout) {
+        m_intelLayout = intel;
+        m_large->removeWidget(m_labels[Clock]);
+        m_large->removeWidget(m_values[Clock]);
+        m_large->addWidget(m_labels[Clock], intel ? 2 : 4, intel ? 0 : 1);
+        m_large->addWidget(m_values[Clock], intel ? 3 : 5, intel ? 0 : 1);
+    }
+    const bool whole = intel && m_cards[m_selected].sample.source == IntelSource::Whole;
+    const std::array captions{intel && !whole ? tr("App usage") : tr("Usage"), tr("Video engine"), tr("Memory"), tr("Power"), tr("Temperature"),
         tr("GPU clock"), tr("Status"), tr("Hot spot"), tr("Memory temperature"), tr("Memory clock"),
         tr("Shared memory"), tr("Fan"), tr("Driver")};
     for (int i = 0; i < Count; ++i)
@@ -472,10 +523,20 @@ void GpuPage::captions()
         if (i != Memory)
             m_scales[i]->setText(percent(100, locale()));
     }
-    const auto tip = intel ? tr("Added up from the apps Platinum Task Manager can read. The desktop itself isn't included.") : QString();
+    auto tip = whole ? tr("The whole card, read by KDE's helper. Compute work isn't included.")
+                     : intel ? tr("Added up from the apps Platinum Task Manager can read. The desktop itself isn't included.") : QString();
+    if (intel && !whole) {
+        const auto &c = m_cards[m_selected];
+        if (c.displayedHelperFailure)
+            tip += u'\n' + tr("KDE's helper stopped working. You can pick Whole card again in the Settings menu.");
+        else if (c.choice.missing && c.info.driver == u"i915")
+            tip += u'\n' + tr("KDE's helper isn't installed, so the whole card can't be shown.");
+    }
     m_titles[Usage]->setToolTip(tip);
     m_labels[Usage]->sync(captions[Usage], tip);
     m_sharedTip = intel ? tr("Approximate. Memory that apps share can count more than once.") : QString();
+    if (whole)
+        m_sharedTip += u' ' + tr("Updates every 10 seconds.");
     m_labels[Shared]->sync(captions[Shared], m_sharedTip);
     m_videoEngines = 0;
     m_titles[Video]->setToolTip({});

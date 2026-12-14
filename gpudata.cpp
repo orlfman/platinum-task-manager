@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "gpudata.h"
+#include "gpuhelper.h"
 #include "gpuclients_p.h"
 #include "samplefile_p.h"
 
@@ -656,7 +657,42 @@ struct Quiet {
 struct Intel {
     using VideoSource = Detail::GpuClients::VideoSource;
     Detail::GpuClients clients;
-    File activeTime, frequency;
+    File activeTime, frequency, requested;
+    IntelSource source = IntelSource::Default;
+    bool memoryDue = true;
+    quint64 run = 0;
+    EngineTotals baseline;
+
+    void readings(GpuSnapshot &out, const HelperTotals &totals)
+    {
+        if (!totals.received) {
+            // Starting is not a baseline. The first i915 line may arrive
+            // after several ticks (including a sleeping tick).
+            run = 0;
+            out.state = GpuState::Active;
+            out.usagePercent = out.videoPercent = {};
+            return;
+        }
+        if (run != totals.start) {
+            run = totals.start;
+            baseline = totals.first;
+        }
+        if (totals.latest.render.base == baseline.render.base
+            && totals.latest.video.base == baseline.video.base) {
+            out.state = GpuState::Quiet;
+            return;
+        }
+        out.state = GpuState::Active;
+        const auto rate = [&](EngineTotal current, EngineTotal old) -> Value {
+            if (current.base <= old.base || current.value < old.value)
+                return {};
+            const auto percent = 100.0 * double(current.value - old.value) / double(current.base - old.base);
+            return {State::Fresh, quint64(qRound64(std::min(100.0, percent))), out.time.boottime, {}};
+        };
+        out.usagePercent = rate(totals.latest.render, baseline.render);
+        out.videoPercent = rate(totals.latest.video, baseline.video);
+        baseline = totals.latest;
+    }
     std::optional<quint64> activeAtScan;
     std::optional<nanoseconds> started, lastRead;
     milliseconds window{};
@@ -717,8 +753,9 @@ struct Intel {
                 clients.videoEngines = videoCount;
             }
             Node gt;
-            frequency.path = id.card + (identify(id.card + "/gt", gt) == ENOENT
-                ? "/gt_act_freq_mhz" : "/gt/gt0/rps_act_freq_mhz");
+            const bool legacy = identify(id.card + "/gt", gt) == ENOENT;
+            frequency.path = id.card + (legacy ? "/gt_act_freq_mhz" : "/gt/gt0/rps_act_freq_mhz");
+            requested.path = id.card + (legacy ? "/gt_cur_freq_mhz" : "/gt/gt0/rps_cur_freq_mhz");
         } else {
             const auto tile = base + "/tile0/";
             bool known = true, any = false;
@@ -729,8 +766,10 @@ struct Intel {
                 const auto gt = tile + name.toLatin1();
                 bool graphics = false;
                 known &= engines(gt + "/engines", graphics);
-                if (graphics && frequency.path.isEmpty())
+                if (graphics && frequency.path.isEmpty()) {
                     frequency.path = gt + "/freq0/act_freq";
+                    requested.path = gt + "/freq0/cur_freq";
+                }
             }
             if (any && known)
                 clients.videoSource = videoCount ? VideoSource::Present : VideoSource::Absent;
@@ -739,14 +778,14 @@ struct Intel {
 
     void describe(GpuSnapshot &out) const
     {
-        out.spacingMs = std::max<qint64>(2000, window.count());
+        out.spacingMs = source == IntelSource::Whole ? 1000 : std::max<qint64>(2000, window.count());
         out.videoEngines = clients.videoEngines;
         out.dedicatedUsed.state = out.dedicatedTotal.state = out.memoryHz.state = State::Absent;
         out.edge.state = out.junction.state = out.memory.state = State::Absent;
         out.powerUw.state = out.limitUw.state = out.fanRpm.state = State::Absent;
         if (clients.videoSource == VideoSource::Absent)
             out.videoPercent.state = State::Absent;
-        if (clients.unsupported && out.state != GpuState::Unavailable && out.state != GpuState::Gone)
+        if (source == IntelSource::Apps && clients.unsupported && out.state != GpuState::Unavailable && out.state != GpuState::Gone)
             out.state = GpuState::Unsupported;
     }
 
@@ -803,7 +842,23 @@ struct IntelRead {
     }
 };
 
+void readClock(GpuSnapshot &out, IntelRead &gate, Batch &batch)
+{
+    auto &gpu = gate.intel;
+    if (gpu.frequency.path.isEmpty() || !gate.allowed())
+        return;
+    constexpr auto maximum = UINT64_MAX / 1000000;
+    out.gpuHz = gpu.frequency.scalar(batch, maximum);
+    if (out.gpuHz.state == State::Fresh && !out.gpuHz.value && gate.allowed()) {
+        const auto requested = gpu.requested.scalar(batch, maximum);
+        if (requested.state == State::Fresh)
+            out.gpuHz = requested;
+    }
+    out.gpuHz.value *= 1000000;
+}
+
 struct Device {
+    std::optional<QString> helperPath;
     std::unique_ptr<Intel> intel;
     QByteArray base, driverPath;
     File status;
@@ -898,25 +953,46 @@ struct Device {
     }
 
     void sampleIntel(GpuSnapshot &out, GpuFiles &io, const CpuCollector::Clock &clock,
-                     Runtime runtime, bool entering, std::stop_token stop)
+                     Runtime runtime, bool entering, std::stop_token stop, const HelperTotals &totals)
     {
         auto &gpu = *intel;
+        const bool whole = out.source == IntelSource::Whole;
+        const bool unlocked = whole && totals.received;
+        if (gpu.source != out.source) {
+            gpu.reset();
+            gpu.source = out.source;
+            gpu.run = 0;
+            gpu.baseline = {};
+            last = {};
+            entering = true;
+        }
+        if (whole) {
+            out.spacingMs = 1000;
+            // Changing cadence also sends a Seed, but the same running
+            // helper still owns this visit and its memory deadline.
+            gpu.memoryDue |= (entering && !totals.start) || out.crossedSuspend || sleeping(runtime) || runtime == Runtime::Error;
+            if (sleeping(runtime) || out.crossedSuspend || runtime == Runtime::Error) {
+                gpu.run = totals.received ? totals.start : 0;
+                gpu.baseline = totals.latest;
+            }
+        }
         const auto start = out.time.monotonic;
         const auto boot = out.time.boottime;
         auto &clients = gpu.clients;
         if (out.crossedSuspend || runtime == Runtime::Error
-            || (entering && clients.intervalStart && start - *clients.intervalStart > 7500ms + gpu.window)) {
+            || (!whole && entering && clients.intervalStart && start - *clients.intervalStart > 7500ms + gpu.window)) {
             gpu.reset();
             last = {};
         }
         if (runtime == Runtime::Error)
             return;
         const bool asleep = sleeping(runtime);
-        const bool dueNow = (!gpu.started || boot - *gpu.started >= 1700ms)
-            && (!gpu.lastRead || boot - *gpu.lastRead >= gpu.window);
+        const bool windowOpen = unlocked || !gpu.lastRead || boot - *gpu.lastRead >= gpu.window;
+        const bool dueNow = windowOpen && (!gpu.started || boot - *gpu.started >=
+            (whole && !gpu.memoryDue ? 9700ms : 1700ms));
         Batch batch{io, boot};
         std::optional<quint64> active;
-        if (!gpu.xe && (runtime == Runtime::Suspended || (!asleep && dueNow))) {
+        if (!whole && !gpu.xe && (runtime == Runtime::Suspended || (!asleep && dueNow))) {
             // Read before walking. A wake during the walk will then cause
             // another baseline refresh rather than a shortened interval.
             gpu.activeTime.absent = false;
@@ -927,7 +1003,7 @@ struct Device {
         if (asleep) {
             gpu.sleep(out);
             last = out;
-            if (gpu.xe || runtime != Runtime::Suspended)
+            if (whole || gpu.xe || runtime != Runtime::Suspended)
                 return;
             if (!active) {
                 gpu.reset();
@@ -939,9 +1015,14 @@ struct Device {
             }
             if (!dueNow)
                 return;
-        } else if (!dueNow || (!gpu.xe && clients.intervalStart && start - *clients.intervalStart < 400ms)) {
+        } else if (!windowOpen || (!whole && (!dueNow
+                   || (!gpu.xe && clients.intervalStart && start - *clients.intervalStart < 400ms)))) {
             out.state = GpuState::Quiet;
             keep(out, last);
+            if (!gpu.xe) {
+                IntelRead gate{gpu, status, runtime, io, out.failure, stop};
+                readClock(out, gate, batch);
+            }
             gpu.describe(out);
             return;
         }
@@ -949,13 +1030,13 @@ struct Device {
         gpu.discover(base, id, batch);
         gpu.policy(quiet, io, runtime);
         IntelRead gate{gpu, status, runtime, io, out.failure, stop};
-        auto failure = gpu.discovered ? clients.scan(io, stop, [&gate] { return gate.allowed(); })
+        GpuFailure failure;
+        if (dueNow)
+            failure = gpu.discovered ? clients.scan(io, stop, [&gate] { return gate.allowed(); })
                                       : GpuFailure{GpuError::Identity};
         if (!asleep && !sleeping(runtime) && runtime != Runtime::Error && !stop.stop_requested()
-            && !gpu.frequency.path.isEmpty() && gate.allowed()) {
-            out.gpuHz = gpu.frequency.scalar(batch, UINT64_MAX / 1000000);
-            out.gpuHz.value *= 1000000;
-        }
+            && (!gpu.xe || unlocked || dueNow))
+            readClock(out, gate, batch);
         if (gpu.xe && gate.touched)
             gpu.lastRead = clock().boottime;
         if (stop.stop_requested())
@@ -976,12 +1057,37 @@ struct Device {
             return;
         }
         if (!asleep && sleeping(runtime)) {
+            gpu.memoryDue = true;
+            gpu.run = totals.received ? totals.start : 0;
+            gpu.baseline = totals.latest;
             gpu.sleep(out);
             last = out;
             return;
         }
         if (stop.stop_requested())
             return;
+        if (whole) {
+            const auto hz = out.gpuHz;
+            keep(out, last);
+            if (!gpu.xe || unlocked || dueNow)
+                out.gpuHz = hz;
+            if (dueNow) {
+                gpu.started = boot;
+                gpu.memoryDue = false;
+                if (failure.reason == GpuError::None) {
+                    GpuSnapshot memory;
+                    memory.time = out.time;
+                    clients.commit(memory);
+                    out.sharedUsed = memory.sharedUsed;
+                } else {
+                    out.sharedUsed = {State::Failed, 0, {}, failure};
+                }
+            }
+            gpu.readings(out, totals);
+            gpu.describe(out);
+            last = out;
+            return;
+        }
         gpu.started = boot;
         if (failure.reason == GpuError::None) {
             clients.commit(out);
@@ -999,7 +1105,7 @@ struct Device {
     }
 
     void sample(GpuSnapshot &out, GpuFiles &io, const CpuCollector::Clock &clock, const SystemPaths &paths,
-                bool entering, std::stop_token stop)
+                bool entering, std::stop_token stop, const IntelRequest &request)
     {
         const auto start = out.time.monotonic;
         const bool amd = out.driver == u"amdgpu";
@@ -1026,7 +1132,13 @@ struct Device {
         if (!amd) {
             if (!intel)
                 intel = std::make_unique<Intel>(base, QFile::encodeName(paths.path(u"proc"_s)), out.driver == u"xe");
-            sampleIntel(out, io, clock, runtime, entering, stop);
+            sampleIntel(out, io, clock, runtime, entering, stop, request.totals);
+            if (out.source == IntelSource::Whole && !request.totals.start && !stop.stop_requested()
+                && (out.state == GpuState::Active || out.state == GpuState::Quiet)) {
+                GpuFailure error;
+                const auto finalStatus = readStatus(status, io, error);
+                out.mayStart = !sleeping(finalStatus) && finalStatus != Runtime::Error;
+            }
             return;
         }
         if (sleeping(runtime) || runtime == Runtime::Error) {
@@ -1143,7 +1255,7 @@ GpuCollector::GpuCollector(const SystemPaths &paths, const QList<GpuInfo> &cards
 
 GpuCollector::~GpuCollector() = default;
 
-const GpuSnapshot *GpuCollector::sample(qsizetype index, bool entering, std::stop_token stop)
+const GpuSnapshot *GpuCollector::sample(qsizetype index, bool entering, std::stop_token stop, const IntelRequest &request)
 {
     if (stop.stop_requested() || index < 0 || index >= d->cards.size())
         return nullptr;
@@ -1161,7 +1273,15 @@ const GpuSnapshot *GpuCollector::sample(qsizetype index, bool entering, std::sto
             device = std::make_unique<Device>(QFile::encodeName(d->paths.path(u"sys/bus/pci/devices/"_s + card.pciAddress)));
         if (stop.stop_requested())
             return nullptr;
-        device->sample(next, *d->files, d->clock, d->paths, entering, stop);
+        if (card.driver != u"amdgpu") {
+            if (!device->helperPath)
+                device->helperPath = findGpuHelper(d->paths, card.driver == u"xe");
+            next.helperPath = *device->helperPath;
+            if (!next.helperPath.isEmpty() && (request.source == IntelSource::Whole
+                || (request.source == IntelSource::Default && card.driver == u"i915")))
+                next.source = IntelSource::Whole;
+        }
+        device->sample(next, *d->files, d->clock, d->paths, entering, stop, request);
         if (stop.stop_requested())
             return nullptr;
         next.generation = device->generation;

@@ -131,6 +131,10 @@ private Q_SLOTS:
             auto *combo = p.findChild<QComboBox *>();
             combo->setCurrentIndex(1);
             QVERIFY(!plot(p,2)->isVisible());
+            // i915 defaults to Whole card until discovery. Exercise Apps explicitly.
+            QCOMPARE(plot(p,0)->accessibleName(), driver == u"i915" ? u"Usage"_s : u"App usage"_s);
+            p.choose(IntelSource::Apps);
+            p.applyChoice();
             QCOMPARE(plot(p,0)->accessibleName(), u"App usage"_s);
             auto s = Preview::sample(55, u"intel-asleep");
             s.index = 1;
@@ -172,6 +176,16 @@ private Q_SLOTS:
                 p.resize(516, p.minimumSizeHint().height());
                 QApplication::processEvents();
                 QCOMPARE(p.width(), 516);
+                const auto *clock = value(p,u"ClockCaption"_s);
+                const auto *usage = value(p,u"Usage"_s);
+                QCOMPARE(clock->x(), usage->x());
+                QVERIFY(qAbs(clock->y() - usage->geometry().bottom()) <= 3);
+                combo->setCurrentIndex(0);
+                QApplication::processEvents();
+                QVERIFY(clock->x() > usage->x());
+                combo->setCurrentIndex(1);
+                QApplication::processEvents();
+                QCOMPARE(clock->x(), usage->x());
                 for (auto field : {u"Usage"_s, u"Video"_s, u"Clock"_s, u"Shared"_s}) {
                     auto *label = value(p, field);
                     QVERIFY(label->isVisible());
@@ -197,6 +211,119 @@ private Q_SLOTS:
             QVERIFY(value(p,u"Shared"_s)->toolTip().isEmpty());
             QVERIFY(plot(p,2)->isVisible());
         }
+    }
+
+    void wholePage()
+    {
+        using namespace std::chrono_literals;
+        GpuPage p;
+        cards(p, 1, u"i915"_s);
+        auto s = Preview::sample(0, u"intel-whole");
+        p.apply(s, 1000);
+        QCOMPARE(plot(p,0)->accessibleName(), u"Usage"_s);
+        QCOMPARE(value(p,u"Usage"_s)->toolTip(), u"The whole card, read by KDE's helper. Compute work isn't included."_s);
+        QVERIFY(value(p,u"Shared"_s)->toolTip().endsWith(u"Updates every 10 seconds."));
+        s.time.boottime += 1s;
+        s.state = S::Quiet;
+        s.gpuHz.value = 550000000;
+        p.apply(s, 1000);
+        QCOMPARE(value(p,u"Clock"_s)->text(), u"550 MHz"_s);
+        QCOMPARE(p.history(0).size(), 1);
+        s.time.boottime += 1050ms;
+        s.state = S::Active;
+        p.apply(s, 1000);
+        QCOMPARE(p.history(0).size(), 2);
+        QVERIFY(!p.history(0).last().breakBefore);
+        auto hover = [&](QStringView caption) {
+            QApplication::processEvents();
+            auto *g = plot(p,0);
+            const QPoint pos(g->width()-1,10);
+            QHelpEvent e(QEvent::ToolTip,pos,g->mapToGlobal(pos));
+            QApplication::sendEvent(g,&e);
+            QVERIFY(QToolTip::text().contains(caption));
+        };
+        hover(u"Usage:");
+        p.choose(IntelSource::Apps, true);
+        p.applyChoice();
+        QVERIFY(p.history(0).isEmpty());
+        s.source = IntelSource::Apps;
+        p.apply(s, 1000);
+        QVERIFY(value(p,u"Usage"_s)->toolTip().endsWith(u"KDE's helper stopped working. You can pick Whole card again in the Settings menu."));
+        hover(u"App usage:");
+        p.choose(IntelSource::Apps);
+        s.helperPath.clear();
+        p.apply(s, 1000);
+        QVERIFY(value(p,u"Usage"_s)->toolTip().endsWith(u"KDE's helper isn't installed, so the whole card can't be shown."));
+        hover(u"App usage:");
+    }
+
+    void pausedFailureTooltip_data()
+    {
+        QTest::addColumn<bool>("cancelRetry");
+        QTest::addColumn<bool>("changeLanguage");
+        QTest::newRow("revisit") << false << false;
+        QTest::newRow("cancel-and-revisit") << true << false;
+        QTest::newRow("language-change") << false << true;
+        QTest::newRow("cancel-and-change-language") << true << true;
+    }
+
+    void pausedFailureTooltip()
+    {
+        QFETCH(bool, cancelRetry);
+        QFETCH(bool, changeLanguage);
+        constexpr auto failure = u"KDE's helper stopped working. You can pick Whole card again in the Settings menu.";
+        constexpr auto translatedFailure = u"Der KDE-Helfer ist ausgefallen.";
+        GpuPage page;
+        cards(page, 2, u"i915"_s);
+        page.choose(IntelSource::Apps, true);
+        page.applyChoice();
+        auto sample = Preview::sample(0, u"intel");
+        page.apply(sample, 2000);
+        auto *usage = value(page, u"Usage"_s);
+        const auto frozenReading = usage->text();
+        QCOMPARE(page.history(0).size(), 1);
+        QVERIFY(usage->toolTip().endsWith(failure));
+
+        page.stop();
+        page.choose(IntelSource::Whole);
+        QVERIFY(!page.choice().failed);
+        QVERIFY(usage->toolTip().endsWith(failure));
+        if (cancelRetry) {
+            page.choose(IntelSource::Apps);
+            QVERIFY(usage->toolTip().endsWith(failure));
+        }
+
+        struct Translation : QTranslator {
+            QString translate(const char *, const char *key, const char *, int) const override
+            {
+                if (QByteArrayView(key).startsWith("KDE's helper stopped working."))
+                    return u"Der KDE-Helfer ist ausgefallen."_s;
+                return {};
+            }
+            bool isEmpty() const override { return false; }
+        } translation;
+        if (changeLanguage) {
+            QVERIFY(qApp->installTranslator(&translation));
+            QEvent event(QEvent::LanguageChange);
+            QApplication::sendEvent(&page, &event);
+        }
+        const auto expected = changeLanguage ? translatedFailure : failure;
+        QVERIFY(usage->toolTip().endsWith(expected));
+        auto *switcher = page.findChild<QComboBox *>();
+        switcher->setCurrentIndex(1);
+        QVERIFY(!usage->toolTip().endsWith(expected));
+        switcher->setCurrentIndex(0);
+        QVERIFY(usage->toolTip().endsWith(expected));
+        QCOMPARE(usage->text(), frozenReading);
+        QCOMPARE(page.history(0).size(), 1);
+
+        page.applyChoice();
+        if (cancelRetry) {
+            // A new Apps-only sample replaces the frozen failure display.
+            QVERIFY(usage->toolTip().endsWith(expected));
+            page.apply(sample, 2000);
+        }
+        QVERIFY(!usage->toolTip().endsWith(expected));
     }
 
     void intelSpacing()

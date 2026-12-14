@@ -35,6 +35,14 @@ public:
     ~GpuPage() override;
     void setCards(const QList<GpuInfo> &cards);
     int selected() const { return m_selected; }
+    struct Choice {
+        IntelSource source = IntelSource::Default;
+        bool missing = false, failed = false;
+    };
+    const GpuInfo *intelCard() const;
+    Choice choice() const { return intelCard() ? m_cards[m_selected].choice : Choice{}; }
+    void choose(IntelSource source, bool failed = false);
+    void applyChoice();
     void stop();
     void apply(const GpuSnapshot &sample, int cadenceMs);
     const GpuHistory &history(int index) const { return m_cards.at(index).history; }
@@ -54,6 +62,7 @@ private:
     struct Card {
         void initialize(const GpuInfo &gpu);
         GpuInfo info;
+        Choice choice;
         GpuSnapshot sample;
         GpuHistory history;
         std::bitset<Count> absent;
@@ -61,6 +70,7 @@ private:
         qint64 end = 0;
         qint64 cadenceMs = 0;
         bool intel = false, hideMemory = false, pending = true, sampled = false;
+        bool displayedHelperFailure = false; // Retained with the sample while paused.
     };
     void translate();
     void captions();
@@ -73,7 +83,8 @@ private:
     std::vector<Card> m_cards;
     int m_selected = -1;
     QComboBox *m_switcher;
-    QGridLayout *m_plots;
+    QGridLayout *m_plots, *m_large;
+    bool m_intelLayout = false;
     std::array<QPalette, 2> m_hot;
     bool m_known = false;
     QLabel *m_empty, *m_title, *m_caption, *m_message;

@@ -29,7 +29,28 @@ struct GpuTemperature : GpuValue<int> {
     CpuTemperatureState severity = CpuTemperatureState::Normal;
 };
 
+enum class IntelSource { Default, Apps, Whole };
+
+struct EngineTotal {
+    quint64 value = 0, base = 0;
+};
+struct EngineTotals {
+    EngineTotal render, video;
+};
+struct HelperTotals {
+    quint64 start = 0;
+    bool received = false;
+    EngineTotals first, latest;
+};
+struct IntelRequest {
+    IntelSource source = IntelSource::Default;
+    HelperTotals totals;
+};
+
 struct GpuSnapshot {
+    IntelSource source = IntelSource::Apps;
+    QString helperPath;
+    bool mayStart = false;
     qsizetype index = -1; // Position in MachineInfo::gpus, including non-PCI entries.
     quint64 generation = 0;
     QString driver;
@@ -73,7 +94,7 @@ public:
     // Set entering on page entry, resume or card change. A result stays
     // valid until the next successful publication. Cancellation or a bad
     // index returns nullptr and leaves the published snapshot alone.
-    const GpuSnapshot *sample(qsizetype index, bool entering = false, std::stop_token stop = {});
+    const GpuSnapshot *sample(qsizetype index, bool entering = false, std::stop_token stop = {}, const IntelRequest &request = {});
 
 private:
     struct Data;
