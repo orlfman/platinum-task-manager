@@ -325,6 +325,7 @@ GpuPage::GpuPage(QWidget *parent) : QWidget(parent)
             return;
         stop();
         m_selected = index;
+        captions();
         display();
         Q_EMIT cardChanged();
     });
@@ -338,6 +339,18 @@ GpuPage::~GpuPage()
     delete m_content; // Graph hide events still need their owner.
 }
 
+void GpuPage::Card::initialize(const GpuInfo &gpu)
+{
+    info = gpu;
+    intel = info.driver == u"i915" || info.driver == u"xe";
+    if (intel) {
+        // Also applies before the first sample, e.g. switching while paused.
+        hideMemory = true;
+        for (auto field : {Memory, Power, Temperature, Hotspot, MemoryTemp, MemoryClock, Fan})
+            absent.set(field);
+    }
+}
+
 void GpuPage::setCards(const QList<GpuInfo> &cards)
 {
     stop();
@@ -345,7 +358,7 @@ void GpuPage::setCards(const QList<GpuInfo> &cards)
     m_cards.clear();
     m_cards.resize(cards.size());
     for (int i = 0; i < cards.size(); ++i)
-        m_cards[i].info = cards[i];
+        m_cards[i].initialize(cards[i]);
     m_selected = cards.isEmpty() ? -1 : 0;
     m_empty->setVisible(cards.isEmpty());
     m_content->setVisible(!cards.isEmpty());
@@ -367,19 +380,20 @@ void GpuPage::apply(const GpuSnapshot &s, int cadence)
     if (c.sampled && c.sample.generation != s.generation) {
         clearHover();
         Card next;
-        next.info = c.info;
+        next.initialize(c.info);
         c = std::move(next);
     }
     const auto now = std::chrono::duration_cast<std::chrono::milliseconds>(s.time.boottime).count();
     // Quiet advances the clock but leaves the last point and any pending break intact.
     // Only the first result after a change can span the previous interval.
-    const int allowed = std::max(c.cadenceMs, cadence);
+    const auto spacing = std::max<qint64>(cadence, s.spacingMs);
+    const auto allowed = std::max(c.cadenceMs, spacing);
     c.pending |= s.crossedSuspend || now < c.end || now - c.end > 3 * allowed / 2;
-    c.cadenceMs = cadence;
+    c.cadenceMs = spacing;
     c.end = now;
     c.sampled = true;
     c.sample = s;
-    if (c.info.driver == u"amdgpu" && (s.state == S::Active || s.state == S::Asleep)) {
+    if ((c.intel || c.info.driver == u"amdgpu") && (s.state == S::Active || s.state == S::Asleep)) {
         const std::array fields{s.usagePercent.state, s.videoPercent.state, s.dedicatedUsed.state,
             s.powerUw.state, s.edge.state, s.gpuHz.state, V::NoReading, s.junction.state,
             s.memory.state, s.memoryHz.state, s.sharedUsed.state, s.fanRpm.state};
@@ -389,7 +403,7 @@ void GpuPage::apply(const GpuSnapshot &s, int cadence)
         c.hideMemory |= s.dedicatedTotal.state == V::Absent;
         if (s.dedicatedTotal.state == V::Fresh)
             c.total = s.dedicatedTotal.value;
-        GpuPoint p{now, cadence, c.pending, {}, {}};
+        GpuPoint p{now, spacing, c.pending, {}, {}};
         const std::array values{s.usagePercent, s.videoPercent, s.dedicatedUsed};
         for (int i = 0; i < 3; ++i) {
             if (values[i].state == V::Fresh && !(i == Memory && c.hideMemory) && !(i == Video && c.absent[Video]))
@@ -440,7 +454,14 @@ void GpuPage::translate()
     m_title->setText(tr("GPU"));
     m_caption->setText(tr("Last 2 minutes"));
     m_message->setText(tr("Live readings aren't supported for this card yet"));
-    const std::array captions{tr("Usage"), tr("Video engine"), tr("Memory"), tr("Power"), tr("Temperature"),
+    captions();
+    display();
+}
+
+void GpuPage::captions()
+{
+    const bool intel = m_selected >= 0 && m_cards[m_selected].intel;
+    const std::array captions{intel ? tr("App usage") : tr("Usage"), tr("Video engine"), tr("Memory"), tr("Power"), tr("Temperature"),
         tr("GPU clock"), tr("Status"), tr("Hot spot"), tr("Memory temperature"), tr("Memory clock"),
         tr("Shared memory"), tr("Fan"), tr("Driver")};
     for (int i = 0; i < Count; ++i)
@@ -451,7 +472,13 @@ void GpuPage::translate()
         if (i != Memory)
             m_scales[i]->setText(percent(100, locale()));
     }
-    display();
+    const auto tip = intel ? tr("Added up from the apps Platinum Task Manager can read. The desktop itself isn't included.") : QString();
+    m_titles[Usage]->setToolTip(tip);
+    m_labels[Usage]->sync(captions[Usage], tip);
+    m_sharedTip = intel ? tr("Approximate. Memory that apps share can count more than once.") : QString();
+    m_labels[Shared]->sync(captions[Shared], m_sharedTip);
+    m_videoEngines = 0;
+    m_titles[Video]->setToolTip({});
 }
 
 void GpuPage::changeEvent(QEvent *event)
@@ -492,7 +519,7 @@ void GpuPage::display()
     const auto &c = m_cards[m_selected];
     const auto &s = c.sample;
     const auto loc = locale();
-    const bool live = c.info.driver == u"amdgpu" && (!c.sampled || s.state != S::Unsupported);
+    const bool live = (c.intel || c.info.driver == u"amdgpu") && (!c.sampled || s.state != S::Unsupported);
     m_name->sync(c.info.name);
     const auto tip = m_switcher->currentData(Qt::ToolTipRole).toString();
     if (m_switcher->toolTip() != tip)
@@ -548,12 +575,19 @@ void GpuPage::display()
             row(field, valid(value.state) ? format(value.value) : dash, tip);
     };
     auto pct = [&](auto v) { return percent(v, loc); };
-    show(Usage, s.usagePercent, pct);
-    show(Video, s.videoPercent, pct);
+    if (c.intel && m_videoEngines != s.videoEngines) {
+        m_videoEngines = s.videoEngines;
+        const auto tip = m_videoEngines > 1
+            ? tr("Average of the card's %n video engines.", nullptr, m_videoEngines) : QString();
+        m_titles[Video]->setToolTip(tip);
+        m_labels[Video]->sync(m_titles[Video]->text(), tip);
+    }
+    show(Usage, s.usagePercent, pct, m_titles[Usage]->toolTip());
+    show(Video, s.videoPercent, pct, m_titles[Video]->toolTip());
     show(Memory, s.dedicatedUsed, [&](quint64 bytes) {
         return c.total ? tr("%1 of %2").arg(sizeNumber({bytes}, sizeUnit({c.total}), loc), size(c.total)) : size(bytes);
     }, valid(s.dedicatedUsed.state) ? size(s.dedicatedUsed.value) : QString());
-    show(Shared, s.sharedUsed, size);
+    show(Shared, s.sharedUsed, size, m_sharedTip);
     QString power = tr("On processors with built-in graphics, this includes the processor.");
     if (valid(s.limitUw.state) && s.limitUw.value >= 500000)
         power.prepend((s.defaultLimit ? tr("Default limit %1") : tr("Limit %1")).arg(watts(s.limitUw.value)) + u'\n');

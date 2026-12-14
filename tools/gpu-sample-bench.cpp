@@ -155,7 +155,7 @@ int main(int argc, char **argv)
         }
     }
     Probe probe;
-    if (raw) {
+    if (raw && amd) {
         probe.trace = true;
         GpuCollector rawCollector(paths, {card}, {}, &probe);
         const auto *out = rawCollector.sample(0);
@@ -197,6 +197,24 @@ int main(int argc, char **argv)
         t.failed += s->state == GpuState::Gone || s->state == GpuState::Unavailable;
         last = *s;
     };
+    if (!amd) {
+        // Never restart the collector between Intel samples. This preserves
+        // xe's sleep window even when the benchmark interval is short.
+        run(first, true);
+        first.print("first", fdCount() - before, timed);
+        if (raw)
+            summary(last);
+        for (int i = 0; i < count; ++i) {
+            std::this_thread::sleep_for(milliseconds(gap));
+            run(steady, false);
+            if (raw)
+                summary(last); // Only aggregates, never client fdinfo.
+        }
+        steady.print("steady", fdCount() - before, timed);
+        if (!raw)
+            summary(last);
+        return first.failed || steady.failed;
+    }
     for (int i = 0; i < count; ++i) {
         if (i)
             std::this_thread::sleep_for(milliseconds(gap));
@@ -207,7 +225,7 @@ int main(int argc, char **argv)
         std::this_thread::sleep_for(milliseconds(gap));
         run(steady, false);
     }
-    steady.print(amd ? "steady" : "status", fdCount() - before, timed);
+    steady.print("steady", fdCount() - before, timed);
     if (amd) {
         for (int i = 0; i < count; ++i) {
             std::this_thread::sleep_for(milliseconds(gap));

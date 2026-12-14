@@ -110,7 +110,8 @@ main.cpp                 entry point, single-instance D-Bus activation
 systemdata.{h,cpp}       data layer: os-release, meminfo, swaps, cgroups, PSS,
                          desktop entries, CPU topology (plain functions + MemoryCollector)
 cpudata.{h,cpp}          CPU data layer: /proc/stat, clocks, temperatures, RAPL, load
-gpudata.{h,cpp}          worker GPU collector, AMD sensors and runtime power status
+gpudata.{h,cpp}          worker GPU collector, AMD sensors, Intel timing and runtime power status
+gpuclients.cpp, gpuclients_p.h  Intel DRM client scan and engine accounting
 gpupage.{h,cpp}          lazy GPU page, card histories and linked hover
 temperaturecolors_p.h    CPU and GPU temperature colours and contrast
 aboutwindow.{h,cpp}      main window, menus, application table, sampling timer

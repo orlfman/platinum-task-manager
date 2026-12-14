@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "gpudata.h"
+#include "gpuclients_p.h"
 #include "samplefile_p.h"
 
 #include <QDir>
@@ -11,6 +12,7 @@
 #include <cmath>
 #include <limits>
 #include <sys/stat.h>
+#include <sys/sysmacros.h>
 #include <time.h>
 #include <type_traits>
 
@@ -217,12 +219,12 @@ int identify(const QByteArray &path, Node &node)
 }
 
 struct Identity {
-    Node pci, drm;
-    QByteArray driver, card;
+    Node pci, drm, renderNode;
+    QByteArray driver, card, render;
     bool operator==(const Identity &) const = default;
 };
 
-int resolve(const QByteArray &base, const QByteArray &driverPath, Identity &identity)
+int resolve(const QByteArray &base, const QByteArray &driverPath, const QString &driver, Identity &identity)
 {
     int error = identify(base, identity.pci);
     if (error)
@@ -234,7 +236,7 @@ int resolve(const QByteArray &base, const QByteArray &driverPath, Identity &iden
     if (n == sizeof(target))
         return ENAMETOOLONG;
     identity.driver = QByteArray(target, n);
-    if (!identity.driver.endsWith("/amdgpu") && identity.driver != "amdgpu")
+    if (identity.driver.sliced(identity.driver.lastIndexOf('/') + 1) != driver.toLatin1())
         return ENODEV;
     const auto drm = base + "/drm/";
     if (::access(drm.constData(), R_OK | X_OK) < 0)
@@ -243,10 +245,17 @@ int resolve(const QByteArray &base, const QByteArray &driverPath, Identity &iden
         const auto name = QFile::encodeName(entry);
         if (numbered(name, "card")) {
             identity.card = drm + name;
-            return identify(identity.card, identity.drm);
+            if (driver == u"amdgpu")
+                return identify(identity.card, identity.drm);
+        } else if (numbered(name, "renderD")) {
+            identity.render = drm + name;
         }
     }
-    return ENODEV;
+    if (identity.card.isEmpty())
+        return ENODEV;
+    if (!identity.render.isEmpty() && (error = identify(identity.render, identity.renderNode)))
+        return error;
+    return identify(identity.card, identity.drm);
 }
 
 struct Thermometer {
@@ -644,7 +653,158 @@ struct Quiet {
     }
 };
 
+struct Intel {
+    using VideoSource = Detail::GpuClients::VideoSource;
+    Detail::GpuClients clients;
+    File activeTime, frequency;
+    std::optional<quint64> activeAtScan;
+    std::optional<nanoseconds> started, lastRead;
+    milliseconds window{};
+    bool discovered = false;
+    const bool xe;
+
+    Intel(const QByteArray &base, const QByteArray &proc, bool isXe)
+        : clients(proc, base.sliced(base.lastIndexOf('/') + 1), isXe),
+          activeTime(base + "/power/runtime_active_time"), xe(isXe) {}
+
+    void reset()
+    {
+        clients.reset();
+        activeAtScan.reset();
+    }
+
+    void discover(const QByteArray &base, const Identity &id, Batch &batch)
+    {
+        if (discovered)
+            return;
+        const auto node = [&](const QByteArray &dir) -> std::optional<dev_t> {
+            if (dir.isEmpty())
+                return {};
+            File dev(dir + "/dev");
+            char data[64];
+            Value result;
+            const auto pair = text(dev, batch, data, result);
+            const auto split = pair.indexOf(':');
+            if (split < 0)
+                return {};
+            const auto major = number<unsigned>(pair.first(split));
+            const auto minor = number<unsigned>(pair.sliced(split + 1));
+            if (!major || !minor)
+                return {};
+            return makedev(*major, *minor);
+        };
+        clients.nodes = {node(id.card), node(id.render)};
+        discovered = clients.nodes[0] && (id.render.isEmpty() || clients.nodes[1]);
+
+        int videoCount = 0;
+        const auto engines = [&](const QByteArray &path, bool &graphics) {
+            if (::access(path.constData(), R_OK | X_OK) < 0)
+                return false;
+            const auto list = QDir(QFile::decodeName(path)).entryList(QDir::Dirs | QDir::NoDotAndDotDot);
+            for (const auto &name : list) {
+                const auto engine = name.toLatin1();
+                if (xe ? engine == "vcs" : numbered(engine, "vcs"))
+                    ++videoCount;
+                graphics |= engine == "rcs" || engine == "ccs";
+            }
+            return true;
+        };
+        if (!xe) {
+            bool graphics = false;
+            if (engines(id.card + "/engine", graphics)) {
+                clients.videoSource = videoCount ? VideoSource::Present : VideoSource::Absent;
+                // i915 exposes one vcsN directory per engine, even without clients.
+                clients.videoEngines = videoCount;
+            }
+            Node gt;
+            frequency.path = id.card + (identify(id.card + "/gt", gt) == ENOENT
+                ? "/gt_act_freq_mhz" : "/gt/gt0/rps_act_freq_mhz");
+        } else {
+            const auto tile = base + "/tile0/";
+            bool known = true, any = false;
+            for (const auto &name : QDir(QFile::decodeName(tile)).entryList(QDir::Dirs | QDir::NoDotAndDotDot)) {
+                if (!numbered(name.toLatin1(), "gt"))
+                    continue;
+                any = true;
+                const auto gt = tile + name.toLatin1();
+                bool graphics = false;
+                known &= engines(gt + "/engines", graphics);
+                if (graphics && frequency.path.isEmpty())
+                    frequency.path = gt + "/freq0/act_freq";
+            }
+            if (any && known)
+                clients.videoSource = videoCount ? VideoSource::Present : VideoSource::Absent;
+        }
+    }
+
+    void describe(GpuSnapshot &out) const
+    {
+        out.spacingMs = std::max<qint64>(2000, window.count());
+        out.videoEngines = clients.videoEngines;
+        out.dedicatedUsed.state = out.dedicatedTotal.state = out.memoryHz.state = State::Absent;
+        out.edge.state = out.junction.state = out.memory.state = State::Absent;
+        out.powerUw.state = out.limitUw.state = out.fanRpm.state = State::Absent;
+        if (clients.videoSource == VideoSource::Absent)
+            out.videoPercent.state = State::Absent;
+        if (clients.unsupported && out.state != GpuState::Unavailable && out.state != GpuState::Gone)
+            out.state = GpuState::Unsupported;
+    }
+
+    void sleep(GpuSnapshot &out)
+    {
+        if (xe)
+            reset();
+        out.state = GpuState::Asleep;
+        out.usagePercent = {State::Fresh, 0, out.time.boottime, {}};
+        out.videoPercent = clients.videoEngines ? out.usagePercent : Value{};
+        out.gpuHz = out.sharedUsed = {};
+        describe(out);
+    }
+
+    void policy(Quiet &quiet, GpuFiles &io, Runtime runtime)
+    {
+        window = 0ms;
+        if (!xe || runtime != Runtime::Active)
+            return;
+        Batch batch{io, {}};
+        Value value;
+        char data[64];
+        quiet.control.absent = quiet.delay.absent = false;
+        if (text(quiet.control, batch, data, value) == "on")
+            return;
+        const auto ms = number<int>(text(quiet.delay, batch, data, value)).value_or(1000);
+        if (ms >= 0)
+            window = milliseconds(qint64(ms) + ms / 4 + 50);
+    }
+};
+
+// Keep the gate next to the actual reads. A failed or cancelled attempt
+// still buys xe its entire quiet window, measured from the end.
+struct IntelRead {
+    Intel &intel;
+    File &status;
+    Runtime &runtime;
+    GpuFiles &io;
+    GpuFailure &failure;
+    std::stop_token stop;
+    bool touched = false;
+
+    bool allowed()
+    {
+        if (intel.xe) {
+            runtime = readStatus(status, io, failure);
+            if (sleeping(runtime) || runtime == Runtime::Error)
+                return false;
+        }
+        if (stop.stop_requested())
+            return false;
+        touched = true;
+        return true;
+    }
+};
+
 struct Device {
+    std::unique_ptr<Intel> intel;
     QByteArray base, driverPath;
     File status;
     Identity id;
@@ -666,6 +826,7 @@ struct Device {
         id = {};
         status.close();
         sensors.reset();
+        intel.reset();
         last = {};
         lastLimit.reset();
         due = true;
@@ -679,18 +840,19 @@ struct Device {
         // A driver can disappear even when both status reads say suspended.
         // Compare cached paths first, without listing directories on repeats.
         if (!id.card.isEmpty()) {
-            Node pci, drm;
+            Node pci, drm, render;
             char target[4096];
             const auto n = ::readlink(driverPath.constData(), target, sizeof(target));
             if (n > 0 && n < ssize_t(sizeof(target)) && QByteArrayView(target, n) == id.driver
-                && !identify(base, pci) && pci == id.pci && !identify(id.card, drm) && drm == id.drm) {
+                && !identify(base, pci) && pci == id.pci && !identify(id.card, drm) && drm == id.drm
+                && (id.render.isEmpty() || (!identify(id.render, render) && render == id.renderNode))) {
                 check = false;
                 checkHwmon = true;
                 return true;
             }
         }
         Identity current;
-        const int error = resolve(base, driverPath, current);
+        const int error = resolve(base, driverPath, out.driver, current);
         if (error) {
             check = true;
             if (error == ENODEV || error == ENOENT || error == ENOTDIR) {
@@ -735,11 +897,114 @@ struct Device {
         }
     }
 
-    void sample(GpuSnapshot &out, GpuFiles &io, const CpuCollector::Clock &clock,
+    void sampleIntel(GpuSnapshot &out, GpuFiles &io, const CpuCollector::Clock &clock,
+                     Runtime runtime, bool entering, std::stop_token stop)
+    {
+        auto &gpu = *intel;
+        const auto start = out.time.monotonic;
+        const auto boot = out.time.boottime;
+        auto &clients = gpu.clients;
+        if (out.crossedSuspend || runtime == Runtime::Error
+            || (entering && clients.intervalStart && start - *clients.intervalStart > 7500ms + gpu.window)) {
+            gpu.reset();
+            last = {};
+        }
+        if (runtime == Runtime::Error)
+            return;
+        const bool asleep = sleeping(runtime);
+        const bool dueNow = (!gpu.started || boot - *gpu.started >= 1700ms)
+            && (!gpu.lastRead || boot - *gpu.lastRead >= gpu.window);
+        Batch batch{io, boot};
+        std::optional<quint64> active;
+        if (!gpu.xe && (runtime == Runtime::Suspended || (!asleep && dueNow))) {
+            // Read before walking. A wake during the walk will then cause
+            // another baseline refresh rather than a shortened interval.
+            gpu.activeTime.absent = false;
+            const auto stamp = gpu.activeTime.scalar(batch);
+            if (stamp.state == State::Fresh)
+                active = stamp.value;
+        }
+        if (asleep) {
+            gpu.sleep(out);
+            last = out;
+            if (gpu.xe || runtime != Runtime::Suspended)
+                return;
+            if (!active) {
+                gpu.reset();
+                return;
+            }
+            if (active == gpu.activeAtScan) {
+                clients.intervalStart = start;
+                return;
+            }
+            if (!dueNow)
+                return;
+        } else if (!dueNow || (!gpu.xe && clients.intervalStart && start - *clients.intervalStart < 400ms)) {
+            out.state = GpuState::Quiet;
+            keep(out, last);
+            gpu.describe(out);
+            return;
+        }
+
+        gpu.discover(base, id, batch);
+        gpu.policy(quiet, io, runtime);
+        IntelRead gate{gpu, status, runtime, io, out.failure, stop};
+        auto failure = gpu.discovered ? clients.scan(io, stop, [&gate] { return gate.allowed(); })
+                                      : GpuFailure{GpuError::Identity};
+        if (!asleep && !sleeping(runtime) && runtime != Runtime::Error && !stop.stop_requested()
+            && !gpu.frequency.path.isEmpty() && gate.allowed()) {
+            out.gpuHz = gpu.frequency.scalar(batch, UINT64_MAX / 1000000);
+            out.gpuHz.value *= 1000000;
+        }
+        if (gpu.xe && gate.touched)
+            gpu.lastRead = clock().boottime;
+        if (stop.stop_requested())
+            return;
+        // A walk can span a removal. Never publish a mixture of generations.
+        const auto before = generation;
+        if (!verify(out, runtime, io) || before != generation) {
+            out.gpuHz = {};
+            if (out.state != GpuState::Gone) {
+                out.state = GpuState::Unavailable;
+                out.failure = {GpuError::Identity, ESTALE};
+            }
+            return;
+        }
+        if (runtime == Runtime::Error) {
+            gpu.reset();
+            last = {};
+            return;
+        }
+        if (!asleep && sleeping(runtime)) {
+            gpu.sleep(out);
+            last = out;
+            return;
+        }
+        if (stop.stop_requested())
+            return;
+        gpu.started = boot;
+        if (failure.reason == GpuError::None) {
+            clients.commit(out);
+            gpu.activeAtScan = active;
+        } else {
+            out.usagePercent = out.videoPercent = out.sharedUsed = {State::Failed, 0, {}, failure};
+        }
+        if (asleep)
+            gpu.sleep(out);
+        else {
+            out.state = GpuState::Active;
+            gpu.describe(out);
+        }
+        last = out;
+    }
+
+    void sample(GpuSnapshot &out, GpuFiles &io, const CpuCollector::Clock &clock, const SystemPaths &paths,
                 bool entering, std::stop_token stop)
     {
         const auto start = out.time.monotonic;
         const bool amd = out.driver == u"amdgpu";
+        if (!amd)
+            out.spacingMs = intel ? std::max<qint64>(2000, intel->window.count()) : 2000;
         if (lastTime && sampleCrossedSuspend(*lastTime, out.time)) {
             out.crossedSuspend = true;
             quiet.reset();
@@ -751,27 +1016,24 @@ struct Device {
         auto runtime = readStatus(status, io, out.failure);
         if (stop.stop_requested())
             return;
-        if (amd && (check || previous != runtime || sleeping(runtime) || runtime == Runtime::Missing || runtime == Runtime::Error)) {
+        if (check || previous != runtime || sleeping(runtime) || runtime == Runtime::Missing || runtime == Runtime::Error) {
             if (!verify(out, runtime, io))
                 return;
-        } else if (!amd && runtime == Runtime::Missing) {
-            Node node;
-            if (const auto error = identify(base, node)) {
-                out.state = error == ENOENT ? GpuState::Gone : GpuState::Unavailable;
-                out.failure = {GpuError::Identity, error};
-                return;
-            }
         }
         if (stop.stop_requested())
             return;
         previous = runtime;
+        if (!amd) {
+            if (!intel)
+                intel = std::make_unique<Intel>(base, QFile::encodeName(paths.path(u"proc"_s)), out.driver == u"xe");
+            sampleIntel(out, io, clock, runtime, entering, stop);
+            return;
+        }
         if (sleeping(runtime) || runtime == Runtime::Error) {
             inactive(out, runtime);
             return;
         }
         out.state = GpuState::Active;
-        if (!amd)
-            return;
         if (runtime == Runtime::Active && quiet.waiting(start, entering)) {
             out.state = GpuState::Quiet;
             keep(out, last);
@@ -899,7 +1161,7 @@ const GpuSnapshot *GpuCollector::sample(qsizetype index, bool entering, std::sto
             device = std::make_unique<Device>(QFile::encodeName(d->paths.path(u"sys/bus/pci/devices/"_s + card.pciAddress)));
         if (stop.stop_requested())
             return nullptr;
-        device->sample(next, *d->files, d->clock, entering, stop);
+        device->sample(next, *d->files, d->clock, d->paths, entering, stop);
         if (stop.stop_requested())
             return nullptr;
         next.generation = device->generation;

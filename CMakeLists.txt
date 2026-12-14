@@ -25,7 +25,7 @@ include(GNUInstallDirs)
 set(PTM_ID io.github.orlfman.PlatinumTaskManager)
 set(PTM_PLUGIN_INSTALL_DIR "${CMAKE_INSTALL_LIBDIR}/platinum-task-manager")
 
-add_library(about-system-data STATIC systemdata.cpp cpudata.cpp gpudata.cpp memdata.cpp netdata.cpp procdata.cpp)
+add_library(about-system-data STATIC systemdata.cpp cpudata.cpp gpudata.cpp gpuclients.cpp memdata.cpp netdata.cpp procdata.cpp)
 target_include_directories(about-system-data PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(about-system-data PUBLIC Qt6::Core PRIVATE KF6::ConfigCore KF6::CoreAddons)
 if(TARGET PkgConfig::UDEV)

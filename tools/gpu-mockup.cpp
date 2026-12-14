@@ -17,7 +17,7 @@ int main(int argc, char **argv)
     QCommandLineParser parser;
     parser.addHelpOption();
     parser.addOptions({
-        {u"preset"_s, u"gaming, encoding, asleep, quiet, failed, no-video, no-fan, intel, two, five, none"_s,
+        {u"preset"_s, u"gaming, encoding, asleep, quiet, failed, no-video, no-fan, intel, intel-asleep, two, five, none"_s,
          u"name"_s, u"gaming"_s},
         {u"folded"_s, u"Keep the rail folded."_s},
         {u"settings"_s, u"Open Settings and its Update Interval submenu."_s},

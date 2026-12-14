@@ -18,7 +18,7 @@ namespace About
 {
 struct GpuPoint {
     qint64 timeMs;
-    int cadenceMs;
+    qint64 cadenceMs;
     bool breakBefore;
     std::array<std::optional<quint64>, 3> values; // usage %, video %, VRAM bytes
     std::bitset<3> breaks;
@@ -52,16 +52,18 @@ private:
     enum Field { Usage, Video, Memory, Power, Temperature, Clock, Status, Hotspot, MemoryTemp,
                  MemoryClock, Shared, Fan, Driver, Count };
     struct Card {
+        void initialize(const GpuInfo &gpu);
         GpuInfo info;
         GpuSnapshot sample;
         GpuHistory history;
         std::bitset<Count> absent;
         quint64 total = 0;
         qint64 end = 0;
-        int cadenceMs = 0;
-        bool hideMemory = false, pending = true, sampled = false;
+        qint64 cadenceMs = 0;
+        bool intel = false, hideMemory = false, pending = true, sampled = false;
     };
     void translate();
+    void captions();
     void fonts();
     void display();
     void row(Field, const QString &, const QString &tip = {});
@@ -84,7 +86,8 @@ private:
     Graph *m_source = nullptr;
     QPoint m_pos;
     QPointer<QWidget> m_tip;
-    QString m_text;
+    QString m_text, m_sharedTip;
+    int m_videoEngines = 0;
     QMetaObject::Connection m_destroyed;
 };
 }

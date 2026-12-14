@@ -37,6 +37,8 @@ struct GpuSnapshot {
     GpuFailure failure;
     CpuSampleTime time{};
     bool crossedSuspend = false;
+    qint64 spacingMs = 0; // Minimum nominal spacing between graph readings.
+    int videoEngines = 0;
 
     GpuValue<> usagePercent, videoPercent; // gpu_busy_percent, vcn_busy_percent or gpu_metrics
     GpuValue<> dedicatedUsed, dedicatedTotal, sharedUsed; // mem_info_{vram_used,vram_total,gtt_used}, bytes
@@ -54,6 +56,8 @@ class GpuFiles
 public:
     virtual ~GpuFiles() = default;
     virtual int open(const char *path);
+    virtual int openInfo(int process, const char *relative);
+    virtual int readLink(int directory, const char *name, char *data, size_t size);
     virtual int read(int fd, char *data, size_t capacity);
     virtual void close(int fd);
 };

@@ -176,6 +176,97 @@ struct Fixture : GpuFiles {
         put(gc + "revision", QByteArray::number(revision));
     }
 };
+
+struct IntelFixture : Fixture {
+    QByteArray driver, proc;
+    std::function<void()> onLink;
+    int links = 0;
+    const QByteArray active = "power/runtime_active_time";
+    const QByteArray delay = "power/autosuspend_delay_ms";
+    const QByteArray freq = drm + "gt/gt0/rps_act_freq_mhz";
+
+    explicit IntelFixture(QByteArray name = "i915") : driver(name)
+    {
+        proc = QFile::encodeName(paths.path(u"proc/"_s));
+        remove("driver");
+        if (::symlink(driver, dir + "driver") || !QDir().mkpath(QFile::decodeName(proc)))
+            qFatal("GPU fixture setup failed");
+        put(drm + "dev", "1:5");
+        put("drm/renderD128/dev", "1:3");
+        put(active, "1000");
+        put(delay, "1000");
+        put(freq, "0");
+        put(drm + "engine/vcs0/test", "");
+        put("tile0/gt0/engines/vcs/test", "");
+        put("tile0/gt0/freq0/act_freq", "900");
+        put("tile0/gt1/engines/ccs/test", "");
+        put("tile0/gt1/freq0/act_freq", "1250");
+        reset({card(QString::fromLatin1(driver))});
+    }
+
+    int readLink(int directory, const char *name, char *data, size_t n) override
+    {
+        ++links;
+        if (onLink)
+            onLink();
+        return GpuFiles::readLink(directory, name, data, n);
+    }
+
+    int openInfo(int process, const char *name) override
+    {
+        opens << name;
+        if (denied.contains(name))
+            return -denied.value(name);
+        const int fd = GpuFiles::openInfo(process, name);
+        if (fd >= 0)
+            handles[fd] = name;
+        return fd;
+    }
+
+    QByteArray header(int id = 10) const
+    {
+        return "drm-driver: " + driver + "\ndrm-pdev: 0000:01:00.0\ndrm-client-id: " + QByteArray::number(id) + "\n";
+    }
+
+    QByteArray data(qint64 busyMs = 0, int id = 10, qint64 videoMs = 0, int capacity = 2) const
+    {
+        return header(id) + "drm-engine-render: " + QByteArray::number(busyMs * 1000000) + " ns\n"
+            + "drm-engine-video: " + QByteArray::number(videoMs * 1000000) + " ns\n"
+            + "drm-engine-capacity-video: " + QByteArray::number(capacity) + "\ndrm-total-system0: 2 KiB\n";
+    }
+
+    QByteArray cycles(int busy, int total, int id = 10) const
+    {
+        const auto t = QByteArray::number(total);
+        return header(id) + "drm-cycles-ccs: " + QByteArray::number(busy) + "\ndrm-total-cycles-ccs: " + t
+            + "\ndrm-cycles-vcs: " + t + "\ndrm-total-cycles-vcs: " + t + "\ndrm-engine-capacity-vcs: 2\n"
+            + "drm-total-system: 1 MiB\ndrm-total-gtt: 2 B\n";
+    }
+
+    void link(QByteArray pid, QByteArray fd, QByteArray node = "renderD128", QByteArray dev = "/dev/null")
+    {
+        const auto path = proc + pid + "/fd/";
+        QVERIFY(QDir().mkpath(QFile::decodeName(path)));
+        if (!dev.isEmpty() && !QFile::exists(QFile::decodeName(proc + node)))
+            QCOMPARE(::symlink(dev, proc + node), 0);
+        ::unlink(path + fd);
+        QCOMPARE(::symlink(proc + node, path + fd), 0);
+    }
+
+    void add(QByteArray text, QByteArray pid = "42", QByteArray fd = "3")
+    {
+        link(pid, fd);
+        QFile file(QFile::decodeName(proc + pid + "/fdinfo/" + fd));
+        QVERIFY(QDir().mkpath(QFileInfo(file).absolutePath()));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        QCOMPARE(file.write(text), text.size());
+    }
+
+    void drop(QByteArray pid = "42", QByteArray fd = "3")
+    {
+        QCOMPARE(::unlink(proc + pid + "/fd/" + fd), 0);
+    }
+};
 }
 
 class GpuDataTest : public QObject
@@ -659,17 +750,542 @@ private Q_SLOTS:
             QCOMPARE(s.state, S::Unsupported);
         }
         QVERIFY(f.opens.isEmpty());
+        // Step 4a verifies the binding. This fixture is bound to amdgpu.
         for (int i : {0, 1}) {
             f.put(statusPath, "suspended");
-            QCOMPARE(f.tick(0s, true, i).state, S::Asleep);
+            QCOMPARE(f.tick(0s, true, i).state, S::Gone);
             f.put(statusPath, "active");
             for (int j = 1; j < 70; ++j)
-                QCOMPARE(f.tick(j * 2s, false, i).state, S::Active);
+                QCOMPARE(f.tick(j * 2s, false, i).state, S::Gone);
         }
-        QCOMPARE(f.opens, QList<QByteArray>({statusPath, statusPath}));
-        QCOMPARE(f.reads.count(statusPath), 140);
-        QCOMPARE(f.reads.size(), 140);
+        QCOMPARE(f.opens, QList<QByteArray>(140, statusPath));
+        QCOMPARE(f.reads, f.opens);
     }
+
+    void intelScan()
+    {
+        IntelFixture f;
+        f.add(f.data());
+        for (auto fd : {"4", "5", "6", "7", "8"})
+            f.add(f.data(0, atoi(fd)), "42", fd);
+        f.link("42", "4", "card8", "/dev/full");
+        f.link("42", "5", "renderD12x");
+        QFile regular(QFile::decodeName(f.proc + "renderD9"));
+        QVERIFY(regular.open(QIODevice::WriteOnly));
+        f.link("42", "6", "renderD9", {});
+        f.link("42", "7", "card7", "/dev/zero");
+        f.link("42", "8", "other");
+        f.add(f.data().replace("i915", "amdgpu"), "42", "9");
+        f.add(f.data().replace("01:00", "02:00"), "42", "10");
+        auto s = f.tick();
+        QCOMPARE(s.sharedUsed.value, 4096);
+        QCOMPARE(s.usagePercent.state, V::NoReading);
+        QCOMPARE(s.videoPercent.state, V::NoReading);
+        QCOMPARE(s.videoEngines, 2);
+        QCOMPARE(s.gpuHz.state, V::Fresh);
+        QCOMPARE(s.gpuHz.value, 0);
+        for (auto fd : {"4", "5", "6", "8"})
+            QVERIFY(!f.opens.contains(QByteArray("fdinfo/") + fd));
+        f.link("42", "8");
+        QCOMPARE(f.tick(2s).sharedUsed.value, 6144);
+        f.errors["fdinfo/8"] = ENOENT;
+        QCOMPARE(f.tick(4s).sharedUsed.value, 4096);
+        f.denied["fdinfo/3"] = EACCES;
+        s = f.tick(6s);
+        QCOMPARE(s.usagePercent.state, V::NoReading);
+        QCOMPARE(s.sharedUsed.state, V::NoReading);
+        f.add(f.data(100), "88");
+        f.add(f.data(100), "99", "11");
+        QCOMPARE(f.tick(8s).sharedUsed.value, 4096);
+        f.denied.clear();
+        f.errors.clear();
+        f.add(f.data().chopped(1), "42", "7");
+        QCOMPARE(f.tick(10s).usagePercent.state, V::NoReading);
+        f.add(f.data() + QByteArray(20000, 'x') + "\n", "42", "7");
+        QCOMPARE(f.tick(12s).sharedUsed.state, V::NoReading);
+    }
+
+    void intelIdleVideo()
+    {
+        IntelFixture f;
+        f.put(drm + "engine/vcs1/test", "");
+        f.put(drm + "engine/vcs1-extra/test", "");
+        f.put(drm + "engine/vcs2", "not a directory");
+        auto s = f.tick();
+        QCOMPARE(s.state, S::Active);
+        QCOMPARE(s.videoPercent.state, V::Fresh);
+        QCOMPARE(s.videoPercent.value, 0);
+        QCOMPARE(s.videoEngines, 2);
+        f.put(statusPath, "suspended");
+        for (auto t : {2s, 4s}) {
+            s = f.tick(t);
+            QCOMPARE(s.state, S::Asleep);
+            QCOMPARE(s.videoPercent.state, V::Fresh);
+            QCOMPARE(s.videoPercent.value, 0);
+            QCOMPARE(s.videoPercent.at, t);
+            QCOMPARE(s.videoEngines, 2);
+        }
+        QCOMPARE(f.links, 0);
+    }
+
+    void intelLostOwner()
+    {
+        IntelFixture f;
+        f.add(f.data());
+        f.add(f.data(100, 11), "43", "4");
+        QCOMPARE(f.tick().sharedUsed.value, 4096);
+        f.denied["fdinfo/4"] = EACCES;
+        f.add(f.data(200, 10, 400));
+        auto s = f.tick(2s);
+        for (const auto &value : {s.usagePercent, s.videoPercent, s.sharedUsed})
+            QCOMPARE(value.state, V::NoReading);
+        for (int i : {2, 3, 4}) {
+            f.add(f.data(200 + (i - 1) * 600, 10, i * 400));
+            s = f.tick(i * 2s);
+            for (const auto &value : {s.usagePercent, s.videoPercent, s.sharedUsed})
+                QCOMPARE(value.state, V::Fresh);
+            QCOMPARE(s.usagePercent.value, 30);
+            QCOMPARE(s.videoPercent.value, 10);
+            QCOMPARE(s.sharedUsed.value, 2048);
+        }
+        // Same ID is below the new-client threshold. Only count its memory
+        // on return, then measure its next delta normally.
+        f.denied.clear();
+        f.add(f.data(1200, 11, 2000), "43", "4");
+        s = f.tick(10s);
+        QCOMPARE(s.usagePercent.state, V::Fresh);
+        QCOMPARE(s.usagePercent.value, 0);
+        QCOMPARE(s.videoPercent.state, V::Fresh);
+        QCOMPARE(s.videoPercent.value, 0);
+        QCOMPARE(s.sharedUsed.value, 4096);
+        f.add(f.data(2000, 11, 3000), "43", "4");
+        s = f.tick(12s);
+        QCOMPARE(s.usagePercent.value, 40);
+        QCOMPARE(s.videoPercent.value, 25);
+
+        // Another readable owner prevents even the initial gap.
+        f.add(f.data(2000, 11, 3000), "44", "5");
+        f.tick(14s);
+        f.denied["fdinfo/4"] = EACCES;
+        f.add(f.data(2400, 11, 3000), "44", "5");
+        s = f.tick(16s);
+        QCOMPARE(s.usagePercent.value, 20);
+        QCOMPARE(s.sharedUsed.value, 4096);
+    }
+
+    void intelBackwardWithPeer()
+    {
+        IntelFixture f;
+        f.add(f.data(1000, 10, 1000));
+        f.add(f.data(0, 11), "43");
+        f.tick();
+        f.add(f.data(900, 10, 800));
+        f.add(f.data(600, 11, 1000), "43");
+        auto s = f.tick(2s);
+        QCOMPARE(s.usagePercent.state, V::Fresh);
+        QCOMPARE(s.usagePercent.value, 30);
+        QCOMPARE(s.videoPercent.state, V::Fresh);
+        QCOMPARE(s.videoPercent.value, 25);
+        QCOMPARE(s.sharedUsed.value, 4096);
+        // Recover over four seconds for client 10, two for client 11.
+        f.add(f.data(1800, 10, 2600));
+        f.add(f.data(800, 11, 1400), "43");
+        s = f.tick(4s);
+        QCOMPARE(s.usagePercent.value, 30);
+        QCOMPARE(s.videoPercent.value, 30);
+    }
+
+    void intelStalledXeWithPeer()
+    {
+        IntelFixture f("xe");
+        f.add(f.cycles(10, 100));
+        f.add(f.cycles(0, 100, 11), "43");
+        f.tick();
+        f.add(f.cycles(25, 100));
+        f.add(f.cycles(30, 200, 11), "43");
+        auto s = f.tick(2s);
+        QCOMPARE(s.usagePercent.state, V::Fresh);
+        QCOMPARE(s.usagePercent.value, 30);
+        QCOMPARE(s.videoPercent.state, V::Fresh);
+        QCOMPARE(s.videoPercent.value, 50);
+        f.add(f.cycles(50, 300));
+        f.add(f.cycles(40, 300, 11), "43");
+        s = f.tick(4s);
+        QCOMPARE(s.usagePercent.value, 30); // 40/200 plus 10/100
+        QCOMPARE(s.videoPercent.value, 100);
+    }
+
+    void intelShared()
+    {
+        IntelFixture f;
+        f.add(f.data());
+        f.add(f.data(), "55");
+        f.add(f.data(), "55", "4");
+        QCOMPARE(f.tick().sharedUsed.value, 2048);
+        f.drop();
+        f.add(f.data(800), "55");
+        f.add(f.data(800), "55", "4");
+        QCOMPARE(f.tick(2s).usagePercent.value, 40);
+        f.drop("55");
+        f.drop("55","4");
+        f.add(f.data(1200), "66");
+        QCOMPARE(f.tick(4s).usagePercent.value, 20);
+        f.drop("66");
+        auto s = f.tick(6s);
+        QCOMPARE(s.usagePercent.state, V::Fresh);
+        QCOMPARE(s.usagePercent.value, 0);
+        QCOMPARE(s.videoPercent.state, V::Fresh);
+        QCOMPARE(s.sharedUsed.state, V::Fresh);
+        f.add(f.data(1000));
+        f.drop(); // Entire lifetime between walks.
+        QCOMPARE(f.tick(8s).usagePercent.value, 0);
+    }
+
+    void intelNew()
+    {
+        IntelFixture f;
+        f.add(f.data());
+        f.tick();
+        f.add(f.data(1400, 11), "43");
+        QCOMPARE(f.tick(2s).usagePercent.value, 70);
+        f.drop("43");
+        f.tick(4s);
+        f.add(f.data(1000, 11), "44");
+        f.add(f.data(700, 9), "45");
+        f.add(f.data(99999, 12), "46");
+        auto s = f.tick(6s);
+        QCOMPARE(s.usagePercent.state, V::Fresh);
+        QCOMPARE(s.usagePercent.value, 0);
+        f.add(f.data(100999, 12), "46");
+        QCOMPARE(f.tick(8s).usagePercent.value, 50);
+    }
+
+    void intelDeltas()
+    {
+        IntelFixture f;
+        f.add(f.data(100));
+        f.tick();
+        auto s = f.tick(2s);
+        QCOMPARE(s.usagePercent.state, V::Fresh);
+        QCOMPARE(s.usagePercent.value, 0);
+        f.add(f.data(1100, 10, 2000));
+        s = f.tick(4s);
+        QCOMPARE(s.usagePercent.value, 50);
+        QCOMPARE(s.videoPercent.value, 50);
+        f.add(f.data(900, 10, 6000));
+        s = f.tick(6s);
+        QCOMPARE(s.usagePercent.state, V::NoReading);
+        QCOMPARE(s.videoPercent.value, 100);
+        f.add(f.data(2100));
+        QCOMPARE(f.tick(8s).usagePercent.value, 25);
+        f.add(f.data(6000));
+        QCOMPARE(f.tick(10s).usagePercent.state, V::NoReading);
+        QCOMPARE(f.tick(12s).usagePercent.state, V::NoReading);
+        f.add(f.data(6200));
+        QCOMPARE(f.tick(14s).usagePercent.value, 10);
+        f.add(f.data(0, 15, 0, 1), "88");
+        QCOMPARE(f.tick(16s).videoPercent.state, V::NoReading);
+    }
+
+    void intelFields()
+    {
+        IntelFixture f;
+        f.add(f.data() + "drm-engine-compute: 0 ns\ndrm-engine-capacity-compute: 2\n");
+        f.tick();
+        f.add(f.data(1200) + "drm-engine-compute: 3000000000 ns\ndrm-engine-capacity-compute: 2\n");
+        QCOMPARE(f.tick(2s).usagePercent.value, 100);
+        f.add(f.data().replace("0 ns", "12 us"));
+        QCOMPARE(f.tick(4s).usagePercent.state, V::NoReading);
+        auto t = 4s;
+        for (auto value : {"18446744073709551615 MiB", "18446744073709551616", "12 GB", "-1", ""}) {
+            f.add(f.data().replace("2 KiB", value));
+            QCOMPARE(f.tick(t += 2s).sharedUsed.state, V::NoReading);
+        }
+        f.add(f.data().replace("2 KiB", "18446744073709551615"));
+        f.add(f.data(0, 11), "43");
+        QCOMPARE(f.tick(t += 2s).sharedUsed.state, V::NoReading);
+        f.drop("43");
+        f.add(f.header() + "drm-engine-render: 0 ns\n");
+        const auto s = f.tick(t += 2s);
+        QCOMPARE(s.sharedUsed.state, V::NoReading);
+        QCOMPARE(s.videoPercent.state, V::NoReading);
+    }
+
+    void intelTiming()
+    {
+        for (int ms : {500, 1000, 2000, 5000}) {
+            IntelFixture f;
+            f.add(f.data());
+            f.tick();
+            auto last = 0ms;
+            for (int i = 1; i <= 12; ++i) {
+                const auto time = milliseconds(i * ms + (i % 2 ? -50 : 50));
+                const bool due = i % std::max(1, 2000 / ms) == 0;
+                f.add(f.data(time.count() / 2));
+                const auto s = f.tick(time, i == 3);
+                QCOMPARE(s.spacingMs, 2000);
+                QCOMPARE(s.state, due ? S::Active : S::Quiet);
+                if (due) {
+                    QCOMPARE(s.usagePercent.value, 50);
+                    last = time;
+                } else {
+                    QCOMPARE(s.sharedUsed.at, last);
+                    QCOMPARE(s.sharedUsed.state, V::Kept);
+                }
+            }
+            QCOMPARE(f.tick(last + 3s, true).usagePercent.state, V::Fresh);
+            QCOMPARE(f.tick(last + 33s, true).usagePercent.state, V::NoReading);
+            f.suspend += 30s;
+            auto s = f.tick(last + 35s);
+            QVERIFY(s.crossedSuspend);
+            QCOMPARE(s.usagePercent.state, V::NoReading);
+        }
+    }
+
+    void intelSleep()
+    {
+        for (int delay : {200, 1000, 10000}) {
+            IntelFixture f;
+            f.put(f.delay, QByteArray::number(delay));
+            f.add(f.data());
+            f.tick();
+            const auto sleep = 2s + milliseconds(delay);
+            f.put(statusPath, "suspended");
+            f.put(f.active, "1800");
+            f.add(f.data(800));
+            auto s = f.tick(sleep);
+            QCOMPARE(s.state, S::Asleep);
+            QCOMPARE(s.usagePercent.value, 0);
+            QCOMPARE(s.gpuHz.state, V::NoReading);
+            QCOMPARE(f.reads.count("fdinfo/3"), 2);
+            f.tick(sleep + 2s);
+            QCOMPARE(f.reads.count("fdinfo/3"), 2);
+            f.put(statusPath, "active");
+            s = f.tick(sleep + 2010ms, true);
+            QCOMPARE(s.state, S::Quiet);
+            QCOMPARE(s.usagePercent.state, V::Kept);
+            QCOMPARE(s.usagePercent.value, 0);
+            f.add(f.data(900));
+            QCOMPARE(f.tick(sleep + 2500ms).usagePercent.value, 20);
+            f.put(statusPath, "suspended");
+            f.add(f.data(1200));
+            f.put(f.active, "2200");
+            f.tick(sleep + 3s); // Changed and not yet due.
+            f.put(statusPath, "active");
+            f.add(f.data(1400));
+            QCOMPARE(f.tick(sleep + 4500ms).usagePercent.value, 25);
+            for (auto status : {"suspending", "resuming"}) {
+                f.put(statusPath, status);
+                f.reads.clear();
+                QCOMPARE(f.tick(sleep + 5s).state, S::Asleep);
+                QCOMPARE(f.reads, QList<QByteArray>{statusPath});
+            }
+            f.put(statusPath, "suspended");
+            f.errors[f.active] = EIO;
+            f.tick(sleep + 6s);
+            f.put(statusPath, "active");
+            QCOMPARE(f.tick(sleep + 7s).usagePercent.state, V::NoReading);
+        }
+    }
+
+    void intelXe()
+    {
+        IntelFixture f("xe");
+        f.add(f.cycles(0, 100));
+        auto s = f.tick();
+        QCOMPARE(s.sharedUsed.value, 1048578);
+        QCOMPARE(s.gpuHz.value, 1250000000);
+        QCOMPARE(s.usagePercent.state, V::NoReading);
+        f.add(f.cycles(10, 100));
+        QCOMPARE(f.tick(2s).usagePercent.state, V::NoReading);
+        f.add(f.cycles(50, 200));
+        f.add(f.cycles(25, 200, 11).replace("drm-cycles-vcs: 200", "drm-cycles-vcs: 0"), "43");
+        s = f.tick(4s);
+        QCOMPARE(s.usagePercent.value, 75);
+        QCOMPARE(s.videoPercent.value, 50);
+        f.drop();
+        f.drop("43");
+        QCOMPARE(f.tick(6s).usagePercent.value, 0);
+        f.add(f.cycles(0, 400, 12));
+        QCOMPARE(f.tick(8s).usagePercent.state, V::NoReading);
+        f.add(f.cycles(20, 500, 12));
+        QCOMPARE(f.tick(10s).usagePercent.value, 20);
+        f.put(statusPath, "suspended");
+        QCOMPARE(f.tick(11s).state, S::Asleep);
+        f.put(statusPath, "active");
+        QCOMPARE(f.tick(12s).usagePercent.state, V::NoReading);
+    }
+
+    void intelWindows()
+    {
+        for (int delay : {1000, 5000, 10000, -1, -2, -3, -4, -5}) {
+            IntelFixture f("xe");
+            f.put(f.delay, QByteArray::number(delay < -1 ? 5000 : delay));
+            if (delay == -2) f.put("power/control", "on");
+            if (delay == -3) f.errors[f.delay] = EACCES;
+            if (delay == -4) f.put(statusPath, "unsupported");
+            if (delay == -5) f.remove(statusPath);
+            f.add(f.cycles(0, 0));
+            auto s = f.tick();
+            const auto spacing = milliseconds(delay == 5000 ? 6300 : delay == 10000 ? 12550 : 2000);
+            QCOMPARE(s.spacingMs, spacing.count());
+            f.reads.clear();
+            const auto due = spacing == 2000ms ? 1700ms : spacing;
+            QCOMPARE(f.tick(due - 1ms, true).state, S::Quiet);
+            if (delay != -5)
+                QCOMPARE(f.reads, QList<QByteArray>{statusPath});
+            f.add(f.cycles(25, 100));
+            QCOMPARE(f.tick(due, true).usagePercent.value, 25);
+        }
+    }
+
+    void intelInterruptedXe()
+    {
+        for (int mode : {0, 1, 2}) {
+            IntelFixture f("xe");
+            f.put(f.delay, "5000");
+            f.add(f.cycles(0, 0));
+            f.add(f.cycles(0, 0, 11), "43");
+            std::stop_source source;
+            int reads = 0;
+            f.onRead = [&](const auto &name) {
+                if (name == "fdinfo/3" && ++reads == (mode == 2 ? 2 : 1)) {
+                    f.now += 100ms;
+                    if (!mode)
+                        source.request_stop();
+                    else
+                        f.put(statusPath, "suspended");
+                }
+            };
+            auto s = f.collector->sample(0, true, source.get_token());
+            if (!mode)
+                QVERIFY(!s);
+            else
+                QCOMPARE(s->state, S::Asleep);
+            QCOMPARE(reads, mode == 2 ? 2 : 1);
+            QVERIFY(!f.reads.contains("tile0/gt1/freq0/act_freq"));
+            f.put(statusPath, "active");
+            f.onRead = {};
+            QCOMPARE(f.tick(6399ms, true).state, S::Quiet);
+            QCOMPARE(f.tick(6400ms).usagePercent.state, V::NoReading);
+        }
+    }
+
+    void intelCancel()
+    {
+        IntelFixture f;
+        f.add(f.data());
+        for (int i = 4; i < 2052; ++i)
+            f.link("42", QByteArray::number(i), "other");
+        f.tick();
+        QCOMPARE(f.links, 2049);
+        f.add(f.data(750));
+        f.now = 2s;
+        for (int n : {1, 2, 3, 511, 1024, 2049}) {
+            f.links = 0;
+            std::stop_source source;
+            f.onLink = [&] { if (f.links == n) source.request_stop(); };
+            QVERIFY(!f.collector->sample(0, false, source.get_token()));
+            QCOMPARE(f.links, n);
+        }
+        f.onLink = {};
+        f.add(f.data(1000));
+        QCOMPARE(f.tick(4s).usagePercent.value, 25);
+    }
+
+    void intelUnsupported()
+    {
+        for (auto name : {"i915", "xe"}) {
+            IntelFixture f(name);
+            f.add(f.header());
+            QCOMPARE(f.tick().state, S::Unsupported);
+            QCOMPARE(f.tick(500ms).state, S::Unsupported);
+            f.put(statusPath, "suspended");
+            QCOMPARE(f.tick(1s).state, S::Unsupported);
+            f.put(statusPath, "active");
+            f.drop();
+            QCOMPARE(f.tick(2s).state, S::Unsupported);
+            f.add(f.driver == "xe" ? f.cycles(0, 0) : f.data());
+            QCOMPARE(f.tick(4s).state, S::Active);
+            f.put(statusPath, "error");
+            QCOMPARE(f.tick(5s).state, S::Unavailable);
+            f.put(statusPath, "active");
+            QCOMPARE(f.tick(6s).usagePercent.state, V::NoReading);
+            f.put(statusPath, "suspended");
+            auto s = f.tick(7s);
+            QCOMPARE(s.state, S::Asleep);
+            f.remove("driver");
+            auto gone = f.tick(8s);
+            QCOMPARE(gone.state, S::Gone);
+            QVERIFY(gone.generation > s.generation);
+        }
+    }
+
+    void intelCards()
+    {
+        IntelFixture a, b;
+        QVERIFY(QFile::link(QFile::decodeName(b.dir),a.paths.path(u"sys/bus/pci/devices/0000:02:00.0"_s)));
+        b.put("drm/renderD128/dev", "1:7");
+        auto other = [&](int busy) {
+            a.add(a.data(busy).replace("01:00", "02:00"), "43");
+            a.link("43","3","renderD129","/dev/full");
+        };
+        GpuCollector cards(a.paths,{card(u"i915"_s),card(u"i915"_s,u"0000:02:00.0"_s)},
+                           [&] { return CpuSampleTime{a.now,a.now}; });
+        a.add(a.data(100));
+        other(1000);
+        for (int i : {0, 1})
+            QCOMPARE(cards.sample(i, true)->usagePercent.state,V::NoReading);
+        a.now = 2s;
+        a.add(a.data(500));
+        other(2000);
+        QCOMPARE(cards.sample(0,true)->usagePercent.value,20);
+        QCOMPARE(cards.sample(1,true)->usagePercent.value,50);
+        a.now = 4s;
+        QVERIFY(QDir().rename(QFile::decodeName(a.dir + "drm/renderD128"),QFile::decodeName(a.dir + "old")));
+        a.put("drm/renderD128/dev","1:3");
+        auto s = *cards.sample(0,true);
+        QCOMPARE(s.generation,2);
+        QCOMPARE(s.usagePercent.state,V::NoReading);
+        QCOMPARE(cards.sample(1,true)->generation,1);
+    }
+
+    void intelMissingVideo()
+    {
+        IntelFixture f;
+        QVERIFY(QDir(QFile::decodeName(f.dir + drm + "engine")).removeRecursively());
+        f.add(f.header() + "drm-engine-render: 0 ns\n");
+        QCOMPARE(f.tick().videoPercent.state,V::Absent);
+        f.put(statusPath, "suspended");
+        QCOMPARE(f.tick(2s).videoPercent.state,V::Absent);
+    }
+
+    void intelTopology()
+    {
+        IntelFixture f;
+        QVERIFY(QDir(QFile::decodeName(f.dir + drm + "engine/vcs0")).removeRecursively());
+        QVERIFY(QDir(QFile::decodeName(f.dir + drm + "gt")).removeRecursively());
+        f.put(drm + "gt_act_freq_mhz", "350");
+        f.add(f.header() + "drm-engine-render: 0 ns\n");
+        auto s = f.tick();
+        QCOMPARE(s.gpuHz.value, 350000000);
+        QCOMPARE(s.videoPercent.state, V::Absent);
+        QVERIFY(QDir(QFile::decodeName(f.dir + drm + "engine")).removeRecursively());
+        f.reset({card(u"i915"_s)});
+        f.add(f.data());
+        f.tick();
+        QCOMPARE(f.tick(2s).videoPercent.state, V::Fresh);
+        QVERIFY(QDir(QFile::decodeName(f.proc)).removeRecursively());
+        s = f.tick(4s);
+        QCOMPARE(s.state, S::Active);
+        QCOMPARE(s.gpuHz.state, V::Fresh);
+        for (const auto &v : {s.usagePercent,s.videoPercent,s.sharedUsed}) {
+            QCOMPARE(v.state, V::Failed);
+            QCOMPARE(v.failure.error, ENOENT);
+        }
+    }
+
+
 
     void status()
     {

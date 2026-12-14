@@ -65,7 +65,7 @@ private Q_SLOTS:
             QVERIFY(combo->itemData(n - 1, Qt::ToolTipRole).toString().contains(QString(300, 'W')));
             QVERIFY(!value(p, u"Name"_s)->toolTip().isEmpty());
         }
-        for (auto driver : {u"i915"_s,u"xe"_s,u"nouveau"_s}) {
+        for (auto driver : {u"nouveau"_s,u"nvidia"_s}) {
             cards(p, 1, driver);
             for (auto state : {S::Active,S::Asleep,S::Gone,S::Unavailable,S::Unsupported}) {
                 p.apply(sample(0,state), 2000);
@@ -102,7 +102,7 @@ private Q_SLOTS:
     void placeholder()
     {
         GpuPage p;
-        cards(p, 1, u"i915"_s);
+        cards(p, 1, u"nouveau"_s);
         p.apply(sample(1), 2000);
         QApplication::processEvents();
         auto *name = value(p, u"Name"_s);
@@ -114,6 +114,125 @@ private Q_SLOTS:
         QVERIFY(message && message->isVisible());
         const int center = (name->geometry().bottom() + status->geometry().top()) / 2;
         QVERIFY(qAbs(message->geometry().center().y() - center) <= 2);
+    }
+
+    void intelPage()
+    {
+        for (auto driver : {u"i915"_s, u"xe"_s}) {
+            GpuPage p;
+            p.setLocale(QLocale::c());
+            GpuInfo amd, intel;
+            amd.driver = u"amdgpu"_s;
+            intel.driver = driver;
+            p.setCards({amd, intel});
+            p.resize(516, 550);
+            p.show();
+            p.apply(sample(0), 500);
+            auto *combo = p.findChild<QComboBox *>();
+            combo->setCurrentIndex(1);
+            QVERIFY(!plot(p,2)->isVisible());
+            QCOMPARE(plot(p,0)->accessibleName(), u"App usage"_s);
+            auto s = Preview::sample(55, u"intel-asleep");
+            s.index = 1;
+            s.driver = driver;
+            p.apply(s, 500);
+            QApplication::processEvents();
+            QVERIFY(plot(p,0)->isVisible());
+            QVERIFY(plot(p,1)->isVisible());
+            QCOMPARE(value(p,u"Usage"_s)->text(),u"0%"_s);
+            QCOMPARE(value(p,u"Status"_s)->text(),u"Asleep"_s);
+            QCOMPARE(value(p,u"UsageCaption"_s)->accessibleName(),u"App usage"_s);
+            QCOMPARE(value(p,u"Usage"_s)->toolTip(),u"Added up from the apps Platinum Task Manager can read. The desktop itself isn't included."_s);
+            QCOMPARE(value(p,u"Video"_s)->toolTip(),u"Average of the card's 2 video engines."_s);
+            QCOMPARE(value(p,u"Shared"_s)->toolTip(),u"Approximate. Memory that apps share can count more than once."_s);
+            for (auto field : {u"Memory"_s, u"Power"_s, u"Temperature"_s, u"Fan"_s, u"MemoryClock"_s})
+                QVERIFY(!value(p,field)->isVisible());
+            for (auto state : {S::Quiet, S::Active, S::Gone, S::Unavailable, S::Unsupported, S::Active}) {
+                s = Preview::sample(60, u"intel");
+                s.driver = driver;
+                s.index = 1;
+                s.state = state;
+                if (state == S::Quiet)
+                    s.usagePercent = s.videoPercent = {V::Kept, 0, {}, {}};
+                if (state == S::Gone || state == S::Unavailable)
+                    s.usagePercent = s.videoPercent = s.gpuHz = s.sharedUsed = {};
+                p.apply(s, 500);
+                QCOMPARE(plot(p,0)->isVisible(), state != S::Unsupported);
+                QCOMPARE(value(p,u"Status"_s)->isVisible(),state == S::Gone || state == S::Unavailable);
+                if (state == S::Quiet) {
+                    QCOMPARE(value(p,u"Usage"_s)->text(), u"0%"_s);
+                    QCOMPARE(p.history(1).size(), 1);
+                }
+                QVERIFY(!plot(p,2)->isVisible());
+            }
+            for (int size : {10, 14}) {
+                auto font = p.font();
+                font.setPointSize(size);
+                p.setFont(font);
+                p.resize(516, p.minimumSizeHint().height());
+                QApplication::processEvents();
+                QCOMPARE(p.width(), 516);
+                for (auto field : {u"Usage"_s, u"Video"_s, u"Clock"_s, u"Shared"_s}) {
+                    auto *label = value(p, field);
+                    QVERIFY(label->isVisible());
+                    QVERIFY(label->fontMetrics().horizontalAdvance(label->text()) <= label->width());
+                }
+            }
+            auto *g = plot(p,0);
+            const QPoint pos(g->width()-1,10);
+            QHelpEvent e(QEvent::ToolTip,pos,g->mapToGlobal(pos));
+            QApplication::sendEvent(g,&e);
+            QVERIFY(QToolTip::text().contains(u"App usage:"));
+            QVERIFY(!QToolTip::text().contains(u"Memory:"));
+            s.usagePercent.state = V::Failed;
+            s.usagePercent.failure.reason = GpuError::Denied;
+            p.apply(s,500);
+            QCOMPARE(value(p,u"Usage"_s)->text(),u"Unavailable"_s);
+            QVERIFY(value(p,u"Usage"_s)->toolTip().contains(u"Access denied"));
+            combo->setCurrentIndex(0);
+            QCOMPARE(plot(p,0)->accessibleName(),u"Usage"_s);
+            QCOMPARE(value(p,u"UsageCaption"_s)->accessibleName(),u"Usage"_s);
+            QVERIFY(value(p,u"Usage"_s)->toolTip().isEmpty());
+            QVERIFY(value(p,u"Video"_s)->toolTip().isEmpty());
+            QVERIFY(value(p,u"Shared"_s)->toolTip().isEmpty());
+            QVERIFY(plot(p,2)->isVisible());
+        }
+    }
+
+    void intelSpacing()
+    {
+        using namespace std::chrono;
+        GpuPage p;
+        cards(p, 1, u"i915"_s);
+        auto s = Preview::sample(0,u"intel");
+        auto push = [&](int ms, S state) {
+            s.state = state;
+            s.time.boottime = milliseconds(ms);
+            p.apply(s,500);
+        };
+        const auto &h = p.history(0);
+        push(0,S::Active);
+        push(500,S::Quiet);
+        push(1800,S::Quiet);
+        push(2000,S::Active);
+        push(2500,S::Asleep);
+        push(3000,S::Quiet);
+        push(4000,S::Active);
+        push(5500,S::Quiet);
+        QCOMPARE(h.size(), 4);
+        for (int i = 1; i < h.size(); ++i) {
+            QCOMPARE(h[i].cadenceMs,2000);
+            QVERIFY(!h[i].breakBefore);
+        }
+        for (int t = 0; t <= 5500; t += 100)
+            QCOMPARE(bool(gpuPointAt(h, 5500, t)), t <= 5200);
+        s.spacingMs = 6300;
+        push(10300,S::Active);
+        QCOMPARE(h.last().cadenceMs,6300);
+        QVERIFY(!h.last().breakBefore);
+        s.videoPercent = s.usagePercent = {};
+        push(12000,S::Active);
+        QCOMPARE(h.size(),5);
     }
 
     void temperatureDescriptions()

@@ -1028,6 +1028,73 @@ private Q_SLOTS:
         QVERIFY(other->history(1).isEmpty());
     }
 
+    void intelWorker()
+    {
+        using Page = Window::Page;
+        using namespace std::chrono_literals;
+        Fixture fixture;
+        fixture.write(u"proc/meminfo"_s, "MemTotal: 1000 kB\nMemAvailable: 400 kB\n");
+        fixture.write(u"proc/stat"_s, "cpu 100 0 0 100\ncpu0 100 0 0 100\n");
+        const auto path = u"sys/bus/pci/devices/0000:01:00.0/"_s;
+        fixture.write(path + u"power/runtime_status"_s, "active");
+        fixture.write(path + u"drm/card0/dev"_s, "1:3");
+        QVERIFY(QFile::link(u"i915"_s, fixture.paths.path(path + u"driver"_s)));
+        fixture.write(u"proc/42/fdinfo/3"_s, "drm-driver: i915\ndrm-pdev: 0000:01:00.0\ndrm-client-id: 1\ndrm-engine-render: 0 ns\n");
+        QVERIFY(QDir().mkpath(fixture.paths.path(u"proc/42/fd"_s)));
+        const auto node = fixture.paths.path(u"card0"_s);
+        QVERIFY(QFile::link(u"/dev/null"_s, node));
+        QVERIFY(QFile::link(node, fixture.paths.path(u"proc/42/fd/3"_s)));
+        auto now = 10s;
+        auto clock = [&] { return About::CpuSampleTime{now,now}; };
+        struct Files final : About::GpuFiles {
+            int reads = 0;
+            QSemaphore entered, resume;
+            int openInfo(int directory, const char *name) override
+            {
+                if (++reads == 2) {
+                    entered.release();
+                    resume.tryAcquire(1, 5000);
+                }
+                return GpuFiles::openInfo(directory, name);
+            }
+        } files;
+        Window window(fixture.paths);
+        window.m_machine = About::readMachineInfo(fixture.paths);
+        About::GpuInfo card;
+        card.driver = u"i915"_s;
+        card.pciAddress = u"0000:01:00.0"_s;
+        window.m_machine->gpus = {card};
+        window.m_cpuCollector = std::make_unique<About::CpuCollector>(fixture.paths, *window.m_machine, clock);
+        window.m_gpuCollector = std::make_unique<About::GpuCollector>(fixture.paths, window.m_machine->gpus, clock, &files);
+        window.m_timer->disconnect(&window);
+        window.selectPage(Page::Cpu);
+        window.show();
+        QTRY_VERIFY(window.m_samplingCadence && !window.m_refreshActive);
+        QCOMPARE(files.reads,0);
+        window.selectPage(Page::Gpu);
+        QTRY_VERIFY(!window.m_refreshActive);
+        QCOMPARE(files.reads,1);
+        const int cpu = window.m_cpuHistory.size(), memory = window.m_memoryHistory.size();
+        now += 2s;
+        fixture.write(u"proc/stat"_s,"cpu 200 0 0 200\ncpu0 200 0 0 200\n");
+        window.refresh();
+        QVERIFY(files.entered.tryAcquire(1, 2000));
+        QVERIFY(window.m_refreshActive);
+        files.resume.release();
+        QTRY_VERIFY(!window.m_refreshActive);
+        QCOMPARE(window.m_cpuHistory.size(),cpu + 1);
+        QCOMPARE(window.m_memoryHistory.size(),memory + 1);
+        QCOMPARE(window.m_gpuPage->history(0).size(),1);
+        window.setPageInterval(Page::Gpu,Window::PageInterval::Paused);
+        now += 2s;
+        window.refresh();
+        QVERIFY(!window.m_refreshActive);
+        QCOMPARE(files.reads,2);
+        window.selectPage(Page::Memory);
+        QTRY_VERIFY(!window.m_refreshActive);
+        QCOMPARE(files.reads,2);
+    }
+
     void gpuIntervalTransitions_data()
     {
         QTest::addColumn<int>("from");

@@ -29,6 +29,24 @@ struct GpuPreview
         const bool encoding = preset == u"encoding";
         const int noise = (i * 37 % 17);
         auto set = [](auto &v, auto n) { v.state = V::Fresh; v.value = n; };
+        if (preset == u"intel" || preset == u"intel-asleep") {
+            s.driver = QStringLiteral("i915");
+            s.spacingMs = 2000;
+            s.videoEngines = 2;
+            s.time.boottime = std::chrono::seconds(120 + 2 * i);
+            s.dedicatedUsed.state = s.dedicatedTotal.state = s.powerUw.state = s.limitUw.state = V::Absent;
+            s.edge.state = s.memory.state = s.junction.state = s.memoryHz.state = s.fanRpm.state = V::Absent;
+            const bool asleep = preset == u"intel-asleep" && i >= 42;
+            set(s.usagePercent, asleep ? 0 : 19 + noise + int(12 * std::sin(i * .35)));
+            set(s.videoPercent, asleep ? 0 : 45 + noise / 4);
+            if (asleep)
+                s.state = GpuState::Asleep;
+            else {
+                set(s.gpuHz, 1350000000);
+                set(s.sharedUsed, 311ULL << 20);
+            }
+            return s;
+        }
         set(s.usagePercent, encoding ? 7 + noise / 3 : 79 + noise + int(5 * std::sin(i * .1)));
         set(s.videoPercent, encoding ? 100 - noise / 5 : noise / 4);
         set(s.dedicatedTotal, 16304ULL << 20);
@@ -71,13 +89,13 @@ struct GpuPreview
         const int count = preset == u"none" ? 0 : preset == u"five" ? 5 : preset == u"two" ? 2 : 1;
         for (int i = 0; i < count; ++i) {
             GpuInfo card;
-            const bool intel = preset == u"intel" || i == 1;
+            const bool intel = preset.startsWith(u"intel") || i == 1;
             card.driver = intel ? QStringLiteral("i915") : QStringLiteral("amdgpu");
             card.name = intel ? QStringLiteral("Intel Graphics (Arrow Lake-S)") : QStringLiteral("AMD Radeon RX 9070 XT");
             cards.append(card);
         }
         page.setCards(cards);
-        for (int i = 0; i < GpuHistory::Capacity; ++i)
+        for (int i = 0; i < (preset.startsWith(u"intel") ? 61 : GpuHistory::Capacity); ++i)
             page.apply(sample(i, preset), 500);
     }
 };
