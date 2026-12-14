@@ -169,6 +169,11 @@ struct Fixture : GpuFiles {
         now = t;
         return *collector->sample(index, entering, {}, request);
     }
+    GpuSnapshot record(nanoseconds t = 0s)
+    {
+        now = t;
+        return *collector->sample(0, false, {}, request, true);
+    }
     void rdna2(int revision = 2)
     {
         remove(video);
@@ -282,6 +287,243 @@ class GpuDataTest : public QObject
 {
     Q_OBJECT
 private Q_SLOTS:
+    void historyAmd()
+    {
+        for (bool binary : {false, true}) {
+            Fixture f;
+            if (binary)
+                f.rdna2();
+            f.put("power/control", "on");
+            auto s = f.record(0s);
+            QCOMPARE(s.state, S::Active);
+            QCOMPARE(s.videoPercent.value, binary ? 77 : 0);
+            QCOMPARE(s.dedicatedUsed.value, 123456789);
+            QCOMPARE(s.sharedUsed.state, V::NoReading);
+            QCOMPARE(s.edge.state, V::NoReading);
+            QCOMPARE(s.limitUw.state, V::NoReading);
+            f.reads.clear();
+            f.opens.clear();
+            s = f.record(2s);
+            QList<QByteArray> expected{statusPath, "power/control"};
+            if (binary)
+                expected << "gpu_metrics";
+            expected << "mem_info_vram_used" << busy;
+            if (!binary)
+                expected << video;
+            QCOMPARE(f.reads, expected);
+            QVERIFY(f.opens.isEmpty());
+            f.suspend = 3s;
+            QVERIFY(f.record(3s).crossedSuspend);
+            QCOMPARE(f.tick(4s, true).limitUw.value, 304000000);
+        }
+        Fixture f;
+        for (auto state : {"suspended", "resuming", "suspending", "error"}) {
+            f.put(statusPath, state);
+            f.reads.clear();
+            QCOMPARE(f.record().state, S::Unavailable);
+            QCOMPARE(f.reads, QList<QByteArray>{statusPath});
+        }
+        f.put(statusPath, "active");
+        f.reads.clear();
+        QCOMPARE(f.record().state, S::Unavailable);
+        QCOMPARE(f.reads, (QList<QByteArray>{statusPath, "power/control", display}));
+        f.put(display, "connected");
+        QCOMPARE(f.record().state, S::Active);
+        f.put(display, "disconnected");
+        f.put(drm + "card7-DP-2/status", "connected"); // No off-page dock search.
+        QCOMPARE(f.record().state, S::Unavailable);
+        f.put(statusPath, "unsupported");
+        QCOMPARE(f.record().state, S::Active);
+        f.remove(statusPath);
+        f.reset();
+        QCOMPARE(f.record().state, S::Active);
+    }
+
+    void historyQuiet()
+    {
+        Fixture f;
+        for (int i = 0; i < 3; ++i)
+            QCOMPARE(f.tick(i * 1s).state, S::Active);
+        QCOMPARE(f.tick(3s).state, S::Quiet);
+        f.put(display, "connected");
+        QCOMPARE(f.record(4s).state, S::Active);
+        f.put(fan, "901");
+        QCOMPARE(f.tick(5s, true).fanRpm.value, 901);
+        f.put(display, "disconnected");
+        QCOMPARE(f.tick(6s).state, S::Active);
+        QCOMPARE(f.tick(7s).state, S::Quiet); // Low streak was preserved.
+
+        Fixture limit;
+        limit.put("power/control", "on");
+        QCOMPARE(limit.tick().limitUw.value, 304000000);
+        limit.put(cap, "222000000");
+        limit.put("mem_info_gtt_used", "9876");
+        limit.record(58s);
+        QCOMPARE(limit.tick(59s).limitUw.value, 304000000);
+        limit.record(60s);
+        auto s = limit.tick(61s);
+        QCOMPARE(s.limitUw.value, 222000000);
+        QCOMPARE(s.sharedUsed.value, 9876);
+        limit.errors[busy] = EBUSY;
+        limit.onRead = [&](const QByteArray &path) {
+            if (path == busy)
+                limit.put(statusPath, "suspended");
+        };
+        QCOMPARE(limit.record(62s).state, S::Unavailable);
+    }
+
+    void historyIntelReturn_data()
+    {
+        QTest::addColumn<int>("ms");
+        QTest::addColumn<int>("count");
+        QTest::addColumn<bool>("asleep");
+        QTest::addColumn<bool>("quiet");
+        for (int ms : {500, 1000, 2000, 5000}) {
+            QTest::addRow("awake-%d", ms) << ms << 1 << false << false;
+            QTest::addRow("sleep-%d", ms) << ms << 1 << true << false;
+            QTest::addRow("several-%d", ms) << ms << 5 << false << false;
+            QTest::addRow("quiet-%d", ms) << ms << 1 << false << true;
+        }
+    }
+
+    void historyIntelReturn()
+    {
+        QFETCH(int, ms);
+        QFETCH(int, count);
+        QFETCH(bool, asleep);
+        QFETCH(bool, quiet);
+        IntelFixture f;
+        f.installHelper();
+        f.add(f.data());
+        f.put(f.freq, "900");
+        f.request.source = IntelSource::Whole;
+        auto &t = f.request.totals;
+        t = {1, true, {}, {{80, 100}, {60, 100}}};
+        const auto initial = f.tick(0s, true);
+        QCOMPARE(initial.usagePercent.value, 80);
+        QCOMPARE(initial.videoPercent.value, 60);
+        QCOMPARE(initial.gpuHz.value, 900000000);
+        QCOMPARE(initial.sharedUsed.value, 2048);
+        QCOMPARE(f.links, 1);
+
+        f.put(f.freq, "750");
+        if (asleep)
+            f.put(statusPath, "suspended");
+        f.reads.clear();
+        const auto interval = milliseconds(ms);
+        for (int i = 1; i <= count; ++i) {
+            t.latest.render.base += 100;
+            t.latest.video.base += 100;
+            t.latest.render.value += 10 + i;
+            t.latest.video.value += 30 - i;
+            const auto s = f.record(i * interval);
+            QCOMPARE(s.state, asleep ? S::Asleep : S::Active);
+            QCOMPARE(s.usagePercent.value, asleep ? 0 : 10 + i);
+            QCOMPARE(s.videoPercent.value, asleep ? 0 : 30 - i);
+        }
+        const auto latest = count * interval;
+        if (quiet)
+            QCOMPARE(f.record(latest + interval).state, S::Quiet);
+        QCOMPARE(f.reads.count(f.freq), 0);
+        QCOMPARE(f.links, 1);
+
+        // Return awake before any new helper line. The normal clock read
+        // and memory deadline (including the wake rule) still apply.
+        f.put(statusPath, "active");
+        const auto back = latest + (quiet ? interval : 0ms) + 400ms;
+        const auto s = f.tick(back, true);
+        QCOMPARE(s.state, S::Quiet);
+        QCOMPARE(s.gpuHz.state, V::Fresh);
+        QCOMPARE(s.gpuHz.value, 750000000);
+        QCOMPARE(f.reads.count(f.freq), 1);
+        const auto deadline = asleep ? 1700ms : 9700ms;
+        const bool due = back >= deadline;
+        QCOMPARE(f.links, due ? 2 : 1);
+        QCOMPARE(s.sharedUsed.state, due ? V::Fresh : V::Kept);
+        QCOMPARE(s.sharedUsed.value, 2048);
+        QCOMPARE(s.sharedUsed.at, due ? back : 0ms);
+        if (!due) {
+            QCOMPARE(f.tick(deadline - 1ms).sharedUsed.state, V::Kept);
+            QCOMPARE(f.links, 1);
+            QCOMPARE(f.tick(deadline).sharedUsed.state, V::Fresh);
+            QCOMPARE(f.links, 2);
+        }
+        QCOMPARE(s.usagePercent.state, V::Kept);
+        QCOMPARE(s.videoPercent.state, V::Kept);
+        QCOMPARE(s.usagePercent.value, asleep ? 0 : 10 + count);
+        QCOMPARE(s.videoPercent.value, asleep ? 0 : 30 - count);
+        QCOMPARE(s.usagePercent.at, latest);
+        QCOMPARE(s.videoPercent.at, latest);
+    }
+
+    void historyIntel()
+    {
+        for (auto driver : {"i915", "xe"}) {
+            IntelFixture f(driver);
+            f.add(f.data());
+            f.request.source = IntelSource::Apps;
+            QVERIFY(!f.collector->sample(0, false, {}, f.request, true));
+            f.request.source = IntelSource::Whole;
+            if (f.driver == "xe") {
+                f.installHelper();
+                QVERIFY(!f.collector->sample(0, false, {}, f.request, true));
+            } else {
+                const auto s = f.record();
+                QVERIFY(s.helperPath.isEmpty());
+                QCOMPARE(s.source, IntelSource::Apps);
+            }
+            QCOMPARE(f.links, 0);
+            QVERIFY(f.opens.isEmpty());
+        }
+        for (bool engine : {false, true}) {
+            IntelFixture f;
+            f.installHelper();
+            if (!engine)
+                QVERIFY(QDir(QFile::decodeName(f.dir + drm + "engine/vcs0")).removeRecursively());
+            f.request.source = IntelSource::Whole;
+            f.put(statusPath, "suspended");
+            QCOMPARE(f.tick().state, S::Asleep);
+            f.put(statusPath, "active");
+            f.reads.clear();
+            QVERIFY(f.record(1s).mayStart);
+            QCOMPARE(f.reads, (QList<QByteArray>{statusPath, drm + "dev", "drm/renderD128/dev", statusPath}));
+            f.reads.clear();
+            f.opens.clear();
+            f.request.totals = {1, true, {}, {{20, 100}, {10, 100}}};
+            const auto s = f.record(2s);
+            QCOMPARE(s.usagePercent.value, 20);
+            QCOMPARE(s.videoPercent.state, engine ? V::Fresh : V::Absent);
+            QCOMPARE(f.reads, QList<QByteArray>{statusPath});
+            QVERIFY(f.opens.isEmpty());
+            f.put(statusPath, "suspended");
+            auto sleep = f.record(3s);
+            QCOMPARE(sleep.state, S::Asleep);
+            QCOMPARE(sleep.videoPercent.state, engine ? V::Fresh : V::Absent);
+            QCOMPARE(sleep.usagePercent.value, 0);
+            f.put(statusPath, "active");
+            f.request.totals.latest.render = {50, 200};
+            QCOMPARE(f.record(4s).usagePercent.value, 30);
+            QCOMPARE(f.links, 0);
+        }
+        IntelFixture f;
+        f.installHelper();
+        f.add(f.data());
+        f.request.source = IntelSource::Whole;
+        QCOMPARE(f.record().state, S::Active); // First visit cancelled.
+        QCOMPARE(f.links, 0);
+        f.request.totals = {1, true, {}, {}};
+        QCOMPARE(f.tick(1s, true).sharedUsed.value, 2048);
+        f.record(3s);
+        auto s = f.tick(4s, true);
+        QCOMPARE(s.sharedUsed.state, V::Kept);
+        QCOMPARE(s.sharedUsed.value, 2048);
+        QCOMPARE(f.links, 1);
+        f.record(12s);
+        QCOMPARE(f.links, 1);
+        QCOMPARE(f.tick(13s, true).sharedUsed.state, V::Fresh);
+        QCOMPARE(f.links, 2);
+    }
+
     void desktop()
     {
         Fixture f;

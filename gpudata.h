@@ -94,7 +94,8 @@ public:
     // Set entering on page entry, resume or card change. A result stays
     // valid until the next successful publication. Cancellation or a bad
     // index returns nullptr and leaves the published snapshot alone.
-    const GpuSnapshot *sample(qsizetype index, bool entering = false, std::stop_token stop = {}, const IntelRequest &request = {});
+    const GpuSnapshot *sample(qsizetype index, bool entering = false, std::stop_token stop = {}, const IntelRequest &request = {},
+                              bool historyOnly = false);
 
 private:
     struct Data;

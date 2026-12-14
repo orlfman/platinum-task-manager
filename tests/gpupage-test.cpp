@@ -47,6 +47,115 @@ class GpuPageTest : public QObject
         return p.findChild<QWidget *>(u"gpuPlot%1"_s.arg(i));
     }
 private Q_SLOTS:
+    void historyOnly()
+    {
+        GpuPage p;
+        p.setLocale(QLocale::c());
+        cards(p);
+        auto first = sample(0);
+        first.generation = 1;
+        p.apply(first, 2000);
+        const auto text = value(p, u"Usage"_s)->text();
+        p.stop(true);
+        p.hide();
+        QApplication::processEvents();
+        struct Watch final : QObject {
+            int events = 0;
+            bool eventFilter(QObject *, QEvent *e) override
+            {
+                events += e->type() == QEvent::Paint || e->type() == QEvent::LayoutRequest
+                    || e->type() == QEvent::LanguageChange;
+                return false;
+            }
+        } watch;
+        p.installEventFilter(&watch);
+        const auto labels = p.findChildren<QLabel *>();
+        QStringList before;
+        for (auto *label : labels) {
+            label->installEventFilter(&watch);
+            before << label->text() << label->toolTip();
+        }
+        for (auto *widget : p.findChildren<QWidget *>())
+            widget->installEventFilter(&watch);
+        for (int i = 1; i <= 70; ++i) {
+            auto s = sample(i);
+            s.generation = 1;
+            s.usagePercent.value = 14;
+            s.limitUw = s.sharedUsed = {};
+            p.apply(s, 2000, true);
+        }
+        QApplication::processEvents();
+        QCOMPARE(watch.events, 0);
+        QStringList after;
+        for (auto *label : labels)
+            after << label->text() << label->toolTip();
+        QCOMPARE(after, before);
+        const auto &history = p.history(0);
+        QCOMPARE(history.size(), 60);
+        QCOMPARE(history[0].timeMs, 22000);
+        for (int i = 0; i < history.size(); ++i) {
+            QVERIFY(!history[i].breakBefore);
+            QCOMPARE(history[i].values[0].value_or(0), 14);
+        }
+        // Force display from the remembered snapshot before the first full tick.
+        QEvent language(QEvent::LanguageChange);
+        QApplication::sendEvent(&p, &language);
+        QCOMPARE(value(p, u"Usage"_s)->text(), text);
+        p.show();
+        auto back = sample(71);
+        back.generation = 1;
+        p.apply(back, 2000);
+        QApplication::processEvents();
+        QVERIFY(!history.last().breakBefore);
+        auto *g = plot(p, 0);
+        const QPoint pos(g->width() / 2, 10);
+        QHelpEvent hover(QEvent::ToolTip, pos, g->mapToGlobal(pos));
+        QApplication::sendEvent(g, &hover);
+        QVERIFY(QToolTip::text().contains(u"14%"));
+        p.stop(true);
+        QTRY_VERIFY(!QToolTip::isVisible());
+
+        auto replacement = sample(72);
+        replacement.generation = 2;
+        p.apply(replacement, 2000, true);
+        QCOMPARE(history.size(), 1);
+        QVERIFY(history.last().breakBefore);
+        QApplication::sendEvent(&p, &language);
+        QVERIFY(value(p, u"Status"_s)->isHidden());
+        QCOMPARE(value(p, u"Usage"_s)->text(), u"—"_s);
+        replacement.generation = 3;
+        p.apply(replacement, 2000);
+        QCOMPARE(history.size(), 1);
+    }
+
+    void historyExcluded()
+    {
+        for (auto driver : {u"i915"_s, u"xe"_s, u"amdgpu"_s, u"nvidia"_s}) {
+            GpuPage p;
+            cards(p, 1, driver);
+            if (driver == u"nvidia") {
+                QVERIFY(!p.canRecord());
+                continue;
+            }
+            for (auto source : {IntelSource::Whole, IntelSource::Apps}) {
+                if (p.intelCard()) {
+                    p.choose(source);
+                    p.applyChoice();
+                }
+                const bool eligible = driver == u"amdgpu" || (driver == u"i915" && source == IntelSource::Whole);
+                QCOMPARE(p.canRecord(), eligible);
+                auto s = sample(1);
+                s.helperPath = u"/fake"_s;
+                s.source = source;
+                p.apply(s, 2000);
+                p.stop(p.canRecord());
+                s.time.boottime += std::chrono::milliseconds(1);
+                p.apply(s, 2000);
+                QCOMPARE(p.history(0).last().breakBefore, !eligible);
+            }
+        }
+    }
+
     void states()
     {
         GpuPage p;

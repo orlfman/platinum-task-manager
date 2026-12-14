@@ -43,8 +43,9 @@ public:
     Choice choice() const { return intelCard() ? m_cards[m_selected].choice : Choice{}; }
     void choose(IntelSource source, bool failed = false);
     void applyChoice();
-    void stop();
-    void apply(const GpuSnapshot &sample, int cadenceMs);
+    bool canRecord() const;
+    void stop(bool keepRecording = false);
+    void apply(const GpuSnapshot &sample, int cadenceMs, bool historyOnly = false);
     const GpuHistory &history(int index) const { return m_cards.at(index).history; }
 
 Q_SIGNALS:
@@ -66,6 +67,7 @@ private:
         GpuSnapshot sample;
         GpuHistory history;
         std::bitset<Count> absent;
+        std::optional<quint64> generation;
         quint64 total = 0;
         qint64 end = 0;
         qint64 cadenceMs = 0;

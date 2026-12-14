@@ -83,7 +83,7 @@ private:
     enum class Page { Applications, Processes, Cpu, Memory, Network, Gpu };
     enum class PageInterval { Paused, HalfSecond = 500, OneSecond = 1000, TwoSeconds = 2000, FiveSeconds = 5000 };
     using CpuInterval = PageInterval;
-    enum class SampleKind { Regular, Seed, CoreTemperatures, ProcessKeep, GpuOnly };
+    enum class SampleKind { Regular, Seed, CoreTemperatures, ProcessKeep, GpuOnly, GpuHistory };
     struct SampleTask {
         Page page = Page::Applications;
         std::chrono::milliseconds cadence = MemoryCollector::SampleInterval;
@@ -254,6 +254,13 @@ private:
     bool m_processEntryPending = false;
     bool m_processKeepPending = false;
     void refreshGpu();
+    void drainSamples();
+    void applyResult(Refresh &result);
+    bool recordGpu() const;
+    bool gpuDue(qint64 now) const;
+    qint64 m_gpuLastStart = 0;
+    bool m_gpuHistoryActive = false;
+    bool m_gpuHistoryPending = false;
     void chooseIntel(IntelSource source, bool failed = false);
     std::unique_ptr<GpuHelper> m_gpuHelper;
     GpuPage *m_gpuPage = nullptr;

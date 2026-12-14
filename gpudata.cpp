@@ -519,22 +519,27 @@ struct Sensors {
         }
     }
 
-    void live(Batch &batch, GpuSnapshot &out)
+    void live(Batch &batch, GpuSnapshot &out, bool historyOnly)
     {
-        out.dedicatedTotal = capacity;
+        if (!historyOnly) {
+            out.dedicatedTotal = capacity;
+            out.sharedUsed = shared.scalar(batch);
+        }
         out.dedicatedUsed = vram.scalar(batch);
-        out.sharedUsed = shared.scalar(batch);
         out.usagePercent = usage.scalar(batch, 100);
         if (!binary) {
             out.videoPercent = video.scalar(batch, 100);
             if (video.absent && versionError.reason != GpuError::None)
                 out.videoPercent = {State::Failed, 0, {}, versionError};
         }
-        hw->live(batch, out, !metricsError);
+        if (!historyOnly)
+            hw->live(batch, out, !metricsError);
         if (metricsError && metricsError != ENOENT) {
-            out.powerUw = {State::Failed, 0, {}, {metricsError == EACCES ? GpuError::Denied : GpuError::Open, metricsError}};
+            Value error{State::Failed, 0, {}, {metricsError == EACCES ? GpuError::Denied : GpuError::Open, metricsError}};
+            if (!historyOnly)
+                out.powerUw = error;
             if (video.absent)
-                out.videoPercent = out.powerUw;
+                out.videoPercent = error;
         }
         // Only a reading or confirmed absence establishes support for this card.
         if (out.videoPercent.state == State::Fresh || out.videoPercent.state == State::Absent)
@@ -608,6 +613,15 @@ struct Quiet {
         return false;
     }
 
+    bool canSleep(Sensors &sensors, GpuFiles &io)
+    {
+        Batch policy{io, {}};
+        char data[64];
+        Value result;
+        control.absent = false;
+        return text(control, policy, data, result) != "on" && !sensors.connected(policy);
+    }
+
     void finish(nanoseconds start, nanoseconds end, bool isLow, Sensors &sensors,
                 const QByteArray &card, GpuFiles &io)
     {
@@ -627,8 +641,7 @@ struct Quiet {
         Batch policy{io, {}};
         char data[64];
         Value result;
-        control.absent = false;
-        if (text(control, policy, data, result) == "on" || sensors.connected(policy))
+        if (!canSleep(sensors, io))
             return;
         delay.absent = false;
         const auto ms = number<int>(text(delay, policy, data, result)).value_or(5000);
@@ -953,7 +966,7 @@ struct Device {
     }
 
     void sampleIntel(GpuSnapshot &out, GpuFiles &io, const CpuCollector::Clock &clock,
-                     Runtime runtime, bool entering, std::stop_token stop, const HelperTotals &totals)
+                     Runtime runtime, bool entering, std::stop_token stop, const HelperTotals &totals, bool historyOnly)
     {
         auto &gpu = *intel;
         const bool whole = out.source == IntelSource::Whole;
@@ -987,6 +1000,24 @@ struct Device {
         if (runtime == Runtime::Error)
             return;
         const bool asleep = sleeping(runtime);
+        if (historyOnly) {
+            // Only Whole card on i915 reaches here.
+            if (asleep) {
+                gpu.sleep(out);
+            } else {
+                Batch batch{io, boot};
+                gpu.discover(base, id, batch);
+                gpu.readings(out, totals);
+                gpu.describe(out);
+            }
+            // A return before the next helper line reuses these two values.
+            // A quiet tick has no newer readings of its own.
+            if (out.state != GpuState::Quiet) {
+                last.usagePercent = out.usagePercent;
+                last.videoPercent = out.videoPercent;
+            }
+            return;
+        }
         const bool windowOpen = unlocked || !gpu.lastRead || boot - *gpu.lastRead >= gpu.window;
         const bool dueNow = windowOpen && (!gpu.started || boot - *gpu.started >=
             (whole && !gpu.memoryDue ? 9700ms : 1700ms));
@@ -1105,7 +1136,7 @@ struct Device {
     }
 
     void sample(GpuSnapshot &out, GpuFiles &io, const CpuCollector::Clock &clock, const SystemPaths &paths,
-                bool entering, std::stop_token stop, const IntelRequest &request)
+                bool entering, std::stop_token stop, const IntelRequest &request, bool historyOnly)
     {
         const auto start = out.time.monotonic;
         const bool amd = out.driver == u"amdgpu";
@@ -1132,7 +1163,7 @@ struct Device {
         if (!amd) {
             if (!intel)
                 intel = std::make_unique<Intel>(base, QFile::encodeName(paths.path(u"proc"_s)), out.driver == u"xe");
-            sampleIntel(out, io, clock, runtime, entering, stop, request.totals);
+            sampleIntel(out, io, clock, runtime, entering, stop, request.totals, historyOnly);
             if (out.source == IntelSource::Whole && !request.totals.start && !stop.stop_requested()
                 && (out.state == GpuState::Active || out.state == GpuState::Quiet)) {
                 GpuFailure error;
@@ -1141,17 +1172,24 @@ struct Device {
             }
             return;
         }
+        if (historyOnly && (sleeping(runtime) || runtime == Runtime::Error)) {
+            // No zero point for sleeping AMD cards off page.
+            if (runtime == Runtime::Suspended || runtime == Runtime::Resuming)
+                quiet.reset();
+            due = true;
+            return;
+        }
         if (sleeping(runtime) || runtime == Runtime::Error) {
             inactive(out, runtime);
             return;
         }
         out.state = GpuState::Active;
-        if (runtime == Runtime::Active && quiet.waiting(start, entering)) {
+        if (!historyOnly && runtime == Runtime::Active && quiet.waiting(start, entering)) {
             out.state = GpuState::Quiet;
             keep(out, last);
             return;
         }
-        if (runtime != Runtime::Active) {
+        if (!historyOnly && runtime != Runtime::Active) {
             quiet.length = 0ns;
             quiet.lows = 0;
         }
@@ -1163,7 +1201,11 @@ struct Device {
             sensors->listConnectors(id.card);
         }
         auto &s = *sensors;
-        if (checkHwmon && s.hw) {
+        if (historyOnly && runtime == Runtime::Active && quiet.canSleep(s, io)) {
+            out.state = GpuState::Unavailable;
+            return;
+        }
+        if (!historyOnly && checkHwmon && s.hw) {
             Node current;
             if (s.hw->dir.isEmpty() || identify(s.hw->dir, current) || s.hw->node != current) {
                 s.hw.reset();
@@ -1173,15 +1215,21 @@ struct Device {
                 s.hw->edge.deferred = s.hw->junction.deferred = s.hw->memory.deferred = false;
             }
         }
-        checkHwmon = false;
-        const bool missingHwmon = !s.hw || s.hw->dir.isEmpty();
-        s.prepare(base, batch);
-        due |= missingHwmon && !s.hw->dir.isEmpty();
+        if (!historyOnly || !s.hw) {
+            checkHwmon = false;
+            const bool missingHwmon = !s.hw || s.hw->dir.isEmpty();
+            s.prepare(base, batch);
+            due |= missingHwmon && !s.hw->dir.isEmpty();
+        }
         if (!stop.stop_requested() && s.binary)
             out.videoPercent = s.metrics.video(batch);
         if (!stop.stop_requested())
-            s.live(batch, out);
-        if (!stop.stop_requested()) {
+            s.live(batch, out, historyOnly);
+        if (historyOnly && batch.touched) {
+            quiet.lastEnd = clock().monotonic;
+            quiet.length = 0ns;
+        }
+        if (!historyOnly && !stop.stop_requested()) {
             if (s.metricsError) {
                 out.limitUw = out.powerUw;
             } else if (due) {
@@ -1211,7 +1259,8 @@ struct Device {
                     return;
                 }
                 if (sleeping(runtime) || runtime == Runtime::Error) {
-                    inactive(fresh, runtime);
+                    if (!historyOnly)
+                        inactive(fresh, runtime);
                     out = fresh;
                     return;
                 }
@@ -1222,6 +1271,8 @@ struct Device {
                 }
             }
         }
+        if (historyOnly)
+            return;
         const auto end = clock().monotonic;
         if (batch.touched && runtime == Runtime::Active)
             quiet.finish(start, end, low(out), s, id.card, io);
@@ -1255,11 +1306,15 @@ GpuCollector::GpuCollector(const SystemPaths &paths, const QList<GpuInfo> &cards
 
 GpuCollector::~GpuCollector() = default;
 
-const GpuSnapshot *GpuCollector::sample(qsizetype index, bool entering, std::stop_token stop, const IntelRequest &request)
+const GpuSnapshot *GpuCollector::sample(qsizetype index, bool entering, std::stop_token stop, const IntelRequest &request,
+                                        bool historyOnly)
 {
     if (stop.stop_requested() || index < 0 || index >= d->cards.size())
         return nullptr;
     const auto &card = d->cards.at(index);
+    if (historyOnly && card.driver != u"amdgpu"
+        && (card.driver != u"i915" || request.source != IntelSource::Whole))
+        return nullptr;
     GpuSnapshot next;
     next.index = index;
     next.driver = card.driver;
@@ -1281,7 +1336,9 @@ const GpuSnapshot *GpuCollector::sample(qsizetype index, bool entering, std::sto
                 || (request.source == IntelSource::Default && card.driver == u"i915")))
                 next.source = IntelSource::Whole;
         }
-        device->sample(next, *d->files, d->clock, d->paths, entering, stop, request);
+        // Missing helper is a result for the menu, never permission to scan.
+        if (!historyOnly || card.driver == u"amdgpu" || next.source == IntelSource::Whole)
+            device->sample(next, *d->files, d->clock, d->paths, entering, stop, request, historyOnly);
         if (stop.stop_requested())
             return nullptr;
         next.generation = device->generation;

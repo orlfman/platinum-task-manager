@@ -1482,7 +1482,7 @@ void AboutWindow::selectPage(Page page)
         if (m_settingsMenu)
             static_cast<SettingsMenu *>(m_settingsMenu)->dismissForPageChange();
         if (m_page == Page::Gpu) {
-            m_gpuPage->stop();
+            m_gpuPage->stop(recordGpu());
             m_gpuPending = false;
             ++m_gpuVisit;
         }
@@ -2375,6 +2375,16 @@ void AboutWindow::setPageInterval(Page page, PageInterval interval)
     }
     if (m_page == page)
         updateSampling();
+    else if (page == Page::Gpu && m_gpuPage) {
+        m_gpuHistoryPending = false;
+        if (m_gpuHistoryActive)
+            m_stop.request_stop();
+        if (paused) {
+            m_gpuPage->stop();
+            if (m_gpuHelper)
+                m_gpuHelper->stop();
+        }
+    }
 }
 
 void AboutWindow::updateSampling(bool pageChanged)
@@ -2387,7 +2397,7 @@ void AboutWindow::updateSampling(bool pageChanged)
     if (m_page == Page::Network || m_networkWatcher)
         updateNetworkWatcher(cadence.has_value() && m_page == Page::Network);
 
-    if (m_gpuHelper && (!cadence || m_page != Page::Gpu))
+    if (m_gpuHelper && (!cadence || (m_page != Page::Gpu && !recordGpu())))
         m_gpuHelper->stop();
     if (cadence && m_page == Page::Gpu)
         m_gpuPage->applyChoice();
@@ -2395,6 +2405,7 @@ void AboutWindow::updateSampling(bool pageChanged)
         return;
     const bool wasSampling = m_samplingCadence.has_value();
     m_samplingCadence = cadence;
+    m_gpuHistoryPending = false;
     m_coreReadPending = false;
     if (!cadence) {
         m_timer->stop();
@@ -2403,7 +2414,7 @@ void AboutWindow::updateSampling(bool pageChanged)
         m_immediateSamplePending = !visible && interval != PageInterval::Paused;
         m_stop.request_stop();
         if (wasSampling) {
-            if (m_page == Page::Gpu)
+            if (m_gpuPage)
                 m_gpuPage->stop();
             if (m_page == Page::Network && interval != PageInterval::Paused)
                 m_networkPage->stop(cpuHistoryTimeMs());
@@ -2468,6 +2479,7 @@ void AboutWindow::restartSampling(bool refreshPss)
 {
     m_immediateSamplePending = m_samplingCadence.has_value();
     m_regularSamplePending = false;
+    m_gpuHistoryPending = false;
     m_refreshPssOnNextSample |= refreshPss;
     m_stop.request_stop();
     if (m_immediateSamplePending) {
@@ -2809,7 +2821,7 @@ void AboutWindow::refresh()
         return;
     if (m_refreshActive) {
         // Keep the next nominal deadline when a sensor read delays this tick.
-        if ((m_coreReadActive || m_page == Page::Gpu) && !m_immediateSamplePending)
+        if ((m_coreReadActive || m_gpuHistoryActive || m_page == Page::Gpu) && !m_immediateSamplePending)
             m_regularSamplePending = true;
         return;
     }
@@ -2848,13 +2860,16 @@ void AboutWindow::refresh()
 
 void AboutWindow::chooseIntel(IntelSource source, bool failed)
 {
-    if (m_page != Page::Gpu || !m_gpuPage->intelCard())
+    if ((m_page != Page::Gpu && !failed) || !m_gpuPage || !m_gpuPage->intelCard())
         return;
     const auto choice = m_gpuPage->choice();
     if (choice.source == source || (source == IntelSource::Whole && choice.missing))
         return;
     if (m_gpuHelper)
         m_gpuHelper->stop();
+    m_gpuHistoryPending = false;
+    if (m_gpuHistoryActive)
+        m_stop.request_stop();
     m_gpuPage->choose(source, failed);
     if (m_settingsMenu && m_settingsMenu->isVisible())
         static_cast<SettingsMenu *>(m_settingsMenu)->syncIntel();
@@ -2862,6 +2877,8 @@ void AboutWindow::chooseIntel(IntelSource source, bool failed)
     if (!m_samplingCadence)
         return;
     m_gpuPage->applyChoice();
+    if (m_page != Page::Gpu)
+        return;
     m_gpuPending = true;
     refreshGpu();
 }
@@ -2995,7 +3012,8 @@ AboutWindow::Refresh AboutWindow::collect(SampleTask task, bool needMachine, boo
         }
         cpu = m_cpuCollector->finishCapturedUsage(stop, part, task.cadence);
     } else if (task.page == Page::Gpu) {
-        const bool only = task.kind == SampleKind::GpuOnly;
+        const bool history = task.kind == SampleKind::GpuHistory;
+        const bool only = history || task.kind == SampleKind::GpuOnly;
         if (!only)
             m_cpuCollector->captureStat(stop);
         if (stop.stop_requested())
@@ -3004,7 +3022,7 @@ AboutWindow::Refresh AboutWindow::collect(SampleTask task, bool needMachine, boo
             const auto &cards = result.machine ? result.machine->gpus : m_machine->gpus;
             m_gpuCollector = std::make_unique<GpuCollector>(m_paths, cards, CpuCollector::Clock{}, m_gpuFiles);
         }
-        if (const auto *snapshot = m_gpuCollector->sample(task.gpuIndex, task.gpuEntry, stop, task.intel))
+        if (const auto *snapshot = m_gpuCollector->sample(task.gpuIndex, task.gpuEntry, stop, task.intel, history))
             result.gpu = *snapshot;
         if (only || stop.stop_requested())
             return result;
@@ -3225,20 +3243,62 @@ void AboutWindow::appendMemoryPoint(const MemoryHistoryReading &reading, std::ch
     m_memoryHistoryTotal = reading.total;
 }
 
+bool AboutWindow::recordGpu() const
+{
+    return m_gpuPage && m_gpuInterval != PageInterval::Paused && m_gpuPage->canRecord();
+}
+
+bool AboutWindow::gpuDue(qint64 now) const
+{
+    return m_samplingCadence->count() >= int(m_gpuInterval)
+        || now - m_gpuLastStart >= int(m_gpuInterval) * 85 / 100;
+}
+
+void AboutWindow::drainSamples()
+{
+    if (m_refreshActive || !m_samplingCadence)
+        return;
+    if (m_immediateSamplePending)
+        refresh();
+    else if (m_processKeepPending)
+        refreshProcessesAfterAction();
+    else if (m_coreReadPending)
+        refreshCoreTemperatures();
+    else if (std::exchange(m_regularSamplePending, false))
+        refresh();
+    else if (m_page == Page::Gpu)
+        refreshGpu();
+    else if (std::exchange(m_gpuHistoryPending, false) && recordGpu()) {
+        SampleTask task;
+        task.kind = SampleKind::GpuHistory;
+        task.page = Page::Gpu;
+        task.gpuVisit = m_gpuVisit;
+        task.gpuIndex = m_gpuPage->selected();
+        task.cadence = std::max(*m_samplingCadence, std::chrono::milliseconds(int(m_gpuInterval)));
+        m_gpuHistoryActive = true;
+        dispatchSample(task, false);
+    }
+}
+
 void AboutWindow::updateDisplay()
 {
     auto result = m_watcher.result();
+    m_refreshActive = false;
+    m_gpuHistoryActive = false;
+    applyResult(result);
+    // Includes all early returns, in particular the Applications layout.
+    drainSamples();
+}
+
+void AboutWindow::applyResult(Refresh &result)
+{
     const auto &task = result.task;
     const bool immediate = task.kind == SampleKind::Seed || result.seeded;
-    const bool stale = task.stop.stop_requested() || task.page != m_page;
-    m_refreshActive = false;
+    const bool history = task.kind == SampleKind::GpuHistory;
+    const bool stale = task.stop.stop_requested() || (history ? m_page == Page::Gpu || !recordGpu() : task.page != m_page);
     if (task.kind == SampleKind::ProcessKeep) {
         if (!stale && result.processes)
             m_processPage->applySample(*result.processes);
-        if (m_immediateSamplePending)
-            refresh();
-        else if (m_processKeepPending)
-            refreshProcessesAfterAction();
         return;
     }
     if (task.kind == SampleKind::CoreTemperatures) {
@@ -3250,12 +3310,6 @@ void AboutWindow::updateDisplay()
                 m_coreTemperatures = std::move(result.cpu->cpus);
             m_cpuPage->setCoreReadings(&*m_machine, m_cpuReadings, m_cpuReadingsRegular, m_coreTemperatures);
         }
-        if (m_immediateSamplePending)
-            refresh();
-        else if (m_coreReadPending)
-            refreshCoreTemperatures();
-        else if (std::exchange(m_regularSamplePending, false))
-            refresh();
         return;
     }
     if (stale || (task.page == Page::Network && !result.memoryGraph))
@@ -3263,8 +3317,6 @@ void AboutWindow::updateDisplay()
     if (stale) {
         if (result.graphPoint && result.graphPoint->breakBefore)
             m_usageBreakPending = true;
-        if (m_immediateSamplePending)
-            refresh();
         return;
     }
     if (result.seeded) {
@@ -3346,14 +3398,14 @@ void AboutWindow::updateDisplay()
     if (result.processes) {
         m_processEntryPending = false;
         m_processPage->applySample(*result.processes);
-        if (m_processKeepPending)
-            refreshProcessesAfterAction();
     }
     if (task.page == Page::Gpu) {
-        if (result.gpu && task.gpuVisit == m_gpuVisit && task.gpuIndex == m_gpuPage->selected()) {
+        if (result.gpu && task.gpuVisit == m_gpuVisit && task.gpuIndex == m_gpuPage->selected()
+            && (!history || task.intel.source == m_gpuPage->choice().source)) {
             const auto &sample = *result.gpu;
             const bool missing = m_gpuPage->choice().missing;
-            m_gpuPage->apply(sample, task.cadence.count());
+            m_gpuLastStart = std::chrono::duration_cast<std::chrono::milliseconds>(sample.time.boottime).count();
+            m_gpuPage->apply(sample, task.cadence.count(), history);
             if (m_settingsMenu && m_settingsMenu->isVisible() && missing != m_gpuPage->choice().missing)
                 static_cast<SettingsMenu *>(m_settingsMenu)->syncIntel();
             if (sample.mayStart && m_samplingCadence && m_gpuPage->choice().source == IntelSource::Whole
@@ -3367,10 +3419,8 @@ void AboutWindow::updateDisplay()
                 m_gpuHelper->start(sample.helperPath, *m_gpuPage->intelCard());
             }
         }
-        if (std::exchange(m_regularSamplePending, false))
-            refresh();
-        else
-            refreshGpu();
+    } else if (recordGpu() && (task.kind == SampleKind::Seed || gpuDue(cpuHistoryTimeMs()))) {
+        m_gpuHistoryPending = true;
     }
     if (task.page == Page::Network && result.memoryGraph)
         updateNetworkPage(task, result.memoryGraph->time);
@@ -3384,8 +3434,6 @@ void AboutWindow::updateDisplay()
     }
     if (result.cpu) {
         updateCpuPage(&*result.cpu, !immediate);
-        if (m_coreReadPending)
-            refreshCoreTemperatures();
     }
     const bool firstAppHardware = result.memory && m_machine && !m_appHardwareApplied;
     if (firstAppHardware) {
