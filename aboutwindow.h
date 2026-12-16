@@ -62,6 +62,7 @@ public:
 
     explicit AboutWindow(SystemPaths paths);
     ~AboutWindow() override;
+    void privilegesChanged();
 
     SteadyStateCounters steadyStateCounters() const { return m_counters; }
     void resetSteadyStateCounters() { m_counters = {}; }

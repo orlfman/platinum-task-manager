@@ -2489,6 +2489,15 @@ void AboutWindow::updateNetworkWatcher(bool visible)
     m_networkResyncPending = true;
 }
 
+void AboutWindow::privilegesChanged()
+{
+    m_resetPowerOnNextSample = true;
+    if (m_page == Page::Cpu && m_samplingCadence) {
+        m_coreReadPending = m_hasCoreTemperatureSensors && m_cpuPage->showingLiveCores();
+        restartSampling(/*refreshPss=*/false);
+    }
+}
+
 void AboutWindow::restartSampling(bool refreshPss)
 {
     m_immediateSamplePending = recording();

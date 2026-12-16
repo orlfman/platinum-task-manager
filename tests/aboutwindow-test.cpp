@@ -4727,6 +4727,152 @@ private Q_SLOTS:
         }
     }
 
+    void cpuPrivilegesChanged()
+    {
+        if (::geteuid() == 0)
+            QSKIP("Root can open mode 000 files");
+        using Page = Window::Page;
+        using Interval = Window::CpuInterval;
+        Fixture f;
+        f.hybridCpu();
+        f.write(u"sys/class/powercap/intel-rapl:0/name"_s, "package-0\n");
+        const auto path = u"sys/class/powercap/intel-rapl:0/energy_uj"_s;
+        f.write(path, "1000000\n");
+        const auto access = [&](bool allow) {
+            return ::chmod(QFile::encodeName(f.paths.path(path)).constData(), allow ? 0444 : 0000) == 0;
+        };
+        QVERIFY(access(false));
+        CpuClockTrace clockTrace;
+        std::atomic_bool gate = false;
+        QSemaphore entered, unblock;
+        Window w(f.paths);
+        const auto release = qScopeGuard([&] { unblock.release(); });
+        w.m_timer->disconnect(&w);
+        w.show();
+        QTRY_VERIFY(w.m_machine && !w.m_refreshActive && w.m_samplingCadence);
+        auto *pool = QThreadPool::globalInstance();
+        pool->start([&, machine = *w.m_machine] {
+            w.m_cpuCollector = std::make_unique<About::CpuCollector>(f.paths, machine, [&] {
+                if (gate.exchange(false)) {
+                    entered.release();
+                    unblock.acquire();
+                }
+                return clockTrace.read();
+            }, About::CpuCollector::FixtureFiles::KeepOpen);
+        });
+        pool->waitForDone();
+        w.selectPage(Page::Cpu);
+        settleSamples(w);
+        QLabel *power = nullptr;
+        for (auto *label : w.m_cpuPage->findChildren<QLabel *>()) {
+            if (label->accessibleName() == u"Power"_s)
+                power = label;
+        }
+        QVERIFY(power && power->isHidden());
+        const auto hideTip = qScopeGuard([] { QToolTip::hideText(); });
+        for (bool grant : {true, false, true}) {
+            if (!grant) {
+                const auto pos = power->rect().center();
+                QHelpEvent hover(QEvent::ToolTip, pos, power->mapToGlobal(pos));
+                QApplication::sendEvent(power, &hover);
+                QVERIFY(QToolTip::isVisible());
+            }
+            // Hold delivery after the worker has finished reading the old state.
+            f.write(u"proc/stat"_s, "cpu 4 0 0 20\ncpu0 2 0 0 10\ncpu1 2 0 0 10\nintr 0\n");
+            w.refresh();
+            w.m_watcher.waitForFinished();
+            const auto old = w.m_watcher.result();
+            QVERIFY(old.cpu && old.cpu->power);
+            QCOMPARE(old.cpu->power->reason, grant ? About::CpuPowerReason::Access : About::CpuPowerReason::None);
+            QVERIFY(access(grant));
+            w.privilegesChanged();
+            QVERIFY(old.task.stop.stop_requested());
+            QVERIFY(w.m_immediateSamplePending);
+            QCoreApplication::sendPostedEvents(&w.m_watcher);
+            // The old result cannot publish watts before the replacement seed.
+            QCOMPARE(power->isVisible(), !grant);
+            if (!grant)
+                QCOMPARE(power->text(), u"—"_s);
+            QVERIFY(w.m_refreshActive);
+            w.m_watcher.waitForFinished();
+            const auto seed = w.m_watcher.result();
+            QVERIFY(seed.seeded && seed.task.resetPower);
+            settleSamples(w);
+            QCOMPARE(power->isVisible(), grant);
+            if (grant)
+                QCOMPARE(power->text(), u"—"_s);
+            else
+                QTRY_VERIFY(!QToolTip::isVisible());
+            QVERIFY(w.m_cpuHistory.isEmpty());
+        }
+
+        // Regular points on both sides of a request: the seed adds no point,
+        // breaks no line and shows no watts from the old baseline (#321).
+        quint64 ticks = 1000;
+        const auto regular = [&] {
+            ticks += 100;
+            f.write(u"proc/stat"_s, u"cpu %1 0 0 %1\ncpu0 %2 0 0 %2\ncpu1 %2 0 0 %2\nintr 0\n"_s
+                                        .arg(2 * ticks).arg(ticks).toLatin1());
+            w.refresh();
+            settleSamples(w);
+        };
+        regular();
+        regular();
+        regular();
+        const int points = w.m_cpuHistory.size();
+        QVERIFY(points >= 2);
+        QVERIFY(power->isVisible());
+        w.privilegesChanged();
+        settleSamples(w);
+        QCOMPARE(w.m_cpuHistory.size(), points);
+        QVERIFY(power->isVisible());
+        QCOMPARE(power->text(), u"—"_s);
+        regular();
+        QCOMPARE(w.m_cpuHistory.size(), points + 1);
+        QVERIFY(!w.m_cpuHistory.last().breakBefore);
+        QVERIFY(w.m_cpuHistory.last().p.has_value());
+
+        // Also interrupt a running worker, before it can finish its reads.
+        gate = true;
+        w.refresh();
+        QVERIFY(entered.tryAcquire(1, 2000));
+        QVERIFY(access(false));
+        w.privilegesChanged();
+        QVERIFY(w.m_stop.stop_requested() && w.m_immediateSamplePending);
+        unblock.release();
+        settleSamples(w);
+        QVERIFY(power->isHidden() && w.m_cpuHistory.size() == points + 1);
+        QVERIFY(access(true));
+        w.privilegesChanged();
+        settleSamples(w);
+        QVERIFY(power->isVisible());
+
+        w.selectPage(Page::Applications);
+        settleSamples(w);
+        QVERIFY(access(false));
+        w.privilegesChanged();
+        QVERIFY(!w.m_refreshActive && !w.m_immediateSamplePending && w.m_resetPowerOnNextSample);
+        w.selectPage(Page::Cpu);
+        settleSamples(w);
+        QVERIFY(power->isHidden());
+        w.setCpuInterval(Interval::Paused);
+        settleSamples(w);
+        QVERIFY(access(true));
+        w.privilegesChanged();
+        QVERIFY(!w.m_refreshActive && !w.m_immediateSamplePending && w.m_resetPowerOnNextSample);
+        QVERIFY(power->isHidden());
+        w.setCpuInterval(Interval::OneSecond);
+        settleSamples(w);
+        QVERIFY(power->isVisible());
+        QCOMPARE(power->text(), u"—"_s);
+        w.hide();
+        QVERIFY(access(false));
+        w.privilegesChanged();
+        QVERIFY(!w.m_refreshActive && w.m_resetPowerOnNextSample);
+        w.show();
+        QTRY_VERIFY(w.m_samplingCadence && !w.m_refreshActive && power->isHidden());
+    }
+
     void cpuPowerAcrossVisits()
     {
         using Window = About::AboutWindow;
