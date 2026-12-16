@@ -135,6 +135,24 @@ enum class CpuPowerState { Baseline, Available, Unavailable };
 enum class CpuPowerReason { None, Access, NoInterface, ReadFailed, IncompleteZones };
 QString cpuPowerReasonText(CpuPowerReason reason);
 
+enum class RaplPolicy { Unknown, Unavailable, Off, Partial, On };
+
+struct RaplZoneAccess {
+    QString name;
+    std::optional<unsigned> mode; // energy_uj permission bits, independent of the fresh open.
+};
+
+struct RaplAccess {
+    RaplPolicy policy = RaplPolicy::Unknown;
+    QString prefix;
+    QList<RaplZoneAccess> zones;
+    std::optional<bool> readable; // All selected files opened as this user, unset without a complete set.
+    QList<RaplZoneAccess> worldReadableAliases;
+};
+
+// Worker only. Does not sample energy or touch the CPU page's held files.
+RaplAccess readRaplAccess(const SystemPaths &paths, std::stop_token stop = {});
+
 struct CpuPowerReading {
     CpuPowerState state;
     CpuPowerReason reason = CpuPowerReason::None;

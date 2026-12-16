@@ -16,6 +16,7 @@
 #include <charconv>
 #include <climits>
 #include <cmath>
+#include <dirent.h>
 #include <sys/stat.h>
 #include <tuple>
 #include <time.h>
@@ -366,7 +367,9 @@ CpuCollector::Data::Cpu CpuCollector::Data::makeCpu(const CpuTopology &entry) co
             entry.online, {}, {}, {}, {}};
 }
 
-bool CpuCollector::Data::readStat(std::stop_token stop)
+namespace
+{
+bool readCpuStat(SampleFile &statFile, QByteArray &statBuffer, ProcStat &stat, bool keepOpen, std::stop_token stop)
 {
     constexpr qsizetype MaxStatBuffer = 8 * 1024 * 1024;
     while (!stop.stop_requested()) {
@@ -387,6 +390,12 @@ bool CpuCollector::Data::readStat(std::stop_token stop)
         statBuffer.resize(std::min(statBuffer.size() * 2, MaxStatBuffer));
     }
     return false;
+}
+}
+
+bool CpuCollector::Data::readStat(std::stop_token stop)
+{
+    return readCpuStat(statFile, statBuffer, stat, keepOpen, stop);
 }
 
 void CpuCollector::Data::updateOnline()
@@ -848,73 +857,216 @@ void CpuCollector::Data::invalidateRapl()
     retryRaplAt = {};
 }
 
-bool CpuCollector::Data::discoverRapl(std::stop_token stop)
+namespace
 {
+struct RaplSelection {
+    CpuPowerReason reason = CpuPowerReason::NoInterface;
+    QString prefix;
+    QStringList packages;
+    QStringList mmio;
+};
+
+struct RaplCpu {
+    int cpu;
+    std::optional<bool> online;
+    std::optional<int> package;
+};
+
+using RaplCpus = QVarLengthArray<RaplCpu, 64>;
+
+// Keep selection separate from energy reads. Only Preferences inspects the
+// unused MMIO names, and those can never invalidate a selected primary set.
+RaplSelection selectRapl(const SystemPaths &paths, const RaplCpus &cpus, std::stop_token stop)
+{
+    RaplSelection result;
+    if (stop.stop_requested())
+        return result;
     const QDir powercap(paths.path(u"sys/class/powercap"_s));
-    const auto entries = powercap.entryList({u"intel-rapl:*"_s, u"intel-rapl-mmio:*"_s},
-                                           QDir::Dirs | QDir::NoDotAndDotDot);
-    bool incomplete = false;
-    for (const auto &prefix : {u"intel-rapl:"_s, u"intel-rapl-mmio:"_s}) {
-        std::vector<RaplPackage> found;
+    DIR *dir = ::opendir(QFile::encodeName(powercap.path()).constData());
+    if (!dir) {
+        if (errno != ENOENT)
+            result.reason = CpuPowerReason::ReadFailed;
+        return result;
+    }
+    QStringList primary;
+    while (!stop.stop_requested()) {
+        errno = 0;
+        const auto *entry = ::readdir(dir);
+        if (!entry) {
+            if (errno)
+                result.reason = CpuPowerReason::ReadFailed;
+            break;
+        }
+        if (entry->d_type != DT_DIR && entry->d_type != DT_LNK && entry->d_type != DT_UNKNOWN)
+            continue;
+        const auto name = QFile::decodeName(entry->d_name);
+        const auto colon = name.indexOf(u':');
+        if (colon < 0 || !raplZoneId(QStringView(name).sliced(colon + 1)))
+            continue;
+        const auto prefix = QStringView(name).first(colon);
+        if (prefix == u"intel-rapl")
+            primary.append(name);
+        else if (prefix == u"intel-rapl-mmio")
+            result.mmio.append(name);
+    }
+    ::closedir(dir);
+    if (stop.stop_requested() || result.reason == CpuPowerReason::ReadFailed)
+        return result;
+
+    primary.sort();
+    result.mmio.sort();
+    for (const auto *entries : {&primary, &result.mmio}) {
         QVarLengthArray<RaplZone, 4> zones;
-        incomplete = false;
-        for (const auto &name : entries) {
+        for (const auto &name : *entries) {
             if (stop.stop_requested())
-                return false;
-            if (!name.startsWith(prefix) || !raplZoneId(QStringView(name).sliced(prefix.size())))
+                return result;
+            const auto label = readAttribute(QDir(powercap.filePath(name)), u"name"_s);
+            if (!label.isEmpty() && !label.startsWith("package-"))
                 continue;
-            const QDir zone(powercap.filePath(name));
-            const auto label = readAttribute(zone, u"name"_s);
-            if (label.isEmpty()) {
-                incomplete = true;
-                break;
-            }
-            if (!label.startsWith("package-"))
-                continue;
-            const auto key = raplZone(QByteArrayView(label).sliced(8));
+            const auto key = label.isEmpty() ? std::nullopt : raplZone(QByteArrayView(label).sliced(8));
             if (!key || zones.contains(*key)) {
-                incomplete = true;
-                break;
+                result.reason = CpuPowerReason::IncompleteZones;
+                return result;
             }
             zones.append(*key);
-            found.push_back({SampleFile(zone.filePath(u"energy_uj"_s)),
-                             number<quint64>(readAttribute(zone, u"max_energy_range_uj"_s))});
+            result.packages.append(name);
         }
-        if (incomplete)
-            break;
-        if (found.empty())
+        if (zones.isEmpty())
             continue;
+        result.prefix = entries == &primary ? u"intel-rapl"_s : u"intel-rapl-mmio"_s;
         // A package can lose its zone when its last CPU goes offline.
         // Unknown online state still requires coverage of known packages.
         for (const auto &cpu : cpus) {
             if (cpu.online == false)
                 continue;
-            auto package = cpu.topology.packageId;
+            auto package = cpu.package;
             if (!package && cpu.online == true) {
-                // CPUs first seen in /proc/stat may have no startup topology.
                 if (stop.stop_requested())
-                    return false;
-                const auto path = u"sys/devices/system/cpu/cpu%1/topology/physical_package_id"_s.arg(cpu.topology.cpu);
+                    return result;
+                const auto path = u"sys/devices/system/cpu/cpu%1/topology/physical_package_id"_s.arg(cpu.cpu);
                 package = SampleFile(paths.path(path)).readSensor<int>(false);
             }
             if (package && *package >= 0
                 && std::ranges::find(zones, unsigned(*package), &RaplZone::package) == zones.end()) {
-                incomplete = true;
-                break;
+                result.reason = CpuPowerReason::IncompleteZones;
+                return result;
             }
         }
-        if (stop.stop_requested())
-            return false;
-        if (!incomplete) {
-            rapl = std::move(found);
-            retryRaplAt = out.sampleTime.boottime + minutes(1);
-            return true;
-        }
+        result.reason = CpuPowerReason::None;
         break;
     }
+    return result;
+}
+
+std::optional<unsigned> energyMode(const QByteArray &path)
+{
+    struct stat info{};
+    if (::stat(path.constData(), &info) < 0)
+        return {};
+    return info.st_mode & 07777;
+}
+}
+
+RaplAccess readRaplAccess(const SystemPaths &paths, std::stop_token stop)
+{
+    // A queued request may already have been closed or superseded.
+    if (stop.stop_requested())
+        return {};
+    // No dependency on visiting the CPU page, or on the startup GPU probe.
+    // Prefer the short online mask. If unavailable, use the same online
+    // evidence as the CPU page before falling back to all known CPUs.
+    RaplCpus cpus;
+    if (const auto online = readCpuMask(paths.path(u"sys/devices/system/cpu/online"_s))) {
+        for (int cpu : *online)
+            cpus.append({cpu, true, {}});
+    } else {
+        SampleFile file(paths.path(u"proc/stat"_s));
+        QByteArray buffer(4096, Qt::Uninitialized);
+        ProcStat stat;
+        if (readCpuStat(file, buffer, stat, false, stop)) {
+            for (const auto &cpu : stat.cpus)
+                cpus.append({cpu.cpu, true, {}});
+        } else if (!stop.stop_requested()) {
+            if (const auto present = readCpuMask(paths.path(u"sys/devices/system/cpu/present"_s))) {
+                for (int cpu : *present)
+                    cpus.append({cpu, true, {}});
+            }
+        }
+    }
+    const auto selected = selectRapl(paths, cpus, stop);
+    RaplAccess result;
+    if (stop.stop_requested())
+        return {};
+    if (selected.reason == CpuPowerReason::NoInterface)
+        result.policy = RaplPolicy::Unavailable;
+    if (selected.reason != CpuPowerReason::None)
+        return result;
+
+    const QDir powercap(paths.path(u"sys/class/powercap"_s));
+    result.prefix = selected.prefix;
+    bool readable = true, unknown = false;
+    qsizetype granted = 0;
+    for (const auto &name : selected.packages) {
+        if (stop.stop_requested())
+            return {};
+        const auto path = QFile::encodeName(powercap.filePath(name + u"/energy_uj"_s));
+        const auto mode = energyMode(path);
+        result.zones.append({name, mode});
+        unknown |= !mode;
+        granted += (mode.value_or(0) & S_IROTH) != 0;
+        if (stop.stop_requested())
+            return {};
+        Fd probe;
+        do {
+            probe.reset(::open(path.constData(), O_RDONLY | O_CLOEXEC));
+        } while (probe.value < 0 && errno == EINTR);
+        readable &= probe.value >= 0;
+    }
+    result.readable = readable;
+    if (!unknown)
+        result.policy = granted == 0 ? RaplPolicy::Off
+            : granted == result.zones.size() ? RaplPolicy::On : RaplPolicy::Partial;
+
+    if (selected.prefix == u"intel-rapl") {
+        for (const auto &name : selected.mmio) {
+            if (stop.stop_requested())
+                return {};
+            const QDir zone(powercap.filePath(name));
+            const auto label = readAttribute(zone, u"name"_s);
+            if (!label.startsWith("package-") || !raplZone(QByteArrayView(label).sliced(8)))
+                continue;
+            const auto mode = energyMode(QFile::encodeName(zone.filePath(u"energy_uj"_s)));
+            if (mode && (*mode & S_IROTH))
+                result.worldReadableAliases.append({name, mode});
+        }
+    }
+    return result;
+}
+
+bool CpuCollector::Data::discoverRapl(std::stop_token stop)
+{
+    RaplCpus topology;
+    for (const auto &cpu : cpus)
+        topology.append({cpu.topology.cpu, cpu.online, cpu.topology.packageId});
+    const auto selected = selectRapl(paths, topology, stop);
     if (stop.stop_requested())
         return false;
-    raplFailure = incomplete ? CpuPowerReason::IncompleteZones : CpuPowerReason::NoInterface;
+    if (selected.reason == CpuPowerReason::None) {
+        const QDir powercap(paths.path(u"sys/class/powercap"_s));
+        std::vector<RaplPackage> found;
+        found.reserve(selected.packages.size());
+        for (const auto &name : selected.packages) {
+            if (stop.stop_requested())
+                return false;
+            const QDir zone(powercap.filePath(name));
+            found.push_back({SampleFile(zone.filePath(u"energy_uj"_s)),
+                             number<quint64>(readAttribute(zone, u"max_energy_range_uj"_s))});
+        }
+        rapl = std::move(found);
+    } else {
+        raplFailure = selected.reason == CpuPowerReason::IncompleteZones
+            ? CpuPowerReason::IncompleteZones : CpuPowerReason::NoInterface;
+    }
     retryRaplAt = out.sampleTime.boottime + minutes(1);
     return true;
 }

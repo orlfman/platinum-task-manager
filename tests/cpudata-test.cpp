@@ -135,6 +135,9 @@ private Q_SLOTS:
     void temperatureLimitOpens();
     void hottestCoreSeverity();
     void temperatureLimitsReload();
+    void raplAccess();
+    void raplAccessCoverage();
+    void raplAccessDenied();
     void power();
     void powerZones();
     void powerPrefixCoverage();
@@ -1182,6 +1185,113 @@ void CpuDataTest::temperatureLimitsReload()
     QCOMPARE(reading.celsius, 85);
     QCOMPARE(reading.limits.highCelsius, 90);
     QCOMPARE(reading.state, CpuTemperatureState::Normal);
+}
+
+void CpuDataTest::raplAccess()
+{
+    Fixture f;
+    const auto read = [&] { return readRaplAccess(f.paths); };
+    const auto zone = [&](const QString &name, const QByteArray &label, mode_t mode) {
+        const auto path = f.paths.path(u"sys/class/powercap/%1/energy_uj"_s.arg(name));
+        if (QFile::exists(path))
+            QVERIFY(QFile::remove(path));
+        f.zone(name, label, "1", {});
+        QCOMPARE(::chmod(QFile::encodeName(path).constData(), mode), 0);
+    };
+    QCOMPARE(read().policy, RaplPolicy::Unavailable);
+    QVERIFY(!read().readable.has_value());
+    zone(u"intel-rapl:0:1"_s, "package-0", 0444);
+    zone(Primary, "core", 0444);
+    QCOMPARE(read().policy, RaplPolicy::Unavailable);
+    zone(Mmio, "package-0", 0444);
+    QCOMPARE(read().prefix, u"intel-rapl-mmio"_s);
+    QCOMPARE(read().policy, RaplPolicy::On);
+
+    zone(Primary, "package-0", 0400);
+    const auto owner = read();
+    QCOMPARE(owner.prefix, u"intel-rapl"_s);
+    QCOMPARE(owner.policy, RaplPolicy::Off);
+    QCOMPARE(owner.readable, true);
+    QCOMPARE(owner.zones.size(), 1);
+    QCOMPARE(owner.zones.front().mode, 0400u);
+    QCOMPARE(owner.worldReadableAliases.size(), 1);
+    QCOMPARE(owner.worldReadableAliases.front().name, Mmio);
+    QCOMPARE(owner.worldReadableAliases.front().mode, 0444u);
+
+    zone(Mmio, "package-0", 0440);
+    zone(Secondary, "package-1", 0440);
+    QCOMPARE(read().policy, RaplPolicy::Off);
+    QVERIFY(read().worldReadableAliases.isEmpty());
+    zone(Primary, "package-0", 0444);
+    const auto mixed = read();
+    QCOMPARE(mixed.policy, RaplPolicy::Partial);
+    QCOMPARE(mixed.readable, true);
+    QCOMPARE(mixed.zones.size(), 2);
+    QCOMPARE(mixed.zones.back().mode, 0440u);
+    QVERIFY(QFile::remove(f.paths.path(u"sys/class/powercap/intel-rapl:1/energy_uj"_s)));
+    const auto missing = read();
+    QCOMPARE(missing.policy, RaplPolicy::Unknown);
+    QCOMPARE(missing.readable, false);
+    QVERIFY(!missing.zones.back().mode);
+}
+
+void CpuDataTest::raplAccessCoverage()
+{
+    Fixture f;
+    const auto read = [&] { return readRaplAccess(f.paths); };
+    f.write(u"sys/devices/system/cpu/online"_s, "0-1");
+    f.write(u"sys/devices/system/cpu/cpu0/topology/physical_package_id"_s, "0");
+    f.write(u"sys/devices/system/cpu/cpu1/topology/physical_package_id"_s, "1");
+    const auto a = u"intel-rapl:a"_s;
+    const auto b = u"intel-rapl:10"_s;
+    f.zone(u"intel-rapl:9"_s, "package-0-die-0", "1", {});
+    f.zone(a, "package-0-die-1", "1", {});
+    f.zone(Mmio, "package-1", "1", {});
+    QCOMPARE(read().policy, RaplPolicy::Unknown); // No primary zone for CPU 1.
+    QVERIFY(QFile::remove(f.paths.path(u"sys/devices/system/cpu/online"_s)));
+    f.stat("cpu0 1 0 0 1\ncpu1 1 0 0 1\n");
+    QCOMPARE(read().policy, RaplPolicy::Unknown);
+    f.stat("cpu0 1 0 0 1\n");
+    QCOMPARE(read().zones.size(), 2);
+    f.write(u"sys/devices/system/cpu/online"_s, "0");
+    QCOMPARE(read().zones.size(), 2);
+    f.write(u"sys/devices/system/cpu/online"_s, "0-1");
+    f.joules(b, "1");
+    QCOMPARE(read().policy, RaplPolicy::Unknown);
+    f.zone(b, "package-1", "1", {});
+    for (const auto &name : {a, b, u"intel-rapl:9"_s}) {
+        const auto path = f.paths.path(u"sys/class/powercap/%1/energy_uj"_s.arg(name));
+        QCOMPARE(::chmod(QFile::encodeName(path).constData(), 0444), 0);
+    }
+    const auto all = read();
+    QCOMPARE(all.policy, RaplPolicy::On);
+    QCOMPARE(all.zones.size(), 3);
+    QCOMPARE(all.readable, true);
+    f.zone(Primary, "package-1", "1", {});
+    QCOMPARE(read().policy, RaplPolicy::Unknown);
+    QVERIFY(!read().readable.has_value());
+}
+
+void CpuDataTest::raplAccessDenied()
+{
+    if (::geteuid() == 0)
+        QSKIP("Root can bypass the fixture modes");
+    Fixture f;
+    f.zone(Primary, "package-0", "1", {});
+    f.zone(Mmio, "package-0", "1", {});
+    const auto root = QFile::encodeName(f.paths.path(u"sys/class/powercap"_s));
+    QCOMPARE(::chmod((root + "/intel-rapl:0/energy_uj").constData(), 0000), 0);
+    QCOMPARE(::chmod((root + "/intel-rapl-mmio:0/energy_uj").constData(), 0444), 0);
+    const auto locked = readRaplAccess(f.paths);
+    QCOMPARE(locked.policy, RaplPolicy::Off);
+    QCOMPARE(locked.readable, false);
+    QCOMPARE(locked.worldReadableAliases.size(), 1);
+    QCOMPARE(::chmod(root.constData(), 0000), 0);
+    const auto denied = readRaplAccess(f.paths);
+    const auto reason = f.collector().sample(Part::Power)->power->reason;
+    QCOMPARE(::chmod(root.constData(), 0700), 0);
+    QCOMPARE(denied.policy, RaplPolicy::Unknown);
+    QCOMPARE(reason, CpuPowerReason::NoInterface);
 }
 
 void CpuDataTest::power()

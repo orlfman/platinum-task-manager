@@ -540,10 +540,8 @@ void readCpu(const SystemPaths &paths, MachineInfo &info, std::stop_token stop)
         return;
     }
 
-    const auto onlineBytes = readFileCapped(paths.path(u"sys/devices/system/cpu/online"_s), 4096);
-    const auto online = onlineBytes ? parseCpuList(*onlineBytes) : std::nullopt;
-    const auto presentBytes = readFileCapped(paths.path(u"sys/devices/system/cpu/present"_s), 4096);
-    const auto present = presentBytes ? parseCpuList(*presentBytes) : std::nullopt;
+    const auto online = readCpuMask(paths.path(u"sys/devices/system/cpu/online"_s));
+    const auto present = readCpuMask(paths.path(u"sys/devices/system/cpu/present"_s));
     const QSet<int> onlineCpus = online.value_or(QSet<int>());
     QSet<int> knownCpus = onlineCpus;
     if (present) {
@@ -1784,6 +1782,12 @@ SystemPaths systemPaths()
     paths.uid = getuid();
     paths.plasmaShell = QStandardPaths::findExecutable(u"plasmashell"_s);
     return paths;
+}
+
+std::optional<QSet<int>> readCpuMask(const QString &path)
+{
+    const auto bytes = readFileCapped(path, 4096);
+    return bytes ? parseCpuList(*bytes) : std::nullopt;
 }
 
 MachineInfo readMachineInfo(const SystemPaths &paths, std::stop_token stop)

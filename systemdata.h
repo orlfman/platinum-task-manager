@@ -128,6 +128,7 @@ struct MemorySnapshot {
 QString normalizedProcessExe(QString target);
 bool processInScope(const QDir &process, const QString &scope);
 SystemPaths systemPaths();
+std::optional<QSet<int>> readCpuMask(const QString &path);
 MachineInfo readMachineInfo(const SystemPaths &paths, std::stop_token stop = {});
 MemorySnapshot readMemory(const SystemPaths &paths, const QString &prettyName, std::stop_token stop = {});
 
