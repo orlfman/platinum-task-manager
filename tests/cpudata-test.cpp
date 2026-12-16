@@ -131,6 +131,13 @@ private Q_SLOTS:
     void hottestCoreSeverity();
     void temperatureLimitsReload();
     void power();
+    void powerZones();
+    void powerPrefixCoverage();
+    void powerCoverage_data();
+    void powerCoverage();
+    void powerHotplug();
+    void powerRediscovery();
+    void powerRetry();
     void powerClockAdvance();
     void invalidRange_data();
     void invalidRange();
@@ -939,7 +946,8 @@ void CpuDataTest::temperatureLimitsReload()
 
 void CpuDataTest::power()
 {
-    Fixture f;
+    Fixture f({CpuKind::Plain, CpuKind::Plain});
+    f.machine.cpuTopology[1].packageId = 1;
     f.zone(Primary, "package-0", "9000000", "10000000");
     f.zone(Secondary, "package-1", "20000000", "100000000");
     f.zone(Mmio, "package-0", "10000000", "90000000");
@@ -980,6 +988,223 @@ void CpuDataTest::power()
     f.joules(Secondary, "50000000");
     f.time += 2s;
     QCOMPARE(power().state, Power::Baseline);
+}
+
+void CpuDataTest::powerZones()
+{
+    Fixture f({CpuKind::Plain, CpuKind::Plain, CpuKind::Plain});
+    f.machine.cpuTopology[1].packageId = 1;
+    f.machine.cpuTopology[2].packageId = 2;
+    f.zone(u"intel-rapl:9"_s, "package-0", "0", {});
+    f.zone(u"intel-rapl:a"_s, "package-1", "0", {});
+    f.zone(u"intel-rapl:10"_s, "package-2", "0", {});
+    // Neither subzones nor malformed IDs participate in coverage or the sum.
+    for (const auto &suffix : {u"a:1"_s, u""_s, u"A"_s, u"1g"_s, u"0xa"_s, u" 9"_s})
+        f.zone(u"intel-rapl:"_s + suffix, "package-0", "0", {});
+    auto collector = f.collector();
+    QCOMPARE(collector.sample(Part::Power)->power->state, Power::Baseline);
+    f.time += 2s;
+    f.joules(u"intel-rapl:9"_s, "2000000");
+    f.joules(u"intel-rapl:a"_s, "4000000");
+    f.joules(u"intel-rapl:10"_s, "8000000");
+    QCOMPARE(collector.sample(Part::Power)->power->watts, 7.);
+}
+
+void CpuDataTest::powerPrefixCoverage()
+{
+    Fixture f;
+    const auto power = [&] { return *f.collector().sample(Part::Power)->power; };
+    // A primary zone with an unreadable name makes the primary prefix
+    // incomplete and must not fall through to MMIO, with or without MMIO.
+    f.joules(Primary, "0");
+    QCOMPARE(power().reason, CpuPowerReason::IncompleteZones);
+    f.zone(Mmio, "package-0", "0", {});
+    QCOMPARE(power().reason, CpuPowerReason::IncompleteZones);
+    // A readable non-package primary zone still allows MMIO, which then checks
+    // its own top-level names for completeness.
+    f.zone(Primary, "core", "0", {});
+    QCOMPARE(power().state, Power::Baseline);
+    f.joules(u"intel-rapl-mmio:f"_s, "0");
+    QCOMPARE(power().reason, CpuPowerReason::IncompleteZones);
+    // Once primary has a valid package set, unselected MMIO no longer matters.
+    f.zone(Primary, "package-0", "0", {});
+    QCOMPARE(power().state, Power::Baseline);
+}
+
+void CpuDataTest::powerCoverage_data()
+{
+    QTest::addColumn<int>("package");
+    QTest::addColumn<QByteArray>("first");
+    QTest::addColumn<QByteArray>("second");
+    QTest::addColumn<bool>("complete");
+    QTest::newRow("missing-name") << 0 << QByteArray("package-0") << QByteArray() << false;
+    QTest::newRow("duplicate") << 0 << QByteArray("package-0") << QByteArray("package-0") << false;
+    QTest::newRow("absent-package") << 1 << QByteArray("package-0") << QByteArray("core") << false;
+    QTest::newRow("two-dies") << 0 << QByteArray("package-0-die-0") << QByteArray("package-0-die-1") << true;
+    QTest::newRow("duplicate-die") << 0 << QByteArray("package-0-die-1") << QByteArray("package-0-die-1") << false;
+    QTest::newRow("unknown-topology") << -1 << QByteArray("package-2") << QByteArray("package-7") << true;
+}
+
+void CpuDataTest::powerCoverage()
+{
+    QFETCH(int, package);
+    QFETCH(QByteArray, first);
+    QFETCH(QByteArray, second);
+    QFETCH(bool, complete);
+    Fixture f({CpuKind::Plain, CpuKind::Plain});
+    if (package < 0) {
+        for (auto &cpu : f.machine.cpuTopology)
+            cpu.packageId.reset();
+    } else {
+        // The missing-package case covers CPU 0 but leaves CPU 1 uncovered.
+        f.machine.cpuTopology[1].packageId = package;
+    }
+    f.zone(Primary, first, "0", {});
+    if (second.isEmpty())
+        f.joules(Secondary, "0");
+    else
+        f.zone(Secondary, second, "0", {});
+    f.zone(Mmio, "package-0", "0", {});
+    f.zone(u"intel-rapl-mmio:1"_s, "package-1", "0", {});
+    auto collector = f.collector();
+    const auto start = *collector.sample(Part::Power)->power;
+    f.time += 2s;
+    f.joules(Primary, "2000000");
+    f.joules(Secondary, "4000000");
+    const auto next = *collector.sample(Part::Power)->power;
+    if (complete) {
+        QCOMPARE(start.state, Power::Baseline);
+        QCOMPARE(next.watts, 3.);
+    } else {
+        for (const auto &power : {start, next}) {
+            QCOMPARE(power.state, Power::Unavailable);
+            QCOMPARE(power.reason, CpuPowerReason::IncompleteZones);
+            QCOMPARE(cpuPowerReasonText(power.reason), u"incomplete RAPL zones"_s);
+            QVERIFY(!power.watts);
+        }
+    }
+}
+
+void CpuDataTest::powerHotplug()
+{
+    Fixture f;
+    f.stat("cpu0 1 0 0 10\n");
+    f.zone(Primary, "package-0", "0", {});
+    auto collector = f.collector();
+    const auto power = [&] { return *collector.sample(Part::Usage | Part::Power)->power; };
+    QCOMPARE(power().state, Power::Baseline);
+
+    // A new CPU, seen first on another page. Its package has no zone yet.
+    f.stat("cpu0 2 0 0 10\ncpu1 1 0 0 10\n");
+    f.write(u"sys/devices/system/cpu/cpu1/topology/physical_package_id"_s, "1\n");
+    QVERIFY(collector.captureStat({}));
+    QVERIFY(collector.finishCapturedUsage({}, Part::UsageBaseline));
+    f.time += 2s;
+    QCOMPARE(collector.sample(Part::Power)->power->reason, CpuPowerReason::IncompleteZones);
+
+    // Offline and back online within the retry interval, with both zones.
+    f.stat("cpu0 3 0 0 10\n");
+    f.time += 2s;
+    QCOMPARE(power().state, Power::Baseline);
+    f.stat("cpu0 4 0 0 10\ncpu1 2 0 0 10\n");
+    f.zone(u"intel-rapl:a"_s, "package-1", "10000000", {});
+    f.time += 2s;
+    QCOMPARE(power().state, Power::Baseline);
+    f.time += 2s;
+    f.joules(Primary, "2000000");
+    f.joules(u"intel-rapl:a"_s, "14000000");
+    QCOMPARE(power().watts, 3.);
+
+    // Both packages were present at startup. CPUs 1 and 2 share package 1.
+    Fixture startup({CpuKind::Plain, CpuKind::Plain, CpuKind::Plain});
+    startup.machine.cpuTopology[1].packageId = 1;
+    startup.machine.cpuTopology[2].packageId = 1;
+    startup.stat("cpu0 1 0 0 10\ncpu1 1 0 0 10\ncpu2 1 0 0 10\n");
+    startup.zone(Primary, "package-0", "0", {});
+    startup.zone(Secondary, "package-1", "0", {});
+    auto reused = startup.collector();
+    const auto sample = [&] { return *reused.sample(Part::Usage | Part::Power)->power; };
+    QCOMPARE(sample().state, Power::Baseline);
+    startup.time += 2s;
+    startup.joules(Primary, "2000000");
+    startup.joules(Secondary, "4000000");
+    QCOMPARE(sample().watts, 3.);
+
+    // One CPU still online makes the missing zone a real coverage failure.
+    QVERIFY(QDir(startup.paths.path(u"sys/class/powercap/intel-rapl:1"_s)).removeRecursively());
+    startup.stat("cpu0 2 0 0 10\ncpu2 2 0 0 10\n");
+    startup.time += 2s;
+    QCOMPARE(sample().reason, CpuPowerReason::IncompleteZones);
+
+    // Once the last CPU leaves, only package 0 needs a zone.
+    startup.stat("cpu0 3 0 0 10\n");
+    startup.time += 2s;
+    QCOMPARE(sample().state, Power::Baseline);
+    startup.time += 2s;
+    startup.joules(Primary, "4000000");
+    QCOMPARE(sample().watts, 1.);
+
+    // An unknown online state must not exempt a known package.
+    startup.machine.cpuTopology[1].online = false;
+    startup.machine.cpuTopology[2].online.reset();
+    QCOMPARE(startup.collector().sample(Part::Power)->power->reason, CpuPowerReason::IncompleteZones);
+}
+
+void CpuDataTest::powerRediscovery()
+{
+    Fixture f;
+    f.zone(Mmio, "package-0", "0", {});
+    auto collector = f.collector();
+    const auto power = [&] { return *collector.sample(Part::Power)->power; };
+    QCOMPARE(power().state, Power::Baseline);
+
+    // Page re-entry replaces even a working set. Never mix prefixes.
+    f.zone(Primary, "package-0-die-0", "0", {});
+    f.joules(Secondary, "0");
+    collector.resetPowerBaseline();
+    f.time += 2s;
+    QCOMPARE(power().reason, CpuPowerReason::IncompleteZones);
+    f.zone(Secondary, "package-0-die-1", "0", {});
+    collector.resetPowerBaseline();
+    f.time += 2s;
+    QCOMPARE(power().state, Power::Baseline);
+    f.joules(Primary, "2000000");
+    f.joules(Secondary, "4000000");
+    f.joules(Mmio, "8000000");
+    f.time += 2s;
+    QCOMPARE(power().watts, 3.);
+
+    // Same CPU list, another die added while sampling was paused.
+    f.zone(u"intel-rapl:a"_s, "package-0-die-2", "0", {});
+    collector.resetPowerBaseline();
+    f.time += 2s;
+    QCOMPARE(power().state, Power::Baseline);
+    f.joules(u"intel-rapl:a"_s, "10000000");
+    f.time += 2s;
+    QCOMPARE(power().watts, 5.);
+}
+
+void CpuDataTest::powerRetry()
+{
+    Fixture f;
+    f.zone(Primary, "package-0", "0", {});
+    f.joules(Secondary, "0");
+    auto collector = f.collector();
+    const auto power = [&] { return *collector.sample(Part::Power)->power; };
+    QCOMPARE(power().reason, CpuPowerReason::IncompleteZones);
+    QVERIFY(QDir(f.paths.path(u"sys/class/powercap"_s)).removeRecursively());
+    f.time += 59s;
+    QCOMPARE(power().reason, CpuPowerReason::IncompleteZones);
+    f.time += 1s;
+    QCOMPARE(power().reason, CpuPowerReason::NoInterface);
+    f.zone(Primary, "package-0", "0", {});
+    f.time += 59s;
+    QCOMPARE(power().reason, CpuPowerReason::NoInterface);
+    f.time += 1s;
+    QCOMPARE(power().state, Power::Baseline);
+    f.time += 2s;
+    f.joules(Primary, "2000000");
+    QCOMPARE(power().watts, 1.);
 }
 
 void CpuDataTest::powerClockAdvance()

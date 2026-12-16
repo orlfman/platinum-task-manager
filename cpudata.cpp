@@ -8,6 +8,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QObject>
+#include <QVarLengthArray>
 
 #include <algorithm>
 #include <bitset>
@@ -163,6 +164,35 @@ std::optional<std::array<double, 3>> parseLoad(QByteArrayView bytes)
     return load;
 }
 
+// powercap names top-level zones with lowercase hex IDs. Subzones
+// have another colon, e.g. intel-rapl:0:1.
+bool raplZoneId(QStringView id)
+{
+    return !id.isEmpty() && std::ranges::all_of(id, [](QChar c) {
+        return (c >= u'0' && c <= u'9') || (c >= u'a' && c <= u'f');
+    });
+}
+
+struct RaplZone {
+    unsigned package;
+    std::optional<unsigned> die;
+    bool operator==(const RaplZone &) const = default;
+};
+
+// The name attribute has independent decimal package and optional die IDs.
+std::optional<RaplZone> raplZone(QByteArrayView suffix)
+{
+    const auto split = suffix.indexOf("-die-");
+    const auto package = number<unsigned>(split < 0 ? suffix : suffix.first(split));
+    if (!package)
+        return {};
+    if (split < 0)
+        return RaplZone{*package, {}};
+    if (const auto die = number<unsigned>(suffix.sliced(split + 5)))
+        return RaplZone{*package, die};
+    return {};
+}
+
 CpuPowerReason powerError(ssize_t n)
 {
     if (n == -EACCES || n == -EPERM) {
@@ -227,6 +257,7 @@ QString cpuPowerReasonText(CpuPowerReason reason)
     case CpuPowerReason::Access: return QObject::tr("needs read access to RAPL energy counters");
     case CpuPowerReason::NoInterface: return QObject::tr("no RAPL power interface");
     case CpuPowerReason::ReadFailed: return QObject::tr("could not read RAPL energy counters");
+    case CpuPowerReason::IncompleteZones: return QObject::tr("incomplete RAPL zones");
     case CpuPowerReason::None: return {};
     }
     return {};
@@ -268,7 +299,9 @@ struct CpuCollector::Data {
     std::vector<Cpu> cpus;
     std::vector<Temperature> temperatures;
     std::vector<RaplPackage> rapl;
-    bool temperaturesKnown = false, temperatureRefresh = false, raplKnown = false;
+    CpuPowerReason raplFailure = CpuPowerReason::NoInterface;
+    nanoseconds retryRaplAt{};
+    bool temperaturesKnown = false, temperatureRefresh = false;
     bool hasCoreTemperatureSensors = false;
     bool hybrid = false;
     bool pendingBreak = false; // The next point with usage values follows a gap.
@@ -293,6 +326,7 @@ struct CpuCollector::Data {
     bool discoverIntelTemperatures(const QList<QDir> &coretemp, std::vector<Temperature> &found, std::stop_token stop);
     bool discoverAmdTemperatures(QList<QDir> devices, bool zenpower, std::vector<Temperature> &found, std::stop_token stop);
     bool readTemperatures(CpuSampleParts parts, std::stop_token stop);
+    void invalidateRapl();
     bool discoverRapl(std::stop_token stop);
     bool readPower(std::stop_token stop, milliseconds cadence);
     void readLoad();
@@ -385,6 +419,7 @@ void CpuCollector::Data::updateOnline()
         offline(*at);
     }
     if (changed) {
+        invalidateRapl();
         updateTemperatureOnline();
     }
 }
@@ -758,41 +793,88 @@ bool CpuCollector::Data::readTemperatures(CpuSampleParts parts, std::stop_token 
     return true;
 }
 
+void CpuCollector::Data::invalidateRapl()
+{
+    // Hotplug may change the set of packages or dies. Drop held files and
+    // every baseline together, even when another page observed the change.
+    rapl.clear();
+    powerTime.reset();
+    retryRaplAt = {};
+}
+
 bool CpuCollector::Data::discoverRapl(std::stop_token stop)
 {
     const QDir powercap(paths.path(u"sys/class/powercap"_s));
     const auto entries = powercap.entryList({u"intel-rapl:*"_s, u"intel-rapl-mmio:*"_s},
                                            QDir::Dirs | QDir::NoDotAndDotDot);
-    std::vector<RaplPackage> found;
+    bool incomplete = false;
     for (const auto &prefix : {u"intel-rapl:"_s, u"intel-rapl-mmio:"_s}) {
+        std::vector<RaplPackage> found;
+        QVarLengthArray<RaplZone, 4> zones;
+        incomplete = false;
         for (const auto &name : entries) {
-            if (stop.stop_requested()) {
+            if (stop.stop_requested())
                 return false;
-            }
-            if (!name.startsWith(prefix)) {
+            if (!name.startsWith(prefix) || !raplZoneId(QStringView(name).sliced(prefix.size())))
                 continue;
-            }
-            if (!number<unsigned>(name.sliced(prefix.size()).toLatin1())) {
-                continue; // Skip subzones such as intel-rapl:0:1.
-            }
             const QDir zone(powercap.filePath(name));
-            if (readAttribute(zone, u"name"_s).startsWith("package-")) {
-                found.push_back({SampleFile(zone.filePath(u"energy_uj"_s)),
-                                 number<quint64>(readAttribute(zone, u"max_energy_range_uj"_s))});
+            const auto label = readAttribute(zone, u"name"_s);
+            if (label.isEmpty()) {
+                incomplete = true;
+                break;
+            }
+            if (!label.startsWith("package-"))
+                continue;
+            const auto key = raplZone(QByteArrayView(label).sliced(8));
+            if (!key || zones.contains(*key)) {
+                incomplete = true;
+                break;
+            }
+            zones.append(*key);
+            found.push_back({SampleFile(zone.filePath(u"energy_uj"_s)),
+                             number<quint64>(readAttribute(zone, u"max_energy_range_uj"_s))});
+        }
+        if (incomplete)
+            break;
+        if (found.empty())
+            continue;
+        // A package can lose its zone when its last CPU goes offline.
+        // Unknown online state still requires coverage of known packages.
+        for (const auto &cpu : cpus) {
+            if (cpu.online == false)
+                continue;
+            auto package = cpu.topology.packageId;
+            if (!package && cpu.online == true) {
+                // CPUs first seen in /proc/stat may have no startup topology.
+                if (stop.stop_requested())
+                    return false;
+                const auto path = u"sys/devices/system/cpu/cpu%1/topology/physical_package_id"_s.arg(cpu.topology.cpu);
+                package = SampleFile(paths.path(path)).readSensor<int>(false);
+            }
+            if (package && *package >= 0
+                && std::ranges::find(zones, unsigned(*package), &RaplZone::package) == zones.end()) {
+                incomplete = true;
+                break;
             }
         }
-        if (!found.empty()) {
-            break;
+        if (stop.stop_requested())
+            return false;
+        if (!incomplete) {
+            rapl = std::move(found);
+            return true;
         }
+        break;
     }
-    rapl = std::move(found);
-    raplKnown = true;
+    if (stop.stop_requested())
+        return false;
+    raplFailure = incomplete ? CpuPowerReason::IncompleteZones : CpuPowerReason::NoInterface;
+    retryRaplAt = out.sampleTime.boottime + minutes(1);
     return true;
 }
 
 bool CpuCollector::Data::readPower(std::stop_token stop, milliseconds cadence)
 {
-    if (!raplKnown && !discoverRapl(stop)) {
+    if (rapl.empty() && out.sampleTime.boottime >= retryRaplAt && !discoverRapl(stop)) {
         return false;
     }
     if (stop.stop_requested()) {
@@ -800,7 +882,7 @@ bool CpuCollector::Data::readPower(std::stop_token stop, milliseconds cadence)
     }
     if (rapl.empty()) {
         powerTime.reset();
-        out.power = CpuPowerReading{CpuPowerState::Unavailable, CpuPowerReason::NoInterface, {}};
+        out.power = CpuPowerReading{CpuPowerState::Unavailable, raplFailure, {}};
         return true;
     }
     const auto powerNow = clock();
@@ -968,7 +1050,7 @@ void CpuCollector::resetUsageBaseline()
 
 void CpuCollector::resetPowerBaseline()
 {
-    d->powerTime.reset();
+    d->invalidateRapl();
 }
 
 bool cpuSuspendedSince(const CpuSampleTime &sample)

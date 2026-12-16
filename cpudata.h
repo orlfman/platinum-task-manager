@@ -112,7 +112,7 @@ struct CpuTemperatureFallback {
 
 enum class CpuTemperatureReason { None, ReadFailed };
 enum class CpuPowerState { Baseline, Available, Unavailable };
-enum class CpuPowerReason { None, Access, NoInterface, ReadFailed };
+enum class CpuPowerReason { None, Access, NoInterface, ReadFailed, IncompleteZones };
 QString cpuPowerReasonText(CpuPowerReason reason);
 
 struct CpuPowerReading {
@@ -164,6 +164,7 @@ public:
     const CpuSnapshot *finishCapturedUsage(std::stop_token stop, CpuSamplePart part = CpuSamplePart::Usage,
                                            std::chrono::milliseconds cadence = MemoryCollector::SampleInterval);
     void resetUsageBaseline();
+    // Recheck the zone set on the next Power sample after a sampling break.
     void resetPowerBaseline();
 
 private:
