@@ -485,8 +485,6 @@ void CpuCollector::Data::readUsage(const CpuSampleTime &now, bool statValid, boo
 
 bool CpuCollector::Data::readClocks(std::stop_token stop)
 {
-    double clockSum = 0;
-    size_t clockCount = 0;
     for (size_t i = 0; i < cpus.size(); ++i) {
         if (stop.stop_requested()) {
             return false;
@@ -500,60 +498,91 @@ bool CpuCollector::Data::readClocks(std::stop_token stop)
         if (!khz || *khz == 0) {
             continue;
         }
-        const auto mhz = double(*khz / 1000 + (*khz % 1000 >= 500));
-        reading.clockMHz = mhz;
-        if (!out.speed.highest || mhz > *out.speed.highest->mhz) {
-            out.speed.highest = CpuClockReading{reading.cpu, mhz};
-        }
-        clockSum += mhz;
-        ++clockCount;
-    }
-    if (clockCount > 0) {
-        out.speed.plainMeanMHz = clockSum / clockCount;
+        reading.clockMHz = double(*khz / 1000 + (*khz % 1000 >= 500));
     }
     return true;
 }
 
-void CpuCollector::Data::calculateSpeed()
+namespace
 {
-    auto &speed = out.speed;
-    if (!out.totalPercent)
-        return; // No valid usage delta, even if some clocks were readable.
+struct SpeedTotals {
+    double clockSum = 0, busiest = 0, weightedClock = 0, busyWithClock = 0;
+    int clocks = 0;
+    bool measured = false, measuredClock = false;
 
-    double busiest = 0, weightedClock = 0, busyWithClock = 0;
-    bool measuredClock = false;
-    // CPUs are sorted by number. Strict comparisons here and in readClocks()
-    // keep the lower CPU number on ties.
-    for (size_t i = 0; i < cpus.size(); ++i) {
-        const auto busy = cpus[i].busyTicks;
+    // Sorted CPU order and strict comparisons keep the lower CPU on ties.
+    void add(CpuSpeed &speed, const CpuReading &reading, std::optional<double> busy, CpuKind kind)
+    {
+        if (reading.clockMHz) {
+            if (!speed.highest || *reading.clockMHz > *speed.highest->mhz)
+                speed.highest = CpuClockReading{reading.cpu, reading.clockMHz, kind};
+            clockSum += *reading.clockMHz;
+            ++clocks;
+        }
         if (!busy)
-            continue;
-        const auto &reading = out.cpus[i];
+            return;
+        measured = true;
         measuredClock |= reading.clockMHz.has_value();
         if (*busy == 0)
-            continue;
+            return;
         ++speed.busyCpus;
         if (*busy > busiest) {
             busiest = *busy;
-            speed.busiest = CpuClockReading{reading.cpu, reading.clockMHz};
+            speed.busiest = CpuClockReading{reading.cpu, reading.clockMHz, kind};
         }
         if (!reading.clockMHz) {
             ++speed.missingBusyClocks;
-            continue;
+            return;
         }
         busyWithClock += *busy;
         weightedClock += *busy * *reading.clockMHz;
     }
-    if (speed.busyCpus && busyWithClock == 0) {
-        speed.state = CpuSpeedState::BusyWithoutClocks;
-    } else if (busyWithClock > 0) {
-        speed.state = speed.missingBusyClocks ? CpuSpeedState::Partial : CpuSpeedState::Busy;
-        speed.mhz = weightedClock / busyWithClock;
-    } else if (measuredClock) {
-        speed.state = CpuSpeedState::Idle;
-        speed.mhz = speed.plainMeanMHz;
-    } else {
-        speed.state = speed.plainMeanMHz ? CpuSpeedState::IdleWithoutMeasuredClocks : CpuSpeedState::NoClocks;
+
+    void finish(CpuSpeed &speed) const
+    {
+        if (clocks)
+            speed.plainMeanMHz = clockSum / clocks;
+        if (!measured)
+            return;
+        if (speed.busyCpus && busyWithClock == 0) {
+            speed.state = CpuSpeedState::BusyWithoutClocks;
+        } else if (busyWithClock > 0) {
+            speed.state = speed.missingBusyClocks ? CpuSpeedState::Partial : CpuSpeedState::Busy;
+            speed.mhz = weightedClock / busyWithClock;
+        } else if (measuredClock) {
+            speed.state = CpuSpeedState::Idle;
+            speed.mhz = speed.plainMeanMHz;
+        } else {
+            speed.state = clocks ? CpuSpeedState::IdleWithoutMeasuredClocks : CpuSpeedState::NoClocks;
+        }
+    }
+};
+}
+
+void CpuCollector::Data::calculateSpeed()
+{
+    SpeedTotals all, p, e;
+    // pCapacity is the split decision, including when one type is entirely offline.
+    if (out.pCapacity) {
+        out.pSpeed.emplace();
+        out.eSpeed.emplace();
+    }
+    for (size_t i = 0; i < cpus.size(); ++i) {
+        const auto kind = cpus[i].topology.kind;
+        const auto busy = cpus[i].busyTicks;
+        const auto &reading = out.cpus[i];
+        all.add(out.speed, reading, busy, hybrid ? kind : CpuKind::Plain);
+        if (out.pCapacity) {
+            if (kind == CpuKind::Performance)
+                p.add(*out.pSpeed, reading, busy, kind);
+            else if (kind == CpuKind::Efficiency)
+                e.add(*out.eSpeed, reading, busy, kind);
+        }
+    }
+    all.finish(out.speed);
+    if (out.pCapacity) {
+        p.finish(*out.pSpeed);
+        e.finish(*out.eSpeed);
     }
 }
 
@@ -1012,9 +1041,6 @@ const CpuSnapshot *CpuCollector::Data::sample(CpuSampleParts parts, std::stop_to
     if (usage || seedUsage) {
         readUsage(now, statValid, usage, cadence);
         out.usageInterrupted = pendingBreak;
-        if (usage && clocks) {
-            calculateSpeed();
-        }
     } else if (statValid && hybrid && !stat.cpus.empty()) {
         size_t p = 0, plain = 0;
         for (const auto &cpu : cpus) {
@@ -1026,6 +1052,8 @@ const CpuSnapshot *CpuCollector::Data::sample(CpuSampleParts parts, std::stop_to
         if (plain == 0)
             out.pCapacity = double(p) / stat.cpus.size();
     }
+    if (clocks)
+        calculateSpeed();
     return &out;
 }
 

@@ -84,6 +84,7 @@ struct CpuReading {
 struct CpuClockReading {
     int cpu;
     std::optional<double> mhz;
+    CpuKind kind = CpuKind::Plain;
     bool operator==(const CpuClockReading &) const = default;
 };
 
@@ -129,6 +130,7 @@ struct CpuTemperatureFallback {
 };
 
 enum class CpuTemperatureReason { None, ReadFailed };
+enum class CpuPowerPresence { Unknown, Present, Absent };
 enum class CpuPowerState { Baseline, Available, Unavailable };
 enum class CpuPowerReason { None, Access, NoInterface, ReadFailed, IncompleteZones };
 QString cpuPowerReasonText(CpuPowerReason reason);
@@ -148,6 +150,7 @@ struct CpuSnapshot {
     bool breakBefore = false;
     bool usageInterrupted = false; // Awaiting the first valid point after a gap.
     CpuSpeed speed;
+    std::optional<CpuSpeed> pSpeed, eSpeed;
     std::vector<CpuPackageTemperature> packageTemperatures;
     std::optional<int> temperatureCelsius, hottestCoreCelsius;
     std::optional<CpuTemperatureFallback> coreTemperatureFallback;
@@ -157,6 +160,15 @@ struct CpuSnapshot {
     CpuTemperatureReason temperatureReason = CpuTemperatureReason::None;
     std::optional<CpuPowerReading> power;
     std::optional<std::array<double, 3>> load;
+
+    // A baseline or a transient read error still belongs to a visible source.
+    CpuPowerPresence powerPresence() const
+    {
+        if (!power)
+            return CpuPowerPresence::Unknown;
+        return power->reason == CpuPowerReason::Access || power->reason == CpuPowerReason::NoInterface
+            ? CpuPowerPresence::Absent : CpuPowerPresence::Present;
+    }
 };
 
 // Worker only. The collector owns its reusable snapshot and file descriptors.

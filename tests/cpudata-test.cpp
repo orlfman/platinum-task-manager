@@ -9,6 +9,7 @@
 #include <QTemporaryDir>
 #include <QtTest>
 
+#include <numeric>
 #include <sys/inotify.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -117,6 +118,7 @@ private Q_SLOTS:
     void smtCapacity();
     void speed();
     void speedStates();
+    void speedGroupTies();
     void speedHotplug();
     void speedReplay();
     void speedBoundary();
@@ -234,6 +236,7 @@ void CpuDataTest::missingAndStop()
     QCOMPARE(out->speed.state, CpuSpeedState::NoDelta);
     QCOMPARE(out->power->state, Power::Unavailable);
     QCOMPARE(out->power->reason, CpuPowerReason::NoInterface);
+    QCOMPARE(out->powerPresence(), CpuPowerPresence::Absent);
     f.stat("cpu0 1 0 0 10\n");
     const auto withoutSensors = collector.sample(parts);
     QVERIFY(withoutSensors->temperatureSensorsKnown);
@@ -540,6 +543,28 @@ void CpuDataTest::speedStates()
         {4, 4, 4, 4, 3, 4},
     };
     const std::array<QByteArray, 3> counters = {" 0 0 0 10\n", " 1 0 0 11\n", " 2 0 0 10\n"};
+    const auto check = [&](const CpuSpeed &speed, int first, int a, int b) {
+        const int row = expected[a][b];
+        QCOMPARE(speed.state, states[row - 1]);
+        QCOMPARE(speed.busyCpus, (a >= 4) + (b >= 4));
+        QCOMPARE(speed.missingBusyClocks, (a == 4) + (b == 4));
+        QCOMPARE(bool(speed.busiest), a >= 4 || b >= 4);
+        if (speed.busiest)
+            QCOMPARE(speed.busiest->cpu, first + (a >= 4 ? 0 : 1));
+        QCOMPARE(bool(speed.highest), a % 2 || b % 2);
+        if (speed.highest) {
+            QCOMPARE(speed.highest->cpu, first + (a % 2 ? 0 : 1));
+            QCOMPARE(speed.plainMeanMHz, a % 2 && b % 2 ? 3000. : a % 2 ? 4000. : 2000.);
+        } else {
+            QVERIFY(!speed.plainMeanMHz);
+        }
+        if (row == 3 || row == 4)
+            QCOMPARE(speed.mhz, a == 5 && b == 5 ? 3000. : a == 5 ? 4000. : 2000.);
+        else if (row == 5)
+            QCOMPARE(speed.mhz, a % 2 && b % 2 ? 3000. : a % 2 ? 4000. : 2000.);
+        else
+            QVERIFY(!speed.mhz);
+    };
     std::array<int, 7> counts{};
     for (int a = 0; a < 6; ++a) {
         for (int b = 0; b < 6; ++b) {
@@ -553,27 +578,56 @@ void CpuDataTest::speedStates()
                 f.freq(0, 4000000);
             if (b % 2)
                 f.freq(1, 2000000);
-            const auto &speed = collector.sample(Part::Usage | Part::Clocks)->speed;
-            const int row = expected[a][b];
-            QCOMPARE(speed.state, states[row - 1]);
-            ++counts[row - 1];
-            QCOMPARE(speed.busyCpus, (a >= 4) + (b >= 4));
-            QCOMPARE(speed.missingBusyClocks, (a == 4) + (b == 4));
-            QCOMPARE(bool(speed.busiest), a >= 4 || b >= 4);
-            if (speed.busiest)
-                QCOMPARE(speed.busiest->cpu, a >= 4 ? 0 : 1);
-            QCOMPARE(bool(speed.highest), a % 2 || b % 2);
-            if (speed.highest)
-                QCOMPARE(speed.highest->cpu, a % 2 ? 0 : 1);
-            if (row == 3 || row == 4)
-                QCOMPARE(speed.mhz, a == 5 && b == 5 ? 3000. : a == 5 ? 4000. : 2000.);
-            else if (row == 5)
-                QCOMPARE(speed.mhz, a % 2 && b % 2 ? 3000. : a % 2 ? 4000. : 2000.);
-            else
-                QVERIFY(!speed.mhz);
+            const auto *sample = collector.sample(Part::Usage | Part::Clocks);
+            check(sample->speed, 0, a, b);
+            ++counts[expected[a][b] - 1];
+
+            // Run the same table for both groups, in opposite orders. The other
+            // group can have valid deltas when every CPU in this one rolled back.
+            Fixture groups({CpuKind::Performance, CpuKind::Performance, CpuKind::Efficiency, CpuKind::Efficiency});
+            auto split = groups.collector();
+            groups.stat("cpu0 1 0 0 10\ncpu1 1 0 0 10\ncpu2 1 0 0 10\ncpu3 1 0 0 10\n");
+            split.sample(Part::UsageBaseline);
+            groups.time += 2s;
+            const std::array inputs = {a, b, 5 - a, 5 - b};
+            QByteArray lines;
+            for (int cpu = 0; cpu < 4; ++cpu) {
+                lines += "cpu" + QByteArray::number(cpu) + counters[inputs[cpu] / 2];
+                if (inputs[cpu] % 2)
+                    groups.freq(cpu, cpu % 2 ? 2000000 : 4000000);
+            }
+            groups.stat(lines);
+            const auto *out = split.sample(Part::Usage | Part::Clocks);
+            QVERIFY(out->pSpeed && out->eSpeed);
+            check(*out->pSpeed, 0, a, b);
+            check(*out->eSpeed, 2, 5 - a, 5 - b);
         }
     }
     QCOMPARE(counts, (std::array{4, 9, 2, 9, 7, 3, 2}));
+}
+
+void CpuDataTest::speedGroupTies()
+{
+    Fixture f({CpuKind::Efficiency, CpuKind::Performance, CpuKind::Performance, CpuKind::Efficiency});
+    for (int i = 0; i < 4; ++i)
+        f.freq(i, 3999500);
+    auto collector = f.collector();
+    f.stat("cpu0 1 0 0 10\ncpu1 1 0 0 10\ncpu2 1 0 0 10\ncpu3 1 0 0 10\n");
+    const auto *seed = collector.sample(Part::UsageBaseline | Part::Clocks);
+    QVERIFY(seed->pSpeed && seed->eSpeed);
+    QCOMPARE(seed->pSpeed->state, CpuSpeedState::NoDelta);
+    QCOMPARE(seed->eSpeed->state, CpuSpeedState::NoDelta);
+    f.time += 2s;
+    f.stat("cpu0 2 0 0 10\ncpu1 3 0 0 10\ncpu2 3 0 0 10\ncpu3 2 0 0 10\n");
+    const auto *out = collector.sample(Part::Usage | Part::Clocks);
+    QVERIFY(out->pSpeed && out->eSpeed);
+    const CpuClockReading p{1, 4000., CpuKind::Performance}, e{0, 4000., CpuKind::Efficiency};
+    QCOMPARE(out->speed.highest, e);
+    QCOMPARE(out->speed.busiest, p);
+    QCOMPARE(out->pSpeed->highest, p);
+    QCOMPARE(out->pSpeed->busiest, p);
+    QCOMPARE(out->eSpeed->highest, e);
+    QCOMPARE(out->eSpeed->busiest, e);
 }
 
 void CpuDataTest::speedHotplug()
@@ -593,8 +647,12 @@ void CpuDataTest::speedHotplug()
     QCOMPARE(out->speed.state, CpuSpeedState::Busy);
     QCOMPARE(out->speed.mhz, 3000.);
     QCOMPARE(out->speed.highest->cpu, 1);
+    QVERIFY(out->pSpeed && out->eSpeed);
+    QCOMPARE(*out->pSpeed, CpuSpeed{});
+    QCOMPARE(*out->eSpeed, out->speed);
 
     out = sample("cpu0 3 0 0 10\ncpu1 3 0 0 10\ncpu2 1 0 0 10\n");
+    QVERIFY(!out->pSpeed && !out->eSpeed);
     QVERIFY(!out->pCapacity); // Previously unknown CPU 2 is Plain.
     QCOMPARE(out->speed.mhz, 3000.); // Only CPU 1 has a valid delta.
     QCOMPARE(out->speed.highest->cpu, 2);
@@ -602,6 +660,13 @@ void CpuDataTest::speedHotplug()
     QCOMPARE(out->speed.mhz, 4500.); // CPU 1 rolled back.
     QCOMPARE(out->speed.busyCpus, 2);
     QCOMPARE(out->speed.busiest->cpu, 0);
+    out = sample("cpu0 5 0 0 10\ncpu1 1 0 0 10\n");
+    QVERIFY(out->pSpeed && out->eSpeed);
+    QCOMPARE(out->pSpeed->mhz, 4000.);
+    QCOMPARE(out->eSpeed->state, CpuSpeedState::NoDelta);
+    QCOMPARE(out->eSpeed->plainMeanMHz, 3000.);
+    out = sample("");
+    QVERIFY(!out->pSpeed && !out->eSpeed);
 }
 
 void CpuDataTest::speedReplay()
@@ -613,10 +678,15 @@ void CpuDataTest::speedReplay()
     QVERIFY(cpus.readLine().startsWith("trial,cpu,busy,total,khz,"));
     QVERIFY(results.readLine().startsWith("trial,mode,target,sys,"));
 
-    Fixture f;
+    Fixture f({});
     QByteArray baseline;
-    for (int cpu = 0; cpu < 24; ++cpu)
+    for (int cpu = 0; cpu < 24; ++cpu) {
+        CpuTopology entry;
+        entry.cpu = cpu;
+        entry.kind = cpu < 8 ? CpuKind::Performance : CpuKind::Efficiency;
+        f.machine.cpuTopology.append(entry);
         baseline += "cpu" + QByteArray::number(cpu) + " 0 0 0 0\n";
+    }
 
     for (int trial = 0; trial < 26; ++trial) {
         const auto result = results.readLine().split(',');
@@ -625,6 +695,7 @@ void CpuDataTest::speedReplay()
         const double expected = result[3].toDouble();
         QVERIFY(expected > 0);
         QByteArray current;
+        std::array<int, 24> ticks{}, clocks{};
         for (int cpu = 0; cpu < 24; ++cpu) {
             const auto row = cpus.readLine().split(',');
             QCOMPARE(row.size(), 10);
@@ -637,6 +708,8 @@ void CpuDataTest::speedReplay()
             QVERIFY(ok && total > 0 && total >= busy);
             const int khz = row[4].toInt(&ok);
             QVERIFY(ok && khz > 0);
+            ticks[cpu] = busy;
+            clocks[cpu] = (khz + 500) / 1000;
             f.freq(cpu, khz);
             current += "cpu" + row[1] + ' ' + row[2] + " 0 0 " + QByteArray::number(total - busy) + '\n';
         }
@@ -647,6 +720,24 @@ void CpuDataTest::speedReplay()
         f.stat(current);
         const auto *out = collector.sample(Part::Usage | Part::Clocks);
         QCOMPARE(out->cpus.size(), 24u);
+        const auto checkGroup = [&](int first, int end, const std::optional<CpuSpeed> &speed) {
+            QVERIFY(speed);
+            const auto start = ticks.begin() + first, last = ticks.begin() + end;
+            const auto busy = std::accumulate(start, last, 0);
+            const auto sum = std::accumulate(clocks.begin() + first, clocks.begin() + end, 0);
+            const double mean = double(sum) / (end - first);
+            const double weighted = std::inner_product(start, last, clocks.begin() + first, 0.);
+            QCOMPARE(speed->state, busy ? CpuSpeedState::Busy : CpuSpeedState::Idle);
+            QCOMPARE(speed->mhz, busy ? weighted / busy : mean);
+            QCOMPARE(speed->plainMeanMHz, mean);
+            QVERIFY(speed->highest);
+            QCOMPARE(speed->highest->cpu, std::max_element(clocks.begin() + first, clocks.begin() + end) - clocks.begin());
+            QCOMPARE(bool(speed->busiest), busy > 0);
+            if (busy)
+                QCOMPARE(speed->busiest->cpu, std::max_element(start, last) - ticks.begin());
+        };
+        checkGroup(0, 8, out->pSpeed);
+        checkGroup(8, 24, out->eSpeed);
         QCOMPARE(out->speed.state, CpuSpeedState::Busy);
         QVERIFY(out->speed.mhz);
         QVERIFY2(qAbs(*out->speed.mhz - expected) <= 0.001,
@@ -1418,11 +1509,18 @@ void CpuDataTest::powerUnavailable()
         QSKIP("This test requires a user who cannot read a mode-000 file");
     }
     auto collector = f.collector();
-    const auto out = collector.sample(Part::Power);
+    auto out = collector.sample(Part::Power);
     QCOMPARE(out->power->state, Power::Unavailable);
     QCOMPARE(out->power->reason, CpuPowerReason::Access);
     QCOMPARE(cpuPowerReasonText(out->power->reason), u"needs read access to RAPL energy counters"_s);
     QVERIFY(!out->power->watts);
+    QCOMPARE(out->powerPresence(), CpuPowerPresence::Absent);
+    QCOMPARE(::chmod(path.constData(), 0600), 0);
+    f.time += 2s;
+    out = collector.sample(Part::Power);
+    QCOMPARE(out->powerPresence(), CpuPowerPresence::Present);
+    QCOMPARE(out->power->state, Power::Baseline);
+    QCOMPARE(collector.sample(Part::Usage)->powerPresence(), CpuPowerPresence::Unknown);
 }
 
 void CpuDataTest::mmioOnly()
