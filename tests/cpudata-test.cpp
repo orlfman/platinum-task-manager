@@ -92,9 +92,9 @@ struct Fixture {
         write(u"sys/class/powercap/"_s + zone + u"/energy_uj"_s, energy + '\n');
     }
 
-    CpuCollector collector()
+    CpuCollector collector(CpuCollector::FixtureFiles files = CpuCollector::FixtureFiles::Reopen)
     {
-        return CpuCollector(paths, machine, [this] { return CpuSampleTime{time, time + slept}; });
+        return CpuCollector(paths, machine, [this] { return CpuSampleTime{time, time + slept}; }, files);
     }
 };
 
@@ -143,6 +143,11 @@ private Q_SLOTS:
     void powerHotplug();
     void powerRediscovery();
     void powerRetry();
+    void powerWithdrawal();
+    void powerMixedAccess();
+    void powerAccessRecovery();
+    void powerIdentity();
+    void powerRecheckRetry();
     void powerClockAdvance();
     void invalidRange_data();
     void invalidRange();
@@ -1440,6 +1445,234 @@ void CpuDataTest::powerRetry()
     f.time += 2s;
     f.joules(Primary, "2000000");
     QCOMPARE(power().watts, 1.);
+}
+
+void CpuDataTest::powerWithdrawal()
+{
+    if (::geteuid() == 0)
+        QSKIP("Root can open mode 000 files");
+    Fixture f;
+    f.zone(Primary, "package-0", "0", {});
+    f.zone(Secondary, "package-1", "0", {});
+    const auto first = f.paths.path(u"sys/class/powercap/intel-rapl:0/energy_uj"_s);
+    const auto second = QFile::encodeName(f.paths.path(u"sys/class/powercap/intel-rapl:1/energy_uj"_s));
+    auto active = f.collector(CpuCollector::FixtureFiles::KeepOpen);
+    auto idle = f.collector(CpuCollector::FixtureFiles::KeepOpen);
+    const auto power = [&] { return *active.sample(Part::Power)->power; };
+    f.time = 10s;
+    QCOMPARE(power().state, Power::Baseline);
+    QCOMPARE(idle.sample(Part::Power)->power->state, Power::Baseline);
+    const int notify = inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
+    QVERIFY(notify >= 0);
+    const auto cleanup = qScopeGuard([&] { ::close(notify); });
+    QVERIFY(inotify_add_watch(notify, QFile::encodeName(first).constData(), IN_OPEN | IN_CLOSE_NOWRITE) >= 0);
+    // Count opens and closes separately so consecutive opens cannot coalesce.
+    const auto events = [&] {
+        inotify_event event{};
+        QList<unsigned> masks;
+        while (::read(notify, &event, sizeof(event)) == sizeof(event))
+            masks.append(event.mask);
+        return masks;
+    };
+    QCOMPARE(::chmod(second.constData(), 0000), 0);
+    for (int i = 1; i < 60; ++i) {
+        f.time += 1s;
+        QCOMPARE(power().watts, 0.);
+    }
+    QVERIFY(events().isEmpty());
+    f.time += 1s;
+    const auto denied = power();
+    QCOMPARE(denied.reason, CpuPowerReason::Access);
+    QVERIFY(!denied.watts);
+    // Adjacent closes coalesce. The reopen below proves the held file also closed.
+    QCOMPARE(events(), QList<unsigned>({IN_OPEN, IN_CLOSE_NOWRITE}));
+    QCOMPARE(::chmod(second.constData(), 0444), 0);
+    f.time += 1s;
+    QCOMPARE(power().state, Power::Baseline);
+    QCOMPARE(events(), QList<unsigned>({IN_OPEN}));
+    f.time += 1s;
+    QCOMPARE(power().watts, 0.);
+    QVERIFY(events().isEmpty());
+
+    // A matching check keeps the baseline and opens once, even with a second
+    // collector. The minute counts from the fresh opens at recovery (#321).
+    for (int i = 0; i < 58; ++i) {
+        f.time += 1s;
+        QCOMPARE(power().watts, 0.);
+    }
+    QVERIFY(events().isEmpty());
+    f.time += 1s;
+    QCOMPARE(power().watts, 0.);
+    QCOMPARE(events(), QList<unsigned>({IN_OPEN, IN_CLOSE_NOWRITE}));
+
+    // An earlier replacement must not mask a later denial.
+    f.joules(Primary, "100");
+    QCOMPARE(::chmod(second.constData(), 0000), 0);
+    f.slept += 60s;
+    QCOMPARE(power().reason, CpuPowerReason::Access);
+    QCOMPARE(::chmod(second.constData(), 0444), 0);
+}
+
+void CpuDataTest::powerMixedAccess()
+{
+    if (::geteuid() == 0)
+        QSKIP("Root can open mode 000 files");
+    Fixture f;
+    f.zone(Primary, "package-0", "0", {});
+    f.zone(Secondary, "package-1", "0", {});
+    const auto first = QFile::encodeName(f.paths.path(u"sys/class/powercap/intel-rapl:0/energy_uj"_s));
+    const auto second = QFile::encodeName(f.paths.path(u"sys/class/powercap/intel-rapl:1/energy_uj"_s));
+    const auto restore = qScopeGuard([&] {
+        ::chmod(first.constData(), 0644);
+        ::chmod(second.constData(), 0644);
+    });
+    auto collector = f.collector(CpuCollector::FixtureFiles::KeepOpen);
+    const auto power = [&] { return *collector.sample(Part::Power)->power; };
+    f.time = 10s;
+    QCOMPARE(power().state, Power::Baseline);
+    const int notify = inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
+    QVERIFY(notify >= 0);
+    const auto cleanup = qScopeGuard([&] { ::close(notify); });
+    QVERIFY(inotify_add_watch(notify, first.constData(), IN_OPEN | IN_CLOSE_NOWRITE) >= 0);
+    const auto events = [&] {
+        inotify_event event{};
+        QList<unsigned> masks;
+        while (::read(notify, &event, sizeof(event)) == sizeof(event))
+            masks.append(event.mask);
+        return masks;
+    };
+
+    // Only the later package is denied. The recheck closes the set, and a
+    // failing sample must not leave the earlier package held (#320).
+    QCOMPARE(::chmod(second.constData(), 0000), 0);
+    f.time = 70s;
+    QCOMPARE(power().reason, CpuPowerReason::Access);
+    events();
+    f.time += 2s;
+    QCOMPARE(power().reason, CpuPowerReason::Access);
+    QCOMPARE(events(), QList<unsigned>({IN_OPEN, IN_CLOSE_NOWRITE}));
+
+    // Swap the denial. A held first package would read on and report watts.
+    QCOMPARE(::chmod(first.constData(), 0000), 0);
+    QCOMPARE(::chmod(second.constData(), 0444), 0);
+    for (int i = 0; i < 3; ++i) {
+        f.time += 2s;
+        const auto denied = power();
+        QCOMPARE(denied.reason, CpuPowerReason::Access);
+        QVERIFY(!denied.watts);
+    }
+    QVERIFY(events().isEmpty());
+
+    QCOMPARE(::chmod(first.constData(), 0444), 0);
+    f.time += 2s;
+    QCOMPARE(power().state, Power::Baseline);
+    f.time += 2s;
+    QCOMPARE(power().watts, 0.);
+}
+
+void CpuDataTest::powerAccessRecovery()
+{
+    if (::geteuid() == 0)
+        QSKIP("Root can open mode 000 files");
+    Fixture f;
+    f.zone(Primary, "package-0", "0", {});
+    const auto path = QFile::encodeName(f.paths.path(u"sys/class/powercap/intel-rapl:0/energy_uj"_s));
+    const auto restore = qScopeGuard([&] { ::chmod(path.constData(), 0644); });
+    auto collector = f.collector(CpuCollector::FixtureFiles::KeepOpen);
+    const auto power = [&] { return *collector.sample(Part::Power)->power; };
+    f.time = 10s;
+    QCOMPARE(power().state, Power::Baseline);
+    const int notify = inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
+    QVERIFY(notify >= 0);
+    const auto cleanup = qScopeGuard([&] { ::close(notify); });
+    QVERIFY(inotify_add_watch(notify, path.constData(), IN_OPEN | IN_CLOSE_NOWRITE) >= 0);
+    const auto events = [&] {
+        inotify_event event{};
+        QList<unsigned> masks;
+        while (::read(notify, &event, sizeof(event)) == sizeof(event))
+            masks.append(event.mask);
+        return masks;
+    };
+
+    QCOMPARE(::chmod(path.constData(), 0000), 0);
+    f.time = 70s;
+    QCOMPARE(power().reason, CpuPowerReason::Access);
+    // Denied for well over a minute: the recheck is overdue by recovery.
+    for (int i = 0; i < 50; ++i) {
+        f.time += 2s;
+        QCOMPARE(power().reason, CpuPowerReason::Access);
+    }
+    events();
+
+    // Recovery opens fresh once. No second open and close on the same
+    // sample, and the next check comes a minute after those opens (#321).
+    QCOMPARE(::chmod(path.constData(), 0444), 0);
+    f.time = 171s;
+    QCOMPARE(power().state, Power::Baseline);
+    QCOMPARE(events(), QList<unsigned>({IN_OPEN}));
+    for (int i = 0; i < 59; ++i) {
+        f.time += 1s;
+        QCOMPARE(power().watts, 0.);
+    }
+    QVERIFY(events().isEmpty());
+    f.time += 1s;
+    QCOMPARE(power().watts, 0.);
+    QCOMPARE(events(), QList<unsigned>({IN_OPEN, IN_CLOSE_NOWRITE}));
+}
+
+void CpuDataTest::powerIdentity()
+{
+    Fixture f;
+    f.zone(Primary, "package-0", "0", {});
+    auto collector = f.collector(CpuCollector::FixtureFiles::KeepOpen);
+    const auto power = [&] { return *collector.sample(Part::Power)->power; };
+    QCOMPARE(power().state, Power::Baseline);
+    f.time = 59s;
+    QCOMPARE(power().state, Power::Baseline);
+    f.joules(Primary, "1000000"); // QSaveFile replaces the inode.
+    f.time += 1s;
+    QCOMPARE(power().state, Power::Baseline);
+    f.time += 1s;
+    QCOMPARE(power().state, Power::Baseline);
+    f.time += 1s;
+    QCOMPARE(power().watts, 0.);
+    QVERIFY(QDir(f.paths.path(u"sys/class/powercap/intel-rapl:0"_s)).removeRecursively());
+    f.time = 120s;
+    QCOMPARE(power().state, Power::Baseline);
+    f.time += 1s;
+    QCOMPARE(power().reason, CpuPowerReason::NoInterface);
+    f.zone(Mmio, "package-0", "4000000", {});
+    f.time += 1s;
+    QCOMPARE(power().state, Power::Baseline);
+    f.time += 1s;
+    QCOMPARE(power().watts, 0.);
+}
+
+void CpuDataTest::powerRecheckRetry()
+{
+    Fixture f;
+    f.zone(Primary, "package-0", "0", {});
+    const auto path = f.paths.path(u"sys/class/powercap/intel-rapl:0/energy_uj"_s);
+    auto collector = f.collector(CpuCollector::FixtureFiles::KeepOpen);
+    const auto power = [&] { return *collector.sample(Part::Power)->power; };
+    QCOMPARE(power().state, Power::Baseline);
+    // A self-link forces ELOOP on fresh open. The held file still works.
+    QFile file(path);
+    QVERIFY(file.open(QIODevice::WriteOnly));
+    QVERIFY(QFile::remove(path));
+    QVERIFY(QFile::link(path, path));
+    for (int i = 1; i <= 120; ++i) {
+        f.time += 1s;
+        QVERIFY(file.seek(0));
+        QVERIFY(file.write(QByteArray::number(i * 1000000)) > 0);
+        QVERIFY(file.flush());
+        if (i == 61)
+            QVERIFY(QFile::remove(path));
+        if (i < 120)
+            QCOMPARE(power().watts, 1.);
+        else
+            QCOMPARE(power().reason, CpuPowerReason::NoInterface);
+    }
 }
 
 void CpuDataTest::powerClockAdvance()

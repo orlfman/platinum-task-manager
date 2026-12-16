@@ -16,6 +16,7 @@
 #include <charconv>
 #include <climits>
 #include <cmath>
+#include <sys/stat.h>
 #include <tuple>
 #include <time.h>
 #include <utility>
@@ -300,7 +301,7 @@ struct CpuCollector::Data {
     std::vector<Temperature> temperatures;
     std::vector<RaplPackage> rapl;
     CpuPowerReason raplFailure = CpuPowerReason::NoInterface;
-    nanoseconds retryRaplAt{};
+    nanoseconds retryRaplAt{}; // Discovery when empty, fresh-open check otherwise.
     bool temperaturesKnown = false, temperatureRefresh = false;
     bool hasCoreTemperatureSensors = false;
     bool hybrid = false;
@@ -328,6 +329,8 @@ struct CpuCollector::Data {
     bool readTemperatures(CpuSampleParts parts, std::stop_token stop);
     void invalidateRapl();
     bool discoverRapl(std::stop_token stop);
+    enum class RaplCheck { Keep, Replaced, Missing, Denied };
+    RaplCheck recheckRapl(std::stop_token stop) const;
     bool readPower(std::stop_token stop, milliseconds cadence);
     void readLoad();
     const CpuSnapshot *sample(CpuSampleParts parts, std::stop_token stop, milliseconds cadence,
@@ -904,6 +907,7 @@ bool CpuCollector::Data::discoverRapl(std::stop_token stop)
             return false;
         if (!incomplete) {
             rapl = std::move(found);
+            retryRaplAt = out.sampleTime.boottime + minutes(1);
             return true;
         }
         break;
@@ -913,6 +917,31 @@ bool CpuCollector::Data::discoverRapl(std::stop_token stop)
     raplFailure = incomplete ? CpuPowerReason::IncompleteZones : CpuPowerReason::NoInterface;
     retryRaplAt = out.sampleTime.boottime + minutes(1);
     return true;
+}
+
+CpuCollector::Data::RaplCheck CpuCollector::Data::recheckRapl(std::stop_token stop) const
+{
+    // Held reads can outlive a permission change. Check identity too, in
+    // case the same zone path now names a different counter.
+    auto result = RaplCheck::Keep;
+    for (const auto &package : rapl) {
+        if (stop.stop_requested())
+            break;
+        const auto &energy = package.energy;
+        Fd fresh(::open(energy.path.constData(), O_RDONLY | O_CLOEXEC));
+        struct stat current, held;
+        if (fresh.value < 0 || ::fstat(fresh.value, &current) < 0 || ::fstat(energy.fd.value, &held) < 0) {
+            const auto error = powerError(-errno);
+            if (error == CpuPowerReason::Access)
+                return RaplCheck::Denied; // Takes precedence over any missing zone.
+            if (error == CpuPowerReason::NoInterface)
+                result = RaplCheck::Missing;
+            // Other errors are inconclusive. Keep checking the remaining packages.
+        } else if (result == RaplCheck::Keep && (current.st_dev != held.st_dev || current.st_ino != held.st_ino)) {
+            result = RaplCheck::Replaced;
+        }
+    }
+    return result;
 }
 
 bool CpuCollector::Data::readPower(std::stop_token stop, milliseconds cadence)
@@ -934,16 +963,22 @@ bool CpuCollector::Data::readPower(std::stop_token stop, milliseconds cadence)
         && powerNow.monotonic - powerTime->monotonic <= 3 * cadence
         && !sampleCrossedSuspend(*powerTime, powerNow);
     double energyUj = 0;
+    bool reopened = true; // Every file of the set opened fresh by this sample.
     for (auto &package : rapl) {
         if (stop.stop_requested()) {
             return false;
         }
+        reopened &= package.energy.fd.value < 0;
         char bytes[64];
         const auto n = package.energy.read(bytes, sizeof(bytes), keepOpen);
         const auto energy = n > 0 && n < ssize_t(sizeof(bytes)) ? number<quint64>(QByteArrayView(bytes, n)) : std::nullopt;
         if (!energy) {
             reason = powerError(n);
-            package.energy.fd.reset(); // Reopen next sample, like the other readers (#68).
+            // Reopen the whole set next sample, like the other readers (#68).
+            // A package read earlier in this loop must not keep a held file
+            // that outlives its own access while the set is failing (#320).
+            for (auto &held : rapl)
+                held.energy.fd.reset();
             break;
         }
         package.current = *energy;
@@ -956,6 +991,27 @@ bool CpuCollector::Data::readPower(std::stop_token stop, milliseconds cadence)
             } else {
                 canCalculate = false;
             }
+        }
+    }
+    if (keepOpen && reason == CpuPowerReason::None && reopened) {
+        // Fresh opens are the check. Count the next minute from them (#321).
+        retryRaplAt = out.sampleTime.boottime + minutes(1);
+    } else if (out.sampleTime.boottime >= retryRaplAt && keepOpen && reason == CpuPowerReason::None) {
+        const auto check = recheckRapl(stop);
+        if (stop.stop_requested())
+            return false;
+        retryRaplAt = out.sampleTime.boottime + minutes(1);
+        if (check == RaplCheck::Denied) {
+            for (auto &package : rapl)
+                package.energy.fd.reset();
+            reason = CpuPowerReason::Access;
+        } else if (check == RaplCheck::Missing || check == RaplCheck::Replaced) {
+            invalidateRapl();
+            // A readable replacement stays visible while we re-baseline.
+            out.power = check == RaplCheck::Missing
+                ? CpuPowerReading{CpuPowerState::Unavailable, CpuPowerReason::NoInterface, {}}
+                : CpuPowerReading{CpuPowerState::Baseline, CpuPowerReason::None, {}};
+            return true;
         }
     }
     if (stop.stop_requested()) {
@@ -1057,9 +1113,11 @@ const CpuSnapshot *CpuCollector::Data::sample(CpuSampleParts parts, std::stop_to
     return &out;
 }
 
-CpuCollector::CpuCollector(SystemPaths paths, const MachineInfo &machine, Clock clock)
+CpuCollector::CpuCollector(SystemPaths paths, const MachineInfo &machine, Clock clock, FixtureFiles fixtures)
     : d(std::make_unique<Data>(std::move(paths), machine, std::move(clock)))
 {
+    if (fixtures == FixtureFiles::KeepOpen)
+        d->keepOpen = true;
 }
 
 CpuCollector::~CpuCollector() = default;

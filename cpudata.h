@@ -177,7 +177,9 @@ class CpuCollector
 public:
     using Clock = std::function<CpuSampleTime()>;
 
-    CpuCollector(SystemPaths paths, const MachineInfo &machine, Clock clock = {});
+    enum class FixtureFiles { Reopen, KeepOpen };
+    CpuCollector(SystemPaths paths, const MachineInfo &machine, Clock clock = {},
+                 FixtureFiles fixtures = FixtureFiles::Reopen);
     ~CpuCollector();
     CpuCollector(const CpuCollector &) = delete;
     CpuCollector &operator=(const CpuCollector &) = delete;
