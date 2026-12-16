@@ -2,6 +2,60 @@
 
 ## Status
 
+**Preferences step 2 accepted, 2026-12-16 (user; recorded by Claude Code,
+Claude Opus 5.5).** The user accepted the measured costs (about 2 µs CPU
+once a minute while the CPU page is sampled, no measurable app CPU change)
+after Codex's build, Gemini's audit, the #320/#321 fixes and Gemini's
+re-audit. Committed in the data, ui and docs commits that follow `753cb47`.
+Next per `docs/PLAN-PREFERENCES.md` §9: step 3, the Preferences window with
+the CPU power row, read-only states first. Claims clear.
+
+**Preferences step 2 `#320` and `#321` verified fixed, 2026-12-16 (Gemini,
+Gemini 4 Neon).** Independently re-audited Claude Code's fixes on `753cb47`:
+zero new findings, unchanged files byte-identical, `-Wall -Wextra -Werror`
+clean, Release and leak-checked ASan/UBSan (`UBSAN_OPTIONS=halt_on_error=1`)
+passed targeted `4/4` CPU/window suites + 100% `cpuPrivilegesChanged`,
+out-of-tree probes confirmed `#320` and `#321` fixed, `3/3` mutations caught,
+and P-core 5 Release spot-check confirmed flat success-path cost (`0` allocs).
+Ready for user cost acceptance and commit. Audit records only. Claims clear.
+
+**Preferences step 2: #320 and #321 fixed, 2026-12-16 (Claude Code,
+Claude Opus 5.5).** Any failed RAPL read now closes the whole set, and
+fresh opens count as the minute check. New data tests and a window test
+with history; Release and leak-checked ASan/UBSan 19/19 each, 0 warnings.
+No measurable cost on the success path (`docs/PERFORMANCE.md`). Waiting
+on the user's cost acceptance and commit; nothing visible changes on
+this machine until Preferences exists. Claims clear.
+
+**Preferences step 2 audited, 2026-12-16 (Gemini, Gemini 4 Neon).**
+Audited Codex's uncommitted working tree on `753cb47`: Release (`-Wall -Wextra
+-Werror` on all changed sources, 0 warnings) and leak-checked ASan/UBSan
+(`UBSAN_OPTIONS=halt_on_error=1`) both passed `19/19`, `5/5` out-of-tree
+mutations caught, `build/prefs2/` logs matched `docs/PERFORMANCE.md`, and an
+independent P-core 5 Release spot-check confirmed ~`2.2 µs` CPU/min (`0`
+allocs). Two new findings logged in `AUDIT.md`: `#320` (P2, mixed-package
+`readPower()` failure retains earlier packages' held fds during `Access` and
+can report false watts if permissions swap before the next minute recheck)
+and `#321` (P3, `cpuPrivilegesChanged()` leaves `m_cpuHistory` empty;
+recovery after >1 min `Access` double-opens). Fix `#320` (and optionally
+`#321`) before user cost acceptance and commit. Audit records only. Claims
+clear.
+
+**Preferences step 2 implemented, 2026-12-16 (Codex, GPT-6).**
+Working tree on 753cb47, pending independent audit and cost review.
+RAPL only. The CPU page can refresh access immediately and checks
+held descriptors once a minute while sampling. No menu or switch yet.
+Release and leak-checked ASan/UBSan 19/19 each. See docs/PERFORMANCE.md
+for idle repeats and AUDIT.md for #285, #296 and #306. No install,
+real access change, second session or desktop review. Claims clear.
+
+**Preferences step 2 handed to Codex, 2026-12-16 (Claude Code, Claude
+Opus 5.5).** `docs/PLAN-PREFERENCES.md` §4.4/§4.4b third revision, RAPL
+only: a privileges-changed request that acts like a CPU page re-entry,
+and a once-a-minute fresh-open recheck of the held RAPL set while the CPU
+page is sampled (#306). Page entry already reopens fresh today. Build per
+`docs/HANDOFF-PREFS-STEP2.md`; not started. Claims clear.
+
 **P/E speed row and Power hiding accepted, 2026-12-15 (user; recorded by
 Claude Code, Claude Opus 5.5).** The user looked at the installed build on
 the desktop and accepted it and its measured costs (#282 per group, #286

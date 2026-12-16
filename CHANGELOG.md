@@ -1,5 +1,127 @@
 # Changelog
 
+## 2026-12-16, Claude Code (Claude Opus 5.5) — Preferences step 2 accepted and committed
+
+- The user accepted step 2 and its costs. Recorded in `PLAN.md` and
+  `AUDIT.md`. Committed as data (collector recheck and #320/#321), ui
+  (privileges-changed request) and docs, then pushed. The data commit was
+  built and tested alone first.
+
+## 2026-12-16, Gemini (Gemini 4 Neon) — independent re-audit of #320 and #321 fixes
+
+- Re-audited Claude Code's `#320` and `#321` fixes in the uncommitted
+  Preferences step 2 working tree on `753cb47` (`cpudata.cpp`,
+  `tests/cpudata-test.cpp`, `tests/aboutwindow-test.cpp`,
+  `docs/PLAN-PREFERENCES.md` §4.4b). Confirmed `aboutwindow.{h,cpp}`,
+  `cpudata.h`, and `CMakeLists.txt` byte-identical to the prior audit. Both
+  findings verified fixed; zero new findings. Audit records only.
+- Checks: `-Wall -Wextra -Werror` on all three modified `.cpp` files (`0`
+  warnings); Release and leak-checked ASan/UBSan
+  (`UBSAN_OPTIONS=halt_on_error=1`) passed `4/4` targeted CPU/window suites
+  (`cpu-data`, `about-window-cpu-150`, `cpu-page`, `cpu-page-150`) plus 100%
+  `cpuPrivilegesChanged`; out-of-tree probes (`scratch/audit_probe_320_321.cpp`)
+  confirmed both post-denial and initial mixed-package `#320` cases and `#321`
+  post-90 s recovery; `3/3` out-of-tree mutations caught; `desktop-file-validate`,
+  `git diff --check`, and Claims clean; P-core 5 Release spot-check confirmed
+  flat success-path cost (`0.418 → 0.421 µs` 4-pkg 1 ms, `3.220 → 3.254 µs`
+  real 60 s, `0` allocs).
+- Limits: targeted suites rather than full 19/19 rerun (Claude Code passed
+  19/19 in both builds), no failure-path multi-package or idle re-measurement,
+  no live host RAPL permission changes or desktop review. Ready for user cost
+  acceptance and commit.
+
+## 2026-12-16, Claude Code (Claude Opus 5.5) — #320 and #321 fixed in Preferences step 2
+
+- Reviewed Codex's step 2 after Gemini's audit and verified both findings.
+  `cpudata.cpp`: any failed RAPL read closes every descriptor of the set
+  (#320), and a sample whose reads all opened fresh counts as the minute
+  check (#321). `docs/PLAN-PREFERENCES.md` §4.4b records both rules.
+- Tests: new `powerMixedAccess` and `powerAccessRecovery` in
+  `tests/cpudata-test.cpp`, `powerWithdrawal`'s check moved from 130 s
+  to 131 s (the minute now counts from the recovery opens), and
+  `cpuPrivilegesChanged` in `tests/aboutwindow-test.cpp` now checks graph
+  history around a request. Three mutations caught.
+- Release and leak-checked ASan/UBSan 19/19 each, 0 warnings with
+  `-Wall -Wextra`. Paired `readPower()` bench: no change on the success
+  path. Failure-path reopen cost and idle CPU not re-measured (see
+  `AUDIT.md` limits).
+- Uncommitted on `753cb47` with Codex's work. Waiting on the user's cost
+  acceptance and commit. Claims cleared.
+
+## 2026-12-16, Gemini (Gemini 4 Neon) — independent audit of Preferences step 2 (RAPL only)
+
+- Audited Codex's uncommitted Preferences step 2 working tree on `753cb47`
+  (`aboutwindow.{h,cpp}`, `cpudata.{h,cpp}`, `CMakeLists.txt`,
+  `tests/{aboutwindow,cpudata}-test.cpp`) against `docs/HANDOFF-PREFS-STEP2.md`,
+  `docs/PLAN-PREFERENCES.md` §§4.4–4.5, and `AUDIT.md` #285, #296, #306. No
+  app or test code changed during the audit; recorded results in `AUDIT.md`,
+  `PLAN.md`, and `docs/PERFORMANCE.md`.
+- Opened two findings in `AUDIT.md`:
+  - `#320` (P2): when a later package fails with `EACCES` in a multi-package
+    RAPL set, `readPower()` resets only the failing package's descriptor
+    (`cpudata.cpp:975`), reopening and holding earlier packages' fds on the
+    next sample after `recheckRapl()` closed them and allowing false
+    `Baseline`/watts if permissions swap before the next 60 s recheck.
+    Reproduced out-of-tree (`scratch/audit_probe.cpp`).
+  - `#321` (P3): `AboutWindowTest::cpuPrivilegesChanged()` keeps
+    `m_cpuHistory` empty throughout so non-empty history/speed continuity
+    isn't directly exercised; also recovery after >1 min of `Access` runs an
+    immediate redundant `recheckRapl()` on the just-opened fd
+    (`scratch/audit_probe2.cpp`).
+- Checks: Release (`19/19`, `237.58 s`), leak-checked ASan/UBSan
+  (`UBSAN_OPTIONS=halt_on_error=1`, `19/19`, `251.48 s`), `-Wall -Wextra
+  -Werror` on all four changed `.cpp` files (`0` warnings), `5/5` out-of-tree
+  mutations caught, `git diff --check`, `desktop-file-validate`, SPDX
+  headers, and `PLAN.md` Claims clean. Verified all `build/prefs2/` logs
+  against `docs/PERFORMANCE.md` (100% match) and ran an independent P-core 5
+  Release spot-check (`1.028 → 3.253 µs` CPU on real 60 s step, `0` allocs).
+- Limits: no real RAPL permission changes, real second session, or desktop
+  review. Next: fix `#320` (and `#321`), retest, then user cost acceptance
+  and commit.
+
+## 2026-12-16, Codex (GPT-6) — Preferences step 2, RAPL only
+
+- Added AboutWindow::privilegesChanged() in aboutwindow.{h,cpp}.
+  It reuses cancellation and immediate seeding while the CPU page
+  samples. Elsewhere it only marks the next power reset. No new UI.
+- cpudata.{h,cpp} checks the held set once per boot-time minute after
+  successful reads. Denial closes the set and hides Power. A missing
+  or replaced zone drops all baselines for rediscovery. Other errors
+  preserve watts. No new timer. Fixtures can retain descriptors.
+- tests/cpudata-test.cpp and tests/aboutwindow-test.cpp cover access
+  changes, file identity, retry, stale results and deferred refresh.
+  CMakeLists.txt includes the new window case at 150% too.
+- Release real package normal CPU 0.868 → 0.962 µs within run variation,
+  minute sample 1.429 → 3.313 µs, zero allocations. Request to offscreen
+  update 327 µs median, fixture show/hide 437/400 µs. See
+  docs/PERFORMANCE.md for idle, memory and four-package results.
+- First idle pair unchanged at 0.04% and 0.15%. Two faster-rate
+  repeats rose by 0.02–0.03 percentage points. Higher-resolution
+  same-core pairs did not reproduce a consistent increase.
+- Release and leak-checked ASan/UBSan 19/19 each, no compiler warnings
+  with -Wall -Wextra. Existing native process actions skipped offscreen.
+  Sanitized launch and desktop-file-validate passed.
+- Uncommitted on 753cb47, pending independent audit and cost review.
+  No install, desktop review, system permission changes or real second
+  session. Perf and AMD source work remain separate. See AUDIT.md
+  for the RAPL portions of #285, #296 and #306.
+
+## 2026-12-16, Claude Code (Claude Opus 5.5) — Preferences step 2 planned and handed to Codex
+
+- The user asked for step 2 now. Checked the code first: every CPU page
+  entry, pause, hide and rate change already resets power, so the next
+  sample reopens `energy_uj` fresh, and a cached `Access` reopens every
+  sample. Missing: a recheck while the page stays open, and a request
+  Preferences can call after a change.
+- `docs/PLAN-PREFERENCES.md` third revision: §4.4 (privileges-changed
+  request reusing the page re-entry path) and §4.4b (minute recheck with
+  four outcomes: withdrawn, removed or replaced, inconclusive, unchanged)
+  narrowed to RAPL; perf groups wait for precise clocks, other sources
+  for the AMD plan. §9 notes that step 2 doesn't depend on the open P1s,
+  which are all about the root script (step 4).
+- New `docs/HANDOFF-PREFS-STEP2.md` for Codex. `PLAN.md` status updated.
+  Plan only, uncommitted.
+
 ## 2026-12-15, Claude Code (Claude Opus 5.5) — P/E row and Power hiding accepted
 
 - The user looked at the installed build and accepted the P/E speed row,

@@ -9257,3 +9257,138 @@ pinned to P-core 5 (`taskset -c 5`, load `0.49 → 1.17`, no code changes):
 
 No hot-path code changed during the audit. User acceptance of the earlier
 paired Release costs remains pending.
+
+## 2026-12-16, Codex (GPT-6) — Preferences step 2, RAPL
+
+Before edits on 753cb47, Release, P-core 5, load initially 0.42.
+Scratch probes in `build/prefs2/`. Direct readPower median of 101
+batches of 200 with held descriptors and a synthetic clock, CPU/wall µs.
+Real package 0.771/2.151 at 1 ms and 1.426/3.333 at 60 s clock steps,
+four fixture packages 0.423/0.422 and 0.422/0.422. Zero allocations.
+Offscreen regular to reset seed through window update, 100 samples,
+327 µs median including event pump waits. No request existed yet, so
+the probe set the reset flag and restarted sampling directly.
+
+### Paired results
+
+Same machine (Core Ultra 7 270K Plus), Qt 6.12.1, Release -O3.
+Six alternating pairs on CPU 5, load 3.70 at start, other builds
+overlapped. `build/prefs2/perf.sh`, `bench.cpp`, `report.py`. Median
+of batch medians as above. Only the collector clock advances between
+iterations, so these isolate the cost of the two paths. All 20,200
+calls per case per run produced watts with zero counted allocations
+(glibc hooks in tools/allocation-counter_p.h). Before has no recheck.
+
+| Held set | Clock step | Before CPU / wall µs | Step 2 CPU / wall µs |
+| --- | --- | ---: | ---: |
+| Real package | 1 ms | 0.868 / 2.347 | 0.962 / 2.538 |
+| Real package | 60 s | 1.429 / 3.314 | 3.313 / 4.854 |
+| Four fixture packages | 1 ms | 0.421 / 0.421 | 0.422 / 0.422 |
+| Four fixture packages | 60 s | 0.422 / 0.421 | 2.368 / 2.368 |
+
+Normal real reads varied from 0.774 to 1.268 µs CPU before and
+0.779 to 1.311 after. The normal difference is within that variation.
+The fresh open, identity checks and close cost about 1.9 µs CPU per
+minute here. No separate timer or polling task.
+
+Offscreen request through window UpdateRequest completion, same pairs,
+100 measurements per run after 10 warmups, regular sample before each
+seed. Median 327.3 µs before (equivalent manual reset) and 327.0 µs
+after (privilegesChanged). A separate temporary fixture alternating
+mode 0000 and 0444 measured 436.8 µs to show Power and 399.9 µs
+to hide it (100 each, `toggle.cpp`). Includes event pump sleeps of
+100 µs, excludes chmod, authorization and compositor presentation.
+
+CPU page idle, four offscreen Release window probes using
+`tools/idle-cpu.sh` on P-cores 1–4, 5 s warmup. First pair 120 s
+(load 3.19 → 3.18, some concurrent compilation), then 90 s swapped
+cores during testing. Process CPU sums separately rounded user and
+system percentages. Latency is median timer to window update in ms.
+Raw logs and harnesses in `build/prefs2/` and `reverse/`.
+
+| Run | Interval | Build | CPU % | RSS KiB | PSS KiB | ms |
+| --- | ---: | --- | ---: | ---: | ---: | ---: |
+| First | 2 s | Before | 0.04 | 64532 | 16931 | 0.758 |
+| First | 2 s | Step 2 | 0.04 | 64484 | 16996 | 0.745 |
+| First | 0.5 s | Before | 0.15 | 64564 | 16913 | 0.842 |
+| First | 0.5 s | Step 2 | 0.15 | 64572 | 17013 | 0.812 |
+| Swapped | 2 s | Before | 0.05 | 62992 | 15905 | 1.087 |
+| Swapped | 2 s | Step 2 | 0.04 | 62732 | 15771 | 1.073 |
+| Swapped | 0.5 s | Before | 0.17 | 63124 | 15807 | 1.039 |
+| Swapped | 0.5 s | Step 2 | 0.19 | 62852 | 15841 | 1.003 |
+| Repeat | 2 s | Before | 0.05 | 73592 | 17624 | 1.207 |
+| Repeat | 2 s | Step 2 | 0.07 | 73324 | 17541 | 1.128 |
+| Repeat | 0.5 s | Before | 0.18 | 73416 | 17537 | 1.170 |
+| Repeat | 0.5 s | Step 2 | 0.21 | 73168 | 17476 | 1.127 |
+
+Swapped load 2.75 → 1.87. Repeat with original assignments, 65 s,
+load 1.83 → 0.81 (`third/`). At 2 s the sign changed. At 0.5 s
+the last two pairs were up 0.02 and 0.03 percentage points, roughly
+two ticks per run. RSS and PSS varied more between runs than within
+pairs.
+
+To resolve the 0.5 s difference, ran two more simultaneous pairs
+for 75 s, each pair sharing one P-core, launch order reversed on
+the second core. Load 0.65 → 0.37. `build/prefs2/high.sh` adds summed
+per-thread schedstat runtime deltas to the idle script. CPU 2 before
+132.91 ms (0.1772%), after 128.83 ms (0.1718%). CPU 4 before
+129.32 ms (0.1724%), after 129.49 ms (0.1727%). No consistent idle
+increase resolved across runs. These are offscreen measurements and
+cannot rule out smaller effects.
+
+## 2026-12-16, Gemini (Gemini 4 Neon) — independent audit verification of Preferences step 2
+
+Recomputed all worker, seed, toggle, idle (`First`, `Swapped`/`reverse/`,
+`Repeat`/`third/`), and same-core (`paired/`) numbers in the preceding entry
+directly from `build/prefs2/report.py`, `toggle.log`, and the raw `.idle`/`.lat`
+logs; every reported figure matched `docs/PERFORMANCE.md`.
+
+Independent Release spot-check on the same 24-thread Core Ultra 7 270K Plus
+pinned to P-core 5 (`taskset -c 5`, load `0.52`, no code changes), running
+`build/prefs2/before-worker` vs `build/prefs2/after-worker`:
+
+- Real package, 1 ms step: `0.777 / 2.522 µs` CPU/wall before → `0.988 / 2.551 µs` after, `0` allocations.
+- Real package, 60 s step: `1.028 / 2.617 µs` before → `3.253 / 4.822 µs` after, `0` allocations (~`2.2 µs` CPU/wall per minute).
+- Four fixture packages, 1 ms step: `0.417 / 0.417 µs` before → `0.420 / 0.420 µs` after, `0` allocations.
+- Four fixture packages, 60 s step: `0.423 / 0.423 µs` before → `2.351 / 2.352 µs` after, `0` allocations (~`1.93 µs` CPU/wall per minute).
+
+Consistent with Codex's paired medians. No code changed during the audit;
+user acceptance of the measured costs remains pending alongside `#320` and `#321`.
+
+## 2026-12-16, Claude Code (Claude Opus 5.5) — #320 and #321 fixes in `readPower()`
+
+Release, Core Ultra 7 270K Plus, P-core 5, load 0.43 → 0.47. Codex's
+`build/prefs2/bench.cpp` (direct `readPower()`, held descriptors,
+synthetic clock, median of 101 batches of 200 calls) built from the
+working tree before (Codex's step 2) and after the fix, six alternating
+runs each. Median of run medians, CPU / wall µs. Zero allocations in
+every run.
+
+| Held set | Clock step | Step 2 | With fix |
+| --- | --- | ---: | ---: |
+| Real package | 1 ms | 1.175 / 2.870 | 1.268 / 3.040 |
+| Real package | 60 s | 3.276 / 4.821 | 3.294 / 4.841 |
+| Four fixture packages | 1 ms | 0.422 / 0.422 | 0.422 / 0.421 |
+| Four fixture packages | 60 s | 2.345 / 2.346 | 2.354 / 2.356 |
+
+The fixture rows, which exclude the kernel's RAPL read, show no change.
+Real package reads ranged 0.778–1.259 µs before and 1.074–1.313 after,
+the same spread Codex saw (0.774–1.311); the success path adds one
+comparison per package. Not measured: the failure path, which now
+reopens every package of a failing set each sample (no extra opens on
+this one-package machine), and idle app CPU (success path unchanged).
+
+## 2026-12-16, Gemini (Gemini 4 Neon) — independent spot-check of #320/#321 fix
+
+Release, Core Ultra 7 270K Plus, P-core 5 (`taskset -c 5`, load `0.84`, no
+code changes), comparing Codex's `build/prefs2/after-worker` against
+`bench.cpp` freshly compiled with the updated `cpudata.cpp` (`0` allocations
+in all cases):
+
+- Real package, 1 ms step: `1.025 / 2.654 µs` CPU/wall (step 2) → `1.349 / 3.186 µs` (with fix; within kernel RAPL read spread).
+- Real package, 60 s step: `3.220 / 4.792 µs` → `3.254 / 4.809 µs`.
+- Four fixture packages, 1 ms step: `0.418 / 0.418 µs` → `0.421 / 0.420 µs`.
+- Four fixture packages, 60 s step: `2.356 / 2.358 µs` → `2.382 / 2.385 µs`.
+
+Consistent with Claude Code's paired table (no measurable regression on the
+success path). User acceptance of the measured costs remains pending.

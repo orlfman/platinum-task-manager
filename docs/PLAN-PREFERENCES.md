@@ -3,8 +3,9 @@
 Written 2026-12-14 by Claude Code (Claude Opus 5.5) at the user's request.
 Audited by Codex twice on 2026-12-15 (`AUDIT.md` #287–#295, #304–#307,
 #310). **Second revision 2026-12-15 by Claude Code for the re-audit
-(verified).** CPU page visibility (§4.5) is in the working tree pending
-audit and user review (2026-12-15). The Preferences window and system
+(verified).** CPU page visibility (§4.5) committed in `bc51ff3`
+(2026-12-15). **Third revision 2026-12-16 by Claude Code:** §4.4 and
+§4.4b narrowed to RAPL for step 2. The Preferences window and system
 actions remain unbuilt. All questions answered
 (section 8). The first version has only the CPU power row (section 9);
 everything about hardware counters and the config file is for later.
@@ -301,11 +302,30 @@ the CPU power row** (section 9).
 
 ### 4.4 After a change
 
-The worker gets a "privileges changed" request (#285, #296). It finishes any
-read in flight, then closes every perf group and power descriptor, clears
-latches, selections and baselines, and bumps a generation number; results
-from older generations are dropped. The next CPU sample rediscovers with
-fresh descriptors, and its first successful read is the new baseline.
+**Step 2 scope (third revision, 2026-12-16):** RAPL only. Perf groups get
+the same treatment with precise clocks (CPU clocks plan §3.7, #285); other
+power sources with the AMD plan (#296, #309, #312).
+
+What already exists, checked 2026-12-16: leaving the CPU page, pausing,
+hiding, a rate change and a background stretch all set
+`m_resetPowerOnNextSample` (`aboutwindow.cpp` 1512–1578, 2420–2459), and
+the seed then calls `resetPowerBaseline()` → `invalidateRapl()`
+(`cpudata.cpp` 839–846): every held `energy_uj` is closed, baselines and
+the retry timer cleared, and the next sample rediscovers with fresh opens.
+So **every entry to the CPU page already checks access with a fresh open.**
+A cached `Access` also reopens on every sample (`readPower()` resets the
+descriptor after a failed read), so a grant shows up within one sample.
+
+New in step 2: the **privileges-changed request.** A window method (no
+menu or button yet; Preferences calls it in step 4, tests call it now)
+that does what a CPU page re-entry does: cancel and discard the in-flight
+CPU task, set the power reset, and seed at once if the CPU page is being
+sampled. If it isn't (other page, paused, hidden), it only sets the reset,
+which the next CPU sample applies. No result read before the request may
+change what the page shows after it: the first result after the request
+is the new state, without waiting for the regular tick. Presence follows
+§4.5, so a row hidden for `Access` appears on the first sample after the
+seed's baseline, and one that lost access hides on the seed.
 
 ### 4.4b Other running sessions (#306)
 
@@ -313,15 +333,57 @@ The lock only serializes writers. Another session of this app (another
 user, or the same user's second graphical session) may hold an open
 `energy_uj` that keeps working after Turn Off, because the mode is checked
 only at `open` ([read_write.c](https://github.com/torvalds/linux/blob/v7.3/fs/read_write.c#L554-L568);
-`samplefile_p.h` 63–89 keeps descriptors). So every instance re-checks
-with a **fresh open** of the selected set when the CPU page is entered and
-once a minute while it is shown (one open and close, to be measured): a
-fresh open that fails while the held descriptor still reads means access
-was withdrawn, so the instance drops the descriptor and shows `Access`; a
-fresh open that works while the instance has `Access` cached triggers
-rediscovery. The same applies to perf groups once precise clocks exist.
-Tests: two collectors on one fixture policy, one of them hidden; grant and
-withdraw in either order.
+`samplefile_p.h` 63–89 keeps descriptors). Page entry already reopens
+(4.4). What's missing is **a recheck while the page stays open:**
+
+- **When:** inside `readPower()`, once a minute of boot time after the set
+  was discovered, last rechecked or last opened fresh, only on a sample
+  where the held set read successfully. A sample whose reads all opened
+  fresh (after discovery, a failure or a denial) counts as the check and
+  starts the next minute (#321). `readPower()` runs only while the CPU page is sampled,
+  so nothing is probed while paused, hidden, on another page or with the
+  window closed (#306). Not tied to Preferences being open.
+- **How:** for every package of the held set, a fresh
+  `open(O_RDONLY | O_CLOEXEC)` of the same path, `fstat` of the fresh and
+  the held descriptor, then close the fresh one. No read.
+- **Outcomes, per set (first match):**
+  1. Any `EACCES` or `EPERM`: access was withdrawn. Close every held
+     descriptor of the set and report `Access` for this sample, so the row
+     hides (§4.5). From then on the existing per-sample reopen applies.
+  2. Any `ENOENT`, or a fresh file whose device and inode differ from the
+     held one (zone removed or replaced): drop the set (`invalidateRapl()`)
+     so the next sample rediscovers and re-baselines.
+  3. Any other error (`EMFILE`, `ENFILE`, `ENOMEM`, …): no conclusion.
+     Keep the held set and its baseline, try again a minute later. Never
+     shown as withdrawal (#306).
+  4. All opened and match: nothing changes.
+  The sample's watts are still computed from the held reads in cases 3
+  and 4; in cases 1 and 2 the sample shows no watts.
+- **Any failed read closes the whole set** (#320): every held descriptor,
+  not only the failing package's, so the next sample opens all of them
+  fresh. Otherwise a package read earlier in the failing sample would stay
+  held and could outlive its own access until the next minute.
+- **A vanished file during a normal read** (`ENOENT` from the held
+  descriptor's reopen) keeps today's behavior: `NoInterface` for that
+  sample and a reopen of the same path next sample, which recovers as soon
+  as the path is back (`tests/cpudata-test.cpp` `power()`). A renamed zone
+  is found at the next page entry or the next minute recheck.
+- **Cost:** one open, two `fstat` and one close per package per minute
+  (one package here), plus nothing on other samples except one time
+  comparison. To be measured (§7).
+- **Later:** with precise clocks, the same minute recheck for perf groups,
+  reconciled with the CPU clocks plan's retry limit (§3.7). With the AMD
+  plan, the RAPL set keeps being rechecked even when zenergy or an APU
+  source is selected (#306).
+- **Tests:** fixtures must hold descriptors like production (today
+  `keepOpen` is off for fixture roots, so a fixture can't show a held
+  descriptor outliving a `chmod`): add a collector option for tests only,
+  production unchanged. Two collectors on one fixture tree, one sampling
+  and one not; withdraw with `chmod 000` (skip when running as root, where
+  modes don't block), grant back, in either order; replace a file
+  (new inode), remove one, and inject `EMFILE`. Assert that the
+  non-sampling collector does no opens, that cases 3 and 4 keep the
+  baseline, and the minute boundary at 59 s and 60 s.
 
 ### 4.5 Power hidden on the CPU page when it can't be read
 
@@ -466,8 +528,10 @@ After the CPU clocks plan's step 1 (fixes):
    now together with the CPU clocks plan's P/E row (user, 2026-12-15;
    `docs/HANDOFF-PE-ROW-AND-POWER-HIDING.md`). RAPL is the only source
    until the AMD plan adds more.
-2. The "privileges changed" request with generations, and the fresh-open
-   recheck for other sessions (4.4, 4.4b).
+2. The privileges-changed request and the minute recheck for other
+   sessions, RAPL only (4.4, 4.4b; third revision 2026-12-16,
+   `docs/HANDOFF-PREFS-STEP2.md`). Doesn't depend on the open P1s, which
+   are all about the root script and its tests (steps 4 and later).
 3. The Preferences window and menu item with the CPU power row, read-only
    states first (section 3).
 4. The CPU power switch (4.2, with 4.0 and 4.3) and the isolated tests

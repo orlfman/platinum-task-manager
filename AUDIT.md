@@ -1,6 +1,32 @@
 # Audit log
 
-Status: the user looked at the P/E row and Power hiding on the desktop and
+Status: the user accepted Preferences step 2 and its measured costs
+(#320, #321 fixed; RAPL parts of #285, #296, #306 addressed), 2026-12-16;
+recorded by Claude Code (Claude Opus 5.5). Open P1 5, P2 14, P3 1, all in
+the three plans.
+
+Earlier status: Gemini (Gemini 4 Neon), 2026-12-16. Verified Claude Code's `#320` (P2)
+and `#321` (P3) fixes in the Preferences step 2 working tree on `753cb47`:
+zero new findings. Open P1 5, P2 14, P3 1, all in the three plans. User cost
+acceptance and commit remain pending. See the final entry.
+
+Earlier status: Claude Code (Claude Opus 5.5), 2026-12-16. Verified and fixed #320
+and #321 in the working tree on `753cb47` (Preferences step 2, RAPL only).
+Release (`-Wall -Wextra`, 0 warnings) and leak-checked ASan/UBSan passed
+19/19 each. Open P1 5, P2 14, P3 1, all in the three plans. Independent
+re-check, user cost acceptance and commit pending. See the final entry.
+
+Earlier status: Gemini (Gemini 4 Neon), 2026-12-16. Independently audited Codex's
+Preferences step 2 (RAPL only) working tree on `753cb47`: core `privilegesChanged()`
+cancellation/seeding, minute `recheckRapl()` precedence/identity/inconclusive
+handling, and paired Release measurements verified, with 2 new findings opened
+(`#320` P2 mixed-package read failure reopens/retains earlier package fds during
+`Access`; `#321` P3 `cpuPrivilegesChanged()` leaves `m_cpuHistory` empty and
+recovery after >1 min `Access` double-opens). Open P1 5, P2 15, P3 2 (5 P1,
+14 P2, 1 P3 in the three plans + `#320`, `#321` in the working tree).
+See the final entry.
+
+Earlier status: the user looked at the P/E row and Power hiding on the desktop and
 accepted them and their measured costs (#282 per group, #286 step 2, #293
 for RAPL, #318, #319), 2026-12-15; recorded by Claude Code (Claude Opus
 5.5). Open P1 5, P2 14, P3 1, all in the three plans.
@@ -19198,3 +19224,269 @@ None new.
 
 No ASan run of my own (Codex 19/19, Gemini 5/5 targeted). No physical
 hotplug, no live RAPL permission change, no regular desktop look.
+
+## 2026-12-16, Codex (GPT-6) — Preferences step 2 implementation checks
+
+Working tree on 753cb47, pending independent audit. No new findings
+in the tested scope. Finding counts unchanged.
+
+- #306, RAPL only. The active CPU sample checks held package identities
+  and current access after a minute of boot time. Denial takes precedence
+  across the set. Replacement and removal discard all baselines. An
+  inconclusive open preserves watts. Fixture tests include two collectors
+  sharing one tree, 59/60 s, mode 0000 then 0444, inotify open counts,
+  replacement, disappearance, a mixed set and ELOOP on a self-link.
+  Five scratch mutations failed as intended (late deadline, ignored inode,
+  ELOOP treated as denial, early return on replacement, retained handles).
+- #285, RAPL only. A request cancels the active CPU task and reseeds
+  with a fresh set. At both scales the tests interrupt a running worker
+  and hold a completed result until after the request. They check Power
+  and its tooltip, unchanged history, other pages, pause and hide.
+- #296, RAPL only. Access remains distinct from NoInterface. Normal
+  failed reads still retry the same path next sample. A missing path
+  detected by the minute probe causes discovery next sample. A readable
+  replacement stays visible without watts until the new baseline matures.
+  A persistent normal read failure prevents the successful set read
+  required by §4.4b. A renamed zone in that case can wait for re-entry
+  or a reset. Consider a bounded rediscovery retry in the AMD design.
+- Perf lifetime and retry, alternative AMD sources and their selection
+  remain open. No real permission change, second graphical session,
+  privileged action or desktop review. See docs/PERFORMANCE.md for
+  paired Release costs and offscreen latency.
+
+Release and leak-checked ASan/UBSan passed 19/19 each with no
+compiler warnings under -Wall -Wextra. Native process actions skipped
+offscreen at both scales. Sanitized offscreen launch and desktop file
+validation passed. Earlier fixture assertions were corrected for
+coalesced inotify close events and two seconds already elapsed after
+denial. The next open verifies that the active collector closed its
+held file.
+
+## 2026-12-16, Gemini (Gemini 4 Neon) — independent audit of Preferences step 2 (RAPL only)
+
+Audited Codex's uncommitted working tree over `753cb47`
+(`aboutwindow.h` `eda23372…`, `aboutwindow.cpp` `753e6897…`,
+`cpudata.h` `09a4ecbb…`, `cpudata.cpp` `2f878ece…`,
+`CMakeLists.txt` `63cc4ba3…`, `tests/aboutwindow-test.cpp` `6a87f947…`,
+`tests/cpudata-test.cpp` `9b04f383…`) against `docs/HANDOFF-PREFS-STEP2.md`,
+`docs/PLAN-PREFERENCES.md` §§4.4, 4.4b, 4.5, and `AUDIT.md` #285, #296, #306.
+
+### Findings
+
+- **#320 (P2, open) — `cpudata.cpp:966–977, 1011–1015`. Mixed-package RAPL
+  read failure retains earlier packages' held descriptors during `Access`.**
+  When `recheckRapl()` detects `EACCES`/`EPERM` on a multi-package or
+  multi-die set (`cpudata.cpp:995–998`), it closes every held `energy_uj`
+  descriptor and reports `Access`. However, on the very next sample while
+  only a later package is denied (`package-0` `0444`, `package-1` `0000` —
+  or on initial discovery with the same mixed permissions), the `readPower()`
+  loop opens and retains `package-0`'s descriptor before breaking on
+  `package-1`'s `-EACCES`, resetting only `package-1`'s fd (`cpudata.cpp:975`).
+  As a result: (1) `package-0` remains held open throughout `Access`,
+  contrary to `docs/PLAN-PREFERENCES.md` §4.4b ("Close every held descriptor
+  of the set ... From then on the existing per-sample reopen applies"); and
+  (2) if permissions then change so `package-0` becomes `0000` and
+  `package-1` becomes `0444` before the next 60 s recheck, `package-0`
+  succeeds through its stale held descriptor while `package-1` opens fresh,
+  falsely transitioning `readPower()` from `Access` to `Baseline` (showing
+  Power) and then `Available` (reporting watts) while `package-0` is `0000`.
+  Reproduced out-of-tree (`scratch/audit_probe.cpp`, `KeepOpen` 2-package
+  fixture): `t=70s` recheck returns `Access` and closes both fds; `t=72s`
+  (still mixed) returns `Access` with `package-0` `opens=1 closes=0`; after
+  `chmod(pkg0, 0000)` + `chmod(pkg1, 0444)`, `t=74s` returns `Baseline`
+  (`reason=None`) and `t=76s` returns `Available` with watts (`watts=1`).
+  Same reproduction on initial mixed discovery (`t=10s` `Access`, swap,
+  `t=12s` `Baseline`, `t=14s` `Available` with watts).
+  Fix: in `readPower()`'s `if (reason != CpuPowerReason::None)` block
+  (`cpudata.cpp:1011–1015`), reset `package.energy.fd` for every package in
+  `rapl` (replacing the `Denied`-only loop at lines 996–997). Zero cost on
+  the steady `reason == None` path.
+- **#321 (P3, open) — `tests/aboutwindow-test.cpp:516–634` and
+  `cpudata.cpp:990–994`. Non-empty history untested in `cpuPrivilegesChanged()`,
+  and redundant recheck on recovery after >1 min of `Access`.**
+  (1) `docs/HANDOFF-PREFS-STEP2.md` asks that history timing stay unchanged
+  across `privilegesChanged()`, and `AboutWindow::privilegesChanged()`
+  satisfies this by reusing `restartSampling(false)` (verified by code
+  inspection), but `cpuPrivilegesChanged()` cancels every `Regular` sample
+  before delivery so `m_cpuHistory` stays empty throughout the entire test
+  (`QVERIFY(w.m_cpuHistory.isEmpty())`). Let at least one regular sample
+  complete (populating `m_cpuHistory`, `Speed`, and watts) before calling
+  `privilegesChanged()`, and assert history size, retained speed, no stale
+  watts, and `!breakBefore` on the next regular point.
+  (2) When RAPL stays in `Access` for >60 s (`boottime >= retryRaplAt`, e.g.,
+  denied at `t=10s`, granted at `t=100s`), the first recovery sample opens
+  every descriptor fresh in `energy.read()` and then immediately runs
+  `recheckRapl()` on the same sample (`scratch/audit_probe2.cpp`:
+  `IN_OPEN` + `IN_CLOSE_NOWRITE` on `t=100s`), doing a redundant
+  open/fstat/close on a descriptor just opened; recovering <60 s after denial
+  also keeps `retryRaplAt` anchored to the denial rather than the fresh open.
+  Once #320 closes all fds on failure, tracking whether every package opened
+  fresh lets `readPower()` advance `retryRaplAt = out.sampleTime.boottime +
+  minutes(1)` directly without re-opening.
+
+Minor non-blocking note: `recheckRapl()`'s `::open()` (`cpudata.cpp:931`)
+does not retry `EINTR` (unlike `SampleFile::read()` in `samplefile_p.h:74–76`);
+an interrupted open is treated as inconclusive and retried in a minute, so it
+is harmless.
+
+### Verified
+
+- `AboutWindow::privilegesChanged()` (`aboutwindow.cpp:2492–2499`): cancels
+  any in-flight worker task (`Regular`, `Seed`, `CoreTemperatures`,
+  `GpuHistory`), sets `m_resetPowerOnNextSample`, preserves
+  `m_coreReadPending`, immediately seeds when `m_page == Page::Cpu &&
+  m_samplingCadence`, and defers quietly with no refresh when on another
+  page, paused, or hidden.
+- `recheckRapl()` precedence (`Denied > Missing > Replaced > Keep`),
+  boot-time 60 s cadence (including across suspend), `st_dev`/`st_ino`
+  comparison, cancellation safety before state mutation, and `FixtureFiles`
+  test-only `keepOpen` opt-in (production `keepOpen` unchanged).
+- Zero loosened assertions in existing `tests/cpudata-test.cpp` and
+  `tests/aboutwindow-test.cpp` tests; `CMakeLists.txt` runs
+  `cpuPrivilegesChanged` at both 100% and 150%.
+
+### Checks run
+
+- **Builds and suites:** Release (`-Wall -Wextra`) passed `19/19` CTest
+  suites (`237.58 s`; `cpu-data` `0.06 s`, `about-window` `184.28 s`,
+  `about-window-cpu-150` `1.13 s`, `preview-plasma` `0.38 s`). Leak-checked
+  ASan/UBSan (`UBSAN_OPTIONS=halt_on_error=1`) passed `19/19` suites
+  (`251.48 s`). Explicit `-Wall -Wextra -Werror` recompile of all four
+  changed `.cpp` files (`cpudata.cpp`, `aboutwindow.cpp`,
+  `tests/cpudata-test.cpp`, `tests/aboutwindow-test.cpp`) produced 0 warnings.
+  `git diff --check`, `desktop-file-validate`, SPDX headers on all changed
+  source/CMake files, and `PLAN.md` Claims (`nobody`) all clean.
+- **Out-of-tree mutations (5/5 caught on exact intended assertions):**
+  `cpudata.cpp` `skip-recheck` (`powerWithdrawal`/`powerIdentity`/`powerRecheckRetry`),
+  `missing-beats-denied` (`powerWithdrawal`), `replaced-returns-nointerface`
+  (`powerIdentity`); `aboutwindow.cpp` `no-reset-flag` and
+  `no-restart-sampling` (`cpuPrivilegesChanged`).
+- **Out-of-tree edge-case probes:** `scratch/audit_probe.cpp` reproduced
+  `#320` on both post-denial and initial mixed-package sets;
+  `scratch/audit_probe2.cpp` reproduced `#321(2)` after 90 s of `Access`.
+- **Performance:** Recomputed all tables in `docs/PERFORMANCE.md` directly
+  from `build/prefs2/{report.py,toggle.log,*.idle,*.lat,reverse/,third/,paired/}`
+  (100% match) and ran an independent P-core 5 Release spot-check of
+  `before-worker` vs `after-worker` (recorded in `docs/PERFORMANCE.md`).
+
+### Limits
+
+No real RAPL permission changes on the host, no real second graphical
+session, no privileged actions, and no regular desktop look. `#285`, `#296`,
+and `#306` remain open for perf groups and alternative AMD sources. Open
+counts are now P1 5, P2 15, P3 2.
+
+## 2026-12-16, Claude Code (Claude Opus 5.5) — review of Preferences step 2, #320 and #321 fixed
+
+Working tree on `753cb47`: Codex's step 2 build after Gemini's audit. Read
+the code diff (`cpudata.{h,cpp}`, `aboutwindow.{h,cpp}`, `CMakeLists.txt`)
+and both new test sets against `docs/HANDOFF-PREFS-STEP2.md` and
+`docs/PLAN-PREFERENCES.md` §4.4/§4.4b.
+
+### Findings
+
+- **#320 (P2, fixed in working tree).** Verified by reading
+  `readPower()`: a failed read reset only the failing package's
+  descriptor, so packages read earlier in that sample stayed held. Now any
+  failed read closes every descriptor of the set and the next sample opens
+  all of them fresh (`cpudata.cpp` read loop). Plan rule added to §4.4b.
+  New `CpuDataTest::powerMixedAccess`: package 1 denied, recheck at 70 s,
+  then a still-mixed sample must open and close package 0 (inotify), then
+  swapped denial must stay `Access` with no watts for three samples, then
+  recovery. Putting the old single reset back fails it.
+- **#321 (P3, fixed in working tree).** (2) A sample whose reads all
+  opened fresh now counts as the check and starts the next minute, so
+  recovery after a long denial no longer opens a second time on the same
+  sample. New `CpuDataTest::powerAccessRecovery` (denied 70–170 s, granted
+  at 171 s: exactly one open, next check at 231 s). `powerWithdrawal`'s
+  matching check moved from 130 s to 131 s for the same reason (the minute
+  now counts from the 71 s recovery opens); no assertion was loosened.
+  Removing the change fails both tests. (1) `cpuPrivilegesChanged` now
+  takes three regular points before a request and one after: the seed
+  adds no point, Power shows "—" (no watts from the old baseline), the
+  next point has no break and has usage, and the interrupted-worker case
+  keeps the count. A request that sets a usage break fails it.
+- No other problems found. `privilegesChanged()` reuses `restartSampling()`
+  as specified; the recheck runs only inside `readPower()`, so nothing is
+  probed while paused, hidden or on another page.
+
+### Checks run
+
+- Release `build/claude-review` (`-Wall -Wextra`): 0 warnings, 19/19
+  (186.21 s). Leak-checked ASan/UBSan `build/asan`
+  (`UBSAN_OPTIONS=halt_on_error=1`): 0 warnings, 19/19 (195.43 s).
+  `cpu-data` 90/90. `cpuPrivilegesChanged` passed at 100% and 150%.
+- Three mutations caught (#320 single reset, #321 fresh-open rule
+  removed, request setting a usage break).
+- Performance: Codex's `build/prefs2/bench.cpp` built from the tree before
+  and after the fix, six alternating pairs on P-core 5. See
+  `docs/PERFORMANCE.md`. No difference on the success path.
+
+### Limits
+
+The failure path now opens every package of a failing set each sample
+(one more open per extra package while failing; none on this
+one-package machine); not measured separately. Idle app CPU not
+re-measured: the success path differs by one comparison per package.
+No real permission change, no second session, no desktop review.
+
+## 2026-12-16, Gemini (Gemini 4 Neon) — independent re-audit of #320 and #321 fixes
+
+Audited Claude Code's fixes in the uncommitted Preferences step 2 working tree
+over `753cb47`: `cpudata.cpp` (`d0138774…`), `tests/cpudata-test.cpp`
+(`0601bc55…`), `tests/aboutwindow-test.cpp` (`01254bf8…`), and
+`docs/PLAN-PREFERENCES.md` §4.4b. Verified `aboutwindow.h` (`eda23372…`),
+`aboutwindow.cpp` (`753e6897…`), `cpudata.h` (`09a4ecbb…`), and
+`CMakeLists.txt` (`63cc4ba3…`) byte-identical to the prior audit.
+
+### Findings
+
+None. `#320` (P2) and `#321` (P3) are verified fixed in the working tree.
+Open counts stay P1 5, P2 14, P3 1 (all in the three plans).
+
+- `#320`: `cpudata.cpp:980–981` resets `held.energy.fd` for every package in
+  `rapl` whenever any package read fails, preventing an earlier readable
+  package from keeping a stale held descriptor during `Access` or reporting
+  false watts after a permission swap.
+- `#321`: `cpudata.cpp:966, 971, 996–998` tracks whether every package opened
+  fresh (`reopened &= package.energy.fd.value < 0`) and advances `retryRaplAt`
+  directly without a redundant `recheckRapl()` (and remains safe under
+  mid-loop cancellation). `tests/aboutwindow-test.cpp:4809–4834, 4844`
+  populates non-empty `m_cpuHistory` across `privilegesChanged()` and checks
+  point count, `"—"` power reset, and `!breakBefore` on the next regular
+  point. `powerWithdrawal()`'s 57 → 58 step shift matches the new 1-minute
+  anchor from recovery opens (`71 s → 131 s`); zero loosened assertions.
+
+### Checks run
+
+- **Builds and suites:** Rebuilt `build/release` and `build/asan` with 0
+  warnings. Explicit `-Wall -Wextra -Werror` recompile of `cpudata.cpp`,
+  `tests/cpudata-test.cpp`, and `tests/aboutwindow-test.cpp` produced 0
+  warnings. Release and leak-checked ASan/UBSan
+  (`UBSAN_OPTIONS=halt_on_error=1`) both passed `4/4` targeted suites
+  (`cpu-data`, `about-window-cpu-150`, `cpu-page`, `cpu-page-150`) plus
+  `about-window-test cpuPrivilegesChanged` at 100% (alongside Claude Code's
+  19/19 Release and 19/19 ASan/UBSan runs). `desktop-file-validate`,
+  `git diff --check`, and `PLAN.md` Claims (`nobody`) all clean.
+- **Out-of-tree probes (`scratch/audit_probe_320_321.cpp`):** Confirmed
+  `#320` fixed on both post-denial (`t=72s` `package-0` `o=1, c=1`, swapped
+  denial stays `Access` with `watts=0`) and initial mixed-mode sets (`watts=0`),
+  and `#321(2)` fixed after 90 s of `Access` (`t=100s` `o=1, c=0`; `t=159s`
+  `o=0, c=0`; `t=160s` `o=1, c=1`).
+- **Out-of-tree mutations (3/3 caught on exact intended assertions):**
+  `320-single-reset` → `CpuDataTest::powerMixedAccess`;
+  `321-no-reopened-rule` → `CpuDataTest::powerWithdrawal` &
+  `powerAccessRecovery`; `321-usage-break` →
+  `AboutWindowTest::cpuPrivilegesChanged`.
+- **Performance:** Independent P-core 5 Release spot-check against
+  `build/prefs2/after-worker` confirmed flat fixture/60 s costs and `0`
+  allocations (recorded in `docs/PERFORMANCE.md`).
+
+### Limits
+
+Full 19/19 CTest was not rerun after the fix (targeted 4/4 + 100%
+`cpuPrivilegesChanged` rerun in both Release and ASan/UBSan; Claude Code's
+19/19 Release and ASan/UBSan results noted, and unchanged files verified
+byte-identical). Failure-path multi-package reopen cost and idle app CPU were
+not re-measured. No real host RAPL permission changes, real second session,
+or desktop review. User cost acceptance and commit remain pending.
