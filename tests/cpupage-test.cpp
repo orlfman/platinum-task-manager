@@ -157,8 +157,10 @@ private slots:
             auto buttons = page->findChildren<QPushButton *>();
             QVERIFY(buttons[0]->isChecked());
             for (auto name :
-                { "Processor", "Usage", "Speed", "Temperature", "Power", "Cores", "Threads", "Load average" })
+                { "Processor", "Usage", "Speed", "Cores", "Threads", "Load average" })
                 QCOMPARE(valueLabel(*page, name)->text(), QString("Reading…"));
+            for (auto name : {"Temperature", "Power", "P speed", "E speed"})
+                QVERIFY(valueLabel(*page, name)->isHidden());
             QVERIFY(QTest::qWaitForWindowActive(&w));
             buttons[1]->click();
             QVERIFY(page->findChild<QAbstractScrollArea *>()->isVisible());
@@ -266,13 +268,14 @@ private slots:
         QVERIFY(hoverValue("Max clock").contains("Maximum:"));
         QVERIFY(!hoverValue("Max clock").contains("P-cores"));
         QVERIFY(hoverValue("Temperature").contains("Hottest core: 50 °C"));
-        QVERIFY(hoverValue("Power").contains("read access"));
+        QVERIFY(valueLabel(page, "Power")->isHidden());
         machine.plainClocks = {};
         sample.temperatureFromCore = false;
         sample.temperatureReason = CpuTemperatureReason::ReadFailed;
         v = cpuPageView(&machine, &sample, 11., {}, false);
         QCOMPARE(v.usage, 11.);
-        QVERIFY(!v.watts && !v.speed.mhz && v.speed.state == CpuSpeedState::NoDelta && v.powerReason == CpuPowerReason::None);
+        QVERIFY(!v.watts && !v.speed.mhz && v.speed.state == CpuSpeedState::NoDelta);
+        QCOMPARE(v.powerPresence, CpuPowerPresence::Absent);
         page.setView(v);
         QVERIFY(valueLabel(page, "Max clock")->isHidden());
         QCOMPARE(valueLabel(page, "Temperature")->text(), QString("Unavailable"));
@@ -378,18 +381,13 @@ private slots:
         QVERIFY(!columnTip(0).contains("shared with"));
         QVERIFY(columnTip(1).contains("54 °C (package 0, core 5)\nTemperature shared with CPU 0"));
         QVERIFY(area->property("numberRowsVisible").toBool());
-        const int smallHeight = QFontMetrics(QFontDatabase::systemFont(QFontDatabase::SmallestReadableFont)).height();
-        const auto temperatureRow = [&] {
-            return vp->grab().toImage().copy(0, vp->height() - smallHeight - 2, vp->width(), smallHeight);
-        };
-        const auto before = temperatureRow();
+        const auto first = temperaturePixels(area, 0);
+        const auto siblingBefore = temperaturePixels(area, 1);
         sample.cpus[0].coreCelsius = sample.cpus[5].coreCelsius = 58;
         sample.cpus[0].usagePercent = 40.;
         page.setView(cpuPageView(&machine, &sample, {}, {}, true, true));
-        const auto after = temperatureRow();
-        const int cell = (vp->width() - origin) / 7;
-        QVERIFY(before.copy(origin, 0, cell, smallHeight) != after.copy(origin, 0, cell, smallHeight));
-        QCOMPARE(before.copy(origin + cell, 0, cell, smallHeight), after.copy(origin + cell, 0, cell, smallHeight));
+        QVERIFY(first != temperaturePixels(area, 0));
+        QCOMPARE(siblingBefore, temperaturePixels(area, 1));
         QVERIFY(columnTip(0).contains("Usage: 40.0%"));
         QToolTip::hideText();
     }
@@ -503,6 +501,7 @@ private slots:
         CpuSnapshot sample;
         sample.cpus = {{0, true, {}, {}, {}, {}}, {1, false, {}, {}, {}, {}}};
         sample.speed.mhz = 4321;
+        sample.power = CpuPowerReading{CpuPowerState::Baseline, {}, {}};
         sample.temperatureSensorsKnown = sample.hasTemperatureSensors = true;
         sample.temperatureReason = CpuTemperatureReason::ReadFailed;
         page.setSampleView(&sample, 16.5, {}, 2000, true, false);
@@ -827,6 +826,193 @@ private slots:
         page.show();
         QCOMPARE(speed->text(), QString("2.92 GHz"));
     }
+    void groupSpeeds()
+    {
+        using State = CpuSpeedState;
+        const auto reset = qScopeGuard([] { QToolTip::hideText(); });
+        CpuPage page;
+        page.setLocale(QLocale("en_US"));
+        page.resize(750, 420);
+        page.show();
+        CpuSnapshot sample;
+        sample.pCapacity = .5;
+        auto &p = sample.pSpeed.emplace();
+        auto &e = sample.eSpeed.emplace();
+        p.state = State::Busy;
+        p.mhz = p.plainMeanMHz = 5210.;
+        p.busiest = p.highest = CpuClockReading{4, 5210., CpuKind::Performance};
+        e.state = State::BusyWithoutClocks;
+        e.busiest = CpuClockReading{9, {}, CpuKind::Efficiency};
+        sample.speed = p;
+        sample.speed.busiest = e.busiest;
+        auto refresh = [&] { page.setSampleView(&sample, 50., sample.pCapacity, 2000, true, false); };
+        refresh();
+        auto *combined = valueLabel(page, "Speed");
+        auto *left = valueLabel(page, "P speed");
+        auto *right = valueLabel(page, "E speed");
+        QVERIFY(left && right && combined);
+        QCOMPARE(left->text(), QString("5.21 GHz"));
+        QCOMPARE(left->font(), combined->font());
+        QCOMPARE(right->text(), QString("Unavailable"));
+        tip(combined, QPoint(2, 2));
+        QVERIFY(QToolTip::text().contains("Busiest CPU 9, E-core: clock unavailable"));
+        QVERIFY(QToolTip::text().contains("Highest reported clock: CPU 4, P-core, 5,210 MHz"));
+        tip(right, QPoint(2, 2));
+        QVERIFY(QToolTip::text().startsWith("Unavailable (busy CPUs have no clock reading)"));
+        QVERIFY(!QToolTip::text().contains("CPU 4"));
+        TipCounter events;
+        right->installEventFilter(&events);
+        e.busyCpus = e.missingBusyClocks = 2;
+        p.busyCpus = 1;
+        refresh();
+        QCOMPARE(events.tips, 0);
+        e.state = State::Partial;
+        e.missingBusyClocks = 1;
+        e.mhz = e.plainMeanMHz = 4600.;
+        e.highest = CpuClockReading{10, 4600., CpuKind::Efficiency};
+        refresh();
+        QCOMPARE(events.tips, 1);
+        QCOMPARE(right->text(), QString("4.60 GHz"));
+        QVERIFY(QToolTip::text().endsWith("1 of 2 busy CPUs had no clock\nBusiest CPU 9: clock unavailable"
+                                         "\nHighest reported clock: CPU 10, 4,600 MHz"
+                                         "\nMean of all reported clocks (includes idle CPUs): 4,600 MHz"));
+        e.busyCpus = 3;
+        refresh();
+        QVERIFY(QToolTip::text().contains("1 of 3 busy CPUs"));
+        const auto retained = QToolTip::text();
+        CpuSnapshot seed;
+        page.setSampleView(&seed, 50., .5, 2500, false, true);
+        QCOMPARE(QToolTip::text(), retained);
+        QCOMPARE(left->text(), QString("5.21 GHz"));
+        QCOMPARE(right->text(), QString("4.60 GHz"));
+        tip(left, QPoint(2, 2));
+        QVERIFY(QToolTip::text().contains("Busiest CPU 4: 5,210 MHz"));
+        QVERIFY(!QToolTip::text().contains("CPU 9"));
+        TipCounter leftEvents;
+        left->installEventFilter(&leftEvents);
+        p.busyCpus = 2;
+        p.mhz = 5210.25;
+        e = {};
+        refresh();
+        QCOMPARE(leftEvents.tips, 0);
+        QCOMPARE(right->text(), QString("—"));
+        QVERIFY(right->isVisible());
+        p.state = State::Idle;
+        p.busiest.reset();
+        refresh();
+        QCOMPARE(leftEvents.tips, 1);
+        QVERIFY(QToolTip::text().contains("Plain mean (no busy CPU)"));
+        p.state = State::NoDelta;
+        p.mhz.reset();
+        refresh();
+        QCOMPARE(leftEvents.tips, 2);
+        p.state = State::IdleWithoutMeasuredClocks;
+        refresh();
+        QCOMPARE(leftEvents.tips, 2);
+        sample.pCapacity.reset();
+        refresh();
+        QVERIFY(left->isHidden() && right->isHidden());
+        QTRY_VERIFY(!QToolTip::isVisible());
+    }
+
+    void detailsGrid()
+    {
+        CpuPage page;
+        page.resize(750, 420);
+        page.show();
+        QGridLayout *grid = nullptr;
+        for (auto *layout : page.findChildren<QGridLayout *>())
+            if (layout->indexOf(valueLabel(page, "Usage")) >= 0)
+                grid = layout;
+        QVERIFY(grid);
+        auto *temperature = valueLabel(page, "Temperature");
+        auto *power = valueLabel(page, "Power");
+        const auto check = [&](QLabel *label, bool visible, int row, int column, int span) {
+            QCOMPARE(label->isVisible(), visible);
+            const int index = grid->indexOf(label);
+            QCOMPARE(index >= 0, visible);
+            if (!visible)
+                return;
+            int r, c, height, width;
+            grid->getItemPosition(index, &r, &c, &height, &width);
+            QCOMPARE(r, row);
+            QCOMPARE(c, column);
+            QCOMPARE(width, span);
+            auto *caption = qobject_cast<QLabel *>(grid->itemAtPosition(row - 1, column)->widget());
+            QVERIFY(caption && caption->isVisible());
+            QCOMPARE(caption->text(), label->accessibleName());
+        };
+        for (bool temp : {false, true}) {
+            for (bool watts : {false, true}) {
+                for (bool split : {false, true, false}) {
+                    auto view = Mockup::preset(split ? "this" : "plain-8");
+                    view.hasTemperatureSensors = temp;
+                    if (!watts) {
+                        view.powerPresence = CpuPowerPresence::Absent;
+                        view.powerReason = CpuPowerReason::Access;
+                        view.watts.reset();
+                    }
+                    page.setView(view);
+                    const int bottom = split ? 5 : 3;
+                    check(valueLabel(page, "P speed"), split, 3, 0, 1);
+                    check(valueLabel(page, "E speed"), split, 3, 1, 1);
+                    check(temperature, temp, bottom, 0, watts ? 1 : 2);
+                    check(power, watts, bottom, temp ? 1 : 0, temp ? 1 : 2);
+                    QCOMPARE(grid->count(), 4 + 4 * split + 2 * temp + 2 * watts);
+                }
+            }
+        }
+    }
+
+    void powerPresence()
+    {
+        const auto reset = qScopeGuard([] { QToolTip::hideText(); });
+        CpuPage page;
+        page.setLocale(QLocale::c());
+        page.resize(750, 420);
+        page.show();
+        auto *label = valueLabel(page, "Power");
+        auto *temperature = valueLabel(page, "Temperature");
+        CpuSnapshot s;
+        s.temperatureSensorsKnown = s.hasTemperatureSensors = true;
+        auto refresh = [&](bool regular) { page.setSampleView(&s, {}, {}, 2000, regular, false); };
+        refresh(false);
+        QVERIFY(label->isHidden() && temperature->isHidden());
+        s.power = CpuPowerReading{CpuPowerState::Baseline, {}, {}};
+        refresh(false);
+        QVERIFY(label->isVisible() && temperature->isVisible());
+        QCOMPARE(label->text(), QString("—"));
+        tip(label, QPoint(2, 2));
+        QCOMPARE(QToolTip::text(), QString("Measuring package power"));
+        s.power = CpuPowerReading{CpuPowerState::Available, {}, 18.3};
+        refresh(true);
+        QVERIFY(QToolTip::text().startsWith("18.3 W"));
+        for (auto reason : {CpuPowerReason::Access, CpuPowerReason::NoInterface}) {
+            s.power = CpuPowerReading{CpuPowerState::Unavailable, reason, {}};
+            refresh(false);
+            QVERIFY(label->isHidden() && temperature->isVisible());
+            QTRY_VERIFY(!QToolTip::isVisible());
+            page.setSampleView(nullptr, {}, {}, 2100, false, false);
+            s.power.reset();
+            refresh(false);
+            QVERIFY(label->isHidden());
+            s.power = CpuPowerReading{CpuPowerState::Baseline, {}, {}};
+            refresh(true);
+            QVERIFY(label->isVisible());
+            QCOMPARE(label->text(), QString("—"));
+            tip(label, QPoint(2, 2));
+        }
+        for (auto reason : {CpuPowerReason::ReadFailed, CpuPowerReason::IncompleteZones}) {
+            s.power = CpuPowerReading{CpuPowerState::Unavailable, reason, {}};
+            refresh(true);
+            QVERIFY(label->isVisible());
+            QCOMPARE(label->text(), QString("Unavailable (%1)").arg(cpuPowerReasonText(reason)));
+            QCOMPARE(QToolTip::text(), label->text());
+            page.setSampleView(nullptr, {}, {}, 3000, false, false);
+            QVERIFY(label->isVisible());
+        }
+    }
+
     void speedTooltip()
     {
         using State = CpuSpeedState;
@@ -971,8 +1157,7 @@ private slots:
         QVERIFY(QToolTip::text().contains("4,567 MHz"));
         QCOMPARE(oldOwner.tips,0);
         page.setView(Mockup::preset("missing"));
-        QCOMPARE(valueLabel(page, "Power")->text(),
-            QString("Unavailable (needs read access to RAPL energy counters)"));
+        QVERIFY(valueLabel(page, "Power")->isHidden());
         QCOMPARE(speed->text(), QString("Unavailable"));
         page.setView(Mockup::preset("plain-8"));
         QVERIFY(valueLabel(page, "Favored")->isHidden());
@@ -1008,12 +1193,16 @@ private slots:
             pt.e = 5;
         page.setView(v);
         QVERIFY(legend->isVisible());
+        QCoreApplication::processEvents();
         const auto hybrid = graph->grab().toImage();
-        const int line = qRound(.67 * (hybrid.height() - 1));
-        int different = 0;
-        for (int x = plain.width() * 0.4; x < plain.width() * 0.6; ++x)
-            different += plain.pixel(x, line) != hybrid.pixel(x, line);
-        QVERIFY(different > 0);
+        // The capacity line is rounded in logical coordinates before painting.
+        const auto line = qRound(.67 * (graph->height() - 1)) * hybrid.devicePixelRatio();
+        int dashes = 0;
+        for (int x = hybrid.width() * 0.4; x < hybrid.width() * 0.6; ++x) {
+            const auto ink = graph->palette().color(QPalette::Text);
+            dashes += hybrid.pixelColor(x, qFloor(line)) == ink || hybrid.pixelColor(x, qCeil(line)) == ink;
+        }
+        QVERIFY(dashes > 0 && dashes < hybrid.width() / 5);
         QVERIFY(graph->accessibleDescription().contains("maximum 60"));
     }
     void activePaletteColors()
@@ -1117,7 +1306,11 @@ private slots:
             }
         }
         QVERIFY2(dividerX > 0, "Could not locate P/E divider line");
-        const int nh = page.fontMetrics().height();
+        // At fractional scale the logical 1 px divider may cover two pixels.
+        while (dividerX + 1 < img.width() && img.pixelColor(dividerX + 1, 2) == QColor(0x00, 0xaa, 0x00))
+            ++dividerX;
+        QVERIFY(dividerX + 1 < img.width());
+        const int nh = qRound(page.fontMetrics().height() * img.devicePixelRatio());
         int touching = 0;
         for (int y = 0; y < nh; ++y) {
             const QColor c = img.pixelColor(dividerX + 1, y);
@@ -1131,7 +1324,7 @@ private slots:
             + 4;
         int blackUnitPixels = 0, redUnitPixels = 0;
         for (int y = nh; y < img.height(); ++y) {
-            for (int x = 0; x < unitW; ++x) {
+            for (int x = 0; x < qRound(unitW * img.devicePixelRatio()); ++x) {
                 const QColor c = img.pixelColor(x, y);
                 if (c.red() > 150 && c.green() < 60 && c.blue() < 60)
                     ++redUnitPixels;
@@ -1543,6 +1736,10 @@ private slots:
         page.setSampleView(nullptr, {}, {}, 1000, false, false);
         auto *temperature = valueLabel(page, "Temperature");
         auto *power = valueLabel(page, "Power");
+        QVERIFY(power->isHidden() && temperature->isHidden());
+        CpuSnapshot sample;
+        sample.power = CpuPowerReading{CpuPowerState::Baseline, {}, {}};
+        page.setSampleView(&sample, {}, {}, 1500, false, false);
         QLabel *temperatureCaption = nullptr;
         QGridLayout *grid = nullptr;
         for (auto *layout : page.findChildren<QGridLayout *>()) {
@@ -1556,7 +1753,6 @@ private slots:
         QVERIFY(temperature->isVisible() && temperatureCaption->isVisible());
         QCOMPARE(grid->itemAtPosition(3, 1)->widget(), power);
 
-        CpuSnapshot sample;
         sample.temperatureSensorsKnown = sample.hasTemperatureSensors = true;
         sample.packageTemperatures = {{0, 41, CpuTemperatureKind::Node}};
         page.setSampleView(&sample, {}, {}, 2000, true, false);

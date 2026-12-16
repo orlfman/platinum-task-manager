@@ -3076,11 +3076,11 @@ AboutWindow::Refresh AboutWindow::collect(SampleTask task, bool needMachine, boo
         result.memoryGraph = MemoryHistoryReading{cpu->sampleTime, meminfo.total,
             available ? std::optional(*meminfo.total - *available) : std::nullopt};
         result.seeded = seed;
+        result.pCapacity = cpu->pCapacity;
         result.usageInterrupted = cpu->usageInterrupted;
         if (!seed) {
             result.graphPoint = CpuPoint{cpu->timeMs, cpu->pPercent ? cpu->pPercent : cpu->totalPercent,
                                          cpu->ePercent, cpu->breakBefore, int(task.cadence.count())};
-            result.pCapacity = cpu->pCapacity;
             if (result.graphPoint->p)
                 result.usageSample = cpu->sampleTime;
         }
@@ -3229,9 +3229,8 @@ void AboutWindow::updateCpuPage(CpuSnapshot *sample, bool regular)
             usage = *last.p + last.e.value_or(0.);
     }
     const auto *machine = m_machine ? &*m_machine : nullptr;
-    const auto capacity = sample && !regular ? sample->pCapacity : m_pCapacity;
     m_cpuPage->setMachine(machine);
-    m_cpuPage->setSampleView(sample, usage, capacity, end, regular,
+    m_cpuPage->setSampleView(sample, usage, m_pCapacity, end, regular,
                             !regular && usage.has_value() && m_currentPointHasSpeed);
     const bool readTemperatures = m_hasCoreTemperatureSensors && regular
         && m_cpuPage->showingLiveCores() && !m_coreReadPending;
@@ -3363,11 +3362,14 @@ void AboutWindow::applyResult(Refresh &result)
             m_machineUiPending = true;
         }
     }
+    // A seed can add or remove the split without adding a history point.
+    // Keep that decision for synchronous page returns and resumes.
+    if (result.seeded || result.graphPoint)
+        m_pCapacity = result.pCapacity;
     if (result.graphPoint) {
         if (result.graphPoint->p && std::exchange(m_usageBreakPending, false))
             result.graphPoint->breakBefore = true;
         m_cpuHistory.append(*result.graphPoint);
-        m_pCapacity = result.pCapacity;
         m_currentUsageSample = result.usageSample;
         m_currentPointHasSpeed = result.cpu.has_value();
     } else if (result.usageInterrupted) {

@@ -57,8 +57,10 @@ inline CpuPageView preset(const QString &name)
         v.favored = { 1, 4 };
         v.pCapacity = double(pThreads) / *v.threads;
     }
+    v.powerPresence = missing ? CpuPowerPresence::Absent : CpuPowerPresence::Present;
     if (missing) {
         v.speed.state = CpuSpeedState::NoClocks;
+        v.pSpeed = v.eSpeed = v.speed;
         v.offline = { threads - 1 };
         v.powerReason = CpuPowerReason::Access;
     } else {
@@ -82,6 +84,15 @@ inline CpuPageView preset(const QString &name)
         }
         v.watts = 18.3;
         if (hybrid) {
+            v.speed.busiest->kind = v.speed.highest->kind = CpuKind::Performance;
+            v.pSpeed = v.speed;
+            v.pSpeed.mhz = 4327;
+            v.pSpeed.plainMeanMHz = 3500;
+            v.eSpeed.state = CpuSpeedState::Busy;
+            v.eSpeed.mhz = 3723;
+            v.eSpeed.busiest = CpuClockReading{pThreads, 3500, CpuKind::Efficiency};
+            v.eSpeed.highest = CpuClockReading{pThreads + 1, 3900, CpuKind::Efficiency};
+            v.eSpeed.plainMeanMHz = 2466.5;
             v.favoredPClocks = {5500, 3700};
             v.otherPClocks = {5400, 3700};
             v.eClocks = {4700, 3200};

@@ -129,6 +129,9 @@ if(BUILD_TESTING)
     qt_add_resources(about-window-test tux PREFIX "/" FILES tux/sit3-shine.7.gif)
     set(ptm_gui_session /bin/bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/private-gui-session.sh")
     add_test(NAME about-window COMMAND ${ptm_gui_session} $<TARGET_FILE:about-window-test> -platform offscreen)
+    add_test(NAME about-window-cpu-150 COMMAND ${ptm_gui_session} $<TARGET_FILE:about-window-test>
+        -platform offscreen cpuSplitAcrossSeeds cpuPowerErrorFits)
+    set_tests_properties(about-window-cpu-150 PROPERTIES ENVIRONMENT_MODIFICATION "QT_SCALE_FACTOR=set:1.5")
     add_executable(memory-page-test tests/mempage-test.cpp mempage.cpp)
     target_link_libraries(memory-page-test PRIVATE about-system-data Qt6::Test Qt6::Widgets)
     add_test(NAME memory-page COMMAND ${ptm_gui_session} $<TARGET_FILE:memory-page-test> -platform offscreen)
@@ -156,12 +159,14 @@ if(BUILD_TESTING)
     target_link_libraries(cpu-page-test PRIVATE about-system-data ptm-screenshot Qt6::Test Qt6::Widgets Qt6::Concurrent KF6::IconThemes KF6::ColorScheme)
     qt_add_resources(cpu-page-test tux PREFIX "/" FILES tux/sit3-shine.7.gif)
     add_test(NAME cpu-page COMMAND ${ptm_gui_session} $<TARGET_FILE:cpu-page-test> -platform offscreen)
+    add_test(NAME cpu-page-150 COMMAND ${ptm_gui_session} $<TARGET_FILE:cpu-page-test> -platform offscreen)
+    set_tests_properties(cpu-page-150 PROPERTIES ENVIRONMENT_MODIFICATION "QT_SCALE_FACTOR=set:1.5")
     add_test(NAME preview-plasma COMMAND /bin/bash
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/preview-plasma-test.sh"
         "${CMAKE_CURRENT_SOURCE_DIR}/tools/preview-plasma.sh")
     set_tests_properties(preview-plasma PROPERTIES TIMEOUT 10)
     # Leak checking stays on in sanitizer builds; see tests/lsan.supp.
-    set_tests_properties(about-system-data memory-data network-data process-data cpu-data gpu-data about-window memory-page process-page process-page-150 network-page network-page-150 gpu-page gpu-page-150 cpu-page PROPERTIES
+    set_tests_properties(about-system-data memory-data network-data process-data cpu-data gpu-data about-window about-window-cpu-150 memory-page process-page process-page-150 network-page network-page-150 gpu-page gpu-page-150 cpu-page cpu-page-150 PROPERTIES
         ENVIRONMENT "LSAN_OPTIONS=suppressions=${CMAKE_CURRENT_SOURCE_DIR}/tests/lsan.supp:print_suppressions=1")
 endif()
 

@@ -65,12 +65,13 @@ struct CpuPageHardware {
 };
 struct CpuPageReadings {
     std::optional<double> usage, watts;
-    CpuSpeed speed;
+    CpuSpeed speed, pSpeed, eSpeed; // pCapacity controls whether the pair is shown.
     bool onlineUnknown = false;
     QList<PackageTemperature> packages;
     std::optional<double> hottestCore;
     std::optional<CpuTemperatureFallback> coreTemperatureFallback;
     QList<int> offline;
+    CpuPowerPresence powerPresence = CpuPowerPresence::Unknown;
     CpuPowerReason powerReason{};
     CpuTemperatureReason temperatureReason{};
     std::optional<bool> hasTemperatureSensors, hasCoreTemperatureSensors;

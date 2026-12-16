@@ -232,6 +232,19 @@ struct Fixture {
         QCOMPARE(file.write(bytes), bytes.size());
     }
 
+    void hybridCpu()
+    {
+        write(u"sys/devices/system/cpu/online"_s, "0-1\n");
+        write(u"sys/devices/system/cpu/present"_s, "0-1\n");
+        write(u"sys/devices/cpu_core/cpus"_s, "0\n");
+        write(u"sys/devices/cpu_atom/cpus"_s, "1\n");
+        write(u"sys/devices/system/cpu/cpu0/topology/core_cpus_list"_s, "0\n");
+        write(u"sys/devices/system/cpu/cpu1/topology/core_cpus_list"_s, "1\n");
+        write(u"sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq"_s, "5000000\n");
+        write(u"sys/devices/system/cpu/cpu1/cpufreq/scaling_cur_freq"_s, "4000000\n");
+        write(u"proc/stat"_s, "cpu 2 0 0 20\ncpu0 1 0 0 10\ncpu1 1 0 0 10\nintr 0\n");
+    }
+
     void app(const QString &id, int pid, const QByteArray &name, const QByteArray &extra = {})
     {
         const auto slice = u"sys/fs/cgroup/user.slice/user-%1.slice/user@%1.service/app.slice/"_s.arg(paths.uid);
@@ -4612,6 +4625,152 @@ private Q_SLOTS:
         QCOMPARE(window.m_cpuHistory.size(), 1);
     }
 
+    void cpuSplitAcrossSeeds()
+    {
+        using Window = About::AboutWindow;
+        using Page = Window::Page;
+        Fixture f;
+        f.hybridCpu();
+        Window w(f.paths);
+        const auto settled = [&] { return !w.m_refreshActive && !w.m_immediateSamplePending; };
+        w.show();
+        QTRY_VERIFY(settled());
+        w.selectPage(Page::Cpu);
+        QTRY_VERIFY(settled());
+        QLabel *p = nullptr, *e = nullptr;
+        for (auto *label : w.m_cpuPage->findChildren<QLabel *>()) {
+            if (label->accessibleName() == u"P speed"_s)
+                p = label;
+            if (label->accessibleName() == u"E speed"_s)
+                e = label;
+        }
+        QVERIFY(p && e);
+        QVERIFY(p->isVisible() && e->isVisible());
+        QVERIFY(w.m_cpuHistory.isEmpty());
+        // Inspect the synchronous page return before the worker result can be delivered.
+        w.selectPage(Page::Applications);
+        QTRY_VERIFY(settled());
+        w.selectPage(Page::Cpu);
+        QVERIFY(p->isVisible() && e->isVisible());
+        QTRY_VERIFY(settled());
+        QVERIFY(w.m_cpuHistory.isEmpty());
+
+        f.write(u"proc/stat"_s, "cpu 4 0 0 20\ncpu0 2 0 0 10\ncpu1 2 0 0 10\nintr 0\n");
+        w.refresh();
+        QTRY_VERIFY(settled());
+        QCOMPARE(w.m_cpuHistory.size(), 1);
+        QVERIFY(p->text().endsWith(u" GHz"_s) && e->text().endsWith(u" GHz"_s));
+
+        // A new Plain CPU invalidates the split, even though the last point was hybrid.
+        w.selectPage(Page::Applications);
+        QTRY_VERIFY(settled());
+        f.write(u"proc/stat"_s, "cpu 7 0 0 30\ncpu0 3 0 0 10\ncpu1 3 0 0 10\ncpu2 1 0 0 10\nintr 0\n");
+        w.selectPage(Page::Cpu);
+        QTRY_VERIFY(settled());
+        QVERIFY(!p->isVisible() && !e->isVisible());
+        w.selectPage(Page::Applications);
+        QTRY_VERIFY(settled());
+        w.selectPage(Page::Cpu);
+        QVERIFY(!p->isVisible() && !e->isVisible());
+        QTRY_VERIFY(settled());
+        QVERIFY(!p->isVisible() && !e->isVisible());
+        QCOMPARE(w.m_cpuHistory.size(), 1);
+    }
+
+    void cpuPowerErrorFits()
+    {
+        using Window = About::AboutWindow;
+        Fixture f;
+        f.hybridCpu();
+        f.write(u"sys/class/hwmon/hwmon0/name"_s, "coretemp\n");
+        f.write(u"sys/class/hwmon/hwmon0/temp1_label"_s, "Package id 0\n");
+        f.write(u"sys/class/hwmon/hwmon0/temp1_input"_s, "42000\n");
+        f.write(u"sys/class/powercap/intel-rapl:0/name"_s, "package-0\n");
+        const auto energy = u"sys/class/powercap/intel-rapl:0/energy_uj"_s;
+        f.write(energy, "500000\n");
+        Window w(f.paths);
+        const auto settled = [&] { return !w.m_refreshActive && !w.m_immediateSamplePending; };
+        w.show();
+        QTRY_VERIFY(settled());
+        w.selectPage(Window::Page::Cpu);
+        QTRY_VERIFY(settled());
+        QLabel *power = nullptr;
+        for (auto *label : w.m_cpuPage->findChildren<QLabel *>()) {
+            if (label->accessibleName() == u"Power"_s)
+                power = label;
+        }
+        QVERIFY(power && power->isVisible());
+        QTRY_COMPARE(power->height(), power->sizeHint().height());
+        const int narrow = w.minimumWidth();
+        // Also start wide with a one-line error. The old minimum must grow
+        // when resizing to the narrowest width without another sample.
+        for (bool startWide : {false, true}) {
+            if (startWide) {
+                w.resize(narrow + 500, 1);
+                QCoreApplication::processEvents();
+            }
+            f.write(energy, "bad\n");
+            w.refresh();
+            QTRY_VERIFY(settled());
+            QVERIFY(power->text().contains(About::cpuPowerReasonText(About::CpuPowerReason::ReadFailed)));
+            for (int width : {w.width(), narrow}) {
+                w.resize(width, w.height());
+                QCoreApplication::processEvents();
+                QTRY_COMPARE(power->height(), power->heightForWidth(power->width()));
+                QVERIFY(w.m_cpuPage->rect().contains(power->geometry()));
+            }
+            f.write(energy, "1000000\n");
+            w.refresh();
+            QTRY_VERIFY(settled());
+            QCOMPARE(power->text(), u"—"_s);
+            QTRY_COMPARE(power->height(), power->sizeHint().height());
+        }
+    }
+
+    void cpuPowerAcrossVisits()
+    {
+        using Window = About::AboutWindow;
+        using Interval = Window::CpuInterval;
+        Fixture f;
+        f.write(u"proc/stat"_s, "cpu 1 0 0 9\ncpu0 1 0 0 9\nintr 0\n");
+        Window w(f.paths);
+        w.show();
+        const auto settled = [&] { return !w.m_refreshActive && !w.m_immediateSamplePending; };
+        QTRY_VERIFY(settled());
+        w.selectPage(Window::Page::Cpu);
+        QTRY_VERIFY(settled());
+        const auto labels = w.m_cpuPage->findChildren<QLabel *>();
+        const auto power = std::ranges::find_if(labels, [](QLabel *label) {
+            return label->accessibleName() == u"Power"_s;
+        });
+        QVERIFY(power != labels.end());
+        for (bool present : {false, true}) {
+            if (present) {
+                f.write(u"sys/class/powercap/intel-rapl:0/name"_s, "package-0\n");
+                f.write(u"sys/class/powercap/intel-rapl:0/energy_uj"_s, "1000000\n");
+                w.selectPage(Window::Page::Applications);
+                QTRY_VERIFY(settled());
+                w.selectPage(Window::Page::Cpu);
+                QTRY_VERIFY(settled());
+            }
+            QCOMPARE((*power)->isVisible(), present);
+            w.setCpuInterval(Interval::Paused);
+            QTRY_VERIFY(settled());
+            QCOMPARE((*power)->isVisible(), present);
+            w.selectPage(Window::Page::Applications);
+            QTRY_VERIFY(settled());
+            w.selectPage(Window::Page::Cpu);
+            QTRY_VERIFY(settled());
+            QCOMPARE((*power)->isVisible(), present);
+            w.setCpuInterval(Interval::OneSecond);
+            QCOMPARE((*power)->isVisible(), present);
+            QTRY_VERIFY(settled());
+            QCOMPARE((*power)->isVisible(), present);
+            if (present)
+                QCOMPARE((*power)->text(), u"—"_s);
+        }
+    }
+
     void cpuPagePausesApplications()
     {
         const QLocale previous;
@@ -4706,8 +4865,9 @@ private Q_SLOTS:
         };
         QCOMPARE(value(u"Usage"_s), u"30.0%"_s);
         QCOMPARE(value(u"Speed"_s), u"—"_s);
-        QCOMPARE(value(u"Power"_s), u"—"_s);
+        QVERIFY(value(u"Power"_s).isEmpty());
         QTRY_COMPARE(value(u"Load average"_s), u"1.21 · 0.98 · 0.87"_s);
+        QCOMPARE(value(u"Power"_s), u"—"_s);
         QCOMPARE(reads(), 1);
         QCOMPARE(value(u"Usage"_s), u"30.0%"_s);
         QVERIFY(!window.m_closeApplication->isEnabled() && !window.m_endTask->isEnabled());

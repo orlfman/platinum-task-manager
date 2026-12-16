@@ -119,6 +119,15 @@ public:
     Hover hover;
     QString full;
     bool elide = false;
+    QSize minimumSizeHint() const override
+    {
+        QSize hint = QLabel::minimumSizeHint();
+        // The stack can shrink Details to the label's single-line minimum.
+        // Reserve all wrapped lines of a Power error at the current width.
+        if (wordWrap())
+            hint.setHeight(heightForWidth(width()));
+        return hint;
+    }
     void sync(const QString &s)
     {
         if (full == s && !text().isEmpty())
@@ -172,6 +181,9 @@ protected:
         QLabel::resizeEvent(e);
         if (elide)
             fit();
+        if (wordWrap() && e->size().width() != e->oldSize().width()
+            && (e->oldSize().width() < 0 || heightForWidth(width()) != heightForWidth(e->oldSize().width())))
+            updateGeometry();
     }
     void paintEvent(QPaintEvent *e) override
     {
@@ -964,9 +976,18 @@ QString cpuList(const QList<int> &list, const QLocale &locale)
 
 namespace
 {
+enum Detail { Usage, Speed, PSpeed, ESpeed, Temperature, Power, Cores, Threads, Favored, MaxClock, Load, DetailCount };
+
 bool speedTipChanged(const CpuSpeed &a, const CpuSpeed &b)
 {
-    return a.state != b.state || a.mhz != b.mhz || a.plainMeanMHz != b.plainMeanMHz
+    const auto changedMHz = [](std::optional<double> x, std::optional<double> y) {
+        return x.has_value() != y.has_value() || (x && qRound64(*x) != qRound64(*y));
+    };
+    // Both states show a dash and the same optional clock details.
+    const auto tipState = [](CpuSpeedState state) {
+        return state == CpuSpeedState::IdleWithoutMeasuredClocks ? CpuSpeedState::NoDelta : state;
+    };
+    return tipState(a.state) != tipState(b.state) || changedMHz(a.mhz, b.mhz) || changedMHz(a.plainMeanMHz, b.plainMeanMHz)
         || a.busiest != b.busiest || a.highest != b.highest
         || (a.state == CpuSpeedState::Partial
             && (a.busyCpus != b.busyCpus || a.missingBusyClocks != b.missingBusyClocks));
@@ -1058,10 +1079,16 @@ CpuPageReadings cpuReadings(const CpuSnapshot *sample, bool regular)
     }
     if (regular) {
         view.speed = sample->speed;
-        if (sample->power) {
+        if (sample->pSpeed)
+            view.pSpeed = *sample->pSpeed;
+        if (sample->eSpeed)
+            view.eSpeed = *sample->eSpeed;
+    }
+    view.powerPresence = sample->powerPresence();
+    if (sample->power) {
+        view.powerReason = sample->power->reason;
+        if (regular)
             view.watts = sample->power->watts;
-            view.powerReason = sample->power->reason;
-        }
     }
     return view;
 }
@@ -1141,8 +1168,8 @@ struct CpuPage::Contents {
     bool staticDirty = true, formatDirty = true;
     bool onlineSampled = false;
     std::optional<bool> hybrid;
-    std::bitset<9> changedValues;
-    std::bitset<9> changedTips;
+    std::bitset<DetailCount> changedValues;
+    std::bitset<DetailCount> changedTips;
     const MachineInfo *machine = nullptr, *coreMachine = nullptr;
     QList<int> readingIds;
     QString maxTip, favoredTip;
@@ -1159,8 +1186,8 @@ struct CpuPage::Contents {
     QLabel *legendP, *legendE, *legendPMark, *legendEMark;
     InfoLabel *processor;
     QGridLayout *detailsGrid;
-    std::array<QLabel *, 9> captions;
-    std::array<InfoLabel *, 9> values;
+    std::array<QLabel *, DetailCount> captions;
+    std::array<InfoLabel *, DetailCount> values;
 };
 CpuPage::CpuPage(QWidget *parent, const CpuHistory *history)
     : QWidget(parent)
@@ -1176,8 +1203,14 @@ CpuPage::CpuPage(QWidget *parent, const CpuHistory *history)
     setObjectName(u"cpuPage"_s);
     auto *layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
-    layout->setSpacing(4);
+    // Keep the normal gaps, but let them shrink before a third Details
+    // row would force the window taller or displace the per-core numbers.
+    layout->setSpacing(0);
+    const auto addGap = [layout] {
+        layout->addSpacerItem(new QSpacerItem(0, 4, QSizePolicy::Minimum, QSizePolicy::Preferred));
+    };
     auto *heading = new QHBoxLayout;
+    heading->setSpacing(4);
     d->heading = new QLabel;
     heading->addWidget(d->heading);
     d->processor = new InfoLabel;
@@ -1188,6 +1221,7 @@ CpuPage::CpuPage(QWidget *parent, const CpuHistory *history)
     d->processor->tip = [this] { return d->v.processor; };
     heading->addWidget(d->processor, 1);
     layout->addLayout(heading);
+    addGap();
     d->views = new QStackedWidget;
     d->views->setMinimumHeight(6 * fontMetrics().lineSpacing());
     auto *total = new QWidget;
@@ -1212,7 +1246,9 @@ CpuPage::CpuPage(QWidget *parent, const CpuHistory *history)
     d->cores = new CpuCoresView;
     d->views->addWidget(d->cores);
     layout->addWidget(d->views, 1);
+    addGap();
     auto *switches = new QHBoxLayout;
+    switches->setSpacing(4);
     auto *group = new QButtonGroup(this);
     for (int i = 0; i < 2; ++i) {
         auto *button = d->toggles[i] = new QPushButton;
@@ -1223,6 +1259,7 @@ CpuPage::CpuPage(QWidget *parent, const CpuHistory *history)
     }
     switches->addStretch();
     layout->addLayout(switches);
+    addGap();
     connect(group, &QButtonGroup::idClicked, d->views, &QStackedWidget::setCurrentIndex);
     connect(d->views, &QStackedWidget::currentChanged, this, [this] {
         if (!d->preview)
@@ -1243,22 +1280,26 @@ CpuPage::CpuPage(QWidget *parent, const CpuHistory *history)
         auto *name = d->captions[i] = new QLabel;
         auto *label = d->values[i] = new InfoLabel;
         label->setTextFormat(Qt::PlainText);
-        if (i < 4) {
-            left->addWidget(name, 2 * (i / 2), i % 2);
-            left->addWidget(label, 2 * (i / 2) + 1, i % 2, Qt::AlignTop);
+        if (i <= Speed) {
+            left->addWidget(name, 0, i);
+            left->addWidget(label, 1, i, Qt::AlignTop);
+        } else if (i < Cores) {
+            // Parent optional cells now, but keep them out of the initial layout.
+            name->setParent(this);
+            label->setParent(this);
+            name->hide();
+            label->hide();
         } else {
-            right->addWidget(name, i - 4, 0);
-            right->addWidget(label, i - 4, 1);
+            right->addWidget(name, i - Cores, 0);
+            right->addWidget(label, i - Cores, 1);
         }
     }
-    d->temperatureColors = temperatureColors(d->values[2]->palette(), KColorScheme::Window,
+    d->temperatureColors = temperatureColors(d->values[Temperature]->palette(), KColorScheme::Window,
                                               QPalette::WindowText, QPalette::Window);
-    d->values[3]->setWordWrap(true);
     details->addLayout(left, 1);
     details->addLayout(right);
     layout->addLayout(details);
-    d->values[1]->tip = [this] {
-        const auto &speed = d->v.speed;
+    const auto speedTip = [this](const CpuSpeed &speed, bool combined) {
         const auto loc = locale();
         QString tip = dash;
         if (speed.state == CpuSpeedState::BusyWithoutClocks)
@@ -1277,15 +1318,26 @@ CpuPage::CpuPage(QWidget *parent, const CpuHistory *history)
         const auto clock = [&](const CpuClockReading &reading) {
             return reading.mhz ? mhz(*reading.mhz, loc) : tr("clock unavailable");
         };
+        const auto cpu = [&](const CpuClockReading &reading) {
+            const auto id = loc.toString(reading.cpu);
+            if (combined && reading.kind == CpuKind::Performance)
+                return tr("%1, P-core").arg(id);
+            if (combined && reading.kind == CpuKind::Efficiency)
+                return tr("%1, E-core").arg(id);
+            return id;
+        };
         if (speed.busiest)
-            tip += tr("\nBusiest CPU %1: %2").arg(loc.toString(speed.busiest->cpu), clock(*speed.busiest));
+            tip += tr("\nBusiest CPU %1: %2").arg(cpu(*speed.busiest), clock(*speed.busiest));
         if (speed.highest)
-            tip += tr("\nHighest reported clock: CPU %1, %2").arg(loc.toString(speed.highest->cpu), clock(*speed.highest));
+            tip += tr("\nHighest reported clock: CPU %1, %2").arg(cpu(*speed.highest), clock(*speed.highest));
         if (speed.plainMeanMHz)
             tip += tr("\nMean of all reported clocks (includes idle CPUs): %1").arg(mhz(*speed.plainMeanMHz, loc));
         return tip;
     };
-    d->values[2]->tip = [this] {
+    d->values[Speed]->tip = [this, speedTip] { return speedTip(d->v.speed, true); };
+    d->values[PSpeed]->tip = [this, speedTip] { return speedTip(d->v.pSpeed, false); };
+    d->values[ESpeed]->tip = [this, speedTip] { return speedTip(d->v.eSpeed, false); };
+    d->values[Temperature]->tip = [this] {
         const auto &v = d->v;
         if (v.reading || v.hasTemperatureSensors == false)
             return QString{};
@@ -1320,7 +1372,7 @@ CpuPage::CpuPage(QWidget *parent, const CpuHistory *history)
         }
         return lines.join(u'\n');
     };
-    d->values[3]->tip = [this] {
+    d->values[Power]->tip = [this] {
         const auto &v = d->v;
         if (v.powerReason != CpuPowerReason::None)
             return tr("Unavailable (%1)").arg(cpuPowerReasonText(v.powerReason));
@@ -1328,7 +1380,7 @@ CpuPage::CpuPage(QWidget *parent, const CpuHistory *history)
             return tr("%1 W\nAverage package power over the measured interval (RAPL)").arg(number(*v.watts, 1, locale()));
         return tr("Measuring package power");
     };
-    d->values[5]->tip = [this] {
+    d->values[Threads]->tip = [this] {
         QStringList lines;
         if (!d->v.offline.isEmpty())
             lines << tr("Offline CPUs: %1").arg(cpuList(d->v.offline, locale()));
@@ -1336,8 +1388,8 @@ CpuPage::CpuPage(QWidget *parent, const CpuHistory *history)
             lines << tr("Online state unavailable for some CPUs");
         return lines.join(u'\n');
     };
-    d->values[6]->tip = [this] { return d->favoredTip; };
-    d->values[7]->tip = [this] { return d->maxTip; };
+    d->values[Favored]->tip = [this] { return d->favoredTip; };
+    d->values[MaxClock]->tip = [this] { return d->maxTip; };
     retranslate();
 }
 void CpuPage::retranslate()
@@ -1351,8 +1403,8 @@ void CpuPage::retranslate()
     d->legendE->setText(tr("E-cores"));
     d->toggles[0]->setText(tr("Total"));
     d->toggles[1]->setText(tr("Per core"));
-    const QStringList names = { tr("Usage"), tr("Speed"), tr("Temperature"), tr("Power"), tr("Cores"),
-        tr("Threads"), tr("Favored"), tr("Max clock"), tr("Load average") };
+    const QStringList names = { tr("Usage"), tr("Speed"), tr("P speed"), tr("E speed"),
+        tr("Temperature"), tr("Power"), tr("Cores"), tr("Threads"), tr("Favored"), tr("Max clock"), tr("Load average") };
     for (qsizetype i = 0; i < names.size(); ++i) {
         d->captions[i]->setText(names[i]);
         d->values[i]->setAccessibleName(names[i]);
@@ -1388,7 +1440,7 @@ void CpuPage::setMachine(const MachineInfo *machine)
     d->staticDirty = d->formatDirty = d->pending = true;
     if (!d->onlineSampled && machine) {
         updateOnlineDetails(d->v, machine->cpuTopology);
-        d->changedTips.set(5);
+        d->changedTips.set(Threads);
     }
 }
 void CpuPage::setSampleView(const CpuSnapshot *sample, std::optional<double> usage, std::optional<double> capacity,
@@ -1406,8 +1458,15 @@ void CpuPage::setSampleView(const CpuSnapshot *sample, std::optional<double> usa
         view.offline = d->v.offline;
         view.onlineUnknown = d->v.onlineUnknown;
     }
-    if (retainSpeed)
+    if (retainSpeed) {
         view.speed = d->v.speed;
+        view.pSpeed = d->v.pSpeed;
+        view.eSpeed = d->v.eSpeed;
+    }
+    if (view.powerPresence == CpuPowerPresence::Unknown) {
+        view.powerPresence = d->v.powerPresence;
+        view.powerReason = d->v.powerReason;
+    }
     applyReadings(std::move(view), regular || !sample);
 }
 void CpuPage::setTemperatureSensorPresence(const CpuSnapshot &sample)
@@ -1466,7 +1525,17 @@ void CpuPage::applyReadings(CpuPageReadings readings, bool refreshPlot)
 {
     const auto &v = d->v;
     const bool usage = v.usage != readings.usage;
-    const bool speed = v.speed.mhz != readings.speed.mhz || v.speed.unavailable() != readings.speed.unavailable();
+    const auto checkSpeed = [&](Detail cell, const CpuSpeed &old, const CpuSpeed &next) {
+        if (old.mhz != next.mhz || old.unavailable() != next.unavailable())
+            d->changedValues.set(cell);
+        if (speedTipChanged(old, next))
+            d->changedTips.set(cell);
+    };
+    checkSpeed(Speed, v.speed, readings.speed);
+    if (readings.pCapacity) {
+        checkSpeed(PSpeed, v.pSpeed, readings.pSpeed);
+        checkSpeed(ESpeed, v.eSpeed, readings.eSpeed);
+    }
     if (!d->preview && !readings.hasTemperatureSensors.has_value()) {
         readings.hasTemperatureSensors = v.hasTemperatureSensors;
         readings.hasCoreTemperatureSensors = v.hasCoreTemperatureSensors;
@@ -1475,17 +1544,22 @@ void CpuPage::applyReadings(CpuPageReadings readings, bool refreshPlot)
         || v.coreTemperatureFallback != readings.coreTemperatureFallback
         || v.temperatureReason != readings.temperatureReason || v.hasTemperatureSensors != readings.hasTemperatureSensors;
     d->coresDirty |= v.hasCoreTemperatureSensors != readings.hasCoreTemperatureSensors;
-    const bool power = v.watts != readings.watts || v.powerReason != readings.powerReason;
-    d->changedValues |= std::bitset<9>((usage << 0) | (speed << 1) | (temperature << 2) | (power << 3)
-                                      | ((v.load != readings.load) << 8));
-    if (speedTipChanged(v.speed, readings.speed))
-        d->changedTips.set(1);
-    if (temperature)
-        d->changedTips.set(2);
-    if (power)
-        d->changedTips.set(3);
+    const bool power = v.watts != readings.watts || v.powerReason != readings.powerReason
+        || v.powerPresence != readings.powerPresence;
+    if (usage)
+        d->changedValues.set(Usage);
+    if (v.load != readings.load)
+        d->changedValues.set(Load);
+    if (temperature) {
+        d->changedValues.set(Temperature);
+        d->changedTips.set(Temperature);
+    }
+    if (power) {
+        d->changedValues.set(Power);
+        d->changedTips.set(Power);
+    }
     if (v.offline != readings.offline || v.onlineUnknown != readings.onlineUnknown)
-        d->changedTips.set(5);
+        d->changedTips.set(Threads);
     d->plotDirty |= refreshPlot || v.pCapacity != readings.pCapacity || usage;
     static_cast<CpuPageReadings &>(d->v) = std::move(readings);
     d->pending = true;
@@ -1558,41 +1632,74 @@ void CpuPage::apply()
     }
     const auto loc = locale();
     auto &labels = d->values;
-    const bool showTemperature = v.hasTemperatureSensors.value_or(true);
-    if (labels[2]->isHidden() == showTemperature) {
-        if (!showTemperature && labels[2]->hover.owns(labels[2]))
-            QToolTip::hideText();
-        labels[2]->setVisible(showTemperature);
-        d->captions[2]->setVisible(showTemperature);
-        const int column = showTemperature ? 1 : 0;
+    const bool split = v.pCapacity.has_value();
+    const bool known = v.powerPresence != CpuPowerPresence::Unknown;
+    const bool showTemperature = known && v.hasTemperatureSensors.value_or(true);
+    const bool showPower = v.powerPresence == CpuPowerPresence::Present;
+    if (labels[PSpeed]->isHidden() == split || labels[Temperature]->isHidden() == showTemperature
+        || labels[Power]->isHidden() == showPower) {
         auto *grid = d->detailsGrid;
-        if (showTemperature) {
-            grid->addWidget(d->captions[2], 2, 0);
-            grid->addWidget(labels[2], 3, 0, Qt::AlignTop);
-        } else {
-            grid->removeWidget(d->captions[2]);
-            grid->removeWidget(labels[2]);
-        }
-        grid->removeWidget(d->captions[3]);
-        grid->removeWidget(labels[3]);
-        grid->addWidget(d->captions[3], 2, column);
-        grid->addWidget(labels[3], 3, column, 1, showTemperature ? 1 : 2, Qt::AlignTop);
+        const auto place = [&](Detail cell, bool visible, int row, int column, int span = 1) {
+            auto *label = labels[cell];
+            auto *caption = d->captions[cell];
+            if (!label->isHidden()) {
+                grid->removeWidget(caption);
+                grid->removeWidget(label);
+                if (!visible && label->hover.owns(label))
+                    QToolTip::hideText();
+            }
+            if (visible) {
+                grid->addWidget(caption, row, column, 1, span);
+                grid->addWidget(label, row + 1, column, 1, span, Qt::AlignTop);
+                if (label->isHidden())
+                    d->changedValues.set(cell);
+            }
+            caption->setVisible(visible);
+            label->setVisible(visible);
+        };
+        place(PSpeed, split, 2, 0);
+        place(ESpeed, split, 2, 1);
+        const int bottom = split ? 4 : 2;
+        place(Temperature, showTemperature, bottom, 0, showPower ? 1 : 2);
+        place(Power, showPower, bottom, showTemperature ? 1 : 0, showTemperature ? 1 : 2);
     }
     const bool format = std::exchange(d->formatDirty, false);
     if (format) {
         d->changedValues.set();
         d->changedTips.set();
     }
-    for (int i = 0; i < 4; ++i) {
-        if (!d->changedValues[i])
-            continue;
-        const bool unavailable = (i == 3 && v.powerReason != CpuPowerReason::None)
-            || (i == 2 && v.temperatureReason != CpuTemperatureReason::None) || (i == 1 && v.speed.unavailable());
+    const auto setValueFont = [&](Detail cell, bool unavailable) {
         const auto chosen = unavailable ? font() : d->large;
-        if (labels[i]->font() != chosen)
-            labels[i]->setFont(chosen);
+        if (labels[cell]->font() != chosen)
+            labels[cell]->setFont(chosen);
+    };
+    const auto syncSpeed = [&](Detail cell, const CpuSpeed &speed) {
+        if (!d->changedValues[cell])
+            return;
+        setValueFont(cell, speed.unavailable());
+        const auto text = v.reading ? tr("Reading…")
+            : speed.mhz             ? ghz(*speed.mhz, 2, loc)
+            : speed.unavailable()   ? tr("Unavailable") : dash;
+        labels[cell]->sync(text);
+    };
+    syncSpeed(Speed, v.speed);
+    if (split) {
+        syncSpeed(PSpeed, v.pSpeed);
+        syncSpeed(ESpeed, v.eSpeed);
     }
-    if (d->changedValues[2] || appearance) {
+    if (d->changedValues[Usage])
+        setValueFont(Usage, false);
+    if (showPower && d->changedValues[Power]) {
+        auto *power = labels[Power];
+        const bool error = v.powerReason != CpuPowerReason::None;
+        setValueFont(Power, error);
+        power->setWordWrap(error);
+        power->sync(error ? tr("Unavailable (%1)").arg(cpuPowerReasonText(v.powerReason))
+                          : value(v.watts, 1, u" W"_s, loc));
+    }
+    if (showTemperature && d->changedValues[Temperature])
+        setValueFont(Temperature, v.temperatureReason != CpuTemperatureReason::None);
+    if (d->changedValues[Temperature] || appearance) {
         using State = CpuTemperatureState;
         State state = State::Normal;
         if (showTemperature && !v.reading && v.temperatureReason == CpuTemperatureReason::None
@@ -1607,39 +1714,33 @@ void CpuPage::apply()
             QPalette warning;
             for (const auto group : temperatureGroups)
                 warning.setColor(group, QPalette::WindowText, d->temperatureColors[group][static_cast<size_t>(state) - 1]);
-            labels[2]->setPalette(warning);
+            labels[Temperature]->setPalette(warning);
         } else if (prior != state) {
-            labels[2]->setPalette(QPalette());
+            labels[Temperature]->setPalette(QPalette());
         }
         if (prior != state || format) {
-            labels[2]->setAccessibleDescription(state == State::High ? tr("High")
+            labels[Temperature]->setAccessibleDescription(state == State::High ? tr("High")
                 : state == State::Critical ? tr("Critical") : QString{});
         }
     }
     if (v.reading) {
-        for (const int i : {0, 1, 2, 3, 8})
+        for (const auto i : {Usage, Temperature, Load})
             labels[i]->sync(tr("Reading…"));
     } else {
-        if (d->changedValues[0])
-            labels[0]->sync(value(v.usage, 1, u"%"_s, loc));
-        if (d->changedValues[1])
-            labels[1]->sync(v.speed.mhz ? ghz(*v.speed.mhz, 2, loc) : v.speed.unavailable() ? tr("Unavailable") : dash);
-        if (d->changedValues[2]) {
+        if (d->changedValues[Usage])
+            labels[Usage]->sync(value(v.usage, 1, u"%"_s, loc));
+        if (showTemperature && d->changedValues[Temperature]) {
             auto temp = v.hottestCore;
             if (!v.packages.isEmpty())
                 temp = std::ranges::max(v.packages, {}, &PackageTemperature::celsius).celsius;
             if (!d->preview && !v.hasTemperatureSensors.has_value())
-                labels[2]->sync(tr("Reading…"));
+                labels[Temperature]->sync(tr("Reading…"));
             else
-                labels[2]->sync(v.temperatureReason == CpuTemperatureReason::None
+                labels[Temperature]->sync(v.temperatureReason == CpuTemperatureReason::None
                                     ? value(temp, 0, u" °C"_s, loc) : tr("Unavailable"));
         }
-        if (d->changedValues[3])
-            labels[3]->sync(v.powerReason == CpuPowerReason::None
-                                ? value(v.watts, 1, u" W"_s, loc)
-                                : tr("Unavailable (%1)").arg(cpuPowerReasonText(v.powerReason)));
-        if (d->changedValues[8])
-            labels[8]->sync(v.load ? tr("%1 · %2 · %3").arg(number((*v.load)[0], 2, loc),
+        if (d->changedValues[Load])
+            labels[Load]->sync(v.load ? tr("%1 · %2 · %3").arg(number((*v.load)[0], 2, loc),
                                          number((*v.load)[1], 2, loc), number((*v.load)[2], 2, loc))
                                    : dash);
     }
@@ -1663,11 +1764,11 @@ void CpuPage::applyStaticTexts()
     if (v.pCores && v.eCores)
         cores += tr(" (%1 P + %2 E)").arg(count(v.pCores), count(v.eCores));
     auto &labels = d->values;
-    labels[4]->sync(v.reading ? tr("Reading…") : cores);
-    labels[5]->sync(v.reading ? tr("Reading…") : count(v.threads));
-    labels[6]->sync((v.favored.size() == 1 ? tr("CPU %1") : tr("CPUs %1")).arg(cpuList(v.favored, loc)));
-    labels[6]->setVisible(!v.favored.isEmpty());
-    d->captions[6]->setVisible(!v.favored.isEmpty());
+    labels[Cores]->sync(v.reading ? tr("Reading…") : cores);
+    labels[Threads]->sync(v.reading ? tr("Reading…") : count(v.threads));
+    labels[Favored]->sync((v.favored.size() == 1 ? tr("CPU %1") : tr("CPUs %1")).arg(cpuList(v.favored, loc)));
+    labels[Favored]->setVisible(!v.favored.isEmpty());
+    d->captions[Favored]->setVisible(!v.favored.isEmpty());
     d->favoredTip = tr("favored core: the scheduler prefers it for the busiest threads");
 
     QStringList clocks;
@@ -1678,9 +1779,9 @@ void CpuPage::applyStaticTexts()
         clocks << tr("%1 E").arg(ghz(*v.eClocks.maxMHz, 1, loc));
     if (v.plainClocks.maxMHz)
         clocks << ghz(*v.plainClocks.maxMHz, 1, loc);
-    labels[7]->sync(clocks.join(tr(" · ")));
-    labels[7]->setVisible(!clocks.isEmpty());
-    d->captions[7]->setVisible(!clocks.isEmpty());
+    labels[MaxClock]->sync(clocks.join(tr(" · ")));
+    labels[MaxClock]->setVisible(!clocks.isEmpty());
+    d->captions[MaxClock]->setVisible(!clocks.isEmpty());
 
     QStringList lines;
     const auto add = [&](const CpuPageHardware::ClockLimits &limits, const QString &max, const QString &base) {
