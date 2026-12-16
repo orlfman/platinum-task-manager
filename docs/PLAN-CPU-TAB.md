@@ -221,11 +221,26 @@ clock line, and 1 / 2 / 5 minute spans.
 
 #### 1.3.2 Package power (revised for #46)
 
-- **Discovery, once:** top-level `intel-rapl:<N>` zones whose `name`
-  starts with `package-`. Subzones (`intel-rapl:N:M`, here `core` and
+- **Discovery (#307, #313, #316, #317)** uses top-level `intel-rapl:<N>` zones with
+  lowercase hexadecimal IDs and decimal `package-N` or `package-N-die-M`
+  names. Subzones (`intel-rapl:N:M`, here `core` and
   `uncore`) are skipped. `intel-rapl-mmio:*` zones report the same
   package (here `intel-rapl-mmio:0` is also `package-0`) and are used
-  only when no `intel-rapl` package zone exists, never added to it.
+  only when every top-level `intel-rapl` zone has a readable non-package
+  name or none exist, never added to it.
+  Missing names in the selected set, malformed or duplicate package
+  identities and missing known packages give "incomplete RAPL zones" and
+  never fall through to `intel-rapl-mmio:*`.
+  A package needs a zone while any CPU with its ID is online or has
+  unknown online status. Skip confirmed offline CPUs, including those
+  with cached startup IDs. Look up `topology/physical_package_id` for
+  online CPUs without an ID at discovery. With no IDs, coverage is
+  unverified. The CPU list cannot establish the expected die count.
+- **Rediscovery** follows an observed change in the online CPU set or
+  an explicit power baseline reset, including CPU page re-entry. Discard
+  every held energy file and baseline together. Scan only on a Power
+  request. If no complete set was found, retry after one minute of
+  boot time, or sooner on those same events. A working set stays cached.
 - **Several packages:** the sum. If any discovered package fails a read,
   the whole value is "Unavailable" for that sample, never a partial sum.
 - **Rate:** energy delta ÷ the measured elapsed time (steady clock), not

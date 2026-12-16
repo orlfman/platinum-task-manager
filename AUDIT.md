@@ -1,6 +1,49 @@
 # Audit log
 
-Status: Page-local Paused (#273) verified by Claude Code (Claude Opus 5.5, 2026-12-14), live on both GPUs, no new findings. open P1 0, P2 2, P3 3. Earlier status: Decision 36 / `#273` implementation (`aboutwindow.{h,cpp}`, `cpupage.{h,cpp}`, `mempage.{h,cpp}`, `gpupage.{h,cpp}`, `tests/aboutwindow-test.cpp`, working tree on `937378d`) audited by Gemini (Gemini 4 Neon, 2026-12-14): `#273–#277` and `docs/HANDOFF-PAUSE.md` verified line-by-line across worker/GUI/page code, zero loosened test assertions across all 46 test hunks, Release / leak-checked ASan-UBSan (`UBSAN_OPTIONS=halt_on_error=1`) / no-libudev targeted page/GPU suites (7/7 each) and 21 affected `about-window-test` functions (83/83 each) passing alongside Codex's warning-free 17/17 build/ctest logs and 17/17 out-of-tree mutations, `build/pause/base` byte-identical to `937378d` and `build/pause/checked/{table,alloc.log,before-gui.log,after-gui.log}` matching `docs/PERFORMANCE.md` (0 allocs across 20,000 warmed calls; 0.01094–0.01277% shared-only / 0.02703–0.03420% AMD / 0.02635–0.02972% i915+helper; hidden 0.00008–0.00018%), SPDX/`desktop-file-validate`/`git diff --check`/Claims clean; no new findings (user desktop review and cost acceptance pending). Open P1 0, P2 2, P3 3. Earlier status: #273 (P2) fixed and retested by Codex (GPT-6, 2026-12-14)
+Status: #307, #313, #314, #316, #317 fixed in `ff29502` and #278–#281, #315 fixed in `d654b21`, accepted by the user (2026-12-15, Claude Code, Claude Opus 5.5). Open P1 5, P2 14, P3 1, all in the three plans. Earlier status: the user looked at the CPU page and accepted the measured costs of Parts A and B (#278–#281, #307, #313–#317), 2026-12-15; recorded by Claude Code (Claude Opus 5.5). Earlier status: #317 verified by Claude Code (Claude Opus 5.5, 2026-12-15). Earlier status: Gemini (Gemini 4 Neon), 2026-12-15. Verified and fixed #317 (P3) in the working tree on `dacf61e`; refreshed `build/clocks-fix/part-A.patch`; Release (`-Wall -Wextra`, 0 warnings), leak-checked ASan/UBSan (`UBSAN_OPTIONS=halt_on_error=1`), and no-libudev passed 17/17 suites each; before/after measurements in `docs/PERFORMANCE.md`. Open P1 5, P2 14, P3 2. Desktop review and cost acceptance remain with the user. See the final entry.
+
+Earlier status: Claude Code (Claude Opus 5.5), 2026-12-15, reviewed Parts A and B after Codex's and Gemini's audits: Release with `-Wall -Wextra` 0 warnings, 17/17 suites; one new P3 (#317). Desktop review and cost acceptance with the user. Earlier status: Codex (GPT-6), 2026-12-15. #316 fixed and retested in the
+working tree. Open P1 5, P2 14, P3 2. See the final entry.
+
+Earlier status: Gemini (Gemini 4 Neon), 2026-12-15. Audited Codex's RAPL (#307, #313–#314) and combined CPU Speed (#278–#281, #282, #315) working tree on `dacf61e`: Part B (#278–#281, combined #282, #315), #189/#307 static discovery, #314, and #313 online/reset/retry verified; 1 new P2 finding logged (`#316`: offline startup CPU retains cached `cpu.topology.packageId` in `discoverRapl()`, breaking RAPL with `"incomplete RAPL zones"` when a startup-present package goes offline and `rapl_cpu_down_prep` removes its zone). Open P1 5, P2 15, P3 2. See the final entry.
+
+Earlier status: Codex (GPT-6), 2026-12-15. #313–#315 fixed and retested in the
+working tree. Open P1 5, P2 14, P3 2. See the final entry.
+
+Earlier status: Codex (GPT-6), 2026-12-15. #189 and #307 verified for static
+discovery, #278–#281 and combined #282 verified. New #313 (P2, RAPL
+cache), #314 (P3, missing test) and #315 (P2, redundant hover work)
+open. Open P1 5, P2 16, P3 3. See the final entry.
+
+Earlier status: Codex (GPT-6), 2026-12-15. #307 and #278–#281 fixed in the
+working tree, pending audit. #282 combined-state counts verified.
+Open P1 5, P2 14, P3 3. See the final entry.
+
+Earlier status: Claude Code (Claude Opus 5.5, 2026-12-15) reviewed Codex's second re-audit: #282 test counts and the #307 fixture note fixed in the plans; the rest of #283, #285, #287–#292, #296, #297, #300, #301, #306–#309, #311, #312 accepted and waiting on the user's choice of how to proceed. Open P1 5, P2 17, P3 6. Earlier status: Second re-audit by Codex (GPT-6, 2026-12-15) on `dacf61e`.
+#284, #286, #302–#305 and #310 verified fixed in plan. Seventeen
+partly addressed. New #311 (P1) and #312 (P2) open. #278–#281
+unchanged. Open P1 5, P2 17, P3 6. See final entry.
+
+Earlier status: Claude Code (Claude Opus 5.5, 2026-12-15) verified Codex's re-audit (#282–#310) and revised all three plans a second time; not re-audited. Open P1 5, P2 19, P3 9 until a re-audit confirms. Earlier status: Revised plans re-audited by Codex (GPT-6, 2026-12-15).
+#293–#295, #298 and #299 verified fixed in plan. The other 18 of
+#282–#304 remain open. New #305–#310 open (1 P1, 4 P2, 1 P3).
+#287–#290 and #305 concern the proposed system actions and tests.
+#278–#281 unchanged. Open P1 5, P2 19, P3 9. See final entry.
+
+Earlier status: Claude Code (Claude Opus 5.5, 2026-12-15) verified #282–#304 and revised all three plans for them (plan fixes, not re-audited). Six user questions open across the plans. Open P1 4, P2 20, P3 8 until a re-audit confirms the revisions. Earlier status: Codex (GPT-6, 2026-12-15) audited the three draft plans and
+AGENTS.md exceptions on `dacf61e`. New #282–#304 open (4 P1, 17 P2,
+2 P3). #287–#290 block the proposed system actions and their tests.
+#278–#281 unchanged. Open P1 4, P2 20, P3 8.
+
+Earlier status: Codex's APERF/MPERF reference reviewed by Claude Code (Claude Opus 5.5, 2026-12-14), numbers confirmed from its logs, no new findings. Open P1 0, P2 3, P3 6. Earlier status: Whole-machine APERF/MPERF recheck by Codex (GPT-6, 2026-12-14)
+succeeded at paranoid 0. #278 timing confirmed. No new findings.
+Open P1 0, P2 3, P3 6.
+
+Earlier status: Codex's CPU Speed re-audit reviewed by Claude Code (Claude Opus 5.5, 2026-12-14): #280 and #281 verified, my #278 figure and MSR PMU wording corrected. Open P1 0, P2 3, P3 6. Earlier status: CPU Speed re-audited by Codex (GPT-6, 2026-12-14). #278 clarified,
+#279 reproduced, #280 (P2) and #281 (P3) open. Open P1 0, P2 3, P3 6.
+See the final entry for corrections to the idle comparison and kernel evidence.
+
+Earlier status: CPU clock advice from a phone chat checked against `dacf61e` by Claude Code (Claude Opus 5.5, 2026-12-14): #278 and #279 (P3) open, no code changed. open P1 0, P2 2, P3 5. Earlier status: Page-local Paused (#273) verified by Claude Code (Claude Opus 5.5, 2026-12-14), live on both GPUs, no new findings. open P1 0, P2 2, P3 3. Earlier status: Decision 36 / `#273` implementation (`aboutwindow.{h,cpp}`, `cpupage.{h,cpp}`, `mempage.{h,cpp}`, `gpupage.{h,cpp}`, `tests/aboutwindow-test.cpp`, working tree on `937378d`) audited by Gemini (Gemini 4 Neon, 2026-12-14): `#273–#277` and `docs/HANDOFF-PAUSE.md` verified line-by-line across worker/GUI/page code, zero loosened test assertions across all 46 test hunks, Release / leak-checked ASan-UBSan (`UBSAN_OPTIONS=halt_on_error=1`) / no-libudev targeted page/GPU suites (7/7 each) and 21 affected `about-window-test` functions (83/83 each) passing alongside Codex's warning-free 17/17 build/ctest logs and 17/17 out-of-tree mutations, `build/pause/base` byte-identical to `937378d` and `build/pause/checked/{table,alloc.log,before-gui.log,after-gui.log}` matching `docs/PERFORMANCE.md` (0 allocs across 20,000 warmed calls; 0.01094–0.01277% shared-only / 0.02703–0.03420% AMD / 0.02635–0.02972% i915+helper; hidden 0.00008–0.00018%), SPDX/`desktop-file-validate`/`git diff --check`/Claims clean; no new findings (user desktop review and cost acceptance pending). Open P1 0, P2 2, P3 3. Earlier status: #273 (P2) fixed and retested by Codex (GPT-6, 2026-12-14)
 in the working tree on `937378d`. No new findings. Open P1 0, P2 2,
 P3 3. Desktop review and cost acceptance pending. See final entry.
 
@@ -16897,3 +16940,1972 @@ new findings.** No code changed.
 - **Cost,** 90 s, `cost-pause.py`: 0.014–0.016% of one core behind a paused page,
   0.034–0.035% with AMD recorded, 0.036% with Intel including the helper. That
   fits Codex's numbers and the plan. The user accepted it.
+
+## 2026-12-14, Claude Code (Claude Opus 5.5) — CPU clock advice from a phone chat
+
+The user pasted four points about `cpudata.cpp` clocks from a Claude chat on
+their phone and asked for an audit. Code at `dacf61e`, kernel 7.3.8-1-cachyos,
+`intel_pstate` active with HWP, `CONFIG_HZ=1000`, `perf_event_paranoid` 2,
+desktop idle (load 0.12). No code changed.
+
+- **#278 (P3, open). Speed includes the kernel's fallback values at light
+  load.** *Corrected after Codex's re-audit (same day): the 5–15% figure and
+  the E-core wording below were wrong; see the correction at the end of
+  this entry.* On an idle core the kernel's APERF/MPERF sample goes stale and
+  `scaling_cur_freq` (and `cpuinfo_avg_freq`) report the driver's value
+  instead: here exactly `scaling_min_freq`, 800000 kHz. 50 sweeps of all 24
+  CPUs, 50 ms apart: 569 of 1200 reads were exactly 800000. Replaying
+  `calculateSpeed()` over six 2 s windows (`/proc/stat` deltas, then the
+  clocks, script `speed.py` in the session scratchpad): 12–15 CPUs read
+  800000, and they held 13–47% of the busy ticks. Speed 914–1148 MHz,
+  970–1201 MHz with those CPUs left out. That compares two weighting rules,
+  not Speed against a true clock, so it gives no error figure.
+  Plain mean and the busiest CPU's clock take the same values. The fallback
+  path matches x86 `arch_freq_get_on_cpu()`; kernel source not read in this
+  audit. Not checked under load, where busy cores tick and the fallback
+  should mostly go away. A real 800 MHz reading can't be told apart from the
+  fallback through sysfs, so any fix is a heuristic; user decides.
+- **#279 (P3, open). Fastest CPU picks nearly idle CPUs.** `readClocks()`
+  (`cpudata.cpp:470`) takes the highest clock of every online CPU. In the
+  six windows above the fastest CPU had 0–5 busy ticks out of about 200, once
+  0. A one-second sweep on the idle desktop saw cpu4 at 5,400 MHz. The value
+  is the kernel's real last-tick clock, so this is a labeling problem in the
+  Speed tooltip. Phone chat's fix: count only CPUs above a small busy share.
+- **P and E cores blended into one Speed: proposal, not a defect.** True:
+  `calculateSpeed()` weights P- and E-core clocks together, so Speed moves
+  when work moves between core types with no clock changing. Speed as one
+  usage-weighted number was the user's choice (`docs/PLAN-CPU-TAB.md`, Details
+  4). Separate P and E speeds would fit the P/E usage split and AGENTS.md's
+  "show P and E cores apart", but it changes the page. User decides.
+- **Captured-stat gap: does not apply.** Every `captureStat()` /
+  `finishCapturedUsage()` caller in `aboutwindow.cpp` (2975–3061) passes only
+  `Usage` or `UsageBaseline`, never `Clocks`, so `calculateSpeed()` never
+  runs there (`usage && clocks`). Speed comes only from the CPU page path,
+  which reads `/proc/stat` and then the clocks in the same `sample()` call.
+- **Per-interval APERF/MPERF through the `msr` PMU: already known, not
+  planned.** The interval mismatch is in `docs/PLAN-CPU-TAB.md` ("exact
+  per-interval clocks need root ... not planned"). Checked here:
+  `msr/aperf/` and `msr/mperf/` exist, but the PMU counts only per CPU, which
+  needs `CAP_PERFMON` or `perf_event_paranoid` ≤ 0. At the default 2,
+  `perf stat -e msr/aperf/,msr/mperf/ -C 0` fails (perf adds `:u`, EINVAL)
+  and per-thread mode is refused. No root is a project rule, so on default
+  systems this never runs. *Corrected:* the PMU also has a task context
+  (`perf_sw_context`, `arch/x86/events/msr.c` in v7.3), so "only per CPU"
+  was wrong; a task-context open is still refused at paranoid 2 (it can't
+  exclude the kernel), and a whole-machine number needs per-CPU counters
+  anyway. Same conclusion. On this machine (powersave) the fallback is the
+  minimum clock; under the performance policy `intel_pstate` sets it to the
+  requested P-state, so the chat's "may be high" holds there.
+- **Checks:** none of the suites run (no code changed). Performance not
+  measured: nothing on the hot path changed. The phone chat's `turbostat`
+  check needs root and wasn't run; the fallback was shown without it.
+- **Correction (after Codex's re-audit).** "So 5–15% low" was wrong: leaving
+  out readings of exactly 800 MHz is just another weighting rule, and a real
+  800 MHz reading looks identical to a fallback one. "All E-cores among them"
+  was wrong too: 12–15 CPUs can't cover all 16 E-cores. Codex's raw replay
+  found 10–13 E-cores at the minimum.
+
+## 2026-12-14, Codex (GPT-6) — CPU Speed, Fastest and the #278–#279 evidence
+
+Working tree on `dacf61e`. Audit only. The following qualifications
+supersede the earlier conclusions about idle error and the MSR PMU.
+
+- **#280 (P2, open). Speed can come entirely from idle CPUs when all
+  busy CPUs lack a clock.** In `cpudata.cpp:483–508`, zero busy ticks
+  with a readable clock set `hasDeltaWithClock`. Positive busy ticks
+  without a clock can win Busiest but never enter `busyWithClock`.
+  With CPU 0 busy 200/200 ticks and reporting 0 kHz, CPU 1 busy 0/200
+  at 3200000 kHz, the real offscreen page showed 50.0% usage, 3.20 GHz,
+  “Plain mean (no busy CPU)” and “Busiest CPU 0: clock unavailable”
+  together (`cpupage.cpp:1261–1273`). Recommend showing Speed unavailable
+  when positive busy deltas exist but none has a clock. Keep Busiest
+  and its missing-clock reason, and still weight available busy clocks
+  when any exist. The current speed test covers that last case only.
+- **#281 (P3, open). “Busiest CPU” appears with no measured busy ticks.**
+  `busiest = -1` makes the first valid zero win (`cpudata.cpp:485–496`).
+  With both CPUs at 0/200 and 5400/3200 MHz, the tooltip named CPU 0
+  busiest alongside “no busy CPU”. With CPU 0's counters rolled back,
+  it named CPU 1 instead. Suppress Busiest if no delta is positive.
+  Preserve the idle mean and lower-ID tie break for positive counts.
+- **#278 (P3, open). The clock is an endpoint reading. The claimed
+  5–15% idle error is unproven.** Dropping readings equal to the minimum
+  changes both sums. It provides no reference for clocks while work ran.
+  Also, 12–15 CPUs cannot include all 16 E-cores. The independent raw
+  replay found 10–13 E-cores at the minimum. See `docs/PERFORMANCE.md`.
+  The weighted formula matches `docs/PLAN-CPU-TAB.md:157–169`, but
+  “averaged over the measured interval” in the tooltip can suggest
+  interval clock measurements. Only busy time spans that interval.
+  In matched E-core bursts the worker averaged about 4.66 GHz either
+  way, while machine Speed was 0.87 vs 3.59 GHz depending on timing.
+  Two early P-core trials ended at 1817 and 1822 MHz after work near
+  5.38 GHz. Filtering 800 MHz would miss both. Recommend “Latest CPU
+  clocks weighted by busy time during the interval” and a note about
+  possible idle fallback. Keep the separate P/E speeds a design choice.
+- **#279 (P3, open), verified.** The maximum and plain mean include
+  every readable, nonzero online clock before usage deltas are computed
+  (`cpudata.cpp:451–480,902–920`). Offscreen, CPU 0 at 0/200 ticks and
+  5400 MHz won Fastest over CPU 1 at 100/200 and 3200 MHz. Speed was
+  3200, plain mean 4300. Prefer “Highest reported clock” and “Mean of
+  all reported clocks (includes idle CPUs)” over silently changing
+  the population. A busy threshold would also need a no-qualifier rule.
+
+Kernel and call-path checks
+
+- Linux v7.3 [CPUFreq sysfs](https://github.com/torvalds/linux/blob/v7.3/drivers/cpufreq/cpufreq.c#L667-L727)
+  and [x86 APERF/MPERF](https://github.com/torvalds/linux/blob/v7.3/arch/x86/kernel/cpu/aperfmperf.c#L448-L506).
+  With CONFIG_CPUFREQ_ARCH_CUR_FREQ=y both sysfs names reach the same
+  estimator. An invalid MPERF delta or age above 20 ticks at HZ 1000
+  reaches [cpufreq_quick_get](https://github.com/torvalds/linux/blob/v7.3/drivers/cpufreq/cpufreq.c#L1723-L1750).
+  The local 7.3.8-1-cachyos build's vmlinux confirms both calls,
+  the 0x14 comparison and fallback. Active
+  [intel_pstate](https://github.com/torvalds/linux/blob/v7.3/drivers/cpufreq/intel_pstate.c#L2700-L2754)
+  sets the stale value to the policy minimum under powersave here.
+  Performance policy can give a high fallback. Neither exact 800000
+  nor the maximum alone identifies the branch used on any read.
+- The [MSR PMU](https://github.com/torvalds/linux/blob/v7.3/arch/x86/events/msr.c#L204-L214)
+  has a task context and lacks user/kernel filtering. The earlier
+  “only per CPU” claim is too broad. A whole-machine interval requires
+  per-CPU coverage. At [paranoid 2](https://docs.kernel.org/admin-guide/perf-security.html#unprivileged-users)
+  with no effective capabilities, direct APERF and MPERF opens returned
+  EACCES unfiltered and EINVAL with exclude_kernel, for both CPU 0 and
+  self. Per-thread user cycles in the experiment are a different event.
+  No root, turbostat or configuration changes.
+- `aboutwindow.cpp:2970–3067` requests Usage or UsageBaseline only
+  on every captured path. The CPU page calls sample directly with
+  Clocks. No capture drift defect found. Tick differences, suspend,
+  hotplug, zero skips and whole-MHz rounding matched the current plan.
+
+Release and leak-checked ASan/UBSan with halt_on_error passed cpu-data
+and cpu-page 2/2 each. Four scratch fixture cases exercised the Release
+collector and real Qt tooltip offscreen (`build/clock-review-278/ui.log`).
+No app or tracked test edits. The benchmark, controls and limits are in
+`docs/PERFORMANCE.md`. No other kernels or regular desktop UI tested.
+
+## 2026-12-14, Claude Code (Claude Opus 5.5) — review of Codex's CPU Speed re-audit
+
+Working tree on `dacf61e`, Codex's entry above. No code changed.
+
+- **#280 (P2) verified** by reading `calculateSpeed()` (`cpudata.cpp:483–508`):
+  a CPU with a clock and 0 busy ticks sets `hasDeltaWithClock`, a busy CPU with
+  no clock adds nothing to `busyWithClock`, so Speed falls to the plain mean
+  and the tooltip says "no busy CPU" while usage is above zero.
+- **#281 (P3) verified:** `busiest = -1`, so the first CPU with 0 busy ticks
+  wins `*busy > busiest`.
+- **#278 corrections accepted.** My 5–15% figure compared two formulas, not
+  Speed against a true clock, and my E-core wording was wrong. Both fixed in
+  my entry above. Codex's pinned bursts (0.87 vs 3.59 GHz for the same E-core
+  work, depending on when it ran) show that the reading only at the end of
+  the interval matters more than the 800 MHz fallback values.
+- **Kernel claims verified** against the v7.3 sources Codex linked:
+  `arch_freq_get_on_cpu()` falls back to `cpufreq_quick_get()` when the
+  sample is older than `HZ / 50`; `intel_pstate_set_policy()` sets
+  `policy->cur` to the minimum, or to the requested P-state under the
+  performance policy; the `msr` PMU has `perf_sw_context` and
+  `PERF_PMU_CAP_NO_EXCLUDE`. `perf stat -e msr/aperf/k -- true` at
+  paranoid 2 is refused here. Codex's correction of "only per CPU" holds;
+  my conclusion (not usable without privileges) stands.
+- **Not re-run:** Codex's burst series, benchmark and offscreen tooltip
+  cases. Performance not measured (documentation only).
+
+## 2026-12-14, Codex (GPT-6) — #278 whole-machine clock reference
+
+Working tree on `dacf61e`, measurement only. No new findings. The
+earlier access denial was at `perf_event_paranoid=2`. On recheck it
+was 0. Unprivileged `perf stat -a -A -e msr/aperf/,msr/mperf/ -- sleep 0.25`
+and direct system-wide perf groups succeeded on all 24 CPUs. No
+system changes made by this audit.
+
+- **#278 (P3, open).** With identical busy tick weights from the real
+  collector, moving the P-core burst from early to late changed median
+  Speed from 1.67 to 4.64 GHz, versus 4.42 to 4.28 GHz using interval
+  clocks. On the E-core the corresponding pairs were 1.13 to 3.79
+  and 3.81 to 3.73 GHz. The quiet comparison went in both directions.
+  This confirms the sampling-window limitation and gives no basis for
+  excluding every minimum reading. #279–#281 unchanged.
+- 26 two-second trials, 624 valid CPU intervals, four additional
+  steady per-CPU checks matching turbostat after calibrating the MPERF
+  reference to 3700 MHz. See `docs/PERFORMANCE.md` for timing, weights,
+  validation, cost and local commands. The hardware-weighted ratio
+  would change the definition of Speed. Reading the counters takes
+  measurable CPU and requires access that was absent at paranoid 2.
+- No production changes or test suite rerun. No claims about other
+  CPUs, persistence of the permission setting or unobserved idle power.
+
+## 2026-12-14, Claude Code (Claude Opus 5.5) — review of Codex's #278 clock reference
+
+Working tree on `dacf61e`, Codex's entry above and `docs/PERFORMANCE.md`
+"whole-machine APERF/MPERF follow-up to #278". No new findings, no code changed.
+
+- **Numbers confirmed** from `build/clock-review-278/pmu/calibrated.log`: every
+  median in the table, the per-trial deviations and the 3700 MHz MPERF
+  calibration on CPU 2 and CPU 10 match. Not re-run.
+- **Method sound.** The "same ticks, interval clocks" column swaps only the
+  clocks and keeps the collector's own busy ticks, so it isolates the reading
+  taken only at the end of the interval. That is the right reference for
+  what Speed claims to be.
+- **What it shows for #278:** under steady load Speed is within 1–2%. With a
+  burst early in the interval it read 58–68% low; late, 0–6% high. Quiet
+  desktop: median 24% off, in both directions (Speed was higher than the
+  reference in the median, 1629 vs 1440 MHz), so the 800 MHz fallback does
+  not just pull Speed down. The error comes from when the clock is read,
+  not from the fallback alone.
+- **APERF/MPERF in the app: not worth it.** Besides needing paranoid ≤ 0 or
+  `CAP_PERFMON`, a 24-group sweep cost 1.33 ms CPU, about 80× the 16.9 µs
+  Usage+Clocks sample. Reading a per-CPU counter that is active on another
+  CPU most likely needs an IPI to that CPU, which would wake idle cores
+  every interval (inferred from the cost, not measured). Against the idle
+  rules in AGENTS.md.
+- **Recommendation for the user:** keep the formula, reword the tooltip so it
+  says the clocks are the latest readings (not an interval average) and can
+  be far off on short bursts, and fix #280 and #281.
+- `perf_event_paranoid` is back to 2 (user restored it; checked).
+
+## 2026-12-15, Codex (GPT-6) — decisions 37–39, draft plan audit
+
+Working tree on `dacf61e`. Reviewed `docs/PLAN-CPU-CLOCKS.md`,
+`docs/PLAN-PREFERENCES.md`, `docs/PLAN-AMD-CPU-POWER.md` and both
+decision 38 edits in `AGENTS.md` against decisions 36–39, the collector,
+worker, page, tests and the two December 14 clock measurements. Findings
+below apply to the proposed designs. No implementation exists. #278–#281
+stay open. The four P1s concern the system actions and their test isolation.
+
+### CPU clocks
+
+- **#282 (P2, open) — §§2, 4.1. Missing usage is different from idle.**
+  The positive-busy test for #280 and strict positive winner for #281
+  are sound. But after a seed, gap or rollback a whole group can have
+  clocks and no valid deltas. Even one measured zero on a CPU without a
+  clock plus a clock only on an unmeasured CPU fails today's
+  `hasDeltaWithClock` test. Preserve that guard per group before using
+  the mean of all its reported clocks. Keep no delta (dash), no clocks,
+  busy without clocks, partial coverage and measured idle distinct.
+  `noClocks` alone cannot render #280 when an idle clock exists.
+  Use the actual split flag (`hybrid && online > 0 && plainOnline == 0`,
+  also exposed by `pCapacity`). Test one type entirely offline, a newly
+  inserted Plain CPU, rollback in one type and a valid other type.
+  Keep the lower CPU ID on equal positive ticks and equal reported
+  MHz. Specify the precise rounding point too. Current sysfs rounds
+  each kHz value half up to MHz before ranking and weighting, then
+  retains fractional means (`cpudata.cpp:392–508`,
+  `tests/cpudata-test.cpp:477–537`).
+
+- **#283 (P2, open) — §§3.1, 3.3–3.6. A bad endpoint can contaminate
+  two samples.** A failed read on an idle CPU followed by a busy
+  interval must not pair two intervals of counters with one interval
+  of ticks. Equal enabled/running deltas can both be zero. Distinguish
+  valid low activity (including zero C0) from failed reads, reset or
+  stalled time before applying the floor. Require one complete leader
+  read (40/48 bytes, count 2/3, expected order), positive equal time
+  deltas, forward counters for a ratio and consecutive matching usage
+  endpoints. Invalidate a failed endpoint, seed on recovery. Test EOF,
+  short/wrong count, invalid TSC, rollback, multiplexing, cancellation
+  between reads, zero vs exactly-at-floor and below-floor busy CPUs.
+  Stage the reads near stat, decide after usage is known
+  (`cpudata.cpp:886–921`). Apply a single source to all summary fields
+  including the mean. Keep any cell-only substitute separate. Define
+  whole-sample cell behavior on failure and report actual coverage.
+  A sysfs fallback must drop the APERF/MPERF description. Refresh a
+  hovered tip on source/reason changes even at identical MHz, and
+  retain or clear the whole speed snapshot together on a seed
+  (`cpupage.cpp:1397–1404,1463–1481`).
+
+- **#284 (P2, open) — §3.2. The unqualified TSC fallback overstates
+  the reference.** 3700 MHz is supported here on both types. Linux
+  v7.3 turbostat uses [CPUID](https://github.com/torvalds/linux/blob/v7.3/tools/power/x86/turbostat/turbostat.c#L9283-L9300)
+  and [the two formulas](https://github.com/torvalds/linux/blob/v7.3/tools/power/x86/turbostat/turbostat.c#L3465-L3469),
+  but can also [derive base from MSRs](https://github.com/torvalds/linux/blob/v7.3/tools/power/x86/turbostat/turbostat.c#L7058-L7083)
+  and [suppress Bzy_MHz](https://github.com/torvalds/linux/blob/v7.3/tools/power/x86/turbostat/turbostat.c#L10534-L10541)
+  when a required correction is missing. Bound the supported cases,
+  use the low 16 base bits on supported CPUs, reject unknown or
+  inconsistent references and use each group's actual elapsed time
+  for a validated TSC path. Test zero/missing leaf, event code zero
+  (valid TSC here), nonpositive time and differing read boundaries.
+  Keep other hardware explicitly unverified. No privileged MSR fallback.
+
+- **#285 (P2, open) — §§3.4, 3.7 and Preferences §4.4. Lifetime needs
+  an explicit worker transition.** Hiding stops dispatch. Pause still
+  runs background usage, and GPU-only and temperature-only requests
+  can bypass the CPU path (`aboutwindow.cpp:2392–2468,2948–3068`).
+  Closing on the next clock sample leaks groups through hiding.
+  Clearing an open-failure latch also leaves successful groups open
+  after Turn Off. Serialize teardown after any in-flight read, including
+  when already idle or hidden, discard stale generations and close
+  partial groups on failure. Recheck access with fresh descriptors
+  after a change. Seed together on entry, cadence changes, resume,
+  stat failure and gaps. Handle [CPU teardown](https://github.com/torvalds/linux/blob/v7.3/kernel/events/core.c#L15217-L15237)
+  even across an unseen offline/online cycle. Treat ENODEV during
+  open as a topology race, bound retries by visit/change and retain
+  the actual reason for EMFILE, denied, unsupported or malformed
+  events. Test rapid leave/return, permission changes and hide with
+  no next task. Preserve decision 36 history.
+
+- **#286 (P2, open) — §§3.9, 4–6. Measurements omit steps 1–2 and
+  misattribute interrupts.** Measure each step separately in Release.
+  Include worker CPU/wall and allocations, sample-to-screen latency,
+  Total/Per core formatting, hover, resize and page switches. Compare
+  disabled, denied, working and failing modes at 2 and 0.5 s, idle
+  and load. Time open/seed/close and repeated visits, count residual
+  descriptors and background/hidden work. Record process/thread CPU
+  and settled RSS/PSS. [Remote group reads](https://github.com/torvalds/linux/blob/v7.3/kernel/events/core.c#L4970-L5016)
+  can issue cross-CPU calls. CAL counts unrelated calls too. Use
+  repeated interleaved equal-duration controls, per-CPU CAL deltas,
+  idle residency where readable and independently timed package
+  energy deltas with identical observer cost. Report spread and
+  attribution limits. Compare aligned per-CPU Bzy_MHz and reconstruct
+  Speed using the same ticks, never turbostat's aggregate as Speed.
+  Move the reference comparison before the first calculation change.
+
+### Preferences and the two AGENTS.md edits
+
+- **#287 (P1, open) — §§4.3, 7. The fixture can invoke real system
+  tools.** A fixture prefix on files does nothing to redirect a live
+  sysctl operation or a udev daemon request. Absolute executables and
+  a reset PATH bypass the proposed PATH fakes. Generate a separate
+  test-only command table with absolute fakes and an isolated,
+  mandatory nonempty fixture root, including the outer launcher.
+  Fail closed before execution if any binding is missing or escapes.
+  Assert the generated argv, targets and fake call log, including
+  failure branches. Production must accept no test overrides.
+  Keep the General rules prohibition exactly in force.
+
+- **#288 (P1, open) — §§3, 4.1–4.3. Existence cannot prove ownership
+  or make a multi-step change reversible.** A same-name admin file,
+  changed contents, symlink, second graphical session or a stale
+  prompt can lead to overwriting or deleting someone else's settings.
+  A failed live write can leave a persistent grant, and deleting the
+  only restore record first can strand a live grant. Under a shared
+  system lock, revalidate the expected live state and trusted,
+  root-owned regular files after authorization. Reject collisions
+  and unexpected links, modes, owners or contents. Use exclusive
+  creation and atomic publication in trusted directories, with
+  recoverable previous state across partial failures. Verify both
+  persistent and live outcomes before discarding recovery data.
+  Represent conflicts, partial changes and unknown state explicitly.
+  Test interrupted steps, concurrent sessions and edited files.
+  Any additional persistent state needs to fit decision 38's scope.
+
+- **#289 (P1, open) — §4.1. Restoring a guessed value can weaken
+  policy.** Linux v7.3 uses [a signed integer handler](https://github.com/torvalds/linux/blob/v7.3/kernel/events/core.c#L578-L584)
+  without the draft's −1…4 range. A starting 5 would become 2.
+  Accepting −1 from an invalid history could grant even broader
+  access. Strictly validate and round-trip the original positive
+  value or refuse before changing anything. Zero and negative are
+  already on. Never substitute 2, overwrite intervening policy or
+  offer a restore to −1. [sysctl.d precedence](https://man7.org/linux/man-pages/man5/sysctl.d.5.html)
+  is lexicographic across directories. A later file such as
+  `99-sysctl.conf` can win. Separate current and next-boot state,
+  detect competing assignments and handle a surviving app file with
+  live policy off without overwriting its restore record. Test boot
+  conflicts, malformed records, write failures and external changes.
+
+- **#290 (P1, open) — §4.2. RAPL undo can remove external access or
+  leave new access behind.** The [udev alternation](https://man7.org/linux/man-pages/man7/udev.7.html)
+  and [%p substitution](https://github.com/systemd/systemd/blob/v259/src/udev/udev-format.c#L172-L179)
+  are valid. The unguarded action matches change, but also matches
+  subzones that `discoverRapl()` skips. Here both package aliases
+  are 0444 and core/uncore are 0400. The user's
+  `99-rapl-read.rules` explicitly requires **add**. A change trigger
+  cannot restore those grants after blanket 0400. Turn Off also omits
+  an explicit reload after deletion. [Trigger completion](https://man7.org/linux/man-pages/man8/udevadm.8.html)
+  is asynchronous by default. Restrict the rule and immediate action
+  to intended package zones and events. Preserve existing rights,
+  track only actual changes per device identity and refuse ambiguous
+  rollback, including across reboot, hotplug and external edits.
+  Reload after either change, avoid broad replay, wait for any
+  targeted events and verify final modes and fresh access. Test
+  mixed modes, add-only rules, late events and partial failure.
+  This host is externally enabled. §7's real round trip is unsuitable
+  here while that remains true.
+
+- **#291 (P2, open) — §§3, 4.3, 7 and Performance rules. Wrong
+  authorization results and process lifetime.** [pkexec](https://polkit.pages.freedesktop.org/polkit/pkexec.1.html)
+  and [polkit 126](https://github.com/polkit-org/polkit/blob/126/src/programs/pkexec.c#L908-L929)
+  use 126 for dismissal and 127 for denial, authentication failure
+  or other errors. Child status passes through. Reserve distinct
+  script statuses, handle failed start, crash, timeout and ambiguous
+  completion. Recheck state on every outcome. Never infer a missing
+  agent or offer a bypass based on 127. Own the operation beyond
+  dialog close, prevent duplicate launches, and handle quit without
+  [destroying a running QProcess](https://github.com/qt/qtbase/blob/v6.12.1/src/corelib/io/qprocess.cpp#L1395-L1405)
+  mid-change. Fixed script and separate literal argv avoid the
+  proposed action interpolation problem. Use a trusted launcher path,
+  fixed tools and environment, strictly parsed data and no evaluation
+  of file text. No final script exists to certify.
+  The edits limit scope correctly and prohibit agent execution.
+  [Default admin authentication](https://github.com/polkit-org/polkit/blob/126/actions/org.freedesktop.policykit.policy.in)
+  cannot guarantee a fresh password or exact prompt under local
+  policy. Flag that mismatch for the user before implementation.
+  Keep explicit consent and the warning mandatory.
+
+- **#292 (P2, open) — §§1, 3, 4.2–4.4, 5. Access, capability and
+  ownership are separate.** A zero sysctl permits system-wide events
+  subject to [additional security checks](https://github.com/torvalds/linux/blob/v7.3/kernel/events/core.c#L14763-L14779).
+  It does not create missing PMUs. A capable process may already
+  succeed at 2. Perf can expose package energy where the [power PMU](https://github.com/torvalds/linux/blob/v7.3/arch/x86/events/rapl.c#L365-L399)
+  exists. Read access for this user does not prove world readability,
+  and an empty zone list must never pass an all-readable test.
+  Show system policy, availability, effective access and ownership
+  independently. Include unknown, mixed, absent and conflict cases.
+  Probe fresh package access on a worker even before the first CPU
+  visit. Use a synchronized source snapshot for the note. Do not
+  open perf groups or probe an APU just to populate Preferences.
+  Show the real fallback reason, including unsupported hardware.
+
+- **#293 (P2, open) — §4.5 and AMD §§3, 5–7. A dash alone still
+  flashes the row.** `cpuReadings()` copies power only for regular
+  samples (`cpupage.cpp:1033–1067`). Null refreshes and seeds can
+  re-show an already hidden row, and `reading` writes “Reading…”.
+  Separate presence from watts. Carry discovery on seeds, retain
+  known visibility through refreshes, defer first layout until
+  presence is known and use a dash for a present source baselining.
+  Keep transient errors visible with source-specific wording.
+  Independently reflow both lower cells including the single-cell
+  spans and neither present. Test transitions with a hovered tip,
+  equal watts but changed source, page return, pause/resume, access
+  changes and both P/E layouts that affect the grid.
+
+- **#294 (P2, open) — §§2, 5. A lazy read can lose or override the
+  first choice.** Loading only on opening Preferences misses a saved
+  opt-in on the first CPU visit. A late read can overwrite a click.
+  Use one serialized worker for load, writes, explicit sync and dirty
+  destruction. Gate the first consumer, reject stale results and
+  surface save errors. [KConfig](https://github.com/KDE/kconfig/blob/v6.24.0/src/core/kconfig.cpp#L643-L665)
+  and `main.cpp:87` support `platinum-task-managerrc` under the XDG
+  config location. Use an explicit filename and [SimpleConfig](https://github.com/KDE/kconfig/blob/v6.24.0/src/core/kconfig.h#L112-L131)
+  to avoid inherited opt-in or an anonymous file. Test unset, saved,
+  rapid toggle, restart, failing sync and quit during save. ConfigCore
+  already links privately to the data target. Link it directly where
+  used. Register the shortcut on the window before lazy menu creation.
+
+- **#295 (P2, open) — §7. Startup and idle alone miss the changed
+  paths.** Compare Release first frame and first usable sample with
+  absent and populated config, worker read/write CPU and wall time,
+  first/repeat dialog open, toggle to repaint, fake action completion,
+  rediscovery to screen and Details reflow/resize. Include GUI stalls,
+  idle process CPU at default cadence, settled RSS/PSS, close/hidden
+  quietness, pending writes and no polling. Keep real authorization
+  timing separate and user-only.
+
+### AMD CPU power
+
+- **#296 (P2, open) — §§3, 6–7 and Preferences §4.4. Selection lacks
+  a complete recovery rule.** `discoverRapl()` selects a prefix by
+  names before reading energy. `powerUnavailable()` explicitly
+  expects Access with a locked primary and readable MMIO. “First
+  readable” and “unchanged” need one tested definition for this
+  case. Preserve the existing prefix policy unless explicitly revised.
+  Test all packages as one set, never sum aliases or partial packages.
+  Retain Access when RAPL is locked, NoInterface for absence and
+  ReadFailed for bad data. Define transient versus permanent failures,
+  including initial suspension, later wake and loss/reappearance.
+  On permission or device change serialize invalidation of selection,
+  held descriptors, timestamps and per-package baselines. Discard
+  stale results. A true read at discovery should supply the first
+  sample. Cache hwmon candidates independently so Power-only,
+  temperature-first and rediscovery all work without recurring scans
+  (`cpudata.cpp:511–545,761–853,902–920`). Test promotion and demotion,
+  reset, suspend, and no repeated probe of a known locked source.
+
+- **#297 (P2, open) — §4.1. Socket labels alone cannot guarantee a
+  complete sum.** [zenergy 2a40d24](https://github.com/BoukeHaarsma23/zenergy/blob/2a40d24d9253298b3b7a7098e07895e72fef291c/zenergy.c#L91-L184)
+  masks reads to 32 bits, accumulates into u64 and exports µJ, 0444.
+  It uses a node mask indexed by socket number. [Label creation](https://github.com/BoukeHaarsma23/zenergy/blob/2a40d24d9253298b3b7a7098e07895e72fef291c/zenergy.c#L228-L281)
+  does not prove a one-to-one NUMA node/package mapping. Even the
+  [64-bit model branch](https://github.com/BoukeHaarsma23/zenergy/blob/2a40d24d9253298b3b7a7098e07895e72fef291c/zenergy.c#L347-L355)
+  skips periodic accumulation, while the shown read path still masks.
+  Demand exact numeric Esocket labels, unique complete coverage and
+  verified topology. Decline ambiguous multi-socket cases. Rebaseline
+  on decreases, gaps or set changes. Do not apply a guessed wrap
+  range or claim recovery of missed hardware wraps. Test duplicate,
+  malformed, missing and unreadable channels and multiple nodes per
+  socket. §6 should say the interface changes, as zenergy already
+  uses CPU energy counters.
+
+- **#298 (P2, open) — §§4.2, 7–8. fam15h_power can block sampling and
+  duplicate totals.** [Linux v7.3](https://github.com/torvalds/linux/blob/v7.3/drivers/hwmon/fam15h_power.c#L157-L253)
+  scans online compute units with IPIs twice and sleeps between them.
+  The average is µW, [default 10 ms](https://github.com/torvalds/linux/blob/v7.3/drivers/hwmon/fam15h_power.c#L416-L442),
+  configurable to 1000 ms. A stop token cannot cancel an in-progress
+  read. The scan has no device-local package filter. [Node selection
+  and attribute gates](https://github.com/torvalds/linux/blob/v7.3/drivers/hwmon/fam15h_power.c#L289-L339)
+  skip additional internal nodes, require ACC_POWER for average and
+  expose input only on selected 15h models. A failed max-accumulator
+  MSR read can prevent probing. Never blindly sum devices or assume
+  input has the same meaning. Reject ambiguous coverage. Isolate
+  blocking work with one outstanding read and stale-result rejection,
+  or defer this path pending measured cost and acceptance. Test
+  delayed/empty reads, unsupported devices, interval changes, page
+  leave and quit (`aboutwindow.cpp:2227–2228` waits for the worker).
+
+- **#299 (P2, open) — §§4.3, 5, 9, 11. Both subtraction fallbacks
+  violate the cores-only label.** Even without a discrete GPU, removing
+  graphics can leave SoC and other loads. The v3 plan says so itself.
+  On [SMU 13.0.5](https://github.com/torvalds/linux/blob/v7.3/drivers/gpu/drm/amd/pm/swsmu/smu13/smu_v13_0_5_ppt.c#L485-L505)
+  v2.1 has socket and graphics fields but no direct CPU/core field.
+  [MangoHud v0.8.4](https://github.com/flightlessmango/MangoHud/blob/v0.8.4/src/amdgpu.cpp#L112-L126)
+  actually sets a temperature variable in that last v2 branch.
+  Its [v3 subtraction](https://github.com/flightlessmango/MangoHud/blob/v0.8.4/src/amdgpu.cpp#L214-L220)
+  is a different quantity from all-core power. Keep direct v3 all-core
+  first. Accept only proven CPU fields or complete sums under the
+  current label. Flag the contradictory estimate choice for the user.
+  Never clamp an invalid difference into a valid reading. The A + A
+  guard applies to socket estimates only. §7 needs a two-GPU positive
+  direct CPU case as well as rejection of contaminated estimates.
+
+- **#300 (P2, open) — §4.3. Field semantics vary by producer.**
+  [Renoir](https://github.com/torvalds/linux/blob/v7.3/drivers/gpu/drm/amd/pm/swsmu/smu12/renoir_ppt.c#L1391-L1396)
+  copies [socket W but CPU rail and core mW](https://github.com/torvalds/linux/blob/v7.3/drivers/gpu/drm/amd/pm/swsmu/inc/pmfw_if/smu12_driver_if.h#L184-L190).
+  The [v2.0 producer](https://github.com/torvalds/linux/blob/v5.11/drivers/gpu/drm/amd/pm/swsmu/smu12/renoir_ppt.c#L1088-L1094)
+  has the [same distinction](https://github.com/torvalds/linux/blob/v5.11/drivers/gpu/drm/amd/pm/inc/smu12_driver_if.h#L184-L190).
+  Van Gogh copies [current fields in v2.3](https://github.com/torvalds/linux/blob/v7.3/drivers/gpu/drm/amd/pm/swsmu/smu11/vangogh_ppt.c#L1814-L1821)
+  and [averages in v2.4](https://github.com/torvalds/linux/blob/v7.3/drivers/gpu/drm/amd/pm/swsmu/smu11/vangogh_ppt.c#L1887-L1903).
+  Key decoding and tooltip claims to proven field, unit, scope and
+  averaging. Distinguish a CPU rail from a sum of cores. The driver
+  [initializes unused bytes to FF](https://github.com/torvalds/linux/blob/v7.3/drivers/gpu/drm/amd/pm/swsmu/smu_cmn.h#L51-L61).
+  Zero is a heuristic, not the ABI sentinel. Reject incomplete sums,
+  including interior holes and unsupported core counts. Allow verified
+  trailing padding, use a wide sum and test per-core zero separately
+  from an unusable all-zero report.
+
+- **#301 (P2, open) — §§3, 4.3, 7. Header discovery itself touches
+  hardware.** Do not probe every amdgpu device for a header when an
+  Intel or AMD desktop has locked RAPL. The reviewed v7.3 SMU v2/v3
+  producers are APU paths. That says nothing about a candidate before
+  reading it. Gate on CPU, device identity and safe runtime policy
+  before discovery and each read. Skip transitions, suspended, errors
+  and unknown safety. Recheck driver/device generation. [v7.3](https://github.com/torvalds/linux/blob/v7.3/drivers/gpu/drm/amd/pm/amdgpu_pm.c#L1777-L1797)
+  uses [if-active access](https://github.com/torvalds/linux/blob/v7.3/drivers/gpu/drm/amd/pm/amdgpu_pm.c#L182-L211)
+  but [put_autosuspend updates last busy](https://github.com/torvalds/linux/blob/v7.3/include/linux/pm_runtime.h#L599-L603).
+  [v6.12](https://github.com/torvalds/linux/blob/v6.12/drivers/gpu/drm/amd/pm/amdgpu_pm.c#L1878-L1910)
+  can resume on a race. A status check alone cannot guarantee no
+  wake. Skip unsafe candidates and coordinate with GPU quiet/history
+  policy (`gpudata.cpp:1182–1226`). Test read counts on discovery,
+  resume, rebind, paused CPU with shared history, and stronger sources.
+
+- **#302 (P2, open) — §8. Fixture timing misses the dominant work.**
+  The [SMU driver cache](https://github.com/torvalds/linux/blob/v7.3/drivers/gpu/drm/amd/pm/swsmu/amdgpu_smu.c#L3718-L3740)
+  has a [5 ms interval](https://github.com/torvalds/linux/blob/v7.3/drivers/gpu/drm/amd/pm/swsmu/inc/amdgpu_smu.h#L44).
+  On a miss [SMU 14](https://github.com/torvalds/linux/blob/v7.3/drivers/gpu/drm/amd/pm/swsmu/smu14/smu_v14_0_0_ppt.c#L601-L612)
+  requests a [fresh firmware export](https://github.com/torvalds/linux/blob/v7.3/drivers/gpu/drm/amd/pm/swsmu/smu_cmn.c#L1197-L1224).
+  Include status reads, per-socket reads, denied discovery, recovery,
+  double probes and GPU history overlap. Fixture roots also disable
+  retained descriptors (`cpudata.cpp:302–308`). Separate parser cost
+  from live Release CPU/wall distributions, allocations, app CPU,
+  settled RSS/PSS, visible latency, cadence misses, wakeups and runtime
+  residency. Include Intel before/after, AMD idle/load at 2 and 0.5 s,
+  switch, pause and hidden controls. Keep hardware costs unmeasured
+  until an owner supplies them.
+
+- **#303 (P3, open) — §§1–2, 11–12. Confirmation granularity and
+  evidence.** Replace “already work” and past-tense fixture claims
+  until supported. Record exact revision, driver, selected field,
+  unit, socket coverage, reference source and matched windows with
+  a stated tolerance. A package comparator cannot confirm core-only
+  power. Record discrepancies and leave untested revisions and
+  fallback paths identified after partial confirmation. Pin moving
+  references. [btop 56c14a4](https://github.com/aristocratos/btop/blob/56c14a4f9c39a667cdfaaa76707a098e3569f885/src/linux/btop_collect.cpp#L1035)
+  and [MangoHud's Esocket0](https://github.com/flightlessmango/MangoHud/blob/v0.8.4/src/cpu.cpp#L692-L701)
+  do not validate multi-socket totals.
+
+- **#304 (P3, open) — clocks §§3.4, 3.8, 6–7, Preferences §§4.5–6,
+  9, AMD §10 and decisions 38–39. Stale instructions conflict.**
+  Make the no-elevation statement collector-specific. Separate
+  temporary policy, persistent system policy and process capabilities
+  in question 1. Keep the remembered Preferences checkbox as the sole
+  control and avoid exposing an inert setting if step 3 waits. Put
+  working config and invalidation before integration. Reconcile
+  “powercap only” as excluding perf power while respecting decision
+  39's AMD sources. Remove the stale locked-RAPL message. Coordinate
+  the shared power state and grid before the two UI steps. Keep
+  clocks questions 1, 3 and 4 open.
+
+### Checks, results and limits
+
+- Read-only checks on 7.3.8-1-cachyos, 24 CPUs, no effective
+  capabilities. Paranoid 2. CPU 0 unfiltered system-wide APERF and
+  MPERF opens each returned EACCES. MSR type 15, events 1/2/0 for
+  APERF/MPERF/TSC. The proposed pid, grouping, time flags, CLOEXEC
+  and no excludes agree with the [MSR PMU](https://github.com/torvalds/linux/blob/v7.3/arch/x86/events/msr.c#L130-L165),
+  [perf ABI](https://man7.org/linux/man-pages/man2/perf_event_open.2.html)
+  and saved probe. CPU 2/10 base_frequency 3700000/3200000 kHz.
+  [htop 3.5.3](https://github.com/htop-dev/htop/blob/3.5.3/linux/LinuxMachine.c#L606-L630)
+  and [btop](https://github.com/aristocratos/btop/blob/56c14a4f9c39a667cdfaaa76707a098e3569f885/src/linux/btop_collect.cpp#L372)
+  use scaling_cur_freq. No new reference-monitor runs.
+- Replayed `build/clock-review-278/pmu/{cpus,results}.csv` by trial
+  using busy ticks and reconstructed whole MHz. All 26 sysfs speeds
+  agreed within 0.001 MHz. All 624 running/enabled pairs equal and
+  positive. The 1 ms cutoff (<3,700,000 MPERF) excluded 10 in five
+  trials, zero with positive busy ticks. At 2 ms, 29 excluded, two
+  busy. No general threshold follows. Recomputed all seven interval
+  medians in `docs/PERFORMANCE.md`. Rounding each interval clock
+  first moves the steady P median from 4977.552 to 4977.164 MHz.
+  Four validation rows gave 3700 MHz within 0.001 and matched the
+  saved turbostat results 5396/5395 and 4676/4687 MHz. Prior open
+  1628.5 µs wall, median sweep 1332.7 µs CPU / 1341.725 µs wall
+  versus 16.905 µs CPU for Usage + clocks in `bench.log`.
+  New background control only, summing the 24 CAL columns in
+  `/proc/interrupts` before and after three consecutive 2 s sleeps,
+  load 0.51 to 0.63, gave +594, +278, +341. No causal or energy
+  estimate. No change to the previous measurements.
+- Read the existing add-only rule and checked zone names, modes,
+  package readability and proposed glob matches without invoking
+  udev. No local perf override found in the standard sysctl.d
+  directories. Checked [Magpie launch](https://gitlab.com/mission-center-devs/gng/-/blob/513c7f3e/platform-linux/src/setup_script.rs#L79-94)
+  and [rule removal](https://gitlab.com/mission-center-devs/gng/-/blob/513c7f3e/platform-linux/bin/missioncenter-magpie-setup-linux#L62-79).
+  AMD [family matches and intel-rapl registration](https://github.com/torvalds/linux/blob/v7.3/drivers/powercap/intel_rapl_msr.c#L481-L522)
+  confirmed in source only.
+- Clang x86_64 record layout dump from [v7.3 kgd_pp_interface.h](https://github.com/torvalds/linux/blob/v7.3/drivers/gpu/drm/amd/include/kgd_pp_interface.h#L1402-L1772)
+  via stdin, syntax only. Bytes from start, native alignment.
+  Check returned count, declared size and both revision bytes.
+  v2.0 and v2.1 have equal size but different offsets.
+
+| Revision | Bytes | Socket | CPU | SoC | GFX | Core array | APU | All cores |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 2.0 | 120 | 44 | 46 | 48 | 50 | 52 | — | — |
+| 2.1 | 120 | 40 | 42 | 44 | 46 | 48 | — | — |
+| 2.2 | 128 | 40 | 42 | 44 | 46 | 48 | — | — |
+| 2.3 | 152 | 40 | 42 | 44 | 46 | 48 | — | — |
+| 2.4 | 168 | 40 | 42 | 44 | 46 | 48 | — | — |
+| 3.0 | 264 | 112 | — | — | 124 | 136 | 120 | 132 |
+
+The listed v2 power fields are u16, eight cores. The v3 scalars
+listed are u32, with sixteen u16 core entries. All-ones sentinels
+must match field width.
+
+No code, draft or system edits, privileged actions, install or commit.
+No builds or application suites run. No live allowed-counter rerun,
+root, reboot, hotplug, desktop or AMD validation. The proposed extra
+pass, config startup, action costs and AMD hardware costs are unmeasured.
+Audit observations only, with no new application performance baseline.
+
+## 2026-12-15, Claude Code (Claude Opus 5.5) — review of Codex's plan audit (#282–#304)
+
+Working tree on `dacf61e`. Codex kept to findings only: the plan files'
+last changes predate the hand-off. **All 23 findings verified and accepted.**
+No code changed.
+
+- **Checked myself:** pkexec exit codes in the installed man page (126
+  dismissed, 127 not authorized or error: my draft had them wrong, #291);
+  the user's `/etc/udev/rules.d/99-rapl-read.rules` is `ACTION=="add"` only
+  and `intel-rapl:0:0`/`:0:1` are 0400 while both package aliases are 0444
+  (my rule would have opened the subzones and my "re-trigger re-grants"
+  step was wrong, #290); sysctl.d here holds only
+  `/usr/lib/sysctl.d/99-splitlock.conf`, and a later-sorting file would win
+  (#289); `cpuReadings()` copies power only on regular samples (#293);
+  `powerUnavailable()` expects `Access` with a locked primary and readable
+  MMIO (#296); `fam15h_power` v7.3 sleeps `power_period` (10 ms default)
+  between two IPI scans on every average read (#298); Renoir's
+  `CurrentSocketPower` is in W while `Power[0]` (VDD rail) and `CorePower`
+  are mW (#300). The rest are design gaps I agree with as described.
+- **Revised:** `docs/PLAN-PREFERENCES.md` (#287–#295, #304: four-part state
+  model, ownership checks, strict previous-value round trip, boot
+  precedence check, package-only add-only rule with a boot-scoped change
+  record and no trigger, lock, script exit codes, app-owned process
+  lifetime, isolated test tool table, presence state, config worker,
+  measurements, order); `docs/PLAN-CPU-CLOCKS.md` (#282–#286, #304: state
+  table per group, staged and validated endpoints, CPUID 0x16 EAX[15:0]
+  plus a consistency check, AMD-only TSC path, explicit stop-counters
+  request and generations, measurement plan with a reference harness
+  first); `docs/PLAN-AMD-CPU-POWER.md` (#296–#304: prefix rule kept,
+  failure kinds, invalidation, shared hwmon cache, zenergy coverage and
+  wrap, fam15h isolation or removal, APU device gate and kernel gate,
+  producer table, direct CPU fields only, exact layouts and sentinels,
+  confirmation tolerance ±5% or ±1 W).
+- **New user questions** raised by the findings: Preferences 8.5 (polkit
+  may not ask for a password; AGENTS.md wording) and 8.6 (real power-switch
+  test blocked by the user's own rule); AMD 9.4 (strict cores-only, no
+  subtraction estimates) and 9.5 (drop `fam15h_power`). CPU clocks 7.1,
+  7.3, 7.4 still open.
+- Findings stay **open** until a re-audit checks the revisions. Limits: no
+  code, nothing measured, no AMD hardware, no root.
+
+## 2026-12-15, Codex (GPT-6) — re-audit of decisions 37–39
+
+Working tree on `dacf61e`, including the untracked revised
+`docs/PLAN-CPU-CLOCKS.md` (Clocks), `docs/PLAN-PREFERENCES.md`
+(Preferences), `docs/PLAN-AMD-CPU-POWER.md` (AMD), the exceptions in
+`AGENTS.md` and both previous audit entries. Five findings verified
+fixed in plan, 18 partly addressed and still open. None unchanged.
+Six new findings, #305–#310. These verdicts cover designs only.
+#278–#281 still apply to the current code.
+
+### Recheck of #282–#304
+
+#### Clocks
+
+- **#282 (P2, partly, open)** — §§2, 4.1 now preserve the measured-clock
+  guard, the actual hybrid split, positive Busiest, low-ID ties and
+  per-CPU MHz rounding. But “every busy measured CPU has a clock” is
+  true for an empty set. Checked in the specified order, Busy wins
+  before either idle row and divides by zero. Require a positive
+  denominator. With two CPUs, each unmeasured/zero/positive × clock
+  absent/present, the literal seven rows win 9/3/4/2/18/0/0 of 36 cases.
+  With that guard they win 9/3/4/2/9/7/2. Also decide precedence when
+  both clocks and deltas are missing. The first row currently hides the
+  busy-specific reason when no clock exists anywhere, and a seed without
+  clocks becomes Unavailable even though §3.4 allows retaining the seed
+  snapshot. Exercise both intersections, including an offline type
+  (`cpudata.cpp:392–508`, `cpupage.cpp:1397–1405`).
+- **#283 (P2, partly, open)** — §§3.1–3.6 now stage the correct 40/48
+  bytes, require adjacent matching endpoints, invalidate a failed read,
+  keep substitutions out of summaries and refresh tips. “Both counters
+  went forward” rejects zero before the idle test. Validate structure,
+  continuity, positive equal elapsed times and rollback first. Distinguish
+  both-zero from APERF-only or MPERF-only movement. Require valid positive
+  ΔTSC on its path. Separate a bad endpoint from a bad interval, so a
+  good recovery seed can actually pair with its successor. Test EOF,
+  count, cancellation, rollback, stalled time and recovery explicitly.
+  At 3700 MHz, 3,699,999 is below the floor and 3,700,000 qualifies.
+  If all busy CPUs fall below it the result cannot be Partial. Specify
+  zero-C0, failed, reseeding and missing-sysfs cells as well as too-idle
+  cells, including a busy failure that switches the summary to sysfs.
+  Define reason priority and omit the §3.6 precise sentence on fallback.
+- **#284 (P2, partly, open)** — §3.2 correctly masks
+  [CPUID.16H](https://cdrdv2-public.intel.com/874240/325462-090-sdm-vol-1-2abcd-3abcd-4.pdf#page=498),
+  accepts event 0 and limits the TSC alternative to AMD with per-group
+  elapsed time. Use MHz = 1000 × ticks / ns for both comparisons.
+  The 1.01 bound is a useful rejection test only. A true 3700 MHz rate
+  passes a wrong 4000 MHz reference even at full load. At ratio 1 this
+  displays 4000. A low duty cycle can hide the opposite error too.
+  Require evidence for a shared reference across supported packages
+  and a stable TSC at MPERF's P0 rate before using that fallback.
+  [AMD 17h model 31h](https://www.amd.com/content/dam/amd/en/documents/processor-tech-docs/programmer-references/55803-ppr-family-17h-model-31h-b0-processors.pdf#page=39)
+  and [turbostat's formulas](https://github.com/torvalds/linux/blob/v7.3/tools/power/x86/turbostat/turbostat.c#L3465-L3469)
+  don't validate every future family. Reject implausible or inconsistent
+  TSC deltas even when MPERF is zero. Test high, low and mixed references.
+- **#285 (P2, partly, open)** — §3.7 and Preferences §4.4 correctly add
+  independent teardown, generations, partial-open cleanup and joint
+  seeds. Dispatch it outside the hidden early return and canceled sample
+  token (`aboutwindow.cpp:2425–2444,2948–2958`), ordered before a rapid
+  restart. Two identical `/proc/stat` online sets cannot reveal an
+  intervening offline/online cycle. Check for a retired descriptor
+  ([CPU teardown](https://github.com/torvalds/linux/blob/v7.3/kernel/events/core.c#L15217-L15237),
+  [HUP vs read](https://github.com/torvalds/linux/blob/v7.3/kernel/events/core.c#L6234-L6313))
+  or an independent topology event. Drop that interval and reopen with
+  a fresh seed. Reconcile §3.4's next-tick ENODEV retry with the
+  one-attempt limit. Test unchanged masks, repeated ENODEV and a stale
+  completion after hide while preserving decision 36 history.
+- **#286 (P2, partly, open)** — §3.9 now has the right paired comparison,
+  CAL controls, observer cost, residency and energy measurements. Extend
+  process/thread CPU and settled RSS/PSS to steps 1–2, and allocations,
+  sample-to-screen, formatting, hover and resize to step 3 in each mode.
+  Measure both cadences, idle and load, including the additional sysfs
+  reads needed for substitutions. The extra pass in §4.1 is unmeasured.
+
+#### Preferences
+
+- **#287 (P1, partly, open)** — §7 separates the tables and includes the
+  outer launcher. A preflight path prefix or even a resolved path alone
+  cannot certify the executable or later shell targets. An in-tree link,
+  replacement after checking, missing binding falling through to the
+  real PATH, or an absolute command embedded in the rule would fall outside the
+  intended test contract. Cover every helper including file publication,
+  metadata checks and deletion. Define the trusted interpreter separately.
+  Use a private stable fixture tree, verify fake identities, reject links
+  or escaping parents, constrain dynamic targets at use and prohibit
+  real-tool fallback. Check generated rule contents as inert data. Add
+  negative tests for a missing/substituted binding, wrong build and paths
+  changed after preflight, with zero real actions possible even before
+  log assertions. No script or harness exists to certify.
+- **#288 (P1, partly, open)** — §§4–4.3 add a shared lock and file checks.
+  The only script argument is the action. A window showing 2 and a live
+  value now 5 both qualify for Turn On. The script cannot compare with
+  what was shown. Pass bounded expected state as data and compare under
+  lock after authorization, including zone identities and file state.
+  Exclusive creation of a temporary file does not protect the destination.
+  [Plain rename replaces it](https://man7.org/linux/man-pages/man2/rename.2.html).
+  Require atomic no-replace publication, trusted parents and lock inode,
+  link and identity checks through deletion, and exact byte validation.
+  Local `/bin/sh` read `previous=5` and `previous=<NUL>5` (with an embedded zero byte) identically.
+  If setting 0 succeeds but readback fails, §4.1 deletes the only restore
+  record and reports no change. §4.2 deletes its record before reload
+  and restoration. Keep recoverable state through interruption, verify
+  both live and persistent rollback, return partial/unknown on uncertainty,
+  and test recovery after every boundary, including an interrupted enable
+  before reboot. Keep recovery within decision 38.
+- **#289 (P1, partly, open)** — §4.1 correctly removes guessed restores,
+  excludes nonpositive originals and restores before removal. Bound
+  canonical decimal records to positive signed int, reject overflow and
+  require the live and saved states still agree with the authorized
+  snapshot. Boot precedence conflates [procps](https://man7.org/linux/man-pages/man5/sysctl.conf.5.html)
+  with [systemd 259](https://github.com/systemd/systemd/blob/v259/src/sysctl/sysctl.c#L460-L477).
+  The latter doesn't automatically append `/etc/sysctl.conf` and can
+  apply `sysctl.extra` last. Respect basename masking, same-name files
+  in lower directories, [slash/dot spelling, optional leading minus
+  and explicit-key precedence](https://man7.org/linux/man-pages/man5/sysctl.d.5.html).
+  Test a later `-kernel/perf_event_paranoid = 3`, a masked file, a
+  same-name vendor file and an indeterminate loader. Refuse conflicts
+  and report unknown where future policy cannot be established.
+- **#290 (P1, partly, open)** — §4.2's add-only ATTR test works in
+  upstream source. Linux [installs name and attribute groups](https://github.com/torvalds/linux/blob/v7.3/drivers/powercap/powercap_sys.c#L519-L556)
+  before [KOBJ_ADD](https://github.com/torvalds/linux/blob/v7.3/drivers/base/core.c#L3715-L3742).
+  [udev reads that device's attribute](https://github.com/systemd/systemd/blob/v259/src/udev/udev-rules.c#L1997-L2033).
+  But there is no driver-name or depth restriction. It matches both
+  package aliases here, while `discoverRapl()` stops at the primary
+  (`cpudata.cpp:761–790`). Even the deliberately named child in
+  `tests/cpudata-test.cpp:946` matches. Define one explicit grant set
+  for the rule, immediate changes and verification. Avoid widening
+  permissions on unused aliases. No trigger is needed for immediate
+  changes, but [reload](https://man7.org/linux/man-pages/man8/udevadm.8.html)
+  doesn't settle concurrent adds. A later add can grant an unlisted
+  device. A reused name can revoke another owner's grant in the same
+  boot. An initial mode of 0440 becomes 0400 after undo, and unconditional
+  0444 on add can replace other rights. Record original rights and
+  stable identity before mutation or refuse ambiguous changes. Check
+  pending events, fresh access and final modes, and report residual
+  grants explicitly. A reboot cannot guarantee Off under external rules.
+- **#291 (P2, partly, open)** — §§3, 4.3, 7 and AGENTS now agree on
+  policy-dependent authentication, explicit consent and app ownership.
+  The proposed 0/3/4/5/6 meanings are disjoint from
+  [pkexec 126/127](https://polkit.pages.freedesktop.org/polkit/pkexec.1.html),
+  but [the child replaces pkexec](https://github.com/polkit-org/polkit/blob/126/src/programs/pkexec.c#L1052).
+  A shell or helper failure can also return 126/127. Translate all
+  expected helper failures, consider an explicit script-start/result
+  indication, and treat unconfirmed completion, crash or timeout as
+  uncertain even after a fresh read. Never silently classify a partial
+  change as dismissal. Test tool failure after the first write. See #305.
+- **#292 (P2, partly, open)** — §§3, 4.6, 5–6 separate four concepts
+  and check fresh nonempty RAPL access. No stated check can prove
+  current perf access before the first attempt. Show untested until a
+  matching generation supplies a result, including the AMD source note
+  before CPU discovery. Don't open groups or probe an APU for the dialog.
+  The mockup still implies the switch is necessary and sufficient and
+  always exposes power. Qualify for capabilities, missing events/PMUs
+  and [other policy checks](https://github.com/torvalds/linux/blob/v7.3/kernel/events/core.c#L14763-L14779).
+  Resolve §3's no-button mixed state versus §4.2's “not all” eligibility,
+  including external 0444 MMIO with locked primary. Ensure an intact
+  partial installation still has a safe recovery path.
+- **#293 (P2, fixed in plan (verified))** — §4.5 explicitly carries
+  presence across seeds and null updates, keeps known visibility,
+  distinguishes baseline from failure and covers both spans, neither
+  present, hover and transitions. This addresses `cpupage.cpp:1033–1065,1472–1481,1556–1575`. Initial source discovery is covered under #296.
+- **#294 (P2, fixed in plan (verified))** — §§2, 5, 9 gate first use,
+  serialize load, writes and shutdown on one owner, guard against late
+  results and expose sync failure. The filename, SimpleConfig, direct
+  link and window shortcut fit `main.cpp:87`, `CMakeLists.txt:35` and
+  `aboutwindow.cpp:1667–1673,1691–1696`. Keep [dirty destruction](https://github.com/KDE/kconfig/blob/v6.24.0/src/core/kconfig.cpp#L288-L295)
+  on that worker. Carry the original rapid-toggle, restart, failed sync
+  and quit-during-save tests into the later config step.
+- **#295 (P2, fixed in plan (verified))** — §7 covers Release startup,
+  both config states, worker costs, dialog use, action completion,
+  rediscovery, reflow, idle CPU, memory and quietness, separating real
+  authorization. Record GUI stalls during those timings. Config cases
+  belong to the later release.
+
+#### AMD and dependencies
+
+- **#296 (P2, partly, open)** — §§3, 7 keep prefix precedence,
+  all-or-nothing reads, discovery baselines and generation resets. The
+  shared hwmon scan works if either consumer can populate it and a
+  canceled scan never publishes partial results (`cpudata.cpp:511–545`).
+  Specify what to retain on a transient *first* failure when no source
+  qualified. Requiring Power visible before probing the last source can
+  deadlock discovery of a hidden row. Gate on a visible, sampling CPU
+  page requesting Power. Define retries on wake, rebind, module arrival,
+  permission change and disappearance with no selected source. Bound
+  rediscovery so a persistent ENOENT cannot restart the scan indefinitely.
+  Preserve Access/NoInterface/ReadFailed and cover EPERM, EBUSY and
+  EOPNOTSUPP by source. Reconcile the three-failure delay with §7's
+  unchanged tests, especially immediate missing → next baseline in
+  `tests/cpudata-test.cpp:975–982` and locked primary at 1041–1057.
+- **#297 (P2, partly, open)** — §4.1 adds numeric uniqueness, package
+  coverage, mapping and reset rules. [zenergy](https://github.com/BoukeHaarsma23/zenergy/blob/2a40d24d9253298b3b7a7098e07895e72fef291c/zenergy.c#L144-L177)
+  selects the first online CPU of node **index** k, even for one socket.
+  The [label index](https://github.com/BoukeHaarsma23/zenergy/blob/2a40d24d9253298b3b7a7098e07895e72fef291c/zenergy.c#L274-L280)
+  differs from the hwmon channel number. Esocket0 plus package ID 0
+  alone cannot prove node 0 has an online CPU. Require a nonempty
+  verified mapping for every selected index, including single socket,
+  and all packages exactly once. Reconcile the single-socket shortcut
+  with the two-node rejection test. Reject unknown topology after hotplug
+  (`systemdata.cpp:481–488`, `cpudata.cpp:369–374`). Decreases re-seed
+  correctly. A masked wrap missed between reads need not decrease the
+  exported total.
+- **#298 (P2, fixed in plan (verified))** — §§3–4, 7–10 omit
+  `fam15h_power` from implementation, testing and cost estimates, as
+  requested. Preferences §4.6 also labels it excluded.
+- **#299 (P2, fixed in plan (verified))** — §§4.3, 5, 7, 9 incorporate
+  the user's explicit estimate exception. Direct fields and complete
+  sums win. Estimates are labeled, reject missing operands and negative
+  differences, and never clamp. Only the socket estimate needs the
+  second-GPU exclusion. Keep subtraction wide and signed after unit
+  conversion. [v3.0](https://github.com/torvalds/linux/blob/v7.3/drivers/gpu/drm/amd/include/kgd_pp_interface.h#L1721-L1735)
+  separates APU from socket power. The [MangoHud v2 branch](https://github.com/flightlessmango/MangoHud/blob/v0.8.4/src/amdgpu.cpp#L114-L126)
+  indeed doesn't compute the proposed difference. See #308–#309.
+- **#300 (P2, partly, open)** — §4.3's exact layouts, width-specific
+  FF, individual zero, hole rejection and wide sums check out. But
+  [Renoir v2.2](https://github.com/torvalds/linux/blob/v7.3/drivers/gpu/drm/amd/pm/swsmu/smu12/renoir_ppt.c#L1378-L1398)
+  writes socket W, CPU rail and cores in mW and **no GFX power**.
+  [Unused bytes stay FF](https://github.com/torvalds/linux/blob/v7.3/drivers/gpu/drm/amd/pm/swsmu/smu_cmn.h#L51-L61).
+  Its estimate must be unavailable. Check both operands for scope and
+  time basis, not just units. [SMU 13.0.4](https://github.com/torvalds/linux/blob/v7.3/drivers/gpu/drm/amd/pm/swsmu/smu13/smu_v13_0_4_ppt.c#L275-L280)
+  pairs filtered socket with Power[0]. [13.0.5](https://github.com/torvalds/linux/blob/v7.3/drivers/gpu/drm/amd/pm/swsmu/smu13/smu_v13_0_5_ppt.c#L493-L495)
+  calls Power[0] graphics while its [firmware header](https://github.com/torvalds/linux/blob/v7.3/drivers/gpu/drm/amd/pm/swsmu/inc/pmfw_if/smu13_driver_if_v13_0_5.h#L97-L105)
+  says VDD. Leave unresolved rows out. Key by proven producer and
+  driver range as well as PCI ID/revision. Define “all-zero” on the
+  relevant data, since a valid header is nonzero. Read beyond the largest
+  accepted length to detect oversized blobs as `gpudata.cpp:155–165` does.
+- **#301 (P2, partly, open)** — §§4.3, 7, 10 now gate the first header
+  by AMD CPU, known PCI ID and kernel. Upstream
+  [6.12](https://github.com/torvalds/linux/blob/v6.12/drivers/gpu/drm/amd/pm/amdgpu_pm.c#L1878-L1910)
+  can resume, [6.13](https://github.com/torvalds/linux/blob/v6.13/drivers/gpu/drm/amd/pm/amdgpu_pm.c#L1817-L1846)
+  is the first release using if-active. Checked all intervening mainline
+  tags through [7.3](https://github.com/torvalds/linux/blob/v7.3/drivers/gpu/drm/amd/pm/amdgpu_pm.c#L1777-L1797).
+  A version string cannot certify a substituted driver.
+  [Control “on” describes policy](https://github.com/torvalds/linux/blob/v7.3/drivers/base/power/sysfs.c#L100-L105),
+  not [current status](https://github.com/torvalds/linux/blob/v7.3/drivers/base/power/sysfs.c#L149-L175).
+  Don't let it override transition, error or unknown. Verify a current
+  amdgpu binding and identity before access. Share quiet deadlines with
+  GPU history so staggered readers cannot keep postponing suspend
+  (`gpudata.cpp:579–653,1182–1231`). Test zero reads behind stronger
+  sources, on Pause, on unsafe kernels and across rebind or quiet windows.
+- **#302 (P2, partly, open)** — §8 covers firmware cost, overlap,
+  wakeups, residency and missed cadences. Add AMD Release before/after
+  allocations, app and thread CPU, settled RSS/PSS and sample-to-screen
+  latency. Also measure visible latency on Intel. The [5 ms cache](https://github.com/torvalds/linux/blob/v7.3/drivers/gpu/drm/amd/pm/swsmu/inc/amdgpu_smu.h#L44)
+  and [SMU 14 fresh request](https://github.com/torvalds/linux/blob/v7.3/drivers/gpu/drm/amd/pm/swsmu/smu14/smu_v14_0_0_ppt.c#L601-L612)
+  are supported by source. Their costs remain unmeasured.
+- **#303 (P3, partly, open)** — §12 now identifies individual paths,
+  matching scopes, windows and discrepancies. Define per-pair error
+  against reference watts, window alignment, raw precision, reference
+  provenance and a minimum set of repeats. max(5%, 1 W) crosses at
+  20 W and accepts 0 against 0.8 W. Keep that as an explicit comparison
+  tolerance, require a discriminating load and independent decoding or
+  measurement of the same field before confirmation. Verifying subtraction
+  cannot validate cores-only accuracy. §11 and decision 39 still imply
+  fixtures already ran. Pin Mission Center in AMD §2.
+- **#304 (P3, partly, open)** — the latest answers agree on deferral,
+  the remembered checkbox, idle substitutions, policy wording, the
+  user's own rule test, labeled estimates and dropping fam15h. Only
+  Clocks §7.3 remains undecided. The active order and tests exclude
+  fam15h, but decision 39's opening list still includes it. AMD §11
+  still says CPU only. Decision 38's “no RAPL” hides Power even with
+  another usable source, contrary to Preferences §§4.6, 6 and AMD §6.
+  Decisions 37–39 retain stale unaudited/open-question language.
+  Mark historical wording superseded and label the full §3 mockup and
+  §5 config as later. Clocks §6 incorrectly points to Preferences step
+  1 for config. That step only supplies invalidation and presence.
+
+### New findings
+
+- **#305 (P1, open) — Preferences §§4, 4.3, 7. Quit can wait forever.**
+  [flock waits by default](https://man7.org/linux/man-pages/man1/flock.1.html).
+  With a second session holding the lock indefinitely the authorized
+  child never completes and the quitting app remains hidden. Use a
+  bounded lock attempt with a distinct, mapped conflict outcome before
+  mutation. Keep the event loop active with visible pending/recovery
+  status for a stalled prompt or tool. Handle both Quit and last-window
+  close (`aboutwindow.cpp:2122–2134`, `main.cpp:88–end`) before Qt starts
+  teardown. Never rely on [QProcess destruction](https://github.com/qt/qtbase/blob/v6.12.1/src/corelib/io/qprocess.cpp#L1395-L1405)
+  or kill an operation mid-write. Test a never-released fake lock,
+  delayed authorization and a stalled post-write helper separately.
+- **#306 (P2, open) — Preferences §§3, 4.4 and AMD §3. Another session
+  can keep stale access.** The lock serializes writers, but its release
+  doesn't notify other readers. Session A can retain an open energy
+  file after B changes permissions, or cache Access after B grants it.
+  [Ordinary reads on an open file](https://github.com/torvalds/linux/blob/v7.3/fs/read_write.c#L554-L568)
+  need not repeat a fresh open's mode check. `samplefile_p.h:63–89`
+  retains descriptors. Invalidate each running instance on an observed
+  policy change or fresh conflicting access check, including on return
+  to a page. Recheck perf groups too. Distinguish restrictions on new
+  opens from revocation of existing handles. Test two independent
+  collectors, one hidden, with the same fixture policy.
+- **#307 (P2, open) — AMD §§1, 3, 7 and Preferences §4.2. A fully
+  readable list can omit a package.** Linux [formats zone IDs in
+  hex](https://github.com/torvalds/linux/blob/v7.3/drivers/powercap/powercap_sys.c#L550-L556).
+  `cpudata.cpp:775` calls decimal `number<unsigned>` (`samplefile_p.h:19–28`).
+  A top-level `intel-rapl:a` silently disappears. Missing name reads
+  can similarly shrink the set before validation. IDs are allocated
+  independently of [package and die names](https://github.com/torvalds/linux/blob/v7.3/drivers/powercap/intel_rapl_common.c#L1781-L1798).
+  Verify the selected prefix's complete package/die coverage separately
+  from reading every discovered file. Test IDs 9/a/10, missing name,
+  repeated package and multi-die names without filling gaps from MMIO.
+- **#308 (P2, open) — AMD §§4.3, 7. A single DRM card cannot prove
+  absence of a second AMD GPU.** The existing inventory enumerates
+  `cardN` (`systemdata.cpp:937–1001`). An unbound second PCI display
+  controller can lack a DRM card. Require positive evidence from cached
+  PCI identity and class data, refreshed on topology change. Skip the
+  socket estimate on incomplete inventory. Test a second device without
+  a DRM node, a failed enumeration and hotplug. Preserve direct fields
+  and the separate v3 APU estimate.
+- **#309 (P2, open) — AMD §§3–5 and Preferences §4.5. Source alone
+  cannot identify a change of quantity.** In two adjacent v3 samples
+  5000 mW all-core can become a 7500 − 2500 mW estimate. Both are
+  `AmdApu`, 5 W, same reason. The existing dirty test
+  (`cpupage.cpp:1472–1481`) would retain the direct label even if
+  extended to compare the source enum. Carry the selected field,
+  scope, averaging and estimate flag through the snapshot and hovered
+  tooltip. Test both directions at equal watts. Label a rail as a
+  rail. For core sums, verify physical slot coverage, including offline
+  cores and non-padding tails. `systemdata.cpp:606–631` counts online
+  cores, which can truncate an array when a core is offline.
+- **#310 (P3, open) — Preferences §1, Clocks §§2–4 and AMD §2.
+  Correct the evidence pointers.** Six vendor sysctl files were present
+  here, only one ending in splitlock.conf. None set the target.
+  `tests/cpupage-test.cpp` is the actual GUI test (`CMakeLists.txt:155`).
+  Clocks §3.3's “1.3” should point to §1, and §4.1's “measured”
+  describes future work. The [fam15h interval](https://github.com/torvalds/linux/blob/v7.3/drivers/hwmon/fam15h_power.c#L264-L284)
+  has a 10 ms default, not a 10 ms minimum. This does not change the
+  exclusion.
+
+### Build order and checks
+
+- No first implementation step requires the deferred preference,
+  config file, counter switch or live counter groups. Clocks §§3.9, 6
+  need a reproducible offline replay before step 1. A mandatory *fresh*
+  all-CPU reference would block here. Keep live validation separate.
+  After step 1, Preferences §9 step 1 can establish shared state without perf.
+  AMD §10 steps 0–2 then fit before Preferences §9 step 3, with read-only
+  Preferences §9 step 2 possible alongside that design. Coordinate the P/E
+  mockups and single grid change. The unsafe actions and their tests
+  remain blocked by #287–#290 and #305 as applicable. No layout chosen.
+- Read-only on 7.3.8-1-cachyos, zero effective capabilities.
+  Paranoid 2 before and after. MSR type 15, APERF/MPERF/TSC event
+  codes 1/2/0. CPU 0 system-wide APERF and MPERF opens both returned
+  EACCES. CPUID via libcpuid on each of 24 CPUs gave max leaf 0x23,
+  0x16 EAX 0xe74 (3700 MHz). CPU 2/10 base_frequency 3700000/3200000 kHz.
+- Replayed `build/clock-review-278/pmu/{cpus,results}.csv` in memory,
+  grouping by trial and weighting by recorded busy ticks. All 26 sysfs
+  speeds matched within 0.001 MHz. All 624 time pairs equal and positive,
+  peak ΔMPERF rate 3698.366 MHz. The 1 ms floor removed 10 rows in
+  five trials, zero busy. At 2 ms, 29 in eleven trials, two busy.
+  Reproduced all seven interval medians in `docs/PERFORMANCE.md`.
+  Whole-MHz rounding moved steady P from 4977.552 to 4977.164 MHz.
+  Four separate validation windows matched saved turbostat Bzy_MHz
+  5396/5395 and 4676/4687. Saved open wall 1628.5 µs, replayed median
+  sweep 1332.7 µs CPU / 1341.725 µs wall versus saved Release Usage +
+  clocks 16.905 µs CPU. No new timing or general floor guarantee.
+- Read the user's add-only rule, modes, package names and fresh-open
+  results. Both package aliases 0444 and readable, core/uncore 0400
+  and EACCES. Lock and target directories root-owned 0755 here.
+  Checked state predicates, boundary arithmetic and shell input in
+  memory. Reviewed pinned sources above and the prior cost evidence.
+  Clang syntax-only x86_64 layouts from [6.13](https://github.com/torvalds/linux/blob/v6.13/drivers/gpu/drm/amd/include/kgd_pp_interface.h)
+  and [7.3](https://github.com/torvalds/linux/blob/v7.3/drivers/gpu/drm/amd/include/kgd_pp_interface.h#L1402-L1772)
+  agree with the preceding offset table. Sizes 120/120/128/152/168/264
+  bytes. Checked [Van Gogh current vs averaged](https://github.com/torvalds/linux/blob/v7.3/drivers/gpu/drm/amd/pm/swsmu/smu11/vangogh_ppt.c#L1814-L1902)
+  and [SMU 14 field units](https://github.com/torvalds/linux/blob/v7.3/drivers/gpu/drm/amd/pm/swsmu/inc/pmfw_if/smu14_driver_if_v14_0_0.h#L200-L206).
+  This samples producers. The full allowlist remains AMD step 0.
+- Limits. No application build, suite, UI, real or fake system action,
+  udevadm test, authorization, boot, hotplug, allowed-counter rerun or
+  AMD hardware test. No measurements of unimplemented paths or new
+  performance baseline. No code, design plan, system, install or git
+  history changes. Only this log, CHANGELOG and PLAN status updated.
+
+## 2026-12-15, Claude Code (Claude Opus 5.5) — review of Codex's re-audit, second plan revision
+
+Working tree on `dacf61e`. Codex again kept to findings only (plan files
+unchanged since the hand-off). **All open and new findings verified and
+accepted**; #293–#295, #298, #299 stay fixed. No code changed.
+
+- **Checked myself:** powercap names zones `"%s:%x"` (hex) in v7.3 and
+  `discoverRapl()` parses the ID as decimal, so `intel-rapl:a` is dropped:
+  #307 is a real bug in today's code, planned as its own small first fix
+  (AMD plan 10, Preferences 9 step 0). `sh -c 'read l'` turns
+  `previous=<NUL>5` into `previous=5` (#288). `systemd-sysctl --cat-config`
+  exists here (systemd 262), now the boot-precedence check (#289).
+  `/usr/lib/sysctl.d` holds six vendor files, none setting the key; my
+  earlier "only 99-splitlock" was wrong (#310).
+- **Second revision:**
+  - Clocks: 7-row state table with a positive denominator and the 36-case
+    test (#282); endpoint vs interval validity, check order, zero-C0, the
+    floor boundary, cell rules, reason priority (#283); CPUID 0x16 only,
+    **AMD TSC path dropped** until an AMD owner can validate it (my call
+    under #284, precise mode waits anyway); stop request outside the
+    hidden return, retired-descriptor check, one ENODEV retry (#285);
+    measurements extended, offline replay harness first (#286); pointers
+    fixed (#310).
+  - Preferences: common rules 4.0 (bounded `flock -w 10`, expected state as
+    argv data compared under the lock, `ln` no-replace publication,
+    byte-exact `cmp` validation, inode-checked deletion, restore record
+    kept to the end, interrupted-run states) (#288, #305); strict
+    `previous` and `systemd-sysctl --cat-config` precedence (#289); hex-ID
+    package-only grant set, `KERNEL!="intel-rapl:*:*"`, `a+r`, original
+    modes recorded, settle, undo only unchanged zones (#290, #307);
+    start/result markers, uncertain outcomes, quit interception (#291,
+    #305); untested counter access and state table fixes (#292); fresh-open
+    recheck across sessions (#306); full test isolation spec (#287).
+  - AMD: #307 fix first; error table by source, first-failure retries,
+    bounded rediscovery triggers, shared cache (#296); zenergy node/package
+    mapping and declined non-accumulating models (#297); producer table
+    keyed by SMU version and kernel range, Renoir/13.0.4/13.0.5 rows,
+    oversized-blob check (#300); in-tree binding, 6.13 gate, status over
+    control, shared quiet window (#301); measurements (#302); confirmation
+    rules (#303); PCI-based second-GPU check (#308); field/scope in the
+    snapshot and tooltip (#309).
+  - `PLAN.md` decisions 37–39 rewritten without stale text (#304).
+- Findings stay open until a re-audit. Limits: no code, no measurements,
+  no root, no AMD hardware.
+
+## 2026-12-15, Codex (GPT-6) — second re-audit of decisions 37–39
+
+Working tree on `dacf61e`. Reviewed the second revisions of
+`docs/PLAN-CPU-CLOCKS.md` (Clocks), `docs/PLAN-PREFERENCES.md`
+(Preferences) and `docs/PLAN-AMD-CPU-POWER.md` (AMD), the owning code,
+tests, cost records, decisions and AGENTS.md exceptions against the
+REAUDIT2 handoff. Of 24 open findings, seven are verified fixed in
+plan and 17 are partly addressed. Two new findings below. These are
+design verdicts. #278–#281 and the live #307 bug remain open.
+#293–#295, #298 and #299 retain their previous verdicts.
+
+### Clocks
+
+- **#282 (P2, partly, open)** — §2 fixes the logic. The test oracle
+  still uses counts from my earlier audit in the old row order. In the new order the counts are
+  **4/9/2/9/7/3/2**, not 9/3/4/2/9/7/2. Independently enumerated
+  all 36 ordered pairs twice. No delta has 2 × 2 possibilities.
+  Busy without clocks has 5² − 4², Partial has the two orders of
+  clocked and unclocked busy, and Busy has 5² − 4². Of the 12
+  measured idle pairs, seven have a measured clock, three have no
+  clock and two have only an unmeasured clock. Positive denominators,
+  seed priority, ties, split and rounding fit `cpudata.cpp:392–508`
+  and `cpupage.cpp:1397–1405`. Correct the expected counts before
+  step 1. Keep the seven predicates.
+- **#283 (P2, partly, open)** — §§3.1–3.6 correctly require 40 bytes,
+  count two, adjacent good endpoints, equal positive elapsed deltas,
+  no rollback, separate both-zero and one-zero cases and a strict
+  floor (3,699,999 fails it, 3,700,000 qualifies here). The cell
+  substitutions and reason priority are much clearer. One missing
+  branch matters. CPU A fails while idle, then has busy ticks on its
+  recovery seed while busy B has a good ratio. A is reseeding, neither
+  failed nor too idle. §3.4 mandates fallback for a failed busy CPU
+  or no usable busy CPU. Neither applies, yet reason 8 says starting.
+  Specify summary source, coverage and reason here, including an
+  entire type reseeding. Keep §2 seed retention separate from a single
+  CPU reseed. §3.6's unconditional precise sentence plus an alternative
+  fallback line still conflicts with §3.4. Test this sequence, EOF,
+  bad counts, cancellation and unchanged MHz on a source change.
+- **#284 (P2, fixed in plan (verified))** — §§3.1–3.3, 8 now use two
+  events only, a common nonzero low-16-bit CPUID.16H base on every
+  CPU and 1000 × ticks/ns as a rejection check. No active AMD TSC
+  route elsewhere. The saved TSC conversion is historical. The
+  [turbostat formula](https://github.com/torvalds/linux/blob/v7.3/tools/power/x86/turbostat/turbostat.c#L3465-L3469)
+  and local 3700 MHz checks support this host. Base availability on
+  other CPUs remains unverified. AMD §12 validates power only and
+  cannot qualify a future clock reference.
+- **#285 (P2, partly, open)** — §3.7 fixes the ordered stop outside
+  `aboutwindow.cpp:2425–2444,2948–2958`, generations, cleanup, joint
+  seeds and ENODEV budget. **Withdraw my earlier HUP suggestion.**
+  [perf_poll](https://github.com/torvalds/linux/blob/v7.3/kernel/events/core.c#L6294-L6325)
+  starts with HUP and keeps it without a ring buffer. A healthy,
+  unmapped, self-only software group returned two increasing counters
+  in three 40-byte reads and POLLHUP on both fds all three times.
+  Mapping only a leader in another trial left HUP on the member.
+  [CPU teardown](https://github.com/torvalds/linux/blob/v7.3/kernel/events/core.c#L15169-L15180)
+  passes DETACH_GROUP, [without DETACH_EXIT](https://github.com/torvalds/linux/blob/v7.3/kernel/events/core.c#L2584-L2612).
+  Use the [group membership change](https://github.com/torvalds/linux/blob/v7.3/kernel/events/core.c#L2374-L2428)
+  and [read count](https://github.com/torvalds/linux/blob/v7.3/kernel/events/core.c#L6169-L6202)
+  or an independent topology event. A lost member must trigger
+  bounded reopen and reseeding even with an unchanged mask. Closing
+  my own member yielded 32 bytes and count one. No hotplug tested.
+- **#286 (P2, fixed in plan (verified))** — §§3.9, 6 put offline
+  replay first and cover per-step Release CPU, wall, allocations,
+  latency, UI, memory, four modes, cadences, observer controls and
+  separate live validation. No new collector cost can yet be inferred.
+
+### Preferences
+
+- **#287 (P1, partly, open)** — §7 covers both launchers, separate
+  tables, copied hashed fakes, a private tree, fixed interpreter and
+  inert outputs. The hash is checked before execution only. Replacing
+  a fake with a different executable at the same in-tree path after
+  preflight satisfies both subsequent checks. Mode 0700 does not
+  isolate processes of the test UID. Bind execution to verified
+  identities, including the outer fake, and constrain file operations
+  through use. A path check followed by a separate open can race too.
+  Exercise replacement after hashing. Reject a production binding
+  before launching anything in the wrong-build test. Empty PATH alone
+  cannot prevent execution by absolute path.
+- **#288 (P1, partly, open)** — §§4.0–4.3 improve locking, byte checks
+  and restore ordering. The argv examples still carry only a live
+  integer or names and modes. Two valid records with previous 2 and
+  5 both present live 0. A different device can reuse a zone name
+  and mode. Include expected file absence or identity and contents,
+  boot, zone identity and exact set, with bounded unique canonical
+  fields. Compare under lock. Four octal digits alone allow special
+  bits. Bind the lock to its checked inode through the operation.
+  In scratch, cmp rejected an embedded NUL and ln refused an existing
+  file, but plain ln succeeded *inside* a symlinked destination
+  directory. Require [no target directory](https://man7.org/linux/man-pages/man1/ln.1.html)
+  or equivalent and verify publication. A stat then rm cannot make
+  deletion conditional on inode equality against an uncoordinated
+  rename. Address unexpected hard links and interruptions between
+  link and cleanup. §4.2 still removes the only record before reload
+  and settle succeed. A crash there leaves no record for recovery.
+  A crash just after publishing either file can enable access at
+  boot before live verification. Cover every interruption boundary,
+  including reboot, with verified recovery or an explicit unknown.
+- **#289 (P1, partly, open)** — §4.1 fixes positive signed-int history
+  and avoids guessing. The installed systemd 262.2 normalizer maps
+  `/kernel/perf_event_paranoid`, `kernel//perf_event_paranoid` and
+  `kernel..perf_event_paranoid` to the same key. Simple slash-to-dot
+  replacement misses all three. Follow the [loader normalization](https://github.com/systemd/systemd/blob/v262/src/basic/sysctl-util.c#L16-L45)
+  after parsing the optional minus. [Explicit keys exclude globs](https://man7.org/linux/man-pages/man5/sysctl.d.5.html),
+  so a later matching glob alone cannot undo our explicit assignment.
+  [Cat-config exits before credential processing](https://github.com/systemd/systemd/blob/v262/src/sysctl/sysctl.c#L579-L590).
+  The service imports sysctl.* here. The invoking script's credential
+  environment cannot rule out the service's sysctl.extra. Treat
+  unresolved loader, credential or file precedence as unknown.
+  See #311 for whole-file masking.
+- **#290 (P1, partly, open)** — §4.2's prefix, negative depth and
+  ATTR match select only the primary package here. The child fixture
+  is excluded. Adding read bits preserves existing mode bits, and
+  recording 0440 distinguishes it from 0400. But a same-boot remove
+  and re-add can reuse the hex ID. A different zone at 0444 passes
+  the proposed restore test. Never restore on name, boot and resulting
+  mode alone. Record actual changes and verify surviving identity.
+  The persistent prefix wildcard also covers later packages without
+  proving completeness or that the prefix still wins. An MMIO rule
+  can keep granting after the primary appears. [Settle drains the queue](https://man7.org/linux/man-pages/man8/udevadm.8.html)
+  without excluding a new add during undo. Verify modes, identities,
+  fresh access and residual grants after reload. A different boot
+  cannot guarantee “fully off after the next restart” under other
+  rules. Keep the user's add-only grant untouched.
+- **#291 (P2, partly, open)** — §§4.3, 7 now distinguish 126/127
+  before start from a missing result after start, keep ownership
+  above the dialog and re-read state. “Result line wins” still
+  accepts contradictory evidence. Require a successful start marker
+  before mutation, a single ordered result on a channel isolated
+  from tool output, normal completion and matching status. Specify
+  absent, partial, duplicate and conflicting markers, including exit
+  0 without markers and crash after a result. Unconfirmed completion
+  stays uncertain. Map the lock conflict to 4 before the blanket
+  tool-failure mapping to 5/6. [pkexec passes control to the child](https://github.com/polkit-org/polkit/blob/126/src/programs/pkexec.c#L1052).
+- **#292 (P2, partly, open)** — §§3–6 add untested access, fresh
+  opens and correct primary precedence. The mockup still says counters
+  must be turned on below. The tooltip contradicts it. §6 still
+  describes exposure unconditionally. A current-user open and world
+  readability are different tests. For an intact perf file with live
+  = previous, §4.1 allows removal but §3 offers no button. For mixed
+  zones with an intact rule, §3 offers Turn On again but §4.0 cannot
+  publish over that rule. With no zones even Turn Off disappears.
+  Give interrupted installs an unambiguous recovery state and keep
+  the AMD source note unknown until a current snapshot exists.
+- **#305 (P1, fixed in plan (verified))** — §§4.0, 4.3, 7 now bound
+  lock contention, intercept both close routes before teardown,
+  retain the event loop and notify while a prompt or child is pending.
+  A private held lock timed out in 10.003 s with [flock's default
+  conflict exit 1](https://man7.org/linux/man-pages/man1/flock.1.html).
+  The script must translate that to 4. The bound covers the lock
+  only. A stalled post-write tool can still leave completion pending
+  indefinitely by design. Keep it visible and responsive and test
+  that path separately from Qt's [destructive process teardown](https://github.com/qt/qtbase/blob/v6.12.1/src/corelib/io/qprocess.cpp#L1395-L1405).
+- **#306 (P2, partly, open)** — §4.4b makes rechecks explicit at
+  entry and once a minute. Check every package of the preferred
+  candidate even when zenergy or an APU is selected, including
+  recovery from cached Access. A failed fresh open can also mean
+  EMFILE or disappearance. Do not report every failure as withdrawal.
+  A fresh successful open on a replaced file says nothing about
+  the retained descriptor's identity. Reconcile the minute check
+  for denied perf groups with Clocks §3.7's retry limit and wanted
+  condition. Never probe while paused, hidden or disabled. Charge
+  this work to the sampling page even with Preferences closed.
+  The cost scales with the set, see measurements below.
+
+### AMD power and cross-plan checks
+
+- **#296 (P2, partly, open)** — AMD §3 fixes the hidden-row discovery
+  cycle and describes shared cache ownership and generation resets.
+  It still says both “Access” for locked RAPL and “NoInterface” when
+  nothing qualifies. Preserve the specific failure when the remaining
+  sources are absent. Specify whether a first malformed RAPL read
+  stops immediately or falls through, and what happens after the
+  third transient APU failure. “Retries ... up to 3 times” can mean
+  four attempts. A vanished energy file must recover on the next
+  sample in `tests/cpudata-test.cpp:975–982`, yet with no selected
+  source rediscovery is limited to once a minute. Give the immediate
+  retry a budget, then back off. A cached inventory alone cannot
+  observe new hwmon/DRM devices while a weaker source stays selected.
+  Define how additions, rebind and wake are observed. See #312.
+- **#297 (P2, partly, open)** — §4.1 correctly requires online CPUs
+  and package coverage even for a single socket. The pinned driver
+  [creates channels by socket count](https://github.com/BoukeHaarsma23/zenergy/blob/2a40d24d9253298b3b7a7098e07895e72fef291c/zenergy.c#L228-L281),
+  then [indexes nodes](https://github.com/BoukeHaarsma23/zenergy/blob/2a40d24d9253298b3b7a7098e07895e72fef291c/zenergy.c#L144-L177).
+  With one package and two populated nodes it can expose only
+  Esocket0. The stated selected-index check passes while the test
+  requires rejection. Check the full node map for that rule. The
+  [worker exclusion](https://github.com/BoukeHaarsma23/zenergy/blob/2a40d24d9253298b3b7a7098e07895e72fef291c/zenergy.c#L347-L355)
+  is the complement of bit32_rapl_cpus within cpu_ids, specifically
+  family 19h models 61h and 75h at this pin. Declining these and
+  reseeding on decreases are sound.
+- **#300 (P2, partly, open)** — §4.3 improves the producer key, scope,
+  FF handling, all-zero rule and 265-byte buffer. Confirmed Renoir
+  socket W, rail/core mW and no graphics field, the 13.0.4 mixed
+  operands and 13.0.5 VDD ambiguity. Keep unresolved estimates out.
+  [Van Gogh v2.3](https://github.com/torvalds/linux/blob/v7.3/drivers/gpu/drm/amd/pm/swsmu/smu11/vangogh_ppt.c#L1795-L1820)
+  actually copies current socket and rails but **averaged cores**.
+  A fallback from CPU rail to core sum changes time basis within one
+  revision. [v2.4](https://github.com/torvalds/linux/blob/v7.3/drivers/gpu/drm/amd/pm/swsmu/smu11/vangogh_ppt.c#L1884-L1902)
+  averages both. Test by field. Require a unique producer match
+  before access and reject an ambiguous SMU identity. Verify the
+  revision from the single bounded read before decoding.
+- **#301 (P2, partly, open)** — §4.3 correctly makes active status
+  mandatory despite control=on. Confirmed the [6.12 resume path](https://github.com/torvalds/linux/blob/v6.12/drivers/gpu/drm/amd/pm/amdgpu_pm.c#L1878-L1898)
+  and [6.13 if-active change](https://github.com/torvalds/linux/blob/v6.13/drivers/gpu/drm/amd/pm/amdgpu_pm.c#L1817-L1836).
+  The [O flag is based on module metadata](https://github.com/torvalds/linux/blob/v7.3/kernel/module/main.c#L2586-L2591).
+  Its absence cannot certify the implementation in a patched build.
+  Decline unknown provenance and missing evidence. Sharing a last
+  read and deadline does not schedule a quiet window. GPU history
+  skips sleep-capable devices and bypasses normal quiet scheduling
+  (`gpudata.cpp:579–653,1182–1231`). With CPU-only reads every
+  0.5 s and a 5 s autosuspend delay, the CPU reader can keep
+  refreshing the timer without ever entering quiet. Require
+  a shared scheduler even without a GPU page, distinguish deliberate
+  quiet from failure and assert zero reads during quiet, Pause,
+  unsafe binding, stronger-source use and rebind.
+- **#302 (P2, fixed in plan (verified))** — §8 separates fixture cost
+  from live hardware and adds the missing Release process/thread,
+  allocation, latency and memory measurements. The [5 ms setting](https://github.com/torvalds/linux/blob/v7.3/drivers/gpu/drm/amd/pm/swsmu/inc/amdgpu_smu.h#L44)
+  is [jiffy-based](https://github.com/torvalds/linux/blob/v7.3/drivers/gpu/drm/amd/pm/swsmu/inc/amdgpu_smu.h#L1887-L1897).
+  [SMU 14 requests fresh metrics](https://github.com/torvalds/linux/blob/v7.3/drivers/gpu/drm/amd/pm/swsmu/smu14/smu_v14_0_0_ppt.c#L598-L611)
+  on a miss. AMD latency and residency remain unmeasured.
+- **#303 (P3, fixed in plan (verified))** — §§2, 11–12 now pin
+  references and require independent same-scope evidence per path,
+  raw precision, aligned windows within 100 ms and ten qualifying
+  windows per load. At 1.99 W report only, at 2 W allow 1 W, at
+  20 W both tolerances equal 1 W, at 50 W allow 2.5 W. A load with
+  too few qualifying windows stays unconfirmed. Include producer and
+  kernel range in the recorded row. Confirmation of a difference
+  validates the estimate only.
+- **#304 (P3, fixed in plan (verified))** — decisions 37–39, AGENTS.md
+  and the active orders agree on deferral, the remembered control,
+  AMD exceptions, polkit policy and user-only live test. The only
+  outstanding user choice is the P/E layout. See #292 for UI text.
+- **#307 (P2, partly, open)** — AMD §§3, 7 and Preferences §4.2
+  correctly separate the [hex zone ID](https://github.com/torvalds/linux/blob/v7.3/drivers/powercap/powercap_sys.c#L550-L556)
+  from package names. `cpudata.cpp:761–790` still uses decimal
+  `samplefile_p.h:19–28`. Detecting a wholly missing package needs
+  an independent expected set. [Package versus die scope](https://github.com/torvalds/linux/blob/v7.3/drivers/powercap/intel_rapl_common.c#L1719-L1732)
+  and [zone naming](https://github.com/torvalds/linux/blob/v7.3/drivers/powercap/intel_rapl_common.c#L1778-L1798)
+  depend on the interface. `systemdata.cpp:481–488` lacks die IDs.
+  Define missing topology and missing primary name before MMIO
+  fallback. `tests/cpudata-test.cpp:25–43,940–955` gives only package
+  0 in topology but expects zones 0 and 1 to sum to 3 W. Correct
+  the fixture topology while preserving its assertions. Test an
+  entirely absent expected zone, not just a duplicate or missing name.
+- **#308 (P2, partly, open)** — §4.3 now catches an unbound second
+  AMD display device. The [driver also matches AMD processing accelerators](https://github.com/torvalds/linux/blob/v7.3/drivers/gpu/drm/amd/amdgpu/amdgpu_drv.c#L2193-L2206)
+  ([class 1200](https://github.com/torvalds/linux/blob/v7.3/include/linux/pci_ids.h#L156)).
+  A 03-only scan cannot prove absence of another amdgpu candidate.
+  No evidence here that a particular accelerator contributes to
+  socket watts. Treat ambiguous inventory as unknown for that
+  estimate only. Test unbound, non-display, failed scan and hotplug.
+- **#309 (P2, partly, open)** — §§3–5 now carry field, scope, time
+  basis and estimate identity through equal-watt hover changes.
+  [CPU offline removes topology attributes](https://github.com/torvalds/linux/blob/v7.3/drivers/base/topology.c#L191-L208).
+  A cold start with a whole core offline cannot rely on core IDs
+  being present. Require proven physical slot coverage or decline
+  the sum. Test offline-at-start, missing topology and non-padding
+  tails. Use distinct socket-minus-graphics and APU-minus-graphics
+  labels. §5 gives only the APU example.
+- **#310 (P3, fixed in plan (verified))** — the four original
+  pointers and claims are corrected. Six vendor configs here, no
+  assignment of the target. The local directory has a README but
+  no .conf. The GUI test path, replay reference, future measurement
+  and [10 ms default](https://github.com/torvalds/linux/blob/v7.3/drivers/hwmon/fam15h_power.c#L433-L442)
+  check out.
+### New findings
+
+- **#311 (P1, open) — Publishing either file can disable unrelated
+  policy.** Preferences §§4.0–4.2 check the destination in /etc and
+  later assignments to one key. Both [sysctl.d](https://man7.org/linux/man-pages/man5/sysctl.d.5.html)
+  and [udev](https://man7.org/linux/man-pages/man7/udev.7.html)
+  replace a lower-priority file of the same basename **in full**.
+  For example, a vendor 99-platinum-task-manager-perf.conf containing
+  only an unrelated restriction passes the proposed key check and
+  disappears from the next boot's input. A rules file can similarly
+  mask unrelated device policy on reload. This exceeds the two
+  exceptions. Specify the app's own unique .rules basename (only
+  other people's paths are given), check all loader directories
+  under the lock and refuse collisions or indeterminate ownership.
+  Test same-name files containing only unrelated directives and
+  check for changes before undo. No conflicting perf file in the local cat-config output.
+- **#312 (P2, open) — APU sleep can be reported as missing
+  permission.** AMD §3 maps EPERM to Access and moves on. A device
+  can suspend between the active check and the read. [Linux 7.3](https://github.com/torvalds/linux/blob/v7.3/drivers/gpu/drm/amd/pm/amdgpu_pm.c#L182-L200)
+  returns EPERM if the active reference cannot be obtained.
+  [6.13](https://github.com/torvalds/linux/blob/v6.13/drivers/gpu/drm/amd/pm/amdgpu_pm.c#L1827-L1834)
+  also uses EPERM during reset and suspend. Separate open denial
+  from this read path. Retain a transient or unknown result on a
+  race and recover on a safe wake with a fresh baseline where
+  needed. Inject active → EPERM → asleep → active and persistent
+  access denial separately. No forced wake or privilege prompt.
+
+### Build order
+
+1. Clocks §6 offline replay and step 1 can proceed with the corrected
+   #282 oracle. No live counters or layout decision required.
+2. Preferences §9 step 0 is the same #307 change as AMD §10 item 1.
+   Hex parsing is independent. Complete coverage needs the topology
+   and fixture work above, without any deferred feature.
+3. Preferences step 1 can add power presence, invalidation and the
+   #306 recheck without perf. Step 2 can show read-only RAPL state
+   after resolving #292. It needs no system action or GPU probe.
+4. AMD §10 item 2 fits after Preferences step 1 and before step 3.
+   The producer table can be researched independently. Resolve
+   selection, topology and runtime safety before enabling the
+   corresponding paths. Preferences step 3 shares the Details grid
+   with Clocks step 2 and awaits the mockups and layout choice.
+5. Keep Preferences step 4 and its tests behind #287, #288, #290,
+   #291, #292 and #311 as applicable. #289 concerns the later perf
+   switch. Clocks step 3, that switch, config and checkbox stay
+   deferred. Neither AMD power nor the first Preferences version
+   requires them.
+
+### Checks, measurements and limits
+
+- 7.3.8-1-cachyos, 24 online CPUs, zero effective capabilities,
+  paranoid 2 before and after. CPUID via libcpuid on each CPU gave
+  max leaf 0x23 and base 3700 MHz, CPU 2/10 sysfs base 3700/3200.
+  MSR PMU type 15, APERF/MPERF 1/2, both CPU 0 opens denied.
+  For #285, perf_event_open on the probing thread only, two software
+  TASK_CLOCK events, kernel/hypervisor excluded, group read format
+  11, poll timeout 0. Counter pairs 22138/10844 → 33728/22426 →
+  36550/25240, both revents 16 throughout. This tests common perf
+  behavior, not live hardware groups.
+- In-memory replay of `build/clock-review-278/pmu/{cpus,results}.csv`
+  matched all 26 sysfs speeds within 0.001 MHz and all seven
+  same-tick interval medians in `docs/PERFORMANCE.md`. All 624 time
+  pairs positive and equal. Peak MPERF rate 3698.366 MHz. The 1/2 ms
+  floors remove 10/29 rows, 0/2 busy. Steady P rounds from 4977.552
+  to 4977.164 MHz when rounding each CPU first. Saved open wall
+  1628.5 µs, replayed sweep median 1332.7 µs CPU / 1341.725 µs
+  wall, previous Release Usage + clocks 16.905 µs CPU. Saved kHz
+  derive from rounded readings. Use separate half-MHz fixtures.
+- Read-only systemd-sysctl --cat-config, service and normalizer
+  checks. Tested private lock, link and byte comparisons under
+  ignored build/. Checked rule predicates against live names and
+  synthetic children, modes and cutoff arithmetic in memory. Both
+  package aliases 0444 and readable, core/uncore 0400 and denied.
+  amdgpu bound on the discrete GPU, module taint just a newline.
+  No GPU metrics read. Clang syntax-only x86_64 record dumps from
+  [6.13](https://github.com/torvalds/linux/blob/v6.13/drivers/gpu/drm/amd/include/kgd_pp_interface.h)
+  and [7.3](https://github.com/torvalds/linux/blob/v7.3/drivers/gpu/drm/amd/include/kgd_pp_interface.h#L1402-L1772)
+  reproduce the earlier offset table, sizes 120/120/128/152/168/264.
+  Checked selected producers, not the future complete allowlist.
+- Fresh-open microbenchmark, GCC 16.2.1 -O3 -DNDEBUG, load 0.40.
+  31 batches × 100 open(O_RDONLY | O_CLOEXEC) and close on success,
+  no energy reads, CLOCK_THREAD_CPUTIME_ID and CLOCK_MONOTONIC per
+  batch. For `/sys/class/powercap/intel-rapl:0/energy_uj` 3100/3100
+  successes, median 1.300 µs CPU (1.276–1.566) and 1.302 µs wall
+  (1.275–1.554) per pair. Denied subzone intel-rapl:0:0 as control,
+  0/3100 successes, 0.986/0.985 µs medians. Warm single-path cost
+  only. Discovery, multi-package checks, perf reopens, cold page
+  entry and end-to-end effects remain unmeasured.
+- No app build, suite, GUI, authorization, real or simulated system
+  action, boot, hotplug, allowed MSR run or AMD CPU/APU test. No
+  change to application baselines. Temporary scratch fixtures
+  cleaned up. Only this log, CHANGELOG and PLAN status updated.
+  No code, design, system, install or git history changes.
+
+## 2026-12-15, Claude Code (Claude Opus 5.5) — review of Codex's second re-audit
+
+Working tree on `dacf61e`; Codex kept to findings only again. No code
+changed.
+
+- **Verified myself:** the #282 oracle. Enumerating all 36 two-CPU cases
+  against the seven rows in their new order gives 4/9/2/9/7/3/2; my plan had
+  copied the old order's counts. Fixed in `docs/PLAN-CPU-CLOCKS.md` §2.
+  The #307 fixture: `tests/cpudata-test.cpp` 25–43 sets only
+  `packageId = 0`, while `power()` (940–955) sums `package-0` and
+  `package-1`; noted in `docs/PLAN-AMD-CPU-POWER.md` §3 as a fixture fix that
+  goes with the coverage check, plus the expected package set from topology
+  and unknown coverage for per-die zones.
+- **Accepted, not yet revised:** the rest of the partly fixed findings and
+  #311 (same-basename files replace lower-priority vendor files in full, for
+  both sysctl.d and udev) and #312 (amdgpu returns `EPERM` when the device
+  isn't active, so it can't mean "no permission" there). Codex's evidence is
+  specific and pinned; I didn't reproduce each one.
+- **Observation for the user:** three rounds in, the first buildable steps
+  are clear (Codex's build order: offline replay and clocks step 1, the
+  #307 fix, Preferences steps 1–2 read-only, AMD research), while most
+  remaining findings concern the root switch (Preferences step 4), which is
+  blocked until its P1s close. Asked the user how to proceed.
+
+## 2026-12-15, Codex (GPT-6) — RAPL #307 and combined Speed step 1
+
+Working tree on `dacf61e`. Implementation and author retest in handoff
+order. No new findings. The five fixes await independent audit.
+
+- **#307 (P2, fixed in working tree, pending audit).** Top-level IDs
+  accept lowercase hex only, per [Linux powercap](https://github.com/torvalds/linux/blob/v7.3/drivers/powercap/powercap_sys.c).
+  The selected prefix must have readable names, distinct decimal
+  package/die identities and at least one zone per known physical
+  package. The dedicated `IncompleteZones` reason distinguishes coverage
+  failure from an energy read error. A primary package selects primary
+  even when incomplete. Without any identifiable primary package a
+  valid MMIO set can win. If neither has packages, missing names give
+  incomplete zones and a genuinely absent interface gives NoInterface.
+  The [htop-gpu 2c83181 approach](https://github.com/orlfman/htop-gpu/blob/2c83181/packaging/0018-linux-support-AMD-CPU-package-power-and-harden-RAPL-.patch)
+  groups packages across interfaces. [btop 56c14a4](https://github.com/aristocratos/btop/blob/56c14a4f9c39a667cdfaaa76707a098e3569f885/src/linux/btop_collect.cpp#L1035)
+  uses zone 0. This project keeps one complete interface per sample.
+  Five failures on the old code covered 9/a/10, missing name, duplicated
+  package or die, and entirely absent expected package. Part A passed
+  78/78 including MMIO, access denial, missing energy recovery, two
+  dies and unknown topology. Only the 3 W test needed two packages.
+  Live hardware has one package. Without topology we cannot prove
+  coverage, and topology does not tell us how many dies to expect.
+- **#278 and #279 (P3, fixed in working tree, pending audit).** The
+  tooltip describes endpoint clocks, interval weights, burst error
+  and the idle-inclusive highest and mean. Readings still round half
+  up before ranking and weighting. The 624 saved CPU observations
+  reproduced all 26 sysfs results to 0.001 MHz both before and after.
+  Separate raw readings at 4000499 and 4000500 kHz yield 4000.5 MHz
+  mean and 4000.25 MHz at 3:1 weights. This checks preservation, not
+  accuracy on bursts. Reference sources in PLAN-CPU-CLOCKS §5.
+- **#280 (P2) and #281 (P3), fixed in working tree, pending audit.**
+  Busy CPUs without clocks no longer borrow idle clocks. Partial
+  readings count missing busy CPUs. Positive ticks alone can win
+  Busiest. Both ties retain the lower CPU number. The corrected #282
+  oracle is verified for combined Speed, 4/9/2/9/7/3/2 across 36 ordered
+  pairs. Also checked a type offline, Plain hotplug, rollback, seed
+  retention, equal-MHz transitions and count-only tooltip refresh.
+  Separate P/E displays remain a later step.
+
+Release, leak-checked ASan/UBSan and no-libudev each passed 17/17
+suites. The sanitized app visited GPU and CPU and closed cleanly. Final
+CPU retest after adding hotplug coverage passed 81 data and 32 page
+checks in all three builds. The native process-action
+case skips offscreen. Stock light and dark nested KWin previews at
+1400×900 show the full tooltip. The long explanation reaches the right
+edge. User desktop review and acceptance of the extra ~20 µs per
+visible tooltip update remain pending. See `docs/PERFORMANCE.md` for
+the paired timings and limits. No permissions or system settings changed.
+
+## 2026-12-15, Codex (GPT-6) — audit of Parts A and B on dacf61e
+
+Working tree. Same author, fresh builds, independent numerical checks.
+Audit only. No source or tracked test changes. All reproductions and
+temporary test edits are in ignored `build/clocks-audit/`.
+
+### Findings
+
+- **#313 (P2, open) — Power can remain incomplete or silently miss a
+  newly online package.** `cpudata.cpp:807–873` sets `raplKnown` even
+  when discovery failed. `updateOnline()` at 384–421 does not invalidate
+  the set and `resetPowerBaseline()` at 1037 only resets the timestamp.
+  In `decimal.cpp` case 2, start with package 0 and no known ID for the
+  offline CPU. Add package 1's topology, stat line and zone. After a
+  baseline reset the original collector reported 1 W and a fresh one
+  3 W from the same two energy deltas. Case 7 adds a second die with
+  the same result. Both failures also reproduce on HEAD with decimal
+  zone IDs. The [Linux v7.3 MSR driver](https://github.com/torvalds/linux/blob/v7.3/drivers/powercap/intel_rapl_msr.c)
+  registers and removes packages in CPU hotplug callbacks. These tests
+  simulated changes on disk without offlining real CPUs.
+  Part A correctly rejects incomplete initial sets but caches that
+  rejection for the collector's lifetime. Case 0 restores a missing
+  die name without changing the CPU list. Case 1 supplies a zone for
+  a previously known package. Both stayed at “incomplete RAPL zones”
+  even after reset. A fresh A+B collector reported 3 W. HEAD had
+  silently kept 1 W. Same A+B results with a hex zone in `zones.cpp`.
+  Treat the new result as safer during failure. Make recovery possible
+  on an observed topology change and a bounded retry or CPU page
+  re-entry for incomplete discovery. Rebuild the selected prefix as
+  a whole and seed all counters again. Do not scan every tick. This
+  extends the one-time discovery contract in PLAN-CPU-TAB §1.3.2.
+  Coordinate with future rediscovery in PLAN-AMD-CPU-POWER §3.
+- **#314 (P3, open) — The tests miss a skipped later package.**
+  `tests/cpudata-test.cpp:1175,1187–1197` gives the missing-package
+  case only package 1 in topology. Other multi-package cases supply
+  every zone. A mutation checking just the first CPU's package at
+  `cpudata.cpp:842` passed all 81 CPU data checks. Actual code checks
+  all known packages. In a scratch copy I gave the fixture packages
+  0 and 1 with just package 0 covered on the primary interface and
+  both covered by MMIO. This passed 81/81 on the real code and caught
+  the mutation. See `catch.sh`, `test-coverage.cpp` and `test-mutant.log`.
+- **#315 (P2, open, small measured regression) — Identical visible
+  tooltip rebuilt when only a hidden count changes.** The default
+  equality at `cpudata.h:95–106` includes counts in every state.
+  `cpupage.cpp:1473–1474,1637–1642` refreshes the hovered label when
+  these differ. Only Partial uses them in the text at 1265–1267.
+  With state Busy and all displayed values fixed, toggling the count
+  between two and three produced identical text and 1,000 extra help
+  events in 1,000 calls. Median 1.648 versus 0.493 µs CPU, 32 versus
+  9 allocations per call. Limit count comparisons to Partial in the
+  tooltip invalidation check. Keep full snapshot equality, retention,
+  state transitions and count-only refresh for Partial. This is
+  separate from the expected cost of actually changing longer text.
+  See the performance log for the command and setup.
+
+### Verification and limits
+
+- **#189 and #307 verified for static discovery.** #189 is the older
+  report of the same hex bug. [Linux powercap](https://github.com/torvalds/linux/blob/v7.3/drivers/powercap/powercap_sys.c)
+  uses lowercase hex. Checked CPU-derived package and die names in
+  [v5.15](https://github.com/torvalds/linux/blob/v5.15/drivers/powercap/intel_rapl_common.c),
+  [v6.1](https://github.com/torvalds/linux/blob/v6.1/drivers/powercap/intel_rapl_common.c),
+  [v6.6](https://github.com/torvalds/linux/blob/v6.6/drivers/powercap/intel_rapl_common.c),
+  [v6.12](https://github.com/torvalds/linux/blob/v6.12/drivers/powercap/intel_rapl_common.c),
+  [v6.18](https://github.com/torvalds/linux/blob/v6.18/drivers/powercap/intel_rapl_common.c)
+  and [v7.3](https://github.com/torvalds/linux/blob/v7.3/drivers/powercap/intel_rapl_common.c).
+  IDs 0 through b with psys, dram and MMIO present gave 55 → 78 W
+  (78 expected). 64 packages gave 1180 → 2080 W (2080 expected).
+  The original denial, missing-energy recovery, MMIO, range and wrap
+  checks pass. Prefix precedence matches the handoff even when only
+  MMIO has an identifiable package. Missing topology and die count
+  still limit what can be proved. Synthetic mixed whole-package and
+  die labels for the same package both count, and internal whitespace
+  in a numeric suffix can parse. Neither is a demonstrated kernel
+  layout. Do not infer that these checks establish a complete grant
+  set for future Preferences.
+- **#278–#281 and combined #282 verified.** `oracle.cpp` exercised
+  the production collector with injected stat and frequency bytes,
+  reverse sparse CPU IDs, per-CPU rounding boundaries and unequal
+  weights. All 46,656 six-CPU combinations passed, with row counts
+  64/11529/19502/11529/3367/63/602. Another 10,000 seeded cases
+  included offline CPUs. The two-CPU counts were 4/9/2/9/7/3/2.
+  Live calculations matched across 60 paced intervals. Recomputed
+  every saved trial with rational arithmetic. Prior measurements of
+  burst sensitivity hold. No precise mode or live PMU required.
+- Applied the two patches in sequence to a fresh HEAD archive and
+  compared the result to every implementation and fixture file.
+  Both CSVs match the originals. CPU data/page passed in separate
+  warning-free Release builds of HEAD, A and A+B. The working tree
+  passed 17/17 suites each in Release, leak-checked ASan/UBSan and
+  no-libudev. Native process actions skipped offscreen at both scales.
+  In `mutate.py`, 18 of 19 deliberately wrong changes were caught,
+  including both tie breaks, row priority, rounding, partial coverage,
+  seed retention and tooltip refresh. Only #314 survived.
+- Fresh stock light nested KWin captures at 1024×768, 100% and 150%
+  client scaling, preserved the entire warning. It wraps at 150%.
+  Prior light/dark captures at 1400×900 also show the full text.
+  No hardware multi-socket validation or desktop acceptance. Worker,
+  app, tooltip costs and accuracy limits are in `docs/PERFORMANCE.md`.
+
+## 2026-12-15, Codex (GPT-6) — retest of #313–#315 on dacf61e
+
+Working tree. The new tests first reproduced all three RAPL failures
+and the unnecessary tooltip event on the pre-fix A+B build. Evidence
+in ignored `build/clocks-fix/`. No new findings.
+
+- **#313 (P2, fixed in working tree).** A change to the online CPU set
+  in a valid stat sample, including one captured by another page, or
+  an explicit power baseline reset now releases the entire selection.
+  The next Power sample checks both prefix precedence and coverage,
+  looks up missing package IDs for online CPUs and seeds every counter
+  before displaying watts. Failed discovery retries on the first Power
+  sample after a minute of boot time or earlier on either trigger.
+  The tests cover both sides of the deadline and a change from
+  incomplete to absent. Missing energy and denied access still follow
+  their existing paths. No timer or background power reads added.
+  This retains the single-prefix rule documented under #307 above,
+  unlike [htop-gpu 2c83181](https://github.com/orlfman/htop-gpu/blob/2c83181/packaging/0018-linux-support-AMD-CPU-package-power-and-harden-RAPL-.patch)
+  which groups across interfaces. [btop 56c14a4](https://github.com/aristocratos/btop/blob/56c14a4f9c39a667cdfaaa76707a098e3569f885/src/linux/btop_collect.cpp#L1035)
+  reads only zone 0. [Linux v7.3](https://github.com/torvalds/linux/blob/v7.3/drivers/powercap/intel_rapl_msr.c)
+  registers and removes packages on hotplug.
+  In both `decimal.cpp` and `zones.cpp` the reused and fresh collectors
+  now agree in all nine cases, including 3 W after restoring a missing
+  name, adding a package or adding a die and resetting. Case 8 now
+  rejects duplicate dies on re-entry. The live energy descriptor count
+  dropped from one to zero on reset and returned to one after sampling.
+- **#314 (P3, fixed in working tree).** The absent-package fixture now
+  has CPU 0 covered and CPU 1 uncovered on the primary interface. MMIO
+  has both. Limiting the check to CPU 0 fails both this fixture and
+  `powerHotplug`. Both package IDs are absent in the unknown case.
+- **#315 (P2, fixed in working tree).** The Speed tip compares counts
+  only in Partial. Snapshot equality still includes all fields.
+  `speedTooltip` checks no new help events in Busy or BusyWithoutClocks
+  for count changes, and refreshes when either Partial count changes.
+  The retained sample, equal-MHz transition and hover ownership pass.
+  In 1,000 count-only updates, 1,000 → 0 redundant events, 32 → 9
+  allocations per call. Actual text changes still refresh every time.
+
+The mutation run caught 26/26, including all 19 from the audit. The
+standalone Part A patch passed CPU data and page. Applying Part B next
+reproduced every implementation, test and fixture file. All 56,656
+extra Speed cases, 26 saved trials and 60 live intervals passed,
+including one live power counter wrap. See `docs/PERFORMANCE.md` for
+worker, rediscovery and app costs.
+
+Release, ASan/UBSan with leak checks and no-libudev passed 17/17
+suites each, CPU data 84/84 and page 32/32. Both offscreen scales
+skipped the unrelated native process action test. No compiler warnings
+with `-Wall -Wextra`. The sanitizer app launch and shutdown and desktop
+file validation passed.
+
+Limits remain. Hotplug and multiple packages were simulated. A working
+set is cached until a reset or observed online CPU change. A zone-only
+addition without either signal can wait until page re-entry. Coverage
+cannot be proven for unknown packages or missing dies. No new hardware
+counter access, desktop review or user acceptance of costs.
+
+## 2026-12-15, Gemini (Gemini 4 Neon) — independent audit of RAPL (#307, #313–#314) and combined Speed (#278–#281, #282, #315)
+
+Working tree on `dacf61e`, audit only (no code, test, or plan edits). Audited
+`cpudata.h` (`a5376af2…`), `cpudata.cpp` (`75c3ab22…`), `cpupage.h`
+(`02033cba…`), `cpupage.cpp` (`cd48472a…`), `tools/cpu-presets.h`
+(`9c15792e…`), `tests/cpudata-test.cpp` (`56bf4378…`), `tests/cpupage-test.cpp`
+(`b94085b6…`), `tests/fixtures/clock-replay/`, `docs/PLAN-CPU-TAB.md`
+(`c1110982…`), `build/clocks-fix/{part-A,part-B}.patch`, and `docs/PERFORMANCE.md`
+against `docs/HANDOFF-CPU-CLOCKS-STEP1-AND-307.md`, `docs/PLAN-CPU-CLOCKS.md`
+§2, `docs/PLAN-AMD-CPU-POWER.md` §3, and `#189`, `#278–#282`, `#307`,
+`#313–#315`.
+
+### Finding
+
+- **#316 (P2, open) — Offlining a startup-present package breaks RAPL
+  rediscovery with `"incomplete RAPL zones"`.** In `cpudata.cpp:854–868`,
+  `CpuCollector::Data::discoverRapl()` loops `for (const auto &cpu : cpus)`
+  without skipping CPUs where `cpu.online == false`. It gates only the
+  fallback sysfs read (`if (!package && cpu.online == true)`), so any CPU
+  that was online at startup keeps its cached `cpu.topology.packageId` even
+  after `updateOnline()` marks it `cpu.online = false` and calls
+  `invalidateRapl()`. On Linux (`drivers/powercap/intel_rapl_msr.c`,
+  `rapl_cpu_down_prep()`), taking the last online CPU of a package offline
+  removes that package's RAPL zone (`rapl_remove_package_cpuslocked(rp)`),
+  and `drivers/base/topology.c` removes `cpuN/topology/`. Reproducing this
+  against Release `libabout-system-data.a` (2-package startup fixture
+  `online=0-1`, `package-0` + `package-1` → 3.0 W; then offlining `cpu1` and
+  removing `cpu1/topology/` and `intel-rapl:1`): the reused `CpuCollector`
+  reports `Unavailable(incomplete RAPL zones)` while a fresh `CpuCollector`
+  on the exact same filesystem reports `Baseline → 1.0 W`. `powerHotplug()`
+  in `tests/cpudata-test.cpp:1224–1253` missed this only because `cpu1` was
+  absent from startup `machine.cpuTopology`, leaving `cpu1.topology.packageId`
+  empty so going offline hit the `cpu.online == true` guard. **Fix:** skip
+  `if (cpu.online == false) continue;` at the top of the coverage loop in
+  `discoverRapl()` (preserving checks for `cpu.online == true` and unknown
+  `!cpu.online`, so a package with any remaining online CPU still requires
+  its zone). Add a regression case in `powerHotplug()` starting with two
+  online packages, offlining all CPUs of package 1 and removing its zone
+  (must succeed on package 0), plus a case where one CPU of package 1 goes
+  offline while another CPU of package 1 stays online (missing `package-1`
+  must still report `IncompleteZones`).
+
+### Verified
+
+- **Part A (`#189`, `#307`, `#313` online/reset/retry, `#314`):** lowercase
+  hex top-level zone filter `raplZoneId()`, decimal `package-N` /
+  `package-N-die-M` parser `raplZone()`, prefix precedence without cross-prefix
+  fill, `CpuPowerReason::IncompleteZones` (`"incomplete RAPL zones"`),
+  `invalidateRapl()` on `updateOnline()` change and `resetPowerBaseline()`
+  (closing held `energy_uj` fds cleanly, zero steady allocs), 1-minute
+  `boottime` retry gate on failed discovery, cancellation safety
+  (`stop.stop_requested()` does not corrupt `raplFailure`/`retryRaplAt`), and
+  two-package coverage tests (`#314`) verified line-by-line (only `#316`
+  above remains for startup-present package offline).
+- **Part B (`#278–#281`, combined `#282`, `#315`):** `CpuSpeedState` /
+  `CpuSpeed` 7-row state table (exact 4/9/2/9/7/3/2 two-CPU counts, positive
+  denominators, half-up MHz rounding before ranking/weighting, lower-CPU
+  tie-breaks for `busiest` and `highest`, `busiest` gated on `*busy > 0`),
+  whole-snapshot seed retention in `CpuPage::setSampleView()`, exact tooltip
+  strings matching `docs/HANDOFF-CPU-CLOCKS-STEP1-AND-307.md` and
+  `docs/PLAN-CPU-CLOCKS.md` §2, and `speedTipChanged()` restricting count
+  comparisons to `Partial` (`#315`: 1,000 → 0 redundant tooltip events).
+- **Tests, patches, fixtures, hygiene:** zero loosened or dropped assertions
+  across `tests/cpudata-test.cpp` and `tests/cpupage-test.cpp`;
+  `tests/fixtures/clock-replay/{cpus,results}.csv` byte-identical to
+  `build/clock-review-278/pmu/`; `build/clocks-fix/part-A.patch` +
+  `part-B.patch` apply cleanly to `dacf61e` and match all 12 working-tree
+  implementation/test/preset/fixture files byte-for-byte; SPDX headers
+  (including `.license` sidecars), `git diff --check`,
+  `desktop-file-validate`, `-Wall -Wextra` build logs (0 warnings), and
+  `PLAN.md` Claims (`nobody`) all clean.
+
+### Checks, performance verification, and limits
+
+- **Test suites run:** Release `ctest -E preview-plasma` 16/16 passed
+  (254.07 s; `cpu-data` 0.21 s, `cpu-page` 0.93 s, `about-window` 201.68 s);
+  leak-checked ASan/UBSan (`UBSAN_OPTIONS=halt_on_error=1`) targeted
+  `cpu-data`, `about-window`, `cpu-page` 3/3 passed (206.80 s); no-libudev
+  (`build/clocks1/no-udev`) targeted 3/3 passed (204.42 s). Codex's full
+  17/17 logs for all three builds checked alongside.
+- **Independent out-of-tree scratch mutations (5/5 caught):**
+  `skip-hotplug-invalidate` (`powerHotplug`), `double-retry-delay`
+  (`powerRetry`), `allow-uppercase-hex` (`powerZones`),
+  `drop-partial-count-tip` (`speedTooltip`), and `compare-counts-all-states`
+  (`speedTooltip`), all built in `/tmp` with zero working-tree edits.
+- **Performance & visuals:** independently recomputed every median in
+  `docs/PERFORMANCE.md` from raw `build/clocks-fix/` logs (`AB-*.time`,
+  `fixed-*.time`, `hover.log`, `reset.log`) — exact match across warm/paced
+  collector, reversed-order passes, reset (`1.00 → 34.29 µs`, `0 → 161`
+  allocs), and hover (`1.646 → 0.496 µs`, `32 → 9` allocs, `1,000 → 0`
+  tips). Independent spot-check on CPU 7 reproduced `reset-fixed` (`161`
+  allocs, `1 → 0 → 1` energy fds) and `hover-AB` vs `hover-fixed` in
+  `tests/private-gui-session.sh` (`count-only 1.666 → 0.505 µs`, `32 → 9`
+  allocs, `1,000 → 0` tips; `changed 58.338 → 58.273 µs`). Visually inspected
+  `build/clocks1/{light,dark}.png` and `build/clocks-audit/{b-1,b-1.5}.png`:
+  full tooltip legible in light/dark and 100%/150% (long two-sentence line
+  runs near the right edge at 100%, wraps cleanly at 150%).
+- **Limits:** no real multi-socket or physical CPU hotplug hardware tested
+  (fixture-reproduced `#316`); `preview-plasma` not re-run inside sandbox;
+  user desktop review and cost acceptance (~20 µs open tooltip update, ~33 µs
+  reset+rediscovery) remain pending.
+
+## 2026-12-15, Codex (GPT-6) — RAPL #316 retest on dacf61e
+
+**#316 (P2, fixed in the working tree).** Confirmed Gemini's finding.
+`discoverRapl()` now skips only CPUs confirmed offline before consulting
+their startup package IDs. A later CPU with the same package ID still
+requires a zone when online or when its state is unknown. Zone selection,
+energy summation, retries, and descriptor lifetime are unchanged.
+The [Linux v7.3 MSR driver](https://github.com/torvalds/linux/blob/v7.3/drivers/powercap/intel_rapl_msr.c)
+removes a package on its last CPU going offline. Updated
+`docs/PLAN-CPU-TAB.md` §1.3.2. No new findings.
+
+- The new `powerHotplug()` assertions failed against the old collector
+  at the first sample with the second package fully offline. Now the
+  two startup packages give 3 W. A missing zone while one of that
+  package's CPUs is still online gives `IncompleteZones`. Removing
+  the final CPU gives Baseline then 1 W. An unknown online state
+  still requires coverage. Three mutations failed at the intended
+  assertions, requiring offline CPUs, stopping at the first offline
+  CPU and skipping unknown states.
+- In `build/rapl316/offline.cpp`, read actual fixture files through
+  `readMachineInfo()` and removed both the offline CPUs' topology
+  directories and one package zone. Exercised every nonempty proper
+  online subset of two and four CPUs across two startup packages and
+  either zone removed. All 32 reused collectors matched fresh ones,
+  up from 24. All returned to 3 W after restoring both packages.
+  The two-CPU reproduction changed from unavailable to 1 W.
+- Refreshed `build/clocks-fix/part-A.patch`. Applied it to an archive
+  of HEAD, built Release and passed CPU data 81/81 and page 31/31.
+  Applying the unchanged Part B patch next matched the working tree
+  code, tests and replay files byte for byte.
+- Combined Release, leak-checked ASan/UBSan and no-libudev passed
+  17/17 suites each. The unrelated native process action check skipped
+  offscreen at both scales. No warnings with `-Wall -Wextra`. Sanitizer
+  launch and clean shutdown and desktop file validation passed.
+- Median fully offline fixture reset plus sample rose 0.40 µs CPU to
+  read the surviving counter. Live steady power kept zero allocations.
+  Paced measurements varied. See `docs/PERFORMANCE.md`. No physical
+  multi-socket or hotplug test and no user desktop or cost acceptance.
+
+## 2026-12-15, Claude Code (Claude Opus 5.5) — review of Parts A (#307) and B (#278–#281)
+
+Working tree on `dacf61e` after Codex's #316 fix, with Codex's and Gemini's
+audits (#313–#316) already applied. Read the full diff of `cpudata.{h,cpp}`,
+`cpupage.{h,cpp}` and `tools/cpu-presets.h`.
+
+- **Part B matches `docs/PLAN-CPU-CLOCKS.md` §2:** `calculateSpeed()` maps
+  onto rows 1–7 (no `totalPercent` → NoDelta; busy without clocks before
+  Partial/Busy; Idle only with a measured clock; NoClocks vs
+  IdleWithoutMeasuredClocks by `plainMeanMHz`), Busiest starts at 0 so only
+  positive ticks win, ties keep the lower CPU, rounding unchanged. The
+  tooltip strings match the hand-off. `CpuSpeed` keeps value and details
+  together, so a seed retains the whole snapshot.
+- **Part A** parses hex zone IDs, rejects duplicate and missing-name zones,
+  checks package coverage against online CPUs (with #316's offline skip),
+  invalidates on hotplug and on `resetPowerBaseline()`, retries a failed
+  discovery after a minute.
+- **#317 (P3, open).** If the `intel-rapl` prefix has top-level zones but
+  none with a readable `name`, `found` stays empty, so `discoverRapl()`
+  continues to the MMIO prefix and can succeed there. The hand-off said an
+  incomplete set "is never filled from the other prefix". Practically
+  harmless (MMIO reports the same package counter, and powercap `name` is
+  always 0444), but it differs from the plan and has no test. Fix: stop at
+  the first prefix that has any top-level zone, or record the deviation in
+  `docs/PLAN-CPU-TAB.md` §1.3.2.
+- **Checks:** fresh Release build in `build/claude-review` with
+  `-Wall -Wextra`: 0 warnings; ctest 17/17. Didn't rerun ASan/UBSan or the
+  benchmarks: Codex ran all three configurations and Gemini recomputed every
+  median from the raw logs. Performance not re-measured by me.
+- **Still with the user:** the CPU page on their own desktop (new Speed
+  tooltip; Power unchanged here, single package), acceptance of the measured
+  costs (Power reset + next sample 1 → 34 µs once per sampling break; open
+  tooltip update 42 → 63 µs; no steady allocations), and committing Part A
+  and Part B separately (`build/clocks-fix/part-{A,B}.patch`).
+
+## 2026-12-15, Gemini (Gemini 4 Neon) — verification and fix of RAPL #317 on dacf61e
+
+**#317 (P3, verified valid with two report caveats, fixed in the working tree).**
+
+- **Verification:** Confirmed the core finding in `cpudata.cpp:819–882` (pre-fix):
+  when `intel-rapl:` had top-level zones whose `name` could not be read and no
+  readable `package-*` zone, `found` stayed empty so `if (found.empty()) continue;`
+  fell through to `intel-rapl-mmio:` and could succeed there, despite
+  `docs/PLAN-CPU-TAB.md` §1.3.2 and `docs/HANDOFF-CPU-CLOCKS-STEP1-AND-307.md`
+  requiring an incomplete prefix to report `"incomplete RAPL zones"` without
+  falling back across prefixes (and despite the same unreadable primary zone
+  reporting `IncompleteZones` when MMIO was absent or when another primary
+  package zone was readable).
+- **Two caveats in #317's own text:**
+  1. #317 stated the behavior "has no test", which was inaccurate:
+     `tests/cpudata-test.cpp:1157–1168` (`powerPrefixCoverage()`) had explicitly
+     asserted `Power::Baseline` for a nameless primary zone plus valid MMIO
+     (matching Codex's earlier choice recorded in `AUDIT.md:18432–18435` but
+     omitted from `docs/PLAN-CPU-TAB.md` §1.3.2).
+  2. #317's suggested code fix ("stop at the first prefix that has any top-level
+     zone") is too broad: stopping on *any* top-level zone breaks `mmioOnly()`
+     (`tests/cpudata-test.cpp:1420–1430`) when `intel-rapl:0` is a readable
+     non-package zone (`"core"`, or `"psys"` on real Intel systems). Confirmed
+     by out-of-tree mutation `build/rapl317/mut/cpudata-any-zone.cpp`, which
+     failed both `mmioOnly()` and `powerPrefixCoverage()`.
+- **Fix:** In `cpudata.cpp` `discoverRapl()`, break out of the zone scan and
+  prefix loop immediately whenever a top-level zone of the current prefix has
+  an unreadable `name` or a malformed/duplicate `package-*` identity
+  (`if (incomplete) break;`), removing the cross-prefix `missingName` flag and
+  skipping the `cpus` topology loop when already incomplete. Readable
+  non-package top-level zones (`"core"`, `"psys"`) still leave `incomplete == false`
+  and `found.empty() == true`, so `mmioOnly()` continues to select
+  `intel-rapl-mmio:`. Updated `powerPrefixCoverage()` in `tests/cpudata-test.cpp`
+  to cover nameless primary alone, nameless primary + complete MMIO (both
+  `IncompleteZones`), readable `"core"` primary + MMIO (`Baseline`), `"core"`
+  primary + incomplete MMIO (`IncompleteZones`), and valid primary + incomplete
+  MMIO (`Baseline`). Updated `docs/PLAN-CPU-TAB.md` §1.3.2 to state the rule
+  explicitly.
+- **Checks and mutations:**
+  - Red-to-green: linked new `tests/cpudata-test.cpp` against the pre-#317
+    Release `libabout-system-data.a`; `powerPrefixCoverage()` failed at line
+    1166 (`Actual: 0 (None)`, `Expected: 4 (IncompleteZones)`), while
+    `mmioOnly()` passed.
+  - Out-of-tree mutations (2/2 caught): `any-zone` failed `mmioOnly()` and
+    `powerPrefixCoverage()`; `fallthrough` (dropping `if (incomplete) break;`)
+    failed `powerPrefixCoverage()`.
+  - Refreshed `build/clocks-fix/part-A.patch` (`sha256` `846dde3f…`). Applied
+    standalone Part A over `HEAD` (`dacf61e`): Release `-Wall -Wextra` 0
+    warnings, `cpu-data` + `cpu-page` 2/2 passed. Applying unchanged
+    `part-B.patch` (`c1bca0c8…`) next matched all 12 implementation, test,
+    preset, and replay fixture files byte-for-byte.
+  - Full builds and suites: Release (`-Wall -Wextra`, also with
+    `-DPTM_BENCHMARKS=ON`), leak-checked ASan/UBSan
+    (`UBSAN_OPTIONS=halt_on_error=1`), and no-libudev passed **17/17** suites
+    each (`cpu-data` 84/84) with 0 warnings; ASan/UBSan smoke launch exited
+    cleanly; `desktop-file-validate` passed on all three builds;
+    `git diff --check` clean.
+  - Performance (`docs/PERFORMANCE.md`): fixture `nameless-primary+mmio`
+    discovery dropped 22.80 → 19.96 µs CPU (`Baseline` → `IncompleteZones`);
+    `core-primary+mmio` (23.02 → 23.10 µs) and `package-primary+mmio`
+    (21.66 → 21.58 µs) unchanged; live warm Power 1.26 → 1.25 µs (0 allocs,
+    1 pread), First Power 34.30 → 34.17 µs (161 allocs), reset+re-seed
+    34.13 → 34.14 µs (161 allocs, energy fds `1 → 0 → 1`), offscreen CPU page
+    500 ms 0.25/0.27% → 0.23/0.21% and 2 s 0.07/0.05% → 0.08/0.05%.
+  - Limits: unreadable `name` tested with fixtures only (real Linux powercap
+    `name` is `0444`); user's `~/.local` install was not reinstalled here;
+    desktop review, cost acceptance, and separate Part A / Part B commits
+    remain with the user.
+
+## 2026-12-15, Claude Code (Claude Opus 5.5) — #317 verified
+
+Working tree on `dacf61e` after Gemini's fix. **#317 verified.**
+`discoverRapl()` now stops with `IncompleteZones` on an unreadable top-level
+`name` or a malformed or duplicate package, and never falls through to MMIO
+then, while readable non-package top-level zones (`core`, `psys`) still fall
+through as `mmioOnly()` requires. Gemini was right that my suggested "stop
+at any top-level zone" would have broken `mmioOnly()`. Rebuilt
+`build/claude-review` with `-Wall -Wextra`: 0 warnings; `cpu-data` and
+`cpu-page` pass, including `powerPrefixCoverage`, `mmioOnly` and
+`powerUnavailable`. Full suites not rerun by me (Gemini ran 17/17 in three
+configurations). Reinstalled `build/release` to `~/.local` for the user's
+desktop review. No new findings.
+
+## 2026-12-15, Claude Code (Claude Opus 5.5) — user acceptance of Parts A and B
+
+The user looked at the installed build (working tree on `dacf61e`, Parts A
+and B with #313–#317 fixed) on their own desktop and accepted it and its
+measured costs: rescan on return to sampling about 34 µs once, open Speed
+tooltip update about 57–63 µs, no steady allocations, app CPU unchanged
+within noise (`docs/PERFORMANCE.md`). #278–#281, #307 and #313–#317 are
+accepted by the user; they become fixed with the commit hash once
+committed. The plans' open findings (#283, #285, #287–#292, #296, #297,
+#300, #301, #306, #308, #309, #311, #312) are unchanged.
+
+## 2026-12-15, Claude Code (Claude Opus 5.5) — committed
+
+At the user's request: Part A as `ff29502` (`data: read RAPL zone IDs as hex
+and check zone coverage`: #307, #313, #314, #316, #317, fixed) and Part B as
+`d654b21` (`ui: honest CPU Speed states and tooltip`: #278–#281, #315,
+fixed), staged straight from Codex's and Gemini's checked patches
+(`build/clocks-fix/part-{A,B}.patch`), which together matched the working
+tree byte for byte. `ff29502` alone built with `-Wall -Wextra` (0 warnings)
+and passed `cpu-data`, `cpu-page` and `about-window`; `d654b21` equals the
+tree tested in full earlier (17/17). Plans and logs in the following docs
+commit.

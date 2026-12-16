@@ -373,6 +373,16 @@ These are requirements, not suggestions. They serve the primary goal.
   htop-gpu's notes). Check `power/runtime_status` first and show the device as
   idle instead. No root, no setuid helpers, no polkit for read-only data; show
   "unavailable" when something needs privileges.
+- **The two exceptions (user, 2026-12-14, PLAN decision 38).** Preferences may
+  change exactly two system settings, and nothing else: `perf_event_paranoid`
+  (0 for hardware counters on all CPUs, back to the value it had before) and
+  read access to the RAPL energy counters (a udev rule). Only when the user
+  clicks, through `pkexec` with whatever authorization the system's polkit
+  policy requires (normally an administrator password; user, 2026-12-15),
+  always reversible, with the security warning shown. Reading data still
+  never needs privileges, and the app never changes system settings on its
+  own. Design in
+  `docs/PLAN-PREFERENCES.md`. Any further exception needs the user's OK.
 - **Graphs.** History lives in fixed-size ring buffers allocated once. Paint
   with `QPainter` on a plain widget, repaint only what changed, no animation
   timers when nothing changed. Don't add QtCharts, QML, or a web view for
@@ -459,7 +469,10 @@ other phrase.
   Entry spec when needed. Without the launcher installed, Qt logs a harmless
   portal warning ("App info not found").
 - Ask before installing packages or changing system configuration. Commands
-  that need root go to the user, to run in the app's Terminal panel.
+  that need root go to the user, to run in the app's Terminal panel. This
+  still holds for agents with the two Preferences exceptions above: agents
+  never click them or run their commands on the real system. Test them with
+  a fake `pkexec` and fixture paths; the user tries the real thing.
 - Commands handed to the user use absolute paths (their terminal opens in `~`).
 - Never kill, signal, or renice the user's real processes while testing. Test
   process controls on processes the test started.

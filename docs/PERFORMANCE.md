@@ -8523,3 +8523,544 @@ and PSS scans varied by milliseconds. No consistent change across the
 running pages established. These observations do not prove identical
 cost. Desktop review and acceptance of the measured pause costs remain
 with the user.
+
+## 2026-12-14, Codex (GPT-6) — CPU Speed audit, #278–#281
+
+Working tree on `dacf61e`, unchanged Release collector. Core Ultra 7
+270K Plus, CPUs 0–7 P and 8–23 E, 7.3.8-1-cachyos, active intel_pstate,
+powersave, 800000 kHz minimum on all 24 CPUs, HZ 1000, USER_HZ 100.
+Desktop running. One-minute load 0.76 → 0.56 around the first series
+and 0.53 → 0.60 around the counted bursts. No policy changes.
+
+From the project root, local probes and logs in ignored
+`build/clock-review-278/` (run scripts overwrite their own output).
+
+```sh
+cmake --build build/release --target cpu-data-test cpu-page-test ptm-cpu-sample-bench
+bash build/clock-review-278/run.sh
+bash build/clock-review-278/rate.sh
+python3 build/clock-review-278/probe.py
+bash build/clock-review-278/ui.sh
+```
+
+`taskset -c 2 build/release/ptm-cpu-sample-bench 1000 0` after the
+first series, median warm CPU / wall µs, added descriptors. Usage
+11.902 / 12.027, +1. Usage with clocks 16.905 / 17.045, +25.
+Total page 18.561 / 19.986, +28. All three had zero counted allocations
+in 1,000 samples (`bench.log`). Tight loop, no change to benchmarked code.
+No before/after comparison or inference about desktop CPU cost.
+
+`live.csv` and `rate.csv` use the real Release CpuCollector on CPU 5.
+Each trial seeds UsageBaseline, then samples Usage | Clocks after 2 s.
+One pinned worker spins from 0 to 1.15 s or 0.85 to 2.05 s, so both
+cover about 1.15 s inside the window. The late worker continues through
+the read. In the second series, count the worker's user cycles for
+its first 1.10 s with per-thread perf hardware cycles on the matching
+PMU, divided by thread user µs from getrusage. Enabled time equalled
+running time. Medians of three per row, interleaved, in MHz.
+
+| Worker and phase | Target usage | Worker cycles/µs | Target clock at read | Whole-machine Speed |
+| --- | ---: | ---: | ---: | ---: |
+| CPU 2 P early | 58.59% | 5379 | 1817 | 1675 |
+| CPU 2 P late | 59.39% | 5363 | 5400 | 4535 |
+| CPU 10 E early | 57.50% | 4656 | 800 | 871 |
+| CPU 10 E late | 58.08% | 4655 | 4701 | 3592 |
+
+The worker estimate covers only its own user work. It demonstrates
+sensitivity to burst timing. Other work, kernel time and the final
+50 ms of in-window work are outside that reference. No whole-machine
+error percentage follows. In the first series without perf, all six
+early Speed readings were below 1400 MHz, all six late above 3700 MHz.
+
+Separate raw sysfs check (`raw.log`, one-minute load 0.60 → 0.47).
+636/1200 readings exactly 800000 kHz in 50 sweeps 50 ms apart.
+Six more 2 s windows using the first eight /proc/stat fields, dropping
+rollback/zero deltas, excluding idle and iowait from busy and rounding
+clocks to nearest MHz. Exact 800000 readings covered 11–15 CPUs,
+10–13 E, and 16.7–43.4% of busy ticks. Speed with all readings versus
+omitting those exact kHz matches, MHz in time order, was 1110.8/1349.1,
+914.1/959.8, 1466.5/1599.8, 1356.7/1561.8, 1038.5/1087.1 and
+911.1/965.0. This compares two weighting choices on the same samples.
+The kernel gives no per-reading fallback flag. Fastest had 9, 1, 2,
+5, 4 and 5 busy ticks respectively out of 192–199.
+
+## 2026-12-14, Codex (GPT-6) — whole-machine APERF/MPERF follow-up to #278
+
+Same `dacf61e` Release collector and 270K Plus as above. On recheck
+`perf_event_paranoid` was 0, effective capabilities zero. No sudo,
+policy change or direct MSR access. One-minute desktop load 0.47 → 1.07
+including controlled work. PMU type 15 with events 1 and 2. All 48
+system-wide descriptors opened, grouped by CPU. For 26 × 24 paired
+deltas, running time equalled enabled time, ΔMPERF was positive and
+counter windows lasted 1999.17–2001.24 ms. No multiplexing detected.
+
+The ignored probe in `build/clock-review-278/pmu/` runs on CPU 5 and
+copies the collector's actual /proc/stat bytes via a link-time pread
+wrapper. Replaying the tick deltas and rounded MHz reproduced every
+Speed. Read each group after the collector at both ends to keep counter
+reads out of the gap between stat and sysfs. Boundaries differ by up to
+a few ms. The probe can disturb idle CPUs. “Quiet” means no extra
+worker. Early, late and steady use one spinning thread from 0–1.15 s,
+0.85–2.05 s or 0–2.05 s respectively in a 2 s window.
+
+Machine medians in MHz. In the fourth column replace only the per-CPU
+clocks with 3700 × ΔAPERF / ΔMPERF, retaining the application's busy
+ticks. The final column is 3700 × ΣΔAPERF / ΣΔMPERF across all CPUs,
+which weights by hardware active time. These weights differ, especially
+for CPUs with less than one accounted busy tick.
+
+| Extra worker | Windows | App Speed | Same ticks, interval clocks | Hardware active time |
+| --- | ---: | ---: | ---: | ---: |
+| Quiet | 8 | 1629 | 1440 | 1419 |
+| CPU 2 P early | 3 | 1674 | 4420 | 3865 |
+| CPU 2 P late | 3 | 4639 | 4276 | 3854 |
+| CPU 10 E early | 3 | 1127 | 3806 | 3271 |
+| CPU 10 E late | 3 | 3792 | 3730 | 3235 |
+| CPU 2 P steady | 3 | 4891 | 4978 | 4589 |
+| CPU 10 E steady | 3 | 4209 | 4195 | 3805 |
+
+Quiet median absolute paired deviation from the same-ticks reference
+was 23.6%, signed range −48.0% to +50.6%. Steady P and E medians of
+the absolute paired deviations were 2.14% and 0.97%. Small samples on
+one desktop. These are not estimates of error due to fallback alone.
+
+Calibration matters. `results.csv` and `report.log` contain the initial
+TSC-based conversion (3686.37 MHz). Use `calibrated.log` for final
+numbers. CPUID 0x16 base was 3700 MHz. Two separate sustained-load
+windows on each core type gave ΔMPERF / running µs = 3700 within
+0.001 MHz on **both** CPUs. The corrected per-CPU readings rounded
+to 5396/5395 MHz on CPU 2 and 4676/4687 on CPU 10, matching concurrent
+`turbostat --no-msr` 2026.09.28 Bzy_MHz in all four windows. See
+[Linux v7.3 turbostat](https://github.com/torvalds/linux/blob/v7.3/tools/power/x86/turbostat/turbostat.c#L3272-L3282).
+The validation windows overlap without exact synchronization.
+`cpus.csv` stores clock kHz reconstructed from rounded MHz, unsuitable
+for identifying raw exact 800000 kHz matches.
+
+Opening all groups took 1.63 ms wall once. Median end-of-window counter
+sweep alone (24 group reads) was 1333 µs calling-thread CPU / 1342 µs
+wall. Range 885–1991 µs CPU. That projects to 0.067% of one core at
+one sweep every 2 s with retained baselines. The instrumented Usage
+plus Clocks sample before each sweep was 155 µs median wall. This is
+a probe cost, excludes remote CPU work and energy effects, and does
+not measure an integrated application change.
+
+Local reproduction from the repo root (overwrites probe logs)
+
+```sh
+D=build/clock-review-278/pmu
+bash "$D/run.sh" > "$D/run.log" 2>&1
+bash "$D/validate.sh"
+(cd "$D" && python3 report.py && python3 calibrated.py)
+```
+
+## 2026-12-15, Codex (GPT-6) — #307 then CPU clocks step 1
+
+Baseline before source edits on dacf61e, Core Ultra 7 270K Plus, 24 CPUs,
+powersave, CachyOS 7.3.8, readable primary package 0 and MMIO present.
+Release -Wall -Wextra. Scratch drivers and logs in `build/clocks1/`.
+On CPU 2, `tools/cpu-sample-bench.cpp` with an isolated Power case added,
+2,000 warm samples, no sleep, nominal cadence 2 s, CPU / wall µs medians.
+Usage + clocks 16.965 / 17.106, Power 0.962 / 2.237, both zero allocations.
+Power discovery including construction and first sample 44.671 / 123.613
+(11 runs, 373 allocations). Offscreen Speed tooltip repeat 2.728 µs,
+updating while hovered 42.399 µs. Longer paired checks below.
+
+### Worker and GUI
+
+A is #307 alone. A+B includes clocks step 1. Medians of six rotated
+runs per build and nominal cadence on P-core 2, then three on P-core
+7 during a pinned CPU 10 busy loop. Qt 6.12.1. Release objects linked
+to scratch drivers. Other test jobs ran concurrently, including some
+compilation. The two sets have different core placement, so compare
+builds within a set. For each worker run use 11 discoveries and 2,000
+back-to-back warm samples as above. All had 24 clocks on Usage + clocks,
+one Power descriptor, watts in every warm Power sample and zero steady
+allocations. Initial Power allocations fell from 373 to 370. Only
+discovery parses IDs and checks coverage.
+
+| Run | Interval | Build | Power discovery CPU / wall µs | Power steady CPU / wall µs | Usage + clocks steady CPU / wall µs |
+| --- | ---: | --- | ---: | ---: | ---: |
+| repeat | 2 s | Before | 43.811 / 106.032 | 1.038 / 2.425 | 16.959 / 17.098 |
+| repeat | 2 s | A | 42.581 / 46.446 | 1.043 / 2.473 | 17.049 / 17.188 |
+| repeat | 2 s | A+B | 42.575 / 45.727 | 1.039 / 2.542 | 16.857 / 16.999 |
+| repeat | 0.5 s | Before | 46.011 / 70.612 | 1.010 / 2.331 | 17.019 / 17.156 |
+| repeat | 0.5 s | A | 43.674 / 46.719 | 1.038 / 2.441 | 17.075 / 17.214 |
+| repeat | 0.5 s | A+B | 60.129 / 185.593 | 1.097 / 2.586 | 17.023 / 17.162 |
+| busy | 2 s | Before | 42.400 / 45.577 | 1.073 / 2.534 | 17.329 / 17.470 |
+| busy | 2 s | A | 43.381 / 122.607 | 0.994 / 2.327 | 17.401 / 17.538 |
+| busy | 2 s | A+B | 74.277 / 174.804 | 1.085 / 2.496 | 17.416 / 17.561 |
+| busy | 0.5 s | Before | 43.256 / 46.130 | 1.048 / 2.398 | 17.458 / 17.602 |
+| busy | 0.5 s | A | 46.166 / 144.927 | 1.066 / 2.430 | 17.447 / 17.587 |
+| busy | 0.5 s | A+B | 45.104 / 134.752 | 1.019 / 2.355 | 17.267 / 17.402 |
+
+Discovery includes construction and the first energy read, with variable
+wall time. A separate CPU 7 probe timed discoverRapl alone on the live
+tree. Median of three runs of 501 discoveries in µs CPU / wall was
+32.05 / 32.19 before, 32.13 / 32.29 A, 32.04 / 32.19 A+B. Small
+steady Power differences varied across runs. No new steady reads.
+
+Back-to-back samples often have no ticks. To exercise the state checks,
+the Release scratch probe also called calculateSpeed directly on 24
+readable clocks, with summary reset, 31 batches of 100,000 calls per
+case, three runs. Median CPU ns for idle / 16 busy / 24 busy were
+18.3 / 36.6 / 56.5 before, 13.9 / 36.5 / 56.3 A and 13.2 / 30.4 /
+50.7 A+B. One A+B run reached 78 / 113 ns on the two busy cases.
+These timings are sensitive to code layout and frequency. The full
+worker results are the better guide to application cost.
+
+Offscreen CPU µs per call. Total changes usage and Speed on the live
+page. Hover repeats a help event at the same position. Update changes
+the reading while that tooltip is open. Per core includes column updates.
+Each measures 1,000 calls after warmup. Resize includes event processing
+(200 one-pixel changes). Switch times 60 Memory and CPU round trips
+without waiting for a worker sample.
+
+| Run | Interval | Build | Total | Hover | Update | Resize | Per core | Switch |
+| --- | ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| repeat | 2 s | Before | 2.98 | 1.65 | 42.28 | 178.55 | 1.23 | 36.19 |
+| repeat | 2 s | A | 2.82 | 1.22 | 42.40 | 178.68 | 1.23 | 36.14 |
+| repeat | 2 s | A+B | 1.78 | 1.30 | 62.90 | 180.66 | 1.23 | 36.28 |
+| repeat | 0.5 s | Before | 2.44 | 1.30 | 42.36 | 179.51 | 1.23 | 36.21 |
+| repeat | 0.5 s | A | 2.77 | 1.38 | 42.48 | 179.37 | 1.22 | 36.18 |
+| repeat | 0.5 s | A+B | 2.63 | 1.33 | 62.68 | 179.34 | 1.22 | 35.98 |
+| busy | 2 s | Before | 4.21 | 1.21 | 42.53 | 179.99 | 1.23 | 36.21 |
+| busy | 2 s | A | 4.41 | 1.29 | 42.80 | 180.60 | 1.23 | 35.99 |
+| busy | 2 s | A+B | 3.90 | 1.56 | 63.32 | 180.33 | 1.22 | 36.08 |
+| busy | 0.5 s | Before | 4.43 | 1.49 | 43.10 | 180.45 | 1.24 | 36.13 |
+| busy | 0.5 s | A | 4.11 | 1.75 | 42.81 | 181.10 | 1.22 | 36.10 |
+| busy | 0.5 s | A+B | 5.50 | 1.37 | 62.47 | 179.68 | 1.23 | 36.04 |
+
+The longer Speed message cost about 20 µs more per change while open
+(42 → 63 µs at 2 s). At two updates per second this is roughly 0.004%
+of one core if continuously hovered. The page still builds that text
+only on demand. Total formatting varied between runs. No clear change
+in Per core, resize or switch cost.
+
+### Live CPU page
+
+`tools/idle-cpu.sh` ran six offscreen windows side by side with unique
+display names. Each used a test entry point linked to the same Release
+window and collector objects, selecting CPU Total and its interval.
+The idle set used CPUs 1–3 at 2 s and 4–6 at 0.5 s in table order.
+The loaded set repeated that placement with a busy loop on CPU 10.
+Each ran for 90 s after five seconds of warmup. CPU is percent of one
+core from user plus kernel time, rounded separately by the script.
+Per-thread percentages need not sum to the process percentage. Latency
+is median timer to end of the window update, including worker and GUI,
+excluding compositor and scanout. Process memory in KiB. Background
+suites, brief probe builds, and some additional measurements during
+the loaded run make these comparisons approximate.
+
+| Run | Interval | Build | Process % | GUI % | Worker % | RSS | PSS | Updates | Latency µs |
+| --- | ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| idle | 2 s | Before | 0.04 | 0.04 | 0.00 | 65264 | 15964 | 44 | 1061 |
+| idle | 2 s | A | 0.05 | 0.04 | 0.01 | 64556 | 15798 | 44 | 1030 |
+| idle | 2 s | A+B | 0.04 | 0.03 | 0.01 | 64756 | 15837 | 44 | 1014 |
+| idle | 0.5 s | Before | 0.22 | 0.16 | 0.05 | 65016 | 15869 | 178 | 1252 |
+| idle | 0.5 s | A | 0.21 | 0.17 | 0.06 | 64992 | 15965 | 178 | 1268 |
+| idle | 0.5 s | A+B | 0.21 | 0.17 | 0.07 | 64764 | 15878 | 178 | 1261 |
+| loaded | 2 s | Before | 0.04 | 0.04 | 0.01 | 64476 | 16118 | 44 | 1240 |
+| loaded | 2 s | A | 0.05 | 0.04 | 0.01 | 64920 | 16117 | 44 | 1160 |
+| loaded | 2 s | A+B | 0.05 | 0.03 | 0.02 | 64832 | 16133 | 44 | 1268 |
+| loaded | 0.5 s | Before | 0.21 | 0.17 | 0.05 | 64752 | 16076 | 178 | 1344 |
+| loaded | 0.5 s | A | 0.23 | 0.17 | 0.05 | 64688 | 16176 | 178 | 1304 |
+| loaded | 0.5 s | A+B | 0.21 | 0.15 | 0.05 | 64840 | 16174 | 178 | 1290 |
+
+One-minute load went from 4.28 to 1.79 in the idle set and 1.73 to
+1.46 in the loaded set. Separate 120 s runs after five seconds of warmup gave the following
+settled RSS / PSS in KiB, before → A → A+B. At 2 s, 65020 / 16169 →
+64812 / 18038 → 64812 / 16610. At 0.5 s, 64836 / 16061 → 64796 /
+18051 → 64712 / 16780. File-backed PSS varied with other builds and
+processes. Anonymous PSS stayed between 12352 and 12412 KiB. The matched
+runs above reduce the effect of different numbers of processes sharing
+libraries. CPU page cost and desktop appearance await user review.
+
+Local logs in `build/clocks1/` include `reset.log` for isolated discovery
+and Speed, `repeat-*` and `busy-*` for worker and GUI runs, `idle-*` and
+`loaded-*` for matched windows, and `{base,partA,b}-idle-*` for longer runs.
+`python3 build/clocks1/report.py` summarizes the logs. Replay fixtures
+match both original CSVs byte for byte. All 26 Speed results were within
+0.001 MHz before and after step 1. No new PMU measurements or system
+changes.
+
+## 2026-12-15, Codex (GPT-6) — audit of RAPL and combined Speed
+
+Fresh Release builds from `dacf61e`, then patch A, then patches A+B
+(byte-identical to the working implementation and fixtures). Core Ultra
+7 270K Plus, 24 online CPUs, one readable primary package plus MMIO,
+CachyOS 7.3.8, Qt 6.12.1, GCC 16.2.1, powersave. Local probes and raw
+logs under `build/clocks-audit/`. The desktop, test suites and some
+compilations were active. Treat small differences as noise.
+
+### Collector
+
+`perf.cpp` links each Release library with pread counting and the project's
+allocation counter. Separate collectors for Power then Usage + clocks.
+CPU / wall µs per call, medians. Two runs reversing placement on CPUs
+1–3 for paced samples. CPU 7 in forward then reverse build order for
+warm calls. Discovery is the first Power sample on a newly constructed
+collector, excluding construction, 602 trials per cell. Warm runs have
+20,000 subsequent calls per case and build. Paced rows sleep to actual
+deadlines, 80 calls at 500 ms and 20 at 2 s per case and build.
+
+| Schedule | Build | Power discovery | Power steady | Usage + clocks steady |
+| --- | --- | ---: | ---: | ---: |
+| Warm | Before | 34.25 / 35.72 | 1.24 / 2.77 | 17.65 / 17.83 |
+| Warm | A | 34.20 / 35.72 | 1.25 / 2.77 | 17.83 / 17.99 |
+| Warm | A+B | 34.26 / 35.77 | 1.25 / 2.77 | 17.67 / 17.82 |
+| 500 ms | Before | 46.44 / 48.36 | 27.03 / 250.90 | 173.73 / 174.53 |
+| 500 ms | A | 46.16 / 47.72 | 27.39 / 285.31 | 203.18 / 206.54 |
+| 500 ms | A+B | 47.27 / 48.80 | 25.13 / 245.14 | 182.64 / 193.42 |
+| 2 s | Before | 49.59 / 51.21 | 32.18 / 245.91 | 213.79 / 215.21 |
+| 2 s | A | 48.22 / 49.72 | 28.55 / 222.64 | 204.79 / 208.70 |
+| 2 s | A+B | 49.19 / 50.73 | 36.59 / 274.78 | 221.66 / 222.90 |
+
+All steady calls had zero allocations and exactly one Power pread or
+25 Usage + clocks preads. First Power allocations fell from 164 to 161.
+Only 1,207 / 1,189 / 1,190 warm Usage calls had a valid usage delta
+before / A / A+B. All paced calls had deltas and watts. The warm
+figures are throughput measurements. Real deadlines include CPU
+frequency and hardware read variability. Paced collectors run together,
+so contention is possible. No consistent increase in steady worker
+cost. This benchmark measures the calling thread, not remote CPU work.
+
+`twelve.cpp` used separate fixture trees with eight CPUs per package,
+1 W through N W, plus excluded psys, dram and MMIO counters. First
+Power median CPU µs over 101 trials, before / A / A+B, including
+opening energy files but excluding collector construction. One package
+32.92 / 32.97 / 32.82, 12 packages 71.39 / 81.03 / 81.08, 64 packages
+212.19 / 236.71 / 236.80. At 12 packages the total went from 55 W to
+78 W, at 64 from 1,180 W to 2,080 W. More complete discovery necessarily
+opens more files on these machines. These are ordinary files, not live
+multi-socket measurements.
+
+### CPU page and hover
+
+`match.sh` repeated the previous offscreen app comparison using the saved
+Release window drivers, six processes, then reversed core assignment
+on CPUs 1–6. Two 65 s windows per cadence after 5 s warmup. One-minute
+load 2.60 → 1.37 and 1.34 → 0.79. Process CPU in percent of one core,
+rounded by `tools/idle-cpu.sh`. Latency is median timer to end of window
+update in ms, without compositor. Entries show first / second run.
+
+| Cadence | Build | CPU % | RSS KiB | PSS KiB | Latency ms |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 500 ms | Before | 0.21 / 0.23 | 65012 / 64772 | 15565 / 16104 | 1.22 / 1.40 |
+| 500 ms | A | 0.20 / 0.26 | 64192 / 64816 | 15374 / 16146 | 1.20 / 1.43 |
+| 500 ms | A+B | 0.20 / 0.23 | 64692 / 64444 | 15517 / 16001 | 1.20 / 1.37 |
+| 2 s | Before | 0.07 / 0.08 | 65056 / 64592 | 15454 / 16077 | 1.29 / 1.50 |
+| 2 s | A | 0.05 / 0.07 | 64492 / 64628 | 15478 / 16061 | 1.40 / 1.44 |
+| 2 s | A+B | 0.05 / 0.08 | 64684 / 64924 | 15447 / 16107 | 1.29 / 1.44 |
+
+`hover.cpp` and `bash build/clocks-audit/hover.sh` isolate the live
+CPU page adapter at constant usage and locale. Three runs per build,
+1,000 timed calls each after 100 warmups on CPU 7. Changed Speed with
+the tooltip closed took 0.64 / 0.64 / 0.65 µs CPU. With the tip open
+it took 39.09 / 39.02 / 57.50 µs and 233 / 233 / 239 allocations
+including Qt. This reproduces the cost of the longer message.
+
+**#315** A+B with the tooltip open, state Busy, constant clocks and
+winners. Alternating only the number of busy CPUs between two and
+three generated 1,000 redundant tooltip events for identical text.
+Median 1.648 µs and 32 allocations per call versus 0.493 µs and 9
+allocations when unchanged. The avoidable difference is about 1.16 µs
+and 23 allocations per such refresh. At two updates per second the
+CPU impact is small. The earlier builds did not track these counts.
+
+### Accuracy
+
+`live.cpp` copied the actual pread results and injected a monotonic
+clock into a separate diagnostic build. `check.py` parsed the captured
+stat counters, per-policy kHz and energy independently. For 48 half-second
+and 12 two-second intervals with 24 clocks, aggregate usage, Speed,
+highest and busiest IDs, mean, counts and watts agreed within 1e-8
+in their respective units. No live wraps. This checks computation on
+the same input, not sensor calibration. The saved 26-trial replay had
+a maximum absolute difference from recorded sysfs Speed of 0.000474 MHz
+rounded up. Using the recorded counter deltas at 3700 MHz and the same
+tick weights, early-burst median errors were −58.49% on P and −67.68%
+on E. Late medians were +5.66% and +0.48%, steady −2.14% and +0.97%.
+Quiet median absolute error was 23.60%. No new PMU access. See the
+earlier calibration entry and the audit for coverage limits.
+
+## 2026-12-15, Codex (GPT-6) — RAPL recovery and Speed hover #313–#315
+
+Release, same 270K Plus and single accessible package, CachyOS
+7.3.8-1-cachyos. Before is the audited A+B tree on `dacf61e`. After
+includes all three fixes. Probes and logs in `build/clocks-fix/`.
+Tests ran concurrently, with some builds during the first app pass.
+The second app pass and reversed worker order reduce this confounder.
+No physical hotplug, live multi-socket system or compositor timing.
+
+### Collector
+
+`bash build/clocks-fix/perf.sh` and `bash build/clocks-fix/reverse.sh`
+used the audit's wrapped collector benchmark. Matched paced runs on
+CPUs 5 and 6, swapping cores and reversing launch order, four passes
+of 40 half-second and 10 two-second reads per build. Warm runs on
+CPU 7, two passes of 10,000 calls without sleeping. Medians in µs.
+
+| Operation | Before CPU / wall | After CPU / wall |
+| --- | ---: | ---: |
+| First Power including scan, warm (602) | 34.29 / 35.82 | 34.46 / 35.96 |
+| Power, warm | 1.23 / 2.75 | 1.23 / 2.75 |
+| Usage + clocks, warm | 17.72 / 17.87 | 17.56 / 17.74 |
+| Power at 500 ms | 20.37 / 240.44 | 21.49 / 237.03 |
+| Usage + clocks at 500 ms | 143.89 / 144.68 | 146.64 / 147.63 |
+| Power at 2 s | 22.25 / 223.57 | 23.75 / 252.63 |
+| Usage + clocks at 2 s | 173.19 / 173.87 | 166.32 / 167.01 |
+
+Every steady call had zero allocations and one Power or 25 Usage +
+clocks preads. First Power took 161 allocations in both. Only 1,154
+and 1,166 warm Usage samples had a valid delta. All paced samples
+produced valid readings. Paced values include hardware variability.
+Paced Power medians rose by 1.12 and 1.50 µs CPU overall. In the two
+passes with reversed launch order those differences were 0.27 and
+0.22 µs. The individual 2 s pass medians ranged from 15.94 to 30.94
+µs. These readings do not establish the cause of the difference.
+One-minute load fell from 7.97 to 3.50 and 2.96 to 1.10.
+
+**Cost of recovery.** `reset.cpp`, three runs per build on CPU 7,
+50 warmups and 1,000 timed resets plus first Power sample each.
+Median CPU / wall 1.00 / 2.32 → 34.29 / 35.74 µs, 0 → 161 allocations.
+This pays for a new scan and open when coverage might have changed.
+The extra live descriptor count after reset fell from one to zero
+and stayed at one while sampling after 1,000 cycles. An unsuccessful
+scan retries only on demand after one minute or a reset or topology
+event. No additional timer. The synthetic 1/12/64 package checks
+returned 1/78/2080 W. In `recheck.sh` the 48 half-second and 12
+two-second live intervals agreed with independent calculations to
+within 1e-8, including one wrap from 262131651817 to 72580380 µJ.
+The 26-window replay still differs by at most 0.000474 MHz from the
+recorded sysfs results. The burst error documented above still applies.
+
+### CPU page
+
+`bash build/clocks-fix/hover.sh` repeated the previous offscreen
+comparison on CPU 7. Medians of three passes of 1,000 calls per build.
+Changing only hidden counts in Busy dropped from 1.646 to 0.496 µs CPU,
+32 to 9 allocations per update and 1,000 to zero tooltip events per
+pass. Unchanged calls took 0.490 → 0.499 µs. A visible MHz change with
+the tooltip open took 57.25 → 57.20 µs and 239 allocations in both,
+with 1,000 events. With the tooltip closed it took 0.636 → 0.649 µs.
+
+`bash build/clocks-fix/match.sh` ran the Release CPU page via
+`tools/idle-cpu.sh` offscreen on CPUs 1–4. Each cell gives a 120 s
+pass and a 65 s pass with reversed CPU assignments after 5 s warmups.
+Process CPU adds rounded user and system percentages of one core.
+Latency is median timer to end of window update in ms.
+One-minute load fell from 8.40 to 2.41 and 2.30 to 1.09.
+
+| Cadence | Build | CPU % | RSS KiB | PSS KiB | Latency ms |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 500 ms | Before | 0.21 / 0.25 | 64884 / 64920 | 15868 / 16808 | 1.17 / 1.29 |
+| 500 ms | After | 0.21 / 0.24 | 65032 / 64888 | 15904 / 16808 | 1.10 / 1.33 |
+| 2 s | Before | 0.05 / 0.05 | 64788 / 64900 | 15797 / 16851 | 1.13 / 1.16 |
+| 2 s | After | 0.04 / 0.07 | 64900 / 65056 | 15781 / 16828 | 1.06 / 1.29 |
+
+## 2026-12-15, Codex (GPT-6) — offline package coverage #316
+
+Release on the Core Ultra 7 270K Plus, CachyOS 7.3.8-1-cachyos.
+Compared the audited #313–#315 build with the two-line coverage
+guard on the same tree. Evidence in ignored `build/rapl316/`.
+The previous section records the starting baseline. Suites ran
+concurrently and a separate Part A build used CPUs 12–23.
+
+**Hotplug.** `bash build/rapl316/offline.sh` ran two- and four-CPU
+fixtures on CPU 7. Three passes of 1,000 timed resets and Usage +
+Power reads after 100 warmups. When all CPUs of the removed package
+were offline the median rose from 21.22 to 21.62 µs CPU. The corrected
+path opens and seeds the surviving energy counter where the old one
+returned unavailable. With a CPU still online on the missing package,
+both rejected the set, 21.27 → 21.13 µs. Reused and fresh collectors
+disagreed in 8/32 cases before and 0/32 after. These were fixture
+files. No physical CPU was taken offline.
+
+**Live worker.** `bash build/rapl316/bench.sh` used the previous
+`perf.cpp` and `reset.cpp`. Warm runs on CPU 7, three passes per build.
+Two paced passes swapped launch order and CPUs 5 and 6. Medians in
+µs for a single package. All steady Power calls had one pread, zero
+allocations and a valid result. First Power made 161 allocations.
+
+| Operation | Samples per build | Before CPU / wall | After CPU / wall |
+| --- | ---: | ---: | ---: |
+| First Power, warm | 903 | 34.20 / 35.69 | 34.49 / 35.99 |
+| Power, warm | 30000 | 1.23 / 2.74 | 1.22 / 2.73 |
+| Power, 500 ms | 120 | 19.46 / 196.64 | 22.56 / 242.81 |
+| Power, 2 s | 30 | 22.62 / 189.86 | 20.65 / 221.62 |
+| Explicit reset and next Power sample | 3000 | 34.20 / 35.63 | 34.10 / 35.58 |
+
+Paced results varied. At 500 ms the first pass measured 20.41 → 20.74
+µs CPU and 264.24 → 262.50 µs wall. On reversed cores it measured
+16.15 → 26.02 CPU and 74.80 → 236.50 wall. At 2 s CPU medians
+moved in opposite directions on the two passes. The new branch runs
+only during discovery. The spread in steady calls does not establish
+a cost attributable to it. One-minute load fell from 1.89 to 1.53.
+
+**Offscreen CPU page.** `bash build/rapl316/match.sh` used
+`tools/idle-cpu.sh` with a 5 s warmup and 120 s / 60 s passes on
+CPUs 1–4, reversing core assignment. Load 1.84 → 1.13 and 1.76 → 0.98.
+CPU adds rounded user and system percentages of one core. Latency
+is median timer to end of window update, excluding the compositor.
+
+| Cadence | Build | CPU % | RSS KiB | PSS KiB | Latency ms |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 500 ms | Before | 0.23 / 0.25 | 73436 / 73112 | 16594 / 17576 | 1.22 / 1.42 |
+| 500 ms | After | 0.22 / 0.25 | 73000 / 73164 | 16513 / 17577 | 1.16 / 1.41 |
+| 2 s | Before | 0.05 / 0.07 | 73064 / 73292 | 16579 / 17722 | 0.89 / 1.42 |
+| 2 s | After | 0.05 / 0.07 | 73092 / 73300 | 16646 / 17692 | 0.78 / 1.41 |
+
+## 2026-12-15, Gemini (Gemini 4 Neon) — RAPL unreadable primary name #317
+
+Release (`-Wall -Wextra`) on the Core Ultra 7 270K Plus, CachyOS
+7.3.8-1-cachyos, Qt 6.12.1, GCC 16.2.1. Compared the pre-#317 tree
+(after #316) against the #317 `discoverRapl()` fix. Raw logs and
+binaries in ignored `build/rapl317/`. No background test suites ran
+during measurement.
+
+**Fixture discovery (`build/rapl317/prefix.cpp`).** Single-package
+fixture on CPU 7, 100 warmups then 3 passes × 1,000 timed resets plus
+Power samples. Medians in µs CPU:
+
+- `nameless-primary+mmio` (`intel-rapl:0` without `name` + complete
+  `intel-rapl-mmio:0` `package-0`): `Baseline` → `Unavailable`
+  (`IncompleteZones`), **22.80 → 19.96 µs** (−2.84 µs; stops
+  immediately on primary without scanning or opening MMIO).
+- `core-primary+mmio` (`intel-rapl:0` `"core"` + `intel-rapl-mmio:0`
+  `"package-0"`): `Baseline` → `Baseline`, **23.02 → 23.10 µs**.
+- `package-primary+mmio` (`intel-rapl:0` `"package-0"` + MMIO):
+  `Baseline` → `Baseline`, **21.66 → 21.58 µs**.
+
+**Live worker (`build/rapl317/`).** Same `build/clocks-fix/{perf,reset}.cpp`
+on the single accessible primary package. Warm runs on CPU 7 (3 passes
+interleaved); paced runs on CPUs 5 and 6 swapping cores and launch
+order across 2 passes. One-minute load 0.44 → 0.39. Medians in µs.
+Every steady call had zero allocations and 1 Power or 25 Usage + clocks
+preads; First Power and reset+re-seed made 161 allocations (energy fds
+1 active, 0 after reset, 1 after loop).
+
+| Operation | Samples per build | Before CPU / wall | After CPU / wall |
+| --- | ---: | ---: | ---: |
+| First Power, warm | 903 | 34.30 / 35.78 | 34.17 / 35.66 |
+| Power, warm | 30000 | 1.26 / 2.77 | 1.25 / 2.75 |
+| Usage + clocks, warm | 30000 | 17.80 / 17.97 | 17.83 / 18.02 |
+| Power, 500 ms | 120 | 26.63 / 264.42 | 21.97 / 200.10 |
+| Power, 2 s | 30 | 25.11 / 217.26 | 29.17 / 254.76 |
+| Explicit reset and next Power sample | 3000 | 34.13 / 35.59 | 34.14 / 35.58 |
+
+Discovery does not run during steady calls; the 500 ms and 2 s spread
+is normal paced wake/hardware variance (500 ms passes 33.29 / 22.68 →
+27.30 / 17.76 µs CPU; 2 s passes 21.71 / 28.41 → 25.32 / 30.43 µs CPU).
+
+**Offscreen CPU page.** `tools/idle-cpu.sh` with `rapl316-app` (before)
+vs `rapl317-app` (after), 5 s warmup, 120 s / 60 s passes on CPUs 1–4
+reversing core assignment. Load 0.45 → 0.30 and 0.36 → 0.27. CPU adds
+rounded user and system percentages of one core; latency is median
+timer to end of window update, excluding the compositor.
+
+| Cadence | Build | CPU % | RSS KiB | PSS KiB | Latency ms |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 500 ms | Before | 0.25 / 0.27 | 78392 / 78480 | 19286 / 19350 | 1.35 / 1.42 |
+| 500 ms | After | 0.23 / 0.21 | 78484 / 78600 | 19395 / 19368 | 1.33 / 1.27 |
+| 2 s | Before | 0.07 / 0.05 | 78828 / 78424 | 19480 / 19355 | 1.42 / 1.18 |
+| 2 s | After | 0.08 / 0.05 | 78924 / 78964 | 19424 / 19426 | 1.42 / 1.22 |

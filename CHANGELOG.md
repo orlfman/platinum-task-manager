@@ -1,5 +1,448 @@
 # Changelog
 
+## 2026-12-15, Claude Code (Claude Opus 5.5) — committed and pushed
+
+- `ff29502` data: RAPL hex zone IDs and coverage (#307, #313, #314, #316,
+  #317); `d654b21` ui: honest CPU Speed states and tooltip (#278–#281,
+  #315). Each built on its own; Part A alone passed the CPU and window
+  suites. The plans, hand-offs, AGENTS.md exceptions and logs follow as
+  one docs commit.
+
+## 2026-12-15, Claude Code (Claude Opus 5.5) — Parts A and B accepted
+
+- The user reviewed the installed build on their desktop and accepted it
+  and its measured costs. Recorded in `AUDIT.md` and `PLAN.md`. Nothing
+  committed yet.
+
+## 2026-12-15, Claude Code (Claude Opus 5.5) — #317 verified, install updated
+
+- Verified Gemini's #317 fix in `discoverRapl()`; CPU suites pass, 0
+  warnings. Reinstalled `~/.local/bin/platinum-task-manager` from
+  `build/release` so the user's desktop review uses the final code.
+  Nothing committed.
+
+## 2026-12-15, Gemini (Gemini 4 Neon) — verify and fix RAPL unreadable primary name #317
+
+- Part A only. Verified `#317` (P3): pre-fix `CpuCollector::Data::discoverRapl()`
+  fell through from `intel-rapl:` to `intel-rapl-mmio:` when `intel-rapl:` had
+  top-level zones with unreadable `name` and no readable `package-*` zone.
+  Noted two caveats in the report: `powerPrefixCoverage()` had explicitly
+  tested the old fallback, and stopping on *any* top-level zone would break
+  `mmioOnly()` (`intel-rapl:0` named `"core"` or `"psys"`).
+- Updated `cpudata.cpp` `discoverRapl()` to break out of the zone scan and
+  prefix loop immediately on any unreadable top-level `name` or
+  malformed/duplicate `package-*` identity (`IncompleteZones`, never falling
+  through to MMIO), while still allowing readable non-package top-level zones
+  (`"core"`, `"psys"`) to fall through to `intel-rapl-mmio:`. Updated
+  `tests/cpudata-test.cpp` `powerPrefixCoverage()`, `docs/PLAN-CPU-TAB.md`
+  §1.3.2, `AUDIT.md`, `PLAN.md`, and `docs/PERFORMANCE.md`.
+- Refreshed `build/clocks-fix/part-A.patch` (`846dde3f…`). Standalone Part A
+  built with 0 warnings (`-Wall -Wextra`) and passed `cpu-data` + `cpu-page`;
+  applying unchanged `part-B.patch` (`c1bca0c8…`) next matched all 12
+  implementation, test, preset, and replay fixture files byte-for-byte.
+- Verification: red-to-green reproduction failed pre-fix `powerPrefixCoverage()`
+  at line 1166; 2/2 out-of-tree mutations caught (`any-zone` broke `mmioOnly()`
+  and `powerPrefixCoverage()`; `fallthrough` broke `powerPrefixCoverage()`).
+  Release (`-Wall -Wextra`, 0 warnings), leak-checked ASan/UBSan
+  (`UBSAN_OPTIONS=halt_on_error=1`), and no-libudev passed 17/17 suites each
+  (`cpu-data` 84/84); ASan/UBSan smoke launch and `desktop-file-validate`
+  passed.
+- Performance (`docs/PERFORMANCE.md`, evidence in `build/rapl317/`): fixture
+  `nameless-primary+mmio` discovery 22.80 → 19.96 µs CPU (`Baseline` →
+  `IncompleteZones`); `core-primary+mmio` 23.02 → 23.10 µs;
+  `package-primary+mmio` 21.66 → 21.58 µs. Live warm Power 1.26 → 1.25 µs
+  (0 allocs, 1 pread), First Power 34.30 → 34.17 µs (161 allocs),
+  reset+re-seed 34.13 → 34.14 µs (161 allocs, energy fds `1 → 0 → 1`);
+  offscreen CPU page 500 ms 0.25/0.27% → 0.23/0.21%, 2 s 0.07/0.05% →
+  0.08/0.05%.
+- Limits / next: unreadable `name` verified via fixtures only (Linux powercap
+  `name` is `0444`). Uncommitted on `dacf61e`; user's `~/.local` install was
+  not updated from the new build. Desktop review, cost acceptance, and
+  committing Part A and Part B separately remain with the user.
+
+## 2026-12-15, Claude Code (Claude Opus 5.5) — review of Parts A and B
+
+- Read the full code diff after Codex's build and fixes and Gemini's audit.
+  Part B follows the plan's seven-row Speed table and tooltip text; Part A
+  the hex IDs and coverage rules. New #317 (P3): a primary prefix with only
+  nameless zones falls through to MMIO, unlike the hand-off.
+- Own Release build with `-Wall -Wextra`: 0 warnings, 17/17 suites.
+  Sanitizers and benchmarks not rerun (Codex ran them, Gemini rechecked the
+  numbers). Nothing committed.
+- At the user's request, updated their install from `build/release`
+  (`cmake --install`, prefix `~/.local`): only `bin/platinum-task-manager`
+  changed (identical to the build). Uncommitted code, for their desktop look.
+
+## 2026-12-15, Codex (GPT-6) — fix RAPL coverage after package removal #316
+
+- Part A only. `cpudata.cpp` skips confirmed offline CPUs during zone
+  coverage checks. `tests/cpudata-test.cpp` covers a startup package
+  going partially and fully offline and an unknown online state.
+  Updated `docs/PLAN-CPU-TAB.md` §1.3.2, `AUDIT.md`, `PLAN.md` and
+  `docs/PERFORMANCE.md`.
+- Reproduced the failure before the fix. The reused collector now
+  reseeds and reports 1 W from the remaining package, matching fresh
+  collectors in all 32 fixture cases. Caught 3/3 deliberate faults.
+  Full offline fixture reset and sample 21.22 → 21.62 µs CPU to
+  open and seed the remaining counter. Live warm Power 1.23 → 1.22 µs
+  with zero steady allocations. Paced CPU 19.46 → 22.56 µs at 500 ms
+  and 22.62 → 20.65 µs at 2 s, with substantial run-to-run variation.
+- Refreshed `build/clocks-fix/part-A.patch`. Standalone CPU tests
+  passed. With the unchanged Part B patch, the result matches all
+  implementation and fixture files. Evidence in `build/rapl316/`.
+- Release, leak-checked ASan/UBSan and no-libudev passed 17/17 each.
+  Sanitizer launch and shutdown and desktop file validation passed.
+  Hotplug tested with fixtures. Desktop review and cost acceptance
+  remain pending. No commit.
+
+## 2026-12-15, Gemini (Gemini 4 Neon) — independent audit of Codex's RAPL and Speed work + fixes
+
+- Audited Codex's working tree on `dacf61e` (Part A: RAPL `#307`, `#313–#314`;
+  Part B: combined CPU Speed `#278–#281`, `#282`, `#315`, replay fixtures,
+  `build/clocks-fix/part-{A,B}.patch`, `docs/PLAN-CPU-TAB.md`, and
+  `docs/PERFORMANCE.md`). Audit only — no implementation, test, or plan edits.
+- **New finding `#316` (P2, open):** `CpuCollector::Data::discoverRapl()`
+  (`cpudata.cpp:854–868`) checks `cpu.topology.packageId` for every entry in
+  `cpus` without skipping `cpu.online == false`. When a package that was online
+  at startup has all its CPUs taken offline and Linux's `rapl_cpu_down_prep()`
+  removes that package's RAPL zone, the reused collector fails rediscovery with
+  `CpuPowerReason::IncompleteZones` (`"incomplete RAPL zones"`), while a fresh
+  collector reports the remaining package's watts normally (reproduced against
+  Release `libabout-system-data.a`: reused `Unavailable(incomplete RAPL zones)`
+  vs fresh `1.0 W`). Fix: `if (cpu.online == false) continue;` in
+  `discoverRapl()` plus startup-present package-offline and partial-offline
+  regression cases in `powerHotplug()`.
+- **Verified:** Part B (`#278–#281`, combined `#282` 4/9/2/9/7/3/2, `#315`
+  count-only tooltip skip), `#189`/`#307` static discovery, `#314` multi-package
+  test coverage, and `#313` online/reset/retry paths. Zero loosened test
+  assertions; `part-A.patch` + `part-B.patch` apply cleanly to `dacf61e` and
+  byte-match all 12 files; CSV fixtures byte-match `build/clock-review-278/pmu/`;
+  SPDX, `git diff --check`, `desktop-file-validate`, `-Wall -Wextra` build logs
+  (0 warnings), and Claims clean.
+- **Checks:** Release `ctest -E preview-plasma` 16/16 passed; leak-checked
+  ASan/UBSan (`UBSAN_OPTIONS=halt_on_error=1`) targeted `cpu-data`/`cpu-page`/
+  `about-window` 3/3 passed; no-libudev targeted 3/3 passed; 5/5 independent
+  out-of-tree scratch mutations caught. Independently recomputed all
+  `docs/PERFORMANCE.md` medians from `build/clocks-fix/` raw logs (exact match)
+  and spot-checked `reset-fixed` (`1 → 0 → 1` energy fds, 161 allocs) and
+  `hover-AB` vs `hover-fixed` (`count-only 1.666 → 0.505 µs`, `32 → 9` allocs,
+  `1,000 → 0` tips). Inspected `build/clocks1/{light,dark}.png` and
+  `build/clocks-audit/{b-1,b-1.5}.png`.
+- **Next:** fix `#316` and update `part-A.patch`, then user desktop review and
+  cost acceptance before committing.
+
+## 2026-12-15, Codex (GPT-6) — fix #313–#315 after the CPU audit
+
+- Part A (`cpudata.cpp`, `cpudata.h`, `tests/cpudata-test.cpp`) drops
+  stale RAPL zones and counters on observed hotplug and explicit baseline
+  resets. It rechecks unknown online package IDs during discovery.
+  Failed scans retry after one minute on demand. The missing-package
+  test now catches a skipped second package. Updated
+  `docs/PLAN-CPU-TAB.md` §1.3.2.
+- Part B (`cpupage.cpp`, `tests/cpupage-test.cpp`) skips Speed tooltip
+  work for hidden counts while preserving both visible Partial counts.
+  1,000 redundant events fell to zero. Median 1.646 → 0.496 µs CPU
+  and 32 → 9 allocations per count-only update.
+- Reset plus next Power sample costs 1.00 → 34.29 µs CPU to reopen
+  and verify the complete set. Warm Power stayed at 1.23 µs with zero
+  allocations. Paced Power CPU medians rose 1.12–1.50 µs overall,
+  0.22–0.27 µs with launch order reversed. App CPU after the fixes
+  was 0.04–0.07% at 2 s and 0.21–0.24% at 500 ms. Details in
+  `docs/PERFORMANCE.md` and `AUDIT.md`.
+- 17/17 suites in Release, leak-checked ASan/UBSan and no-libudev.
+  Sanitizer app and desktop validation passed. Caught 26/26 mutations.
+  The original hotplug cases now agree at 3 W. All 60 live intervals,
+  including a wrap, matched the independent calculations.
+- Uncommitted. Updated, sequential code and test patches in
+  `build/clocks-fix/part-A.patch` and `part-B.patch` supersede the
+  earlier pair. Logs and plans are separate. Physical multi-socket
+  and hotplug checks, desktop review and user cost acceptance remain
+  outstanding.
+
+## 2026-12-15, Codex (GPT-6) — audit of CPU power and Speed changes
+
+- Verified #189 and #307 for static discovery, #278–#281 and the combined
+  #282 state table. New #313 covers stale RAPL coverage and recovery,
+  #314 a gap in the topology tests and #315 unnecessary tooltip work.
+  Prioritize #313. Findings are open. No implementation edits.
+- 17/17 suites passed in Release, leak-checked ASan/UBSan and no-libudev.
+  Rebuilt HEAD, A and A+B separately. 18/19 mutations caught. A scratch
+  fixture caught the remaining mutation. All 56,656 additional Speed
+  cases, 26 saved windows and 60 live intervals matched the calculations.
+- No steady worker allocations. Warm Usage + clocks CPU 17.65 → 17.83 →
+  17.67 µs, Power 1.24 → 1.25 → 1.25 µs. Open tooltip updates cost
+  39 → 57.5 µs. #315 separately costs 1.16 µs and 23 allocations per
+  redundant update. See `docs/PERFORMANCE.md` and `AUDIT.md`.
+- Only those logs, this entry and `PLAN.md` changed for the audit.
+  Probes and evidence in ignored `build/clocks-audit/`. Uncommitted.
+  User desktop review and cost acceptance still pending.
+
+## 2026-12-15, Codex (GPT-6) — RAPL #307, then combined CPU Speed #278–#281
+
+- Part A changes `cpudata.{cpp,h}` and `tests/cpudata-test.cpp`.
+  Discovery accepts hex IDs and rejects incomplete selected RAPL sets.
+  The original access, MMIO, wrap and recovery tests still pass.
+- Part B changes the same three files plus `cpupage.{cpp,h}`,
+  `tests/cpupage-test.cpp`, `tools/cpu-presets.h` and
+  `tests/fixtures/clock-replay/`. All 26 saved trials matched within
+  0.001 MHz before and after the Speed change. The seven states now
+  distinguish idle from missing data. The page retains all Speed details
+  together on a seed and refreshes the tooltip at unchanged MHz.
+- Release, leak-checked ASan/UBSan and no-libudev each passed 17/17
+  suites. The sanitized app launched and exited cleanly. Final CPU
+  tests passed 81/81 data and 32/32 page in all three builds.
+  Native process actions skip offscreen.
+  No compiler warnings with `-Wall -Wextra`. Desktop file validated.
+- At 2 s nominal cadence, warm Power CPU µs before → A → A+B were
+  1.038 → 1.043 → 1.039, Usage + clocks 16.959 → 17.049 → 16.857.
+  No steady allocations. Updating the open tooltip took 42 → 63 µs
+  because the explanation is longer. See `docs/PERFORMANCE.md`.
+- Uncommitted. The code and fixture patches in ignored `build/clocks1/`
+  apply in order to `dacf61e` and were checked against the working files.
+  Shared logs are separate. Next is independent audit, user cost review
+  and an on-desktop look. Stock previews are `light.png` and `dark.png`
+  in the same folder. No P/E layout, precise mode, AMD sources,
+  Preferences, installation or system changes.
+
+## 2026-12-15, Claude Code (Claude Opus 5.5) — second re-audit reviewed, build handed to Codex
+
+- Reviewed Codex's second re-audit (`AUDIT.md`). Verified and fixed in the
+  plans: the #282 test counts (4/9/2/9/7/3/2 in the new row order) and the
+  #307 fixture topology note. The rest accepted, not yet revised.
+- The user chose to build the unblocked steps. New
+  `docs/HANDOFF-CPU-CLOCKS-STEP1-AND-307.md`: #307 fix first, then an
+  offline replay test and #278–#281. Docs only, uncommitted on `dacf61e`.
+
+## 2026-12-15, Codex (GPT-6) — second re-audit of the clock, Preferences and AMD plans
+
+- Recorded 24 verdicts in `AUDIT.md` and updated `PLAN.md` status.
+  Seven verified fixed in plan, 17 partly addressed. New #311 covers
+  masking unrelated system policy and #312 covers APU sleep races.
+- Corrected the expected clock state counts and the earlier HUP
+  advice in the audit. Replayed 26 saved trials, checked two kernel
+  layouts across six revisions, tested private file and lock fixtures
+  and measured one warm RAPL open/close at 1.300 µs median CPU.
+- Next is plan review, starting with #282's test expectation and
+  #307's independent topology check. No implementation, app builds,
+  suites, system actions, AMD hardware validation or new app baselines.
+  Only the three audit records changed, uncommitted on `dacf61e`.
+
+## 2026-12-15, Claude Code (Claude Opus 5.5) — second re-audit handed to Codex
+
+- New `docs/HANDOFF-PLANS-REAUDIT2-CLOCKS-PREFS-AMD.md` at the user's
+  request: Codex checks the second plan revision against every open finding,
+  audits the new text (listed per plan), consistency and build order. Notes
+  my own call to drop the AMD TSC path. Findings from #311, no system
+  actions. Uncommitted on `dacf61e`.
+
+## 2026-12-15, Claude Code (Claude Opus 5.5) — second plan revision after Codex's re-audit
+
+- Verified Codex's re-audit (#282–#310 status, new #305–#310), details in
+  `AUDIT.md`. Second revision of `docs/PLAN-CPU-CLOCKS.md`,
+  `docs/PLAN-PREFERENCES.md` and `docs/PLAN-AMD-CPU-POWER.md`; PLAN
+  decisions 37–39 rewritten without stale text.
+- Found along the way: #307 is a real bug in today's code (`discoverRapl()`
+  parses hex zone IDs as decimal); planned as a small first fix.
+- My own call under #284: the AMD TSC reference path for precise clocks is
+  dropped until an AMD owner can validate it.
+- Plans only, not re-audited, not committed.
+
+## 2026-12-15, Codex (GPT-6) — re-audit of the revised clock, Preferences and AMD power plans
+
+- Recorded all 23 verdicts and new #305–#310 in `AUDIT.md`, updated
+  `PLAN.md` status. Five verified fixed in plan, 18 partly addressed.
+  The four original P1s remain open. #305 covers an unbounded lock
+  wait during quit.
+- Replayed 26 saved Speed results and 624 counter intervals, checked
+  36 two-CPU state combinations, CPUID on all 24 CPUs, live powercap
+  modes and fresh access, and six AMD layouts at two kernel tags.
+  Paranoid stayed 2. Both CPU 0 counter opens were denied.
+- Next is plan review, including the idle-state ordering and the safety
+  of system actions and test isolation. Precise mode remains deferred.
+  No user layout choice made. No code or design edits, system changes,
+  build, suite, new application measurements, install or commit.
+  Only these three audit records changed, uncommitted on `dacf61e`.
+
+## 2026-12-15, Claude Code (Claude Opus 5.5) — re-audit handed to Codex
+
+- New `docs/HANDOFF-PLANS-REAUDIT-CLOCKS-PREFS-AMD.md` at the user's request:
+  Codex re-audits the three revised plans, marks each of #282–#304 fixed,
+  partly fixed or not fixed, audits the new text (udev rule, lock and
+  atomic writes, test tool table, state tables, APU gates and estimates),
+  and checks the user's 2026-12-15 answers are recorded consistently.
+  Findings from #305, no system actions.
+- Uncommitted on `dacf61e` with the rest of the plan work.
+
+## 2026-12-15, Claude Code (Claude Opus 5.5) — user's answers on the revised plans
+
+- AGENTS.md: the two exceptions now say `pkexec` "with whatever
+  authorization the system's polkit policy requires (normally an
+  administrator password)" (Preferences 8.5).
+- `docs/PLAN-PREFERENCES.md`: real power-switch test with the user's
+  MangoHud rule moved aside and restored (8.6); new question 8.7.
+- `docs/PLAN-AMD-CPU-POWER.md`: "chip minus graphics" estimates kept as a
+  labeled last resort, never clamped (9.4); `fam15h_power` dropped (9.5).
+- `docs/PLAN-CPU-CLOCKS.md`: precise mode waits (7.1); too-idle per-core
+  cells show their latest sysfs reading (7.4).
+- Preferences 8.7: the hardware-counters switch, the config file and the
+  Precise clocks checkbox are built later, together with precise mode; the
+  first Preferences version has only the CPU power row.
+- PLAN decisions 37–39 updated. Plans only, not re-audited, not committed.
+
+## 2026-12-15, Claude Code (Claude Opus 5.5) — plans revised for Codex's audit
+
+- Verified all 23 findings #282–#304 (details in `AUDIT.md`), several
+  against the live system: pkexec exit codes, the user's add-only RAPL rule
+  and subzone modes, sysctl.d contents.
+- Rewrote `docs/PLAN-PREFERENCES.md`, `docs/PLAN-CPU-CLOCKS.md` and
+  `docs/PLAN-AMD-CPU-POWER.md` for them. Biggest changes: the system
+  actions now prove ownership, keep the restore record until the live value
+  is restored, only touch package zones they recorded, and use a test-only
+  tool table; precise clocks validate every counter endpoint and stop
+  through an explicit worker request; APU power uses only direct CPU fields
+  from a per-producer table and is never probed on unknown devices.
+- New questions for the user: Preferences 8.5, 8.6; AMD 9.4, 9.5. Plans
+  only, not re-audited, not committed.
+
+## 2026-12-15, Codex (GPT-6) — CPU clocks, Preferences and AMD power plan audit
+
+- Audited the three working-tree drafts and AGENTS.md exceptions on
+  `dacf61e`. Recorded #282–#304 in `AUDIT.md` and updated `PLAN.md`.
+  Four P1s cover fixture isolation, ownership and interrupted changes,
+  sysctl restoration and RAPL rollback. The existing RAPL rule matches
+  add only. A change event would not restore its grants.
+- Replayed 26 saved trials, 624 CPU intervals. The 1 ms floor excluded
+  10 zero-busy readings. Checked six AMD binary layouts and the Linux
+  driver paths. Documented measurement gaps and limits in the audit.
+- No changes to code, draft plans or system settings. No application
+  tests, live permission changes or AMD runs. No new implementation
+  performance measurements. Left uncommitted for plan-author review
+  and user decisions. Claims clear.
+
+## 2026-12-14, Claude Code (Claude Opus 5.5) — plans handed to Codex for audit
+
+- New `docs/HANDOFF-PLANS-AUDIT-CLOCKS-PREFS-AMD.md` at the user's request:
+  Codex audits the CPU clocks, Preferences and AMD CPU power plans
+  (decisions 37–39) and the AGENTS.md exception text. Audit only, no
+  system actions, findings from #282, focus areas listed per plan.
+- Plan docs and hand-off uncommitted on `dacf61e`, together with Codex's
+  and Claude's earlier uncommitted audit and measurement entries.
+
+## 2026-12-14, Claude Code (Claude Opus 5.5) — AMD CPU power planned
+
+- New `docs/PLAN-AMD-CPU-POWER.md` and PLAN decision 39 at the user's
+  request. Today CPU power is powercap RAPL only (Zen included, untested on
+  AMD); `zenpower`/`k10temp` are temperatures only. Plan: RAPL first, then
+  zenergy `Esocket` energy (out-of-tree, 0444), AMD APU `gpu_metrics` v2/v3
+  (runtime status checked, no wake), `fam15h_power`.
+  Sources checked in Linux v7.3, MangoHud v0.8.4, zenergy, btop.
+  `docs/PLAN-PREFERENCES.md` 4.6 points to it and its power-row wording now
+  matches. The user chose CPU-only APU power (like MangoHud): v2
+  `average_cpu_power`, then summed core power, then socket − graphics
+  without another AMD GPU; v3 `average_all_core_power`, then apu − graphics.
+  zenpower rail power left out at the user's request (board-dependent
+  accuracy per its README; its CPUs all have RAPL).
+  Every AMD source (RAPL on Zen included) stays labeled untested in the
+  README until an AMD owner confirms it, each source separately, with the
+  evidence recorded in `AUDIT.md` (plan section 12). All AMD plan questions
+  answered.
+- Plan only: no code changed, not audited, not committed.
+
+## 2026-12-14, Claude Code (Claude Opus 5.5) — Preferences questions answered
+
+- User's answers recorded in `docs/PLAN-PREFERENCES.md`, `docs/PLAN-CPU-CLOCKS.md`
+  and PLAN decision 38: "Preferences…" menu item, Precise clocks remembered
+  in Preferences, CPU power only through powercap and the udev rule (the
+  perf power source in section 6 dropped). AMD CVE-2020-12912 added to the
+  power warning draft. Later the same day: Power is hidden on the CPU page
+  when it can't be read (section 4.5, `Access` and `NoInterface`; read
+  errors still show), and the warnings were rewritten short and plain with
+  the technical details moved into tooltips. All Preferences questions are
+  answered. Power is hidden only when no power source can be read (not
+  "no RAPL"); section 4.6 lists CPU power sources other than RAPL (AMD APU
+  `gpu_metrics`, `fam15h_power`, `zenergy`/`zenpower`, Arm `scmi-hwmon`,
+  `macsmc-hwmon`) from Linux v7.3 and MangoHud v0.8.4, as later work.
+  Still open: the CPU clocks plan's questions 1, 3 and 4. Plan only, not
+  committed.
+
+## 2026-12-14, Claude Code (Claude Opus 5.5) — Preferences planned
+
+- The user made two exceptions to the no-root rules: Preferences may set
+  `perf_event_paranoid` to 0 and back, and make the RAPL energy counters
+  readable, only on the user's click through `pkexec`. Written into
+  `AGENTS.md` (Performance rules, General rules) and PLAN decision 38.
+- New `docs/PLAN-PREFERENCES.md`: Mission Center's setup script studied
+  (`b1967a80`, `gng` `513c7f3e`), live-state rows that never undo changes made
+  outside the app, a fixed inline `pkexec` script, the first config file
+  (`platinum-task-managerrc`), tests with a fake `pkexec`.
+  `docs/PLAN-CPU-CLOCKS.md` 3.8 points to it.
+- Plan only: no code changed, not audited, not committed.
+
+## 2026-12-14, Claude Code (Claude Opus 5.5) — CPU clocks plan drafted
+
+- New `docs/PLAN-CPU-CLOCKS.md` and PLAN decision 37, at the user's request:
+  step 1 fixes #278–#281, step 2 P and E speeds on hybrid systems (layout
+  from mockups), step 3 optional precise mode (APERF/MPERF through the `msr`
+  PMU, reference clock from CPUID 0x16 like turbostat, automatic sysfs
+  fallback, counters open only while the CPU page is shown).
+- Plan only: no code changed, not audited, not committed. Open questions for
+  the user in the plan's section 7.
+
+## 2026-12-14, Claude Code (Claude Opus 5.5) — Codex's clock reference reviewed
+
+- Codex's APERF/MPERF numbers confirmed from its logs. Speed is within 1–2%
+  under steady load and 58–68% low after an early burst; the in-app counter
+  sweep would cost about 80× the current sample and need privileges. No new
+  findings. Recommendation in `AUDIT.md`: keep the formula, reword the
+  tooltip, fix #280 and #281. Documentation only, not committed.
+
+## 2026-12-14, Codex (GPT-6) — Whole-machine CPU clock comparison
+
+- Rechecked #278 at paranoid 0. Grouped APERF/MPERF succeeded on
+  24/24 CPUs. All 624 CPU intervals counted. Four steady per-CPU
+  checks matched turbostat to the nearest MHz at a 3700 MHz reference.
+  Early bursts showed the largest underestimates. Median counter
+  sweep cost 1.33 ms of calling-thread CPU.
+- See `AUDIT.md` and `docs/PERFORMANCE.md`. Updated PLAN status.
+  No new findings. #278–#281 remain open. Documentation uncommitted.
+  No application or system edits, no suite rerun.
+
+## 2026-12-14, Claude Code (Claude Opus 5.5) — Codex's CPU Speed re-audit reviewed
+
+- Verified #280 (P2) and #281 (P3) in `calculateSpeed()` and Codex's kernel
+  citations against the v7.3 source. Corrected my #278 entry (no 5–15% error
+  figure, E-core wording) and my MSR PMU wording in `AUDIT.md`.
+- Documentation only, no suites run, not committed. Next: fix #280 and #281
+  and reword the Speed tooltip (#278, #279), `data` and `ui`.
+
+## 2026-12-14, Codex (GPT-6) — CPU Speed re-audit
+
+- Rechecked #278–#279 on `dacf61e`. The previous 5–15% figure compares
+  two formulas and cannot establish idle error. Controlled bursts on
+  CPUs 2 and 10 reproduced the timing sensitivity. See `AUDIT.md` and
+  `docs/PERFORMANCE.md` for kernel sources, measured rates and limits.
+- New #280 (P2) and #281 (P3) reproduced in the offscreen tooltip.
+  An idle CPU can supply Speed when every busy clock is missing, and
+  an all-idle sample can still name a busiest CPU. Address these and
+  clarify the tooltip before considering a different weighting rule.
+- Release and leak-checked ASan/UBSan CPU suites passed 2/2 each.
+  Usage with clocks measured 16.905 µs median CPU, zero allocations
+  in 1,000 warm calls. No system-wide clock reference or desktop UI
+  review. Audit, measurements, changelog and PLAN status only,
+  uncommitted. Application and tracked tests unchanged.
+
+## 2026-12-14, Claude Code (Claude Opus 5.5) — CPU clock advice audited
+
+- Checked four points from a phone chat about Speed, Fastest and plain mean
+  against `dacf61e` and the live kernel. Two new findings, #278 (P3, kernel
+  fallback 800 MHz values included in Speed at idle; the 5–15% figure first
+  given here was wrong, see Codex's re-audit) and #279 (P3, Fastest CPU
+  picks nearly idle CPUs). Splitting Speed into P and E is a proposal for
+  the user. The captured-stat point doesn't apply, and per-interval
+  APERF/MPERF needs privileges (already "not planned"). Details in `AUDIT.md`.
+- No code changed, no suites run, nothing on the hot path to measure. Not
+  committed.
+
 ## 2026-12-14, Claude Code (Claude Opus 5.5) — Page-local Paused reviewed
 
 - #273 verified on all four pages with both GPUs, 17/17 suites in three builds. No
