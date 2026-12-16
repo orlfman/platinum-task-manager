@@ -1,5 +1,146 @@
 # Changelog
 
+## 2026-12-16, Claude Code (Claude Opus 5.5) — Preferences step 3 accepted
+
+- The user tried the installed Preferences window and accepted it and its
+  costs. Recorded in `PLAN.md` and `AUDIT.md`. Uncommitted, waiting for
+  the user to ask for a commit.
+
+## 2026-12-16, Claude Code (Claude Opus 5.5) — recheck of Preferences step 3
+
+- Reviewed Codex's read-only Preferences window, Gemini's audit and Codex's
+  #322/#323 fixes. No new findings; #322 and #323 verified. Release and
+  leak-checked ASan/UBSan 19/19 each with 0 warnings. Details in
+  `AUDIT.md`. Only `AUDIT.md`, `PLAN.md` and this file changed.
+- Installed `build/release` to `~/.local` at the user's request; installed
+  binary identical to the build. Waiting on the user's desktop look, cost
+  acceptance and commit.
+
+## 2026-12-16, Codex (GPT-6) — Preferences #322 and #323
+
+- Confirmed Gemini's clipping and fixed-height findings in the
+  uncommitted step 3 tree. `preferences.cpp` reserves room for the
+  translated state, retains the default 460 px layout, and grows when
+  needed. Details uses the space provided on resize. Its tab stop follows
+  the scrollbar range. A missing screen uses a 400 px initial cap.
+- New `preferencesWideState` and `preferencesLayout` in
+  `tests/aboutwindow-test.cpp` and the 150% CMake suite. Release and
+  leak-checked ASan/UBSan 19/19 each, no compiler warnings, sanitizer
+  launch and desktop validation passed. Simulated the missing screen
+  in a scratch executable. No physical disconnect or user desktop test.
+- `build/prefs-fit/index.html` has 28 comparison captures. The eight
+  normal live views matched pixel for pixel. Reserving the state added
+  23–36 µs to first paint. Caching and sizing before revealing the
+  scroll area kept repeat expansion at 0.42 / 0.50 ms for 100 / 150%.
+  See `docs/PERFORMANCE.md` for resize, idle and memory measurements.
+  Uncommitted on `6abc8fe`, no install or system changes. Independent
+  recheck, desktop review and cost acceptance pending.
+
+## 2026-12-16, Gemini (Gemini 4 Neon) — independent audit of Preferences step 3
+
+- Independently audited Codex's uncommitted Preferences step 3 working
+  tree on `6abc8fe` (`preferences.{h,cpp}`, `cpudata.{h,cpp}`,
+  `systemdata.{h,cpp}`, `aboutwindow.{h,cpp}`, `CMakeLists.txt`, tests,
+  `build/prefs-window/`, and docs). Verified shared `selectRapl()`,
+  read-only `#292` policy-vs-access separation, worker lifecycle and
+  cancellation, Details toggle/accessibility, zero loosened assertions,
+  44 captures, and paired Release measurements. Audit records only; no
+  code modified.
+- Opened 2 findings in `AUDIT.md`: `#322` (P2, `setMinimumWidth(460)`
+  disables `QLayout::SetDefaultConstraint` and `displayResult()` /
+  `fitDetails()` do not widen the dialog to `totalMinimumSize().width()`,
+  so at 14 pt Breeze font or wider text right-aligned `m_state` clips
+  leading words — `"Not available on this CPU"` renders as `"available on
+  this CPU"` and `"On (set outside this app)"` as `"(set outside this
+  app)"`) and `#323` (P3, unchecked `screen()->availableGeometry()` in
+  `fitDetails()` and `m_scroll->setFixedHeight(...)` preventing manual
+  vertical growth on long zone lists).
+- Checks: `-Wall -Wextra -Werror` on all 6 changed `.cpp` files (`0`
+  warnings); Release CTest `19/19`; leak-checked ASan/UBSan
+  (`UBSAN_OPTIONS=halt_on_error=1`) `4/4` targeted CPU/window suites plus
+  100% `preferences`, `menuActions`, and `settingsMenu*`; `5/5`
+  out-of-tree mutations caught; out-of-tree probes verified extra data/UI
+  edge cases and reproduced `#322`/`#323`; `desktop-file-validate`,
+  `git diff --check`, SPDX, `validate.py`, and Claims clean; P-core 5
+  Release spot-checks matched `docs/PERFORMANCE.md` (`34.0 → 8.9 µs`
+  forced discovery, `1.00 → 1.01 µs` steady, `39.8–40.0 µs`
+  `readRaplAccess()`, flat startup).
+- Limits: targeted ASan/UBSan rather than full `19/19` rerun, idle
+  CPU/memory verified from Codex's saved logs, no live permission changes
+  or user desktop review. Fix `#322` (and optionally `#323`) before
+  desktop review, cost acceptance, and commit.
+
+## 2026-12-16, Codex (GPT-6) — Preferences step 3, read-only window
+
+- `aboutwindow.*`, new `preferences.*` and `CMakeLists.txt` add the
+  Settings action and lazy non-modal window. A worker checks on open
+  and re-raise, drops superseded results and skips cancelled queued
+  requests. Tab and Space toggle Details with the same text as the
+  tooltip. Long zone lists scroll. Close is the default and Escape works.
+- `cpudata.*` shares package selection with CPU Power and separates mode
+  bits from this user's fresh opens. A listing error gives Unknown,
+  absence gives Not available. `systemdata.*` shares the CPU mask reader.
+  Tests in `tests/cpudata-test.cpp` and `tests/aboutwindow-test.cpp`.
+  Read-only part of #292 addressed pending independent audit.
+- Release and leak-checked ASan/UBSan 19/19 each, no compiler warnings
+  with `-Wall -Wextra`. Sanitizer launch and desktop validation passed.
+  `build/prefs-window/index.html` has 44 stock Plasma captures at 100%
+  and 150%, including this machine's live state and the approved toggle.
+- Median first opening to filled row 0.59 ms at 100% and 0.83 ms at
+  150%, repeat 0.18 and 0.23 ms. Worker CPU 40 µs per request. See
+  `docs/PERFORMANCE.md` for idle and memory. Closed CPU deltas were
+  0.00, +0.06 and −0.01 percentage points across three runs. The largest
+  difference was mainly sampling worker system time, without a repeated
+  increase. The cached window retained 24–152 KiB PSS vs never opened.
+  Uncommitted on `6abc8fe`. No install, system changes or switch.
+  User desktop review and cost acceptance pending.
+
+## 2026-12-16, Claude Code (Claude Opus 5.5) — Preferences step 3 mockups reviewed
+
+- Looked at Codex's mockups (`build/prefs-mockups/`). The user chose a
+  Details toggle on the CPU power row (collapsed by default, same text as
+  the tooltip, in the Tab order) over a focus tooltip or always-visible
+  text. Unknown now covers an unlistable `sys/class/powercap`; Not
+  available needs a confirmed absence (Codex's two ideas).
+- `docs/PLAN-PREFERENCES.md` §3a, `docs/HANDOFF-PREFS-STEP3.md` and
+  `PLAN.md` status updated. Plan only, uncommitted.
+
+## 2026-12-16, Codex (GPT-6) — Preferences step 3 mockups
+
+- Built the read-only phase 1 mockups in `build/prefs-mockups/` with Qt
+  Widgets and synthetic CPU power states. `index.html` has all six states,
+  both requested tooltips and the Settings menu in Breeze Light and Dark
+  at 100% and native 150% (36 screenshots). The menu puts Preferences…
+  after Take Screenshot and displays Qt's standard shortcut on this Plasma
+  session (Ctrl+Shift+,).
+- The scratch build passed with `-Wall -Wextra -Werror`. Verified the
+  gallery links, capture scales and visible text. The mockups use an
+  isolated KWin session. User desktop review and phase 2 are pending.
+  App sources and the installed app were untouched. Work is uncommitted.
+
+## 2026-12-16, Claude Code (Claude Opus 5.5) — Preferences step 3 planned and handed to Codex
+
+- The user asked for step 3 now. New `docs/PLAN-PREFERENCES.md` §3a
+  (fourth revision): the first window is read-only, with the CPU power row
+  only. States in step 3 come from policy alone (On (set outside this
+  app), Off, Partly on, Not available on this CPU, Unknown); policy is
+  world-readable mode bits, and this app's own access is a separate fresh
+  open shown in the tooltip (#292). The selected set comes from one
+  function shared with `discoverRapl()`. Turn On/Off and Show commands
+  move to step 4, since their commands are what the open P1s are about.
+- New `docs/HANDOFF-PREFS-STEP3.md`: phase 1 mockups, stop for the user,
+  phase 2 build. `PLAN.md` status updated. Plan only, uncommitted (with
+  the earlier renamed-zone doc edits).
+
+## 2026-12-16, Claude Code (Claude Opus 5.5) — renamed RAPL zone noted for later
+
+- Codex pointed out that a renamed RAPL zone with failing reads is found
+  only at page entry, not by the minute recheck. Verified in
+  `readPower()`. Corrected `docs/PLAN-PREFERENCES.md` §4.4b (it said the
+  recheck would find it) and wrote bounded rediscovery into
+  `docs/PLAN-AMD-CPU-POWER.md` §3 as later work (#296). `AUDIT.md` note.
+  Docs only, uncommitted.
+
 ## 2026-12-16, Claude Code (Claude Opus 5.5) — Preferences step 2 accepted and committed
 
 - The user accepted step 2 and its costs. Recorded in `PLAN.md` and

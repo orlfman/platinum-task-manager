@@ -5,8 +5,12 @@ Audited by Codex twice on 2026-12-15 (`AUDIT.md` #287–#295, #304–#307,
 #310). **Second revision 2026-12-15 by Claude Code for the re-audit
 (verified).** CPU page visibility (§4.5) committed in `bc51ff3`
 (2026-12-15). **Third revision 2026-12-16 by Claude Code:** §4.4 and
-§4.4b narrowed to RAPL for step 2. The Preferences window and system
-actions remain unbuilt. All questions answered
+§4.4b narrowed to RAPL for step 2 (committed `b7bad6a`, `6249b90`).
+**Fourth revision 2026-12-16 by Claude Code:** §3a defines the read-only
+step 3 window. **Step 3 built 2026-12-16 by Codex (GPT-6)** in the working
+tree on `6abc8fe`. See `build/prefs-window/index.html` and the step 3
+measurements in `docs/PERFORMANCE.md`. Independent audit, desktop review
+and cost acceptance pending. System actions remain unbuilt. All questions answered
 (section 8). The first version has only the CPU power row (section 9);
 everything about hardware counters and the config file is for later.
 
@@ -151,6 +155,65 @@ the CPU power row** (section 9).
 - **Show commands** opens the exact commands for the user's own terminal,
   always available, never offered as a workaround after a failure (#291).
 - Mockups in stock Plasma light and dark before building.
+
+### 3a. Step 3: the read-only first window (fourth revision, 2026-12-16)
+
+What step 3 builds, and what waits for step 4. Nothing in step 3 writes,
+asks for permission or runs a command.
+
+- **Window:** the Preferences… item (section 2), one non-modal window,
+  title "Preferences", a "System access" heading, the CPU power row with
+  its state, warning text and tooltip, and a Close button. No Turn On,
+  Turn Off or Show commands yet: their commands are exactly what the open
+  P1s (#288, #290, #311) are about, so they arrive with the switch in
+  step 4. No Precise clocks and no hardware-counters row (later).
+- **States in step 3** (policy only; this app has never written a file,
+  so ownership isn't read yet and no state claims a file of ours):
+
+  | State shown | When |
+  | --- | --- |
+  | On (set outside this app) | every zone of the selected set is world-readable |
+  | Off | no zone of the selected set is world-readable |
+  | Partly on | some are, some aren't |
+  | Not available on this CPU | powercap listed fine (or doesn't exist) and has no package zone in either prefix |
+  | Unknown | powercap couldn't be listed (any error but `ENOENT`), the set is incomplete (#307 rules), or any `stat` failed |
+
+  Not available is only for a confirmed absence (Codex, 2026-12-16):
+  `QDir::entryList` can't tell an unreadable directory from an empty one,
+  so the shared function lists `sys/class/powercap` itself and reports a
+  listing error. The CPU page keeps hiding Power in both cases
+  (`NoInterface`), as today.
+
+  "World-readable" is the policy (`S_IROTH` on each zone's `energy_uj`),
+  because the warning is about any program. Whether *this* app can read
+  it is a separate fact (#292: a current-user open and world readability
+  are different tests): one fresh `open` per zone, shown in the tooltip
+  as "This app can read it: yes/no" (root, or a group grant, can read
+  with the policy Off).
+- **Selected set:** exactly the set `discoverRapl()` would select (prefix
+  rule, hex IDs, package coverage, `IncompleteZones`), from one shared
+  function, never a second copy of the rules. With a locked primary and a
+  world-readable MMIO alias, the row says Off and the tooltip notes the
+  alias, which this app never changes (as above).
+- **Tooltip:** the selected prefix and each zone with its mode
+  (`intel-rapl:0  0444`), "This app can read it", the MMIO note when it
+  applies, and the CVEs (CVE-2020-8694, CVE-2020-8695, AMD
+  CVE-2020-12912).
+- **Details button (user, 2026-12-16, from Codex's mockup review):** the
+  tooltip's text is also reachable without a mouse. A small "Details"
+  toggle on the row, collapsed by default, shows the same text inline
+  under the warning; it's in the Tab order, its expanded state is exposed
+  to screen readers, and the hover tooltip stays. Collapsed, the window
+  looks like the mockups. Expanding grows the window; collapsing gives
+  the height back.
+- **Reading:** on a worker, never the GUI thread: when the window is
+  opened or raised, and never while it's closed. The row shows "Checking…"
+  only if the read takes longer than the first paint. No timers, no
+  polling, no perf groups, no GPU access, no effect on CPU sampling.
+- **Performance (#295 for this step):** first and repeat window open to
+  first paint and to filled row, worker read CPU and wall, idle app CPU
+  with the window closed (must equal today) and open, RSS/PSS settled
+  after opening and closing it.
 
 ## 4. The two system actions
 
@@ -367,7 +430,12 @@ only at `open` ([read_write.c](https://github.com/torvalds/linux/blob/v7.3/fs/re
   descriptor's reopen) keeps today's behavior: `NoInterface` for that
   sample and a reopen of the same path next sample, which recovers as soon
   as the path is back (`tests/cpudata-test.cpp` `power()`). A renamed zone
-  is found at the next page entry or the next minute recheck.
+  is found only at the next page entry, pause/resume or privileges-changed
+  request: the minute recheck runs only after a successful read, so it
+  never runs while every read fails (Codex, 2026-12-16; corrected from the
+  third revision, which said the recheck would find it). Bounded
+  rediscovery for this case is later work in `docs/PLAN-AMD-CPU-POWER.md`
+  §3 (#296).
 - **Cost:** one open, two `fstat` and one close per package per minute
   (one package here), plus nothing on other samples except one time
   comparison. To be measured (§7).
@@ -533,7 +601,9 @@ After the CPU clocks plan's step 1 (fixes):
    `docs/HANDOFF-PREFS-STEP2.md`). Doesn't depend on the open P1s, which
    are all about the root script and its tests (steps 4 and later).
 3. The Preferences window and menu item with the CPU power row, read-only
-   states first (section 3).
+   states first (section 3, §3a; fourth revision 2026-12-16,
+   `docs/HANDOFF-PREFS-STEP3.md`): mockups for the user first, then the
+   build.
 4. The CPU power switch (4.2, with 4.0 and 4.3) and the isolated tests
    (section 7); the user's real try.
 

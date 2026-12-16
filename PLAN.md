@@ -2,6 +2,75 @@
 
 ## Status
 
+**Preferences step 3 accepted, 2026-12-16 (user; recorded by Claude Code,
+Claude Opus 5.5).** The user tried the installed read-only Preferences
+window on the desktop and accepted it and its measured costs (#292
+read-only part, #322, #323). Uncommitted on `6abc8fe` until the user asks.
+Next per `docs/PLAN-PREFERENCES.md` §9: step 4, the CPU power switch, which
+first needs the open P1s (#287, #288, #290, #311) and #291 resolved in the
+plan. Claims clear.
+
+**Preferences step 3 rechecked, 2026-12-16 (Claude Code, Claude Opus
+5.5).** Read-only Preferences window (CPU power row, Details toggle) with
+Codex's #322/#323 fixes: no new findings, Release and leak-checked
+ASan/UBSan 19/19 each. Waiting on the user's desktop look, cost
+acceptance and commit. Uncommitted on `6abc8fe`. Claims clear.
+
+**Preferences step 3 #322 and #323 fixed, 2026-12-16 (Codex, GPT-6).**
+Confirmed the clipped state and fixed-height list, guarded the missing
+screen case and added width, translation and resize regressions at both
+scales. Release and leak-checked ASan/UBSan 19/19 each. Comparison gallery
+at `build/prefs-fit/index.html`, costs in `docs/PERFORMANCE.md`.
+Uncommitted on `6abc8fe`, awaiting independent recheck, user desktop
+review and cost acceptance. Claims clear.
+
+**Preferences step 3 audited, 2026-12-16 (Gemini, Gemini 4 Neon).**
+Audited Codex's uncommitted working tree on `6abc8fe`: Release (`19/19`,
+`-Wall -Wextra -Werror` 0 warnings on all 6 changed `.cpp` files) and
+leak-checked ASan/UBSan (`UBSAN_OPTIONS=halt_on_error=1`, `4/4` targeted
+suites + 100% `preferences`/`menuActions`/`settingsMenu*`) passed, `5/5`
+out-of-tree mutations caught, `44` captures and `build/prefs-window/` logs
+verified, and P-core 5 Release spot-checks confirmed `docs/PERFORMANCE.md`
+(`34.0 → 8.9 µs` forced discovery, `1.00 → 1.01 µs` steady, `39.8–40.0 µs`
+`readRaplAccess()`, flat startup). Two new findings logged in `AUDIT.md`:
+`#322` (P2, `Preferences` clips right-aligned `m_state` on the left at
+larger fonts / wider text, turning `"Not available on this CPU"` into
+`"available on this CPU"`) and `#323` (P3, unchecked `screen()->` in
+`fitDetails()` and `m_scroll->setFixedHeight(...)` preventing manual
+vertical growth on long lists). Fix `#322` (and optionally `#323`) before
+user desktop review, cost acceptance, and commit. Audit records only.
+Claims clear.
+
+**Preferences step 3 phase 2 ready for review, 2026-12-16 (Codex, GPT-6).**
+Working tree on `6abc8fe`, uncommitted. Settings → Preferences… opens the
+read-only CPU power window. Both approved changes are in. 44 captures at
+`build/prefs-window/index.html`. Release and leak-checked ASan/UBSan
+19/19 each. See `docs/PERFORMANCE.md` for open, idle and memory costs.
+Independent audit (#292 read-only part), user desktop review and cost
+acceptance pending. No installation or permission change. Step 4 remains
+separate, including the open P1s. Claims clear.
+
+**Preferences step 3 mockups reviewed, 2026-12-16 (user; recorded by
+Claude Code, Claude Opus 5.5).** Codex's `build/prefs-mockups/` accepted
+with two changes from Codex's ideas: a Details toggle so keyboard users
+reach the tooltip's text, and Unknown (not "Not available") when powercap
+can't be listed. `docs/PLAN-PREFERENCES.md` §3a and
+`docs/HANDOFF-PREFS-STEP3.md` updated; phase 2 (build) is next for Codex.
+Claims clear.
+
+**Preferences step 3 phase 1 ready for review, 2026-12-16 (Codex, GPT-6).**
+`build/prefs-mockups/index.html` has 36 native Qt Widgets captures of the
+six read-only states, the two tooltips and the Settings menu in stock
+Plasma Light and Dark at 100% and 150%. Phase 2 awaits the user's approval.
+Scratch mockups only, uncommitted. Claims clear.
+
+**Preferences step 3 planned and handed to Codex, 2026-12-16 (Claude Code,
+Claude Opus 5.5).** `docs/PLAN-PREFERENCES.md` §3a (fourth revision): a
+read-only Preferences window with the CPU power row (state, warning,
+tooltip, Close); Turn On/Off and Show commands wait for step 4 with the
+open P1s. Codex does mockups first (`docs/HANDOFF-PREFS-STEP3.md` phase
+1) and stops for the user before building. Claims clear.
+
 **Preferences step 2 accepted, 2026-12-16 (user; recorded by Claude Code,
 Claude Opus 5.5).** The user accepted the measured costs (about 2 µs CPU
 once a minute while the CPU page is sampled, no measurable app CPU change)

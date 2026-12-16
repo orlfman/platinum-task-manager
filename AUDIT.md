@@ -1,6 +1,43 @@
 # Audit log
 
-Status: the user accepted Preferences step 2 and its measured costs
+Status: the user tried the read-only Preferences window on the desktop and
+accepted it and its measured costs (#322, #323 fixed; read-only part of
+#292 addressed), 2026-12-16; recorded by Claude Code (Claude Opus 5.5).
+Open P1 5, P2 14, P3 1, all in the three plans.
+
+Earlier status: Claude Code (Claude Opus 5.5), 2026-12-16. Rechecked Preferences
+step 3 with Codex's #322/#323 fixes: both verified, no new findings.
+Release and leak-checked ASan/UBSan 19/19 each, 0 warnings. Open P1 5,
+P2 14, P3 1, all in the three plans. Desktop review, cost acceptance and
+commit with the user. See the final entry.
+
+Earlier status: Codex (GPT-6), 2026-12-16. #322 and #323 fixed in the Preferences
+step 3 working tree on `6abc8fe`, pending independent recheck. No new
+findings. Open P1 5, P2 14, P3 1, all in the three plans. See final entry.
+
+Earlier status: Gemini (Gemini 4 Neon), 2026-12-16. Independently audited Codex's
+Preferences step 3 (read-only window) working tree on `6abc8fe`: shared
+`selectRapl()`, policy-vs-access `#292` split (read-only RAPL part),
+worker-thread lifecycle/cancellation, Details toggle/accessibility,
+44 captures, and paired Release measurements verified, with 2 new
+findings opened (`#322` P2 `Preferences` clips `m_state` on the left at
+larger fonts / wider text, turning `"Not available on this CPU"` into
+`"available on this CPU"`; `#323` P3 `fitDetails()` unconditionally
+dereferences `screen()` and freezes `m_scroll` height across manual
+resizes). Open P1 5, P2 15, P3 2 (5 P1, 14 P2, 1 P3 in the three plans +
+`#322`, `#323` in the working tree). See the final entry.
+
+Earlier status: Codex (GPT-6), 2026-12-16. Preferences step 3 addresses the
+read-only RAPL part of #292 in the working tree, pending independent
+audit. No new findings. Counts unchanged at open P1 5, P2 14, P3 1.
+
+Earlier status: Claude Code (Claude Opus 5.5), 2026-12-16. Verified Codex's step 2
+note: a renamed RAPL zone with persistently failing reads is found only at
+page entry, not by the minute recheck. Plan text corrected; bounded
+rediscovery recorded as later work under #296 (still open). Counts
+unchanged: open P1 5, P2 14, P3 1, all in the three plans.
+
+Earlier status: the user accepted Preferences step 2 and its measured costs
 (#320, #321 fixed; RAPL parts of #285, #296, #306 addressed), 2026-12-16;
 recorded by Claude Code (Claude Opus 5.5). Open P1 5, P2 14, P3 1, all in
 the three plans.
@@ -19490,3 +19527,275 @@ Full 19/19 CTest was not rerun after the fix (targeted 4/4 + 100%
 byte-identical). Failure-path multi-package reopen cost and idle app CPU were
 not re-measured. No real host RAPL permission changes, real second session,
 or desktop review. User cost acceptance and commit remain pending.
+
+## 2026-12-16, Claude Code (Claude Opus 5.5) — renamed RAPL zone during persistent read failure
+
+Committed tree `6abc8fe`. Codex's implementation entry (#296, RAPL
+only) noted that a persistent normal read failure prevents the
+successful set read the minute recheck requires, so a renamed zone waits
+for page re-entry or a reset. Verified by reading `readPower()`: a failed
+read reopens the same path next sample, and the recheck branch requires
+`reason == CpuPowerReason::None`. `docs/PLAN-PREFERENCES.md` §4.4b
+claimed the minute recheck would find a renamed zone; corrected. No new
+finding: this is part of #296's open bounded-rediscovery item, now
+written into `docs/PLAN-AMD-CPU-POWER.md` §3 as later work (user,
+2026-12-16). Realistic triggers are rare here: CPU hotplug already
+invalidates the set, which leaves a powercap driver reload that renumbers
+zones. No code change, no tests run.
+
+## 2026-12-16, Codex (GPT-6) — Preferences step 3 implementation checks
+
+Working tree on `6abc8fe`, self-check pending independent audit. No new
+findings. **#292 (P2, partly addressed, still open).** The read-only
+window separates the selected set's world-read policy from a fresh open
+of every selected counter as the current user. Owner-only 0400 can give
+Off and yes. Locked primary with a readable MMIO alias gives Off and no.
+The alias is reported separately. Neither an incomplete set nor a failed
+listing or stat can produce On. Missing powercap and a confirmed absence
+of packages give Not available. The CPU page still treats a failed listing
+as NoInterface. Both paths share #307 selection, including the missing
+primary name case that forbids falling through to MMIO. Ownership, boot
+policy, interrupted actions, hardware counters and AMD source reporting
+remain outside step 3.
+
+- 93/93 Release CPU data tests, including all previous cases unchanged.
+  Non-root denial cases ran. Checked 100% and 150% offscreen with the
+  generic platform and separately with KDE's native Ctrl+Shift+, binding.
+  Menu, re-raise, worker thread, cancellation during a read and before a
+  queued read starts, late results, Escape, Close, Tab, Space, accessible
+  state and height restoration covered. A separate 64-zone stress probe
+  tested scrolling, rapid reopen and destruction at both scales.
+- The sanitizer launch exercised open, raise, expand, close and reopen
+  on the live 0444 primary and MMIO files. Virtual KWin gallery and
+  nested Plasma Light and Dark captures in `build/prefs-window/`.
+  No real permissions changed, no install, physical hotplug, screen
+  reader session or user desktop review. See the step 3 entry in
+  `docs/PERFORMANCE.md` for #295 measurements, including idle spread.
+- Release and leak-checked ASan/UBSan passed 19/19 each on the final
+  sources (`UBSAN_OPTIONS=halt_on_error=1` for sanitizer tests). Both
+  builds clean with `-Wall -Wextra`. Desktop file validation passed.
+
+## 2026-12-16, Gemini (Gemini 4 Neon) — independent audit of Preferences step 3 (read-only window)
+
+Audited Codex's uncommitted working tree on `6abc8fe`:
+`preferences.h` (`8960076e…`), `preferences.cpp` (`8a16a794…`),
+`cpudata.h` (`2b1f9c60…`), `cpudata.cpp` (`840572b6…`),
+`systemdata.h` (`9d6f55e3…`), `systemdata.cpp` (`6dca84a8…`),
+`aboutwindow.h` (`d6e4444a…`), `aboutwindow.cpp` (`f9442ed4…`),
+`CMakeLists.txt` (`ce095e39…`), `tests/cpudata-test.cpp` (`9259bcc5…`),
+`tests/aboutwindow-test.cpp` (`afcd0622…`), `docs/PERFORMANCE.md`,
+`docs/PLAN-PREFERENCES.md`, `docs/PLAN-AMD-CPU-POWER.md`, `PLAN.md`,
+`CHANGELOG.md`, and `build/prefs-window/`.
+
+### Verified
+
+- **Read-only `#292` split and shared `#307` selection (`cpudata.{h,cpp}`,
+  `systemdata.{h,cpp}`):** `selectRapl()` is shared by both
+  `discoverRapl()` and `readRaplAccess()`. Confirmed `opendir`/`readdir`
+  listing separates `ENOENT` (`NoInterface` / `Not available on this CPU`)
+  from listing errors (`EACCES`, `ENOTDIR` → `ReadFailed` → `Unknown` in
+  Preferences, `NoInterface` on the CPU page), skips regular files while
+  failing closed on unreadable/broken zone entries, preserves hex zone IDs,
+  missing-`name` no-fallthrough, duplicate/multi-die and online-package
+  coverage (with `online` → `/proc/stat` → `present` fallback via shared
+  `readCpuMask()`), separates `S_IROTH` policy from a fresh
+  `open(O_RDONLY | O_CLOEXEC)` per selected zone (including `0400` Off+yes,
+  `0000` Off+no, and `0004` On+no), and reports only top-level `package-*`
+  world-readable MMIO aliases while ignoring MMIO subzones, non-package
+  zones, and invalid package names.
+- **Window lifecycle, worker isolation, and read-only scope
+  (`preferences.{h,cpp}`, `aboutwindow.{h,cpp}`, `CMakeLists.txt`):**
+  Lazy non-modal dialog, `QKeySequence::Preferences` registered on
+  `AboutWindow` at startup, `configure` icon added lazily in
+  `openSettingsMenu()`, `AboutWindow::closeEvent()` closes Preferences.
+  Reads run on `QThreadPool` via `QtConcurrent::run` (never GUI thread,
+  never while closed), cancel via `std::stop_source` on hide/supersede/
+  destruction, drop stale results, and avoid `Checking…` when the read
+  beats the first paint. Details toggle is collapsed by default, in the
+  Tab order, toggled by Space, exposes `expandable`/`expanded`/`collapsed`
+  and `pressAction()` via `AccessibleDetails`, and restores height on
+  collapse. Close is default; Escape closes. No write actions, `pkexec`,
+  hardware counters, Precise clocks, config file, or new dependencies.
+- **Tests:** Zero loosened assertions (`tests/cpudata-test.cpp` only added
+  3 slots; `tests/aboutwindow-test.cpp` added `preferences()` and updated
+  `menuActions()` for the new Preferences… entry).
+- **Performance and captures:** Recomputed all tables in
+  `docs/PERFORMANCE.md` from `build/prefs-window/logs/` (`report.py`,
+  `first`, `*.idle`, `*.lat`) — every figure matches. Verified
+  `validate.py` (`44` PNGs) and visually inspected light/dark 100%/150%
+  captures (`live`, `expanded`, `expanded-mmio`, `tooltip-on`,
+  `tooltip-off-mmio`, `unavailable`, `checking`, `menu`). Independent
+  P-core 5 Release spot-checks confirmed both the ~3.8× faster forced
+  discovery (`34.0 → 8.9 µs` CPU) / flat steady `readPower()` (`1.00 →
+  1.01 µs` CPU), `readRaplAccess()` (`39.8–40.0 µs` CPU/wall), and flat
+  startup (`first.py`, `36.41 / 36.36 → 36.10 / 35.86 ms`).
+
+### Findings
+
+- **#322 (P2, open) — `Preferences` clips `m_state` on the left at larger
+  fonts (≥ 14 pt) or wider text, inverting `"Not available on this CPU"` to
+  `"available on this CPU"`.** `preferences.cpp:150` calls
+  `setMinimumWidth(460)`, which sets an explicit minimum width and causes
+  Qt's default `QLayout::SetDefaultConstraint` to stop raising the dialog's
+  minimum width from `layout()->totalMinimumSize().width()`. `showAccess()`
+  resizes to `(460, H)` while `m_state` reads `"Checking…"` (`:189, :196–197`),
+  and `displayResult()` updates `m_state` without widening the dialog
+  (`:227–233`; even `fitDetails()` only computes `std::max(width(),
+  minimumWidth())` at `:171` and never checks `totalMinimumSize().width()`).
+  Because `m_state` is right-aligned (`Qt::AlignRight`) without wrapping
+  (`:106`), overflow clips its leading words. Repro (`scratch/probe_14pt.cpp`,
+  Qt 6.12.1, Breeze `QT_QPA_PLATFORMTHEME=kde`, 14 pt font):
+  `"Not available on this CPU"` has `layoutMin = 494×194` but dialog stays
+  `460×240` (`m_state` rect `192×35` vs `226×23` hint), visually rendering
+  `"available on this CPU"`; `"On (set outside this app)"` has
+  `layoutMin = 490×194` (`192×35` vs `222×23` hint), visually rendering
+  `"(set outside this app)"`. Expanding Details leaves the dialog at `460 px`
+  wide. 13 pt already reaches `455 px` layout minimum, so wider fonts or
+  longer translations hit the same cutoff even at smaller point sizes. Fix
+  by keeping the dialog's minimum and current width at least
+  `std::max(460, layout()->totalMinimumSize().width())` (and updating
+  width/height when `displayResult()` changes `m_state`, without relying on
+  a `resize()` inside `paintEvent()`).
+- **#323 (P3, open) — `Preferences::fitDetails()` unconditionally
+  dereferences `screen()` and freezes `m_scroll` height across manual
+  resizes.**
+  1. `preferences.cpp:175` computes `screen()->availableGeometry().height() / 2`
+     without checking `screen() != nullptr` (the only unchecked `screen()->`
+     call in the codebase). On Wayland when all monitors sleep or
+     disconnect while Preferences is open with Details expanded,
+     `QWidget::screen()` can return `nullptr` and crash on `displayResult()`
+     or toggle. Guard `screen()` with a fallback limit and `std::max(1, …)`.
+  2. `preferences.cpp:176–177` calls `m_scroll->setFixedHeight(std::min(needed,
+     limit))`, locking both min and max height of the scroll area. On a
+     64-zone fixture (`scratch/audit_prefs_step3.cpp`), dragging the dialog
+     200 px taller (`581 → 781`) keeps `m_scroll` stuck at `400 px` and
+     adds blank stretch space below it instead of showing more zones;
+     likewise there is no `resizeEvent` to adjust height/focus policy if
+     the dialog is narrowed after expanding at a wider width.
+
+### Checks run
+
+- **Static / hygiene:** `git diff --check` clean; SPDX headers verified on
+  new `preferences.{h,cpp}`; `desktop-file-validate` passed; `PLAN.md`
+  Claims clear (`nobody`). Explicit `-Wall -Wextra -Werror` compile of all
+  6 changed `.cpp` files (`systemdata.cpp`, `cpudata.cpp`, `aboutwindow.cpp`,
+  `preferences.cpp`, `tests/cpudata-test.cpp`, `tests/aboutwindow-test.cpp`):
+  0 warnings.
+- **Release & ASan/UBSan:** Release CTest passed `19/19`. Leak-checked
+  ASan/UBSan (`UBSAN_OPTIONS=halt_on_error=1`) passed `4/4` targeted
+  CPU/window suites (`cpu-data`, `about-window-cpu-150`, `cpu-page`,
+  `cpu-page-150`) plus 100% `about-window-test` `preferences`,
+  `menuActions`, `settingsMenuNavigation`, `settingsMenuIntervals`, and
+  `settingsMenuTeardown` (alongside Codex's `19/19` ASan/UBSan run).
+- **Out-of-tree probes (`scratch/audit_prefs_step3.cpp`,
+  `scratch/probe_14pt.cpp`):** Confirmed `ENOTDIR` powercap (`Unknown`),
+  regular file `intel-rapl:0` (`Unavailable`), broken symlink `intel-rapl:0`
+  (`Unknown`), `0004` world-readable + owner-denied (`On`, `readable=false`),
+  MMIO subzone/`core`/`package-bad` filtering, `present`-only fallback,
+  expanded re-raise, `AccessibleDetails::doAction(pressAction)`, and
+  reproduced `#322` (saved 14 pt captures) and `#323`.
+- **Out-of-tree mutations (5/5 caught on exact intended assertions):**
+  `drop-readdir-error` → `CpuDataTest::raplAccessDenied`;
+  `drop-policy-open-split` → `CpuDataTest::raplAccess`;
+  `drop-mmio-alias` → `CpuDataTest::raplAccess` & `raplAccessDenied`;
+  `drop-hide-cancel` → `AboutWindowTest::preferences`;
+  `drop-accessible-expand` → `AboutWindowTest::preferences`.
+- **Performance:** Raw logs in `build/prefs-window/logs/` matched
+  `docs/PERFORMANCE.md`; independent P-core 5 Release spot-checks
+  confirmed `before`/`bench` (`34.0 → 8.9 µs` forced discovery, `1.00 →
+  1.01 µs` steady), `timing worker` (`39.8–40.0 µs`), and `first.py`
+  (`36.41 → 36.10 ms` CPU).
+
+### Limits
+
+Full `19/19` ASan/UBSan suite was not rerun (targeted `4/4` + 100%
+`preferences`/`menuActions`/`settingsMenu*` passed; Codex's `19/19`
+ASan/UBSan run noted). Idle CPU / RSS-PSS multi-minute runs were verified
+from Codex's saved logs rather than re-run for 6 minutes. No live host
+permission changes, real screen reader session, or user desktop review.
+Fix `#322` (and optionally `#323`) before user desktop review, cost
+acceptance, and commit.
+
+## 2026-12-16, Codex (GPT-6) — verified and fixed #322 and #323
+
+Self-check on the uncommitted Preferences step 3 tree at `6abc8fe`.
+Both fixes await independent recheck. No new findings.
+
+- **#322 (P2, fixed in working tree).** Reproduced with Breeze 14 pt.
+  My pre-fix capture gave the right-aligned label 194 px for a 225 px
+  unavailable state and a 218 px On state. The first lost “Not”. The
+  new `preferencesLayout` test failed against the original code.
+  The layout now owns the 460 px minimum. The state label caches the
+  widest translated answer before the worker can replace Checking…,
+  invalidating the measurement on font and language changes. At 14 pt
+  the window grew to 491 px and gave the state 225 px. The queued
+  completion handles expanded height adjustments outside paint.
+- **#323 (P3, fixed in working tree).** Reproduced the frozen viewport.
+  Adding 200 px to the 64-zone fixture used to leave it at 400 px.
+  It now grows to 600 px, and the scroll range drops from 848 to 648.
+  Keyboard focus follows actual vertical overflow on growth and shrink.
+  The old unchecked screen lookup was present. A scratch link wrapper
+  returning null from `QWidget::screen()` for Preferences exercised the
+  new 400 px fallback. A real monitor disconnect was not reproduced.
+- `preferencesLayout` and `preferencesWideState` run at both scales.
+  Verified again offscreen with KDE, including the standard shortcut.
+  `build/prefs-fit/index.html` has 28 Light/Dark captures including
+  pre-fix comparisons, large-font states and 64-zone resizes. Default
+  live screenshots matched the previous eight views pixel for pixel.
+  See `docs/PERFORMANCE.md` for matched Release measurements. No changes
+  to CPU data, real permissions or the installed application.
+- Final Release and leak-checked ASan/UBSan 19/19 each, with
+  `UBSAN_OPTIONS=halt_on_error=1` for the latter. Earlier runs ended
+  with status 143 before the full window suite completed. The final
+  runs started from the beginning. Sanitizer launch, desktop validation
+  and `-Wall -Wextra -Werror` checks on both changed C++ files passed.
+  Independent re-audit, user desktop review and cost acceptance pending.
+
+## 2026-12-16, Claude Code (Claude Opus 5.5) — recheck of Preferences step 3 with #322/#323 fixes
+
+Working tree on `6abc8fe` after Codex's build, Gemini's audit and Codex's
+fixes. Read the diff of `cpudata.{h,cpp}`, `systemdata.{h,cpp}`,
+`aboutwindow.{h,cpp}`, `CMakeLists.txt` and all of `preferences.{h,cpp}`
+against `docs/PLAN-PREFERENCES.md` §2 and §3a.
+
+### Findings
+
+None new. #322 and #323 verified fixed (P2 and P3, fixed in working tree):
+the layout strut replaces the fixed minimum width, the state label
+reserves its widest translation (`build/prefs-fit/images/large-absent-*`
+shows "Not available on this CPU" whole at 14 pt), the Details area uses
+a minimum height instead of a fixed one, and a missing screen falls back
+to a 400 px cap.
+
+- `selectRapl()` keeps `discoverRapl()`'s rules: empty `name` or a
+  malformed or repeated package is `IncompleteZones` with no MMIO
+  fall-through, an empty primary falls through to MMIO, coverage uses the
+  same topology. Listing by `readdir()` instead of `QDir` separates
+  `ENOENT` (Not available) from other errors (Unknown) and made forced
+  discovery faster (33.955 → 8.890 µs CPU, `docs/PERFORMANCE.md`). One
+  difference with no real-sysfs effect: a fixture symlink to a non-directory
+  now counts as an incomplete set instead of being skipped.
+- Policy (`S_IROTH`) and this app's access (fresh open) are separate as §3a
+  asks; a `stat` failure leaves the state Unknown.
+- The window reads on the global pool with a stop token, drops results
+  after close, and is built on first use; the action is registered at
+  startup with `QKeySequence::Preferences`.
+- Not a finding: the MMIO alias note also shows when the row is On (this
+  machine: the user's rule makes both aliases 0444). §3a only required it
+  for a locked primary; showing it otherwise is still accurate.
+
+### Checks run
+
+- Release `build/claude-review` (`-Wall -Wextra`): 0 warnings, 19/19
+  (184.63 s). Leak-checked ASan/UBSan `build/asan`
+  (`UBSAN_OPTIONS=halt_on_error=1`): 0 warnings, 19/19 (194.08 s).
+- Looked at `build/prefs-fit/images/live-light-100.png`,
+  `expanded-dark-100.png` and `large-absent-light-100.png`.
+- Performance: Codex's numbers in `docs/PERFORMANCE.md` read, no own run.
+  First open to filled row 0.59 ms (100%) / 0.83 ms (150%), repeat 0.18 /
+  0.23 ms, worker read 40 µs, startup unchanged, no repeatable idle
+  change, 24–152 KiB PSS kept after closing the window.
+
+### Limits
+
+No own timing run, no regular desktop look, no real permission change.

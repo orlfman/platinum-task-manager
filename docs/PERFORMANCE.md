@@ -9392,3 +9392,136 @@ in all cases):
 
 Consistent with Claude Code's paired table (no measurable regression on the
 success path). User acceptance of the measured costs remains pending.
+
+## 2026-12-16, Codex (GPT-6) — Preferences step 3, read-only CPU power
+
+Release `6abc8fe` vs working tree. Core Ultra 7 270K Plus, powersave,
+CachyOS 7.3.8, Qt 6.12.1. Both live package files were 0444. Harnesses
+and raw logs in `build/prefs-window/{src,logs}/`. No permission changes.
+No baseline Preferences window existed.
+
+- Startup through first main-window paint, 25 alternating pairs after a
+  warmup, private bus, offscreen, core 5, `first.cpp` / `first.py`.
+  Median process CPU / wall from launch in ms, 27.74 / 28.15 before,
+  27.71 / 28.12 after. The action is registered at startup, the menu
+  supplies its icon and the window is built on demand.
+- `measure.sh` and `report.py`, load 3.20 to 2.94, other tests running.
+  Seven paired runs on core 5. Median of 101 batches of 100 live
+  Power samples per run. Resetting the baseline for every sample forces
+  discovery. CPU / wall in µs fell from 33.955 / 35.253 to 8.890 / 10.132
+  with direct directory enumeration in place of QDir filtering. Steady
+  held-file samples were 0.998 / 2.317 before and 0.992 / 2.289 after.
+  The separate Preferences read on a pooled thread (101 batches of 20,
+  seven runs) took 39.906 / 40.020 µs. It checks the online mask and
+  package IDs, reads names, checks modes and opens the selected counter
+  once. No energy sample, recurring work or new persistent descriptor.
+
+Breeze offscreen on cores 4–5, 15 fresh processes per scale, 60 close and
+reopen cycles each. Medians in µs. First paint is the end of the first
+state label paint from triggering the action. Filled is the first paint
+with the answer. Expand ends at the inline label paint. GUI CPU for the
+two toggles includes draining layout and repaint events. These times
+exclude compositor presentation and physical input.
+
+| Scale | Open | First paint | Filled | Expand | Expand / collapse GUI CPU |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 100% | First | 588 | 588 | 1955 | 1997 / 160 |
+| 100% | Repeat | 87 | 184 | 403 | 438 / 132 |
+| 150% | First | 826 | 826 | 2290 | 2349 / 211 |
+| 150% | Repeat | 102 | 225 | 488 | 540 / 178 |
+
+All 30 first opens painted the answer directly. On repeats the first
+paint beat the read in 525/900 and 613/900 opens respectively. Only
+those painted Checking…. Expansion added 180 logical pixels for this
+host at both scales and collapse returned them. A 64-zone fixture
+scrolled within half a screen of extra height.
+
+Default Applications page at 2 s, offscreen, 5 s warmup, four concurrent
+instances on cores 1–4 in the order below, then cores 4–1, 120 s each.
+`bench.cpp` with `tools/idle-cpu.sh`, process CPU as a percentage of
+one core, median timer to completed window update in ms, settled RSS/PSS
+in KiB. The first round preceded the cancellation and missing-online-mask
+follow-up. Neither condition occurs here. The second used the final build.
+
+| Configuration | CPU A / B | Update A / B | RSS A / B | PSS A / B |
+| --- | --- | --- | --- | --- |
+| Before | 0.63 / 0.97 | 16.75 / 22.87 | 73848 / 73636 | 20473 / 18522 |
+| Never opened | 0.63 / 1.02 | 16.75 / 24.04 | 73932 / 73924 | 19532 / 17554 |
+| Open | 0.61 / 1.00 | 16.40 / 23.23 | 73944 / 73792 | 19788 / 17612 |
+| Closed after opening | 0.63 / 1.03 | 17.00 / 24.27 | 74152 / 73928 | 19556 / 17657 |
+
+Load A 0.22 → 0.43, B 2.49 → 0.51. B overlapped both test suites and
+other probes. There were about 490 vs 530 processes. B was up to 0.06
+percentage points higher than its baseline, mainly worker system time.
+A third round on the final tree (90 s, cores 3/4/1/2, load 0.47 → 0.10,
+about 495 processes) gave the following in the same order.
+
+| Configuration | CPU | Update ms | RSS / PSS KiB |
+| --- | ---: | ---: | ---: |
+| Before | 0.78 | 19.22 | 73764 / 20410 |
+| Never opened | 0.78 | 19.23 | 73856 / 19560 |
+| Open | 0.79 | 19.80 | 74208 / 19744 |
+| Closed after opening | 0.77 | 18.91 | 73820 / 19712 |
+
+No repeatable idle CPU increase in these runs. The closed case was
++0.00, +0.06 and −0.01 percentage points against baseline. The window
+and its widgets remain allocated after close. Within the same build,
+opening added 58–256 KiB PSS vs never opened and the closed case retained
+24–152 KiB. Shared file pages affect PSS across different binaries.
+No polling or sampling callback was added. These measurements do not
+prove zero cost. User acceptance pending.
+
+## 2026-12-16, Codex (GPT-6) — Preferences #322 and #323
+
+Release before and after on the uncommitted step 3 tree at `6abc8fe`.
+Core Ultra 7 270K Plus, powersave, Qt 6.12.1, CachyOS 7.3.8. No sampling,
+data, or startup changes. `build/prefs-fit/src/time.sh` and `report.py`
+use saved pre-fix binaries and the preceding step's harness. Breeze
+offscreen, cores 4–5, load 1.63 → 2.91 with suites and other checks
+running. Median µs from 15 alternating process pairs per scale, each
+with one first open and 60 repeat opens. Paint and filled are wall times
+from action trigger. Toggle CPU includes layout and repaint.
+
+| Scale and open | First paint | Filled paint | Expand to paint | Expand GUI CPU | Collapse GUI CPU |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 100% first | 602 → 625 | 615 → 625 | 2030 → 1684 | 2051 → 1806 | 165 → 166 |
+| 100% repeat | 103 → 102 | 193 → 191 | 419 → 419 | 455 → 455 | 138 → 136 |
+| 150% first | 873 → 909 | 873 → 909 | 2359 → 2014 | 2421 → 2199 | 219 → 219 |
+| 150% repeat | 117 → 116 | 214 → 212 | 503 → 503 | 556 → 555 | 184 → 182 |
+
+First paint now reserves the widest translated state, adding 23–36 µs
+in these runs. The size is cached until font or language changes. An
+intermediate fix showed Details while still collapsed and repeat
+expansion cost 1041 / 1128 µs at 100 / 150%. Reserving the height before
+showing the text removed that extra layout work. No resize handler was
+added. Scrollbar range changes determine keyboard focus eligibility.
+
+Resize on core 5, 400 alternating one-pixel diagonal steps per run,
+median of five runs. Process CPU / wall µs per step including paint.
+
+| Fixture | Before | After |
+| --- | ---: | ---: |
+| Unavailable, 14 pt | 265 / 266 | 267 / 267 |
+| On, 14 pt | 354 / 356 | 358 / 359 |
+| 64 zones, normal font | 2156 / 2160 | 2151 / 2155 |
+
+The 14 pt window paints the full state at 491 px instead of 460 px.
+Default-font live views (collapsed and expanded) matched the earlier
+Breeze Light and Dark captures pixel for pixel at both scales.
+
+Idle Applications, 2 s, offscreen, 5 s warmup. Four instances in parallel
+for 120 s on cores 1/2 (open before/after) and 3/4 (closed after opening
+before/after), load 1.64 → 0.96. The 75 s pair reversed those assignments,
+load 2.26 → 1.22. Runs overlapped briefly and included other tests. CPU
+is percent of one core, update is median timer to window update in ms,
+RSS and PSS are settled KiB. Logs in `build/prefs-fit/logs/`.
+
+| Run | CPU | Update | RSS | PSS |
+| --- | ---: | ---: | ---: | ---: |
+| 120 s open | 1.33 → 1.33 | 27.69 → 26.53 | 74032 → 73572 | 18707 → 18698 |
+| 120 s closed | 1.35 → 1.30 | 26.81 → 27.43 | 73844 → 73616 | 18875 → 18826 |
+| 75 s open | 1.39 → 1.34 | 26.72 → 27.50 | 73884 → 73732 | 15771 → 15737 |
+| 75 s closed | 1.37 → 1.40 | 27.51 → 26.70 | 73484 → 73780 | 15793 → 15823 |
+
+No consistent increase in idle CPU, update latency or memory in the two
+pairs. The longest list was a fixture. User cost acceptance pending.

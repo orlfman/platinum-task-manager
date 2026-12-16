@@ -118,7 +118,14 @@ a CPU or PCI topology change, a new or vanished hwmon or DRM device (seen
 by the cached scans), APU wake or rebind, page entry, or a selected
 source's permanent failure. With no source selected, at most once a minute
 otherwise. A persistent `ENOENT` therefore can't restart the scan in a
-loop. Tests keep today's cases as they are (`tests/cpudata-test.cpp`
+loop. **Bounded rediscovery for a held set that keeps failing (later,
+user 2026-12-16, from Codex's step 2 note):** today (Preferences step 2)
+an `ENOENT` read reopens the same path every sample and never rediscovers,
+so a renamed zone stays hidden until page entry. Keep the same-path reopen
+for the first failing sample, then rediscover once; while it keeps
+failing, rediscover at most once a minute. Tests: a zone renamed from
+`intel-rapl:0` to `intel-rapl:1` while sampled, found within a minute, no
+discovery on every sample. Tests keep today's cases as they are (`tests/cpudata-test.cpp`
 975–982 missing then next baseline, 1041–1057 locked primary).
 
 **Invalidation:** any of those triggers resets the selection, held
