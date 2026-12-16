@@ -964,6 +964,14 @@ QString cpuList(const QList<int> &list, const QLocale &locale)
 
 namespace
 {
+bool speedTipChanged(const CpuSpeed &a, const CpuSpeed &b)
+{
+    return a.state != b.state || a.mhz != b.mhz || a.plainMeanMHz != b.plainMeanMHz
+        || a.busiest != b.busiest || a.highest != b.highest
+        || (a.state == CpuSpeedState::Partial
+            && (a.busyCpus != b.busyCpus || a.missingBusyClocks != b.missingBusyClocks));
+}
+
 void updateColumnReadings(QList<CpuColumn> &columns, const MachineInfo *machine,
                           std::span<const CpuReading> readings, bool regular, std::span<const CpuReading> temperatures)
 {
@@ -1049,14 +1057,7 @@ CpuPageReadings cpuReadings(const CpuSnapshot *sample, bool regular)
         view.hasCoreTemperatureSensors = sample->hasCoreTemperatureSensors;
     }
     if (regular) {
-        view.speedMHz = sample->speedMHz;
-        view.plainMeanMHz = sample->plainMeanMHz;
-        view.noClocks = sample->noClocks;
-        view.idleMean = sample->idleMean;
-        if (sample->busiest)
-            view.busiest = CpuClock{sample->busiest->cpu, sample->busiest->mhz};
-        if (sample->fastest)
-            view.fastest = CpuClock{sample->fastest->cpu, sample->fastest->mhz};
+        view.speed = sample->speed;
         if (sample->power) {
             view.watts = sample->power->watts;
             view.powerReason = sample->power->reason;
@@ -1257,20 +1258,31 @@ CpuPage::CpuPage(QWidget *parent, const CpuHistory *history)
     details->addLayout(right);
     layout->addLayout(details);
     d->values[1]->tip = [this] {
-        const auto &v = d->v;
-        QString tip = v.noClocks ? tr("Unavailable (no clock readings)") : dash;
-        if (v.speedMHz)
-            tip = mhz(*v.speedMHz, locale())
-                + (v.idleMean ? tr("\nPlain mean (no busy CPU)") : tr("\nRecent clock readings averaged over the measured interval, weighted by CPU busy time"));
-        const auto clock = [this](const CpuClock &reading) {
-            return reading.mhz ? mhz(*reading.mhz, locale()) : tr("clock unavailable");
+        const auto &speed = d->v.speed;
+        const auto loc = locale();
+        QString tip = dash;
+        if (speed.state == CpuSpeedState::BusyWithoutClocks)
+            tip = tr("Unavailable (busy CPUs have no clock reading)");
+        else if (speed.state == CpuSpeedState::NoClocks)
+            tip = tr("Unavailable (no clock readings)");
+        else if (speed.mhz) {
+            tip = mhz(*speed.mhz, loc);
+            tip += speed.state == CpuSpeedState::Idle ? tr("\nPlain mean (no busy CPU)")
+                : tr("\nLatest clock reading of each CPU, weighted by its busy time over the last interval. "
+                     "Can be far off when the load came in short bursts.");
+            if (speed.state == CpuSpeedState::Partial)
+                tip += tr("\n%1 of %2 busy CPUs had no clock").arg(loc.toString(speed.missingBusyClocks),
+                                                                 loc.toString(speed.busyCpus));
+        }
+        const auto clock = [&](const CpuClockReading &reading) {
+            return reading.mhz ? mhz(*reading.mhz, loc) : tr("clock unavailable");
         };
-        if (v.busiest)
-            tip += tr("\nBusiest CPU %1: %2").arg(locale().toString(v.busiest->cpu), clock(*v.busiest));
-        if (v.fastest)
-            tip += tr("\nFastest CPU %1: %2").arg(locale().toString(v.fastest->cpu), clock(*v.fastest));
-        if (v.plainMeanMHz)
-            tip += tr("\nPlain mean: %1").arg(mhz(*v.plainMeanMHz, locale()));
+        if (speed.busiest)
+            tip += tr("\nBusiest CPU %1: %2").arg(loc.toString(speed.busiest->cpu), clock(*speed.busiest));
+        if (speed.highest)
+            tip += tr("\nHighest reported clock: CPU %1, %2").arg(loc.toString(speed.highest->cpu), clock(*speed.highest));
+        if (speed.plainMeanMHz)
+            tip += tr("\nMean of all reported clocks (includes idle CPUs): %1").arg(mhz(*speed.plainMeanMHz, loc));
         return tip;
     };
     d->values[2]->tip = [this] {
@@ -1394,14 +1406,8 @@ void CpuPage::setSampleView(const CpuSnapshot *sample, std::optional<double> usa
         view.offline = d->v.offline;
         view.onlineUnknown = d->v.onlineUnknown;
     }
-    if (retainSpeed) {
-        view.speedMHz = d->v.speedMHz;
-        view.plainMeanMHz = d->v.plainMeanMHz;
-        view.busiest = d->v.busiest;
-        view.fastest = d->v.fastest;
-        view.noClocks = d->v.noClocks;
-        view.idleMean = d->v.idleMean;
-    }
+    if (retainSpeed)
+        view.speed = d->v.speed;
     applyReadings(std::move(view), regular || !sample);
 }
 void CpuPage::setTemperatureSensorPresence(const CpuSnapshot &sample)
@@ -1460,7 +1466,7 @@ void CpuPage::applyReadings(CpuPageReadings readings, bool refreshPlot)
 {
     const auto &v = d->v;
     const bool usage = v.usage != readings.usage;
-    const bool speed = v.speedMHz != readings.speedMHz || v.noClocks != readings.noClocks;
+    const bool speed = v.speed.mhz != readings.speed.mhz || v.speed.unavailable() != readings.speed.unavailable();
     if (!d->preview && !readings.hasTemperatureSensors.has_value()) {
         readings.hasTemperatureSensors = v.hasTemperatureSensors;
         readings.hasCoreTemperatureSensors = v.hasCoreTemperatureSensors;
@@ -1472,8 +1478,7 @@ void CpuPage::applyReadings(CpuPageReadings readings, bool refreshPlot)
     const bool power = v.watts != readings.watts || v.powerReason != readings.powerReason;
     d->changedValues |= std::bitset<9>((usage << 0) | (speed << 1) | (temperature << 2) | (power << 3)
                                       | ((v.load != readings.load) << 8));
-    if (speed || v.plainMeanMHz != readings.plainMeanMHz || v.busiest != readings.busiest
-        || v.fastest != readings.fastest || v.idleMean != readings.idleMean)
+    if (speedTipChanged(v.speed, readings.speed))
         d->changedTips.set(1);
     if (temperature)
         d->changedTips.set(2);
@@ -1582,7 +1587,7 @@ void CpuPage::apply()
         if (!d->changedValues[i])
             continue;
         const bool unavailable = (i == 3 && v.powerReason != CpuPowerReason::None)
-            || (i == 2 && v.temperatureReason != CpuTemperatureReason::None) || (i == 1 && v.noClocks);
+            || (i == 2 && v.temperatureReason != CpuTemperatureReason::None) || (i == 1 && v.speed.unavailable());
         const auto chosen = unavailable ? font() : d->large;
         if (labels[i]->font() != chosen)
             labels[i]->setFont(chosen);
@@ -1618,7 +1623,7 @@ void CpuPage::apply()
         if (d->changedValues[0])
             labels[0]->sync(value(v.usage, 1, u"%"_s, loc));
         if (d->changedValues[1])
-            labels[1]->sync(v.speedMHz ? ghz(*v.speedMHz, 2, loc) : v.noClocks ? tr("Unavailable") : dash);
+            labels[1]->sync(v.speed.mhz ? ghz(*v.speed.mhz, 2, loc) : v.speed.unavailable() ? tr("Unavailable") : dash);
         if (d->changedValues[2]) {
             auto temp = v.hottestCore;
             if (!v.packages.isEmpty())

@@ -37,6 +37,16 @@ QLabel *valueLabel(CpuPage &page, const QString &name)
             return label;
     return nullptr;
 }
+struct TipCounter final : QObject {
+    int tips = 0;
+    bool eventFilter(QObject *, QEvent *event) override
+    {
+        if (event->type() == QEvent::ToolTip)
+            ++tips;
+        return false;
+    }
+};
+
 void tip(QWidget *widget, QPoint p)
 {
     QHelpEvent e(QEvent::ToolTip, p, widget->mapToGlobal(p));
@@ -176,11 +186,13 @@ private slots:
         sample.cpus = {{0, true, Reason::NotSampled, {}, {}, {}},
                        {1, false, Reason::NotSampled, {}, {}, {}},
                        {2, {}, Reason::NotSampled, {}, {}, {}}};
-        sample.speedMHz = 4120;
-        sample.plainMeanMHz = 2811;
-        sample.idleMean = true;
-        sample.busiest = CpuClockReading{2, {}};
-        sample.fastest = CpuClockReading{0, 5000};
+        sample.speed.mhz = 4120;
+        sample.speed.plainMeanMHz = 2811;
+        sample.speed.state = CpuSpeedState::Partial;
+        sample.speed.busyCpus = 2;
+        sample.speed.missingBusyClocks = 1;
+        sample.speed.busiest = CpuClockReading{2, {}};
+        sample.speed.highest = CpuClockReading{0, 5000};
         sample.packageTemperatures = {{0, 41}, {1, 45}};
         sample.hottestCoreCelsius = 50; // Package sensors take precedence.
         sample.power = CpuPowerReading{CpuPowerState::Available, CpuPowerReason::None, 18.3};
@@ -197,12 +209,12 @@ private slots:
         QCOMPARE(v.favored, QList<int>{1});
         QCOMPARE(v.offline, QList<int>{1});
         QVERIFY(v.onlineUnknown);
-        QVERIFY(!v.noClocks && v.idleMean && !v.reading);
-        QCOMPARE(v.speedMHz, 4120);
-        QCOMPARE(v.plainMeanMHz, 2811);
-        QCOMPARE(v.busiest->cpu, 2);
-        QVERIFY(!v.busiest->mhz);
-        QCOMPARE(v.fastest->mhz, 5000);
+        QVERIFY(v.speed.state == CpuSpeedState::Partial && !v.reading);
+        QCOMPARE(v.speed.mhz, 4120);
+        QCOMPARE(v.speed.plainMeanMHz, 2811);
+        QCOMPARE(v.speed.busiest->cpu, 2);
+        QVERIFY(!v.speed.busiest->mhz);
+        QCOMPARE(v.speed.highest->mhz, 5000);
         QCOMPARE(v.watts, 18.3);
         QVERIFY(v.powerReason == CpuPowerReason::None);
         QCOMPARE(v.load, sample.load);
@@ -242,12 +254,12 @@ private slots:
         machine.plainClocks = {5200000, 3400000};
         sample.packageTemperatures.clear();
         sample.temperatureFromCore = true;
-        sample.noClocks = true;
-        sample.speedMHz.reset();
+        sample.speed = {};
+        sample.speed.state = CpuSpeedState::NoClocks;
         sample.power = CpuPowerReading{CpuPowerState::Unavailable, CpuPowerReason::Access, {}};
         v = cpuPageView(&machine, &sample, {}, {}, true);
         QCOMPARE(v.hottestCore, 50);
-        QVERIFY(v.noClocks);
+        QCOMPARE(v.speed.state, CpuSpeedState::NoClocks);
         QVERIFY(v.powerReason == CpuPowerReason::Access);
         page.setView(v);
         QCOMPARE(valueLabel(page, "Max clock")->text(), QString("5.2 GHz"));
@@ -260,7 +272,7 @@ private slots:
         sample.temperatureReason = CpuTemperatureReason::ReadFailed;
         v = cpuPageView(&machine, &sample, 11., {}, false);
         QCOMPARE(v.usage, 11.);
-        QVERIFY(!v.watts && !v.speedMHz && !v.noClocks && v.powerReason == CpuPowerReason::None);
+        QVERIFY(!v.watts && !v.speed.mhz && v.speed.state == CpuSpeedState::NoDelta && v.powerReason == CpuPowerReason::None);
         page.setView(v);
         QVERIFY(valueLabel(page, "Max clock")->isHidden());
         QCOMPARE(valueLabel(page, "Temperature")->text(), QString("Unavailable"));
@@ -490,7 +502,7 @@ private slots:
         page.setMachine(&machine);
         CpuSnapshot sample;
         sample.cpus = {{0, true, {}, {}, {}, {}}, {1, false, {}, {}, {}, {}}};
-        sample.speedMHz = 4321;
+        sample.speed.mhz = 4321;
         sample.temperatureSensorsKnown = sample.hasTemperatureSensors = true;
         sample.temperatureReason = CpuTemperatureReason::ReadFailed;
         page.setSampleView(&sample, 16.5, {}, 2000, true, false);
@@ -809,11 +821,108 @@ private slots:
         auto *speed = valueLabel(page, "Speed");
         const auto old = speed->text();
         page.hide();
-        v.speedMHz = 2923;
+        v.speed.mhz = 2923;
         page.setView(v);
         QCOMPARE(speed->text(), old);
         page.show();
         QCOMPARE(speed->text(), QString("2.92 GHz"));
+    }
+    void speedTooltip()
+    {
+        using State = CpuSpeedState;
+        const auto reset = qScopeGuard([] { QToolTip::hideText(); });
+        CpuPage page;
+        page.setLocale(QLocale("en_US"));
+        MachineInfo machine;
+        machine.cpuModel = "Fixture CPU";
+        page.setMachine(&machine);
+        page.show();
+        CpuSnapshot sample;
+        auto &speed = sample.speed;
+        speed.state = State::Busy;
+        speed.busyCpus = 2;
+        speed.mhz = 3200;
+        speed.plainMeanMHz = 4300;
+        speed.highest = CpuClockReading{0, 5400};
+        speed.busiest = CpuClockReading{1, 3200};
+        const auto refresh = [&] { page.setSampleView(&sample, 50., {}, 2000, true, false); };
+        refresh();
+        auto *label = valueLabel(page, "Speed");
+        QVERIFY(label);
+        tip(label, label->rect().center());
+        const QString weighted = "3,200 MHz\nLatest clock reading of each CPU, weighted by its busy time over the last interval. "
+                                 "Can be far off when the load came in short bursts.";
+        const QString clocks = "\nHighest reported clock: CPU 0, 5,400 MHz"
+                               "\nMean of all reported clocks (includes idle CPUs): 4,300 MHz";
+        const QString details = "\nBusiest CPU 1: 3,200 MHz" + clocks;
+        QCOMPARE(QToolTip::text(), weighted + details);
+
+        TipCounter counter;
+        label->installEventFilter(&counter);
+        speed.busyCpus = 3;
+        refresh();
+        QCOMPARE(counter.tips, 0);
+
+        // Counts are visible only in Partial, even at the same displayed MHz.
+        speed.state = State::Partial;
+        speed.busyCpus = 2;
+        speed.missingBusyClocks = 1;
+        refresh();
+        QCOMPARE(label->text(), QString("3.20 GHz"));
+        QCOMPARE(QToolTip::text(), weighted + "\n1 of 2 busy CPUs had no clock" + details);
+        speed.busyCpus = 3;
+        refresh();
+        QCOMPARE(QToolTip::text(), weighted + "\n1 of 3 busy CPUs had no clock" + details);
+        speed.missingBusyClocks = 2;
+        refresh();
+        const auto partial = weighted + "\n2 of 3 busy CPUs had no clock" + details;
+        QCOMPARE(QToolTip::text(), partial);
+
+        CpuSnapshot seed;
+        seed.speed.highest = CpuClockReading{2, 900};
+        page.setSampleView(&seed, 50., {}, 2500, false, true);
+        QCOMPARE(label->text(), QString("3.20 GHz"));
+        QCOMPARE(QToolTip::text(), partial);
+        tip(label, label->rect().center());
+        QCOMPARE(QToolTip::text(), partial);
+
+        speed.state = State::BusyWithoutClocks;
+        speed.mhz.reset();
+        speed.busyCpus = speed.missingBusyClocks = 1;
+        speed.busiest->mhz.reset();
+        refresh();
+        QCOMPARE(label->text(), QString("Unavailable"));
+        const QString noBusyClock = "Unavailable (busy CPUs have no clock reading)\nBusiest CPU 1: clock unavailable";
+        QCOMPARE(QToolTip::text(), noBusyClock + clocks);
+        counter.tips = 0;
+        speed.busyCpus = speed.missingBusyClocks = 2;
+        refresh();
+        QCOMPARE(counter.tips, 0);
+        speed.highest.reset();
+        speed.plainMeanMHz.reset();
+        refresh();
+        QCOMPARE(QToolTip::text(), noBusyClock);
+
+        speed = {};
+        speed.state = State::NoClocks;
+        refresh();
+        QCOMPARE(label->text(), QString("Unavailable"));
+        QCOMPARE(QToolTip::text(), QString("Unavailable (no clock readings)"));
+        speed.state = State::NoDelta;
+        refresh();
+        QCOMPARE(label->text(), QString("—"));
+        QCOMPARE(QToolTip::text(), QString("—"));
+        speed.state = State::IdleWithoutMeasuredClocks;
+        speed.highest = CpuClockReading{0, 5400};
+        speed.plainMeanMHz = 4300;
+        refresh();
+        QCOMPARE(label->text(), QString("—"));
+        QCOMPARE(QToolTip::text(), "—" + clocks);
+        speed.state = State::Idle;
+        speed.mhz = 4300;
+        refresh();
+        QCOMPARE(label->text(), QString("4.30 GHz"));
+        QCOMPARE(QToolTip::text(), "4,300 MHz\nPlain mean (no busy CPU)" + clocks);
     }
     void stringsAndOwnership()
     {
@@ -848,21 +957,15 @@ private slots:
         QCOMPARE(QToolTip::text(),QString("favored core: the scheduler prefers it for the busiest threads"));
         tip(vp,QPoint(origin+col+col/2,30));
         v.cpus[1].clockMHz = 4222;
-        v.speedMHz = 4765;
+        v.speed.mhz = 4765;
         page.setView(v);
         QVERIFY(QToolTip::text().contains("4,222 MHz"));
         // Change owner without a Leave, as can happen on a layout change.
-        struct Counter final : QObject {
-            int tips=0;
-            bool eventFilter(QObject *,QEvent *event) override {
-                if(event->type()==QEvent::ToolTip) ++tips;
-                return false;
-            }
-        } oldOwner;
+        TipCounter oldOwner;
         vp->installEventFilter(&oldOwner);
         tip(speed, QPoint(2, 2));
         QVERIFY(QToolTip::text().contains("4,765 MHz"));
-        v.speedMHz = 4567;
+        v.speed.mhz = 4567;
         v.cpus[1].clockMHz = 4000;
         page.setView(v);
         QVERIFY(QToolTip::text().contains("4,567 MHz"));

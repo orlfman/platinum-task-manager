@@ -502,44 +502,58 @@ bool CpuCollector::Data::readClocks(std::stop_token stop)
         }
         const auto mhz = double(*khz / 1000 + (*khz % 1000 >= 500));
         reading.clockMHz = mhz;
-        if (!out.fastest || mhz > *out.fastest->mhz) {
-            out.fastest = CpuClockReading{reading.cpu, mhz};
+        if (!out.speed.highest || mhz > *out.speed.highest->mhz) {
+            out.speed.highest = CpuClockReading{reading.cpu, mhz};
         }
         clockSum += mhz;
         ++clockCount;
     }
-    out.noClocks = clockCount == 0;
     if (clockCount > 0) {
-        out.plainMeanMHz = clockSum / clockCount;
+        out.speed.plainMeanMHz = clockSum / clockCount;
     }
     return true;
 }
 
 void CpuCollector::Data::calculateSpeed()
 {
-    double busiest = -1, weightedClock = 0, busyWithClock = 0;
-    bool hasDeltaWithClock = false;
+    auto &speed = out.speed;
+    if (!out.totalPercent)
+        return; // No valid usage delta, even if some clocks were readable.
+
+    double busiest = 0, weightedClock = 0, busyWithClock = 0;
+    bool measuredClock = false;
+    // CPUs are sorted by number. Strict comparisons here and in readClocks()
+    // keep the lower CPU number on ties.
     for (size_t i = 0; i < cpus.size(); ++i) {
         const auto busy = cpus[i].busyTicks;
-        const auto &reading = out.cpus[i];
-        if (!busy) {
+        if (!busy)
             continue;
-        }
+        const auto &reading = out.cpus[i];
+        measuredClock |= reading.clockMHz.has_value();
+        if (*busy == 0)
+            continue;
+        ++speed.busyCpus;
         if (*busy > busiest) {
             busiest = *busy;
-            out.busiest = CpuClockReading{reading.cpu, reading.clockMHz};
+            speed.busiest = CpuClockReading{reading.cpu, reading.clockMHz};
         }
-        if (reading.clockMHz) {
-            hasDeltaWithClock = true;
-            busyWithClock += *busy;
-            weightedClock += *busy * *reading.clockMHz;
+        if (!reading.clockMHz) {
+            ++speed.missingBusyClocks;
+            continue;
         }
+        busyWithClock += *busy;
+        weightedClock += *busy * *reading.clockMHz;
     }
-    if (busyWithClock > 0) {
-        out.speedMHz = weightedClock / busyWithClock;
-    } else if (hasDeltaWithClock) {
-        out.speedMHz = out.plainMeanMHz;
-        out.idleMean = true;
+    if (speed.busyCpus && busyWithClock == 0) {
+        speed.state = CpuSpeedState::BusyWithoutClocks;
+    } else if (busyWithClock > 0) {
+        speed.state = speed.missingBusyClocks ? CpuSpeedState::Partial : CpuSpeedState::Busy;
+        speed.mhz = weightedClock / busyWithClock;
+    } else if (measuredClock) {
+        speed.state = CpuSpeedState::Idle;
+        speed.mhz = speed.plainMeanMHz;
+    } else {
+        speed.state = speed.plainMeanMHz ? CpuSpeedState::IdleWithoutMeasuredClocks : CpuSpeedState::NoClocks;
     }
 }
 

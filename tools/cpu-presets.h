@@ -58,14 +58,15 @@ inline CpuPageView preset(const QString &name)
         v.pCapacity = double(pThreads) / *v.threads;
     }
     if (missing) {
-        v.noClocks = true;
+        v.speed.state = CpuSpeedState::NoClocks;
         v.offline = { threads - 1 };
         v.powerReason = CpuPowerReason::Access;
     } else {
-        v.speedMHz = 4120;
-        v.busiest = CpuClock { 1, 4327 };
-        v.fastest = CpuClock { 4, 5500 };
-        v.plainMeanMHz = 2811;
+        v.speed.state = CpuSpeedState::Busy;
+        v.speed.mhz = 4120;
+        v.speed.busiest = CpuClockReading { 1, 4327 };
+        v.speed.highest = CpuClockReading { 4, 5500 };
+        v.speed.plainMeanMHz = 2811;
         if (amd) {
             const int celsius = name == "temp-amd" ? 82 : 41;
             v.packages = {{0, double(celsius), CpuTemperatureKind::Node, limits, limits.state(celsius)}};

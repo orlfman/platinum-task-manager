@@ -84,6 +84,24 @@ struct CpuReading {
 struct CpuClockReading {
     int cpu;
     std::optional<double> mhz;
+    bool operator==(const CpuClockReading &) const = default;
+};
+
+enum class CpuSpeedState : quint8 {
+    NoDelta, BusyWithoutClocks, Partial, Busy, Idle, NoClocks, IdleWithoutMeasuredClocks
+};
+
+// Keep the value and all its tooltip details together across immediate samples.
+struct CpuSpeed {
+    CpuSpeedState state = CpuSpeedState::NoDelta;
+    int busyCpus = 0, missingBusyClocks = 0;
+    std::optional<double> mhz, plainMeanMHz;
+    std::optional<CpuClockReading> busiest, highest;
+    bool unavailable() const
+    {
+        return state == CpuSpeedState::BusyWithoutClocks || state == CpuSpeedState::NoClocks;
+    }
+    bool operator==(const CpuSpeed &) const = default;
 };
 
 enum class CpuTemperatureKind : quint8 { Package, Node };
@@ -129,9 +147,7 @@ struct CpuSnapshot {
     std::optional<double> totalPercent, pPercent, ePercent, pCapacity;
     bool breakBefore = false;
     bool usageInterrupted = false; // Awaiting the first valid point after a gap.
-    std::optional<double> speedMHz, plainMeanMHz;
-    std::optional<CpuClockReading> busiest, fastest;
-    bool noClocks = false, idleMean = false;
+    CpuSpeed speed;
     std::vector<CpuPackageTemperature> packageTemperatures;
     std::optional<int> temperatureCelsius, hottestCoreCelsius;
     std::optional<CpuTemperatureFallback> coreTemperatureFallback;

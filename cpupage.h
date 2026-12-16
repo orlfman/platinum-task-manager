@@ -43,11 +43,6 @@ struct CpuPoint {
 
 using CpuHistory = HistoryRing<CpuPoint>;
 
-struct CpuClock {
-    int cpu;
-    std::optional<double> mhz;
-    bool operator==(const CpuClock &) const = default;
-};
 struct PackageTemperature {
     int package;
     double celsius;
@@ -69,9 +64,9 @@ struct CpuPageHardware {
     bool operator==(const CpuPageHardware &) const = default;
 };
 struct CpuPageReadings {
-    std::optional<double> usage, speedMHz, plainMeanMHz, watts;
-    std::optional<CpuClock> busiest, fastest;
-    bool noClocks = false, idleMean = false, onlineUnknown = false;
+    std::optional<double> usage, watts;
+    CpuSpeed speed;
+    bool onlineUnknown = false;
     QList<PackageTemperature> packages;
     std::optional<double> hottestCore;
     std::optional<CpuTemperatureFallback> coreTemperatureFallback;
