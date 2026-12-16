@@ -1,5 +1,152 @@
 # Changelog
 
+## 2026-12-15, Claude Code (Claude Opus 5.5) — P/E row and Power hiding accepted
+
+- The user looked at the installed build and accepted the P/E speed row,
+  Power hiding and their measured costs. Recorded in `PLAN.md` status and
+  `AUDIT.md`. Uncommitted on `9afc75c`, waiting for the user to ask for a
+  commit.
+
+## 2026-12-15, Claude Code (Claude Opus 5.5) — review of P/E row and Power hiding
+
+- Reviewed the working tree after Codex and Gemini. No new findings.
+  Release with `-Wall -Wextra` built with 0 warnings and passed 19/19.
+  Details in `AUDIT.md`. Only `AUDIT.md` and this file changed.
+- Installed `build/release` (rebuilt, no work left) to `~/.local` at the
+  user's request, 19:54; installed binary identical to the build. Waiting
+  on the user's desktop look and cost acceptance, then commit. Uncommitted
+  on `9afc75c`.
+
+## 2026-12-15, Gemini (Gemini 4 Neon) — independent audit of P/E speeds, Power hiding and #318/#319 fixes
+
+- Audited Codex's uncommitted working tree over `9afc75c` (`cpudata.{h,cpp}`,
+  `cpupage.{h,cpp}`, `aboutwindow.cpp`, `tools/cpu-presets.h`,
+  `CMakeLists.txt`, and `tests/{cpudata,cpupage,aboutwindow}-test.cpp`).
+  No new findings (`#282` per-group, `#286` step 2, `#293` RAPL, `#318`,
+  and `#319` verified); no source or test files modified.
+- Clean Release rebuild (`-Wall -Wextra -DPTM_BENCHMARKS=ON`, 0 warnings)
+  passed `18/18` non-preview suites; leak-checked ASan/UBSan
+  (`UBSAN_OPTIONS=halt_on_error=1`) passed `5/5` targeted CPU/window suites;
+  `git diff --check`, `desktop-file-validate`, SPDX, and `PLAN.md` Claims
+  all clean; zero loosened test assertions.
+- Independent edge-case probe (Breeze/Fusion at 100%/150%) passed initial
+  `ReadFailed` sizing on 24/8/2-thread hybrids, hidden-page narrowing,
+  `Per core` error fit, Paused hotplug + unpause, and `FontChange` reflow;
+  5/5 out-of-tree mutations failed on their exact intended assertions.
+- Recomputed all `build/pe-row/` and `build/pe-fix/` logs against
+  `docs/PERFORMANCE.md` (100% match), ran an independent P-core 5 Release
+  spot-check (`Usage + clocks 17.316 µs CPU`, `0/3000` allocs; `Total page
+  19.734 µs CPU`), and visually checked light/dark 100%/150% captures.
+- Limits: `preview-plasma` not rerun, no physical hotplug or live RAPL
+  permission change, no regular desktop review. Waiting on the user for
+  desktop review, cost acceptance, and commit/install.
+
+## 2026-12-15, Codex (GPT-6) — CPU page return and Power error fixes
+
+- #318 in `aboutwindow.cpp` keeps the latest P/E split on page return
+  and resume, including when a seed removes it. Graph history timing
+  is unchanged. #319 in `cpupage.cpp` fits wrapped Power errors as the
+  window changes width. `docs/PLAN-CPU-TAB.md` records both rules.
+- `tests/aboutwindow-test.cpp` and `CMakeLists.txt` exercise both
+  regressions at 100% and 150%. The tests caught both deliberately
+  broken variants. See `AUDIT.md` for the retest.
+- The narrow Breeze fixture grew 13 logical px for a two-line error.
+  On recovery the minimum drops and the window keeps its height.
+  Resize with a read error rose from 207.97 to 217.14 µs to check
+  for wrapping. With watts it went from 200.12 to 199.24 µs.
+  See `docs/PERFORMANCE.md` for the paired Release measurements.
+- Release and leak-checked ASan/UBSan passed 19/19 suites each.
+  Native process actions skipped offscreen. Sanitized launch,
+  desktop file validation and four nested Plasma captures passed.
+  No physical CPU hotplug. Independent review, regular desktop
+  review and cost acceptance remain pending. Uncommitted on
+  `9afc75c`. No installation or system changes.
+
+## 2026-12-15, Codex (GPT-6) — audit of P/E speeds and Power hiding
+
+- Recorded #318 and #319 in `AUDIT.md`, next work in `PLAN.md` and
+  performance verification in `docs/PERFORMANCE.md`. No app or tracked
+  test changes during the audit. Everything remains uncommitted.
+- Release and leak-checked ASan/UBSan each passed 3 CPU suites and
+  2 targeted window cases. All 56,656 clock cases matched and the
+  20 performance rows reproduced from logs.
+- Fix the stale split after a seed and the clipped Power read error,
+  then retest both in the window. Fixture and offscreen evidence is in
+  `build/pe-audit/`. No physical hotplug or regular desktop review.
+
+## 2026-12-15, Codex (GPT-6) — P/E speed row and Power hiding
+
+- Working tree over `9afc75c`. Combined, P and E speeds use the same
+  accumulation and seven states. Each has its own tooltip. The combined
+  tooltip names core types. The pair follows the usage split and the
+  last measured speeds survive a retained seed together.
+- Power waits for the first RAPL result, hides on access denial or a
+  missing interface and keeps read failures and incomplete zones visible.
+  Temperature and Power can each use the full bottom row. Flexible
+  vertical gaps cured an 11 px opening-height increase in the first build.
+- For a possible commit split, the P/E logic is in `cpudata.{h,cpp}`,
+  `cpupage.{h,cpp}`, both CPU test files, `tools/cpu-presets.h` and
+  `docs/PLAN-CPU-CLOCKS.md`. Power uses the presence accessor in
+  `cpudata.h`, the same page, tests and presets, plus
+  `tests/aboutwindow-test.cpp` and `docs/PLAN-PREFERENCES.md`.
+  The grid, `CMakeLists.txt` 150% test, scale-aware pixel checks,
+  `docs/PLAN-CPU-TAB.md` and logs cover both. Split shared files by
+  hunk. The handoff and layout notes were already in the working tree.
+- Release and leak-checked ASan/UBSan passed 18/18 each with no build
+  warnings under `-Wall -Wextra`. Native process actions skipped offscreen.
+  Sanitized launch, desktop validation, 26 replay trials and 56,656
+  independent six-CPU checks passed. Access changes and hotplug used
+  fixtures. Verified 64 PNGs and opened `build/pe-row/index.html` in
+  headless Firefox. Default and minimum widths both measured 631 px.
+- Final paired Release run in `docs/PERFORMANCE.md`. Usage + Clocks
+  added 0.07–0.18 µs warm CPU for the group calculations with no
+  extra reads or steady allocations. Resize rose about 14 µs per step
+  for the two cells and refreshing the longer combined tooltip added
+  about 3 µs. Process CPU stayed at 0.04% at 2 s. At 500 ms under load
+  it went from 0.18% to 0.21%. Median timer-to-update latency rose by
+  0.023–0.240 ms. The final pass overlapped test runs.
+- Pending independent audit, the user's desktop review and acceptance
+  of the costs. No install, system changes, commit or push.
+
+## 2026-12-15, Claude Code (Claude Opus 5.5) — P/E row and Power hiding handed to Codex
+
+- The user meant both together: the P/E speed row and Power hidden when it
+  can't be read, as one change to the Details grid. Hand-off renamed and
+  extended: `docs/HANDOFF-PE-ROW-AND-POWER-HIDING.md` (presence state carried
+  through seeds, hidden for Access/NoInterface, visible for read failures,
+  bottom-row reflow, no flicker). `docs/PLAN-CPU-CLOCKS.md` §6 and
+  `docs/PLAN-PREFERENCES.md` §9 orders updated. Uncommitted.
+
+## 2026-12-15, Claude Code (Claude Opus 5.5) — P/E layout chosen
+
+- The user picked layout B from Codex's mockups, changed so P speed and E
+  speed sit side by side on their own row (Usage | Speed, P speed | E speed,
+  Temperature | Power) instead of stacking under Speed. Recorded in
+  `docs/PLAN-CPU-CLOCKS.md` §4.2 with the reflow rules, decision 37 and
+  `PLAN.md` status. Plan only, uncommitted.
+
+## 2026-12-15, Codex (GPT-6) — P/E speed layout gallery
+
+- Created `build/pe-mockups/index.html` and 140 ignored PNGs from the real
+  CPU page with synthetic samples on `9afc75c`. Captured stock Plasma light
+  and dark at default and minimum widths, including 150% for both busy.
+  Added no-delta examples and extra open tooltips for C.
+- Checked the gallery in headless Firefox, verified all 140 PNGs and links,
+  and confirmed matching non-hybrid captures are byte-identical across A/B/C.
+  Both widths measured 631 logical pixels. B needs more height and C's open
+  tooltip extends past the window.
+- Removed the temporary worktree. Only these notes and `PLAN.md` changed
+  in the checkout. No app changes or commits. No app suite or performance
+  measurements needed for mockups. The user chooses the layout next.
+
+## 2026-12-15, Claude Code (Claude Opus 5.5) — P/E speed mockups handed to Codex
+
+- New `docs/HANDOFF-PE-SPEED-MOCKUPS.md` at the user's request: mockups of
+  layouts A, B and C for P and E speeds, together with Power hidden, for
+  hybrid and non-hybrid CPUs, Total and Per core, light and dark, default
+  and narrow width. Temporary layout code stays in a scratch worktree.
+  Uncommitted.
+
 ## 2026-12-15, Claude Code (Claude Opus 5.5) — committed and pushed
 
 - `ff29502` data: RAPL hex zone IDs and coverage (#307, #313, #314, #316,

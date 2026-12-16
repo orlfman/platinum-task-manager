@@ -3,7 +3,9 @@
 Written 2026-12-14 by Claude Code (Claude Opus 5.5) at the user's request.
 Audited by Codex twice on 2026-12-15 (`AUDIT.md` #287–#295, #304–#307,
 #310). **Second revision 2026-12-15 by Claude Code for the re-audit
-(verified). Not re-audited again, nothing built.** All questions answered
+(verified).** CPU page visibility (§4.5) is in the working tree pending
+audit and user review (2026-12-15). The Preferences window and system
+actions remain unbuilt. All questions answered
 (section 8). The first version has only the CPU power row (section 9);
 everything about hardware counters and the config file is for later.
 
@@ -460,13 +462,14 @@ After the CPU clocks plan's step 1 (fixes):
 0. The #307 fix in today's `discoverRapl()` (hex zone IDs, package
    coverage; `docs/PLAN-AMD-CPU-POWER.md` 10), which the power row's grant
    set depends on.
-1. The "privileges changed" request with generations, the shared power
-   presence state, and the fresh-open recheck for other sessions (4.4,
-   4.4b, 4.5).
-2. The Preferences window and menu item with the CPU power row, read-only
+1. **Power hidden on the CPU page (4.5), with its presence state**, built
+   now together with the CPU clocks plan's P/E row (user, 2026-12-15;
+   `docs/HANDOFF-PE-ROW-AND-POWER-HIDING.md`). RAPL is the only source
+   until the AMD plan adds more.
+2. The "privileges changed" request with generations, and the fresh-open
+   recheck for other sessions (4.4, 4.4b).
+3. The Preferences window and menu item with the CPU power row, read-only
    states first (section 3).
-3. Power hidden on the CPU page (4.5), coordinated with the P/E speed
-   layout so the Details grid changes once.
 4. The CPU power switch (4.2, with 4.0 and 4.3) and the isolated tests
    (section 7); the user's real try.
 

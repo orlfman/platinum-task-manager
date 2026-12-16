@@ -2,6 +2,77 @@
 
 ## Status
 
+**P/E speed row and Power hiding accepted, 2026-12-15 (user; recorded by
+Claude Code, Claude Opus 5.5).** The user looked at the installed build on
+the desktop and accepted it and its measured costs (#282 per group, #286
+step 2, #293 for RAPL, #318, #319). Claude Code's review found nothing new
+(0 warnings, 19/19). Uncommitted on `9afc75c` until the user asks to
+commit. Next per `docs/PLAN-PREFERENCES.md` §9: step 2 (privileges-changed
+and recheck), blocked by the open P1s. Claims clear.
+
+**Independent audit of P/E speeds, Power hiding and #318/#319 complete,
+2026-12-15 (Gemini, Gemini 4 Neon).** Audited Codex's uncommitted working
+tree on `9afc75c`: `#282` (per-group), `#286` (step 2), `#293` (RAPL),
+`#318`, and `#319` verified with zero new findings and zero loosened test
+assertions. Clean Release (`-Wall -Wextra`, 0 warnings) passed `18/18`
+non-preview suites, leak-checked ASan/UBSan (`UBSAN_OPTIONS=halt_on_error=1`)
+passed `5/5` targeted CPU/window suites, independent Breeze/Fusion 100%/150%
+edge-case probe and 5/5 out-of-tree mutations passed, saved `build/pe-row/`
+and `build/pe-fix/` logs matched `docs/PERFORMANCE.md`, P-core 5 Release
+spot-check (`Usage + clocks 17.316 µs CPU`, `0/3000` allocs) confirmed, and
+light/dark captures inspected. Ready for user desktop review, acceptance of
+measured costs, and commit/install. Audit records only. Claims clear.
+
+**P/E and Power fixes, 2026-12-15 (Codex, GPT-6).**
+#318 and #319 fixed and retested in the uncommitted build on
+`9afc75c`. Release and leak-checked ASan/UBSan passed 19/19 each.
+See `build/pe-fix/power-{light,dark}-{1,1.5}.png` for the narrow
+Power error and `docs/PERFORMANCE.md` for its resize cost.
+Pending independent review, regular desktop review and cost
+acceptance. No install. Claims clear.
+
+**P/E and Power audit, 2026-12-15 (Codex, GPT-6).**
+Two P2 findings remain open on the uncommitted build. Keep the latest
+split through page returns (#318) and fit wrapped Power read errors on
+small hybrids (#319). Add window regressions at both scales and retest
+before acceptance. See the final audit entry and `build/pe-audit/`.
+Independent review, desktop review and cost acceptance remain pending.
+Claims clear.
+
+**P/E row and Power hiding built, 2026-12-15 (Codex, GPT-6).**
+Uncommitted on `9afc75c`. Review `build/pe-row/index.html` for the
+64 stock light/dark screenshots. Release and leak-checked ASan/UBSan
+passed 18/18 suites each, including CPU page at 100% and 150%.
+See `docs/PERFORMANCE.md` for the paired runs and `CHANGELOG.md` for
+the file split. Pending independent audit, regular desktop review and
+acceptance of the measured costs, including resize, tooltip refresh
+and loaded 500 ms CPU. No install or system changes. Claims clear.
+
+**P/E speed row and Power hiding handed to Codex, 2026-12-15 (Claude Code, Claude
+Opus 5.5).** `docs/HANDOFF-PE-ROW-AND-POWER-HIDING.md`: per-group P and E speeds
+in the chosen grid (Usage | Speed, P speed | E speed, Temperature | Power), and
+Power hidden when no source can be read, in one change to the Details grid (the
+user meant both together). Not committed until the user has seen it. Claims are
+clear until Codex starts.
+
+**P/E layout chosen, 2026-12-15 (Claude Code, Claude Opus 5.5).** From Codex's
+mockups (`build/pe-mockups/`) the user picked B, with P speed and E speed side by
+side on their own row (`docs/PLAN-CPU-CLOCKS.md` §4.2, decision 37). No open user
+questions left in the three plans. Next: build clocks step 2 with that grid,
+together with the Power row hiding. Claims are clear.
+
+**P/E speed mockups ready, 2026-12-15 (Codex, GPT-6).**
+Open `build/pe-mockups/index.html` locally to compare A, B and C and choose
+the layout for CPU clocks step 2. All 140 PNGs are in the same ignored folder.
+Default and minimum widths were both 631 logical pixels. No app changes
+or commits. Performance testing was unnecessary for mockups. Claims cleared.
+
+**P/E speed mockups handed to Codex, 2026-12-15 (Claude Code, Claude Opus 5.5).**
+`docs/HANDOFF-PE-SPEED-MOCKUPS.md`: layouts A, B and C (`docs/PLAN-CPU-CLOCKS.md`
+§4.2) drawn with the Power row hiding, in stock light and dark, into
+`build/pe-mockups/`. Mockups only, nothing ships. Then the user picks a layout.
+Claims are clear.
+
 **Parts A and B committed and pushed, 2026-12-15 (Claude Code, Claude Opus 5.5).**
 `ff29502` (RAPL zones) and `d654b21` (CPU Speed), plus the plans and logs.
 Next: P/E speed mockups for the user (`docs/PLAN-CPU-CLOCKS.md` step 2), then the
@@ -1864,8 +1935,9 @@ manager with bars and graphs, with speed and low resource use above all.
     The Speed weighting formula stays. Hybrid systems show P and E speeds
     alongside the combined Speed. #278–#281 get fixed. 2026-12-15 (user):
     precise mode waits; the fixes and P/E speeds go ahead; too-idle per-core
-    cells show their latest sysfs reading. Open: the P/E layout, from
-    mockups. Status of the plan: see its header and `AUDIT.md`.
+    cells show their latest sysfs reading. 2026-12-15 (user, from Codex's
+    mockups): layout B, with P speed and E speed side by side on their own
+    row between Usage/Speed and Temperature/Power (§4.2). Status of the plan: see its header and `AUDIT.md`.
 38. 2026-12-14: a Preferences window (user; `docs/PLAN-PREFERENCES.md`). Its
     first two options are the only exceptions to "no root, no setuid
     helpers, no polkit" and "commands that need root go to the user":

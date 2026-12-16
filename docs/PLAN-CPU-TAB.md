@@ -138,9 +138,10 @@ grid).
 │    │ [ Total ] [ Per core ]                                    │
 │    │ Usage      Speed        │ Cores         24 (8 P + 16 E)   │
 │    │ 12.4%      4.12 GHz     │ Threads       24                │
-│    │ Temperature Power       │ Favored       CPUs 1 and 4      │
-│    │ 41 °C      18.3 W       │ Max clock     5.5 GHz P · 4.7 E │
-│    │                         │ Load average  1.21 · 0.98 · 0.87│
+│    │ P speed    E speed      │ Favored       CPUs 1 and 4      │
+│    │ 4.33 GHz   3.72 GHz     │ Max clock     5.5 GHz P · 4.7 E │
+│    │ Temperature Power       │ Load average  1.21 · 0.98 · 0.87│
+│    │ 41 °C      18.3 W       │                                 │
 └────┴───────────────────────────────────────────────────────────┘
 ```
 
@@ -150,23 +151,25 @@ grid).
    (1.3.1) or the Per core view (1.4).
 3. **Total / Per core switch** under the graph: two checkable buttons in a
    `QButtonGroup`. Total at every launch, not remembered.
-4. **Details, left column:** Usage, Speed, Temperature, Power. Caption over
-   a larger number.
+4. **Details, left column.** Usage and Speed come first. The P speed
+   and E speed row appears only when usage can split by core type.
+   The latest accepted sample decides this, including a seed that
+   adds no graph point. Page returns and resumes keep that split (#318).
+   Temperature and Power share the last row. Either can fill it alone.
+   The row disappears when both are hidden.
    - **Usage:** P + E share of all online logical CPUs, one decimal; the
      same number as the graph's top edge.
    - **Speed = usage-weighted average clock (user, 2026-12-02):**
      `Σ(busy_i × clock_i) / Σ busy_i`, `busy_i` = CPU i's busy ticks over
      the last regular interval, `clock_i` = its latest clock reading.
-     CPUs without a clock reading are left out of both sums. No busy CPU:
-     the plain mean of the clocks, and the tooltip says so. **No CPU has a
-     clock reading: "Unavailable"** (no division by zero, #47). No delta
-     yet: "—". Tooltip: the weighted value in MHz with one line on what it
-     means, then busiest CPU (ties → lower number), fastest CPU, and the
-     plain mean. Source note: usage is an average over the measured interval and the clock a
-     recent reading, so on bursty load a clock may come from a quieter
-     moment; exact per-interval clocks need root (APERF/MPERF MSRs), not
-     planned. (First chosen as the busiest CPU's clock, switched the same
-     day after its flicker on an idle desktop.)
+     CPUs without a clock reading are left out of both sums. Each group
+     uses the same rules independently (see `PLAN-CPU-CLOCKS.md` §2).
+     A measured idle group with a measured clock shows its plain mean.
+     Missing deltas show a dash. A busy group with no clock on any busy
+     CPU shows “Unavailable”. The tooltip reports partial coverage,
+     the busiest CPU, the highest reported clock and the plain mean.
+     The combined tooltip also names the winning CPUs’ core types on
+     hybrid machines. Latest sysfs clocks can miss short bursts.
    - **Temperature:** the package temperature; with several packages, the
      hottest, each package in the tooltip (#47). No `Package id` sensor:
      the hottest core, and the tooltip says so.
@@ -241,8 +244,7 @@ clock line, and 1 / 2 / 5 minute spans.
   every held energy file and baseline together. Scan only on a Power
   request. If no complete set was found, retry after one minute of
   boot time, or sooner on those same events. A working set stays cached.
-- **Several packages:** the sum. If any discovered package fails a read,
-  the whole value is "Unavailable" for that sample, never a partial sum.
+- **Several packages.** Only show the sum when every package was read.
 - **Rate:** energy delta ÷ the measured elapsed time (steady clock), not
   the selected nominal cadence.
 - **Wrap:** when the counter goes down, add `max_energy_range_uj` only if
@@ -255,10 +257,15 @@ clock line, and 1 / 2 / 5 minute spans.
   stops; when `CLOCK_BOOTTIME − CLOCK_MONOTONIC` grew since the last
   sample, or the gap is more than 3 intervals, drop the sample and start
   a new baseline.
-- **No access:** `EACCES`/`EPERM` → "Unavailable (needs read access to
-  RAPL energy counters)"; `ENOENT` / no zone → "Unavailable (no RAPL
-  power interface)". Readable here only because of the user's
-  `/etc/udev/rules.d/99-rapl-read.rules`. No helper, no polkit, no MSR.
+- **Visibility** follows `PLAN-PREFERENCES.md` §4.5. Defer the bottom
+  row until the first Power result. Hide Power for `Access` and
+  `NoInterface`. A failed read or incomplete zone set stays visible
+  with its reason. A seed can establish presence before watts exist.
+  Refreshes without a Power result keep the previous visibility.
+  Wrapped read errors reserve enough height for the current width.
+  On a small hybrid this can raise the minimum window height until
+  the message fits on one line or the source recovers (#319).
+  Reading RAPL requires no helper or system change by the app.
 
 ### 1.4 Per core view: columns with number rows, "C1" (decided)
 

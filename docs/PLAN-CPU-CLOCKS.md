@@ -3,8 +3,9 @@
 Written 2026-12-14 by Claude Code (Claude Opus 5.5) at the user's request.
 Audited by Codex twice on 2026-12-15 (`AUDIT.md` #282–#286, #304, #310).
 **Second revision 2026-12-15 by Claude Code for the re-audit (verified).
-Not re-audited again, nothing built.** Step 3 (precise mode) waits by the user's choice
-(2026-12-15); open questions in section 7; order of work in section 6.
+Step 1 landed in `d654b21`.** Step 2 is in the working tree with
+Power hiding, pending audit and user review (2026-12-15). Step 3
+(precise mode) waits by the user's choice. See section 6.
 
 Read `AGENTS.md` first. Performance is the primary goal: precise mode costs
 measurable CPU and wakes idle cores, which is why it is opt-in.
@@ -308,20 +309,43 @@ and precise clocks alike. When the split doesn't apply (non-hybrid, a
 Plain CPU present, nothing online), no P/E values are shown.
 
 `CpuSnapshot` gains per-group speed and state; the display snapshot copies
-them. Cost: one extra pass over 24 CPUs, to be measured (3.9).
+them. The collector accumulates all three in one pass after reading clocks.
+See `PERFORMANCE.md` for the step 2 comparison (§3.9).
 
-### 4.2 Layout (user picks from mockups)
+### 4.2 Layout (decided by the user, 2026-12-15)
 
-Three candidates, drawn with `tools/cpu-mockup.cpp` in stock Plasma light
-and dark before anything is built, together with the Power row hiding
-(Preferences 4.5) so the Details grid changes once:
+Codex drew A, B and C in `build/pe-mockups/` (stock light and dark, default
+and narrow width). The user chose **B with full-size values**, but not B as
+drawn: there the P and E rows stacked under Speed in the right column and
+left an empty gap under Usage. **The chosen grid puts P and E side by side
+on their own row:**
 
-- **A, second line under Speed:** "4.82 GHz" large, then a small line
-  "P 5.21 · E 4.60 GHz".
-- **B, two more Details rows:** "P speed" and "E speed" under Speed.
-- **C, tooltip only:** P and E speeds in the Speed tooltip.
+```
+Usage          Speed
+29.0%          4.82 GHz
+P speed        E speed
+5.21 GHz       4.60 GHz
+Temperature    Power
+41 °C          18.3 W
+```
 
-Busiest and Highest in the tooltip also get the core type ("CPU 4, P-core").
+- Same caption and value style as the other Details cells; the right
+  column (Cores, Threads, …) unchanged.
+- **Non-hybrid CPUs** (or whenever the P/E split doesn't apply, §4.1): the
+  P/E row is not there at all, and Temperature/Power move up directly under
+  Usage/Speed, exactly as today.
+- **One core type without a reading:** both cells stay, that one shows
+  "Unavailable" (or "—" per the §2 states), so the row never shifts.
+- **Temperature and Power hiding** works on the bottom row as today and as
+  `docs/PLAN-PREFERENCES.md` §4.5 plans: if only one of them is shown it
+  takes the left cell; if neither, the bottom row is gone.
+- Each P/E value has its own tooltip with the same §2 wording for that
+  group. Busiest and Highest in the Speed tooltip get the core type
+  ("CPU 4, P-core").
+- Checks when built: hybrid and non-hybrid, each Temperature/Power
+  combination, one type unavailable, Per core view, default and narrowest
+  width, scale 1 and 1.5, stock light and dark; the user sees it on their
+  desktop before commit.
 
 ## 5. Reference projects
 
@@ -336,8 +360,10 @@ Before step 3, also pin Mission Center and KDE System Monitor.
 1. **Offline replay harness** (3.9 Accuracy) from the saved probe data, so
    step 1 is checked against it.
 2. **Step 1, fixes (#278–#281)**, data + ui. Small, no new reads.
-3. **Step 2, P and E speeds:** mockups (with the Power row hiding), user
-   picks A/B/C, then build.
+3. **Step 2, P and E speeds:** mockups done, layout chosen (§4.2). Built
+   together with the Power row hiding (Preferences §4.5), so the Details
+   grid changes once (user, 2026-12-15;
+   `docs/HANDOFF-PE-ROW-AND-POWER-HIDING.md`).
 4. **Step 3, precise mode: waits (user, 2026-12-15).** The design stays
    here; when the user picks it up: after the Preferences "privileges
    changed" request (`docs/PLAN-PREFERENCES.md` 9, step 1) and together
@@ -358,7 +384,8 @@ re-audit; then Codex builds each step and another agent audits it.
    Preferences switch; *capabilities* (`CAP_PERFMON`), never offered.)
 2. ~~Remember Precise Clocks across launches~~ **Answered 2026-12-14: yes,
    as a checkbox in Preferences.**
-3. P/E layout: A, B or C, after the mockups (step 2).
+3. ~~P/E layout~~ **Answered 2026-12-15: B, with P and E side by side on
+   their own row (§4.2).**
 4. ~~Idle per-core cells~~ **Answered 2026-12-15: latest sysfs reading
    (3.4).**
 

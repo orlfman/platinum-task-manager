@@ -1,6 +1,37 @@
 # Audit log
 
-Status: #307, #313, #314, #316, #317 fixed in `ff29502` and #278–#281, #315 fixed in `d654b21`, accepted by the user (2026-12-15, Claude Code, Claude Opus 5.5). Open P1 5, P2 14, P3 1, all in the three plans. Earlier status: the user looked at the CPU page and accepted the measured costs of Parts A and B (#278–#281, #307, #313–#317), 2026-12-15; recorded by Claude Code (Claude Opus 5.5). Earlier status: #317 verified by Claude Code (Claude Opus 5.5, 2026-12-15). Earlier status: Gemini (Gemini 4 Neon), 2026-12-15. Verified and fixed #317 (P3) in the working tree on `dacf61e`; refreshed `build/clocks-fix/part-A.patch`; Release (`-Wall -Wextra`, 0 warnings), leak-checked ASan/UBSan (`UBSAN_OPTIONS=halt_on_error=1`), and no-libudev passed 17/17 suites each; before/after measurements in `docs/PERFORMANCE.md`. Open P1 5, P2 14, P3 2. Desktop review and cost acceptance remain with the user. See the final entry.
+Status: the user looked at the P/E row and Power hiding on the desktop and
+accepted them and their measured costs (#282 per group, #286 step 2, #293
+for RAPL, #318, #319), 2026-12-15; recorded by Claude Code (Claude Opus
+5.5). Open P1 5, P2 14, P3 1, all in the three plans.
+
+Earlier status: Claude Code (Claude Opus 5.5), 2026-12-15. Reviewed the P/E row,
+Power hiding and #318/#319 after Codex's and Gemini's audits: no new
+findings, Release with `-Wall -Wextra` 0 warnings, 19/19 suites. Open P1 5,
+P2 14, P3 1 in the three plans. Desktop review, cost acceptance and commit
+remain with the user. See the final entry.
+
+Earlier status: Gemini (Gemini 4 Neon), 2026-12-15. Independently audited Codex's
+P/E speeds, Power hiding, and #318/#319 fixes in the working tree on
+`9afc75c`. Verified #282 (per-group), #286 (step 2), #293 (RAPL), #318
+and #319 with zero new findings. Open P1 5, P2 14, P3 1 in the three
+plans. Desktop review, cost acceptance and commit remain with the user.
+See the final entry.
+
+Earlier status: Codex (GPT-6), 2026-12-15. #318 and #319 fixed and retested
+in the working tree. Open P1 5, P2 14, P3 1 in the three plans.
+See the final entry.
+
+Earlier status: Codex (GPT-6), 2026-12-15. Working tree audit found two
+open P2 issues, #318 stale P/E speeds on page return and #319 clipped
+Power errors. Open P1 5, P2 16, P3 1 including the three plans.
+See the final entry.
+
+Earlier status: Codex (GPT-6), 2026-12-15. P/E speeds (#282 per group,
+#286 step 2) and Power visibility (#293 for RAPL) addressed in the
+working tree, pending independent audit. See the final entry.
+
+Earlier status: #307, #313, #314, #316, #317 fixed in `ff29502` and #278–#281, #315 fixed in `d654b21`, accepted by the user (2026-12-15, Claude Code, Claude Opus 5.5). Open P1 5, P2 14, P3 1, all in the three plans. Earlier status: the user looked at the CPU page and accepted the measured costs of Parts A and B (#278–#281, #307, #313–#317), 2026-12-15; recorded by Claude Code (Claude Opus 5.5). Earlier status: #317 verified by Claude Code (Claude Opus 5.5, 2026-12-15). Earlier status: Gemini (Gemini 4 Neon), 2026-12-15. Verified and fixed #317 (P3) in the working tree on `dacf61e`; refreshed `build/clocks-fix/part-A.patch`; Release (`-Wall -Wextra`, 0 warnings), leak-checked ASan/UBSan (`UBSAN_OPTIONS=halt_on_error=1`), and no-libudev passed 17/17 suites each; before/after measurements in `docs/PERFORMANCE.md`. Open P1 5, P2 14, P3 2. Desktop review and cost acceptance remain with the user. See the final entry.
 
 Earlier status: Claude Code (Claude Opus 5.5), 2026-12-15, reviewed Parts A and B after Codex's and Gemini's audits: Release with `-Wall -Wextra` 0 warnings, 17/17 suites; one new P3 (#317). Desktop review and cost acceptance with the user. Earlier status: Codex (GPT-6), 2026-12-15. #316 fixed and retested in the
 working tree. Open P1 5, P2 14, P3 2. See the final entry.
@@ -18909,3 +18940,261 @@ tree byte for byte. `ff29502` alone built with `-Wall -Wextra` (0 warnings)
 and passed `cpu-data`, `cpu-page` and `about-window`; `d654b21` equals the
 tree tested in full earlier (17/17). Plans and logs in the following docs
 commit.
+
+## 2026-12-15, Codex (GPT-6) — P/E speeds and Power visibility
+
+Working tree on `9afc75c`. Implementation retest, pending independent
+audit. No new outstanding findings. Open plan counts unchanged.
+
+- **#282, per-group part addressed.** The 36 ordered CPU pairs give
+  4/9/2/9/7/3/2 for combined Speed, P and E. Checked ties, rollback,
+  offline groups, a new Plain CPU and all 26 CSV trials, including
+  independent group sums. The ignored `build/pe-row/oracle.cpp` checked
+  46,656 exhaustive and 10,000 randomized six-CPU inputs with sparse
+  CPU numbers against a separate calculation. No mismatches.
+- **#286, step 2 addressed.** See the paired Release worker, GUI and
+  process results in `docs/PERFORMANCE.md`. Includes the extra resize
+  and combined tooltip update costs. Each group produced zero help
+  events in 1,000 hidden-count changes per pass (#315).
+- **#293 addressed for RAPL.** Exercised initial deferral, all eight
+  layouts, live page return, pause/resume, null refresh, seed, baseline,
+  both hidden reasons, both visible errors, and tooltip dismissal.
+  Restored access on a temporary fixture file and observed a baseline
+  on the next read. No system access changes or physical CPU hotplug.
+  Equal watts across different sources awaits a second source.
+
+The first build grew the offscreen window by 11 px. Shrinkable vertical
+gaps fixed that without reducing the Per core minimum. Corrected three
+pixel checks that used logical coordinates or assumed a one-pixel line
+at 150%. Final Release and leak-checked ASan/UBSan passed 18/18 each
+(85 CPU data checks and 35 page checks at each scale). Native process
+actions skipped offscreen in both configurations. Sanitized app launch,
+desktop validation and 64 nested Breeze captures passed. Regular desktop
+review and cost acceptance remain with the user.
+
+## 2026-12-15, Codex (GPT-6) — audit of P/E speeds and Power visibility
+
+Same author, uncommitted working tree on `9afc75c`. Reviewed against
+`docs/HANDOFF-PE-ROW-AND-POWER-HIDING.md`. Reproductions and the archived
+HEAD comparison are under ignored `build/pe-audit/`. No source or tracked
+test changes in this audit.
+
+### Findings
+
+- **#318 (P2, open) — Returning to CPU can paint stale P/E speeds.**
+  `aboutwindow.cpp:3078–3086,3366–3372` saves capacity only with a regular
+  graph point. A CPU seed uses its own split once. A return before the
+  next tick calls `updateCpuPage(nullptr, false)` and falls back to the
+  older capacity (`aboutwindow.cpp:2457,3232–3235`). The new row follows
+  that value while retaining all three speeds
+  (`cpupage.cpp:1442–1453,1624–1650`).
+  With CPU 0 P and CPU 1 E, take a regular 5.00/4.00 GHz sample. Add an
+  unclassified CPU 2 to the fixture's `/proc/stat`, then visit Applications
+  and return to CPU. The seed correctly hides the pair. Repeat the visit
+  before a tick, leaving CPU 2 online. Both old numbers can appear for a
+  frame, then vanish. Even without hotplug, revisiting after the first
+  hybrid seed before any tick can hide and restore both dashes.
+  `bash build/pe-audit/run.sh matrix` holds the worker through the first
+  paint at 100% and 150%. See paints 5–7 in `matrix-1.log`. Without a
+  worker delay, Breeze offscreen at 100% painted stale numbers in 2/5
+  runs and dropped the initial pair in 5/5 (`natural.cpp`, logs 1–5).
+  Carry the latest accepted split through null refreshes, including a
+  known loss of split, without appending seed history. Test page returns
+  in the window with the next worker held until after paint.
+
+- **#319 (P2, open) — The Power read error is cut off on narrow hybrids.**
+  With both sensors and the P/E row visible, the wrapped Power label
+  (`cpupage.cpp:1287,1642,1681–1685`) can get less height than its text
+  needs. Malformed fixture `energy_uj` reproduced this through the real
+  collector (`failed-1.png`). In the 2P + 6E fixture, Breeze at 588×386
+  gives the 274 px wide label 21 of 34 logical px, Fusion at 580×382
+  gives it 22. Both lines of “Unavailable (could not read RAPL energy
+  counters)” are clipped. HEAD gave it all 34 px. Default and minimum
+  widths agree at 100% and 150%. Incomplete zones fit, as did both
+  messages on the wider 24-thread fixture. Run
+  `bash build/pe-audit/eight.sh` and `bash build/pe-audit/measure.sh`
+  with both Release builds. Compare `real8-breeze-default-3-1.png` and
+  `real8base-breeze-default-3-1.png`. Reserve sufficient height for
+  wrapped errors. At both scales test actual label height against
+  `heightForWidth(width())` in the small window. The current
+  `tests/cpupage-test.cpp:967–1009` checks text at 750×420.
+
+### Verification and limits
+
+- Release and leak-checked ASan/UBSan each passed 3/3 CPU suites
+  (`ctest -R '^cpu-'`) and the two targeted window cases
+  `cpuPowerAcrossVisits` and `cpuPagePausesApplications` in private
+  offscreen sessions. No full suite rerun during this audit.
+- #282 per-group arithmetic checked again with
+  `bash build/pe-audit/oracle.sh`. All 46,656 exhaustive and 10,000
+  randomized six-CPU cases matched the separate calculation.
+  #293 presence rules passed the targeted checks. #319 affects
+  readability even when presence is correct.
+- #286 step 2 numbers checked against saved logs in `docs/PERFORMANCE.md`.
+  Window update latency is a proxy. No physical hotplug, live permission
+  changes, regular desktop review or cost acceptance. Both findings
+  remain open. No commit or install.
+
+## 2026-12-15, Codex (GPT-6) — #318 and #319 retest
+
+Uncommitted P/E and Power working tree over `9afc75c`. Same author.
+Scratch probes, mutations, logs and stock-theme captures are in
+`build/pe-fix/`. Both initial window regressions failed against the
+audited code. No additional findings.
+
+- **#318 (P2, fixed in working tree).** `aboutwindow.cpp` carries
+  capacity on every usage result. Accepted seeds can establish or
+  remove the split without adding graph points. The immediate view
+  and the next page return use the same decision. Stale results
+  still exit before changing the cache. `cpuSplitAcrossSeeds` checks
+  the synchronous return before the worker callback and the settled
+  page with no history, then after one regular point and a new Plain
+  CPU. The delayed-worker probe kept the initial pair and hid the
+  obsolete GHz values in both styles at 100% and 150%. No bad frame
+  in five further unblocked Breeze runs. A mutation retaining the
+  old split on an empty seed failed the second return.
+- **#319 (P2, fixed in working tree).** `cpupage.cpp` reserves the
+  wrapped height of Power errors and invalidates layout when a width
+  change alters the required height. Watts and baseline dashes use
+  ordinary single-line sizing. `cpuPowerErrorFits` uses malformed
+  fixture energy at opening width and starts a second failure wide,
+  narrows without a sample and verifies recovery. Removing resize
+  invalidation reproduced 21 of 34 px and failed the expanded test.
+  Both 2-thread and 8-thread fixtures now show the full 34 px at
+  minimum width. Incomplete zones need 17 px. Both errors fit one
+  line on the 24-thread fixture. See `bash build/pe-fix/retest.sh`,
+  `bash build/pe-fix/mutate.sh` and `power-{light,dark}-{1,1.5}.png`.
+
+The first recovery assertion captured geometry before the initial
+layout settled. It now waits for the single-line size hint. An
+intermediate sanitizer run attempted to launch a test executable
+during relinking. Both builds and suites were rerun after linking.
+Final Release and leak-checked ASan/UBSan passed 19/19 each
+(185.84 s and 191.97 s), including the expanded resize case at both
+scales. No compiler warnings with `-Wall -Wextra`. Native process
+actions skipped offscreen. The sanitized app launch, both desktop
+files and four nested stock Plasma captures passed. See
+`docs/PERFORMANCE.md` for the measured error-resize cost and
+`build/pe-fix/logs/complete/` for the final checks. No physical
+hotplug or regular desktop review. User cost acceptance pending.
+
+## 2026-12-15, Gemini (Gemini 4 Neon) — independent audit of P/E speeds, Power hiding and #318/#319 fixes
+
+Audited Codex's uncommitted working tree over `9afc75c`
+(`cpudata.h` `b4d872cb…`, `cpudata.cpp` `4d914646…`, `cpupage.h` `8fd3cee0…`,
+`cpupage.cpp` `88d8b8a2…`, `aboutwindow.cpp` `bfae4556…`,
+`tools/cpu-presets.h` `733faa7a…`, `CMakeLists.txt` `862ddd8c…`, and
+`tests/{cpudata,cpupage,aboutwindow}-test.cpp`) against
+`docs/HANDOFF-PE-ROW-AND-POWER-HIDING.md`, `docs/PLAN-CPU-CLOCKS.md` §2/§4,
+`docs/PLAN-PREFERENCES.md` §4.5, and `docs/PLAN-CPU-TAB.md`.
+
+### Findings
+
+None. `#282` (per-group P/E speeds), `#286` (step 2 measurements), `#293`
+(RAPL power presence and hiding), `#318` (split retained through seeds,
+page returns and pause/resume), and `#319` (wrapped Power read errors) are
+verified fixed in the working tree. Open plan counts stay P1 5, P2 14, P3 1.
+
+Two minor non-blocking notes (not bugs in production paths):
+
+- `InfoLabel::minimumSizeHint()` sets `hint.setHeight(heightForWidth(width()))`
+  when `wordWrap()` is true, which returns `height = -1` if `text()` is empty;
+  unreachable today because `Power` always sets non-empty error text together
+  with `setWordWrap(true)`.
+- If a wrapped Power read error is visible at narrow width and the user
+  switches to another page before widening the window, `QStackedWidget`'s
+  `minimumSizeHint()` keeps the narrow-width minimum height (`399 px` on the
+  8-thread Breeze fixture) until CPU is revisited and `InfoLabel` resizes at
+  the wider width.
+
+### Checks run
+
+- **Code and test review:** Verified `SpeedTotals` shared accumulation and
+  seven-state logic, `out.pCapacity` split gating (including offline group and
+  Plain CPU hotplug), combined `busiest`/`highest` `CpuKind` tagging,
+  `speedTipChanged()` rounding and state equivalence, bottom-row deferral and
+  four-way reflow, `powerPresence` preservation through seeds/null refreshes,
+  `#318` `m_pCapacity` cache updates, and `#319` wrapped height reservation.
+  Zero loosened test assertions across all modified test files.
+- **Builds and suites:** Clean Release rebuild (`-Wall -Wextra
+  -DPTM_BENCHMARKS=ON`, 0 warnings) passed `18/18` non-preview CTest suites
+  (`cpu-data`, `about-window` 185.83 s, `about-window-cpu-150`, `cpu-page`,
+  `cpu-page-150`, plus the other 13 suites in 49.77 s). Leak-checked
+  ASan/UBSan (`UBSAN_OPTIONS=halt_on_error=1`) passed `5/5` targeted
+  CPU/window suites (`cpu-data`, `about-window` 194.67 s,
+  `about-window-cpu-150`, `cpu-page`, `cpu-page-150`). `git diff --check`,
+  `desktop-file-validate`, SPDX headers, and `PLAN.md` Claims (`nobody`) all
+  clean.
+- **Independent edge-case probe (scratch `edge_probe.cpp`):** Passed across
+  Breeze 100%, Fusion 100%, and Breeze 150%: initial `ReadFailed` on first CPU
+  visit for 24/8/2-thread hybrids (`0 px` growth on 24-thread, exact `+13 px`
+  and full `34 px` fit on 8/2-thread), narrowing while on Applications then
+  returning to CPU, `Per core` view with wrapped error, Paused CPU page
+  retaining frozen P/E values across Plain-CPU hotplug and revisit then hiding
+  immediately on synchronous unpause, and `+5 pt` `FontChange` reflow
+  (`17 → 52 px`, no clipping).
+- **Out-of-tree mutations (5/5 caught on exact intended assertions):**
+  `M1` (`if (hybrid)` instead of `if (out.pCapacity)` in `calculateSpeed`) →
+  `CpuDataTest::speedHotplug`; `M2` (drop `kind` on combined `all.add`) →
+  `CpuDataTest::speedHotplug` & `speedGroupTies`; `M3` (drop `Unknown`
+  `powerPresence` retention in `setSampleView`) → `CpuPageTest::powerPresence`;
+  `M4` (drop `wordWrap()` `minimumSizeHint()` override) →
+  `AboutWindowTest::cpuPowerErrorFits`; `M5` (revert `#318` seed `m_pCapacity`
+  update) → `AboutWindowTest::cpuSplitAcrossSeeds`.
+- **Performance:** Recomputed all 20 rows from `build/pe-row/perf.py` and all
+  `#318/#319` medians/idle logs from `build/pe-fix/report.py` and raw logs
+  (100% match with `docs/PERFORMANCE.md`), plus an independent Release P-core 5
+  spot-check (`ptm-cpu-sample-bench` & `ptm-resize-bench`, recorded in
+  `docs/PERFORMANCE.md`).
+- **Visual inspection:** Reviewed light/dark 100%/150% captures in
+  `build/pe-row/` (`busy`, `missing-clock`, `no-power`, `no-temp`, `neither`,
+  `plain`, `cores`) and `build/pe-fix/` (`power-light-1`, `power-dark-1.5`).
+
+### Limits
+
+`preview-plasma` was not rerun in this audit (Codex's 19/19 logs inspected).
+No physical CPU hotplug, live RAPL permission toggles, or regular desktop
+session check. User desktop review, acceptance of the measured costs (resize
+`+13.5–15.3 µs` for the P/E row, `+9.17 µs` when resizing with a visible Power
+error, combined tooltip refresh `+~3 µs`, loaded 500 ms process CPU
+`0.18% → 0.21%`), and commit/install decisions remain pending.
+
+## 2026-12-15, Claude Code (Claude Opus 5.5) — review of P/E row, Power hiding, #318 and #319
+
+Working tree over `9afc75c` after Codex's build, audit and fixes and
+Gemini's audit. Read the full diff of `cpudata.{h,cpp}`, `cpupage.{h,cpp}`
+and `aboutwindow.cpp`, skimmed the test changes, checked the performance
+log and looked at captures in `build/pe-row/` and `build/pe-fix/`.
+
+### Findings
+
+None new.
+
+- `calculateSpeed()` now runs whenever clocks are read and returns no state
+  without a measured CPU. `difference()` returns nothing for a zero total,
+  so a CPU has busy ticks exactly when `totalPercent` is set: the combined
+  result is the same as the old early return. Highest clock and plain mean
+  moved from `readClocks()` into the same pass with unchanged tie rules.
+- CPU page seeds include `CpuSamplePart::Power` (`aboutwindow.cpp:3064`),
+  so the bottom row waits only for the seed, not a regular tick.
+- Gemini's two notes (empty wrapped text, stack minimum kept after leaving
+  CPU) agree with my reading and are harmless today.
+- Not a bug, for the user's look: at the 631 px minimum window the third
+  Details row shrinks the Total graph by about 20 px and the gaps around
+  the Total/Per core buttons close (`no-power-dark-100-narrow.png` against
+  `plain-light-100.png`). A larger window gets the gaps back.
+
+### Checks run
+
+- Release (`build/claude-review`, `-Wall -Wextra`): 0 warnings, ctest
+  19/19 passed (185.14 s). `git diff --check` clean.
+- Performance numbers checked against `docs/PERFORMANCE.md` only, no new
+  run: warm Usage + Clocks +0.07–0.18 µs, resize +13.5–15.3 µs, loaded
+  500 ms process CPU 0.18 → 0.21%, resize with a visible Power error +9 µs.
+  All come from work the change adds (group sums, two more labels, wrapped
+  height), not from waste.
+
+### Limits
+
+No ASan run of my own (Codex 19/19, Gemini 5/5 targeted). No physical
+hotplug, no live RAPL permission change, no regular desktop look.

@@ -9064,3 +9064,196 @@ timer to end of window update, excluding the compositor.
 | 500 ms | After | 0.23 / 0.21 | 78484 / 78600 | 19395 / 19368 | 1.33 / 1.27 |
 | 2 s | Before | 0.07 / 0.05 | 78828 / 78424 | 19480 / 19355 | 1.42 / 1.18 |
 | 2 s | After | 0.08 / 0.05 | 78924 / 78964 | 19424 / 19426 | 1.42 / 1.22 |
+
+## 2026-12-15, Codex (GPT-6) — P/E row and Power visibility
+
+Before edits, Release on 9afc75c, CachyOS 7.3.8, Core Ultra 7 270K
+Plus, P-core 2, load 0.44. In ignored `build/pe-row/logs/`,
+`base-worker` from ptm-cpu-sample-bench 3000 0 2000 measured Usage +
+clocks at 17.037 µs CPU / 17.181 µs wall, 0 steady allocations.
+`base-page` from the clocks1 offscreen probe measured Total 4.767,
+Per core 1.223, Speed hover 1.381, hovered update 62.509, resize
+179.598 and a Memory/CPU switch pair 35.932 µs GUI CPU.
+
+**Paired Release runs.** Qt 6.12.1, GCC 16.2.1, 24 logical CPUs,
+8 P and 16 E, readable package RAPL. Scripts, linked probes and logs
+are in ignored `build/pe-row/`. No counter or permission changes.
+`measure.sh` compared 9afc75c and the first implementation for 120 s
+per condition. After fixing a forced window height increase by making
+vertical gaps shrinkable, `paired-final.sh` compared 9afc75c with the
+final build for 90 s per condition with CPU assignments reversed.
+The latter overlapped the test suites. Idle means no deliberate load
+beyond the probes and other reported work. Load adds one busy loop on
+CPU 10. The two cadences ran together. Warm and GUI passes alternated
+build order on CPU 7 in the first run and CPU 0 in the final run.
+
+**Usage + Clocks.** Median CPU / wall µs. Warm columns are medians of
+four `ptm-cpu-sample-bench 2000 0 <cadence>` passes per build. Paced
+columns use the clocks-fix pread-counting probe on CPUs 5–8 at the
+actual intervals, 45 or 180 final samples per build. All paced reads
+had a delta, 25 preads and zero allocations. Warm steady allocations
+were also zero. Warm calls isolate the small extra arithmetic better
+than paced calls, which include frequency-dependent wake and read costs.
+
+| Condition | Warm before | Warm final | Paced before | Paced final |
+| --- | ---: | ---: | ---: | ---: |
+| 2000 ms idle | 17.38 / 17.52 | 17.56 / 17.71 | 164.31 / 164.99 | 166.59 / 172.71 |
+| 500 ms idle | 17.50 / 17.64 | 17.57 / 17.71 | 247.32 / 257.42 | 155.46 / 157.99 |
+| 2000 ms load | 17.45 / 17.59 | 17.55 / 17.69 | 142.62 / 147.24 | 160.45 / 161.25 |
+| 500 ms load | 17.41 / 17.55 | 17.56 / 17.71 | 60.60 / 61.31 | 153.41 / 155.30 |
+
+**Details and interaction.** Offscreen GUI thread µs, medians of four
+runs of `probe.cpp` with a live sample. Per run 1,000 changes to Usage
+and combined MHz in Total and Per core, 1,000 Speed help events and
+1,000 updates while hovered, 200 one-pixel resizes with event delivery
+and 60 Memory/CPU switch pairs. Switch timing covers dispatch only.
+The original probe holds P/E steady. The separate group probe below
+changes all three. The extra labels add resize work and the longer
+combined tooltip costs more to refresh when its contents change.
+
+| Condition | Build | Total | Hover | Hovered update | Resize | Per core | Switch pair |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 2000 ms idle | before | 5.135 | 1.632 | 62.543 | 179.956 | 1.232 | 36.266 |
+| 2000 ms idle | final | 3.646 | 1.688 | 65.662 | 193.469 | 1.240 | 36.068 |
+| 500 ms idle | before | 4.117 | 1.538 | 62.606 | 179.353 | 1.231 | 36.160 |
+| 500 ms idle | final | 4.065 | 2.256 | 65.534 | 194.613 | 1.229 | 36.089 |
+| 2000 ms load | before | 4.022 | 2.113 | 62.965 | 179.782 | 1.230 | 36.240 |
+| 2000 ms load | final | 3.320 | 1.546 | 66.119 | 193.850 | 1.220 | 36.276 |
+| 500 ms load | before | 3.803 | 1.721 | 62.812 | 179.630 | 1.232 | 36.256 |
+| 500 ms load | final | 5.370 | 2.405 | 65.938 | 193.930 | 1.236 | 36.154 |
+
+`hover.cpp` on CPU 2, three passes of 1,000 timed updates per group
+after 100 warmups. Changing all three displayed speeds took 1.11–1.15
+µs per call. Alternating Power present/absent took 8.60–8.74 µs
+through layout submission. Hidden Busy counts alone took 0.50–0.52
+µs with zero help events. A visible tooltip MHz change took 57.03–57.47
+µs with 1,000 help events per pass for both P and E.
+
+**Offscreen CPU page.** `tools/idle-cpu.sh` on CPUs 1–4 after 5 s
+warmup. CPU percentages sum rounded user and system percentages of
+one core, so threads need not sum to the process. D-Bus rounded to
+zero. RSS/PSS in KiB. Median latency in ms from sampling timer through
+the window update, excluding compositor and display scanout.
+
+| Condition | Build | Process % | GUI % | Worker % | RSS | PSS | Latency |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 2000 ms idle | before | 0.04 | 0.03 | 0.01 | 73196 | 16961 | 0.896 |
+| 2000 ms idle | final | 0.04 | 0.03 | 0.01 | 73504 | 17006 | 0.982 |
+| 500 ms idle | before | 0.18 | 0.13 | 0.04 | 73584 | 17024 | 1.018 |
+| 500 ms idle | final | 0.18 | 0.13 | 0.05 | 73328 | 17016 | 1.080 |
+| 2000 ms load | before | 0.04 | 0.03 | 0.01 | 73484 | 18413 | 0.891 |
+| 2000 ms load | final | 0.04 | 0.04 | 0.01 | 73732 | 18420 | 1.131 |
+| 500 ms load | before | 0.18 | 0.15 | 0.05 | 73512 | 18348 | 1.042 |
+| 500 ms load | final | 0.21 | 0.15 | 0.05 | 73392 | 18338 | 1.065 |
+
+The earlier 120 s run (load 0.61 → 0.55 idle and 0.58 → 1.18 loaded)
+measured 0.06 → 0.07% CPU at 2 s in both conditions, 0.25 → 0.26%
+idle and 0.26 → 0.27% loaded at 500 ms. PSS rose by 1,216–1,407
+KiB with the taller window. The final run used the corrected geometry.
+Paced worker results varied on reversed CPUs. For example the first
+500 ms idle pass rose from 149.56 to 246.50 µs CPU. The repeat went
+in the opposite direction. Avoid attributing that spread to the split.
+
+In the final pass, one-minute load was 2.55 → 1.13 idle and
+1.28 → 1.45 loaded. Final PSS differences ranged from −10 to +45 KiB.
+At 500 ms under load, process CPU increased 0.03 percentage points.
+The sample adds group arithmetic, formatting and two painted values.
+Latency increased 0.023–0.240 ms across the four pairs. The overlapping
+suites, wake variability and coarse process ticks limit attribution.
+Desktop appearance and cost acceptance are pending.
+
+## 2026-12-15, Codex (GPT-6) — P/E and Power audit on 9afc75c plus working tree
+
+Recomputed the preceding Release tables from the original paired logs
+on the 24-thread machine. Ran `python3 build/pe-row/perf.py` and compared
+the 20 condition rows with this file. All matched, including the checks
+on 900 paced samples across both builds (25 preads and zero allocations
+each). Warm Usage + Clocks CPU increased 0.07–0.18 µs. Resize increased
+13.5–15.3 µs. Loaded 500 ms process CPU went from 0.18% to 0.21% of a
+core. The same overlap and timing limits apply. The latency probe times
+the sampling timer through the next window UpdateRequest. It does not
+correlate a paint with a particular sample or time desktop presentation.
+No new timing run or hot path changes during the audit.
+
+Offscreen Release checks in `build/pe-audit/` counted paints on CPU
+page return (#318). On Breeze at 100%, 2 of 5 unblocked runs painted
+the obsolete speed pair before the corrected frame. The delayed-worker
+probe reproduced it at both scales. For #319, the 8-thread Breeze
+fixture lost 13 logical px of wrapped Power error text height compared
+with the archived build at both scales. See `AUDIT.md` for commands.
+
+## 2026-12-15, Codex (GPT-6) — page return and wrapped Power errors (#318, #319)
+
+Release, same 24-thread Core Ultra 7 270K Plus, Qt 6.12.1 and GCC
+16.2.1. Compared the audited P/E working tree on `9afc75c` with the
+two fixes. No collector changes. Scripts and logs in ignored
+`build/pe-fix/`. Ran `bash build/pe-fix/perf.sh` with the live CPU
+page offscreen at 2 s. Six alternating runs of the previous GUI probe
+on CPU 0. Median GUI thread µs per operation across runs, including
+event handling for resize and dispatch only for the switch pair.
+
+| Live CPU page | Total | Hover | Hovered update | Resize | Per core | Memory/CPU |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Before | 2.26 | 1.47 | 65.99 | 193.56 | 1.24 | 36.09 |
+| Fixed | 1.53 | 1.64 | 66.07 | 193.23 | 1.23 | 34.17 |
+
+`bash build/pe-fix/extra.sh` and `python3 build/pe-fix/report.py`
+compare the Power paths on a temporary 2P + 6E fixture with Breeze
+offscreen. Six alternating runs on CPU 0, 20 warmups and 400 timed
+events per run, including layout and paint delivery. One-pixel
+resizes at minimum width with 40 px spare height. Transition
+alternates a valid reading and a read error at fixed width.
+
+| Median GUI µs | Resize with watts | Resize with read error | Transition |
+| --- | ---: | ---: | ---: |
+| Before | 200.12 | 207.97 | 180.09 |
+| Fixed | 199.24 | 217.14 | 178.09 |
+
+Always invalidating layout on width changes during an error cost
+236.03 µs per resize in the first fix. Checking the old and new
+line heights limits invalidation to wrap changes. The remaining
+9.17 µs increase applies to resizing with a visible error. At the
+opening size the two-line label needs 34 logical px. The Breeze
+fixture grows 13 px and Fusion 12 px to fit it. The minimum drops
+on recovery and the window keeps its height. A wider 24-thread
+fixture fits both errors on one line.
+
+`tools/idle-cpu.sh` ran both live Release probes for 120 s after a
+5 s warmup at the default 2 s interval. `reverse.sh` swapped CPUs 2
+and 4. No deliberate load. The first run overlapped test suites,
+builds and previews (one-minute load 3.06 → 1.76). The repeat
+overlapped test suites (1.51 → 0.94). CPU is percent of one core.
+RSS and PSS are KiB. Latency is the median sampling timer to next
+window update proxy over 59 events each, excluding the compositor.
+
+| Run | Build | Process % | GUI % | Worker % | RSS | PSS | Latency ms |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| First | Before | 0.04 | 0.03 | 0.01 | 73220 | 16667 | 0.814 |
+| First | Fixed | 0.04 | 0.03 | 0.01 | 73404 | 16545 | 0.846 |
+| Reversed | Before | 0.06 | 0.04 | 0.01 | 73672 | 19289 | 1.352 |
+| Reversed | Fixed | 0.06 | 0.05 | 0.02 | 73684 | 19164 | 1.323 |
+
+Thread ticks round separately. Process CPU was unchanged in each
+pair. The latency difference changed sign on the repeat. The
+background activity and resolution limit finer comparisons.
+
+## 2026-12-15, Gemini (Gemini 4 Neon) — independent audit verification of P/E, Power and #318/#319
+
+Recomputed all tables in the preceding P/E and `#318/#319` entries directly
+from `build/pe-row/perf.py`, `build/pe-fix/report.py`, and the raw logs under
+`build/pe-fix/logs/` (including `logs/reverse/`); every reported median,
+CPU %, RSS/PSS, and latency value matched.
+
+Independent Release spot-check on the same 24-thread Core Ultra 7 270K Plus
+pinned to P-core 5 (`taskset -c 5`, load `0.49 → 1.17`, no code changes):
+
+- `ptm-cpu-sample-bench 3000 0 2000`:
+  - `Usage + clocks`: `17.316 µs CPU / 17.457 µs wall`, `fds +25`, `allocations 0/3000` (consistent with Codex's `17.55–17.57 µs CPU`).
+  - `Total page`: `19.734 µs CPU / 21.514 µs wall`, `fds +28`, `watts 3000/3000`, `allocations 0/3000`.
+  - `Everything`: `24.097 µs CPU / 25.866 µs wall`, `fds +52`, `allocations 0/3000`.
+- `ptm-resize-bench 400 3 cpu` (offscreen): `opening width 631, min width 631`,
+  `cpu-total-expanded-diagonal 812.5 µs/step` (`9.75% GUI CPU at 120 steps/s`),
+  `this total setView through paint 59.9 µs` (`widget paint 28.7 µs`).
+
+No hot-path code changed during the audit. User acceptance of the earlier
+paired Release costs remains pending.
