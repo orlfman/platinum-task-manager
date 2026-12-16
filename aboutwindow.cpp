@@ -9,6 +9,7 @@
 #include "gpupage.h"
 #include "gpuhelper.h"
 #include "procpage.h"
+#include "preferences.h"
 #include "screenshot.h"
 
 #include <KIconLoader>
@@ -1671,6 +1672,13 @@ void AboutWindow::createWindowActions()
     addAction(tr("Memory"), QKeySequence(MemoryPageShortcut), this, [this] { selectPage(Page::Memory); });
     addAction(tr("GPU"), QKeySequence(GpuPageShortcut), this, [this] { selectPage(Page::Gpu); });
     addAction(tr("Network"), QKeySequence(NetworkPageShortcut), this, [this] { selectPage(Page::Network); });
+    m_preferencesAction = addAction(tr("Preferences…"), this, [this] {
+        if (!m_preferences)
+            m_preferences = new Preferences(this);
+        m_preferences->showAccess(m_paths);
+    });
+    m_preferencesAction->setShortcuts(QKeySequence::Preferences);
+    m_preferencesAction->setAutoRepeat(false);
     m_toggleShareMetric = new QAction(tr("Show Share of CPU"), this);
     connect(m_toggleShareMetric, &QAction::triggered, this, &AboutWindow::toggleShareMetric);
 
@@ -1695,6 +1703,8 @@ void AboutWindow::openSettingsMenu()
         menu->setObjectName(u"settingsMenu"_s);
         m_screenshotAction = menu->addAction(tr("Take Screenshot"), this, &AboutWindow::takeScreenshot);
         menu->addAction(m_toggleShareMetric);
+        m_preferencesAction->setIcon(QIcon::fromTheme(u"configure"_s));
+        menu->addAction(m_preferencesAction);
         menu->addSeparator();
         menu->addAction(tr("GitHub Repository"), this, [this] {
             const auto address = u"https://github.com/orlfman/platinum-task-manager"_s;
@@ -2130,6 +2140,8 @@ void AboutWindow::quit()
 void AboutWindow::closeEvent(QCloseEvent *event)
 {
     cancelAllCloses();
+    if (m_preferences)
+        m_preferences->close();
     QWidget::closeEvent(event);
 }
 

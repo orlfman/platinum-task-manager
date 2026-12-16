@@ -43,6 +43,7 @@ class ApplicationMemoryModel;
 class ApplicationsMenu;
 class ApplicationsView;
 class NavigationRail;
+class Preferences;
 class GpuPage;
 class GpuHelper;
 class NetworkPage;
@@ -303,6 +304,8 @@ private:
     QMenu *m_applicationMenu = nullptr;
     std::optional<QPersistentModelIndex> m_applicationMenuRow;
     QAction *m_toggleShareMetric = nullptr;
+    QAction *m_preferencesAction = nullptr;
+    Preferences *m_preferences = nullptr;
     QAction *m_screenshotAction = nullptr;
     bool m_screenshotInFlight = false;
     const Screenshot::Source *m_screenshotSource = nullptr; // Private-bus fixtures only.

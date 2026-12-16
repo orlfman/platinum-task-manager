@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "aboutwindow.h"
+#include "preferences.h"
 #include "appcontrol.h"
 #include "netpage.h"
 #include "gpupage.h"
@@ -46,6 +47,7 @@
 #include <QProcess>
 #include <QProxyStyle>
 #include <QPushButton>
+#include <QScrollArea>
 #include <QScrollBar>
 #include <QStandardPaths>
 #include <QStandardItemModel>
@@ -69,6 +71,7 @@
 #include <unistd.h>
 #include <csignal>
 #include <fcntl.h>
+#include <dirent.h>
 #include <sys/eventfd.h>
 #include <sys/inotify.h>
 #include <sys/resource.h>
@@ -78,6 +81,14 @@ using namespace Qt::StringLiterals;
 
 namespace
 {
+struct PowercapTrace {
+    QByteArray path;
+    std::atomic<int> opens{};
+    std::atomic<bool> onGui{}, pause{};
+    QSemaphore resume;
+};
+std::atomic<PowercapTrace *> powercapTrace{};
+
 struct PauseTrace {
     QString root;
     QStringList files;
@@ -158,6 +169,20 @@ private:
     int &m_opened, &m_closed, &m_drains;
     int m_fd = -1;
 };
+}
+
+extern "C" DIR *__real_opendir(const char *path);
+extern "C" DIR *__wrap_opendir(const char *path)
+{
+    if (auto *trace = powercapTrace.load(); trace && trace->path == path) {
+        const bool gui = QThread::currentThread() == qApp->thread();
+        if (gui)
+            trace->onGui = true;
+        ++trace->opens;
+        if (!gui && trace->pause.exchange(false))
+            trace->resume.tryAcquire(1, 5000);
+    }
+    return __real_opendir(path);
 }
 
 extern "C" ssize_t __real_pread(int fd, void *buffer, size_t count, off_t offset);
@@ -4727,6 +4752,214 @@ private Q_SLOTS:
         }
     }
 
+    void preferencesWideState()
+    {
+        class Translator final : public QTranslator
+        {
+        public:
+            bool isEmpty() const override { return false; }
+            QString translate(const char *, const char *source, const char *, int) const override
+            {
+                if (qstrcmp(source, "Not available on this CPU") == 0)
+                    return u"Power readings are not available on this central processing unit"_s;
+                return {};
+            }
+        } translator;
+        QVERIFY(QCoreApplication::installTranslator(&translator));
+        const auto removeTranslator = qScopeGuard([&] { QCoreApplication::removeTranslator(&translator); });
+        Fixture f;
+        About::Preferences dialog(nullptr);
+        auto *state = dialog.findChild<QLabel *>(u"powerPolicy"_s);
+        QVERIFY(state);
+        dialog.showAccess(f.paths);
+        // The first paint may see a finished worker before its queued signal.
+        // Reserve the full width even while the label still says “Checking…”.
+        const auto answer = tr("Not available on this CPU");
+        QVERIFY(answer.startsWith(u"Power readings"));
+        QVERIFY(dialog.width() >= 460);
+        QVERIFY(state->width() >= state->fontMetrics().size(Qt::TextSingleLine, answer).width());
+        QTRY_COMPARE(state->text(), answer);
+        QVERIFY(state->width() >= state->sizeHint().width());
+    }
+
+    void preferencesLayout()
+    {
+        Fixture f;
+        About::Preferences dialog(nullptr);
+        auto *state = dialog.findChild<QLabel *>(u"powerPolicy"_s);
+        auto *toggle = dialog.findChild<QToolButton *>();
+        auto *scroll = dialog.findChild<QScrollArea *>();
+        QVERIFY(state && toggle && scroll);
+        auto font = dialog.font();
+        font.setPointSize(16);
+        dialog.setFont(font);
+        dialog.showAccess(f.paths);
+        QTRY_COMPARE(state->text(), u"Not available on this CPU"_s);
+        const auto fits = [&] {
+            return state->width() >= state->sizeHint().width()
+                && dialog.width() >= dialog.layout()->totalMinimumSize().width();
+        };
+        QTRY_VERIFY(fits());
+        dialog.resize(1, dialog.height());
+        QTRY_VERIFY(fits());
+        const int collapsed = dialog.height();
+        toggle->click();
+        QTRY_VERIFY(fits());
+        toggle->click();
+        QTRY_COMPARE(dialog.height(), collapsed);
+        dialog.close();
+
+        for (int i = 0; i < 64; ++i) {
+            const auto zone = u"sys/class/powercap/intel-rapl:%1/"_s.arg(i, 0, 16);
+            f.write(zone + u"name"_s, "package-" + QByteArray::number(i));
+            f.write(zone + u"energy_uj"_s, "1");
+            QCOMPARE(::chmod(QFile::encodeName(f.paths.path(zone + u"energy_uj"_s)).constData(), 0444), 0);
+        }
+        dialog.showAccess(f.paths);
+        QTRY_COMPARE(state->text(), u"On (set outside this app)"_s);
+        QTRY_VERIFY(fits());
+        toggle->click();
+        auto *bar = scroll->verticalScrollBar();
+        QTRY_VERIFY(bar->maximum() > 200);
+        QCOMPARE(scroll->focusPolicy(), Qt::StrongFocus);
+        const int start = dialog.height();
+        const int area = scroll->viewport()->height();
+        const int range = bar->maximum();
+        dialog.resize(dialog.width(), start + 200);
+        QTRY_VERIFY(scroll->viewport()->height() >= area + 190);
+        QTRY_VERIFY(bar->maximum() < range);
+        dialog.resize(dialog.width(), start + range + 100);
+        QTRY_COMPARE(bar->maximum(), 0);
+        QCOMPARE(scroll->focusPolicy(), Qt::NoFocus);
+        dialog.resize(dialog.width(), start);
+        QTRY_VERIFY(bar->maximum() > 0);
+        QCOMPARE(scroll->focusPolicy(), Qt::StrongFocus);
+        toggle->click();
+        QTRY_COMPARE(dialog.height(), collapsed);
+    }
+
+    void preferences()
+    {
+        Fixture f;
+        const auto base = u"sys/class/powercap/intel-rapl:0/"_s;
+        f.write(base + u"name"_s, "package-0");
+        f.write(base + u"energy_uj"_s, "1");
+        const auto energy = QFile::encodeName(f.paths.path(base + u"energy_uj"_s));
+        QCOMPARE(::chmod(energy.constData(), 0444), 0);
+        About::AboutWindow window(f.paths);
+        window.show();
+        window.activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(&window));
+        QVERIFY(!window.m_preferences);
+        QVERIFY(!window.m_settingsMenu);
+        auto *action = window.m_preferencesAction;
+        QVERIFY(window.actions().contains(action));
+        QCOMPARE(action->shortcuts(), QKeySequence::keyBindings(QKeySequence::Preferences));
+        // The generic offscreen platform has no Preferences binding. Give
+        // just this test a key there. Plasma supplies its own binding.
+        if (action->shortcut().isEmpty())
+            action->setShortcut(QKeySequence("Ctrl+,"));
+        PowercapTrace trace;
+        trace.path = QFile::encodeName(f.paths.path(u"sys/class/powercap"_s));
+        powercapTrace = &trace;
+        const auto cleanup = qScopeGuard([&] {
+            trace.resume.release();
+            powercapTrace = nullptr;
+            QThreadPool::globalInstance()->waitForDone();
+        });
+        QTest::keySequence(&window, action->shortcut());
+        QTRY_VERIFY(window.m_preferences);
+        auto *dialog = window.m_preferences;
+        QTRY_VERIFY(dialog->isVisible());
+        QVERIFY(!dialog->isModal());
+        QVERIFY(!window.m_settingsMenu);
+        QCOMPARE(dialog->windowTitle(), u"Preferences"_s);
+        auto *state = dialog->findChild<QLabel *>(u"powerPolicy"_s);
+        auto *details = dialog->findChild<QLabel *>(u"powerDetails"_s);
+        auto *toggle = dialog->findChild<QToolButton *>();
+        auto *close = dialog->findChild<QPushButton *>();
+        QVERIFY(state && details && toggle && close);
+        QTRY_COMPARE(state->text(), u"On (set outside this app)"_s);
+        QCOMPARE(trace.opens.load(), 1);
+        QVERIFY(!trace.onGui.load());
+        QVERIFY(state->toolTip().contains(u"intel-rapl:0&nbsp;&nbsp;0444"));
+        QVERIFY(state->toolTip().contains(u"This app can read it: yes"));
+        QVERIFY(state->toolTip().contains(u"CVE-2020-12912"));
+        QVERIFY(!details->isVisible());
+        QVERIFY(close->isDefault());
+        QTRY_VERIFY(close->hasFocus());
+        const int height = dialog->height();
+        QTest::keyClick(close, Qt::Key_Tab);
+        QCOMPARE(QApplication::focusWidget(), toggle);
+        auto *accessible = QAccessible::queryAccessibleInterface(toggle);
+        QVERIFY(accessible && accessible->state().collapsed);
+        QTest::keyClick(toggle, Qt::Key_Space);
+        QVERIFY(accessible->state().expanded);
+        QTRY_VERIFY(details->isVisible());
+        QCOMPARE(details->text(), state->toolTip());
+        QTRY_VERIFY(dialog->height() > height);
+        QTest::keyClick(toggle, Qt::Key_Space);
+        QTRY_COMPARE(dialog->height(), height);
+        QVERIFY(!details->isVisible());
+
+        QCOMPARE(::chmod(energy.constData(), 0400), 0);
+        window.activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(&window));
+        window.openSettingsMenu();
+        auto *menu = window.m_settingsMenu;
+        QTRY_VERIFY(menu->isVisible());
+        QVERIFY(menu->actions().contains(action));
+        QTest::mouseClick(menu, Qt::LeftButton, {}, menu->actionGeometry(action).center());
+        QTRY_COMPARE(state->text(), u"Off"_s);
+        QCOMPARE(window.m_preferences, dialog);
+        QCOMPARE(trace.opens.load(), 2);
+        QTRY_VERIFY(dialog->isActiveWindow());
+        QVERIFY(state->toolTip().contains(u"This app can read it: yes"));
+        QTest::keyClick(dialog, Qt::Key_Escape);
+        QTRY_VERIFY(!dialog->isVisible());
+
+        trace.pause = true;
+        action->trigger();
+        QTRY_COMPARE(trace.opens.load(), 3);
+        QTRY_COMPARE(state->text(), u"Checking…"_s);
+        QVERIFY(state->toolTip().isEmpty());
+        QTest::mouseClick(close, Qt::LeftButton);
+        QVERIFY(!dialog->isVisible());
+        trace.resume.release();
+        QVERIFY(QThreadPool::globalInstance()->waitForDone(5000));
+        QCoreApplication::processEvents();
+        QCOMPARE(state->text(), u"Checking…"_s);
+        window.refresh();
+        QTRY_VERIFY(!window.m_refreshActive);
+        QCOMPARE(trace.opens.load(), 3);
+        QVERIFY(!trace.onGui.load());
+        // Close while still queued, then reopen before that worker starts.
+        // Only the latest request should even try to list powercap.
+        auto *pool = QThreadPool::globalInstance();
+        const int threads = pool->maxThreadCount();
+        pool->setMaxThreadCount(1);
+        QSemaphore entered, release;
+        const auto restorePool = qScopeGuard([&] {
+            release.release();
+            pool->waitForDone();
+            pool->setMaxThreadCount(threads);
+        });
+        pool->start([&] {
+            entered.release();
+            release.tryAcquire(1, 5000);
+        });
+        QVERIFY(entered.tryAcquire(1, 5000));
+        action->trigger();
+        dialog->close();
+        action->trigger();
+        release.release();
+        QVERIFY(pool->waitForDone(5000));
+        QTRY_COMPARE(state->text(), u"Off"_s);
+        QCOMPARE(trace.opens.load(), 4);
+        window.close();
+        QVERIFY(!dialog->isVisible());
+    }
+
     void cpuPrivilegesChanged()
     {
         if (::geteuid() == 0)
@@ -6033,17 +6266,19 @@ private Q_SLOTS:
         QTRY_VERIFY(window.m_settingsMenu && window.m_settingsMenu->isVisible());
         auto *menu = window.m_settingsMenu;
         const auto actions = menu->actions();
-        QCOMPARE(actions.size(), 8);
+        QCOMPARE(actions.size(), 9);
         QVERIFY(actions[0]->menu());
         QVERIFY(!actions[0]->isVisible());
         QVERIFY(actions[1]->isSeparator() && !actions[1]->isVisible());
         QCOMPARE(actions[2]->text(), u"Take Screenshot"_s);
         QCOMPARE(actions[3]->text(), u"Show Share of CPU"_s);
         QCOMPARE(actions[3]->parent(), &window);
-        QVERIFY(actions[4]->isSeparator());
-        QCOMPARE(actions[5]->text(), u"GitHub Repository"_s);
-        QVERIFY(actions[6]->isSeparator());
-        QCOMPARE(actions[7], windowAction(QKeySequence("Ctrl+Q")));
+        QCOMPARE(actions[4], window.m_preferencesAction);
+        QCOMPARE(actions[4]->text(), u"Preferences…"_s);
+        QVERIFY(actions[5]->isSeparator());
+        QCOMPARE(actions[6]->text(), u"GitHub Repository"_s);
+        QVERIFY(actions[7]->isSeparator());
+        QCOMPARE(actions[8], windowAction(QKeySequence("Ctrl+Q")));
         QCOMPARE(QApplication::activePopupWidget(), menu);
         QTest::keyClick(menu, Qt::Key_Escape);
         QTRY_VERIFY(!menu->isVisible());
@@ -6054,7 +6289,7 @@ private Q_SLOTS:
         QVERIFY(view->selectionModel()->selectedRows().isEmpty());
         QTest::mouseClick(gear, Qt::LeftButton);
         QTRY_VERIFY(menu->isVisible());
-        QTest::mouseClick(menu, Qt::LeftButton, {}, menu->actionGeometry(actions[7]).center());
+        QTest::mouseClick(menu, Qt::LeftButton, {}, menu->actionGeometry(actions[8]).center());
         QTRY_VERIFY(!window.isVisible());
     }
 
