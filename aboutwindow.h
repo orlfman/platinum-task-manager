@@ -44,6 +44,7 @@ class ApplicationsMenu;
 class ApplicationsView;
 class NavigationRail;
 class Preferences;
+class PrivAction;
 class GpuPage;
 class GpuHelper;
 class NetworkPage;
@@ -159,6 +160,8 @@ private:
     void advanceClose(CloseRequest *request);
     void cancelClose(const QString &id);
     void cancelAllCloses();
+    PrivAction *ensurePrivAction();
+    void deferQuitForPrivAction();
     void quit();
     void showNoVerifiedTargets(const QString &title, const QString &name, const EndTargets &targets);
     void endSelectedApplication();
@@ -306,6 +309,8 @@ private:
     QAction *m_toggleShareMetric = nullptr;
     QAction *m_preferencesAction = nullptr;
     Preferences *m_preferences = nullptr;
+    PrivAction *m_privAction = nullptr;
+    bool m_quitAfterPrivAction = false;
     QAction *m_screenshotAction = nullptr;
     bool m_screenshotInFlight = false;
     const Screenshot::Source *m_screenshotSource = nullptr; // Private-bus fixtures only.

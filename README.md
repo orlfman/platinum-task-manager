@@ -68,26 +68,54 @@ minute. On Arch or CachyOS, install what it needs first:
 sudo pacman -S --needed git cmake ninja qt6-base kcolorscheme kconfig kcoreaddons kiconthemes kwindowsystem plasma-workspace
 ```
 
-Then download it, build it and install it:
+Then download it, build it and install it system-wide under `/usr/local`:
 
 ```bash
 git clone https://github.com/orlfman/platinum-task-manager.git
 cd platinum-task-manager
-cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=$HOME/.local
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr/local
 cmake --build build
-cmake --install build
+sudo cmake --install build
 ```
 
-That installs it just for you, nothing system wide. You'll find it in your app
-menu under System.
+It installs the app, its window-task plugin, its desktop launcher and the root-owned helper used when you click Turn On or Turn Off for CPU power in Preferences. You'll find Platinum Task Manager in your app menu under System. To update later, pull and run `cmake --build <build-dir>` and `sudo cmake --install <build-dir>` from the same build folder (`build` for a fresh install, or `build/system` if you followed the migration steps below).
+
+If you installed an earlier version into `~/.local`, move to `/usr/local` once so the old launcher does not hide the system copy:
+
+1. Quit Platinum Task Manager.
+2. Configure and build in a fresh folder with `-DCMAKE_INSTALL_PREFIX=/usr/local` (do not reuse an older build folder configured for `~/.local`):
+   ```bash
+   cmake -S . -B build/system -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr/local
+   cmake --build build/system
+   ```
+3. Stage as your normal user into a fresh private directory first to check the four installed files, the desktop launcher's `Exec=` line, and that the helper has no `RPATH` or `RUNPATH` and only the standard C/C++ libraries:
+   ```bash
+   stage=$(mktemp -d)
+   DESTDIR="$stage" cmake --install build/system
+   grep '^Exec=' "$stage/usr/local/share/applications/io.github.orlfman.PlatinumTaskManager.desktop"
+   readelf -d "$stage/usr/local/libexec/platinum-task-manager-helper" | grep -E 'NEEDED|RPATH|RUNPATH'
+   rm -rf "$stage"
+   ```
+4. Install system-wide and check that `/usr/local/libexec/platinum-task-manager-helper` is owned by `root:root` with mode `0755`:
+   ```bash
+   sudo cmake --install build/system
+   stat -c '%U:%G %a %n' /usr/local/libexec/platinum-task-manager-helper
+   ```
+5. Remove the old `~/.local` copy as your normal user from your previous per-user build folder (for example `build/release`):
+   ```bash
+   cmake --build build/release --target uninstall
+   ```
+6. Check `command -v platinum-task-manager`, launch it from your app menu, verify the running binary is `/usr/local/bin/platinum-task-manager` (`readlink "/proc/$(pidof platinum-task-manager)/exe"`), and open Preferences to confirm it finds the helper.
 
 ## Removing it
 
-From the same folder:
+From the build folder you installed from (`build` for a fresh install, or `build/system` if you followed the migration steps above):
 
 ```bash
-cmake --build build --target uninstall
+sudo cmake --build <build-dir> --target uninstall
 ```
+
+Uninstalling removes only the app, plugin, launcher and helper. It does not remove the CPU power udev rule (`/etc/udev/rules.d/90-platinum-task-manager-rapl.rules`); turn CPU power off in Preferences first if you want that rule removed too.
 
 ## Thanks
 

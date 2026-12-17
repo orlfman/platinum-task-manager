@@ -3,6 +3,11 @@
 
 #include "aboutwindow.h"
 #include "preferences.h"
+#include "privaction.h"
+#include "privhelper.h"
+#include "privlauncher.h"
+#include "privprotocol.h"
+#include "tests/privlauncher_test.h"
 #include "appcontrol.h"
 #include "netpage.h"
 #include "gpupage.h"
@@ -19,6 +24,7 @@
 #include <QAccessible>
 #include <QActionGroup>
 #include <QContextMenuEvent>
+#include <QDBusMessage>
 #include <QDir>
 #include <QEnterEvent>
 #include <QEventLoop>
@@ -74,8 +80,10 @@
 #include <dirent.h>
 #include <sys/eventfd.h>
 #include <sys/inotify.h>
+#include <sys/prctl.h>
 #include <sys/resource.h>
 #include <sys/stat.h>
+#include <fstream>
 
 using namespace Qt::StringLiterals;
 
@@ -407,6 +415,43 @@ struct TestWindowTasks final : About::WindowTasks {
     int creations = 0;
 };
 }
+
+class MockNotifications : public QObject
+{
+    Q_OBJECT
+    Q_CLASSINFO("D-Bus Interface", "org.freedesktop.Notifications")
+
+public:
+    QStringList bodies;
+    QList<qint32> timeouts;
+    QList<quint32> replacements;
+    QList<quint32> closedIds;
+    quint32 nextId = 41;
+    bool holdNext = true;
+    QDBusMessage heldReply;
+
+public Q_SLOTS:
+    quint32 Notify(const QString &, quint32 replacesId, const QString &, const QString &,
+                   const QString &body, const QStringList &, const QVariantMap &, qint32 timeout,
+                   const QDBusMessage &request)
+    {
+        bodies.append(body);
+        timeouts.append(timeout);
+        replacements.append(replacesId);
+        const auto id = replacesId ? replacesId : nextId++;
+        if (holdNext) {
+            holdNext = false;
+            request.setDelayedReply(true);
+            heldReply = request.createReply(QVariant::fromValue(id));
+        }
+        return id;
+    }
+
+    void CloseNotification(quint32 id)
+    {
+        closedIds.append(id);
+    }
+};
 
 class AboutWindowTest : public QObject
 {
@@ -4816,7 +4861,7 @@ private Q_SLOTS:
             QCOMPARE(::chmod(QFile::encodeName(f.paths.path(zone + u"energy_uj"_s)).constData(), 0444), 0);
         }
         dialog.showAccess(f.paths);
-        QTRY_COMPARE(state->text(), u"On (set outside this app)"_s);
+        QTRY_COMPARE(state->text(), u"Readable now, no rule from this app"_s);
         QTRY_VERIFY(fits());
         toggle->click();
         auto *bar = scroll->verticalScrollBar();
@@ -4877,9 +4922,9 @@ private Q_SLOTS:
         auto *state = dialog->findChild<QLabel *>(u"powerPolicy"_s);
         auto *details = dialog->findChild<QLabel *>(u"powerDetails"_s);
         auto *toggle = dialog->findChild<QToolButton *>();
-        auto *close = dialog->findChild<QPushButton *>();
+        auto *close = dialog->findChild<QPushButton *>(u"preferencesClose"_s);
         QVERIFY(state && details && toggle && close);
-        QTRY_COMPARE(state->text(), u"On (set outside this app)"_s);
+        QTRY_COMPARE(state->text(), u"Readable now, no rule from this app"_s);
         QCOMPARE(trace.opens.load(), 1);
         QVERIFY(!trace.onGui.load());
         QVERIFY(state->toolTip().contains(u"intel-rapl:0&nbsp;&nbsp;0444"));
@@ -4958,6 +5003,596 @@ private Q_SLOTS:
         QCOMPARE(trace.opens.load(), 4);
         window.close();
         QVERIFY(!dialog->isVisible());
+    }
+
+    void preferencesHelperCheck()
+    {
+        QTemporaryDir base;
+        QVERIFY(base.isValid());
+        const QString root = base.path() + u"/root"_s;
+        const QString sibling = base.path() + u"/sibling"_s;
+        QDir().mkpath(root + u"/usr/local/libexec"_s);
+        QDir().mkpath(root + u"/usr/bin"_s);
+        QDir().mkpath(sibling);
+        const auto writeFile = [](const QString &path, mode_t mode) {
+            QFile f(path);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write("x");
+            f.close();
+            QCOMPARE(::chmod(QFile::encodeName(path).constData(), mode), 0);
+        };
+        const QString helper = root + u"/usr/local/libexec/ptm-fixture-helper"_s;
+        const QString pkexec = root + u"/usr/bin/fixture-pkexec"_s;
+        writeFile(helper, 0755);
+        writeFile(pkexec, 04755);
+        const int rootfd = ::open(QFile::encodeName(root).constData(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+        QVERIFY(rootfd >= 0);
+        const auto closeRoot = qScopeGuard([&] { ::close(rootfd); });
+        const uid_t uid = ::geteuid();
+        const gid_t gid = ::getegid();
+        const auto runCheck = [&](std::string_view h = "/usr/local/libexec/ptm-fixture-helper",
+                                  std::string_view p = "/usr/bin/fixture-pkexec",
+                                  std::optional<uid_t> u = {}, std::optional<gid_t> g = {}) {
+            return About::checkInstalledHelper(rootfd, h, p, u.value_or(uid), g.value_or(gid));
+        };
+
+        QVERIFY(runCheck().ok);
+        // Wrong owner and wrong group.
+        QVERIFY(!runCheck("/usr/local/libexec/ptm-fixture-helper", "/usr/bin/fixture-pkexec", uid + 1, gid).ok);
+        QVERIFY(!runCheck("/usr/local/libexec/ptm-fixture-helper", "/usr/bin/fixture-pkexec", uid, gid + 1).ok);
+        // Wrong helper modes: 0750, 0644, setuid, setgid.
+        for (mode_t badMode : {mode_t(0750), mode_t(0644), mode_t(04755), mode_t(02755)}) {
+            QCOMPARE(::chmod(QFile::encodeName(helper).constData(), badMode), 0);
+            QVERIFY(!runCheck().ok);
+        }
+        QCOMPARE(::chmod(QFile::encodeName(helper).constData(), 0755), 0);
+        QVERIFY(runCheck().ok);
+        // Group- and world-writable parent directory.
+        const auto libexecDir = QFile::encodeName(root + u"/usr/local/libexec"_s);
+        for (mode_t badDir : {mode_t(0775), mode_t(0777)}) {
+            QCOMPARE(::chmod(libexecDir.constData(), badDir), 0);
+            QVERIFY(!runCheck().ok);
+        }
+        QCOMPARE(::chmod(libexecDir.constData(), 0755), 0);
+        QVERIFY(runCheck().ok);
+        // pkexec without set-ID bit, or missing.
+        QCOMPARE(::chmod(QFile::encodeName(pkexec).constData(), 0755), 0);
+        QVERIFY(!runCheck().ok);
+        QVERIFY(QFile::remove(pkexec));
+        QVERIFY(!runCheck().ok);
+        writeFile(pkexec, 04755);
+        QVERIFY(runCheck().ok);
+        // Known top-level /bin -> usr/bin alias accepted; unknown symlink rejected.
+        QCOMPARE(::symlink("usr/bin", QFile::encodeName(root + u"/bin"_s).constData()), 0);
+        QVERIFY(runCheck("/usr/local/libexec/ptm-fixture-helper", "/bin/fixture-pkexec").ok);
+        QCOMPARE(::unlink(QFile::encodeName(root + u"/bin"_s).constData()), 0);
+        QCOMPARE(::symlink(QFile::encodeName(sibling).constData(), QFile::encodeName(root + u"/bin"_s).constData()), 0);
+        QVERIFY(!runCheck("/usr/local/libexec/ptm-fixture-helper", "/bin/fixture-pkexec").ok);
+        QCOMPARE(::unlink(QFile::encodeName(root + u"/bin"_s).constData()), 0);
+        // Symlinked helper leaf and symlinked intermediate directory rejected.
+        QVERIFY(QFile::remove(helper));
+        writeFile(sibling + u"/helper"_s, 0755);
+        QCOMPARE(::symlink(QFile::encodeName(sibling + u"/helper"_s).constData(), QFile::encodeName(helper).constData()), 0);
+        QVERIFY(!runCheck().ok);
+        QCOMPARE(::unlink(QFile::encodeName(helper).constData()), 0);
+        QVERIFY(QDir().rmdir(root + u"/usr/local/libexec"_s));
+        QCOMPARE(::symlink(QFile::encodeName(sibling).constData(), libexecDir.constData()), 0);
+        writeFile(sibling + u"/ptm-fixture-helper"_s, 0755);
+        QVERIFY(!runCheck().ok);
+        QCOMPARE(::unlink(libexecDir.constData()), 0);
+        // Missing helper.
+        QDir().mkpath(root + u"/usr/local/libexec"_s);
+        const auto missing = runCheck();
+        QVERIFY(!missing.ok && missing.reason.contains(u"not installed"_s));
+    }
+
+    void preferencesSwitchStates()
+    {
+        if (::geteuid() == 0)
+            QSKIP("Root bypasses mode 000 directory permissions");
+        Fixture f;
+        const auto resetPriv = qScopeGuard([] { About::TestPriv::resetConfig(); });
+        const auto writeMode = [&](const QString &rel, const QByteArray &data, mode_t mode) {
+            f.write(rel, data);
+            QCOMPARE(::chmod(QFile::encodeName(f.paths.path(rel)).constData(), mode), 0);
+        };
+        const auto setupValidTools = [&] {
+            writeMode(u"usr/local/libexec/ptm-fixture-helper"_s, "h", 0755);
+            writeMode(u"usr/bin/fixture-pkexec"_s, "p", 04755);
+            QDir().mkpath(f.paths.path(u"etc/udev/rules.d"_s));
+            QDir().mkpath(f.paths.path(u"usr/lib/udev/rules.d"_s));
+        };
+        setupValidTools();
+        About::TestPriv::setConfig({
+            About::PrivEnvironment{f.paths.root, u"/usr/local/libexec/ptm-fixture-helper"_s,
+                                   u"/usr/bin/fixture-pkexec"_s, ::geteuid(), ::getegid()},
+            {}, {}
+        });
+
+        const std::string ruleId(32, 'a');
+        const QByteArray validRule = QByteArray::fromStdString(About::Priv::ruleText(ruleId));
+        const QString ruleRel = u"etc/udev/rules.d/90-platinum-task-manager-rapl.rules"_s;
+        const QString vendorRel = u"usr/lib/udev/rules.d/90-platinum-task-manager-rapl.rules"_s;
+        const QString z0Name = u"sys/class/powercap/intel-rapl:0/name"_s;
+        const QString z0Energy = u"sys/class/powercap/intel-rapl:0/energy_uj"_s;
+        const QString z1Name = u"sys/class/powercap/intel-rapl:1/name"_s;
+        const QString z1Energy = u"sys/class/powercap/intel-rapl:1/energy_uj"_s;
+
+        About::Preferences dialog(nullptr);
+        auto *state = dialog.findChild<QLabel *>(u"powerPolicy"_s);
+        auto *details = dialog.findChild<QLabel *>(u"powerDetails"_s);
+        auto *turnOn = dialog.findChild<QPushButton *>(u"powerTurnOn"_s);
+        auto *turnOff = dialog.findChild<QPushButton *>(u"powerTurnOff"_s);
+        QVERIFY(state && details && turnOn && turnOff);
+
+        const auto reloadState = [&](const QString &expected) {
+            dialog.showAccess(f.paths);
+            QTRY_COMPARE(state->text(), expected);
+            QTRY_VERIFY(state->width() >= state->sizeHint().width());
+        };
+
+        // Row 10: absent + Not available on this CPU.
+        reloadState(u"Not available on this CPU"_s);
+        QVERIFY(!turnOn->isVisible() && !turnOff->isVisible());
+
+        // Row 9: absent + Off -> Turn On visible & enabled; Details shows template (#334).
+        f.write(z0Name, "package-0\n");
+        writeMode(z0Energy, "10\n", 0400);
+        reloadState(u"Off"_s);
+        QVERIFY(turnOn->isVisible() && turnOn->isEnabled() && !turnOff->isVisible());
+        QVERIFY(details->text().contains(u"# id=&lt;id&gt;"_s));
+        QVERIFY(details->text().contains(u"SUBSYSTEM==&quot;powercap&quot;"_s));
+        QVERIFY(details->text().contains(u"intended to grant package zones"_s));
+
+        // Row 9: absent + Partly on -> Turn On visible & enabled.
+        f.write(z1Name, "package-1\n");
+        writeMode(z1Energy, "20\n", 0444);
+        reloadState(u"Partly on"_s);
+        QVERIFY(turnOn->isVisible() && turnOn->isEnabled() && !turnOff->isVisible());
+
+        // Row 8: absent + On -> Readable now, no rule from this app, no buttons.
+        QCOMPARE(::chmod(QFile::encodeName(f.paths.path(z0Energy)).constData(), 0444), 0);
+        reloadState(u"Readable now, no rule from this app"_s);
+        QVERIFY(!turnOn->isVisible() && !turnOff->isVisible());
+        QVERIFY(details->text().contains(u"until the next restart"_s));
+
+        // Row 4: intact + On -> Turn Off only; Details explains Turn Off live effect + installed rule (#334).
+        writeMode(ruleRel, validRule, 0644);
+        reloadState(u"On"_s);
+        QVERIFY(!turnOn->isVisible() && turnOff->isVisible() && turnOff->isEnabled());
+        QVERIFY(details->text().contains(u"live permissions on already-present files are left unchanged"_s));
+        QVERIFY(details->text().contains(QString::fromStdString(ruleId)));
+        QVERIFY(!details->text().contains(u"Turn On grants"_s));
+
+        // Row 6: intact + Partly on -> both buttons enabled; Details explains both actions + installed rule.
+        QCOMPARE(::chmod(QFile::encodeName(f.paths.path(z0Energy)).constData(), 0400), 0);
+        reloadState(u"Rule installed · Partly on now"_s);
+        QVERIFY(turnOn->isVisible() && turnOn->isEnabled() && turnOff->isVisible() && turnOff->isEnabled());
+        QVERIFY(details->text().contains(u"Turn On grants"_s));
+        QVERIFY(details->text().contains(u"Turn Off removes"_s));
+        QVERIFY(details->text().contains(QString::fromStdString(ruleId)));
+
+        // Row 5: intact + Off -> both buttons enabled.
+        QCOMPARE(::chmod(QFile::encodeName(f.paths.path(z1Energy)).constData(), 0400), 0);
+        reloadState(u"Rule installed · Off now"_s);
+        QVERIFY(turnOn->isVisible() && turnOn->isEnabled() && turnOff->isVisible() && turnOff->isEnabled());
+
+        // Helper check gate disables BOTH Turn On and Turn Off on Row 5.
+        QCOMPARE(::chmod(QFile::encodeName(f.paths.path(u"usr/local/libexec/ptm-fixture-helper"_s)).constData(), 0644), 0);
+        reloadState(u"Rule installed · Off now"_s);
+        QVERIFY(turnOn->isVisible() && !turnOn->isEnabled());
+        QVERIFY(turnOff->isVisible() && !turnOff->isEnabled());
+        QVERIFY(details->text().contains(u"not installed safely"_s));
+        QCOMPARE(::chmod(QFile::encodeName(f.paths.path(u"usr/local/libexec/ptm-fixture-helper"_s)).constData(), 0755), 0);
+
+        // Row 3: Name conflict with our intact rule -> neither button, Details names both paths.
+        writeMode(vendorRel, "vendor rule\n", 0644);
+        reloadState(u"Name conflict"_s);
+        QVERIFY(!turnOn->isVisible() && !turnOff->isVisible());
+        QVERIFY(details->text().contains(u"/usr/lib/udev/rules.d/90-platinum-task-manager-rapl.rules"_s));
+        QVERIFY(details->text().contains(u"is installed"_s));
+        // Name conflict without our rule installed.
+        QVERIFY(QFile::remove(f.paths.path(ruleRel)));
+        reloadState(u"Name conflict"_s);
+        QVERIFY(!turnOn->isVisible() && !turnOff->isVisible());
+        QVERIFY(details->text().contains(u"is not installed"_s));
+        QVERIFY(QFile::remove(f.paths.path(vendorRel)));
+
+        // Row 2: Changed outside this app -> neither button, Details names path.
+        writeMode(ruleRel, "edited\n", 0644);
+        reloadState(u"Changed outside this app"_s);
+        QVERIFY(!turnOn->isVisible() && !turnOff->isVisible());
+        QVERIFY(details->text().contains(u"/etc/udev/rules.d/90-platinum-task-manager-rapl.rules"_s));
+
+        // Row 1: Unknown (unreadable loader directory) -> neither button.
+        writeMode(ruleRel, validRule, 0644);
+        const auto vendorDir = QFile::encodeName(f.paths.path(u"usr/lib/udev/rules.d"_s));
+        QCOMPARE(::chmod(vendorDir.constData(), 0000), 0);
+        const auto restoreVendorDir = qScopeGuard([&] { ::chmod(vendorDir.constData(), 0755); });
+        reloadState(u"Unknown"_s);
+        QVERIFY(!turnOn->isVisible() && !turnOff->isVisible());
+        QCOMPARE(::chmod(vendorDir.constData(), 0755), 0);
+
+        // Row 7: intact + Not available on this CPU -> Turn Off enabled.
+        QDir(f.paths.path(u"sys/class/powercap"_s)).removeRecursively();
+        reloadState(u"Not available on this CPU, this app's rule installed"_s);
+        QVERIFY(!turnOn->isVisible() && turnOff->isVisible() && turnOff->isEnabled());
+
+        // Row 7: intact + Unknown powercap -> Turn Off enabled.
+        QDir().mkpath(f.paths.path(u"sys/class/powercap"_s));
+        const auto pcDir = QFile::encodeName(f.paths.path(u"sys/class/powercap"_s));
+        QCOMPARE(::chmod(pcDir.constData(), 0000), 0);
+        const auto restorePcDir = qScopeGuard([&] { ::chmod(pcDir.constData(), 0755); });
+        reloadState(u"Unknown, this app's rule installed"_s);
+        QVERIFY(!turnOn->isVisible() && turnOff->isVisible() && turnOff->isEnabled());
+
+        // Row 10: absent + Unknown powercap -> no buttons.
+        QVERIFY(QFile::remove(f.paths.path(ruleRel)));
+        reloadState(u"Unknown"_s);
+        QVERIFY(!turnOn->isVisible() && !turnOff->isVisible());
+        QCOMPARE(::chmod(pcDir.constData(), 0755), 0);
+
+        // Gate: missing /etc/udev/rules.d disables Turn On on Row 9.
+        f.write(z0Name, "package-0\n");
+        writeMode(z0Energy, "10\n", 0400);
+        QDir(f.paths.path(u"etc/udev/rules.d"_s)).removeRecursively();
+        reloadState(u"Off"_s);
+        QVERIFY(turnOn->isVisible() && !turnOn->isEnabled());
+        QVERIFY(details->text().contains(u"/etc/udev/rules.d"_s));
+        QDir().mkpath(f.paths.path(u"etc/udev/rules.d"_s));
+
+        // Gate: more than 64 zones disables Turn On on Row 9.
+        for (int i = 1; i < 65; ++i) {
+            const auto zone = u"sys/class/powercap/intel-rapl:%1/"_s.arg(i, 0, 16);
+            f.write(zone + u"name"_s, "package-" + QByteArray::number(i));
+            writeMode(zone + u"energy_uj"_s, "1\n", 0400);
+        }
+        reloadState(u"Off"_s);
+        QVERIFY(turnOn->isVisible() && !turnOn->isEnabled());
+        QVERIFY(details->text().contains(u"64"_s));
+        dialog.close();
+    }
+
+    void preferencesSwitchActions()
+    {
+        Fixture f;
+        const auto fakePkexec = QCoreApplication::applicationDirPath() + u"/fake-pkexec"_s;
+        QVERIFY2(QFileInfo::exists(fakePkexec), qPrintable(fakePkexec));
+        const auto writeMode = [&](const QString &rel, const QByteArray &data, mode_t mode) {
+            f.write(rel, data);
+            QCOMPARE(::chmod(QFile::encodeName(f.paths.path(rel)).constData(), mode), 0);
+        };
+        writeMode(u"usr/local/libexec/ptm-fixture-helper"_s, "h", 0755);
+        writeMode(u"usr/bin/fixture-pkexec"_s, "p", 04755);
+        QDir().mkpath(f.paths.path(u"etc/udev/rules.d"_s));
+        QDir().mkpath(f.paths.path(u"usr/lib/udev/rules.d"_s));
+        f.write(u"sys/class/powercap/intel-rapl:0/name"_s, "package-0\n");
+        writeMode(u"sys/class/powercap/intel-rapl:0/energy_uj"_s, "10\n", 0400);
+
+        const QString logPath = f.paths.root + u"/fake-pkexec.log"_s;
+        const QString readyPath = f.paths.root + u"/fake-pkexec.ready"_s;
+        const QString waitPath = f.paths.root + u"/fake-pkexec.wait"_s;
+        const auto cleanupEnv = qScopeGuard([&] {
+            About::TestPriv::resetConfig();
+            qunsetenv("PTM_FAKE_PKEXEC_MODE");
+            qunsetenv("PTM_FAKE_PKEXEC_LOG");
+            qunsetenv("PTM_FAKE_PKEXEC_READY");
+            qunsetenv("PTM_FAKE_PKEXEC_WAIT");
+            qunsetenv("PTM_FAKE_PKEXEC_DONE_FILE");
+        });
+        About::TestPriv::setConfig({
+            About::PrivEnvironment{f.paths.root, u"/usr/local/libexec/ptm-fixture-helper"_s,
+                                   u"/usr/bin/fixture-pkexec"_s, ::geteuid(), ::getegid()},
+            fakePkexec, f.paths.root + u"/fixture-helper"_s
+        });
+        qputenv("PTM_FAKE_PKEXEC_LOG", QFile::encodeName(logPath));
+
+        About::AboutWindow window(f.paths);
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        window.m_preferencesAction->trigger();
+        QTRY_VERIFY(window.m_preferences && window.m_preferences->isVisible());
+        auto *dialog = window.m_preferences;
+        auto *state = dialog->findChild<QLabel *>(u"powerPolicy"_s);
+        auto *message = dialog->findChild<QLabel *>(u"powerMessage"_s);
+        auto *turnOn = dialog->findChild<QPushButton *>(u"powerTurnOn"_s);
+        auto *turnOff = dialog->findChild<QPushButton *>(u"powerTurnOff"_s);
+        QVERIFY(state && message && turnOn && turnOff && window.m_privAction);
+        QTRY_COMPARE(state->text(), u"Off"_s);
+        QVERIFY(turnOn->isVisible() && turnOn->isEnabled());
+
+        const auto runMode = [&](const char *mode, QPushButton *button, const QString &expectedMsg, bool expectRefresh) {
+            window.m_resetPowerOnNextSample = false;
+            qputenv("PTM_FAKE_PKEXEC_MODE", mode);
+            QSignalSpy spy(window.m_privAction, &About::PrivAction::finished);
+            button->click();
+            QTRY_COMPARE(spy.count(), 1);
+            QTRY_COMPARE(message->text(), expectedMsg);
+            QCOMPARE(message->isVisible(), !expectedMsg.isEmpty());
+            QCOMPARE(window.m_resetPowerOnNextSample, expectRefresh);
+            QTRY_VERIFY(button->isEnabled());
+        };
+
+        // Every certain and uncertain outcome case on Turn On (fake-pkexec round-trips argv through parseHelperArgs!).
+        runMode("dismissed", turnOn, QString(), false);
+        runMode("not-authorized", turnOn, u"Couldn't get permission"_s, false);
+        runMode("preflight", turnOn, u"Couldn't start the change"_s, false);
+        runMode("status4", turnOn, u"Nothing changed. Check the state and try again."_s, false);
+        runMode("status6", turnOn, u"Partly done, check the state below"_s, true);
+        runMode("status0-with-stderr", turnOn, u"CPU power is now on."_s, true);
+        for (const char *uncertain : {"uncertain-no-markers", "uncertain-wrong-nonce",
+                                      "uncertain-mismatch-code", "uncertain-extra-line",
+                                      "uncertain-crash", "uncertain-stdout-overflow",
+                                      "uncertain-stderr-overflow"}) {
+            runMode(uncertain, turnOn, u"Unknown, check before trying again"_s, true);
+        }
+
+        // Verify distinct nonces and exact argv structure logged by fake-pkexec.
+        QFile logFile(logPath);
+        QVERIFY(logFile.open(QIODevice::ReadOnly));
+        const auto lines = QString::fromUtf8(logFile.readAll()).split(u'\n', Qt::SkipEmptyParts);
+        QVERIFY(lines.size() >= 13);
+        const auto firstArgs = lines.at(0).split(u'\t');
+        const auto secondArgs = lines.at(1).split(u'\t');
+        QCOMPARE(firstArgs.at(0), u"--disable-internal-agent"_s);
+        QCOMPARE(firstArgs.at(2), u"1"_s);
+        QCOMPARE(firstArgs.at(3), u"rapl-on"_s);
+        QCOMPARE(firstArgs.at(5), u"absent"_s);
+        QVERIFY(firstArgs.at(6).startsWith(u"intel-rapl:0@"_s));
+        QVERIFY(firstArgs.at(6).endsWith(u"=0400"_s));
+        QVERIFY(firstArgs.at(4) != secondArgs.at(4)); // Fresh nonce per click.
+
+        // Refresh gate & stale-display check (#332, #339, #341): hold the post-action
+        // worker, mutate the fixture from the fixture owner at the ready/wait barrier
+        // (works under any TMPDIR), force a repaint while held, and verify Checking…
+        // (never stale Off/Details) plus disabled buttons and zero duplicate launches.
+        const auto logLineCount = [&] {
+            QFile lf(logPath);
+            if (!lf.open(QIODevice::ReadOnly))
+                return qsizetype(-1);
+            return QString::fromUtf8(lf.readAll()).split(u'\n', Qt::SkipEmptyParts).size();
+        };
+        auto *details = dialog->findChild<QLabel *>(u"powerDetails"_s);
+        auto *toggle = dialog->findChild<QToolButton *>();
+        QVERIFY(details && toggle);
+        toggle->click();
+        QVERIFY(toggle->isChecked());
+        QVERIFY(details->text().contains(u"Turn On installs"_s));
+
+        const auto energyPath = f.paths.path(u"sys/class/powercap/intel-rapl:0/energy_uj"_s);
+        const auto countBeforeGate = logLineCount();
+        QFile::remove(readyPath);
+        QFile::remove(waitPath);
+        qputenv("PTM_FAKE_PKEXEC_MODE", "status0");
+        qputenv("PTM_FAKE_PKEXEC_READY", QFile::encodeName(readyPath));
+        qputenv("PTM_FAKE_PKEXEC_WAIT", QFile::encodeName(waitPath));
+        PowercapTrace refreshTrace;
+        refreshTrace.path = QFile::encodeName(f.paths.path(u"sys/class/powercap"_s));
+        refreshTrace.pause = true;
+        powercapTrace = &refreshTrace;
+        const auto releaseTrace = qScopeGuard([&] {
+            refreshTrace.resume.release();
+            powercapTrace = nullptr;
+            QThreadPool::globalInstance()->waitForDone();
+        });
+        QSignalSpy gateSpy(window.m_privAction, &About::PrivAction::finished);
+        turnOn->click();
+        QTRY_VERIFY(QFileInfo::exists(readyPath));
+        QCOMPARE(::chmod(QFile::encodeName(energyPath).constData(), 0444), 0);
+        {
+            QFile release(waitPath);
+            QVERIFY(release.open(QIODevice::WriteOnly));
+        }
+        QTRY_COMPARE(gateSpy.count(), 1);
+        QTRY_VERIFY(refreshTrace.opens.load() >= 1);
+        // Force a real paint while the refresh worker is paused (#339).
+        (void)dialog->grab();
+        QCOMPARE(message->text(), u"CPU power is now on."_s);
+        QCOMPARE(state->text(), u"Checking…"_s);
+        QCOMPARE(details->text(), u"Checking…"_s);
+        QVERIFY(state->toolTip().isEmpty());
+        QVERIFY(!turnOn->isEnabled() && !turnOff->isEnabled());
+        // Immediate re-click while refreshing must not start a second launch (#332).
+        turnOn->click();
+        refreshTrace.resume.release();
+        QTRY_COMPARE(state->text(), u"Readable now, no rule from this app"_s);
+        QVERIFY(details->text().contains(u"until the next restart"_s));
+        QVERIFY(!turnOn->isVisible() && !turnOff->isVisible());
+        QCOMPARE(logLineCount(), countBeforeGate + 1);
+        qunsetenv("PTM_FAKE_PKEXEC_READY");
+        qunsetenv("PTM_FAKE_PKEXEC_WAIT");
+        toggle->click();
+        powercapTrace = nullptr;
+
+        // Turn Off with intact rule: exact versioned argv, restart message, privilegesChanged().
+        const std::string ruleId(32, 'b');
+        writeMode(u"etc/udev/rules.d/90-platinum-task-manager-rapl.rules"_s,
+                  QByteArray::fromStdString(About::Priv::ruleText(ruleId)), 0644);
+        QCOMPARE(::chmod(QFile::encodeName(energyPath).constData(), 0444), 0);
+        dialog->showAccess(f.paths);
+        QTRY_COMPARE(state->text(), u"On"_s);
+        QVERIFY(turnOff->isVisible() && turnOff->isEnabled());
+        runMode("status0", turnOff,
+                u"This app's rule was removed. Other rules may still allow access until the next restart."_s, true);
+        QVERIFY(logFile.seek(0));
+        const auto offLine = QString::fromUtf8(logFile.readAll()).split(u'\n', Qt::SkipEmptyParts).last().split(u'\t');
+        QCOMPARE(offLine.size(), 6);
+        QCOMPARE(offLine.at(2), u"1"_s);
+        QCOMPARE(offLine.at(3), u"rapl-off"_s);
+        QCOMPARE(offLine.at(5), u"intact:"_s + QString::fromStdString(ruleId));
+
+        // Lifetime (#305, #333): closing Preferences while running keeps the action alive and
+        // preserves an unseen outcome until reopened beside a fresh snapshot.
+        struct HiddenOutcomeCase {
+            const char *mode;
+            QString expectedMessage;
+            bool expectRefresh;
+        };
+        const HiddenOutcomeCase hiddenCases[] = {
+            {"status6", u"Partly done, check the state below"_s, true},
+            {"uncertain-no-markers", u"Unknown, check before trying again"_s, true},
+            {"not-authorized", u"Couldn't get permission"_s, false},
+            {"status0", u"This app's rule was removed. Other rules may still allow access until the next restart."_s, true},
+            {"dismissed", QString(), false},
+        };
+        for (const auto &hc : hiddenCases) {
+            dialog->showAccess(f.paths);
+            QTRY_COMPARE(state->text(), u"On"_s);
+            QTRY_VERIFY(turnOff->isVisible() && turnOff->isEnabled());
+            QFile::remove(readyPath);
+            QFile::remove(waitPath);
+            qputenv("PTM_FAKE_PKEXEC_MODE", hc.mode);
+            qputenv("PTM_FAKE_PKEXEC_READY", QFile::encodeName(readyPath));
+            qputenv("PTM_FAKE_PKEXEC_WAIT", QFile::encodeName(waitPath));
+            window.m_resetPowerOnNextSample = false;
+            QSignalSpy finishedSpy(window.m_privAction, &About::PrivAction::finished);
+            turnOff->click();
+            QTRY_VERIFY(QFileInfo::exists(readyPath));
+            QVERIFY(window.m_privAction->isRunning());
+            dialog->close();
+            QVERIFY(!dialog->isVisible());
+            QVERIFY(window.m_privAction->isRunning());
+            QCOMPARE(finishedSpy.count(), 0);
+            {
+                QFile release(waitPath);
+                QVERIFY(release.open(QIODevice::WriteOnly));
+            }
+            QTRY_COMPARE(finishedSpy.count(), 1);
+            QVERIFY(!window.m_privAction->isRunning());
+            QCOMPARE(window.m_resetPowerOnNextSample, hc.expectRefresh);
+            // Reopen: unseen outcome is shown beside a fresh snapshot.
+            dialog->showAccess(f.paths);
+            QTRY_COMPARE(state->text(), u"On"_s);
+            QTRY_VERIFY(turnOff->isEnabled());
+            QCOMPARE(message->text(), hc.expectedMessage);
+            QCOMPARE(message->isVisible(), !hc.expectedMessage.isEmpty());
+            // A second close and reopen clears the already-seen outcome.
+            dialog->close();
+            dialog->showAccess(f.paths);
+            QTRY_COMPARE(state->text(), u"On"_s);
+            QCOMPARE(message->text(), QString());
+            QVERIFY(!message->isVisible());
+        }
+
+        // Real event-loop termination (#305, #331): Quit and last-window close both exit
+        // QApplication::exec() cleanly after fake-pkexec completes (both success and failure).
+        const auto quitProbe = QCoreApplication::applicationDirPath() + u"/privaction-quit-probe"_s;
+        QVERIFY2(QFileInfo::exists(quitProbe), qPrintable(quitProbe));
+        for (const auto &[trigger, fakeMode] : std::initializer_list<std::pair<QString, QString>>{
+                 {u"quit"_s, u"status0"_s},
+                 {u"close"_s, u"status0"_s},
+                 {u"quit"_s, u"status4"_s},
+                 {u"close"_s, u"uncertain-no-markers"_s}}) {
+            QProcess probe;
+            probe.start(quitProbe, {trigger, fakeMode, f.paths.root, u"-platform"_s, u"offscreen"_s});
+            QVERIFY(probe.waitForStarted());
+            QVERIFY2(probe.waitForFinished(10000), qPrintable(trigger + u"/"_s + fakeMode));
+            const auto probeOut = probe.readAllStandardOutput() + probe.readAllStandardError();
+            QVERIFY2(probe.exitStatus() == QProcess::NormalExit && probe.exitCode() == 0,
+                     qPrintable(u"%1/%2 rc=%3 %4"_s.arg(trigger, fakeMode).arg(probe.exitCode()).arg(QString::fromUtf8(probeOut))));
+        }
+
+        // Notification expiry & cleanup (#340): real D-Bus Notify must use finite
+        // expiry (never 0) and send CloseNotification when the action finishes.
+        {
+            // A separate connection allows delayed replies even within the same process.
+            const auto connection = u"ptm-test-notifications"_s;
+            auto bus = QDBusConnection::connectToBus(QDBusConnection::SessionBus, connection);
+            const auto disconnect = qScopeGuard([&] { QDBusConnection::disconnectFromBus(connection); });
+            QVERIFY(bus.isConnected());
+            MockNotifications mock;
+            QVERIFY(bus.registerService(u"org.freedesktop.Notifications"_s));
+            QVERIFY(bus.registerObject(u"/org/freedesktop/Notifications"_s, &mock, QDBusConnection::ExportAllSlots));
+            const auto unregisterMock = qScopeGuard([&] {
+                bus.unregisterObject(u"/org/freedesktop/Notifications"_s);
+                bus.unregisterService(u"org.freedesktop.Notifications"_s);
+            });
+            window.m_privAction->setNotifyHookForTest({});
+            int quitCalls = 0;
+            window.m_quitForTest = [&] { ++quitCalls; };
+            window.show();
+            window.m_preferencesAction->trigger();
+            QTRY_COMPARE(state->text(), u"On"_s);
+            QTRY_VERIFY(turnOff->isEnabled());
+            QFile::remove(readyPath);
+            QFile::remove(waitPath);
+            qputenv("PTM_FAKE_PKEXEC_MODE", "status0");
+            qputenv("PTM_FAKE_PKEXEC_READY", QFile::encodeName(readyPath));
+            qputenv("PTM_FAKE_PKEXEC_WAIT", QFile::encodeName(waitPath));
+            QSignalSpy spy(window.m_privAction, &About::PrivAction::finished);
+            turnOff->click();
+            QTRY_VERIFY(QFileInfo::exists(readyPath));
+            window.quit();
+            QTRY_COMPARE(mock.bodies.size(), 1);
+            QCOMPARE(mock.bodies.at(0), u"Finishing a system change…"_s);
+            QVERIFY2(mock.timeouts.at(0) > 0 && mock.timeouts.at(0) <= 10000,
+                     qPrintable(QString::number(mock.timeouts.at(0))));
+
+            // #342: let the 3.5 s renewal fall due before the server gives us
+            // an ID. There must be only one creation, then a replacement.
+            QTest::qWait(4000);
+            QCOMPARE(mock.replacements, QList<quint32>{0});
+            mock.holdNext = true;
+            QVERIFY(bus.send(mock.heldReply));
+            QTRY_COMPARE_WITH_TIMEOUT(mock.replacements, (QList<quint32>{0, 41}), 1500);
+            QCOMPARE(mock.timeouts.at(1), mock.timeouts.at(0));
+
+            // Reactivate during renewal. The old ID was already closed when
+            // the window reappeared, even if the reply arrives after Quit.
+            window.show();
+            QTRY_COMPARE(mock.closedIds, QList<quint32>{41});
+            window.quit();
+            mock.holdNext = true;
+            QVERIFY(bus.send(mock.heldReply));
+            QTRY_COMPARE(mock.replacements, (QList<quint32>{0, 41, 0}));
+
+            // Reactivate during creation too. Close the late ID and create
+            // a fresh notification for the latest deferred quit.
+            window.show();
+            window.quit();
+            QVERIFY(bus.send(mock.heldReply));
+            QTRY_COMPARE(mock.closedIds, (QList<quint32>{41, 42}));
+            QTRY_COMPARE(mock.replacements, (QList<quint32>{0, 41, 0, 0}));
+            {
+                QFile release(waitPath);
+                QVERIFY(release.open(QIODevice::WriteOnly));
+            }
+            QTRY_COMPARE(spy.count(), 1);
+            QTRY_COMPARE(quitCalls, 1);
+            QTRY_COMPARE(mock.closedIds, (QList<quint32>{41, 42, 43}));
+        }
+
+        // In-process reactivation check: showing the window cancels deferred quit.
+        {
+            QStringList notifications;
+            window.m_privAction->setNotifyHookForTest([&](const QString &text) { notifications.append(text); });
+            int quitCalls = 0;
+            window.m_quitForTest = [&] { ++quitCalls; };
+            window.show();
+            window.m_preferencesAction->trigger();
+            QTRY_COMPARE(state->text(), u"On"_s);
+            QTRY_VERIFY(turnOff->isEnabled());
+            QFile::remove(readyPath);
+            QFile::remove(waitPath);
+            qputenv("PTM_FAKE_PKEXEC_MODE", "status0");
+            QSignalSpy spy(window.m_privAction, &About::PrivAction::finished);
+            turnOff->click();
+            QTRY_VERIFY(QFileInfo::exists(readyPath));
+            window.quit();
+            QVERIFY(!window.isVisible());
+            QCOMPARE(notifications, QStringList{u"Finishing a system change…"_s});
+            window.show();
+            {
+                QFile release(waitPath);
+                QVERIFY(release.open(QIODevice::WriteOnly));
+            }
+            QTRY_COMPARE(spy.count(), 1);
+            QCoreApplication::processEvents();
+            QCOMPARE(quitCalls, 0);
+        }
+        window.m_quitForTest = {};
+        window.m_privAction->setNotifyHookForTest({});
+        window.close();
     }
 
     void cpuPrivilegesChanged()
@@ -10141,5 +10776,48 @@ private Q_SLOTS:
     }
 };
 
-QTEST_MAIN(AboutWindowTest)
+static bool isSingleUnprivilegedRootMap(const char *path)
+{
+    std::ifstream map(path);
+    unsigned long inner = 1, outer = 0, count = 0;
+    std::string extra;
+    return (map >> inner >> outer >> count) && !(map >> extra) && inner == 0 && outer > 0 && count == 1;
+}
+
+static bool enforceTestIsolation(int argc, char **argv)
+{
+    if (::prctl(PR_SET_NO_NEW_PRIVS, 1L, 0L, 0L, 0L) != 0)
+        return false;
+    // endTaskPidReuse() re-execs ONLY itself inside an unprivileged --user
+    // --map-root-user --pid namespace so it can write ns_last_pid safely.
+    if (argc == 4 && std::string_view(argv[1]) == "endTaskPidReuse"
+        && std::string_view(argv[2]) == "-platform" && std::string_view(argv[3]) == "offscreen"
+        && qEnvironmentVariableIsSet("PTM_TEST_OUTER_PID_NAMESPACE") && ::getpid() == 1
+        && isSingleUnprivilegedRootMap("/proc/self/uid_map")
+        && isSingleUnprivilegedRootMap("/proc/self/gid_map"))
+        return true;
+    if (::geteuid() == 0)
+        return false;
+    std::ifstream status("/proc/self/status");
+    unsigned fields = 0;
+    for (std::string line; std::getline(status, line);) {
+        if (line.starts_with("CapEff:") || line.starts_with("CapPrm:") || line.starts_with("CapAmb:")) {
+            if (line.substr(7).find_first_not_of("0\t ") != std::string::npos)
+                return false;
+            ++fields;
+        }
+    }
+    return fields == 3;
+}
+
+int main(int argc, char **argv)
+{
+    if (!enforceTestIsolation(argc, argv))
+        return 1;
+    QApplication app(argc, argv);
+    app.setAttribute(Qt::AA_Use96Dpi, true);
+    AboutWindowTest tc;
+    QTEST_SET_MAIN_SOURCE_PATH
+    return QTest::qExec(&tc, argc, argv);
+}
 #include "aboutwindow-test.moc"

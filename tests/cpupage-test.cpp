@@ -26,6 +26,9 @@
 #include <QtTest>
 
 #include <cmath>
+#include <fstream>
+#include <sys/prctl.h>
+#include <unistd.h>
 
 using namespace About;
 namespace
@@ -1949,5 +1952,30 @@ private slots:
         QVERIFY2(!QToolTip::text().contains("(package"), qPrintable(QToolTip::text()));
     }
 };
-QTEST_MAIN(CpuPageTest)
+static bool enforceTestIsolation()
+{
+    if (::prctl(PR_SET_NO_NEW_PRIVS, 1L, 0L, 0L, 0L) != 0 || ::geteuid() == 0)
+        return false;
+    std::ifstream status("/proc/self/status");
+    unsigned fields = 0;
+    for (std::string line; std::getline(status, line);) {
+        if (line.starts_with("CapEff:") || line.starts_with("CapPrm:") || line.starts_with("CapAmb:")) {
+            if (line.substr(7).find_first_not_of("0\t ") != std::string::npos)
+                return false;
+            ++fields;
+        }
+    }
+    return fields == 3;
+}
+
+int main(int argc, char **argv)
+{
+    if (!enforceTestIsolation())
+        return 1;
+    QApplication app(argc, argv);
+    app.setAttribute(Qt::AA_Use96Dpi, true);
+    CpuPageTest tc;
+    QTEST_SET_MAIN_SOURCE_PATH
+    return QTest::qExec(&tc, argc, argv);
+}
 #include "cpupage-test.moc"

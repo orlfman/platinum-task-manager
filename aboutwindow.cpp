@@ -10,6 +10,7 @@
 #include "gpuhelper.h"
 #include "procpage.h"
 #include "preferences.h"
+#include "privaction.h"
 #include "screenshot.h"
 
 #include <KIconLoader>
@@ -1674,7 +1675,7 @@ void AboutWindow::createWindowActions()
     addAction(tr("Network"), QKeySequence(NetworkPageShortcut), this, [this] { selectPage(Page::Network); });
     m_preferencesAction = addAction(tr("Preferences…"), this, [this] {
         if (!m_preferences)
-            m_preferences = new Preferences(this);
+            m_preferences = new Preferences(this, ensurePrivAction());
         m_preferences->showAccess(m_paths);
     });
     m_preferencesAction->setShortcuts(QKeySequence::Preferences);
@@ -2129,8 +2130,50 @@ void AboutWindow::cancelAllCloses()
         cancelClose(id);
 }
 
+PrivAction *AboutWindow::ensurePrivAction()
+{
+    if (!m_privAction) {
+        m_privAction = new PrivAction(QCoreApplication::instance());
+        connect(m_privAction, &PrivAction::finished, this,
+                [this](Priv::Action action, Priv::Outcome outcome, const QString &diagnostic) {
+                    if (outcome == Priv::Outcome::Status0 || outcome == Priv::Outcome::Status6
+                        || outcome == Priv::Outcome::Uncertain) {
+                        privilegesChanged();
+                    }
+                    if (m_preferences)
+                        m_preferences->handleActionFinished(action, outcome, diagnostic);
+                    if (m_quitAfterPrivAction) {
+                        m_quitAfterPrivAction = false;
+                        if (m_quitForTest) {
+                            m_quitForTest();
+                        } else {
+                            QMetaObject::invokeMethod(this, [this] {
+                                if (!isVisible() && (!m_preferences || !m_preferences->isVisible()))
+                                    QCoreApplication::quit();
+                            }, Qt::QueuedConnection);
+                        }
+                    }
+                });
+    }
+    return m_privAction;
+}
+
+void AboutWindow::deferQuitForPrivAction()
+{
+    cancelAllCloses();
+    m_quitAfterPrivAction = true;
+    if (m_preferences)
+        m_preferences->hide();
+    hide();
+    m_privAction->notifyFinishing();
+}
+
 void AboutWindow::quit()
 {
+    if (m_privAction && m_privAction->isRunning()) {
+        deferQuitForPrivAction();
+        return;
+    }
     if (m_quitForTest)
         m_quitForTest();
     else
@@ -2139,6 +2182,11 @@ void AboutWindow::quit()
 
 void AboutWindow::closeEvent(QCloseEvent *event)
 {
+    if (m_privAction && m_privAction->isRunning()) {
+        event->ignore();
+        deferQuitForPrivAction();
+        return;
+    }
     cancelAllCloses();
     if (m_preferences)
         m_preferences->close();
@@ -2238,6 +2286,14 @@ AboutWindow::~AboutWindow()
         m_applicationMenu->hide();
     m_stop.request_stop();
     m_watcher.waitForFinished();
+    if (m_privAction) {
+        if (m_privAction->isRunning()) {
+            connect(m_privAction, &PrivAction::finished, m_privAction, &QObject::deleteLater);
+        } else {
+            delete m_privAction;
+        }
+        m_privAction = nullptr;
+    }
 }
 
 bool AboutWindow::event(QEvent *ev)
@@ -2337,6 +2393,11 @@ bool AboutWindow::eventFilter(QObject *watched, QEvent *ev)
 
 void AboutWindow::showEvent(QShowEvent *ev)
 {
+    if (m_quitAfterPrivAction) {
+        m_quitAfterPrivAction = false;
+        if (m_privAction)
+            m_privAction->clearFinishingNotification();
+    }
     QWidget::showEvent(ev);
     if (auto *handle = windowHandle()) {
         handle->installEventFilter(this);
