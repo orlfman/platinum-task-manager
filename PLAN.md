@@ -7,8 +7,9 @@ Both Network lines are now filled (alpha 40; Send in the accent's second
 colour, still dashed). Measured as a small regression (about
 0.024–0.067% of one core at 2 s, `docs/PERFORMANCE.md`); the user saw it
 on the real desktop and accepted the look and cost. Committed after
-`4b3995d`, not pushed. Open: the user's choice on #343 (Qt's threaded
-fills, all four graphs). Claims clear.
+`4b3995d`, not pushed. #343 (Qt's threaded fills, all four graphs)
+accepted by the user: no workaround keyed to Qt internals. Claims
+clear.
 
 **Preferences step 4 accepted, 2026-12-16 (user; recorded by Claude Code,
 Claude Opus 5.5).** The user accepted the CPU power switch and its measured

@@ -1,6 +1,10 @@
 # Audit log
 
-Status: Claude Code (Claude Opus 5.5), 2026-12-16. Network graph fills
+Status: #343 accepted by the user, 2026-12-16 (recorded by Claude Code,
+Claude Opus 5.5): it is Qt's behaviour, and a workaround would lean on a
+non-public Qt constant that Qt can change. Open P1 2, P2 14, P3 1.
+
+Earlier status: Claude Code (Claude Opus 5.5), 2026-12-16. Network graph fills
 in the working tree on `4b3995d`: no correctness findings; new #343 (P3,
 open) on Qt splitting large fills across threads, all four graphs.
 Measurable regression on the Network page; the user saw it on the real
@@ -22264,7 +22268,7 @@ reserve two spare points so painting doesn't reallocate. No correctness
 findings in the change. Numbers in `docs/PERFORMANCE.md`; one new
 project-wide performance finding below.
 
-### #343 (P3, open) — Qt splits large translucent graph fills across its GUI thread pool
+### #343 (P3, accepted) — Qt splits large translucent graph fills across its GUI thread pool
 
 Qt 6.12's raster engine hands a solid-colour fill to
 `QGuiApplicationPrivate::qtGuiThreadPool()` when one span batch has at
@@ -22294,6 +22298,12 @@ That costs a few more polygon calls per paint, depends on a private Qt
 constant (if Qt changes it, the saving is lost but nothing breaks) and
 would be one shared helper for all four graphs. Reproduce with
 `build/net-graph-fill/unpinned.sh` (probe built by `build-probe.py`).
+
+**Accepted by the user, 2026-12-16.** It's Qt's own heuristic, not our
+code, and the banding workaround depends on a non-public Qt constant
+that Qt can change at any time, so it isn't worth building. Don't add
+workarounds keyed to Qt internals for this; revisit only if Qt makes
+the behaviour configurable or the cost grows much larger.
 
 ### Checks
 

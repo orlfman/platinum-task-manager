@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-16, Claude Code (Claude Opus 5.5) — #343 accepted
+
+- The user accepted #343 (Qt splits large graph fills across its GUI
+  thread pool): it's Qt's behaviour, and the banding workaround would
+  depend on a non-public Qt constant that Qt can change. Recorded in
+  `AUDIT.md` and `PLAN.md`. No code change.
+
 ## 2026-12-16, Claude Code (Claude Opus 5.5) — Network graph fills
 
 - The user asked for the Ethernet and Wi-Fi graphs to be filled like
@@ -24,7 +31,8 @@
   double the Network page's own cost. Reason: the requested feature
   paints two more filled areas on every sample. Part of the heavy-
   traffic cost is Qt splitting large fills across its thread pool,
-  which costs more than it saves here (#343, P3, open, all four graphs).
+  which costs more than it saves here (#343, P3, all four graphs;
+  accepted later the same day).
 - The user ran the Release build on the real desktop, accepted the
   look (alpha 40 kept) and the measured cost. Committed as `ui:` (code)
   and `docs:` (docs); not pushed.
