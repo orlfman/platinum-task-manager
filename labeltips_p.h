@@ -26,7 +26,12 @@ inline QRect labelTextArea(const QLabel *label)
     auto area = label->contentsRect();
     const int margin = label->margin();
     area.adjust(margin, margin, -margin, -margin);
-    const auto align = QStyle::visualAlignment(label->layoutDirection(), label->alignment());
+    // QLabel aligns plain text by the text's own direction, not the
+    // layout's: "3.20 GHz" stays left in a right-to-left window, Arabic
+    // text goes right in a left-to-right one (QLabelPrivate::textDirection,
+    // #347).
+    const auto direction = text.isRightToLeft() ? Qt::RightToLeft : Qt::LeftToRight;
+    const auto align = QStyle::visualAlignment(direction, label->alignment());
     if (label->indent() > 0) {
         if (align & Qt::AlignLeft)
             area.setLeft(area.left() + label->indent());
@@ -40,8 +45,9 @@ inline QRect labelTextArea(const QLabel *label)
 }
 
 // The same rule for labels that use the plain toolTip property: installed
-// once on the application, it lets a label's tooltip event through only
-// over its text and closes any open tip elsewhere. It acts on tooltip
+// once on the application, it shows a label's tooltip only over its text,
+// with that area as the tip's rect so Qt closes it once the pointer leaves
+// the text (#348), and closes any open tip elsewhere. It acts on tooltip
 // events for labels with a toolTip and passes every other event on after
 // one type check. Labels whose tips come from Hover pass labelTextArea()
 // to Hover::handle() instead.
@@ -55,12 +61,15 @@ protected:
     {
         if (event->type() != QEvent::ToolTip)
             return false;
-        const auto *label = qobject_cast<const QLabel *>(object);
+        auto *label = qobject_cast<QLabel *>(object);
         if (!label || label->toolTip().isEmpty())
             return false;
-        if (labelTextArea(label).contains(static_cast<const QHelpEvent *>(event)->pos()))
-            return false;
-        QToolTip::hideText();
+        const auto *help = static_cast<const QHelpEvent *>(event);
+        const auto area = labelTextArea(label);
+        if (area.contains(help->pos()))
+            QToolTip::showText(help->globalPos(), label->toolTip(), label, area, label->toolTipDuration());
+        else
+            QToolTip::hideText();
         return true;
     }
 };

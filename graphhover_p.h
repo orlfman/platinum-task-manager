@@ -30,21 +30,24 @@ public:
     // area() returns where a tip can start, such as over a label's text
     // (labelTextArea()), or a null rect for anywhere; it runs only for a
     // tooltip event. A tooltip event elsewhere shows nothing and closes an
-    // open tip. refresh() keeps renewing an open tip even if the text under
-    // a still pointer has grown shorter; moving the pointer brings Qt's next
-    // tooltip event, which closes it there.
+    // open tip, and Qt closes a shown tip as soon as the pointer leaves the
+    // area (#348). refresh() keeps renewing an open tip even if the text
+    // under a still pointer has grown shorter: the area then also covers
+    // the pointer.
     template <class F, class A> bool handle(QWidget *w, QEvent *e, F tip, A area)
     {
         switch (e->type()) {
         case QEvent::ToolTip: {
             auto *help = static_cast<QHelpEvent *>(e);
             local = help->pos();
-            const QRect allowed = renewing ? QRect() : area();
+            QRect allowed = area();
+            if (renewing && !allowed.isNull())
+                allowed |= QRect(local, QSize(1, 1));
             const QString text = allowed.isNull() || allowed.contains(local) ? tip(local) : QString();
             if (text.isEmpty())
                 QToolTip::hideText();
             else
-                QToolTip::showText(help->globalPos(), text, w);
+                QToolTip::showText(help->globalPos(), text, w, allowed);
             owner = text.isEmpty() ? nullptr : this;
             return true;
         }

@@ -309,6 +309,24 @@ public:
     }
 
 protected:
+    bool event(QEvent *event) override
+    {
+        if (event->type() == QEvent::ToolTip) {
+            // Only over the bars, not the empty width the grid gives this
+            // widget (Gemini's note on #348); Qt closes the tip once the
+            // pointer leaves them.
+            const auto *help = static_cast<const QHelpEvent *>(event);
+            const auto bars = QStyle::visualRect(layoutDirection(), rect(), {0, 0, BarsWidth, height()})
+                                  .adjusted(-3, 0, 3, 0) & rect();
+            if (!toolTip().isEmpty() && bars.contains(help->pos()))
+                QToolTip::showText(help->globalPos(), toolTip(), this, bars, toolTipDuration());
+            else
+                QToolTip::hideText();
+            return true;
+        }
+        return QWidget::event(event);
+    }
+
     void paintEvent(QPaintEvent *) override
     {
         QPainter painter(this);
@@ -320,6 +338,7 @@ protected:
     }
 
 private:
+    static constexpr int BarsWidth = 3 * 7 + 5; // Four 5 px bars, 7 px apart.
     int m_bars = 0;
 };
 

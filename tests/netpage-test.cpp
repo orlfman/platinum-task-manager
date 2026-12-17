@@ -94,6 +94,27 @@ bool setPaletteWhileInactive(QWidget &page, QColor accent, QColor grid)
     return QTest::qWaitForWindowActive(&page) && graph->palette().currentColorGroup() == QPalette::Active;
 }
 
+// The first and last logical x where a label draws its text, from a
+// render onto a transparent image.
+std::pair<int, int> ink(QLabel *label)
+{
+    const qreal ratio = label->devicePixelRatioF();
+    QImage image((QSizeF(label->size()) * ratio).toSize(), QImage::Format_ARGB32_Premultiplied);
+    image.setDevicePixelRatio(ratio);
+    image.fill(Qt::transparent);
+    label->render(&image, {}, {}, QWidget::DrawChildren);
+    int left = image.width(), right = -1;
+    for (int y = 0; y < image.height(); ++y) {
+        for (int x = 0; x < image.width(); ++x) {
+            if (qAlpha(image.pixel(x, y))) {
+                left = std::min(left, x);
+                right = std::max(right, x);
+            }
+        }
+    }
+    return {int(left / ratio), int(right / ratio)};
+}
+
 QString hoverAt(QWidget *graph, qreal fraction)
 {
     const QPoint pos(qRound((graph->width() - 1) * fraction), graph->height() / 2);
@@ -408,8 +429,10 @@ private Q_SLOTS:
     }
 
     // Labels with a plain toolTip, through the application filter the main
-    // window installs: no tip beside the text, one over it, and an open tip
-    // closes when the pointer rests beside it (user report, 2026-12-17).
+    // window installs (user report, 2026-12-17): the hover area covers the
+    // text where QLabel actually draws it (#347: by the text's direction,
+    // not the layout's), the empty width beside it shows no tip, and an
+    // open tip closes once the pointer moves off the text (#348).
     void tooltipsOnlyOverText()
     {
         QFETCH(Qt::LayoutDirection, direction);
@@ -433,10 +456,20 @@ private Q_SLOTS:
         auto *link = label(page, "networkLink");
         QVERIFY(link->isVisible());
         QVERIFY(link->toolTip().contains(u"Transmit"));
+
+        // Latin text draws on the left even in a right-to-left layout.
+        const auto [inkLeft, inkRight] = ink(link);
+        QVERIFY(inkRight > inkLeft);
+        QVERIFY(link->width() > inkRight - inkLeft + 40);
+        QCOMPARE(inkLeft < link->width() / 2, true);
         const auto area = labelTextArea(link);
-        QVERIFY2(link->width() > area.width() + 40, "the link label is stretched wider than its text");
-        const QPoint gap(direction == Qt::LeftToRight ? link->width() - 2 : 1, link->height() / 2);
+        QVERIFY2(area.left() <= inkLeft && area.right() >= inkRight,
+                 qPrintable(u"area %1..%2, ink %3..%4"_s.arg(area.left()).arg(area.right()).arg(inkLeft).arg(inkRight)));
+        const QPoint text((inkLeft + inkRight) / 2, link->height() / 2);
+        // The middle of the empty width, well inside the label at any scale.
+        const QPoint gap((area.right() + link->width()) / 2, link->height() / 2);
         QVERIFY(!area.contains(gap));
+
         const auto hover = [link](QPoint pos) {
             QHelpEvent help(QEvent::ToolTip, pos, link->mapToGlobal(pos));
             QApplication::sendEvent(link, &help);
@@ -445,16 +478,71 @@ private Q_SLOTS:
         QTRY_VERIFY(!QToolTip::isVisible());
         hover(gap);
         QVERIFY(!QToolTip::isVisible());
-        hover(area.center());
+        hover(text);
         QTRY_VERIFY(QToolTip::isVisible());
         QVERIFY(QToolTip::text().contains(u"Transmit"));
-        hover(gap);
-        QTRY_VERIFY(!QToolTip::isVisible());
+        // Moving off the text closes the tip without waiting for a rest.
+        // The offscreen screen is 800 device pixels wide and the left-to-
+        // right gap lies past it, where no mouse events arrive, so the
+        // right-to-left row (label on the left) checks this at both scales.
+        const auto screen = link->screen()->geometry();
+        if (screen.contains(link->mapToGlobal(text)) && screen.contains(link->mapToGlobal(gap))) {
+            QTest::mouseMove(link, text);
+            QTest::mouseMove(link, gap);
+            QTest::qWait(400);
+            QVERIFY(!QToolTip::isVisible());
+        } else {
+            QVERIFY(QGuiApplication::platformName() == u"offscreen"_s);
+        }
+
+        // Right-to-left text (an Arabic network name, say) draws on the
+        // right in either layout.
+        QLabel arabic(u"شبكة المنزل"_s);
+        arabic.setLayoutDirection(direction);
+        arabic.setToolTip(u"tip"_s);
+        arabic.resize(400, 20);
+        arabic.show();
+        const auto [arabicLeft, arabicRight] = ink(&arabic);
+        QVERIFY(arabicLeft > arabic.width() / 2);
+        const auto arabicArea = labelTextArea(&arabic);
+        QVERIFY2(arabicArea.left() <= arabicLeft && arabicArea.right() >= arabicRight,
+                 qPrintable(u"area %1..%2, ink %3..%4"_s.arg(arabicArea.left()).arg(arabicArea.right())
+                                .arg(arabicLeft).arg(arabicRight)));
+        QVERIFY(!arabicArea.contains(QPoint(2, 10)));
 
         // Rich text keeps the whole label.
         QLabel rich(u"<b>bold</b>"_s);
         rich.resize(300, 20);
         QCOMPARE(labelTextArea(&rich), rich.rect());
+    }
+
+    // The Wi-Fi signal bars' dBm tip shows only over the bars.
+    void signalTooltipOnlyOverBars()
+    {
+        NetworkPage page;
+        page.resize(900, 450);
+        page.show();
+        page.setInventory(inventory());
+        page.selectAdapter(3);
+        WifiDetails details;
+        details.signalBars = 3;
+        details.signalDbm = -59;
+        page.applyWifi(3, details, u"Example"_s);
+        QCoreApplication::processEvents();
+        auto *bars = page.findChild<QWidget *>("networkSignal");
+        QVERIFY(bars && bars->isVisible() && bars->width() > 100);
+        const auto hover = [bars](QPoint pos) {
+            QHelpEvent help(QEvent::ToolTip, pos, bars->mapToGlobal(pos));
+            QApplication::sendEvent(bars, &help);
+        };
+        QToolTip::hideText();
+        QTRY_VERIFY(!QToolTip::isVisible());
+        hover({bars->width() - 2, bars->height() / 2});
+        QVERIFY(!QToolTip::isVisible());
+        hover({10, bars->height() / 2});
+        QTRY_VERIFY(QToolTip::isVisible());
+        QCOMPARE(QToolTip::text(), u"-59 dBm"_s);
+        QToolTip::hideText();
     }
 
     void ratesAndScale()

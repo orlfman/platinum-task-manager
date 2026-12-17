@@ -3171,6 +3171,37 @@ private Q_SLOTS:
         }
     }
 
+    // The window installs the label tooltip filter for the whole app and
+    // removes it with itself (#349): a plain-toolTip label shows its tip
+    // only over its text while a window exists, anywhere once it's gone.
+    void labelTooltipFilterInstalled()
+    {
+        QLabel probe(u"3.20 GHz"_s);
+        probe.setToolTip(u"tip"_s);
+        probe.resize(400, 20);
+        probe.show();
+        const auto area = About::labelTextArea(&probe);
+        const QPoint gap(390, 10);
+        QVERIFY(!area.contains(gap));
+        const auto hover = [&](QPoint pos) {
+            QToolTip::hideText();
+            if (!QTest::qWaitFor([] { return !QToolTip::isVisible(); }))
+                return true;
+            QHelpEvent help(QEvent::ToolTip, pos, probe.mapToGlobal(pos));
+            QApplication::sendEvent(&probe, &help);
+            return QToolTip::isVisible();
+        };
+        {
+            Fixture fixture;
+            About::AboutWindow window(fixture.paths);
+            QVERIFY(!hover(gap));
+            QVERIFY(hover(area.center()));
+            QCOMPARE(QToolTip::text(), u"tip"_s);
+        }
+        QVERIFY(hover(gap));
+        QToolTip::hideText();
+    }
+
     void memoryHistoryGapBoundaries()
     {
         using namespace std::chrono_literals;

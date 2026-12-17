@@ -1245,6 +1245,21 @@ private slots:
         page.setView(Mockup::preset("this"));
         QCoreApplication::processEvents();
         QVERIFY(!QToolTip::isVisible());
+
+        // Moving off the text closes an open tip without waiting for a rest
+        // (#348). Offscreen, only points on its 800-pixel screen get mouse
+        // events.
+        const auto screen = speed->screen()->geometry();
+        if (screen.contains(speed->mapToGlobal(area.center())) && screen.contains(speed->mapToGlobal(gap))) {
+            tip(speed, area.center());
+            QVERIFY(QToolTip::isVisible());
+            QTest::mouseMove(speed, area.center());
+            QTest::mouseMove(speed, gap);
+            QTest::qWait(400);
+            QVERIFY(!QToolTip::isVisible());
+        } else {
+            QVERIFY(QGuiApplication::platformName() == QStringLiteral("offscreen"));
+        }
     }
 
     void activePaletteColors()
