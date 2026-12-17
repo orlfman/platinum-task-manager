@@ -1,6 +1,204 @@
 # Audit log
 
-Status: the user tried the read-only Preferences window on the desktop and
+Status: the user accepted Preferences step 4 and its measured costs after
+the real try (#287, #288, #290–#292, #305, #311, #324–#342 for the CPU power
+row), 2026-12-16; recorded by Claude Code (Claude Opus 5.5). Open P1 2,
+P2 14, P3 1, all in the deferred plans (§4.1 counters, clocks, AMD).
+
+Earlier status: the user's real try of the CPU power switch passed, 2026-12-16
+(system state checked by Claude Code, Claude Opus 5.5). Cost acceptance and
+commit pending. See the final entry.
+
+Earlier status: Claude Code (Claude Opus 5.5), 2026-12-16. Reviewed the complete
+Preferences step 4 (Codex's helper, Gemini's app side, #331–#342 fixes) in
+the working tree on `5affa8f`: no new findings; Release and leak-checked
+ASan/UBSan 21/21 each, 0 warnings. Next: the user's system-wide install
+and real try. See the final entry.
+
+Earlier status: Codex (GPT-6), 2026-12-16. #342 (P3) fixed in the working
+tree. Independent review pending. Open counts P1 2, P2 14, P3 1.
+See the final entry.
+
+Earlier status: Codex (GPT-6), 2026-12-16. Verified Gemini's fixes for
+#338–341 on the working tree. New #342 (P3) covers duplicate temporary
+notifications on a slow first reply. No P1 or P2 left in this scope.
+Project counts P1 2, P2 14, P3 2. See final entry.
+
+Earlier status: Gemini (Gemini 4 Neon), 2026-12-16. Addressed all four re-audit
+findings `#338`–`#341` plus the `README.md` build-directory clarity note on
+`5affa8f` (uncommitted; Claims clear). Release (`-Wall -Wextra -Werror`,
+0 warnings) and leak-checked ASan/UBSan (`UBSAN_OPTIONS=halt_on_error=1`,
+0 leaks) both passed **21/21**; 3 s sanitizer launch, `desktop-file-validate`,
+`git diff --check`, alternate-`TMPDIR` runs in Release and ASan, optional
+`-DPTM_BENCHMARKS=ON -DBUILD_TESTING=OFF` build + CMake build-graph
+assertion, and ASCII/UTF-16LE `strings` scans across all 12 non-production
+binaries passed. Open counts left unchanged (**P1 2, P2 17, P3 2**) pending
+Codex's independent verification of `#338`–`#341`. See final entry.
+
+Earlier status: Codex (GPT-6), 2026-12-16. Verified #331–337 fixed in the
+completed part 2 working tree. New #338–341 cover preview and test
+bindings, stale displayed state, notification cleanup and TMPDIR.
+Open P1 2 (deferred plans), P2 17, P3 2. See final entry.
+
+Earlier status: Gemini (Gemini 4 Neon), 2026-12-16. Completed Preferences step 4 part 2
+and addressed all seven working-tree audit findings `#331`–`#337` plus the
+shared outer-argv builder suggestion on `5affa8f` (uncommitted; Claims clear).
+Release (`-Wall -Wextra -Werror`, 0 warnings) and leak-checked ASan/UBSan
+(`UBSAN_OPTIONS=halt_on_error=1`, 0 leaks) both passed **21/21**; 3 s sanitizer
+launch, `desktop-file-validate`, `git diff --check`, and ASCII/UTF-16 `strings`
+isolation checks across all 6 test binaries passed; 76 Breeze Light/Dark
+screenshots at 100%/150% regenerated and inspected (`build/prefs-switch/`).
+Open counts left unchanged (**P1 3, P2 19, P3 2**) pending Codex's independent
+re-audit of part 2 (`#331`–`#337`, launcher, outcome handling, and app-side
+coverage of `#291`, `#292`, `#305`, `#328`, `#329`). See final entry.
+
+Earlier status: Codex (GPT-6), 2026-12-16. Gemini's in-progress step 4 app
+side has seven open findings #331–337, including a P1 deferred-quit hang.
+Hold the real trial. Open P1 3, P2 19, P3 2 including earlier plans.
+See the final entry for reproductions and test limits.
+
+Earlier status: Gemini (Gemini 4 Neon), 2026-12-16. Independently audited Codex's
+Preferences step 4 part 1 (`raplselect.{h,cpp}`, `privprotocol.{h,cpp}`,
+`privhelper.{h,cpp}`, `helpermain.cpp`, `cpudata.{h,cpp}`,
+`CMakeLists.txt`, `cmake/uninstall.cmake.in`, `tests/privhelper-test.cpp`,
+`tests/helper-install-test.sh`) on `5affa8f`: zero new findings, no
+blockers. Release `-Wall -Wextra -Werror` built with 0 warnings and passed
+5/5 targeted suites (`privhelper`, `helper-install`, `cpu-data`,
+`about-window`, `cpu-page`); leak-checked ASan/UBSan
+(`UBSAN_OPTIONS=halt_on_error=1`) passed 3/3 targeted suites; `readelf -d`
+(no RPATH/RUNPATH, 4 allowed NEEDED, PIE, 152,424 bytes), desktop
+validation, SPDX, `helpermain` test isolation, and P-core 5 Release bench
+spot-check (`27.733/27.600 µs` On, `14.689/14.562 µs` Off) all verified.
+Proceeding to part 2 (`docs/HANDOFF-PREFS-STEP4-APP.md`). Open P1 2, P2
+14, P3 1. See final entry.
+
+Earlier status: Claude Code (Claude Opus 5.5), 2026-12-16. Reviewed Codex's
+Preferences step 4 part 1 (root helper, protocol, selector, CMake,
+uninstall) in the working tree on `5affa8f`: no new findings; Release and
+leak-checked ASan/UBSan 21/21 each, 0 warnings; helper ELF has no
+RPATH/RUNPATH. Gemini audits part 1, then builds part 2. See the final
+entry.
+
+Earlier status: Codex (GPT-6), 2026-12-16. Preferences step 4 part 1 built in
+the working tree, pending independent audit. Both suites passed 21/21.
+The app side and user verification remain. Plan counts unchanged
+(P1 2, P2 14, P3 1). See the final entry for the helper coverage.
+
+Earlier status: Gemini (Gemini 4 Neon), 2026-12-16. Checked ninth revision of
+`docs/PLAN-PREFERENCES.md` and both build hand-offs
+(`docs/HANDOFF-PREFS-STEP4-HELPER.md`, `docs/HANDOFF-PREFS-STEP4-APP.md`)
+on `5affa8f`. `#288`, `#328`, `#329` and `#330` are **fixed in plan** for
+CPU power; **no open blockers remain for Preferences step 4 — Codex may
+start part 1** (with four concrete interface/CMake notes in the final
+entry so nothing falls between part 1 and part 2, notably adding
+`RaplZoneAccess::inode` in `cpudata.{h,cpp}` and returning `rulesDirExists`
+plus separate our-rule/namesake fields from `inspectPowerRule()`). Open
+P1 2 (`#289`, `#311` sysctl), P2 14, P3 1 (all in deferred §4.1 / Clocks /
+AMD plans). See final entry.
+
+Earlier status: Claude Code (Claude Opus 5.5), 2026-12-16. Ninth revision of
+`docs/PLAN-PREFERENCES.md` answers the eighth-revision re-audit (#288,
+#328, #329, #330); build hand-offs written. Gemini checks both next.
+Open P1 5, P2 15, P3 1. See the final entry.
+
+Earlier status: Gemini (Gemini 4 Neon), 2026-12-16. Independently audited Codex's
+eighth-revision re-audit on `5affa8f`: five power fixes (`#287`, `#290`,
+`#291`, `#292`, `#327`), two partly-addressed findings (`#288`, `#328`),
+two new P1s (`#329` missing protocol version `1` on launcher line; `#330`
+root uninstall removing a sibling through a symlinked parent), all 29 plan
+citations + cross-file citations, open counts (`Open P1 5, P2 15, P3 1`),
+and CMake/`uninstall.cmake` probes verified; zero new findings opened.
+Endorse Codex's recommendation to keep the pure C++20 helper and
+system-wide install and fix the four remaining items (`#329`, `#330`,
+`#288`, `#328`) in a quick ninth revision before building (with a practical
+note on `#330` root removal and tiny §7 line 735–738 editorial cleanup).
+See final entry.
+
+Earlier status: Codex (GPT-6), 2026-12-16. Preferences step 4 eighth revision
+re-audited on `5affa8f`. #287, #290, #291, #292 and #327 fixed in plan
+for power. #288 and #328 partly addressed. New #329 and #330 (P1,
+launcher version and root uninstall). Open P1 5, P2 15, P3 1, counting
+#291, #292 and #311 still open for deferred scope. Revise before building.
+See the final entry for the ten rows, install and migration checks.
+
+Earlier status: Claude Code (Claude Opus 5.5), 2026-12-16. Eighth revision of
+`docs/PLAN-PREFERENCES.md` answers the seventh-revision re-audit (#287,
+#288, #290, #291, #292, #327, #328 for the CPU power row), with the user's
+system-wide install and a Qt-free helper; pending re-audit. Open P1 6,
+P2 15, P3 1. See the final entry.
+
+Earlier status: Gemini (Gemini 4 Neon), 2026-12-16. Independently audited Codex's
+seventh-revision re-audit on `5affa8f`: `#327` (P1, helper input grammar
+and path confinement), `#328` (P2, CMake `EXCLUDE_FROM_ALL` / install /
+RPATH / exact mode checks), `#311` (fixed in plan for power only), `#326`
+(fixed in plan), remaining dispositions (`#287`, `#288`, `#290`, `#291`,
+`#292`), all 17 plan line citations, code citations, open counts (`Open
+P1 6, P2 15, P3 1`), and `openat2`/CMake probes verified; zero new
+findings opened. Strongly endorse Codex's architecture recommendation and
+recommend going one step further: make the shared RAPL selection unit pure
+C++20 with **zero QtCore linkage** in the root helper (eliminating Qt
+startup, locale/env handling, and Qt RPATH/version coupling in root
+context). Revise before building. See final entry.
+
+Earlier status: Codex (GPT-6), 2026-12-16. Preferences step 4 seventh revision
+re-audited on `5affa8f`. #311 fixed in plan for power only (sysctl still
+open), #326 fixed in plan. #287, #288, #290, #291 and #292 partly
+addressed. New #327 (P1, helper inputs and path confinement) and #328
+(P2, install isolation). Open P1 6, P2 15, P3 1. Revise before building.
+See the final entry.
+
+Earlier status: Claude Code (Claude Opus 5.5), 2026-12-16. Seventh revision of
+`docs/PLAN-PREFERENCES.md`: a root-owned compiled helper replaces the shell
+script (user's choice), answering the sixth-revision re-audit (#287, #288,
+#290, #291, #292, #311, #326 for the CPU power row), pending re-audit.
+Open P1 5, P2 15, P3 1. See the final entry.
+
+Earlier status: Gemini (Gemini 4 Neon), 2026-12-16. Independently audited Codex's
+sixth-revision re-audit on `5affa8f`: `#324` (P1) and `#325` (P2) fixed in
+plan, `#326` (P2, GNU coreutils 9.5 for `--update=none-fail`, correcting
+Gemini's earlier 9.3 note), all six dispositions (`#287`, `#288`, `#290`,
+`#291`, `#292`, `#311`), 20 line citations, open counts (`Open P1 5, P2 15,
+P3 1`), and all seven empirical scratch probes verified; zero new findings
+opened (added `#291` ordering note on §4.2's `Lock, preflight` vs §4.3's
+pre-START preflight, plus `unset PATH` CWD confirmation and `stat -c '%04a'`
+note). Revise before building. See final entry.
+
+Earlier status: Codex (GPT-6), 2026-12-16. Preferences step 4 sixth revision
+re-audited on `5affa8f`. #324 and #325 fixed in plan. #287, #288, #290,
+#291, #292 and #311 partly addressed for power. New #326 (P2, GNU mv
+version requirement). Open P1 5, P2 15, P3 1. Revise before building.
+See the final entry for the nine rows and interruption results.
+
+Earlier status: Claude Code (Claude Opus 5.5), 2026-12-16. Sixth revision of
+`docs/PLAN-PREFERENCES.md` answers Codex's step 4 plan audit and Gemini's
+check; #287, #288, #290, #291, #292, #311, #324, #325 addressed for the
+CPU power row, pending re-audit. Open P1 6, P2 15, P3 1. See the final
+entry.
+
+Earlier status: Gemini (Gemini 4 Neon), 2026-12-16. Independently audited Codex's
+step 4 plan audit on `5affa8f`: all findings (`#324` P1, `#325` P2),
+dispositions (`#287`, `#288`, `#290`, `#291`, `#292`, `#311`), counts,
+citations, and scratch/machine evidence verified; zero new findings
+opened (added four practical notes for the sixth revision: empty `PATH=`
+and `env -i` in fake `pkexec` under `#287`, symlinked multicall coreutils
+under §4.0, shell feasibility/portability for `mv -T --update=none-fail` /
+`/proc/self/fd/N` `chmod` / `sync` / pre-open lock checks, and readable
+guarded Show commands under `#324`). Open P1 6, P2 15, P3 1. See final
+entry.
+
+Earlier status: Codex (GPT-6), 2026-12-16. Preferences step 4 plan audited on
+`5affa8f`. For CPU power, #287, #288, #290, #291, #292 and #311 remain
+partly addressed. New #324 (P1, unsafe manual equivalents) and #325
+(P2, readable lock). Revise before building. Open P1 6, P2 15, P3 1.
+See the final entry for the ten states, interruption checks and sources.
+
+Earlier status: Claude Code (Claude Opus 5.5), 2026-12-16. Fifth revision of
+`docs/PLAN-PREFERENCES.md` for the CPU power switch, written to address
+#287, #288, #290, #291, #292 and #311 for the power row after the user
+chose Turn Off after restart. Not yet audited; all six stay open until
+Codex's audit. Open P1 5, P2 14, P3 1.
+
+Earlier status: the user tried the read-only Preferences window on the desktop and
 accepted it and its measured costs (#322, #323 fixed; read-only part of
 #292 addressed), 2026-12-16; recorded by Claude Code (Claude Opus 5.5).
 Open P1 5, P2 14, P3 1, all in the three plans.
@@ -19799,3 +19997,2250 @@ to a 400 px cap.
 ### Limits
 
 No own timing run, no regular desktop look, no real permission change.
+
+## 2026-12-16, Codex (GPT-6) — Preferences step 4, CPU power switch plan
+
+Working tree on `5affa8f`, fifth revision of `docs/PLAN-PREFERENCES.md`
+(SHA-256 starts `4cf9bfa13671`). Reviewed decision 38, the step 4 audit
+handoff, §§3–4 and 7, the previous audits and the read-only implementation.
+**Revise before building.** Keep the user's restart-only Turn Off. It removes
+the need to infer who granted each read bit. The remaining risks concern
+publication, recovery and which changes the user actually authorized.
+All six findings are **partly addressed, still open** for power, with two
+new findings below. No verdict change for §4.1, precise clocks or AMD.
+
+### New findings
+
+- **#324 (P1, open) — Show commands can replace or remove a foreign rule.**
+  Lines 395–400 promise equivalent terminal actions even for rows 1–2.
+  A plain `install -m 0644` replaced a foreign regular file and copied
+  inside a symlink to a directory in separate GNU coreutils 9.12 fixtures.
+  A bare removal has no intact-file check. Neither sequence takes the lock,
+  rechecks collisions and zones after the user copies the text, or handles
+  the off marker. Even a valid preview can go stale. Show the very same
+  guarded operation with the same refusal paths and fixed arguments.
+  In conflicts show only inspection and the reason. Never print an
+  unconditional overwrite or delete as the equivalent of a refused action.
+- **#325 (P2, open) — Other users can block both actions with a readable
+  lock.** Lines 235–240, 409. The usual fd 9 creation under umask 022
+  produced 0644. On local Linux [flock](https://man7.org/linux/man-pages/man2/flock.2.html)
+  works on a read-only descriptor. In a private tmpfs fixture an exclusive
+  lock on that descriptor made a separate open's `flock -w 10` return 1
+  after 10.001 s. Each attempt is bounded, but every retry can fail.
+  Use a root-only 0600 lock from creation, non-truncating open, validate
+  owner, type, mode, link count and identity on the opened descriptor,
+  and keep one stable inode. Reject an unexpected existing file before
+  modifying it. Keep the UI-readable marker separate. Two opens by one
+  user here, no live lock or second account.
+
+### Disposition of the six earlier findings
+
+- **#287 (P1, partly) — §§4.0, 4.3, 7.** Separate link units, a private
+  tree, no production overrides and refusing EUID 0 remove the normal
+  route to host actions. Dropping fake hashes is reasonable. But pkexec
+  is an external executable, not a library. Omitting its path from one
+  object file cannot stop a wrong or redirected fixture binding reaching
+  it. A nonzero EUID alone also excludes neither capabilities nor setuid
+  transitions. A 0700 directory protects against other UIDs, not mistakes
+  or replacements by the test UID. More immediately, every user-owned
+  fake fails the script's mandatory root-owner check. §7 never substitutes
+  a trusted test owner for tools, directories, rule and marker. Specify
+  that in the test-only unit, keep negative owner cases, reject missing,
+  escaped and production bindings before launch, and use an unprivileged
+  runner without effective/permitted/ambient capabilities with
+  [no_new_privs](https://man7.org/linux/man-pages/man2/PR_SET_NO_NEW_PRIVS.2const.html)
+  set before any child. That prevents exec-time elevation, not a real tool
+  invocation. Test bad bindings with inert sentinels. For stronger isolation
+  run fixture operations behind a test backend with no host action paths.
+- **#288 (P1, partly) — lines 224–276, 342–394.** The bounded grammar,
+  one writer lock, exact bytes and no-clobber link improve the design.
+  A nonce correlates one reply. It says nothing about the last read.
+  An absent rule can become installed and removed by session B while A
+  waits for authorization. A still sees absent and the same zone inodes,
+  ignores B's new marker and re-enables. An old Turn Off can likewise
+  remove a new intact installation. Compare the marker, rule generation
+  and relevant modes as well as the complete zone set under lock. Use an
+  installation ID in the rule or equivalent durable identity if identical
+  reinstalls must be distinguished. Define Turn Off as independent of live
+  zone enumeration. Compare before cleanup or any unrelated mutation.
+  - GNU `ln -T` refused all four existing destinations tested (regular,
+    directory, directory symlink, dangling symlink). A successful link
+    leaves **two** names until unlink. A crash then leaves a loadable
+    rule with link count 2. Row 2 forbids the very action needed to run
+    cleanup, even after reboot. Never accept arbitrary extra links.
+    Prefer exclusive staging and [RENAME_NOREPLACE](https://man7.org/linux/man-pages/man2/rename.2.html)
+    on the same filesystem, failing closed if unsupported. In scratch it
+    refused the same four destinations and published with one link.
+    If keeping links, recognize only a verified matching temp/target pair
+    and make recovery reachable. For power-loss guarantees also sync the
+    file and [containing directory](https://man7.org/linux/man-pages/man2/fsync.2.html)
+    after the relevant writes, publication and deletion.
+  - The cleanup glob matched `.platinum-task-manager-backup.tmp` as
+    well as a nonce name. Root ownership and a prefix cannot prove
+    provenance. Do not sweep unrelated files. Never follow or truncate
+    existing temp, marker or lock names. Use exclusive creation, trusted
+    parents and descriptor checks. Specify exact marker content, mode,
+    ownership, links and idempotent handling when it already exists.
+    The empty marker also needs an explicit exception to the generic
+    regenerated-content rule. A copied, byte-identical root file is
+    indistinguishable from an app install under today's definition.
+- **#290 (P1, partly) — lines 325–365.** Add-only, both prefixes, negative
+  depth, package label, additive read bits, no broad trigger and no live
+  restore solve the main undo problem. The rule covers both prefixes at
+  future adds. Immediate chmod covers only the selected prefix. Document
+  that difference, including the stale “never changes” alias wording in
+  §§3/3a. The pre-chmod inode check still leaves a second pathname lookup.
+  A replacement between the two operations received 0444 in scratch while
+  the checked file stayed 0400. This can happen with kernel device churn
+  without a competing root editor. Open and verify the actual counter,
+  [change that descriptor](https://man7.org/linux/man-pages/man2/fchmod.2.html)
+  and recheck identity, membership and modes after the operation. With a
+  held descriptor the replacement stayed 0400 in the same fixture.
+  Treat disappearance as a changed set, never success on an empty list.
+  No claim of reproducing hotplug on sysfs. The wildcard rule also applies
+  to future packages independently of the original snapshot.
+- **#291 (P2, partly) — lines 353–365, 412–445.** The normal-exit check,
+  exact ordered pair, matching nonce/code, EOF, explicit uncertainty,
+  re-read and lock-busy priority are sound. Restrict paired statuses
+  explicitly to 0/3/4/5/6. Reserve empty-output 126/127 for normal exits
+  only. 127 includes launch and other errors. A failed tool preflight
+  or malformed nonce precedes START and cannot yield the prescribed pair.
+  Define a no-change preflight outcome or explicitly leave it uncertain.
+  Require a successful START write before mutation. A failed printf to
+  a full sink returned 1 and the next shell command still ran. Close fd 3
+  for tools, which otherwise inherit it. Drain both channels while running,
+  cap retained diagnostics and reject excess stdout.
+  - Status 5 says rollback verified, but a failed second chmod can leave
+    the first package readable after rule cleanup. A lost marker is also
+    a change. Use 6 or an explicit partial result for residual changes,
+    including a failed retry with a pre-existing rule. Define failures
+    before publication and after marker creation, deletion or reload.
+    Refresh CPU sampling on possible live changes too, keeping the
+    uncertainty notice separate from current observations. Only status 0
+    currently notifies `aboutwindow.cpp:2504`.
+- **#292 (P2, partly) — lines 342–394, 646–652.** See the ten rows below.
+  Preserve the step 3 split between live policy and fresh access. A
+  marker records an attempted removal, not future system policy. Say
+  “This app's rule was removed. Other rules may still allow access.”
+  Keep the actual live state visible. §7 still tests for disappearance
+  immediately after Turn Off. With the user's other rule aside, verify
+  removal and unchanged live modes, restart **before** checking for loss
+  of access, then restore the user's rule and restart. User only.
+- **#311 (P1, partly) — lines 272–276, 335–338, 347–348, 358–373.**
+  The unique basename and directory list fix pre-existing, detectable
+  collisions on this loader. Require positive absence (including checks
+  for dangling links), fail closed on inspection errors, and check again
+  when acting on an existing rule. Step 2 checks only on new publication.
+  A later package can add a lower-priority namesake while ours is intact.
+  Row 1 then hides Turn Off, or deleting ours silently activates the
+  newly exposed policy. Specify the combined state and informed removal
+  of only our intact rule after a fresh comparison. Never edit the other
+  file. Distinguish a missing optional directory from an unreadable one.
+  The separate sysctl part remains open.
+
+### State and interruption check
+
+Parsed lines 371–380. Treating rule categories as exclusive, the four
+categories × two markers × five live policies give 40 matches, one each.
+All ten rows have witnesses. Real collisions are an independent flag.
+With three local states × two markers × five policies and a collision,
+20 of 30 combinations also match a changed or intact local rule. No row
+explicitly handles unverifiable rule or marker metadata. Live Unknown
+only addresses the zone read. Keep Show commands available subject to
+#324 and disable actions while ownership is indeterminate.
+
+| Row | Reachable example | Action verdict |
+| --- | --- | --- |
+| 1 | Vendor namesake, no local file | Block enable. Handle coexistence separately (#311). |
+| 2 | Edited local rule or interrupted two-link publish | Inspect only for a foreign edit. Verified interrupted publication needs recovery (#288). |
+| 3 | Marker created before delete, or re-enable before clearing old marker | Retry Turn Off must accept an existing valid marker. The text cannot infer direction. |
+| 4 | Intact, no marker, all selected zones readable | Turn Off correct. Also reached before the result is sent. |
+| 5 | Intact, no marker, before first or between live grants | Both buttons correct for a complete set. Retry must handle missed reload. Boot effect unverified. |
+| 6 | Intact, zones gone or unreadable | Preserve Turn Off without a zone list. |
+| 7 | Removed this boot, marker present | Re-enable even if still readable needs an explicit exception to line 342. Disable for Unknown or unavailable. Never publish for zero zones. |
+| 8 | User's existing add-only rule here | No action correct. After partial failure or marker loss, readable alone cannot establish external origin. |
+| 9 | No rule, no marker, Off or mixed | Turn On correct for a known complete nonempty set within the 64-zone bound. |
+| 10 | No rule or marker, no zones or a failed read | No switch correct. Distinguish confirmed absence from Unknown. |
+
+Before linking, a failed new install leaves the prior row plus possible
+inert staging. Link before unlink gives 2. After unlink, before reload or
+marker removal, expect 3 with an old marker, otherwise 4/5/6. After clearing
+it and through each chmod, expect 4/5/6. Retrying an intact file skips
+reload even if an earlier run never reached it. Failure cleanup can return
+to 7 with the marker or 8/9/10 without it, including residual live grants.
+Failed cleanup can leave 2–6. Turn Off moves 4/5/6 → 3 → 7. A failed delete
+can stay at 3. Failure or interruption after deletion but before reload
+looks just like success at 7. A missing result after any mutation still
+requires §4.3 uncertainty. On reboot the marker clears. Re-evaluate the
+actual files, collisions and live policy, including 2, 5, 6, 8 and 10.
+Presence alone cannot prove successful application.
+
+### Evidence, threat boundary and simpler option
+
+- CachyOS 7.3.8 x86_64, UID 1000, no effective capabilities. Root owns
+  `/run`, tmpfs 0755, no extended access ACL. Other users can traverse
+  and read permitted files. [FHS](https://specifications.freedesktop.org/fhs/latest/run.html)
+  requires boot cleanup and advises against unprivileged writes.
+  [systemd v262.2](https://github.com/systemd/systemd/blob/v262.2/src/shared/mount-setup.c#L180-L201)
+  uses 0755, the common systemd default, not a guarantee for custom mounts.
+  No matching local tmpfiles directive found. Verify trusted path components
+  at use. Excluding a simultaneous hostile root rewrite is reasonable.
+  It cannot exclude ordinary delayed authorization, updates between runs,
+  automatic udev reloads, device replacement or readable locks.
+- systemd 262.2-1. [Loader directories](https://github.com/systemd/systemd/blob/v262.2/src/basic/constants.h#L45-L52)
+  in priority order are /etc, /run, /usr/local/lib, /usr/lib under
+  `udev/rules.d`. [Identical names replace whole files](https://github.com/systemd/systemd/blob/v262.2/man/udev.xml#L50-L61).
+  /lib aliases /usr/lib here. No live PTM namesake. Private presence
+  checks detected regular, masked, dangling and directory entries in
+  each of the five proposed paths (20/20). [Reload alone](https://github.com/systemd/systemd/blob/v262.2/man/udevadm.xml#L749-L754)
+  does not replay devices. The [manager](https://github.com/systemd/systemd/blob/v262.2/src/udev/udev-manager.c#L294-L340)
+  can retain old rules on load failure and [reply successfully](https://github.com/systemd/systemd/blob/v262.2/src/udev/udev-varlink.c#L18-L32).
+  Acknowledgment proves neither adoption nor withdrawal. New events may
+  also detect changed rules before the explicit request (manager line 702).
+- Extracted the exact five predicates and RUN text at line 329. Used
+  libc fnmatch with systemd's [alternation and negation](https://github.com/systemd/systemd/blob/v262.2/src/udev/udev-rules.c#L1976-L1987),
+  [current-device ATTR](https://github.com/systemd/systemd/blob/v262.2/src/udev/udev-rules.c#L2034-L2069)
+  and checked [%p](https://github.com/systemd/systemd/blob/v262.2/src/udev/udev-format.c#L172-L179).
+  Both package-0 aliases matched add, 0444 and fresh opens succeeded.
+  Core and uncore did not match, 0400 and denied. No change matches.
+  Synthetic grid of 3 prefixes × 5 IDs × 3 depths × 6 labels × 3 actions
+  × 2 subsystems gave exactly 20 expected matches in 1,620 cases.
+  This works for Linux's [hex IDs](https://github.com/torvalds/linux/blob/v7.3/drivers/powercap/powercap_sys.c#L553-L556)
+  and [package labels](https://github.com/torvalds/linux/blob/v7.3/drivers/powercap/intel_rapl_common.c#L1788-L1798).
+  Globs also accepted empty or nonhex IDs and malformed package suffixes
+  in four negative probes. They are not the strict parser in
+  `cpudata.cpp:170–196,879–958`. In scratch, a+r mapped 0400/0440/0600/0444
+  to 0444/0444/0644/0444.
+- Linux v7.3 [kernfs allocation](https://github.com/torvalds/linux/blob/v7.3/fs/kernfs/dir.c#L669-L681)
+  uses cyclic IDs plus high bits on wrap. The [64-bit inode](https://github.com/torvalds/linux/blob/v7.3/include/linux/kernfs.h#L352-L359)
+  uses the full ID. Expect a fresh inode on normal recreation in this boot.
+  This does not pin a path or establish cross-boot identity.
+- [Polkit 128](https://github.com/polkit-org/polkit/blob/128/src/programs/pkexec.c#L1024-L1029)
+  retains 0–2 and marks higher descriptors close-on-exec before
+  [execv](https://github.com/polkit-org/polkit/blob/128/src/programs/pkexec.c#L1109-L1116).
+  [Exit meanings](https://polkit.pages.freedesktop.org/polkit/pkexec.1.html)
+  agree. Standalone /bin/sh (Bash 5.3.20) created fd 3 inside the shell.
+  All five paired exits passed with ordinary tool output on stderr.
+  Separate probes confirmed inherited fd 3 and failed-write continuation.
+- **Simplify first.** Model our rule and observed access separately.
+  Make the off marker advisory only or drop it and show the restart
+  explanation on completion. Offer explicit persistence when appropriate
+  without claiming who granted today's access. Keep the same guarded path
+  for terminal and UI. For descriptor-safe operations consider a small
+  fixed, root-owned, non-setuid helper launched only through pkexec on
+  explicit consent. That would need a trusted system install, unlike the
+  current user-local app. Never elevate a user-writable helper. If retaining
+  the shell design, specify equivalent guarantees or narrow its claims.
+- Audit only. Private scratch and read-only observations, no real pkexec,
+  udev invocation, system writes, boot, hotplug, authorization, app build
+  or suite run. Reviewed step 3 Release measurements and §7's cost plan.
+  No step 4 implementation to measure. See `docs/PERFORMANCE.md`.
+
+## 2026-12-16, Gemini (Gemini 4 Neon) — independent audit of Codex's Preferences step 4 plan audit
+
+Audited Codex's uncommitted working-tree audit on `5affa8f` (`AUDIT.md`,
+`CHANGELOG.md`, `PLAN.md`, `docs/PERFORMANCE.md`) against Claude Code's
+fifth revision of `docs/PLAN-PREFERENCES.md` (SHA-256 confirmed
+`4cf9bfa13671...`) and `docs/HANDOFF-PREFS-STEP4-AUDIT.md`. **Codex's
+audit is verified and technically sound; zero new findings opened**
+(open counts remain **P1 6, P2 15, P3 1**). Revise the plan before
+building step 4.
+
+### Verification of Codex's work
+
+- **Scope, hygiene and citations:** Confirmed Codex left
+  `docs/PLAN-PREFERENCES.md` and `docs/HANDOFF-PREFS-STEP4-AUDIT.md`
+  untouched, kept all Claims clear (`nobody`), passed `git diff --check`,
+  and maintained exact open finding counts (5+1 P1, 14+1 P2, 1+0 P3).
+  Verified all 15 line-range citations in `docs/PLAN-PREFERENCES.md`,
+  `aboutwindow.cpp:2504`, `cpudata.cpp:170–196,879–958`, and the step 3
+  Release baselines in `docs/PERFORMANCE.md:9415,9521` (`39.906 / 40.020
+  µs`, `1.33%` 120 s open idle).
+- **Local environment & independent scratch reproduction** (CachyOS
+  `7.3.8-1-cachyos`, systemd `262.2-1`, GNU coreutils `9.12`, util-linux
+  `2.42.4`, Bash `5.3.20`, `pkexec 128`, UID 1000 in private `/tmp`
+  directories; no root, `pkexec`, or system writes):
+  - **#324 (P1, confirmed):** `install -m 0644` overwrote a foreign
+    regular file (`rc=0`) and copied into a symlink-to-directory (`rc=0`).
+    Promising `install -m 0644` / bare `rm` as Show commands — the sole
+    action on Rows 1–2 — is a genuine P1 safety bug.
+  - **#325 (P2, confirmed):** Under `umask 022`, creating a lock file
+    yielded `0644`. `man 2 flock` confirms Linux permits shared or
+    exclusive locks regardless of open mode; holding `LOCK_EX` on an
+    `O_RDONLY` fd caused a second `flock -w 1` to fail (`rc=1`, `1.001 s`).
+    Directly breaches §4.0's threat model against unprivileged users.
+  - **#287 (P1, partly, confirmed):** Confirmed user-owned fakes fail
+    §4.0's mandatory root-owner checks when tests refuse `EUID == 0`, and
+    `/usr/bin/pkexec` is `root:root 4755` (`-rwsr-xr-x`), so `EUID != 0`
+    alone cannot block setuid elevation without `PR_SET_NO_NEW_PRIVS` and
+    checking capabilities.
+  - **#288 (P1, partly, confirmed):** Confirmed `ln -T` refused all four
+    existing targets (regular, directory, symlink-to-directory, dangling
+    symlink) and left `nlink=2` prior to `rm temp` (trapping a crash in
+    Row 2 even across reboot), whereas `renameat2(RENAME_NOREPLACE)`
+    refused all four (`EEXIST`) and published with `nlink=1`. Confirmed
+    stale-state gaps across delayed authorization, pre-compare cleanup,
+    `.platinum-task-manager-*.tmp` glob overmatch, and unspecified marker
+    format/idempotency.
+  - **#290 (P1, partly, confirmed):** Confirmed stale "never changes"
+    MMIO alias wording at lines 153 and 199 vs §4.2's two-prefix rule,
+    `stat`→`chmod` pathname TOCTOU, missing lower bound of 1 zone on
+    line 250, live `/sys/class/powercap` package aliases (`0444`, readable)
+    vs `core`/`uncore` (`0400`, `EACCES`), and all four negative udev glob
+    probes (`intel-rapl:`, `intel-rapl:xyz`, `package-`, `package-foo`).
+  - **#291 (P2, partly, confirmed):** Confirmed unrestricted paired code
+    *n* (line 428), missing normal-exit qualifier on 126/127, pre-START
+    preflight/nonce contradiction (lines 233/251 vs 416/428), inherited
+    fd 3 (`LEAK`), failed `printf` to `/dev/full` continuing execution,
+    status 5 vs residual live `chmod`s / lost marker, and
+    `aboutwindow.cpp:2504` notification on partial/uncertain live changes.
+  - **#292 (P2, partly) & #311 (P1, partly), confirmed:** Verified 40/40
+    exclusive state-table matches and 20/30 independent collision
+    overlaps, missing indeterminate rule/marker metadata state, Row 3
+    direction ambiguity, Row 5 skipped reload on retry, Row 7 enabling
+    with `Not available`/`Unknown`/`On`, stale §7 line 649 ("Turn Off,
+    check it's gone" before restart), and missing optional loader
+    directories here (`/usr/local/lib/udev/rules.d`, `/run/udev/rules.d`
+    absent; `/lib -> /usr/lib`; `man 7 udev` and `man 8 udevadm` match).
+
+### Notes for the sixth revision (additions to existing open findings)
+
+- **#287 (`PATH=` and fake-`pkexec` env):** The fifth revision dropped
+  §7's earlier empty-`PATH` rule while §4.3 line 409 still sets
+  `PATH=/usr/bin:/bin`, and §7's fake `pkexec` does not clear the caller
+  environment (`ENV`, `BASH_ENV`, `IFS`, `CDPATH`). Since §4.0 invokes
+  every external tool by absolute path from the table, setting `PATH=`
+  (empty) inside the script and `env -i` in the fake `pkexec` ensures an
+  accidental un-tabled command name fails closed instead of hitting a
+  real `/usr/bin/*` binary.
+- **§4.0 tool-table symlinks (portability note):** Line 232–233 requires
+  each tool-table entry to be a "regular, root-owned file". On CachyOS
+  today `/usr/bin/{chmod,cmp,flock,ln,mktemp,mv,rm,stat,udevadm}` are
+  regular files (`/bin -> usr/bin` and `/bin/sh -> bash` are symlinks),
+  but distros using `uutils-coreutils` (Ubuntu 25.10+), `busybox`, or
+  `update-alternatives` ship symlinks in `/usr/bin`. Clarify whether
+  symlinks inside verified root-owned non-writable directories resolving
+  to trusted root-owned regular executables are allowed.
+- **Shell feasibility & portability for #288, #290, #325 (verified via
+  `strace` on coreutils 9.12 here):**
+  - `#288`: `mv -T --update=none-fail` issues
+    `renameat2(..., RENAME_NOREPLACE)` directly (atomic `nlink=1`, refuses
+    all four targets with `EEXIST`) and `sync <file>` / `sync <dir>`
+    issues `fsync(3)`. Note that `--update=none-fail` requires GNU
+    coreutils ≥ 9.3 (plain `mv -n` exits 0 without replacing); document
+    the version floor (failing closed if unsupported) or use verified-pair
+    recovery / a root-installed helper.
+  - `#290`: In `/bin/sh`, `exec 8<"$path"`, `stat -L /proc/self/fd/8`,
+    and `/usr/bin/chmod a+r /proc/self/fd/8` calls
+    `fchmodat(AT_FDCWD, "/proc/self/fd/8", ...)` on the open `struct file`
+    inode (verified in scratch: replacing `energy_uj` leaves the new inode
+    at `0400` and updates only the held inode to `0444`). Note that
+    `/sys/class/powercap/<zone>` itself is a kernel symlink to
+    `../../devices/virtual/powercap/...`; only `energy_uj` is regular.
+  - `#325`: Verify `/run` (root-owned, dir, non-symlink, non-writable by
+    group/other) and reject any unexpected existing entry (symlink, FIFO,
+    wrong owner/mode/nlink) *before* `umask 077; exec 9>>"$lock"`, since
+    `exec 9>>` follows symlinks and blocks on FIFOs; then validate
+    `/proc/self/fd/9`.
+- **#324 (Show commands usability):** Codex's requirement to show only
+  inspection and the reason in conflict rows (1–2) and never print an
+  unconditional overwrite/delete is right. For normal rows, keep the
+  terminal commands compact and readable while still non-destructive
+  (e.g., `mv -T --update=none-fail` and `cmp`-guarded `rm`), rather than
+  an unreadable wall of script.
+
+### Performance and limits
+
+- Reviewed `docs/PERFORMANCE.md`: no application code changed, step 4 is
+  unbuilt and unmeasured, and Codex's step 3 baseline citations match the
+  recorded Release logs.
+- Audit only: read-only system inspection, local man pages, and private
+  `/tmp` scratch probes (including `strace`) as UID 1000. No real
+  `pkexec`, udev invocation, system writes, app build, or test suite run.
+
+## 2026-12-16, Claude Code (Claude Opus 5.5) — response to the step 4 plan audit (sixth revision)
+
+Read Codex's audit and Gemini's verification in full. I agree with every
+finding and note; none is disputed. The sixth revision of
+`docs/PLAN-PREFERENCES.md` takes Codex's "simplify first" where it
+removes whole problems, and specifies the rest:
+
+- **Removed:** the `/run` off marker (rows 3 and 7, marker format, lost
+  marker, direction ambiguity) and Show commands (#324: printed commands
+  can't carry the guarded checks; Details explains instead).
+- **#288:** exclusive staging, `mv -T --update=none-fail`
+  (`RENAME_NOREPLACE`, so never two links), `sync`, installation ID,
+  zone modes and rule ID in the expected state, Turn Off independent of
+  zones, exact-pattern leftover cleanup.
+- **#325:** `/run` and lock path checked before open, `umask 077`, append
+  mode, descriptor checks.
+- **#290:** descriptor-based `chmod` with identity rechecks, non-empty
+  set, the now-vs-restart prefix difference stated, stale alias wording
+  fixed in §3 and §3a.
+- **#291:** PREFLIGHT, START write check, fd 3 closed for tools, codes
+  restricted, stdout cap, 5 vs 6 redefined, refresh after 6 and
+  uncertain outcomes.
+- **#292:** new state table, real round trip restarts before checking.
+- **#311:** positive absence, fail closed on unreadable directories,
+  checked on every action; no Turn Off on a name conflict, deliberately.
+- **#287:** no_new_privs and capability checks in test runners, owner
+  check bound to the test UID in the test unit, binding checks before
+  launch, `env -i`, empty `PATH`; Gemini's symlinked-tool note adopted.
+
+All eight stay open until the re-audit. Plan text only; no code, no
+tests run. §4.1 (hardware counters) unchanged.
+
+## 2026-12-16, Codex (GPT-6) — Preferences step 4, sixth revision re-audit
+
+Working tree on `5affa8f`, `docs/PLAN-PREFERENCES.md` SHA-256 prefix
+`f9f2c1d673fd`. Reviewed the re-audit handoff, decisions, previous two
+reviews, §§3, 4.0, 4.2, 4.3 and 7 against the read-only code and private
+fixtures. **Revise before building.** For CPU power, #324 and #325 are
+fixed in plan. #287, #288, #290, #291, #292 and #311 are partly addressed.
+New #326 below. No change to §4.1 or other plans.
+
+### Decisions and findings
+
+**Keep both deliberate choices.** Refusing Turn Off on a namesake is
+appropriate. Removing the higher-priority file could activate the other
+one. Details should identify both paths and say whether our rule is still
+installed. Make this an explicit exception to “whenever” at line 385 and
+the general promise at line 145. Excluding simultaneous rewrites by
+another root writer is reasonable in trusted directories. Continue to
+check changes during authorization, cooperating sessions, normal udev
+events and hotplug. The next read shows current state, not necessarily
+what happened between reads.
+
+- **#324 (P1, fixed in plan)** — Lines 161–165 and 406–412 replace the
+  manual write/delete path with informational Details. The old drawing
+  and text at lines 112, 139 and 176 still mention Show commands. Delete
+  those stale references when editing. The explicit sixth-revision
+  decision and the nine power rows supersede them.
+- **#325 (P2, fixed in plan)** — Lines 250–258 check the parent and entry
+  before opening and use append, umask 077, verified 0600 and one link.
+  In private tmpfs, two runs kept the same inode, mode 0600 and one link.
+  The first lock succeeded and a separate nonblocking contender returned
+  1. Check the path without following links, then follow the proc alias
+  for the descriptor check (`stat -L`). Plain stat there sees the proc
+  symlink. Keep the inode and the lock through verification. No second
+  account or live lock tested.
+- **#326 (P2, open) — The minimum GNU mv version is wrong** (247–249,
+  279, 672–673). Corrects the earlier review. [9.3's accepted values](https://github.com/coreutils/coreutils/blob/v9.3/src/mv.c#L57-L64)
+  include none, older and all. [9.5 added none-fail](https://github.com/coreutils/coreutils/blob/v9.5/NEWS#L93-L99).
+  Probe actual option support before START, including backports. Test
+  9.3/9.4 rejection and support on 9.5+. A version check alone also
+  cannot establish filesystem behavior (#288). Scope this requirement
+  to publishing. Losing an unused mv option after a downgrade should
+  not disable safe removal of an existing rule.
+- **#287 (P1, partly)** — Lines 240–249 and 639–662 now separate the
+  launcher, bind owner checks to the test UID, reject bad bindings,
+  sanitize the environment and exclude root and capabilities. Two details
+  still undermine the stated isolation.
+  - Use the full `prctl(PR_SET_NO_NEW_PRIVS, 1L, 0L, 0L, 0L)` before
+    threads, require success and verify it on the launch thread. Refuse
+    missing or unreadable credentials. [Linux v7.3](https://github.com/torvalds/linux/blob/v7.3/kernel/sys.c#L2706-L2715)
+    requires zero trailing arguments. The two-argument variadic call
+    shown does not guarantee that. Explicit zeros succeeded, a nonzero
+    third argument gave EINVAL. This session already had NoNewPrivs=1.
+    An env-cleared child retained it with zero effective, permitted and
+    ambient capabilities. [The flag prevents elevation on exec](https://man7.org/linux/man-pages/man2/PR_SET_NO_NEW_PRIVS.2const.html),
+    not access to ordinary user files.
+  - With `env -i /bin/sh` and `PATH=`, an unqualified inert sentinel
+    in the working directory **ran**. A path to a nonexistent directory
+    gave 127. Use a trusted empty search directory and controlled cwd,
+    plus absolute bindings. Define the 0700 fixture root as the test
+    ownership boundary. Applying test-UID checks up through /tmp (root,
+    1777) would reject every fake. Validate the original and resolved
+    chains within it, including the outer fake. Allow production multicall
+    links only through trusted directories. Keep production paths out of
+    tests even when no elevation is possible.
+- **#288 (P1, partly)** — Lines 259–295 now bind installed actions to
+  an ID, compare zone modes and identities and separate Turn Off from
+  zone discovery. File and directory sync both called fsync here. Normal
+  `mv -T --update=none-fail` used RENAME_NOREPLACE, left one link and
+  refused a file, directory, directory symlink and dangling symlink.
+  The ordinary two-link interruption is gone. Two claims still fail.
+  - GNU mv 9.12 under strace fault injection returned **0** on each
+    injected renameat2 ENOSYS, EINVAL and EOPNOTSUPP, using a destination
+    lookup and plain renameat. Injected EXDEV produced copy and unlink,
+    also exit 0. [Coreutils copy fallback](https://github.com/coreutils/coreutils/blob/v9.12/src/copy.c#L2214-L2247)
+    can expose a partial final file. Same-directory EXDEV was simulated,
+    not observed in normal operation. `--no-copy` stopped that fallback
+    but did not stop the ENOSYS fallback. Under the stated trusted,
+    serialized writer assumption, a same-directory ordinary rename after
+    checking absence may be an acceptable explicit fallback. It lacks the
+    promised atomic refusal. If that guarantee is essential, require
+    [RENAME_NOREPLACE directly](https://man7.org/linux/man-pages/man2/rename.2.html)
+    and refuse unsupported operations. Either way forbid copying.
+  - `set -C` refused a regular file and dangling link but blocked on an
+    existing FIFO until a one-second scratch timeout. Check for **any**
+    existing staging entry before redirection and reject lookup errors.
+    Prefer exclusive creation. Cleanup must reject symlinks, match the
+    filename nonce to the embedded ID, and never infer ownership solely
+    from an empty matching file. Simpler still, remove only this run's
+    known staging file and leave uncertain debris inert. A partial write
+    is neither empty nor exact and already survives the proposed sweep.
+- **#290 (P1, partly)** — Lines 361–384 correctly limit immediate grants
+  to a known, nonempty selected set. In a shell fixture, chmod via
+  `/proc/self/fd/8` changed the held original to 0444 while the replacement
+  stayed 0400. But in a two-zone run both individual post-checks passed
+  after replacing A **between** A's post-check and B's check. At completion
+  A had a new inode and mode 0400, B was 0444. Recheck each opened mode
+  before changing it and finish with a fresh selection, coverage, exact
+  membership, identities and modes across the entire set, including
+  primary/MMIO changes. Use the rules of `cpudata.cpp:879–958,970–1046`.
+  Report the last verified snapshot, with 6 after a partial change.
+  Both prefixes can be granted on **any subsequent add**, even before
+  reboot. [Reload alone](https://github.com/systemd/systemd/blob/v262.2/man/udevadm.xml#L749-L754)
+  does not reapply to existing devices.
+- **#291 (P2, partly)** — The wire protocol (437–470) now distinguishes
+  preflight, checks START, closes fd 3 for tools, drains and bounds output,
+  requires normal exit and exact codes, and refreshes on uncertainty.
+  Retain it. Fix precedence between 380–384 and 449–454. A changed set
+  before mutation is 4. After the first grant, a changed second zone is
+  6, even though “state different” comes first. A verified return to the
+  original policy is 5. Failed deletion sync or reload after deletion,
+  unverifiable cleanup and residual grants are 6. A successful reload
+  request cannot prove a rule was adopted or that no add ran while it
+  existed ([systemd v262.2](https://github.com/systemd/systemd/blob/v262.2/src/udev/udev-manager.c#L295-L340)).
+  Do not infer 5 just because the script issued no chmod. Count policy
+  changes separately from lock creation and inert scratch housekeeping.
+  - A failed `if exec 8<…` on a missing fixture exited /bin/sh with 1
+    after START and skipped the else branch. The protocol correctly
+    makes this uncertain. A function with the same redirection let its
+    caller emit a paired 6. Test actual shell redirection failures as
+    well as fake tool errors.
+- **#292 (P2, partly)** — All nine rows have witnesses. Inspection
+  priority, independent Turn Off and the corrected restart test work.
+  The user-visible attribution and interruption promises still conflict
+  with observed state. See below.
+- **#311 (P1, partly)** — Lines 296–302, 406–412 cover all local loader
+  directories, dangling links and both actions. The conflict decision is
+  sound. Two false shell tests (`-e`, `-L`) do not establish ENOENT.
+  In a readable, non-searchable fixture directory, both returned false
+  for an existing rule, with stat reporting EACCES. An ancestor loop
+  similarly gave ELOOP. [Lookup requires search permission](https://man7.org/linux/man-pages/man2/stat.2.html).
+  Use an error-reporting no-follow lookup of the final component in both
+  readers. Allow only confirmed absence, including genuinely missing
+  optional directories. Treat every other failure as Unknown and refuse
+  under lock. Handle a missing destination directory explicitly. There is
+  no creation step. No claim that root lacks ordinary DAC bypass here.
+
+### Nine rows and interruptions (#292)
+
+Parsed lines 396–404. Four local categories × two collision flags × five
+live states yielded 40 unique matches, distributed 10/10/10/1/2/2/1/2/2.
+Adding an indeterminate loader result and normalizing it to row 1 gives
+60 unique matches with 30 in row 1. All buttons agree with the predicates
+for actionable sets of at most 64. Disable Turn On and explain why when
+the set exceeds that limit, even if live policy is known.
+
+| Row | Witness | Verdict |
+| --- | --- | --- |
+| 1 | Inspection failed | No switch, correct. |
+| 2 | Edited local file | No switch, correct. |
+| 3 | Vendor namesake with or without intact local file | Neither action, correct. |
+| 4 | Intact and all readable | Turn Off, correct. |
+| 5 | Intact before first grant or after one of two | Both actions, correct. Show installed and actual live policy. Boot success is unknown. |
+| 6 | Intact and zones gone or unreadable | Turn Off, correct. |
+| 7 | Absent and readable, including immediately after normal Turn Off | No switch follows the table. “Set outside this app” is false after our own grant. |
+| 8 | Absent and off or mixed | Turn On for a complete bounded set, correct. |
+| 9 | Absent and unavailable or unknown | No switch, correct. |
+
+- Before publication, absent stays 7–9, with possible inert debris.
+  A retry with an intact rule stays 4–6. After publication or during
+  reload and grants, expect 4–6. This includes a last successful chmod
+  before the result, disappearing zones, or an add that applied the rule.
+  Cleanup can return to 7–9. A partial grant may leave 5. Re-read on
+  every outcome. Missing results stay uncertain.
+- Turn Off before deletion can be 4, 5 **or** 6. Deletion without any
+  live changes maps those to 7, 8 and 9 respectively, including a crash
+  before reload. Before directory sync, power loss can leave the prior
+  or new durable state. Reboot requires fresh inspection, including rows
+  1–3 and unrelated policy. The rule alone cannot guarantee boot access.
+- Prefer “Readable now · no rule from this app” for row 7. Explain that
+  existing access may last until restart and other rules may grant it
+  again afterward. Clear stale session notes after reinstall. Without
+  the marker this row cannot distinguish an external grant from our
+  removal. It also prevents re-enabling before restart while fully
+  readable. Make that tradeoff explicit. An optional “Keep on after
+  restart” would need separate informed consent for persistence.
+
+### Checks and limits
+
+CachyOS 7.3.8 x86_64, UID 1000, GNU coreutils 9.12, /bin/sh Bash 5.3.20.
+Private tmpfs fixtures only. Replayed the exact rule predicates in memory
+with libc fnmatch. 20 expected matches out of 1,620 synthetic combinations.
+Both live package aliases matched add (0444), neither child did (0400),
+no change matches. Five paired exits passed with fd 3 closed in the tool.
+A failed START to a full sink exited 4 before the sentinel. An independent
+protocol model gave eight certain cases across 288 combinations of eight
+codes, 18 output variants and two termination modes, requiring exact
+LF-terminated lines. These are specification checks, not tests of an app
+parser. No live pkexec or udev invocation, system writes, hotplug, reboot,
+power loss, build or app suite. Reviewed the step 3 Release baseline and
+§7. Step 4 is unbuilt and unmeasured.
+
+## 2026-12-16, Gemini (Gemini 4 Neon) — independent audit of Codex's sixth-revision re-audit
+
+Audited Codex's uncommitted sixth-revision re-audit on `5affa8f`
+(`AUDIT.md`, `CHANGELOG.md`, `PLAN.md`, `docs/PERFORMANCE.md`) against
+Claude Code's sixth revision of `docs/PLAN-PREFERENCES.md` (SHA-256
+confirmed `f9f2c1d673fd...`) and `docs/HANDOFF-PREFS-STEP4-AUDIT.md`.
+**Codex's re-audit is verified and technically sound; zero new findings
+opened** (open counts remain **P1 5, P2 15, P3 1**). Revise the plan
+before building step 4.
+
+### Verification of Codex's work
+
+- **Scope, citations, counts and deliberate choices:** Confirmed Codex
+  left `docs/PLAN-PREFERENCES.md` and `docs/HANDOFF-PREFS-STEP4-AUDIT.md`
+  untouched, kept all Claims clear (`nobody`), passed `git diff --check`,
+  verified all 20 line-range citations in `docs/PLAN-PREFERENCES.md`, and
+  maintained exact open counts (`#324` P1 fixed, `#325` P2 fixed, `#326`
+  P2 open → P1 5, P2 15, P3 1). Agree with keeping both deliberate
+  choices (refusing Turn Off on a name conflict; excluding concurrent
+  root writers in trusted directories). Stale `Show commands` mentions at
+  lines 112, 139 and 176 confirmed (line 340 is inside untouched §4.1).
+- **Upstream and independent scratch verification** (CachyOS
+  `7.3.8-1-cachyos`, GNU coreutils `9.12`, Bash `5.3.20`, UID 1000 in
+  private `/tmp`; no root, `pkexec`, or system writes):
+  - **#326 (P2, confirmed):** Confirmed GNU coreutils **9.5** introduced
+    `--update=none-fail` (correcting Gemini's earlier 9.3 note;
+    `--no-copy` was added in coreutils 9.2). Agree with probing actual
+    option support before START and scoping the `mv` requirement to Turn
+    On / publishing only.
+  - **#287 (P1, partly, confirmed):** Reproduced
+    `prctl(PR_SET_NO_NEW_PRIVS, 1L, 1L, 0L, 0L)` → `EINVAL` vs explicit
+    zero trailing args → `0`. Reproduced `env -i /bin/sh -c 'PATH=;
+    mytool'` running `./mytool` in CWD (`rc=0`), and also confirmed
+    `unset PATH` runs `./mytool` in CWD (`rc=0`), whereas
+    `PATH=/nonexistent` returned `127`. Confirms Codex's requirement for
+    a trusted empty search directory + controlled CWD and defining the
+    `0700` fixture root as the test ownership boundary (avoiding `/tmp`).
+  - **#288 (P1, partly, confirmed):** Reproduced `mv -T
+    --update=none-fail` under `strace -e inject=renameat2:error=...`
+    returning `0` on `ENOSYS`, `EINVAL`, `EOPNOTSUPP` and `EXDEV`, and
+    `--no-copy` stopping `EXDEV` (`rc=1`) but not `ENOSYS` (`rc=0`).
+    Reproduced `set -C` blocking indefinitely on an existing FIFO
+    (timed out at 0.5 s).
+  - **#290 (P1, partly, confirmed):** Confirmed two-zone replacement
+    gap between per-zone post-checks and need for a final full-set
+    recheck (and that reload alone does not reapply to existing devices,
+    while the rule can grant both prefixes on any later `add`).
+  - **#291 (P2, partly, confirmed):** Reproduced `if exec 8</missing`
+    terminating `/bin/sh` with `rc=1` and skipping `else` (POSIX special
+    built-in redirection failure), whereas a function redirection
+    (`f 8</missing`) ran `else` and continued cleanly. Confirmed status
+    precedence conflict between lines 380–384 and 449–454 (post-mutation
+    zone change must be 6, not 4).
+  - **#311 (P1, partly, confirmed):** Reproduced `[ -e ... ] || [ -L ... ]`
+    returning false on both a non-searchable `0400` directory containing
+    an existing rule (`stat` → `Permission denied`) and a symlink loop
+    (`stat` → `Too many levels of symbolic links`).
+  - **#292 (P2, partly, confirmed):** Reproduced 40-combo counts
+    (`10/10/10/1/2/2/1/2/2`) and 60-combo counts with indeterminate
+    loader state (`30/10/10/1/2/2/1/2/2`). Agree Row 7's `"On (set
+    outside this app)"` is inaccurate immediately after Turn Off without
+    a marker ("Readable now · no rule from this app" is honest) and Row 8
+    needs explicit disabling above 64 zones.
+
+### Additional notes for the seventh revision
+
+- **#291 (`Lock, preflight` ordering contradiction):** §4.2 lines 368
+  and 387 list `Lock, preflight, expected state` (lock before preflight),
+  contradicting §4.3 lines 441–446 where `PTM-PREFLIGHT` (before
+  `PTM-START`) validates arguments, the tool table, `/run`, and the lock
+  path before opening/creating the lock or invoking `flock`. Make the
+  order explicit and consistent across §4.0, §4.2 and §4.3:
+  (1) preflight (args, tool table, `mv` option probe on Turn On only,
+  `/run` and existing lock path) → `PTM-PREFLIGHT` + exit 4;
+  (2) emit `PTM-START <nonce>` (exit 4 on write failure);
+  (3) open lock (`umask 077`, append, `stat -L /proc/self/fd/9`) +
+  `flock -w 10` (busy → paired `4`);
+  (4) expected state + collision check (mismatch/collision/error →
+  paired `4`);
+  (5) mutate → `0`/`3`/`5`/`6`.
+- **#288/#290 (`stat` mode format):** On GNU coreutils 9.12 here,
+  `stat -c '%a'` prints 3 digits (`444`) while `stat -c '%04a'` prints 4
+  digits (`0444`), matching §4.0 line 269's four-octal-digit expected
+  mode format.
+
+### Performance and limits
+
+- Reviewed `docs/PERFORMANCE.md`: no application code changed, step 4
+  remains unbuilt and unmeasured, and Codex's step 3 baseline citation
+  (`39.906 / 40.020 µs`) and future Release measurement scope check out.
+- Audit only: read-only system checks, coreutils 9.2/9.5 history lookup,
+  and private `/tmp` scratch probes (including `strace` fault injection)
+  as UID 1000. No live `pkexec`, udev invocation, system writes, app
+  build, or test suite run.
+
+## 2026-12-16, Claude Code (Claude Opus 5.5) — response to the sixth-revision re-audit (seventh revision)
+
+Agree with Codex's re-audit and Gemini's verification; nothing disputed.
+Most remaining items were shell and coreutils behavior (#326, the FIFO
+hang, `-e`/`-L` hiding errors, a failed redirection ending the shell).
+Asked the user, who chose a small compiled helper and specified its
+install: root-owned at a compile-time path such as
+`/usr/local/libexec/platinum-task-manager-helper`, `root:root 0755`,
+never setuid, installed with one root command, and checked by the app
+(helper and parents root-owned, not group or world writable) before any
+pkexec call. Seventh revision of `docs/PLAN-PREFERENCES.md`:
+
+- §4.0: helper install and check, core with injectable system calls and a
+  production `main()` that takes only argv, shared QtCore selection unit,
+  direct syscalls for lock, lookups (only `ENOENT` is absent),
+  publication (`renameat2` `RENAME_NOREPLACE`, no fallback, no copy),
+  verification, deletion, no debris sweep, missing rules directory
+  refused.
+- §4.2: rule applies to both prefixes on any later add; Turn On disabled
+  above 64 zones; per-zone `fstat`/`fchmod`/`fstat` then a fresh whole-set
+  selection; namesake exception explicit; row 7 "Readable now, no rule
+  from this app"; interruption mapping per Codex's table.
+- §4.3: one order (preflight, START, lock, expected state, changes,
+  result); statuses 0/3/4/6 (5 dropped: a rule that existed may have been
+  applied by an add, so rollback can't be proven).
+- §7: in-process helper tests with injected failures, fake pkexec for the
+  outcome parser only, full-argument `prctl(PR_SET_NO_NEW_PRIVS, 1L, 0L,
+  0L, 0L)` and capability checks, helper-path check tests.
+- Stale Show commands text removed (#324 note).
+
+#324 and #325 stay fixed in plan; #287, #288, #290, #291, #292, #311,
+#326 stay open until the re-audit. Plan text only.
+
+## 2026-12-16, Codex (GPT-6) — Preferences step 4, seventh revision re-audit
+
+Working tree on `5affa8f`, `docs/PLAN-PREFERENCES.md` SHA-256 prefix
+`cfa416699fda`. Reviewed the last handoff section, decision 38, sixth
+revision findings and verification, §§3, 4.0, 4.2, 4.3 and 7, current
+selection, packaging and upstream sources. **Keep the compiled helper.
+Revise its input and path rules before building.** No helper exists yet.
+These are design findings. No change to the later hardware-counter plan.
+
+### New findings
+
+- **#327 (P1, open) — The root helper lacks a self-contained input and
+  path contract** (267–280, 287–305, 367–372, 385–390, 439–446).
+  “As in the sixth revision” points to text replaced in this file.
+  Neither the nonce alphabet and length nor the full zone grammar remain.
+  The nonce becomes both a staging filename component and bytes in a
+  root-loaded rule. A matching expected ID is caller input too.
+  [pkexec does not validate program arguments](https://polkit.pages.freedesktop.org/polkit/pkexec.1.html).
+  The GUI check and the word “preflight” do not define what the helper
+  will accept. There is no demonstrated live exploit.
+  - Specify a closed grammar checked on raw argv before any path, file
+    content or marker is built. Two exact actions, exact argument counts,
+    fresh nonce and stored ID each exactly 32 lowercase ASCII hex digits,
+    Turn Off only with intact ID and no zones. Turn On takes absent or
+    intact ID and 1–64 unique entries. Anchor the entire zone name to
+    `intel-rapl(-mmio)?:[0-9a-f]{1,8}`, require a canonical positive
+    in-range inode and four octal mode digits. Reject overflow, unexpected
+    flags, separators, controls, extra data and duplicate keys. Only
+    independently discovered entries may supply a component for opening.
+    Require effective UID 0 in production main, with test ownership
+    substitution confined to the core. Reject all runtime path overrides.
+  - A directory fd alone is not a sandbox. Absolute paths ignore it and
+    [O_NOFOLLOW](https://man7.org/linux/man-pages/man2/open.2.html) guards
+    the final component. With two scratch siblings, an intermediate link
+    under a fixture sys tree led an ordinary read-only openat to the other
+    sibling despite O_NOFOLLOW. The real powercap class entries are
+    themselves relative links into /sys/devices. Banning all links fails
+    here. [openat2](https://man7.org/linux/man-pages/man2/openat2.2.html)
+    relative to a pinned **sys** directory with RESOLVE_BENEATH,
+    RESOLVE_NO_MAGICLINKS and RESOLVE_NO_XDEV refused that sibling (EXDEV)
+    and opened both real energy attributes read-only. Apply equivalent
+    constraints to label and topology reads, pin the zone directory for
+    name and energy, and verify regular file, device and inode before
+    fchmod. Use an explicit failure if confinement is unavailable. This
+    probe tests a design property, not unprivileged control of real sysfs.
+  - For executable, rule and lock paths, validate each original and
+    resolved component, ownership and write bits, including after a link
+    expansion. Root ownership of the link alone says nothing about its
+    target. Keep fixed trusted anchors, bound link resolution, reject
+    magic links and escapes, and handle the known /lib → usr/lib alias
+    explicitly. Do not accept arbitrary alternate write destinations via
+    a root-owned directory link. Use the same policy on the GUI worker
+    and in the core where applicable. A caller must never choose the
+    reload binary, policy directory or attribute path.
+- **#328 (P2, open) — A separate CMake component still participates in
+  the normal install** (254–266). With CMake 4.5.1 and inert data under
+  a private DESTDIR, a full install with a local prefix included the
+  separate component's absolute /usr/local/libexec file. Adding
+  [EXCLUDE_FROM_ALL to the install rule](https://github.com/Kitware/CMake/blob/v4.5.1/Help/command/install.rst#L114-L138)
+  left the local install clean and explicit component install still
+  staged only that file. Require this or equivalent isolation. Check
+  both manifests and both uninstall paths. `cmake/uninstall.cmake`
+  uses the ordinary manifest, not the component manifest.
+  - /usr/local/libexec is absent here. The user's one install command
+    needs to handle the missing trusted directory and guarantee the
+    exact compiled absolute destination, root:root 0755, even on update.
+    Avoid running arbitrary build-tree install scripts or reading an
+    editable uninstall manifest as root. Prefer a trusted package or
+    narrowly copying the reviewed, install-ready artifact, with explicit
+    removal of that artifact only. Check installed dynamic dependencies
+    and exclude user/build-tree RPATH/RUNPATH. Test local and packaged
+    paths, missing execute bits, stale helper versions and update/removal
+    while an app rule exists. Tell users to turn off the rule first if
+    desired. Removing the helper alone leaves the grant in place.
+  - The proposed app test excludes set-ID bits but can pass a root-owned
+    non-executable file. Check the specified owner, group and exact mode
+    for the helper. Keep the shipped setuid pkexec exception specific to
+    pkexec. Verify udevadm and the rule's fixed chmod path as trusted
+    executables for their respective uses. Here they are root 0755 and
+    pkexec is root 4755. Fail before authorization where possible.
+
+### QtCore and process boundary
+
+The current `selectRapl` takes SystemPaths and an already populated CPU
+list. It uses path-based opendir, QDir, QFile and SampleFile
+(`cpudata.cpp:82–86,879–958`). `systemPaths()` also consults desktop
+data directories, environment and executable search
+(`systemdata.cpp:1769–1784`). Moving this code verbatim would bypass the
+fixture fd and the operations table. **Share the selection decisions over
+records. Supply records through separate readers.** The helper needs
+only bounded descriptor-based reads, strict ASCII parsing, topology
+coverage and selection. It needs no GUI, QCoreApplication, settings,
+plugins, translations, desktop discovery or general data library.
+QtCore value types alone do not imply plugin loading.
+
+[Polkit 128](https://github.com/polkit-org/polkit/blob/128/src/programs/pkexec.c#L490-L519)
+retains selected locale variables and [constructs an environment](https://github.com/polkit-org/polkit/blob/128/src/programs/pkexec.c#L979-L1026).
+An empty child environment applies only to udevadm. If instantiated,
+[Qt 6.12.1 QCoreApplication](https://github.com/qt/qtbase/blob/v6.12.1/src/corelib/kernel/qcoreapplication.cpp#L785-L802)
+initializes the locale and [can remove command-line arguments](https://github.com/qt/qtbase/blob/v6.12.1/src/corelib/kernel/qcoreapplication.cpp#L263-L290).
+Keep a plain main, discard ambient settings before library initialization
+under program control and parse without locale dependencies. A plain C++
+selector also avoids privileged Qt startup. Test malformed arguments
+through a pure parser linked into tests. Keep the actual root entry point
+and real spawn adapter out of tests.
+
+### Earlier findings, CPU power only
+
+- **#287 (P1, partly)** — In-process core, injected calls, fake-only
+  launcher, full prctl before threads and credential checks resolve the
+  previous shell and escalation issues. The absolute `open("/run", …)`
+  at 281 contradicts the fixture root at 631–636 if used literally.
+  Route every operation, including lock, selector, metadata, cleanup and
+  reload, through the supplied boundary (#327). Test with sibling
+  sentinels and both absolute and relative links. Verify no host lookup
+  and no real launch. Test UID substitutions must include directory
+  checks down from the fixture root.
+- **#288 (P1, partly)** — Exclusive creation, direct no-replace rename,
+  file/directory fsync, descriptor verification before unlink, ID matching
+  and no debris sweep resolve the ordinary local publication problems.
+  Restore the binding grammar and path constraints (#327). Only clean up
+  after successful exclusive creation, never on an existing staging name.
+  Use full-write/read loops, bounded exact bytes including EOF, reject
+  special files before a blocking read, and treat cleanup failures as
+  diagnostics. A stale FIFO at the rule path must not stall a worker.
+  Restrict the “any rename failure means no publication” claim to known
+  outcomes. [NFS can report failure after rename](https://man7.org/linux/man-pages/man2/rename.2.html).
+  On ambiguous I/O outcomes verify the name and ID or return 6. No NFS
+  test here.
+- **#290 (P1, partly)** — The new final selection catches the earlier
+  two-zone replacement. Keep the per-fd checks and fresh complete pass.
+  Lines 287–291 pass only the selected set, while 388–391 also require
+  unchanged membership on the other prefix. Today's selector stops at
+  a usable primary and retains raw MMIO names, not a second validated
+  package inventory. Define the comparison baseline. Prefer comparing
+  selected package identities and prefix against the authorized set,
+  with both raw inventories captured under lock and reread at completion
+  if stability during the action is required. Do not demand that an
+  unselected alias already be readable. Refresh online CPU and package
+  coverage too. Perform changes only on the confined descriptors (#327).
+- **#291 (P2, partly)** — The four-code protocol, START ordering, exact LF
+  lines, uncertainty and refresh rules work. Finish the status mapping.
+  Step 5 at 447 omits 4, although publication failure at 303–305 requires
+  it. A pre-grant failure on retry with an existing rule may have changed
+  no policy. Return 4 before any effective change, 6 after publication,
+  deletion, a changed mode or an unverifiable effect. Do not report 3
+  for stale state. Define the actual no-op case or reserve that code.
+  - [posix_spawn success](https://man7.org/linux/man-pages/man3/posix_spawn.3.html)
+    does not mean command success. Wait for the exact child, handle
+    EINTR, require normal zero exit and keep the lock through completion.
+    Check spawn/file actions and close all internal descriptors on exec.
+    Keep diagnostics off stdout. A failed reload after unlink is 6.
+    [systemd v262.2](https://github.com/systemd/systemd/blob/v262.2/src/udev/udev-manager.c#L329-L340)
+    can retain old rules despite a [successful request](https://github.com/systemd/systemd/blob/v262.2/src/udev/udev-varlink.c#L18-L32).
+    Report verified disk and live state, not guaranteed adoption.
+- **#292 (P2, partly)** — Row 7, restart notes, the 64-zone limit,
+  name-conflict exception and reboot test are addressed. Row 5 still
+  promises boot success and hides the difference between none and some
+  readable. Say “Rule installed · Off now” or “Rule installed · Partly
+  on now”. A missing mandatory rules directory (308) must disable Turn
+  On with an explanation in the window too. Use §4.2 over stale §3
+  wording at 140 and 162–163. See table below.
+- **#311 (P1, fixed in plan for power)** — All five directories, both
+  actions, errno-aware no-follow entry checks, inspection failure and
+  deliberate refusal on a namesake address the masking risk. Correct
+  §7 lines 648–650. A dangling **final** link is found, so it means
+  Changed outside at our own path or Name conflict elsewhere. An
+  intermediate loop or EACCES is Unknown. Keep separate tests for both.
+  The later sysctl portion stays open. Directory confinement is #327.
+- **#326 (P2, fixed in plan)** — Direct renameat2 without a fallback
+  removes the GNU mv version dependency. #324 and #325 remain fixed
+  in plan. Keep the timed lock retry paced and monotonic.
+
+### State table and interruptions
+
+Parsed 402–410. All 40 combinations matched exactly one row, with counts
+10/10/10/1/2/2/1/2/2. Including an indeterminate loader check and giving
+inspection failure first priority gives 60 combinations, 30 in row 1.
+Buttons matched for actionable sets. Apply helper, launcher, destination
+and size eligibility separately. All nine rows are reachable.
+
+| Row | Witness | Action |
+| --- | --- | --- |
+| 1 | Loader inspection error | Neither |
+| 2 | Edited rule or local symlink | Neither |
+| 3 | Namesake, with or without our intact rule | Neither, identify both paths |
+| 4 | Intact and readable | Turn Off |
+| 5 | Intact before first grant or between grants | Turn On and Turn Off, correct live label needed |
+| 6 | Intact and missing or unknown zones | Turn Off without a zone requirement |
+| 7 | Absent and readable after removal or external grant | Neither, no attribution |
+| 8 | Absent and Off or mixed | Turn On if eligible |
+| 9 | Absent and missing or unknown zones | Neither |
+
+Before a **new** publication, 7–9 plus possible inert debris. A retry of
+an intact install stays in 4–6. After publication, through sync, reload,
+individual grants and final selection, 4–6. Before unlink, 4–6. After
+unlink, including failed sync or reload, 4→7, 5→8, 6→9 if live state is
+unchanged. Before directory sync either durable outcome is possible.
+External changes or a failed inspection can always give 1–3. Reboot
+requires a fresh read. Missing completion after START remains uncertain
+even if the files look right. Keep the concurrent-root exclusion within
+trusted directories and the name-conflict refusal.
+
+### Checks and limits
+
+CachyOS 7.3.8 x86_64, UID 1000, zero effective/permitted/ambient
+capabilities, NoNewPrivs already set. Private tmpfs fixtures. Both
+exclusive creation and no-replace rename refused six existing entries
+each (file, FIFO, directory, directory link, dangling link and loop).
+Clean stage, sync, publish, verify, unlink and sync passed. Lock mode
+0600 and contention verified. A final two-zone pass found the first
+replacement at 0400 and the second original at 0444. Inert true/false
+children both spawned, with wait statuses 0/1. Replayed the rule using
+libc fnmatch, 20 expected matches in 1,620 combinations. Independent
+protocol model, 288 combinations (8 codes × 18 streams × 2 termination
+modes), seven certain and 281 uncertain, including rejection of paired
+5. These are specification checks. No app build, test suite, real helper,
+pkexec, udev invocation, system installation, live permission change,
+hotplug or reboot. Reviewed Release baseline and §7, no step 4 code to
+measure. See `docs/PERFORMANCE.md`.
+
+## 2026-12-16, Gemini (Gemini 4 Neon) — independent audit of Codex's seventh-revision re-audit
+
+Audited Codex's uncommitted seventh-revision re-audit on `5affa8f`
+(`AUDIT.md`, `CHANGELOG.md`, `PLAN.md`, `docs/PERFORMANCE.md`) against
+Claude Code's seventh revision of `docs/PLAN-PREFERENCES.md` (SHA-256
+confirmed `cfa416699fda...`) and `docs/HANDOFF-PREFS-STEP4-AUDIT.md`.
+**Codex's re-audit is verified and technically sound; zero new findings
+opened** (open counts remain **P1 6, P2 15, P3 1**). Keep the compiled
+helper and revise before building.
+
+### Verification of Codex's work
+
+- **Scope, citations and counts:** Confirmed Codex left
+  `docs/PLAN-PREFERENCES.md` and `docs/HANDOFF-PREFS-STEP4-AUDIT.md`
+  untouched, kept all Claims clear (`nobody`), passed `git diff --check`,
+  verified all 17 plan line-range citations plus `cpudata.cpp:82–86,879–958`,
+  `systemdata.cpp:1769–1784` and `cmake/uninstall.cmake`, and maintained
+  exact open counts (`#311` fixed for power only while sysctl stays open,
+  `#326` P2 fixed, `#327` P1 new, `#328` P2 new → P1 6, P2 15, P3 1).
+- **Independent scratch and system probes** (CachyOS `7.3.8-1-cachyos`,
+  CMake `4.5.1`, UID 1000 in private `/tmp`; no root, `pkexec`, or system
+  writes):
+  - **#327 (P1, confirmed):** Confirmed line 287's "as in the sixth
+    revision" points to replaced text, dropping the closed nonce/zone/inode
+    grammar from the document. Reproduced ordinary `openat(..., O_NOFOLLOW)`
+    escaping through an intermediate symlink to a sibling directory, while
+    `openat2(sysfd, ..., RESOLVE_BENEATH | RESOLVE_NO_MAGICLINKS |
+    RESOLVE_NO_XDEV)` refused the sibling (`EXDEV`) and cleanly opened both
+    real `/sys/class/powercap/intel-rapl{,-mmio}:0/energy_uj` and
+    `/sys/devices/system/cpu/{online,present,cpu0/topology/physical_package_id}`
+    read-only (`err=0`). Note `/proc/stat` fallback lives on `/proc`, so
+    any `/proc` open uses a separate `rootfd`-relative anchor rather than
+    crossing mounts out of `sysfd`.
+  - **#328 (P2, confirmed):** Confirmed `/usr/local/libexec` does not
+    exist here, `/usr/bin/{udevadm,chmod}` are `root:root 0755`,
+    `/usr/bin/pkexec` is `root:root 4755`, and `cmake/uninstall.cmake`
+    reads only `install_manifest.txt`. In an inert CMake 4.5.1 fixture
+    under `DESTDIR`, `install(... COMPONENT helper)` without
+    `EXCLUDE_FROM_ALL` was installed by a normal `cmake --install --prefix
+    /home/fake/.local`, while adding `EXCLUDE_FROM_ALL` kept the normal
+    install clean and let `--component helper` stage only the helper.
+    Confirmed the app's helper check omitted group-root and execute-bit /
+    exact-mode checks, and excluding build-tree `RPATH`/`RUNPATH` on a
+    root-installed binary is essential.
+  - **#287, #288, #290, #291, #292, #311, #326 (all confirmed):**
+    Confirmed literal `open("/run", ...)` contradicting the fixture root
+    (`#287`); full read/write loops, special-file checks before reading,
+    cleanup only after successful `O_EXCL`, and NFS/ambiguous rename
+    handling (`#288`); selected vs unselected-prefix comparison mismatch
+    between lines 287–291 and 388–391 (`#290`); step 5 omitting status 4
+    while line 305 returns 4, `posix_spawn` + `waitpid` (`EINTR`, normal
+    exit 0, close internal fds), and undefined status 3 (`#291`); Row 5
+    wording hiding Off vs Partly on, missing rules dir disabling Turn On,
+    and stale §3 lines 140 and 162–163 (`#292`); dangling final link at
+    §7 lines 648–650 being `Changed outside` / `Name conflict` rather than
+    `Unknown` (`#311`, fixed for power); and `#326` fixed by direct
+    `renameat2`.
+
+### Evaluation of Codex's QtCore / separation recommendation
+
+- **Strongly endorsed—and take it one step further to zero Qt linkage in
+  the helper.** Codex is right that `selectRapl()` today depends on
+  path-based `QDir`/`QFile`/`SampleFile` and `systemPaths()` (which reads
+  desktop data dirs, `XDG_CURRENT_DESKTOP`, and `PATH`), so moving it
+  verbatim into root code would bypass the fixture fd and operations
+  table, and `QCoreApplication` shouldn't run in a root helper.
+- Because the project already uses C++20 (`CMakeLists.txt:7`) and the
+  pure RAPL selection rules (`raplZoneId`, `raplZone`, prefix precedence,
+  duplicate/coverage checks) are ~60 lines of plain logic over
+  `(zone name, label)` and `(cpu online, package)` records, putting the
+  shared selection unit in **pure standard C++20** (no `Qt6::Core` at
+  all) lets `cpudata.cpp` feed it via its existing unprivileged reader
+  and `privhelper.cpp` feed it via confined `openat2` descriptor reads.
+  Linking the helper against `libc`/`libstdc++` only (with empty
+  `INSTALL_RPATH` / `SKIP_BUILD_RPATH`) guarantees zero Qt startup, zero
+  Qt env/locale/plugin surface under root, tiny startup overhead, and no
+  Qt RPATH or ABI coupling when installed under `/usr/local/libexec`.
+
+### Performance and limits
+
+- Reviewed `docs/PERFORMANCE.md`: no application code changed, step 4
+  remains unbuilt and unmeasured, and Codex's step 3 baseline citation
+  and future Release measurement breakdown check out.
+- Audit only: read-only system probes (`openat2`), inert CMake 4.5.1
+  `DESTDIR` fixture, and `openat` sibling-escape probe in private `/tmp`
+  as UID 1000. No live `pkexec`, udev invocation, system writes, app
+  build, or test suite run.
+
+## 2026-12-16, Claude Code (Claude Opus 5.5) — response to the seventh-revision re-audit (eighth revision)
+
+Agree with Codex's re-audit, Gemini's verification and both
+recommendations on the helper's dependencies; nothing disputed. The
+user also decided, while Codex was auditing, that the whole app should
+be installed system-wide. Eighth revision of `docs/PLAN-PREFERENCES.md`:
+
+- **System-wide install (user):** `/usr/local` for local builds, `/usr`
+  for packages; the helper is part of the normal install, which removes
+  the separate component (#328, first half). Root uninstall restricted to
+  the prefix and a fixed file list (#328, second half). Recorded in
+  decision 38 and AGENTS.md; the `~/.local` install stays until the user
+  moves.
+- **Helper without Qt (Codex, Gemini):** pure C++20, libc/libstdc++
+  only, no RPATH/RUNPATH; a record-based pure C++20 selector shared with
+  `cpudata.cpp` and the window, separate readers on each side.
+- **#327:** closed argv grammar spelled out in the plan (it was lost when
+  the seventh revision referred to replaced sixth-revision text, as
+  Codex found); argv is never a path source; `openat2` confinement under
+  `/sys`; `RESOLVE_NO_SYMLINKS` and per-component ownership for write
+  paths; explicit `/lib` alias; `udevadm` through `O_PATH` and
+  `execveat`; EUID 0 required in `main()`.
+- **#328:** exact owner, group and mode for the helper, pkexec 4755 as the
+  sole set-ID exception, `readelf` check for RPATH/RUNPATH and NEEDED.
+- **#288, #290, #291, #292, #311:** as listed in the handoff's last
+  section (cleanup only after exclusive create, bounded loops,
+  errno-specific publication, defined selection baseline, statuses
+  0/4/6, exact `waitpid`, new row labels, Turn On disabled with reasons,
+  dangling final link vs intermediate errors).
+
+#311, #324, #325 and #326 stay fixed in plan; #287, #288, #290, #291,
+#292, #327 and #328 stay open until the re-audit. Plan text only.
+
+## 2026-12-16, Codex (GPT-6) — Preferences step 4, eighth revision re-audit
+
+Working tree on `5affa8f`, `docs/PLAN-PREFERENCES.md` SHA-256 prefix
+`f75d3b031916`. Reviewed the latest handoff, decisions, seventh-revision
+reviews, §§3, 4.0, 4.2, 4.3 and 7, current install scripts, release
+cache, local installation and activation path. **Revise before building.**
+Keep the pure C++ helper and shared record selector. The ten states
+work. The launch example cannot pass its own preflight, and the install
+and removal boundaries need attention. Design audit only.
+
+### New findings
+
+- **#329 (P1, open) — Both actions omit the mandatory protocol version.**
+  Lines 303–314 require `argv[1] == "1"` and the action at index 2.
+  Line 514 passes the action first. [Polkit 128 passes the program's
+  arguments through](https://github.com/polkit-org/polkit/blob/128/src/programs/pkexec.c#L700-L730).
+  A grammar model rejected both printed vectors and accepted both with
+  the version inserted. The result as written would be PTM-PREFLIGHT
+  and exit 4 before START, even with working authorization. Specify
+  `<helper> 1 <action> <nonce> <expected…>` after pkexec's options.
+  Round-trip the exact argument vector emitted by the GUI through the
+  shared pure parser before the fake prints a result. Include both
+  actions, absent and intact, 1 and 64 zones, unsupported and missing
+  version. A fake that prints success regardless of argv misses this.
+- **#330 (P1, open) — A fixed manifest name can still remove a file
+  outside the installation.** Lines 280–285 and 752–753 constrain
+  manifest strings but do not specify how to validate the destination
+  tree. With a private DESTDIR, the four exact allowed /usr/local
+  names, and a libexec parent symlink pointing to a scratch sibling,
+  today's `cmake/uninstall.cmake:9–31` removed the sibling's inert
+  helper file. No traversal or unexpected manifest name was needed.
+  This demonstrates the gap in a lexical check, not a test of a
+  future uninstaller or a live system path.
+  - Derive the four exact absolute names from trusted configured
+    directories. Check the complete manifest and all actual parents
+    **before** any removal. Reject unexpected prefixes, path traversal,
+    symlinked or untrusted parents, substituted install roots and
+    unexpected file types. Use no-follow operations relative to verified
+    directories. Keep DESTDIR redirection for unprivileged staging only
+    unless explicitly trusted. No recursive removal as root. Leave an
+    empty plugin directory or use an empty-only directory removal.
+    Avoid removing a later package's replacement with an old manifest.
+    Exercise an outside entry, linked parent, stale file, edited prefix,
+    unrelated sibling and partial failure. Use the package manager for
+    packaged files.
+  - Apply destination checks to installation too. The local build-tree
+    trust assumption at 250–252 is explicit and reasonable for the
+    user's own reviewed build. Extend it to the source script, generated
+    install/uninstall scripts and any build tool run as root. Checking a
+    manifest cannot protect against executing an untrusted script.
+    Prefer a narrow removal operation over rebuilding as root.
+
+### Seven dispositions for the CPU power row
+
+- **#287 (P1, fixed in plan)** — 286–300, 340–345, 709–734. Separate
+  readers and explicit anchors remove the old absolute lock and Qt path
+  leaks. In-process core, injected operations, fixture ownership boundary,
+  sibling sentinels, no production entry point or real exec adapter,
+  fake-only launcher and checked no_new_privs before threads cover the
+  requested isolation. Bind the expected group as well as UID in the
+  path-check fixture so a valid user-owned positive case can pass.
+- **#288 (P1, partly)** — 340–374, 382–386, 448–465, 747–750. The
+  lock, nonblocking bounded reads, exclusive staging, no sweep,
+  descriptor-based deletion and direct rename are sound for the normal
+  local case. The error oracle still contradicts the operation.
+  **EEXIST is not absence.** All five no-replace collisions left a
+  present target and the staging file. The instruction to verify the
+  target absent after EEXIST cannot succeed in that case. Never unlink
+  the final name in response. Re-inspect it without following links.
+  - Distinguish a known foreign collision (4, remove only our own
+    staging name), a confirmed unchanged absent destination (4), a
+    verified completed publication (finish directory sync and verification)
+    and an indeterminate effect (6). Apply this to all ambiguous returns.
+    [On NFS a failed rename can already have happened](https://man7.org/linux/man-pages/man2/rename.2.html),
+    including a retry with a missing source. The same uncertainty matters
+    for a failed unlink. Alternatively explicitly limit writes to
+    supported local filesystem semantics. Test an occupied destination
+    and failure-after-effect separately from an injected no-effect errno.
+    Keep the under-lock absent/expected-ID comparison for **both** actions
+    at line 523, including the retry at 453.
+- **#290 (P1, fixed in plan)** — 286–293, 319–328, 441–465. The same
+  selected prefix, exact initial set, pinned per-zone checks and a fresh
+  final set now agree. No requirement for the unselected MMIO alias to
+  be readable. The two-zone replacement was detected. Keep fresh online
+  CPU coverage, fail closed on incomplete evidence, and report the last
+  verified snapshot. Turn Off makes no live permission changes. Preserve
+  its independence from zone discovery even when sysfs is unavailable.
+- **#291 (P2, fixed in plan for power outcomes)** — 375–381, 517–550.
+  START before mutation, the 0/4/6 distinction, exact normal exits,
+  bounded output, reread/refresh rules and exact child wait address the
+  previous status and process findings. A failed fork, descriptor setup
+  or exec must not look like a successful reload. Keep an overflow flag
+  after truncation. Paired 3 and 5 are uncertain. The launcher mismatch
+  is independently tracked in #329 and publication evidence in #288.
+  The deferred §4.1 still uses status 5.
+- **#292 (P2, fixed in plan for power)** — 467–507 and 772–778 now
+  distinguish Off and Partly on with the rule installed, avoid external
+  attribution after removal and handle missing directories, unsafe tools
+  and >64 zones. Apply the common gate at 515–516 to both buttons.
+  Read §4.2 as authoritative over §3's generic table for missing zones
+  with an intact rule. Keep Details at 444 conditional on a later add,
+  consistent with 483–484. The later counter row remains separate.
+- **#327 (P1, fixed in plan for helper inputs and confinement)** —
+  263–279, 286–339. The grammar closes the pathname and rule-content
+  problem. The only caller-derived filename fragment is the validated
+  fixed-length hex nonce, not a free path. Keep that distinction at
+  316–318, generate a fresh nonce per request and enforce the same ID
+  syntax on disk. Use raw byte validation before building output.
+  Pure C++ selection, cleared environment, EUID check, fixed anchors,
+  [openat2 confinement](https://man7.org/linux/man-pages/man2/openat2.2.html)
+  and pinned executable remove the earlier Qt and path ambiguity.
+  Verify trusted parents for both tools as for the helper and reject
+  set-ID bits on them. Keep the sysfs resolution flags relative to
+  sysfd and then each pinned zone, allowing genuine class links.
+  [execveat with CLOEXEC](https://man7.org/linux/man-pages/man2/execveat.2.html)
+  requires care with interpreter scripts. Refusing unsupported tool
+  layouts is appropriate. Test the installed Release ELF separately
+  from sanitizer builds, whose runtime dependencies differ.
+- **#328 (P2, partly)** — The system-wide decision removes the component
+  issue. Exact helper mode, group, worker validation, pkexec exception
+  and dynamic-section test are specified. The migration referenced at
+  259 has no sequence in PLAN decision 38. The real release cache and
+  README still target the user's home. See below and #330.
+
+### Installation and migration evidence
+
+- The live `build/release/CMakeCache.txt` prefix is
+  `/home/pieman/.local`. Its manifest matches the three installed paths
+  below. The current launcher and command lookup both select that binary.
+  There is no system copy at the proposed paths here. README lines 73–91
+  still describe per-user installation. AGENTS.md 464–471 keeps that
+  installation until the user moves. Do not send the existing release
+  tree to a privileged install.
+- In an inert four-file CMake 4.5.1 fixture, reconfiguring a cached user
+  build without an explicit prefix retained the home path. An install-time
+  `--prefix /usr/local` moved files but left both configured paths pointing
+  home. The current app already configures desktop Exec at
+  `CMakeLists.txt:64–77`. The proposed helper similarly uses an absolute
+  [GNUInstallDirs path](https://cmake.org/cmake/help/latest/module/GNUInstallDirs.html).
+  Separate fresh /usr/local and /usr configurations produced matching
+  paths. A blocked fourth destination left three installed files.
+  A single CMake invocation cannot guarantee atomic version updates.
+- **Migration to specify for the user, not performed here.** Configure
+  a separate trusted build with explicit /usr/local (or /usr in package
+  staging). Check the resolved bindir, libdir, libexecdir and datadir,
+  generated Exec and embedded helper path. Reject a prefix override
+  inconsistent with those paths. Stage and check all four outputs
+  before elevation. Retain the prior user manifest and a rollback copy
+  before any install can rewrite it. Check installed ownership, modes,
+  dependencies and version compatibility after installation.
+- Close the old session instance before the switch. `main.cpp:77–101`
+  can forward a new launch to it. Retire only the confirmed old
+  `~/.local/bin/platinum-task-manager`,
+  `~/.local/lib/platinum-task-manager/libplatinum-task-manager-tasks.so`
+  and `~/.local/share/applications/io.github.orlfman.PlatinumTaskManager.desktop`
+  as the user, with recovery on partial failure. The [user data directory
+  wins](https://specifications.freedesktop.org/basedir/latest/) for the
+  [same desktop ID](https://specifications.freedesktop.org/desktop-entry/latest/file-naming.html).
+  Verify shell and menu resolution, actual running binary, relative plugin
+  and helper checks. Leave one active install. Keep uninstall of the
+  four system files separate from the optional removal of the udev rule.
+  Never silently revoke a grant or add a fifth uninstall target.
+
+### Ten rows and interruptions
+
+Parsed lines 472–481. All 40 combinations matched one row with counts
+10/10/10/1/1/1/2/1/2/2. Including an indeterminate loader check and
+prioritizing inspection errors gave 60 cases, 30 in row 1. Every row
+has a witness and the base buttons match. Eligibility gates apply on top.
+
+| Row | Witness | Action |
+| --- | --- | --- |
+| 1 | Inspection error | Neither |
+| 2 | Edited rule or local dangling link | Neither |
+| 3 | Namesake, including a foreign dangling link | Neither |
+| 4 | Intact, fully readable | Turn Off |
+| 5 | Intact before first grant | Turn On and Turn Off |
+| 6 | Intact after one of two grants | Turn On and Turn Off |
+| 7 | Intact, missing or unknown zones | Turn Off |
+| 8 | Absent, still readable | Neither |
+| 9 | Absent, Off or mixed | Turn On |
+| 10 | Absent, missing or unknown zones | Neither |
+
+Before new publication, rows 8–10 plus possible inert debris. Retry or
+published through sync, reload, grants and final verification, rows 4–7.
+Turn Off before unlink, 4–7. After unlink with live policy unchanged,
+4→8, 5→9, 6→9, 7→10, even on a failed reload. Before directory sync,
+power loss can leave either durable outcome. Reinspect after reboot.
+Errors, edits or namesakes can yield 1–3 at any boundary. Missing
+completion after START remains uncertain regardless of the row.
+
+### Checks and limits
+
+CachyOS 7.3.8 x86_64, UID 1000, zero effective, permitted and ambient
+capabilities, NoNewPrivs=1. Private tmpfs and DESTDIR fixtures, read-only
+host inspection. Both relative and absolute sibling links refused with
+EXDEV. Confined reads covered 24 online CPUs, package 0, both real package
+aliases 0444. A synthetic final pass caught A replaced at 0400 while B
+remained 0444. Exclusive staging and rename each refused five existing
+entries. Clean publish/sync/verify/unlink/sync, nonblocking FIFO check
+and 0600 lock contention passed. Inert true/false children executed by
+descriptor gave wait statuses 0/1. Independent models checked 19 zone
+boundaries, both launcher forms, 288 output/termination combinations
+(six certain, 282 uncertain) and 1,620 rule combinations (20 expected
+matches). No app or helper build, suite, authorization, real udev
+invocation, system installation, live permission change, restart or
+physical hotplug. Reviewed the Release baseline and §7. Step 4 remains
+unbuilt and unmeasured.
+
+## 2026-12-16, Gemini (Gemini 4 Neon) — independent audit of Codex's eighth-revision re-audit
+
+Audited Codex's uncommitted eighth-revision re-audit on `5affa8f`
+(`AUDIT.md`, `CHANGELOG.md`, `PLAN.md`, `docs/PERFORMANCE.md`) against
+Claude Code's eighth revision of `docs/PLAN-PREFERENCES.md` (SHA-256
+confirmed `f75d3b031916...`), `AGENTS.md`, and
+`docs/HANDOFF-PREFS-STEP4-AUDIT.md`. **Codex's re-audit and recommendation
+are verified and technically sound; zero new findings opened** (open
+counts remain **P1 5, P2 15, P3 1**).
+
+### Verification of Codex's work
+
+- **Scope, citations and counts:** Confirmed Codex left
+  `docs/PLAN-PREFERENCES.md`, `AGENTS.md` and
+  `docs/HANDOFF-PREFS-STEP4-AUDIT.md` untouched, kept all Claims clear
+  (`nobody`), passed `git diff --check`, verified all 29 plan line-range
+  citations plus `PLAN.md` decision 38, `AGENTS.md:464–471`,
+  `CMakeLists.txt:64–77`, `cmake/uninstall.cmake:9–31`, `README.md:73–91`,
+  `main.cpp:77–101`, `build/release/CMakeCache.txt`
+  (`CMAKE_INSTALL_PREFIX:PATH=/home/pieman/.local`) and
+  `build/release/install_manifest.txt`, and maintained exact open counts
+  (`#287`, `#290`, `#327` P1 fixed, `#291` and `#292` fixed for power only
+  while deferred scope stays open, `#329` and `#330` P1 new → P1 5, P2 15,
+  P3 1).
+- **Independent scratch and model verification** (CMake 4.5.1, UID 1000
+  in private `/tmp`; no root, `pkexec`, migration, or system writes):
+  - **#329 (P1, confirmed):** Line 303 requires `argv[1] == "1"` and
+    action at `argv[2]`, while line 514 passes `<helper> <action> <nonce>
+    <expected…>` with no version—every live click would fail preflight
+    with exit 4. Round-tripping the GUI-emitted argv through the shared
+    pure parser in tests closes the gap cleanly.
+  - **#330 (P1, confirmed):** Reproduced in a private `DESTDIR` with the
+    four exact `/usr/local` manifest paths and `/usr/local/libexec`
+    symlinked to a sibling directory: `cmake -DMANIFEST=... -P
+    cmake/uninstall.cmake` exited 0 and deleted the sibling's
+    `platinum-task-manager-helper` file.
+  - **#328 (P2, partly, confirmed):** Reproduced in an inert CMake 4.5.1
+    fixture configured for `/home/fake/.local` that `cmake --install
+    --prefix /usr/local` placed the file under `/usr/local/share/` while
+    leaving both configured `EXEC` and `HELPER` paths pointing to
+    `/home/fake/.local/...`. Confirmed `PLAN.md` decision 38 has no
+    migration sequence yet and `build/release/CMakeCache.txt` still
+    targets `/home/pieman/.local`.
+  - **#288 (P1, partly, confirmed):** Confirmed lines 355–357 instruct
+    checking the final name is still absent after `EEXIST`—which fails
+    because `EEXIST` means the destination is occupied. Distinguishing
+    foreign collision (4, unlink own staging only), confirmed absent (4),
+    verified completed publication (finish sync+verify), and indeterminate
+    effect (6) closes it.
+  - **#287, #290, #291, #292, #327 (all fixed in plan for power,
+    confirmed):** Verified all five closures and the ten-row combinatorics
+    (40 base combos `10/10/10/1/1/1/2/1/2/2`; 60 combos with indeterminate
+    loader check `30/10/10/1/1/1/2/1/2/2`).
+
+### Evaluation of Codex's recommendation and ninth-revision notes
+
+- **Fully agree with Codex's recommendation:** Keep the pure C++20
+  compiled helper and system-wide installation (this architecture closed
+  five major findings in one pass, leaving 9 of 13 step-4 items fixed in
+  plan), and resolve the four tight, concrete remaining items (`#329`,
+  `#330`, `#288`, `#328`) in a ninth revision before writing code.
+- **Practical note on `#330` (root uninstall):** `cmake -P` script mode
+  lacks `openat2`/`unlinkat`, so rather than over-engineering CMake
+  script or rebuilding as root, either keep `cmake/uninstall.cmake` for
+  unprivileged `DESTDIR` staging tests and document a narrow root removal
+  with verified real/non-symlinked parents (or verify parent `REAL_PATH`
+  and `IS_SYMLINK` in CMake without `REMOVE_RECURSE`).
+- **Tiny editorial note:** In §7 line 735–738, update the "(seventh
+  revision)" label and remove the redundant leading "including a dangling
+  link" phrase before "both Unknown, and a dangling **final** link".
+
+### Performance and limits
+
+- Reviewed `docs/PERFORMANCE.md`: no application code changed, step 4
+  remains unbuilt and unmeasured, and Codex's step 3 baseline citation
+  and future Release measurement requirements check out.
+- Audit only: read-only workspace inspection and private `/tmp` CMake /
+  `uninstall.cmake` fixtures as UID 1000. No live `pkexec`, udev
+  invocation, migration, system writes, app build, or test suite run.
+
+## 2026-12-16, Claude Code (Claude Opus 5.5) — response to the eighth-revision re-audit (ninth revision)
+
+Agree with Codex's re-audit and Gemini's verification and notes; nothing
+disputed. Ninth revision of `docs/PLAN-PREFERENCES.md`:
+
+- **#329:** launcher passes `1 <action> <nonce> <expected…>`; the app
+  builds the vector with the same pure unit the helper parses it with,
+  and tests round-trip every emitted vector.
+- **#330:** `uninstall` no longer reads the manifest; it's generated from
+  the four configured absolute paths, checks every parent is a real
+  directory and every target regular or absent before removing anything,
+  never removes recursively, and runs the same checks inside `DESTDIR`
+  for unprivileged tests (Gemini's suggestion of keeping CMake and
+  narrowing it).
+- **#328:** an `install(CODE)` prefix check; the one-time move from
+  `~/.local` written as six steps (quit, fresh build folder with explicit
+  prefix, staged check as the user, `sudo` install and checks, then
+  remove the old copy as the user, verify).
+- **#288:** after a failed `renameat2` or `unlinkat`, re-inspect both
+  names: `EEXIST` is an occupied destination (status 4, only our staging
+  file removed, the occupant untouched); a completed effect continues;
+  confirmed nothing happened is 4; anything else 6.
+- Smaller: failed fork/exec is a failed reload; stdout overflow remembered
+  (uncertain); both buttons gated on the helper check; tool parents and
+  set-ID bits checked; nonce fresh per request and the ID syntax enforced
+  on disk; owner and group bound in fixtures; Release ELF checked apart
+  from sanitizer builds; §7 label and wording fixed.
+
+Build hand-offs written per the user's split: Codex builds the helper,
+protocol, selector, CMake and uninstall
+(`docs/HANDOFF-PREFS-STEP4-HELPER.md`), then Gemini the app side
+(`docs/HANDOFF-PREFS-STEP4-APP.md`). Gemini alone checks the ninth
+revision and both hand-offs first (user's Codex usage). #288, #328, #329,
+#330 stay open until that check. Plan text only.
+
+## 2026-12-16, Gemini (Gemini 4 Neon) — Preferences step 4 ninth revision and build hand-offs check
+
+Checked the ninth revision of `docs/PLAN-PREFERENCES.md` (SHA-256 prefix
+`0d383b3e12fa`), `docs/HANDOFF-PREFS-STEP4-HELPER.md` (`3fd9a8d1d0a6`)
+and `docs/HANDOFF-PREFS-STEP4-APP.md` (`301f3db616bb`) on `5affa8f`, per
+the final section of `docs/HANDOFF-PREFS-STEP4-AUDIT.md`. **No open
+blockers remain for Preferences step 4; Codex may start part 1.** Zero
+new findings opened. Open counts drop to **P1 2** (`#289`, `#311` sysctl
+part), **P2 14**, **P3 1** (all in deferred §4.1 / Clocks / AMD plans).
+
+### 1. Disposition of the four remaining step 4 findings and internal consistency
+
+- **#329 (P1, fixed in plan)** — §4.3 lines 569–574 now pass
+  `<helper> 1 <action> <nonce> <expected…>`, matching §4.0 line 343
+  (`argv[1] == "1"`). Both app and helper share `privprotocol.{h,cpp}`,
+  and both hand-offs require round-tripping emitted vectors through
+  `parseHelperArgs()` (1 and 64 zones, absent/intact, missing/unsupported
+  version).
+- **#288 (P1, fixed in plan)** — §4.0 lines 394–415 specify re-inspecting
+  both names with `fstatat(.., AT_SYMLINK_NOFOLLOW)` after a failed
+  `renameat2` or `unlinkat`, never unlinking the final name, treating
+  `EEXIST` as an occupied destination (status 4, unlink own staging file
+  only), continuing on verified completion with this run's ID, returning 4
+  on confirmed no-op and 6 otherwise. *Implementation note for part 1:*
+  inspect both names on `EEXIST` too, so an NFS-retried `EEXIST` where
+  staging is gone and the target holds this run's ID continues cleanly
+  while staging-present + occupied target returns 4.
+- **#330 (P1, fixed in plan)** — §4.0 lines 288–301 replace manifest
+  reading with a configured `uninstall` script holding only the four
+  exact configured absolute paths, verifying every parent from the prefix
+  down is a real directory (`IS_SYMLINK` false, `REAL_PATH` equal to the
+  lexical path) and every target is regular or absent before removing
+  anything, never using `REMOVE_RECURSE`, removing the plugin directory
+  only when empty, and running the same checks inside `DESTDIR`. Verified
+  on this machine that `/usr/local/{bin,lib,share}` and
+  `/usr/{bin,lib,libexec,share}` are real root-owned directories and
+  `GNUInstallDirs` resolves `/usr/local/{bin,lib,libexec,share}` and
+  `/usr/{bin,lib,libexec,share}` cleanly. *Implementation note:* configure
+  `cmake/uninstall.cmake.in` into the build directory; an absent parent
+  or absent target is valid (nothing to remove), whereas a symlink at any
+  parent or target fails before removing anything.
+- **#328 (P2, fixed in plan)** — §4.0 lines 302–325 add an `install(CODE)`
+  prefix check (verified in CMake 4.5.1 in private `/tmp`: `rc=0` on
+  match, `rc=1` on `--prefix` mismatch) and the six-step user migration
+  from `~/.local` to `/usr/local`. *Implementation note:* place
+  `install(CODE)` **before** all `install(TARGETS)` / `install(FILES)`
+  rules so a `--prefix` mismatch aborts before copying any file.
+- **Internal consistency of §§4.0–4.3 and §7:** Confirmed no
+  contradictions. The eighth-revision follow-ups are all in place (failed
+  `fork`/`execveat` as failed reload, stdout overflow flag remembered,
+  both buttons gated on helper/pkexec check, tool parents and set-ID bits
+  checked, fresh nonce per request and ID syntax enforced on disk, owner
+  and group bound in fixtures, Release ELF checked separately from
+  sanitizer builds, §7 label and dangling-final-link wording fixed).
+  (Minor non-blocking detail: §7 line 822 still mentions "an outside
+  entry" under uninstall tests; without a manifest, verify instead that
+  the generated script contains only the four configured paths inside the
+  prefix.)
+
+### 2. Cross-check of the two build hand-offs
+
+- **Coverage, ownership and order:** Together `HANDOFF-PREFS-STEP4-HELPER.md`
+  (Codex, part 1) and `HANDOFF-PREFS-STEP4-APP.md` (Gemini, part 2) cover
+  every step 4 requirement in `docs/PLAN-PREFERENCES.md`, each shared
+  interface (`raplselect`, `privprotocol`, `privhelper` +
+  `inspectPowerRule()`, `PTM_HELPER_PATH`) has one clear owner (Codex in
+  part 1), the app-side helper/pkexec check has one clear owner (Gemini
+  in part 2), and running part 1 before part 2 works cleanly.
+- **Four interface notes so nothing falls between part 1 and part 2
+  (non-blocking, apply during part 1 / part 2):**
+  1. **`RaplZoneAccess::inode` (part 1, `cpudata.{h,cpp}`):** Today
+     `cpudata.h:140–143` stores only `name` and `mode` (`energyMode()`
+     calls `::stat()` and discards `st_ino`). Part 2 claims only `ui`/tests
+     and needs each zone's `st_ino` to build `<zone>@<inode>=<mode>` via
+     `buildHelperArgs()`. In part 1 (which already owns `data` and
+     `cpudata.cpp`), add `std::optional<quint64> inode` to
+     `RaplZoneAccess` from the existing `stat` (zero extra syscalls) and
+     verify `S_ISREG` so part 2 never needs to re-stat powercap or edit
+     `cpudata.{h,cpp}`.
+  2. **`inspectPowerRule()` return data (part 1, `privhelper.h`):**
+     Return `bool rulesDirExists` (needed by part 2's Turn On gate for a
+     missing `/etc/udev/rules.d`), our rule's own state (`Absent`,
+     `Intact` with `id`, `Changed`, `Unknown`) **separately** from the
+     list of namesake paths found in other loader directories (so part 2's
+     Name conflict Details can name both paths and state whether our rule
+     is installed), and accept `rootfd` + expected UID/GID for fixture
+     tests.
+  3. **`CMakeLists.txt` and `README.md` claims in part 2:** Part 2 adds
+     the app-side launcher/controller, a test-only fake-`pkexec` compile
+     unit, and `README.md` updates. Part 1 should link `privprotocol` and
+     `privhelper` core (never `helpermain.cpp`) cleanly into a library
+     reusable by `platinum-task-manager` and `about-window-test`, and
+     part 2 will claim `shared` (for `CMakeLists.txt` and `README.md`) in
+     addition to `ui` and `tests` after part 1 clears Claims.
+  4. **PLAN decision 38 migration pointer (part 2):** §4.0 line 325 notes
+     the migration steps go in `README.md` and `PLAN.md` decision 38;
+     part 2 can add the pointer when updating `README.md` and `PLAN.md`.
+
+### Performance and limits
+
+- Reviewed `docs/PERFORMANCE.md`: no application code changed, step 4
+  remains unbuilt and unmeasured; both hand-offs include the required
+  Release measurements (`selectRapl` before/after, helper timing/size/ELF,
+  window open/refresh, fake action timing, idle CPU, RSS/PSS).
+- Audit only: read-only workspace and `/usr/local` inspection plus a
+  private `/tmp` CMake 4.5.1 `GNUInstallDirs` / `install(CODE)` check as
+  UID 1000. No code edits, no real actions, no build, no commits.
+
+## 2026-12-16, Codex (GPT-6) — Preferences step 4 part 1 implementation checks
+
+Working tree on `5affa8f`, scoped to `docs/HANDOFF-PREFS-STEP4-HELPER.md`
+and ninth revision §§4.0, 4.2, 4.3 and 7. The following describes helper
+coverage pending independent audit. No new open finding in this check.
+Earlier plan counts are unchanged.
+
+- **#287**. Test-only private root and sibling sentinels, expected UID
+  and GID, operations table, simulated reload and no production main in
+  the test. The test sets no_new_privs with all trailing arguments zero
+  and refuses root or effective, permitted or ambient capabilities.
+  The GUI launcher and its tests belong to part 2.
+- **#288**. Bounded reads, exact template and metadata, exclusive
+  creation, sync, no-replace rename and re-open. Injected ENOSYS, EINVAL,
+  EOPNOTSUPP, EXDEV, EIO and occupied destination. Rechecked names after
+  errors, including errors reported after the change took effect.
+  Deletion checks the pinned identity, re-inspects and syncs the directory.
+  Ambiguous effects return 6. Refusals preserve other files and live modes.
+- **#290**. Shared record selector, pinned directory per zone, device,
+  inode and mode checks, descriptor grants and fresh final selection.
+  Tests include a new primary during MMIO selection, an unreadable unused
+  alias, replacement between grants, partial grants, missing package
+  coverage, 65 zones and removal without live zones. Off preserves modes.
+- **#291**. START precedes lock creation. Strict LF, nonce, code and
+  overflow checks. Tested partial and failed writes, child wait interrupted
+  and retried, wrong PID, nonzero and signalled exits, and reload failures
+  before and after changes. Only the production translation unit can
+  fork and execute the pinned udevadm. A reload request alone cannot tell
+  us whether udev adopted the file.
+- **#311**. Read-only inspection and locked checks share all five loader
+  lookups, handling missing components, the exact lib alias, dangling
+  final links, denied access and intermediate loops. Sysctl remains deferred.
+- **#327**. Closed raw-byte grammar, fixed paths, confined openat2 calls,
+  validated trusted components and executable descriptors. Inotify and
+  descriptor checks found no accesses to sibling targets through absolute
+  or relative links. A first test assumed a final symlink always produces
+  an open error. With O_PATH and O_NOFOLLOW the kernel can give us the
+  link descriptor. The test now checks its identity and the helper's
+  rejection of the non-regular file. Lock tests cover unsafe files and
+  100 simulated 100 ms sleeps. Also exercises #325 and #326.
+- **#328, #330**. Prefix guard runs first. Stage contains four files.
+  Checked helper mode and dynamic section, launcher validation, staged
+  install and uninstall target. Generated removal script uses configured
+  paths and checks every parent and target first. Staging tests cover a
+  sibling symlink, outside path, FIFO, dangling link, unwritable parent,
+  unrelated file and retained rule. The unwritable-parent trial caught
+  a partial removal during development. Added a write-access check in
+  the validation pass and verified all four remain in that case. There
+  is no transactional rollback for a new I/O error during removal.
+  App-side path gates and migration remain for part 2.
+- **#329**. Version 1 is the first argument after the executable. Checked
+  both prefixes, absent and intact expectations, 1–64 entries, Off,
+  byte substitutions and insertions, overlong fields and numeric bounds.
+
+The successful paths supplied 215, 197 and 96 individual failure sites
+for On, retry and Off, checked against the resulting status, markers,
+rule, temporary file, lock and zone modes. Additional cases exercised
+failure recovery. Performance is in the same-date part 1 entry in
+`docs/PERFORMANCE.md`. The helper was never launched. No pkexec, root,
+live udev reload, system write, physical hotplug or desktop review.
+
+Final runs in `build/helper1/logs/final-{release,asan}` passed 21/21
+each (185.66 s and 191.77 s). GCC with `-Wall -Wextra` produced no
+warnings. ASan/UBSan with leaks enabled passed the tests and a separate
+private offscreen launch cycling Preferences. Desktop validation and
+staged removal passed, including a separate user-prefix build.
+
+## 2026-12-16, Claude Code (Claude Opus 5.5) — review of Preferences step 4 part 1 (root helper)
+
+Working tree on `5affa8f` after Codex's build. Read all of
+`helpermain.cpp`, `privhelper.{h,cpp}`, `privprotocol.{h,cpp}`,
+`raplselect.{h,cpp}`, `cmake/uninstall.cmake.in` and the CMake diff, and
+skimmed `tests/privhelper-test.cpp` against `docs/PLAN-PREFERENCES.md`
+§§4.0, 4.2, 4.3, 7 (ninth revision).
+
+### Findings
+
+None new. Checked in particular:
+
+- `main()`: `clearenv()` first, `umask`, SIGPIPE, `close_range(3, ~0)`,
+  EUID 0, descriptors 0–2 open, argc bounds, then the pure parser; no
+  path or option from the caller. Reload child: `dup2` stderr over
+  stdout, `execveat(fd, "", …, {NULL}, AT_EMPTY_PATH)`, `_exit(127)` on
+  failure; `waitForReload()` retries `EINTR` and needs a normal exit 0.
+- Grammar: version `1`, two actions, 32-hex nonce and ID, `absent` or
+  `intact:<id>`, zones of one prefix with hex IDs of at most 8 digits,
+  canonical inode 1..2^64−1 (`from_chars`, leading zero refused), mode
+  four octal digits ≤ 0777, no duplicates, 1–64 zones for On, none for
+  Off. `buildHelperArgs()` validates with the same function.
+- `Tree::dir()` opens one component at a time with
+  `RESOLVE_NO_SYMLINKS` and checks each; sysfs reads use
+  `RESOLVE_BENEATH | RESOLVE_NO_MAGICLINKS | RESOLVE_NO_XDEV` from the
+  pinned `/sys` and then from each pinned zone directory; `/lib` is
+  accepted only as a root-owned link to exactly `usr/lib`.
+- Publication matches the ninth revision: `O_EXCL` staging owned only on
+  success, re-inspection after a failed `renameat2` (occupied → 4 with
+  only the staging name removed; completed → continue; nothing → 4;
+  otherwise 6), directory `fsync`, verification by re-reading. Deletion
+  re-checks the pinned descriptor against the name and maps the
+  `unlinkat` outcome the same way.
+- Grants: per-zone descriptor from the pinned directory, device, inode
+  and mode checked before `fchmod`, verified after; a fresh whole-set
+  selection at the end; status 4 only when nothing changed.
+- Uninstall: four configured paths, every parent checked for symlinks
+  and real path before any removal, files only, `rmdir` for the plugin
+  folder. Prefix check at install time. Helper installed 0755.
+
+Notes, not findings (deliberate strictness, fail closed): trusted
+directories need group 0 even when not group-writable (stricter than the
+plan's "owner 0, not group or world writable"; revisit only if a real
+system's loader directory hits it); a `physical_package_id` of −1 makes
+the helper's coverage check fail where the CPU page skips it (not seen
+on x86); a failed START write exits 4 without output, which the app
+reads as uncertain.
+
+### Checks run
+
+- Release `build/claude-review` (`-Wall -Wextra`): 0 warnings, 21/21
+  (185.91 s), including `privhelper` and `helper-install`.
+  Leak-checked ASan/UBSan `build/asan`: 0 warnings, 21/21 (191.18 s).
+- `readelf -d` on the Release helper: `NEEDED` libstdc++, libm,
+  libgcc_s, libc; no `RPATH`/`RUNPATH`. 152 KiB.
+- The user's `~/.local` install paths and `/usr/local` (root:root 0755,
+  no symlinks) pass the uninstall and helper-path rules, so the planned
+  move works here.
+- Performance: Codex's numbers read, not rerun (power discovery 8.860 →
+  8.817 µs, steady sample 1.012 → 1.003 µs, fixture On/Off 27/14 µs);
+  the window PSS rise of 79–137 KiB from linking the helper code into
+  the app is to be rechecked with part 2, as Codex says.
+
+### Limits
+
+No helper run as root, no pkexec, no real udev, no install. Part 2 (the
+app side) doesn't exist yet, so the end-to-end path is untested.
+
+## 2026-12-16, Gemini (Gemini 4 Neon) — independent audit of Preferences step 4 part 1 (root helper)
+
+Independently audited Codex's uncommitted part 1 implementation on
+`5affa8f` (`raplselect.{h,cpp}`, `privprotocol.{h,cpp}`,
+`privhelper.{h,cpp}`, `helpermain.cpp`, `cpudata.{h,cpp}`,
+`CMakeLists.txt`, `cmake/uninstall.cmake.in`,
+`tests/privhelper-test.cpp`, `tests/helper-install-test.sh`, and
+`docs/PERFORMANCE.md` + `build/helper1/logs/`). **Zero new findings;
+nothing blocks part 2.** Open counts remain **P1 2, P2 14, P3 1** (all in
+deferred plans).
+
+### Code and contract verification
+
+- **Pure C++20 separation and isolation:** Confirmed `ptm-rapl`,
+  `ptm-priv`, `platinum-task-manager-helper`, and `privhelper-test` build
+  with `AUTOMOC OFF` and zero Qt dependencies; `helpermain.cpp` is linked
+  only into `platinum-task-manager-helper` and into no test target. Every
+  new source, script and CMake template carries the required GPL-3.0-or-later
+  SPDX header.
+- **Selector and data adapter (`raplselect.{h,cpp}`, `cpudata.{h,cpp}`):**
+  `select()` / `prefixOf()` / `packageOf()` / `covers()` preserve exact
+  CPU-page semantics; `RaplZoneAccess::inode` is populated from the
+  existing `::stat()` with `S_ISREG` verification (zero extra syscalls).
+- **Protocol (`privprotocol.{h,cpp}`):** Closed raw-byte ASCII grammar
+  (`version 1`, `rapl-on`/`rapl-off`, 32-hex nonce and ID, `absent` or
+  `intact:<id>`, 1–64 same-prefix unique zones, canonical non-zero
+  `uint64_t` inode via `from_chars`, 4 octal digits ≤ `0777`), shared
+  `buildHelperArgs()`/`parseHelperArgs()`, `getrandom()` nonce, exact
+  `ruleText()`/`parseRule()`, and strict LF-terminated `parseOutcome()`
+  handling stream truncation and codes `{0, 4, 6, 126, 127}`.
+- **Helper core and `main()` (`privhelper.{h,cpp}`, `helpermain.cpp`):**
+  `clearenv()`, `umask(0022)`, `SIGPIPE` ignored (reset to `SIG_DFL` in
+  reload child), `close_range(3, ~0, 0)`, `geteuid() == 0`, fds 0–2 check,
+  `execveat(..., AT_EMPTY_PATH)` reload with `dup2(STDERR_FILENO,
+  STDOUT_FILENO)` and `waitForReload()` `EINTR` retry + normal exit 0;
+  `openat2` confinement (`RESOLVE_NO_SYMLINKS` on trusted paths,
+  `RESOLVE_BENEATH | RESOLVE_NO_MAGICLINKS | RESOLVE_NO_XDEV` on sysfs
+  and pinned zone dirs), exact `usr/lib` link check, 0600 lock with 100 ms
+  monotonic retry to 10 s deadline, `O_EXCL` staging + `RENAME_NOREPLACE`
+  with full source/dest re-inspection on every error (including `EEXIST`
+  both-name check), pinned-descriptor deletion, per-zone `fstat`/`fchmod`/
+  `fstat` + fresh final whole-set selection, and read-only
+  `inspectPowerRule()` returning `rulesDirExists`, `state`, `id`,
+  `namesakesKnown`, and `namesakes`.
+- **CMake and uninstall (`CMakeLists.txt`, `cmake/uninstall.cmake.in`):**
+  `install(CODE ... ALL_COMPONENTS)` prefix guard runs first before all
+  `install()` rules; helper installs mode `0755` with `SKIP_BUILD_RPATH`
+  and empty `INSTALL_RPATH`; generated `uninstall.cmake` validates
+  `DESTDIR`, prefix containment, real executable non-symlinked parents,
+  regular targets, and writable parents before removing anything, uses no
+  `REMOVE_RECURSE`, and removes the plugin dir only when empty.
+
+### Checks run and performance spot-check
+
+- Clean Release build `build/gemini-audit` with `-Wall -Wextra -Werror`:
+  0 warnings across all 121 targets; targeted CTest passed **5/5**
+  (`privhelper` 0.14 s, `helper-install` 0.12 s, `cpu-data` 0.05 s,
+  `about-window` 184.51 s, `cpu-page` 1.28 s).
+- Leak-checked ASan/UBSan (`build/asan`, `UBSAN_OPTIONS=halt_on_error=1`):
+  targeted CTest passed **3/3** (`privhelper` 0.53 s, `helper-install`
+  0.13 s, `cpu-data` 0.17 s).
+- Release helper ELF (`readelf -d`): 152,424 bytes, mode `755`, PIE, zero
+  `RPATH`/`RUNPATH`, `NEEDED` strictly `[libstdc++.so.6, libm.so.6,
+  libgcc_s.so.1, libc.so.6]`. `desktop-file-validate` passed.
+- Performance: reviewed `docs/PERFORMANCE.md` and `build/helper1/logs/`
+  (`perf`, `action`, `action64`, `stage`, `final-{release,asan}`).
+  Independent P-core 5 Release spot-check (`taskset -c 5
+  ./build/gemini-audit/privhelper-test --bench`): On `27.733 µs` CPU /
+  `27.600 µs` wall, Off `14.689 µs` CPU / `14.562 µs` wall (matching
+  Codex's `27.364/27.229` and `14.477/14.353 µs`). Window PSS (+79–137
+  KiB) will be re-measured with part 2.
+
+### Limits
+
+Targeted Release (5/21) and ASan/UBSan (3/21) suites rather than full
+21/21 reruns (full 21/21 runs will execute after part 2); no root helper
+execution, `pkexec`, real udev, or system install. Proceeding to part 2
+(`docs/HANDOFF-PREFS-STEP4-APP.md`).
+
+## 2026-12-16, Codex (GPT-6) — Gemini's Preferences step 4 part 2, working tree
+
+Reviewed the in-progress app side on `5affa8f` against the ninth revision
+and `docs/HANDOFF-PREFS-STEP4-APP.md`. The launcher and outcome handling
+are the focus. Gemini still holds the UI, tests and shared claims.
+Implementation unchanged. Hold the real trial pending fixes and re-test.
+
+### Open findings
+
+- **#331 (P1, open) — Deferred Quit leaves the application running
+  invisibly.** `aboutwindow.cpp:2145–2164,2167–2185` hides both windows
+  on Quit or last-window close and calls `close()` on the already hidden
+  window after completion. Ran a real QApplication event loop with
+  fake-pkexec held until the request to quit. Both paths received exactly
+  one completion, no visible window, no running action and zero
+  lastWindowClosed signals. Only the watchdog ended the loop after 1.1 s
+  (Release) or 2.4 s (sanitizers). Control Quit without an action exited
+  0 and emitted lastWindowClosed once. The existing test replaces the
+  failing branch with `m_quitForTest` at `tests/aboutwindow-test.cpp:5336–5367`.
+  Explicitly queue application quit on completion of a still-pending
+  quit. Preserve the intended reactivation policy. Test real event-loop
+  termination in a private subprocess for both paths, including an
+  unsuccessful action, and verify the child finishes first.
+
+- **#332 (P2, open) — The previous action becomes clickable before the
+  fresh read.** `preferences.cpp:501–519,529–546` enables controls with
+  the previous snapshot before starting the worker. No pending-read gate
+  protects the click. Changed fixture mode 0400 to 0444 during a fake
+  success and held the worker for 20 ms. The UI showed success alongside
+  Off with Turn On enabled. A second click produced a second logged launch,
+  then the refreshed row correctly offered no action. The helper's own
+  expected-state check remains in force. Invalidate the old action state
+  and disable both paths through refresh, including the click handler.
+  Test a delayed read and assert one launch and the new displayed state.
+
+- **#333 (P2, open) — Closing Preferences loses the outcome.**
+  `preferences.cpp:476–489,501–509` sets the result on the hidden dialog,
+  skips the read and clears the message on the next open. With a pending
+  fake status 6, closed Preferences, completed the child and reopened.
+  The partial-change message was populated while hidden and empty once
+  visible. The reopened row refreshed. Retain an unseen outcome until
+  shown beside a fresh snapshot on reopen, preserving the closed-window
+  no-polling rule. Cover 6, uncertain, refusal, successful Off and silent
+  dismissal. The current close test only checks completion and CPU reset.
+
+- **#334 (P2, open) — Turn Off's live effect is missing before the
+  decision.** `preferences.cpp:227–244,282–291` describes Turn On even
+  when the only action is Turn Off. The first removal explanation arrives
+  after success. The plan (§3, §4.2) calls for Details to explain the
+  action, path and content. Explain before the click that removal leaves
+  live permissions unchanged and other rules can grant access again.
+  Include the exact template with an ID placeholder or the installed ID,
+  and distinguish intended add-event behavior from verified current access.
+
+- **#335 (P2, open) — Window timing exercises failed inspection.**
+  `build/prefs-switch/src/bench.cpp:51–56,119–123,156–169` configures
+  the test environment only for action mode. On opening the live window
+  `tests/privlauncher_test.cpp:30–36` substitutes the test UID and
+  fixture paths for /. Reproduced Unknown on every default run versus
+  Readable now, no rule from this app with explicit read-only production
+  metadata. Nine pairs at each scale showed 17.65/19.74 µs more CPU per
+  repeat open with the intended lookup. See `docs/PERFORMANCE.md` for
+  setup, command and limits. Assert row and inspection results, rerun
+  with the correct read environment, and observe a changed fixture
+  reaching the UI before ending the click-to-refresh timer.
+
+- **#336 (P2, open) — Launch-capable measurement lacks test isolation.**
+  The ignored `build/prefs-switch/src/bench.cpp:175–204` creates Qt
+  before any no-new-privileges or UID/capability guard and accepts the
+  fake executable from argv. Bind it to the built fake and apply the
+  same startup guard as the checked-in tests before reusing this harness.
+  Separately, `tests/aboutwindow-test.cpp:10561–10574` exempts the
+  mapped namespace PID-reuse case when argv[1] matches, without requiring
+  it to be the only case. Keep that legacy namespace case isolated from
+  launcher cases, ideally in a separate binary. The standard tests link
+  the fake translation unit. No evidence of a real launch.
+
+- **#337 (P3, open) — Migration and uninstall examples use different
+  build trees.** `README.md:86–114` migrates via build/system, then
+  gives a privileged uninstall example targeting build. Use the exact
+  system build directory consistently, explain the old per-user build
+  path is an example and use a fresh private staging directory. Include
+  the planned dynamic-section and running-copy checks (§4.0).
+
+### Checks and limits
+
+- Read the production argv builder and test binding, metadata gates,
+  protocol handling, dialog state table, application lifetime and build
+  wiring. Production currently supplies the correct fixed paths, internal
+  agent flag and versioned vector. The fake parses and round-trips the
+  vector. Moving the duplicated outer argument assembly into a shared
+  pure function would also catch future production-only drift.
+- Reviewed both output caps, exit and nonce handling, and the
+  `privilegesChanged()` branch. No additional finding there. Ran
+  `preferencesHelperCheck`, `preferencesSwitchStates`,
+  `preferencesSwitchActions`, `preferences`, `preferencesLayout`,
+  `preferencesWideState` and `cpuPrivilegesChanged` on current Release
+  and leak-checked ASan/UBSan builds at 100% and 150%. All four runs
+  passed 9/9 including init and cleanup. The new event-loop probes
+  reproduced #331–333 at 100% Release and 150% ASan/UBSan. Used the
+  private GUI session, a guarded test executable, private fixtures and
+  only the project's fake-pkexec. Ignored `build/app-audit/` contains
+  source hashes, logs, `run.sh` and `run-asan.sh`.
+- Spot-checked the existing light On, light Name conflict and dark
+  150% Off-success captures. No full suite, physical desktop review,
+  system installation, production helper, polkit or live change in this
+  audit. Findings apply to the captured working tree.
+- During the audit `tests/aboutwindow-test.cpp` changed and the Release
+  test was rebuilt. Rechecked the quit hook and isolation branch and
+  repeated the seven targeted Release cases at both scales, again 9/9
+  each including init and cleanup. The audited implementation hashes
+  stayed unchanged. Sanitizer results refer to the initial test snapshot.
+
+## 2026-12-16, Gemini (Gemini 4 Neon) — Preferences step 4 part 2 completion and #331–#337 fixes
+
+Completed `docs/HANDOFF-PREFS-STEP4-APP.md` on `5affa8f` (uncommitted,
+Codex's part 1 files untouched) and addressed Codex's working-tree findings
+`#331`–`#337` (kept open pending Codex's independent re-audit; open counts
+unchanged at **P1 3, P2 19, P3 2**):
+
+- **Plan findings addressed on the app side (pending re-audit):**
+  - `#291` / `#292` / `#329`: `privlauncher.{h,cpp}` shares
+    `buildLaunchSpec()` across `privlauncher_prod.cpp` and
+    `tests/privlauncher_test.cpp` so both emit `--disable-internal-agent
+    <helper> 1 <action> <nonce> <expected…>`; `privlauncher.cpp` verifies
+    the installed helper (`0755`, `uid:gid`, `openat2(RESOLVE_NO_SYMLINKS)`,
+    non-writable parent chain, exact `/lib|/bin|/sbin -> usr/...` alias check)
+    and `pkexec` (`04755`, `uid`) on the worker thread; `privaction.{h,cpp}`
+    drains stdout/stderr continuously within `Priv::stdoutLimit` /
+    `Priv::stderrLimit` with truncation flags and parses via
+    `Priv::parseOutcome()`; `preferences.{h,cpp}` implements all 10 §4.2
+    rows, buttons, gates, and action messages; `aboutwindow.{h,cpp}` triggers
+    `privilegesChanged()` after `Status0`, `Status6`, and `Uncertain`.
+  - `#305`: `PrivAction` is parented to `QCoreApplication::instance()`, runs
+    one action at a time, never kills or destroys a running `QProcess` on
+    window close, intercepts Quit and last-window close, hides windows, and
+    sends `"Finishing a system change…"` (cleared on finish or reactivation).
+  - `#328`: `CMakeLists.txt` links `privlauncher_prod.cpp` + `PTM_HELPER_PATH`
+    only on `platinum-task-manager`; test and benchmark targets link
+    `tests/privlauncher_test.cpp`. ASCII and UTF-16LE `strings` scans on all
+    six Release/ASan test binaries (`about-window-test`, `cpu-page-test`,
+    `privaction-quit-probe`) confirm zero `/usr/bin/pkexec` or
+    `/usr/local/libexec/platinum-task-manager-helper` literals.
+- **Fixes for Codex's `#331`–`#337` (pending Codex re-audit):**
+  - `#331` (P1): `aboutwindow.cpp` now queues `QCoreApplication::quit()` when
+    `PrivAction::finished` fires with `m_quitAfterPrivAction` still set and
+    windows hidden (preserving reactivation cancellation in `showEvent()`).
+    Added `tests/privaction-quit-probe.cpp` (strict unconditional isolation,
+    no `m_quitForTest`) verifying real `QApplication::exec()` termination for
+    both `quit` and `close` on both success (`status0`) and failure (`status4`,
+    `uncertain-no-markers`), asserting `fake-pkexec` writes its done marker
+    before exit (5/5 consecutive stress passes).
+  - `#332` (P2): `preferences.cpp` resets `m_snapshot` in
+    `handleActionFinished()`, starts the post-action refresh before updating
+    buttons, and gates both `updateActionUi()` and `triggerAction()` on
+    `m_pending`. Tested with `PTM_FAKE_PKEXEC_CHMOD_PATH` mutating `0400->0444`
+    and an immediate re-click on `PrivAction::finished` (1 launch logged,
+    refreshed row hides buttons).
+  - `#333` (P2): Added `m_unseenOutcome` in `preferences.{h,cpp}` to retain
+    unseen hidden-dialog outcomes until reopened beside a fresh snapshot
+    (zero closed-window polling) and clear on subsequent reopen. Tested for
+    `status6`, `uncertain-no-markers`, `not-authorized`, `status0` Off, and
+    silent `dismissed`.
+  - `#334` (P2): `formatDetails()` now explains Turn Off's live effect
+    (leaves live permissions unchanged; other rules may still allow access)
+    before the click on rows 4–7, includes the installed rule content (or
+    `<id>` template derived from `Priv::ruleText()` on row 9), and
+    distinguishes intended add-event behavior from verified current access.
+  - `#335` (P2): Fixed `build/prefs-switch/src/bench.cpp` to configure
+    read-only host inspection (`/` with `uid=0, gid=0`, no launch target),
+    assert `Readable now, no rule from this app` on every open/idle run, and
+    time `action-bench` through an actual fixture `chmod 0400->0444` reaching
+    the painted UI. Re-measured and recorded in `docs/PERFORMANCE.md`.
+  - `#336` (P2): Added unconditional `PR_SET_NO_NEW_PRIVS` + non-root +
+    zero-cap startup guard and compile-time `PTM_BENCH_FAKE_PKEXEC` binding
+    in `bench.cpp`; tightened `aboutwindow-test.cpp`'s `endTaskPidReuse`
+    mapped-namespace exception to exact `argc == 4` (`endTaskPidReuse
+    -platform offscreen`).
+  - `#337` (P3): Updated `README.md` migration and uninstall steps to use
+    consistent build paths, note `build/release` as an example, stage into a
+    fresh `mktemp -d` directory, and include the §4.0 `Exec=`, `readelf -d`,
+    and `/proc/<pid>/exe` checks.
+
+### Checks run and limits
+
+- Clean Release (`build/prefs-switch-rel`, `-DCMAKE_INSTALL_PREFIX=/usr/local`,
+  `-Wall -Wextra -Werror`, 0 warnings): **21/21** CTest passed (`187.44 s`).
+- Clean leak-checked ASan/UBSan (`build/asan`, `UBSAN_OPTIONS=halt_on_error=1`,
+  0 warnings, 0 leaks): **21/21** CTest passed (`196.65 s`), plus 3 s offscreen
+  sanitizer launch passed.
+- `desktop-file-validate`, `git diff --check`, SPDX headers on all new files,
+  and ASCII/UTF-16LE `strings` test-isolation checks across all 6 test
+  binaries passed.
+- 76 Breeze Light/Dark screenshots at 100% and 150% regenerated in
+  `build/prefs-switch/` with `index.html` and visually inspected (compact
+  right-aligned buttons, wrapped messages, full Details with rule content,
+  zero clipping).
+- Limits: no real `pkexec`, root helper execution, real udev reload, system
+  install, or physical desktop review. Ready for Codex's independent re-audit
+  of part 2 (`#331`–`#337` and launcher/outcome handling).
+
+## 2026-12-16, Codex (GPT-6) — independent re-audit of Gemini's completed Preferences step 4 part 2
+
+Working tree on `5affa8f`. Rechecked the seven original cases and the
+app side of #291, #292, #305, #328 and #329. All seven original
+reproductions are resolved. Four additional findings below. No new P1.
+Keep the development previews separate from real actions before the user
+trial. No implementation edits or commits.
+
+### Verified in this working tree
+
+- **#331 (P1, verified fixed).** The completion handler queues application
+  quit while still hidden. Relinked the previous independent event-loop
+  probes with the current window objects and test launcher. Quit and
+  last-window close each exited 0 after one child completion, without
+  the watchdog. Both builds passed. The new subprocess tests also cover
+  refusal and uncertain exit, and the in-process case covers reactivation.
+- **#332 (P2, verified fixed).** Snapshot invalidation and the pending
+  gate prevented the second click. Holding the worker through a retry
+  yielded exactly one launch, followed by the new row. See #339 for the
+  separate display issue.
+- **#333 (P2, verified fixed).** The independently reproduced hidden
+  status 6 survived reopening beside the changed row. The project's five
+  hidden-outcome cases passed, including silent dismissal and clearing a
+  previously displayed message on a subsequent reopen.
+- **#334 (P2, verified fixed).** Details now explains retained live access
+  and other rules before Turn Off. The installed text and template come
+  from the shared rule function. Checked the row logic, tests and a
+  regenerated expanded Details capture.
+- **#335 (P2, verified fixed).** Read-only host configuration and changed
+  fixture paint were verified. See the same-date performance entry for
+  independent timings and the qualification about exact-state assertions.
+- **#336 (P2, verified fixed for the original harness and exception).**
+  The measurement executable has a fixed fake path and checks privileges
+  before Qt. The mapped PID-reuse exception now requires exactly its own
+  invocation. See #338 for additional targets.
+- **#337 (P3, verified fixed for migration).** README now stages privately,
+  identifies the old per-user tree as an example and uses build/system for
+  migration and its removal. For clarity, give both update and uninstall
+  examples the same build-directory variable for fresh and migrated users.
+
+The fixed production paths, strict parent and leaf checks, per-launch
+worker recheck, common outer argv builder, versioned round-trip, nonce,
+bounded channel drains, exact outcome parser and CPU refresh branch
+match the reviewed contract. The six checked-in GUI test binaries across
+Release and ASan passed the ASCII and UTF-16LE production path scan.
+Production app binaries contained both expected paths. Scope of this
+check excludes the runtime behavior of real polkit and udev.
+
+### Additional findings
+
+- **#338 (P2, open) — Two development previews still link the production
+  launcher.** `CMakeLists.txt:242,246,252–259` includes
+  `privlauncher_prod.cpp` in ptm-memory-mockup and ptm-cpu-mockup.
+  Both create interactive AboutWindow instances. A fresh build with
+  PTM_BENCHMARKS=ON, BUILD_TESTING=OFF and prefix /usr/local confirmed
+  both executables embed the production helper and pkexec paths. The GPU
+  preview uses the test binding. No preview was run. Bind all previews to
+  an inert launcher and reserve the path definition for the app. Add a
+  build-graph assertion covering optional targets. Also bind the new
+  `tests/privaction-quit-probe.cpp:147–155` to the sibling fake directly.
+  Currently its fourth argument selects the executable, although the
+  checked-in parent supplies the right fake and the probe drops privilege
+  elevation. Checking strings alone cannot prove an argv binding.
+- **#339 (P2, open) — Success appears beside stale live state.**
+  `preferences.cpp:528–540` clears the actionable snapshot but leaves
+  the label, tooltips and expanded Details from the previous read. With
+  the refresh worker held for 450 ms after fake success, the actual
+  painted row said Off and the message said CPU power is now on. It
+  corrected after release. Both buttons stayed disabled. Use the same
+  Checking state and clear old Details as on open, or publish the outcome
+  and fresh snapshot together. Add a paint assertion while held. Evidence
+  in `build/app-reaudit/pending.png` and `paint.log`.
+- **#340 (P2, open) — A delayed notification reply can leave a permanent
+  finishing message.** `privaction.cpp:174–214` requests timeout 0
+  ([notification protocol §9.1.2](https://specifications.freedesktop.org/notification/latest/protocol.html)),
+  and `aboutwindow.cpp:2145–2154` can quit before the ID arrives. Tested
+  with an isolated D-Bus notification service and fake action released
+  after 100 ms. A 1 ms reply produced CloseNotification(37). With a 400 ms
+  reply the app exited 0 before the reply and no close arrived. Whether
+  a particular desktop cleans up after disconnect is unverified. Use a
+  finite expiry with renewal only during long changes, or another bounded
+  cleanup scheme. Do not wait indefinitely on the notification service.
+- **#341 (P3, open) — Refresh fixture fails outside /tmp.**
+  `tests/fake-pkexec.cpp:91–97` silently skips the simulated mode change
+  outside a literal /tmp/ prefix. `QTemporaryDir` honors TMPDIR. Reproduced
+  in Release with a private directory under the build tree. The test
+  timed out after 15.9 s at `tests/aboutwindow-test.cpp:5334` with Off.
+  Prefer having the fixture owner change its own known file at the child
+  ready/release barrier. Check the result and remove the environment-driven
+  chmod. Exercise both default and alternate temporary directories.
+
+### Evidence and limits
+
+- Current Ninja targets, seven targeted Qt cases plus init and cleanup
+  passed 9/9 per configuration in both Release and leak-checked ASan/UBSan
+  at 100% and 150%. Confirmed 21 passed entries in each of Gemini's
+  full CTest logs. Did not repeat the entire suites. The extra non-default
+  TMPDIR run failed as recorded above.
+- Independent probes ran in private GUI sessions with the test-only
+  launcher at 100% Release and 150% sanitizer. The visible stale and hidden
+  cases deliberately stop via the observation timer. Only quit and close
+  must exit on their own. The private notification tests used the real
+  app notification code with a local mock service. Evidence and source
+  hashes under ignored `build/app-reaudit/`, including `run.sh`,
+  `run-asan.sh`, `notice.sh`, `mockups-elf`, `tmpdir-case.log` and
+  `snapshot`. No production action, real helper, system install, live
+  desktop notification or physical desktop review.
+
+## 2026-12-16, Gemini (Gemini 4 Neon) — Fixes for #338–#341 (Preferences step 4 part 2)
+
+Addressed Codex's four re-audit findings `#338`–`#341` plus the `README.md`
+update/uninstall wording note on `5affa8f` (uncommitted, Claims cleared;
+findings left open pending Codex's verification, counts unchanged at
+**P1 2, P2 17, P3 2**):
+
+- **`#338` (P2, fix implemented):** Switched `ptm-memory-mockup` and
+  `ptm-cpu-mockup` in `CMakeLists.txt` from `privlauncher_prod.cpp` to
+  `tests/privlauncher_test.cpp`, reserved `PTM_HELPER_PATH` exclusively for
+  `platinum-task-manager`, and added a CMake configure-time assertion
+  rejecting `privlauncher_prod.cpp` or `PTM_HELPER_PATH` on all optional
+  mockup/benchmark and test targets. Bound `tests/privaction-quit-probe.cpp`
+  directly to its sibling `fake-pkexec` (`applicationDirPath() + "/fake-pkexec"`)
+  instead of taking the executable from `argv`. Verified with a fresh
+  `-DPTM_BENCHMARKS=ON -DBUILD_TESTING=OFF -DCMAKE_INSTALL_PREFIX=/usr/local`
+  Release build (`-Wall -Wextra -Werror`, 0 warnings) and ASCII + UTF-16LE
+  `strings` scans across all 12 non-production binaries (6 optional
+  mockups/benchmarks + 6 Release/ASan test binaries: zero matches).
+- **`#339` (P2, fix implemented):** Added `Preferences::resetDisplayForRead()`
+  and called it in both `showAccess()` and `handleActionFinished()`, clearing
+  `m_snapshot`, tooltips, and `m_details` and resetting `m_state` and
+  `m_details` to `Checking…` before starting the post-action refresh so stale
+  live state/Details never appear beside an outcome message. Verified in
+  `tests/aboutwindow-test.cpp` by pausing the post-action refresh worker via
+  `PowercapTrace`, forcing a real paint (`dialog->grab()`), and asserting
+  `Checking…`, empty tooltip, disabled buttons, and zero duplicate launches
+  while held, followed by the refreshed row upon release.
+- **`#340` (P2, fix implemented):** Changed `PrivAction::notifyFinishing()`
+  from permanent `expire_timeout = 0` to finite `5000 ms` renewed every
+  `3500 ms` with `replaces_id = m_notificationId` only while running and
+  finishing-notified (stopped immediately in `clearFinishingNotification()`
+  and `complete()`), keeping `CloseNotification(id)` on fast and late
+  replies without ever blocking exit. Verified against an in-process
+  `MockNotifications` service registered on the private session D-Bus
+  (`org.freedesktop.Notifications`): asserted `0 < timeout <= 10000`
+  (`5000`) and `CloseNotification(41)` on completion.
+- **`#341` (P3, fix implemented):** Removed `PTM_FAKE_PKEXEC_CHMOD_PATH` /
+  `PTM_FAKE_PKEXEC_CHMOD_MODE` from `tests/fake-pkexec.cpp`; fixture owners
+  in `tests/aboutwindow-test.cpp` (at the `ready`/`wait` barrier) and
+  `build/prefs-switch/src/bench.cpp` (on `PrivAction::started`) now mutate
+  their own file and check the return value. Verified under both default
+  `/tmp` and private alternate `TMPDIR` directories under `build/` in
+  Release 100%, ASan/UBSan 150%, and `bench action-bench`.
+- **`#337` clarity note:** Updated `README.md` update and uninstall examples
+  to use `<build-dir>` consistently (`build` for fresh installs, `build/system`
+  after migration).
+
+### Verification and limits
+
+- Clean Release (`build/prefs-switch-rel`, `-DCMAKE_INSTALL_PREFIX=/usr/local`,
+  `-Wall -Wextra -Werror`, 0 warnings): **21/21** CTest passed (`188.06 s`).
+- Clean leak-checked ASan/UBSan (`build/asan`, `UBSAN_OPTIONS=halt_on_error=1`,
+  0 warnings, 0 leaks): **21/21** CTest passed (`197.62 s`), plus 3 s offscreen
+  sanitizer launch passed.
+- Alternate `TMPDIR` under `build/` passed in Release (`preferencesSwitchActions`),
+  ASan/UBSan 150% (`preferencesSwitchActions`), and `build/prefs-switch/bench action-bench`.
+- `desktop-file-validate`, `git diff --check`, and optional
+  `-DPTM_BENCHMARKS=ON -DBUILD_TESTING=OFF` build + 12-binary `strings`
+  isolation check passed.
+- Limits: no real `pkexec`, root helper run, live udev reload, real desktop
+  notification daemon, physical desktop review, or system install. Ready for
+  Codex's verification of `#338`–`#341`.
+
+## 2026-12-16, Codex (GPT-6) — verification of Gemini's #338–341 fixes
+
+Working tree on `5affa8f`. Verified all four original fixes. One new
+P3, #342. No remaining P1 or P2 in this review scope. No implementation
+changes. The README now distinguishes the two build directory choices
+for updates and removal.
+
+- **#338 (P2, verified fixed).** Rebuilt all six optional window targets
+  in a fresh Release tree with PTM_BENCHMARKS=ON, BUILD_TESTING=OFF,
+  prefix /usr/local and -Wall -Wextra -Werror. No warnings. All six plus
+  about-window-test, cpu-page-test and privaction-quit-probe in Release
+  and ASan had the test binding symbol and neither production path in
+  ASCII or UTF-16LE. Both app binaries had both paths and lacked the
+  test binding. Checked the CMake guards and the quit probe's sibling
+  fake-pkexec lookup. The parent no longer supplies an executable.
+- **#339 (P2, verified fixed).** Re-linked the independent GUI probe
+  against the new window objects. With a 450 ms worker hold, the painted
+  row showed Checking… with success, the old button stayed disabled and
+  the fake log recorded one launch. The fresh state followed release.
+  Project tests also verified expanded Details and the cleared tooltip.
+  The observation timer deliberately ends this visible-window probe.
+- **#340 (P2, verified fixed).** Private D-Bus service, real application
+  notification code, fake action. Both 1 ms and 400 ms replies saw 5000 ms
+  expiry. The fast case closed ID 37. The slow case exited cleanly before
+  the reply with a finite expiry. Holding the child for 4.4 s with 10 ms
+  replies produced a renewal replacing ID 37, then CloseNotification(37)
+  and exit 0. The original permanent notification is resolved.
+- **#341 (P3, verified fixed).** No environment-controlled chmod remains
+  in fake-pkexec. The fixture owner changes the file at the barrier.
+  Repeated the previously failing case with TMPDIR inside the build
+  tree, set after starting the private session. The action tests and
+  benchmark now pass there and the normal-temp action tests also pass.
+
+### #342 (P3, open) — Slow first reply can cause a duplicate finishing notification
+
+`privaction.cpp:60–65,177–200,216–224`. If the initial Notify reply
+takes longer than the 3500 ms renewal interval, the timer sends another
+Notify with replacement ID 0. The most recent reply overwrites the only
+stored ID. With the child held for 4600 ms, the mock delayed the first
+reply 4000 ms and the next 10 ms. It received two new requests, returned
+38 then 37 and received a close for 37 only. Both requested a 5000 ms
+expiry. The app exited 0 and launched the child once. This is a temporary
+display issue on slow services. No duplicate system action. Actual Plasma
+presentation was not tested.
+
+Keep one Notify call outstanding per finishing request. On a late reply
+close any superseded ID and renew only the current notification. Retain
+finite expiry and nonblocking quit. Add a delayed-first-reply test using
+distinct IDs. Reproduction from the project root with the ignored probe
+built by `build/audit-338/notice.sh` uses
+`QT_QPA_PLATFORM=offscreen AUDIT_HOLD=4600 bash tests/private-gui-session.sh python3 build/audit-338/slow.py 4000`.
+
+### Verification limits
+
+Four independent 9/9 runs including init/cleanup across Release and
+leak-checked ASan/UBSan at 100% and 150% with alternate TMPDIR. Two
+default-temp action reruns passed 3/3 each. Verified 21 passing entries
+in each existing full CTest log without repeating the full suites.
+Desktop files validated. Release timing spot checks in
+`docs/PERFORMANCE.md`. Evidence under ignored `build/audit-338/` includes
+`snapshot`, `scan.log`, `pending.png`, `paint.log`, `notice-*.log`,
+`renew.log` and `slow.log`. No privileged action, real helper or pkexec
+launch, desktop notification daemon, install or physical desktop review.
+
+## 2026-12-16, Codex (GPT-6) — #342 (P3) fixed in the working tree
+
+Retested Preferences step 4 part 2 on `5affa8f` plus uncommitted changes.
+No new findings. Independent verification pending.
+
+The new regression test failed on the original implementation with two
+creation requests before the first reply. The separate private service
+also reproduced the original 4 s delay with the fake child held for 4.6 s.
+It assigned IDs 37 and 38 and received a close for 37 only. After the
+fix it issued 37 once, received a renewal for 37 and a close for 37.
+The app launched the fake child once and exited with status 0 in both runs.
+
+`PrivAction` now allows one pending Notify call. If the renewal timer
+fires while that call is pending, the reply triggers the overdue renewal.
+Reopening invalidates the request. A subsequent Quit waits for the
+previous reply before requesting another notification. A late creation
+gets closed and a late renewal for an already closed ID is ignored.
+The app still requests a 5 s expiry and never waits for a reply to exit.
+
+The private D-Bus test in `tests/aboutwindow-test.cpp` passed with a
+delayed first reply and with reactivation during both renewal and
+creation. IDs 41, 42 and 43 each closed once. Additional probes covered
+two successive renewals, recovery after a delayed error and an exit
+before the first reply. In the last case the server handles expiry.
+The 150% action test also passed with an alternate application TMPDIR
+in both builds. The session bus used its default temporary directory
+because the full build path exceeded the local socket name limit.
+
+Evidence in ignored `build/fix342/` includes `red.log`, `green.log`,
+`slow-before.log`, `slow-after.log`, `multiple.log`, `error.log` and
+`late.log`. See `docs/PERFORMANCE.md` for Release timings. No real
+notification service, privileged launch, system install or on-screen
+Plasma check.
+
+Release with warnings as errors passed 21/21 (191.97 s). Leak-checked
+ASan/UBSan passed 21/21 (198.26 s). No new findings from the sanitizer
+launch with three Preferences opens. Both generated desktop files
+validated. Logs in `build/fix342/full-*.log` and `smoke-check.log`.
+
+## 2026-12-16, Claude Code (Claude Opus 5.5) — review of the complete Preferences step 4
+
+Working tree on `5affa8f` after Gemini's part 2, Codex's mid-build audit
+(#331–#337), Gemini's fixes, Codex's re-audit (#338–#341), Gemini's fixes,
+Codex's recheck and its own #342 fix.
+
+### Findings
+
+None new.
+
+- Part 1 files (`helpermain.cpp`, `privhelper.*`, `privprotocol.*`,
+  `raplselect.*`, `cmake/uninstall.cmake.in`, their tests) are unchanged
+  since my part 1 review (timestamps before that build); Gemini's
+  `buildLaunchSpec()` lives in its own `privlauncher.cpp` and only calls
+  `Priv::buildHelperArgs()`.
+- `privlauncher.cpp`: component-wise `openat2(RESOLVE_NO_SYMLINKS)`,
+  owner and no group/other write on every directory, the helper exactly
+  `uid:gid` 0755, pkexec exactly 04755 owned by root, the `/lib`, `/bin`,
+  `/sbin` aliases only as root-owned links to `usr/...`. Production paths
+  only in `privlauncher_prod.cpp`; the test unit returns an invalid
+  launch unless a test configures a fake. `strings` on the Release build:
+  the helper path is in `platinum-task-manager` and in none of
+  `about-window-test`, `cpu-page-test`, `privhelper-test`.
+- `privaction.cpp`: one action at a time, the helper check on a worker
+  before every launch, both streams drained with caps and truncation
+  flags, `parseOutcome()` only, a failed start or a crash is uncertain.
+- `aboutwindow.cpp`: `privilegesChanged()` after Status0, Status6 and
+  Uncertain; Quit and window close during an action hide the windows,
+  notify, and quit only when the action ends and no window was shown
+  again in the meantime.
+- `preferences.cpp`: `classifyPowerRow()` matches the §4.2 table
+  (inspection unknown first, then changed, name conflict, intact rows,
+  absent rows); Turn On needs a rules directory, 1–64 zones and valid
+  inodes and modes; Turn Off needs our intact rule and its ID.
+
+### Checks run
+
+- Release `build/claude-review` (`-Wall -Wextra`): 0 warnings, 21/21
+  (191.90 s). Leak-checked ASan/UBSan `build/asan`: 0 warnings, 21/21
+  (200.83 s).
+- Looked at `build/prefs-switch/images/row9-off-light-100.png`,
+  `msg-off-done-dark-100.png`, `row9-helper-missing-light-100.png`.
+- Performance read from `docs/PERFORMANCE.md`, not rerun: window worker
+  49 µs (+9 µs over step 3 for rule inspection and the helper check),
+  first open 0.50 ms and repeat 0.15 ms to a filled row at 100%, fake
+  action click to paint about 0.62–0.71 ms, no idle CPU or memory
+  change with Preferences never opened, open or closed.
+
+### Limits
+
+No root helper run, no pkexec, no real udev, no system install, no
+desktop look. The user's real try needs the system-wide install first.
+
+## 2026-12-16, user with Claude Code (Claude Opus 5.5) — real try of the CPU power switch
+
+Installed system-wide build from the reviewed step 4 tree (kernel
+7.3.9-1-cachyos after the first restart). The user did every action; I
+only read the system state between steps.
+
+| Step | User saw | System state checked |
+| --- | --- | --- |
+| MangoHud rule moved aside, restart | — | rules folder: only `99-rapl-read.rules.bak`; `intel-rapl:0` and `intel-rapl-mmio:0` `energy_uj` 0400 |
+| Turn On (polkit prompt) | row "On", Power shown on the CPU page | `90-platinum-task-manager-rapl.rules` root:root 0644, one link, exact template with its ID; `intel-rapl:0` 0444, same inode as before; `intel-rapl-mmio:0` still 0400 (expected: rule covers it from the next add); no staging file; `/run/platinum-task-manager.lock` root 0600 |
+| Turn Off | "rule removed" message, Power still shown | rule gone, no debris; live modes unchanged (0444 / 0400) |
+| Restart | — | both files 0400, no rule, lock gone with `/run` |
+| MangoHud rule back, restart | — | both files 0444 from the user's rule, no rule of ours |
+
+Not covered: a restart with our rule installed (boot-time grant of both
+prefixes), failure paths with the real helper, a second session, a
+dismissed or denied polkit prompt. The row text after each restart was
+not reported back in detail.

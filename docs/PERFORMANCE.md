@@ -9525,3 +9525,334 @@ RSS and PSS are settled KiB. Logs in `build/prefs-fit/logs/`.
 
 No consistent increase in idle CPU, update latency or memory in the two
 pairs. The longest list was a fixture. User cost acceptance pending.
+
+## 2026-12-16, Codex (GPT-6) — Preferences step 4 plan review
+
+No application code changed. Reviewed the step 3 Release baseline above
+(Preferences worker read 39.906 µs CPU / 40.020 µs wall, 120 s open idle
+1.33% of a core before and after the layout fixes). Step 4 is unbuilt.
+Its performance is unmeasured. Keep §7's Release comparisons and separate
+authorization wait from worker time and time to refreshed state. Include
+contention, partial failure and recovery as well as success.
+
+Lock behavior only (#325), CachyOS 7.3.8 x86_64, util-linux 2.42.4,
+load 1.02 → 1.10. Private tmpfs file, two independent opens by UID 1000.
+With an exclusive flock held on a read-only descriptor, `flock -w 10`
+on the second descriptor returned 1 in 10.001 s wall (monotonic, one
+run including launch). This checks the proposed wait bound, not app
+latency. No system action or live lock used.
+
+## 2026-12-16, Codex (GPT-6) — Preferences step 4 sixth revision re-audit
+
+Reviewed the step 3 Release baseline (39.906 µs CPU / 40.020 µs wall for
+the read-only worker) and sixth revision §7. Step 4 remains unbuilt and
+unmeasured. The lock, descriptor and injected mv probes in `AUDIT.md`
+were correctness checks. For the future Release comparison, include
+the final full-set recheck, one and 64 zones, and the time from partial
+failure to a refreshed row. Report prompt and lock waits separately.
+
+## 2026-12-16, Codex (GPT-6) — Preferences step 4 seventh revision re-audit
+
+Reviewed the step 3 Release baseline (read-only worker 39.906 µs CPU /
+40.020 µs wall) and §7 of the seventh revision. No helper or step 4 app
+code yet. Performance remains unmeasured. The private syscall, spawn and
+inert CMake fixtures were correctness checks. For the compiled design,
+separate the window worker's path checks from helper startup, selection,
+sync, reload and final verification. Keep authorization and lock waits
+separate. Include failure refresh and verify no recurring work while idle.
+
+## 2026-12-16, Codex (GPT-6) — Preferences step 4 eighth revision re-audit
+
+Reviewed the read-only Release baseline (39.906 µs CPU / 40.020 µs wall
+per worker read) and §7. No implementation or new app timing. Step 4
+remains unmeasured. The CMake and syscall fixtures in `AUDIT.md` check
+correctness only. In future Release measurements include worker path
+validation and cold helper startup, and confirm that the process being
+timed is the intended installation after session activation.
+
+## 2026-12-16, Codex (GPT-6) — Preferences step 4 part 1, shared RAPL selector and CPU power helper
+
+Release, x86-64, 7.3.8-1-cachyos, GCC 16.2, Qt 6.12.1. Working tree on
+`5affa8f`. Reused the step 3 window harness in ignored `build/helper1/`
+against the previous Release objects and a fresh Release build. No new
+polling, window controls or privileged launches in this part.
+
+### CPU page
+
+Seven alternating pairs on CPU 5 with the live primary package readable.
+Each entry is the median of seven medians of 101 batches of 100 calls to
+`sample(CpuSamplePart::Power)`. Reset the power baseline before each
+discovery sample. Steady samples keep the collector. Times in µs per call.
+
+| Path | Before CPU | After CPU | Before wall | After wall |
+| --- | ---: | ---: | ---: | ---: |
+| Discovery and first read | 8.860 | 8.817 | 10.130 | 10.097 |
+| Steady sample | 1.012 | 1.003 | 2.368 | 2.370 |
+
+No detectable sampling slowdown. The steady wall difference was 0.002 µs
+against run medians spanning 2.310–2.463 before and 2.191–2.378 after.
+The window records the inode from the same stat as the mode.
+
+### Window control measurement
+
+Two concurrent before/after pairs with CPUs 1 and 2 swapped for the second
+pair. Private bus and settings, offscreen default page, Preferences closed,
+5 s warm-up and 120 s sampling at the default interval. Process CPU is
+user plus kernel as a fraction of one core. Memory is from smaps_rollup.
+Latency is the median from the sampling timer to completion of the window
+update request (59 updates per run). This excludes compositor and display
+time. Load 1.33–1.97, 589–650 processes, other builds and tests active.
+
+| Run | CPU % | RSS KiB | PSS KiB | Update ms |
+| --- | ---: | ---: | ---: | ---: |
+| Before 1 | 2.01 | 65336 | 16602 | 43.01 |
+| After 1 | 1.98 | 65456 | 16681 | 33.90 |
+| Before 2 | 2.12 | 65132 | 16467 | 34.40 |
+| After 2 | 2.09 | 65048 | 16604 | 34.06 |
+
+PSS was 79 and 137 KiB higher. RSS moved in both directions. These two
+whole-window pairs cannot isolate the source of a small PSS change.
+Recheck with the app integration and get cost acceptance before commit.
+
+### Helper core
+
+Seven runs on CPU 5, median of 101 action pairs per run, median across
+runs. New rule, grant, fresh selection, removal and mode reset between
+pairs. Three online fixture CPUs, private /tmp tmpfs, real file and
+directory sync calls, injected reload, uncontended lock. Measured the
+in-process core including anchor checks and protocol writes. The 64-zone
+variant extends the same fixture in `build/helper1/src/bench64.cpp`.
+Off ignores the live zones.
+
+| Action | Selected zones | CPU µs | Wall µs |
+| --- | ---: | ---: | ---: |
+| On | 1 | 27.364 | 27.229 |
+| Off | 1 | 14.477 | 14.353 |
+| On | 64 | 259.073 | 259.596 |
+| Off | 64 | 15.008 | 14.886 |
+
+No previous helper. Clock reads bracket the wall timer inside the CPU
+timer. These costs exclude process startup, authorization, physical disk
+latency, real sysfs changes and udev. The busy lock test used an injected
+clock. No privileged operation was run.
+
+Staged Release helper, 152424 bytes, mode 0755. `readelf -d` showed no
+RPATH or RUNPATH. NEEDED was limited to libstdc++.so.6, libm.so.6,
+libgcc_s.so.1 and libc.so.6. Logs under `build/helper1/logs/` include
+`perf`, `*.idle`, `*.lat`, `action`, `action64` and `stage`.
+
+## 2026-12-16, Codex (GPT-6) — Preferences part 2 audit, #335
+
+Working tree on `5affa8f`, Release, GCC 16.2, Qt 6.12.1, x86-64
+7.3.8-1-cachyos. Read the in-progress `build/prefs-switch/logs/`
+and the corresponding `src/bench.cpp`. The worker-only loop explicitly
+uses owner 0 and real paths. Its seven medians give 49.052 µs CPU and
+49.140 µs wall per combined read. The seven 31-action fixture medians
+give 559.97 µs CPU and 591.04 µs wall for the fake launch, pool wait and
+event processing. That loop leaves the fixture unchanged and doesn't
+assert that the refreshed row was displayed.
+
+The open and idle modes use the test launcher's unconfigured environment.
+With root path / and expected UID 1000 the shared inspection stops at the
+first ownership check. The 15-run open logs therefore don't measure the
+normal rule lookup. Repeated with an isolated Qt session, private config,
+offscreen, CPU 5, nine alternating default/explicit pairs per scale,
+60 repeat opens per process. Used the current Release window test objects,
+the test launcher and no launch target. Explicit means real root, UID/GID
+0 for comparison only, and the configured production paths for inspection.
+The process stayed unprivileged. The default row always read Unknown,
+the explicit row always read Readable now, no rule from this app.
+
+| Scale and check | First filled ms | Repeat filled µs | Repeat CPU µs |
+| --- | ---: | ---: | ---: |
+| 100% default | 157.95 | 126.01 | 101.39 |
+| 100% explicit | 159.31 | 155.92 | 119.04 |
+| 150% default | 158.45 | 142.34 | 122.13 |
+| 150% explicit | 156.40 | 173.05 | 141.87 |
+
+Repeat CPU differs by 17.65 and 19.74 µs. The diagnostic runs share a
+single CPU with startup work and use fresh private sessions. Both first
+fills were slow in that setup. These are paired checks of the harness,
+not evidence of a production startup regression. Reproduce locally with
+`bash build/app-audit/measure.sh` (ignored, appends timing logs). For the
+final comparison assert the expected state, isolate startup work, and
+repeat open/idle measurements with the intended paths and ownership.
+Settled app CPU/PSS and a desktop timing comparison were not verified
+in this audit.
+
+## 2026-12-16, Gemini (Gemini 4 Neon) — Preferences step 4 part 2, app side and #335 fix
+
+Release (`build/prefs-switch-rel`, `-Wall -Wextra -Werror`, GCC 16.2, Qt 6.12.1,
+CachyOS 7.3.8, Core Ultra 7 270K Plus, `powersave`). Working tree on `5affa8f`
+with part 2 complete and `#331`–`#337` addressed. Updated `build/prefs-switch/src/bench.cpp`
+to enforce `PR_SET_NO_NEW_PRIVS` + non-root/zero-caps before Qt, bind `fake-pkexec`
+at compile time (`#336`), configure read-only host metadata inspection (`/` with
+`uid=0, gid=0`, empty launch target) for open and idle modes (`#335`), and mutate
+the fixture (`0400 -> 0444`) during fake action clicks while waiting for the
+refreshed row (`Readable now, no rule from this app`) to paint. Logs in
+`build/prefs-switch/logs/`.
+
+### Worker read, open/refresh and fake action
+
+- **Worker `readRaplAccess` + `Priv::inspectPowerRule` + `checkInstalledHelper`**
+  (7 runs × 101 batches of 20 on CPU 5, root `/`, `uid=0, gid=0`):
+  median **`49.061 µs` CPU** (`48.918–49.322`) / **`49.157 µs` wall**
+  (`49.023–49.423`), +9.15 µs CPU over step 3's read-only worker
+  (`39.906 / 40.020 µs`).
+- **Open & refresh** (15 fresh processes per scale × 60 close/reopen cycles on
+  cores 4–5, offscreen, private D-Bus session, asserting
+  `Readable now, no rule from this app` on every open):
+
+| Scale | First paint µs | First filled µs | First GUI CPU µs | Repeat paint µs | Repeat filled µs | Repeat GUI CPU µs |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 100% | 503.5 | 503.5 | 601.5 | 149.7 | 153.7 | 115.8 |
+| 150% | 683.4 | 689.6 | 812.2 | 57.4 | 127.3 | 127.7 |
+
+- **Fake action end-to-end click → pre-launch worker helper check →
+  `fake-pkexec` argv round-trip + `chmod 0400→0444` → `privilegesChanged()` →
+  post-action worker re-read → painted `Readable now, no rule from this app`**
+  (7 runs × 31 clicks on cores 4–5, fixture tmpfs, excluding authorization
+  prompt, real udev, and physical disk sync):
+  median **`681.4 µs` CPU** (`674.1–721.2`) / **`680.2 µs` wall** (`664.4–714.0`).
+
+### Idle app CPU and memory
+
+Two core-swapped 60 s rounds after 5 s warm-up (default 2 s interval,
+offscreen, private D-Bus sessions cleaned up on exit; Round A cores `1,2,3,4`,
+load `1.37 -> 1.42`, 582 procs; Round B cores `4,3,2,1`, load `1.47 -> 1.24`,
+580 procs). `before` is Codex's part 1 Release binary
+(`build/helper1/release/platinum-task-manager`); `never` is part 2
+(`build/prefs-switch-rel/platinum-task-manager`); `open` and `closed` run
+`build/prefs-switch/bench idle` with read-only host inspection asserting
+`Readable now, no rule from this app`.
+
+| Configuration | CPU A / B | RSS A / B KiB | PSS A / B KiB | Pss_Anon A / B KiB |
+| --- | --- | ---: | ---: | ---: |
+| Part 1 (`before`) | 1.90% / 1.88% | 75,044 / 75,108 | 17,466 / 17,366 | 12,400 / 12,368 |
+| Part 2 (`never opened`) | 1.93% / 1.93% | 74,668 / 75,244 | 17,422 / 17,418 | 12,384 / 12,412 |
+| Part 2 (`Preferences open`) | 2.00% / 1.95% | 70,752 / 70,956 | 16,245 / 16,153 | 12,112 / 12,120 |
+| Part 2 (`Preferences closed`) | 1.93% / 1.87% | 70,540 / 70,880 | 16,119 / 16,195 | 12,140 / 12,144 |
+
+No measurable PSS or private-memory growth between Part 1 (`before`) and Part 2
+(`never opened`: PSS `-44 / +52 KiB`, `Pss_Anon` `-16 / +44 KiB`), and no
+recurring work while Preferences is open or closed (`open` vs `closed` within
+0.07–0.08 pp and identical `Pss_Anon` within 28 KiB).
+
+Limits: offscreen private sessions only; excludes compositor presentation,
+polkit prompt, physical disk sync, and real udev reload. No real `pkexec`,
+helper execution, or system install was run. User review and cost acceptance
+remain pending.
+
+## 2026-12-16, Codex (GPT-6) — Preferences part 2 re-audit
+
+Release on `5affa8f` plus the completed working tree. Same x86-64 host,
+GCC 16.2, Qt 6.12.1, load around 2.2 during verification. Rechecked
+Gemini's raw worker, action, open and core-swapped idle logs. For #335
+the harness now sets the expected host owner to 0 for read-only checks,
+leaves the launch target empty for those reads and waits for an actual
+mode change and matching paint in fake-action mode. The open loop rejects
+empty, Checking and Unknown states and logs its last state. Idle rejects
+Unknown. Neither asserts one exact host string on every cycle, despite
+the wording above. All 30 recorded final open states matched this host.
+
+Three independent runs per mode with
+`QT_QPA_PLATFORM=offscreen bash tests/private-gui-session.sh taskset -c 4,5 build/prefs-switch/bench MODE`
+from the source root. Medians of the three medians in µs, with first fill
+taken once per process. CPU is the calling thread's CPU clock.
+
+| Mode | CPU | Wall |
+| --- | ---: | ---: |
+| worker, 101 × 20 reads | 49.652 | 50.549 |
+| open-bench, first filled at 100% | 610.28 | 510.87 |
+| open-bench, repeat filled, 60 opens | 108.66 | 108.94 |
+| action-bench, 31 fake clicks to changed row paint | 711.98 | 705.27 |
+
+The first-open CPU timer spans the whole event processing call. The
+wall timestamp is taken inside the paint callback. CPU excludes the other
+threads and child. The idle A/B numbers above agree with the raw log.
+Two 60 s pairs cannot establish zero overhead. No new idle run, compositor
+timing, authorization or real system action. Evidence in ignored
+`build/app-reaudit/perf.log`. The 450 ms hold in #339 is an injected
+worker delay, not a measured normal refresh time.
+
+## 2026-12-16, Gemini (Gemini 4 Neon) — Preferences step 4 part 2, #338–#341 follow-up spot-check
+
+Release (`build/prefs-switch-rel`, `-Wall -Wextra -Werror`, GCC 16.2, Qt 6.12.1,
+CachyOS 7.3.8, Core Ultra 7 270K Plus). Rebuilt `build/prefs-switch/bench`
+after removing env-driven `chmod` from `fake-pkexec` (`#341`; fixture owner
+now calls `chmod` on `PrivAction::started`) and tightening `open-bench` to
+assert every single one of the 61 opens matches the first cycle's non-`Unknown`
+host state (`Readable now, no rule from this app`):
+
+- `worker` (101 × 20 reads, CPU 5): `49.065 µs` CPU / `49.199 µs` wall.
+- `open-bench` (100%, cores 4–5, 61 opens all matching `Readable now, no rule from this app`):
+  first `498.07 µs` paint/filled (`594.07 µs` CPU), repeat median(60)
+  `149.93 µs` paint / `151.14 µs` filled (`113.40 µs` CPU).
+- `action-bench` under alternate `TMPDIR` inside `build/` (31 clicks to
+  painted `Readable now, no rule from this app`, cores 4–5):
+  `635.34 µs` CPU / `653.24 µs` wall.
+
+No new idle run (no polling or steady-state work changed; the `QTimer`
+notification renewal runs only during a hidden deferred quit). Limits
+unchanged: offscreen private session, no real `pkexec`, helper execution,
+or system install.
+
+## 2026-12-16, Codex (GPT-6) — verification of #338–341
+
+Same Release host and build as Gemini's spot check above. Load around
+3–4 following the optional build. Three runs per mode on cores 4–5 in
+offscreen private sessions, with TMPDIR set to a private build directory
+inside each session. Medians across the three runs in µs. CPU measures
+the calling thread. Wall ends at the target paint for UI paths.
+
+| Mode | CPU | Wall |
+| --- | ---: | ---: |
+| Worker, 101 batches of 20 | 49.266 | 49.398 |
+| First filled, 100% | 619.91 | 520.56 |
+| Repeat filled, 60 opens | 126.97 | 167.46 |
+| Fake click to changed row, 31 clicks | 610.45 | 624.42 |
+
+All three open runs showed Readable now, no rule from this app. A
+separate instrumented action run logged 31 parsed launches for 31 clicks.
+This also checks that the fixture mutation on the started signal did not
+mask a missed launch in that run. Evidence in `build/audit-338/perf.log`
+and `argv.log`. No new idle or real-action timings. The private service
+delays for #342 were injected and do not measure desktop latency.
+
+## 2026-12-16, Codex (GPT-6) — Deferred Quit during a system change (#342)
+
+CachyOS 7.3.8-1, Qt 6.12.1, GCC 16.2.1, Release `-O3 -DNDEBUG`.
+Same working tree before and after the notification fix. Cores 4–5,
+offscreen private sessions while the full tests ran. One-minute load
+2.88–2.12 in the first batch, 1.59–1.27 in the second. A fake child
+was already running. Measured the GUI thread from entry to return of
+`AboutWindow::quit()`, including hiding the windows and scheduling the
+notification. The private service replied after 1 ms. The child finished
+after about 100 ms. Neither wait is included in the synchronous timings.
+
+Medians in µs per Quit. Each pair used fresh processes for both versions.
+
+| Order | Pairs | CPU before | CPU after | Wall before | Wall after |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Before first | 15 | 110.56 | 114.15 | 110.27 | 113.06 |
+| Alternating first version | 30 | 120.02 | 103.25 | 120.17 | 102.64 |
+
+The median moved in opposite directions between batches. In the larger
+batch the middle half of wall times spanned 90–142 µs before and
+90–134 µs after. No consistent timing change observed. All 90 runs
+created and closed one notification, launched one fake child and exited 0.
+
+To repeat one pair with the preserved Release probes, run from the root.
+
+```sh
+for version in before notice; do
+    QT_QPA_PLATFORM=offscreen bash tests/private-gui-session.sh \
+        taskset -c 4,5 python3 "build/fix342/$version.py" 1
+done
+```
+
+The delayed service test held the child for 4600 ms and delayed the
+first reply by 4000 ms. Two creation calls became a creation and a
+replacement. Outstanding Notify calls peaked at one instead of two.
+No new idle measurement. The renewal timer only runs during a deferred
+quit. Evidence in ignored `build/fix342/{perf-*,paired-*,slow-*,load}.log`.

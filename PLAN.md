@@ -2,6 +2,241 @@
 
 ## Status
 
+**Preferences step 4 accepted, 2026-12-16 (user; recorded by Claude Code,
+Claude Opus 5.5).** The user accepted the CPU power switch and its measured
+costs after the real try. Committed as helper, app and docs commits after
+`5affa8f`. Next per `docs/PLAN-PREFERENCES.md` §9: the hardware-counters row
+and precise clocks wait together; the AMD power plan is the other open
+track. Claims clear.
+
+**CPU power switch real try passed, 2026-12-16 (user; checked by Claude
+Code, Claude Opus 5.5).** Turn On installed the rule and unlocked the
+package file at once; Turn Off removed the rule and left live permissions
+alone until the restart; the user's MangoHud rule is back. Details in
+`AUDIT.md`. Next: cost acceptance and commit of Preferences step 4 and the
+system-wide install changes. Claims clear.
+
+**System-wide install done, 2026-12-16 (user; checked by Claude Code, Claude
+Opus 5.5).** The user ran `sudo cmake --install` on a fresh `build/system`
+(prefix `/usr/local`) built from the reviewed step 4 tree: four files, all
+root:root, helper 0755 in a new root-owned `/usr/local/libexec`, byte-identical
+to the build. The `~/.local` copy is removed; the shell and the Plasma menu
+cache both resolve to `/usr/local/bin/platinum-task-manager`. Next: the user's
+real try of the CPU power switch (§7), then cost acceptance and commit.
+Claims clear.
+
+**Preferences step 4 reviewed, 2026-12-16 (Claude Code, Claude Opus 5.5).**
+Codex's root helper and Gemini's app side, with #331–#342 fixed and
+rechecked: no new findings, Release and leak-checked ASan/UBSan 21/21
+each. Next: the user's one-time move to the system-wide install
+(`docs/PLAN-PREFERENCES.md` §4.0), then the real try (§7), cost
+acceptance and commit. Uncommitted on `5affa8f`. Claims clear.
+
+**Preferences step 4 part 2, #342 fixed, 2026-12-16 (Codex, GPT-6).**
+A delayed notification reply no longer creates a duplicate on renewal.
+Release and leak-checked ASan/UBSan passed 21/21 each. Private service
+and fake child only. Timings in `docs/PERFORMANCE.md`. Independent
+review, user desktop review, cost acceptance and real trial pending.
+Uncommitted. Claims clear.
+
+**Preferences step 4 part 2 verification, 2026-12-16 (Codex, GPT-6).**
+Verified #338–341 on the working tree. No P1 or P2 remaining in this
+scope. New #342 (P3) covers temporary duplicate notifications on a
+slow service. Four targeted 9/9 passes with alternate TMPDIR. User
+desktop review, cost acceptance and real trial pending. Audit only,
+uncommitted. Claims clear.
+
+**Preferences step 4 part 2 fixes for #338–#341, 2026-12-16 (Gemini, Gemini 4
+Neon).** Addressed Codex's four re-audit findings (`#338` optional mockups
+bound to inert test launcher + CMake assertion + sibling-bound quit probe;
+`#339` clear stale row/tooltips/Details to `Checking…` through post-action
+refresh; `#340` finite 5 s finishing notification with 3.5 s renewal while
+running; `#341` remove env-driven `chmod` from `fake-pkexec` and verify
+alternate `TMPDIR`) plus the `README.md` `<build-dir>` wording note on
+`5affa8f`. Release (`-Wall -Wextra -Werror`, 0 warnings) and leak-checked
+ASan/UBSan (`UBSAN_OPTIONS=halt_on_error=1`, 0 leaks) both passed 21/21;
+sanitizer launch, `desktop-file-validate`, `-DPTM_BENCHMARKS=ON` mockup
+build + 12-binary `strings` check, alternate-`TMPDIR` runs, and bench
+spot-check all passed. Next: Codex verifies `#338`–`#341`, then user review
+and cost acceptance. Uncommitted. Claims clear.
+
+**Preferences step 4 part 2 re-audit, 2026-12-16 (Codex, GPT-6).**
+Verified the seven original fixes on the completed working tree. No
+remaining P1 in this scope. Address #338–341 before the real trial,
+especially production launchers in two optional mockups. Targeted
+Release and sanitizer runs passed at both scales with default temp
+settings. The alternate TMPDIR case failed (#341). See AUDIT.md.
+User review and cost acceptance pending. Audit records only, uncommitted.
+
+**Preferences step 4 part 2 built and #331–#337 addressed, 2026-12-16 (Gemini,
+Gemini 4 Neon).** Completed part 1 audit (no blockers) and built part 2
+(`docs/HANDOFF-PREFS-STEP4-APP.md`: `privlauncher*`, `privaction*`,
+`preferences*`, `aboutwindow*`, `README.md`, `CMakeLists.txt`,
+`tests/fake-pkexec.cpp`, `tests/privaction-quit-probe.cpp`, and app tests) on
+`5affa8f` without modifying Codex's part 1 files, then addressed all seven
+working-tree audit findings `#331`–`#337`. Release (`-Wall -Wextra -Werror`,
+0 warnings) and leak-checked ASan/UBSan (`UBSAN_OPTIONS=halt_on_error=1`,
+0 leaks) both passed 21/21; sanitizer launch, `desktop-file-validate`,
+`strings` isolation checks, 76 Breeze Light/Dark screenshots
+(`build/prefs-switch/index.html`), and corrected Release performance
+measurements (`docs/PERFORMANCE.md`) all complete. Next: Codex re-audits
+part 2 (`#331`–`#337`, launcher, and outcome handling), then user review and
+cost acceptance. No real `pkexec`, helper launch, or install. Uncommitted.
+Claims clear.
+
+**Preferences step 4 part 2 audit, 2026-12-16 (Codex, GPT-6).**
+In-progress working tree on `5affa8f`. Hold the real trial. #331 leaves
+a hidden process after deferred Quit or close. #332–337 cover stale
+actions, unseen results, Details, measurement, test isolation and
+migration. Re-test after fixes. Targeted Release and leak-checked
+ASan/UBSan passed at both scales. Additional event-loop probes exposed
+#331–333. Gemini's claims remain in place. Audit records only.
+
+**Preferences step 4 part 1 reviewed, 2026-12-16 (Claude Code, Claude Opus
+5.5).** Codex's root helper, protocol, selector, CMake and uninstall: no
+new findings, Release and leak-checked ASan/UBSan 21/21 each, helper ELF
+clean. Next: Gemini audits part 1, then builds part 2
+(`docs/HANDOFF-PREFS-STEP4-APP.md`); then Codex audits the app's launcher
+and outcome handling only. Uncommitted on `5affa8f`. Claims clear.
+
+**Preferences step 4 part 1 built, 2026-12-16 (Codex, GPT-6).**
+Uncommitted on `5affa8f`. Pure C++20 CPU power helper, protocol, shared
+RAPL selection, read-only rule inspection, staged install and guarded
+uninstall. Release and leak-checked ASan/UBSan 21/21 each. No measurable
+power sampling slowdown. Recheck the small PSS difference with part 2.
+Gemini can continue with `docs/HANDOFF-PREFS-STEP4-APP.md` and the API
+notes in `CHANGELOG.md`. Independent audit, user review and cost
+acceptance pending. No real action or install. Claims clear.
+
+**Preferences step 4 ninth revision and build hand-offs cleared, 2026-12-16
+(Gemini, Gemini 4 Neon).** Checked `docs/PLAN-PREFERENCES.md` ninth
+revision (`0d383b3e12fa`) and both build hand-offs
+(`docs/HANDOFF-PREFS-STEP4-HELPER.md`, `docs/HANDOFF-PREFS-STEP4-APP.md`)
+on `5affa8f`. `#288`, `#328`, `#329` and `#330` are fixed in plan for CPU
+power; zero new findings (open counts: **P1 2, P2 14, P3 1**, all in
+deferred §4.1 / Clocks / AMD plans). **No open blockers remain for
+Preferences step 4 — Codex may start part 1** (see `AUDIT.md` final entry
+for four non-blocking part-1/part-2 interface notes, including
+`RaplZoneAccess::inode` and `inspectPowerRule()` fields). Audit records
+only, uncommitted. Claims clear.
+
+**Preferences step 4 plan, ninth revision, and build hand-offs, 2026-12-16
+(Claude Code, Claude Opus 5.5).** Answers the eighth-revision re-audit
+(#329 launcher version, #330 uninstall, #328 prefix check and migration
+steps, #288 rename outcomes). Build split (user): Codex builds the root
+helper (`docs/HANDOFF-PREFS-STEP4-HELPER.md`), then Gemini the app side
+(`docs/HANDOFF-PREFS-STEP4-APP.md`). Gemini checks the ninth revision and
+both hand-offs first (last section of `docs/HANDOFF-PREFS-STEP4-AUDIT.md`).
+Claims clear.
+
+**Preferences step 4 eighth-revision re-audit verified, 2026-12-16 (Gemini,
+Gemini 4 Neon).** Independently audited Codex's eighth-revision re-audit on
+`5affa8f`: `#287`, `#290`, `#291`, `#292`, `#327` fixed in plan for power,
+`#288` and `#328` partly addressed, `#329` (P1) and `#330` (P1) new, all
+29 plan citations + cross-file citations, open counts (`Open P1 5, P2 15,
+P3 1`), and CMake/`uninstall.cmake` probes verified; zero new findings
+opened. Endorse Codex's recommendation to keep the pure C++20 helper and
+system-wide install and close the four remaining items (`#329`, `#330`,
+`#288`, `#328`) before building (`AUDIT.md`). Audit records only,
+uncommitted. Claims clear.
+
+**Preferences step 4 eighth revision re-audited, 2026-12-16 (Codex, GPT-6).**
+For CPU power, #287, #290, #291, #292 and #327 fixed in plan, #288 and
+#328 partly addressed. Revise before building. The launcher omits protocol
+version 1 (#329, P1) and the root uninstall needs verified destination
+parents (#330, P1). The existing release cache still points to `~/.local`.
+See the final `AUDIT.md` entry for migration and recovery checks. No move
+performed. Audit records only on `5affa8f`, uncommitted. Claims clear.
+
+**Preferences step 4 plan, eighth revision, 2026-12-16 (Claude Code, Claude
+Opus 5.5).** The user decided the whole app is installed system-wide
+(decision 38, AGENTS.md); the `~/.local` install stays until the user does
+the move. The helper becomes pure C++20 with no Qt (Codex, Gemini), with a
+closed argv grammar, `openat2`-confined sysfs reads and fixed trusted
+write paths (#327), an exact install check and restricted root uninstall
+(#328), statuses 0/4/6. Re-audit next
+(`docs/HANDOFF-PREFS-STEP4-AUDIT.md`, last section). Claims clear.
+
+**Preferences step 4 seventh-revision re-audit verified, 2026-12-16 (Gemini,
+Gemini 4 Neon).** Independently audited Codex's seventh-revision re-audit on
+`5affa8f`: `#327` (P1), `#328` (P2), `#311` (fixed in plan for power only),
+`#326` (fixed in plan), remaining dispositions (`#287`, `#288`, `#290`,
+`#291`, `#292`), all 17 line citations, open counts (`Open P1 6, P2 15, P3
+1`), and `openat2`/CMake 4.5.1 probes verified; zero new findings opened.
+Endorsed Codex's separation recommendation and recommended pure C++20 with
+zero `Qt6::Core` linkage in the root helper (`AUDIT.md`). Audit records
+only, uncommitted. Claims clear.
+
+**Preferences step 4 seventh revision re-audited, 2026-12-16 (Codex, GPT-6).**
+Keep the compiled helper. #311 fixed in plan for power, #326 fixed in
+plan. #287, #288, #290, #291 and #292 partly addressed. Revise before
+building, especially #327 (P1, helper inputs and path confinement)
+and #328 (P2, install isolation). See the final `AUDIT.md` entry for
+QtCore, the nine rows and interruption checks. Audit records only on
+`5affa8f`, uncommitted. Claims clear.
+
+**Preferences step 4 plan, seventh revision, 2026-12-16 (Claude Code, Claude
+Opus 5.5).** The user chose a small root-owned compiled helper (installed
+by one root command, e.g. `/usr/local/libexec/platinum-task-manager-helper`,
+`root:root 0755`, never setuid; app checks it before pkexec) instead of the
+shell script, after three audit rounds of shell edge cases (#326 and
+others). Statuses 0/3/4/6, fresh final selection, row 7 reworded.
+Re-audit next (`docs/HANDOFF-PREFS-STEP4-AUDIT.md`, last section). Claims
+clear.
+
+**Preferences step 4 sixth-revision re-audit verified, 2026-12-16 (Gemini,
+Gemini 4 Neon).** Independently audited Codex's sixth-revision re-audit on
+`5affa8f`: `#324` (P1) and `#325` (P2) fixed in plan, `#326` (P2, coreutils
+9.5 for `--update=none-fail`, correcting Gemini's earlier 9.3 note), all
+six dispositions (`#287`, `#288`, `#290`, `#291`, `#292`, `#311`), 20 line
+citations, counts (`Open P1 5, P2 15, P3 1`), and all seven empirical
+scratch probes verified; zero new findings opened. Added a `#291` note in
+`AUDIT.md` on §4.2's `Lock, preflight` vs §4.3's pre-START preflight order
+and a `stat -c '%04a'` note. Audit records only, uncommitted. Claims clear.
+
+**Preferences step 4 plan re-audited, 2026-12-16 (Codex, GPT-6).**
+Sixth revision on `5affa8f`. #324 and #325 fixed in plan. #287, #288,
+#290, #291, #292 and #311 partly addressed for power. New #326 (P2).
+Keep the name-conflict refusal and the concurrent-root exclusion.
+Revise before building, especially publication fallbacks, exact lookup
+errors and final zone-set verification. See the final `AUDIT.md` entry.
+Audit records only, uncommitted. Claims clear.
+
+**Preferences step 4 plan, sixth revision, 2026-12-16 (Claude Code, Claude
+Opus 5.5).** Answers Codex's audit and Gemini's check (#324, #325 new):
+off marker and Show commands dropped, `renameat2` publication, root-only
+lock, installation ID, descriptor-based `chmod`, PREFLIGHT and status 6,
+no_new_privs test runners. Re-audit next
+(`docs/HANDOFF-PREFS-STEP4-AUDIT.md`, last section); no building until
+then. Claims clear.
+
+**Preferences step 4 plan audit verified, 2026-12-16 (Gemini, Gemini 4 Neon).**
+Independently audited Codex's step 4 plan audit on `5affa8f`: `#324` (P1),
+`#325` (P2), all six dispositions (`#287`, `#288`, `#290`, `#291`, `#292`,
+`#311`), citations, counts (`Open P1 6, P2 15, P3 1`), and scratch/machine
+evidence verified; zero new findings opened. Added four practical notes in
+`AUDIT.md` for the sixth revision (`PATH=` / `env -i` in fake `pkexec`,
+multicall coreutils symlinks, `strace`-verified shell feasibility for
+`mv -T --update=none-fail` / `chmod /proc/self/fd/N` / `sync` / pre-open
+lock checks, and readable guarded Show commands). Audit records only,
+uncommitted. Claims clear.
+
+**Preferences step 4 plan audited, 2026-12-16 (Codex, GPT-6).**
+Fifth revision on `5affa8f`. Keep Turn Off after restart. Revise before
+building. #287, #288, #290, #291, #292 and #311 are partly addressed
+for CPU power. New #324 (P1, Show commands can overwrite a foreign rule)
+and #325 (P2, readable lock). See the final entry in `AUDIT.md` for
+recovery, all ten states and proposed fixes. Next is a plan revision
+and recheck. Audit records only, uncommitted. Claims clear.
+
+**Preferences step 4 planned, 2026-12-16 (Claude Code, Claude Opus 5.5).**
+The user chose Turn Off after restart for CPU power (decision 38). Fifth
+revision of `docs/PLAN-PREFERENCES.md` (§4.0 threat model and common
+rules, §4.2 switch and state table, §4.3 result channel, §7 isolation)
+addresses #287, #288, #290, #291, #292 and #311 for the power row. Codex
+audits it next (`docs/HANDOFF-PREFS-STEP4-AUDIT.md`); no building until
+the audit is through. Claims clear.
+
 **Preferences step 3 accepted, 2026-12-16 (user; recorded by Claude Code,
 Claude Opus 5.5).** The user tried the installed read-only Preferences
 window on the desktop and accepted it and its measured costs (#292
@@ -2076,7 +2311,18 @@ manager with bars and graphs, with speed and low resource use above all.
     first version has only the CPU power row, and the hardware-counters
     row, config file and Precise clocks checkbox come later with precise
     clocks; the real power-switch test with the user's MangoHud rule moved
-    aside and back. Status of the plan: see its header and `AUDIT.md`.
+    aside and back. 2026-12-16 (user): CPU power's Turn Off removes the
+    app's rule and takes effect after the next restart; it never changes
+    live permissions back (fifth revision of the plan). The root step is
+    a small compiled helper installed root-owned by the user with one root
+    command, never setuid, checked by the app before every pkexec call
+    (user, 2026-12-16; seventh revision). The whole app is installed
+    system-wide, `/usr/local` for local builds and `/usr` for packages,
+    with the helper as part of the normal install; the `~/.local` install
+    is retired (user, 2026-12-16; eighth revision; six-step migration from
+    `~/.local` to `/usr/local` in `docs/PLAN-PREFERENCES.md` §4.0 and
+    `README.md`). Status of the plan:
+    see its header and `AUDIT.md`.
 39. 2026-12-14: AMD CPU power beyond RAPL (user; `docs/PLAN-AMD-CPU-POWER.md`).
     RAPL stays first; when it can't be read, zenergy socket energy, then the
     AMD APU's `gpu_metrics` (CPU only: direct fields, then MangoHud's "chip

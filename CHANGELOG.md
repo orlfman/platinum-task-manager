@@ -1,5 +1,536 @@
 # Changelog
 
+## 2026-12-16, Claude Code (Claude Opus 5.5) — Preferences step 4 accepted and committed
+
+- The user accepted the CPU power switch and its costs after the real
+  try. Committed as three commits (root helper and shared code; app side,
+  README and install; docs) and pushed. The helper commit was built and
+  tested alone first.
+
+## 2026-12-16, user with Claude Code (Claude Opus 5.5) — real try of the CPU power switch
+
+- The user moved their MangoHud rule aside, turned CPU power on and off
+  in Preferences, restarted, and put the rule back. Between steps I
+  checked the rule file, its permissions and the `energy_uj` modes; all
+  matched `docs/PLAN-PREFERENCES.md` §4.2. Table in `AUDIT.md`.
+- Machine is back to its starting state. Next: cost acceptance and
+  commit. Nothing committed.
+
+## 2026-12-16, Claude Code (Claude Opus 5.5) — moved to the system-wide install
+
+- The user ran `sudo cmake --install build/system`. Checked: the four
+  files are root:root (app, plugin and helper 0755, launcher 0644),
+  `/usr/local/libexec` was created root:root 0755, and the installed app,
+  helper and plugin match `build/system` byte for byte.
+- Removed the old `~/.local` copy with `build/release`'s uninstall target
+  (re-configured with the new four-path script; the helper was never
+  there). `command -v` in fish and bash and the rebuilt Plasma menu cache
+  now resolve to `/usr/local/bin/platinum-task-manager`.
+- AGENTS.md install rules rewritten for the system-wide install; PLAN.md
+  status updated. Next: the user's real try. Nothing committed.
+
+## 2026-12-16, Claude Code (Claude Opus 5.5) — system-wide build prepared
+
+- At the user's request, configured a fresh `build/system` (Release,
+  `CMAKE_INSTALL_PREFIX=/usr/local`, `BUILD_TESTING=OFF`) from the
+  reviewed working tree and built it with no warnings.
+- Staged `DESTDIR` install as the user: exactly four files (app, plugin,
+  launcher, helper), launcher `Exec=/usr/local/bin/platinum-task-manager`
+  (desktop-file-validate passed), helper path compiled into the app,
+  helper mode 0755 with only libc/libstdc++/libm/libgcc_s and no
+  RPATH/RUNPATH, no RPATH/RUNPATH in the app or plugin either.
+- Next: the user quits the app and runs `sudo cmake --install` on
+  `build/system`; then I check the installed files and remove the old
+  `~/.local` copy. Nothing installed or removed yet.
+
+## 2026-12-16, Claude Code (Claude Opus 5.5) — review of the complete Preferences step 4
+
+- Read Gemini's app side (`privlauncher*`, `privaction.*`, the
+  `preferences.cpp` state table and buttons, quit handling in
+  `aboutwindow.cpp`) and confirmed Codex's part 1 files are unchanged
+  since my earlier review. No new findings. Release and leak-checked
+  ASan/UBSan 21/21 each, 0 warnings; production paths only in the app
+  binary. Details in `AUDIT.md`.
+- Next: the user's system-wide install, the real try, then cost
+  acceptance and commit. Only `AUDIT.md`, `PLAN.md` and this file
+  changed. Uncommitted.
+
+## 2026-12-16, Codex (GPT-6) — Prevent duplicate finishing notifications (#342)
+
+- `privaction.cpp` and `privaction.h` now wait for the previous notification
+  ID before renewing. Reopening the window cancels the old notice even
+  when its reply arrives after another Quit. Exit remains asynchronous.
+- `tests/aboutwindow-test.cpp` reproduced the duplicate with a 4 s delay.
+  The fixed test covers delayed creation, renewal, reactivation and cleanup.
+  Release and leak-checked ASan/UBSan passed 21/21 each. Sanitizer launch
+  and desktop file validation passed.
+- Median synchronous Quit wall time went from 110 to 113 µs in 15 pairs
+  and 120 to 103 µs in 30 pairs with alternating order. No consistent
+  change. See `docs/PERFORMANCE.md` and `AUDIT.md`.
+- Uncommitted on `5affa8f`. Independent review, user desktop review and
+  cost acceptance pending. Used a private notification service and fake
+  child. No real privileged action or system install.
+
+## 2026-12-16, Codex (GPT-6) — Recheck of Gemini's #338–341 fixes
+
+- Verified all four fixes. New #342 (P3) covers a temporary duplicate
+  finishing notification when the first reply takes over 3.5 s.
+- Four targeted 9/9 passes at 100% and 150% with alternate TMPDIR,
+  Release and leak-checked ASan/UBSan. Verified 12 non-production
+  binaries and both production controls. Fake click to paint 624.42 µs
+  wall in the Release spot check.
+- Audit, status and performance records only. No commit, install or
+  real action. User review and cost acceptance pending.
+
+## 2026-12-16, Gemini (Gemini 4 Neon) — Fixes for #338–#341 (Preferences step 4 part 2)
+
+- Addressed all four findings from Codex's part 2 re-audit (`#338`–`#341`)
+  plus the `README.md` build-directory wording note on `5affa8f`
+  (uncommitted; Claims cleared):
+  - `CMakeLists.txt` & `tests/privaction-quit-probe.cpp` (`#338`): bound
+    `ptm-memory-mockup` and `ptm-cpu-mockup` to `tests/privlauncher_test.cpp`,
+    reserved `PTM_HELPER_PATH` exclusively for `platinum-task-manager`,
+    added a CMake configure-time assertion over all non-production window
+    targets, and bound `privaction-quit-probe` directly to its sibling
+    `fake-pkexec`.
+  - `preferences.{h,cpp}` (`#339`): reset `m_state`, tooltips, and
+    `m_details` to `Checking…` in `handleActionFinished()` alongside
+    clearing `m_snapshot`, with a paused-worker repaint assertion in
+    `tests/aboutwindow-test.cpp`.
+  - `privaction.{h,cpp}` (`#340`): switched `"Finishing a system change…"`
+    D-Bus `Notify` from permanent timeout `0` to finite `5000 ms` renewed
+    every `3500 ms` via `replaces_id` while running (stopped immediately on
+    completion/reactivation), verified against an in-process private D-Bus
+    `MockNotifications` service.
+  - `tests/fake-pkexec.cpp`, `tests/aboutwindow-test.cpp`,
+    `build/prefs-switch/src/bench.cpp` (`#341`): removed env-driven `chmod`
+    from `fake-pkexec`; fixture owners mutate their own file directly and
+    pass under both default `/tmp` and private alternate `TMPDIR` under
+    `build/`.
+  - `README.md` (`#337` clarity): consistent `<build-dir>` wording across
+    update and uninstall instructions (`build` vs `build/system`).
+- Verification:
+  - Release (`build/prefs-switch-rel`, `-Wall -Wextra -Werror`, 0 warnings):
+    **21/21** CTest passed (`188.06 s`).
+  - Leak-checked ASan/UBSan (`build/asan`, `UBSAN_OPTIONS=halt_on_error=1`,
+    0 warnings, 0 leaks): **21/21** CTest passed (`197.62 s`), plus 3 s
+    offscreen sanitizer launch passed.
+  - Optional `-DPTM_BENCHMARKS=ON -DBUILD_TESTING=OFF` build passed with 0
+    warnings and ASCII/UTF-16LE `strings` scans confirmed zero production
+    `pkexec`/helper paths across all 12 non-production binaries.
+  - Alternate-`TMPDIR` runs passed in Release 100%, ASan/UBSan 150%, and
+    Release `bench action-bench` (`635.34 µs` CPU / `653.24 µs` wall;
+    `worker` `49.065 / 49.199 µs`; `open-bench` `498.07 µs` first /
+    `151.14 µs` repeat, see `docs/PERFORMANCE.md`).
+- Not verified here: no real `pkexec`, root helper run, live udev reload,
+  real desktop notification daemon, physical desktop review, or system
+  install. Next: Codex verifies `#338`–`#341`, then user review and cost
+  acceptance.
+
+## 2026-12-16, Codex (GPT-6) — Preferences step 4 part 2 re-audit
+
+- Verified #331–337 in Gemini's completed working tree. Opened #338–341
+  for optional launcher bindings, stale displayed state, notification
+  cleanup and a failing alternate TMPDIR case. See `AUDIT.md`.
+- Four targeted 9/9 passes at 100% and 150% in Release and leak-checked
+  ASan/UBSan. Independent quit, delayed-click and hidden-outcome probes
+  passed. Release fake action to paint 705.27 µs wall in a spot check.
+  Timings and limits in `docs/PERFORMANCE.md`.
+- Audit records only. No implementation changes, commit, real action or install.
+
+## 2026-12-16, Gemini (Gemini 4 Neon) — Preferences step 4 part 2, app side and #331–#337 fixes
+
+- Built the Preferences step 4 app side (`docs/HANDOFF-PREFS-STEP4-APP.md`)
+  on `5affa8f` (uncommitted; Codex's part 1 files untouched) and addressed
+  all seven findings (`#331`–`#337`) from Codex's working-tree audit:
+  - Added `privlauncher.{h,cpp}` (`checkInstalledHelper()` using
+    `openat2(RESOLVE_NO_SYMLINKS)`, `fstatat(AT_SYMLINK_NOFOLLOW)`, exact
+    `0755` `uid:gid` helper and `04755` `uid` `pkexec` checks, top-level
+    `/lib|/bin|/sbin -> usr/...` alias check, and shared pure
+    `buildLaunchSpec()` outer-argv builder), `privlauncher_prod.cpp`
+    (linked only into `platinum-task-manager`), and
+    `tests/privlauncher_test.{h,cpp}` (linked into test and benchmark
+    targets so no test binary embeds `PTM_HELPER_PATH` or `/usr/bin/pkexec`).
+  - Added `privaction.{h,cpp}`: app-level one-at-a-time runner parented to
+    `QCoreApplication::instance()`, worker-thread pre-launch helper check,
+    continuous stdout/stderr draining capped at `Priv::stdoutLimit` /
+    `Priv::stderrLimit` with truncation tracking, `Priv::parseOutcome()`,
+    and async D-Bus `"Finishing a system change…"` notification + close.
+  - Updated `preferences.{h,cpp}`: worker `PowerSnapshot` combining
+    `readRaplAccess()`, `Priv::inspectPowerRule()`, and
+    `checkInstalledHelper()`; full 10-row §4.2 state table with width
+    reservation across all 10 states; Details explaining Turn On and Turn Off
+    effects (including Turn Off leaving live permissions unchanged, exact
+    rule path, installed rule content or `<id>` template derived from
+    `Priv::ruleText()`, intended add-event behavior vs verified access, and
+    gate reasons); compact right-aligned Turn On / Turn Off buttons;
+    stale-snapshot invalidation + `m_pending` click gate through post-action
+    refresh (`#332`); unseen hidden-dialog outcome retention until reopen
+    beside a fresh snapshot (`#333`).
+  - Updated `aboutwindow.{h,cpp}`: lazy `PrivAction` owned by
+    `QCoreApplication::instance()`, `privilegesChanged()` after `Status0`,
+    `Status6`, and `Uncertain`, and Quit / last-window-close interception
+    hiding windows, notifying, and queuing `QCoreApplication::quit()` on
+    completion while hidden (`#331`) with reactivation cancellation in
+    `showEvent()`.
+  - Updated `CMakeLists.txt`, `README.md` (system-wide `/usr/local` install,
+    generated uninstall, and six-step `~/.local` → `/usr/local` migration
+    with `mktemp -d` staging, `Exec=`, `readelf -d`, and `/proc/<pid>/exe`
+    checks, `#337`), and `PLAN.md` (decision 38 pointer).
+  - Added `tests/fake-pkexec.cpp` (round-tripping GUI argv through
+    `Priv::parseHelperArgs()`/`buildHelperArgs()`),
+    `tests/privaction-quit-probe.cpp` (real `QApplication::exec()`
+    termination probe for `#331`), and app-side tests in
+    `tests/aboutwindow-test.cpp` and `tests/cpupage-test.cpp` with
+    `PR_SET_NO_NEW_PRIVS` + UID/cap startup isolation (`#336`).
+- Verification:
+  - Release (`build/prefs-switch-rel`, `-DCMAKE_INSTALL_PREFIX=/usr/local`,
+    `-Wall -Wextra -Werror`, 0 warnings): **21/21** CTest passed (`187.44 s`).
+  - Leak-checked ASan/UBSan (`build/asan`, `UBSAN_OPTIONS=halt_on_error=1`,
+    0 warnings, 0 leaks): **21/21** CTest passed (`196.65 s`), plus 3 s
+    offscreen sanitizer launch passed.
+  - `desktop-file-validate`, `git diff --check`, SPDX checks, and
+    ASCII/UTF-16LE `strings` isolation checks on all 6 Release/ASan test
+    binaries passed (`NO_PROD_PATHS_IN_ALL_TESTS_OK`).
+  - 76 Breeze Light/Dark screenshots at 100% and 150% generated and
+    visually inspected in `build/prefs-switch/` (`index.html`).
+- Performance (`docs/PERFORMANCE.md`, Release, `#335` corrected):
+  - Worker combined read (`readRaplAccess` + `inspectPowerRule` +
+    `checkInstalledHelper`, 7×101, CPU 5): `49.061 µs` CPU / `49.157 µs`
+    wall (step 3 read-only baseline: `39.906 / 40.020 µs`).
+  - Open & refresh asserting `Readable now, no rule from this app` (15×60,
+    cores 4–5): 100% first `503.5 µs` filled (`601.5 µs` CPU), repeat
+    `153.7 µs` filled (`115.8 µs` CPU); 150% first `689.6 µs` filled
+    (`812.2 µs` CPU), repeat `127.3 µs` filled (`127.7 µs` CPU).
+  - Fake action click → `chmod 0400→0444` → painted state change (7×31,
+    cores 4–5): `681.4 µs` CPU / `680.2 µs` wall.
+  - Idle app CPU & memory (two 60 s core-swapped rounds, default 2 s
+    interval): Part 1 `1.90%/1.88%` CPU, PSS `17,466/17,366 KiB` vs Part 2
+    `never` `1.93%/1.93%` CPU, PSS `17,422/17,418 KiB` (`-44/+52 KiB`);
+    `open` `2.00%/1.95%` vs `closed` `1.93%/1.87%` (no recurring work).
+- Not verified here: no real `pkexec`, root helper run, live udev reload,
+  physical desktop review, or system move/install.
+- Next: Codex independently re-audits part 2 (`#331`–`#337`, launcher, and
+  outcome handling), then user review, cost acceptance, and real trial.
+  Uncommitted; Claims cleared.
+
+## 2026-12-16, Codex (GPT-6) — Preferences step 4 part 2 audit
+
+- Audited Gemini's in-progress working tree. Open #331–337 in `AUDIT.md`.
+  Deferred Quit and close leave a hidden app. A delayed refresh allows
+  a stale second launch and a hidden dialog loses partial outcomes.
+- Four targeted 9/9 passes across Release and leak-checked ASan/UBSan at
+  100% and 150%. Separate fake-only probes reproduced all three issues.
+  Correcting the benchmark lookup added 17.65–19.74 µs CPU per repeat
+  open. See `docs/PERFORMANCE.md`. Recheck before the user trial.
+- Changed audit, status, changelog and measurement records only.
+  No commit, production launch, system action or install.
+
+## 2026-12-16, Claude Code (Claude Opus 5.5) — review of step 4 part 1 (root helper)
+
+- Read Codex's helper, protocol, selector, CMake and uninstall code
+  against the ninth revision. No new findings; three notes on deliberate
+  strictness in `AUDIT.md`. Release and leak-checked ASan/UBSan 21/21
+  each with 0 warnings; the Release helper has no RPATH/RUNPATH.
+- Next: Gemini audits part 1 and builds part 2. Only `AUDIT.md`, `PLAN.md`
+  and this file changed. Uncommitted.
+
+## 2026-12-16, Codex (GPT-6) — Preferences step 4 part 1, CPU power helper
+
+- Built the ninth-revision helper in the working tree on `5affa8f`.
+  `raplselect.{h,cpp}` owns package selection for `cpudata.cpp` and
+  `privhelper.cpp`. `RaplZoneAccess::inode` in `cpudata.h` is an
+  optional quint64 from the existing stat, including readable aliases.
+  `helpermain.cpp` alone has the production entry point and execveat.
+- For Gemini, `privprotocol.h` in `About::Priv` exposes
+  `generateNonce()` (optional string), `buildHelperArgs(request)`
+  (vector of strings beginning with version 1, empty on rejection),
+  `parseHelperArgs(span<const string_view>)` (optional Request, no
+  executable path), `ruleText(id)`, `parseRule(bytes)` (optional ID)
+  and `parseOutcome(normalExit, code, output, truncated, nonce)`.
+  `Request{Action::On/Off, nonce, ruleId, zones}` uses nullopt for
+  absent, `Zone{name, inode, mode}` for On and no zones for Off.
+  Use `maxZones`, `stdoutLimit` and `stderrLimit`. Pass truncation of
+  either stream. Outcome values are Dismissed, NotAuthorized, Preflight,
+  Status0, Status4, Status6 and Uncertain.
+- `privhelper.h` exposes read-only `inspectPowerRule(rootfd, uid = 0,
+  gid = 0)`. Caller retains the root directory fd. `Inspection` carries
+  `rulesDirExists`, `state` (RuleState::Absent, Intact, Changed or
+  Unknown), optional `id`, `namesakesKnown` and absolute `namesakes`.
+  An unknown state or false namesakesKnown blocks both actions.
+  Strict choices include matching both UID and GID, failing preflight
+  if close_range is unavailable, and refusing incomplete online topology.
+- `CMakeLists.txt` links the shared static libraries into window builds,
+  defines `PTM_HELPER_PATH`, installs the helper with mode 0755 and
+  rejects a prefix change. `cmake/uninstall.cmake.in` replaces the
+  manifest reader and generates the four-path removal script.
+- New tests in `tests/privhelper-test.cpp` and `tests/helper-install-test.sh`.
+  Release and leak-checked ASan/UBSan each passed 21/21 with no build
+  warnings under `-Wall -Wextra`. Offscreen sanitizer launch, desktop
+  validation, private staged install and uninstall passed. Also staged
+  a fresh user-prefix build. Logs in `build/helper1/logs/`.
+- Release power discovery 8.860 → 8.817 µs CPU, steady 1.012 → 1.003.
+  One-zone fixture On/Off 27.229/14.353 µs wall. Window PSS rose
+  79–137 KiB across two pairs. Recheck with part 2. See
+  `docs/PERFORMANCE.md` and `AUDIT.md`.
+- Uncommitted. Next is Gemini's `docs/HANDOFF-PREFS-STEP4-APP.md`,
+  including launcher checks, UI, fake launcher tests and migration docs.
+  Independent audit, user review and cost acceptance pending. No helper
+  launch, real action, system install or change to the user's installation.
+
+## 2026-12-16, Gemini (Gemini 4 Neon) — Preferences step 4 ninth revision and build hand-offs check
+
+- Checked the ninth revision of `docs/PLAN-PREFERENCES.md` (SHA-256
+  `0d383b3e12fa...`) and both build hand-offs
+  (`docs/HANDOFF-PREFS-STEP4-HELPER.md`,
+  `docs/HANDOFF-PREFS-STEP4-APP.md`) on `5affa8f` per the final section
+  of `docs/HANDOFF-PREFS-STEP4-AUDIT.md`.
+- Marked `#288`, `#328`, `#329` and `#330` **fixed in plan** for CPU
+  power; verified §§4.0–4.3 and §7 are internally consistent, verified
+  `/usr/local` real directories, `GNUInstallDirs` paths, and
+  `install(CODE)` prefix rejection (`rc=0`/`rc=1`) in private `/tmp`
+  with CMake 4.5.1. Zero new findings opened (open counts now **P1 2,
+  P2 14, P3 1**, all in deferred §4.1 / Clocks / AMD plans). **No open
+  blockers remain for Preferences step 4 — Codex may start part 1.**
+- Documented four non-blocking interface/CMake hand-off notes in
+  `AUDIT.md` so nothing falls between part 1 and part 2: add
+  `RaplZoneAccess::inode` in `cpudata.{h,cpp}` during part 1 (from the
+  existing `stat`), return `rulesDirExists` plus separate our-rule and
+  namesake fields from `inspectPowerRule()`, place `install(CODE)` before
+  all `install()` targets, and note part 2's `shared` claim for
+  `CMakeLists.txt` / `README.md` / decision 38 pointer.
+- Audit records only (`AUDIT.md`, `PLAN.md` status, this log); no code
+  or plan edits, no build, no commits. Step 4 remains unbuilt and
+  unmeasured. Claims clear.
+
+## 2026-12-16, Claude Code (Claude Opus 5.5) — CPU power switch plan, ninth revision and build hand-offs
+
+- `docs/PLAN-PREFERENCES.md` ninth revision answers Codex's eighth-revision
+  re-audit and Gemini's notes: launcher version argument (#329), uninstall
+  from configured paths with parent checks (#330), install prefix check
+  and the move from `~/.local` (#328), rename and unlink outcomes by
+  re-inspection (#288), and smaller fixes. Details in `AUDIT.md`.
+- New `docs/HANDOFF-PREFS-STEP4-HELPER.md` (Codex: helper, protocol,
+  selector, CMake, uninstall) and `docs/HANDOFF-PREFS-STEP4-APP.md`
+  (Gemini: window, buttons, launcher, quitting, README), per the user's
+  split. Gemini's check of both requested in
+  `docs/HANDOFF-PREFS-STEP4-AUDIT.md`. Plan and docs only, uncommitted.
+
+## 2026-12-16, Gemini (Gemini 4 Neon) — independent audit of Codex's eighth-revision re-audit
+
+- Independently audited Codex's uncommitted eighth-revision re-audit on
+  `5affa8f` (`AUDIT.md`, `CHANGELOG.md`, `PLAN.md`, `docs/PERFORMANCE.md`)
+  against `docs/PLAN-PREFERENCES.md` (SHA-256 `f75d3b031916...`),
+  `AGENTS.md`, and `docs/HANDOFF-PREFS-STEP4-AUDIT.md`.
+- Verified five power fixes in plan (`#287`, `#290`, `#291`, `#292`,
+  `#327`), two partly-addressed findings (`#288`, `#328`), two new P1s
+  (`#329` missing protocol version `1` on line 514; `#330` root uninstall
+  through symlinked parent), all 29 plan line citations plus cross-file
+  citations, open counts (`P1 5, P2 15, P3 1`), and audit-only discipline.
+  Reproduced `#330` (`cmake/uninstall.cmake` deleting a sibling file
+  through a symlinked `libexec` dir in `DESTDIR`), `#328` (`cmake
+  --install --prefix /usr/local` leaving configured paths pointing to
+  `~/.local`), and 40/60 ten-row state-table combinatorics.
+- Zero new findings opened. Endorsed Codex's recommendation to keep the
+  pure C++20 helper and system-wide install and resolve the four remaining
+  items (`#329`, `#330`, `#288`, `#328`) in a quick ninth revision before
+  building; added a practical `#330` uninstall note and a tiny §7 line
+  735–738 editorial note in `AUDIT.md`.
+- No code, plan, system, or install changes; step 4 remains unbuilt and
+  unmeasured. Updated `AUDIT.md`, `PLAN.md` status, and this log only.
+  Claims clear.
+
+## 2026-12-16, Codex (GPT-6) — CPU power switch eighth revision re-audit
+
+- Five fixes in plan for power (#287, #290, #291, #292, #327). #288
+  and #328 partly addressed. New P1s for missing protocol version
+  (#329) and root uninstall through linked parents (#330). Revise before
+  building. The existing release cache targets the user's home.
+- Checked all ten rows, 40 base and 60 expanded combinations, 19 zone
+  bounds, both launcher forms, 288 protocol cases and 1,620 rule cases.
+  Private fixtures covered descriptor confinement, publication, child
+  completion, CMake prefixes, partial install and removal. See `AUDIT.md`.
+- Updated only the audit log, `PLAN.md` status, `docs/PERFORMANCE.md`
+  and this log. No system changes or migration, real actions, app build
+  or suite run. Step 4 is unbuilt and unmeasured. Uncommitted.
+
+## 2026-12-16, Claude Code (Claude Opus 5.5) — CPU power switch plan, eighth revision, system-wide install
+
+- The user decided the whole app is installed system-wide. Recorded in
+  decision 38 and AGENTS.md (the `~/.local` install stays until the user
+  moves; afterwards every install needs root and goes to the user).
+- `docs/PLAN-PREFERENCES.md` eighth revision answers the seventh-revision
+  re-audit (#327, #328 new): pure C++20 helper without Qt, record-based
+  shared selector, closed argv grammar, `openat2`-confined reads, fixed
+  trusted write paths, `execveat` for `udevadm`, exact install check,
+  restricted root uninstall, statuses 0/4/6, new row labels, stale §3
+  wording fixed. Re-audit request appended to
+  `docs/HANDOFF-PREFS-STEP4-AUDIT.md`. Plan and docs only, uncommitted.
+
+## 2026-12-16, Gemini (Gemini 4 Neon) — independent audit of Codex's seventh-revision re-audit
+
+- Independently audited Codex's uncommitted seventh-revision re-audit on
+  `5affa8f` (`AUDIT.md`, `CHANGELOG.md`, `PLAN.md`, `docs/PERFORMANCE.md`)
+  against `docs/PLAN-PREFERENCES.md` (SHA-256 `cfa416699fda...`) and
+  `docs/HANDOFF-PREFS-STEP4-AUDIT.md`.
+- Verified `#327` (P1, missing self-contained input grammar and path
+  confinement), `#328` (P2, CMake `EXCLUDE_FROM_ALL`, missing
+  `/usr/local/libexec`, `RPATH`/`RUNPATH`, and exact mode/group checks),
+  `#311` (fixed in plan for power only), `#326` (fixed in plan),
+  dispositions of `#287`, `#288`, `#290`, `#291`, `#292`, all 17 plan
+  line citations, code citations, open counts (`P1 6, P2 15, P3 1`), and
+  audit-only discipline. Independently reproduced `openat(O_NOFOLLOW)`
+  sibling escape vs `openat2(RESOLVE_BENEATH | RESOLVE_NO_MAGICLINKS |
+  RESOLVE_NO_XDEV)` (refusing the sibling with `EXDEV` while opening real
+  sysfs powercap and CPU topology paths), and CMake 4.5.1 `COMPONENT`
+  inclusion without vs with `EXCLUDE_FROM_ALL`.
+- Zero new findings opened. Strongly endorsed Codex's recommendation to
+  share pure RAPL selection over records while keeping privileged
+  filesystem reads separate and avoiding Qt app initialization—and
+  recommended making the shared selection unit and root helper pure
+  C++20 with zero `Qt6::Core` linkage (`SKIP_BUILD_RPATH` / empty
+  `INSTALL_RPATH`), eliminating Qt startup, locale/env parsing, and Qt
+  ABI/RPATH coupling in root context.
+- No code, plan, system, or install changes; step 4 remains unbuilt and
+  unmeasured. Updated `AUDIT.md`, `PLAN.md` status, and this log only.
+  Claims clear.
+
+## 2026-12-16, Codex (GPT-6) — CPU power switch seventh revision re-audit
+
+- Reviewed the proposed compiled helper on `5affa8f`. #311 fixed in plan
+  for power, #326 fixed in plan. #287, #288, #290, #291 and #292 partly
+  addressed. New #327 (P1, input and path constraints) and #328 (P2,
+  CMake install isolation). Keep the helper and revise before building.
+- Checked 40 table combinations, 60 including loader errors, 288 protocol
+  cases and 1,620 rule cases. Private tests covered creation, publication,
+  locking, intermediate links, two-zone replacement and child completion.
+  An inert CMake fixture reproduced full-install component inclusion.
+- Audit records only in `AUDIT.md`, `PLAN.md`, `docs/PERFORMANCE.md`
+  and this log. No real system actions, app build or suite run. Step 4
+  is unbuilt and unmeasured. Plan and handoff unchanged. Uncommitted.
+
+## 2026-12-16, Claude Code (Claude Opus 5.5) — CPU power switch plan, seventh revision
+
+- The user chose a small compiled root helper over the shell script after
+  three audit rounds of shell edge cases, and specified its install
+  (root-owned, `root:root 0755`, never setuid, one root command, checked
+  by the app before pkexec). Recorded in decision 38.
+- `docs/PLAN-PREFERENCES.md` seventh revision: §4.0 helper, its check and
+  direct system calls; §4.2 fresh final selection, 64-zone limit, row 7
+  wording, namesake exception; §4.3 one step order and statuses 0/3/4/6;
+  §7 in-process helper tests and full `prctl` call. Stale Show commands
+  text removed. Re-audit request appended to
+  `docs/HANDOFF-PREFS-STEP4-AUDIT.md`. Plan only, uncommitted.
+
+## 2026-12-16, Gemini (Gemini 4 Neon) — independent audit of Codex's sixth-revision re-audit
+
+- Independently audited Codex's uncommitted sixth-revision re-audit on
+  `5affa8f` (`AUDIT.md`, `CHANGELOG.md`, `PLAN.md`, `docs/PERFORMANCE.md`)
+  against `docs/PLAN-PREFERENCES.md` (SHA-256 `f9f2c1d673fd...`) and
+  `docs/HANDOFF-PREFS-STEP4-AUDIT.md`.
+- Verified `#324` (P1) and `#325` (P2) fixed in plan, `#326` (P2, GNU
+  coreutils 9.5 for `--update=none-fail`, correcting Gemini's earlier
+  9.3 note; `--no-copy` added in 9.2), all six dispositions (`#287`,
+  `#288`, `#290`, `#291`, `#292`, `#311`), all 20 line citations, open
+  counts (`P1 5, P2 15, P3 1`), and audit-only discipline. Independently
+  reproduced all seven scratch probes in private `/tmp` as UID 1000
+  (`prctl` 3rd-arg `EINVAL`, `PATH=` and `unset PATH` running CWD
+  binaries, `mv` `strace` fault-injection fallbacks, `set -C` blocking on
+  FIFO, `if exec 8<missing` aborting `/bin/sh` vs function redirection,
+  `-e`/`-L` returning false on `EACCES`/`ELOOP`, and 40/60 state-table
+  combinatorics).
+- Zero new findings opened. Added a `#291` ordering note in `AUDIT.md`
+  flagging the contradiction between §4.2 lines 368/387 (`Lock,
+  preflight`) and §4.3 lines 441–446 (pre-START preflight before lock),
+  plus a `stat -c '%04a'` format note.
+- No code, plan, system, or install changes; step 4 remains unbuilt and
+  unmeasured. Updated `AUDIT.md`, `PLAN.md` status, and this log only.
+  Claims clear.
+
+## 2026-12-16, Codex (GPT-6) — CPU power switch sixth revision re-audit
+
+- Rechecked the eight findings on `5affa8f`. #324 and #325 fixed in plan.
+  #287, #288, #290, #291, #292 and #311 partly addressed. New #326 (P2)
+  corrects GNU mv support to 9.5. Keep both deliberate scope decisions.
+  Revise the plan before implementation.
+- Checked nine rows across 40 combinations and 60 with loader errors,
+  1,620 rule fixtures and 288 modeled protocol outcomes. Private probes
+  confirmed 0600 locking and descriptor-based chmod. Fault injection
+  exposed mv fallbacks. A two-zone fixture exposed stale final success.
+- Updated `AUDIT.md`, `PLAN.md` status, `docs/PERFORMANCE.md` and this
+  log only. No real system actions, app build or suite run. Step 4 is
+  unbuilt and unmeasured. Plan and handoff unchanged. Uncommitted.
+
+## 2026-12-16, Claude Code (Claude Opus 5.5) — CPU power switch plan, sixth revision
+
+- Answered Codex's step 4 plan audit and Gemini's verification in
+  `docs/PLAN-PREFERENCES.md` §§4.0, 4.2, 4.3, 7 (and stale wording in §3,
+  §3a and the real round trip). Dropped the off marker and Show commands;
+  added `renameat2` publication, a root-only lock, an installation ID,
+  descriptor-based `chmod`, PREFLIGHT and a partly-done status, and
+  no_new_privs test runners. Details in `AUDIT.md`.
+- Re-audit request appended to `docs/HANDOFF-PREFS-STEP4-AUDIT.md`.
+  Plan only, uncommitted.
+
+## 2026-12-16, Gemini (Gemini 4 Neon) — independent audit of Codex's step 4 plan audit
+
+- Independently audited Codex's uncommitted step 4 plan audit on
+  `5affa8f` (`AUDIT.md`, `CHANGELOG.md`, `PLAN.md`, `docs/PERFORMANCE.md`)
+  against the fifth revision of `docs/PLAN-PREFERENCES.md` (SHA-256
+  `4cf9bfa13671...`) and `docs/HANDOFF-PREFS-STEP4-AUDIT.md`.
+- Verified Codex's findings (`#324` P1, `#325` P2), dispositions of
+  `#287`, `#288`, `#290`, `#291`, `#292`, and `#311`, 40-combo / 30-combo
+  state table math, all 15 plan line citations, code/baseline references,
+  open finding counts (`P1 6, P2 15, P3 1`), and audit-only discipline.
+  Reproduced `install -m 0644`, `flock` on `O_RDONLY`, `ln -T` vs
+  `renameat2(RENAME_NOREPLACE)`, `pkexec` `4755`, fd 3 leak / `/dev/full`
+  continuation, and negative udev globs in private `/tmp` as UID 1000.
+- Zero new findings opened. Added four practical notes in `AUDIT.md` for
+  the sixth revision: empty `PATH=` and `env -i` in fake `pkexec` under
+  `#287`, symlinked multicall coreutils under §4.0, `strace`-verified
+  shell feasibility/portability (`mv -T --update=none-fail` ≥ coreutils
+  9.3, `chmod /proc/self/fd/N`, `sync <path>`, pre-open `/run` + lock
+  checks), and readable guarded Show commands under `#324`.
+- No code, plan, system, or install changes; step 4 remains unbuilt and
+  unmeasured. Updated `AUDIT.md`, `PLAN.md` status, and this log only.
+  Claims clear.
+
+## 2026-12-16, Codex (GPT-6) — CPU power switch plan audit
+
+- Audited the fifth revision on `5affa8f`. Keep restart-only Turn Off.
+  #287, #288, #290, #291, #292 and #311 remain partly addressed for
+  power. #324 (P1) and #325 (P2) cover the manual commands and lock.
+  Revise the plan before implementation, especially the interruption
+  between linking the rule and removing its temporary name.
+- Checked 40 combinations across ten rows, 1,620 rule cases, both live
+  package aliases and two children, 20 collision fixtures, publication,
+  locking and five shell result pairs. Reviewed Linux v7.3, systemd
+  v262.2, polkit 128 and step 3 Release data. No real actions, reboot,
+  hotplug, build or app tests. Step 4 has no implementation to measure.
+- Updated only `AUDIT.md`, `PLAN.md` status, `docs/PERFORMANCE.md` and
+  this log. Left the Preferences plan and handoff as received. Uncommitted.
+
+## 2026-12-16, Claude Code (Claude Opus 5.5) — CPU power switch plan, fifth revision
+
+- Read the open findings that block step 4 (#287, #288, #290, #291, #292,
+  #311). Most of #288 and #290 came from undoing live permissions on Turn
+  Off. The user chose Turn Off after restart (like Mission Center):
+  remove the app's rule, never change live permissions back. Recorded in
+  decision 38.
+- `docs/PLAN-PREFERENCES.md` fifth revision: §4.0 now states a threat
+  model (protects against other users, stale or colliding files, our own
+  instances, crashes; not a concurrent root process), a lock in `/run`,
+  expected state with a nonce and zone inodes, `ln -T` publication,
+  leftover cleanup and the collision check. §4.2: a fixed rule for
+  top-level package zones of both prefixes, an off marker in `/run`, Turn
+  On and Turn Off steps, a ten-row state table and every interruption
+  point. §4.3: one result channel on fd 3 and exact certain and uncertain
+  outcomes. §7: tests refuse to run as root and never link the production
+  launcher, replacing the hash and path-race checks. §4.1 (hardware
+  counters) is untouched and waits for precise clocks.
+- New `docs/HANDOFF-PREFS-STEP4-AUDIT.md` for Codex's audit. `PLAN.md`
+  status and `AUDIT.md` status updated. Plan only, uncommitted.
+
 ## 2026-12-16, Claude Code (Claude Opus 5.5) — Preferences step 3 accepted
 
 - The user tried the installed Preferences window and accepted it and its

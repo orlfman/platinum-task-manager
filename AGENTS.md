@@ -454,14 +454,23 @@ other phrase.
 - Licensed GPL-3.0-or-later since 2026-12-05 (Legal). The theme repo is
   separate and has its own licensing.
 - Build into `build/` (or another ignored folder), never into the source tree.
-- Never install into `~/.local` or `/usr`, register launchers, or change the
-  user's desktop configuration without the user's OK. The user installed the
-  app for their user on 2026-12-02 (`cmake --install build/release`, prefix
-  `~/.local`: `bin/platinum-task-manager`,
-  `lib/platinum-task-manager/libplatinum-task-manager-tasks.so`,
-  `share/applications/io.github.orlfman.PlatinumTaskManager.desktop`). Updating
-  that install needs no new OK; anything else installed does. Test installs go
-  to a `DESTDIR` in a scratch folder.
+- Never install into `~/.local`, `/usr` or `/usr/local`, register launchers,
+  or change the user's desktop configuration without the user's OK.
+  **The app is installed system-wide since 2026-12-16** (user's decision;
+  `docs/PLAN-PREFERENCES.md` §4.0): built in `build/system` (Release,
+  `CMAKE_INSTALL_PREFIX=/usr/local`, a fresh folder, never `build/release`),
+  installed by the user with
+  `sudo cmake --install ~/Files/Archive/projects/platinum-task-manager/platinum-tm/build/system`:
+  `/usr/local/bin/platinum-task-manager`,
+  `/usr/local/lib/platinum-task-manager/libplatinum-task-manager-tasks.so`,
+  `/usr/local/share/applications/io.github.orlfman.PlatinumTaskManager.desktop`
+  and the root helper `/usr/local/libexec/platinum-task-manager-helper`
+  (root:root 0755). The old `~/.local` copy was removed the same day.
+  Updating needs no new OK, but it needs root: build `build/system`, check a
+  `DESTDIR` staging install, then give the user the `sudo cmake --install`
+  command for the Terminal panel. Never install into `~/.local` again (its
+  launcher would hide the system one). Test installs go to a `DESTDIR` in
+  a scratch folder.
 - Install layout: the executable finds the plugin at
   `<bindir>/<PTM_PLUGIN_RELDIR>` (relative path set by CMake), falling back to
   its own folder for the build tree. The launcher is generated at configure
@@ -471,8 +480,9 @@ other phrase.
 - Ask before installing packages or changing system configuration. Commands
   that need root go to the user, to run in the app's Terminal panel. This
   still holds for agents with the two Preferences exceptions above: agents
-  never click them or run their commands on the real system. Test them with
-  a fake `pkexec` and fixture paths; the user tries the real thing.
+  never click them or run their commands on the real system. Test the root
+  helper's code in process against fixture directories, and the launcher
+  with a fake `pkexec`; the user tries the real thing.
 - Commands handed to the user use absolute paths (their terminal opens in `~`).
 - Never kill, signal, or renice the user's real processes while testing. Test
   process controls on processes the test started.

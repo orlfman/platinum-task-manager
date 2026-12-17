@@ -7,10 +7,32 @@ Audited by Codex twice on 2026-12-15 (`AUDIT.md` #287–#295, #304–#307,
 (2026-12-15). **Third revision 2026-12-16 by Claude Code:** §4.4 and
 §4.4b narrowed to RAPL for step 2 (committed `b7bad6a`, `6249b90`).
 **Fourth revision 2026-12-16 by Claude Code:** §3a defines the read-only
-step 3 window. **Step 3 built 2026-12-16 by Codex (GPT-6)** in the working
-tree on `6abc8fe`. See `build/prefs-window/index.html` and the step 3
-measurements in `docs/PERFORMANCE.md`. Independent audit, desktop review
-and cost acceptance pending. System actions remain unbuilt. All questions answered
+step 3 window (committed `8d5f137`). **Fifth revision 2026-12-16 by Claude
+Code:** §4.0, §4.2, §4.3 and §7's isolation rewritten for the CPU power
+switch (step 4) after the user chose Turn Off after restart. Audited by
+Codex and Gemini (#324, #325 new). **Sixth revision 2026-12-16 by Claude
+Code:** off marker and Show commands dropped, `renameat2` publication, a
+root-only 0600 lock, an installation ID, descriptor-based `chmod`,
+PREFLIGHT and status 6 for partial results, no_new_privs test runners.
+Re-audited by Codex and Gemini (#324, #325 fixed; #326 new). **Seventh
+revision 2026-12-16 by Claude Code:** the root step becomes a small
+root-owned compiled helper (user's choice and install spec) instead of a
+shell script; statuses 0/3/4/6; fresh final selection after grants; row 7
+reworded; one step order. Re-audited (#311, #326 fixed in plan; #327,
+#328 new). **Eighth revision 2026-12-16 by Claude Code:** whole app
+installed system-wide (user), helper in pure C++20 with no Qt, shared
+record-based selector, closed argv grammar, `openat2`-confined sysfs
+reads and fixed trusted write paths, `execveat` for `udevadm`, statuses
+0/4/6, "Rule installed · Off/Partly on now". Re-audited (#287, #290,
+#327 fixed in plan; #291, #292 fixed for power; #329, #330 new).
+**Ninth revision 2026-12-16 by Claude Code:** version argument in the
+launcher (#329), uninstall from four configured paths with parent
+checks and no manifest (#330), install prefix check and the migration
+sequence (#328), `renameat2`/`unlinkat` outcomes by re-inspection
+(#288), both buttons gated on the helper check; for Gemini's check, then
+building (`docs/HANDOFF-PREFS-STEP4-HELPER.md` for Codex,
+`docs/HANDOFF-PREFS-STEP4-APP.md` for Gemini). Steps 1–3 are built, accepted by the user and committed
+(through `5affa8f`). System actions remain unbuilt. All questions answered
 (section 8). The first version has only the CPU power row (section 9);
 everything about hardware counters and the config file is for later.
 
@@ -104,7 +126,7 @@ the CPU power row** (section 9).
 │     Lets any program see how much power        this app)     │
 │     your CPU uses. In rare cases that can                    │
 │     help someone guess private data.                         │
-│                                       [Show commands] [Close]│
+│                                                       [Close]│
 └──────────────────────────────────────────────────────────────┘
 ```
 
@@ -128,16 +150,18 @@ the CPU power row** (section 9).
   | --- | --- | --- |
   | Off | policy off, nothing of ours | Turn On |
   | On | policy on, our intact file, matches live | Turn Off |
-  | On (set outside this app) | policy on, nothing of ours | none |
-  | Partly on | power row: some zones of the selected set readable, others not, none unknown | Turn On (finishes the rest); plus Turn Off if our intact rule exists |
+  | Readable now, no rule from this app | policy on, nothing of ours (§4.2 wording; step 3 said "On (set outside this app)") | none |
+  | Partly on | power row: some zones of the selected set readable, others not, none unknown; with our rule "Rule installed · Partly on now" (§4.2) | Turn On; plus Turn Off if our intact rule exists |
   | Partly on | counters row: live and next boot differ | none; tooltip says which |
-  | Changed outside this app | our file edited, replaced, a symlink, wrong owner, or live value differs from what we recorded | Show commands only |
+  | Changed outside this app | our file edited, replaced, a symlink, wrong owner, or live value differs from what we recorded | none (Details explains) |
   | Not available on this CPU | power row: no package zone in the selected set | none |
   | Unknown | anything could not be read | none |
 
   The app never changes or removes anything it can't prove it made, and
   never treats "no zones found" as "readable" (#292). An intact install of
-  ours that is only partly effective always keeps a way out (Turn Off).
+  ours that is only partly effective always keeps a way out (Turn Off),
+  except on a name conflict (§4.2), where removing ours would activate
+  the other file.
 - **Hardware counters, access (#292):** the window can't prove counter
   access without opening counters, which it never does. Until the CPU page
   has tried in the current generation, the row says "untested"; after
@@ -148,12 +172,17 @@ the CPU power row** (section 9).
 - **CPU power with a locked primary and readable MMIO** (like a
   half-applied rule): the selected set is the primary (`discoverRapl()`
   prefix rule), so the row is Off; the tooltip notes the readable MMIO
-  alias, which this app never changes.
+  alias. (With the switch, Turn On grants the selected set now, and the
+  rule grants both prefixes on every later add, including at restart,
+  4.2.)
 - Populating the window never opens perf groups or probes a GPU; it reads
   the sysctl file, `stat`s the powercap files and checks access with a fresh
   `open` on the worker, also before the first CPU page visit (#292).
-- **Show commands** opens the exact commands for the user's own terminal,
-  always available, never offered as a workaround after a failure (#291).
+- ~~Show commands~~ **Dropped in the sixth revision (#324):** printed
+  commands can't carry the same checks as the guarded action, and a plain
+  `install` or `rm` can overwrite or delete someone else's file. Details
+  instead says what each action does, the exact file path and content, and
+  for a conflict which paths to look at and why.
 - Mockups in stock Plasma light and dark before building.
 
 ### 3a. Step 3: the read-only first window (fourth revision, 2026-12-16)
@@ -164,7 +193,7 @@ asks for permission or runs a command.
 - **Window:** the Preferences… item (section 2), one non-modal window,
   title "Preferences", a "System access" heading, the CPU power row with
   its state, warning text and tooltip, and a Close button. No Turn On,
-  Turn Off or Show commands yet: their commands are exactly what the open
+  Turn Off yet: what they run is exactly what the open
   P1s (#288, #290, #311) are about, so they arrive with the switch in
   step 4. No Precise clocks and no hardware-counters row (later).
 - **States in step 3** (policy only; this app has never written a file,
@@ -194,7 +223,7 @@ asks for permission or runs a command.
   rule, hex IDs, package coverage, `IncompleteZones`), from one shared
   function, never a second copy of the rules. With a locked primary and a
   world-readable MMIO alias, the row says Off and the tooltip notes the
-  alias, which this app never changes (as above).
+  alias (as above).
 - **Tooltip:** the selected prefix and each zone with its mode
   (`intel-rapl:0  0444`), "This app can read it", the MMIO note when it
   applies, and the CVEs (CVE-2020-8694, CVE-2020-8695, AMD
@@ -217,41 +246,207 @@ asks for permission or runs a command.
 
 ## 4. The two system actions
 
-### 4.0 Common rules for both actions (#288, #305)
+### 4.0 Common rules for both actions (eighth revision, 2026-12-16; #287, #288, #305, #311, #325, #326, #327, #328)
 
-- **One fixed root script** (4.3) per action, under a system-wide lock:
-  `flock -w 10` on `/run/lock/platinum-task-manager.lock` (created with
-  `noclobber` if missing; must be a regular, root-owned, non-symlink file).
-  If the lock isn't free in 10 s: status 4, "another session is changing
-  this", nothing changed (#305).
-- **Expected state as data (#288).** The app passes what the window showed
-  as extra argv entries: for the counters row the live value
-  (`perf-on 2`), for the power row the selected zones with their modes
-  (`rapl-on intel-rapl:0=0400`). The script validates them strictly (zone
-  names `intel-rapl(-mmio)?:[0-9a-f]+`, modes four octal digits, values
-  canonical decimal), then, after authorization and under the lock,
-  compares them with the real state and refuses (status 4) on any
-  difference.
-- **Publishing a file:** write a temporary file in the target directory
-  (`mktemp`, then `chmod 0644`), validate it, then `ln temp target`
-  (`link(2)` fails if the target exists: atomic and never replaces), then
-  remove the temporary name. A plain `rename` would replace (#288).
-  Parent directories must be root-owned, non-symlink, not group or world
-  writable.
-- **Validating a file of ours:** regular file, not a symlink, owner root,
-  mode 0644, and **byte for byte** equal to the content the script
-  regenerates from the parsed fields (`cmp`), so embedded NULs or extra
-  bytes fail even though `read` would hide them.
-- **Deleting a file of ours:** re-validate, note its device and inode,
-  then delete only if they still match.
-- **Never lose the restore record (#288):** every action keeps our file
-  until the live state is confirmed back; if a step fails after a change,
-  the script tries the inverse change, verifies it, and returns 5; if it
-  can't verify, it returns 6 (partial, state unknown) and leaves the file
-  as the record. Both actions also accept the state an interrupted earlier
-  run leaves behind (below).
+**Threat model.** The actions protect against other (unprivileged) users,
+against stale, edited or colliding files, against ordinary system
+activity between the app's read and the action (another session of this
+app, a package update, udev events and hotplug, a slow authorization
+prompt), against hostile or malformed helper arguments, and against a
+crash or power loss at any point. They don't try to win a race against
+another *root* process rewriting the same files at the same moment in
+these trusted directories. A local build installed with `sudo` trusts
+its own build tree at install time, like any `make install`; packages
+are the trusted route. The next read shows the current state, not
+necessarily everything that happened between reads.
+
+**Install (user, 2026-12-16): the whole app is installed system-wide.**
+Local builds use the default prefix `/usr/local` (one root command,
+`sudo cmake --install <build>`, installs the app, plugin, launcher and
+helper together, so they can't drift apart); distribution packages use
+`/usr`. The `~/.local` install is retired (migration in PLAN.md). Because
+the helper is part of the normal install, the separate CMake component
+and its isolation problem (#328, first half) are gone.
+
+- **Helper:** `${CMAKE_INSTALL_FULL_LIBEXECDIR}/platinum-task-manager-helper`
+  (`/usr/local/libexec/...` for local builds, `/usr/lib/...` or
+  `/usr/libexec/...` for packages), compiled into the app as an absolute
+  path. Installed `root:root`, mode exactly 0755, never setuid or setgid.
+  **Pure standard C++20, no Qt at all** (Gemini, after Codex): it links
+  only libc, libstdc++ and their runtime, with `SKIP_BUILD_RPATH` and an
+  empty `INSTALL_RPATH`; a test checks `readelf -d` shows no `RPATH` or
+  `RUNPATH` and only those `NEEDED` entries.
+- **App-side check (#328), before every pkexec call, on the GUI's worker:**
+  the helper is a regular file, owner 0, group 0, mode exactly 0755
+  (execute bits set, no set-ID); every directory from `/` down to it is
+  owner 0, not group or world writable; no symlink in the path except the
+  known top-level aliases (`/lib`, `/bin`, `/sbin` → `usr/...`), which are
+  resolved explicitly and then checked the same way. `/usr/bin/pkexec`:
+  owner 0, regular, mode 4755 (the one set-ID exception, for pkexec
+  only). Anything else: buttons disabled, Details says the helper is
+  missing or not installed safely, and the README explains.
+- **Uninstall (ninth revision; #328, #330):** the `uninstall` target no
+  longer reads `install_manifest.txt`. `cmake/uninstall.cmake` is
+  generated at configure time with the four exact absolute paths from the
+  configured directories (app, plugin, launcher, helper). Before removing
+  anything it checks all four: every directory from the prefix down is a
+  real directory, not a symlink (`IS_SYMLINK` and `REAL_PATH` equal to
+  the lexical path), and each target is a regular file or absent. One
+  failed check removes nothing. Files only, never `REMOVE_RECURSE`; the
+  plugin directory is removed only if it's empty. Under `DESTDIR` the
+  same checks run inside it, for unprivileged staging tests. Running it
+  with `sudo` trusts the build tree, like the install (threat model).
+  The README says: turn CPU power off in Preferences first if you want;
+  uninstalling leaves an installed rule in place, and the rule is never
+  a fifth uninstall target.
+- **Install prefix check (#328):** an `install(CODE)` step fails the
+  install if the install-time prefix differs from the configured one
+  (`cmake --install --prefix` would otherwise put files in one place
+  while the launcher's `Exec=` and the app's helper path point to
+  another).
+- **Moving from `~/.local` (#328), for the user, done once:**
+  1. Quit Platinum Task Manager (every window; a new launch would be
+     handed to the running copy).
+  2. Configure a **fresh** build folder with the prefix given explicitly:
+     `cmake -S <src> -B build/system -G Ninja -DCMAKE_BUILD_TYPE=Release
+     -DCMAKE_INSTALL_PREFIX=/usr/local`, then build. Never reuse
+     `build/release`, whose cache points at `~/.local`.
+  3. As the user: `DESTDIR=<scratch> cmake --install build/system`, and
+     check the four staged files, the launcher's `Exec=`, and the helper
+     path compiled into the app.
+  4. `sudo cmake --install build/system`, then check owners, modes and
+     the helper's `readelf -d`.
+  5. Only then, as the user: `cmake --build build/release --target
+     uninstall` removes the three `~/.local` files (that build's own
+     manifest; no root involved). If it fails partway, the system copy
+     still works.
+  6. Check `command -v platinum-task-manager`, the menu entry, the
+     running binary, and that Preferences finds the helper.
+  The same steps go in the README and in PLAN decision 38's status.
+- **Shared selection, separate readers (Codex, Gemini):** the RAPL
+  selection rules (`raplZoneId`, `raplZone`, prefix precedence,
+  duplicates, package coverage) move into a pure C++20 unit
+  (`raplselect.{h,cpp}`) that works on records only: zones as
+  `(prefix, name, label or unreadable)`, CPUs as `(online, package)`. It
+  never opens a file. `cpudata.cpp` and the window feed it from their
+  existing unprivileged readers; the helper feeds it from its confined
+  reads below. One copy of the rules, no Qt in root code.
+- **Helper `main()`:** a plain `main` that first clears its environment
+  (`clearenv()`), never calls `setlocale`, sets `umask 022`, closes every
+  descriptor above 2, refuses to run unless its effective UID is 0, parses
+  argv with the closed grammar below, opens its anchors (`/`, `/sys`,
+  `/run`, `/etc/udev/rules.d` as directory descriptors under the path
+  rules below) and hands them to the core. It takes nothing else from its
+  caller: no environment, no path, no table, no option.
+- **Closed argument grammar (#327),** checked on raw argv bytes before any
+  path, file content or output line is built (ASCII only, no locale):
+  - `argv[1]` is the protocol version `1`; `argv[2]` the action, exactly
+    `rapl-on` or `rapl-off`; `argv[3]` the nonce, exactly 32 characters
+    `[0-9a-f]`.
+  - `rapl-off`: exactly one more argument, `intact:<id>` with `<id>`
+    exactly 32 `[0-9a-f]`. No zones.
+  - `rapl-on`: `absent` or `intact:<id>`, then 1 to 64 zone entries
+    `<zone>@<inode>=<mode>`: `<zone>` matches the whole of
+    `intel-rapl(-mmio)?:[0-9a-f]{1,8}`, all entries the same prefix;
+    `<inode>` canonical decimal, no sign or leading zero, 1 to
+    18446744073709551615; `<mode>` exactly four octal digits, at most
+    0777 (no set-ID or sticky bits). No duplicate zone, no extra
+    argument.
+  Anything else, including control characters, separators, a different
+  count or overflow: `PTM-PREFLIGHT`, exit 4. Argument zone names are
+  only compared with names the helper discovered itself; a path component
+  is never taken from argv.
+- **Confined reads (#327):** every sysfs read (`/sys/class/powercap`
+  listing, each zone's `name` and `energy_uj`, `/sys/devices/system/cpu/online`
+  and each CPU's `topology/physical_package_id`) is
+  `openat2(sysfd, …, RESOLVE_BENEATH | RESOLVE_NO_MAGICLINKS | RESOLVE_NO_XDEV)`
+  with `O_NOFOLLOW` on the final component where it's a file, so the
+  kernel's own relative links inside sysfs work but nothing can lead
+  outside it. A zone directory is pinned as a descriptor and both its
+  `name` and `energy_uj` are opened from it. No `/proc` fallback: an
+  unreadable online mask is Unknown. Without `openat2` (Linux before
+  5.6) the helper refuses with PREFLIGHT.
+- **Trusted write paths (#327):** `/etc/udev/rules.d` and `/run` are
+  opened from the root descriptor with `RESOLVE_NO_SYMLINKS`, and every
+  component is checked owner 0, not group or world writable. The loader
+  directories for the collision check are opened the same way, except
+  that `/lib`, if it's a symlink, must be exactly `usr/lib` and is then
+  treated as `/usr/lib` (already checked). `udevadm` (`/usr/bin/udevadm`,
+  compile-time) is opened with `O_PATH | O_CLOEXEC` and
+  `RESOLVE_NO_SYMLINKS`, checked (regular, owner 0, not group or world
+  writable, executable, no set-ID bits, every parent directory owner 0
+  and not group or world writable) and run from that descriptor (below).
+  The rule's `/usr/bin/chmod` is checked the same way before publication.
+  No caller can choose any of these paths. The only caller-derived part
+  of any filename is the validated 32-character hex nonce in the staging
+  name, generated fresh by the app for every request; the same ID syntax
+  is enforced when reading a rule from disk.
+- **Lock (#325):** relative to the `/run` descriptor,
+  `openat(.., "platinum-task-manager.lock", O_RDWR | O_CREAT | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC, 0600)`
+  under `umask 077`; `fstat`: regular, owner 0, mode 0600, one link, or
+  status 4. `flock(LOCK_EX | LOCK_NB)` retried every 100 ms against a
+  `CLOCK_MONOTONIC` deadline of 10 s; busy: status 4. Held until the
+  helper exits.
+- **Reading our files (#288):** open with `O_RDONLY | O_NOFOLLOW |
+  O_NONBLOCK | O_CLOEXEC`, `fstat` first (a FIFO, device or directory is
+  rejected before any read), then read in a loop up to a fixed bound
+  (template size + 1) and compare exactly, including end of file.
+- **Publishing (#288, #326):** `openat(rulesdir, ".platinum-task-manager-<nonce>.tmp",
+  O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0644)`; only if
+  that succeeds is the staging file this run's to remove. Write in a full
+  loop, `fchmod 0644`, `fsync`, `renameat2(.., RENAME_NOREPLACE)` to the
+  final name, `fsync` the directory, re-open and verify the target.
+  When `renameat2` fails (ninth revision, #288), the helper re-inspects
+  both names with `fstatat(.., AT_SYMLINK_NOFOLLOW)` and never unlinks
+  the final name:
+  - `EEXIST`: the destination is occupied by something else. Unlink only
+    this run's staging file, status 4 (the next read shows Changed
+    outside or Name conflict).
+  - Our final name holds our file with **this run's ID** and the staging
+    name is gone: the rename happened (possible on a network filesystem
+    after an error). Continue: directory `fsync`, verify.
+  - Final name absent and staging file still there: nothing happened.
+    Unlink the staging file, status 4.
+  - Anything else, or an inspection error: status 6.
+  The same applies to `unlinkat` during Turn Off: afterwards the rule is
+  absent (deleted, continue), still intact with the expected ID (nothing
+  happened, status 4), or anything else (status 6). Never a fallback,
+  never a copy. A missing `/etc/udev/rules.d` is refused (status 4) and
+  the window disables Turn On with an explanation.
+- **Our rule is intact:** regular, not a symlink, owner 0, mode 0644, one
+  link, byte-identical to the template with its own ID.
+- **Deleting:** open it as above, verify intact and the expected ID on
+  that descriptor, check with `fstatat(.., AT_SYMLINK_NOFOLLOW)` that the
+  name has the same device and inode, `unlinkat`, `fsync` the directory.
+- **Lookups (#311):** entries checked with `fstatat(.., AT_SYMLINK_NOFOLLOW)`
+  in directories opened as above. Only `ENOENT` means absent (a missing
+  optional loader directory or entry). A dangling final link *is* an
+  entry: at our own path it's Changed outside, elsewhere a Name conflict.
+  Any other error (`EACCES`, `ELOOP` in an intermediate component, …) is
+  Unknown: status 4 in the helper, "couldn't inspect" in the window. The
+  window's step 4 reader uses the same rules.
+- **Running `udevadm` (#291):** `fork`, then in the child
+  `execveat(fd, "", {"udevadm", "control", "--reload", NULL}, {NULL},
+  AT_EMPTY_PATH)` with stdout redirected to stderr and every other
+  descriptor close-on-exec; the parent `waitpid`s that exact child,
+  retrying on `EINTR`, and accepts only a normal exit with status 0. A
+  failed `fork`, descriptor setup or `execveat` (the child exits 127
+  without running anything) counts as a failed reload, never success. A
+  successful reload request doesn't prove udev adopted the rules; the
+  helper reports what's verified on disk and live, nothing more.
+- **Staging debris:** removed only by the run that created it. A crash
+  leaves an inert file (udev reads only `*.rules`); no sweep.
+- **No name collisions (#311):** every loader directory (`/etc`, `/run`,
+  `/usr/local/lib`, `/usr/lib`, `/lib`, each `.../udev/rules.d`),
+  checked on every action.
 
 ### 4.1 Hardware counters for all CPUs (later, with precise clocks)
+
+*Not revised in the fifth revision.* When this row is built it gets the
+same treatment as 4.2 (4.0's threat model, nonce, collision check across
+`/etc/sysctl.d`, `/run/sysctl.d`, `/usr/local/lib/sysctl.d`,
+`/usr/lib/sysctl.d` and `/lib/sysctl.d`), and #289 and the sysctl part of
+#311 stay open until then.
 
 - **Our file:** `/etc/sysctl.d/99-platinum-task-manager-perf.conf`, exactly:
   ```
@@ -284,84 +479,138 @@ asks for permission or runs a command.
   - anything else: "Changed outside this app", Show commands only.
 - Never write any value but 0 and the recorded `previous`; never −1.
 
-### 4.2 CPU power (RAPL energy counters) (#290, #307)
+### 4.2 CPU power switch (eighth revision, 2026-12-16; #288, #290, #291, #292, #311)
 
-- **Grant set:** exactly the package zones `discoverRapl()` selects, once
-  #307 is fixed there: top-level zones only (the ID after the colon parsed
-  as **hex**, as the kernel names them), `name` = `package-*`, every
-  package and die present exactly once; the `intel-rapl` set if it has any
-  package zone, otherwise the MMIO set. Never subzones, never the unused
-  alias. A set with a missing `name` or an incomplete package list is
-  "Unknown", never partly granted.
-- **Our rule**, generated for that prefix:
+**User, 2026-12-16: Turn Off takes effect after the next restart.** It
+removes this app's rule and never changes live permissions back, like
+Mission Center. No off marker (sixth revision): after Turn Off the window
+shows the live state as it is.
+
+- **Our rule:** `/etc/udev/rules.d/90-platinum-task-manager-rapl.rules`,
+  exactly (`<id>` is the Turn On run's nonce):
   ```
   # Written by Platinum Task Manager. Do not edit.
-  # boot=<boot_id> intel-rapl:0=0400
-  SUBSYSTEM=="powercap", ACTION=="add", KERNEL=="intel-rapl:*", KERNEL!="intel-rapl:*:*", ATTR{name}=="package-*", RUN+="/usr/bin/chmod a+r /sys%p/energy_uj"
+  # id=<id>
+  SUBSYSTEM=="powercap", ACTION=="add", KERNEL=="intel-rapl:*|intel-rapl-mmio:*", KERNEL!="intel-rapl:*:*|intel-rapl-mmio:*:*", ATTR{name}=="package-*", RUN+="/usr/bin/chmod a+r /sys%p/energy_uj"
   ```
-  (`intel-rapl-mmio:*` instead when the MMIO set is selected.) The
-  `KERNEL!=` match excludes subzones even when one is named `package-*`
-  (as `tests/cpudata-test.cpp` 946 does); udev can read `name` on `add`
-  because powercap installs its attributes before `KOBJ_ADD`
-  ([powercap_sys.c](https://github.com/torvalds/linux/blob/v7.3/drivers/powercap/powercap_sys.c#L519-L556),
-  [udev](https://github.com/systemd/systemd/blob/v259/src/udev/udev-rules.c#L1997-L2033)).
-  `a+r` adds read bits and keeps any others, instead of forcing 0444.
-  The comment records each zone's **original mode** and the boot.
-- **Turn On** (set not fully world-readable, nothing unknown):
-  1. Under the lock, compare each zone's mode with the passed values.
-  2. Publish the rule (4.0), `udevadm control --reload`, then
-     `udevadm settle --timeout=5` so pending events are done.
-  3. `chmod a+r` each zone of the set that lacks world read; read the modes
-     back; status 0 only if every zone is world-readable.
-- **Turn Off** (our valid rule):
-  1. If the recorded boot is this boot: for each recorded zone whose mode
-     is still exactly original | 0444, set the recorded original mode back;
-     zones changed since are left alone and reported.
-  2. Then delete the rule, `udevadm control --reload`, `udevadm settle
-     --timeout=5`.
-  3. If the boot differs, change no modes: at boot the rule (or something
-     else) did the granting, and only a restart without our rule shows the
-     real result. Status 0 with "fully off after the next restart".
-  4. The final state is read fresh and shown as it is: other rules (like
-     the user's) may still grant access, and that is reported, not undone.
-- Zones added after Turn On that the record doesn't list are never touched
-  by Turn Off; they are reported as possibly readable until restart.
-- No `udevadm trigger`.
+  Top-level package zones of **both** prefixes, on **any later add**
+  (hotplug or boot): a reload alone doesn't reapply rules to existing
+  devices. Turn On grants the selected set itself, at once. Details says
+  "now: these zones; from now on and at every restart: all package zones"
+  (#290).
+- **Turn On** (shown only for a known, complete, non-empty selected set
+  of at most 64 zones; above 64 it's disabled and Details says why):
+  1. Preflight, START, lock, then under the lock a fresh selection with
+     the shared rules (4.0) from confined reads, including online CPUs
+     and package coverage. It must give the **same prefix** and exactly
+     the argv set (`zone@inode=mode`); the other prefix's inventory is
+     not compared and needn't be readable (#290). Collision check.
+  2. If our rule is absent: publish it with this run's nonce as its ID.
+     Then `udevadm control --reload` in either case.
+  3. For each zone, from its pinned zone directory: open `energy_uj`
+     (confined, `O_NOFOLLOW`), `fstat` (regular, same device as the
+     selection saw, expected inode and mode), `fchmod(fd, mode | 0444)`,
+     `fstat` again.
+  4. Then a **fresh selection** again: same prefix, same zones and
+     inodes, every one world-readable. Status 0 only then; otherwise 6
+     with that snapshot in the log.
+- **Turn Off** (shown when our intact rule exists and there is no name
+  conflict, with or without zones):
+  1. Preflight, START, lock, expected rule `intact:<id>`, collision check.
+  2. Delete the rule (4.0), `udevadm control --reload`. Status 0. Live
+     permissions are never touched.
+- **States of the power row** (live policy and this app's access from
+  §3a; first match):
 
-### 4.3 Running them as root (#291, #305)
+  | Our rule | Namesake elsewhere | Live policy | State | Buttons |
+  | --- | --- | --- | --- | --- |
+  | couldn't inspect | any | any | Unknown | none |
+  | changed outside | any | any | Changed outside this app | none |
+  | intact or absent | yes | any | Name conflict | none |
+  | intact | no | On | On | Turn Off |
+  | intact | no | Off | Rule installed · Off now | Turn On, Turn Off |
+  | intact | no | Partly on | Rule installed · Partly on now | Turn On, Turn Off |
+  | intact | no | Not available, Unknown | (live state), this app's rule installed | Turn Off |
+  | absent | no | On | Readable now, no rule from this app | none |
+  | absent | no | Off, Partly on | Off, Partly on | Turn On |
+  | absent | no | Not available, Unknown | (live state) | none |
 
-- **Launcher:** `/usr/bin/pkexec --disable-internal-agent /bin/sh -c
-  '<script>' sh <action> <expected state…>`. Absolute launcher path; if
-  it's missing, the buttons are disabled and Show commands remains. The
-  script is a fixed string compiled into the app.
-- **Inside the script:** `PATH=/usr/bin:/bin`, `umask 022`, `LC_ALL=C`;
-  every tool by absolute path from a compile-time table; files parsed only
-  with `read`/`case` and checked with `cmp` (4.0), never sourced or
-  evaluated.
-- **Result line:** the script prints `PTM-START` as its first output and
-  `PTM-RESULT <n>` as its last; every tool call is wrapped so its failure
-  becomes 5 or 6, never 126 or 127. Statuses: 0 done and verified; 3
-  nothing to do; 4 refused (state changed, conflict, lock busy); 5 failed
-  and rolled back; 6 partial, state unknown.
-- **Reading the outcome:** the result line wins. pkexec 126 with no
-  `PTM-START` means the prompt was dismissed (no message); 127 with no
-  `PTM-START` means not authorized or a pkexec error ("Couldn't get
-  permission"). `PTM-START` without `PTM-RESULT` (crash, kill) is
-  **uncertain**: the row shows "Unknown, check before trying again", even
-  if a fresh read looks normal. Nothing is ever read as "no agent".
-  After every outcome the window re-reads the state.
-- **Lifetime and quitting (#305):** the operation belongs to an app-level
-  object, not the window: one at a time; closing Preferences doesn't stop
-  it. Both Quit and closing the last window are intercepted before Qt
-  starts tearing down (`aboutwindow.cpp` 2122–2134, `main.cpp` 88 on): the
-  app hides its windows, keeps its event loop running and shows a
-  notification "Finishing a system change…" until the process ends. A
-  running `QProcess` is never destroyed or killed mid-change. The lock wait
-  is bounded (4.0); a polkit prompt the user leaves open keeps the app
-  waiting by design, since cancelling it is the user's choice.
-- **Prompt:** polkit shows its generic "run /bin/sh as the super user";
-  whether it asks for a password is the system's polkit policy (AGENTS.md
-  since 2026-12-15).
+  - "Rule installed" rows don't promise anything about the next boot:
+    the rule's effect is only known after an add event (#292).
+  - **Both buttons** are disabled, with the reason in Details, when the
+    helper or pkexec fails the app-side check. Turn On is also disabled
+    when `/etc/udev/rules.d` is missing or the set has more than 64
+    zones. §4.2 overrides §3's generic table wherever they differ.
+  - **Name conflict** names both paths in Details and says whether this
+    app's rule is installed. It deliberately has no Turn Off, an
+    exception to "Turn Off whenever ours is intact" (#311): removing
+    ours would silently activate the other file.
+  - **Readable now, no rule from this app** replaces step 3's "On (set
+    outside this app)", which was false right after our own Turn Off.
+    Details: "Programs can read CPU power now. This app has no rule for
+    it, so this may last only until the next restart, and other rules
+    may allow it again after that." Turn On isn't offered while
+    everything is already readable; making it persistent then would need
+    its own informed choice (Codex), which isn't planned.
+- **Every interruption** (crash, kill, power loss, reboot) leaves a row
+  of that table: before a new publication the absent rows (plus
+  possibly inert debris); a retry with an intact rule, and anything after
+  publication, through the reload, grants and final selection, the
+  intact rows; Turn Off before the unlink the intact rows, after it the
+  matching absent rows (also with a failed sync or reload). Power loss before a
+  directory `fsync` can leave either the old or the new durable state.
+  A reboot needs a fresh read of everything. A missing result is always
+  uncertain (4.3).
+- The user's own rules (`99-rapl-read.rules` here) are never read,
+  changed or removed.
+
+### 4.3 Running the helper (eighth revision, 2026-12-16; #291, #305)
+
+- **Launcher (ninth revision, #329):** after the helper check (4.0),
+  `/usr/bin/pkexec --disable-internal-agent <helper> 1 <action> <nonce> <expected…>`:
+  the protocol version `1` comes first after the helper path, exactly as
+  the grammar (4.0) requires. The app builds this vector with the same
+  pure C++ unit that parses it in the helper (4.0), and the tests
+  round-trip every vector the app emits through that parser.
+  pkexec's prompt names the helper. If pkexec or the helper fails the
+  check, the buttons are disabled.
+- **Order inside the helper** (Gemini's note; one order everywhere):
+  1. preflight: effective UID 0, environment cleared, argv grammar
+     (4.0), `openat2` available, anchors and `udevadm` checked; failure →
+     stdout `PTM-PREFLIGHT`, exit 4. Nothing opened for writing yet.
+  2. `PTM-START <nonce>`; if the write fails, exit 4 without changes.
+  3. lock (4.0); busy or unsafe → result 4.
+  4. expected state and collision check; any difference or inspection
+     error → result 4.
+  5. the changes; then result 0, 4 or 6.
+  6. `PTM-RESULT <nonce> <n>`, `exit <n>`.
+- **Statuses (#291):** 0 done and verified; 4 refused or failed with
+  **no effective change** (including a publication that is known not to
+  have happened, and a retry with an existing rule that failed before any
+  grant); 6 after a publication, a deletion, a changed mode, or any
+  effect that can't be verified, "partly done, check the state". A
+  failed reload after an unlink is 6. 3 and 5 are gone: stale state is
+  4, and once a rule existed an add could have applied it, so a full
+  rollback can't be proven. The lock file, a reload with no new rule and
+  this run's own staging file don't count as changes.
+- **Reading the outcome:** as in the sixth revision, with codes
+  {0, 4, 6}: the app drains stdout and stderr while the process runs,
+  keeps at most 1 KiB of stdout and 64 KiB of stderr, remembers that it
+  truncated (an overflow is uncertain), and on a normal
+  exit treats as certain only: 126 with no stdout (dismissed, no
+  message); 127 with no stdout ("Couldn't get permission"); 4 with
+  exactly `PTM-PREFLIGHT` ("Couldn't start the change"); code *n* with
+  exactly `PTM-START <nonce>` and `PTM-RESULT <nonce> <n>`. Lines are
+  LF-terminated and exact. Everything else is uncertain: "Unknown, check
+  before trying again" beside a fresh read.
+- **After every outcome** the window re-reads; after 0, 6 and uncertain
+  outcomes the main window also gets `privilegesChanged()` (4.4).
+- **Lifetime and quitting (#305):** unchanged: an app-level object, one at
+  a time, Quit and last-window close intercepted, the app hides its
+  windows and notifies "Finishing a system change…" until the process
+  ends; a running `QProcess` is never destroyed or killed mid-change.
+- **Prompt:** generic polkit text for running the helper as the super
+  user; whether it asks for a password is the system's policy.
 
 ### 4.4 After a change
 
@@ -518,29 +767,67 @@ lets other programs read CPU power, because it does.
 ## 7. Tests and measurements
 
 - **Agents never run the real actions** (AGENTS.md, General rules).
-- **Test isolation (#287).** The production table and the test table are
-  in different compile units; the production binary contains no test
-  table and accepts no root, argument, environment variable or file that
-  could select one. The test build generates the same script text with:
-  - a **private fixture tree** made fresh per test (`mkdtemp`, mode 0700,
-    owned by the test user), with every target file the script may write,
-    check or delete at a fixed relative name under it;
-  - **fake tools copied** (not linked) into it for every command the script
-    uses, including `flock`, `mktemp`, `ln`, `rm`, `cmp`, `stat`, `chmod`,
-    `sysctl`, `udevadm`, `systemd-sysctl` and the fake `pkexec`; each fake
-    is checked by hash before the run;
-  - `/bin/sh` as the one trusted interpreter in both builds, and an
-    **empty `PATH`** in test mode, so a missing binding can't fall through
-    to a real tool;
-  - a check at the top of the script that every table entry exists and is
-    executable (else it exits before doing anything), and at each use that
-    the target's resolved path is inside the fixture root with no symlink
-    in it.
-  Generated rule and sysctl contents are compared as text and never given
-  to a real udev or sysctl. Negative tests: a missing binding, a
-  substituted fake (hash mismatch), the production script with a fixture
-  path, targets swapped for links after the preflight; each must end with
-  no tool outside the fixture having run, shown before any log check.
+- **Test isolation (eighth revision, 2026-12-16; #287).** No test ever
+  launches the production helper or the real pkexec:
+  - the helper core (4.0) is tested **in process**, under ASan/UBSan,
+    against a fresh private fixture directory (mode 0700, the test's
+    ownership boundary) whose subdirectories are passed as the `/`,
+    `/sys`, `/run` and rules anchors, with the expected owner set to the
+    test user's UID **and group** for every file and directory check from
+    the fixture root down, and an operations table that injects a failure into any
+    system call (`openat2`, `openat`, `renameat2` with each listed errno
+    and `EIO`, `fsync`, `fchmod`, `unlinkat`, `flock`, the reload
+    callback). Sibling sentinel directories next to the fixture, reached
+    through absolute and relative links planted in the fixture's sysfs,
+    must never be opened. The production `main()` and the real
+    `execveat` are in a separate file no test links;
+  - the argv grammar is a pure function linked into tests and fuzzed
+    with malformed, overlong and control-character input; every vector
+    the app's launcher builds (both actions, absent and intact, 1 and 64
+    zones) is parsed back by it, and a missing or unsupported version is
+    refused (#329);
+  - the installed Release helper is checked separately from sanitizer
+    builds (`readelf -d`: no `RPATH`/`RUNPATH`, only the allowed
+    `NEEDED`), since sanitizer runtimes add dependencies;
+  - the app's launcher and outcome parsing are tested with a fake pkexec
+    that prints each protocol case, bound in a test-only unit, with no
+    production path reachable from tests;
+  - every test binary calls `prctl(PR_SET_NO_NEW_PRIVS, 1L, 0L, 0L, 0L)`
+    before starting threads, checks it succeeded, and refuses to run with
+    effective UID 0 or any effective, permitted or ambient capability.
+    Belt and braces: no test needs it, but even a wrong binding then
+    couldn't raise privileges through a setuid binary.
+  - the helper-path check (4.0) is tested on fixture trees: wrong owner,
+    group- or world-writable parents, symlinks, setuid bit, missing file.
+- **Power switch cases (ninth revision):** every row of the §4.2 state
+  table; our basename in each loader directory, a non-searchable
+  directory (`EACCES`) and an intermediate symlink loop
+  (`ELOOP`), both Unknown, and a dangling **final** link, which is Changed
+  outside at our path and Name conflict elsewhere; our rule edited, with a different ID, symlinked, hard-linked,
+  wrong owner, wrong mode, a directory; an existing staging name (file,
+  FIFO, symlink): exclusive create fails, status 4; a missing rules
+  directory; the lock path as symlink, FIFO, wrong owner, mode or link
+  count, and held (with an injected clock so nothing waits 10 s); a zone
+  whose inode or mode changed, that vanished, replaced between two zones'
+  grants (fresh final selection catches it), that isn't a package zone or
+  is a subzone; an empty set, more than 64 zones, repeats, malformed
+  fields, a bad nonce (PREFLIGHT); `renameat2` returning each listed
+  errno (no publication, status 4); an **occupied** destination (status
+  4, the occupant untouched, only our staging file removed); a failure
+  reported **after** the rename took effect (continue) and one where it
+  didn't (4) or can't be told (6); the same three for `unlinkat`; a FIFO at our rule path (no
+  stall); `udevadm` exiting nonzero or by signal, and `waitpid` with
+  `EINTR`; the helper-path check with wrong group, mode 0750 or 0644,
+  a symlinked component, and pkexec without its set-ID bit; the generated uninstall script under a `DESTDIR` with a symlinked
+  parent (e.g. `libexec` pointing at a sibling sentinel), an outside
+  entry, a non-regular target and a partial failure: nothing outside is
+  removed, and one failed check removes nothing; an install with a
+  `--prefix` different from the configured one fails; a failure at every step
+  with the resulting state and status (4 vs 6); a simulated reboot; the
+  user's own rule present and untouched. Outcome protocol: each certain
+  case and each uncertain one, stdout over 1 KiB, a failed START write.
+  Quit and last-window close while a fake action runs. Assert every file
+  and mode left behind.
 - Cases: every state in section 3; previous values 1, 2, 3, 4, 5, missing,
   garbage, negative; later sysctl.d files; edited, symlinked, wrong-owner
   and wrong-mode files of ours; locks held by a second session; each step
@@ -557,8 +844,9 @@ lets other programs read CPU power, because it does.
 - **The real round trip:** only the user. For the power switch the user
   first moves their own rule aside (user, 2026-12-15, question 8.6):
   `/etc/udev/rules.d/99-rapl-read.rules` to a backup name, restart, check
-  the row shows Off, Turn On, check Power appears, Turn Off, check it's
-  gone, then put the rule back and restart. The hardware-counters switch is
+  the row shows Off, Turn On, check Power appears, Turn Off, check the
+  rule is gone and live permissions are unchanged, **restart**, check
+  Power is gone, then put the rule back and restart (#292). The hardware-counters switch is
   tried when it is built, with precise clocks. Commands go to the user with
   absolute paths.
 - **Measurements (#295), Release:** first frame and first usable sample with
@@ -605,7 +893,12 @@ After the CPU clocks plan's step 1 (fixes):
    `docs/HANDOFF-PREFS-STEP3.md`): mockups for the user first, then the
    build.
 4. The CPU power switch (4.2, with 4.0 and 4.3) and the isolated tests
-   (section 7); the user's real try.
+   (section 7); the user's real try. **Fifth revision 2026-12-16**: Turn Off
+   after restart (user); ninth revision with a root-owned pure C++20
+   helper and a system-wide install (user). Gemini checks the ninth
+   revision and both hand-offs, then Codex builds the helper
+   (`docs/HANDOFF-PREFS-STEP4-HELPER.md`) and Gemini the app side
+   (`docs/HANDOFF-PREFS-STEP4-APP.md`), in that order (user, 2026-12-16).
 
 **Later, together with precise clocks** (CPU clocks plan step 3, which
 waits): the config file and its worker (5, nothing to store before then),
