@@ -72,6 +72,14 @@ We **don't** show:
     keeps its dash, so the two stay apart for colour-blind users and
     when the two colours come out close. Costs in `docs/PERFORMANCE.md`
     (2026-12-16) and #343.
+  - **Legend marks (user, 2026-12-16):** a 6 px bar beside the Receive
+    and Send readouts, spanning each caption and its value, like the
+    solid and dotted bars Windows Task Manager puts beside its readouts:
+    the series' line (2 px, Receive solid, Send dashed) on the leading
+    edge and a strip of its fill. Same colours as the graph from one
+    helper (`seriesColors()`, Active group, #344). The marks sit in
+    their own grid columns, so Received and Sent stay aligned under
+    Receive and Send. Mirrored for right-to-left layouts.
   - Hover shows time, receive and send (`graphhover_p.h`).
   - **Scale:** the ceiling is the next value on a 1, 2, 5 × 10ⁿ ladder
     above the larger of the two lines' maximum **within the visible 2

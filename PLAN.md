@@ -2,6 +2,12 @@
 
 ## Status
 
+**Network legend marks, 2026-12-16 (Claude Code, Claude Opus 5.5).**
+Receive and Send readouts have marks matching their graph lines (solid
+and dashed, theme colours). Tests pass, page open +7 µs. The user saw
+it on the real desktop and accepted it; committed and pushed after
+`2c9f66a`. Claims clear.
+
 **System install updated, 2026-12-16 (user; checked by Claude Code,
 Claude Opus 5.5).** `/usr/local` now runs `c755231` (Network graph fills
 and the #344 fix); only the app binary changed. Claims clear.

@@ -1,6 +1,12 @@
 # Audit log
 
-Status: Gemini (Gemini 4 Neon), 2026-12-16. Independently verified
+Status: Claude Code (Claude Opus 5.5), 2026-12-16. Network legend marks
+in the working tree on `2c9f66a`: no findings, new `legendMarks` test
+(three mutations caught), page open +7 µs, no per-sample change. The
+user saw it on the real desktop and accepted it. Open P1 2, P2 14, P3 1.
+See the final entry.
+
+Earlier status: Gemini (Gemini 4 Neon), 2026-12-16. Independently verified
 Claude Code's fixes for #344 (P2) and #345 (P3) in the working tree on
 `02731b2`: no new findings. Real `BreezeDark.colors` inactive-palette
 probe, out-of-tree `inactive-mid` mutation check, targeted Release and
@@ -22590,3 +22596,36 @@ Offscreen tests and probes only; ran targeted 5/5 suites rather than
 re-running full 21/21 (Claude ran full 21/21 in Release and ASan/UBSan
 after this diff), and did not test a live System Settings theme switch
 on the desktop.
+
+## 2026-12-16, Claude Code (Claude Opus 5.5) — Network legend marks, working tree on `2c9f66a`
+
+Self-review of the user-requested legend marks (`netpage.cpp`,
+`tests/netpage-test.cpp`, `docs/PLAN-NETWORK-PAGE.md`). No findings.
+
+- `seriesColors()` is now the one source of the Receive and Send colours
+  for the graph and the marks, from the Active group (#344 kept, with
+  its comment). `FillAlpha` and `translucent()` moved with it.
+- `LegendMark` caches its pen and brush on construction and on
+  `PaletteChange`; paint fills one rect and draws one line. It mirrors
+  for right-to-left layouts.
+- New `legendMarks` test (blue, grey, right-to-left; 100% and 150%):
+  Active colours after a palette change while inactive (shared
+  `setPaletteWhileInactive()` helper, now also used by `graphFills`),
+  Receive solid and Send dashed on the leading edge, the fill strip
+  within 2 per channel of SourceOver, each mark spanning its caption and
+  value, and Received and Sent aligned with Receive and Send. Mutations
+  (`build/net-legend/mutations.log`): reading the current group, a
+  solid Send mark, and ignoring right-to-left each fail it.
+
+### Checks
+
+Release and leak-checked ASan/UBSan 21/21 each, 0 warnings;
+`network-page-test` 20/20 at 100% and 150%. Captures in stock Plasma
+light and dark (Ethernet) and light (Wi-Fi) in
+`build/net-legend/screenshots/`. Performance in `docs/PERFORMANCE.md`.
+
+### Limits
+
+Offscreen and nested KWin; afterwards the user ran the Release build
+on the real desktop and accepted it (2026-12-16). Right-to-left checked
+by the test only, not captured.

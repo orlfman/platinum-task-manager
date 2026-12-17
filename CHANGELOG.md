@@ -1,5 +1,26 @@
 # Changelog
 
+## 2026-12-16, Claude Code (Claude Opus 5.5) — Network legend marks
+
+- The user asked for legend marks like the bars Windows Task Manager
+  shows beside its Receive and Send readouts. `netpage.cpp`: a 6 px
+  `LegendMark` beside each readout, spanning caption and value, with the
+  series' line on the leading edge (2 px, Receive solid, Send dashed)
+  and a strip of its fill. Marks sit in their own grid columns so
+  Received and Sent stay aligned. One `seriesColors()` helper now feeds
+  the graph and the marks (Active group, #344).
+- `tests/netpage-test.cpp`: new `legendMarks` (blue, grey,
+  right-to-left); the inactive palette change moved into a shared
+  helper used by `graphFills` too. Three mutations caught.
+- `docs/PLAN-NETWORK-PAGE.md` records the design.
+- Checks: Release and leak-checked ASan/UBSan 21/21 each, 0 warnings;
+  light, dark and Wi-Fi captures in `build/net-legend/screenshots/`.
+- Performance: page open +7 µs (353.5 → 360.5 µs median), no measurable
+  change per 2 s sample (`docs/PERFORMANCE.md`).
+- The user ran the Release build on the real desktop and accepted it.
+  Committed as `ui:` (code and test) and `docs:`, pushed; the system
+  install follows.
+
 ## 2026-12-16, user with Claude Code (Claude Opus 5.5) — system install updated to `c755231`
 
 - Built `build/system` (Release, prefix `/usr/local`) from `c755231`:

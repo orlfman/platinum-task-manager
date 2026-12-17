@@ -9984,3 +9984,35 @@ order per batch (CPU 5, load 0.22 → 0.44) and measured preset
 20 ms per run of `network-page-test` (17 tests in 381–387 ms at 100% and
 150%). Steady sampling, RSS and PSS weren't rerun: nothing on the
 sampling or paint path changed.
+
+## 2026-12-16, Claude Code (Claude Opus 5.5) — Network legend marks
+
+Two 6 px legend marks beside the Receive and Send readouts (pens and
+brushes built on palette change, painted only on expose or relayout)
+and two more grid columns. Baseline `2c9f66a` (`netpage.cpp` from
+`git archive` in `build/net-legend/before`) against the working tree,
+Release, Qt 6.12.1, GCC 16.2.1, offscreen at 100%.
+
+Page open (`paint open 200`: build a 750 × 555 `NetworkPage`, set one
+adapter, show, deliver the first paint, destroy; median of 200 after 20
+warm-up), seven order-alternating pairs on CPU 5 (`open.sh`, `open.log`,
+load 1.06 → 1.14). Median of the seven medians, thread CPU:
+
+| Build | Page open µs |
+| --- | ---: |
+| `2c9f66a` | 353.5 (347.4–355.4) |
+| legend marks | 360.5 (359.4–369.1) |
+
+About +7 µs (2%) once per page open; the real cold Network open was
+5.7 ms on 2026-12-08, so about 0.1% of it.
+
+Steady sampling at 2 s (`periodic.py`, preset shape, unpinned, 30 s
+warm-up then 120 s; load 0.88 → 0.41):
+
+| Build | Process CPU (% of one core) | RSS KiB | PSS KiB | Wall to paint µs |
+| --- | ---: | ---: | ---: | ---: |
+| `2c9f66a` | 0.07195 | 51712 | 11699 | 1224 |
+| legend marks | 0.06825 | 51792 | 11747 | 1201 |
+
+No measurable change per sample. PSS +48 KiB is inside the ±70 KiB
+spread between the four earlier runs today with identical code.
