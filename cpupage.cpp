@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "cpupage.h"
+#include "graphcolors_p.h"
 #include "graphhover_p.h"
 
 #include "temperaturecolors_p.h"
@@ -65,13 +66,6 @@ struct ColumnMetrics {
         smallHeight = sm.height();
     }
 };
-QColor efficiencyColor(QColor p)
-{
-    if (p.hslSaturation() < 28)
-        return QColor::fromHsl(
-            p.hslHue(), p.hslSaturation(), p.lightness() < 128 ? p.lightness() + 72 : p.lightness() - 72);
-    return QColor::fromHsl((p.hslHue() + 70) % 360, p.hslSaturation(), p.lightness());
-}
 QString temperatureStateText(CpuTemperatureState state)
 {
     using State = CpuTemperatureState;
@@ -225,7 +219,7 @@ class CpuGraph final : public QWidget
     void colors()
     {
         pFill = palette().color(QPalette::Active, QPalette::Highlight);
-        eFill = efficiencyColor(pFill);
+        eFill = secondaryGraphColor(pFill);
         pFill.setAlpha(158);
         eFill.setAlpha(158);
         outline = palette().color(QPalette::Text);
@@ -588,7 +582,7 @@ void CpuCoresView::updateColors()
 {
     const auto &pal = palette();
     const QColor pColor = pal.color(QPalette::Active, QPalette::Highlight);
-    const QColor eColor = efficiencyColor(pColor);
+    const QColor eColor = secondaryGraphColor(pColor);
     track = pal.color(QPalette::AlternateBase);
     pFill = pColor;
     eFill = eColor;
@@ -1616,7 +1610,7 @@ void CpuPage::apply()
         };
         const QColor activeHighlight = palette().color(QPalette::Active, QPalette::Highlight);
         legendColor(d->legendPMark, activeHighlight);
-        legendColor(d->legendEMark, efficiencyColor(activeHighlight));
+        legendColor(d->legendEMark, secondaryGraphColor(activeHighlight));
         d->large = font();
         if (d->large.pointSizeF() > 0)
             d->large.setPointSizeF(d->large.pointSizeF() + 2);

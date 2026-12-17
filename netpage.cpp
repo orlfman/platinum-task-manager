@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "netpage.h"
+#include "graphcolors_p.h"
 #include "graphhover_p.h"
 #include "memorysize_p.h"
 
@@ -252,8 +253,9 @@ public:
     explicit Graph(QLabel *scale) : m_scale(scale)
     {
         setObjectName(u"networkGraph"_s);
-        m_receive.reserve(NetworkHistory::Capacity);
-        m_send.reserve(NetworkHistory::Capacity);
+        // Two spare points close a segment down to the bottom for its fill.
+        m_receive.reserve(NetworkHistory::Capacity + 2);
+        m_send.reserve(NetworkHistory::Capacity + 2);
         updatePens();
     }
 
@@ -305,6 +307,14 @@ protected:
             const int y = qRound(bottom * (quarter / 4.));
             painter.drawLine(0, y, right, y);
         }
+        const auto fill = [&](QPolygonF &line, const QBrush &brush) {
+            if (line.size() < 2)
+                return;
+            line << QPointF(line.last().x(), bottom) << QPointF(line.first().x(), bottom);
+            painter.setBrush(brush);
+            painter.drawPolygon(line);
+            line.resize(line.size() - 2);
+        };
         const auto draw = [&](const QPolygonF &line, const QPen &pen) {
             painter.setPen(pen);
             if (line.size() == 1)
@@ -312,22 +322,29 @@ protected:
             else if (!line.isEmpty())
                 painter.drawPolyline(line);
         };
+        // Both fills go under both lines, so neither direction hides the
+        // other's line whichever one carries more traffic.
+        const auto flush = [&] {
+            painter.setPen(Qt::NoPen);
+            fill(m_send, m_sendFill);
+            fill(m_receive, m_receiveFill);
+            painter.setBrush(Qt::NoBrush);
+            draw(m_send, m_sendPen);
+            draw(m_receive, m_receivePen);
+            m_receive.clear();
+            m_send.clear();
+        };
         m_receive.clear();
         m_send.clear();
         for (int i = m_first; i < m_first + m_count; ++i) {
             const auto &point = (*m_history)[i];
-            if (point.breakBefore) {
-                draw(m_send, m_sendPen);
-                draw(m_receive, m_receivePen);
-                m_receive.clear();
-                m_send.clear();
-            }
+            if (point.breakBefore)
+                flush();
             const double x = (1. - double(m_end - point.timeMs) / NetworkHistory::SpanMs) * right;
             m_receive.append(QPointF(x, bottom * (1. - point.rates.receiveBps / m_ceiling)));
             m_send.append(QPointF(x, bottom * (1. - point.rates.sendBps / m_ceiling)));
         }
-        draw(m_send, m_sendPen);
-        draw(m_receive, m_receivePen);
+        flush();
     }
 
     bool event(QEvent *event) override
@@ -373,9 +390,19 @@ private:
     void updatePens()
     {
         m_grid = palette().color(QPalette::Mid);
+        // Receive is the accent, Send the accent's second colour; Send's
+        // dash still tells them apart where the two colours come out close.
         const auto accent = palette().color(QPalette::Highlight);
+        const auto second = secondaryGraphColor(accent);
         m_receivePen = QPen(accent);
-        m_sendPen = QPen(palette().color(QPalette::Text), 1, Qt::DashLine);
+        m_sendPen = QPen(second, 1, Qt::DashLine);
+        // Brushes made once here, so painting copies them without allocating.
+        const auto translucent = [](QColor color) {
+            color.setAlpha(FillAlpha);
+            return QBrush(color);
+        };
+        m_receiveFill = translucent(accent);
+        m_sendFill = translucent(second);
         update();
     }
 
@@ -385,7 +412,10 @@ private:
     int m_first = 0, m_count = 0;
     double m_ceiling = 100000.;
     QPolygonF m_receive, m_send;
+    // Light enough that where both fills overlap, both still show.
+    static constexpr int FillAlpha = 40;
     QColor m_grid;
+    QBrush m_receiveFill, m_sendFill;
     QPen m_receivePen, m_sendPen;
     Hover m_hover;
 };
