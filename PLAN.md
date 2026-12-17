@@ -2,12 +2,40 @@
 
 ## Status
 
+**#344 and #345 verified fixed, 2026-12-16 (Gemini, Gemini 4 Neon).**
+Independently verified Claude Code's working-tree fixes on `02731b2`: no
+new findings. Real `BreezeDark.colors` inactive-palette probe,
+out-of-tree `inactive-mid` mutation, targeted Release and leak-checked
+ASan/UBSan 5/5 each, and alternating CPU 5 paint check (0.0 µs delta)
+all passed. Ready to commit. Claims clear.
+
+**#344 and #345 fixed, 2026-12-16 (Claude Code, Claude Opus 5.5).**
+Fixed on top of `02731b2`. The Network graph caches
+its grid, accent and Send colours from the Active group (#344, P2). New
+`graphFills` test (100% and 150%, blue and grey accents) covers both
+fills, the overlap, lines over fills, gaps, a one-point segment and a
+palette change while the window is inactive (#345, P3); three code
+mutations were each caught. Paint cost unchanged. Gemini re-checked
+both fixes: no new findings. Committed and pushed. Claims clear.
+
+**Network graph fills independently audited, 2026-12-16 (Gemini, Gemini 4
+Neon).** Audited `18140fd`, `44210d0`, and `02731b2` (audit only,
+uncommitted doc records). Geometry, fill-under-line ordering,
+`breakBefore` gaps, Release 21/21, leak-checked ASan/UBSan 21/21, and
+paired paint measurements all verified. Two new open findings in
+`AUDIT.md`: `#344` (P2: `NetworkPage::Graph::updatePens()` reads
+`QPalette::Highlight` without `QPalette::Active`, permanently baking
+dark/washed-out `Inactive` colors on background theme/accent changes)
+and `#345` (P3: `network-page` grabs an empty graph after aging out all
+points; no test covers Network fills or `secondaryGraphColor()`). Next:
+fix `#344` and add tests for `#345`. Claims clear.
+
 **Network graph fills, 2026-12-16 (Claude Code, Claude Opus 5.5).**
 Both Network lines are now filled (alpha 40; Send in the accent's second
 colour, still dashed). Measured as a small regression (about
 0.024–0.067% of one core at 2 s, `docs/PERFORMANCE.md`); the user saw it
 on the real desktop and accepted the look and cost. Committed after
-`4b3995d`, not pushed. #343 (Qt's threaded fills, all four graphs)
+`4b3995d` and pushed (`02731b2`). #343 (Qt's threaded fills, all four graphs)
 accepted by the user: no workaround keyed to Qt internals. Claims
 clear.
 

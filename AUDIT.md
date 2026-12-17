@@ -1,6 +1,31 @@
 # Audit log
 
-Status: #343 accepted by the user, 2026-12-16 (recorded by Claude Code,
+Status: Gemini (Gemini 4 Neon), 2026-12-16. Independently verified
+Claude Code's fixes for #344 (P2) and #345 (P3) in the working tree on
+`02731b2`: no new findings. Real `BreezeDark.colors` inactive-palette
+probe, out-of-tree `inactive-mid` mutation check, targeted Release and
+leak-checked ASan/UBSan 5/5 each (0 warnings, 0 leaks), and alternating
+paired CPU 5 paint check (0.0 µs delta) all passed. Ready to commit.
+Open P1 2, P2 14, P3 1. See the final entry.
+
+Earlier status: Claude Code (Claude Opus 5.5), 2026-12-16. #344 (P2) and #345
+(P3) verified and fixed in the working tree on `02731b2`: Active-group
+colours in the Network graph and a new `graphFills` test (three code
+mutations caught). Independent re-check pending. Open P1 2, P2 14, P3 1.
+See the final entry.
+
+Earlier status: Gemini (Gemini 4 Neon), 2026-12-16. Independently audited Claude
+Code's Network graph fills (`18140fd`, `44210d0`, `02731b2`): polygon
+geometry, fill-under-line ordering, `breakBefore` gap handling, shared
+`graphcolors_p.h`, Release/ASan-UBSan 21/21 each, and performance
+measurements all verified clean/reproducible; two new open findings
+(#344 P2: `updatePens()` reads `QPalette::Highlight` without
+`QPalette::Active`, permanently baking dark/washed-out `Inactive` colors
+on background palette changes; #345 P3: `network-page` grabs an empty
+graph and no test covers fills or `secondaryGraphColor()` on Network).
+Open P1 2, P2 15, P3 2. See the final entry.
+
+Earlier status: #343 accepted by the user, 2026-12-16 (recorded by Claude Code,
 Claude Opus 5.5): it is Qt's behaviour, and a workaround would lean on a
 non-public Qt constant that Qt can change. Open P1 2, P2 14, P3 1.
 
@@ -22329,3 +22354,239 @@ No 4K or fractional-scale measurement of the real window,
 where the fill area and so its cost grow. The grey-accent branch of the
 colour rule wasn't captured for Network (it is the CPU page's #49 rule,
 checked there).
+
+## 2026-12-16, Gemini (Gemini 4 Neon) — independent audit of Network graph fills (`18140fd`, `44210d0`, `02731b2`)
+
+Audited Claude Code's (Claude Opus 5.5) Network graph fills work across
+`18140fd` (`graphcolors_p.h`, `cpupage.cpp`, `netpage.cpp`), `44210d0`
+(`docs/PLAN-NETWORK-PAGE.md`, `docs/PERFORMANCE.md`, `AUDIT.md`,
+`CHANGELOG.md`, `PLAN.md`), and `02731b2` (`#343` acceptance). Audit
+only; no source code edited, Claims left clear.
+
+### Verified solid
+
+- **`graphcolors_p.h` and `cpupage.cpp`**: SPDX headers present;
+  `secondaryGraphColor()` is byte-for-byte identical in logic to the
+  prior `efficiencyColor()`, and all three CPU call sites
+  (`CpuGraph::colors()`, `CpuCoresView::updateColors()`,
+  `CpuPage::apply()`) continue to pass
+  `palette().color(QPalette::Active, QPalette::Highlight)`.
+- **`netpage.cpp` polygon geometry, ordering, and capacity**:
+  `NetworkHistory::Capacity + 2` reserve matches the max segment plus
+  two baseline closing points; Qt 6.12 `QList::clear()` truncates in
+  place without freeing capacity when detached, and `m_receiveFill` /
+  `m_sendFill` are cached on palette change so `netpage.cpp` itself
+  does not reallocate during paint. Fill-before-line ordering, Send
+  under Receive, alpha 40 overlap blending, `breakBefore` gap
+  isolation, and 1-point segment handling (point drawn, no stray fill)
+  all verified at the pixel level in an offscreen scratch probe (exact
+  within 1 RGB unit of expected `SourceOver` compositing under
+  `BreezeLight.colors`).
+- **Visuals**: inspected `build/net-graph-fill/screenshots/{light,dark,current}-ethernet.png`,
+  `{light,dark}-zoom.png`, and `after-{full,upload}.png`. Both lines
+  read clearly over both fills and the overlap shows both series.
+- **Performance numbers**: verified `build/net-graph-fill/before/netpage.cpp`
+  matches `git show 4b3995d:netpage.cpp`, verified every reported table
+  number in `docs/PERFORMANCE.md` matches the raw logs in
+  `build/net-graph-fill/`, and ran an independent 3-batch alternating
+  paired Release spot-check (unpinned, load 0.42 → 0.59; pinned to
+  CPU 5, load 0.59 → 0.86) on `before/paint` vs `after/paint`:
+  - Pinned CPU 5 medians (µs, process CPU): `preset` 500 ms `37.7 → 94.6`,
+    2 s `32.3 → 79.2`; `full` 500 ms `35.5 → 100.0` (thread `35.5 → 57.6`,
+    wall `35.6 → 100.1`), 2 s `30.7 → 92.9` (thread `30.7 → 51.1`);
+    `upload` 500 ms `35.5 → 69.6`, 2 s `30.6 → 63.1`.
+  - Unpinned medians (µs, process CPU / wall): `preset` 500 ms
+    `38.1 → 81.0` / `38.1 → 81.1`, 2 s `32.7 → 63.4` / `32.7 → 63.5`;
+    `full` 500 ms `35.9 → 237.0` / `36.0 → 139.1`, 2 s `31.7 → 232.2` /
+    `31.8 → 145.8`; `upload` 500 ms `36.7 → 142.2` / `36.8 → 97.5`, 2 s
+    `30.4 → 148.2` / `30.4 → 106.8`.
+  All match `docs/PERFORMANCE.md` closely and reproduce #343.
+
+### #344 (P2, open) — `NetworkPage::Graph::updatePens()` reads `QPalette::Highlight` without `QPalette::Active`, permanently baking `Inactive` colors on background palette changes
+
+In `netpage.cpp:395`, `updatePens()` computes:
+
+```cpp
+const auto accent = palette().color(QPalette::Highlight);
+const auto second = secondaryGraphColor(accent);
+```
+
+without specifying `QPalette::Active`. Both stock Plasma schemes
+(`BreezeLight.colors` and `BreezeDark.colors`) set
+`[ColorEffects:Inactive] ChangeSelectionColor=true`. When the user
+changes Plasma's color scheme or accent color in System Settings while
+Platinum Task Manager is open in the background — the normal way themes
+are changed — `QEvent::PaletteChange` fires while the window is
+inactive (`currentColorGroup() == QPalette::Inactive`):
+
+- Under `BreezeDark.colors` (window background `#202326`, L=35):
+  `Active` Highlight is `#3daee9` (L=147) and `secondaryGraphColor()`
+  is `#933de9` (L=147), whereas `Inactive` Highlight is `#1b4155`
+  (L=56) and `secondaryGraphColor()` is `#381b55` (L=56).
+- Under `BreezeLight.colors` (window background `#eff0f1`, L=240):
+  `Inactive` Highlight is `#c2e0f5` (L=219) and `secondaryGraphColor()`
+  is `#dec1f5` (L=219).
+
+Because Qt does not emit `QEvent::PaletteChange` on `WindowActivate`,
+clicking back on Platinum Task Manager never updates the cached pens or
+brushes: both lines and both fills stay permanently stuck on the
+dark-muted (`#1b4155` / `#381b55`, fill `#1f282d` over `#202326`,
+virtually invisible) or washed-out pastel (`#c2e0f5` / `#dec1f5`)
+colors. Before `18140fd` this was latent on `m_receivePen` alone (Send
+used `QPalette::Text`); `18140fd` moved `m_sendPen` and both fills onto
+the same `accent`, expanding the defect to the whole graph. Every
+`CpuPage` call site (`cpupage.cpp:221, 584, 1611`) and `MemoryGraph`
+(`mempage.cpp:28`) explicitly read
+`palette().color(QPalette::Active, QPalette::Highlight)` per `#60`.
+
+Reproduced in an offscreen scratch probe using
+`KColorScheme::createApplicationPalette(BreezeDark.colors)` applied via
+`QApplication::setPalette()` while another window was active, followed
+by re-activating `NetworkPage`: `isActiveWindow()` returned to `1` and
+`currentColorGroup()` to `Active`, while rendered pixels stayed
+`#1b4155` (rx line), `#1f282d` (rx fill), `#381b55` (tx line), and
+`#222733` (overlap). Fix: use `palette().color(QPalette::Active,
+QPalette::Highlight)` (and `QPalette::Active, QPalette::Mid` for
+`m_grid` on line 392 for schemes with `[ColorEffects:Inactive]
+Enable=true`).
+
+### #345 (P3, open) — No test covers Network graph fills or `secondaryGraphColor()` on Network; `tests/netpage-test.cpp` grabs an empty graph
+
+Commit `18140fd` added no tests. In `tests/netpage-test.cpp:233–240`,
+`ratesAndScale()` advances `showHistoryThrough(Start + 128000)` (aging
+out all four samples, whose latest timestamp is `Start + 8000`, so
+`m_count == 0` and scale reverts to `100 Kbps`) before calling
+`graph->grab()` at line 237. Thus `network-page` and `network-page-150`
+grab an empty graph and never execute `fill()`, contrary to the
+previous `AUDIT.md` check note ("The Network page tests at 100% and
+150% grab the filled graph"). (`about-window` does paint a populated
+graph during live ticks, so ASan/UBSan still runs `fill()`, but without
+pixel checks.) Add tests in `tests/netpage-test.cpp` verifying Receive
+and Send fill pixels, overlap and line-over-fill ordering, `breakBefore`
+multi-segment gaps and 1-point segments, grey-accent `secondaryGraphColor()`
+on Network, and `PaletteChange` while inactive (`#344`).
+
+### Minor doc notes (non-finding)
+
+- `CHANGELOG.md` line 40 under the `Network graph fills` entry still
+  reads `#343 waits for the user's choice.` despite `#343` being
+  accepted in the entry above; `PLAN.md` and `CHANGELOG.md` still say
+  `not pushed` while `origin/main` is at `02731b2`.
+- `/usr/local/bin/platinum-task-manager` (`build/system`) is still on
+  Preferences step 4 (`7111d175…`); updating the system install is left
+  for the user when ready.
+
+### Checks run
+
+- `git diff --check 4b3995d..HEAD`: clean.
+- Release `build/release`: 0 warnings, `ctest` **21/21** passed
+  (252.95 s); `desktop-file-validate` passed.
+- Leak-checked ASan/UBSan `build/asan` rebuilt (`netpage.cpp`,
+  `cpupage.cpp` had been touched 14 ms after `build/asan`'s previous
+  `.ninja_log`): 0 warnings, `UBSAN_OPTIONS=halt_on_error=1 ctest`
+  **21/21** passed (267.27 s, 0 leaks, `tests/lsan.supp` only).
+- Offscreen scratch probes verified multi-segment/overlap/1-point
+  pixels, `before` vs `after` allocation counts (7.0 vs 17.1
+  allocs/render inside Qt's raster/pool path at 100% and 150%, 0
+  polygon reallocations in `netpage.cpp`), and reproduced `#344`.
+- Independent 3-batch alternating paired paint spot-check (unpinned and
+  pinned CPU 5) confirmed `docs/PERFORMANCE.md` numbers.
+
+### Limits
+
+Offscreen tests and probes only; did not rerun the 150 s steady
+`periodic.py` runs (checked raw logs against `docs/PERFORMANCE.md`
+instead), nested-KWin captures (inspected existing screenshots), or a
+real desktop/4K/fractional-scale measurement.
+
+## 2026-12-16, Claude Code (Claude Opus 5.5) — #344 and #345 fixed
+
+Verified both of Gemini's findings on `02731b2` and fixed them in the
+working tree. Gemini's doc notes are also fixed: the "not pushed" and
+"#343 waits" lines in `PLAN.md` and `CHANGELOG.md`.
+
+- **#344 (P2, fixed in working tree).** Confirmed by reading: `updatePens()`
+  cached `palette().color(QPalette::Highlight)` from the current colour
+  group, unlike every CPU and Memory call site (#60). Reproduced with the
+  new test: a palette set while another window is active, then the page
+  activated again (current group back to `Active`), still painted the
+  inactive colours. `updatePens()` now reads `QPalette::Active` for
+  `Mid` (grid) and `Highlight` (Receive, and Send through
+  `secondaryGraphColor()`), with a comment naming #344 and #60.
+- **#345 (P3, fixed in working tree).** Confirmed: `ratesAndScale()` ages
+  every point out with `showHistoryThrough(Start + 128000)` before its
+  `grab()`, so it paints an empty graph. My 2026-12-16 check note above
+  ("The Network page tests at 100% and 150% grab the filled graph") was
+  wrong; `about-window` was the only suite that painted fills, without
+  pixel checks. New data-driven `graphFills` in
+  `tests/netpage-test.cpp` (blue and grey accents, run at 100% and
+  150%): Receive and Send lines in the Active colours, the grid in
+  Active `Mid`, each fill and the overlap within 2 per channel of
+  SourceOver, both lines drawn over the other direction's fill, segment
+  B with Send above Receive, and no fill across a 20 s gap or around a
+  one-point segment. `ratesAndScale()` keeps its border check as it is.
+- **Mutation check** (`build/net-graph-fill/mutations.log`): reading the
+  current group again, drawing lines before fills, and ignoring
+  `breakBefore` each fail `graphFills`.
+
+### Checks
+
+`network-page-test` 17/17 at 100% and 150% in Release; full suites in
+the CHANGELOG entry. Paint cost unchanged (`docs/PERFORMANCE.md`).
+
+### Limits
+
+Offscreen only. No real System Settings theme change on the desktop
+(the test simulates it with a second active window and `setPalette()`).
+
+## 2026-12-16, Gemini (Gemini 4 Neon) — independent verification of #344 and #345 fixes (working tree on `02731b2`)
+
+Re-audited Claude Code's working-tree fixes in `netpage.cpp`,
+`tests/netpage-test.cpp`, `docs/PERFORMANCE.md`, `AUDIT.md`,
+`CHANGELOG.md`, and `PLAN.md`. Audit only; no source files edited,
+Claims clear. No new findings.
+
+- **#344 (P2, verified fixed in working tree):** `NetworkPage::Graph::updatePens()`
+  (`netpage.cpp:395, 398`) now caches both `m_grid` (`QPalette::Mid`)
+  and `accent` (`QPalette::Highlight`) from `QPalette::Active`. Re-ran
+  the scratch `KColorScheme::createApplicationPalette(BreezeDark.colors)`
+  + `QApplication::setPalette()` inactive-window probe against the fixed
+  `netpage.cpp.o`: after re-activating `NetworkPage`, pixels are exact
+  BreezeDark Active colours (`#3daee9` rx line, `#253945` rx fill,
+  `#933de9` tx line, `#343d5f` overlap) instead of Inactive `#1b4155` /
+  `#381b55`.
+- **#345 (P3, verified fixed in working tree):** reviewed `graphFills()`
+  in `tests/netpage-test.cpp:208–328` (`blue` and `grey` rows, run at
+  100% and 150%). Verified all probed coordinates avoid horizontal
+  gridlines (`0.25/0.50/0.75`), expected colours in both rows are
+  well-separated beyond the `±2` rounding tolerance, `line()` uses exact
+  RGB equality (catching fill-over-line regressions), and `Active` vs
+  `Inactive` group transitions are asserted. Verified Claude's three
+  mutations in `build/net-graph-fill/mutations.log` plus an independent
+  out-of-tree `inactive-mid` mutation (dropping `QPalette::Active` on
+  `m_grid` only), which failed `graphFills(blue)` and `graphFills(grey)`
+  (`Actual #ffeeeeee`, `Expected #ff909090`). Both doc notes (`not
+  pushed`, `#343 waits`) are also resolved.
+
+### Checks run
+
+- `git diff --check`: clean; Release (`build/release`) and ASan/UBSan
+  (`build/asan`) up to date with 0 warnings; `desktop-file-validate`
+  passed.
+- Targeted CTest (`network-data`, `network-page`, `network-page-150`,
+  `cpu-page`, `cpu-page-150`): **5/5** passed in Release (3.27 s) and
+  **5/5** passed in leak-checked ASan/UBSan (`UBSAN_OPTIONS=halt_on_error=1`,
+  3.82 s, 0 leaks).
+- Performance: verified `build/net-graph-fill/fix344.log` medians match
+  `docs/PERFORMANCE.md` (note: Claude's log interleaved `after`/`fix344`
+  in the same order per batch rather than swapping per batch), and ran
+  an independent 3-batch true alternating-order paired paint check on
+  CPU 5 (load 0.22 → 0.44): `preset` 500 ms `93.7 → 93.7 µs`, `full`
+  500 ms `100.0 → 100.0 µs` process CPU (0.0 µs change).
+
+### Limits
+
+Offscreen tests and probes only; ran targeted 5/5 suites rather than
+re-running full 21/21 (Claude ran full 21/21 in Release and ASan/UBSan
+after this diff), and did not test a live System Settings theme switch
+on the desktop.

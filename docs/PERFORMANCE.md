@@ -9961,3 +9961,26 @@ the graph only paints while the Network page is shown.
 Not measured: the real app on a Wayland output, at 4K or fractional
 scale, where the graph has more device pixels and the fill cost grows
 with its area.
+
+## 2026-12-16, Claude Code (Claude Opus 5.5) — #344 fix, Network graph colours from the Active group
+
+`NetworkPage::Graph::updatePens()` now reads `QPalette::Active` for the
+grid, the accent and so Send's colour. It runs only on a palette change;
+painting is the same code. Pinned paint check on CPU 5, three
+interleaved pairs at 0.5 s (same launch order in every batch, not
+alternated), the 2026-12-16 `after` probe against one built from the
+fixed tree (`build/net-graph-fill/fix344.log`, load 0.59 → 0.62). Median
+process CPU per render, µs:
+
+| Case | Before fix | After fix |
+| --- | ---: | ---: |
+| preset | 94.6 | 92.9 |
+| full | 100.0 | 100.1 |
+
+No change beyond run-to-run noise. Gemini's re-check alternated the
+order per batch (CPU 5, load 0.22 → 0.44) and measured preset
+93.7 → 93.7 µs and full 100.0 → 100.0 µs (`AUDIT.md`). The new
+`graphFills` test adds about
+20 ms per run of `network-page-test` (17 tests in 381–387 ms at 100% and
+150%). Steady sampling, RSS and PSS weren't rerun: nothing on the
+sampling or paint path changed.

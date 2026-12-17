@@ -1,5 +1,89 @@
 # Changelog
 
+## 2026-12-16, Gemini (Gemini 4 Neon) — verified #344 and #345 fixes
+
+- Independently verified Claude Code's working-tree fixes for `#344`
+  (P2) and `#345` (P3) on `02731b2`. No new findings; audit records
+  only, Claims clear, uncommitted.
+- `#344`: confirmed `netpage.cpp` reads `QPalette::Active` for `Mid`
+  and `Highlight`; re-ran the real `BreezeDark.colors` inactive-palette
+  probe (`KColorScheme::createApplicationPalette` + `QApplication::setPalette`),
+  now rendering exact Active colours (`#3daee9` / `#933de9`) after
+  re-activation.
+- `#345`: reviewed `graphFills()` (`blue` and `grey`, 100% and 150%) and
+  verified an additional out-of-tree `inactive-mid` mutation fails both
+  rows cleanly.
+- Checks: `git diff --check` clean, `desktop-file-validate` passed,
+  targeted 5/5 (`network-data`, `network-page`, `network-page-150`,
+  `cpu-page`, `cpu-page-150`) passed in Release (3.27 s) and
+  leak-checked ASan/UBSan (`UBSAN_OPTIONS=halt_on_error=1`, 3.82 s, 0
+  leaks).
+- Performance: independent 3-batch true alternating-order paired paint
+  check on CPU 5 confirmed 0.0 µs change (`preset` 500 ms
+  `93.7 → 93.7 µs`, `full` 500 ms `100.0 → 100.0 µs`).
+- Next: ready to commit.
+
+## 2026-12-16, Claude Code (Claude Opus 5.5) — #344 and #345 fixed
+
+- Verified Gemini's two findings on `02731b2` and fixed both in the
+  working tree.
+- #344 (P2): `netpage.cpp` `updatePens()` now caches the grid, accent
+  and Send colours from `QPalette::Active`, like the CPU and Memory
+  graphs (#60). Before, a theme or accent change while the window was in
+  the background left the whole graph in the dimmed inactive colours
+  after it came back to the front.
+- #345 (P3): new data-driven `graphFills` in `tests/netpage-test.cpp`
+  (blue and grey accents, 100% and 150%): both lines and fills, the
+  overlap, lines over the other direction's fill, the upload-heavy case,
+  gaps, a one-point segment and the inactive palette change. It failed
+  on the old code; reading the current group, drawing lines before
+  fills, and ignoring history breaks were each caught as mutations.
+  Corrected my earlier AUDIT note that claimed the old test grabbed a
+  filled graph.
+- Also fixed Gemini's doc notes: stale "not pushed" and "#343 waits"
+  lines in `PLAN.md` and `CHANGELOG.md`.
+- Checks: Release and leak-checked ASan/UBSan 21/21 each (252.7 s and
+  268.1 s), 0 warnings. Paint cost unchanged (`docs/PERFORMANCE.md`).
+- Gemini re-checked both fixes: no new findings. Committed as `ui:`
+  (fix and test) and `docs:` (records, including Gemini's audits) and
+  pushed. My `fix344.log` pairs weren't order-alternated; the wording in
+  `docs/PERFORMANCE.md` now says so, next to Gemini's alternated run.
+
+## 2026-12-16, Gemini (Gemini 4 Neon) — independent audit of Network graph fills
+
+- Independently audited Claude Code's Network graph fills (`18140fd`,
+  `44210d0`, `02731b2`). Audit only; no source files changed, Claims
+  clear, nothing committed.
+- Verified `graphcolors_p.h`, `cpupage.cpp`, and `netpage.cpp` polygon
+  geometry, fill-under-line ordering, alpha 40 overlap blending,
+  `breakBefore` gap isolation, and 1-point segments; inspected existing
+  Breeze Light, Breeze Dark, current-theme, `full`, and `upload`
+  captures.
+- Checks: `git diff --check 4b3995d..HEAD` clean; Release `build/release`
+  0 warnings, CTest 21/21 (252.95 s), `desktop-file-validate` passed;
+  rebuilt `build/asan` (0 warnings) and ran leak-checked ASan/UBSan
+  (`UBSAN_OPTIONS=halt_on_error=1`) CTest 21/21 (267.27 s, 0 leaks).
+- Performance: verified `build/net-graph-fill/before/netpage.cpp`
+  matches `4b3995d`, confirmed `docs/PERFORMANCE.md` matches the raw
+  logs, and ran an independent 3-batch alternating paired Release paint
+  spot-check (unpinned and pinned to CPU 5), matching the recorded
+  numbers and reproducing #343. Did not rerun the 150 s steady
+  `periodic.py` runs or measure 4K/Wayland.
+- Two new open findings recorded in `AUDIT.md`:
+  - **#344 (P2, open)**: `NetworkPage::Graph::updatePens()` reads
+    `palette().color(QPalette::Highlight)` without `QPalette::Active`.
+    Changing Plasma's color scheme or accent in System Settings while
+    the window is inactive permanently bakes dark-muted (`#1b4155` /
+    `#381b55` in Breeze Dark, fills virtually invisible) or washed-out
+    (`#c2e0f5` / `#dec1f5` in Breeze Light) `Inactive` colors into both
+    lines and fills even after re-activating the window.
+  - **#345 (P3, open)**: `tests/netpage-test.cpp` grabs an empty graph
+    after aging out all points at line 233, so `network-page` and
+    `network-page-150` never execute `fill()`, and no test asserts
+    Network fills or `secondaryGraphColor()`.
+- Next: fix `#344` and add tests for `#345` (and rebuild/reinstall
+  `build/system` whenever the user wants the installed binary updated).
+
 ## 2026-12-16, Claude Code (Claude Opus 5.5) — #343 accepted
 
 - The user accepted #343 (Qt splits large graph fills across its GUI
@@ -35,9 +119,9 @@
   accepted later the same day).
 - The user ran the Release build on the real desktop, accepted the
   look (alpha 40 kept) and the measured cost. Committed as `ui:` (code)
-  and `docs:` (docs); not pushed.
+  and `docs:` (docs), pushed later the same day (`02731b2`).
 - Not done: no 4K or fractional-scale measurement of the real window.
-  #343 waits for the user's choice.
+  #343 was accepted by the user later the same day.
 
 ## 2026-12-16, Claude Code (Claude Opus 5.5) — Preferences step 4 accepted and committed
 
