@@ -1183,6 +1183,7 @@ struct CpuPage::Contents {
     QGridLayout *detailsGrid;
     std::array<QLabel *, DetailCount> captions;
     std::array<InfoLabel *, DetailCount> values;
+    InfoLabel *loadCaption = nullptr; // captions[Load], with the same tip as its value
 };
 CpuPage::CpuPage(QWidget *parent, const CpuHistory *history)
     : QWidget(parent)
@@ -1272,7 +1273,7 @@ CpuPage::CpuPage(QWidget *parent, const CpuHistory *history)
     left->setColumnStretch(1, 1);
     right->setAlignment(Qt::AlignTop);
     for (size_t i = 0; i < d->captions.size(); ++i) {
-        auto *name = d->captions[i] = new QLabel;
+        auto *name = d->captions[i] = i == Load ? (d->loadCaption = new InfoLabel) : new QLabel;
         auto *label = d->values[i] = new InfoLabel;
         label->setTextFormat(Qt::PlainText);
         if (i <= Speed) {
@@ -1385,6 +1386,42 @@ CpuPage::CpuPage(QWidget *parent, const CpuHistory *history)
     };
     d->values[Favored]->tip = [this] { return d->favoredTip; };
     d->values[MaxClock]->tip = [this] { return d->maxTip; };
+    // Load average in plain words, for people who have never met the term
+    // (user, 2026-12-17), on the caption and the numbers. Linux counts
+    // tasks running or waiting for a CPU plus tasks in uninterruptible
+    // waits (mostly disk), averaged with more weight on recent moments:
+    // hence "about" and the disk paragraph. Built only on hover.
+    const auto loadTip = [this] {
+        const auto &v = d->v;
+        const auto loc = locale();
+        QStringList parts{tr("How busy your CPU has been: about how many tasks were running or waiting for their turn, "
+                             "on average.")};
+        if (v.load && !v.reading) {
+            parts << tr("%1 over the last minute\n%2 over the last 5 minutes\n%3 over the last 15 minutes")
+                         .arg(number((*v.load)[0], 2, loc), number((*v.load)[1], 2, loc), number((*v.load)[2], 2, loc));
+        }
+        parts << tr("For example, %1 means one task's worth of work on average, and %2 half of that. If the first "
+                    "number is the biggest, things got busier recently; if it's the smallest, they're calming down.")
+                     .arg(number(1, 2, loc), number(0.5, 2, loc));
+        if (v.threads && *v.threads > 0) {
+            parts << (*v.threads == 1
+                    ? tr("This computer can run one task at once, on its one thread. Think of a checkout with one till:\n"
+                         "• Below 1, the task gets the till right away.\n"
+                         "• At 1, the till is always busy.\n"
+                         "• Above 1, tasks queue up and things can feel slower.")
+                    : tr("This computer can run %1 tasks at once, one per thread. Think of a checkout with %1 tills:\n"
+                         "• Below %1, every task gets a till right away.\n"
+                         "• At %1, every till is busy.\n"
+                         "• Above %1, tasks queue up and things can feel slower.")
+                          .arg(loc.toString(*v.threads)));
+        }
+        parts << tr("Tasks waiting on the disk count too, so a high number while CPU usage is low usually means a "
+                    "busy disk, not a busy CPU.");
+        // Rich text so Qt wraps it into a readable column.
+        return u"<qt>"_s + parts.join(u"\n\n"_s).toHtmlEscaped().replace(u'\n', u"<br>"_s) + u"</qt>"_s;
+    };
+    d->values[Load]->tip = loadTip;
+    d->loadCaption->tip = loadTip;
     retranslate();
 }
 void CpuPage::retranslate()
@@ -1543,8 +1580,10 @@ void CpuPage::applyReadings(CpuPageReadings readings, bool refreshPlot)
         || v.powerPresence != readings.powerPresence;
     if (usage)
         d->changedValues.set(Usage);
-    if (v.load != readings.load)
+    if (v.load != readings.load) {
         d->changedValues.set(Load);
+        d->changedTips.set(Load);
+    }
     if (temperature) {
         d->changedValues.set(Temperature);
         d->changedTips.set(Temperature);
@@ -1743,6 +1782,8 @@ void CpuPage::apply()
         if (d->changedTips[i])
             labels[i]->hover.refresh(labels[i]);
     }
+    if (d->changedTips[Load])
+        d->loadCaption->hover.refresh(d->loadCaption);
     d->changedTips.reset();
     d->changedValues.reset();
 }

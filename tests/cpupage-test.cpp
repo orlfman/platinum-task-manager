@@ -1262,6 +1262,71 @@ private slots:
         }
     }
 
+    // Load average explained in plain words on the caption and the
+    // numbers (user, 2026-12-17): live values, this machine's thread
+    // count, refreshed while open, explanation alone without values.
+    void loadAverageTooltip()
+    {
+        CpuPage page;
+        page.setLocale(QLocale::c());
+        page.resize(1000, 600);
+        page.show();
+        auto v = Mockup::preset("this");
+        v.reading = false;
+        v.load = std::array{0.99, 0.65, 0.31};
+        v.threads = 24;
+        page.setView(v);
+        QCoreApplication::processEvents();
+        auto *value = valueLabel(page, "Load average");
+        QLabel *caption = nullptr;
+        for (auto *label : page.findChildren<QLabel *>())
+            if (label != value && label->text() == QStringLiteral("Load average"))
+                caption = label;
+        QVERIFY(value && caption);
+        QCOMPARE(value->text(), QString("0.99 · 0.65 · 0.31"));
+        // Wait out the previous tip's fade, so its text can't pass for this one.
+        const auto hover = [](QWidget *widget, QPoint pos) {
+            QToolTip::hideText();
+            if (!QTest::qWaitFor([] { return !QToolTip::isVisible(); }))
+                return QStringLiteral("previous tip still visible");
+            tip(widget, pos);
+            return QToolTip::isVisible() ? QToolTip::text() : QString();
+        };
+        for (auto *label : {static_cast<QWidget *>(value), static_cast<QWidget *>(caption)}) {
+            const auto text = hover(label, textCenter(label));
+            QVERIFY2(text.startsWith(QStringLiteral("<qt>")), qPrintable(text));
+            QVERIFY(text.contains(QStringLiteral("How busy your CPU has been")));
+            QVERIFY(text.contains(QStringLiteral("0.99 over the last minute<br>0.65 over the last 5 minutes<br>"
+                                                 "0.31 over the last 15 minutes")));
+            QVERIFY(text.contains(QStringLiteral("1.00 means one task&#x27;s worth"))
+                    || text.contains(QStringLiteral("1.00 means one task's worth")));
+            QVERIFY(text.contains(QStringLiteral("If the first number is the biggest")));
+            QVERIFY(text.contains(QStringLiteral("can run 24 tasks at once")));
+            QVERIFY(text.contains(QStringLiteral("Above 24, tasks queue up")));
+            QVERIFY(text.contains(QStringLiteral("busy disk, not a busy CPU")));
+        }
+        // An open tip follows a new reading on both labels.
+        for (auto *label : {static_cast<QWidget *>(value), static_cast<QWidget *>(caption)}) {
+            QVERIFY(!hover(label, textCenter(label)).isEmpty());
+            v.load = std::array{2.5, 1.25, 0.5};
+            page.setView(v);
+            QVERIFY(QToolTip::text().contains(QStringLiteral("2.50 over the last minute")));
+            v.load = std::array{0.99, 0.65, 0.31};
+            page.setView(v);
+        }
+
+        // No reading: the explanation without values; one thread: singular.
+        v.load.reset();
+        v.threads = 1;
+        page.setView(v);
+        const auto alone = hover(value, textCenter(value));
+        QVERIFY(alone.contains(QStringLiteral("How busy your CPU has been")));
+        QVERIFY(!alone.contains(QStringLiteral("over the last minute")));
+        QVERIFY(alone.contains(QStringLiteral("can run one task at once")));
+        QVERIFY(!alone.contains(QStringLiteral("1 tasks")));
+        QToolTip::hideText();
+    }
+
     void activePaletteColors()
     {
         CpuPage page;
