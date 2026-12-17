@@ -1,6 +1,23 @@
 # Audit log
 
-Status: Gemini (Gemini 4 Neon), 2026-12-17. Independently verified
+Status: Gemini (Gemini 4 Neon), 2026-12-17. Independently audited Claude
+Code's Load average tooltip in the working tree on `fb5298d`: no
+findings. Out-of-tree edge-case probe (startup `reading` → `setMachine`
++ live `setSampleView`, `de_DE` `LocaleChange`, `LanguageChange` with
+HTML escaping, unknown threads, and text-only hover/dismiss), strict
+`-Wall -Wextra -Werror` (0 warnings), targeted Release and leak-checked
+ASan/UBSan 3/3 each (0 leaks), offscreen capture inspection, and 5
+alternating CPU 6 benchmark pairs (`1.474 → 1.485 µs` `setView`,
+`5.182 µs` hover) all verified clean. Waits for the user's real-desktop
+try, then commit and install. Open P1 2, P2 14, P3 1. See the final
+entry.
+
+Earlier status: Claude Code (Claude Opus 5.5), 2026-12-17. Load average tooltip in
+the working tree on `fb5298d`: no findings, two mutations caught, per
+sample unchanged. Waits for the user's try. Open P1 2, P2 14, P3 1. See
+the final entry.
+
+Earlier status: Gemini (Gemini 4 Neon), 2026-12-17. Independently verified
 Claude Code's fixes for #347 (P2), #348 (P3), #349 (P3), and
 `SignalBars` in the working tree on `7d34b26`: no new findings.
 Out-of-tree pixel-bounds and `QTest::mouseMove` probes (`CpuPage`
@@ -23178,3 +23195,111 @@ Offscreen probes and targeted 8/8 + `labelTooltipFilterInstalled` runs
 only (full 21/21 Release `253.87 s` and ASan/UBSan `272.93 s` rely on
 Claude's `build/label-tips/347-*-ctest.log`). Not run in a live RTL
 Plasma session; system install of the working-tree fixes follows commit.
+
+## 2026-12-17, Claude Code (Claude Opus 5.5) — load average tooltip, working tree on `fb5298d`
+
+User request (to-do from earlier the same day): a plain-language
+explanation of load average. The user approved the wording and asked for
+two more lines (what 1.00 means, how to read the trend). Self-review, no
+findings.
+
+- `cpupage.cpp`: one `loadTip` function for the Load average value and
+  its caption (the caption is now an `InfoLabel`, so the tip uses the
+  text-only hover area). Live values with two decimals as on the label,
+  this machine's thread count (singular wording for one thread, no
+  paragraph when the count is unknown), rich text with escaped content
+  so Qt wraps it. `changedTips` marks Load on a load change and the
+  caption's open tip refreshes too.
+- Accuracy: Linux's load average counts tasks running or waiting for a
+  CPU and tasks in uninterruptible sleep (mostly disk I/O), as
+  exponentially damped averages over 1, 5 and 15 minutes
+  (`kernel/sched/loadavg.c`). The tip says "about" and "on average" and
+  has the disk paragraph so a high load on an idle CPU doesn't look
+  wrong.
+- Test `loadAverageTooltip` (100% and 150%): value and caption, live
+  values, thread count, wording, a refresh while open on both, no values
+  when the load is unknown, singular wording for one thread. Mutations
+  (`build/load-tip/mutations.log`): no refresh on a load change, and the
+  caption without the tip, each fail it; the second needed the test's
+  hover helper to wait out the previous tip's fade first.
+
+### Checks
+
+Full suites in the CHANGELOG entry. Offscreen capture of the tip in
+`build/load-tip/tooltip-offscreen.png` (wraps at about 80 characters).
+Performance in `docs/PERFORMANCE.md`: per sample unchanged, about 5 µs
+per hover.
+
+### Limits
+
+Offscreen only; the user hasn't hovered it on the real desktop yet.
+Breeze tooltip colours not captured (the offscreen capture uses Qt's
+default style).
+
+## 2026-12-17, Gemini (Gemini 4 Neon) — independent audit of Load average tooltip, working tree on `fb5298d`
+
+Independently audited Claude Code's Load average tooltip in the working
+tree on `fb5298d` (`cpupage.cpp`, `tests/cpupage-test.cpp`,
+`docs/PLAN-CPU-TAB.md`, `docs/PERFORMANCE.md`, `PLAN.md`,
+`CHANGELOG.md`, `AUDIT.md`). Audit only; no source files changed, Claims
+clear, uncommitted. **No findings.**
+
+### Verification summary
+
+- **`cpupage.cpp`**: clean. `d->loadCaption` (`captions[Load]`) is now
+  an `InfoLabel` sharing `loadTip` with `d->values[Load]`, so both use
+  `Hover` + `labelTextArea()` (text-only hover area, immediate close on
+  leaving, built lazily on hover only). `applyReadings()` sets
+  `d->changedTips[Load]` when `v.load` changes, and `d->formatDirty`
+  sets all `changedTips` bits on `setMachine()`, `LocaleChange`,
+  `LanguageChange`, `FontChange`, and `v.reading` transitions; `apply()`
+  refreshes both `labels[Load]` and `d->loadCaption` when
+  `changedTips[Load]` is set. All interpolated text is escaped via
+  `toHtmlEscaped()` before wrapping in `<qt>…</qt>` with `<br>`.
+- **Out-of-tree edge-case probe** (`verify_load_tip`, 0 failures):
+  - Startup (`reading = true`, no machine) shows the intro and disk
+    paragraphs without live values or checkout tills; when `setMachine()`
+    and a live `setSampleView()` arrive while hovered on the caption,
+    the open tip stays visible and updates with both the live numbers
+    and thread count.
+  - `LocaleChange` (`de_DE`) refreshes open tips on both caption and
+    value with localized decimals (`1,25`, `1,00`, `0,50`).
+  - `LanguageChange` (`QTranslator` injecting `<load> &`) refreshes open
+    tips on both caption and value and HTML-escapes to
+    `&lt;load&gt; &amp;`.
+  - Unknown thread count (`v.threads = std::nullopt`) omits the
+    checkout-tills paragraph while keeping live values.
+  - Text-only hover area on `values[Load]` (`—` dash, `width = 117`,
+    `area = 0..14`): empty gap shows no tip, text shows tip, and
+    `QTest::mouseMove` to the gap dismisses the tip.
+- **Visual & docs check**: inspected `build/load-tip/tooltip-offscreen.png`
+  (wraps cleanly at ~75–80 characters, readable spacing); verified
+  `build/load-tip/before/cpupage.cpp` is byte-identical to
+  `fb5298d:cpupage.cpp`; verified all medians and ranges in
+  `docs/PERFORMANCE.md` against `build/load-tip/paired.log`. Note (not a
+  finding): the singular/plural checkout branch uses `*v.threads == 1`
+  (matching `cpupage.cpp:1805`'s `Favored` pattern); if `.ts`
+  translations for multi-plural languages are added later, passing
+  `*v.threads` as `tr`'s `n` argument alongside `.arg(loc.toString(...))`
+  would let translators pick plural forms.
+
+### Checks run
+
+- `git diff --check`: clean.
+- Strict compile with `-Wall -Wextra -Werror` on `cpupage.cpp` and
+  `tests/cpupage-test.cpp`: 0 warnings.
+- Targeted CTest (`about-window-cpu-150`, `cpu-page`, `cpu-page-150`):
+  **3/3** passed in Release (`14.12 s`) and **3/3** passed in
+  leak-checked ASan/UBSan (`16.10 s`, 0 leaks).
+- Performance: ran 5 order-alternating pairs of `build/load-tip/{before,after}/probe`
+  on CPU 6 (offscreen, Release): `setView()` with load change median
+  `1.474 µs` (`1.459–1.485`) before vs `1.485 µs` (`1.460–1.500`) after
+  (no per-sample regression, within run noise); `hover Load` median
+  `5.182 µs` (`4.818–5.469`), matching Claude's `5.422 µs`.
+
+### Limits
+
+Offscreen probes and targeted 3/3 suites only (full 21/21 Release
+`257.26 s` and ASan/UBSan `272.65 s` rely on Claude's
+`build/load-tip/*-ctest.log`). Not yet seen on the real desktop by the
+user.

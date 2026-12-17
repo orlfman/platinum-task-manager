@@ -185,6 +185,16 @@ grid).
      Not hybrid: one value. No cpufreq: the row is hidden.
    - **Load average** separated by " · " so comma-decimal locales stay
      readable (#49). Offline CPUs go in the Threads tooltip.
+   - **Load average tooltip (user, 2026-12-17):** hovering the caption or
+     the three numbers explains them in plain words for people who have
+     never met the term: about how many tasks were running or waiting for
+     their turn on average; the current three values over 1, 5 and 15
+     minutes; "1.00 means one task's worth of work, 0.50 half of that";
+     the trend (first number biggest: busier recently; smallest: calming
+     down); this machine's thread count as checkout tills (below, at,
+     above); and that tasks waiting on the disk count too (Linux counts
+     uninterruptible waits). Wording approved by the user. Built only on
+     hover, rich text so it wraps; refreshed while open.
 
 #### 1.3.1 Total graph: split by P-cores and E-cores, "G3" (decided)
 

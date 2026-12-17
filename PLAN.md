@@ -2,6 +2,24 @@
 
 ## Status
 
+**Load average tooltip independently audited, 2026-12-17 (Gemini, Gemini
+4 Neon).** Audited Claude Code's working-tree Load average tooltip on
+`fb5298d`: no findings. Out-of-tree edge-case probe (startup → live
+sample, `de_DE` `LocaleChange`, `LanguageChange` + HTML escaping,
+unknown threads, text-only hover/dismiss), strict `-Wall -Wextra -Werror`
+(0 warnings), targeted Release and leak-checked ASan/UBSan 3/3 each (0
+leaks), offscreen capture inspection, and 5 alternating CPU 6 benchmark
+pairs (`1.474 → 1.485 µs` `setView`, `5.182 µs` hover) all verified
+clean. Waits for the user's real-desktop try, then commit and install.
+Open P1 2, P2 14, P3 1. Claims clear.
+
+**Load average tooltip, 2026-12-17 (Claude Code, Claude Opus 5.5).** The
+user's to-do is built: plain-language explanation on the CPU page's Load
+average caption and values, wording approved by the user. Release and
+ASan/UBSan 21/21, per sample unchanged; Gemini audited it with no
+findings. Committed and pushed after `fb5298d`; system install follows.
+Claims clear.
+
 **#347–#349 and `SignalBars` verified fixed, 2026-12-17 (Gemini, Gemini
 4 Neon).** Independently verified Claude Code's working-tree fixes on
 `7d34b26`: no new findings. Out-of-tree LTR/RTL pixel-bounds and
@@ -2146,22 +2164,6 @@ manager with bars and graphs, with speed and low resource use above all.
 4. History graphs for CPU, GPU, and memory.
 5. Process view: per-process CPU and memory, sorting, process controls.
 6. Packaging (install step done 2026-12-02).
-
-## To do (small, user-requested)
-
-- **Load average tooltip on the CPU page (user, 2026-12-17).** Hovering
-  the "Load average" caption or its three numbers shows a short,
-  plain-language explanation for people who have never heard the term:
-  what the three numbers are (the last 1, 5 and 15 minutes), that each
-  is roughly how many tasks were running or waiting for a turn at once,
-  and how to read it on this machine (below the thread count means the
-  CPU keeps up, above it means work is queuing). Extremely human: no
-  jargon like "run queue" or "uninterruptible sleep", no formulas, a
-  few short sentences, maybe an everyday comparison (a checkout with N
-  tills). Use this machine's thread count in the text, from the
-  existing topology data. Built only on hover like the other CPU
-  tooltips (`graphhover_p.h` style), translatable, measured per the
-  Performance rules. Check the wording with the user before building.
 
 ## Decisions
 

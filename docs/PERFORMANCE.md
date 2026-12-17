@@ -10067,3 +10067,23 @@ runs (`build/label-tips/bench-347.log`): ordinary event 8.8 → 9.7 ns
 with the filter (+0.9 ns), `labelTextArea()` 1.05–1.06 µs, tooltip
 event beside the text 1.12–1.13 µs. Unchanged from the first version.
 Idle CPU not rerun: ordinary events take the same single type check.
+
+## 2026-12-17, Claude Code (Claude Opus 5.5) — load average tooltip
+
+A tip function on the CPU page's Load average value and caption (the
+caption became an `InfoLabel`), built only on hover, plus a refresh of an
+open tip when the load changes. Baseline `fb5298d` (`cpupage.cpp` from
+`git show`, `build/load-tip/before`). Probe `build/load-tip/probe.cpp`:
+a 1000 × 600 `CpuPage` with the "this" preset at 24 threads, offscreen,
+CPU 6, Release, median of 15 batches of 2,000 calls, thread CPU. Seven
+order-alternating pairs (`paired.sh`, `paired.log`, load 0.65 → 0.84),
+median of the medians, µs per call:
+
+| Path | `fb5298d` | Load tooltip |
+| --- | ---: | ---: |
+| `setView()` with the load changing (per sample) | 1.472 (1.449–1.487) | 1.471 (1.455–1.497) |
+| Tooltip event on the Load average value | 0.032 (no tip) | 5.422 (4.736–5.513) |
+| Tooltip event on Power, for scale | 1.479 | 1.439 |
+
+No per-sample change. The tip text is built only when the pointer rests
+on the label (and on each sample while it stays open), about 5 µs.

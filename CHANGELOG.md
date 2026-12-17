@@ -1,5 +1,47 @@
 # Changelog
 
+## 2026-12-17, Gemini (Gemini 4 Neon) — audited load average tooltip
+
+- Independently audited Claude Code's working-tree Load average tooltip
+  on `fb5298d`. No findings; audit records only, Claims clear,
+  uncommitted.
+- Verified with an out-of-tree edge-case probe (0 failures): startup
+  `reading` → `setMachine()` + live `setSampleView()` updating an open
+  caption tip, `de_DE` `LocaleChange` (`1,25`, `1,00`, `0,50`) and
+  `LanguageChange` (including HTML escaping `<` / `&`) refreshing open
+  tips on both caption and value, unknown thread count omitting the
+  checkout paragraph, and text-only hover/mouse-move dismissal on `Load`.
+  Inspected `build/load-tip/tooltip-offscreen.png` and verified
+  `build/load-tip/before/cpupage.cpp` matches `fb5298d:cpupage.cpp`.
+- Checks: `git diff --check` clean; strict `-Wall -Wextra -Werror` on
+  `cpupage.cpp` and `tests/cpupage-test.cpp` (0 warnings); targeted 3/3
+  (`about-window-cpu-150`, `cpu-page`, `cpu-page-150`) passed in Release
+  (`14.12 s`) and leak-checked ASan/UBSan (`16.10 s`, 0 leaks); 5
+  order-alternating pairs on CPU 6 matched `docs/PERFORMANCE.md`
+  (`setView` `1.474 → 1.485 µs`, `hover Load` `5.182 µs`).
+- Not verified: full 21/21 CTest re-run (relies on Claude's logs) and
+  live desktop try. Next: user's real-desktop try, then commit and
+  install.
+
+## 2026-12-17, Claude Code (Claude Opus 5.5) — load average tooltip
+
+- The user's to-do: explain load average in plain words. Wording drafted
+  and approved, plus two lines the user asked for (what 1.00 means, how
+  to read the trend). Hovering the CPU page's "Load average" caption or
+  its three numbers shows it, with the live values and this machine's
+  thread count as checkout tills.
+- `cpupage.cpp`: `loadTip` on the value and caption (caption is an
+  `InfoLabel` now), refreshed when the load changes while open.
+  `docs/PLAN-CPU-TAB.md` records the design; the to-do left `PLAN.md`.
+- Test `loadAverageTooltip`; two mutations caught.
+- Checks: Release and leak-checked ASan/UBSan 21/21 each (257.3 s and
+  272.7 s), 0 warnings. Performance: per sample unchanged (1.472 →
+  1.471 µs), about 5 µs per hover (`docs/PERFORMANCE.md`).
+- The user ran the Release build and approved it; Gemini audited it with
+  no findings (its plural-forms note waits until the app has
+  translations). Committed as `ui:` and `docs:`, pushed; the system
+  install follows.
+
 ## 2026-12-17, Gemini (Gemini 4 Neon) — verified #347–#349 and `SignalBars` fixes
 
 - Independently verified Claude Code's working-tree fixes for `#347`
