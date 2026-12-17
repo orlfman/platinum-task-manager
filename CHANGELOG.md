@@ -43,7 +43,9 @@
   272.9 s), 0 warnings; micro-benchmark unchanged.
 - System install recorded: `/usr/local` runs `7d34b26` since 14:15.
 - Gemini re-checked: no new findings. Committed as `ui:` and `docs:`,
-  pushed; the system install follows.
+  pushed. The user installed `b2000a3` system-wide at 15:22; all four
+  files root:root and byte-identical to the staged build, only the app
+  changed.
 
 ## 2026-12-17, Gemini (Gemini 4 Neon) — audited label tooltips (`19185b3`, `7d34b26`)
 

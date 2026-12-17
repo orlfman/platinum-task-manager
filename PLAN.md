@@ -18,8 +18,8 @@ hover areas follow the text's own direction (#347, P2), tips close as
 soon as the pointer leaves the text (#348), a window test covers the
 app-wide filter (#349), and the Wi-Fi bars' tip is limited to the bars.
 Release and ASan/UBSan 21/21; Gemini re-checked with no new findings.
-Committed and pushed after `7d34b26`; system install follows. Open P1 2,
-P2 14, P3 1. Claims clear.
+Committed and pushed after `7d34b26`; `/usr/local` runs `b2000a3` since
+15:22 (checked byte-identical). Open P1 2, P2 14, P3 1. Claims clear.
 
 **Label tooltips independently audited, 2026-12-17 (Gemini, Gemini 4
 Neon).** Audited `19185b3` and `7d34b26` (audit records only, Claims
