@@ -17,8 +17,8 @@ Open P1 2, P2 14, P3 1. Claims clear.
 user's to-do is built: plain-language explanation on the CPU page's Load
 average caption and values, wording approved by the user. Release and
 ASan/UBSan 21/21, per sample unchanged; Gemini audited it with no
-findings. Committed and pushed after `fb5298d`; system install follows.
-Claims clear.
+findings. Committed and pushed after `fb5298d`; `/usr/local` runs
+`7d7eb95` since 15:55 (checked byte-identical). Claims clear.
 
 **#347–#349 and `SignalBars` verified fixed, 2026-12-17 (Gemini, Gemini
 4 Neon).** Independently verified Claude Code's working-tree fixes on

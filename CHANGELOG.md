@@ -39,8 +39,9 @@
   1.471 µs), about 5 µs per hover (`docs/PERFORMANCE.md`).
 - The user ran the Release build and approved it; Gemini audited it with
   no findings (its plural-forms note waits until the app has
-  translations). Committed as `ui:` and `docs:`, pushed; the system
-  install follows.
+  translations). Committed as `ui:` and `docs:`, pushed. The user
+  installed `7d7eb95` system-wide at 15:55; all four files root:root and
+  byte-identical to the staged build, only the app changed.
 
 ## 2026-12-17, Gemini (Gemini 4 Neon) — verified #347–#349 and `SignalBars` fixes
 
