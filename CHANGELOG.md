@@ -1,5 +1,20 @@
 # Changelog
 
+## 2026-12-16, user with Claude Code (Claude Opus 5.5) — system install updated to `c755231`
+
+- Built `build/system` (Release, prefix `/usr/local`) from `c755231`:
+  0 warnings, only `netpage.cpp` and `cpupage.cpp` recompiled. Tests had
+  run on the same commit in Release and ASan/UBSan (21/21 each).
+- Staged `DESTDIR` install: exactly the four files, launcher
+  `Exec=/usr/local/bin/platinum-task-manager` (desktop-file-validate
+  passed), helper 0755 with only libc/libstdc++/libm/libgcc_s and no
+  RPATH/RUNPATH, helper path compiled into the app. Only the app binary
+  differed from the installed copy.
+- The user ran `sudo cmake --install` on `build/system`. Checked after:
+  all four files root:root with modes 0755/0644, byte-identical to the
+  staged files; only the app was replaced. The shell resolves to
+  `/usr/local/bin/platinum-task-manager`.
+
 ## 2026-12-16, Gemini (Gemini 4 Neon) — verified #344 and #345 fixes
 
 - Independently verified Claude Code's working-tree fixes for `#344`

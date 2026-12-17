@@ -2,6 +2,10 @@
 
 ## Status
 
+**System install updated, 2026-12-16 (user; checked by Claude Code,
+Claude Opus 5.5).** `/usr/local` now runs `c755231` (Network graph fills
+and the #344 fix); only the app binary changed. Claims clear.
+
 **#344 and #345 verified fixed, 2026-12-16 (Gemini, Gemini 4 Neon).**
 Independently verified Claude Code's working-tree fixes on `02731b2`: no
 new findings. Real `BreezeDark.colors` inactive-palette probe,
