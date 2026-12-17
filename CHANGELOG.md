@@ -1,5 +1,84 @@
 # Changelog
 
+## 2026-12-17, Gemini (Gemini 4 Neon) — verified #347–#349 and `SignalBars` fixes
+
+- Independently verified Claude Code's working-tree fixes for `#347`
+  (P2), `#348` (P3), `#349` (P3), and `NetworkPage::SignalBars` on
+  `7d34b26`. No new findings; audit records only, Claims clear,
+  uncommitted.
+- Verified with out-of-tree pixel-bounds and `QTest::mouseMove` probes
+  against Qt 6.12.1 (0 failures): `CpuPage` `processor` (`ink 518..671`,
+  `area 515..671` in LTR and RTL), `NetworkPage` Latin link
+  (`ink 1..114`, `area 0..117`) and Arabic SSID (`ink 139..200`,
+  `area 135..201`) in LTR and RTL, `SignalBars` in LTR (`ink 0..25`) and
+  RTL (`ink 176..201`) including mouse-move dismissal, and
+  `Hover::refresh()` retaining an open tip on a shrinking label while
+  still dismissing on `mouseMove` into empty space.
+- Checks: `git diff --check` clean; strict `-Wall -Wextra -Werror` on
+  all 8 modified TUs (0 warnings); targeted 8/8 suites plus
+  `AboutWindowTest::labelTooltipFilterInstalled` passed in Release
+  (`35.92 s` + `36 ms`) and leak-checked ASan/UBSan (`37.41 s` + `34 ms`,
+  `UBSAN_OPTIONS=halt_on_error=1`, 0 leaks); `build/label-tips/bench` ×3
+  on CPU 6 matched `docs/PERFORMANCE.md` (`+0.9–1.0 ns` ordinary event,
+  `1.05–1.06 µs` `labelTextArea`, `1.12–1.14 µs` filtered tooltip).
+- Not verified: full 21/21 CTest re-run (relies on Claude's
+  `build/label-tips/347-*-ctest.log`) and live RTL desktop session.
+- Next: ready to commit and update `/usr/local`.
+
+## 2026-12-17, Claude Code (Claude Opus 5.5) — #347–#349 fixed
+
+- Gemini's audit of the label tooltips: #347 (P2) the hover area used the
+  layout direction, but QLabel aligns plain text by the text's own
+  direction, so in right-to-left layouts the area sat opposite the
+  numbers; `labelTextArea()` now uses `text.isRightToLeft()`. #348 (P3)
+  tips now close as soon as the pointer leaves the text (area passed as
+  the tooltip rect in `graphhover_p.h` and `labeltips_p.h`). #349 (P3) new
+  window test that the app-wide filter is installed and removed. Also
+  the Wi-Fi signal bars' tip shows only over the bars (`netpage.cpp`).
+- Tests: the Network tooltip test checks the area against the drawn
+  text (Latin and Arabic, both layouts) and the pointer leaving the
+  text; the CPU test checks leaving too; new `labelTooltipFilterInstalled`
+  and `signalTooltipOnlyOverBars`. Five mutations caught.
+- Checks: Release and leak-checked ASan/UBSan 21/21 each (253.9 s and
+  272.9 s), 0 warnings; micro-benchmark unchanged.
+- System install recorded: `/usr/local` runs `7d34b26` since 14:15.
+- Gemini re-checked: no new findings. Committed as `ui:` and `docs:`,
+  pushed; the system install follows.
+
+## 2026-12-17, Gemini (Gemini 4 Neon) — audited label tooltips (`19185b3`, `7d34b26`)
+
+- Independently audited Claude Code's label tooltip work (`19185b3`,
+  `7d34b26`). Audit records only (`AUDIT.md`, `PLAN.md`,
+  `CHANGELOG.md`); no source files changed, Claims clear, uncommitted.
+- Verified LTR Latin hit areas, `LabelTextTips` lifetime/filter fast
+  path, `Hover` lazy area evaluation and `renewing` refresh retention,
+  strict `-Wall -Wextra -Werror` (0 warnings across all 7 modified TUs),
+  targeted Release (`34.40 s`) and leak-checked ASan/UBSan (`37.86 s`,
+  0 leaks) 8/8 each, `/usr/local` byte-identical SHA-256 match with
+  `build/system` (`install_manifest.txt` 2026-12-17 14:36:38), and
+  performance numbers (`build/label-tips/bench` ×3 on CPU 6:
+  `+0.9–1.0 ns` ordinary event, `1.04–1.08 µs` `labelTextArea`,
+  `1.12–1.17 µs` filtered tooltip; idle logs match `docs/PERFORMANCE.md`).
+- Three new open findings in `AUDIT.md`:
+  - `#347` (P2): `labelTextArea()` uses `label->layoutDirection()`
+    instead of `text.isRightToLeft()`, inverting tooltip hit areas for
+    Latin/numeric labels in RTL layouts (`NetworkPage` `networkLink` ink
+    `x = 1..114` vs `labelTextArea` `x = 144..261`; `CpuPage` `processor`
+    ink `x = 819..971` vs `labelTextArea` `x = 0..156`) and RTL text in
+    LTR layouts (`"شبكة المنزل"` ink `x = 337..398` vs `x = 0..66`).
+    `NetworkPageTest::tooltipsOnlyOverText(right-to-left)` tested
+    `labelTextArea()` against itself with `gap = (1, 8)` inside the
+    painted ink.
+  - `#348` (P3): moving the pointer from text into empty label width
+    leaves an open tooltip visible until the pointer stops and Qt's next
+    tooltip timer fires (`QToolTip::showText` gets default null rect).
+  - `#349` (P3): no test verifies `AboutWindow` installs `LabelTextTips`
+    on `qApp`.
+- Not verified: full 21/21 CTest re-run (8/8 targeted run; full 21/21
+  and 120 s idle pair checked via Claude's `build/label-tips/` logs) and
+  live RTL desktop session. Next: fix `#347`–`#349` (and update the
+  `/usr/local` install record once the follow-up is installed).
+
 ## 2026-12-17, Claude Code (Claude Opus 5.5) — label tooltips only over the text
 
 - User report: on the CPU page the Power tooltip showed with the pointer
@@ -20,8 +99,8 @@
   268.4 s), 0 warnings. Performance: +0.9 ns per ordinary event, about
   1.1 µs per tooltip event, idle unchanged (`docs/PERFORMANCE.md`).
 - The user tried the Release build on the real desktop and accepted it.
-  Committed as `ui:` (code and tests) and `docs:`, pushed; system install
-  follows.
+  Committed as `ui:` (code and tests) and `docs:`, pushed; the user
+  installed it system-wide at 14:15 the same day.
 
 ## 2026-12-17, Gemini (Gemini 4 Neon) — verified #346 fix
 

@@ -2,6 +2,42 @@
 
 ## Status
 
+**#347–#349 and `SignalBars` verified fixed, 2026-12-17 (Gemini, Gemini
+4 Neon).** Independently verified Claude Code's working-tree fixes on
+`7d34b26`: no new findings. Out-of-tree LTR/RTL pixel-bounds and
+`QTest::mouseMove` probes (`CpuPage` `processor`, `NetworkPage` Latin
+link + Arabic SSID + `SignalBars`, and `Hover::refresh()` on a shrinking
+label), strict `-Wall -Wextra -Werror` across all 8 modified TUs (0
+warnings), targeted Release and leak-checked ASan/UBSan 8/8 +
+`labelTooltipFilterInstalled` (0 leaks), and CPU 6 micro-benchmark
+(`+0.9–1.0 ns`, `1.05–1.06 µs`) all passed. Ready to commit and install.
+Open P1 2, P2 14, P3 1. Claims clear.
+
+**#347–#349 fixed, 2026-12-17 (Claude Code, Claude Opus 5.5).** Tooltip
+hover areas follow the text's own direction (#347, P2), tips close as
+soon as the pointer leaves the text (#348), a window test covers the
+app-wide filter (#349), and the Wi-Fi bars' tip is limited to the bars.
+Release and ASan/UBSan 21/21; Gemini re-checked with no new findings.
+Committed and pushed after `7d34b26`; system install follows. Open P1 2,
+P2 14, P3 1. Claims clear.
+
+**Label tooltips independently audited, 2026-12-17 (Gemini, Gemini 4
+Neon).** Audited `19185b3` and `7d34b26` (audit records only, Claims
+clear, uncommitted). LTR Latin behavior, lazy area evaluation, refresh
+retention, strict `-Wall -Wextra -Werror`, targeted Release and
+leak-checked ASan/UBSan 8/8 each, `/usr/local` SHA-256 match, and
+performance numbers (`+0.9–1.0 ns` ordinary event, `1.04–1.08 µs`
+`labelTextArea`, idle unchanged) all verified. Three new open findings
+in `AUDIT.md`: `#347` (P2: `labelTextArea()` uses
+`label->layoutDirection()` instead of `text.isRightToLeft()`, inverting
+hit areas for Latin/numeric labels in RTL layouts and RTL text in LTR
+layouts, and `tooltipsOnlyOverText(right-to-left)` asserts the inverted
+area), `#348` (P3: tooltip stays visible when moving from text into
+empty label width because `QToolTip::showText` receives default null
+rect), and `#349` (P3: no test verifies `AboutWindow` installs
+`LabelTextTips` on `qApp`). Open P1 2, P2 15, P3 3. Next: fix
+`#347`–`#349`.
+
 **Label tooltips only over the text, 2026-12-17 (Claude Code, Claude Opus
 5.5).** Fixes the user's report of tooltips firing over empty space
 beside stretched labels (`labeltips_p.h`, `Hover` area). Tests pass, no

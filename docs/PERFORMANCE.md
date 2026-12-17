@@ -10056,3 +10056,14 @@ before and after side by side on P-cores 2 and 3, then swapped;
 
 No measurable change. The PSS difference between the two pairs is
 between runs, not builds (each pair agrees within 0.5 MB).
+
+## 2026-12-17, Claude Code (Claude Opus 5.5) — #347–#349 tooltip fixes
+
+`labelTextArea()` now takes the direction from `text.isRightToLeft()`;
+`Hover` and `LabelTextTips` pass the area as the tooltip's rect, and a
+`Hover` refresh with an open tip computes the area too (about 1 µs per
+sample, only while a tip is open). Same micro-benchmark, CPU 6, three
+runs (`build/label-tips/bench-347.log`): ordinary event 8.8 → 9.7 ns
+with the filter (+0.9 ns), `labelTextArea()` 1.05–1.06 µs, tooltip
+event beside the text 1.12–1.13 µs. Unchanged from the first version.
+Idle CPU not rerun: ordinary events take the same single type check.

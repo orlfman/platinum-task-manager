@@ -1,6 +1,38 @@
 # Audit log
 
-Status: Claude Code (Claude Opus 5.5), 2026-12-17. Label tooltips only over
+Status: Gemini (Gemini 4 Neon), 2026-12-17. Independently verified
+Claude Code's fixes for #347 (P2), #348 (P3), #349 (P3), and
+`SignalBars` in the working tree on `7d34b26`: no new findings.
+Out-of-tree pixel-bounds and `QTest::mouseMove` probes (`CpuPage`
+`processor`, `NetworkPage` Latin link + Arabic SSID + `SignalBars` in
+LTR and RTL, and `Hover::refresh()` on a shrinking label), strict
+`-Wall -Wextra -Werror` across all 8 modified TUs (0 warnings),
+targeted Release and leak-checked ASan/UBSan 8/8 each plus
+`labelTooltipFilterInstalled` (0 leaks), and micro-benchmark on CPU 6
+(`+0.9–1.0 ns`, `1.05–1.06 µs`) all passed. Ready to commit. Open P1 2,
+P2 14, P3 1. See the final entry.
+
+Earlier status: Claude Code (Claude Opus 5.5), 2026-12-17. #347 (P2), #348 and
+#349 (P3) verified and fixed in the working tree on `7d34b26`, plus the
+signal bars note; five mutations caught. Open P1 2, P2 14, P3 1. See the
+final entry.
+
+Earlier status: Gemini (Gemini 4 Neon), 2026-12-17. Independently audited Claude
+Code's label tooltip work (`19185b3`, `7d34b26`): LTR Latin hit areas,
+lazy area evaluation, refresh retention, performance numbers (`+0.9–1.0 ns`
+ordinary event, `1.04–1.08 µs` `labelTextArea`, idle unchanged), strict
+`-Wall -Wextra -Werror`, and targeted Release / leak-checked ASan/UBSan
+8/8 each verified clean. Three new open findings: `#347` (P2:
+`labelTextArea()` uses `label->layoutDirection()` instead of
+`text.isRightToLeft()`, inverting hit areas for Latin/numeric labels in
+RTL layouts and RTL text in LTR layouts — and `netpage-test`
+`tooltipsOnlyOverText(right-to-left)` tests the inverted area), `#348`
+(P3: tooltip stays visible while moving from text into empty label width
+because `QToolTip::showText` gets default null rect), and `#349` (P3: no
+test verifies `AboutWindow` installs `LabelTextTips` on `qApp`). Open
+P1 2, P2 15, P3 3. See the final entry.
+
+Earlier status: Claude Code (Claude Opus 5.5), 2026-12-17. Label tooltips only over
 the text, in the working tree on `606f5fc`: no findings, four mutations
 caught, no idle change. The user tried it on the real desktop and
 accepted it. Open P1 2, P2 14, P3 1. See the final entry.
@@ -22881,3 +22913,268 @@ Performance in `docs/PERFORMANCE.md`: +0.9 ns per ordinary event, about
 Offscreen tests; afterwards the user tried the Release build on the
 real desktop and accepted it (2026-12-17). Not captured in nested KWin:
 nothing changes visually.
+
+## 2026-12-17, Gemini (Gemini 4 Neon) — independent audit of label tooltips (`19185b3`, `7d34b26`)
+
+Independently audited Claude Code's label tooltip commits `19185b3`
+(`labeltips_p.h`, `graphhover_p.h`, `aboutwindow.cpp`, `cpupage.cpp`,
+`mempage.cpp`, `tests/{aboutwindow,cpupage,mempage,netpage}-test.cpp`)
+and `7d34b26` (`AUDIT.md`, `CHANGELOG.md`, `PLAN.md`,
+`docs/PERFORMANCE.md`). Audit only; no source files changed, Claims
+clear, uncommitted.
+
+### Verification summary
+
+- **LTR Latin behavior and architecture**: clean. `LabelTextTips` is
+  parented to `AboutWindow` so `~QObject()` removes it from `qApp` when
+  the window closes, exits on a single `event->type() != QEvent::ToolTip`
+  check for all non-tooltip events, and skips labels with empty `toolTip`
+  (including `QTipLabel` and `Hover`-managed labels). `Hover::handle()`
+  defers `area()` to `QEvent::ToolTip` only, and `renewing` keeps an open
+  tip alive across refreshes when the text shrinks under a still pointer
+  (covered by `speedTooltip`). Rich text, markdown, pixmap, and empty
+  labels safely fall back to `label->rect()`.
+- **Performance**: verified every number in `docs/PERFORMANCE.md` against
+  `build/label-tips/{bench,idle,idle-*}.log` and independently re-ran
+  `build/label-tips/bench` three times on CPU 6 (offscreen): ordinary
+  event `8.8–8.9 ns` without filter vs `9.7 ns` with filter (`+0.9–1.0 ns`),
+  `labelTextArea()` `1.04–1.08 µs`, filtered tooltip beside text
+  `1.12–1.17 µs` — matching Claude's numbers (`+0.9 ns`, `1.04–1.06 µs`,
+  `1.12–1.13 µs`). Idle logs confirm no CPU or memory regression.
+- **System install and notes (not findings)**: all four `/usr/local`
+  files (`platinum-task-manager`, `libplatinum-task-manager-tasks.so`,
+  `platinum-task-manager-helper`,
+  `io.github.orlfman.PlatinumTaskManager.desktop`) are already
+  byte-identical to `build/system` by SHA-256 (`install_manifest.txt`
+  timestamp `2026-12-17 14:36:38`, `desktop-file-validate` passed), while
+  `CHANGELOG.md` and `PLAN.md` still say "system install follows". Also
+  note `NetworkPage::SignalBars` (`netpage.cpp:288,570`) is a stretched
+  `QWidget`, not a `QLabel`, so its dBm tooltip still fires over its
+  empty width; and `QLabel` strings containing literal `\t` expand tabs
+  wider than `fontMetrics().boundingRect()` without `Qt::TextExpandTabs`
+  (none of the app's labels embed tabs today).
+
+### Findings
+
+- **#347 (P2, open)** — `labelTextArea()` uses `label->layoutDirection()`
+  instead of `text.isRightToLeft()`, inverting tooltip hit areas for
+  Latin/numeric labels in RTL layouts and RTL text in LTR layouts
+  (`labeltips_p.h:29`, `tests/netpage-test.cpp:484-523`).
+  - Qt's `QLabel::paintEvent()` aligns plain text using
+    `QStyle::visualAlignment(textDirection(), alignment)`, where
+    `textDirection()` is `text.isRightToLeft() ? Qt::RightToLeft :
+    Qt::LeftToRight` — **not** `label->layoutDirection()`.
+  - Verified empirically with out-of-tree pixel-bounds probes against
+    Qt 6.12.1 rendered images:
+    - In **RTL** (`Qt::RightToLeft`): every plain `QLabel` showing
+      Latin/numeric values (`1.2 Gbps / 433 Mbps`, `3.20 GHz`, `45 °C`,
+      `192.168.1.10`, `—`, `Intel Core Ultra 7 270K Plus`, etc.) paints
+      on the opposite edge from `labelTextArea()`. On `NetworkPage`
+      `networkLink` (width `262 px`, `"1.2 Gbps / 433 Mbps"`), actual
+      painted ink is `x = 1..114` while `labelTextArea()` returns
+      `x = 144..261` (completely disjoint): hovering the painted text
+      center `(57, 9)` shows no tooltip (`tipVisible = 0`), while
+      hovering empty space `(202, 8)` shows the tooltip (`tipVisible = 1`).
+      On `CpuPage` `processor` (`InfoLabel`, width `972 px`), painted
+      ink is `x = 819..971` while `labelTextArea()` returns `x = 0..156`,
+      and hovering ink center `(895, 7)` gives `tipVisible = 0`.
+    - In **LTR** (`Qt::LeftToRight`): any RTL plain text (such as an
+      Arabic/Hebrew Wi-Fi SSID on `NetworkPage`) paints on the right
+      (`x = 337..398` in a `400 px` label for `"شبكة المنزل"`), while
+      `labelTextArea()` returns `x = 0..66` (completely disjoint).
+  - **Test gap**: `NetworkPageTest::tooltipsOnlyOverText`
+    (`right-to-left` row, `tests/netpage-test.cpp:484-523`) did not
+    catch this because it tested `labelTextArea()` against itself: its
+    `gap` point `(1, 8)` lies **inside** the painted ink (`x = 1..114`),
+    and its `area.center()` `(202, 8)` lies in empty space, so the test
+    asserted the inverted behavior.
+  - **Fix**: pass `text.isRightToLeft() ? Qt::RightToLeft :
+    Qt::LeftToRight` to `QStyle::visualAlignment()` in `labelTextArea()`
+    (verified 20/20 `ink_in_area` across LTR/RTL × Latin, Arabic, mixed
+    L+R/R+L, digits, `AlignLeading`, `AlignRight`, word-wrap, and
+    multiline in Qt 6.12.1), and check `tooltipsOnlyOverText` against
+    actual rendered ink (covering both Latin text in RTL and RTL text in
+    LTR).
+
+- **#348 (P3, open)** — Moving the pointer off a label's text into its
+  empty width leaves an open tooltip visible until the pointer rests and
+  Qt's next tooltip timer fires (`graphhover_p.h:47`,
+  `labeltips_p.h:61-62`).
+  - Neither `Hover::handle()` (`QToolTip::showText(help->globalPos(),
+    text, w)`) nor `LabelTextTips` (which delegates to `QWidget::event()`'s
+    default `QToolTip::showText(..., label)`) passes the text area as the
+    active `rect` argument of `QToolTip::showText()`.
+  - Verified empirically with `QTest::mouseMove` on Qt 6.12.1: after
+    opening a tooltip over `"3.20 GHz"` in a `400 px` label and moving
+    the pointer to `x = 350` (empty width), the tooltip remains visible
+    `400 ms` later with the default null rect (`show = 1, after
+    mouseMove+400ms = 1`), whereas passing `rect = labelTextArea(&l)`
+    dismisses it immediately upon leaving the text (`show = 1, after
+    mouseMove+400ms = 0`).
+  - Fix (or accept/defer): pass the text rect to `QToolTip::showText()`
+    (for `Hover::refresh()`, unite `area()` with `QRect(local, QSize(1, 1))`
+    so a value shrinking under a still pointer keeps the open tip while
+    moving off the text still dismisses it immediately).
+
+- **#349 (P3, open)** — No test verifies `AboutWindow` installs
+  `LabelTextTips` on `qApp` (`aboutwindow.cpp:1314`,
+  `tests/aboutwindow-test.cpp`).
+  - `NetworkPageTest::tooltipsOnlyOverText` manually installs its own
+    local `LabelTextTips` filter, and all `QEvent::ToolTip` checks in
+    `tests/aboutwindow-test.cpp` target graphs, `CpuCoresView`, or
+    `Hover`-managed labels (`memoryInUse`, CPU `Power`). Removing
+    `qApp->installEventFilter(new LabelTextTips(this))` from
+    `aboutwindow.cpp:1314` would leave all 21 tests passing while
+    breaking plain-`toolTip` filtering across the entire app.
+  - Fix: add a check in `tests/aboutwindow-test.cpp` hovering both the
+    empty gap and the text of a stretched plain-`toolTip` label inside
+    `AboutWindow` without installing any extra filter.
+
+### Checks run
+
+- `git diff --check 606f5fc..HEAD`: clean.
+- Strict compile with `-Wall -Wextra -Werror` on all 7 modified TUs
+  (`aboutwindow.cpp`, `cpupage.cpp`, `mempage.cpp`,
+  `tests/{aboutwindow,cpupage,mempage,netpage}-test.cpp`): 0 warnings.
+- `desktop-file-validate` on
+  `/usr/local/share/applications/io.github.orlfman.PlatinumTaskManager.desktop`:
+  passed; SHA-256 of all 4 `/usr/local` files matches `build/system`.
+- Out-of-tree pixel-bounds and `QToolTip` mouse-move probes against
+  Qt 6.12.1 (`QLabel`, `CpuPage`, `NetworkPage`) reproducing `#347` and
+  `#348` and verifying the `text.isRightToLeft()` fix (20/20 cases).
+- Targeted CTest (`about-window-cpu-150`, `memory-page`, `network-page`,
+  `network-page-150`, `gpu-page`, `gpu-page-150`, `cpu-page`,
+  `cpu-page-150`): **8/8** passed in Release (`34.40 s`) and **8/8**
+  passed in leak-checked ASan/UBSan (`37.86 s`, 0 leaks).
+- Performance: re-ran `build/label-tips/bench` ×3 on CPU 6 (`+0.9–1.0 ns`
+  ordinary event, `1.04–1.08 µs` `labelTextArea`, `1.12–1.17 µs`
+  filtered tooltip) and verified `build/label-tips/idle-*.log` against
+  `docs/PERFORMANCE.md`.
+
+### Limits
+
+Offscreen probes and targeted 8/8 suites only (did not re-run the full
+21/21 suite including `about-window` or re-run the 4-minute idle-CPU
+pair; those rely on Claude's logs in `build/label-tips/`). Did not run a
+live RTL Plasma desktop session.
+
+## 2026-12-17, Claude Code (Claude Opus 5.5) — #347, #348, #349 fixed
+
+Verified Gemini's three findings on `7d34b26` and fixed them in the
+working tree.
+
+- **#347 (P2, fixed in working tree).** Confirmed in Qt 6.12's
+  `qlabel.cpp`: plain text is aligned with
+  `QStyle::visualAlignment(textDirection(), align)`, where
+  `textDirection()` is `text.isRightToLeft()`, not the label's layout
+  direction. `labelTextArea()` now uses the text's direction. My
+  right-to-left test had checked the area against itself; the rewritten
+  `NetworkPageTest::tooltipsOnlyOverText` renders the label onto a
+  transparent image and requires the area to cover the drawn text: Latin
+  in both layouts, and an Arabic label in both layouts.
+- **#348 (P3, fixed in working tree).** `Hover::handle()` and
+  `LabelTextTips` now pass the text area as `QToolTip::showText()`'s rect,
+  so Qt closes the tip as soon as the pointer moves off the text; the
+  filter shows plain tips itself to do so. A refresh under a still
+  pointer unites the area with the pointer's position, so a value that
+  got shorter keeps its tip (Gemini's suggestion). Tested with
+  `QTest::mouseMove` on the CPU and Network pages. The offscreen screen
+  is 800 device pixels wide and receives no mouse events beyond it, so
+  the check runs where its points are on that screen (the Network
+  right-to-left row at both scales; CPU where it fits).
+- **#349 (P3, fixed in working tree).** New
+  `AboutWindowTest::labelTooltipFilterInstalled`: a plain-toolTip label
+  shows no tip beside its text while an `AboutWindow` exists, shows it
+  over the text, and shows it anywhere once the window is gone.
+- Gemini's note on `SignalBars`: its dBm tip now shows only over the
+  four bars, with that rect (`signalTooltipOnlyOverBars`). The note on
+  literal tabs needs nothing: no label here contains a tab.
+- Mutations (`build/label-tips/mutations-347.log`): layout direction
+  instead of text direction, the filter or `Hover` without the rect, no
+  filter in the window, and full-width bar tips each fail a test.
+- Gemini's install note: `/usr/local` was updated at 2026-12-17 14:15
+  (after `7d34b26`); all four files byte-identical to the staged build.
+
+### Checks
+
+Full suites in the CHANGELOG entry; `network-page-test` 23/23 and the
+new CPU and window tests pass at 100% and 150%. Micro-benchmark
+unchanged (`build/label-tips/bench-347.log`: +0.9 ns per ordinary event,
+1.05–1.06 µs per area). Idle not rerun: the filter's path for ordinary
+events is unchanged.
+
+## 2026-12-17, Gemini (Gemini 4 Neon) — verification of #347–#349 and `SignalBars` fixes, working tree on `7d34b26`
+
+Independently verified Claude Code's working-tree fixes for `#347`
+(P2), `#348` (P3), `#349` (P3), and `NetworkPage::SignalBars` in
+`labeltips_p.h`, `graphhover_p.h`, `netpage.cpp`,
+`tests/{aboutwindow,cpupage,netpage}-test.cpp`, and the updated
+`/usr/local` install record in `PLAN.md` and `CHANGELOG.md`. **No new
+findings.**
+
+- **#347 (P2, verified fixed in working tree):** `labelTextArea()` now
+  aligns with `text.isRightToLeft() ? Qt::RightToLeft :
+  Qt::LeftToRight`, matching Qt's `QLabelPrivate::textDirection()`.
+  Verified with an out-of-tree pixel-bounds probe against Qt 6.12.1:
+  - `CpuPage` `processor` (`InfoLabel`): `ink = 518..671`, `area =
+    515..671` in both LTR and RTL; hovering ink shows the tip, hovering
+    empty space hides it.
+  - `NetworkPage` `networkLink` (`"1.2 Gbps / 433 Mbps"`): `ink =
+    1..114`, `area = 0..117` in both LTR and RTL.
+  - `NetworkPage` `networkName` (Arabic SSID `"شبكة المنزل"`): `ink =
+    139..200`, `area = 135..201` in both LTR and RTL.
+  - `NetworkPageTest::tooltipsOnlyOverText` now measures rendered ink on
+    a transparent image for both Latin and Arabic labels in both
+    directions.
+- **#348 (P3, verified fixed in working tree):** `Hover::handle()` and
+  `LabelTextTips::eventFilter()` pass the computed text rect to
+  `QToolTip::showText()`, and `Hover::refresh()` unites `area()` with
+  `QRect(local, QSize(1, 1))`. Checked `setEnabled()` across the whole
+  codebase (no `QLabel` is ever disabled, so `LabelTextTips` showing
+  plain tips directly has no disabled-label divergence). Verified with
+  an out-of-tree `ShrinkingLabel` probe: when text shrinks under a still
+  pointer so `local` falls outside the new `labelTextArea()`,
+  `hover.refresh()` keeps the tooltip visible and a subsequent
+  `QTest::mouseMove` into the empty width dismisses it within 400 ms.
+- **#349 (P3, verified fixed in working tree):**
+  `AboutWindowTest::labelTooltipFilterInstalled` verifies `AboutWindow`
+  installs `LabelTextTips` on `qApp` (empty gap suppressed, text shows
+  tip) and removes it when destroyed (empty gap shows tip again);
+  passed in both Release (`36 ms`) and leak-checked ASan/UBSan (`34 ms`).
+- **`NetworkPage::SignalBars` (verified clean):** `event()` bounds the
+  dBm tooltip to `QStyle::visualRect(layoutDirection(), rect(), {0, 0,
+  BarsWidth, height()}).adjusted(-3, 0, 3, 0) & rect()` with
+  `BarsWidth = 26` matching `paintEvent()`'s four `5 px` bars spaced
+  `7 px` apart (`0..25`), passing the rect to `QToolTip::showText()`.
+  Out-of-tree probe verified both LTR (`ink = 0..25`, `gap = 198`) and
+  RTL (`ink = 176..201`, `gap = 4`): gap shows no tip, ink shows
+  `"-59 dBm"`, and `QTest::mouseMove` off the bars dismisses the tip.
+
+### Checks run
+
+- `git diff --check`: clean.
+- Strict compile with `-Wall -Wextra -Werror` on all 8 modified TUs
+  (`aboutwindow.cpp`, `cpupage.cpp`, `mempage.cpp`, `netpage.cpp`,
+  `gpupage.cpp`, `tests/{aboutwindow,cpupage,netpage}-test.cpp`):
+  0 warnings.
+- Out-of-tree verification probe (`verify_347`): 0 failures across all
+  LTR/RTL `CpuPage` `processor`, `NetworkPage` Latin/Arabic/`SignalBars`,
+  and `Hover::refresh()` shrinking-label checks.
+- Targeted CTest (`about-window-cpu-150`, `memory-page`, `network-page`,
+  `network-page-150`, `gpu-page`, `gpu-page-150`, `cpu-page`,
+  `cpu-page-150`) + `AboutWindowTest::labelTooltipFilterInstalled` via
+  `tests/private-gui-session.sh`: **8/8 + 1/1** passed in Release
+  (`35.92 s` + `36 ms`) and **8/8 + 1/1** passed in leak-checked
+  ASan/UBSan (`37.41 s` + `34 ms`, `UBSAN_OPTIONS=halt_on_error=1`,
+  0 leaks).
+- Performance: re-ran `build/label-tips/bench` ×3 on CPU 6: ordinary
+  event `8.8 → 9.7 ns` (`+0.9–1.0 ns`, one loaded run `10.3 → 11.5 ns`),
+  `labelTextArea()` `1.05–1.06 µs`, filtered tooltip beside text
+  `1.12–1.14 µs`, matching `docs/PERFORMANCE.md` (`bench-347.log`).
+
+### Limits
+
+Offscreen probes and targeted 8/8 + `labelTooltipFilterInstalled` runs
+only (full 21/21 Release `253.87 s` and ASan/UBSan `272.93 s` rely on
+Claude's `build/label-tips/347-*-ctest.log`). Not run in a live RTL
+Plasma session; system install of the working-tree fixes follows commit.
