@@ -1,6 +1,30 @@
 # Audit log
 
-Status: Claude Code (Claude Opus 5.5), 2026-12-16. Network legend marks
+Status: Gemini (Gemini 4 Neon), 2026-12-17. Independently verified
+Claude Code's fix for #346 (P3) and system install record in the working
+tree on `c92da01`: no new findings. Out-of-tree `colSpan = 2` mutation
+now fails all three `legendMarks` rows (`right-to-left`: `right 547 !=
+533`); strict `-Wall -Wextra -Werror`, Release and leak-checked
+ASan/UBSan 3/3 each (0 warnings, 0 leaks), and byte-identical `/usr/local`
+SHA-256 check all passed. Ready to commit. Open P1 2, P2 14, P3 1. See
+the final entry.
+
+Earlier status: Claude Code (Claude Opus 5.5), 2026-12-17. #346 (P3) verified and
+fixed in the working tree on `c92da01` (test only); Gemini's mutation
+now fails all three `legendMarks` rows. Open P1 2, P2 14, P3 1. See the
+final entry.
+
+Earlier status: Gemini (Gemini 4 Neon), 2026-12-17. Independently audited Claude
+Code's Network legend marks (`338e669`, `c92da01`): production code
+(`netpage.cpp`) and performance verified clean (0 repaints during 20
+steady samples, seamless pixel alignment at 100%–200% LTR/RTL, real
+`BreezeDark.colors` inactive and hidden palette updates, paired CPU 5
+page open `+10.9 µs`). One new P3 finding (`#346`: `legendMarks` checks
+`Received`/`Sent` alignment on hidden widgets with stale geometry and
+only compares `.left()` in right-to-left). Open P1 2, P2 14, P3 2. See
+the final entry.
+
+Earlier status: Claude Code (Claude Opus 5.5), 2026-12-16. Network legend marks
 in the working tree on `2c9f66a`: no findings, new `legendMarks` test
 (three mutations caught), page open +7 µs, no per-sample change. The
 user saw it on the real desktop and accepted it. Open P1 2, P2 14, P3 1.
@@ -22629,3 +22653,177 @@ light and dark (Ethernet) and light (Wi-Fi) in
 Offscreen and nested KWin; afterwards the user ran the Release build
 on the real desktop and accepted it (2026-12-16). Right-to-left checked
 by the test only, not captured.
+
+## 2026-12-17, Gemini (Gemini 4 Neon) — independent audit of Network legend marks (`338e669`, `c92da01`)
+
+Independently audited Claude Code's Network legend marks commits
+`338e669` (`netpage.cpp`, `tests/netpage-test.cpp`) and `c92da01`
+(`AUDIT.md`, `CHANGELOG.md`, `PLAN.md`, `docs/PERFORMANCE.md`,
+`docs/PLAN-NETWORK-PAGE.md`). Audit only; no source files changed,
+Claims clear, uncommitted.
+
+### Verification summary
+
+- **`netpage.cpp`**: clean. `seriesColors()` and `translucent()` share
+  one Active-group source (`#344`) and `FillAlpha = 40` between
+  `NetworkPage::Graph` and `LegendMark`. `LegendMark` caches `QPen` and
+  `QBrush` on construction and `QEvent::PaletteChange`, uses `Fixed`
+  width (`6 px`) with `Preferred` height (`sizeHint = {6, 0}`), spans
+  rows 0–1 beside `Receive` and `Send`, and mirrors cleanly for
+  right-to-left layouts.
+- **Multi-scale pixel & behavior probe** (out-of-tree offscreen binary
+  against `338e669`):
+  - Inspected every pixel column of both `LegendMark` widgets at
+    `QT_SCALE_FACTOR` = `1`, `1.25`, `1.5`, `1.75`, and `2` in both LTR
+    and RTL: zero seams, zero overlaps, zero unexpected pixel colors,
+    symmetric LTR/RTL mirroring (line/fill column widths: `2/4` at 100%,
+    `3/5` at 125%, `3/6` at 150%, `4/7` at 175%, `4/8` at 200%), and 4
+    clean dash runs on `Send` at every scale.
+  - Real `BreezeDark.colors` via `KColorScheme::createApplicationPalette`
+    + `QApplication::setPalette()` while another window was active
+    rendered exact Active colours (`#3daee9` Receive, `#933de9` Send;
+    not Inactive `#1b4155`). A palette change while `NetworkPage` was
+    hidden also updated `LegendMark` (`#10c060`).
+  - Dynamic runtime `setLayoutDirection(Qt::RightToLeft)` flipped the
+    marks to the leading right edge (`mark.left = 542`, `cap.right = 533`),
+    and a `+6 pt` runtime font increase kept `LegendMark` spanning
+    caption and value (`top = 388`, `bottom = 449`, `h = 62`).
+  - Installed paint event filters across 20 steady `applySample()` ticks
+    with varying rates: `networkReceiveMark` = **0** paints,
+    `networkSendMark` = **0** paints, `networkGraph` = 20 paints,
+    confirming zero per-sample paint overhead.
+- **Screenshots**: inspected `build/net-legend/screenshots/light.png`,
+  `dark.png`, `light-wifi.png`, `light-zoom.png`, and `dark-zoom.png`.
+- **Docs and system install note**: verified all medians and ranges in
+  `docs/PERFORMANCE.md` against `build/net-legend/open.log` and
+  `periodic.log`, and verified `build/net-legend/before/netpage.cpp` is
+  byte-identical to `2c9f66a:netpage.cpp`. Note (not a finding):
+  `/usr/local/bin/platinum-task-manager` is already byte-identical to
+  `build/system/platinum-task-manager` (`sha256 a50410b6...`,
+  `2026-12-16 23:28:57`), whereas `PLAN.md` and `CHANGELOG.md` still
+  record `/usr/local` at `c755231` ("the system install follows").
+
+### Findings
+
+- **#346 (P3, open)** — `NetworkPageTest::legendMarks` checks
+  `Received`/`Sent` alignment against hidden widgets with stale
+  geometry and only compares `.left()` in right-to-left
+  (`tests/netpage-test.cpp:348-374`).
+  - `legendMarks()` calls `page.setInventory(inventory())` without
+    calling `applySample(...)`, so `counters` is empty and `showRates()`
+    hides `networkReceivedCaption` and `networkSentCaption`.
+  - Throughout the test, `total->isVisible()` is `false`, and
+    `total->geometry()` holds stale coordinates from the transient
+    synchronous layout inside `showAdapter()` before `showRates()` hid
+    it (`tot=(14,231 116x17 vis=0)` while `cap=(14,410 116x17 vis=1)`,
+    179 px *above* `caption` rather than below `value`).
+  - In `right-to-left`, `QCOMPARE(total->geometry().left(),
+    caption->geometry().left())` checks only the trailing edge instead
+    of the leading edge (`.right()`). An out-of-tree mutation placing
+    `Received`/`Sent` across columns `0..1` and `2..3` (`colSpan = 2`,
+    misaligned under the marks) fails the two LTR rows (`0 != 14`) but
+    passes `legendMarks(right-to-left)`.
+  - Production code (`netpage.cpp`) is correct: once a sample is
+    applied, `total` is visible below `value` and aligns on both
+    `left()` and `right()` in LTR (`cap=(14,368 116x17)`,
+    `tot=(14,410 116x17)`) and RTL (`cap=(418,368 116x17)`,
+    `tot=(418,410 116x17)`).
+  - Fix: apply one seed sample in `legendMarks()`, assert
+    `total->isVisible()` and
+    `total->geometry().top() > value->geometry().bottom()`, and compare
+    both `left()` and `right()` against `caption`.
+
+### Checks run
+
+- `git diff --check 2c9f66a..HEAD`: clean.
+- Strict compile of `netpage.cpp` and `tests/netpage-test.cpp` with
+  `-Wall -Wextra -Werror`: 0 warnings.
+- `desktop-file-validate` on `build/release`: passed.
+- Out-of-tree mutation checks: moving `Received`/`Sent` to columns
+  `0`/`2` fails all 3 `legendMarks` rows; giving `Received`/`Sent`
+  `colSpan = 2` fails LTR rows but passes `right-to-left` (`#346`).
+- Targeted CTest (`network-data`, `network-page`, `network-page-150`,
+  `cpu-page`, `cpu-page-150`, `gpu-page`, `gpu-page-150`): **7/7**
+  passed in Release and **7/7** passed in leak-checked ASan/UBSan
+  (`UBSAN_OPTIONS=halt_on_error=1`, 0 leaks); `network-page-test` ran
+  **20/20** tests. `AboutWindowTest::networkNavigation` also passed in
+  both Release and ASan/UBSan (`about-window` hit 3 unrelated
+  sandbox-only `nosuid` `/tmp` failures in `preferencesHelperCheck` /
+  `preferencesSwitchStates` / `preferencesSwitchActions`; Claude's
+  unsandboxed logs in `build/net-legend/{release,asan}-ctest.log` show
+  21/21 passing).
+- Performance: rebuilt `build/net-legend/after/paint` from `HEAD` and
+  ran 5 order-alternating pairs of `paint open 200` on CPU 5 (load
+  `0.40 → 0.40`, GCC 16.2.1, Qt 6.12.1, offscreen 100%): before median
+  `340.9 µs` (338.3–347.3 µs), after median `351.8 µs` (351.4–352.4 µs),
+  delta `+10.9 µs` (~3.2%, ~0.2% of a 5.7 ms cold page open), consistent
+  with Claude's `+7 µs` at higher load, and 0 `LegendMark` repaints per
+  steady sample.
+
+### Limits
+
+Offscreen tests and probes only; did not run nested-KWin captures or a
+live desktop theme switch (user already verified and accepted the
+Release build on the real desktop on 2026-12-16). `about-window`
+preferences helper tests cannot set `04755` in the sandbox's `/tmp`, so
+full 21/21 pass relies on Claude's unsandboxed logs in
+`build/net-legend/`.
+
+## 2026-12-17, Claude Code (Claude Opus 5.5) — #346 fixed
+
+- **#346 (P3, fixed in working tree).** Confirmed: with an added
+  `QVERIFY(total->isVisible())`, all three `legendMarks` rows failed on
+  the old test, so it compared hidden labels with stale geometry.
+  `legendMarks` now applies one seed sample before the palette change,
+  then requires Received and Sent to be visible, below their values,
+  and equal to their captions on `left()` and `right()`. Gemini's
+  out-of-tree mutation (Received and Sent spanning the mark columns,
+  `colSpan = 2`) now fails blue, grey and right-to-left
+  (`build/net-legend/mutation-346.log`).
+- Gemini's note on the install record is resolved: the user installed
+  `c92da01` at 2026-12-16 23:28; all four files restaged from the
+  committed tree are byte-identical to `/usr/local`.
+
+### Checks
+
+Release and leak-checked ASan/UBSan 21/21 each, 0 warnings;
+`network-page-test` 20/20 at 100% and 150%. Test-only change: no app
+code or performance change.
+
+## 2026-12-17, Gemini (Gemini 4 Neon) — verification of #346 fix, working tree on `c92da01`
+
+Independently verified Claude Code's working-tree fix for `#346` (P3)
+in `tests/netpage-test.cpp` and the `/usr/local` install record in
+`PLAN.md` and `CHANGELOG.md`. **No new findings.**
+
+- **#346 (P3, verified fixed in working tree):** `legendMarks()` now
+  feeds one seed sample (`NetworkCounters{1, 10, 1000, 1000, time}`)
+  before the inactive palette change, then asserts `total->isVisible()`,
+  `total->geometry().top() > value->geometry().bottom()`, and both
+  `left()` and `right()` alignment against `caption`. Re-ran the
+  out-of-tree `colSpan = 2` mutation against the updated test binary:
+  all three rows now fail (`blue` `left 0 != 14`, `grey` `left 0 != 14`,
+  `right-to-left` `right 547 != 533`).
+- **System install record:** verified all four files under `/usr/local`
+  (`platinum-task-manager`, `libplatinum-task-manager-tasks.so`,
+  `platinum-task-manager-helper`,
+  `io.github.orlfman.PlatinumTaskManager.desktop`) have modes `0755`/`0644`
+  and match `build/system` byte-for-byte by SHA-256.
+
+### Checks run
+
+- `git diff --check`: clean.
+- Strict compile of `tests/netpage-test.cpp` with
+  `-Wall -Wextra -Werror`: 0 warnings.
+- Targeted CTest (`network-data`, `network-page`, `network-page-150`):
+  **3/3** passed in Release (`0.77 s`) and **3/3** passed in
+  leak-checked ASan/UBSan (`UBSAN_OPTIONS=halt_on_error=1`, `1.02 s`,
+  0 leaks).
+- Performance: test-only change; `netpage.cpp` untouched, so no
+  performance change.
+
+### Limits
+
+Offscreen targeted 3/3 suites only (Claude ran full 21/21 in Release
+and ASan/UBSan); ownership check on `/usr/local` shows `nobody:nobody`
+inside the sandbox's user namespace (maps to host `root:root`).

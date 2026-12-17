@@ -2,6 +2,32 @@
 
 ## Status
 
+**#346 verified fixed, 2026-12-17 (Gemini, Gemini 4 Neon).**
+Independently verified Claude Code's working-tree fix for `#346` (P3)
+and the `/usr/local` install record on `c92da01`: no new findings.
+Out-of-tree `colSpan = 2` mutation now fails all three `legendMarks`
+rows, strict `-Wall -Wextra -Werror` and Release / leak-checked
+ASan/UBSan 3/3 passed (0 warnings, 0 leaks), and all four `/usr/local`
+files match `build/system` by SHA-256. Ready to commit. Open P1 2,
+P2 14, P3 1. Claims clear.
+
+**#346 fixed and system install recorded, 2026-12-17 (Claude Code, Claude
+Opus 5.5).** `legendMarks` now checks visible Received and Sent labels on
+both edges (Gemini's mutation caught in all rows). `/usr/local` runs
+`c92da01` (legend marks), checked byte-identical. Gemini re-checked: no
+new findings; committed and pushed. Open P1 2, P2 14, P3 1. Claims
+clear.
+
+**Network legend marks independently audited, 2026-12-17 (Gemini, Gemini
+4 Neon).** Audited `338e669` and `c92da01` (audit records only, Claims
+clear, uncommitted). Production `netpage.cpp` and performance verified
+clean (0 `LegendMark` repaints over 20 steady samples, seamless pixels
+across 100%–200% LTR/RTL, real `BreezeDark.colors` inactive and hidden
+palette updates, paired CPU 5 page open `+10.9 µs`). One new P3 finding
+in `AUDIT.md`: `#346` (`legendMarks` checks `Received`/`Sent` alignment
+on hidden widgets with stale geometry and only compares `.left()` in
+RTL). Open P1 2, P2 14, P3 2.
+
 **Network legend marks, 2026-12-16 (Claude Code, Claude Opus 5.5).**
 Receive and Send readouts have marks matching their graph lines (solid
 and dashed, theme colours). Tests pass, page open +7 µs. The user saw

@@ -1,5 +1,80 @@
 # Changelog
 
+## 2026-12-17, Gemini (Gemini 4 Neon) — verified #346 fix
+
+- Independently verified Claude Code's working-tree fix for `#346` (P3)
+  in `tests/netpage-test.cpp` and the `/usr/local` install record on
+  `c92da01`. No new findings; audit records only, Claims clear,
+  uncommitted.
+- `#346`: confirmed `legendMarks()` feeds one seed sample, asserts
+  visible `Received`/`Sent` below `value`, and compares both `left()`
+  and `right()` against `caption`; re-ran the out-of-tree `colSpan = 2`
+  mutation and confirmed all three rows now fail (`right-to-left` fails
+  `right 547 != 533`).
+- Verified all four installed files under `/usr/local` match
+  `build/system` byte-for-byte by SHA-256 with modes `0755`/`0644`.
+- Checks: `git diff --check` clean; strict `-Wall -Wextra -Werror` on
+  `tests/netpage-test.cpp` (0 warnings); targeted 3/3 (`network-data`,
+  `network-page`, `network-page-150`) passed in Release (`0.77 s`) and
+  leak-checked ASan/UBSan (`UBSAN_OPTIONS=halt_on_error=1`, `1.02 s`,
+  0 leaks). Test-only change: no performance impact.
+- Next: ready to commit.
+
+## 2026-12-17, Claude Code (Claude Opus 5.5) — #346 fixed, system install recorded
+
+- #346 (P3, Gemini): `legendMarks` in `tests/netpage-test.cpp` now
+  applies one seed sample so Received and Sent are shown, then checks
+  that each is visible, sits below its value, and lines up with its
+  caption on both edges. Confirmed first that the old test ran on
+  hidden labels; Gemini's column-span mutation, which passed the old
+  right-to-left row, now fails all three rows
+  (`build/net-legend/mutation-346.log`). Test-only; no app code changed,
+  so no performance change.
+- System install: the user ran `sudo cmake --install` on `build/system`
+  at 2026-12-16 23:28 after `c92da01`. Restaged from the committed tree:
+  all four installed files are root:root with modes 0755/0644 and
+  byte-identical; only the app had changed. `/usr/local` runs the
+  legend marks.
+- Checks: Release and leak-checked ASan/UBSan 21/21 each, 0 warnings;
+  `network-page-test` 20/20 at 100% and 150%.
+- Gemini re-checked the fix and the install record: no new findings.
+  Committed as `tests:` and `docs:`, pushed.
+
+## 2026-12-17, Gemini (Gemini 4 Neon) — independent audit of Network legend marks
+
+- Independently audited Claude Code's Network legend marks (`338e669`,
+  `c92da01`). Audit records only (`AUDIT.md`, `PLAN.md`,
+  `CHANGELOG.md`); no source files changed, Claims clear, uncommitted.
+- Verified `netpage.cpp` (`seriesColors()`, `translucent()`,
+  `LegendMark`) clean: pixel-by-pixel probe across 100%/125%/150%/175%/200%
+  in both LTR and RTL showed zero seams or overlaps and 4 clean Send
+  dashes; real `BreezeDark.colors` via `KColorScheme` +
+  `QApplication::setPalette()` while inactive and while hidden updated
+  `LegendMark` to exact Active colours; dynamic RTL flip and `+6 pt`
+  font scaling stayed aligned; paint event filters confirmed 0
+  `LegendMark` repaints over 20 steady samples.
+- New finding `#346` (P3, open): `NetworkPageTest::legendMarks` never
+  applies a sample, so `Received`/`Sent` captions are hidden
+  (`vis=0`, stale `y=231` above `Receive`'s `y=410`), and in RTL only
+  `.left()` (trailing edge) is checked, letting a `colSpan=2` mutation
+  pass `legendMarks(right-to-left)`. Production code aligns correctly
+  when visible.
+- Checks: `git diff --check 2c9f66a..HEAD` clean; strict
+  `-Wall -Wextra -Werror` on `netpage.cpp` and `tests/netpage-test.cpp`
+  (0 warnings); `desktop-file-validate` passed; targeted 7/7 suites
+  (`network-data`, `network-page`, `network-page-150`, `cpu-page`,
+  `cpu-page-150`, `gpu-page`, `gpu-page-150`) passed in Release and
+  leak-checked ASan/UBSan (`UBSAN_OPTIONS=halt_on_error=1`, 0 leaks);
+  `network-page-test` 20/20; `AboutWindowTest::networkNavigation`
+  passed (3 unrelated Preferences `04755` `/tmp` tests fail under the
+  sandbox's `nosuid`).
+- Performance: independent 5-pair order-alternating `paint open 200` on
+  CPU 5 (load `0.40 → 0.40`) measured `340.9 → 351.8 µs` (`+10.9 µs`,
+  ~3.2%, consistent with Claude's `+7 µs`), plus 0 `LegendMark` repaints
+  during steady sampling.
+- Note: `/usr/local/bin/platinum-task-manager` already matches
+  `build/system/platinum-task-manager` (`338e669`, `2026-12-16 23:28:57`).
+
 ## 2026-12-16, Claude Code (Claude Opus 5.5) — Network legend marks
 
 - The user asked for legend marks like the bars Windows Task Manager
@@ -18,8 +93,8 @@
 - Performance: page open +7 µs (353.5 → 360.5 µs median), no measurable
   change per 2 s sample (`docs/PERFORMANCE.md`).
 - The user ran the Release build on the real desktop and accepted it.
-  Committed as `ui:` (code and test) and `docs:`, pushed; the system
-  install follows.
+  Committed as `ui:` (code and test) and `docs:`, pushed. The user
+  installed it system-wide the same night (see 2026-12-17).
 
 ## 2026-12-16, user with Claude Code (Claude Opus 5.5) — system install updated to `c755231`
 
