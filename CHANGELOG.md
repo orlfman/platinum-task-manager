@@ -1,5 +1,28 @@
 # Changelog
 
+## 2026-12-17, Claude Code (Claude Opus 5.5) — label tooltips only over the text
+
+- User report: on the CPU page the Power tooltip showed with the pointer
+  in the empty middle of the details. Stretched labels (Speed, E speed,
+  Power; also Network details, GPU and System Information values) are
+  wider than their text, and a tooltip fired anywhere over them.
+- New `labeltips_p.h`: `labelTextArea()` and the `LabelTextTips`
+  application filter (installed by `AboutWindow`) for labels with a
+  plain `toolTip`. `graphhover_p.h`: `Hover::handle()` takes an area
+  callback, run only for tooltip events; a refresh under a still pointer
+  keeps an open tip. `cpupage.cpp` and `mempage.cpp` pass the area.
+  Layouts unchanged.
+- Tests: label hovers in the CPU, Memory and window tests now aim at the
+  text; new `tooltipsOnlyOverText` for the CPU and Network pages. Four
+  mutations caught. Also the to-do note for a plain-language load
+  average tooltip in `PLAN.md` (user, same day).
+- Checks: Release and leak-checked ASan/UBSan 21/21 each (255.2 s and
+  268.4 s), 0 warnings. Performance: +0.9 ns per ordinary event, about
+  1.1 µs per tooltip event, idle unchanged (`docs/PERFORMANCE.md`).
+- The user tried the Release build on the real desktop and accepted it.
+  Committed as `ui:` (code and tests) and `docs:`, pushed; system install
+  follows.
+
 ## 2026-12-17, Gemini (Gemini 4 Neon) — verified #346 fix
 
 - Independently verified Claude Code's working-tree fix for `#346` (P3)

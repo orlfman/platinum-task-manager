@@ -1,6 +1,11 @@
 # Audit log
 
-Status: Gemini (Gemini 4 Neon), 2026-12-17. Independently verified
+Status: Claude Code (Claude Opus 5.5), 2026-12-17. Label tooltips only over
+the text, in the working tree on `606f5fc`: no findings, four mutations
+caught, no idle change. The user tried it on the real desktop and
+accepted it. Open P1 2, P2 14, P3 1. See the final entry.
+
+Earlier status: Gemini (Gemini 4 Neon), 2026-12-17. Independently verified
 Claude Code's fix for #346 (P3) and system install record in the working
 tree on `c92da01`: no new findings. Out-of-tree `colSpan = 2` mutation
 now fails all three `legendMarks` rows (`right-to-left`: `right 547 !=
@@ -22827,3 +22832,52 @@ in `tests/netpage-test.cpp` and the `/usr/local` install record in
 Offscreen targeted 3/3 suites only (Claude ran full 21/21 in Release
 and ASan/UBSan); ownership check on `/usr/local` shows `nobody:nobody`
 inside the sandbox's user namespace (maps to host `root:root`).
+
+## 2026-12-17, Claude Code (Claude Opus 5.5) — label tooltips only over the text, working tree on `606f5fc`
+
+User report: on the CPU page, resting the pointer in the empty middle of
+the details showed the Power tooltip. Cause: the left details grid
+stretches its second column (`cpupage.cpp`, `left->setColumnStretch(1,
+1)`), so Speed, E speed and Power are far wider than their text, and a
+tooltip fires anywhere over a label. The same holds for other stretched
+labels with tooltips (Network details, GPU, System Information).
+
+Fix, without changing layouts (the Power error wraps across that
+width):
+
+- `labeltips_p.h`: `labelTextArea()` gives the rect a label's text
+  covers (alignment, right-to-left, indent, margin, word wrap, 3 px
+  slack); rich text, pixmaps and empty labels keep the whole label.
+  `LabelTextTips`, installed on the application by `AboutWindow`, lets
+  a tooltip event for a label with a plain `toolTip` through only over
+  that area and otherwise closes any open tip.
+- `Hover::handle()` takes an area callback, run only for tooltip events.
+  A refresh (sample under a still pointer) keeps renewing an open tip
+  even if the text has grown shorter, so values changing don't make
+  tips vanish; Qt's next tooltip event after the pointer moves closes it.
+  CPU `InfoLabel` and Memory `DetailValue` pass `labelTextArea()`.
+- Tests that hovered label centres now hover the text (`textCenter()` in
+  the CPU, Memory and window tests). New `tooltipsOnlyOverText` in the
+  CPU tests (Hover path) and Network tests (filter path, both
+  directions, rich-text fallback). Mutations caught
+  (`build/label-tips/mutations.log`): Hover ignoring the area, the filter
+  letting everything through, the area being the whole label, and a
+  refresh applying the area, both before and after the lazy-area change.
+
+No findings. One process note: my first mutation run started tests with
+a stripped environment (no `HOME`), and `cpu-page-test` blocked on an
+offscreen KConfig "not writable" `kdialog`. I stopped it (files
+restored by the script's cleanup) and reran with the normal environment
+through `tests/private-gui-session.sh` and a timeout per test.
+
+### Checks
+
+Release and leak-checked ASan/UBSan suites in the CHANGELOG entry.
+Performance in `docs/PERFORMANCE.md`: +0.9 ns per ordinary event, about
+1.1 µs per tooltip event, no idle change.
+
+### Limits
+
+Offscreen tests; afterwards the user tried the Release build on the
+real desktop and accepted it (2026-12-17). Not captured in nested KWin:
+nothing changes visually.

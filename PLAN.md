@@ -2,6 +2,12 @@
 
 ## Status
 
+**Label tooltips only over the text, 2026-12-17 (Claude Code, Claude Opus
+5.5).** Fixes the user's report of tooltips firing over empty space
+beside stretched labels (`labeltips_p.h`, `Hover` area). Tests pass, no
+idle change. The user tried it on the real desktop and accepted it;
+committed and pushed after `606f5fc`. Claims clear.
+
 **#346 verified fixed, 2026-12-17 (Gemini, Gemini 4 Neon).**
 Independently verified Claude Code's working-tree fix for `#346` (P3)
 and the `/usr/local` install record on `c92da01`: no new findings.
@@ -2104,6 +2110,22 @@ manager with bars and graphs, with speed and low resource use above all.
 4. History graphs for CPU, GPU, and memory.
 5. Process view: per-process CPU and memory, sorting, process controls.
 6. Packaging (install step done 2026-12-02).
+
+## To do (small, user-requested)
+
+- **Load average tooltip on the CPU page (user, 2026-12-17).** Hovering
+  the "Load average" caption or its three numbers shows a short,
+  plain-language explanation for people who have never heard the term:
+  what the three numbers are (the last 1, 5 and 15 minutes), that each
+  is roughly how many tasks were running or waiting for a turn at once,
+  and how to read it on this machine (below the thread count means the
+  CPU keeps up, above it means work is queuing). Extremely human: no
+  jargon like "run queue" or "uninterruptible sleep", no formulas, a
+  few short sentences, maybe an everyday comparison (a checkout with N
+  tills). Use this machine's thread count in the text, from the
+  existing topology data. Built only on hover like the other CPU
+  tooltips (`graphhover_p.h` style), translatable, measured per the
+  Performance rules. Check the wording with the user before building.
 
 ## Decisions
 

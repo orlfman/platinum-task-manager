@@ -10016,3 +10016,43 @@ warm-up then 120 s; load 0.88 → 0.41):
 
 No measurable change per sample. PSS +48 KiB is inside the ±70 KiB
 spread between the four earlier runs today with identical code.
+
+## 2026-12-17, Claude Code (Claude Opus 5.5) — label tooltips only over the text
+
+New `labeltips_p.h`: `labelTextArea()` (the rect a label's text covers)
+and `LabelTextTips`, an application event filter the main window
+installs, which acts only on tooltip events for labels with a plain
+`toolTip`. `Hover::handle()` takes an optional area callback, called
+only for tooltip events (CPU `InfoLabel`, Memory `DetailValue`).
+Baseline: the Release app at `606f5fc` (`build/label-tips/before-app`).
+Release, Qt 6.12.1, GCC 16.2.1.
+
+Micro-benchmark (`build/label-tips/bench.cpp`, offscreen, CPU 6, median
+of 15 batches of 200,000, thread CPU, three runs in `bench.log`):
+
+| Operation | Cost |
+| --- | ---: |
+| Ordinary event through `QApplication::sendEvent`, no filter | 8.8 ns |
+| Same with `LabelTextTips` installed | 9.7 ns (+0.9 ns) |
+| `labelTextArea()` for a one-line label | 1.04–1.06 µs |
+| Tooltip event beside the text, swallowed by the filter | 1.12–1.13 µs |
+
+The area is computed only when the pointer rests on a label (Qt's
+tooltip timer), never per paint or sample. A first version passed the
+area as a plain argument, so CPU and Memory labels computed it for every
+event they received; that was changed to a callback before measuring
+the app.
+
+Idle at the default 2 s interval (`tools/idle-cpu.sh`, 120 s, offscreen,
+before and after side by side on P-cores 2 and 3, then swapped;
+`build/label-tips/idle-*.log`, load 4.72 → 0.19 over the run):
+
+| Build | Core | Process CPU (user + sys) | GUI thread | RSS KiB | PSS KiB |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `606f5fc` | 2 | 0.67% | 0.03% | 83572 | 25832 |
+| label tips | 3 | 0.66% | 0.03% | 82920 | 25415 |
+| `606f5fc` | 3 | 0.65% | 0.03% | 87028 | 29071 |
+| label tips | 2 | 0.66% | 0.03% | 86864 | 29034 |
+
+No measurable change. The PSS difference between the two pairs is
+between runs, not builds (each pair agrees within 0.5 MB).
