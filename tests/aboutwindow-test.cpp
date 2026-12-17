@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "aboutwindow.h"
+#include "labeltips_p.h"
 #include "preferences.h"
 #include "privaction.h"
 #include "privhelper.h"
@@ -452,6 +453,17 @@ public Q_SLOTS:
         closedIds.append(id);
     }
 };
+
+namespace
+{
+// Over a label's text, where its tooltip shows (labeltips_p.h); the
+// centre of anything else.
+QPoint textCenter(QWidget *widget)
+{
+    const auto *label = qobject_cast<QLabel *>(widget);
+    return label ? About::labelTextArea(label).center() : widget->rect().center();
+}
+}
 
 class AboutWindowTest : public QObject
 {
@@ -3738,7 +3750,7 @@ private Q_SLOTS:
 
         const auto hover = [](QWidget *widget, QPoint pos = {}) {
             if (pos.isNull())
-                pos = widget->rect().center();
+                pos = textCenter(widget);
             QToolTip::hideText();
             QHelpEvent help(QEvent::ToolTip, pos, widget->mapToGlobal(pos));
             QApplication::sendEvent(widget, &help);
@@ -5640,7 +5652,7 @@ private Q_SLOTS:
         const auto hideTip = qScopeGuard([] { QToolTip::hideText(); });
         for (bool grant : {true, false, true}) {
             if (!grant) {
-                const auto pos = power->rect().center();
+                const auto pos = textCenter(power);
                 QHelpEvent hover(QEvent::ToolTip, pos, power->mapToGlobal(pos));
                 QApplication::sendEvent(power, &hover);
                 QVERIFY(QToolTip::isVisible());

@@ -4,6 +4,7 @@
 #include "cpupage.h"
 #include "graphcolors_p.h"
 #include "graphhover_p.h"
+#include "labeltips_p.h"
 
 #include "temperaturecolors_p.h"
 
@@ -201,7 +202,7 @@ protected:
     }
     bool event(QEvent *e) override
     {
-        if (tip && hover.handle(this, e, [this](QPoint) { return tip(); }))
+        if (tip && hover.handle(this, e, [this](QPoint) { return tip(); }, [this] { return labelTextArea(this); }))
             return true;
         return QLabel::event(e);
     }

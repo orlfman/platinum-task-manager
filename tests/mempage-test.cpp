@@ -3,6 +3,7 @@
 
 #include "memdata.h"
 #include "mempage.h"
+#include "labeltips_p.h"
 #include "tools/memory-preset.h"
 
 #include <QHelpEvent>
@@ -17,6 +18,17 @@
 
 using namespace About;
 using namespace Qt::StringLiterals;
+
+namespace
+{
+// Over a label's text, where its tooltip shows (labeltips_p.h); the
+// centre of anything else.
+QPoint textCenter(QWidget *widget)
+{
+    const auto *label = qobject_cast<QLabel *>(widget);
+    return label ? labelTextArea(label).center() : widget->rect().center();
+}
+}
 
 class MemoryPageTest : public QObject
 {
@@ -535,7 +547,7 @@ private:
     static QString hover(QWidget *widget, QPoint point = {-1, -1})
     {
         if (point.x() < 0)
-            point = widget->rect().center();
+            point = textCenter(widget);
         QHelpEvent event(QEvent::ToolTip, point, widget->mapToGlobal(point));
         QApplication::sendEvent(widget, &event);
         return QToolTip::text();

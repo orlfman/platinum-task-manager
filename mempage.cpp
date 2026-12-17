@@ -3,6 +3,7 @@
 
 #include "mempage.h"
 #include "graphhover_p.h"
+#include "labeltips_p.h"
 #include "memdata.h"
 #include "memorysize_p.h"
 
@@ -83,9 +84,11 @@ protected:
             const auto *help = static_cast<const QHelpEvent *>(event);
             const auto origin = parentWidget()->mapToGlobal(QPoint());
             QHelpEvent anchored(QEvent::ToolTip, help->pos(), {origin.x(), help->globalY()});
-            return hover.handle(this, &anchored, [this](QPoint) { return tipText(tooltip(), false); });
+            return hover.handle(this, &anchored, [this](QPoint) { return tipText(tooltip(), false); },
+                                [this] { return labelTextArea(this); });
         }
-        if (tooltip && hover.handle(this, event, [this](QPoint) { return tipText(tooltip(), wrapTip); }))
+        if (tooltip && hover.handle(this, event, [this](QPoint) { return tipText(tooltip(), wrapTip); },
+                                    [this] { return labelTextArea(this); }))
             return true;
         return QLabel::event(event);
     }

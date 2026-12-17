@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "aboutwindow.h"
+#include "labeltips_p.h"
 #include "tools/cpu-presets.h"
 
 #include <KColorScheme>
@@ -33,6 +34,14 @@
 using namespace About;
 namespace
 {
+// Over a label's text, where its tooltip shows (labeltips_p.h); the
+// centre of anything else.
+QPoint textCenter(QWidget *widget)
+{
+    const auto *label = qobject_cast<QLabel *>(widget);
+    return label ? labelTextArea(label).center() : widget->rect().center();
+}
+
 QLabel *valueLabel(CpuPage &page, const QString &name)
 {
     for (auto *label : page.findChildren<QLabel *>())
@@ -235,7 +244,7 @@ private slots:
         const auto hoverValue = [&](const char *name) {
             QToolTip::hideText();
             auto *label = valueLabel(page, name);
-            tip(label, label->rect().center());
+            tip(label, textCenter(label));
             return QToolTip::text();
         };
         QCOMPARE(valueLabel(page, "Temperature")->text(), QString("45 °C"));
@@ -512,9 +521,9 @@ private slots:
         QCOMPARE(threads->text(), QString("2"));
         QVERIFY(valueLabel(page, "Max clock")->isHidden());
         QCoreApplication::processEvents();
-        QCursor::setPos(threads->mapToGlobal(threads->rect().center()));
+        QCursor::setPos(threads->mapToGlobal(textCenter(threads)));
         QCoreApplication::processEvents();
-        tip(threads, threads->rect().center());
+        tip(threads, textCenter(threads));
         QVERIFY(QToolTip::text().contains("Offline CPUs: 1"));
         qApp->installTranslator(&translator);
         const auto remove = qScopeGuard([&] { qApp->removeTranslator(&translator); });
@@ -547,7 +556,7 @@ private slots:
         QVERIFY(!QToolTip::text().contains("unavailable"));
         QCOMPARE(threads->text(), QString("2"));
         auto *temperature = valueLabel(page, "Temperature");
-        tip(temperature, temperature->rect().center());
+        tip(temperature, textCenter(temperature));
         QVERIFY(QToolTip::text().contains("lecture de température impossible"));
         QToolTip::hideText();
     }
@@ -1038,7 +1047,7 @@ private slots:
         refresh();
         auto *label = valueLabel(page, "Speed");
         QVERIFY(label);
-        tip(label, label->rect().center());
+        tip(label, textCenter(label));
         const QString weighted = "3,200 MHz\nLatest clock reading of each CPU, weighted by its busy time over the last interval. "
                                  "Can be far off when the load came in short bursts.";
         const QString clocks = "\nHighest reported clock: CPU 0, 5,400 MHz"
@@ -1072,7 +1081,7 @@ private slots:
         page.setSampleView(&seed, 50., {}, 2500, false, true);
         QCOMPARE(label->text(), QString("3.20 GHz"));
         QCOMPARE(QToolTip::text(), partial);
-        tip(label, label->rect().center());
+        tip(label, textCenter(label));
         QCOMPARE(QToolTip::text(), partial);
 
         speed.state = State::BusyWithoutClocks;
@@ -1208,6 +1217,36 @@ private slots:
         QVERIFY(dashes > 0 && dashes < hybrid.width() / 5);
         QVERIFY(graph->accessibleDescription().contains("maximum 60"));
     }
+    // A stretched readout shows its tooltip only over its text: the empty
+    // width beside it shows none and closes an open tip, which a refresh
+    // then doesn't bring back (user report, 2026-12-17).
+    void tooltipsOnlyOverText()
+    {
+        CpuPage page;
+        page.resize(1000, 600);
+        page.show();
+        page.setView(Mockup::preset("this"));
+        QCoreApplication::processEvents();
+        auto *speed = valueLabel(page, "Speed");
+        QVERIFY(speed && speed->isVisible());
+        const auto area = labelTextArea(speed);
+        QVERIFY2(speed->width() > area.width() + 40, "Speed is stretched wider than its text");
+        const QPoint gap(speed->width() - 2, speed->height() / 2);
+        QVERIFY(!area.contains(gap));
+        QToolTip::hideText();
+        QTRY_VERIFY(!QToolTip::isVisible());
+        tip(speed, gap);
+        QVERIFY(!QToolTip::isVisible());
+        tip(speed, area.center());
+        QVERIFY(QToolTip::isVisible());
+        QVERIFY(!QToolTip::text().isEmpty());
+        tip(speed, gap);
+        QTRY_VERIFY(!QToolTip::isVisible());
+        page.setView(Mockup::preset("this"));
+        QCoreApplication::processEvents();
+        QVERIFY(!QToolTip::isVisible());
+    }
+
     void activePaletteColors()
     {
         CpuPage page;
@@ -1380,7 +1419,7 @@ private slots:
         auto *label = valueLabel(page, "Temperature");
         const auto ink = [&] { return label->palette().color(QPalette::Active, QPalette::WindowText); };
         const auto text = [&] {
-            tip(label, label->rect().center());
+            tip(label, textCenter(label));
             return QToolTip::text();
         };
         const auto normal = page.palette().color(QPalette::Active, QPalette::WindowText);
@@ -1708,7 +1747,7 @@ private slots:
         auto *label = valueLabel(page, "Temperature");
         auto *area = page.findChild<QAbstractScrollArea *>();
         QCoreApplication::processEvents();
-        tip(label, label->rect().center());
+        tip(label, textCenter(label));
         QVERIFY(QToolTip::text().contains("(high)"));
         QVERIFY(qApp->installTranslator(&translator));
         const auto restore = qScopeGuard([&] {
@@ -1760,13 +1799,13 @@ private slots:
         sample.packageTemperatures = {{0, 41, CpuTemperatureKind::Node}};
         page.setSampleView(&sample, {}, {}, 2000, true, false);
         QCOMPARE(temperature->text(), QString("41 °C"));
-        tip(temperature, temperature->rect().center());
+        tip(temperature, textCenter(temperature));
         QCOMPARE(QToolTip::text(), QString("Node 0: 41 °C\nLimits not reported by this processor; using 80 °C and 95 °C"));
 
         sample.packageTemperatures.push_back({3, 57, CpuTemperatureKind::Node});
         page.setSampleView(&sample, {}, {}, 3000, true, false);
         QCOMPARE(temperature->text(), QString("57 °C"));
-        tip(temperature, temperature->rect().center());
+        tip(temperature, textCenter(temperature));
         QCOMPARE(QToolTip::text(), QString("Node 0: 41 °C\nNode 3: 57 °C\nLimits not reported by this processor; using 80 °C and 95 °C"));
 
         sample.packageTemperatures.clear();
@@ -1774,7 +1813,7 @@ private slots:
         page.setSampleView(&sample, {}, {}, 4000, true, false);
         QVERIFY(temperature->isVisible() && temperatureCaption->isVisible());
         QCOMPARE(temperature->text(), QString("Unavailable"));
-        tip(temperature, temperature->rect().center());
+        tip(temperature, textCenter(temperature));
         QCOMPARE(QToolTip::text(), QString("Unavailable (could not read CPU temperature)"));
         QVERIFY(QToolTip::isVisible());
 

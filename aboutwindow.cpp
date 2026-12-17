@@ -4,6 +4,7 @@
 #include "aboutwindow.h"
 #include "appcontrol.h"
 #include "cpupage.h"
+#include "labeltips_p.h"
 #include "memorysize_p.h"
 #include "netpage.h"
 #include "gpupage.h"
@@ -1308,6 +1309,9 @@ AboutWindow::AboutWindow(SystemPaths paths)
 {
     setWindowTitle(tr("Platinum Task Manager"));
     setWindowIcon(tuxIcon());
+    // Label tooltips show only over the text, not over a stretched label's
+    // empty width (labeltips_p.h). Removed with the window.
+    qApp->installEventFilter(new LabelTextTips(this));
 
     m_cpuColumns = std::max(1, QThread::idealThreadCount());
     auto *body = new QHBoxLayout(this);

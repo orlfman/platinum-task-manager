@@ -3,6 +3,7 @@
 
 #include "netpage.h"
 #include "graphcolors_p.h"
+#include "labeltips_p.h"
 #include "network-fixture.h"
 #include "tools/network-preset.h"
 
@@ -397,6 +398,63 @@ private Q_SLOTS:
             QVERIFY2(near(strip, over(under, fill)),
                      qPrintable(u"strip %1, want %2"_s.arg(strip.name(), over(under, fill).name())));
         }
+    }
+
+    void tooltipsOnlyOverText_data()
+    {
+        QTest::addColumn<Qt::LayoutDirection>("direction");
+        QTest::newRow("left-to-right") << Qt::LeftToRight;
+        QTest::newRow("right-to-left") << Qt::RightToLeft;
+    }
+
+    // Labels with a plain toolTip, through the application filter the main
+    // window installs: no tip beside the text, one over it, and an open tip
+    // closes when the pointer rests beside it (user report, 2026-12-17).
+    void tooltipsOnlyOverText()
+    {
+        QFETCH(Qt::LayoutDirection, direction);
+        LabelTextTips filter;
+        qApp->installEventFilter(&filter);
+        NetworkPage page;
+        page.setLocale(QLocale::c());
+        page.setLayoutDirection(direction);
+        page.resize(900, 450);
+        page.show();
+        page.setInventory(inventory());
+        page.selectAdapter(3);
+        WifiDetails details;
+        details.generation = WifiGeneration::Wifi6;
+        details.band = WifiBand::GHz5;
+        details.widthMHz = 80;
+        details.receiveKbps = 1200000;
+        details.transmitKbps = 433000;
+        page.applyWifi(3, details, u"Example"_s);
+        QCoreApplication::processEvents();
+        auto *link = label(page, "networkLink");
+        QVERIFY(link->isVisible());
+        QVERIFY(link->toolTip().contains(u"Transmit"));
+        const auto area = labelTextArea(link);
+        QVERIFY2(link->width() > area.width() + 40, "the link label is stretched wider than its text");
+        const QPoint gap(direction == Qt::LeftToRight ? link->width() - 2 : 1, link->height() / 2);
+        QVERIFY(!area.contains(gap));
+        const auto hover = [link](QPoint pos) {
+            QHelpEvent help(QEvent::ToolTip, pos, link->mapToGlobal(pos));
+            QApplication::sendEvent(link, &help);
+        };
+        QToolTip::hideText();
+        QTRY_VERIFY(!QToolTip::isVisible());
+        hover(gap);
+        QVERIFY(!QToolTip::isVisible());
+        hover(area.center());
+        QTRY_VERIFY(QToolTip::isVisible());
+        QVERIFY(QToolTip::text().contains(u"Transmit"));
+        hover(gap);
+        QTRY_VERIFY(!QToolTip::isVisible());
+
+        // Rich text keeps the whole label.
+        QLabel rich(u"<b>bold</b>"_s);
+        rich.resize(300, 20);
+        QCOMPARE(labelTextArea(&rich), rich.rect());
     }
 
     void ratesAndScale()
