@@ -354,6 +354,11 @@ private Q_SLOTS:
         page.resize(548, 450);
         page.show();
         page.setInventory(inventory());
+        // One seed sample shows Received and Sent, so their alignment is
+        // checked on visible, laid-out labels (#346).
+        const auto time = std::chrono::milliseconds(Start);
+        const std::array<std::optional<NetworkCounters>, 3> readings{NetworkCounters{1, 10, 1000, 1000, time}, {}, {}};
+        page.applySample(readings, 2s, true, false, time.count());
         QCoreApplication::processEvents();
         QVERIFY(setPaletteWhileInactive(page, accent, QColor(0x90, 0x90, 0x90)));
 
@@ -370,7 +375,10 @@ private Q_SLOTS:
             QVERIFY(mark->geometry().bottom() >= value->geometry().bottom());
             QVERIFY(rtl ? mark->geometry().left() > caption->geometry().right()
                         : mark->geometry().right() < caption->geometry().left());
+            QVERIFY(total->isVisible());
+            QVERIFY(total->geometry().top() > value->geometry().bottom());
             QCOMPARE(total->geometry().left(), caption->geometry().left());
+            QCOMPARE(total->geometry().right(), caption->geometry().right());
 
             const auto image = mark->grab().toImage();
             const auto color = isSend ? send : accent;
