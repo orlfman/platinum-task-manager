@@ -389,10 +389,13 @@ private:
 
     void updatePens()
     {
-        m_grid = palette().color(QPalette::Mid);
+        // Cached, so read the Active group: a palette change can arrive while
+        // the window is inactive, and no PaletteChange follows when it is
+        // activated again (#344, the CPU page's #60).
+        m_grid = palette().color(QPalette::Active, QPalette::Mid);
         // Receive is the accent, Send the accent's second colour; Send's
         // dash still tells them apart where the two colours come out close.
-        const auto accent = palette().color(QPalette::Highlight);
+        const auto accent = palette().color(QPalette::Active, QPalette::Highlight);
         const auto second = secondaryGraphColor(accent);
         m_receivePen = QPen(accent);
         m_sendPen = QPen(second, 1, Qt::DashLine);

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "netpage.h"
+#include "graphcolors_p.h"
 #include "network-fixture.h"
 #include "tools/network-preset.h"
 
@@ -55,6 +56,19 @@ QLabel *label(QWidget &page, const char *name)
     auto *result = page.findChild<QLabel *>(QString::fromLatin1(name));
     Q_ASSERT(result);
     return result;
+}
+
+// One translucent fill over `under`, as Qt's SourceOver gives it, within
+// rounding (see near()).
+QColor over(QColor under, QColor fill)
+{
+    const auto mix = [&](int below, int above) { return (above * fill.alpha() + below * (255 - fill.alpha()) + 127) / 255; };
+    return QColor(mix(under.red(), fill.red()), mix(under.green(), fill.green()), mix(under.blue(), fill.blue()));
+}
+
+bool near(QColor a, QColor b)
+{
+    return std::abs(a.red() - b.red()) <= 2 && std::abs(a.green() - b.green()) <= 2 && std::abs(a.blue() - b.blue()) <= 2;
 }
 
 QString hoverAt(QWidget *graph, qreal fraction)
@@ -189,6 +203,128 @@ private Q_SLOTS:
         page.setInventory({});
         QVERIFY(empty->isVisible());
         QVERIFY(!page.findChild<QWidget *>("networkGraph")->isVisible());
+    }
+
+    void graphFills_data()
+    {
+        QTest::addColumn<QColor>("accent");
+        QTest::newRow("blue") << QColor(0x00, 0x88, 0xff);
+        // Grey: Send gets a lightness shift instead of a hue turn.
+        QTest::newRow("grey") << QColor(0x80, 0x80, 0x80);
+    }
+
+    // Both fills, their overlap, lines drawn over the fills, gaps and a
+    // one-point segment, with colours from the Active group even when the
+    // palette changes while the window is inactive (#344, #345).
+    void graphFills()
+    {
+        QFETCH(QColor, accent);
+        NetworkPage page;
+        page.setLocale(QLocale::c());
+        page.resize(548, 450);
+        page.show();
+        page.setInventory(inventory());
+        QCoreApplication::processEvents();
+        auto *graph = page.findChild<QWidget *>("networkGraph");
+        QVERIFY(graph);
+
+        // A theme change that arrives while another window is active, the
+        // usual way: System Settings in front, this window behind it.
+        QWidget other;
+        other.show();
+        other.activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(&other));
+        QVERIFY(!page.isActiveWindow());
+        const QColor grid(0x90, 0x90, 0x90);
+        auto palette = page.palette();
+        palette.setColor(QPalette::Active, QPalette::Highlight, accent);
+        palette.setColor(QPalette::Inactive, QPalette::Highlight, QColor(0xcc, 0xcc, 0xcc));
+        palette.setColor(QPalette::Active, QPalette::Mid, grid);
+        palette.setColor(QPalette::Inactive, QPalette::Mid, QColor(0xee, 0xee, 0xee));
+        page.setPalette(palette);
+        QCOMPARE(graph->palette().currentColorGroup(), QPalette::Inactive);
+        page.activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(&page));
+        QCOMPARE(graph->palette().currentColorGroup(), QPalette::Active);
+
+        quint64 received = 0, sent = 0;
+        qint64 last = 0;
+        const auto sample = [&](qint64 second, double receiveMbps, double sendMbps, bool seed = false) {
+            const double elapsed = double(second * 1000 - last) / 1000.;
+            last = second * 1000;
+            received += quint64(receiveMbps * 1e6 / 8 * elapsed);
+            sent += quint64(sendMbps * 1e6 / 8 * elapsed);
+            const auto time = std::chrono::milliseconds(Start + second * 1000);
+            const std::array<std::optional<NetworkCounters>, 3> readings{NetworkCounters{1, 10, received, sent, time}, {}, {}};
+            page.applySample(readings, 2s, seed, false, time.count());
+        };
+        // Segment A: Receive above Send. A 20 s gap breaks the history.
+        sample(0, 0, 0, true);
+        for (int second = 2; second <= 40; second += 2)
+            sample(second, 4, 1.5);
+        // Segment B: Send above Receive, the upload-heavy case.
+        sample(60, 0, 0);
+        for (int second = 62; second <= 80; second += 2)
+            sample(second, 1, 3);
+        // A one-point segment at 98 s, then segment C.
+        sample(96, 0, 0);
+        sample(98, 4, 1.5);
+        sample(106, 0, 0);
+        for (int second = 108; second <= 118; second += 2)
+            sample(second, 4, 1.5);
+        QCOMPARE(label(page, "networkGraphScale")->text(), u"5.0 Mbps"_s);
+
+        const auto image = graph->grab().toImage();
+        const qreal ratio = image.devicePixelRatio();
+        const double right = graph->width() - 1, bottom = graph->height() - 1;
+        const auto device = [&](double second, double fraction) {
+            return QPoint(qRound((1. - (118. - second) / 120.) * right * ratio), qRound(bottom * fraction * ratio));
+        };
+        const auto at = [&](double second, double fraction) { return image.pixelColor(device(second, fraction)); };
+        // A line pixel drawn over the fills keeps the pen colour exactly.
+        // Send is dashed, so look a few columns either side. Compare RGB:
+        // secondaryGraphColor() returns an HSL colour, and QColor's == also
+        // compares the spec.
+        const auto line = [&](double second, double fraction, QColor color, int columns) {
+            const auto centre = device(second, fraction);
+            for (int dx = -columns; dx <= columns; ++dx) {
+                for (int dy = -3; dy <= 3; ++dy) {
+                    if (image.pixelColor(centre + QPoint(dx, dy)).rgb() == color.rgb())
+                        return true;
+                }
+            }
+            return false;
+        };
+
+        const auto send = secondaryGraphColor(accent);
+        QVERIFY(send.rgb() != accent.rgb());
+        auto receiveFill = accent, sendFill = send;
+        receiveFill.setAlpha(40);
+        sendFill.setAlpha(40);
+        const auto background = at(51, 0.1);
+        const auto both = over(over(background, sendFill), receiveFill);
+        const auto report = [](QColor got, QColor want) {
+            return qPrintable(u"got %1, want %2"_s.arg(got.name(), want.name()));
+        };
+
+        // Segment A: Receive 4 of 5 Mbps (y 0.2), Send 1.5 (y 0.7).
+        QVERIFY2(line(20, 0.2, accent, 0), "Receive line in the Active accent");
+        QCOMPARE(image.pixelColor(image.width() / 2, 0), grid);
+        QVERIFY2(line(20, 0.7, send, 8), "Send line over the Receive fill");
+        QCOMPARE(at(20, 0.1), background);
+        QVERIFY2(near(at(20, 0.4), over(background, receiveFill)), report(at(20, 0.4), over(background, receiveFill)));
+        QVERIFY2(near(at(20, 0.85), both), report(at(20, 0.85), both));
+        // Segment B: Send 3 Mbps (y 0.4) above Receive 1 (y 0.8).
+        QVERIFY2(line(70, 0.4, send, 8), "Send line in the accent's second colour");
+        QVERIFY2(line(70, 0.8, accent, 0), "Receive line over the Send fill");
+        QVERIFY2(near(at(70, 0.6), over(background, sendFill)), report(at(70, 0.6), over(background, sendFill)));
+        QVERIFY2(near(at(70, 0.9), both), report(at(70, 0.9), both));
+        // No fill across the gap or around the one-point segment.
+        for (const double second : {51., 95., 101.}) {
+            QVERIFY2(near(at(second, 0.6), background), report(at(second, 0.6), background));
+            QVERIFY2(near(at(second, 0.9), background), report(at(second, 0.9), background));
+        }
+        QVERIFY2(near(at(113, 0.85), both), report(at(113, 0.85), both));
     }
 
     void ratesAndScale()
