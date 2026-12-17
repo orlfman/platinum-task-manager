@@ -104,6 +104,82 @@ double graphCeiling(double peak)
         }
     }
 }
+
+// Receive is the accent, Send the accent's second colour; Send's dash
+// still tells them apart where the two colours come out close. Read from
+// the Active group because callers cache them: a palette change can
+// arrive while the window is inactive, and no PaletteChange follows when
+// it is activated again (#344, the CPU page's #60).
+struct SeriesColors {
+    QColor receive, send;
+};
+
+SeriesColors seriesColors(const QPalette &palette)
+{
+    const auto accent = palette.color(QPalette::Active, QPalette::Highlight);
+    return {accent, secondaryGraphColor(accent)};
+}
+
+// Light enough that where both graph fills overlap, both still show.
+constexpr int FillAlpha = 40;
+
+// Made once per palette change, so painting copies it without allocating.
+QBrush translucent(QColor color)
+{
+    color.setAlpha(FillAlpha);
+    return QBrush(color);
+}
+
+// A sample of one graph series beside its readout, spanning the caption
+// and the value: the series' line on the leading edge (Send dashed, so the
+// two differ without colour) with a strip of its fill.
+class LegendMark final : public QWidget
+{
+public:
+    explicit LegendMark(bool send) : m_send(send)
+    {
+        setObjectName(send ? u"networkSendMark"_s : u"networkReceiveMark"_s);
+        setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Preferred);
+        updateStyle();
+    }
+
+    QSize sizeHint() const override { return {Width, 0}; }
+    QSize minimumSizeHint() const override { return {Width, 0}; }
+
+protected:
+    void changeEvent(QEvent *event) override
+    {
+        QWidget::changeEvent(event);
+        if (event->type() == QEvent::PaletteChange)
+            updateStyle();
+    }
+
+    void paintEvent(QPaintEvent *) override
+    {
+        QPainter painter(this);
+        const bool rtl = layoutDirection() == Qt::RightToLeft;
+        painter.fillRect(QRectF(rtl ? 0 : LineWidth, 0, Width - LineWidth, height()), m_fill);
+        painter.setPen(m_pen);
+        const qreal x = rtl ? Width - LineWidth / 2. : LineWidth / 2.;
+        painter.drawLine(QPointF(x, 0), QPointF(x, height()));
+    }
+
+private:
+    static constexpr int Width = 6, LineWidth = 2;
+
+    void updateStyle()
+    {
+        const auto colors = seriesColors(palette());
+        const auto color = m_send ? colors.send : colors.receive;
+        m_pen = QPen(color, LineWidth, m_send ? Qt::DashLine : Qt::SolidLine, Qt::FlatCap);
+        m_fill = translucent(color);
+        update();
+    }
+
+    bool m_send;
+    QPen m_pen;
+    QBrush m_fill;
+};
 }
 
 void NetworkSeries::stop()
@@ -389,23 +465,13 @@ private:
 
     void updatePens()
     {
-        // Cached, so read the Active group: a palette change can arrive while
-        // the window is inactive, and no PaletteChange follows when it is
-        // activated again (#344, the CPU page's #60).
+        // Cached, so read the Active group (#344; see seriesColors()).
         m_grid = palette().color(QPalette::Active, QPalette::Mid);
-        // Receive is the accent, Send the accent's second colour; Send's
-        // dash still tells them apart where the two colours come out close.
-        const auto accent = palette().color(QPalette::Active, QPalette::Highlight);
-        const auto second = secondaryGraphColor(accent);
-        m_receivePen = QPen(accent);
-        m_sendPen = QPen(second, 1, Qt::DashLine);
-        // Brushes made once here, so painting copies them without allocating.
-        const auto translucent = [](QColor color) {
-            color.setAlpha(FillAlpha);
-            return QBrush(color);
-        };
-        m_receiveFill = translucent(accent);
-        m_sendFill = translucent(second);
+        const auto colors = seriesColors(palette());
+        m_receivePen = QPen(colors.receive);
+        m_sendPen = QPen(colors.send, 1, Qt::DashLine);
+        m_receiveFill = translucent(colors.receive);
+        m_sendFill = translucent(colors.send);
         update();
     }
 
@@ -415,8 +481,6 @@ private:
     int m_first = 0, m_count = 0;
     double m_ceiling = 100000.;
     QPolygonF m_receive, m_send;
-    // Light enough that where both fills overlap, both still show.
-    static constexpr int FillAlpha = 40;
     QColor m_grid;
     QBrush m_receiveFill, m_sendFill;
     QPen m_receivePen, m_sendPen;
@@ -482,8 +546,12 @@ NetworkPage::NetworkPage(QWidget *parent) : QWidget(parent)
         grid->setAlignment(Qt::AlignTop);
         columns->addLayout(grid, 1);
     }
-    left->setColumnStretch(0, 1);
+    // Columns 0 and 2 hold the Receive and Send legend marks, so Received
+    // and Sent stay aligned under Receive and Send.
     left->setColumnStretch(1, 1);
+    left->setColumnStretch(3, 1);
+    for (const bool send : {false, true})
+        left->addWidget(new LegendMark(send), 0, 2 * int(send), 2, 1);
     right->setColumnStretch(0, 2);
     right->setColumnStretch(1, 3);
 
@@ -505,8 +573,8 @@ NetworkPage::NetworkPage(QWidget *parent) : QWidget(parent)
         auto *value = m_values[i] = new DetailLabel;
         value->setObjectName(name);
         if (i < Link) {
-            left->addWidget(caption, 2 * (i / 2), i % 2);
-            left->addWidget(value, 2 * (i / 2) + 1, i % 2);
+            left->addWidget(caption, 2 * (i / 2), 1 + 2 * (i % 2));
+            left->addWidget(value, 2 * (i / 2) + 1, 1 + 2 * (i % 2));
         } else {
             right->addWidget(caption, i - Link, 0);
             right->addWidget(value, i - Link, 1);

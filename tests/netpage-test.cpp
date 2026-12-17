@@ -71,6 +71,28 @@ bool near(QColor a, QColor b)
     return std::abs(a.red() - b.red()) <= 2 && std::abs(a.green() - b.green()) <= 2 && std::abs(a.blue() - b.blue()) <= 2;
 }
 
+// A theme change the usual way: another window (System Settings) is in
+// front when the palette changes, then this page is activated again.
+bool setPaletteWhileInactive(QWidget &page, QColor accent, QColor grid)
+{
+    QWidget other;
+    other.show();
+    other.activateWindow();
+    if (!QTest::qWaitForWindowActive(&other) || page.isActiveWindow())
+        return false;
+    auto palette = page.palette();
+    palette.setColor(QPalette::Active, QPalette::Highlight, accent);
+    palette.setColor(QPalette::Inactive, QPalette::Highlight, QColor(0xcc, 0xcc, 0xcc));
+    palette.setColor(QPalette::Active, QPalette::Mid, grid);
+    palette.setColor(QPalette::Inactive, QPalette::Mid, QColor(0xee, 0xee, 0xee));
+    page.setPalette(palette);
+    const auto *graph = page.findChild<QWidget *>("networkGraph");
+    if (graph->palette().currentColorGroup() != QPalette::Inactive)
+        return false;
+    page.activateWindow();
+    return QTest::qWaitForWindowActive(&page) && graph->palette().currentColorGroup() == QPalette::Active;
+}
+
 QString hoverAt(QWidget *graph, qreal fraction)
 {
     const QPoint pos(qRound((graph->width() - 1) * fraction), graph->height() / 2);
@@ -228,24 +250,8 @@ private Q_SLOTS:
         auto *graph = page.findChild<QWidget *>("networkGraph");
         QVERIFY(graph);
 
-        // A theme change that arrives while another window is active, the
-        // usual way: System Settings in front, this window behind it.
-        QWidget other;
-        other.show();
-        other.activateWindow();
-        QVERIFY(QTest::qWaitForWindowActive(&other));
-        QVERIFY(!page.isActiveWindow());
         const QColor grid(0x90, 0x90, 0x90);
-        auto palette = page.palette();
-        palette.setColor(QPalette::Active, QPalette::Highlight, accent);
-        palette.setColor(QPalette::Inactive, QPalette::Highlight, QColor(0xcc, 0xcc, 0xcc));
-        palette.setColor(QPalette::Active, QPalette::Mid, grid);
-        palette.setColor(QPalette::Inactive, QPalette::Mid, QColor(0xee, 0xee, 0xee));
-        page.setPalette(palette);
-        QCOMPARE(graph->palette().currentColorGroup(), QPalette::Inactive);
-        page.activateWindow();
-        QVERIFY(QTest::qWaitForWindowActive(&page));
-        QCOMPARE(graph->palette().currentColorGroup(), QPalette::Active);
+        QVERIFY(setPaletteWhileInactive(page, accent, grid));
 
         quint64 received = 0, sent = 0;
         qint64 last = 0;
@@ -325,6 +331,64 @@ private Q_SLOTS:
             QVERIFY2(near(at(second, 0.9), background), report(at(second, 0.9), background));
         }
         QVERIFY2(near(at(113, 0.85), both), report(at(113, 0.85), both));
+    }
+
+    void legendMarks_data()
+    {
+        QTest::addColumn<QColor>("accent");
+        QTest::addColumn<Qt::LayoutDirection>("direction");
+        QTest::newRow("blue") << QColor(0x00, 0x88, 0xff) << Qt::LeftToRight;
+        QTest::newRow("grey") << QColor(0x80, 0x80, 0x80) << Qt::LeftToRight;
+        QTest::newRow("right-to-left") << QColor(0x00, 0x88, 0xff) << Qt::RightToLeft;
+    }
+
+    // Receive and Send marks: the graph's colours from the Active group,
+    // Receive solid and Send dashed on the leading edge, each spanning its
+    // caption and value, with Received and Sent still aligned below.
+    void legendMarks()
+    {
+        QFETCH(QColor, accent);
+        QFETCH(Qt::LayoutDirection, direction);
+        NetworkPage page;
+        page.setLayoutDirection(direction);
+        page.resize(548, 450);
+        page.show();
+        page.setInventory(inventory());
+        QCoreApplication::processEvents();
+        QVERIFY(setPaletteWhileInactive(page, accent, QColor(0x90, 0x90, 0x90)));
+
+        const auto send = secondaryGraphColor(accent);
+        const bool rtl = direction == Qt::RightToLeft;
+        for (const bool isSend : {false, true}) {
+            auto *mark = page.findChild<QWidget *>(isSend ? "networkSendMark" : "networkReceiveMark");
+            QVERIFY(mark);
+            const auto *caption = label(page, isSend ? "networkSendCaption" : "networkReceiveCaption");
+            const auto *value = label(page, isSend ? "networkSend" : "networkReceive");
+            const auto *total = label(page, isSend ? "networkSentCaption" : "networkReceivedCaption");
+            QVERIFY(mark->isVisible());
+            QVERIFY(mark->geometry().top() <= caption->geometry().top());
+            QVERIFY(mark->geometry().bottom() >= value->geometry().bottom());
+            QVERIFY(rtl ? mark->geometry().left() > caption->geometry().right()
+                        : mark->geometry().right() < caption->geometry().left());
+            QCOMPARE(total->geometry().left(), caption->geometry().left());
+
+            const auto image = mark->grab().toImage();
+            const auto color = isSend ? send : accent;
+            const int lineColumn = rtl ? image.width() - 1 : 0;
+            int onLine = 0;
+            for (int y = 0; y < image.height(); ++y)
+                onLine += image.pixelColor(lineColumn, y).rgb() == color.rgb();
+            if (isSend)
+                QVERIFY2(onLine > image.height() / 3 && onLine < image.height(), "Send mark is dashed");
+            else
+                QCOMPARE(onLine, image.height());
+            auto fill = color;
+            fill.setAlpha(40);
+            const auto under = page.palette().color(QPalette::Active, QPalette::Window);
+            const auto strip = image.pixelColor(rtl ? 0 : image.width() - 1, image.height() / 2);
+            QVERIFY2(near(strip, over(under, fill)),
+                     qPrintable(u"strip %1, want %2"_s.arg(strip.name(), over(under, fill).name())));
+        }
     }
 
     void ratesAndScale()
