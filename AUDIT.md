@@ -22242,5 +22242,5 @@ only read the system state between steps.
 
 Not covered: a restart with our rule installed (boot-time grant of both
 prefixes), failure paths with the real helper, a second session, a
-dismissed or denied polkit prompt. The row text after each restart was
-not reported back in detail.
+dismissed or denied polkit prompt. The user later confirmed the row
+text looked right at every step (2026-12-16).
