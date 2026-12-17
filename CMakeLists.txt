@@ -25,6 +25,17 @@ include(GNUInstallDirs)
 set(PTM_ID io.github.orlfman.PlatinumTaskManager)
 set(PTM_PLUGIN_INSTALL_DIR "${CMAKE_INSTALL_LIBDIR}/platinum-task-manager")
 
+add_library(ptm-rapl STATIC raplselect.cpp)
+add_library(ptm-priv STATIC privprotocol.cpp privhelper.cpp)
+target_include_directories(ptm-priv PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
+target_link_libraries(ptm-priv PUBLIC ptm-rapl)
+add_executable(platinum-task-manager-helper helpermain.cpp)
+target_link_libraries(platinum-task-manager-helper PRIVATE ptm-priv)
+set_target_properties(ptm-rapl ptm-priv platinum-task-manager-helper PROPERTIES AUTOMOC OFF)
+set_target_properties(platinum-task-manager-helper PROPERTIES SKIP_BUILD_RPATH TRUE INSTALL_RPATH ""
+    INSTALL_RPATH_USE_LINK_PATH FALSE)
+set(PTM_HELPER_PATH "${CMAKE_INSTALL_FULL_LIBEXECDIR}/platinum-task-manager-helper")
+
 add_library(about-system-data STATIC systemdata.cpp cpudata.cpp gpudata.cpp gpuclients.cpp memdata.cpp netdata.cpp procdata.cpp)
 target_include_directories(about-system-data PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 set(PTM_KDE_LIBEXECDIR "" CACHE PATH "Absolute directory containing KDE GPU helpers")
@@ -32,7 +43,7 @@ target_sources(about-system-data PRIVATE gpuhelper.cpp)
 target_compile_definitions(about-system-data PRIVATE
     PTM_KDE_LIBEXECDIR="${PTM_KDE_LIBEXECDIR}"
     PTM_LIBRARY_ARCH="${CMAKE_LIBRARY_ARCHITECTURE}")
-target_link_libraries(about-system-data PUBLIC Qt6::Core PRIVATE KF6::ConfigCore KF6::CoreAddons)
+target_link_libraries(about-system-data PUBLIC Qt6::Core PRIVATE ptm-rapl KF6::ConfigCore KF6::CoreAddons)
 if(TARGET PkgConfig::UDEV)
     target_link_libraries(about-system-data PRIVATE PkgConfig::UDEV)
     target_compile_definitions(about-system-data PRIVATE PTM_HAVE_LIBUDEV)
@@ -58,7 +69,7 @@ qt_add_resources(platinum-task-manager tux PREFIX "/" FILES tux/sit3-shine.7.gif
 # The installed executable finds the plugin relative to itself, so the install
 # can be moved as a whole (prefix ~/.local, /usr, a DESTDIR staging folder).
 file(RELATIVE_PATH ptm_plugin_reldir "${CMAKE_INSTALL_FULL_BINDIR}"
-    "${CMAKE_INSTALL_PREFIX}/${PTM_PLUGIN_INSTALL_DIR}")
+    "${CMAKE_INSTALL_FULL_LIBDIR}/platinum-task-manager")
 target_compile_definitions(platinum-task-manager PRIVATE PTM_PLUGIN_RELDIR="${ptm_plugin_reldir}")
 
 # Launcher: Exec is the installed executable, quoted per the Desktop Entry
@@ -76,20 +87,40 @@ string(REPLACE "%" "%%" ptm_exec "${ptm_exec}")
 set(EXEC "${ptm_exec}")
 configure_file(${PTM_ID}.desktop.in "${CMAKE_CURRENT_BINARY_DIR}/${PTM_ID}.desktop" @ONLY)
 
+# The launcher and GUI both embed paths fixed at configure time.
+string(CONFIGURE [=[
+    if(NOT CMAKE_INSTALL_PREFIX STREQUAL [==[@CMAKE_INSTALL_PREFIX@]==])
+        message(FATAL_ERROR "Install prefix differs from configured prefix. Reconfigure this build first.")
+    endif()
+]=] ptm_check_prefix @ONLY)
+install(CODE "${ptm_check_prefix}" ALL_COMPONENTS)
+install(TARGETS platinum-task-manager-helper RUNTIME DESTINATION "${CMAKE_INSTALL_LIBEXECDIR}"
+    PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE GROUP_READ GROUP_EXECUTE WORLD_READ WORLD_EXECUTE)
 install(TARGETS platinum-task-manager RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}")
 install(TARGETS platinum-task-manager-tasks LIBRARY DESTINATION "${PTM_PLUGIN_INSTALL_DIR}")
 install(FILES "${CMAKE_CURRENT_BINARY_DIR}/${PTM_ID}.desktop"
     DESTINATION "${CMAKE_INSTALL_DATADIR}/applications")
 
+set(ptm_plugin "${CMAKE_INSTALL_FULL_LIBDIR}/platinum-task-manager/${CMAKE_SHARED_MODULE_PREFIX}platinum-task-manager-tasks${CMAKE_SHARED_MODULE_SUFFIX}")
+set(ptm_launcher "${CMAKE_INSTALL_FULL_DATADIR}/applications/${PTM_ID}.desktop")
+configure_file(cmake/uninstall.cmake.in cmake/uninstall.cmake @ONLY)
 add_custom_target(uninstall
-    COMMAND "${CMAKE_COMMAND}" "-DMANIFEST=${CMAKE_CURRENT_BINARY_DIR}/install_manifest.txt"
-            -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/uninstall.cmake"
+    COMMAND "${CMAKE_COMMAND}" -P "${CMAKE_CURRENT_BINARY_DIR}/cmake/uninstall.cmake"
     COMMENT "Removing installed Platinum Task Manager files"
     VERBATIM)
 
 include(CTest)
 if(BUILD_TESTING)
     find_package(Qt6 REQUIRED COMPONENTS Test)
+    add_executable(privhelper-test tests/privhelper-test.cpp)
+    set_target_properties(privhelper-test PROPERTIES AUTOMOC OFF)
+    target_link_libraries(privhelper-test PRIVATE ptm-priv)
+    add_test(NAME privhelper COMMAND privhelper-test)
+    set_tests_properties(privhelper PROPERTIES TIMEOUT 60)
+    add_test(NAME helper-install COMMAND /bin/bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/helper-install-test.sh"
+        "${CMAKE_CURRENT_BINARY_DIR}" "${CMAKE_INSTALL_PREFIX}"
+        "${CMAKE_INSTALL_FULL_BINDIR}/platinum-task-manager" "${ptm_plugin}" "${ptm_launcher}" "${PTM_HELPER_PATH}" "$<CONFIG>")
+    set_tests_properties(helper-install PROPERTIES TIMEOUT 30 RUN_SERIAL TRUE)
     add_executable(fake-gpu-helper tests/fake-gpu-helper.cpp)
     add_executable(gpu-helper-test tests/gpuhelper-test.cpp)
     target_link_libraries(gpu-helper-test PRIVATE about-system-data Qt6::Test)

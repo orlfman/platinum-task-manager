@@ -140,6 +140,7 @@ enum class RaplPolicy { Unknown, Unavailable, Off, Partial, On };
 struct RaplZoneAccess {
     QString name;
     std::optional<unsigned> mode; // energy_uj permission bits, independent of the fresh open.
+    std::optional<quint64> inode;
 };
 
 struct RaplAccess {
