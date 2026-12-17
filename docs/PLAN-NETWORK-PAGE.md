@@ -60,6 +60,18 @@ We **don't** show:
 - **Graph:** throughput over 2 minutes:
   - Receive is a solid line and Send a dashed one, in the CPU and Memory
     graphs' accent families.
+  - **Fills (user, 2026-12-16):** both lines are filled down to the
+    bottom like the CPU, Memory and GPU graphs, because Send carries the
+    most traffic on some machines (uploads, seeding, backups, servers)
+    and the graph shouldn't favour either direction. Receive uses
+    `QPalette::Highlight`, Send the accent's second colour
+    (`graphcolors_p.h`, the same rule as the CPU page's E-cores, so it
+    follows any accent and turns grey accents by lightness). Both fills
+    are alpha 40, light enough that the overlap shows both; both fills
+    are drawn before both lines, so neither hides the other's line. Send
+    keeps its dash, so the two stay apart for colour-blind users and
+    when the two colours come out close. Costs in `docs/PERFORMANCE.md`
+    (2026-12-16) and #343.
   - Hover shows time, receive and send (`graphhover_p.h`).
   - **Scale:** the ceiling is the next value on a 1, 2, 5 × 10ⁿ ladder
     above the larger of the two lines' maximum **within the visible 2

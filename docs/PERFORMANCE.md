@@ -9856,3 +9856,108 @@ first reply by 4000 ms. Two creation calls became a creation and a
 replacement. Outstanding Notify calls peaked at one instead of two.
 No new idle measurement. The renewal timer only runs during a deferred
 quit. Evidence in ignored `build/fix342/{perf-*,paired-*,slow-*,load}.log`.
+
+## 2026-12-16, Claude Code (Claude Opus 5.5) — Network graph fills
+
+Translucent fills under both Network lines, as the user asked: receive in
+the accent, send in the accent's second colour (`graphcolors_p.h`, the
+E-core rule), alpha 40 each, send still dashed. Baseline `4b3995d`
+(`git archive` in `build/net-graph-fill/before`) against the working
+tree. CachyOS kernel 7.3.9-1-cachyos, Core Ultra 7 270K Plus
+(`powersave`), Qt 6.12.1, GCC 16.2.1 Release (`-O3`, `-Wall -Wextra`,
+0 warnings).
+
+### Paint
+
+`build/net-graph-fill/paint.cpp` builds a standalone 750 × 555
+`NetworkPage` (graph 750 × 385) at 100% offscreen, fills the full
+two-minute history from synthetic counters, then renders the graph
+widget 2,500 times into a reused RGB32 image after 150 warm renders.
+Cases: `preset` = the mockup's shapes (receive bursts, send waves),
+`full` = receive 95 and send 90 Mbps under a 100 Mbps ceiling (largest
+fill area), `upload` = send 90, receive 4 Mbps (send carries the
+traffic). Seven before/after pairs per case, launch order alternating
+per batch, median µs per render (process range in brackets).
+
+Unpinned, like the real app (`unpinned.sh`, `unpinned.log`, one-minute
+load 0.79 → 1.00):
+
+| Case | Interval | Points | Process CPU before → after | Wall before → after |
+| --- | ---: | ---: | ---: | ---: |
+| preset | 0.5 s | 240 | 38.2 (37.6–39.9) → 80.9 (80.4–82.2) | 38.2 → 81.1 |
+| preset | 2 s | 60 | 32.9 (32.6–33.2) → 64.2 (63.0–64.4) | 32.9 → 64.3 |
+| full | 0.5 s | 240 | 36.3 (36.0–38.0) → 234.3 (219.0–243.9) | 36.4 → 137.4 |
+| full | 2 s | 60 | 32.2 (30.8–33.2) → 229.4 (220.4–287.1) | 32.3 → 142.1 |
+| upload | 0.5 s | 240 | 37.5 (35.8–38.3) → 146.6 (140.2–167.0) | 37.5 → 96.2 |
+| upload | 2 s | 60 | 32.3 (31.5–32.7) → 133.0 (129.3–205.3) | 32.4 → 85.4 |
+
+Pinned to CPU 5 (`paired.sh`, `paired.log`, load 0.19 → 0.52). Here
+Qt's pool threads share the one core, so thread CPU shows what the GUI
+thread does alone:
+
+| Case | Interval | Thread CPU before → after | Process CPU before → after | Wall before → after |
+| --- | ---: | ---: | ---: | ---: |
+| preset | 0.5 s | 37.6 → 94.6 | 37.6 (37.3–37.7) → 94.6 (93.7–95.5) | 37.6 → 94.8 |
+| preset | 2 s | 32.3 → 80.0 | 32.3 (32.3–32.4) → 80.0 (75.1–81.1) | 32.4 → 80.2 |
+| full | 0.5 s | 35.5 → 57.6 | 35.5 (35.4–35.9) → 99.9 (99.8–100.1) | 35.6 → 100.1 |
+| full | 2 s | 30.6 → 51.1 | 30.6 (30.5–30.7) → 92.9 (92.8–92.9) | 30.7 → 93.0 |
+| upload | 0.5 s | 35.5 → 48.3 | 35.5 (35.4–35.7) → 69.5 (69.3–69.6) | 35.6 → 69.6 |
+| upload | 2 s | 30.6 → 41.9 | 30.6 (30.5–30.7) → 63.0 (62.9–63.1) | 30.7 → 63.1 |
+
+An earlier pinned run that logged thread CPU only is kept as
+`paired-threadonly.log`; its thread medians match this one within
+0.5 µs.
+
+Why `full` and `upload` cost more unpinned: Qt 6.12 splits a solid fill
+over its GUI thread pool when a span batch has at least 96 spans and
+about 131,072 pixels (#343). The pool's work doesn't show in
+`CLOCK_THREAD_CPUTIME_ID`, so these runs report process CPU. Pinned to
+one core the same split costs less CPU and less wall time, so the split
+is overhead at this size, not real work. The preset's spikes stay under
+the threshold. What's left (pinned, single core) is the real cost of
+the feature: rasterizing two more polygons and blending their pixels,
+in line with the GPU fill on 2026-12-14 (+17–39 µs at 100%). Pinned,
+the GUI thread alone spends 16–22 µs more on `full` and 11–13 µs more
+on `upload`; Qt's split adds the rest. The `preset` case costs more
+than `full` on the GUI thread, most likely because its spikes give the
+rasterizer many more edge crossings per row (not profiled: Qt's
+library has no symbols here).
+
+### Steady sampling at the default 2 s interval
+
+`periodic.py` runs the probe in sampling mode: one synthetic sample
+every 2 s through `NetworkPage::applySample()`, then the posted
+`UpdateRequest`, so each tick does the page's real apply, labels and
+graph paint. Four probes at once (before and after, `preset` and
+`full`), 30 s warm-up, then 120 s of per-thread schedstat; RSS and PSS
+from `smaps_rollup` at about 150 s. Wall to paint is the average over 77
+ticks from apply to completed graph paint. Three runs: unpinned
+(`periodic.log`, load 0.29 → 0.54), pinned to CPU 5 like the GPU fill
+runs (`periodic-pinned.log`, 0.60 → 0.29), and an unpinned repeat
+(`periodic-repeat.log`, 0.22 → 0.32).
+
+| Run | Case | Process CPU (% of one core) | RSS KiB | PSS KiB | Wall to paint µs |
+| --- | --- | ---: | ---: | ---: | ---: |
+| unpinned | preset | 0.04561 → 0.07287 | 51680 → 51616 | 11398 → 11395 | 728 → 1256 |
+| unpinned | full | 0.02899 → 0.09552 | 51504 → 51520 | 11376 → 11452 | 477 → 1558 |
+| pinned | preset | 0.05008 → 0.07365 | 51564 → 51736 | 11342 → 11408 | 783 → 1286 |
+| pinned | full | 0.02925 → 0.05195 | 51452 → 51540 | 11376 → 11435 | 533 → 988 |
+| repeat | preset | 0.04781 → 0.07134 | 51672 → 51592 | 11373 → 11393 | 740 → 1238 |
+| repeat | full | 0.02933 → 0.07995 | 51436 → 51420 | 11381 → 11473 | 489 → 1570 |
+
+A 2 s tick paints on a cold, clocked-down core, so it costs far more
+than the hot render loop suggests: the fills add about 0.024% of one
+core and 0.5 ms sample to paint for the mockup shape (the loop said
++31 µs per render, about 0.0016%). With both directions near the
+ceiling they add 0.023% and 0.45 ms pinned, but 0.05–0.067% and
+1.1 ms unpinned, plus 60–90 KiB PSS for Qt's GUI thread pool, which
+only starts once a fill is split (#343). For scale, Codex measured the
+whole Network page at 0.04–0.05% process CPU idle on 2026-12-08. So the
+fills add about half again to the Network page's cost with typical
+traffic, and up to about double with heavy traffic both ways. The
+500 ms interval repaints four times as often. Other pages are untouched:
+the graph only paints while the Network page is shown.
+
+Not measured: the real app on a Wayland output, at 4K or fractional
+scale, where the graph has more device pixels and the fill cost grows
+with its area.

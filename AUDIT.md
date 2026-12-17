@@ -1,6 +1,13 @@
 # Audit log
 
-Status: the user accepted Preferences step 4 and its measured costs after
+Status: Claude Code (Claude Opus 5.5), 2026-12-16. Network graph fills
+in the working tree on `4b3995d`: no correctness findings; new #343 (P3,
+open) on Qt splitting large fills across threads, all four graphs.
+Measurable regression on the Network page; the user saw it on the real
+desktop and accepted the look and cost, then it was committed. Open P1
+2, P2 14, P3 2. See the final entry.
+
+Earlier status: the user accepted Preferences step 4 and its measured costs after
 the real try (#287, #288, #290–#292, #305, #311, #324–#342 for the CPU power
 row), 2026-12-16; recorded by Claude Code (Claude Opus 5.5). Open P1 2,
 P2 14, P3 1, all in the deferred plans (§4.1 counters, clocks, AMD).
@@ -22244,3 +22251,71 @@ Not covered: a restart with our rule installed (boot-time grant of both
 prefixes), failure paths with the real helper, a second session, a
 dismissed or denied polkit prompt. The user later confirmed the row
 text looked right at every step (2026-12-16).
+
+## 2026-12-16, Claude Code (Claude Opus 5.5) — Network graph fills, working tree on `4b3995d`
+
+Self-review of the user-requested change: translucent fills under both
+Network lines (Ethernet and Wi-Fi share the graph). Receive is the
+accent, Send the accent's second colour from the new shared
+`graphcolors_p.h` (moved out of `cpupage.cpp`, same rule as the
+E-cores), both fills alpha 40, both fills drawn before both lines, Send
+stays dashed. Fill brushes are made on palette change; the polygons
+reserve two spare points so painting doesn't reallocate. No correctness
+findings in the change. Numbers in `docs/PERFORMANCE.md`; one new
+project-wide performance finding below.
+
+### #343 (P3, open) — Qt splits large translucent graph fills across its GUI thread pool
+
+Qt 6.12's raster engine hands a solid-colour fill to
+`QGuiApplicationPrivate::qtGuiThreadPool()` when one span batch has at
+least 96 spans and an estimated 131,072 pixels (`qdrawhelper.cpp`,
+`QT_THREAD_PARALLEL_FILLS`, `MinParallelSolidPixels`, 6.12 branch). A
+full-height fill on a 750 × 385 graph crosses that. With both Network
+fills near the ceiling, one render cost 36.3 → 234.3 µs process CPU
+unpinned but only 35.5 → 99.9 µs pinned to one core, and wall time was
+worse unpinned (137.4 µs) than pinned (100.1 µs). So the split adds CPU
+and latency here instead of saving either: the pieces are too small for
+the thread wake-ups. In steady 2 s sampling the same case added
+0.023% of one core and 0.45 ms sample to paint pinned, but 0.05–0.067%
+and 1.1 ms unpinned, plus 60–90 KiB PSS for the pool's threads, which
+only start once a fill is split. Spiky data (the mockup preset) stays
+under the threshold and runs on the GUI thread only.
+
+This isn't Network-specific. The CPU and Memory fills (alpha 158) and
+the GPU fill (alpha 55) take the same path whenever their filled area is
+that large; not measured for them yet. Thread CPU clocks
+(`CLOCK_THREAD_CPUTIME_ID`) miss the pool's work, so earlier fill
+measurements that used only thread CPU may undercount large fills.
+
+Options for the user: accept it (it only applies while a fill area is
+that large); or paint large fills in horizontal bands under a clip of
+fewer than 96 device rows, so no batch reaches Qt's 96-span minimum.
+That costs a few more polygon calls per paint, depends on a private Qt
+constant (if Qt changes it, the saving is lost but nothing breaks) and
+would be one shared helper for all four graphs. Reproduce with
+`build/net-graph-fill/unpinned.sh` (probe built by `build-probe.py`).
+
+### Checks
+
+- Release `-Wall -Wextra` and Debug ASan/UBSan rebuilt after touching
+  the changed files: 0 warnings each. CTest 21/21 Release and 21/21
+  leak-checked ASan/UBSan (plain `ctest`, `tests/lsan.supp` only). The
+  Network page tests at 100% and 150% grab the filled graph.
+- One ASan/UBSan launch of the app through `tests/private-gui-session.sh`
+  with the Network page opened by Ctrl+5 and live adapters for 6 s:
+  exit 0, no reports (`build/net-graph-fill/asan-smoke.log`).
+- Captures in stock Plasma light and dark and in the user's current
+  theme (`build/net-graph-fill/screenshots/`): both lines stay visible
+  over both fills, the overlap shows both colours, Send's dash reads in
+  all three.
+- Performance in `docs/PERFORMANCE.md` (2026-12-16, Network graph
+  fills): measurable regression, see there.
+
+### Limits
+
+Offscreen probes and nested KWin; afterwards the user ran the Release
+build on the real desktop and accepted the look and cost (2026-12-16).
+No 4K or fractional-scale measurement of the real window,
+where the fill area and so its cost grow. The grey-accent branch of the
+colour rule wasn't captured for Network (it is the CPU page's #49 rule,
+checked there).

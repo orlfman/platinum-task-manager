@@ -1,5 +1,36 @@
 # Changelog
 
+## 2026-12-16, Claude Code (Claude Opus 5.5) — Network graph fills
+
+- The user asked for the Ethernet and Wi-Fi graphs to be filled like
+  the CPU, Memory and GPU graphs, with both directions filled so the
+  graph works for machines where Send carries the traffic.
+- `netpage.cpp`: both lines filled to the bottom at alpha 40, both
+  fills drawn before both lines. Receive stays the accent; Send moves
+  from the text colour to the accent's second colour and keeps its
+  dash. Fill brushes are built on palette change, and the polygons
+  reserve two spare points so painting doesn't reallocate.
+- New `graphcolors_p.h` with `secondaryGraphColor()`, moved unchanged
+  from `cpupage.cpp`'s `efficiencyColor()` so the E-cores and Send use
+  one rule; `cpupage.cpp` calls it (no CPU page change).
+- `docs/PLAN-NETWORK-PAGE.md` records the design and why.
+- Checks: Release and leak-checked ASan/UBSan 21/21 each, 0 warnings;
+  one ASan launch on the Network page clean; stock Plasma light, dark
+  and current-theme captures in `build/net-graph-fill/screenshots/`.
+- Performance (`docs/PERFORMANCE.md`): a measurable regression. At the
+  default 2 s interval the fills add about 0.024% of one core and
+  0.5 ms sample to paint with typical traffic, and up to 0.067% and
+  1.1 ms with both directions near the ceiling, about half again to
+  double the Network page's own cost. Reason: the requested feature
+  paints two more filled areas on every sample. Part of the heavy-
+  traffic cost is Qt splitting large fills across its thread pool,
+  which costs more than it saves here (#343, P3, open, all four graphs).
+- The user ran the Release build on the real desktop, accepted the
+  look (alpha 40 kept) and the measured cost. Committed as `ui:` (code)
+  and `docs:` (docs); not pushed.
+- Not done: no 4K or fractional-scale measurement of the real window.
+  #343 waits for the user's choice.
+
 ## 2026-12-16, Claude Code (Claude Opus 5.5) — Preferences step 4 accepted and committed
 
 - The user accepted the CPU power switch and its costs after the real
