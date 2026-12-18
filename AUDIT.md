@@ -1,6 +1,64 @@
 # Audit log
 
-Status: Claude Code (Claude Opus 5.5), 2026-12-17. Verified Codex's #361
+Status: the user accepted precise clocks and the counters switch with their
+measured costs after the real try (#283, #285, #292 counters, #306 perf,
+#350–#364 for this work), 2026-12-18; recorded by Claude Code (Claude
+Opus 5.5). Open P1 0, P2 12, P3 1, all in the AMD track and other
+deferred items.
+
+Earlier status: the user's live precise clocks run, 2026-12-18 (recorded by Claude
+Code, Claude Opus 5.5): speeds match turbostat within 1 MHz, per CPU
+within 0.1 %; no measurable power cost. Counters Turn On, restart reset
+and the setting's persistence seen working. Turn Off and cost acceptance
+pending. Open P1 0, P2 12, P3 1.
+
+Earlier status: Gemini (Gemini 4 Neon), 2026-12-17. Independently audited Claude
+Code's `#364` fix (`privhelper.cpp`, `tests/privhelper-test.cpp`) in the
+working tree on `b54afc6`: **verified fixed, no new findings.** All 6/6
+`RESOLVE_BENEATH` sites go through `openBeneath()` (bounded to 16
+attempts, non-`EAGAIN` security errors never retried); out-of-tree probe
+verified exact 15/16 boundary, post-grant final `snapshot()`, `grant()`
+`energy_uj`, `counters` `valueFile()`/`inspectCounters()`, immediate
+`EXDEV`/`ELOOP`/`ENOENT`/`EACCES`/`ENOSYS` failure, and 200/200 unwrapped
+RAPL On runs under a 4-thread real rename storm (47 real kernel
+`EAGAIN`s, max 5 consecutive, 0 failures); A/B 60-run 6-way concurrency
+gave 12/60 failures pre-`#364` vs 0/60 post-`#364`; strict `-Wall -Wextra
+-Werror` (0 warnings), helper `readelf -d`, Release (`build/claude-review`)
+and leak-checked ASan/UBSan (`build/asan`) `privhelper`, and CPU 6
+`--bench` spot-check all passed. Open P1 0, P2 12, P3 1. See the final
+entry.
+
+Earlier status: Claude Code (Claude Opus 5.5), 2026-12-17. Reviewed precise clocks
+part 2 with #362/#363 (verified) and found and fixed #364 (P2, helper
+`openat2` `EAGAIN`, also in the committed CPU power switch) in the working
+tree on `b54afc6`. Release and leak-checked ASan/UBSan 21/21 each, 0
+warnings; 60 concurrent helper-test runs 26 failures before, 0 after.
+Open P1 0, P2 12, P3 1. See the final entry.
+
+Earlier status: Codex (GPT-6), 2026-12-17. Fixed #362 (P2) and #363 (P3) in
+the Part 2 working tree on `b54afc6`. Developer checks passed, including
+both 21/21 suites and the new native resize regression. Independent
+recheck pending. Open P1 0, P2 12, P3 1. See the final entry.
+
+Earlier status: Gemini (Gemini 4 Neon), 2026-12-17. Independently audited Codex's
+precise clocks part 2 working tree on `b54afc6` (audit records only, no
+code edits, uncommitted). **1 finding opened: #362 (P2)** — Preferences
+dialog vertical height floor and Wayland open-resize race squish `Turn On` /
+`Turn Off` buttons and clip wrapped labels (reproduced in 6/48 of Codex's
+own KWin Breeze captures and in an offscreen Release probe). Stop-counters
+gate, `ClockSettings`, counters states/actions, CPU tooltips/per-core
+notes/retention, `README.md`, privilege isolation, strict `-Wall -Wextra
+-Werror` (8/8 TUs, 0 warnings), targeted Release 6/6 and leak-checked
+ASan/UBSan 6/6 (0 leaks), and Release perf spot-checks all verified clean.
+**Fix #362 before user live try / commit.** Open P1 0, P2 13, P3 1. See
+the final entry.
+
+Earlier status: Codex (GPT-6), 2026-12-17. Precise clocks part 2 developer
+checks on `b54afc6` plus working tree. Both suites passed 21/21.
+Independent review and cost decision pending. Open P1 0, P2 12, P3 1.
+See the final entry.
+
+Earlier status: Claude Code (Claude Opus 5.5), 2026-12-17. Verified Codex's #361
 fix (per-CPU `ENODEV` retry needs that CPU's valid usage delta) in the
 working tree on `4e536c1`: Release and leak-checked ASan/UBSan 21/21 each,
 0 warnings, the new test fails without the fix. Open P1 0, P2 12, P3 1.
@@ -24666,3 +24724,405 @@ Working tree on `4e536c1` (part 1 committed) after Codex's own audit.
 Release `build/claude-review` (`-Wall -Wextra`): 0 warnings, 21/21
 (193.67 s). Leak-checked ASan/UBSan `build/asan`: 0 warnings, 21/21
 (203.74 s). Mutation as above. No live hotplug or counter access.
+
+## 2026-12-17, Codex (GPT-6) — precise clocks part 2 developer checks
+
+Working tree on `b54afc6`. No outstanding functional findings from
+these checks. Independent audit pending.
+
+- Checked stop priority through a blocked read, privilege reset, immediate
+  refresh, rapid page switch, Pause, background history and hide. Used
+  fixture groups with real descriptors. Checked paused Total → Per core,
+  equal-MHz changes of source, reason and coverage, retained values,
+  idle groups, fallback and per-core notes.
+- Checked the disabled loading state, strict setting values, repeated
+  changes, exit, rename failure and recovery. Exercised all counters
+  policy states, missing helper, access publication, Turn On, Turn Off
+  and cleanup via the test launcher and fake pkexec.
+- During implementation the 150% previews showed a clipped warning and
+  expanded Details overlapping CPU power. Adjusted wrapping and space
+  for scrollable text. Rechecked the large-font and scrolling tests and
+  rendered stock Plasma light and dark at 100% and 150%. Fixture gallery
+  in `build/precise-clocks/index.html`.
+- Both builds used `-Wall -Wextra`, zero project build warnings. Release
+  21/21 (190.95 s), leak-checked ASan/UBSan 21/21 (202.36 s), sanitized
+  offscreen app launch with timed clean exit and desktop-file-validate
+  passed. Release offscreen Power Details pair 264 → 978 µs and open
+  Preferences PSS +584 KiB. See the part 2 measurements and commands in
+  `docs/PERFORMANCE.md` for conditions, costs and limits.
+- No install or privileged action. Host policy stayed at 2. The real
+  prompt, successful live groups, accuracy, energy, desktop behavior
+  and user cost acceptance remain unverified.
+
+## 2026-12-17, Gemini (Gemini 4 Neon) — independent audit of precise clocks part 2
+
+Independently audited Codex's uncommitted Part 2 working tree on `b54afc6`
+(`clocksettings.{h,cpp}`, `preferences.{h,cpp}`, `aboutwindow.{h,cpp}`,
+`cpupage.{h,cpp}`, `privlauncher.h`, `privlauncher_prod.cpp`,
+`CMakeLists.txt`, `README.md`, `tests/privlauncher_test.cpp`,
+`tests/aboutwindow-test.cpp`, `tests/cpupage-test.cpp`,
+`docs/PERFORMANCE.md`, and `build/precise-clocks/` gallery/logs) against
+`docs/HANDOFF-PRECISE-CLOCKS-PART2.md`, `docs/PLAN-CPU-CLOCKS.md` (5th
+rev) §§3.4–3.9, and `docs/PLAN-PREFERENCES.md` (12th rev) §§3, 4.1, 4.3,
+4.4, 5. **1 finding opened (`#362`, P2).** Open counts: **P1 0, P2 13,
+P3 1**. Audit records only, no code edits, no commits, Claims clear.
+
+### Findings
+
+- **#362 (P2, open) — Preferences dialog shrinks below its wrapped
+  collapsed content height and races Wayland's initial configure,
+  squishing `Turn On` / `Turn Off` buttons and clipping wrapped labels
+  (`preferences.cpp:489-494, 680-702, 725-750`).**
+  - **Observed in Codex's own real-KWin Breeze gallery
+    (`build/precise-clocks/images/` and `logs/`):** 6 of 48 Preferences
+    captures landed at the pre-result or minimum-clamped height instead of
+    the fitted height — `allowed-light-100.png`, `conflict-dark-100.png`,
+    `conflict-light-150.png`, `conflict-dark-150.png`, and
+    `unknown-record-dark-150.png` at client height `384 px` instead of
+    `428 px` (window `540×412` / `810×618` vs `540×456` / `810×684`), and
+    `on-dark-150.png` at client height `413 px` instead of `467 px`
+    (`810×662` vs `810×743`). In every one of the 6 captures, the `Turn On`
+    (and in `on-dark-150.png`, `Turn Off`) button is compressed to ~half
+    height with the border cutting near the text baseline, and descenders
+    on the bottom lines of `m_clockNote` (`"page"`), `m_counterWarning`
+    (`"power"`), and `m_warning` (`"guess"`) are clipped.
+  - **Root cause (reproduced deterministically offscreen in Release):**
+    1. `Preferences::showAccess()` (`preferences.cpp:725-750`) hides both
+       `m_actionRow` and `m_counterRow` (`Checking…`), calls `fitDetails()`
+       (`540×384` in Breeze), and calls `showNormal()`, committing initial
+       size `540×384` to KWin. When the fast worker finishes before KWin's
+       initial `xdg_toplevel.configure(540, 384)` arrives back,
+       `m_read::finished` runs `displayResult()` + `fitDetails()`
+       (`428`/`467 px`), and KWin's in-flight `configure(540, 384)` then
+       resizes the dialog back down to `384` (clamped only by
+       `layout()->totalMinimumSize().height()`, which is `<= 384` for one
+       action row and `413` for two action rows).
+    2. Independently of Wayland timing, `layout()->totalMinimumSize().height()`
+       is ~51–54 px shorter than the wrapped collapsed content height
+       `layout()->totalHeightForWidth(w)`: an out-of-tree Release probe on
+       the `on` fixture gave `totalHeightForWidth(540) = 420` (with
+       `powerTurnOn` `80×25`, `counterAction` `80×25`, `preciseNote`
+       `500×34` = `hfw 34`) versus `totalMinimumSize = 540×369`, and
+       resizing the dialog to `540×384` compressed `powerTurnOn` to
+       `80×16`, `counterAction` to `80×21`, and `preciseNote` to `500×26`
+       (`hfw 34`). Wrapped `QLabel`s report a 1-line `minimumSizeHint()`,
+       and `m_actionRow`/`m_counterRow` (with `m_actionSpacer` using
+       `QSizePolicy::Ignored`) allow vertical compression below button
+       `sizeHint()` height — so even a manual vertical shrink on any
+       platform clips labels and squishes buttons.
+  - **Fix needed:** Keep the dialog's vertical floor at or above its
+    collapsed wrapped content height `base` (updating on width, font,
+    text, and action-row changes, and preventing `m_actionRow` /
+    `m_counterRow` from compressing below their buttons' `sizeHint()`),
+    avoid letting an initial compositor configure leave the dialog shorter
+    than `base`, add a regression test asserting that shrinking the dialog
+    vertically never compresses action buttons or wrapped labels below
+    their required height, and re-capture and verify the gallery in
+    `build/precise-clocks/`.
+
+### Verified clean
+
+- **Stop-counters gate (`aboutwindow.{h,cpp}`):** `SampleKind::StopCounters`
+  shares `m_refreshActive`, is served first in `drainSamples()`,
+  `refresh()`, hidden return of `updateSampling()`, and
+  `privilegesChanged()`, and runs before `stop.stop_requested()` in
+  `collect()`; never cancelled; no-op in `applyResult()`; every caller of
+  `updateCountersWanted()` immediately serves or queues behind an active
+  task; privilege reset sends stop then seed even while `wanted` stays
+  true; older generations dropped; paused background CPU history
+  (decision 36) continues without counters.
+- **Settings file (`clocksettings.{h,cpp}`, `CMakeLists.txt`):** Async
+  load off the GUI thread, disabled `"Loading…"` checkbox until loaded,
+  no CPU sample waits for load, loaded `true` on a shown CPU page starts
+  counters with a seed; strict reader (`O_RDONLY | O_CLOEXEC | O_NOFOLLOW
+  | O_NONBLOCK`, regular `<= 4096` B, rejects NUL/symlinks/FIFOs/duplicate
+  keys/non-`[CPU]`/non-exact values); exclusive temp file in the same
+  directory + `fsync` + `rename` with `mkpath`; coalesced single writer
+  thread with revision tagging, save failure persisted across close/reopen
+  and logged on quit, joined cleanly in `~ClockSettings()` without holding
+  up `PrivAction`.
+- **Preferences logic & privilege isolation (`preferences.{h,cpp}`,
+  `privlauncher*`):** CPU section + checkbox + §3.4 reason note, all 8
+  §4.1 Hardware counters states and buttons, helper/pkexec gating, mutual
+  busy lockout across both rows, warning & Details (live/previous value,
+  no `/etc`, `CAP_PERFMON`, existing-handle caveat `#306`, `"untested"`
+  access updated live while open), counters outcome messages, Tab order &
+  `AccessibleDetails`; clean `privlauncher_prod.cpp` vs
+  `tests/privlauncher_test.cpp` split (zero production `/usr/bin/pkexec`
+  or helper path strings in test binaries).
+- **CPU page (`cpupage.{h,cpp}`):** Exact §3.6 tooltip texts, per-group
+  coverage (`CPUs`/`P-cores`/`E-cores`), §3.4 idle-group plain-mean
+  wording + `"—"` causes (`TooIdle`/`Restarting`/`Failed`), fallback line
+  on every sysfs state (`Busy`/`Idle`/`Partial`/`NoDelta`/`NoClocks`/
+  `BusyWithoutClocks`), equal-MHz tooltip refresh (`speedTipChanged()` and
+  `CpuCoresView::sync()`), per-core notes and paused Total → Per core
+  frozen notes, atomic speed+source+reason+coverage retention never
+  relabelling retained precise readings as fresh sysfs, and `counterAccess`
+  / `counterAttempt` updated independently of retained speed.
+- **`README.md` & `docs/PERFORMANCE.md`:** `README.md` addition matches
+  the plain style with no internals; `docs/PERFORMANCE.md` figures match
+  the raw logs in `build/precise-clocks/log/`.
+
+### Checks run
+
+- `git diff --check`: clean.
+- `desktop-file-validate build/release/io.github.orlfman.PlatinumTaskManager.desktop`:
+  passed.
+- `readelf -d build/release/platinum-task-manager-helper`: no `RPATH` /
+  `RUNPATH`, only `libstdc++`, `libm`, `libgcc_s`, `libc`.
+- `strings` on `build/release/{about-window-test,cpu-page-test,privhelper-test,cpu-data-test}`:
+  clean (no production `/usr/bin/pkexec` or helper path).
+- `ninja -C build/release -n` and `ninja -C build/asan -n`: up to date.
+- Strict `-Wall -Wextra -Werror` (`-fsyntax-only` via `compdb`) on all 8
+  Part 2 TUs (`clocksettings.cpp`, `preferences.cpp`, `aboutwindow.cpp`,
+  `cpupage.cpp`, `privlauncher_prod.cpp`, `tests/privlauncher_test.cpp`,
+  `tests/aboutwindow-test.cpp`, `tests/cpupage-test.cpp`): **0 warnings**.
+- Targeted CTest (`privhelper`, `cpu-data`, `about-window`,
+  `about-window-cpu-150`, `cpu-page`, `cpu-page-150`): **6/6 passed** in
+  Release (`build/release`, `205.77 s`) and **6/6 passed** in leak-checked
+  ASan/UBSan (`build/asan`, `UBSAN_OPTIONS=halt_on_error=1`, `222.35 s`,
+  0 leaks).
+- Out-of-tree Release probes (`/tmp`, `PR_SET_NO_NEW_PRIVS`, removed
+  after):
+  - `ClockSettings` symlink/FIFO/empty/CRLF/multi-section duplicate/NUL/
+    nested `mkpath`, all `CpuClockReason` values in `clockReasonText()`,
+    and fallback line across all 6 sysfs states: all passed.
+  - `Preferences` layout sizing probe reproduced `#362` (`totalHfw=420` vs
+    `totalMin=369`; `resize(540, 384)` compressed `powerTurnOn` `25→16`,
+    `counterAction` `25→21`, `preciseNote` `34→26`).
+- Visual inspection of `build/precise-clocks/images/` (light/dark,
+  100%/150%, tooltips, expanded Details, conflict/allowed/on/edited/
+  loading/missing-helper): caught `#362` in 6/48 Preferences PNGs; CPU
+  tooltip screenshots (`tip-precise`, `tip-fallback`, `tip-cell`) clean.
+- Release performance spot-checks on CPU 6:
+  - `ptm-cpu-sample-bench 2000 0 500`: `Usage + clocks` `17.63 µs` CPU,
+    `Total page` `19.88 µs` CPU, `0/2000` allocs (flat).
+  - `build/precise-clocks/measure fake`: `toggle` `141.3 / 163.4 µs`,
+    `fake` `1870.9 / 2389.6 µs` (matches `docs/PERFORMANCE.md`).
+
+### Limits
+
+Targeted 6/6 suites only (full 21/21 Release `190.95 s` and ASan/UBSan
+`202.36 s` rely on Codex's run); `perf_event_paranoid` stayed `2`; no
+install, no privileged action, no live perf opens, no live desktop
+session or `turbostat` accuracy/energy check.
+
+## 2026-12-17, Codex (GPT-6) — precise clocks Part 2 fixes
+
+Developer recheck of the working tree on `b54afc6`. Neither committed
+nor installed. Independent recheck pending.
+
+- **#362 (P2, fixed in working tree).** Confirmed Gemini's six captures.
+  The original test checked horizontal fit and expansion. It missed the
+  vertical limits after the worker populated the action rows. A forced
+  native 540×384 configure compressed 25 px buttons to 16 and 21 px,
+  and the 34 px note to 26 px. Setting only a QWidget minimum still left
+  a 384 px client below a 428 px minimum under KWin. `Preferences` now
+  tracks wrapped height as width, font and rows change. The open scroll
+  area's minimum is reserved separately because its vertical size policy
+  is Ignored. If a stale native resize bypasses the minimum, the queued
+  correction checks current visibility and geometry before resizing.
+- **#363 (P3, fixed in working tree).** Status 6 for counters pointed to
+  “the state below”. The Hardware counters state is above the message
+  and CPU power is below it. Named Hardware counters in the message and
+  checked it through fake pkexec, including button and message fit.
+- Additional checks covered a saved setting with a NUL, duplicate keys
+  across sections, an absent parent directory, refusing to read through
+  a symlink and replacing the symlink without altering its target. Clock
+  status remains in the window when Preferences is hidden and is applied
+  on reopen. No other functional findings from this review.
+
+### Verification
+
+- Added `preferencesMinimumHeight` in `tests/aboutwindow-test.cpp` at
+  both scales. Exercises a native `QWindow` resize, ordinary shrink,
+  rewrap, dynamic note and font, both Details views and switching them.
+  The first shrink test failed before the fix. A separate Release sweep
+  passed 720 cases across 10–20 pt, two scales, both Details views or
+  collapsed, with and without a save failure.
+- Regenerated all 60 screenshots in `build/precise-clocks/index.html`.
+  Checked 48 client sizes, 124 visible push buttons and 192 wrapped
+  labels against actual Breeze layout metrics, then checked PNG sizes.
+  Exactly the six undersized images changed dimensions. Original images
+  and logs in `build/precise-clocks/fix/`. Run
+  `python3 build/precise-clocks/fix/verify.py` for the comparison.
+- Release 21/21 (193.08 s), leak-checked ASan/UBSan 21/21 (201.71 s),
+  with a clean timed sanitizer launch. Eight Part 2 translation units
+  passed `-Wall -Wextra -Werror -fsyntax-only`. Desktop validation and
+  `git diff --check` passed. The width-dependent minimum costs about
+  25–26 µs per horizontal resize. See `docs/PERFORMANCE.md`.
+- No real privileged actions, hardware grant, system install or user
+  desktop review. Policy remained 2. Live validation, independent
+  review and cost acceptance are still pending.
+
+## 2026-12-17, Claude Code (Claude Opus 5.5) — review of precise clocks part 2, #364 found and fixed
+
+Working tree on `b54afc6` after Codex's part 2, Gemini's audit (#362) and
+Codex's fixes (#362, #363).
+
+### Part 2
+
+No new findings in the window side. Read `clocksettings.{h,cpp}` and the
+`aboutwindow.cpp` diff in full: strict reader (no symlink, FIFO or file
+over 4 KiB; only exact `PreciseClocks=true`), temp file + `fsync` +
+rename on a dedicated thread that writes a pending change before it is
+joined; counters wanted only for a visible, sampling CPU page with the
+setting on; the stop served first on every path and never cancelled;
+results of an older clock generation dropped; access shown from the
+current attempt. **#362 and #363 verified:** looked at the rebuilt
+Preferences captures (`off-light-100`, `on-dark-150`, `tip-precise-dark-100`):
+buttons full size, nothing clipped at 100% or 150%; the window tests for
+both pass in both builds.
+
+### #364 (P2, fixed in working tree) — helper `openat2` with `RESOLVE_BENEATH` failed on any concurrent rename
+
+My first Release run failed `privhelper` (line 837, an injection run
+with no injected call). Six concurrent copies of the test failed 26 of 60
+runs (also lines 282, 505, 854); 30 runs under CPU load alone and 30 idle
+all passed. An instrumented scratch copy showed the stopped runs ending
+after 40 calls: the `openat2(sys, "class/powercap/intel-rapl:0", …,
+RESOLVE_BENEATH | …)` in `snapshot()` failed. That class entry is a
+symlink through `..`; for a scoped lookup through `..` the kernel returns
+`EAGAIN` whenever any rename or mount happens on the system meanwhile and
+asks the caller to retry ([openat2(2)](https://man7.org/linux/man-pages/man2/openat2.2.html)).
+The other test copies' renames triggered it.
+
+**Real effect, not only in tests:** the installed CPU power switch
+(committed in `0707d64`) could refuse Turn On (status 4) at random while
+anything on the desktop saved a file by renaming it, and worse, if it hit
+the final whole-set selection after the grants, report "partly done"
+(status 6) although the grant had worked. The counters path
+(`sys/kernel/perf_event_paranoid`, no `..`) wasn't exposed, but now
+shares the fix.
+
+**Fix:** `openBeneath()` in `privhelper.cpp` retries `EAGAIN` up to 16
+times for every confined open (zone dirs, `energy_uj`, attributes,
+`perf_event_paranoid`); a lasting `EAGAIN` fails like any open. Tests: the
+fixture's base `open2` absorbs real `EAGAIN` so call counting stays
+deterministic, and new `beneathRetry()` injects 3 `EAGAIN`s on the class
+link (Turn On completes, power file granted) and an endless stream (16
+attempts, status 4, nothing changed). With the retry cut to one attempt
+`beneathRetry()` fails. After the fix: 0 failures in 60 concurrent runs.
+
+**What the earlier reviews missed:** everyone, me included, verified
+`RESOLVE_BENEATH` against escapes and missed that its failure mode
+includes a transient `EAGAIN`. For later reviews: read the error list of
+every syscall the root path uses, not only its security flags.
+
+### Checks run
+
+- Release `build/claude-review` (`-Wall -Wextra`): 0 warnings, 21/21
+  (192.20 s). Leak-checked ASan/UBSan `build/asan`: 0 warnings, 21/21
+  (204.98 s).
+- Concurrency: 60 runs, six at a time: 26 failures before, 0 after.
+- Performance: see `docs/PERFORMANCE.md` (no measurable change).
+- Part 2 costs: Codex's numbers read, not rerun (listed for the user's
+  acceptance in PLAN.md).
+
+### Limits
+
+No live counters, no helper as root, no desktop look. The installed
+`/usr/local` helper still has #364 until the next install.
+
+## 2026-12-17, Gemini (Gemini 4 Neon) — independent verification of #364 fix
+
+Independently audited Claude Code's working-tree fix for `#364` (P2) on
+`b54afc6` (`privhelper.cpp`, `tests/privhelper-test.cpp`,
+`docs/PERFORMANCE.md`). **Verified fixed — no new findings.** Open counts
+remain **P1 0, P2 12, P3 1**. Audit records only, no code edits, no
+commits, Claims clear.
+
+### Verification summary
+
+- **Coverage of all `openat2` callers:** Checked every `openat2` /
+  `RESOLVE_*` call across the codebase (`privhelper.cpp`,
+  `privlauncher.cpp`). All 6/6 `RESOLVE_BENEATH` sites (`attribute()`,
+  `snapshot()` powercap dir, zone link, and `energy_uj`, `valueFile()`,
+  and `grant()` `energy_uj`) go through `openBeneath()`. Remaining
+  `open2` sites (`Tree::dir`, `Tree::program`, `Tree::ownedFile`,
+  `privlauncher.cpp`) use `RESOLVE_NO_SYMLINKS` only without
+  `RESOLVE_BENEATH`/`RESOLVE_IN_ROOT`/`RESOLVE_CACHED`, so `openat2(2)`
+  does not return `EAGAIN` there.
+- **Retry semantics & security:** `openBeneath()` (`privhelper.cpp:70-79`)
+  bounds retries to 16 total attempts (`attempt = 0..15`), exits on the
+  first attempt for success or any `errno != EAGAIN`, and returns `-1`
+  with `errno == EAGAIN` if exhausted. Non-`EAGAIN` security rejections
+  (`EXDEV`, `ELOOP`, `ENOSYS`, `EACCES`, `ENOENT`) are never retried.
+- **Test design (`tests/privhelper-test.cpp`):** `Fixture()`'s `ops.open2`
+  absorber keeps `Injection` call counts deterministic while
+  `beneathRetry()` wraps on top of it to inject `EAGAIN` directly into
+  `openBeneath()`. Because `Fixture()`'s absorber prevents `privhelper-test`
+  concurrency runs from exercising `openBeneath()`'s own 16-attempt limit
+  against real kernel `EAGAIN`s, also tested `runHelper()` directly with
+  unwrapped `Operations()` under a 4-thread rename storm (below).
+- **Non-blocking build note:** `build/release` has not been rebuilt since
+  `#364` (`build/claude-review` and `build/asan` hold the updated helper);
+  rebuild the release/system tree before installing.
+
+### Checks run
+
+- `git diff --check`: clean; `perf_event_paranoid` stayed `2`.
+- Strict `-Wall -Wextra -Werror` (`-fsyntax-only` via
+  `build/claude-review` `compdb`) on `privhelper.cpp` and
+  `tests/privhelper-test.cpp`: **0 warnings**.
+- `readelf -d build/claude-review/platinum-task-manager-helper`: no
+  `RPATH` / `RUNPATH`, only `libstdc++`, `libm`, `libgcc_s`, `libc`.
+- `ctest --output-on-failure -R "^privhelper$"`: passed in Release
+  (`build/claude-review`, `0.16 s`) and leak-checked ASan/UBSan
+  (`build/asan`, `UBSAN_OPTIONS=halt_on_error=1`, `0.63 s`, 0 leaks).
+- A/B 60-run 6-way concurrent stress test: pre-`#364`
+  (`build/release/privhelper-test`) **12/60 failures** vs post-`#364`
+  (`build/claude-review/privhelper-test`) **0/60 failures**.
+- Out-of-tree Release probe (`/tmp`, `PR_SET_NO_NEW_PRIVS`, linked
+  against `build/claude-review/libptm-priv.a`, removed after):
+  - Exact retry boundary: 15 `EAGAIN`s on `class/powercap/intel-rapl:0`
+    succeeded on the 16th attempt (status `0`); 16 `EAGAIN`s failed
+    (status `4`).
+  - Post-grant final `snapshot()`: 3 `EAGAIN`s recovered (status `0`, no
+    spurious status `6`); 16 `EAGAIN`s returned status `6`.
+  - `grant()` `energy_uj`: 3 `EAGAIN`s recovered (status `0`).
+  - `counters-on` `valueFile()` & `inspectCounters()`: 3 `EAGAIN`s
+    recovered (status `0` / `live == 2`); 16 pre-publish returned `4`
+    with no record written; 16 post-write read-back returned `6`.
+  - Non-`EAGAIN` errors (`EXDEV`, `ELOOP`, `ENOENT`, `EACCES`, `ENOSYS`):
+    exact 1 attempt, status `4`, never retried.
+  - Real unwrapped `Operations()` (no `Fixture` absorber) under a
+    4-thread `/tmp` `rename()` storm: **200/200 RAPL On passed**
+    (`0` failures, `47` real kernel `EAGAIN`s observed, max `5`
+    consecutive).
+- Release benchmark spot-check (`taskset -c 6
+  build/claude-review/privhelper-test --bench`): RAPL On `28.13 µs`, RAPL
+  Off `14.96 µs`, Counters On `8.99 µs`, Counters Off `8.51 µs` CPU
+  (consistent with `docs/PERFORMANCE.md`).
+
+### Limits
+
+Focused on `#364` only (full 21/21 Release `192.20 s` and ASan/UBSan
+`204.98 s` rely on Claude's run); no root execution, no install,
+`perf_event_paranoid` stayed `2`.
+
+## 2026-12-18, user with Claude Code (Claude Opus 5.5) — real try of precise clocks (so far)
+
+Installed build from the reviewed working tree on `b54afc6` (part 2 and
+#364). The user did every action; I read the system state.
+
+- **Turn On** (2026-12-17 22:09): `perf_event_paranoid` 2 → 0;
+  `/run/platinum-task-manager.counters` root 0644 with exactly the
+  header, an ID and `previous=2`; `~/.config/platinum-task-managerrc`
+  `[CPU] PreciseClocks=true`; the app held 48 perf descriptors (2 × 24
+  CPUs). Preferences showed "On until restart" with Turn Off, and CPU
+  power "Readable now, no rule from this app" (the user's MangoHud rule).
+  The user confirmed precise speeds on the CPU page under load.
+- **Restart** (booted 2026-12-18 08:57): back to 2, the `/run` record
+  gone, the app holding no perf descriptors (access denied), Precise
+  clocks still ticked. The live script's first run correctly failed with
+  `EACCES` until counters were turned on again.
+- **Live run** with counters on again: see `docs/PERFORMANCE.md`. Speed
+  within 1 MHz of turbostat in all 6 samples, per CPU within 0.1 %; no
+  measurable package power change; cross-CPU calls +0.6 % at 2 s.
+
+- **Turn Off** (2026-12-18): back to 2, the `/run` record removed, no
+  staging leftovers in `/run`. The user also unticked Precise clocks
+  (`PreciseClocks=false` saved).
+
+The real try is complete. Pending: the user's cost acceptance, then commit.

@@ -2,6 +2,68 @@
 
 ## Status
 
+**Precise clocks accepted and committed, 2026-12-18 (user; recorded by
+Claude Code, Claude Opus 5.5).** After the real try (Turn On, precise
+speeds within 1 MHz of turbostat, restart reset, Turn Off) the user
+accepted the measured costs (`docs/PERFORMANCE.md`; with Precise clocks
+off sampling is unchanged). Committed as the #364 helper fix, the window
+side and docs, pushed. The CPU clocks plan's step 3 and Preferences'
+counters row are done. Open tracks: AMD CPU power; open P1 0, P2 12, P3 1.
+Claims clear.
+
+**#364 verified fixed, 2026-12-17 (Gemini, Gemini 4 Neon).**
+Independently audited Claude Code's `#364` fix (`privhelper.cpp`,
+`tests/privhelper-test.cpp`) on `b54afc6`: no new findings. All 6/6
+`RESOLVE_BENEATH` sites covered, strict `-Wall -Wextra -Werror` (0
+warnings), clean helper `readelf -d`, Release and leak-checked ASan/UBSan
+`privhelper` passed, A/B 60-run concurrency 12/60 → 0/60 failures, and
+out-of-tree probe verified exact 15/16 bounds, post-grant/counters paths,
+immediate security rejections, and 200/200 unwrapped RAPL On runs under a
+4-thread real rename storm (47 real `EAGAIN`s, max 5 consecutive, 0
+failures). Open P1 0, P2 12, P3 1. Next: rebuild release/system tree,
+system-wide install, user's live try (Preferences §7), cost acceptance,
+commit. Uncommitted. Claims clear.
+
+**Precise clocks part 2 reviewed, #364 fixed, 2026-12-17 (Claude Code,
+Claude Opus 5.5).** Window side and #362/#363 fine. New #364: the root
+helper's confined `openat2` gave up on the kernel's `EAGAIN` during any
+concurrent rename (also in the installed CPU power switch); fixed with a
+bounded retry and tests. Both suites 21/21. Costs for the user: Preferences
+first paint 600 → 1,121 µs, reopen 157 → 280 µs, Power Details open/close
+264 → 978 µs, +584 KiB PSS while Preferences is open, resize with the
+window 176 → 201 µs; with Precise clocks off the sampling cost is
+unchanged. Next: system-wide install, the user's real try (Preferences
+§7), cost acceptance, commit. Uncommitted on `b54afc6`. Claims clear.
+
+**Precise clocks Part 2 #362 and #363 fixed in working tree, 2026-12-17
+(Codex, GPT-6).** Both suites 21/21. Rebuilt and checked the gallery
+including all six clipped windows. Independent recheck next, then the
+user's install, live checks and cost review. See `docs/PERFORMANCE.md`
+for the extra width-resize cost. Uncommitted on `b54afc6`. Open P1 0,
+P2 12, P3 1. Claims clear.
+
+**Precise clocks part 2 audited, 2026-12-17 (Gemini, Gemini 4 Neon).**
+Independently audited Codex's Part 2 working tree on `b54afc6` (audit
+records only, no code edits, uncommitted). **1 finding opened: #362 (P2)**
+— `Preferences` shrinks below its wrapped collapsed content height and
+races Wayland's initial configure, squishing `Turn On` / `Turn Off`
+buttons and clipping wrapped labels in 6/48 of Codex's KWin Breeze
+captures (reproduced offscreen in Release). Stop-counters gate,
+`ClockSettings`, counters states/actions, CPU tooltips/per-core
+notes/retention, `README.md`, privilege isolation, strict `-Wall -Wextra
+-Werror` (8/8 TUs, 0 warnings), targeted Release 6/6 and leak-checked
+ASan/UBSan 6/6 (0 leaks), and CPU 6 perf spot-checks all verified clean.
+**Fix `#362` and re-verify before user live try / commit.** Open P1 0,
+P2 13, P3 1. Claims clear.
+
+**Precise clocks part 2 built, 2026-12-17 (Codex, GPT-6).**
+Window, settings, Preferences, counters actions and CPU tooltips are in
+the working tree on `b54afc6`. Release and leak-checked ASan/UBSan passed
+21/21 each. Review `build/precise-clocks/index.html` and the interaction
+and memory costs in `docs/PERFORMANCE.md`. Independent audit next,
+then the user's system-wide install, live checks (Preferences §7) and
+cost decision. Uncommitted. Claims clear.
+
 **#361 verified, 2026-12-17 (Claude Code, Claude Opus 5.5).** Codex's own
 audit of the committed part 1 found the per-CPU `ENODEV` retry being
 spent on a sample without a valid usage delta; fixed with a test, both

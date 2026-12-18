@@ -10310,3 +10310,255 @@ after. At nominal 2 s those ranges were 115.45–125.87 and 132.65–141.36.
 The fraction of samples with a precise summary varied from 31% to 64%
 with actual CPU activity. All working runs released the 48 extra
 descriptors. These short runs do not isolate the retry cost.
+
+## 2026-12-17, Codex (GPT-6) — precise clocks part 2
+
+Release, `b54afc6` vs the working tree, Intel Core Ultra 7 270K Plus,
+24 CPUs online, perf policy 2 throughout. Desktop active, other build
+and test activity overlapped some runs. Qt offscreen on a private bus.
+Scratch sources, baseline, binaries and logs in `build/precise-clocks/`.
+From the project root, with both sets of Release objects linked to the
+test launcher, run
+
+```sh
+g=build/precise-clocks
+bash tests/private-gui-session.sh env QT_QPA_PLATFORM=offscreen python3 "$g/src/run.py"
+bash tests/private-gui-session.sh env QT_QPA_PLATFORM=offscreen python3 "$g/src/idle.py"
+bash tests/private-gui-session.sh env QT_QPA_PLATFORM=offscreen taskset -c 6 "$g/measure" fake
+```
+
+Medians of six alternating pairs on CPU 6, default off unless marked.
+CPU is calling-thread time, wall includes the worker when waiting for
+a sample. Display ends at offscreen event processing or a widget paint,
+excluding compositor latency. The sample test runs 101 consecutive
+refreshes on the CPU page with the timer disconnected. Speed uses 301
+tooltip events on a fixture. Cell updates change all 24 readings 301
+times. Details includes both opening and closing, 61 pairs.
+
+| Work | Before CPU / wall, µs | Part 2 CPU / wall, µs |
+| --- | ---: | ---: |
+| Show through first event passes | — / 2,421 | — / 2,380 |
+| Show through first Applications result | — / 94,539 | — / 94,464 |
+| CPU refresh through display | 49.67 / 60.23 | 48.42 / 58.75 |
+| Speed tooltip, off | 3.99 / 4.02 | 4.00 / 4.02 |
+| Speed tooltip, precise | — | 4.26 / 4.29 |
+| Speed tooltip, permission fallback | — | 4.25 / 4.27 |
+| Update cells, off | 3.48 / 3.49 | 3.49 / 3.50 |
+| Update cells, precise | — | 3.45 / 3.45 |
+| Power Details | 263 / 264 | 976 / 978 |
+| Counter Details | — | 887 / 890 |
+| Hide through completed stop, fake groups | — | 17.65 / 25.13 |
+| Show through seed, fake groups | — | 527.56 / 734.96 |
+
+Stop used 48 real descriptors on /dev/null with fixture endpoints and
+a free worker. A busy worker must finish first. No successful hardware
+group measured. Direct settings load and save (101 iterations) took
+1.45 / 1.46 and 5.03 / 5.05 µs respectively on /tmp (tmpfs). A separate
+31-click run measured checkbox plus event processing at 144 / 168 µs,
+and counter Turn On through fake pkexec success, reread and re-enable
+at 1,873 / 2,398 µs. No authentication or live policy change.
+
+First Preferences paint went from 600 to 1,035 µs wall. The first
+populated power label arrived at 178.6 → 174.4 ms wall (94.4 → 90.7 ms
+GUI CPU while pumping events on the same core as the worker). For 60
+reopens per run, first paint was 157 → 282 µs, populated 160 → 285 µs,
+GUI CPU 120 → 304 µs. The extra row, wrapped notes and warning enlarge
+the dialog. Fitting Details now measures wrapped text and scroll space
+to avoid clipping or overlap. Both sections share space, one expanded
+at a time. Costs are paid on interaction, with no Preferences timer.
+
+Idle was one concurrent set of four unpinned processes, Applications at
+2 s, 12 s warm-up then 120 s of /proc process ticks (100 Hz) and final
+smaps_rollup. CPU is percent of one core, memory in KiB.
+
+| Preferences | CPU before → after | RSS before → after | PSS before → after |
+| --- | ---: | ---: | ---: |
+| Never opened | 2.417 → 2.442 | 72,672 → 72,908 | 16,398 → 16,462 |
+| Open | 2.425 → 2.367 | 73,368 → 74,128 | 16,897 → 17,481 |
+
+Off adds one asynchronous startup read and window state. The save thread
+starts only on a change. No clear sampling or idle CPU penalty in these
+runs. Small memory differences include shared-page variation. The larger
+open window retained 584 KiB more PSS in this comparison.
+
+Quit used 21 pairs of fresh fixture processes, waiting for actual process
+exit after a marker just before window destruction. No click vs clicking
+and immediately quitting took 1.854 → 1.949 ms from marker to exit,
+30.750 → 31.051 ms including startup. All 21 saves matched the exact
+file on exit. A save can finish before the join. These tmpfs timings
+do not bound fsync latency on disk or a slow home mount. User review
+of the costs and live hardware validation remain pending.
+
+### CPU page at the two cadences
+
+Run `bash tests/private-gui-session.sh env QT_QPA_PLATFORM=offscreen python3 build/precise-clocks/src/cadence.py`.
+Five concurrent unpinned Release processes per block. The old build and
+four new modes all use the host CPU page and real sysfs. Denied uses the
+ordinary unprivileged open at policy 2. Working and failed use fixture
+groups with 5,000 MHz or a zero APERF delta, respectively. Thirty seconds
+per block, manual refresh against absolute deadlines, 15 or 60 ticks per
+process, then 101 alternating 8-pixel width changes with event processing
+and 101 Speed tooltip events. Load adds one busy process on CPU 6. The
+old build shares fewer pages with the four identical new binaries, which
+skews PSS. Use the paired Applications results above for memory comparison.
+
+Process CPU is percent of one core over the sample block. Each timing is
+median GUI CPU / elapsed µs. Tick includes worker wait and offscreen
+painting. Off and old use the regular sysfs path. Raw results including
+the number of matching states are in `build/precise-clocks/log/cadence`.
+
+| Load | Interval | Mode | Process % | RSS / PSS KiB | Tick | Resize | Hover |
+| --- | ---: | --- | ---: | ---: | ---: | ---: | ---: |
+| no | 2000 ms | old | 0.0792 | 72768 / 18109 | 1561.05/1670.23 | 287.93/289.65 | 8.63/8.69 |
+| no | 2000 ms | off | 0.0855 | 73292 / 16926 | 1600.14/1978.23 | 279.64/280.83 | 8.57/8.63 |
+| no | 2000 ms | denied | 0.0757 | 72868 / 16898 | 1542.33/1806.07 | 206.57/207.27 | 6.06/6.08 |
+| no | 2000 ms | working | 0.0649 | 72852 / 16857 | 1237.81/1400.96 | 278.73/279.21 | 8.76/8.81 |
+| no | 2000 ms | failed | 0.0766 | 72920 / 16892 | 1460.01/1564.53 | 290.76/291.10 | 9.22/9.28 |
+| no | 500 ms | old | 0.3117 | 73052 / 18154 | 1501.68/1735.12 | 289.04/289.69 | 8.75/8.82 |
+| no | 500 ms | off | 0.2370 | 73164 / 17022 | 1250.54/1458.18 | 216.29/217.39 | 6.23/6.27 |
+| no | 500 ms | denied | 0.2965 | 73096 / 16832 | 1446.15/1662.37 | 290.72/291.08 | 9.31/9.37 |
+| no | 500 ms | working | 0.2514 | 73056 / 16835 | 1191.74/1439.71 | 288.79/289.35 | 8.94/9.01 |
+| no | 500 ms | failed | 0.2937 | 73012 / 16857 | 1433.88/1676.31 | 289.16/290.11 | 9.05/9.11 |
+| yes | 2000 ms | old | 0.0228 | 73048 / 18146 | 410.21/408.27 | 209.61/209.84 | 5.94/5.98 |
+| yes | 2000 ms | off | 0.0753 | 73156 / 16840 | 1493.21/1703.02 | 298.53/299.70 | 8.81/8.86 |
+| yes | 2000 ms | denied | 0.0772 | 72848 / 16891 | 1497.23/1719.24 | 283.14/283.89 | 8.66/8.70 |
+| yes | 2000 ms | working | 0.0600 | 73156 / 16875 | 1208.45/1502.59 | 280.22/280.84 | 8.92/8.96 |
+| yes | 2000 ms | failed | 0.0694 | 73176 / 16939 | 1440.47/1641.79 | 297.83/298.65 | 9.33/9.39 |
+| yes | 500 ms | old | 0.2396 | 73132 / 18102 | 1301.49/1412.89 | 215.73/217.09 | 6.00/6.03 |
+| yes | 500 ms | off | 0.1399 | 73072 / 16872 | 365.39/377.50 | 213.35/214.74 | 6.13/6.17 |
+| yes | 500 ms | denied | 0.2703 | 72984 / 16882 | 1320.95/1474.42 | 288.84/289.60 | 8.98/9.03 |
+| yes | 500 ms | working | 0.2283 | 73292 / 16951 | 1094.88/1322.55 | 287.62/287.96 | 8.73/8.78 |
+| yes | 500 ms | failed | 0.0892 | 73244 / 16906 | 294.13/295.17 | 212.38/213.24 | 6.27/6.29 |
+
+All observed states matched, including 150 denied, 150 working and 150
+failed ticks across the four blocks. The spaced samples include painting
+a new graph point. They vary with scheduling and CPU frequency. These
+short blocks do not establish equivalence or a speedup. The section
+above uses six alternating pairs to isolate the cost of repeated calls.
+See part 1 for worker allocations, descriptor counts and separate worker
+timings. Actual successful perf group reads remain for the live test.
+
+The loaded 2 s old and off medians diverged sharply in the unpinned
+run, with the opposite ordering at 500 ms. Rechecked with the same
+command as cadence.py, substituting pinned.py then repeat.py. The four
+processes shared CPU 6 with load on CPU 8. First pair at 2 s, old → off,
+894 → 1,460 µs elapsed. At 500 ms, 1,273 → 1,135 µs. The repeat ran
+four such sets concurrently on CPU 6, spacing launches by 54 ms and
+alternating launch order. Median of four run medians and elapsed range
+in µs, same tick and process CPU definitions as above.
+
+| Cadence | Build | Process % | GUI CPU | Wall | Wall range |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 2000 ms | old | 0.0574 | 939.9 | 1330.0 | 1126.0–1556.8 |
+| 2000 ms | off | 0.0538 | 877.2 | 1247.2 | 1116.0–1383.0 |
+| 500 ms | old | 0.1967 | 779.3 | 1141.5 | 966.8–1217.3 |
+| 500 ms | off | 0.2199 | 870.8 | 1311.8 | 1020.1–1416.2 |
+
+The larger original 2 s difference did not reproduce. At 500 ms the
+repeat showed +0.0232 percentage points and +170 µs wall with overlapping
+ranges, reversing the first pair. Pinning many windows to one core adds
+contention. No consistent direction across these runs. Exact off-mode
+parity remains uncertain.
+
+## 2026-12-17, Codex (GPT-6) — Part 2 follow-up, #362 and #363
+
+Compared the uncommitted Part 2 immediately before and after the fixes
+on `b54afc6`. Release on the same Core Ultra 7 270K Plus, 24 online,
+policy 2, active desktop, concurrent CTest and some nested KWin captures.
+Private session, Qt offscreen. Scratch tools under `build/precise-clocks`.
+The `fix/` subdirectory contains the earlier bench and measure binaries,
+Preferences sources and old gallery. Reproduce from the project root with
+
+```sh
+g=build/precise-clocks
+for run in drag timing362 idle362; do
+    bash tests/private-gui-session.sh env QT_QPA_PLATFORM=offscreen python3 "$g/src/$run.py"
+done
+```
+
+Medians of six alternating pairs on CPU 6, GUI thread CPU / wall in µs.
+The resize test uses two action rows and 301 changes in 6 px steps per
+axis, draining events after each. Switching Details alternates the two
+buttons 100 times. Timing362 follows the previous section's method,
+including 60 reopens and 61 expand/collapse pairs. The checkbox and fake
+action are one separate 31-click run per build.
+
+| Work | Before | After |
+| --- | ---: | ---: |
+| Resize width, collapsed | 175.88 / 176.35 | 200.76 / 201.31 |
+| Resize height, collapsed | 138.55 / 139.04 | 138.48 / 138.89 |
+| Resize width, counters expanded | 424.12 / 425.50 | 450.34 / 451.82 |
+| Switch expanded section | 587.15 / 588.79 | 578.32 / 580.81 |
+| Power Details pair | 975.46 / 977.81 | 974.99 / 977.23 |
+| Counter Details pair | 881.21 / 883.58 | 882.15 / 884.44 |
+| Reopen through populated policy | 305.59 / 285.08 | 303.15 / 283.05 |
+| Toggle checkbox | 137.79 / 153.14 | 139.92 / 154.82 |
+| Counter action via fake pkexec | 1,874.79 / 2,408.89 | 1,871.74 / 2,407.02 |
+| CPU page refresh through event drain, off | 47.90 / 58.48 | 50.74 / 61.08 |
+| Hide through stop, fixture groups | 17.66 / 25.06 | 15.39 / 22.72 |
+
+First paint 1,033 → 1,121 µs wall. First populated power label
+217.4 → 225.9 ms while the worker and spinning harness shared CPU 6.
+Wall stops at paint, so GUI CPU measured through return from event
+processing can exceed that number. The measured change on width drags
+is about 25–26 µs per event for recomputing the minimum from wrapped
+text. A height-only resize reuses that minimum. Only an undersized
+native resize queues a correction. An intermediate attempt to skip
+layout when switching Details took 958 µs per switch and was dropped.
+No change to sample collection. Hidden Preferences now defers clock UI
+updates until the next open. The small change in the repeated off-mode
+refresh fell within previously observed variation. See
+`fix/deliver-{drag,timing362,idle}.log` for raw results.
+
+Applications at 2 s, 12 s warmup then 120 s idle, four concurrent
+unpinned windows. /proc ticks in percent of one CPU, final RSS and
+PSS in KiB from smaps_rollup.
+
+| Preferences | CPU before → after | RSS before → after | PSS before → after |
+| --- | ---: | ---: | ---: |
+| Never opened | 2.717 → 2.783 | 73,336 → 72,776 | 17,045 → 16,811 |
+| Open | 2.742 → 2.775 | 74,384 → 74,056 | 17,952 → 17,933 |
+
+One concurrent run, affected by other tests, shared pages and desktop
+activity. These small CPU differences cannot be attributed to layout
+from this run. No new background timer or polling. User cost review
+is pending.
+
+## 2026-12-17, Claude Code (Claude Opus 5.5) — #364 `openat2` retry in the helper
+
+Release `privhelper-test --bench` on CPU 6, built from `b54afc6` (before)
+and the working tree (after), six alternating pairs, load 0.46. Median of
+run medians, CPU µs (range):
+
+| Action | Before | After |
+| --- | ---: | ---: |
+| RAPL On | 27.482 (27.171–27.811) | 27.633 (27.417–27.707) |
+| RAPL Off | 14.570 (14.497–14.884) | 14.671 (14.581–14.718) |
+| Counters On | 8.772 (8.690–9.000) | 8.807 (8.786–8.926) |
+| Counters Off | 8.372 (8.323–8.399) | 8.420 (8.375–8.455) |
+
+Ranges overlap; the success path adds one comparison per confined open.
+These actions only run on the user's click.
+
+## 2026-12-18, user with Claude Code (Claude Opus 5.5) — live precise clocks run
+
+The user's own run of `tools/precise-clocks-live.py` on the installed
+build, hardware counters turned on in Preferences, with load running
+(about 57–61 W package). Results in ignored `build/precise-clocks-live.jsonl`.
+
+- **Accuracy vs turbostat (Bzy_MHz, aligned windows):** all 6 comparison
+  samples precise. Busy-weighted speed matched turbostat's busy-weighted
+  value within 1 MHz (−0.02 to 0.00 %): 4881/4881, 4870/4870, 4904/4905,
+  4850/4850, 4833/4834, 4861/4862 MHz. Per CPU, 144 precise readings:
+  median error −0.01 %, largest 0.1 %.
+- **Worker cost with counters on:** 48 descriptors held (2 per CPU), none
+  left after stop. Per tick 181–679 µs worker CPU (24 group reads with
+  cross-CPU calls; the sysfs sample is about 17 µs), start 289–674 µs,
+  stop 96–350 µs, zero allocations per tick. At the default 2 s that is
+  roughly 0.01–0.03 % of one core.
+- **Cross-CPU calls (CAL, summed per window, median):** 500 ms 85,683 →
+  89,597 (+4.6 %), 2 s 76,068 → 76,491 (+0.6 %); ranges overlap
+  (71,295–93,025 vs 79,129–95,541; 66,681–88,994 vs 65,365–79,285).
+- **Package power (median W):** 500 ms 60.20 → 61.15, 2 s 56.94 → 56.98;
+  ranges overlap (56.95–62.21 vs 57.22–61.73; 53.95–60.38 vs
+  54.06–58.17). No measurable power cost under this load.
