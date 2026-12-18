@@ -1025,6 +1025,71 @@ private slots:
         }
     }
 
+    void preciseTooltips()
+    {
+        const auto reset = qScopeGuard([] { QToolTip::hideText(); });
+        CpuPage page;
+        page.setLocale(QLocale("en_US"));
+        MachineInfo machine;
+        machine.cpuModel = "Fixture CPU";
+        page.setMachine(&machine);
+        page.show();
+        CpuSnapshot sample;
+        auto &speed = sample.speed;
+        speed.state = CpuSpeedState::Busy;
+        speed.mhz = 3200;
+        speed.clock.reason = CpuClockReason::Permission;
+        const auto refresh = [&] { page.setSampleView(&sample, 50., {}, 2000, true, false); };
+        refresh();
+        auto *label = valueLabel(page, "Speed");
+        QVERIFY(label);
+        tip(label, textCenter(label));
+        QVERIFY(QToolTip::text().contains("needs hardware counter access"));
+        speed.clock.reason = CpuClockReason::Reference;
+        refresh();
+        QVERIFY(QToolTip::text().contains("reference clock unknown"));
+        speed.clock = {};
+        speed.clock.precise = true;
+        speed.preciseCpus = 2;
+        speed.onlineCpus = 3;
+        refresh();
+        QVERIFY(QToolTip::text().contains("APERF/MPERF"));
+        QVERIFY(QToolTip::text().contains("2 of 3 CPUs"));
+        ++speed.preciseCpus;
+        refresh();
+        QVERIFY(QToolTip::text().contains("3 of 3 CPUs"));
+        speed = {};
+        page.setSampleView(&sample, 50., {}, 2500, false, true);
+        tip(label, textCenter(label));
+        QVERIFY(QToolTip::text().contains("3 of 3 CPUs"));
+        page.setSampleView(&sample, {}, {}, 3000, false, false);
+        QVERIFY(!QToolTip::text().contains("APERF/MPERF"));
+        sample.eSpeed.emplace();
+        auto &e = *sample.eSpeed;
+        e.clock.precise = true;
+        e.state = CpuSpeedState::Idle;
+        e.mhz = 2300.;
+        e.onlineCpus = e.preciseCpus = 1;
+        const auto group = [&] { page.setSampleView(&sample, 50., 0.5, 3500, true, false); };
+        group();
+        auto *elabel = valueLabel(page, "E speed");
+        QVERIFY(elabel);
+        tip(elabel, textCenter(elabel));
+        QVERIFY(QToolTip::text().contains("Plain mean"));
+        QVERIFY(QToolTip::text().contains("1 of 1 E-cores"));
+        e.state = CpuSpeedState::IdleWithoutMeasuredClocks;
+        e.mhz.reset();
+        e.preciseCpus = 0;
+        for (const auto &[cause, why] : {std::pair{CpuClockNote::TooIdle, "Too little activity"},
+                                          {CpuClockNote::Restarting, "restarting on these cores"},
+                                          {CpuClockNote::Failed, "Counter read failed"}}) {
+            e.idleCause = cause;
+            group();
+            tip(elabel, textCenter(elabel));
+            QVERIFY2(QToolTip::text().contains(why), qPrintable(QToolTip::text()));
+        }
+    }
+
     void speedTooltip()
     {
         using State = CpuSpeedState;
@@ -2026,6 +2091,14 @@ private slots:
         const int columns = area->property("columnsPerRow").toInt();
         tip(viewport, QPoint(origin + (viewport->width() - origin) / (2 * columns), 30));
         QVERIFY2(QToolTip::text().contains("Clock: 3,700 MHz"), qPrintable(QToolTip::text()));
+        auto changed = *sample;
+        for (const auto &[note, text] : {std::pair{CpuClockNote::Precise, "APERF/MPERF"},
+                                         {CpuClockNote::TooIdle, "Too idle for an interval clock"},
+                                         {CpuClockNote::Failed, "Precise clock unavailable this interval"}}) {
+            changed.cpus[0].clockNote = note;
+            page.setView(cpuPageView(&machine, &changed, {}, {}, true, true));
+            QVERIFY2(QToolTip::text().contains(text), qPrintable(QToolTip::text()));
+        }
     }
 
     void tooltipAndLabelFormatting()

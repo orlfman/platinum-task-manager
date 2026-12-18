@@ -5,6 +5,9 @@
 
 #include <unistd.h>
 
+#include "privhelper.h"
+#include <linux/magic.h>
+
 using namespace Qt::StringLiterals;
 
 namespace About
@@ -34,6 +37,14 @@ PrivEnvironment defaultPrivEnvironment(const SystemPaths &paths)
     if (!paths.root.isEmpty())
         return {paths.root, u"/fixture/helper"_s, u"/fixture/pkexec"_s, ::geteuid(), ::getegid()};
     return {};
+}
+
+Priv::CounterInspection inspectCounterPolicy(int rootfd, const PrivEnvironment &env)
+{
+    Priv::Operations ops;
+    if (env.root != u"/")
+        ops.statfs = [](int, struct statfs *fs) { fs->f_type = PROC_SUPER_MAGIC; return 0; };
+    return Priv::inspectCounters(ops, rootfd, env.uid, env.gid);
 }
 
 LaunchSpec privLaunchSpec(const Priv::Request &request)

@@ -44,6 +44,7 @@ class ApplicationsMenu;
 class ApplicationsView;
 class NavigationRail;
 class Preferences;
+class ClockSettings;
 class PrivAction;
 class GpuPage;
 class GpuHelper;
@@ -86,12 +87,14 @@ private:
     enum class Page { Applications, Processes, Cpu, Memory, Network, Gpu };
     enum class PageInterval { Paused, HalfSecond = 500, OneSecond = 1000, TwoSeconds = 2000, FiveSeconds = 5000 };
     using CpuInterval = PageInterval;
-    enum class SampleKind { Regular, Seed, CoreTemperatures, ProcessKeep, GpuOnly, GpuHistory };
+    enum class SampleKind { Regular, Seed, CoreTemperatures, ProcessKeep, GpuOnly, GpuHistory, StopCounters };
     struct SampleTask {
         Page page = Page::Applications;
         std::chrono::milliseconds cadence = MemoryCollector::SampleInterval;
         SampleKind kind = SampleKind::Regular;
         bool background = false; // Shared histories only, behind a paused page.
+        bool precise = false;
+        quint64 clockGeneration = 0;
         bool resetUsage = false;
         bool resetPower = false;
         bool reopenMemory = false;
@@ -181,6 +184,10 @@ private:
     void setMemoryInterval(PageInterval interval) { setPageInterval(Page::Memory, interval); }
     PageInterval pageInterval(Page page) const;
     bool visibleForSampling() const;
+    void setPrecise(bool enabled);
+    void updateCountersWanted(bool reset = false);
+    void updateClockPreferences();
+    bool serveCounterStop();
     void dispatchSample(SampleTask task, bool readCores = false);
     Refresh collect(SampleTask task, bool needMachine, bool readCores, const QString &prettyName);
     void updateCpuPage(CpuSnapshot *sample, bool regular);
@@ -218,6 +225,15 @@ private:
     bool m_appHardwareApplied = false;
     std::stop_source m_stop;
     QFutureWatcher<Refresh> m_watcher;
+    std::unique_ptr<ClockSettings> m_clockSettings;
+    std::optional<bool> m_precise;
+    bool m_saveFailed = false;
+    bool m_countersWanted = false;
+    bool m_stopCountersPending = false;
+    bool m_privilegeReset = false;
+    quint64 m_clockGeneration = 0;
+    CounterAccess m_counterAccess = CounterAccess::Untested;
+    ClockStatus m_counterStatus;
     bool m_refreshActive = false;
     bool m_coreReadActive = false;
     bool m_coreReadPending = false;

@@ -11,6 +11,7 @@
 #include "gpuhelper.h"
 #include "procpage.h"
 #include "preferences.h"
+#include "clocksettings.h"
 #include "privaction.h"
 #include "screenshot.h"
 
@@ -1307,6 +1308,12 @@ AboutWindow::AboutWindow(SystemPaths paths)
     : m_paths(std::move(paths))
     , m_collector(std::make_shared<MemoryCollector>(m_paths))
 {
+    m_clockSettings = std::make_unique<ClockSettings>(m_paths.root);
+    m_clockSettings->loaded = [this](bool enabled) { setPrecise(enabled); };
+    m_clockSettings->saved = [this](bool ok) {
+        m_saveFailed = !ok;
+        updateClockPreferences();
+    };
     setWindowTitle(tr("Platinum Task Manager"));
     setWindowIcon(tuxIcon());
     // Label tooltips show only over the text, not over a stretched label's
@@ -1678,8 +1685,15 @@ void AboutWindow::createWindowActions()
     addAction(tr("GPU"), QKeySequence(GpuPageShortcut), this, [this] { selectPage(Page::Gpu); });
     addAction(tr("Network"), QKeySequence(NetworkPageShortcut), this, [this] { selectPage(Page::Network); });
     m_preferencesAction = addAction(tr("Preferences…"), this, [this] {
-        if (!m_preferences)
+        if (!m_preferences) {
             m_preferences = new Preferences(this, ensurePrivAction());
+            m_preferences->preciseChanged = [this](bool enabled) {
+                m_saveFailed = false;
+                setPrecise(enabled);
+                m_clockSettings->save(enabled);
+            };
+        }
+        m_preferences->setClockState(m_precise, m_counterAccess, m_counterStatus, m_saveFailed);
         m_preferences->showAccess(m_paths);
     });
     m_preferencesAction->setShortcuts(QKeySequence::Preferences);
@@ -2497,6 +2511,7 @@ void AboutWindow::updateSampling(bool pageChanged)
         m_resetPowerOnNextSample = true; // Background seeds never read energy.
     m_background = background;
     m_samplingCadence = cadence;
+    updateCountersWanted();
     m_gpuHistoryPending = false;
     m_coreReadPending = false;
     if (!visible) {
@@ -2505,6 +2520,7 @@ void AboutWindow::updateSampling(bool pageChanged)
         m_processKeepPending = false;
         m_immediateSamplePending = interval != PageInterval::Paused;
         m_stop.request_stop();
+        serveCounterStop();
         if (wasRecording) {
             if (m_gpuPage)
                 m_gpuPage->stop();
@@ -2566,12 +2582,64 @@ void AboutWindow::updateNetworkWatcher(bool visible)
     m_networkResyncPending = true;
 }
 
+void AboutWindow::updateClockPreferences()
+{
+    if (m_preferences && m_preferences->isVisible())
+        m_preferences->setClockState(m_precise, m_counterAccess, m_counterStatus, m_saveFailed);
+}
+
+void AboutWindow::setPrecise(bool enabled)
+{
+    const bool changed = m_precise.value_or(false) != enabled;
+    m_precise = enabled;
+    if (changed && m_page == Page::Cpu && m_samplingCadence) {
+        updateCountersWanted();
+        m_coreReadPending = m_hasCoreTemperatureSensors && m_cpuPage->showingLiveCores();
+        restartSampling(false);
+    } else {
+        updateClockPreferences();
+    }
+}
+
+void AboutWindow::updateCountersWanted(bool reset)
+{
+    const bool wanted = m_precise.value_or(false) && m_page == Page::Cpu && m_samplingCadence;
+    if (wanted == m_countersWanted && !reset)
+        return;
+    m_stopCountersPending |= m_countersWanted;
+    m_privilegeReset |= reset && m_stopCountersPending;
+    m_countersWanted = wanted;
+    ++m_clockGeneration;
+    m_counterAccess = CounterAccess::Untested;
+    m_counterStatus = {};
+    updateClockPreferences();
+}
+
+// A stop shares the collector gate but has no page, timer or cancellation
+// dependency. A quick return leaves the replacement seed queued behind it.
+bool AboutWindow::serveCounterStop()
+{
+    if (!m_stopCountersPending)
+        return false;
+    if (!m_refreshActive) {
+        m_stopCountersPending = false;
+        SampleTask task;
+        task.kind = SampleKind::StopCounters;
+        task.resetPower = std::exchange(m_privilegeReset, false);
+        dispatchSample(task);
+    }
+    return true;
+}
+
 void AboutWindow::privilegesChanged()
 {
+    updateCountersWanted(true);
     m_resetPowerOnNextSample = true;
     if (m_page == Page::Cpu && m_samplingCadence) {
         m_coreReadPending = m_hasCoreTemperatureSensors && m_cpuPage->showingLiveCores();
         restartSampling(/*refreshPss=*/false);
+    } else {
+        serveCounterStop();
     }
 }
 
@@ -2917,7 +2985,7 @@ void AboutWindow::populateHardware()
 
 void AboutWindow::refresh()
 {
-    if (!recording())
+    if (serveCounterStop() || !recording())
         return;
     if (m_refreshActive) {
         // Keep the next nominal deadline when a sensor read delays this tick.
@@ -3018,7 +3086,10 @@ void AboutWindow::dispatchSample(SampleTask task, bool readCores)
 {
     m_refreshActive = true;
     m_stop = std::stop_source();
-    task.stop = m_stop.get_token();
+    if (task.kind != SampleKind::StopCounters)
+        task.stop = m_stop.get_token();
+    task.precise = m_countersWanted && task.page == Page::Cpu && !task.background;
+    task.clockGeneration = m_clockGeneration;
     if (!task.background && task.page == Page::Gpu) {
         task.intel.source = m_gpuPage->choice().source;
         if (m_gpuHelper)
@@ -3035,6 +3106,15 @@ AboutWindow::Refresh AboutWindow::collect(SampleTask task, bool needMachine, boo
 {
     Refresh result{};
     result.task = task;
+    if (task.kind == SampleKind::StopCounters) {
+        if (m_cpuCollector) {
+            if (task.resetPower)
+                m_cpuCollector->privilegesChanged();
+            else
+                m_cpuCollector->stopCounters();
+        }
+        return result;
+    }
     const auto &stop = task.stop;
     if (stop.stop_requested())
         return result;
@@ -3146,6 +3226,8 @@ AboutWindow::Refresh AboutWindow::collect(SampleTask task, bool needMachine, boo
         captureNetworkWifi(task);
         cpu = m_cpuCollector->finishCapturedUsage(stop, part, task.cadence);
     } else {
+        if (task.precise)
+            m_cpuCollector->startCounters(task.clockGeneration);
         auto parts = part | CpuSamplePart::Clocks | CpuSamplePart::PackageTemperatures
             | CpuSamplePart::Power | CpuSamplePart::Load;
         if (readCores)
@@ -3364,7 +3446,7 @@ bool AboutWindow::gpuDue(qint64 now) const
 
 void AboutWindow::drainSamples()
 {
-    if (m_refreshActive || !recording())
+    if (m_refreshActive || serveCounterStop() || !recording())
         return;
     if (m_immediateSamplePending)
         refresh();
@@ -3401,9 +3483,12 @@ void AboutWindow::updateDisplay()
 void AboutWindow::applyResult(Refresh &result)
 {
     const auto &task = result.task;
+    if (task.kind == SampleKind::StopCounters)
+        return;
     const bool immediate = task.kind == SampleKind::Seed || result.seeded;
     const bool history = task.kind == SampleKind::GpuHistory;
     const bool stale = task.stop.stop_requested()
+        || (task.precise && task.clockGeneration != m_clockGeneration)
         || (history ? m_page == Page::Gpu || !recordGpu()
                     : task.page != m_page || task.background != m_background);
     if (task.kind == SampleKind::ProcessKeep) {
@@ -3537,6 +3622,16 @@ void AboutWindow::applyResult(Refresh &result)
         m_memoryPage->setSnapshot(*result.memoryPage, end);
     }
     if (result.cpu) {
+        if (task.precise) {
+            const auto &cpu = *result.cpu;
+            const auto status = cpu.counterAttempt.reason == CpuClockReason::None
+                ? cpu.speed.clock : cpu.counterAttempt;
+            if (m_counterAccess != cpu.counterAccess || m_counterStatus != status) {
+                m_counterAccess = cpu.counterAccess;
+                m_counterStatus = status;
+                updateClockPreferences();
+            }
+        }
         updateCpuPage(&*result.cpu, !immediate);
     }
     const bool firstAppHardware = result.memory && m_machine && !m_appHardwareApplied;

@@ -27,6 +27,10 @@ struct PrivEnvironment {
     gid_t gid = 0;
 };
 
+namespace Priv { struct CounterInspection; }
+// Only the test launcher substitutes the procfs magic for a fixture.
+Priv::CounterInspection inspectCounterPolicy(int rootfd, const PrivEnvironment &env);
+
 struct LaunchSpec {
     QString program;
     QStringList arguments;

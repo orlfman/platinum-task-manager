@@ -20,6 +20,8 @@ class AboutWindowTest;
 
 namespace About
 {
+QString clockReasonText(ClockStatus status);
+
 enum class CpuType { Plain, Performance, Efficiency };
 struct CpuColumn {
     int cpu = 0;
@@ -31,6 +33,7 @@ struct CpuColumn {
     bool noClock = false; // A regular sample read no clock for this online CPU (#75).
     CpuCoreTemperatureReason temperatureReason{};
     CpuTemperatureState temperatureState = CpuTemperatureState::Normal;
+    CpuClockNote clockNote = CpuClockNote::Sysfs;
     auto topologyKey() const { return std::tie(cpu, type, favored, package, core, sibling, siblingLeader, maxMHz); }
     bool operator==(const CpuColumn &) const = default;
 };

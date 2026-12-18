@@ -4,6 +4,7 @@
 #include "aboutwindow.h"
 #include "labeltips_p.h"
 #include "preferences.h"
+#include "clocksettings.h"
 #include "privaction.h"
 #include "privhelper.h"
 #include "privlauncher.h"
@@ -24,6 +25,7 @@
 #include <QAbstractScrollArea>
 #include <QAccessible>
 #include <QActionGroup>
+#include <QCheckBox>
 #include <QContextMenuEvent>
 #include <QDBusMessage>
 #include <QDir>
@@ -4840,6 +4842,257 @@ private Q_SLOTS:
         }
     }
 
+    void preciseSettings()
+    {
+        using About::ClockSettings;
+        Fixture f;
+        const auto dir = f.paths.path(u"config"_s);
+        const auto file = u"config/platinum-task-managerrc"_s;
+        QVERIFY(!ClockSettings::read(dir));
+        for (auto value : {"", "false", "True", "fals", "2", "garbage", "1", "true ", " true", "true\nPreciseClocks=true"}) {
+            f.write(file, QByteArray("[CPU]\nPreciseClocks=") + value + '\n');
+            QVERIFY(!ClockSettings::read(dir));
+        }
+        f.write(file, QByteArrayLiteral("[CPU]\nPreciseClocks=true\n\0"));
+        QVERIFY(!ClockSettings::read(dir));
+        f.write(file, "[CPU]\nPreciseClocks=true\n[other]\n[CPU]\nPreciseClocks=true\n");
+        QVERIFY(!ClockSettings::read(dir));
+        f.write(file, "[other]\nPreciseClocks=true\n");
+        QVERIFY(!ClockSettings::read(dir));
+        f.write(file, "[CPU]\nPreciseClocks=true\n" + QByteArray(4096, ' '));
+        QVERIFY(!ClockSettings::read(dir));
+        const auto nested = f.paths.path(u"missing/config"_s);
+        QVERIFY(ClockSettings::write(nested, true));
+        QVERIFY(ClockSettings::read(nested));
+        QVERIFY(QFile::remove(f.paths.path(file)));
+        QVERIFY(QFile::link(nested + u"/platinum-task-managerrc"_s, f.paths.path(file)));
+        QVERIFY(!ClockSettings::read(dir));
+        QVERIFY(ClockSettings::write(dir, false));
+        QVERIFY(ClockSettings::read(nested));
+        QVERIFY(ClockSettings::write(dir, true));
+        QVERIFY(ClockSettings::read(dir));
+        {
+            Window w(f.paths);
+            w.m_preferencesAction->trigger();
+            auto *check = w.m_preferences->findChild<QCheckBox *>();
+            auto *note = w.m_preferences->findChild<QLabel *>(u"preciseNote"_s);
+            QVERIFY(check && note);
+            if (!w.m_precise) {
+                QVERIFY(!check->isEnabled());
+                QCOMPARE(note->text(), u"Loading…"_s);
+                check->click();
+                QVERIFY(!check->isChecked());
+            }
+            QTRY_VERIFY(check->isEnabled());
+            QVERIFY(check->isChecked());
+            for (int i = 0; i < 51; ++i)
+                check->click();
+        }
+        QFile saved(f.paths.path(file));
+        QVERIFY(saved.open(QIODevice::ReadOnly));
+        QCOMPARE(saved.readAll(), QByteArray("[CPU]\nPreciseClocks=false\n"));
+        saved.close();
+        QCOMPARE(QDir(dir).entryList(QDir::Files | QDir::Hidden).size(), 1);
+        Window w(f.paths);
+        QTRY_VERIFY(w.m_precise.has_value());
+        QVERIFY(!*w.m_precise);
+        QVERIFY(saved.remove());
+        QVERIFY(QDir().mkdir(saved.fileName())); // force rename failure
+        w.m_preferencesAction->trigger();
+        w.m_preferences->findChild<QCheckBox *>()->click();
+        w.m_preferences->close();
+        QTRY_VERIFY(w.m_saveFailed);
+        w.m_preferencesAction->trigger();
+        QVERIFY(w.m_preferences->findChild<QLabel *>(u"preciseNote"_s)->text().contains(u"Couldn't save"));
+        QVERIFY(QDir().rmdir(saved.fileName()));
+        w.m_preferences->findChild<QCheckBox *>()->click();
+        QTRY_VERIFY(!w.m_saveFailed && saved.exists());
+        QVERIFY(!ClockSettings::read(dir));
+    }
+
+    void preciseCounters()
+    {
+        using namespace About;
+        Fixture f;
+        const auto helper = u"usr/local/libexec/ptm-fixture-helper"_s;
+        const auto pkexec = u"usr/bin/fixture-pkexec"_s;
+        f.write(helper, "h");
+        f.write(pkexec, "p");
+        QCOMPARE(::chmod(QFile::encodeName(f.paths.path(helper)).constData(), 0755), 0);
+        QCOMPARE(::chmod(QFile::encodeName(f.paths.path(pkexec)).constData(), 04755), 0);
+        const auto log = f.paths.path(u"actions"_s);
+        const auto cleanup = qScopeGuard([] {
+            TestPriv::resetConfig();
+            qunsetenv("PTM_FAKE_PKEXEC_MODE");
+            qunsetenv("PTM_FAKE_PKEXEC_LOG");
+        });
+        TestPriv::setConfig({PrivEnvironment{f.paths.root, u'/' + helper, u'/' + pkexec, geteuid(), getegid()},
+                             QCoreApplication::applicationDirPath() + u"/fake-pkexec"_s,
+                             f.paths.path(u"fixture-helper"_s)});
+        qputenv("PTM_FAKE_PKEXEC_LOG", QFile::encodeName(log));
+        qputenv("PTM_FAKE_PKEXEC_MODE", "status0");
+        Window w(f.paths);
+        const auto live = u"proc/sys/kernel/perf_event_paranoid"_s;
+        const auto record = u"run/platinum-task-manager.counters"_s;
+        f.write(live, "2\n");
+        w.m_preferencesAction->trigger();
+        auto *dialog = w.m_preferences;
+        auto *state = dialog->findChild<QLabel *>(u"counterPolicy"_s);
+        auto *button = dialog->findChild<QPushButton *>(u"counterAction"_s);
+        auto *message = dialog->findChild<QLabel *>(u"counterMessage"_s);
+        QVERIFY(state && button && message);
+        QTRY_COMPARE(state->text(), u"Unknown"_s); // no /run
+        const auto check = [&](QByteArray value, QString expected, QString action = {}) {
+            f.write(live, value);
+            dialog->showAccess(f.paths);
+            QTRY_COMPARE(state->text(), expected);
+            QCOMPARE(button->isVisible(), !action.isEmpty());
+            QCOMPARE(button->isEnabled(), !action.isEmpty());
+            if (!action.isEmpty())
+                QCOMPARE(button->text(), action);
+        };
+        const auto run = [&](const QString &expected) {
+            QSignalSpy done(w.m_privAction, &PrivAction::finished);
+            button->click();
+            QVERIFY(!button->isEnabled());
+            QTRY_COMPARE(done.size(), 1);
+            QTRY_VERIFY(button->isEnabled());
+            QVERIFY2(message->text().contains(expected), qPrintable(message->text()));
+            dialog->resize(dialog->width(), 1);
+            QTRY_VERIFY(message->height() >= message->heightForWidth(message->width()));
+            QVERIFY(button->height() >= button->sizeHint().height());
+        };
+        const auto on = u"Turn On"_s, off = u"Turn Off"_s;
+        f.write(record, "edited");
+        check("abc", u"Unknown"_s);
+        check("2", u"Changed outside this app"_s);
+        QVERIFY(QFile::remove(f.paths.path(record)));
+        check("-1", u"Allowed now, not by this app"_s);
+        check("2", u"Off"_s, on);
+        QVERIFY(state->toolTip().contains(u"untested"));
+        run(u"allowed until restart"_s);
+        f.write(record, QByteArray::fromStdString(Priv::recordText({std::string(32, 'a'), 2})));
+        check("3", u"Changed outside this app (until restart)"_s);
+        check("0", u"On until restart"_s, off);
+        run(u"previous hardware counter"_s);
+        check("2", u"Change didn't finish"_s, off);
+        QVERIFY(state->toolTip().contains(u"only remove"));
+        run(u"previous hardware counter"_s);
+        QFile output(log);
+        QVERIFY(output.open(QIODevice::ReadOnly));
+        QVERIFY(output.readLine().contains("\tcounters-on\t"));
+        for (auto end : {"\t2\t0\n", "\t2\t2\n"}) {
+            const auto line = output.readLine();
+            QVERIFY(line.contains("\tcounters-off\t") && line.endsWith(end));
+        }
+        QVERIFY(output.atEnd());
+        qputenv("PTM_FAKE_PKEXEC_MODE", "status6");
+        run(u"Check Hardware counters"_s);
+        QVERIFY(QFile::remove(f.paths.path(helper)));
+        dialog->showAccess(f.paths);
+        QTRY_COMPARE(state->text(), u"Change didn't finish"_s);
+        QVERIFY(button->isVisible() && !button->isEnabled());
+    }
+
+    void preciseLifecycle()
+    {
+        using namespace About;
+        using Page = Window::Page;
+        using Interval = Window::PageInterval;
+        struct Events final : ClockCounters {
+            std::atomic_bool gate = false;
+            QSemaphore entered, resume;
+            int opens = 0, reads = 0;
+            int leader = -1;
+            int discover() override { return 0; }
+            unsigned baseMHz(int) override { return 3700; }
+            int openEvent(int, int group) override
+            {
+                ++opens;
+                int fd = ::open("/dev/null", O_RDONLY | O_CLOEXEC);
+                if (group < 0)
+                    leader = fd;
+                return fd;
+            }
+            ssize_t readGroup(int, int, Endpoint &out) override
+            {
+                if (gate.exchange(false)) {
+                    entered.release();
+                    resume.acquire();
+                }
+                const auto n = quint64(++reads);
+                out = {2, n * 500000000, n * 500000000, n * 4000000, n * 3700000};
+                return sizeof(out);
+            }
+        };
+        Fixture f;
+        f.hybridCpu();
+        Window w(f.paths);
+        w.m_timer->disconnect(&w);
+        w.show();
+        QTRY_VERIFY(w.m_machine && w.m_precise && !w.m_refreshActive);
+        auto source = std::make_unique<Events>();
+        auto *events = source.get();
+        w.m_cpuCollector = std::make_unique<CpuCollector>(f.paths, *w.m_machine, CpuCollector::Clock{},
+                                                          CpuCollector::FixtureFiles::Reopen, std::move(source));
+        auto release = qScopeGuard([&] { events->resume.release(); });
+        w.selectPage(Page::Cpu);
+        settleSamples(w);
+        w.m_preferencesAction->trigger();
+        auto *dialog = w.m_preferences;
+        auto *check = dialog->findChild<QCheckBox *>();
+        auto *state = dialog->findChild<QLabel *>(u"counterPolicy"_s);
+        QTRY_VERIFY(state->toolTip().contains(u"untested"));
+        check->click();
+        settleSamples(w);
+        QCOMPARE(events->opens, 4);
+        QVERIFY(state->toolTip().contains(u"access: allowed"));
+        dialog->close();
+        const auto old = w.m_clockGeneration;
+        events->gate = true;
+        w.refresh();
+        QVERIFY(events->entered.tryAcquire(1, 2000));
+        w.privilegesChanged();
+        QVERIFY(w.m_stopCountersPending);
+        QCOMPARE(w.m_counterAccess, CounterAccess::Untested);
+        QVERIFY(w.m_clockGeneration != old);
+        QVERIFY(fcntl(events->leader, F_GETFD) >= 0);
+        events->resume.release();
+        w.m_watcher.waitForFinished();
+        QCoreApplication::sendPostedEvents(&w.m_watcher);
+        QVERIFY(w.m_refreshActive);
+        QCOMPARE(w.m_watcher.result().task.kind, Window::SampleKind::StopCounters);
+        QCOMPARE(fcntl(events->leader, F_GETFD), -1);
+        settleSamples(w);
+        QCOMPARE(events->opens, 8);
+        f.write(u"proc/stat"_s, "cpu 6 0 0 20\ncpu0 3 0 0 10\ncpu1 3 0 0 10\nintr 0\n");
+        w.refresh();
+        settleSamples(w);
+        QVERIFY(w.m_cpuReadings[0].clockNote == CpuClockNote::Precise);
+        w.setPageInterval(Page::Cpu, Interval::Paused);
+        settleSamples(w);
+        QCOMPARE(fcntl(events->leader, F_GETFD), -1);
+        const auto reads = events->reads;
+        w.changeCpuView(true);
+        QCOMPARE(w.m_cpuReadings[0].clockNote, CpuClockNote::Precise);
+        w.refresh();
+        settleSamples(w);
+        QCOMPARE(events->reads, reads);
+        w.setPageInterval(Page::Cpu, Interval::TwoSeconds);
+        settleSamples(w);
+        QCOMPARE(events->opens, 12);
+        w.selectPage(Page::Applications);
+        w.selectPage(Page::Cpu);
+        settleSamples(w);
+        QCOMPARE(events->opens, 16);
+        w.hide();
+        settleSamples(w);
+        QVERIFY(!w.recording());
+        QCOMPARE(fcntl(events->leader, F_GETFD), -1);
+        QVERIFY(!w.m_stopCountersPending);
+    }
+
+
     void preferencesWideState()
     {
         class Translator final : public QTranslator
@@ -4868,6 +5121,80 @@ private Q_SLOTS:
         QVERIFY(state->width() >= state->fontMetrics().size(Qt::TextSingleLine, answer).width());
         QTRY_COMPARE(state->text(), answer);
         QVERIFY(state->width() >= state->sizeHint().width());
+    }
+
+    void preferencesMinimumHeight()
+    {
+        using namespace About;
+        Fixture f;
+        f.write(u"sys/class/powercap/intel-rapl:0/name"_s, "package-0\n");
+        const auto energy = u"sys/class/powercap/intel-rapl:0/energy_uj"_s;
+        f.write(energy, "1");
+        QCOMPARE(::chmod(QFile::encodeName(f.paths.path(energy)).constData(), 0400), 0);
+        f.write(u"proc/sys/kernel/perf_event_paranoid"_s, "0\n");
+        f.write(u"run/platinum-task-manager.counters"_s,
+                QByteArray::fromStdString(Priv::recordText({std::string(32, 'a'), 2})));
+        Preferences dialog(nullptr);
+        dialog.setClockState(true, CounterAccess::Granted, {}, false);
+        dialog.showAccess(f.paths);
+        const QSize checking = dialog.size();
+        auto *counters = dialog.findChild<QPushButton *>(u"counterAction"_s);
+        auto *power = dialog.findChild<QPushButton *>(u"powerTurnOn"_s);
+        auto *details = dialog.findChild<QToolButton *>(u"counterToggle"_s);
+        QVERIFY(counters && power && details);
+        QTRY_VERIFY(counters->isVisible() && power->isVisible());
+        QCOMPARE(counters->text(), u"Turn Off"_s);
+
+        const auto checkFit = [&] {
+            QCoreApplication::processEvents();
+            for (auto *button : dialog.findChildren<QPushButton *>()) {
+                if (button->isVisible())
+                    QVERIFY2(button->height() >= button->sizeHint().height(), qPrintable(button->text()));
+            }
+            for (auto *label : dialog.findChildren<QLabel *>()) {
+                if (label->isVisible() && label->wordWrap() && !label->text().isEmpty()
+                    && !label->objectName().endsWith(u"Details"))
+                    QVERIFY2(label->height() >= label->heightForWidth(label->width()), qPrintable(label->text()));
+            }
+            QVERIFY(dialog.minimumHeight() >= dialog.layout()->totalHeightForWidth(dialog.width()));
+        };
+        // A native configure can override even an explicit QWidget minimum.
+        // Replay the old size after the worker added both rows (#362).
+        QVERIFY(dialog.windowHandle());
+        dialog.windowHandle()->resize(checking);
+        QCoreApplication::processEvents();
+        QTRY_VERIFY(dialog.height() >= dialog.layout()->totalHeightForWidth(dialog.width()));
+        checkFit();
+        const int narrow = dialog.minimumHeight();
+        dialog.resize(dialog.width(), 1);
+        checkFit();
+        dialog.resize(dialog.width() * 2, 1);
+        checkFit();
+        QVERIFY(dialog.minimumHeight() < narrow);
+        dialog.resize(checking.width(), 1);
+        checkFit();
+        QCOMPARE(dialog.height(), narrow);
+        dialog.setClockState(true, CounterAccess::Denied, {CpuClockReason::Permission}, true);
+        dialog.resize(dialog.width(), 1);
+        checkFit();
+        QVERIFY(dialog.height() > narrow);
+        auto font = dialog.font();
+        font.setPointSize(16);
+        dialog.setFont(font);
+        QCoreApplication::processEvents();
+        dialog.resize(1, 1);
+        checkFit();
+        details->click();
+        dialog.resize(1, 1);
+        checkFit();
+        auto *powerDetails = dialog.findChild<QToolButton *>();
+        QVERIFY(powerDetails && powerDetails != details);
+        powerDetails->click();
+        QVERIFY(!details->isChecked());
+        dialog.resize(1, 1);
+        checkFit();
+        powerDetails->click();
+        checkFit();
     }
 
     void preferencesLayout()
@@ -4978,6 +5305,11 @@ private Q_SLOTS:
         QTRY_VERIFY(close->hasFocus());
         const int height = dialog->height();
         QTest::keyClick(close, Qt::Key_Tab);
+        QCOMPARE(QApplication::focusWidget(), dialog->findChild<QCheckBox *>());
+        QTest::keyClick(QApplication::focusWidget(), Qt::Key_Tab);
+        QCOMPARE(QApplication::focusWidget(), dialog->findChild<QToolButton *>(u"counterToggle"_s));
+        for (int i = 0; i < 3 && QApplication::focusWidget() != toggle; ++i)
+            QTest::keyClick(QApplication::focusWidget(), Qt::Key_Tab);
         QCOMPARE(QApplication::focusWidget(), toggle);
         auto *accessible = QAccessible::queryAccessibleInterface(toggle);
         QVERIFY(accessible && accessible->state().collapsed);

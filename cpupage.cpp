@@ -828,6 +828,13 @@ QString CpuCoresView::tip(QPoint pos) const
                                                  : d.noClock ? tr("unavailable (no clock reading)") : dash);
         if (d.maxMHz)
             text += tr(" (max %1)").arg(mhz(*d.maxMHz, loc));
+        switch (d.clockNote) {
+        case CpuClockNote::Precise: text += tr("\nAverage while busy over the last interval (APERF/MPERF)"); break;
+        case CpuClockNote::TooIdle: text += tr("\nToo idle for an interval clock"); break;
+        case CpuClockNote::Restarting:
+        case CpuClockNote::Failed: text += tr("\nPrecise clock unavailable this interval"); break;
+        case CpuClockNote::Sysfs: break;
+        }
     } else {
         text += d.online ? tr("\nOffline") : tr("\nOnline state unavailable");
         if (!cell.temperatureOwner)
@@ -969,6 +976,32 @@ QString cpuList(const QList<int> &list, const QLocale &locale)
 }
 } // namespace
 
+QString clockReasonText(ClockStatus status)
+{
+    using Reason = CpuClockReason;
+    switch (status.reason) {
+    case Reason::None: return {};
+    case Reason::Reference: return QObject::tr("reference clock unknown");
+    case Reason::Permission: return QObject::tr("needs hardware counter access");
+    case Reason::MissingPmu:
+    case Reason::Unsupported: return QObject::tr("not supported on this CPU");
+    case Reason::Files: return QObject::tr("too many open files");
+    case Reason::Offline: return QObject::tr("a CPU went offline");
+    case Reason::Open: return QObject::tr("could not open counters (%1)").arg(qt_error_string(status.error));
+    case Reason::Starting:
+        if (!status.affected)
+            return QObject::tr("starting");
+        return status.affected == 1 ? QObject::tr("restarting counters on 1 CPU")
+                                    : QObject::tr("restarting counters on %1 CPUs").arg(status.affected);
+    case Reason::Read: return QObject::tr("counter read failed");
+    case Reason::PartialActivity:
+        return status.affected == 1 ? QObject::tr("too little activity on 1 busy CPU")
+                                    : QObject::tr("too little activity on %1 busy CPUs").arg(status.affected);
+    case Reason::LowActivity: return QObject::tr("too little activity for precise clocks");
+    }
+    return {};
+}
+
 namespace
 {
 enum Detail { Usage, Speed, PSpeed, ESpeed, Temperature, Power, Cores, Threads, Favored, MaxClock, Load, DetailCount };
@@ -982,7 +1015,8 @@ bool speedTipChanged(const CpuSpeed &a, const CpuSpeed &b)
     const auto tipState = [](CpuSpeedState state) {
         return state == CpuSpeedState::IdleWithoutMeasuredClocks ? CpuSpeedState::NoDelta : state;
     };
-    return tipState(a.state) != tipState(b.state) || changedMHz(a.mhz, b.mhz) || changedMHz(a.plainMeanMHz, b.plainMeanMHz)
+    return a.clock != b.clock || a.preciseCpus != b.preciseCpus || a.onlineCpus != b.onlineCpus
+        || a.idleCause != b.idleCause || tipState(a.state) != tipState(b.state) || changedMHz(a.mhz, b.mhz) || changedMHz(a.plainMeanMHz, b.plainMeanMHz)
         || a.busiest != b.busiest || a.highest != b.highest
         || (a.state == CpuSpeedState::Partial
             && (a.busyCpus != b.busyCpus || a.missingBusyClocks != b.missingBusyClocks));
@@ -1010,6 +1044,7 @@ void updateColumnReadings(QList<CpuColumn> &columns, const MachineInfo *machine,
         const bool measured = haveReading && regular && column.online == true;
         column.usage = measured ? reading->usagePercent : std::nullopt;
         column.clockMHz = measured ? reading->clockMHz : std::nullopt;
+        column.clockNote = measured ? reading->clockNote : CpuClockNote::Sysfs;
         column.noClock = measured && !reading->clockMHz;
         const bool haveSensor = sensor != temperatures.end() && sensor->cpu == column.cpu && column.online == true;
         column.temperature = haveSensor ? sensor->coreCelsius : std::nullopt;
@@ -1295,7 +1330,8 @@ CpuPage::CpuPage(QWidget *parent, const CpuHistory *history)
     details->addLayout(left, 1);
     details->addLayout(right);
     layout->addLayout(details);
-    const auto speedTip = [this](const CpuSpeed &speed, bool combined) {
+    const auto speedTip = [this](const CpuSpeed &speed, Detail field) {
+        const bool combined = field == Speed;
         const auto loc = locale();
         QString tip = dash;
         if (speed.state == CpuSpeedState::BusyWithoutClocks)
@@ -1305,11 +1341,28 @@ CpuPage::CpuPage(QWidget *parent, const CpuHistory *history)
         else if (speed.mhz) {
             tip = mhz(*speed.mhz, loc);
             tip += speed.state == CpuSpeedState::Idle ? tr("\nPlain mean (no busy CPU)")
+                : speed.clock.precise ? tr("\nAverage clock of each CPU while it was busy over the last interval "
+                                           "(APERF/MPERF), weighted by its busy time.")
                 : tr("\nLatest clock reading of each CPU, weighted by its busy time over the last interval. "
                      "Can be far off when the load came in short bursts.");
             if (speed.state == CpuSpeedState::Partial)
                 tip += tr("\n%1 of %2 busy CPUs had no clock").arg(loc.toString(speed.missingBusyClocks),
                                                                  loc.toString(speed.busyCpus));
+        }
+        if (speed.clock.precise) {
+            if (speed.idleCause == CpuClockNote::TooIdle)
+                tip += tr("\nToo little activity for precise clocks");
+            else if (speed.idleCause == CpuClockNote::Restarting)
+                tip += tr("\nPrecise clocks restarting on these cores");
+            else if (speed.idleCause == CpuClockNote::Failed)
+                tip += tr("\nCounter read failed on these cores");
+            const auto coverage = combined ? tr("\nPrecise clocks for %1 of %2 CPUs")
+                : field == PSpeed ? tr("\nPrecise clocks for %1 of %2 P-cores")
+                                  : tr("\nPrecise clocks for %1 of %2 E-cores");
+            tip += coverage.arg(loc.toString(speed.preciseCpus), loc.toString(speed.onlineCpus));
+        } else if (speed.clock.reason != CpuClockReason::None) {
+            tip += tr("\nPrecise clocks unavailable: %1; showing the latest clock readings.")
+                       .arg(clockReasonText(speed.clock));
         }
         const auto clock = [&](const CpuClockReading &reading) {
             return reading.mhz ? mhz(*reading.mhz, loc) : tr("clock unavailable");
@@ -1330,9 +1383,9 @@ CpuPage::CpuPage(QWidget *parent, const CpuHistory *history)
             tip += tr("\nMean of all reported clocks (includes idle CPUs): %1").arg(mhz(*speed.plainMeanMHz, loc));
         return tip;
     };
-    d->values[Speed]->tip = [this, speedTip] { return speedTip(d->v.speed, true); };
-    d->values[PSpeed]->tip = [this, speedTip] { return speedTip(d->v.pSpeed, false); };
-    d->values[ESpeed]->tip = [this, speedTip] { return speedTip(d->v.eSpeed, false); };
+    d->values[Speed]->tip = [this, speedTip] { return speedTip(d->v.speed, Speed); };
+    d->values[PSpeed]->tip = [this, speedTip] { return speedTip(d->v.pSpeed, PSpeed); };
+    d->values[ESpeed]->tip = [this, speedTip] { return speedTip(d->v.eSpeed, ESpeed); };
     d->values[Temperature]->tip = [this] {
         const auto &v = d->v;
         if (v.reading || v.hasTemperatureSensors == false)

@@ -3,6 +3,8 @@
 
 #include "privlauncher.h"
 
+#include "privhelper.h"
+
 using namespace Qt::StringLiterals;
 
 namespace About
@@ -10,6 +12,11 @@ namespace About
 PrivEnvironment defaultPrivEnvironment(const SystemPaths &)
 {
     return {u"/"_s, QString::fromUtf8(PTM_HELPER_PATH), u"/usr/bin/pkexec"_s, 0, 0};
+}
+
+Priv::CounterInspection inspectCounterPolicy(int rootfd, const PrivEnvironment &env)
+{
+    return Priv::inspectCounters(rootfd, env.uid, env.gid);
 }
 
 LaunchSpec privLaunchSpec(const Priv::Request &request)

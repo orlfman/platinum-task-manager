@@ -59,7 +59,7 @@ add_library(ptm-screenshot STATIC screenshot.cpp)
 target_include_directories(ptm-screenshot PRIVATE "${PTM_WAYLAND_INCLUDE_DIR}")
 target_link_libraries(ptm-screenshot PUBLIC Qt6::DBus PRIVATE Qt6::Concurrent Qt6::Widgets "${PTM_WAYLAND_CLIENT}")
 
-set(ptm_window_sources aboutwindow.cpp preferences.cpp privlauncher.cpp privaction.cpp cpupage.cpp mempage.cpp netpage.cpp gpupage.cpp procpage.cpp appcontrol.cpp)
+set(ptm_window_sources aboutwindow.cpp clocksettings.cpp preferences.cpp privlauncher.cpp privaction.cpp cpupage.cpp mempage.cpp netpage.cpp gpupage.cpp procpage.cpp appcontrol.cpp)
 add_executable(platinum-task-manager main.cpp privlauncher_prod.cpp ${ptm_window_sources})
 target_link_libraries(platinum-task-manager PRIVATE about-system-data ptm-screenshot
     Qt6::Concurrent Qt6::DBus Qt6::Widgets KF6::IconThemes KF6::ColorScheme KF6::WindowSystem)
@@ -170,7 +170,7 @@ if(BUILD_TESTING)
     set(ptm_gui_session /bin/bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/private-gui-session.sh")
     add_test(NAME about-window COMMAND ${ptm_gui_session} $<TARGET_FILE:about-window-test> -platform offscreen)
     add_test(NAME about-window-cpu-150 COMMAND ${ptm_gui_session} $<TARGET_FILE:about-window-test>
-        -platform offscreen cpuSplitAcrossSeeds cpuPowerErrorFits cpuPrivilegesChanged preferences preferencesLayout preferencesWideState preferencesSwitchStates preferencesSwitchActions)
+        -platform offscreen preciseSettings preciseCounters preciseLifecycle cpuSplitAcrossSeeds cpuPowerErrorFits cpuPrivilegesChanged preferences preferencesMinimumHeight preferencesLayout preferencesWideState preferencesSwitchStates preferencesSwitchActions)
     set_tests_properties(about-window-cpu-150 PROPERTIES ENVIRONMENT_MODIFICATION "QT_SCALE_FACTOR=set:1.5")
     add_executable(memory-page-test tests/mempage-test.cpp mempage.cpp)
     target_link_libraries(memory-page-test PRIVATE about-system-data Qt6::Test Qt6::Widgets)

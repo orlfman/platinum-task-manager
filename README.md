@@ -27,6 +27,11 @@ What it does right now:
 - Press F10 or click the gear for settings and to take a screenshot of the
   window.
 
+In Preferences, turn on Precise clocks to see how fast your CPU cores ran
+between updates. It uses a bit more CPU. If you need to turn on Hardware
+counters, you'll be asked for your password. That gives all programs access
+until you turn it off or restart your computer.
+
 Live readings for NVIDIA graphics cards are planned for later.
 
 It started out as the About This Computer window in my Mac OS 9 theme for
@@ -78,7 +83,7 @@ cmake --build build
 sudo cmake --install build
 ```
 
-It installs the app, its window-task plugin, its desktop launcher and the root-owned helper used when you click Turn On or Turn Off for CPU power in Preferences. You'll find Platinum Task Manager in your app menu under System. To update later, pull and run `cmake --build <build-dir>` and `sudo cmake --install <build-dir>` from the same build folder (`build` for a fresh install, or `build/system` if you followed the migration steps below).
+It installs the app, its window-task plugin, its desktop launcher and the root-owned helper used when you click Turn On or Turn Off for CPU power or Hardware counters in Preferences. You'll find Platinum Task Manager in your app menu under System. To update later, pull and run `cmake --build <build-dir>` and `sudo cmake --install <build-dir>` from the same build folder (`build` for a fresh install, or `build/system` if you followed the migration steps below).
 
 If you installed an earlier version into `~/.local`, move to `/usr/local` once so the old launcher does not hide the system copy:
 
