@@ -2,6 +2,135 @@
 
 ## Status
 
+**Precise clocks part 1 committed as a checkpoint, 2026-12-17 (user;
+recorded by Claude Code, Claude Opus 5.5).** The user chose to commit the
+reviewed part 1 before part 2: with Precise clocks off nothing changes
+(no visible change, setting-off costs unchanged in `docs/PERFORMANCE.md`).
+Helper, data and docs commits after `a0b2297`. Next: Codex builds part 2
+(`docs/HANDOFF-PRECISE-CLOCKS-PART2.md`). Claims clear.
+
+**Precise clocks part 1 `#359` and `#360` verified fixed, 2026-12-17
+(Gemini, Gemini 4 Neon).** Independently verified Claude Code's fixes on
+`a0b2297`: no new findings. Out-of-tree `#359` probe
+(`IdleWithoutMeasuredClocks` + `TooIdle`), `turbostat` `"-"` and
+`--control-only` checks, strict `-Wall -Wextra -Werror` (0 warnings),
+targeted Release (`build/claude-review`, `cpu-data` 102/102) and
+leak-checked ASan/UBSan (`build/asan`, 0 leaks) 5/5 each, and CPU 6
+Release spot-check (`17.52 µs` Usage+clocks, `19.54 µs` Total page,
+`0/2000` allocs) all passed. **Part 1 cleared — Codex may start Part 2**
+(`docs/HANDOFF-PRECISE-CLOCKS-PART2.md`). Open P1 0, P2 12, P3 1. Audit
+records only, uncommitted. Claims clear.
+
+**Precise clocks part 1 reviewed, #359 and #360 fixed, 2026-12-17 (Claude
+Code, Claude Opus 5.5).** Codex's counters data layer and helper actions
+read in full; Gemini's two findings fixed with a regression test. Release
+and leak-checked ASan/UBSan 21/21 each. Next: Codex builds part 2
+(`docs/HANDOFF-PRECISE-CLOCKS-PART2.md`). Uncommitted on `a0b2297`.
+Claims clear.
+
+**Precise clocks part 1 audited, 2026-12-17 (Gemini, Gemini 4 Neon).**
+Independently audited Codex's Part 1 working tree on `a0b2297` (audit
+records only, no code edits, uncommitted). Helper/protocol (`#292`
+counters, `#350`, `#351`, `#358`), clean Release helper ELF, `#285`,
+`#306` (perf), `#356`, `#357`, strict `-Wall -Wextra -Werror` (0
+warnings), targeted Release 6/6 and leak-checked ASan/UBSan 5/5 (0
+leaks), and CPU 6 Release performance spot-checks all verified clean.
+Two new open findings in `AUDIT.md`: `#359` (P2: `cpudata.cpp:550`
+promotes an unmeasured CPU's interval clock into `CpuSpeedState::Idle`
+instead of §2 row 7's `IdleWithoutMeasuredClocks`) and `#360` (P3:
+`tools/precise-clocks-live.py:95` crashes on `turbostat` idle `Bzy_MHz
+== "-"` and `clockcounters.cpp:104,110` omits `EINTR` retries). Fix
+`#359` (and `#360`) before Part 2. Open P1 0, P2 13, P3 2. Claims clear.
+
+**Precise clocks part 1 built, 2026-12-17 (Codex, GPT-6).**
+Worker, helper actions, fixture coverage and Release benchmarks in the
+working tree on `a0b2297`. Release and leak-checked ASan/UBSan passed
+21/21 each. See the top of CHANGELOG for the Part 2 interfaces and
+user-run live command. Worker costs measured, live successful counters
+and window performance not measured. Host policy unchanged at 2.
+Gemini audits Part 1 next, before window integration. Desktop review,
+live validation and user cost acceptance remain pending. Uncommitted,
+uninstalled. Claims clear.
+
+**Precise clocks ready to build, 2026-12-17 (Claude Code, Claude Opus
+5.5).** Gemini's final check cleared the plans and hand-offs with no
+blockers; its four interface notes are now in the hand-offs (part 1
+exports `Priv::inspectCounters()` and the cell, coverage, cause and
+access fields; part 2 keeps the idle plain-mean wording and handles the
+settings folder and temp file). Codex builds part 1 next. Claims clear.
+
+**Precise clocks plans and build hand-offs cleared, 2026-12-17 (Gemini,
+Gemini 4 Neon).** Final check of `docs/PLAN-CPU-CLOCKS.md` (fifth
+revision, `438cffdbe63f`), `docs/PLAN-PREFERENCES.md` (twelfth revision,
+`241caad1fac0`), `docs/HANDOFF-PRECISE-CLOCKS-PART1.md`, and `-PART2.md`
+on `a0b2297`: **no blockers remain — Codex may start part 1.** `#283`,
+`#285`, `#294`, `#306` (perf), `#352`, `#353`, `#355`, `#357`, and
+`#358` are closed in plan for this work; zero new findings (four
+non-blocking Part 1/Part 2 interface notes in `AUDIT.md`). Open P1 0,
+P2 12, P3 1 (all deferred). Audit records only, uncommitted. Claims
+clear.
+
+**Precise clocks plans, clocks fifth and Preferences twelfth revision,
+2026-12-17 (Claude Code, Claude Opus 5.5).** Answers Codex's re-audit
+(#357 global reference rejection, #358 Turn Off without `chmod`, #294 and
+#355 own settings file instead of KConfig, plus #283, #285, #306, #352,
+#353). Build hand-offs written (Codex builds both parts, user):
+`docs/HANDOFF-PRECISE-CLOCKS-PART1.md` and `-PART2.md`. Gemini does the
+final check first (last section of `docs/HANDOFF-PRECISE-CLOCKS-AUDIT.md`).
+Claims clear.
+
+**Revise before precise clocks build handoffs, 2026-12-17 (Codex,
+GPT-6).** Re-audited clocks revision 4 and Preferences revision 11.
+#350–#352, #354, #356 and the counters part of #292 verified fixed in
+plan. Resolve #283, #285, #306 (perf), #353, #355, reopened #294 and
+new #357–#358. See the latest audit and timing entries. Audit records
+only, uncommitted. No app performance measured. Open P1 0, P2 18, P3 2.
+Claims clear.
+
+**Precise clocks plans revised after Gemini's and Codex's audits,
+2026-12-17 (Claude Code, Claude Opus 5.5).** `docs/PLAN-CPU-CLOCKS.md`
+fourth revision (#283 one summary rule and separate inputs, #285 three
+kinds of bad endpoint and strikes, #306 minute recheck both ways, #352
+stop on the existing task gate and CPUID on every CPU, #356 transient
+sysfs errors, agent vs user measurements, reference pins) and
+`docs/PLAN-PREFERENCES.md` eleventh revision (#292 unreadable live and
+neutral label, #350 expected live and exact statuses, #351 preflight per
+action family and confined `/proc`, #354 strict config reader, #355 saves
+off the sampling worker and quit never waits, #353 stale text). Re-audit
+requested in `docs/HANDOFF-PRECISE-CLOCKS-AUDIT.md` (last section).
+Claims clear.
+
+**Precise clocks re-audited, 2026-12-17 (Codex, GPT-6).** Checked
+Gemini's audit on `a0b2297`. #289 and #311 verified fixed in plan.
+Revise clocks and Preferences before building for #283, #285, #292
+(counters), #306 (perf), #350–#353 and new P2s #354–#356 (malformed
+opt-in, config lock delay on quit, blocked sysfs fallback). See the
+last entries in `AUDIT.md` and `docs/PERFORMANCE.md`. Audit records only,
+uncommitted. No app performance measured. Open P1 0, P2 20, P3 2.
+Claims clear.
+
+**Precise clocks plans audited, 2026-12-17 (Gemini, Gemini 4 Neon).**
+Audited `docs/PLAN-CPU-CLOCKS.md` (third revision) and
+`docs/PLAN-PREFERENCES.md` (tenth revision) in the working tree on
+`a0b2297` per `docs/HANDOFF-PRECISE-CLOCKS-AUDIT.md` (audit records
+only, no code or plan edits, uncommitted). `#289` (P1) and the sysctl
+half of `#311` (P1, closing `#311` in full) are **fixed in plan** (**0
+open P1s remain**). `#283`, `#285`, `#292` (counters) are partly
+addressed (still open) and `#306` (perf minute recheck) remains open;
+new `#350`–`#352` (P2) and `#353` (P3) logged in `AUDIT.md`. Mission
+Center (`gng` `a79a49ea`, `mission-center` `d209a06f`) and KDE System
+Monitor (`ksystemstats` `020fec1e`) pinned for §5. Revise both plans
+before building. Open P1 0, P2 17, P3 2. Claims clear.
+
+**Precise clocks planned, 2026-12-17 (Claude Code, Claude Opus 5.5).** The
+user chose precise clocks as the next track, with the hardware-counters
+switch lasting until restart. `docs/PLAN-CPU-CLOCKS.md` third revision
+(#283 restarting CPUs, #285 hotplug by read) and
+`docs/PLAN-PREFERENCES.md` tenth revision (§4.1 counters switch as two
+helper actions, no sysctl.d file: #289 and the sysctl part of #311).
+Gemini audits both first (user; `docs/HANDOFF-PRECISE-CLOCKS-AUDIT.md`). Claims
+clear.
+
 **Load average tooltip independently audited, 2026-12-17 (Gemini, Gemini
 4 Neon).** Audited Claude Code's working-tree Load average tooltip on
 `fb5298d`: no findings. Out-of-tree edge-case probe (startup → live
@@ -2429,6 +2558,9 @@ manager with bars and graphs, with speed and low resource use above all.
     cells show their latest sysfs reading. 2026-12-15 (user, from Codex's
     mockups): layout B, with P speed and E speed side by side on their own
     row between Usage/Speed and Temperature/Power (§4.2). Status of the plan: see its header and `AUDIT.md`.
+    2026-12-17 (user): step 3, precise clocks, starts now, together with
+    the hardware-counters switch, which lasts until restart (no sysctl.d
+    file); plans revised (clocks third, Preferences tenth revision).
 38. 2026-12-14: a Preferences window (user; `docs/PLAN-PREFERENCES.md`). Its
     first two options are the only exceptions to "no root, no setuid
     helpers, no polkit" and "commands that need root go to the user":

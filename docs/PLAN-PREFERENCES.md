@@ -31,10 +31,22 @@ checks and no manifest (#330), install prefix check and the migration
 sequence (#328), `renameat2`/`unlinkat` outcomes by re-inspection
 (#288), both buttons gated on the helper check; for Gemini's check, then
 building (`docs/HANDOFF-PREFS-STEP4-HELPER.md` for Codex,
-`docs/HANDOFF-PREFS-STEP4-APP.md` for Gemini). Steps 1–3 are built, accepted by the user and committed
-(through `5affa8f`). System actions remain unbuilt. All questions answered
-(section 8). The first version has only the CPU power row (section 9);
-everything about hardware counters and the config file is for later.
+`docs/HANDOFF-PREFS-STEP4-APP.md` for Gemini). **Tenth revision 2026-12-17 by Claude Code:** §4.1 rewritten for the
+hardware-counters switch, live until restart (user). Audited by Gemini
+and Codex (#289, #311 fixed in plan; #292, #350, #351, #354, #355).
+**Eleventh revision 2026-12-17 by Claude Code:** unreadable live value
+and a neutral interrupted label in the counters table, the expected live
+value in `counters-off`, exact status rules, action-specific preflight,
+confined `/proc` access and parsing, a strict config reader and save
+rules. Re-audited by Codex (#350–#352, #354, #356 and the counters part
+of #292 fixed in plan; #294 reopened; #357, #358 new). **Twelfth revision
+2026-12-17 by Claude Code:** `chmod` checked only when publishing the
+rule (#358), the settings file written by the app itself instead of
+KConfig (#294, #355), status and text corrections (#350, #351, #353).
+Steps 1–4 (read-only window, CPU power switch,
+system-wide install) are built, accepted and committed. Next: the
+hardware-counters row, the config file and the Precise clocks checkbox,
+with the CPU clocks plan's step 3.
 
 Read `AGENTS.md` first, especially "The two exceptions" under Performance
 rules: this window is the only place the app may change system settings.
@@ -113,8 +125,8 @@ the CPU power row** (section 9).
 │ CPU                                                          │
 │   [ ] Precise clocks                                         │
 │       Shows how fast your cores really ran, not just a       │
-│       quick snapshot. Uses a bit more CPU. Needs hardware    │
-│       counters turned on below.                              │
+│       quick snapshot. Uses a bit more CPU. Uses hardware     │
+│       counters when they're allowed (see below).             │
 │                                                              │
 │ System access (asks for permission)                          │
 │   Hardware counters                        Off   [Turn On]   │
@@ -152,7 +164,6 @@ the CPU power row** (section 9).
   | On | policy on, our intact file, matches live | Turn Off |
   | Readable now, no rule from this app | policy on, nothing of ours (§4.2 wording; step 3 said "On (set outside this app)") | none |
   | Partly on | power row: some zones of the selected set readable, others not, none unknown; with our rule "Rule installed · Partly on now" (§4.2) | Turn On; plus Turn Off if our intact rule exists |
-  | Partly on | counters row: live and next boot differ | none; tooltip says which |
   | Changed outside this app | our file edited, replaced, a symlink, wrong owner, or live value differs from what we recorded | none (Details explains) |
   | Not available on this CPU | power row: no package zone in the selected set | none |
   | Unknown | anything could not be read | none |
@@ -334,15 +345,17 @@ and its isolation problem (#328, first half) are gone.
 - **Helper `main()`:** a plain `main` that first clears its environment
   (`clearenv()`), never calls `setlocale`, sets `umask 022`, closes every
   descriptor above 2, refuses to run unless its effective UID is 0, parses
-  argv with the closed grammar below, opens its anchors (`/`, `/sys`,
-  `/run`, `/etc/udev/rules.d` as directory descriptors under the path
-  rules below) and hands them to the core. It takes nothing else from its
+  argv with the closed grammar below, opens the anchors its action needs
+  (RAPL: `/`, `/sys`, `/run`, `/etc/udev/rules.d`; counters, §4.1: `/`,
+  `/run`, `/proc`; as directory descriptors under the path rules below)
+  and hands them to the core. It takes nothing else from its
   caller: no environment, no path, no table, no option.
 - **Closed argument grammar (#327),** checked on raw argv bytes before any
   path, file content or output line is built (ASCII only, no locale):
   - `argv[1]` is the protocol version `1`; `argv[2]` the action, exactly
-    `rapl-on` or `rapl-off`; `argv[3]` the nonce, exactly 32 characters
-    `[0-9a-f]`.
+    `rapl-on`, `rapl-off` or (§4.1) `counters-on`, `counters-off`;
+    `argv[3]` the nonce, exactly 32 characters `[0-9a-f]`. The RAPL forms
+    follow; the counters forms are in §4.1.
   - `rapl-off`: exactly one more argument, `intact:<id>` with `<id>`
     exactly 32 `[0-9a-f]`. No zones.
   - `rapl-on`: `absent` or `intact:<id>`, then 1 to 64 zone entries
@@ -440,44 +453,161 @@ and its isolation problem (#328, first half) are gone.
   `/usr/local/lib`, `/usr/lib`, `/lib`, each `.../udev/rules.d`),
   checked on every action.
 
-### 4.1 Hardware counters for all CPUs (later, with precise clocks)
+### 4.1 Hardware counters switch (eleventh revision, 2026-12-17; #289, #292, #311, #350, #351)
 
-*Not revised in the fifth revision.* When this row is built it gets the
-same treatment as 4.2 (4.0's threat model, nonce, collision check across
-`/etc/sysctl.d`, `/run/sysctl.d`, `/usr/local/lib/sysctl.d`,
-`/usr/lib/sysctl.d` and `/lib/sysctl.d`), and #289 and the sysctl part of
-#311 stay open until then.
+**User, 2026-12-17: until restart.** Turn On sets
+`kernel.perf_event_paranoid` to 0 right away and writes **no** file in
+any `sysctl.d` directory, so the boot value comes back at every restart.
+Turn Off puts the previous value back at once. This removes everything
+#289 and the sysctl half of #311 were about (other `sysctl.d` files,
+credentials, loader order, same-name masking): nothing of ours is loaded
+at boot. Built together with precise clocks (CPU clocks plan step 3).
 
-- **Our file:** `/etc/sysctl.d/99-platinum-task-manager-perf.conf`, exactly:
+- **Same helper, same rules (4.0, 4.3):** two more actions in the closed
+  grammar, `counters-on` and `counters-off`, protocol version still `1`
+  (the app and helper are always installed together). Same lock, START /
+  RESULT lines, statuses 0/4/6, no caller-supplied paths.
+  `privprotocol.{h,cpp}` gets distinct payloads per action family: no
+  zones in a counters request, no counter fields in a RAPL request,
+  exact argument counts, and a mixed request is refused; both directions
+  round-trip in tests (#329). The helper branches by action under the
+  same 10 s lock, before any RAPL inspection. The shared
+  `publishFile()`/`removeFile()` steps of 4.0 serve both the udev rule and
+  this record (Gemini).
+- **Preflight per action family (#351, #358):** RAPL actions need the
+  root, `/run`, `/sys`, rules directory and `udevadm` anchors and never
+  `/proc`; `chmod` stays checked **only when a new rule is published**,
+  as today (`privhelper.cpp` `publish()`), so Turn Off can still remove an
+  intact rule if `chmod` went missing or unsafe (Codex reproduced this).
+  Counters actions need only the root, `/run` and `/proc` anchors and
+  never `/sys`, the rules directory, `udevadm`, `chmod` or the reload
+  callback. Owner **and** group 0 checks stay as they are (Codex:
+  `hidepid=…,gid=proc` sets PID visibility, not the inodes' owner).
+- **The value (#351):** `/proc` is opened from the root descriptor with
+  `RESOLVE_NO_SYMLINKS` (it's a separate mount, so `NO_XDEV` can't apply
+  to that step), and must be a procfs directory (`fstatfs` magic) owned
+  by 0:0 and not group or world writable. From that descriptor:
+  `openat2(procfd, "sys/kernel/perf_event_paranoid", …, RESOLVE_BENEATH |
+  RESOLVE_NO_MAGICLINKS | RESOLVE_NO_XDEV | RESOLVE_NO_SYMLINKS)` with
+  `O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC`, then `fstat` must show a regular
+  file; a submount or unsupported resolution fails closed.
+  - **Reading:** a fresh read-only open each time, `pread` at offset 0,
+    at most 12 bytes plus one to detect overflow. One canonical signed
+    32-bit decimal: optional `-`, no leading zeros, no `-0`, at most 11
+    characters plus an optional final newline (`-2147483648\n` is 12
+    bytes), parsed with `std::from_chars` into a 32-bit int, which must
+    consume everything after stripping at most one final LF.
+    `-2147483648` is a valid live value but never a restore value
+    (`previous` is 1 or more). `fstatfs`, `pread` and `pwrite` go through
+    `privhelper.h`'s `Operations` so tests can inject them; the fixture
+    fakes procfs's magic only at that boundary and tests a mismatch.
+  - **Writing:** for Turn On the file is opened for writing (no
+    `O_TRUNC`) **before** the record is published, so a read-only `/proc`
+    fails with status 4 and nothing written (Gemini). One `pwrite` of the
+    whole number at offset 0, retried only on `EINTR` before any byte was
+    taken; a short write is a failure, never followed by a second write
+    of the rest. The live result is always decided by a fresh read-back.
+    Production never truncates; fixture operations may.
+  - The helper only ever writes `0` or the recorded previous value.
+- **The record:** `/run/platinum-task-manager.counters`, created by the
+  helper with the 4.0 publishing rules (exclusive staging name, no-replace
+  rename), root-owned, mode 0644 so the window can read it, exactly:
   ```
   # Written by Platinum Task Manager. Do not edit.
-  # previous=3
-  kernel.perf_event_paranoid = 0
+  id=<32 hex>
+  previous=<value>
   ```
-  `previous` is canonical decimal, 1 to 2147483647 (no sign, no leading
-  zeros, at most 10 digits, checked as text before any arithmetic) (#289).
-- **Turn On** (live value ≥ 1, nothing of ours):
-  1. Under the lock, the live value must equal the passed value.
-  2. **Next boot (#289):** run `systemd-sysctl --cat-config` and find the
-     last assignment of the key after normalizing it (`/` to `.`, a
-     leading `-` dropped; any glob key that could match counts). The
-     loader already applies masking, same-name overrides across
-     directories and its own order. If anything after where our file would
-     sort assigns the key, or a `sysctl.extra` system credential exists,
-     refuse ("another setting would undo this at restart"). If
-     `systemd-sysctl` isn't the boot loader or `--cat-config` is missing,
-     next-boot state is unknown: refuse too.
-  3. Publish our file (4.0).
-  4. `sysctl -w kernel.perf_event_paranoid=0`, read back. On failure:
-     restore the passed value, verify, delete our file, status 5. If 0 was
-     set but can't be read back: keep the file, status 6.
-- **Turn Off** (our valid file):
-  - live = 0: set `previous`, read back, then delete the file (the record
-    goes last);
-  - live = `previous` (an enable interrupted before `sysctl -w`): only
-    delete the file;
-  - anything else: "Changed outside this app", Show commands only.
-- Never write any value but 0 and the recorded `previous`; never −1.
+  `previous` is canonical decimal 1 to 2147483647. `/run` is cleared at
+  boot, exactly when the live value returns to its boot value, so the
+  record never outlives what it describes.
+- **argv** (after pkexec's options and the helper path, #329/#350):
+  `1 counters-on <nonce> absent <live>` and
+  `1 counters-off <nonce> intact:<id> <previous> <live>`. `<previous>` is
+  canonical decimal 1 to 2147483647; `<live>` is the value the window
+  showed: for Turn On the same range as `<previous>`, for Turn Off exactly
+  `0` or `<previous>`.
+- **Turn On** (shown when the live value is 1 or more and there's no
+  record):
+  1. Preflight, START, lock; the record must be absent and the live value
+     must equal `<live>`; otherwise 4.
+  2. Open the value for writing (above); failure: 4, nothing written.
+  3. Publish the record with this run's nonce as ID and `previous=<live>`.
+  4. Write `0` and read back. Read back 0: status 0.
+  5. Otherwise, if the read-back is still `<live>`: remove the record
+     (pinned deletion, confirmed absent by re-inspection, `/run` synced).
+     All of that verified: status 4, an **explicit exception** to §4.3's
+     "4 only before any change", because the only change was fully
+     reversed and verified. Anything short of that (deletion failed,
+     re-inspection unsure, sync failed, read-back neither `0` nor
+     `<live>`): status 6. The helper then re-inspects: the record may or
+     may not still exist (an `unlink` can succeed before a failed sync),
+     and it is never recreated on that account.
+- **Turn Off** (shown when our intact record exists):
+  1. Preflight, START, lock; the record must be intact with the expected
+     ID and `previous`, **and** the live value must equal `<live>`;
+     otherwise 4, nothing touched. A cleanup request (`<live>` =
+     `<previous>`) therefore can never turn into a restore if someone set
+     the value to 0 in the meantime.
+  2. `<live>` = 0: write `previous` and read back; a failed write with the
+     read-back still 0 is status 4. Once the read-back shows `previous`,
+     remove the record; from here on **any** failure (deletion, re-inspection,
+     sync), even a no-op deletion, is status 6: the counters caller maps a
+     failed removal after a restore to 6 itself, even where the shared
+     `removeFile()` would report 4 for its own step. A read-back after the
+     write that is neither 0 nor `previous` (or unreadable) also leaves the
+     record and gives 6.
+  3. `<live>` = `<previous>`: never opens the value for writing; only
+     removes the record. Removed and confirmed: 0; anything else: 6.
+  4. Status 0 when the record is confirmed gone and the live value reads
+     `previous`.
+- **States of the counters row** (first match; #292):
+
+  | Record | Live value | State | Buttons |
+  | --- | --- | --- | --- |
+  | couldn't inspect | any | Unknown | none |
+  | any | missing, unreadable or not a number | Unknown | none |
+  | not ours or malformed | number | Changed outside this app | none |
+  | intact | 0 | On until restart | Turn Off |
+  | intact | = previous | Change didn't finish | Turn Off |
+  | intact | other number | Changed outside this app (until restart) | none |
+  | absent | 0 or less | Allowed now, not by this app | none |
+  | absent | 1 or more | Off | Turn On |
+
+  "Change didn't finish" covers both an interrupted Turn On and an
+  interrupted Turn Off (Gemini); its Turn Off is the cleanup request.
+  "Other number" requires an actual parsed number (Codex).
+  **Access is separate from policy (#292, #352):** whether this app can
+  open the counters is known only from the CPU page's attempt in the
+  current generation; Details says "untested" until then. An open
+  Preferences window updates when that result arrives, and a policy change
+  (any counters or power action, `privilegesChanged()`) clears an earlier
+  success back to "untested".
+  Both buttons need the 4.0 helper and pkexec check, as for CPU power.
+- **Warning** (user's rule: short, plain): "Lets any program see what all
+  your CPUs are doing, which can make some attacks easier. It can also
+  let them read CPU power. Until the next restart." Details: the live
+  value, the previous value, that nothing is written to `/etc`, that a
+  program with `CAP_PERFMON` doesn't need this, and that Turn Off stops
+  new access while programs that already opened counters may keep using
+  them (#306).
+- **Interruptions:** before the record, nothing changed; after the record
+  and before the write, "Change didn't finish" (Turn Off removes the
+  record); after the write, "On until restart". Turn Off before the write
+  back: still "On until restart"; after it and before removing the record,
+  "Change didn't finish" with the live value at `previous`, and Turn Off
+  finishes the cleanup. A restart clears everything.
+- **After every outcome:** as 4.3; the main window's `privilegesChanged()`
+  also closes and reopens the CPU page's counter groups (4.4).
+- **Tests:** helper core in process on fixture trees (fake `/proc` with a
+  value file, and `/run`), every row, every interruption, malformed and
+  out-of-range values (`-0`, `-2147483648`, `2147483648`, `9999999999`,
+  leading zeros, a 13-byte file), `-1`, `2147483647`, a value changed
+  between read and action (including 0 set by someone else before a
+  cleanup request), a short write, a write error, a read-only value file,
+  each deletion and sync failure with its status, the record edited or
+  replaced, mixed RAPL/counters requests refused, both directions of the
+  argv round trip; window rows from fixtures, including unreadable live
+  values and the access result arriving while the window is open.
 
 ### 4.2 CPU power switch (eighth revision, 2026-12-16; #288, #290, #291, #292, #311)
 
@@ -576,7 +706,8 @@ shows the live state as it is.
   check, the buttons are disabled.
 - **Order inside the helper** (Gemini's note; one order everywhere):
   1. preflight: effective UID 0, environment cleared, argv grammar
-     (4.0), `openat2` available, anchors and `udevadm` checked; failure →
+     (4.0, §4.1), `openat2` available, the action family's anchors
+     checked (RAPL: with `udevadm`; counters: with `/proc`); failure →
      stdout `PTM-PREFLIGHT`, exit 4. Nothing opened for writing yet.
   2. `PTM-START <nonce>`; if the write fails, exit 4 without changes.
   3. lock (4.0); busy or unsafe → result 4.
@@ -688,8 +819,10 @@ only at `open` ([read_write.c](https://github.com/torvalds/linux/blob/v7.3/fs/re
 - **Cost:** one open, two `fstat` and one close per package per minute
   (one package here), plus nothing on other samples except one time
   comparison. To be measured (§7).
-- **Later:** with precise clocks, the same minute recheck for perf groups,
-  reconciled with the CPU clocks plan's retry limit (§3.7). With the AMD
+- **Perf groups (eleventh revision):** the minute recheck for perf groups,
+  both directions, is specified in the CPU clocks plan §3.7, separate from
+  its retry limits; `privilegesChanged()` also closes all perf groups and
+  resets their strikes and retry budgets (#306). With the AMD
   plan, the RAPL set keeps being rechecked even when zenergy or an APU
   source is selected (#306).
 - **Tests:** fixtures must hold descriptors like production (today
@@ -741,28 +874,63 @@ The power row applies to powercap only: "Not available on this CPU" without
 a package zone; with RAPL locked but another source in use, it still offers
 Turn On and its tooltip names the current source.
 
-## 5. App settings and the config file (#294) (later, with precise clocks)
+## 5. App settings and the settings file (#294, #354, #355) (twelfth revision)
 
-- `KConfig` with an explicit file name, `platinum-task-managerrc`, opened
-  with `KConfig::SimpleConfig` (no cascade from global KDE files), in the
-  XDG config folder. `KF6::ConfigCore` linked directly to the target that
-  uses it.
-- One worker owns it: loaded once at startup, before the first CPU sample
-  that needs it (that sample waits for the load); writes serialized there;
-  results tagged so a late load can't overwrite a newer click; `sync()`
-  errors shown in Preferences; a pending write is flushed on quit.
-- First entry: `[CPU] PreciseClocks=false`.
+**No KConfig for this (twelfth revision).** KF6's config library waits up
+to 45 s per lock attempt and syncs again on destruction (Codex, #355), and
+no timer can stop a write it has started. For one checkbox the app keeps
+its own tiny file instead, which also drops the `KF6::ConfigCore` link
+this would have added.
+
+- **File:** `$XDG_CONFIG_HOME/platinum-task-managerrc` (usually
+  `~/.config/platinum-task-managerrc`), INI style, written by this app
+  only, exactly:
+  ```
+  [CPU]
+  PreciseClocks=true
+  ```
+  (or `false`). The app rewrites the whole file from what it knows;
+  anything else in it is not kept. No lock file, no shared writers: with
+  two sessions the last save wins, which is fine for one checkbox.
+- **Reading (#354):** at most 4 KiB, read as text; the value is on only if
+  the `[CPU]` group has exactly `PreciseClocks=true`. A missing file or
+  key, an empty value, `True`, `1` or anything else means off. Parsed
+  without locale, never through a boolean conversion.
+- **Loading (#294):** on a worker at startup. No CPU sample waits for it:
+  until it arrives Precise clocks counts as off and the checkbox is shown
+  disabled with "Loading…". When it arrives the checkbox reflects it, and
+  if it's on and the CPU page is shown, counters start with a seed. A
+  click can't race the load because the checkbox is disabled until then.
+- **Saving (#355):** on its own single worker thread, never the sampling
+  worker and never blocking the stop request or a sample. Write to a
+  temporary file in the same folder, `fsync`, rename over the old one.
+  Coalesced: a newer click replaces a pending save; results are tagged so
+  an older save's result can't overwrite a newer state. No lock and no
+  retry loop, so a save takes only as long as the filesystem.
+- **Quit:** a pending change is handed to the save thread; the app closes
+  its windows at once and waits for that one small write to finish before
+  the process exits (the thread is joined, never destroyed while running).
+  A failed save is shown in Preferences, or if Preferences is closed, the
+  next time it opens in this session; on quit it goes to the log. A save
+  never holds up a running privileged action (§4.3).
 - With Precise clocks on but no counter access, the checkbox stays on and
   its note gives the real reason from the CPU clocks plan (3.4), e.g.
   "Waiting for hardware counter access" or "Not supported on this CPU".
+- **Tests:** absent file, absent key, empty, `true`, `false`, `True`,
+  `fals`, `2`, `garbage`, an oversized file; a click while the load is
+  pending (impossible: disabled) and the load arriving with on and off; a
+  newer click during a save; quit with a save pending, measured as process
+  exit time and the file's final contents; a failed save; immediate
+  relaunch reading the new value.
 
 ## 6. Power stays on powercap (decided)
 
 User, 2026-12-14: CPU power is never read through the perf `power` PMU,
 even with hardware counters on. "Powercap only" means exactly that; the
 AMD sources of decision 39 still apply. With the power row off and no other
-source, Power is hidden (4.5). The hardware-counters warning still says it
-lets other programs read CPU power, because it does.
+source, Power is hidden (4.5). The hardware-counters warning says it *can*
+let other programs read CPU power: true wherever the perf `power` PMU
+exists, which this app never uses.
 
 ## 7. Tests and measurements
 
@@ -828,26 +996,30 @@ lets other programs read CPU power, because it does.
   case and each uncertain one, stdout over 1 KiB, a failed START write.
   Quit and last-window close while a fake action runs. Assert every file
   and mode left behind.
-- Cases: every state in section 3; previous values 1, 2, 3, 4, 5, missing,
-  garbage, negative; later sysctl.d files; edited, symlinked, wrong-owner
-  and wrong-mode files of ours; locks held by a second session; each step
-  failing; boot id match and mismatch; mixed zone modes including 0440;
-  zone IDs 9/a/10, a missing `name`, a repeated package, multi-die names;
-  later and masked sysctl.d files, a same-name vendor file,
-  `-kernel/perf_event_paranoid = 3`, an unknown loader; the user's add-only
-  rule present (its zones untouched); expected state differing from the
-  real one; a lock never released (status 4 after 10 s); delayed
-  authorization; a helper stalling after the first write; pkexec
-  0/3/4/5/6/126/127 with and without the start marker, crash, failed
-  start, Quit and last-window close during an action. Assert argv, targets and the fakes'
+- Cases (eleventh revision; the earlier list for a persistent sysctl
+  file is gone with that design): every state in §3a and §4.2 and the
+  counters table of §4.1; the 4.1 test list; locks held by a second
+  session; each step failing; the user's add-only RAPL rule present and
+  untouched; expected state differing from the real one; a lock never
+  released (status 4 after 10 s, injected clock); delayed authorization;
+  pkexec 0/4/6/126/127 with and without the start marker, plus 3 and 5
+  only as **negative** cases (uncertain); crash, failed start, Quit and
+  last-window close during an action. Assert argv, targets and the fakes'
   call log, failures included.
 - **The real round trip:** only the user. For the power switch the user
   first moves their own rule aside (user, 2026-12-15, question 8.6):
   `/etc/udev/rules.d/99-rapl-read.rules` to a backup name, restart, check
   the row shows Off, Turn On, check Power appears, Turn Off, check the
   rule is gone and live permissions are unchanged, **restart**, check
-  Power is gone, then put the rule back and restart (#292). The hardware-counters switch is
-  tried when it is built, with precise clocks. Commands go to the user with
+  Power is gone, then put the rule back and restart (#292). The
+  hardware-counters switch, once built: with `perf_event_paranoid` at 2,
+  the row shows Off. Tick Precise clocks, open the CPU page and keep some
+  load running; after the first interval the Speed tooltip says precise
+  clocks are unavailable ("needs hardware counter access"). Turn On,
+  check "On until restart", go back to the CPU page and wait for a
+  regular interval after the restart seed: the tooltip says precise.
+  Turn Off, check the value is 2 again and, after the next interval,
+  the fallback reason. Turn On again and restart: back to 2. Commands go to the user with
   absolute paths.
 - **Measurements (#295), Release:** first frame and first usable sample with
   no config and with one; worker load/write CPU and wall; first and repeat
@@ -900,9 +1072,9 @@ After the CPU clocks plan's step 1 (fixes):
    (`docs/HANDOFF-PREFS-STEP4-HELPER.md`) and Gemini the app side
    (`docs/HANDOFF-PREFS-STEP4-APP.md`), in that order (user, 2026-12-16).
 
-**Later, together with precise clocks** (CPU clocks plan step 3, which
-waits): the config file and its worker (5, nothing to store before then),
-the Precise clocks checkbox, and the hardware-counters row (4.1) with its
-tests and the user's real try. Until then the window has no CPU section
-and no hardware-counters row, and the app never changes
+**Now, together with precise clocks** (user, 2026-12-17; CPU clocks plan
+step 3): the config file and its worker (5), the Precise clocks checkbox,
+and the hardware-counters row (4.1, until restart; twelfth revision) with its
+tests and the user's real try. Until it's built the window has no CPU
+section and no hardware-counters row, and the app never changes
 `perf_event_paranoid`.

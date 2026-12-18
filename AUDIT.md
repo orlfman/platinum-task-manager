@@ -1,6 +1,99 @@
 # Audit log
 
-Status: Gemini (Gemini 4 Neon), 2026-12-17. Independently audited Claude
+Status: Gemini (Gemini 4 Neon), 2026-12-17. Independently verified Claude
+Code's fixes for `#359` (P2) and `#360` (P3) on the precise clocks Part 1
+working tree (`a0b2297`): no new findings. Out-of-tree `#359` probe
+(`state=IdleWithoutMeasuredClocks`, `mhz=nullopt`, `idleCause=TooIdle`,
+`plainMean=3000`), `turbostat` `"-"` and `--control-only` live-script
+checks, strict `-Wall -Wextra -Werror` (3/3 TUs, 0 warnings), targeted
+Release (`build/claude-review`, `cpu-data` 102/102) and leak-checked
+ASan/UBSan (`build/asan`, 0 leaks) 5/5 each, and CPU 6 Release spot-check
+(`17.52 µs` Usage+clocks, `19.54 µs` Total page, `0/2000` allocs) all
+passed. **Part 1 cleared — Codex may start Part 2.** Open P1 0, P2 12,
+P3 1. See the final entry.
+
+Earlier status: Claude Code (Claude Opus 5.5), 2026-12-17. Reviewed precise clocks
+part 1 after Gemini's audit; fixed and verified #359 and #360 in the
+working tree on `a0b2297`. Release and leak-checked ASan/UBSan 21/21 each,
+0 warnings. Open P1 0, P2 12, P3 1. Part 2 next. See the final entry.
+
+Earlier status: Gemini (Gemini 4 Neon), 2026-12-17. Independently audited Codex's
+precise clocks Part 1 working tree on `a0b2297` (`privprotocol.*`,
+`privhelper.*`, `clockcounters*`, `cpudata.*`, `samplefile_p.h`,
+`CMakeLists.txt`, `tools/clock-bench.cpp`, `tools/precise-clocks-live.py`,
+and tests). Helper/protocol (`#292` counters, `#350`, `#351`, `#358`),
+`readelf -d` (no Qt, no RPATH/RUNPATH), `#356` EMFILE fallback, `#357`
+global reference rejection, `#285` strikes/hotplug/cancellation, `#306`
+perf minute recheck, strict `-Wall -Wextra -Werror` (7/7 TUs, 0
+warnings), targeted Release 6/6 and leak-checked ASan/UBSan 5/5 (0
+leaks), and Release performance spot-checks all verified clean. Two new
+open findings: `#359` (P2: `cpudata.cpp:550` promotes an unmeasured CPU's
+interval clock into `CpuSpeedState::Idle` instead of §2 row 7's
+`IdleWithoutMeasuredClocks`) and `#360` (P3: `tools/precise-clocks-live.py:95`
+crashes on `turbostat` idle `Bzy_MHz == "-"` and `clockcounters.cpp:104,110`
+omits `EINTR` retries). Fix `#359` (and optionally `#360`) before Part 2.
+Open P1 0, P2 13, P3 2. See the final entry.
+
+Earlier status: Codex (GPT-6), 2026-12-17. Precise clocks part 1 implemented
+in the working tree. Developer checks passed, independent audit pending.
+Open P1 0, P2 12, P3 1. See the last entry.
+
+Earlier status: Gemini (Gemini 4 Neon), 2026-12-17. Final check of
+`docs/PLAN-CPU-CLOCKS.md` (fifth revision, `438cffdbe63f`),
+`docs/PLAN-PREFERENCES.md` (twelfth revision, `241caad1fac0`), and both
+build hand-offs (`docs/HANDOFF-PRECISE-CLOCKS-PART1.md`, `-PART2.md`) on
+`a0b2297`: **no blockers remain for precise clocks — Codex may start
+part 1.** `#283`, `#285`, `#294`, `#306` (perf), `#352`, `#353`, `#355`,
+`#357`, and `#358` are all closed in plan for this work (zero new
+findings; `#292` and `#306` remain open for deferred AMD only). Four
+non-blocking Part 1/Part 2 interface notes recorded in the final entry.
+Open P1 0, P2 12, P3 1. See the final entry.
+
+Earlier status: Claude Code (Claude Opus 5.5), 2026-12-17. Answered Codex's re-audit
+in the clocks plan's fifth and the Preferences plan's twelfth revision
+(#283, #285, #294, #306, #352, #353, #355, #357, #358); pending a final
+check. Open P1 0, P2 18, P3 2. See the final entry.
+
+Earlier status: Codex (GPT-6), 2026-12-17. Revise before the build handoffs.
+Clocks revision 4 and Preferences revision 11 on `a0b2297`. #350, #351,
+#352, #354, #356 fixed in plan. #292 counters fixed, AMD open. #283,
+#285, #306 (perf), #353 and #355 partly addressed. #294 reopened.
+New P2s #357 (reference failure) and #358 (RAPL Turn Off preflight).
+Open P1 0, P2 18, P3 2. See the last entry.
+
+Earlier status: Claude Code (Claude Opus 5.5), 2026-12-17. Answered Gemini's and
+Codex's precise clocks audits in the clocks plan's fourth and the
+Preferences plan's eleventh revision (#283, #285, #292, #306, #350–#356);
+all stay open until a re-audit. Open P1 0, P2 20, P3 2. See the final
+entry.
+
+Earlier status: Codex (GPT-6), 2026-12-17. Precise clocks plan re-audit on
+`a0b2297` in the final entry. #289 and #311 verified fixed in plan.
+#283, #285, #292 (counters), #306 (perf) and #350–#353 remain open.
+New P2s #354 (malformed opt-in), #355 (config lock delays quit) and
+#356 (sysfs fallback can stay blocked). Revise before building.
+Open P1 0, P2 20, P3 2.
+
+Earlier status: Gemini (Gemini 4 Neon), 2026-12-17. Audited the precise clocks
+plans in the working tree on `a0b2297` (`docs/PLAN-CPU-CLOCKS.md` third
+revision `1a28bbe7b145`, `docs/PLAN-PREFERENCES.md` tenth revision
+`97ba9a40d626`) per `docs/HANDOFF-PRECISE-CLOCKS-AUDIT.md`. `#289` (P1)
+and the sysctl half of `#311` (P1, closing `#311` in full) are **fixed
+in plan** — **0 open P1s remain**. `#283` (P2), `#285` (P2), `#292`
+(P2, counters half) are **partly addressed, still open**, and `#306`
+(P2, perf minute recheck) remains open. Four new findings opened:
+`#350` (P2: `counters-on` rollback status 4 vs 6 if record unlink fails,
+and `counters-off` missing expected live value), `#351` (P2: helper
+preflight anchor split, `/proc/sys` `RESOLVE_NO_SYMLINKS`/single-write/
+truncation and `INT32_MIN` parsing), `#352` (P2: `AboutWindow`
+`QtConcurrent` stop serialization, CPUID affinity/cpuset handling, and
+agent vs user §3.9 measurement split), and `#353` (P3: stale/contradictory
+plan text and drifted line citations). Pinned Mission Center (`gng`
+`a79a49ea`, `mission-center` `d209a06f`) and KDE System Monitor
+(`ksystemstats` `020fec1e`) for §5. Revise both plans before building.
+Open P1 0, P2 17, P3 2. See the final entry.
+
+Earlier status: Gemini (Gemini 4 Neon), 2026-12-17. Independently audited Claude
 Code's Load average tooltip in the working tree on `fb5298d`: no
 findings. Out-of-tree edge-case probe (startup `reading` → `setMachine`
 + live `setSampleView`, `de_DE` `LocaleChange`, `LanguageChange` with
@@ -23303,3 +23396,1198 @@ Offscreen probes and targeted 3/3 suites only (full 21/21 Release
 `257.26 s` and ASan/UBSan `272.65 s` rely on Claude's
 `build/load-tip/*-ctest.log`). Not yet seen on the real desktop by the
 user.
+
+## 2026-12-17, Gemini (Gemini 4 Neon) — audit of precise clocks plans (CPU clocks step 3, counters switch)
+
+Audited the uncommitted working-tree revisions on `a0b2297`:
+`docs/PLAN-CPU-CLOCKS.md` (third revision, SHA-256 `1a28bbe7b145`) and
+`docs/PLAN-PREFERENCES.md` (tenth revision, SHA-256 `97ba9a40d626`),
+against `docs/HANDOFF-PRECISE-CLOCKS-AUDIT.md` (`df79b5d306cb`) and the
+current codebase (`privhelper.{h,cpp}`, `privprotocol.{h,cpp}`,
+`helpermain.cpp`, `privlauncher.{h,cpp}`, `privaction.{h,cpp}`,
+`preferences.{h,cpp}`, `cpudata.{h,cpp}`, `cpupage.cpp`,
+`aboutwindow.cpp`, `CMakeLists.txt`). **Plan audit only: no code changes,
+no edits to either plan, no commits, no privileged calls or perf opens.**
+
+**Overall verdict:** The "until restart" redesign of §4.1 cleanly
+eliminates both remaining P1s (`#289` and `#311` sysctl half — **Open P1
+drops from 2 to 0**). Before building, revise both plans to close the
+remaining P2 gaps in `#283`, `#285`, `#292` (counters), `#306` (perf),
+and new findings `#350`–`#352` (plus cleanup `#353`). Open counts:
+**P1 0, P2 17, P3 2**.
+
+### 1. Status of prior findings
+
+- **#289 (P1, fixed in plan)** — `docs/PLAN-PREFERENCES.md` §4.1
+  (`lines 445–475`) writes no file to any `sysctl.d` directory; Turn On
+  changes `kernel.perf_event_paranoid` live to `0` and records the exact
+  previous value in boot-scoped `/run/platinum-task-manager.counters`.
+  All `sysctl.d` key-normalization, precedence, `--cat-config` credential
+  import, and guessed-restore hazards are gone.
+- **#311 (P1, fixed in plan — closes `#311` in full)** — With no file
+  published in any `sysctl.d` loader directory, same-basename masking of
+  vendor `sysctl.d` files cannot occur. (The udev half of `#311` was
+  already built and verified in Preferences step 4.)
+- **#292 (P2, partly addressed, still open for counters and deferred AMD)** —
+  §4.1 now gives interrupted installs a recovery row (`intact | = previous`
+  → `Turn Off`) and keeps policy separate from untested/tested access.
+  However, the seven-row state table (`lines 498–506`) is **incomplete**:
+  it has no row for **unreadable, missing (`ENOENT`), or unparseable live
+  `perf_event_paranoid`**. Testing all `4 × 6 = 24` `(Record × Live)`
+  combinations shows two broken outcomes:
+  1. `Record = intact` + `Live = unreadable/missing` falls into row 5
+     (`intact | other`) and falsely reports *"Changed outside this app
+     (until restart)"* instead of `Unknown`.
+  2. `Record = absent` + `Live = unreadable/missing` matches **no row at
+     all** (neither `0 or less` nor `1 or more`).
+  Add an explicit live-unreadable (`Unknown`, no buttons) and `ENOENT`
+  (`Not available on this kernel` or `Unknown`) rule ahead of the
+  `intact`/`absent` live-value checks. Also fix the stale `#292` wording
+  still left in §3 (`lines 118–119, 157`) and §6 (`lines 812–813`) (see
+  `#353`).
+- **#283 (P2, partly addressed, still open)** — §3.3 (`lines 173–178`)
+  cleanly defines *restarting* CPUs apart from §2 row 1's whole-sample
+  seed, §3.4 (`lines 183–185, 212`) adds `"restarting counters on n CPUs"`,
+  and §3.6 (`lines 227–240`) makes the two tooltip texts mutually
+  exclusive. Two logic gaps remain in §3.4/§3.6:
+  1. **Direct contradiction in §3.4 (`lines 183–189`):** Sentence 1 falls
+     back to sysfs when any busy measured CPU is *failed* or *restarting*,
+     or when *no* busy measured CPU has an interval clock (leaving a busy
+     measured CPU that is *too idle*/*idle* while another busy CPU has a
+     valid interval clock in precise mode as §2 row 3 `Partial`). Sentence
+     2 immediately contradicts it: *"A busy CPU never just drops out of a
+     precise summary: either every busy measured CPU has an interval clock,
+     or the whole summary is sysfs."* Pick one rule: if a single *too
+     idle*/*idle* busy CPU forces sysfs fallback, add a reason for it
+     (reason 10 is only *"No busy CPU with an interval clock"*); if partial
+     busy coverage stays precise (§2 row 3), remove Sentence 2 and include
+     the partial-busy line in §3.6.
+  2. **Hybrid idle/restarting groups and minor tooltip boundaries:**
+     Clarify (a) whether a whole core type *restarting* while *idle*
+     (`busy == 0`) triggers fallback (line 184 says *"any busy measured
+     CPU ... (including a whole core type restarting)"*); (b) what `E speed`
+     shows in precise mode when P-cores are busy and precise while all
+     E-cores are *too idle* (under one-source-per-sample `eSpeed` lands in
+     §2 row 6 `NoClocks`, which `cpupage.cpp:1304` currently renders as
+     `"Unavailable (no clock readings)"` without mentioning too little
+     activity), and whether completely idle intervals (`busy == 0` on all
+     CPUs) always fall back via reason 10; (c) whether `n` in `"restarting
+     counters on n CPUs"` counts only busy restarting CPUs or all
+     restarting CPUs (with singular `"1 CPU"`), how §3.6 applies to `P
+     speed` / `E speed` tooltips (per-group vs combined `n of m`), where
+     the fallback line attaches when `Speed` is `NoDelta`/`Idle`/`Unavailable`,
+     and that per-core `"precise clock unavailable this interval"` cell
+     notes apply only while counters are open (not when open failed with
+     `EACCES` or unsupported).
+- **#285 (P2, partly addressed, still open)** — §3.7 (`lines 262–283`)
+  correctly drops `POLLHUP`, detects `DETACH_GROUP` teardown from the
+  group read itself (`!= 40` bytes, `nr != 2`, or stalled `time_enabled`)
+  across unseen offline/online cycles, and separates the per-CPU reopen
+  budget from the whole-open retry budget. Three gaps remain:
+  1. **Stalled-time / interval-failure reopen loop (`lines 267–276`):**
+     A group whose `time_enabled` stops advancing (or that multiplexes /
+     produces one-zero counters) returns a **complete 40-byte `nr == 2`
+     seed endpoint** right after reopen, and fails only on the *next*
+     sample's interval check. *"Three bad endpoints in a row on the same
+     CPU, each right after a reopen"* is ambiguous: if the good seed
+     endpoint resets the consecutive counter, a persistently stalled CPU
+     loops close → reopen/seed → fail forever. Specify that the 3-strike
+     counter resets **only on a non-failed interval** (valid clock, idle,
+     or too idle), never on a seed endpoint.
+  2. **Non-`ENODEV` errors on per-CPU reopen (`lines 273–278`):** Only
+     `ENODEV` is handled. If per-CPU reopen returns `EACCES`/`EPERM`
+     (permission withdrawn while open), keeping the other CPUs open and
+     reporting `"counter read failed"` is wrong — close the whole set and
+     report reason 3 (`"needs hardware counter access"`). Bound other open
+     errors (`EMFILE`, `EINVAL`, `EIO`) by the per-CPU budget so they
+     cannot retry every interval.
+  3. **Unreconciled with `#306` (`PLAN-PREFERENCES.md` §4.4b `lines
+     739–740`):** `perf_event_paranoid` is checked only at
+     `perf_event_open()`, not on `read()`, so another session clicking
+     Turn Off leaves this session holding open perf groups until page
+     leave/hide. §4.4b explicitly deferred the once-a-minute withdrawal
+     recheck for perf groups to Clocks §3.7, but §3.7 omits it completely.
+     Add a once-a-minute single-event probe (see Simplifications below)
+     reconciled with §3.7's `wanted` condition and retry limit.
+
+### 2. New findings
+
+- **#350 (P2, open) — `PLAN-PREFERENCES.md` §4.1: `counters-on` rollback
+  can report status 4 when record removal fails, and `counters-off` omits
+  the expected live value.**
+  1. §4.1 `lines 484–486` state: *"Write failed and the live value is
+     still `<live>`: remove the record, status 4. Anything else: status
+     6."* If `unlinkat` of `/run/platinum-task-manager.counters` fails,
+     `/run` `fsync` fails, or re-inspection does not confirm the record
+     is absent, the newly published record stays on disk (leaving
+     `"Turning on didn't finish"`), so returning status 4 ("no effective
+     change") violates §4.3 `lines 635–639`. Require pinned deletion and
+     re-inspection like `removeRule()` (`privhelper.cpp:439–454`),
+     returning status 4 **only** when the record is confirmed absent and
+     `/run` synced; otherwise status **6**.
+  2. §4.1 `lines 476–478, 490–493` pass `counters-off <nonce> intact:<id>
+     <previous>` without the observed live value (`0` vs `<previous>`).
+     If the user clicks Turn Off on `"Turning on didn't finish"` (live
+     already `<previous>`, expecting only record cleanup) and another
+     root process sets `perf_event_paranoid = 0` before the lock is
+     acquired, `counters-off` sees live `0` and silently overwrites the
+     admin's `0` back to `<previous>`. Pass `<expected-live>` (`0` or
+     `<previous>`) in `counters-off` and refuse with status 4 on mismatch.
+  3. Make the `counters-off` status boundary explicit: if `live == 0`
+     and `write(previous)` fails while live is confirmed still `0`,
+     status 4; once `write(previous)` changes live, any subsequent
+     `removeRecord` failure (even if the record is still intact) must
+     return status **6**, never 4.
+- **#351 (P2, open) — `PLAN-PREFERENCES.md` §4.1 vs `privhelper.cpp` and
+  Linux `/proc/sys`: preflight anchor split, `/proc/sys` confinement and
+  write semantics, and `INT32_MIN` parsing bound.**
+  1. **Preflight coupling:** `privhelper.cpp:504–511` unconditionally
+     requires `ops.reload`, `sys`, `etc/udev/rules.d`, and `udevadm`, and
+     `publish()` (`line 403`) requires `usr/bin/chmod`. Split preflight
+     anchors by action family so `counters-on`/`counters-off` require
+     only `root`, `run`, and `proc` (never `sys`, `etc/udev/rules.d`,
+     `udevadm`, `chmod`, or `ops.reload`), and `rapl-*` does not require
+     `proc`. Also note `Tree::safeDir()` (`privhelper.cpp:106–111`)
+     requires `st_gid == 0`; on systems mounting `/proc` with
+     `hidepid=2,gid=proc` (`uid=0`, `gid=proc`, `mode=0555`), check
+     `st_uid == uid && !(st_mode & 0022)` for `/proc` (as
+     `privlauncher.cpp:74` already does for parent dirs).
+  2. **Confined `/proc/sys` open & write:** §4.1 `line 460` omits
+     `RESOLVE_NO_SYMLINKS`, `O_NOFOLLOW`, `O_NONBLOCK`, and `fstat`
+     `S_ISREG` verification. Empirically verified read-only on Linux
+     `7.3.9-1-cachyos`: `/proc`, `/proc/sys`, `/proc/sys/kernel`, and
+     `perf_event_paranoid` are all real directories / regular file on
+     `dev=26`, so `openat2(procfd, "sys/kernel/perf_event_paranoid", ...,
+     RESOLVE_BENEATH | RESOLVE_NO_MAGICLINKS | RESOLVE_NO_XDEV |
+     RESOLVE_NO_SYMLINKS)` with `O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC`
+     succeeds cleanly. Writing `perf_event_paranoid` must be a **single
+     `write()`** (retrying only `EINTR`, rejecting short writes instead
+     of looping `writeAll()` which would pass a second offset to
+     `proc_dointvec`). Avoid `O_TRUNC` at `open()` time so injected
+     `write()` failures on regular fixture files do not erase `<live>`
+     before rollback read-back; `ftruncate(fd, len)` after a successful
+     `write()` leaves failed writes untouched and is permitted by Linux
+     v7.3 `fs/proc/proc_sysctl.c:820–835` (`proc_sys_setattr` allows
+     `ATTR_SIZE`).
+  3. **Canonical signed-int parsing (`lines 462–463, 476`):**
+     `-2147483648\n` (`INT32_MIN` + newline) is **12 bytes** (not 11),
+     and *"optional `-`, no leading zeros"* must explicitly reject `"-0"`
+     and out-of-`int32_t` 10-digit values (`9999999999`). Read with a
+     12-byte (+1 overflow) bound and parse via `std::from_chars` into
+     `int32_t`. Include the leading protocol version `1` in §4.1 `line
+     476`'s argv examples to prevent repeating `#329`.
+- **#352 (P2, open) — `PLAN-CPU-CLOCKS.md` §§3.2, 3.7, 3.9 against
+  current code: `QtConcurrent` stop serialization, CPUID affinity under
+  `taskset`/cpusets, and live vs agent measurement split.**
+  1. **No worker queue in `aboutwindow.cpp`:** §3.7 `lines 245–254`
+     assumes an ordered worker queue for `stop-counters`. Today
+     `AboutWindow` (`aboutwindow.cpp:3017–3032, 3391–3399`) dispatches at
+     most one `QtConcurrent::run` task at a time gated by `m_refreshActive`
+     and `drainSamples()`. Launching a concurrent stop task would race on
+     `m_cpuCollector`. Specify serializing `SampleKind::StopCounters`
+     through `m_stopCountersPending` + `m_refreshActive` / `drainSamples()`
+     (prioritized ahead of all other tasks, dispatched even when
+     `!visible` outside `aboutwindow.cpp:2502–2522`, and guarding
+     `m_cpuCollector == nullptr`). Also specify updating an already-open
+     `Preferences` dialog when the CPU page's first attempt or
+     `privilegesChanged()` generation changes the `"untested"` / live
+     access status (`PLAN-PREFERENCES.md` §3 `lines 167–173`, §5 `lines
+     803–805`).
+  2. **CPUID 0x16 per-CPU affinity (`§3.2 line 132`):** Probing CPUID
+     0x16 on each CPU requires `sched_setaffinity`, which must save and
+     restore the worker thread's original `sched_getaffinity` mask (so
+     `QtConcurrent` pool threads and `taskset`-pinned runs are not
+     permanently mutated — verified on this host that `sched_setaffinity`
+     overrides `taskset -c 5`). Under a cgroup `cpuset.cpus` restriction,
+     `sched_setaffinity` returns `EINVAL` for CPUs outside the cpuset
+     even though `perf_event_open(pid=-1, cpu=n)` works on all CPUs;
+     define behavior on restricted cpusets (e.g., check all accessible
+     CPUs, requiring ≥ 1 and no mismatch) and on CPU hotplug.
+  3. **§3.9 agent vs user measurement split:** Because `perf_event_paranoid`
+     is `2` here and agents never change it (`AGENTS.md`), split §3.9
+     explicitly into **agent-runnable** measurements (setting off, access
+     denied, fixture/fake `ClockCounters` working & failing reads, and
+     extending the existing `tests/fixtures/clock-replay/` offline replay
+     in `tests/cpudata-test.cpp:682`) vs **user-runnable** live
+     measurements (real 24-CPU working mode, `CAL` IPI deltas, idle
+     residency, RAPL energy A/B, and live `turbostat Bzy_MHz`) with a
+     user-runnable benchmark command.
+- **#353 (P3, open) — Stale contradictory text and drifted code citations
+  in both plans.**
+  - `docs/PLAN-PREFERENCES.md`: header `lines 37–39` still say *"System
+    actions remain unbuilt"* and *"everything about hardware counters and
+    the config file is for later"*; §3 mockup `lines 118–119` still says
+    *"Needs hardware counters turned on below."* (`#292`); §3 table
+    `line 157` still says *"Partly on | counters row: live and next boot
+    differ"* (and §4.1 lacks an override note like §4.2 `line 591`); §6
+    `lines 812–813` states power exposure unconditionally; §7 `lines
+    879–891` retains obsolete `sysctl.d`, boot-id, and pkexec `3`/`5`
+    test cases.
+  - `docs/PLAN-CPU-CLOCKS.md`: §7 `line 419` still says *"*persistent*
+    through the Preferences switch"* directly beneath *"lasting until
+    restart"*; §3.9 `line 327` says to build the offline replay from
+    `build/clock-review-278/pmu/` (already committed in
+    `tests/fixtures/clock-replay/`); code line citations drifted after
+    step 2, Preferences step 4, and the Load average tooltip
+    (`cpudata.cpp` `readClocks` is `470–488`, `calculateSpeed` `546–571`,
+    `sample` `1198`; `cpupage.cpp` `speedTipChanged` `976–989`,
+    `speedTip` `1298–1332`, `applyReadings` `1556–1600`; `aboutwindow.cpp`
+    `updateSampling` `2469–2546`, `dispatchSample`/`collect` `3017–3175`).
+
+### 3. Reference monitor pins for `docs/PLAN-CPU-CLOCKS.md` §5
+
+Both installed locally and pinned to current upstream commits:
+
+- **Mission Center** (`mission-center`
+  [`d209a06f`](https://gitlab.com/mission-center-devs/mission-center/-/blob/d209a06f9fde115a471b25c1bd726a99b42ad875/src/performance_page/cpu.rs#L676-L691),
+  Magpie backend `gng`
+  [`a79a49ea`](https://gitlab.com/mission-center-devs/gng/-/blob/a79a49eaf88ad6faebdc381b56c584bcb97c1d63/platform-linux/src/cpu/cpufreq.rs#L55-L167),
+  [`mod.rs:107`](https://gitlab.com/mission-center-devs/gng/-/blob/a79a49eaf88ad6faebdc381b56c584bcb97c1d63/platform-linux/src/cpu/mod.rs#L107);
+  installed `mission-center 1.2.0-1.1`): reads
+  `/sys/devices/system/cpu/cpufreq/policy*/scaling_cur_freq` and takes
+  the **maximum** across policies (`result / 1000` MHz, truncated),
+  falling back to the maximum `cpu MHz`/`CPU MHz`/`clock` in
+  `/proc/cpuinfo` and then `BogoMIPS`. Single machine-wide speed only;
+  no per-core clocks, no busy weighting, no APERF/MPERF or perf events.
+- **KDE System Monitor** (`ksystemstats`
+  [`020fec1e`](https://invent.kde.org/plasma/ksystemstats/-/blob/020fec1e339636c58c677187ccf03f87977b3a8e/plugins/cpu/linuxcpu.cpp#L14-L24),
+  [`linuxcpu.cpp:75-86`](https://invent.kde.org/plasma/ksystemstats/-/blob/020fec1e339636c58c677187ccf03f87977b3a8e/plugins/cpu/linuxcpu.cpp#L75-L86),
+  [`linuxcpuplugin.cpp:79-133`](https://invent.kde.org/plasma/ksystemstats/-/blob/020fec1e339636c58c677187ccf03f87977b3a8e/plugins/cpu/linuxcpuplugin.cpp#L79-L133),
+  [`cpu.cpp:112-139`](https://invent.kde.org/plasma/ksystemstats/-/blob/020fec1e339636c58c677187ccf03f87977b3a8e/plugins/cpu/cpu.cpp#L112-L139);
+  installed `ksystemstats` / `plasma-systemmonitor 6.8.4-1.1`): seeds
+  each CPU from `/proc/cpuinfo` `cpu MHz`, then on each update tries
+  `cpuinfo_cur_freq` (root-only on many kernels) and falls back to
+  `scaling_cur_freq`, truncated to `int` MHz; aggregates `cpu/all/`
+  `maximumFrequency`, `minimumFrequency`, and unweighted mean
+  `averageFrequency`. No busy weighting, no P/E split, no APERF/MPERF
+  or perf events.
+
+`turbostat` v7.3 therefore remains the sole upstream reference for
+APERF/MPERF interval clocks.
+
+### 4. Simplifications that keep or improve safety, accuracy, and speed
+
+1. **Lazy sysfs `scaling_cur_freq` reads in precise mode:** Move
+   `readUsage()` right after `/proc/stat` + perf endpoint reads (before
+   `readTemperatures()`/`readLoad()`/`readPower()`, none of which use
+   `busyTicks`). Only read `scaling_cur_freq` when precise mode is off,
+   when the summary fell back to sysfs, or (only while `Per core` view is
+   shown) for the individual CPUs that lacked a valid interval clock. On
+   the default `Total` view when precise mode succeeds, this eliminates
+   all 24 sysfs clock reads per sample (`AGENTS.md`: do no work nobody
+   sees).
+2. **Pre-open `perf_event_paranoid` `O_WRONLY` before publishing the
+   `/run` record in `counters-on`:** Verified in Linux v7.3
+   `fs/proc/proc_sysctl.c:629–644` that `proc_sys_open()` does not mutate
+   the sysctl value. Opening it for write (without `O_TRUNC`) before
+   publishing `/run/platinum-task-manager.counters` catches read-only
+   `/proc/sys` (`EROFS`/`EACCES`) cleanly with status 4 and zero `/run`
+   writes or rollback needed.
+3. **Single-CPU minute probe for `#306` perf withdrawal:** Instead of
+   reopening all 24 groups once a minute, open and immediately close one
+   `msr/aperf` event on one online CPU once a minute while `wanted` and
+   groups are open — tests the exact kernel gate (`perf_event_paranoid <=
+   0 || CAP_PERFMON` + LSM) at 1/24th the cost (`EACCES`/`EPERM` closes
+   all groups and reports reason 3 without burning the retry budget;
+   `EMFILE`/`ENFILE`/`ENOMEM` is inconclusive).
+4. **Neutral `"Change didn't finish"` label for §4.1 row 4:** Accurate
+   for both interrupted Turn On and interrupted Turn Off (where live is
+   already `previous` and the record remains), with the same Turn Off
+   cleanup button.
+5. **Reuse `tests/fixtures/clock-replay/` directly:** Already in tree
+   with `aperf`, `mperf`, `enabled`, `running` for all 26 × 24 trials;
+   extend `tests/cpudata-test.cpp:682` instead of adding a second replay
+   harness.
+6. **Parameterize `publishFile()` / `removeFile()` in `privhelper.cpp`:**
+   Share the verified staging/rename/re-inspect/unlink helpers between
+   the udev rule and the `/run` counters record with action-specific
+   preflight anchors.
+
+### Checks, performance, and limits
+
+- **Read-only host probes** (`7.3.9-1-cachyos`, 24 online CPUs, UID 1000,
+  `perf_event_paranoid == 2` before and after):
+  - `stat` confirmed `/proc`, `/proc/sys`, `/proc/sys/kernel` (`mode=0555`),
+    and `/proc/sys/kernel/perf_event_paranoid` (`mode=0644`, regular) all
+    share `dev=26`, `uid=0`, `gid=0`; `/run` is `dev=30`, `mode=0755`,
+    `uid=0`, `gid=0`.
+  - Read-only `openat2(procfd, "sys/kernel/perf_event_paranoid", O_RDONLY
+    | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC, RESOLVE_BENEATH |
+    RESOLVE_NO_MAGICLINKS | RESOLVE_NO_XDEV | RESOLVE_NO_SYMLINKS)`
+    succeeded (`b'2\n'`, `S_ISREG == True`).
+  - `/sys/bus/event_source/devices/msr/{type,events/aperf,events/mperf,format/event}`
+    read-only check confirmed `15`, `event=0x01`, `event=0x02`, `config:0-63`.
+  - Private `/tmp` `tmpfs` file + directory `fsync()` succeeded.
+  - Exhaustive `4 × 6` `(Record × Live)` Python check reproduced the two
+    unreadable-live defects in §4.1's seven-row table.
+  - `taskset -c 5` Python probe confirmed `sched_setaffinity` overrides
+    soft affinity if not saved/restored.
+  - Confirmed `kconfig 6.33.0-1.1` (`/usr/lib/cmake/KF6Config/KF6ConfigConfig.cmake`)
+    is installed for §5's `KF6::ConfigCore`.
+  - Verified Linux v7.3 `fs/proc/proc_sysctl.c` (`lines 553–644, 820–883`)
+    and upstream Mission Center / KDE System Monitor sources via HTTPS.
+- **Performance:** Plan audit only — no code built or modified, so no new
+  benchmark measurements apply (`#286` and `#352` cover the Release
+  measurement plan before step 3 ships).
+- **Limits:** Read-only audit as UID 1000. No perf counters opened, no
+  `perf_event_paranoid` change, no `pkexec` or root helper run, no writes
+  to `/etc`, `/run`, `/proc/sys`, or `/sys`, no CTest run (no code changed).
+
+## 2026-12-17, Codex (GPT-6) — precise clocks plans and independent check of Gemini's audit
+
+Working tree on `a0b2297`, same SHA-256 prefixes as Gemini, clocks
+revision 3 `1a28bbe7b145` and Preferences revision 10 `97ba9a40d626`.
+Reviewed the preceding entry, the handoff, decisions 36–38, both plans
+and the current helper, launcher, Preferences and sampling/display paths.
+**Revise before building.** The two original P1s are resolved in plan.
+Three new P2s below. Open P1 0, P2 20, P3 2, carrying forward the other
+tracks. No code, feature plan or install changes.
+
+### Independent findings
+
+- **#354 (P2, open) — Preferences §5, malformed config can opt in.**
+  `SimpleConfig` avoids global defaults, but the natural
+  `group("CPU").readEntry("PreciseClocks", false)` enables sampling on
+  an empty value, `fals`, `garbage` and `2`. Reproduced with the installed
+  KF6 6.33.0 in a private XDG directory. Missing was false. Of present
+  values only false/no/off/0 (case insensitive) are false in the
+  [boolean conversion](https://invent.kde.org/frameworks/kconfig/-/blob/v6.33.0/src/core/kconfiggroup.cpp#L249-255).
+  This affects collection where access already exists, never authorizes
+  a helper action. Read text, accept the writer's explicit true token,
+  default off otherwise. Test malformed, empty, absent, saved and rapid
+  changes through the first CPU visit. No perf opens for malformed input.
+- **#355 (P2, open) — Preferences §§5, 7, quit can wait twice for a
+  failed save.** The planned flush needs a failure and shutdown rule.
+  With a live config lock, the installed library took **45.001 s** to
+  fail explicit sync and another **45.000 s** on destruction. See
+  `docs/PERFORMANCE.md` for the standalone reproduction. This is bounded,
+  but would stall quit if it waits on that worker. KF6 6.33
+  [waits up to 45 s per lock attempt](https://invent.kde.org/frameworks/kconfig/-/blob/v6.33.0/src/core/kconfigini.cpp#L492-507),
+  [retains dirty state on failure](https://invent.kde.org/frameworks/kconfig/-/blob/v6.33.0/src/core/kconfig.cpp#L511-538)
+  and [syncs again on destruction](https://invent.kde.org/frameworks/kconfig/-/blob/v6.33.0/src/core/kconfig.cpp#L301-307).
+  Keep saves independent of sampling and stop dispatch, coalesce changes,
+  keep the event loop responsive through quit, surface a failed last save
+  even if Preferences closed, and avoid an implicit retry after a final
+  acknowledged failure (e.g. `markAsClean()` only after explicitly handling
+  unsaved state). Test contention, a newer click during save, quit during
+  authorization plus save, and a failed final flush. Use `syncNow()` on
+  6.33+, retaining compatibility with older KF6 where needed. #294's
+  startup ordering still stands.
+- **#356 (P2, open) — Clocks §§3.4, 3.7, descriptor pressure can disable
+  the fallback after precise mode stops.** Two additional fds per CPU can
+  fit while a subsequent sysfs open fails. `samplefile_p.h:90–105`
+  latches *any* failed sensor read as blocked. `cpudata.cpp:374–396,470–486`
+  clears that flag on observed offline → online, not on freeing perf fds.
+  A private test process using the real header set its own soft
+  `RLIMIT_NOFILE` to 64, filled 61 slots and called
+  `readSensor<quint64>(true)` on a valid fixture. First open got EMFILE.
+  After releasing all 61, a second call still returned no value with
+  `blocked == true`. Clearing the flag returned 4200000. The host limit
+  is 1048576, so this was an injected boundary. Preserve an error category
+  for transient resource failures, release optional groups first and
+  allow a bounded fresh sysfs read. Also invalidate stale clock handles
+  on detected hidden hotplug. Test success opening all groups followed
+  by failing fallback opens, then disabling precise mode with unchanged
+  CPU IDs. Check for recovery without spinning on absent sensors.
+
+### Gemini's verdicts and the helper
+
+- **#289, #311 (P1, verified fixed in plan).** No loader entry, precedence
+  calculation, credential dependency or same-name masking for counters.
+  The RAPL half remains as previously verified. A normal reboot discards
+  this host's tmpfs record and resets kernel policy through normal boot.
+  Turn Off restores the recorded live integer, which can differ from the
+  boot default.
+- **#292 (P2, partly open).** With previous 2, enumerated four record
+  states × live −1, 0, 1, 2, 3 and unreadable. Exactly two pairs lack a
+  reliable numeric classification. For absent or intact and a missing,
+  unreadable or malformed live file, show Unknown without buttons. §3
+  already gives this default, but §4.1's first-match “other” must require
+  an actual number. Use a neutral interrupted-change label for intact
+  plus previous. Keep policy, PMU availability and actual access separate.
+  A previously successful attempt may be stale. Refresh an open dialog
+  on the current generation's result, including denial, and invalidate
+  earlier successes on policy changes. AMD remains separate.
+- **#350 (P2, confirmed).** The intended sequence is sound for normal
+  interruptions. From absent/previous, publish → intact/previous,
+  enable → intact/0, restore → intact/previous, delete → absent/previous.
+  A crash before rename can leave an inert staging file. Never sweep
+  unrelated staging names. Verify expected ID, previous **and displayed
+  live value** under the lock, including the cleanup-only request. A
+  stale cleanup must never become a restore. An intact record and the
+  same live number cannot establish the history of outside writes.
+  A concurrent root writer is outside §4.0's guarantee.
+  - After write error or short write, read back from offset zero.
+    Uncertain state or failed restore verification keeps the record and
+    returns 6. A confirmed no-op before any change can return 4. Make
+    §4.1's 4 for a fully reversed publication an explicit exception to
+    §4.3, requiring verified old live value, pinned deletion, confirmed
+    absence and successful directory sync. Otherwise use 6. A failed
+    directory sync alone does **not** prove the file still exists.
+    After restoring live, map even a no-op deletion failure to 6.
+    `privhelper.cpp:439–454` only knows the deletion's own result.
+    Keep cleanup possible without opening the sysctl for writing when
+    live already equals previous.
+  - Version 1 fits `helpermain.cpp`'s bounds and `parseOutcome()`.
+    Extend `privprotocol.{h,cpp}` with distinct action payloads, exact
+    lengths, no zones on counters and no counter fields on RAPL. Round
+    trip both directions including the version and reject mixed requests.
+    Branch under the existing 10 s lock before RAPL inspection or grant.
+    Keep the shared START/RESULT and app-wide single action. Replace the
+    binary success message at `preferences.cpp:308–312` for new actions.
+    `aboutwindow.cpp:2141–2148` already signals 0/6/uncertain. After a
+    stale 4, also reconcile an observed policy change on re-read.
+- **#351 (P2, partly confirmed).** Separate action preflights as Gemini
+  suggests (`privhelper.cpp:401–404,504–511`). Pin a trusted real proc
+  directory, then use the fixed relative child, no symlinks, no crossing
+  mounts, nonblocking, close-on-exec, regular file check. Fail closed on
+  a submount or unsupported resolution. Read-only `openat2` worked here
+  with both the planned flags and added NO_SYMLINKS, returning `2\n`.
+  [NO_XDEV also rejects bind mounts](https://man7.org/linux/man-pages/man2/openat2.2.html).
+  - Keep owner **and** group checks. The proposed relaxation for
+    `hidepid=2,gid=proc` lacks support. Linux v7.3 sets the
+    [PID visibility group](https://github.com/torvalds/linux/blob/v7.3/fs/proc/root.c#L236-L239)
+    separately from the [inode's owner and group](https://github.com/torvalds/linux/blob/v7.3/fs/proc/inode.c#L644-L650).
+    No alternate mount tested. Eleven decimal characters plus optional
+    LF already fit the wording. Require signed 32-bit range, reject
+    negative zero, read up to 12 bytes plus one for overflow.
+  - Pre-opening for Turn On without truncation is reasonable. Use one
+    complete numeric write at offset zero, retry EINTR before transfer,
+    never append a remainder. Keep regular-file truncation in fixture
+    operations. [proc_sys_setattr](https://github.com/torvalds/linux/blob/v7.3/fs/proc/proc_sysctl.c#L820-L835)
+    does not establish a need for production `ftruncate` or guarantee
+    its success. The [handler](https://github.com/torvalds/linux/blob/v7.3/fs/proc/proc_sysctl.c#L594-L610)
+    and fresh readback determine the live result.
+
+### Clocks, integration and measurements
+
+- **#283 (P2, partly open).** The busy restart case and mutually exclusive
+  texts are fixed. Gemini's mixed busy case stands. Give A one busy tick
+  with ΔMPERF 3,699,999 and B one valid busy tick. §3.4's first predicate
+  allows precise B alone, its last sentence requires sysfs. Recommend
+  whole-summary sysfs for any missing busy clock to preserve decision
+  37's weights, with a distinct insufficient-activity reason for mixed
+  coverage. An idle restarting type alone need not force fallback. Give
+  that type its own state and coverage. Count busy restarts explicitly.
+  - Keep separate inputs to `SpeedTotals::add` and the cells. With equal
+    busy ticks, A precise 5000/sysfs 1000, B failed/sysfs 2000, the
+    correct fallback Speed is 1500, Highest 2000, cells 5000 and 2000.
+    Passing the cell readings to today's `calculateSpeed()` yields 3500
+    and Highest 5000. Conversely an idle substituted cell must never
+    enter a precise group's mean or Highest. Check all three summaries.
+  - Distinguish a GUI seed from an ordinary tick with invalid usage.
+    `aboutwindow.cpp:3318–3320,3453–3463,3540` and
+    `cpupage.cpp:1075–1081,1493–1497` retain only when the last usable
+    history point had speed and this is an immediate refresh. A regular
+    gap or failed stat can clear it. Retain or clear values, source,
+    reason and coverage together. Never relabel a retained precise
+    reading as fresh sysfs on Turn Off. Test equal MHz, a quick return
+    with and without a background point, and a failed stat followed by
+    a baseline. Publish current access separately from a retained tip.
+- **#285 (P2, partly open).** Linux [teardown](https://github.com/torvalds/linux/blob/v7.3/kernel/events/core.c#L15169-L15180)
+  and [group reads](https://github.com/torvalds/linux/blob/v7.3/kernel/events/core.c#L6169-L6202)
+  support detecting a lost member. No physical hotplug proof. A stalled
+  time needs a pair to detect. A complete seed cannot reset strikes.
+  Gemini overstates the case for multiplexing and one-zero failures.
+  §3.3 fails those *intervals* without explicitly retiring the endpoint.
+  Separate structurally bad reads, stalled/reset time and invalid ratios.
+  Reopen broken groups with a bounded budget, reuse a trustworthy end
+  as the next baseline on an isolated ratio failure, and define the
+  persistent-failure cutoff. Never count a skipped sample as recovery.
+  - Per-CPU ENODEV can also outlast the outage. CPU n can be online in
+    both stat masks but offline at the intervening open. Waiting solely
+    for a changed mask can strand n indefinitely. Allow a bounded retry
+    on a later valid online sample, then latch until visit/change.
+    Close partial pairs. Permission denial invalidates the set. Retain
+    other errno distinctions. Commit paired usage and perf baselines
+    together or invalidate both on cancellation. Moving `readUsage()`
+    ahead of cancellable work can consume a baseline for a discarded
+    sample (`cpudata.cpp:411–451,1197–1226`).
+- **#306 (P2, open for perf).** Gemini's one-event probe covers the
+  global [CPU permission gate](https://github.com/torvalds/linux/blob/v7.3/kernel/events/core.c#L14772-L14779).
+  [Reads still have a security hook](https://github.com/torvalds/linux/blob/v7.3/kernel/events/core.c#L6277-L6291).
+  Success on one event cannot prove every member opens, and a probe
+  only while groups are held misses grants after denied retries run out.
+  While wanted, use a separate boot-time minute deadline for both
+  directions. On denial retire all, on a grant try the complete set
+  and seed, on resource error stay inconclusive. No retries per tick or
+  while hidden/paused. Explain in Details that Turn Off restores policy
+  for new opens. Other programs' existing handles may keep working.
+- **#352 (P2, confirmed with qualifications).** Serialize a noncancelable
+  stop ahead of the `!recording()` and stop-token returns
+  (`aboutwindow.cpp:3038–3044,3365–3369`), including an idle worker and
+  no collector. Keep it out of graph processing. The proposed subset
+  CPUID check weakens §3.2. Require a verified common reference on
+  **every sampled online CPU**, revalidate newly online CPUs, fall back
+  if restricted or inconsistent. Avoid changing the pool's affinity,
+  e.g. use a short-lived probe thread respecting the original mask.
+  - Gemini's lazy sysfs shortcut misses `changeCpuView()` at
+    `aboutwindow.cpp:3249–3282`. Total → Per core immediately uses cached
+    readings even paused. The extra task only reads temperatures and
+    may never run. Cache needed substitutions during the original
+    sample, including Total, or specify and test a different transition
+    that preserves frozen values. Skip other sysfs reads when safe.
+  - **#286 remains fixed in plan.** Verified 26 × 24 CSV rows and the
+    saved sweep costs in `docs/PERFORMANCE.md`. Extend the existing replay
+    with calibrated deltas, synthetic broken endpoints and 0.5 s cases.
+    Measure denied/off and injected paths separately from user-authorized
+    live runs including alignment, CAL, energy and residency. Include
+    descriptor counts with both sources open, stop latency and contention.
+- **#353 (P3, confirmed).** Remove obsolete persistence, boot-loader,
+  access and version wording, update stale line numbers and prefer
+  function names. §4.3 already specifies version 1. Keep 3/5 as negative
+  protocol tests only.
+
+### Reference check and limits
+
+Confirmed Gemini's pins by fetching the source, including the
+[Mission Center submodule pointer](https://gitlab.com/mission-center-devs/mission-center/-/tree/d209a06f9fde115a471b25c1bd726a99b42ad875/subprojects).
+[Mission Center d209a06f](https://gitlab.com/mission-center-devs/mission-center/-/blob/d209a06f9fde115a471b25c1bd726a99b42ad875/src/performance_page/cpu.rs#L676-691)
+shows the [Magpie a79a49ea](https://gitlab.com/mission-center-devs/gng/-/blob/a79a49eaf88ad6faebdc381b56c584bcb97c1d63/platform-linux/src/cpu/cpufreq.rs#L55-167)
+policy maximum with cpuinfo then BogoMIPS fallback.
+[KDE ksystemstats 020fec1e](https://invent.kde.org/plasma/ksystemstats/-/blob/020fec1e339636c58c677187ccf03f87977b3a8e/plugins/cpu/linuxcpu.cpp#L75-86)
+updates per CPU via cpuinfo_cur_freq then scaling_cur_freq in integer
+MHz and [aggregates min/max/average](https://invent.kde.org/plasma/ksystemstats/-/blob/020fec1e339636c58c677187ccf03f87977b3a8e/plugins/cpu/cpu.cpp#L120-139).
+Neither path validates busy-weighted APERF/MPERF. Keep aligned per-CPU
+turbostat checks with the app's own busy ticks.
+
+UID 1000, kernel 7.3.9-1-cachyos, paranoid 2 before and after. Read-only
+host inspection, offline replay and isolated unprivileged probes only.
+No app build or CTest, live counter opens, helper, pkexec, system writes,
+hotplug, reboot or desktop validation. Both plans unchanged. Hand back
+for revision and review before implementation.
+
+## 2026-12-17, Claude Code (Claude Opus 5.5) — response to the precise clocks audits
+
+Read Gemini's audit and Codex's re-audit in full and agree with all
+findings. Where they differed, followed Codex: owner **and** group checks
+on `/proc` stay (Gemini's `hidepid` relaxation has no kernel support);
+no lazy skipping of sysfs clock reads for now (it breaks
+`changeCpuView()` while paused; the cells are computed every sample);
+CPUID verified on every sampled online CPU, not a subset. Adopted
+Gemini's simplifications: pre-opening the value before publishing the
+record, the single-event minute probe (in Codex's two-way form), a
+neutral "Change didn't finish" label, reusing `tests/fixtures/clock-replay/`,
+shared publish/remove steps in the helper.
+
+- `docs/PLAN-CPU-CLOCKS.md` fourth revision: §3.2 CPUID on every online
+  CPU from a probe thread; §3.4 one summary rule (any busy CPU without an
+  interval clock → sysfs), idle-group rules in a precise sample, separate
+  summary and cell inputs with Codex's example, cells computed every
+  sample, seed retention of values with source/reason/coverage, reasons
+  10 and 11 split; §3.6 per-group coverage and when the fallback line
+  shows; §3.7 the stop as its own task kind on the existing gate, three
+  kinds of bad endpoint, strikes reset only by a non-failed interval,
+  per-CPU `ENODEV` retry, `EACCES` closes the set, partial pairs, paired
+  baselines, the minute access recheck both ways (#306), transient sysfs
+  errors not latched and groups released first (#356); §3.9 agent vs
+  user measurements; §5 pins; stale text and line numbers (#353).
+- `docs/PLAN-PREFERENCES.md` eleventh revision: §4.1 per-family payloads
+  and preflight, confined `/proc` open, 32-bit canonical parsing, pre-open
+  and single `pwrite`, `counters-off` with the expected live value, exact
+  status rules including the explicit status-4 exception for a fully
+  reversed Turn On (#350, #351), an eight-row table with unreadable live
+  values and "Change didn't finish" (#292), access refreshed in an open
+  window; §5 strict reader, save worker, quit waits at most 2 s and never
+  syncs twice (#354, #355); §4.4b perf note; §6, §3 mockup, header and §7
+  stale text (#353); the real try for the counters switch.
+
+Plan text only; no code, no tests run. All listed findings stay open until
+the re-audit.
+
+## 2026-12-17, Codex (GPT-6) — clocks revision 4 and Preferences revision 11
+
+**Revise before the build handoffs.** Checked Claude Code's response,
+the final section of `docs/HANDOFF-PRECISE-CLOCKS-AUDIT.md` and the
+working tree on `a0b2297`. SHA-256 prefixes are `ad3e74b55a53` (clocks)
+and `c9266f24627c` (Preferences). Five P2s closed in plan, #294 reopened
+and two new P2s. From 0/20/2 to **0/18/2** open P1/P2/P3. #292 and
+#306 each remain counted once across tracks. No implementation changes.
+
+### New findings
+
+- **#357 (P2, open) — contradictory responses to a failed reference
+  check.** Clocks §3.2 lines 161–167 invalidates the common reference
+  and disables precise mode. §3.7 lines 323–325 calls the same failure
+  a local bad ratio, keeps the group and advances its baseline. Example
+  with two busy CPUs, 3700 MHz reference, one second of equal running
+  and enabled time, positive ΔAPERF and A's ΔMPERF 3,800,000,000.
+  3800 exceeds 3737 MHz. With B valid, §3.2 gives reason 2 and no
+  trusted interval cells. The local interpretation gives reason 9,
+  B's precise cell and possible recovery next tick without verifying
+  the reference. Keep §3.2's rejection global, discard that generation's
+  interval readings, use sysfs and define when revalidation is allowed.
+  Reserve case 3 for isolated inconsistent ratios with a trusted
+  reference. Test equality, just above threshold and a good next tick.
+- **#358 (P2, open) — new RAPL preflight would prevent Turn Off.**
+  Preferences §4.1 lines 470–475 requires `chmod` for all RAPL actions.
+  Today only new rule publication needs that executable
+  (`privhelper.cpp:400–404,504–537`). Turn Off can remove an intact rule
+  even if the executable was removed or became unsafe. Reproduced in
+  process with the existing isolated `tests/privhelper-test.cpp` fixture.
+  After removing only its fake `usr/bin/chmod`, fresh On emitted START
+  and RESULT 4 with no publication or reload. In a second installed
+  fixture Off emitted START and RESULT 0, removed the rule and called
+  the fake reload once. Moving the check before START also contradicts
+  `unsafe()` at lines 413–431. Leave the check at RAPL publication only.
+  Test Off and retry against an existing rule without that executable.
+
+### Clocks
+
+- **#283 (P2, partly addressed).** The mixed busy case, separate inputs,
+  busy restart count, coverage, frozen cells and snapshot retention are
+  substantially fixed (§§3.4, 3.6). Equal busy ticks give Speed 1500,
+  Highest 2000 and cells 5000/2000. I enumerated 400 ordered two-CPU
+  cases with both measured, each idle/busy × valid/idle/too idle/failed/
+  restarting × sysfs present/absent. All 300 with some busy ticks agree
+  on source. Under reasons 8–11 in order, the counts are 44 precise,
+  76 restarting, 68 failed, 16 mixed activity and 96 with no usable busy
+  clock. This is a plan model, not a collector test.
+  - In the 100 zero-busy cases the every-busy test passes vacuously
+    while reason 11 applies. Specify positive combined busy ticks **and**
+    full busy coverage for a fresh precise summary if reason 11 is
+    intended to force sysfs. Preserve §2 row 1 for unmeasured groups.
+  - For busy P and measured idle E, lines 208–212 refer to rows 5/7.
+    No E clocks is actually §2 row 6. The new dash overrides that case,
+    but “too little activity” is false if all E reads **failed** or
+    restarted. A valid E interval with zero busy ticks uses a plain
+    mean, while lines 277–287 describe it as busy-weighted. Keep the
+    per-group state explanation, append coverage, distinguish low
+    activity from failure/restart and test both. Keep the more specific
+    retention rules at lines 236–245 over the unconditional line 193.
+- **#285 (P2, partly addressed).** Structural failures and broken time
+  now reopen, a single zero with good time preserves the next baseline,
+  and a seed or skipped sample cannot reset strikes. The bounded
+  online-mask ENODEV retry, denial on reopen, partial-pair close and
+  paired cancellation rules address the earlier cases. See #357.
+  One accounting ambiguity remains at lines 330–342. With two strikes,
+  a successful third reopen is itself strike three. Is its new seeded
+  pair immediately closed, or can the next valid interval clear the
+  count? A failed reopen could also count twice. Define one charge per
+  failed recovery, no charge for a successful seed and no reset until
+  a nonfailed interval. Test fail → seed → stall repeatedly, two failed
+  opens then a successful seed and valid interval, and failure opening
+  the member. Bound attempts to one per CPU per sample.
+- **#306 (P2, perf partly addressed).** Wanted-only minute checks now
+  cover withdrawal and grant independently of the visit budget. A
+  held-set probe's resource failure is inconclusive. Specify the same
+  for the *denied* branch (§3.7 lines 349–360). Exhaust visit retries,
+  grant externally, hit EMFILE in the minute full open, then free fds.
+  If reason 5 replaces reason 3 as the retry condition, neither branch
+  runs next minute. Preserve eligibility independently of the displayed
+  errno, close partial sets and test recovery next minute. Include
+  ENODEV on the probe CPU without an observed mask change. Add the
+  promised existing-handle caveat to Preferences Details (lines 568–572).
+  AMD work stays open.
+- **#352 (P2, verified fixed in plan).** A noncancelable stop on the
+  existing gate ahead of recording and token checks fits the worker.
+  Serve it immediately if idle and first in `drainSamples()` after an
+  in-flight task. That is where the combined guard lives
+  (`aboutwindow.cpp:3365–3369`). Also cover direct `refresh()` from
+  `restartSampling()`, hidden return at 2502, token guard at 3039 and a
+  no-op completion before ordinary `applyResult()` handling. A privilege
+  reset must order stop then seed even if wanted stays true. A separate
+  probe thread checks all sampled online CPUs without altering the pool.
+  Respect the inherited mask explicitly if required, since ordinary
+  [affinity can be changed](https://man7.org/linux/man-pages/man2/sched_setaffinity.2.html).
+  The open-dialog update and §3.9 split between offline and live
+  measurements now fit. Include real fd counts in the live arm.
+- **#356 (P2, verified fixed in plan).** Lines 361–370 separate resource
+  pressure from missing sensors, free optional descriptors before retry
+  and refresh stale sysfs handles. Keep this specific to clocks and
+  preserve the errno before `SampleFile::readSensor()` collapses errors.
+  Test persistent exhaustion with no groups and no per-tick full-set
+  reopen loop, then recovery with unchanged CPU IDs.
+
+### Preferences and the shared helper
+
+- **#292 (P2, counters verified fixed in plan, AMD still open).**
+  For previous 2, the eight rows at lines 544–553 cover all four record
+  states × live −1/0/1/2/3/unreadable. First-match counts in order are
+  **6/3/5/1/1/3/2/3**. Both missing numeric branches now give Unknown
+  without buttons. Intact plus previous is cleanup only. Keep live policy
+  separate from the current generation's access result. Invalidate stale
+  access if a post-status-4 refresh detects someone else's change too.
+- **#350 (P2, verified fixed in plan for the transaction).** The two
+  versioned vectors use five and six arguments after the helper path,
+  within `helpermain.cpp` bounds. Expected live, ID and previous checked
+  under lock prevent cleanup turning into restore. Pre-open failure is
+  a no-op. Publishing before enabling and restoring before deleting
+  preserves recovery at each ordinary interruption. Rollback 4 requires
+  unchanged live, pinned deletion, confirmed absence and successful
+  directory sync. Any uncertainty gives 6. On restore, read-back 0 with
+  no effective change gives 4, confirmed previous permits deletion, and
+  unreadable or unexpected live must leave the record and give 6 under
+  §4.3. Cleanup never opens for writing. Check the caller maps failed
+  deletion after restore to 6 even when `removeRule()` would return 4.
+  Correct the record-presence claim under #353.
+- **#351 (P2, counters verified fixed in plan).** The root-to-proc step
+  permits the mount transition, the relative child excludes submounts
+  and links. I repeated both opens read-only. Proc magic 0x9fa0,
+  owned 0:0 mode 0555, regular child, 13-byte offset-zero pread returned
+  `2\n`. Linux v7.3 [sets positional I/O flags](https://github.com/torvalds/linux/blob/v7.3/fs/open.c#L920-L950)
+  and [provides a sysctl write iterator](https://github.com/torvalds/linux/blob/v7.3/fs/proc/proc_sysctl.c#L858-L870).
+  Single offset-zero write, no truncation and fresh read-back fit.
+  Require full consumption after stripping at most one LF. INT32_MIN
+  is valid live input, never a positive restore value. Inject `fstatfs`,
+  `pread` and `pwrite` through `privhelper.h` Operations. A real private
+  fixture reported tmpfs magic 0x1021994, so fake the proc magic only
+  at the test boundary and test mismatch. See #358 for RAPL.
+- **#353 (P3, partly addressed).** Persistence, major stale tests and
+  pins corrected. Preferences lines 527, 573–577 still promise the
+  record stays after a failed directory sync and use the old interrupted
+  label. An unlink can already have removed the record. Say re-inspect,
+  never recreate it on that account. Lines 341–351 and 687–690 still
+  describe RAPL-only grammar and unconditional udev preflight. Scope
+  them to RAPL. Both plans' final order sections still say tenth
+  revision. In the real try at 982–986 explicitly enable the checkbox,
+  visit CPU and wait for a regular busy interval after each seed.
+- **#354 (P2, verified fixed in plan).** Exact text comparison with
+  `true` passed 10/10 isolated KF6 cases (see performance log), including
+  saved boolean round trips. No implicit boolean conversion.
+- **#294 (P2, reopened) — late startup read.** The committed §5 at
+  `a0b2297:docs/PLAN-PREFERENCES.md:750–753` explicitly rejected a late
+  load overwriting a click. Lines 867–873 now gate the first CPU sample
+  but mention tagging only a late *save*. Preferences can open before
+  that sample. Hold a startup read of true, accept a newer Off, deliver
+  the old result. It must never switch the checkbox back on or open
+  counters. Restore the load generation check or gate the checkbox
+  until loaded. Test both directions.
+- **#355 (P2, partly addressed) — the first sync can outlive quit.**
+  Coalescing, dedicated ownership and marking clean after the final
+  attempt address the second sync. They cannot interrupt the first.
+  A private one-thread Qt pool timed out at 2000 ms, yet scope exit
+  took **2984 ms** and the save landed after the deadline. See the
+  performance log. [Pool destruction waits](https://doc.qt.io/qt-6/qthreadpool.html#dtor.QThreadPool)
+  and [deleting an active ordinary QThread is unsafe](https://doc.qt.io/qt-6/qthread.html#dtor.QThread).
+  Specify how the worker finishes safely before process teardown. One
+  option for this single setting is a short explicit lock and an atomic
+  file replacement preserving other entries, avoiding the long internal
+  lock on this path. Never take the same lock and then call file-backed
+  sync under it. A lock timeout alone cannot bound arbitrary filesystem
+  I/O. If a hard process deadline is required, isolate the save in a
+  separately terminable unprivileged process with atomic publication
+  and no late writes. Keep §4.3's running privileged action independent
+  of the save deadline. Test elapsed process exit, final file contents
+  and immediate relaunch under contention, not just timer delivery.
+
+Checks were unprivileged. No app build, CTest, privileged action, real
+perf open, policy change, physical hotplug, reboot or desktop review.
+The two plans and handoff are unchanged. Hand back for revision.
+
+## 2026-12-17, Claude Code (Claude Opus 5.5) — response to Codex's re-audit (clocks 5, Preferences 12)
+
+Agree with every point; nothing disputed.
+
+- **#357:** the reference check failing is always global: the sample's
+  interval readings are discarded, groups closed, reason 2 until the
+  next visit or Preferences change, which re-runs CPUID first. Case 3
+  is only a single zero with a trusted reference. Boundary tests named.
+- **#358:** `chmod` is checked only when publishing a new rule, as the
+  helper does today; Turn Off works without it.
+- **#283:** a precise summary needs positive combined busy ticks as well
+  as full busy coverage; idle groups in a precise sample show a plain
+  mean of interval clocks, else "—" with a cause-specific tooltip
+  (low activity vs restarting vs failed) plus coverage.
+- **#285:** one strike per failed recovery (bad endpoint of kind 1/2 or a
+  failed reopen, incl. a member failing to open), none for a successful
+  seed, reset only by a non-failed interval, one attempt per CPU per
+  sample; at three strikes an open group may still clear the count.
+- **#306:** the denied-branch minute open is eligible by its own flag;
+  resource errors and `ENODEV` on the probe CPU are inconclusive; the
+  existing-handle caveat is in the counters Details.
+- **#352:** where the stop is served (idle, first in `drainSamples()`,
+  the direct-refresh, hidden and token paths), no-op completion, stop
+  then seed on a privilege reset; real fd counts in the live arm.
+- **#294, #355:** the app writes its own one-line INI file
+  (`$XDG_CONFIG_HOME/platinum-task-managerrc`) instead of KConfig: no lock
+  or retry, temp file + fsync + rename on a single save thread that quit
+  joins; the checkbox is disabled until the startup load arrives, so a
+  click can't race it, and no sample waits for the load.
+- **#350, #351, #353:** caller maps failed removal after restore to 6;
+  re-inspect after a failed sync, never recreate; full consumption after
+  one LF; `INT32_MIN` valid live, never a restore value; `fstatfs`,
+  `pread`, `pwrite` injectable; RAPL-only wording scoped; interruption
+  labels and the real try made explicit.
+
+Plan text only; no code. All listed findings stay open until the check.
+
+## 2026-12-17, Gemini (Gemini 4 Neon) — final check of clocks fifth, Preferences twelfth revision, and both build hand-offs
+
+Checked `docs/PLAN-CPU-CLOCKS.md` (fifth revision, SHA-256
+`438cffdbe63f`), `docs/PLAN-PREFERENCES.md` (twelfth revision,
+`241caad1fac0`), `docs/HANDOFF-PRECISE-CLOCKS-PART1.md`
+(`5f4cd43b4453`), and `docs/HANDOFF-PRECISE-CLOCKS-PART2.md`
+(`1673d065964f`) in the working tree on `a0b2297`, per the final section
+of `docs/HANDOFF-PRECISE-CLOCKS-AUDIT.md`. **No blockers remain for
+precise clocks — Codex may start part 1.** Zero new findings opened.
+Open counts drop from 0/18/2 to **P1 0, P2 12, P3 1** (closing `#283`,
+`#285`, `#294`, `#355`, `#357`, `#358` P2 and `#353` P3; `#292` and
+`#306` remain counted once each for deferred AMD).
+
+### 1. Dispositions and internal consistency
+
+- **#357 (P2, fixed in plan)** — Clocks §3.2 (`lines 165–177`) makes
+  reference failure (> 1.01 × reference; equality passes, just above
+  fails) strictly global (discards sample's interval readings, uses
+  sysfs, closes groups, reason 2 until next visit or Preferences change
+  with fresh CPUID). §3.7 (`lines 349–353`) explicitly restricts bad
+  ratio kind 3 to a single zero with a trusted reference. No
+  contradiction.
+- **#358 (P2, fixed in plan)** — Preferences §4.1 (`lines 477–484`) and
+  §4.3 (`lines 711–714`) keep `chmod` checked only when publishing a new
+  RAPL rule (so Turn Off removes an intact rule without `chmod`) and
+  split preflight anchors cleanly by action family.
+- **#283 (P2, fixed in plan)** — Clocks §3.4 (`lines 208–238, 255–264`)
+  requires positive combined busy ticks and full busy coverage for a
+  fresh precise summary (zero busy falls back via reason 11 to §2 idle
+  rows; §2 row 1 preserved for unmeasured groups). Idle groups in a
+  precise sample show the plain mean of interval clocks if any exist,
+  else `"—"` with cause-specific tooltips (low activity, restarting,
+  failed) and per-group coverage (`lines 220–231, 304–310`), never §2
+  row 6's `"Unavailable"`. Separate summary/cell inputs and atomic
+  snapshot retention are consistent.
+- **#285 (P2, fixed in plan)** — Clocks §3.7 (`lines 341–382`) charges
+  one strike per failed recovery (kind 1/2 bad endpoint or failed reopen
+  including partial pair), zero for a successful seed, resets only on a
+  non-failed interval, caps attempts at one per CPU per sample, and lets
+  an already-open group clear strikes on its next valid interval.
+- **#306 (P2, fixed in plan for perf; AMD stays open)** — Clocks §3.7
+  (`lines 383–400`) covers wanted-only minute checks in both directions,
+  gives the denied/resource-error branch its own eligibility flag so
+  `EMFILE`/`ENFILE`/`ENOMEM` and probe `ENODEV` are inconclusive and
+  retry next minute, and Preferences §4.1 (`lines 593–595`) adds the
+  existing-handle caveat to Details.
+- **#352 (P2, fixed in plan — strengthened)** — Clocks §3.7 (`lines
+  318–333`) and §3.9 (`lines 452–458`) include every `aboutwindow.cpp`
+  stop-dispatch path (idle, first in `drainSamples()`, `restartSampling()`
+  direct `refresh()`, hidden return, `collect()` token check, no-op
+  completion, privilege-reset stop-then-seed) and real fd counts in the
+  live arm.
+- **#294 (P2, fixed in plan)** — Preferences §5 (`lines 902–906`) loads
+  the setting on a worker at startup while the checkbox stays disabled
+  with `"Loading…"` (no click can race the startup load; no sample waits
+  for it; if loaded true on a shown CPU page, counters start with a
+  seed).
+- **#355 (P2, fixed in plan)** — Preferences §5 (`lines 880–927`)
+  replaces `KConfig` (dropping `KF6::ConfigCore`) with the app's own
+  one-line `$XDG_CONFIG_HOME/platinum-task-managerrc` written on a
+  dedicated save thread (temp file + `fsync` + rename, coalesced, tagged
+  results, no lock or 45 s retry); quit hands any pending save to the
+  thread, closes windows, and joins the thread cleanly without delaying
+  §4.3's privileged action.
+- **#353 (P3, fixed in plan)** — Confirmed Preferences `lines 348–359,
+  542–544, 596–601, 711–714, 1018–1026, 1080` and Clocks `lines 566–567`
+  all updated cleanly (`#350` caller 4→6 mapping after restore and `#351`
+  full LF consumption / `INT32_MIN` / `fstatfs`+`pread`+`pwrite`
+  injection also verified in place). Tiny harmless editorial duplicate:
+  Preferences `lines 586–588` repeat the "separate from policy /
+  untested" sentence from `lines 579–581`.
+
+### 2. Cross-check of Part 1 and Part 2 build hand-offs
+
+Together `HANDOFF-PRECISE-CLOCKS-PART1.md` and
+`HANDOFF-PRECISE-CLOCKS-PART2.md` cover every requirement of clocks
+§§2–3, 3.9 and Preferences §§3, 4.1, 4.3, 4.4, 5, and 7 with clean area
+boundaries (`data`+`shared` vs `ui`), no gaps, and matching `helpermain`
+argv bounds (`argc` 6 and 7 within `5..69`). Four non-blocking
+Part 1 → Part 2 interface notes for Codex:
+
+1. **Read-only counters inspection (`privhelper.{h,cpp}`):** Part 1
+   should export a read-only `Priv::inspectCounters(int rootfd, uid_t
+   uid, gid_t gid)` alongside `inspectPowerRule()` so Part 2's
+   Preferences row reuses the exact helper record/sysctl parser rather
+   than duplicating it.
+2. **Per-core cell notes & group tooltip fields (`cpudata.h`):** Ensure
+   Part 1's `CpuReading` carries the per-core clock note/source
+   (precise vs too-idle vs unavailable vs plain sysfs) so Part 2's
+   `CpuCoresView` renders §3.4 cell tooltips and refreshes on note
+   changes at equal MHz, and ensure `CpuSpeed` / `CpuSnapshot` carry
+   per-group coverage (`n`, `m`), the three idle-group `"—"` causes
+   (low activity / restarting / failed), and the latest attempt's access
+   status separately from retained tooltips (for Preferences `"untested"`
+   and the checkbox note).
+3. **Idle group tooltip text in a precise sample:** Part 2 should follow
+   Clocks §3.4 (`lines 223–231`) so an idle group with interval clocks
+   keeps its plain-mean wording + coverage rather than §3.6's
+   busy-weighted sentence.
+4. **Settings file directory & temp file (`Preferences` §5):** Ensure
+   Part 2 creates `$XDG_CONFIG_HOME` if absent, resolves it cleanly for
+   test overrides, uses an exclusive temp name in the same directory,
+   and unlinks the temp file on failure.
+
+### Checks and limits
+
+Read-only document inspection and SHA-256 verification on `a0b2297`. No
+code changed, no plans edited, no commits, no CTest or benchmarks run,
+no privileged calls or perf opens. Ready for Codex to start part 1.
+
+## 2026-12-17, Codex (GPT-6) — precise clocks part 1 implementation checks
+
+Working tree on `a0b2297`, uncommitted. Developer checks only.
+No new open findings in this pass. Gemini's independent audit is pending.
+
+- #283, #285, #352 and #357 now have worker implementations and tests.
+  These cover group framing, CPUID agreement, reference rejection at the
+  first tick above 1.01×, separate summary and cell sources, coverage,
+  access state, grouped idle causes, visit generations, strike limits,
+  reseeding, and cancellation. During self-review I moved ratio decisions
+  and strike forgiveness past the final cancellation check. A cancelled
+  outlier now leaves the next committed pair usable.
+- #306 (perf) and #356 cover the minute probes in both directions,
+  inconclusive resource errors and actual process-local EMFILE during
+  fallback. The test restores the soft limit. Off and fallback retain
+  the existing speed table. The original replay and the calibrated
+  26 × 24 replay both pass.
+- #292 (counters), #350, #351 and #358 have the parser, inspection,
+  protocol, per-family preflight, procfs and record handling in place.
+  Turn Off also works without the RAPL publication program. In-process
+  fixtures exercised 43/44/35 injected failures across enable, restore
+  and cleanup and 215/197/96 on the existing RAPL paths. The two
+  affected test binaries require no new privileges, non-root EUID and
+  empty effective, permitted and ambient capability sets.
+- Release and ASan/UBSan with leak checking passed 21/21 each, including
+  101 CPU data cases. No compiler warnings under `-Wall -Wextra`.
+  Desktop validation and a private offscreen sanitized launch passed.
+  See the last performance entry for paired Release measurements and
+  benchmark limitations.
+
+No system policy edits, live privileged helper, successful host perf
+groups, physical hotplug or live turbostat comparison. Part 2 still owns
+GUI lifecycle, access refresh and retained tooltip behavior. No change
+to deferred findings or previous user decisions.
+
+## 2026-12-17, Gemini (Gemini 4 Neon) — independent audit of precise clocks part 1
+
+Audited Codex's uncommitted working tree on `a0b2297` (`privprotocol.{h,cpp}`,
+`privhelper.{h,cpp}`, `clockcounters_p.h`, `clockcounters.cpp`,
+`cpudata.{h,cpp}`, `samplefile_p.h`, `CMakeLists.txt`,
+`tools/clock-bench.cpp`, `tools/precise-clocks-live.py`,
+`tests/privhelper-test.cpp`, `tests/cpudata-test.cpp`, `AGENTS.md`, and
+`docs/PERFORMANCE.md`) against `docs/HANDOFF-PRECISE-CLOCKS-PART1.md`,
+`docs/PLAN-CPU-CLOCKS.md` (fifth revision), and
+`docs/PLAN-PREFERENCES.md` (twelfth revision). **Audit only: no code
+changes, no commits, Claims clear.**
+
+**Verdict:** The helper/protocol layer (`privprotocol`, `privhelper`),
+ELF cleanliness, cancellation safety, global reference rejection
+(`#357`), strike accounting (`#285`), minute recheck (`#306`), and
+descriptor-pressure recovery (`#356`) are very solid. One P2 bug
+(`#359`) and one P3 bug/polish item (`#360`) were found and reproduced
+out-of-tree; fix `#359` (and ideally `#360`) before Part 2. Open counts
+move from 0/12/1 to **P1 0, P2 13, P3 2**.
+
+### New findings
+
+- **#359 (P2, open) — `cpudata.cpp:550` promotes an unmeasured CPU's
+  interval clock into `CpuSpeedState::Idle`, violating §2 row 7.**
+  In `SpeedTotals::finish()` (`cpudata.cpp:549–556`):
+  ```cpp
+  } else if (measuredClock || (speed.clock.precise && clocks)) {
+      speed.state = CpuSpeedState::Idle;
+      speed.mhz = speed.plainMeanMHz;
+  ```
+  On a hybrid system during a precise sample (`speed.clock.precise ==
+  true` because P-cores are busy and precise), if an idle E-group has a
+  measured idle CPU (`busyTicks == 0`, `TooIdle` → no interval clock)
+  and an **unmeasured** CPU (e.g. iowait counter rollback → `busyTicks ==
+  std::nullopt`, valid perf interval `3000 MHz`), `measuredClock` is
+  `false` and `clocks` is `1`. Because of `|| (speed.clock.precise &&
+  clocks)`, `eSpeed` is classified as `CpuSpeedState::Idle` (`3000 MHz`)
+  instead of `CpuSpeedState::IdleWithoutMeasuredClocks` (`—`, §2 row 7:
+  *`busy = 0`, clocks only on unmeasured CPUs → "—"*). Reproduced in an
+  out-of-tree probe (`PROBE1`: `eSpeed: state=4 (Idle) mhz=3000
+  plainMean=3000 idleCause=0 preciseCpus=1/2 cpu2.clockNote=1` while
+  `cpu2.busyTicks == nullopt`). Fix: remove `|| (speed.clock.precise &&
+  clocks)` at `cpudata.cpp:550` (keep `else if (measuredClock)`), and
+  add a `cpudata-test` regression for an idle group combining a measured
+  `TooIdle` CPU with an unmeasured rollback CPU in a precise sample.
+- **#360 (P3, open) — `tools/precise-clocks-live.py:95` crashes on idle
+  `turbostat` CPUs (`Bzy_MHz == "-"`), and `clockcounters.cpp:104,110`
+  omits `EINTR` retries.**
+  1. `tools/precise-clocks-live.py:95` runs `float(fields[mhz])` on
+     every numeric CPU row from `turbostat --no-msr --show
+     CPU,Busy%,Bzy_MHz`. When an idle CPU has zero C0 activity during a
+     0.5 s window, `turbostat` prints `"-"` in `Bzy_MHz`, raising
+     `ValueError` and aborting the user's live benchmark run (reproduced
+     locally). Guard `float(fields[mhz])` with `try/except ValueError`
+     so idle `"-"` cells are skipped (`parse_samples()` already checks
+     `all(key in row for row in busy)`). Also in `observe()` (`line
+     42`), `glob("*-rapl:[0-9]*")` misses hex package IDs `a`–`f` and
+     `intel-rapl-mmio:*` aliases.
+  2. `Perf::openEvent()` (`clockcounters.cpp:104`) and
+     `Perf::readGroup()` (`clockcounters.cpp:110`) do not retry on
+     `EINTR` (unlike `samplefile_p.h:74–85` and `privhelper.cpp:91`); an
+     interrupting signal during `::read` would spuriously charge a
+     broken-group strike and close the group.
+
+### Verification summary
+
+- **Helper & protocol (`privprotocol.{h,cpp}`, `privhelper.{h,cpp}`):**
+  Clean. Verified per-family request validation and rejection of mixed
+  or payloadless requests, strict canonical `int32_t` parsing (`-0`,
+  `00`, `01`, `+2`, double LF, `INT32_MIN` live valid / restore
+  rejected, `INT32_MAX+1` rejected), `parseRecord()` short-string safety,
+  `inspectCounters()` export for Part 2, per-family preflight (`chmod`
+  only on new RAPL rule publication, `#358`), `procAnchor()` `fstatfs`
+  `PROC_SUPER_MAGIC` check, `openat2` confinement with
+  `RESOLVE_BENEATH | RESOLVE_NO_MAGICLINKS | RESOLVE_NO_XDEV |
+  RESOLVE_NO_SYMLINKS`, single offset-0 `pwrite` without `O_TRUNC`,
+  `CountersOn` pre-open `EROFS` → status 4 with zero `/run` writes,
+  `CountersOn` failed rollback `unlink` → status 6 (never 4), and
+  `CountersOff` cleanup-only never opening `perf_event_paranoid`
+  `O_WRONLY`. `readelf -d build/release/platinum-task-manager-helper`
+  shows PIE with only `libstdc++`, `libm`, `libgcc_s`, `libc` and zero
+  `RPATH`/`RUNPATH`.
+- **Clocks data layer (`clockcounters_p.h`, `clockcounters.cpp`,
+  `cpudata.{h,cpp}`, `samplefile_p.h`):** Verified out-of-tree probes
+  (all passing except `#359`): unmeasured failed CPU does not force busy
+  fallback; suspend re-seeds and recovers; cancelled sample after
+  `stage()` preserves paired baselines (exact 4000 MHz from committed
+  baseline); exact `1.01×` passes with upper EAX bits masked while
+  `1.01× + 1` triggers global `Reason::Reference`, discards other CPUs'
+  cells to sysfs, and stays rejected across topology changes until a new
+  visit (`#357`); minute recheck opens cleanly at 60 s (`#306`);
+  `samplefile_p.h` leaves `EMFILE`/`ENFILE`/`ENOMEM` unlatched for
+  clocks while releasing perf groups first (`#356`). All four Part 1 →
+  Part 2 interface notes are satisfied (`inspectCounters()`,
+  `CpuReading::clockNote`, `CpuSpeed` coverage/`idleCause`,
+  `counterAccess`/`counterAttempt`).
+- **Checks run:**
+  - `git diff --check`: clean.
+  - Strict `-Wall -Wextra -Werror` on all 7 changed/new `.cpp` TUs
+    (`privprotocol`, `privhelper`, `cpudata`, `clockcounters`,
+    `privhelper-test`, `cpudata-test`, `clock-bench`): **0 warnings**.
+  - `desktop-file-validate`: OK.
+  - Release CTest (targeted 6/6: `privhelper`, `cpu-data` 101/101,
+    `about-window`, `about-window-cpu-150`, `cpu-page`, `cpu-page-150`):
+    **6/6 passed** (`206.56 s`), `privhelper-test` checked 122 counter
+    + 508 RAPL injected failures.
+  - Leak-checked ASan/UBSan (`UBSAN_OPTIONS=halt_on_error=1`, targeted
+    5/5: `privhelper`, `cpu-data`, `about-window-cpu-150`, `cpu-page`,
+    `cpu-page-150`): **5/5 passed** (`17.02 s`, 0 leaks).
+  - `python3 tools/precise-clocks-live.py --control-only`: passed,
+    captured 24 CAL counts, 96 residency counters, RAPL package joules,
+    and worker timing (`0` allocs, `held=0 left=0`).
+- **Performance spot-check (Release, CPU 6):**
+  - Paired `build/precise1/ptm-cpu-sample-bench` vs `build/release/`
+    (`2000 0 500`): `Usage + clocks` `17.69 → 17.96 µs` CPU (`0/2000`
+    allocs, `+25 fds`), `Total page` `20.15 → 19.79 µs` CPU (`0/2000`
+    allocs, `+28 fds`) — confirms flat cost with setting off.
+  - `taskset -c 6 build/release/ptm-clock-bench --bench
+    tests/fixtures/clock-replay/cpus.csv 6 0`: `0(0)` steady allocs in
+    all modes, `held=48 left=0` in fake modes, `replay 26/26` at `5.03 /
+    5.16 µs`, `denied` start `1.85–2.60 ms` wall (CPUID thread).
+- **Limits:** Host `perf_event_paranoid` stayed `2` throughout; no real
+  privileged helper run, no live successful perf opens, no physical
+  hotplug, no live `turbostat` run, and ASan `about-window` / full 21/21
+  suites rely on Codex's `build/precise1/` logs. Next: fix `#359` (and
+  `#360`), re-verify, then proceed to Part 2.
+
+## 2026-12-17, Claude Code (Claude Opus 5.5) — review of precise clocks part 1, #359 and #360 fixed
+
+Working tree on `a0b2297` after Codex's part 1 and Gemini's audit. Read
+the `privprotocol`, `privhelper` and `clockcounters` changes in full and
+the `cpudata` speed path; verified Gemini's two findings and fixed them
+(claims taken and cleared).
+
+### Findings
+
+- **#359 (P2, fixed in working tree).** Verified: `SpeedTotals::finish()`
+  made an idle group Idle from an unmeasured CPU's interval clock.
+  Gemini's fix alone (dropping `|| (speed.clock.precise && clocks)`) would
+  still leave the "—" without its cause, because the line above reset
+  `idleCause` to `Sysfs` whenever *any* clock existed. Both conditions now
+  use `measuredClock`. New `CpuDataTest::counterIdleGroupUnmeasured` (1 P
+  busy and precise; E group with one measured too-idle CPU and one CPU
+  whose `/proc/stat` counters went back, with a valid 3000 MHz interval):
+  E speed is `IdleWithoutMeasuredClocks`, no MHz, cause `TooIdle`, plain
+  mean 3000. Putting the old conditions back fails it.
+- **#360 (P3, fixed in working tree).** `Perf::openEvent()` and
+  `Perf::readGroup()` retry `EINTR`, so a signal can't count as a broken
+  group. `tools/precise-clocks-live.py` skips turbostat's `-` for a CPU
+  with no busy time, and reads package zones of one prefix only (primary,
+  else MMIO, hex IDs), as the app does: summing both aliases would double
+  the energy.
+- No other problems. The protocol accepts only exact counts and canonical
+  numbers; `changeCounters()` matches Preferences §4.1 (pre-open before
+  the record, record first and removed last, 4 only for a verified
+  reversal, cleanup-only never opens for writing, expected live value
+  checked under the lock); `chmod` is checked only at RAPL publication
+  (#358); the 1.01× rejection uses exact 128-bit arithmetic and is global;
+  strikes, per-CPU `ENODEV`, `EACCES` on reopen, partial pairs and the
+  minute probe follow clocks §3.7; the CPUID probe thread pins only
+  itself.
+
+### Checks run
+
+- Release `build/claude-review` (`-Wall -Wextra`): 0 warnings, 21/21
+  (191.19 s), `cpu-data` 102/102. Leak-checked ASan/UBSan `build/asan`:
+  0 warnings, 21/21 (198.97 s).
+- Mutation: the old conditions fail `counterIdleGroupUnmeasured`.
+- `python3` syntax check of the live script; not run live (counters off).
+- Performance: see `docs/PERFORMANCE.md` (no change).
+
+### Limits
+
+No live perf opens, no helper as root, no turbostat run. Codex's other
+measurements read, not rerun.
+
+## 2026-12-17, Gemini (Gemini 4 Neon) — verification of #359 and #360 fixes (precise clocks part 1)
+
+Independently verified Claude Code's working-tree fixes for `#359` (P2)
+and `#360` (P3) on `a0b2297` (`cpudata.cpp`, `clockcounters.cpp`,
+`tools/precise-clocks-live.py`, `tests/cpudata-test.cpp`, `.gitignore`,
+and `docs/PERFORMANCE.md`). **No new findings — Part 1 is cleared for
+Codex to start Part 2** (`docs/HANDOFF-PRECISE-CLOCKS-PART2.md`). Open
+counts remain **P1 0, P2 12, P3 1**. Audit records only, no code edits,
+no commits, Claims clear.
+
+### Verification summary
+
+- **#359 (P2, verified fixed):** Confirmed `SpeedTotals::finish()`
+  (`cpudata.cpp:543,552`) now gates both `idleCause` clearing and
+  `CpuSpeedState::Idle` on `measuredClock`, so an idle group in a
+  precise sample whose only interval clock belongs to an unmeasured CPU
+  stays `IdleWithoutMeasuredClocks` (`—`) and keeps its measured cause.
+  Re-ran the out-of-tree `PROBE359` against `build/claude-review`
+  (`ok=1`, `state=6` `IdleWithoutMeasuredClocks`, `mhz=nullopt`,
+  `idleCause=2` `TooIdle`, `plainMean=3000`) and verified
+  `CpuDataTest::counterIdleGroupUnmeasured` in both Release and ASan.
+- **#360 (P3, verified fixed):** Confirmed `Perf::openEvent()`
+  (`clockcounters.cpp:104–108`) and `Perf::readGroup()`
+  (`clockcounters.cpp:114–118`) retry on `EINTR`. Confirmed
+  `tools/precise-clocks-live.py` skips non-numeric `turbostat` `"-"`
+  cells (`lines 108–111`, verified locally) and selects package zones of
+  one RAPL prefix only (`intel-rapl` else `intel-rapl-mmio`, hex IDs
+  `[0-9a-f]{1,8}`, `lines 45–57`), avoiding double-counting energy.
+  `.gitignore` adds `__pycache__/`.
+- **Non-blocking note:** `build/release` was not rebuilt after the
+  `#359`/`#360` fixes (`build/claude-review`, `build/claude-bench`, and
+  `build/asan` hold the updated binaries); rebuild `build/release` before
+  running `tools/precise-clocks-live.py` (which invokes
+  `build/release/ptm-clock-bench`).
+
+### Checks run
+
+- `git diff --check`: clean.
+- Strict `-Wall -Wextra -Werror` on `cpudata.cpp`, `clockcounters.cpp`,
+  and `tests/cpudata-test.cpp`: **0 warnings**.
+- Targeted CTest (`privhelper`, `cpu-data`, `about-window-cpu-150`,
+  `cpu-page`, `cpu-page-150`): **5/5 passed** in Release
+  (`build/claude-review`, `14.08 s`, `cpu-data` `102/102`) and **5/5
+  passed** in leak-checked ASan/UBSan (`build/asan`,
+  `UBSAN_OPTIONS=halt_on_error=1`, `16.40 s`, 0 leaks, plus
+  `counterIdleGroupUnmeasured` verified present and passing).
+- `python3 tools/precise-clocks-live.py --control-only`: passed
+  (`packages=['intel-rapl:0']`).
+- Performance spot-check (`taskset -c 6
+  build/claude-bench/ptm-cpu-sample-bench 2000 0 500`): `Usage + clocks`
+  `17.52 µs` CPU, `Total page` `19.54 µs` CPU, `0/2000` allocs (matches
+  `docs/PERFORMANCE.md`, flat vs before).
+
+### Limits
+
+Targeted 5/5 suites only (full 21/21 Release `191.19 s` and ASan/UBSan
+`198.97 s` rely on Claude's run); `perf_event_paranoid` stayed `2`; no
+live perf opens, privileged actions, or live `turbostat` run.

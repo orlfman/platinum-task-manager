@@ -10087,3 +10087,181 @@ median of the medians, µs per call:
 
 No per-sample change. The tip text is built only when the pointer rests
 on the label (and on each sample while it stays open), about 5 µs.
+
+## 2026-12-17, Codex (GPT-6) — precise clocks plan re-audit
+
+No application change or new application benchmark. Checked §3.9 against
+the 2026-12-14 Release probe and replayed the two committed CSVs in
+`tests/fixtures/clock-replay/` independently. All 26 sysfs speeds reproduced
+within 0.00051 MHz. All 624 per-CPU deltas have equal positive enabled
+and running times. The largest MPERF rate was 3698.366 MHz. The 1 ms
+floor discards 10 rows in five trials, zero busy. At 2 ms it discards
+29 in 11 trials, two busy. To reproduce the step 3 expectation, use
+the CSV deltas A and M and integer division `(7400*A + M)/(2*M)` on
+each eligible CPU, then average with the recorded busy ticks as weights.
+Trial 0 gives 1211.133 MHz versus the old TSC-based `tick_hw` 1206.473.
+The CSV rows are independent windows, not consecutive absolute counters.
+
+The 26 saved end sweeps have median 1332.70 µs thread CPU (885.11–1991.06)
+and 1341.725 µs wall. At one sweep per tick that projects to 0.067% of
+one core at 2 s or 0.267% at 0.5 s, excluding opens, remote CPU work,
+sysfs substitutions, formatting and power effects. No live perf access
+used. Keep §3.9's paired controls and measure the minute probe, stop queue,
+affinity check and fallback descriptor pressure separately.
+
+**Config contention (#355).** Single failure-path latency probe on
+7.3.9-1-cachyos, KF6 ConfigCore 6.33.0, Qt 6.12.1, UID 1000, private
+temporary HOME and XDG directories. With a live `QLockFile` held on
+`platinum-task-managerrc.lock`, a standalone caller changed the existing
+`[CPU] PreciseClocks=false` to true using `SimpleConfig`. Elapsed time
+by `QElapsedTimer` was **45,001 ms** at failed `syncNow()` (still dirty),
+**90,001 ms** at scope exit after destruction. Reproduce by keeping the
+lock object alive outside the config's scope. This measures the installed
+library's wait twice, not an observed application freeze. Test quit during
+a contended save with a simulated timeout, then check real elapsed time
+and GUI responsiveness in Release. No live configuration was touched.
+
+## 2026-12-17, Codex (GPT-6) — Preferences revision 11 quit deadline (#355)
+
+One standalone optimized probe (`g++ -O2 -DNDEBUG`, Qt 6.12.1, KF6
+ConfigCore 6.33.0, UID 1000 on 7.3.9-1-cachyos). Private temporary
+HOME, XDG and working directories. No application code or performance
+change measured. The preceding 45 s contention measurement still applies
+to a single synchronous save.
+
+Reproduction with `QCoreApplication` and a local one-thread `QThreadPool`
+
+1. Write false with `KConfig::SimpleConfig` to the private app rc file.
+   Hold a `QLockFile` on its .lock path. Dispatch the worker, which
+   signals a semaphore, writes true, calls `syncNow()`, then
+   `markAsClean()` on its own config before destruction.
+2. On the semaphore start `QElapsedTimer`. Schedule lock release after
+   2500 ms on an independent pool. Call `waitForDone(2000)` on the save
+   pool, record the elapsed time and let the save pool go out of scope.
+3. The wait returned false at **2000 ms**. Scope exit returned at
+   **2984 ms**. Sync succeeded and the new true value was on disk.
+   The extra 984 ms was within the first save and teardown. This
+   demonstrates the missing bound in that design, not an application
+   exit measurement. Time the eventual implementation through process
+   exit and check that the next launch cannot receive a late save.
+
+Using the same private path, reading a QString and comparing to literal
+`true` passed 10/10 (#354). Only `true` enabled the option. Missing,
+empty, `false`, `True`, `fals`, `2`, `garbage`, `TRUE` and `1` stayed off.
+Boolean writes of false and true round-tripped with the text reader.
+
+## 2026-12-17, Codex (GPT-6) — precise clocks part 1
+
+Working tree on `a0b2297`. Release with benchmarks, Intel Core Ultra 7
+270K Plus, CPUs 0–23 online, desktop running, CPU 6 for the timing
+worker, host perf policy 2 throughout. Other background work included
+offscreen CTest. All timings below in µs, worker thread CPU / wall
+unless indicated. No privileged actions. Evidence in ignored
+`build/precise1/`.
+
+### Existing paths with the setting off
+
+Six pairs in alternating order, medians of run medians. Saved binaries
+in `build/precise1` preceded the part 1 edits. For each of that directory
+and `build/release`, ran `taskset -c 6 "$dir/ptm-cpu-sample-bench" 2000 0 2000`
+and `taskset -c 6 "$dir/privhelper-test" --bench`. The worker loop has
+zero sleep to isolate steady cost. Helper fixture actions use process
+CPU, 101 pairs per invocation.
+
+| Path | Before | After |
+| --- | ---: | ---: |
+| Usage | 12.717 / 12.841 | 12.596 / 12.720 |
+| Usage + clocks | 18.180 / 18.324 | 18.021 / 18.164 |
+| Usage + clocks + cores | 22.953 / 23.105 | 23.045 / 23.195 |
+| Total page data | 20.111 / 21.824 | 20.115 / 21.688 |
+| Everything | 24.577 / 26.373 | 24.291 / 26.192 |
+| RAPL On | 28.088 / 27.945 | 28.140 / 27.980 |
+| RAPL Off | 14.814 / 14.688 | 14.968 / 14.848 |
+| Counters On | — | 8.989 / 8.849 |
+| Counters Off | — | 8.486 / 8.351 |
+
+Usage + clocks held 25 descriptors and made zero steady allocations in
+both builds. Run CPU ranges were 17.781–18.408 and 17.684–18.169.
+No counter discovery or reads when off. The RAPL Off median rose
+0.154 µs. The shared removal path now constructs the expected file
+contents to verify an ambiguous unlink. Ranges 14.718–14.892 and
+14.817–15.043 overlap. Cost acceptance remains with the user.
+
+### Worker visits and samples
+
+```bash
+taskset -c 6 build/release/ptm-clock-bench --bench tests/fixtures/clock-replay/cpus.csv 6 cadence
+```
+
+Two runs, first without deliberate load, then with a timed Python
+busy loop competing on CPU 6 for 79 s. Real sleeps of 0.5 s and 2 s,
+six ticks per mode after warm-up. The 12 visits per mode time start
+through first seed and worker stop separately, with existing sysfs
+descriptors warm. Denial is an actual unprivileged open. Fake groups
+own real /dev/null descriptors. Working feeds 5000 MHz, failed feeds
+one zero delta and broken detaches the member every third tick. The
+last case exercises closure, sysfs refresh, reopening and seeding.
+Worker CPU excludes the short-lived CPUID thread. Wall includes it.
+Tick order and CPU power states affect short runs, so the table gives
+observations rather than estimates of the cost of real perf reads.
+
+| Mode | Cadence | Tick | Tick under load | Start | Start under load | Stop | Stop under load |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| off | 500ms | 254.16 / 257.01 | 36.52 / 36.86 | 19.78 / 19.94 | 19.68 / 19.88 | 0.16 / 0.30 | 0.18 / 0.32 |
+| denied | 500ms | 221.83 / 231.81 | 31.37 / 31.78 | 128.36 / 3429.88 | 40.02 / 3485.37 | 0.94 / 1.41 | 0.32 / 0.48 |
+| working | 500ms | 207.41 / 213.34 | 31.06 / 31.37 | 76.97 / 87.79 | 36.68 / 43.50 | 10.23 / 10.55 | 4.80 / 4.95 |
+| failed | 500ms | 241.85 / 251.82 | 38.98 / 39.25 | 95.53 / 106.12 | 36.36 / 41.30 | 13.28 / 13.64 | 4.79 / 4.94 |
+| broken | 500ms | 311.52 / 314.05 | 50.79 / 51.12 | 76.65 / 86.03 | 37.53 / 41.30 | 10.18 / 10.47 | 5.10 / 5.25 |
+| off | 2000ms | 222.37 / 229.26 | 47.32 / 47.63 | 19.80 / 19.97 | 18.13 / 18.30 | 0.15 / 0.28 | 0.15 / 0.29 |
+| denied | 2000ms | 215.39 / 218.26 | 56.28 / 56.76 | 64.57 / 2269.64 | 41.60 / 3736.23 | 0.43 / 0.65 | 0.33 / 0.49 |
+| working | 2000ms | 198.88 / 201.43 | 66.53 / 67.05 | 40.91 / 47.90 | 36.88 / 42.36 | 9.00 / 9.29 | 4.89 / 5.04 |
+| failed | 2000ms | 210.06 / 215.15 | 46.16 / 46.53 | 36.72 / 41.19 | 39.69 / 46.29 | 4.77 / 4.92 | 5.20 / 5.49 |
+| broken | 2000ms | 373.58 / 375.79 | 70.10 / 70.62 | 71.59 / 79.40 | 37.30 / 41.42 | 9.05 / 9.28 | 4.77 / 4.93 |
+| replay | 2s | 27.57 / 28.43 | 4.82 / 4.95 | — | — | — | — |
+
+Both cadence runs made zero measured allocations per tick, including
+replay. Start medians were 0 off, 24 denied, 3 fake, counting only
+the sampling thread. Every stop measured zero allocations. Off and
+denied added zero descriptors. Each fake set held 48 more than warm
+sysfs. All 12 stops per case returned to baseline. Working had 6/6
+precise summaries, failed 0/6, broken 2/6. Replay had 26/26 in both
+runs and used fixture stat, sysfs and recorded deltas at 3700 MHz.
+Real denied visits spent 2.27–3.74 ms wall at entry including CPUID.
+These are worker stops, excluding queue delay in Part 2.
+
+A separate unpinned control worker waited 10 s before sampling. It
+showed zero process ticks waiting and one system tick in 125 s at the
+default cadence (100 Hz, about 0.008% of one CPU, coarse resolution).
+RSS held at 22,344 KiB, PSS 2,545 → 2,631 KiB. The 65-tick run gave
+239.86 / 255.31 µs with zero allocations. This measures the benchmark
+process including its retained samples. Window latency, GUI process
+costs and user acceptance remain for Part 2.
+
+### Live measurement boundary
+
+`python3 tools/precise-clocks-live.py --control-only` captured 24 CAL
+counts, 96 residency counters and independently timed package energy.
+A simulated turbostat report and real control worker checked the
+handshake, per-CPU parsing and independent weighted reconstruction.
+The live command in CHANGELOG is for the user after access is enabled.
+It interleaves six pairs of four-second windows at each cadence, then
+runs separate single-interval comparisons under turbostat. JSON lines
+include individual deltas and the CAL range and median. Missing sensors
+yield null. CAL includes unrelated calls, package energy assumes at most
+one wrap and the reference window includes a short shell handshake.
+No attribution to the app or live accuracy claim from the control run.
+
+## 2026-12-17, Claude Code (Claude Opus 5.5) — #359 fix in `SpeedTotals::finish()`
+
+Release `ptm-cpu-sample-bench 2000 0 2000` on CPU 6, built from the tree
+before and after the fix, six alternating runs each, load 1.12 → 1.78.
+Median steady CPU µs (range):
+
+| Path | Before | After |
+| --- | ---: | ---: |
+| Usage + clocks | 17.235 (17.050–17.577) | 17.117 (17.031–17.316) |
+| Total page | 19.685 (19.623–19.904) | 19.719 (18.770–19.985) |
+
+Zero steady allocations in every run. The fix changes one comparison in
+an idle branch; no measurable difference. The `EINTR` loops only run on an
+interrupted call; not measured separately.

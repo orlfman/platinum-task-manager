@@ -3,9 +3,23 @@
 Written 2026-12-14 by Claude Code (Claude Opus 5.5) at the user's request.
 Audited by Codex twice on 2026-12-15 (`AUDIT.md` #282–#286, #304, #310).
 **Second revision 2026-12-15 by Claude Code for the re-audit (verified).
-Step 1 landed in `d654b21`.** Step 2 is in the working tree with
-Power hiding, pending audit and user review (2026-12-15). Step 3
-(precise mode) waits by the user's choice. See section 6.
+Step 1 landed in `d654b21`, step 2 in `bc51ff3`.** **Third revision
+2026-12-17 by Claude Code:** step 3 (precise mode) starts now (user);
+§3.3 adds the per-CPU restart rule (#283), §3.6 is conditional, §3.7
+detects a lost group member by its read (#285), §6 and §7 updated.
+Audited by Gemini and Codex (#283, #285, #306, #352, #353, #356).
+**Fourth revision 2026-12-17 by Claude Code:** one summary rule (any busy
+CPU without an interval clock means sysfs), separate summary and cell
+inputs, seed retention of source and coverage, three kinds of bad
+endpoint with one strike counter, per-CPU `ENODEV` retry, a minute access
+recheck both ways (#306), the stop request on the existing task gate,
+CPUID checked on every online CPU from a probe thread, transient sysfs
+errors not latched (#356), and agent vs user measurements. Re-audited by
+Codex (#352, #356 fixed in plan; #357 new). **Fifth revision 2026-12-17
+by Claude Code:** a failed reference check is global (#357), a precise
+summary needs positive busy ticks, idle-group texts by cause, strike
+accounting, the denied-branch recheck kept eligible on resource errors,
+and stop-request serving points (#283, #285, #306, #352).
 
 Read `AGENTS.md` first. Performance is the primary goal: precise mode costs
 measurable CPU and wakes idle cores, which is why it is opt-in.
@@ -78,7 +92,7 @@ state, not just `noClocks`. Tests: all 36 combinations of two CPUs (each
 unmeasured, measured idle or measured busy, × clock absent or present),
 which must land **4/9/2/9/7/3/2** in rows 1–7 (Codex's second re-audit,
 #282; enumerated again by Claude Code the same day), plus one core
-type entirely offline (`cpudata.cpp` 392–508, `cpupage.cpp` 1397–1405).
+type entirely offline (`cpudata.cpp` `readUsage()` and `calculateSpeed()`, `cpupage.cpp` `applyReadings()`).
 
 - **#281 (P3):** Busiest only when its busy ticks are > 0. Equal ticks:
   lower CPU number.
@@ -92,7 +106,7 @@ type entirely offline (`cpudata.cpp` 392–508, `cpupage.cpp` 1397–1405).
   bursts." Precise text in 3.6.
 - **Rounding stays where it is:** each kHz reading is rounded half up to
   whole MHz before ranking and weighting; means keep their fractions
-  (`cpudata.cpp` `readClocks()`, `tests/cpudata-test.cpp` 477–537). Precise interval
+  (`cpudata.cpp` `readClocks()`, the rounding cases in `tests/cpudata-test.cpp`). Precise interval
   clocks are rounded to whole MHz at the same point (moves the steady-P
   median by 0.39 MHz in Codex's replay).
 - Tests: every state above, per group; one core type entirely offline; a
@@ -113,7 +127,7 @@ type entirely offline (`cpudata.cpp` 392–508, `cpupage.cpp` 1397–1405).
   from `events/aperf` and `events/mperf`. Any event code is valid,
   including 0; a missing file is what means unsupported.
 - **Staged reads (#283):** each group is read once right after
-  `/proc/stat`, where `readClocks()` runs now (`cpudata.cpp` 886–921), and
+  `/proc/stat`, where `readClocks()` runs now (`CpuCollector::Data::sample()`), and
   stored as that sample's endpoint. Validity is decided only after usage
   is known. A read is a complete endpoint only if `read()` returned exactly
   40 bytes, `nr` is 2, and values come in group order (APERF, MPERF).
@@ -127,7 +141,15 @@ elapsed time.
 
 1. **CPUID leaf 0x16 only**, when the max leaf is ≥ 0x16: base MHz = EAX
    bits 15–0 ([Intel SDM](https://cdrdv2-public.intel.com/874240/325462-090-sdm-vol-1-2abcd-3abcd-4.pdf#page=498)),
-   nonzero, the same on every CPU (checked on each). turbostat v7.3's first
+   nonzero, the same on **every online CPU the sampler uses** (checked on
+   each, #352). The check runs once per visit on a short-lived probe
+   thread that pins itself to each CPU in turn, so the worker pool's own
+   affinity is never changed. A CPU the probe can't run on (a cgroup
+   `cpuset` or affinity restriction gives `EINVAL`) means the reference
+   can't be verified: precise mode is unavailable ("reference clock
+   unknown"), not checked on a subset. A CPU that comes online later is
+   checked before its interval clocks are used; until then it counts as
+   restarting (3.3). turbostat v7.3's first
    choice ([CPUID](https://github.com/torvalds/linux/blob/v7.3/tools/power/x86/turbostat/turbostat.c#L9283-L9300),
    [formulas](https://github.com/torvalds/linux/blob/v7.3/tools/power/x86/turbostat/turbostat.c#L3465-L3469)).
    Verified here: max leaf 0x23, EAX 0xe74 = 3700 MHz on all 24 CPUs.
@@ -142,7 +164,13 @@ elapsed time.
 
 **Sanity check, a rejection test only:** a CPU whose ΔMPERF rate exceeds
 1.01 × reference while running marks the reference inconsistent and turns
-precise mode off. It catches a reference that is too low, not one that is
+precise mode off. **This is always global (fifth revision, #357):** every
+interval reading of that sample is discarded, the whole sample uses
+sysfs, the groups are closed, and the reason is "reference clock
+unknown" (row 2) until the next page visit or Preferences change, which
+re-runs the CPUID check (3.2) before opening again. It is never treated
+as one CPU's bad ratio. At exactly 1.01 × reference the check passes;
+just above, it fails. It catches a reference that is too low, not one that is
 too high (a true 3700 MHz rate passes a wrong 4000 MHz reference), which is
 why only the CPUID source is accepted. Tests: leaf missing or zero, upper
 EAX bits set, different values on different CPUs, non-positive time, a too
@@ -168,24 +196,72 @@ a seed and pairs with the next good endpoint.
 4. Otherwise `clock_i = reference × ΔAPERF_i / ΔMPERF_i`, rounded as in
    section 2.
 
+**Restarting CPUs (#283).** A CPU whose endpoint this sample is a seed
+(right after a bad endpoint, a reopen, coming online or a retired group)
+has no interval clock this sample: it is **restarting**. That is
+different from the whole-sample seed of §2 row 1 (entry, cadence change,
+resume, gap), which keeps the whole previous speed snapshot. A
+restarting CPU never makes the sample a seed for the others.
+
 ### 3.4 Fallback, all or nothing per sample (#283, #285)
 
 - **Summary fields** (Speed, P/E speeds, Busiest's clock, Highest, mean)
-  use one source per sample. They use sysfs for the whole sample when any
-  busy measured CPU's interval is *failed*, or when no busy measured CPU
-  has an interval clock (all too idle or idle: "too little activity for
-  precise clocks"). Then the tooltip uses the sysfs text and drops the
-  APERF/MPERF sentence.
+  use **one source per sample** (fourth revision, #283; decision 37's
+  weights). The sample's summary is precise only when the combined busy
+  ticks are **positive** and **every busy measured CPU**, in every group,
+  has an interval clock (fifth revision: with no busy ticks at all the
+  sample is sysfs, reason 11, and §2's idle rows apply as today; §2 row 1
+  still covers unmeasured groups). Otherwise all
+  summaries of that sample use sysfs: a busy CPU that is failed,
+  restarting, idle or too idle (busy ticks but ΔMPERF below the floor)
+  never just drops out of a precise summary. CPUs with no busy ticks
+  never force a fallback, so an idle core type that is restarting
+  doesn't change the others.
+- **Groups in a precise sample** (fifth revision, #283): a group with
+  busy CPUs shows the busy-weighted interval clock. A group with no busy
+  CPU shows:
+  - the **plain mean** (not weighted) of its CPUs' interval clocks where
+    any exist, as §2 row 5 ("mean of reported clocks");
+  - otherwise "—", and the group tooltip names the cause: "too little
+    activity for precise clocks" when its CPUs were idle or too idle,
+    "precise clocks restarting on these cores" or "counter read failed
+    on these cores" when they restarted or failed. Never §2 row 6's
+    "Unavailable (no clock readings)" for these.
+  Every group tooltip keeps its own state explanation and appends its
+  coverage (3.6).
+- **Separate inputs (Codex, #283).** The summary is computed from its
+  sample source only: in a precise sample from interval clocks (sysfs
+  readings never enter its means, Busiest or Highest); in a sysfs sample
+  from the latest sysfs readings of all CPUs (interval clocks never
+  enter). The cells are computed separately (below). Example, equal busy
+  ticks: A precise 5000 / sysfs 1000, B failed / sysfs 2000 → sysfs
+  summary, Speed 1500, Highest 2000; cells A 5000, B 2000.
 - **Per-core cells** (user, 2026-12-15): an interval clock where valid;
   otherwise the latest sysfs reading in the normal style, with a cell
   tooltip naming why: "too idle for an interval clock" (too idle or idle),
-  "precise clock unavailable this interval" (failed or reseeding); "—"
+  "precise clock unavailable this interval" (failed or restarting); "—"
   when sysfs has no reading either. These substitutions never feed the
-  summary.
+  summary. Cell notes about precise clocks appear only while counters are
+  open; when the open failed (denied, unsupported) the cells are plain
+  sysfs and only the summary tooltip gives the reason. The cell values
+  for Per core are computed in **every** sample, also while Total is
+  shown, so a switch to Per core while paused shows the frozen sample
+  consistently (Codex: `changeCpuView()` uses cached readings at once).
+  No sysfs clock reads are skipped in precise mode for now; skipping them
+  is a later optimization, measured separately.
 - The tooltip reports coverage ("precise for 22 of 24 CPUs") and refreshes
-  when the source or reason changes, even at identical MHz
-  (`cpupage.cpp` 1397–1404, 1463–1481). A seed keeps or clears the whole
-  speed snapshot together, never part of it.
+  when the source, reason or coverage changes, even at identical MHz
+  (`cpupage.cpp` `speedTipChanged()`, `applyReadings()`).
+- **Seeds and retention (Codex, #283):** the speed snapshot carries its
+  values **with** its source, reason and coverage, and a seed keeps or
+  clears all of them together, never part. A retained precise reading is
+  never relabelled as fresh sysfs (for example after Turn Off). The
+  existing rule decides retention: kept only for an immediate refresh
+  when the last usable history point had speed (`aboutwindow.cpp`
+  `updateCpuPage()`, `cpupage.cpp` `setSampleView()`); a regular tick
+  with invalid usage (gap, failed stat) clears it. The current access
+  state (Preferences, 3.8) is published separately from a retained
+  tooltip.
 - **Reasons**, in priority order (the first that applies is shown):
 
 | # | Cause | Detected by | Reason |
@@ -197,9 +273,10 @@ a seed and pairs with the next good endpoint.
 | 5 | Too many open files | `EMFILE` / `ENFILE` | "too many open files" |
 | 6 | CPU went away during open | `ENODEV` | this is the visit's one retry (3.7); a second `ENODEV` shows "a CPU went offline" until the next topology change or visit |
 | 7 | Other open errors | errno | "could not open counters (errno text)" |
-| 8 | No baseline yet | entry, cadence change, resume, gap, suspend, stat failure, CPU online, retired descriptor | "starting" (one interval) |
+| 8 | No baseline yet | entry, cadence change, resume, gap, suspend, stat failure; or busy measured CPUs restarting (3.3) | "starting" (one interval); with restarting CPUs, "restarting counters on 1 CPU" / "on n CPUs", n counting busy restarting CPUs only |
 | 9 | Failed interval on a busy CPU | 3.3 | "counter read failed" |
-| 10 | No busy CPU with an interval clock | 3.3 | "too little activity for precise clocks" |
+| 10 | Some busy CPUs too idle or idle, others precise | 3.3 | "too little activity on 1 busy CPU" / "on n busy CPUs" |
+| 11 | No busy CPU with an interval clock | 3.3 | "too little activity for precise clocks" |
 
 The **collector** never asks for privileges (#304): no `setcap`, no
 helper, no sysctl change. The only way the app changes access is the
@@ -212,26 +289,48 @@ step.
 - The CPU history graph doesn't plot clocks, so background recording on
   other pages never needs counters.
 
-### 3.6 Tooltip text in precise mode
+### 3.6 Tooltip text in precise mode (#283)
 
-"Average clock of each CPU while it was busy over the last interval
-(APERF/MPERF), weighted by its busy time." Plus "Precise clocks for n of m
-CPUs" or "Precise clocks unavailable: <reason>; showing the latest clock
-readings."
+Exactly one of two texts, chosen by the summary's source for that sample:
+
+- **Precise summary:** "Average clock of each CPU while it was busy over
+  the last interval (APERF/MPERF), weighted by its busy time." Then
+  "Precise clocks for n of m CPUs" (idle and too-idle CPUs count in m,
+  not in n).
+- **sysfs summary with Precise clocks on:** the §2 sysfs text, then
+  "Precise clocks unavailable: <reason>; showing the latest clock
+  readings."
+
+P speed and E speed tooltips use the same two texts with their own
+coverage ("Precise clocks for n of m P-cores"); the source is the
+sample's, the same for all three. The fallback line is added whenever
+Precise clocks is on and the sample's summary is sysfs, whatever the
+group's state (busy, idle, "—" or "Unavailable"). The tooltip refreshes
+when the source, the reason or the coverage changes, even at identical
+MHz.
 
 ### 3.7 Lifetime (#285)
 
 - **Wanted** = setting on, CPU page shown, sampling, and the CPU page not
-  Paused. The GUI computes it and sends an explicit **stop-counters**
-  request to the worker whenever it becomes false: leaving the page,
-  Paused, hide, minimize, not exposed, setting off, Preferences change.
-  That request is queued **outside** the hidden early return and is not
-  tied to the cancelable sample token (`aboutwindow.cpp` 2425–2444,
-  2948–2958), and the worker handles requests in order, so a stop always
-  runs before a quick restart. Today hiding stops dispatch and GPU-only or
-  temperature-only tasks bypass the CPU path (`aboutwindow.cpp`
-  2392–2468, 2948–3068); without this request groups would stay open
-  behind a hidden window.
+  Paused. The GUI computes it; whenever it becomes false (leaving the
+  page, Paused, hide, minimize, not exposed, setting off, Preferences
+  change) it sets a **stop-counters** request.
+- **How the stop runs (fourth revision, #352):** there is no separate
+  worker queue today; `AboutWindow` runs one `QtConcurrent` task at a time
+  behind `m_refreshActive`. The stop is a pending flag served through that
+  same gate as its own task kind: it runs **before** any other pending
+  task, is dispatched even when not recording, hidden or paused (ahead of
+  the `!recording()` and stop-token early returns in `updateSampling()`
+  and `collect()`), is never cancelled, does nothing when there is no
+  collector, and touches no graph or history. A quick restart therefore
+  always follows the stop, and no second task ever runs alongside it.
+  It is served immediately when no task is running, and first in
+  `drainSamples()` after a running task completes; the paths that start
+  tasks without going through the timer (`restartSampling()`'s direct
+  `refresh()`, the hidden return in `updateSampling()`, the stop-token
+  check in `collect()`) check the pending stop first. Its completion is a
+  no-op before ordinary `applyResult()` handling. A privilege reset sends
+  stop then seed, even when wanted stays true.
 - The worker closes groups only after any read in flight, closes partly
   opened sets on failure, and tags every result with a generation number;
   results from an older generation are dropped.
@@ -239,24 +338,101 @@ readings."
   without counters.
 - **Seeds:** all groups are re-baselined together on entry, cadence change,
   resume, stat failure, gap and suspend (same `gap` test as `readUsage()`).
-- **Hotplug:** the kernel tears down a CPU's events when it goes offline
-  ([teardown](https://github.com/torvalds/linux/blob/v7.3/kernel/events/core.c#L15217-L15237)),
-  and the descriptor then reports hang-up instead of counting
-  ([HUP and read](https://github.com/torvalds/linux/blob/v7.3/kernel/events/core.c#L6234-L6313)).
-  Two identical online sets in `/proc/stat` can hide an offline/online
-  cycle, so each sweep also checks every descriptor (a zero-timeout `poll`
-  for `POLLHUP`, or the read result); a retired descriptor makes that
-  interval failed, and the group is reopened with a fresh seed. A changed
-  online set does the same.
-- **Retries:** at most one reopen per page visit, Preferences change or
-  topology change after a failure (an `ENODEV` during open uses that one
-  retry, 3.4 row 6), so a denied open doesn't repeat every interval.
+- **Three kinds of bad endpoint (fourth revision, #285):**
+  1. **Broken group:** a read error, a size other than 40 bytes or `nr`
+     other than 2 (after CPU teardown detached the member: Codex saw 32
+     bytes, count one). The group is closed and reopened at the next
+     sample; that read seeds it (restarting).
+  2. **Broken time:** Δtime_enabled ≠ Δtime_running, Δtime_enabled ≤ 0,
+     or a counter going backwards. This needs a pair, so it shows on the
+     interval; the group is closed and reopened like (1).
+  3. **Bad ratio with good time:** exactly one of ΔAPERF/ΔMPERF zero
+     (with a trusted reference). The interval is failed, the group stays
+     open, and this end is the next interval's baseline. A rate above
+     1.01 × reference is not this case: it is the global rejection of 3.2
+     (#357).
+  `POLLHUP` is never used (a healthy unmapped group always reports it).
+  Two identical online sets in `/proc/stat` can't hide an offline/online
+  cycle, because a detached group shows up as (1) or (2). A changed online
+  set closes and reopens the groups of CPUs that changed.
+- **Per-CPU strikes (fifth revision, #285):** one strike per **failed
+  recovery**, charged once: a bad endpoint of kind (1) or (2), or a
+  reopen that fails (including a leader that opened without its member,
+  which is closed at once). A reopen that succeeds and seeds adds
+  nothing. The count resets only on a **non-failed interval** (valid,
+  idle or too idle), never on a seed and never on a skipped sample. At
+  most one reopen attempt per CPU per sample. At three strikes no further
+  reopen is attempted until the next visit, topology change or
+  Preferences change; an already open group stays open and its next
+  interval can still clear the count. The CPU stays sysfs-only meanwhile
+  with "counter read failed" (and if busy, the summary falls back).
+  Tests: fail → seed → stall repeated, two failed opens then a successful
+  seed and a valid interval (count cleared), a member failing to open.
+- **`ENODEV` on a per-CPU reopen:** the CPU was offline at that moment,
+  even if both `/proc/stat` masks around it show it online. One retry on
+  a later sample where it's online and usage is valid; a second `ENODEV`
+  latches it until the next visit, topology change or Preferences change.
+- **`EACCES` / `EPERM` on any reopen:** access was withdrawn: close the
+  whole set, reason 3, and leave it to the minute recheck below.
+- **Partial pairs:** a leader that opened without its member is closed at
+  once; no half group is ever kept.
+- **Paired baselines (Codex):** a sample's usage baseline and its perf
+  endpoints are committed together; a sample cancelled after either was
+  read commits neither. `readUsage()` doesn't move ahead of cancellable
+  work if that would consume a baseline for a discarded sample.
+- **Minute access recheck, both ways (#306 for perf):** while wanted,
+  once per minute of boot time (not per tick, never while not wanted):
+  - groups held: open and close one `aperf` event on one online CPU. Denied
+    → retire the whole set, reason 3. Resource errors (`EMFILE`,
+    `ENFILE`, `ENOMEM`) are inconclusive: nothing changes.
+  - groups not held because the last open was denied **or** hit a
+    resource error (even after the whole-open retry ran out): try the
+    complete set once and seed it on success. Eligibility for this is a
+    flag of its own, kept independent of the reason shown, so a resource
+    error (`EMFILE`, `ENFILE`, `ENOMEM`) in the minute open is
+    inconclusive and the next minute tries again; any partial set is
+    closed. `ENODEV` on the probe CPU without a mask change is
+    inconclusive too; the next minute probes another online CPU.
+  The kernel checks `perf_event_paranoid` at open, and reads have their
+  own security hook, so a probe can't prove every member would still
+  open; the next broken group is handled by the rules above. Details in
+  Preferences says that Turn Off restores the policy for new opens, and
+  other programs' existing handles may keep working.
+- **Descriptor pressure (#356):** perf groups are optional, sysfs clocks
+  are the fallback. A sysfs clock read failing with `EMFILE`, `ENFILE` or
+  `ENOMEM` is **not** latched as blocked (today `SampleFile` latches any
+  failure, cleared only on offline → online): it stays a transient error,
+  retried once on the next sample. If a fallback sysfs open fails with
+  `EMFILE`/`ENFILE` while perf groups are held, the groups are released
+  first (reason 5, "too many open files") and the sysfs read is retried in
+  the same sample. Real absences (`ENOENT`) still latch, so nothing spins
+  on missing sensors. A detected hidden hotplug also refreshes that CPU's
+  sysfs clock handle.
+- **Retries of the whole open:** at most one reopen of the whole set per
+  page visit, Preferences change or topology change after an open failure
+  (an `ENODEV` during the first open uses that one retry, 3.4 row 6), so a
+  denied open doesn't repeat every interval. Separate from the per-CPU
+  strikes and from the minute recheck above.
 - After a Preferences change, the request in `docs/PLAN-PREFERENCES.md` 4.4
   closes everything first and rechecks access with fresh descriptors.
 - Tests: rapid leave and return, Pause on and off, hide with no next task,
   a stale completion after hide, permission granted and withdrawn while
-  open, hotplug cycles with unchanged online masks, repeated `ENODEV`,
-  generations, decision 36 history kept.
+  open, hotplug cycles with unchanged online masks (a 32-byte read with
+  count one, non-advancing time), repeated `ENODEV`, the three-strike
+  budget, generations, decision 36 history kept; and #283's sequence: CPU
+  A fails while idle, then is busy on its restart seed while busy B has a
+  good ratio (summary sysfs, reason "restarting counters on 1 CPU"), a
+  whole core type restarting, EOF, a bad count, cancellation, and an
+  unchanged MHz on a source change refreshing the tooltip. Fourth
+  revision additions: Codex's mixed case (A busy with ΔMPERF 3,699,999,
+  B busy and valid: sysfs, reason 10), Codex's separate-inputs example
+  (Speed 1500, Highest 2000, cells 5000 and 2000), an idle restarting
+  type with the other type precise, an all-too-idle E group in a precise
+  sample ("—", not "Unavailable"), each kind of bad endpoint and the
+  strike reset, `ENODEV` while both masks say online, `EACCES` on a reopen,
+  the minute recheck both ways, the stop running hidden and paused ahead
+  of other tasks, EMFILE on the fallback with groups held, a quick return
+  with and without a background point, a failed stat then a baseline.
 
 ### 3.8 Turning it on
 
@@ -267,7 +443,19 @@ note carries the cost ("Uses a bit more CPU") and the current reason from
 
 ### 3.9 Measurements (#286)
 
-Release builds only, each step measured on its own before and after:
+Release builds only, each step measured on its own before and after.
+**Who measures what (fourth revision, #352):** agents never change
+`perf_event_paranoid`, so the **agent** measures everything that needs
+no counter access: setting off, access denied, and working or failing
+reads through a fake `ClockCounters` and the existing offline replay
+(`tests/fixtures/clock-replay/`, extended with calibrated deltas,
+synthetic broken endpoints and 0.5 s cases), plus descriptor counts with
+both sources open (real fd counts), stop latency and contention. The
+**user** runs the
+live parts with a benchmark command the build adds (`tools/`): real
+24-CPU working mode, `CAL` deltas, idle residency, package energy and
+aligned per-CPU turbostat checks, with counters turned on in Preferences
+for that run.
 
 - **Steps 1 and 2:** worker CPU and wall per sample and allocations (the
   extra per-group pass), sample-to-screen latency, Total and Per core
@@ -290,8 +478,8 @@ Release builds only, each step measured on its own before and after:
   turbostat Bzy_MHz, and reconstruct Speed with the app's own ticks; never
   use turbostat's machine-wide figure as Speed. Before the first
   calculation change, build an **offline replay** of the saved probe data
-  (`build/clock-review-278/pmu/`, Codex reproduced every Speed from it), so
-  step 1 is checked against it without counter access. A fresh live
+  (now in `tests/fixtures/clock-replay/`), so step 1 is checked against it
+  without counter access. A fresh live
   reference needs hardware-counter access (the user's machine is at 2) and
   is part of step 3's validation, not a prerequisite for steps 1–2.
 
@@ -353,7 +541,16 @@ Checked by Codex (2026-12-15): htop 3.5.3
 ([LinuxMachine.c](https://github.com/htop-dev/htop/blob/3.5.3/linux/LinuxMachine.c#L606-L630))
 and btop ([56c14a4](https://github.com/aristocratos/btop/blob/56c14a4f9c39a667cdfaaa76707a098e3569f885/src/linux/btop_collect.cpp#L372))
 read `scaling_cur_freq`. turbostat v7.3 is the APERF/MPERF reference (3.2).
-Before step 3, also pin Mission Center and KDE System Monitor.
+Pinned 2026-12-17 (Gemini, verified by Codex): **Mission Center**
+[`d209a06f`](https://gitlab.com/mission-center-devs/mission-center/-/blob/d209a06f9fde115a471b25c1bd726a99b42ad875/src/performance_page/cpu.rs#L676-L691)
+with Magpie
+[`a79a49ea`](https://gitlab.com/mission-center-devs/gng/-/blob/a79a49eaf88ad6faebdc381b56c584bcb97c1d63/platform-linux/src/cpu/cpufreq.rs#L55-L167)
+shows the maximum `scaling_cur_freq` over policies (then `/proc/cpuinfo`,
+then BogoMIPS); **KDE ksystemstats**
+[`020fec1e`](https://invent.kde.org/plasma/ksystemstats/-/blob/020fec1e339636c58c677187ccf03f87977b3a8e/plugins/cpu/linuxcpu.cpp#L75-L86)
+reads `cpuinfo_cur_freq` or `scaling_cur_freq` per CPU in whole MHz and
+aggregates min, max and an unweighted mean. Neither weights by busy time
+or uses APERF/MPERF; turbostat stays the only reference for that.
 
 ## 6. Order of work
 
@@ -364,24 +561,27 @@ Before step 3, also pin Mission Center and KDE System Monitor.
    together with the Power row hiding (Preferences §4.5), so the Details
    grid changes once (user, 2026-12-15;
    `docs/HANDOFF-PE-ROW-AND-POWER-HIDING.md`).
-4. **Step 3, precise mode: waits (user, 2026-12-15).** The design stays
-   here; when the user picks it up: after the Preferences "privileges
-   changed" request (`docs/PLAN-PREFERENCES.md` 9, step 1) and together
-   with the config file and hardware-counters row that wait for it
-   (`docs/PLAN-PREFERENCES.md` 9, "Later"): the
-   data layer behind `ClockCounters` with fixtures, the lifetime messages,
-   the checkbox and tooltips, then the 3.9 measurements and the user's cost
-   review.
+4. **Step 3, precise mode: now (user, 2026-12-17).** Together with the
+   Preferences config file (§5), the Precise clocks checkbox and the
+   hardware-counters switch (`docs/PLAN-PREFERENCES.md` §4.1, tenth
+   revision: until restart; now the twelfth). Order after the final check:
+   the data layer behind
+   `ClockCounters` with fixtures and the offline replay, the lifetime and
+   reopen rules, the helper's two counter actions, then the window side
+   (checkbox, counters row, tooltips, per-core cells), the 3.9
+   measurements, and the user's real try and cost review.
 
 Flow: Codex audited this plan twice; the second revision answers the
 re-audit; then Codex builds each step and another agent audits it.
 
 ## 7. Open questions for the user
 
-1. ~~Build precise mode now?~~ **Answered 2026-12-15: wait.** Steps 1 and
-   2 go ahead; step 3 stays planned. (Counter access, kept apart per #304:
-   *temporary* `sysctl` by hand, gone at restart; *persistent* through the
-   Preferences switch; *capabilities* (`CAP_PERFMON`), never offered.)
+1. ~~Build precise mode now?~~ **Answered 2026-12-15: wait; 2026-12-17:
+   now, with the counters switch lasting until restart.** Steps 1 and 2
+   are built. (Counter access, kept apart per #304:
+   *temporary* `sysctl` by hand, gone at restart; the Preferences switch,
+   also until restart (2026-12-17); *capabilities* (`CAP_PERFMON`), never
+   offered.)
 2. ~~Remember Precise Clocks across launches~~ **Answered 2026-12-14: yes,
    as a checkbox in Preferences.**
 3. ~~P/E layout~~ **Answered 2026-12-15: B, with P and E side by side on

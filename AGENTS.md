@@ -110,6 +110,7 @@ main.cpp                 entry point, single-instance D-Bus activation
 systemdata.{h,cpp}       data layer: os-release, meminfo, swaps, cgroups, PSS,
                          desktop entries, CPU topology (plain functions + MemoryCollector)
 cpudata.{h,cpp}          CPU data layer: /proc/stat, clocks, temperatures, RAPL, load
+clockcounters{_p.h,.cpp} perf groups, reference checks and interval clocks
 gpudata.{h,cpp}          worker GPU collector, AMD sensors, Intel timing and runtime power status
 gpuclients.cpp, gpuclients_p.h  Intel DRM client scan and engine accounting
 gpuhelper.{h,cpp}        KDE helper lookup on the worker, GUI process owner and line parsers
@@ -131,6 +132,8 @@ tests/                   systemdata-test and cpudata-test (fixtures),
                          lsan.supp (accepted third-party leaks, see Checks)
 tools/resize-bench.cpp   resize benchmark (-DPTM_BENCHMARKS=ON), see docs/PERFORMANCE.md
 tools/cpu-sample-bench.cpp  CPU data timing, descriptors and allocations (PTM_BENCHMARKS)
+tools/clock-bench.cpp    precise clocks worker costs and replay (PTM_BENCHMARKS)
+tools/precise-clocks-live.py  user-run control and live windows with turbostat
 tools/gpu-sample-bench.cpp  selected GPU timing and raw values (PTM_BENCHMARKS)
 tools/gpu-mockup.cpp     GPU previews using tools/gpu-preset.h (PTM_BENCHMARKS)
 tools/cpu-mockup.cpp     CPU layout preview (PTM_BENCHMARKS); cpu-presets.h is dev/test only

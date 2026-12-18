@@ -1,5 +1,281 @@
 # Changelog
 
+## 2026-12-17, Claude Code (Claude Opus 5.5) — precise clocks part 1 committed
+
+- At the user's request, committed the reviewed part 1 as a checkpoint
+  before part 2: helper (counters actions), data (precise clocks layer,
+  not used by the window yet) and docs commits, pushed. The helper commit
+  was built and tested alone first. With Precise clocks off the app
+  behaves as before; the user's real try and cost acceptance come after
+  part 2.
+
+## 2026-12-17, Gemini (Gemini 4 Neon) — verified #359 and #360 fixes (precise clocks part 1)
+
+- Independently verified Claude Code's working-tree fixes for `#359` (P2)
+  and `#360` (P3) on `a0b2297`: no new findings. **Part 1 is cleared —
+  Codex may start Part 2** (`docs/HANDOFF-PRECISE-CLOCKS-PART2.md`).
+  Audit records only (`AUDIT.md`, `CHANGELOG.md`, `PLAN.md`), Claims
+  clear, no code edits, uncommitted.
+- Verified `#359` (`cpudata.cpp:543,552` using `measuredClock` for both
+  `Idle` and `idleCause`, out-of-tree `PROBE359` passing with
+  `IdleWithoutMeasuredClocks` + `TooIdle` + `plainMean=3000`, and
+  `CpuDataTest::counterIdleGroupUnmeasured`) and `#360` (`EINTR` retries
+  in `clockcounters.cpp:104–118`, `turbostat` `"-"` handling and
+  single-prefix hex RAPL selection in `tools/precise-clocks-live.py`).
+- Checks: `git diff --check` clean; strict `-Wall -Wextra -Werror` on
+  `cpudata.cpp`, `clockcounters.cpp`, and `tests/cpudata-test.cpp` (0
+  warnings); targeted 5/5 suites (`privhelper`, `cpu-data` 102/102,
+  `about-window-cpu-150`, `cpu-page`, `cpu-page-150`) passed in Release
+  (`build/claude-review`, `14.08 s`) and leak-checked ASan/UBSan
+  (`build/asan`, `UBSAN_OPTIONS=halt_on_error=1`, `16.40 s`, 0 leaks);
+  `tools/precise-clocks-live.py --control-only` passed; CPU 6 Release
+  spot-check (`17.52 µs` Usage+clocks, `19.54 µs` Total page, `0/2000`
+  allocs) matched `docs/PERFORMANCE.md`. (Note: rebuild `build/release`
+  before running `tools/precise-clocks-live.py`.)
+- Limits: targeted 5/5 suites only (full 21/21 rely on Claude's run);
+  `perf_event_paranoid` stayed `2`, no live perf opens or live
+  `turbostat`. Next: Codex builds Part 2.
+
+## 2026-12-17, Claude Code (Claude Opus 5.5) — reviewed precise clocks part 1, fixed #359 and #360
+
+- Reviewed Codex's part 1 after Gemini's audit; no new problems.
+- `cpudata.cpp`: an idle group in a precise sample no longer takes an
+  unmeasured CPU's interval clock, and keeps the cause of its "—" (#359);
+  new `CpuDataTest::counterIdleGroupUnmeasured`.
+- `clockcounters.cpp`: `EINTR` retried on `perf_event_open` and group
+  reads. `tools/precise-clocks-live.py`: tolerates turbostat's `-`, reads
+  one RAPL prefix with hex zone IDs (#360). `.gitignore`: `__pycache__/`.
+- Release and leak-checked ASan/UBSan 21/21 each, 0 warnings; no
+  measurable cost (`docs/PERFORMANCE.md`). Uncommitted. Next: part 2.
+
+## 2026-12-17, Gemini (Gemini 4 Neon) — audited precise clocks part 1
+
+- Independently audited Codex's uncommitted precise clocks Part 1
+  working tree on `a0b2297` (`privprotocol.*`, `privhelper.*`,
+  `clockcounters*`, `cpudata.*`, `samplefile_p.h`, `CMakeLists.txt`,
+  `tools/clock-bench.cpp`, `tools/precise-clocks-live.py`, and tests).
+  Audit records only (`AUDIT.md`, `CHANGELOG.md`, `PLAN.md`), Claims
+  clear, no code edits, uncommitted.
+- Verified helper/protocol (`#292` counters, `#350`, `#351`, `#358`,
+  `inspectCounters()`), `readelf -d` (pure C++20, no Qt/RPATH/RUNPATH),
+  `#357` global reference rejection at exact `1.01×` vs `1.01× + 1`,
+  `#285` strikes/cancellation/suspend re-seed, `#306` perf minute
+  recheck, `#356` EMFILE fallback, and all Part 1 → Part 2 interfaces.
+- Logged two new open findings in `AUDIT.md` (open counts **P1 0, P2 13,
+  P3 2**):
+  - `#359` (P2): `cpudata.cpp:550` (`SpeedTotals::finish`) promotes an
+    unmeasured CPU's interval clock into `CpuSpeedState::Idle` via
+    `|| (speed.clock.precise && clocks)` instead of §2 row 7's
+    `IdleWithoutMeasuredClocks` (`—`), reproduced out-of-tree.
+  - `#360` (P3): `tools/precise-clocks-live.py:95` crashes with
+    `ValueError` on idle `turbostat` CPUs (`Bzy_MHz == "-"`), and
+    `clockcounters.cpp:104,110` omits `EINTR` retries on
+    `perf_event_open`/`read`.
+- Checks: `git diff --check` clean; strict `-Wall -Wextra -Werror` on
+  all 7 changed/new `.cpp` TUs (0 warnings); `desktop-file-validate` OK;
+  targeted Release CTest 6/6 (`206.56 s`, `cpu-data` 101/101,
+  `privhelper` 122+508 injected failures) and leak-checked ASan/UBSan
+  (`UBSAN_OPTIONS=halt_on_error=1`) 5/5 (`17.02 s`, 0 leaks);
+  `tools/precise-clocks-live.py --control-only` passed; CPU 6 Release
+  spot-checks matched `docs/PERFORMANCE.md` (`Usage + clocks`
+  `17.69 → 17.96 µs`, `Total page` `20.15 → 19.79 µs`, `0/2000` allocs;
+  `ptm-clock-bench` `0(0)` steady allocs, `held=48 left=0`, `replay
+  26/26`).
+- Limits: `perf_event_paranoid` stayed `2`; no live perf opens,
+  privileged actions, physical hotplug, or live `turbostat`; full 21/21
+  and ASan `about-window` rely on Codex's logs. Next: fix `#359` (and
+  `#360`), re-verify, then Part 2.
+
+## 2026-12-17, Codex (GPT-6) — precise clocks part 1
+
+Built the worker and helper layer in the working tree on `a0b2297`.
+Uncommitted and uninstalled. Gemini's implementation audit is next.
+The window still uses sysfs. Part 2 owns the stop request, result
+filtering, retention, settings, buttons, warnings and tooltips.
+
+- In `cpudata.h` and `cpudata.cpp`, call
+  `CpuCollector::startCounters(generation)` on the serialized worker
+  before `UsageBaseline | Clocks`, then sample `Usage | Clocks`.
+  Repeating the same generation keeps the session. Call
+  `stopCounters()` through the same gate after any read in flight.
+  `privilegesChanged()` also invalidates RAPL. Start the next visit
+  with a fresh generation. The collector never asks for authorization.
+- `clockcounters.cpp` and `clockcounters_p.h` implement the perf backend
+  and visit state. Tests can inject `ClockCounters` in the fifth
+  constructor argument. Keep each `CpuSpeed` including `clock`,
+  `preciseCpus`, `onlineCpus` and `idleCause` together. `clock.reason`
+  follows §3.4 rows 1–11, with `error` and `affected` where applicable.
+  `CpuReading::clockNote` describes the cell independently. `busyTicks`
+  exposes the actual weights for validation. Use `CpuSnapshot::clockGeneration`,
+  `counterAccess` and `counterAttempt` from the current attempt even
+  when retaining an earlier Speed. `samplefile_p.h` lets clock reads
+  recover from transient descriptor and memory pressure.
+- In `privprotocol.*` and `privhelper.*`, use
+  `Priv::inspectCounters(rootfd, uid, gid)` for `state`, optional `record`
+  (ID and previous value) and optional `live`. Use `Action::CountersOn`
+  or `CountersOff`, empty zones and `Request::counters = CounterValues{live, previous}`.
+  Only Off supplies `ruleId` and `previous`. The existing helper entry
+  point opens the root. The core now selects anchors by action family.
+- `tests/cpudata-test.cpp` and `tests/privhelper-test.cpp` cover 101 CPU
+  data cases including all 26 calibrated trials, and 122 counters plus
+  508 RAPL fault injections. Release and leak-checked ASan/UBSan passed
+  21/21 each. Both builds were warning-free with `-Wall -Wextra`.
+  Sanitized offscreen launch and desktop validation passed.
+- With counters off, six paired medians for Usage plus clocks were
+  18.18 → 18.02 µs worker CPU, 18.32 → 18.16 µs wall, zero steady
+  allocations. RAPL fixture Off rose 14.81 → 14.97 µs CPU with the
+  shared file checks. New counter pairs add 48 descriptors on 24 CPUs,
+  all released on stop. See `docs/PERFORMANCE.md` for costs and limits.
+  User cost acceptance remains pending.
+
+`CMakeLists.txt` adds `tools/clock-bench.cpp` with `PTM_BENCHMARKS=ON`.
+For the **user's live run** after Part 2 has enabled access in Preferences,
+run this as the desktop user with the Release benchmark built. Repeat
+under load with a different output filename. The script changes no policy.
+
+```bash
+cd /home/pieman/Files/Archive/projects/platinum-task-manager/platinum-tm
+python3 tools/precise-clocks-live.py > build/precise-clocks-live.jsonl
+```
+
+Real successful opens, physical hotplug, aligned live turbostat and
+privileged actions remain unverified. I left the host policy at 2 and
+used only in-process helper fixtures. Window performance and desktop
+review belong to Part 2.
+
+## 2026-12-17, Claude Code (Claude Opus 5.5) — precise clocks hand-offs finalized
+
+- Gemini's final check found no blockers. Moved its four part 1 / part 2
+  interface notes into `docs/HANDOFF-PRECISE-CLOCKS-PART1.md` and
+  `-PART2.md`, and removed a duplicated paragraph in
+  `docs/PLAN-PREFERENCES.md` §4.1. Codex starts part 1. Uncommitted.
+
+## 2026-12-17, Gemini (Gemini 4 Neon) — final check cleared precise clocks plans and hand-offs
+
+- Completed the final check of `docs/PLAN-CPU-CLOCKS.md` (fifth revision,
+  `438cffdbe63f`), `docs/PLAN-PREFERENCES.md` (twelfth revision,
+  `241caad1fac0`), `docs/HANDOFF-PRECISE-CLOCKS-PART1.md`
+  (`5f4cd43b4453`), and `docs/HANDOFF-PRECISE-CLOCKS-PART2.md`
+  (`1673d065964f`) on `a0b2297`. Audit records only (`AUDIT.md`,
+  `CHANGELOG.md`, `PLAN.md`), Claims clear, no code or plan edits,
+  uncommitted.
+- Verified `#283`, `#285`, `#294`, `#306` (perf), `#352`, `#353`, `#355`,
+  `#357`, and `#358` are closed in plan for this work (plus `#350` and
+  `#351` follow-ups). Zero new findings; open counts drop from 0/18/2 to
+  **P1 0, P2 12, P3 1** (all in deferred plans; `#292` and `#306` stay
+  open for AMD only).
+- Verified both build hand-offs cover all requirements with clean
+  boundaries and recorded four non-blocking Part 1 → Part 2 interface
+  notes in `AUDIT.md` (`Priv::inspectCounters()`, `CpuReading` cell
+  note + `CpuSpeed` idle-group causes/coverage/access status, idle-group
+  plain-mean wording in precise samples, and `$XDG_CONFIG_HOME` creation
+  / temp-file cleanup).
+- **No blockers remain — Codex may start part 1**
+  (`docs/HANDOFF-PRECISE-CLOCKS-PART1.md`). No code built, tested, or
+  measured.
+
+## 2026-12-17, Claude Code (Claude Opus 5.5) — precise clocks plans, clocks 5 and Preferences 12
+
+- Answered Codex's re-audit in `docs/PLAN-CPU-CLOCKS.md` (fifth revision)
+  and `docs/PLAN-PREFERENCES.md` (twelfth revision). Biggest change: the
+  Precise clocks setting lives in the app's own small INI file instead of
+  KConfig, which removes the 45 s lock waits on save and quit (#355) and
+  the startup race (#294). Details in `AUDIT.md`.
+- Build hand-offs for Codex (both parts, user's choice): part 1 data layer
+  and helper counters actions, part 2 window side. Gemini's final check
+  requested in `docs/HANDOFF-PRECISE-CLOCKS-AUDIT.md`. Plan only,
+  uncommitted.
+
+## 2026-12-17, Codex (GPT-6) — re-audited clocks revision 4 and Preferences revision 11
+
+- Checked all 11 requested findings. #350–#352, #354, #356 and the
+  counters part of #292 verified fixed in plan. #283, #285, #306 (perf),
+  #353 and #355 partly addressed. Reopened #294 for the startup read.
+  New #357 (conflicting MPERF rejection rules) and #358 (unnecessary
+  RAPL Turn Off dependency). Open P1 0, P2 18, P3 2.
+- Modeled 400 clock cases and 24 policy cases. Tested the strict reader
+  and a locked save in isolation. Worker teardown took 2984 ms including
+  the 2000 ms timed wait. Confirmed RAPL Off succeeds without the fixture
+  chmod. No app performance measured or live system action taken.
+- Uncommitted audit records in `AUDIT.md`, `docs/PERFORMANCE.md`, this
+  log and `PLAN.md` status. Both plans untouched. Revise before build
+  handoffs. Claims clear.
+
+## 2026-12-17, Claude Code (Claude Opus 5.5) — precise clocks plans revised after audits
+
+- Answered Gemini's audit and Codex's re-audit: `docs/PLAN-CPU-CLOCKS.md`
+  fourth revision and `docs/PLAN-PREFERENCES.md` eleventh revision (#283,
+  #285, #292, #306, #350–#356). Followed Codex where the two differed.
+  Details in `AUDIT.md`. Plan only, uncommitted. Next: re-audit, then the
+  build hand-offs.
+
+## 2026-12-17, Codex (GPT-6) — re-audited precise clocks and the counters switch
+
+- Checked Gemini's entry against the same working-tree revisions on
+  `a0b2297`, the current sampler, UI, helper and pinned upstream sources.
+  #289 and #311 fixed in plan. Revise #283, #285, #292 (counters),
+  #306 (perf) and #350–#353 before building. Keep full CPUID coverage
+  and cached per-core substitutions for paused view changes.
+- New P2s in `AUDIT.md`. A private KF6 probe accepted malformed settings
+  as true (#354). A contended save plus dirty destruction took 90.001 s
+  (#355). A private descriptor-limit probe reproduced a latched sysfs
+  failure after EMFILE (#356). Open P1 0, P2 20, P3 2.
+- Replayed 624 CPU intervals and checked prior costs in
+  `docs/PERFORMANCE.md`. No app performance measured, build, CTest,
+  hardware access changes or live perf tests. Updated those two logs,
+  this entry and `PLAN.md` status only. Both feature plans untouched.
+  Uncommitted, Claims clear. Hand back for plan revisions.
+
+## 2026-12-17, Gemini (Gemini 4 Neon) — audited precise clocks plans
+
+- Audited `docs/PLAN-CPU-CLOCKS.md` (third revision, `1a28bbe7b145`) and
+  `docs/PLAN-PREFERENCES.md` (tenth revision, `97ba9a40d626`) in the
+  working tree on `a0b2297` per `docs/HANDOFF-PRECISE-CLOCKS-AUDIT.md`.
+  Audit records only (`AUDIT.md`, `CHANGELOG.md`, `PLAN.md`), Claims
+  clear, no code or plan edits, uncommitted.
+- Prior findings: `#289` (P1) and `#311` (P1, sysctl half — closing `#311`
+  in full) verified **fixed in plan** (**0 open P1s remain**). `#283`
+  (P2), `#285` (P2), `#292` (P2, counters half) are **partly addressed,
+  still open**, and `#306` (P2, perf minute recheck) remains open.
+- New findings in `AUDIT.md`: `#350` (P2, `counters-on` rollback status
+  4 vs 6 on failed unlink and `counters-off` missing expected live value),
+  `#351` (P2, helper preflight anchor split, `/proc/sys` confinement /
+  single-write / truncation, and `INT32_MIN` parsing bound), `#352` (P2,
+  `AboutWindow` `QtConcurrent` stop serialization, CPUID affinity/cpuset
+  handling, and agent vs user §3.9 measurement split), and `#353` (P3,
+  stale contradictory plan text and drifted line citations). Open counts:
+  **P1 0, P2 17, P3 2**.
+- Pinned Mission Center (`mission-center` `d209a06f`, `gng` `a79a49ea`,
+  installed `1.2.0-1.1`) and KDE System Monitor (`ksystemstats`
+  `020fec1e`, installed `6.8.4-1.1`) for `docs/PLAN-CPU-CLOCKS.md` §5,
+  and listed six simplifications (lazy sysfs reads on Total view,
+  pre-opening `perf_event_paranoid` before `/run` publish, single-CPU
+  minute probe for `#306`, neutral row-4 label, reusing
+  `tests/fixtures/clock-replay/`, and parameterized helper file ops).
+- Checks: read-only host probes on `7.3.9-1-cachyos` (`openat2` on `/proc`
+  with `RESOLVE_BENEATH | RESOLVE_NO_MAGICLINKS | RESOLVE_NO_XDEV |
+  RESOLVE_NO_SYMLINKS`, `stat`, `msr` PMU sysfs, private `/tmp` `tmpfs`
+  `fsync`, `4 × 6` state-table combinatorics, `taskset` affinity probe,
+  `KF6Config` check, and Linux v7.3 `fs/proc/proc_sysctl.c` source check).
+  No code changed, no benchmarks run, no privileged calls or perf opens.
+- Next: revise both plans to close `#283`, `#285`, `#292` (counters),
+  `#306` (perf), and `#350`–`#353`, then re-audit (Codex) before building.
+
+## 2026-12-17, Claude Code (Claude Opus 5.5) — precise clocks planned
+
+- The user chose precise clocks (CPU clocks step 3) as the next track and
+  decided the hardware-counters switch lasts until restart (decision 37).
+- `docs/PLAN-PREFERENCES.md` tenth revision: §4.1 rewritten as two more
+  actions of the existing root helper with a boot-scoped `/run` record,
+  confined `/proc/sys` access, a seven-row state table and interruption
+  rules; no `sysctl.d` file, which removes #289 and the sysctl part of
+  #311. §9 order updated.
+- `docs/PLAN-CPU-CLOCKS.md` third revision: restarting CPUs and their
+  summary fallback (#283), one of two tooltip texts (#283), hotplug
+  detected by the group read and a per-CPU reopen budget (#285), §6 and §7.
+- New `docs/HANDOFF-PRECISE-CLOCKS-AUDIT.md` for Codex. Plan only,
+  uncommitted.
+
 ## 2026-12-17, Gemini (Gemini 4 Neon) — audited load average tooltip
 
 - Independently audited Claude Code's working-tree Load average tooltip
