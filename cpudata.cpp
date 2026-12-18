@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "cpudata.h"
+#include "clockcounters_p.h"
 #include "raplselect.h"
 #include "samplefile_p.h"
 
@@ -243,7 +244,6 @@ struct CpuCollector::Data {
         SampleFile clock;
         std::optional<bool> online;
         std::optional<CpuTicks> previous, current;
-        std::optional<double> busyTicks;
         std::optional<size_t> temperature;
     };
 
@@ -286,6 +286,9 @@ struct CpuCollector::Data {
     };
     std::optional<StatCapture> capturedStat;
     CpuSnapshot out;
+    std::unique_ptr<ClockCounters> counters;
+    std::unique_ptr<Detail::ClockSession> session;
+    quint64 generation = 0;
 
     Data(SystemPaths paths, const MachineInfo &machine, Clock clock);
     Cpu makeCpu(const CpuTopology &entry) const;
@@ -293,7 +296,8 @@ struct CpuCollector::Data {
     void updateOnline();
     void readUsage(const CpuSampleTime &now, bool statValid, bool measure, milliseconds cadence);
     bool readClocks(std::stop_token stop);
-    void calculateSpeed();
+    void calculateSpeed(bool preciseSample);
+    bool usageGap(const CpuSampleTime &now, bool measure, milliseconds cadence) const;
     void mapTemperatures();
     void updateTemperatureOnline();
     bool discoverTemperatures(std::stop_token stop);
@@ -336,7 +340,7 @@ CpuCollector::Data::Data(SystemPaths systemPaths, const MachineInfo &machine, Cl
 CpuCollector::Data::Cpu CpuCollector::Data::makeCpu(const CpuTopology &entry) const
 {
     return {entry, SampleFile(paths.path(u"sys/devices/system/cpu/cpu%1/cpufreq/scaling_cur_freq"_s.arg(entry.cpu))),
-            entry.online, {}, {}, {}, {}};
+            entry.online, {}, {}, {}};
 }
 
 namespace
@@ -408,6 +412,12 @@ void CpuCollector::Data::updateOnline()
     }
 }
 
+bool CpuCollector::Data::usageGap(const CpuSampleTime &now, bool measure, milliseconds cadence) const
+{
+    return usageTime && (sampleCrossedSuspend(*usageTime, now)
+        || (measure && now.monotonic - usageTime->monotonic > 3 * cadence / 2));
+}
+
 void CpuCollector::Data::readUsage(const CpuSampleTime &now, bool statValid, bool measure, milliseconds cadence)
 {
     if (!statValid) {
@@ -423,8 +433,7 @@ void CpuCollector::Data::readUsage(const CpuSampleTime &now, bool statValid, boo
     // (#70): re-baseline instead, and break the line at the next point.
     // A page switch deliberately restarts the timer. Its immediate sample
     // seeds a new interval even when the previous regular tick is old.
-    const bool gap = usageTime && (sampleCrossedSuspend(*usageTime, now)
-        || (measure && now.monotonic - usageTime->monotonic > 3 * cadence / 2));
+    const bool gap = usageGap(now, measure, cadence);
     usageTime = now;
     pendingBreak |= gap;
     double total = 0, pBusy = 0, eBusy = 0, plainBusy = 0;
@@ -447,7 +456,7 @@ void CpuCollector::Data::readUsage(const CpuSampleTime &now, bool statValid, boo
         if (const auto delta = difference(*previous, *cpu.current)) {
             total += delta->total;
             (p ? pBusy : plain ? plainBusy : eBusy) += delta->busy;
-            cpu.busyTicks = delta->busy;
+            out.cpus[i].busyTicks = delta->busy;
             out.cpus[i].usagePercent = 100 * delta->busy / delta->total;
         }
     }
@@ -478,7 +487,10 @@ bool CpuCollector::Data::readClocks(std::stop_token stop)
         if (!reading.online.value_or(false)) {
             continue;
         }
-        const auto khz = cpu.clock.readSensor<quint64>(keepOpen);
+        int error = 0;
+        auto khz = cpu.clock.readSensor<quint64>(keepOpen, &error);
+        if (error && session && session->releaseForSysfs(error, out.timeMs))
+            khz = cpu.clock.readSensor<quint64>(keepOpen, &error);
         if (!khz || *khz == 0) {
             continue;
         }
@@ -526,6 +538,10 @@ struct SpeedTotals {
     {
         if (clocks)
             speed.plainMeanMHz = clockSum / clocks;
+        // An idle group's cause applies only to its "—": clocks from CPUs
+        // without a usage delta never make the group Idle (§2 row 7, #359).
+        if (!speed.clock.precise || !measured || speed.busyCpus || measuredClock)
+            speed.idleCause = CpuClockNote::Sysfs;
         if (!measured)
             return;
         if (speed.busyCpus && busyWithClock == 0) {
@@ -537,24 +553,31 @@ struct SpeedTotals {
             speed.state = CpuSpeedState::Idle;
             speed.mhz = speed.plainMeanMHz;
         } else {
-            speed.state = clocks ? CpuSpeedState::IdleWithoutMeasuredClocks : CpuSpeedState::NoClocks;
+            speed.state = (clocks || speed.clock.precise) ? CpuSpeedState::IdleWithoutMeasuredClocks
+                                                        : CpuSpeedState::NoClocks;
         }
     }
 };
 }
 
-void CpuCollector::Data::calculateSpeed()
+void CpuCollector::Data::calculateSpeed(bool preciseSample)
 {
     SpeedTotals all, p, e;
     // pCapacity is the split decision, including when one type is entirely offline.
     if (out.pCapacity) {
         out.pSpeed.emplace();
         out.eSpeed.emplace();
+        out.pSpeed->clock = out.eSpeed->clock = out.speed.clock;
     }
     for (size_t i = 0; i < cpus.size(); ++i) {
         const auto kind = cpus[i].topology.kind;
-        const auto busy = cpus[i].busyTicks;
+        const auto busy = out.cpus[i].busyTicks;
         const auto &reading = out.cpus[i];
+        if (preciseSample) {
+            session->addCoverage(out.speed, i);
+            if (out.pCapacity)
+                session->addCoverage(kind == CpuKind::Performance ? *out.pSpeed : *out.eSpeed, i);
+        }
         all.add(out.speed, reading, busy, hybrid ? kind : CpuKind::Plain);
         if (out.pCapacity) {
             if (kind == CpuKind::Performance)
@@ -1176,6 +1199,7 @@ const CpuSnapshot *CpuCollector::Data::sample(CpuSampleParts parts, std::stop_to
     out.packageTemperatures.clear();
     out.timeMs = duration_cast<milliseconds>(now.boottime).count();
     out.sampleTime = now;
+    out.clockGeneration = generation;
 
     const bool usage = parts.testFlag(CpuSamplePart::Usage);
     const bool seedUsage = parts.testFlag(CpuSamplePart::UsageBaseline);
@@ -1189,12 +1213,21 @@ const CpuSnapshot *CpuCollector::Data::sample(CpuSampleParts parts, std::stop_to
         updateOnline();
     }
     for (auto &cpu : cpus) {
-        cpu.busyTicks.reset();
         out.cpus.push_back({cpu.topology.cpu, statRequested && !statValid ? std::nullopt : cpu.online,
                             CpuCoreTemperatureReason::NotSampled, {}, {}, {}});
     }
 
     const bool clocks = parts.testFlag(CpuSamplePart::Clocks);
+    const bool interval = clocks && session && (usage || seedUsage);
+    if (interval && statValid) {
+        session->stage(out, stat, usage && usageTime && !usageGap(now, usage, cadence), stop);
+        for (size_t i = 0; i < cpus.size(); ++i) {
+            if (session->refreshSensor(i)) {
+                cpus[i].clock.fd.reset();
+                cpus[i].clock.blocked = false;
+            }
+        }
+    }
     if (clocks && !readClocks(stop)) {
         return nullptr;
     }
@@ -1208,6 +1241,9 @@ const CpuSnapshot *CpuCollector::Data::sample(CpuSampleParts parts, std::stop_to
     if (stop.stop_requested() || (parts.testFlag(CpuSamplePart::Power) && !readPower(stop, cadence))) {
         return nullptr;
     }
+    // Final cancellation point before committing both sets of baselines.
+    if (stop.stop_requested())
+        return nullptr;
     if (usage || seedUsage) {
         readUsage(now, statValid, usage, cadence);
         out.usageInterrupted = pendingBreak;
@@ -1222,14 +1258,22 @@ const CpuSnapshot *CpuCollector::Data::sample(CpuSampleParts parts, std::stop_to
         if (plain == 0)
             out.pCapacity = double(p) / stat.cpus.size();
     }
+    if (interval)
+        session->finish(out, statValid);
+    else if (session && (usage || seedUsage))
+        session->breakInterval();
     if (clocks)
-        calculateSpeed();
+        calculateSpeed(interval && statValid);
+    if (interval && statValid)
+        session->applyCells(out);
     return &out;
 }
 
-CpuCollector::CpuCollector(SystemPaths paths, const MachineInfo &machine, Clock clock, FixtureFiles fixtures)
+CpuCollector::CpuCollector(SystemPaths paths, const MachineInfo &machine, Clock clock, FixtureFiles fixtures,
+                           std::unique_ptr<ClockCounters> counters)
     : d(std::make_unique<Data>(std::move(paths), machine, std::move(clock)))
 {
+    d->counters = std::move(counters);
     if (fixtures == FixtureFiles::KeepOpen)
         d->keepOpen = true;
 }
@@ -1254,6 +1298,28 @@ const CpuSnapshot *CpuCollector::finishCapturedUsage(std::stop_token stop, CpuSa
 {
     const auto captured = std::exchange(d->capturedStat, std::nullopt);
     return captured ? d->sample(part, stop, cadence, captured) : nullptr;
+}
+
+void CpuCollector::startCounters(quint64 generation)
+{
+    if (d->session && d->generation == generation)
+        return;
+    if (!d->counters)
+        d->counters = Detail::perfCounters(d->paths);
+    d->generation = generation;
+    d->session = std::make_unique<Detail::ClockSession>(*d->counters);
+}
+
+void CpuCollector::stopCounters()
+{
+    d->session.reset();
+    ++d->generation;
+}
+
+void CpuCollector::privilegesChanged()
+{
+    stopCounters();
+    resetPowerBaseline();
 }
 
 void CpuCollector::resetUsageBaseline()

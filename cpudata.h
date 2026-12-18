@@ -71,6 +71,36 @@ struct CpuTemperatureLimits {
     CpuTemperatureState state(int celsius) const;
 };
 
+enum class CpuClockNote : quint8 { Sysfs, Precise, TooIdle, Restarting, Failed };
+enum class CpuClockReason : quint8 {
+    None, MissingPmu, Reference, Permission, Unsupported, Files, Offline, Open,
+    Starting, Read, PartialActivity, LowActivity
+};
+enum class CounterAccess : quint8 { Untested, Granted, Denied, Unavailable };
+
+struct ClockStatus {
+    CpuClockReason reason = CpuClockReason::None;
+    int error = 0; // errno for open failures
+    int affected = 0; // busy CPUs restarting or below the activity floor
+    bool precise = false;
+    bool operator==(const ClockStatus &) const = default;
+};
+
+// Worker-only event source. Open transfers fd ownership (negative errno
+// on failure). The member is opened with the leader fd. No GUI or helper.
+class ClockCounters
+{
+public:
+    struct Endpoint {
+        quint64 count, enabled, running, aperf, mperf;
+    };
+    virtual ~ClockCounters() = default;
+    virtual int discover() = 0; // zero or errno
+    virtual unsigned baseMHz(int cpu) = 0; // called only on a temporary probe thread
+    virtual int openEvent(int cpu, int leader) = 0;
+    virtual ssize_t readGroup(int cpu, int leader, Endpoint &out) = 0;
+};
+
 struct CpuReading {
     int cpu;
     std::optional<bool> online;
@@ -79,6 +109,8 @@ struct CpuReading {
     std::optional<double> clockMHz;
     std::optional<int> coreCelsius;
     CpuTemperatureState coreTemperatureState = CpuTemperatureState::Normal;
+    CpuClockNote clockNote = CpuClockNote::Sysfs;
+    std::optional<double> busyTicks{}; // Same interval and weights as Speed.
 };
 
 struct CpuClockReading {
@@ -98,6 +130,9 @@ struct CpuSpeed {
     int busyCpus = 0, missingBusyClocks = 0;
     std::optional<double> mhz, plainMeanMHz;
     std::optional<CpuClockReading> busiest, highest;
+    ClockStatus clock{};
+    int preciseCpus = 0, onlineCpus = 0;
+    CpuClockNote idleCause = CpuClockNote::Sysfs; // dash on an idle group in a precise sample
     bool unavailable() const
     {
         return state == CpuSpeedState::BusyWithoutClocks || state == CpuSpeedState::NoClocks;
@@ -168,6 +203,9 @@ struct CpuSnapshot {
     std::optional<double> totalPercent, pPercent, ePercent, pCapacity;
     bool breakBefore = false;
     bool usageInterrupted = false; // Awaiting the first valid point after a gap.
+    quint64 clockGeneration = 0;
+    CounterAccess counterAccess = CounterAccess::Untested;
+    ClockStatus counterAttempt{}; // last open result, independent of retained Speed
     CpuSpeed speed;
     std::optional<CpuSpeed> pSpeed, eSpeed;
     std::vector<CpuPackageTemperature> packageTemperatures;
@@ -198,7 +236,7 @@ public:
 
     enum class FixtureFiles { Reopen, KeepOpen };
     CpuCollector(SystemPaths paths, const MachineInfo &machine, Clock clock = {},
-                 FixtureFiles fixtures = FixtureFiles::Reopen);
+                 FixtureFiles fixtures = FixtureFiles::Reopen, std::unique_ptr<ClockCounters> counters = {});
     ~CpuCollector();
     CpuCollector(const CpuCollector &) = delete;
     CpuCollector &operator=(const CpuCollector &) = delete;
@@ -213,6 +251,13 @@ public:
     const CpuSnapshot *finishCapturedUsage(std::stop_token stop, CpuSamplePart part = CpuSamplePart::Usage,
                                            std::chrono::milliseconds cadence = MemoryCollector::SampleInterval);
     void resetUsageBaseline();
+
+    // Serialized with sample(). Start before the first Clocks + UsageBaseline
+    // of a visit. A different generation starts fresh. Stop also resets all
+    // retry budgets and access state, including after a privilege change.
+    void startCounters(quint64 generation);
+    void stopCounters();
+    void privilegesChanged();
     // Recheck the zone set on the next Power sample after a sampling break.
     void resetPowerBaseline();
 

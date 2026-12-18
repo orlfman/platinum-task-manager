@@ -87,7 +87,7 @@ struct SampleFile {
     }
 
     template <typename T>
-    std::optional<T> readSensor(bool keepOpen)
+    std::optional<T> readSensor(bool keepOpen, int *transient = nullptr)
     {
         if (blocked) {
             return std::nullopt;
@@ -100,7 +100,10 @@ struct SampleFile {
             }
         }
         fd.reset();
-        blocked = true;
+        if (transient && (n == -EMFILE || n == -ENFILE || n == -ENOMEM))
+            *transient = int(-n);
+        else
+            blocked = true;
         return std::nullopt;
     }
 };

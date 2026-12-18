@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "cpudata.h"
+#include "clockcounters_p.h"
 
 #include <QDir>
 #include <QFileInfo>
@@ -9,6 +10,10 @@
 #include <QTemporaryDir>
 #include <QtTest>
 
+#include <fcntl.h>
+#include <fstream>
+#include <sys/prctl.h>
+#include <sys/resource.h>
 #include <numeric>
 #include <sys/inotify.h>
 #include <sys/stat.h>
@@ -98,6 +103,91 @@ struct Fixture {
     }
 };
 
+using Reason = CpuClockReason;
+using Note = CpuClockNote;
+constexpr auto Both = Part::Usage | Part::Clocks;
+constexpr auto Seed = Part::UsageBaseline | Part::Clocks;
+
+struct FakeCounters final : ClockCounters {
+    struct Event {
+        Endpoint end{2, 0, 0, 0, 0};
+        unsigned base = 3700;
+        int leaderError = 0, memberError = 0, opens = 0;
+        ssize_t bytes = sizeof(Endpoint);
+    };
+    std::array<Event, 24> cpu{};
+    int error = 0, reads = 0, discoveries = 0;
+    Qt::HANDLE caller = QThread::currentThreadId();
+    std::function<void(int)> onRead;
+    int discover() override { ++discoveries; return error; }
+    unsigned baseMHz(int id) override
+    {
+        return QThread::currentThreadId() == caller ? 0 : cpu[id].base;
+    }
+    int openEvent(int id, int leader) override
+    {
+        auto &event = cpu[id];
+        ++event.opens;
+        if (const int err = leader < 0 ? event.leaderError : event.memberError)
+            return -err;
+        const int fd = ::open("/dev/null", O_RDONLY | O_CLOEXEC);
+        return fd < 0 ? -errno : fd;
+    }
+    ssize_t readGroup(int id, int, Endpoint &out) override
+    {
+        ++reads;
+        if (onRead)
+            onRead(id);
+        out = cpu[id].end;
+        return cpu[id].bytes;
+    }
+};
+
+struct Rig : Fixture {
+    std::unique_ptr<FakeCounters> source = std::make_unique<FakeCounters>();
+    FakeCounters &fake = *source;
+    int a = 0, b = 0, idle = 0;
+    bool second = true;
+    Rig() : Fixture({CpuKind::Performance, CpuKind::Efficiency})
+    {
+        freq(0, 1000000);
+        freq(1, 2000000);
+    }
+    CpuCollector make()
+    {
+        return CpuCollector(paths, machine, [this] { return CpuSampleTime{time, time + slept}; },
+                            CpuCollector::FixtureFiles::Reopen, std::move(source));
+    }
+    void advance(int busyA = 1, int busyB = 1)
+    {
+        time += 500ms;
+        a += busyA;
+        b += busyB;
+        ++idle;
+        QByteArray lines = "cpu0 " + QByteArray::number(a) + " 0 0 " + QByteArray::number(idle) + '\n';
+        if (second)
+            lines += "cpu1 " + QByteArray::number(b) + " 0 0 " + QByteArray::number(idle) + '\n';
+        stat(lines);
+        for (int id : {0, 1}) {
+            auto &end = fake.cpu[id].end;
+            end.enabled += 500000000;
+            end.running += 500000000;
+            end.aperf += id ? 4000000 : 5000000;
+            end.mperf += 3700000;
+        }
+    }
+    const CpuSnapshot &tick(CpuCollector &c, int busyA = 1, int busyB = 1)
+    {
+        advance(busyA, busyB);
+        return *c.sample(Both, {}, 500ms);
+    }
+};
+
+int descriptorCount()
+{
+    return QDir(u"/proc/self/fd"_s).entryList(QDir::AllEntries | QDir::System | QDir::NoDotAndDotDot).size();
+}
+
 const QString Primary = u"intel-rapl:0"_s, Secondary = u"intel-rapl:1"_s, Mmio = u"intel-rapl-mmio:0"_s;
 }
 
@@ -121,6 +211,15 @@ private Q_SLOTS:
     void speedGroupTies();
     void speedHotplug();
     void speedReplay();
+    void counterDiscovery();
+    void counterSources();
+    void counterIdleGroupUnmeasured();
+    void counterErrors();
+    void counterRecovery();
+    void counterRecheck();
+    void counterBaselines();
+    void counterPressure();
+    void counterReplay();
     void speedBoundary();
     void unavailableSpeed();
     void temperatures();
@@ -1878,5 +1977,530 @@ void CpuDataTest::mmioOnly()
     QCOMPARE(collector.sample(Part::Power)->power->watts, 2.);
 }
 
-QTEST_GUILESS_MAIN(CpuDataTest)
+void CpuDataTest::counterDiscovery()
+{
+    Fixture f;
+    const auto base = u"sys/bus/event_source/devices/msr/"_s;
+    auto backend = Detail::perfCounters(f.paths);
+    QCOMPARE(backend->discover(), ENOENT);
+    f.write(base + u"type"_s, "12\n");
+    f.write(base + u"events/aperf"_s, "event=0x00\n");
+    QCOMPARE(backend->discover(), ENOENT);
+    for (auto bad : {"", "event=0x", "event=-1", "event=0x1x", "event=0x10000000000000000"}) {
+        f.write(base + u"events/mperf"_s, bad);
+        QCOMPARE(backend->discover(), EINVAL);
+    }
+    f.write(base + u"events/mperf"_s, "event=0x02\n");
+    QCOMPARE(backend->discover(), 0);
+    QCOMPARE(backend->openEvent(0, -1), -EOPNOTSUPP); // Never use a fixture to open host events.
+}
+
+void CpuDataTest::counterSources()
+{
+    Rig f;
+    auto c = f.make();
+    f.tick(c);
+    QCOMPARE(f.fake.discoveries, 0);
+    c.startCounters(9);
+    f.advance();
+    auto out = c.sample(Seed);
+    QCOMPARE(out->speed.clock.reason, Reason::Starting);
+    QCOMPARE(out->clockGeneration, 9u);
+    QCOMPARE(out->counterAccess, CounterAccess::Granted);
+    c.startCounters(9);
+    const auto &s = f.tick(c, 3, 1);
+    QVERIFY(s.speed.clock.precise);
+    QCOMPARE(s.speed.mhz, 4750.);
+    QCOMPARE(s.speed.plainMeanMHz, 4500.);
+    QCOMPARE(s.speed.busiest->mhz, 5000.);
+    QCOMPARE(s.speed.preciseCpus, 2);
+    QCOMPARE(s.pSpeed->preciseCpus, 1);
+    QCOMPARE(s.eSpeed->onlineCpus, 1);
+    QCOMPARE(s.cpus[0].clockNote, Note::Precise);
+    f.advance();
+    f.fake.cpu[1].end.aperf -= 4000000;
+    c.sample(Both);
+    QCOMPARE(s.speed.clock.reason, Reason::Read);
+    QCOMPARE(s.speed.mhz, 1500.);
+    QCOMPARE(s.speed.highest->mhz, 2000.);
+    QCOMPARE(s.speed.busiest->mhz, 1000.);
+    QCOMPARE(s.pSpeed->mhz, 1000.);
+    QCOMPARE(s.eSpeed->clock, s.speed.clock);
+    QCOMPARE(s.cpus[0].clockMHz, 5000.);
+    QCOMPARE(s.cpus[1].clockMHz, 2000.);
+    QCOMPARE(s.cpus[1].clockNote, Note::Failed);
+    QVERIFY(f.tick(c).speed.clock.precise);
+    QCOMPARE(f.fake.cpu[1].opens, 2);
+    f.advance();
+    f.fake.cpu[0].end.mperf--;
+    c.sample(Both);
+    QCOMPARE(s.speed.clock.reason, Reason::PartialActivity);
+    QCOMPARE(s.speed.clock.affected, 1);
+    QCOMPARE(s.cpus[0].clockNote, Note::TooIdle);
+    f.advance();
+    for (int id : {0, 1})
+        f.fake.cpu[id].end.mperf--;
+    QCOMPARE(c.sample(Both)->speed.clock.reason, Reason::LowActivity);
+    f.tick(c, 0, 0);
+    QCOMPARE(s.speed.clock.reason, Reason::LowActivity);
+    QCOMPARE(s.speed.state, CpuSpeedState::Idle);
+    QCOMPARE(s.speed.mhz, 1500.);
+    QCOMPARE(s.cpus[0].clockMHz, 5000.);
+    f.tick(c, 1, 0);
+    QCOMPARE(s.eSpeed->mhz, 4000.);
+    QCOMPARE(s.eSpeed->state, CpuSpeedState::Idle);
+    f.advance(1, 0);
+    auto &end = f.fake.cpu[1].end;
+    end.aperf -= 4000000;
+    end.mperf -= 3700000;
+    c.sample(Both);
+    QVERIFY(s.speed.clock.precise);
+    QCOMPARE(s.speed.preciseCpus, 1);
+    QCOMPARE(s.speed.onlineCpus, 2);
+    QCOMPARE(s.speed.plainMeanMHz, 5000.);
+    QCOMPARE(s.eSpeed->state, CpuSpeedState::IdleWithoutMeasuredClocks);
+    QCOMPARE(s.eSpeed->idleCause, Note::TooIdle);
+    QVERIFY(!s.eSpeed->mhz);
+    f.fake.cpu[1].bytes = 32;
+    f.tick(c, 1, 0);
+    QCOMPARE(s.eSpeed->idleCause, Note::Failed);
+    f.fake.cpu[1].bytes = 40;
+    f.tick(c, 1, 0);
+    QVERIFY(s.speed.clock.precise);
+    QCOMPARE(s.eSpeed->idleCause, Note::Restarting);
+    f.fake.cpu[1].bytes = 0;
+    f.tick(c, 1, 0);
+    f.fake.cpu[1].bytes = 40;
+    f.tick(c);
+    QCOMPARE(s.speed.clock.reason, Reason::Starting);
+    QCOMPARE(s.speed.clock.affected, 1);
+    QCOMPARE(s.speed.mhz, 1500.);
+    QVERIFY(f.tick(c).speed.clock.precise);
+    c.stopCounters();
+    int reads = f.fake.reads;
+    f.tick(c);
+    QCOMPARE(s.counterAccess, CounterAccess::Untested);
+    QCOMPARE(s.cpus[0].clockNote, Note::Sysfs);
+    QCOMPARE(f.fake.reads, reads);
+    c.startCounters(11);
+    QCOMPARE(f.tick(c).speed.clock.reason, Reason::Starting);
+    QCOMPARE(s.clockGeneration, 11u);
+    c.privilegesChanged();
+    QCOMPARE(f.tick(c).counterAccess, CounterAccess::Untested);
+}
+
+void CpuDataTest::counterIdleGroupUnmeasured()
+{
+    // #359: in a precise sample, an idle group whose only interval clock
+    // belongs to a CPU without a usage delta shows "—" (§2 row 7), with the
+    // measured CPU's cause, never that unmeasured CPU's clock.
+    Fixture f({CpuKind::Performance, CpuKind::Efficiency, CpuKind::Efficiency});
+    for (int id : {0, 1, 2})
+        f.freq(id, 2000000);
+    auto owned = std::make_unique<FakeCounters>();
+    auto &fake = *owned;
+    CpuCollector c(f.paths, f.machine, [&f] { return CpuSampleTime{f.time, f.time + f.slept}; },
+                   CpuCollector::FixtureFiles::Reopen, std::move(owned));
+    long long busy = 0, idle[3] = {100, 100, 100};
+    const auto advance = [&](bool rollback, unsigned long long tooIdleMperf) {
+        f.time += 500ms;
+        ++busy;
+        for (auto &value : idle)
+            ++value;
+        if (rollback)
+            idle[2] -= 5; // cpu2's counters go backwards: no usage delta this sample
+        f.stat("cpu0 " + QByteArray::number(busy) + " 0 0 " + QByteArray::number(idle[0]) + '\n'
+               + "cpu1 0 0 0 " + QByteArray::number(idle[1]) + '\n'
+               + "cpu2 0 0 0 " + QByteArray::number(idle[2]) + '\n');
+        for (int id : {0, 1, 2}) {
+            auto &end = fake.cpu[id].end;
+            end.enabled += 500000000;
+            end.running += 500000000;
+        }
+        fake.cpu[0].end.aperf += 5000000; // 5000 MHz
+        fake.cpu[0].end.mperf += 3700000;
+        fake.cpu[1].end.aperf += tooIdleMperf;
+        fake.cpu[1].end.mperf += tooIdleMperf;
+        fake.cpu[2].end.aperf += 3000000; // 3000 MHz
+        fake.cpu[2].end.mperf += 3700000;
+    };
+    advance(false, 3700000);
+    c.sample(Both, {}, 500ms);
+    c.startCounters(5);
+    advance(false, 3700000);
+    c.sample(Seed);
+    c.startCounters(5);
+    advance(false, 3700000);
+    QVERIFY(c.sample(Both, {}, 500ms)->speed.clock.precise);
+
+    advance(true, 3699999);
+    const auto &s = *c.sample(Both, {}, 500ms);
+    QVERIFY(s.speed.clock.precise);
+    QVERIFY(!s.cpus[2].busyTicks);
+    QCOMPARE(s.cpus[2].clockNote, Note::Precise);
+    QCOMPARE(s.cpus[1].clockNote, Note::TooIdle);
+    QVERIFY(s.eSpeed);
+    QCOMPARE(s.eSpeed->state, CpuSpeedState::IdleWithoutMeasuredClocks);
+    QVERIFY(!s.eSpeed->mhz);
+    QCOMPARE(s.eSpeed->idleCause, Note::TooIdle);
+    QCOMPARE(s.eSpeed->plainMeanMHz, 3000.);
+}
+
+void CpuDataTest::counterErrors()
+{
+    for (const auto &[error, reason] : {
+             std::pair{EPERM, Reason::Permission}, {EACCES, Reason::Permission}, {ENOENT, Reason::Unsupported},
+             {EINVAL, Reason::Unsupported}, {EOPNOTSUPP, Reason::Unsupported}, {ENFILE, Reason::Files},
+             {EMFILE, Reason::Files}, {ENODEV, Reason::Offline}, {EIO, Reason::Open}}) {
+        Rig f;
+        auto c = f.make();
+        const int before = descriptorCount();
+        f.fake.cpu[1].memberError = error;
+        c.startCounters(1);
+        for (int i = 0; i < 4; ++i) {
+            const auto &s = f.tick(c);
+            QCOMPARE(s.speed.clock.reason, reason);
+            QCOMPARE(s.counterAttempt.error, error);
+            QCOMPARE(s.cpus[1].clockNote, Note::Sysfs);
+            QCOMPARE(descriptorCount(), before);
+        }
+        QCOMPARE(f.fake.cpu[1].opens, 4);
+    }
+    Rig f;
+    auto c = f.make();
+    c.startCounters(1);
+    f.fake.error = ENOENT;
+    QCOMPARE(f.tick(c).speed.clock.reason, Reason::MissingPmu);
+    f.fake.error = 0;
+    f.fake.cpu[1].base = 0;
+    QCOMPARE(f.tick(c).speed.clock.reason, Reason::Reference);
+    f.fake.cpu[1].base = 3800;
+    c.startCounters(2);
+    QCOMPARE(f.tick(c).speed.clock.reason, Reason::Reference);
+    QCOMPARE(f.fake.cpu[0].opens, 0);
+    f.fake.cpu[1].base = 3700 | (1u << 30);
+    c.startCounters(3);
+    f.tick(c);
+    f.advance();
+    f.fake.cpu[1].end.mperf += 1868500000 - 3700000;
+    QVERIFY(c.sample(Both)->speed.clock.precise);
+    f.advance(1, 0);
+    f.fake.cpu[1].end.mperf += 1868500001 - 3700000;
+    auto s = c.sample(Both);
+    QCOMPARE(s->speed.clock.reason, Reason::Reference);
+    QCOMPARE(s->speed.mhz, 1000.);
+    QCOMPARE(s->cpus[0].clockMHz, 1000.);
+    QCOMPARE(s->cpus[0].clockNote, Note::Sysfs);
+    f.time += 2min;
+    f.second = false;
+    QCOMPARE(f.tick(c).speed.clock.reason, Reason::Reference);
+    c.startCounters(4);
+    f.tick(c);
+    QVERIFY(f.tick(c).speed.clock.precise);
+    f.second = true;
+    f.fake.cpu[1].base = 0;
+    QCOMPARE(f.tick(c).speed.clock.reason, Reason::Reference);
+}
+
+void CpuDataTest::counterRecovery()
+{
+    for (int failure = 0; failure < 10; ++failure) {
+        Rig f;
+        auto c = f.make();
+        auto &e = f.fake.cpu[0];
+        c.startCounters(1);
+        f.tick(c);
+        f.advance();
+        switch (failure) {
+        case 0: e.bytes = -1; break;
+        case 1: e.bytes = 0; break;
+        case 2: e.bytes = 32; break;
+        case 3: e.end.count = 1; break;
+        case 4: e.end.enabled -= 500000000; break;
+        case 5: --e.end.running; break;
+        case 6: e.end.aperf = 1; break;
+        case 7: e.end.mperf = 1; break;
+        case 8: e.end.running = 1; break;
+        case 9: e.end.mperf -= 3700000; break;
+        }
+        QCOMPARE(c.sample(Both)->speed.clock.reason, Reason::Read);
+        e.bytes = 40;
+        e.end.count = 2;
+        if (failure != 9)
+            QCOMPARE(f.tick(c).speed.clock.affected, 1);
+        QVERIFY(f.tick(c).speed.clock.precise);
+        QCOMPARE(e.opens, failure == 9 ? 2 : 4);
+    }
+    Rig f;
+    auto c = f.make();
+    c.startCounters(1);
+    f.tick(c);
+    auto &e = f.fake.cpu[0];
+    for (int i = 0; i < 3; ++i) {
+        f.advance();
+        e.end.enabled -= 500000000;
+        QCOMPARE(c.sample(Both)->speed.clock.reason, Reason::Read);
+        if (i < 2)
+            QCOMPARE(f.tick(c).speed.clock.affected, 1);
+    }
+    QCOMPARE(f.tick(c).speed.clock.reason, Reason::Read);
+    QCOMPARE(e.opens, 6);
+    f.second = false;
+    QCOMPARE(f.tick(c).speed.clock.affected, 1);
+    QVERIFY(f.tick(c).speed.clock.precise);
+    e.bytes = 32;
+    f.tick(c);
+    e.bytes = 40;
+    e.memberError = ENODEV;
+    f.tick(c);
+    f.advance();
+    c.sample(Seed);
+    QCOMPARE(e.opens, 10); // The one retry needs a valid usage interval.
+    f.tick(c);
+    e.memberError = 0;
+    QCOMPARE(f.tick(c).speed.clock.reason, Reason::Read);
+    QCOMPARE(e.opens, 12);
+    f.second = true;
+    f.tick(c);
+    QVERIFY(f.tick(c).speed.clock.precise);
+    for (int i = 0; i < 2; ++i) {
+        e.bytes = 0;
+        f.tick(c);
+        e.bytes = 40;
+        e.memberError = EIO;
+        f.tick(c);
+        e.memberError = 0;
+        QCOMPARE(f.tick(c).speed.clock.affected, 1);
+        QVERIFY(f.tick(c).speed.clock.precise);
+    }
+    e.bytes = 0;
+    f.tick(c);
+    e.leaderError = EACCES;
+    QCOMPARE(f.tick(c).counterAccess, CounterAccess::Denied);
+    e.leaderError = 0;
+    QCOMPARE(f.tick(c).speed.clock.reason, Reason::Permission);
+}
+
+void CpuDataTest::counterRecheck()
+{
+    Rig f;
+    auto c = f.make();
+    auto &a = f.fake.cpu[0], &b = f.fake.cpu[1];
+    a.leaderError = EPERM;
+    c.startCounters(1);
+    f.tick(c);
+    f.tick(c);
+    f.time += 59s;
+    f.tick(c);
+    QCOMPARE(a.opens, 2);
+    for (int err : {EMFILE, ENOMEM, ENFILE, ENODEV, 0}) {
+        a.leaderError = err;
+        f.time += 60s;
+        const auto &s = f.tick(c);
+        QCOMPARE(s.counterAttempt.error, err);
+    }
+    QVERIFY(f.tick(c).speed.clock.precise);
+    const int before = descriptorCount();
+    a.leaderError = ENODEV;
+    b.leaderError = EMFILE;
+    const int opens = b.opens;
+    for (int i = 0; i < 2; ++i) {
+        f.time += 60s;
+        f.tick(c);
+        QVERIFY(f.tick(c).speed.clock.precise);
+        QCOMPARE(descriptorCount(), before);
+    }
+    QCOMPARE(b.opens, opens + 1);
+    a.leaderError = EPERM;
+    f.time += 60s;
+    QCOMPARE(f.tick(c).counterAccess, CounterAccess::Denied);
+    QCOMPARE(descriptorCount(), before - 4);
+    a.leaderError = b.leaderError = 0;
+    QCOMPARE(f.tick(c).speed.clock.reason, Reason::Permission);
+    f.time += 60s;
+    QCOMPARE(f.tick(c).counterAccess, CounterAccess::Granted);
+    QVERIFY(f.tick(c).speed.clock.precise);
+    c.stopCounters();
+    QCOMPARE(descriptorCount(), before - 4);
+}
+
+void CpuDataTest::counterBaselines()
+{
+    Rig f;
+    auto c = f.make();
+    c.startCounters(1);
+    f.tick(c);
+    f.advance();
+    f.fake.cpu[0].end.aperf += 2000000;
+    f.fake.cpu[1].end.mperf += 1900000000; // Would reject a committed single interval.
+    std::stop_source cancel;
+    f.fake.onRead = [&](int id) { if (id == 1) cancel.request_stop(); };
+    QVERIFY(!c.sample(Both, cancel.get_token()));
+    f.fake.onRead = {};
+    f.advance();
+    auto s = c.sample(Both);
+    QVERIFY(s->speed.clock.precise);
+    QCOMPARE(s->cpus[0].clockMHz, 6000.);
+    QCOMPARE(s->cpus[0].busyTicks, 2.);
+    f.time += 1s;
+    QCOMPARE(f.tick(c).speed.clock.reason, Reason::Starting);
+    QVERIFY(f.tick(c).speed.clock.precise);
+    f.slept += 1s;
+    QCOMPARE(f.tick(c).speed.clock.reason, Reason::Starting);
+    QVERIFY(f.tick(c).speed.clock.precise);
+    f.advance();
+    QCOMPARE(c.sample(Seed)->speed.clock.reason, Reason::Starting);
+    QVERIFY(f.tick(c).speed.clock.precise);
+    f.stat("cpu0 x\ncpu1 123 0 0 123\n");
+    c.sample(Both);
+    QCOMPARE(f.tick(c).cpus[0].clockNote, Note::Restarting);
+    QVERIFY(QFile::remove(f.paths.path(u"proc/stat"_s)));
+    QCOMPARE(c.sample(Both)->speed.clock.reason, Reason::Starting);
+    QCOMPARE(f.tick(c).speed.clock.reason, Reason::Starting);
+    QVERIFY(f.tick(c).speed.clock.precise);
+    c.sample(Part::Usage);
+    QCOMPARE(f.tick(c).speed.clock.reason, Reason::Starting);
+}
+
+void CpuDataTest::counterPressure()
+{
+    Rig f;
+    auto c = f.make();
+    c.startCounters(1);
+    f.tick(c);
+    rlimit saved{};
+    QVERIFY(!getrlimit(RLIMIT_NOFILE, &saved));
+    QVERIFY(saved.rlim_cur >= 64);
+    std::vector<int> held;
+    int failure = 0;
+    f.fake.onRead = [&](int id) {
+        if (!id)
+            return;
+        rlimit limited{64, saved.rlim_max};
+        if (setrlimit(RLIMIT_NOFILE, &limited))
+            return;
+        for (;;) {
+            int fd = ::open("/dev/null", O_RDONLY | O_CLOEXEC);
+            if (fd < 0) {
+                failure = errno;
+                break;
+            }
+            held.push_back(fd);
+        }
+    };
+    f.advance();
+    const auto s = c.sample(Both);
+    const auto restored = setrlimit(RLIMIT_NOFILE, &saved);
+    for (int fd : held)
+        ::close(fd);
+    f.fake.onRead = {};
+    QCOMPARE(restored, 0);
+    QCOMPARE(failure, EMFILE);
+    QCOMPARE(s->speed.clock.reason, Reason::Files);
+    QCOMPARE(s->speed.mhz, 1500.);
+    QCOMPARE(s->cpus[0].clockMHz, 1000.);
+    QCOMPARE(f.tick(c).cpus[1].clockMHz, 2000.);
+    f.time += 1min;
+    f.tick(c);
+    QVERIFY(f.tick(c).speed.clock.precise);
+}
+
+void CpuDataTest::counterReplay()
+{
+    QFile file(QFINDTESTDATA("fixtures/clock-replay/cpus.csv"));
+    QVERIFY(file.open(QIODevice::ReadOnly));
+    file.readLine();
+    Fixture f({});
+    QByteArray baseline;
+    for (int i = 0; i < 24; ++i) {
+        CpuTopology cpu;
+        cpu.cpu = i;
+        cpu.kind = i < 8 ? CpuKind::Performance : CpuKind::Efficiency;
+        f.machine.cpuTopology.append(cpu);
+        baseline += "cpu" + QByteArray::number(i) + " 0 0 0 0\n";
+    }
+    for (int trial = 0; trial < 26; ++trial) {
+        auto source = std::make_unique<FakeCounters>();
+        auto &events = source->cpu;
+        f.stat(baseline);
+        CpuCollector c(f.paths, f.machine, [&] { return CpuSampleTime{f.time, f.time}; },
+                       CpuCollector::FixtureFiles::Reopen, std::move(source));
+        QByteArray lines;
+        std::array<int, 24> ticks{}, mhz{}, sysfs{};
+        bool precise = true;
+        int coverage = 0;
+        for (int i = 0; i < 24; ++i) {
+            const auto row = file.readLine().split(',');
+            QCOMPARE(row.size(), 10);
+            ticks[i] = row[2].toInt();
+            f.freq(i, row[4].toInt());
+            sysfs[i] = (row[4].toInt() + 500) / 1000;
+            lines += "cpu" + row[1] + " " + row[2] + " 0 0 " + QByteArray::number(row[3].toInt() - ticks[i]) + '\n';
+            auto &end = events[i].end;
+            end = {2, row[8].toULongLong(), row[9].toULongLong(), row[5].toULongLong(), row[6].toULongLong()};
+            if (end.mperf >= 3700000 && end.aperf) {
+                mhz[i] = qRound(3700. * end.aperf / end.mperf);
+                ++coverage;
+            } else if (ticks[i])
+                precise = false;
+        }
+        const auto deltas = events;
+        for (auto &event : events)
+            event.end = {2, 0, 0, 0, 0};
+        c.startCounters(1);
+        c.sample(Seed);
+        events = deltas;
+        f.time += 2s;
+        f.stat(lines);
+        const auto &s = *c.sample(Both);
+        QCOMPARE(s.speed.clock.precise, precise);
+        QCOMPARE(s.speed.preciseCpus, coverage);
+        for (int i = 0; i < 24; ++i)
+            QCOMPARE(s.cpus[i].clockMHz, double(mhz[i] ? mhz[i] : sysfs[i]));
+        const auto check = [&](const CpuSpeed &speed, int begin, int end) {
+            double weighted = 0, sum = 0;
+            int busy = 0, count = 0;
+            for (int i = begin; i < end; ++i) {
+                const int value = precise ? mhz[i] : sysfs[i];
+                busy += ticks[i];
+                weighted += ticks[i] * value;
+                count += value != 0;
+                sum += value;
+            }
+            if (busy || count)
+                QCOMPARE(speed.mhz, busy ? weighted / busy : sum / count);
+            else
+                QVERIFY(!speed.mhz);
+        };
+        check(s.speed, 0, 24);
+        check(*s.pSpeed, 0, 8);
+        check(*s.eSpeed, 8, 24);
+    }
+    QVERIFY(file.atEnd());
+}
+
+bool enforceIsolation()
+{
+    if (::prctl(PR_SET_NO_NEW_PRIVS, 1L, 0L, 0L, 0L) != 0 || ::geteuid() == 0)
+        return false;
+    std::ifstream status("/proc/self/status");
+    unsigned fields = 0;
+    for (std::string line; std::getline(status, line);) {
+        if (line.starts_with("CapEff:") || line.starts_with("CapPrm:") || line.starts_with("CapAmb:")) {
+            if (line.substr(7).find_first_not_of("0\t ") != std::string::npos)
+                return false;
+            ++fields;
+        }
+    }
+    return fields == 3;
+}
+
+int main(int argc, char **argv)
+{
+    if (!enforceIsolation())
+        return 1;
+    QCoreApplication app(argc, argv);
+    CpuDataTest test;
+    return QTest::qExec(&test, argc, argv);
+}
 #include "cpudata-test.moc"
