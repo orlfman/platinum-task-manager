@@ -231,6 +231,16 @@ struct Fixture {
     Fixture()
     {
         CHECK(mode(base) == 0700);
+        // A real openat2 with RESOLVE_BENEATH may return EAGAIN whenever any
+        // process renames something (#364). That noise must not change the
+        // calls counted below; beneathRetry() tests the helper's own retry.
+        ops.open2 = [real = ops.open2](int dir, const char *path, int flags, uint64_t resolve) {
+            int fd;
+            do {
+                fd = real(dir, path, flags, resolve);
+            } while (fd < 0 && errno == EAGAIN);
+            return fd;
+        };
         for (auto dir : {rules, power, zone, bin, base / "sibling", cpus / "cpu0/topology", cpus / "cpu1/topology",
                          cpus / "cpu3/topology", root / "run/udev/rules.d", root / "usr/local/lib/udev/rules.d",
                          root / "usr/lib/udev/rules.d"})
@@ -818,6 +828,34 @@ struct Injection {
     }
 };
 
+void beneathRetry()
+{
+    // #364: a few EAGAINs on the class link are retried and the action
+    // completes; a lasting EAGAIN is bounded and refuses (status 4).
+    for (int failures : {3, 1000}) {
+        Fixture f;
+        const auto before = mode(f.energy);
+        const auto open2 = f.ops.open2;
+        int again = 0;
+        f.ops.open2 = [&](int dir, const char *path, int flags, uint64_t resolve) {
+            if ((resolve & RESOLVE_BENEATH) && std::string_view(path).starts_with("class/powercap/")
+                && again < failures) {
+                ++again;
+                errno = EAGAIN;
+                return -1;
+            }
+            return open2(dir, path, flags, resolve);
+        };
+        if (failures == 3) {
+            f.expect(f.on, 0);
+            CHECK(again == 3 && get(f.rule) == ruleText(nonce) && mode(f.energy) == 0444);
+        } else {
+            f.expect(f.on, 4);
+            CHECK(again == 16 && !fs::exists(f.rule) && mode(f.energy) == before);
+        }
+    }
+}
+
 void failures()
 {
     for (int which = 0; which < 3; ++which) {
@@ -1178,5 +1216,6 @@ int main(int argc, char **argv)
     actions();
     changesDuringAction();
     ambiguous();
+    beneathRetry();
     failures();
 }

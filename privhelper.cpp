@@ -63,6 +63,21 @@ struct Fd {
     explicit operator bool() const { return fd >= 0; }
 };
 
+// A RESOLVE_BENEATH lookup that passes ".." (sysfs class links do) fails
+// with EAGAIN when any rename or mount happens on the system meanwhile;
+// openat2(2) asks the caller to retry. Bounded, so a busy system can't
+// keep the helper spinning; a lasting EAGAIN fails like any open (#364).
+int openBeneath(Operations &ops, int dir, const char *path, int flags, uint64_t resolve)
+{
+    int fd = -1;
+    for (int attempt = 0; attempt < 16; ++attempt) {
+        fd = ops.open2(dir, path, flags, resolve);
+        if (fd >= 0 || errno != EAGAIN)
+            break;
+    }
+    return fd;
+}
+
 bool same(const struct stat &a, const struct stat &b)
 {
     return a.st_dev == b.st_dev && a.st_ino == b.st_ino;
@@ -278,7 +293,7 @@ bool acquire(const Tree &tree, int run, int &lockfd)
 
 std::optional<std::string> attribute(Operations &ops, int base, const char *path, size_t limit = 128)
 {
-    Fd fd(ops, ops.open2(base, path, reading, confined));
+    Fd fd(ops, openBeneath(ops, base, path, reading, confined));
     struct stat st{};
     if (!fd || ops.stat(fd.fd, &st) || !S_ISREG(st.st_mode))
         return {};
@@ -347,7 +362,7 @@ bool energy(Operations &ops, int fd, struct stat &st)
 
 bool snapshot(Operations &ops, int sys, Snapshot &live)
 {
-    Fd base(ops, ops.open2(sys, "class/powercap", directory, confined));
+    Fd base(ops, openBeneath(ops, sys, "class/powercap", directory, confined));
     if (!base)
         return false;
     DIR *dir = ops.openDir(base.fd);
@@ -376,7 +391,7 @@ bool snapshot(Operations &ops, int sys, Snapshot &live)
             if (Rapl::prefixOf(name) != prefix)
                 continue;
             const auto path = "class/powercap/" + name;
-            Fd zone(ops, ops.open2(sys, path.c_str(), directory, confined));
+            Fd zone(ops, openBeneath(ops, sys, path.c_str(), directory, confined));
             if (!zone)
                 return false;
             const auto label = attribute(ops, zone.fd, "name");
@@ -391,7 +406,7 @@ bool snapshot(Operations &ops, int sys, Snapshot &live)
         if (selected.state != Rapl::State::Selected || selected.indices.size() > maxZones)
             return false;
         for (auto i : selected.indices) {
-            Fd fd(ops, ops.open2(dirs[i].fd, "energy_uj", O_PATH | O_NOFOLLOW | O_CLOEXEC, confined));
+            Fd fd(ops, openBeneath(ops, dirs[i].fd, "energy_uj", O_PATH | O_NOFOLLOW | O_CLOEXEC, confined));
             struct stat st{};
             if (!energy(ops, fd.fd, st) || !fd.close())
                 return false;
@@ -483,7 +498,7 @@ Fd procAnchor(const Tree &tree)
 
 Fd valueFile(Operations &ops, int proc, int mode)
 {
-    Fd file(ops, ops.open2(proc, "sys/kernel/perf_event_paranoid",
+    Fd file(ops, openBeneath(ops, proc, "sys/kernel/perf_event_paranoid",
                            mode | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC, confined | RESOLVE_NO_SYMLINKS));
     struct stat st{};
     if (!file || ops.stat(file.fd, &st) || !S_ISREG(st.st_mode))
@@ -580,7 +595,7 @@ int grant(Operations &ops, int sys, const Request &request, const Snapshot &befo
 {
     bool failed = false;
     for (const auto &z : before) {
-        Fd fd(ops, ops.open2(z.dir.fd, "energy_uj", reading, confined));
+        Fd fd(ops, openBeneath(ops, z.dir.fd, "energy_uj", reading, confined));
         struct stat a{}, b{};
         if (!energy(ops, fd.fd, a) || a.st_dev != z.device || a.st_ino != z.zone.inode
             || (a.st_mode & 0777) != z.zone.mode) {
