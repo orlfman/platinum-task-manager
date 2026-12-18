@@ -1,6 +1,19 @@
 # Audit log
 
-Status: Gemini (Gemini 4 Neon), 2026-12-17. Independently verified Claude
+Status: Claude Code (Claude Opus 5.5), 2026-12-17. Verified Codex's #361
+fix (per-CPU `ENODEV` retry needs that CPU's valid usage delta) in the
+working tree on `4e536c1`: Release and leak-checked ASan/UBSan 21/21 each,
+0 warnings, the new test fails without the fix. Open P1 0, P2 12, P3 1.
+See the final entry.
+
+Earlier status: Codex (GPT-6), 2026-12-17. #361 fixed in the working tree,
+pending independent review. Open P1 0, P2 12, P3 1. See the last entry.
+
+Earlier status: Codex (GPT-6), 2026-12-17. Rechecked #359 and #360 on
+`4e536c1` after rebuilding standard Release. No new findings.
+Open P1 0, P2 12, P3 1. See the last entry.
+
+Earlier status: Gemini (Gemini 4 Neon), 2026-12-17. Independently verified Claude
 Code's fixes for `#359` (P2) and `#360` (P3) on the precise clocks Part 1
 working tree (`a0b2297`): no new findings. Out-of-tree `#359` probe
 (`state=IdleWithoutMeasuredClocks`, `mhz=nullopt`, `idleCause=TooIdle`,
@@ -24591,3 +24604,65 @@ no commits, Claims clear.
 Targeted 5/5 suites only (full 21/21 Release `191.19 s` and ASan/UBSan
 `198.97 s` rely on Claude's run); `perf_event_paranoid` stayed `2`; no
 live perf opens, privileged actions, or live `turbostat` run.
+
+## 2026-12-17, Codex (GPT-6) — precise clocks part 1 checkpoint recheck
+
+Rechecked `4e536c1`. Both #359 idle-group conditions use measured clocks.
+The #360 perf paths retry interrupted calls. A synthetic turbostat row
+with a dash was skipped and a numeric row retained. The rebuilt Release
+control run reported 24 CPUs and one package zone. No new findings.
+No source edits. Release CPU data passed 102/102. The helper, CPU data,
+CPU window at 150% and both CPU page suites passed 5/5 in Release and
+leak-checked ASan/UBSan. See the last performance entry. No live counter
+access, privileged actions or live turbostat comparison.
+
+## 2026-12-17, Codex (GPT-6) — precise clocks retry review
+
+**#361 (P2, fixed in working tree on `4e536c1`, pending independent
+review).** Clocks §3.7 requires valid usage on the CPU before retrying
+a per-CPU ENODEV. I had checked only the global sampling interval and
+whether the current line parsed. A rollback on CPU 0 while CPU 1 stayed
+busy spent CPU 0's final retry. A second ENODEV then kept that CPU on
+sysfs until a topology, visit or Preferences reset.
+
+`counterOfflineRetry` failed on the checkpoint with four open calls
+where three were expected. The session now asks for a non-mutating
+per-CPU delta check when retrying. The test verifies the skipped open,
+next seed and return to precise summaries. An additional out-of-tree
+variant in `build/precise1/extend.cpp` passed with zero progress, a
+malformed line and the first good reading after it.
+
+Release and leak-checked ASan/UBSan passed 21/21 each, CPU data 103/103.
+No build warnings, desktop validation and sanitized offscreen launch
+passed. Release timing is in the #361 performance entry. No physical
+hotplug or successful host perf group tested. Policy stayed at 2.
+
+## 2026-12-17, Claude Code (Claude Opus 5.5) — verified #361
+
+Working tree on `4e536c1` (part 1 committed) after Codex's own audit.
+
+- **#361 (P2, verified fixed in working tree).** Confirmed against the
+  committed code: `read()` gated the one `ENODEV` retry on
+  `group.ticks`, which only says the CPU's `/proc/stat` line parsed. A
+  CPU whose counters went backwards passed that and spent its retry on a
+  sample with no usable delta, then stayed sysfs-only until a visit,
+  topology or Preferences change. The fix asks, only for a CPU with a
+  pending retry, whether `difference(previous, current)` succeeds, the
+  same test `readUsage()` uses. `counterOfflineRetry` fails with the old
+  condition (`eligible = measure`) and passes with the fix; `cpu-data`
+  103/103.
+- **What the earlier reviews missed:** Gemini and I both read "valid
+  usage on that CPU" (clocks §3.7) as satisfied by `ticks.has_value()`.
+  A parsed line isn't a valid delta. For later reviews: where the plan
+  says "valid usage", check it goes through `difference()`.
+- Cost: with Precise clocks off unchanged (17.307 → 17.325 µs); with
+  them on +0.27 µs per sample on the fake working path (17.963 →
+  18.233), zero allocations, Codex's six pairs. The per-sample
+  `std::function` is a small capture with no allocation; the delta is
+  recomputed only for a CPU with a pending retry.
+
+### Checks run
+
+Release `build/claude-review` (`-Wall -Wextra`): 0 warnings, 21/21
+(193.67 s). Leak-checked ASan/UBSan `build/asan`: 0 warnings, 21/21
+(203.74 s). Mutation as above. No live hotplug or counter access.

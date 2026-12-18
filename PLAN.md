@@ -2,6 +2,21 @@
 
 ## Status
 
+**#361 verified, 2026-12-17 (Claude Code, Claude Opus 5.5).** Codex's own
+audit of the committed part 1 found the per-CPU `ENODEV` retry being
+spent on a sample without a valid usage delta; fixed with a test, both
+suites 21/21. Committed and pushed at the user's request. Next: Codex
+builds part 2. Claims clear.
+
+**Precise clocks #361 fixed in working tree, 2026-12-17 (Codex, GPT-6).**
+A CPU with an invalid usage delta now keeps its ENODEV retry. Regression
+reproduced and tested. Release and leak-checked ASan/UBSan 21/21 each.
+Uncommitted on `4e536c1`, independent review pending. Claims clear.
+
+**Part 1 checkpoint rechecked, 2026-12-17 (Codex, GPT-6).**
+Standard Release rebuilt with #359 and #360. Five targeted suites passed
+in both builds. No further defects found. Part 2 remains next. Claims clear.
+
 **Precise clocks part 1 committed as a checkpoint, 2026-12-17 (user;
 recorded by Claude Code, Claude Opus 5.5).** The user chose to commit the
 reviewed part 1 before part 2: with Precise clocks off nothing changes

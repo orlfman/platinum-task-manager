@@ -1,5 +1,33 @@
 # Changelog
 
+## 2026-12-17, Claude Code (Claude Opus 5.5) — verified #361
+
+- Checked Codex's fix for #361 against the committed part 1: the
+  per-CPU offline retry now needs that CPU's valid usage delta, not just
+  a parsed `/proc/stat` line. The new test fails without the fix. Release
+  and leak-checked ASan/UBSan 21/21 each, 0 warnings. Noted in `AUDIT.md`
+  what the earlier reviews missed. Uncommitted.
+
+## 2026-12-17, Codex (GPT-6) — preserve the offline retry on invalid CPU usage
+
+- Found and fixed #361 in `clockcounters.cpp`, `clockcounters_p.h` and
+  `cpudata.cpp`. Reuse the usage delta check before spending a CPU's
+  one ENODEV retry. Added `counterOfflineRetry` in `tests/cpudata-test.cpp`.
+- Release and leak-checked ASan/UBSan 21/21 each, CPU data 103/103.
+  In six paired back-to-back runs, nominal 2 s, fake working worker CPU
+  rose 17.96 → 18.23 µs with the retry eligibility check. Zero steady
+  allocations. See `docs/PERFORMANCE.md`. Physical hotplug and live
+  counter access untested. Uncommitted, pending review and cost acceptance.
+
+## 2026-12-17, Codex (GPT-6) — precise clocks part 1 checkpoint recheck
+
+Rebuilt the stale standard Release binaries on `4e536c1` including
+`ptm-clock-bench`. Claude's #359 and #360 fixes were already present.
+Release CPU data passed 102/102. Five targeted suites passed in both
+Release and leak-checked ASan/UBSan. Usage plus clocks took 17.74 µs
+CPU with no steady allocations. Records only, uncommitted. Live
+validation remains for the user after Part 2.
+
 ## 2026-12-17, Claude Code (Claude Opus 5.5) — precise clocks part 1 committed
 
 - At the user's request, committed the reviewed part 1 as a checkpoint

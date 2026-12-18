@@ -10265,3 +10265,48 @@ Median steady CPU µs (range):
 Zero steady allocations in every run. The fix changes one comparison in
 an idle branch; no measurable difference. The `EINTR` loops only run on an
 interrupted call; not measured separately.
+
+## 2026-12-17, Codex (GPT-6) — precise clocks part 1 checkpoint recheck
+
+Rebuilt `build/release` on `4e536c1`, Core Ultra 7 270K Plus, desktop
+running, counter policy 2. One `taskset -c 6 build/release/ptm-cpu-sample-bench 2000 0 500`
+run with counters off gave 17.74 / 17.88 µs CPU / wall for Usage plus
+clocks and 19.70 / 21.20 µs for Total page data, both 0/2000 steady
+allocations. Gemini's previous CPU spot check was 17.52 and 19.54 µs.
+The live driver's control-only run saw one package and left no extra
+descriptors. No live accuracy or power comparison.
+
+## 2026-12-17, Codex (GPT-6) — #361 per-CPU retry
+
+Working tree on `4e536c1`, Core Ultra 7 270K Plus, policy 2,
+desktop and offscreen CTest running. Compared the reviewed Part 1
+Release binary in `build/claude-bench` against `build/release` with the
+retry change, alternating order for six pairs. Ran
+`taskset -c 6 "$dir/ptm-clock-bench" --bench tests/fixtures/clock-replay/cpus.csv 1500 0`.
+Medians of run medians in µs of worker CPU / wall at nominal 2 s.
+These are back-to-back calls, so many have no busy delta. Replay
+supplies actual tick distributions. Broken groups are simulated.
+
+| Path | Before | After |
+| --- | ---: | ---: |
+| Off | 17.307 / 17.447 | 17.325 / 17.467 |
+| Denied | 17.423 / 17.563 | 17.346 / 17.486 |
+| Working fake | 17.963 / 18.104 | 18.233 / 18.377 |
+| Failed ratio | 17.760 / 17.900 | 17.974 / 18.118 |
+| Broken group | 29.197 / 29.344 | 29.329 / 29.477 |
+| Calibrated replay | 4.796 / 4.933 | 4.798 / 4.940 |
+
+All tick allocation counts stayed zero. Replay gave 26/26 precise
+summaries. The working fake median rose 0.27 µs CPU. The session checks
+for pending offline retries before each online group read and only
+recalculates the usage delta for a CPU with a pending retry. These
+benchmarks measure the common paths. The rollback during an offline
+retry is covered by a fixture, with no live hotplug timing.
+
+A second check used the same command ending in `100 15` (15 ms sleep,
+two pairs in reverse order). At nominal 500 ms the working fake CPU
+medians ranged from 92.50 to 183.97 µs before and 112.45 to 127.84 µs
+after. At nominal 2 s those ranges were 115.45–125.87 and 132.65–141.36.
+The fraction of samples with a precise summary varied from 31% to 64%
+with actual CPU activity. All working runs released the 48 extra
+descriptors. These short runs do not isolate the retry cost.
