@@ -17,7 +17,8 @@ class ClockSession
 public:
     explicit ClockSession(ClockCounters &backend) : events(backend) {}
 
-    void stage(const CpuSnapshot &out, const ProcStat &stat, bool measure, std::stop_token stop);
+    void stage(const CpuSnapshot &out, const ProcStat &stat, bool measure, std::stop_token stop,
+               const std::function<bool(size_t)> &validUsage);
     void breakInterval();
     bool refreshSensor(size_t index) const { return groups[index].lost; }
     bool releaseForSysfs(int error, qint64 now);

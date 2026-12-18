@@ -217,6 +217,7 @@ private Q_SLOTS:
     void counterErrors();
     void counterRecovery();
     void counterRecheck();
+    void counterOfflineRetry();
     void counterBaselines();
     void counterPressure();
     void counterReplay();
@@ -2279,6 +2280,31 @@ void CpuDataTest::counterRecovery()
     QCOMPARE(f.tick(c).counterAccess, CounterAccess::Denied);
     e.leaderError = 0;
     QCOMPARE(f.tick(c).speed.clock.reason, Reason::Permission);
+}
+
+void CpuDataTest::counterOfflineRetry()
+{
+    Rig f;
+    auto c = f.make();
+    auto &cpu = f.fake.cpu[0];
+    c.startCounters(1);
+    f.tick(c);
+    cpu.bytes = 32;
+    f.tick(c);
+    cpu.bytes = 40;
+    cpu.leaderError = ENODEV;
+    f.tick(c);
+    const int opens = cpu.opens;
+    // CPU 0 has a well-formed line but no usable delta. CPU 1 is busy.
+    f.advance();
+    f.stat("cpu0 0 0 0 0\ncpu1 4 0 0 4\n");
+    const auto &s = *c.sample(Both, {}, 500ms);
+    QVERIFY(!s.cpus[0].usagePercent);
+    QVERIFY(s.cpus[1].usagePercent);
+    QCOMPARE(cpu.opens, opens);
+    cpu.leaderError = 0;
+    QCOMPARE(f.tick(c).cpus[0].clockNote, Note::Restarting);
+    QVERIFY(f.tick(c).speed.clock.precise);
 }
 
 void CpuDataTest::counterRecheck()

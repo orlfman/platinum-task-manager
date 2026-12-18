@@ -352,7 +352,8 @@ void ClockSession::evaluate(Group &group, qint64 now)
     group.mhz = double((Wide(reference) * a + m / 2) / m);
 }
 
-void ClockSession::stage(const CpuSnapshot &out, const ProcStat &stat, bool measure, std::stop_token stop)
+void ClockSession::stage(const CpuSnapshot &out, const ProcStat &stat, bool measure, std::stop_token stop,
+                         const std::function<bool(size_t)> &validUsage)
 {
     const bool changed = topology(out);
     for (auto &group : groups)
@@ -377,12 +378,16 @@ void ClockSession::stage(const CpuSnapshot &out, const ProcStat &stat, bool meas
     if (active && out.timeMs >= nextCheck)
         probe(out.timeMs);
     auto line = stat.cpus.begin();
-    for (auto &group : groups) {
+    for (size_t i = 0; i < groups.size(); ++i) {
+        auto &group = groups[i];
         if (!active || stop.stop_requested())
             break;
         if (group.online) {
             group.ticks = (line++)->ticks.has_value();
-            read(group, measure, out.timeMs);
+            // Only spend the ENODEV retry on a usable per-CPU delta.
+            // A parsed tick line alone can still be unchanged or reset.
+            const bool eligible = measure && (!group.offlineErrors || validUsage(i));
+            read(group, eligible, out.timeMs);
         }
     }
 }

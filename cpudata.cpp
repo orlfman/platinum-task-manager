@@ -1220,7 +1220,10 @@ const CpuSnapshot *CpuCollector::Data::sample(CpuSampleParts parts, std::stop_to
     const bool clocks = parts.testFlag(CpuSamplePart::Clocks);
     const bool interval = clocks && session && (usage || seedUsage);
     if (interval && statValid) {
-        session->stage(out, stat, usage && usageTime && !usageGap(now, usage, cadence), stop);
+        session->stage(out, stat, usage && usageTime && !usageGap(now, usage, cadence), stop, [this](size_t i) {
+            const auto &cpu = cpus[i];
+            return cpu.previous && cpu.current && difference(*cpu.previous, *cpu.current).has_value();
+        });
         for (size_t i = 0; i < cpus.size(); ++i) {
             if (session->refreshSensor(i)) {
                 cpus[i].clock.fd.reset();
