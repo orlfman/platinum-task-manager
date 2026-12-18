@@ -8,6 +8,7 @@
 #include <dirent.h>
 #include <functional>
 #include <sys/stat.h>
+#include <sys/vfs.h>
 #include <time.h>
 
 namespace About::Priv
@@ -33,6 +34,9 @@ struct Operations {
     std::function<int(int, const char *, int, mode_t)> create;
     std::function<int(int)> close;
     std::function<int(int, struct stat *)> stat;
+    std::function<int(int, struct statfs *)> statfs;
+    std::function<ssize_t(int, void *, size_t, off_t)> pread;
+    std::function<ssize_t(int, const void *, size_t, off_t)> pwrite;
     std::function<int(int, const char *, struct stat *, int)> lookup;
     std::function<ssize_t(int, const char *, char *, size_t)> readLink;
     std::function<ssize_t(int, void *, size_t)> read;
@@ -50,6 +54,17 @@ struct Operations {
     std::function<int(int, const char *, int)> unlink;
     std::function<bool(int)> reload;
 };
+
+inline constexpr char countersName[] = "platinum-task-manager.counters";
+struct CounterInspection {
+    RuleState state = RuleState::Unknown;
+    std::optional<CounterRecord> record;
+    std::optional<int32_t> live;
+};
+
+// Worker only. The Operations overload lets fixtures supply procfs semantics.
+CounterInspection inspectCounters(int rootfd, uid_t uid = 0, gid_t gid = 0);
+CounterInspection inspectCounters(Operations &ops, int rootfd, uid_t uid, gid_t gid);
 
 using Wait = std::function<pid_t(pid_t, int *, int)>;
 bool waitForReload(pid_t child, const Wait &wait);

@@ -12,7 +12,23 @@
 
 namespace About::Priv
 {
-enum class Action { On, Off };
+enum class Action { On, Off, CountersOn, CountersOff };
+
+struct CounterValues {
+    int32_t live;
+    std::optional<int32_t> previous; // Only for Turn Off.
+    bool operator==(const CounterValues &) const = default;
+};
+
+struct CounterRecord {
+    std::string id;
+    int32_t previous;
+    bool operator==(const CounterRecord &) const = default;
+};
+std::optional<int32_t> parseCounterValue(std::string_view bytes);
+std::string recordText(const CounterRecord &record);
+std::optional<CounterRecord> parseRecord(std::string_view bytes);
+
 struct Zone {
     std::string name;
     uint64_t inode;
@@ -24,6 +40,7 @@ struct Request {
     std::string nonce;
     std::optional<std::string> ruleId; // nullopt means expect absent.
     std::vector<Zone> zones;
+    std::optional<CounterValues> counters{};
     bool operator==(const Request &) const = default;
 };
 

@@ -40,6 +40,15 @@ bool validRequest(const Request &request)
 {
     if (!validId(request.nonce) || (request.ruleId && !validId(*request.ruleId)))
         return false;
+    if (request.counters) {
+        const auto &[live, previous] = *request.counters;
+        if (!request.zones.empty())
+            return false;
+        if (request.action == Action::CountersOn)
+            return !request.ruleId && !previous && live > 0;
+        return request.action == Action::CountersOff && request.ruleId && previous && *previous > 0
+            && (live == 0 || live == *previous);
+    }
     if (request.action == Action::Off)
         return request.ruleId && request.zones.empty();
     if (request.action != Action::On || request.zones.empty() || request.zones.size() > maxZones)
@@ -52,10 +61,60 @@ bool validRequest(const Request &request)
 }
 }
 
+std::optional<int32_t> parseCounterValue(std::string_view bytes)
+{
+    if (bytes.ends_with('\n'))
+        bytes.remove_suffix(1);
+    if (bytes.empty() || bytes.size() > 11 || bytes.starts_with("-0")
+        || (bytes.size() > 1 && bytes.front() == '0'))
+        return {};
+    int32_t value;
+    const auto end = bytes.data() + bytes.size();
+    const auto [last, error] = std::from_chars(bytes.data(), end, value);
+    if (last != end || error != std::errc())
+        return {};
+    return value;
+}
+
+namespace
+{
+constexpr std::string_view recordHeader = "# Written by Platinum Task Manager. Do not edit.\nid=";
+constexpr std::string_view previousKey = "\nprevious=";
+}
+
+std::string recordText(const CounterRecord &record)
+{
+    if (!validId(record.id) || record.previous < 1)
+        return {};
+    return std::string(recordHeader).append(record.id).append(previousKey)
+        .append(std::to_string(record.previous)) + '\n';
+}
+
+std::optional<CounterRecord> parseRecord(std::string_view bytes)
+{
+    if (!bytes.starts_with(recordHeader) || !bytes.ends_with('\n'))
+        return {};
+    bytes.remove_prefix(recordHeader.size());
+    const auto id = bytes.substr(0, 32);
+    if (!validId(id) || !bytes.substr(32).starts_with(previousKey))
+        return {};
+    const auto value = parseCounterValue(bytes.substr(32 + previousKey.size()));
+    if (!value || *value <= 0)
+        return {};
+    return CounterRecord{std::string(id), *value};
+}
+
 std::vector<std::string> buildHelperArgs(const Request &request)
 {
     if (!validRequest(request))
         return {};
+    if (request.counters) {
+        const auto &[live, previous] = *request.counters;
+        if (previous)
+            return {"1", "counters-off", request.nonce, "intact:" + *request.ruleId,
+                    std::to_string(*previous), std::to_string(live)};
+        return {"1", "counters-on", request.nonce, "absent", std::to_string(live)};
+    }
     std::vector<std::string> args{"1", request.action == Action::On ? "rapl-on" : "rapl-off",
                                   request.nonce, request.ruleId ? "intact:" + *request.ruleId : "absent"};
     for (const auto &z : request.zones) {
@@ -70,7 +129,7 @@ std::vector<std::string> buildHelperArgs(const Request &request)
 std::optional<Request> parseHelperArgs(std::span<const std::string_view> args)
 {
     if (args.size() < 4 || args.size() > 4 + maxZones || args[0] != "1"
-        || (args[1] != "rapl-on" && args[1] != "rapl-off") || !validId(args[2]))
+        || !validId(args[2]))
         return {};
     Request request{args[1] == "rapl-on" ? Action::On : Action::Off, std::string(args[2]), {}, {}};
     if (args[3] != "absent") {
@@ -78,6 +137,24 @@ std::optional<Request> parseHelperArgs(std::span<const std::string_view> args)
             return {};
         request.ruleId = args[3].substr(7);
     }
+    if (args[1] == "counters-on" || args[1] == "counters-off") {
+        const bool off = args[1] == "counters-off";
+        if (args.size() != (off ? 6u : 5u))
+            return {};
+        const auto decimal = [](std::string_view arg) {
+            return arg.ends_with('\n') ? std::optional<int32_t>() : parseCounterValue(arg);
+        };
+        const auto live = decimal(args.back());
+        if (!live)
+            return {};
+        request.action = off ? Action::CountersOff : Action::CountersOn;
+        request.counters = CounterValues{*live, off ? decimal(args[4]) : std::nullopt};
+        if (!validRequest(request))
+            return {};
+        return request;
+    }
+    if (args[1] != "rapl-on" && args[1] != "rapl-off")
+        return {};
     for (auto arg : args.subspan(4)) {
         const auto at = arg.find('@');
         const auto eq = arg.find('=');

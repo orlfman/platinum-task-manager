@@ -16,6 +16,7 @@
 #include <fstream>
 #include <iostream>
 #include <linux/openat2.h>
+#include <linux/magic.h>
 #include <sys/file.h>
 #include <sys/inotify.h>
 #include <sys/prctl.h>
@@ -279,7 +280,8 @@ struct Fixture {
     void expect(const Request &request, int code, bool preflight = false)
     {
         CHECK(run(request) == code);
-        CHECK(output == (preflight ? "PTM-PREFLIGHT\n" : start + "PTM-RESULT " + nonce + " " + std::to_string(code) + "\n"));
+        CHECK(output == (preflight ? "PTM-PREFLIGHT\n" : "PTM-START " + request.nonce + "\nPTM-RESULT "
+                         + request.nonce + " " + std::to_string(code) + "\n"));
         CHECK(get(rules / "80-user.rules") == "owned by user\n");
     }
     void installed()
@@ -796,6 +798,9 @@ struct Injection {
         wrap(ops.create, "openat");
         wrap(ops.close, "close", -1, true);
         wrap(ops.stat, "fstat");
+        wrap(ops.statfs, "fstatfs");
+        wrap(ops.pread, "pread");
+        wrap(ops.pwrite, "pwrite");
         wrap(ops.lookup, "fstatat");
         wrap(ops.readLink, "readlinkat");
         wrap(ops.read, "read");
@@ -864,6 +869,266 @@ void failures()
     }
 }
 
+void counterProtocol()
+{
+    CHECK(parseCounterValue("-2147483648\n") == INT32_MIN);
+    CHECK(parseCounterValue("2147483647") == INT32_MAX);
+    CHECK(parseCounterValue("-1") == -1 && parseCounterValue("0\n") == 0);
+    const auto text = recordText({nonce, 2});
+    CHECK(text == "# Written by Platinum Task Manager. Do not edit.\nid=" + nonce + "\nprevious=2\n");
+    CHECK(parseRecord(text) == CounterRecord{nonce, 2});
+    CHECK(!parseRecord(text + "\n") && !parseRecord(text.substr(0, text.size() - 1)));
+    for (size_t i = 0; i < text.size(); ++i) {
+        auto bad = text;
+        bad[i] = '\0';
+        CHECK(!parseRecord(bad));
+    }
+    for (const auto &args : std::vector<std::vector<std::string>>{
+             {"1", "counters-on", nonce, "absent", "2147483647"},
+             {"1", "counters-off", nonce, "intact:" + old, "2", "0"},
+             {"1", "counters-off", nonce, "intact:" + old, "2", "2"}}) {
+        const auto req = parse(args);
+        CHECK(req && buildHelperArgs(*req) == args);
+        auto mixed = *req;
+        mixed.zones.push_back({primary, 1, 0});
+        CHECK(buildHelperArgs(mixed).empty());
+        mixed = *req;
+        mixed.action = Action::Off;
+        CHECK(buildHelperArgs(mixed).empty());
+        auto more = args;
+        more.push_back(primary + "@1=0444");
+        CHECK(!parse(more));
+        for (size_t i = 0; i < args.size(); ++i) {
+            auto fewer = args;
+            fewer.erase(fewer.begin() + i);
+            CHECK(!parse(fewer));
+            for (auto bad : {"", "+1", "-0", "00", "02", " 2", "2\n", "2147483648", "-2147483649", "9999999999"}) {
+                CHECK(!parseCounterValue(bad) || std::string_view(bad) == "2\n");
+                auto broken = args;
+                broken[i] = bad;
+                CHECK(!parse(broken));
+            }
+        }
+    }
+    for (auto live : {"-1", "0", "-2147483648"})
+        CHECK(!parse({"1", "counters-on", nonce, "absent", live}));
+    CHECK(!parse({"1", "counters-off", nonce, "intact:" + old, "2", "3"}));
+    CHECK(!parse({"1", "counters-off", nonce, "absent", "2", "0"}));
+    CHECK(!parse({"1", "counters-on", nonce, "intact:" + old, "2"}));
+}
+
+struct CounterFixture : Fixture {
+    fs::path record = root / "run" / countersName;
+    fs::path value = root / "proc/sys/kernel/perf_event_paranoid";
+    Request enable{Action::CountersOn, nonce, {}, {}, CounterValues{2, {}}};
+    Request restore{Action::CountersOff, old, nonce, {}, CounterValues{0, 2}};
+    Request cleanup{Action::CountersOff, old, nonce, {}, CounterValues{2, 2}};
+    int writers = 0;
+    CounterFixture()
+    {
+        fs::create_directories(value.parent_path());
+        put(value, "2\n");
+        ops.reload = {};
+        ops.statfs = [&](int fd, struct statfs *s) {
+            struct stat st{};
+            CHECK(!fstat(fd, &st) && st.st_ino == info(root / "proc").st_ino);
+            s->f_type = PROC_SUPER_MAGIC;
+            return 0;
+        };
+        ops.open2 = [this, open = ops.open2](int dir, const char *name, int flags, uint64_t resolve) {
+            const std::string_view path(name);
+            CHECK(path != "sys" && path != "etc" && path != "usr");
+            if (path == "sys/kernel/perf_event_paranoid") {
+                CHECK(resolve == (RESOLVE_BENEATH | RESOLVE_NO_MAGICLINKS | RESOLVE_NO_XDEV | RESOLVE_NO_SYMLINKS));
+                const auto required = O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC;
+                CHECK((flags & required) == required && !(flags & O_TRUNC));
+                writers += (flags & O_ACCMODE) == O_WRONLY;
+            }
+            return open(dir, name, flags, resolve);
+        };
+        ops.pwrite = [&](int fd, const void *bytes, size_t n, off_t offset) {
+            CHECK(offset == 0 && fs::exists(record));
+            const auto expected = parseRecord(get(record));
+            CHECK(expected && (std::string_view(static_cast<const char *>(bytes), n) == "0\n"
+                || std::string_view(static_cast<const char *>(bytes), n) == std::to_string(expected->previous) + "\n"));
+            const auto written = pwrite(fd, bytes, n, offset);
+            if (written == ssize_t(n))
+                CHECK(!ftruncate(fd, n)); // Fixture-only emulation of the sysctl handler.
+            return written;
+        };
+    }
+    CounterInspection inspectCounters()
+    {
+        return Priv::inspectCounters(ops, rootfd, getuid(), getgid());
+    }
+};
+
+void counterActions()
+{
+    {
+        CounterFixture f;
+        f.ops.lock = [](int, int) { errno = EIO; return -1; };
+        f.expect(f.enable, 4);
+        CHECK(!f.writers && !fs::exists(f.record));
+    }
+    {
+        CounterFixture f;
+        put(f.record, recordText({nonce, 2}), 0666);
+        CHECK(f.inspectCounters().state == RuleState::Changed);
+        f.expect(f.cleanup, 4);
+        CHECK(!chmod(f.record.c_str(), 0644));
+        fs::create_hard_link(f.record, f.base / "duplicate");
+        CHECK(f.inspectCounters().state == RuleState::Changed);
+        f.expect(f.cleanup, 4);
+        CHECK(fs::exists(f.record) && !f.writers);
+    }
+    for (int previous : {1, 2, 3, 5, INT32_MAX}) {
+        CounterFixture f;
+        const auto original = std::to_string(previous) + "\n";
+        put(f.value, original);
+        f.enable.counters->live = previous;
+        f.restore.counters->previous = previous;
+        CHECK(f.inspectCounters().state == RuleState::Absent);
+        f.expect(f.enable, 0);
+        const auto seen = f.inspectCounters();
+        CHECK(seen.state == RuleState::Intact && seen.live == 0 && mode(f.record) == 0644);
+        CHECK(seen.record == CounterRecord{nonce, previous});
+        f.expect(f.enable, 4);
+        f.expect(f.cleanup, 4);
+        f.expect(f.restore, 0);
+        CHECK(!fs::exists(f.record) && get(f.value) == original && f.writers == 2);
+    }
+    {
+        CounterFixture f;
+        put(f.record, recordText({nonce, 2})); // Interrupted before enable or after restore.
+        f.expect(f.restore, 4);
+        put(f.value, "0\n");
+        f.expect(f.cleanup, 4);
+        put(f.value, "3\n");
+        f.expect(f.restore, 4);
+        put(f.value, "2\n");
+        f.expect(f.cleanup, 0);
+        CHECK(!fs::exists(f.record) && !f.writers);
+        put(f.record, recordText({old, 2}));
+        f.expect(f.cleanup, 4);
+        put(f.record, recordText({nonce, 3}));
+        f.expect(f.cleanup, 4);
+        put(f.record, "edited\n");
+        CHECK(f.inspectCounters().state == RuleState::Changed);
+        f.expect(f.cleanup, 4);
+        fs::remove(f.record);
+        fs::create_symlink(f.value, f.record);
+        f.expect(f.enable, 4);
+        CHECK(get(f.value) == "2\n" && !f.writers);
+    }
+    {
+        CounterFixture f;
+        f.ops.statfs = [](int, struct statfs *s) { s->f_type = 0; return 0; };
+        f.expect(f.enable, 4, true);
+        CHECK(!f.inspectCounters().live);
+    }
+    for (auto bad : {"", "2\n\n", "-0", "2147483648\n", "000000000002\n", "2x", "-1", "-2147483648", "0", "1"}) {
+        CounterFixture f;
+        put(f.value, bad);
+        f.expect(f.enable, 4);
+        CHECK(f.inspectCounters().live == parseCounterValue(bad) && !f.writers && !fs::exists(f.record));
+    }
+    {
+        CounterFixture f;
+        fs::remove(f.value);
+        CHECK(!f.inspectCounters().live);
+        f.expect(f.enable, 4);
+        const auto sentinel = f.base / "sibling/sysctl";
+        put(sentinel, "2\n");
+        fs::create_symlink(sentinel, f.value);
+        f.expect(f.enable, 4);
+        CHECK(get(sentinel) == "2\n");
+    }
+    {
+        CounterFixture f;
+        CHECK(!chmod(f.value.c_str(), 0444));
+        f.expect(f.enable, 4);
+        CHECK(!fs::exists(f.record));
+    }
+    for (bool restoring : {false, true}) {
+        for (int failure = 0; failure < 7; ++failure) {
+            CounterFixture f;
+            if (restoring)
+                f.expect(f.enable, 0);
+            int calls = 0;
+            f.ops.pwrite = [&, write = f.ops.pwrite](int fd, const void *data, size_t n, off_t offset) -> ssize_t {
+                ++calls;
+                if (failure == 0 && calls == 1) {
+                    errno = EINTR;
+                    return -1;
+                }
+                if (failure == 0 || failure == 6)
+                    return write(fd, data, n, offset);
+                if (failure == 1)
+                    return 1; // Short write, unchanged value. Never append the remainder.
+                if (failure == 2)
+                    put(f.value, "7\n");
+                if (failure == 3)
+                    fs::remove(f.value);
+                if (failure == 4)
+                    f.ops.unlink = [](int, const char *, int) { return -1; };
+                if (failure == 5)
+                    f.ops.sync = [](int) { return -1; };
+                errno = EIO;
+                return -1;
+            };
+            if (failure == 6 && restoring)
+                f.ops.unlink = [](int, const char *, int) { return -1; };
+            const auto code = failure == 0 || (failure == 6 && !restoring) ? 0
+                : failure == 1 || (restoring && (failure == 4 || failure == 5)) ? 4 : 6;
+            f.expect(restoring ? f.restore : f.enable, code);
+            CHECK(calls == (failure == 0 ? 2 : 1));
+            CHECK(fs::exists(f.record) == (restoring ? failure != 0 : failure != 1 && failure != 5));
+        }
+    }
+    Fixture f;
+    f.installed();
+    fs::remove(f.bin / "chmod");
+    f.expect(f.off, 0); // #358
+}
+
+void counterFailures()
+{
+    for (int action = 0; action < 3; ++action) {
+        int steps = 0;
+        for (int i = 0; i <= steps; ++i) {
+            CounterFixture f;
+            if (action)
+                put(f.record, recordText({nonce, 2}));
+            if (action == 1)
+                put(f.value, "0\n");
+            Injection inject{i, 0, {}};
+            inject.apply(f.ops);
+            const int code = f.run(action == 0 ? f.enable : action == 1 ? f.restore : f.cleanup);
+            if (!i) {
+                steps = inject.calls;
+                CHECK(!code);
+            } else {
+                CHECK(!inject.failed.empty());
+            }
+            const bool record = fs::exists(f.record);
+            const bool enabled = get(f.value) == "0\n";
+            CHECK(enabled || get(f.value) == "2\n");
+            CHECK(!enabled || record);
+            if (record)
+                CHECK(get(f.record) == recordText({nonce, 2}));
+            CHECK(!fs::exists(f.record.parent_path() / f.staging.filename()));
+            if (code == 0)
+                CHECK(record == !action && enabled == !action);
+            else if (code == 4)
+                CHECK(record == bool(action) && enabled == (action == 1));
+            else
+                CHECK(code == 6);
+        }
+        std::cout << "Counter path " << action << " checked " << steps << " injected failures\n";
+    }
+}
+
 double micros(clockid_t clock)
 {
     timespec t{};
@@ -871,17 +1136,18 @@ double micros(clockid_t clock)
     return t.tv_sec * 1e6 + t.tv_nsec / 1e3;
 }
 
-void benchmark()
+template<class FixtureType>
+void benchmark(const char *name, Request FixtureType::*enable, Request FixtureType::*disable)
 {
-    Fixture f;
-    f.off.ruleId = nonce;
+    FixtureType f;
+    (f.*disable).ruleId = nonce;
     std::vector<double> cpu[2], wall[2];
     for (int i = 0; i < 101; ++i) {
         CHECK(!chmod(f.energy.c_str(), 0440));
         for (int off : {0, 1}) {
             const auto t = micros(CLOCK_PROCESS_CPUTIME_ID);
             const auto w = micros(CLOCK_MONOTONIC);
-            CHECK(!f.run(off ? f.off : f.on));
+            CHECK(!f.run(off ? f.*disable : f.*enable));
             wall[off].push_back(micros(CLOCK_MONOTONIC) - w);
             cpu[off].push_back(micros(CLOCK_PROCESS_CPUTIME_ID) - t);
         }
@@ -889,7 +1155,7 @@ void benchmark()
     for (int off : {0, 1}) {
         std::ranges::sort(cpu[off]);
         std::ranges::sort(wall[off]);
-        std::printf("%s median CPU %.3f us wall %.3f us\n", off ? "Off" : "On", cpu[off][50], wall[off][50]);
+        std::printf("%s %s median CPU %.3f us wall %.3f us\n", name, off ? "Off" : "On", cpu[off][50], wall[off][50]);
     }
 }
 }
@@ -898,10 +1164,14 @@ int main(int argc, char **argv)
 {
     isolate();
     if (argc == 2 && std::string_view(argv[1]) == "--bench") {
-        benchmark();
+        benchmark("RAPL", &Fixture::on, &Fixture::off);
+        benchmark("Counters", &CounterFixture::enable, &CounterFixture::restore);
         return 0;
     }
     protocol();
+    counterProtocol();
+    counterActions();
+    counterFailures();
     selection();
     rulesAndLock();
     unsafe();

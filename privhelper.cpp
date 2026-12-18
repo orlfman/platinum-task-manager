@@ -10,6 +10,7 @@
 #include <climits>
 #include <fcntl.h>
 #include <linux/openat2.h>
+#include <linux/magic.h>
 #include <sys/file.h>
 #include <sys/syscall.h>
 #include <sys/wait.h>
@@ -24,7 +25,8 @@ Operations::Operations()
           return int(syscall(SYS_openat2, dir, path, &how, sizeof(how)));
       }),
       create([](int dir, const char *path, int flags, mode_t mode) { return openat(dir, path, flags, mode); }),
-      close(::close), stat(fstat), lookup(fstatat), readLink(readlinkat), read(::read), write(::write),
+      close(::close), stat(fstat), statfs(fstatfs), pread(::pread), pwrite(::pwrite),
+      lookup(fstatat), readLink(readlinkat), read(::read), write(::write),
       openDir(fdopendir), next(readdir), closeDir(closedir), lock(flock), mask(umask), now(clock_gettime),
       sleep(clock_nanosleep), chmod(fchmod), sync(fsync), rename(renameat2), unlink(unlinkat)
 {
@@ -152,25 +154,43 @@ struct Tree {
         return fd;
     }
 
-    RuleState rule(int dirfd, std::optional<std::string> &id, Fd *pin = nullptr) const
+    RuleState ownedFile(int dirfd, const char *name, size_t limit, std::string &contents, Fd *pin = nullptr) const
     {
         struct stat entry{}, opened{};
-        if (ops.lookup(dirfd, ruleName, &entry, AT_SYMLINK_NOFOLLOW))
+        if (ops.lookup(dirfd, name, &entry, AT_SYMLINK_NOFOLLOW))
             return errno == ENOENT ? RuleState::Absent : RuleState::Unknown;
         if (!file(entry, 0644))
             return RuleState::Changed;
-        Fd fd(ops, ops.open2(dirfd, ruleName, reading, RESOLVE_NO_SYMLINKS));
+        Fd fd(ops, ops.open2(dirfd, name, reading, RESOLVE_NO_SYMLINKS));
         if (!fd || ops.stat(fd.fd, &opened) || !same(entry, opened) || !file(opened, 0644))
             return RuleState::Unknown;
-        const auto bytes = readBounded(ops, fd.fd, ruleText(std::string(32, '0')).size());
+        auto bytes = readBounded(ops, fd.fd, limit);
         if (!bytes)
             return RuleState::Unknown;
-        id = parseRule(*bytes);
-        if (!id)
-            return RuleState::Changed;
+        contents = std::move(*bytes);
         if (pin)
             pin->fd = fd.release();
         return RuleState::Intact;
+    }
+
+    RuleState rule(int dirfd, std::optional<std::string> &id, Fd *pin = nullptr) const
+    {
+        std::string contents;
+        const auto state = ownedFile(dirfd, ruleName, ruleText(std::string(32, '0')).size(), contents, pin);
+        if (state != RuleState::Intact)
+            return state;
+        id = parseRule(contents);
+        return id ? RuleState::Intact : RuleState::Changed;
+    }
+
+    RuleState record(int dirfd, std::optional<CounterRecord> &result, Fd *pin = nullptr) const
+    {
+        std::string contents;
+        const auto state = ownedFile(dirfd, countersName, 128, contents, pin);
+        if (state != RuleState::Intact)
+            return state;
+        result = parseRecord(contents);
+        return result ? RuleState::Intact : RuleState::Changed;
     }
 
     Inspection inspect(int pinned = -1, Fd *pin = nullptr) const
@@ -397,11 +417,9 @@ bool matches(const Snapshot &live, const Request &request, bool final)
 
 // No copy or replacement fallback. Only this run's successful O_EXCL
 // entitles us to clean up the temporary name.
-int publish(const Tree &tree, int dir, const std::string &id)
+int publishFile(const Tree &tree, int dir, const char *name, const std::string &id, std::string_view contents)
 {
     auto &ops = tree.ops;
-    if (!tree.program("chmod"))
-        return 4;
     const auto tmp = ".platinum-task-manager-" + id + ".tmp";
     Fd fd(ops, ops.create(dir, tmp.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0644));
     if (!fd)
@@ -412,45 +430,150 @@ int publish(const Tree &tree, int dir, const std::string &id)
         return 4;
     };
     struct stat staged{};
-    if (!writeAll(ops, fd.fd, ruleText(id)) || ops.chmod(fd.fd, 0644) || ops.sync(fd.fd)
+    if (!writeAll(ops, fd.fd, contents) || ops.chmod(fd.fd, 0644) || ops.sync(fd.fd)
         || ops.stat(fd.fd, &staged) || !tree.file(staged, 0644) || !fd.close())
         return discard();
 
-    if (ops.rename(dir, tmp.c_str(), dir, ruleName, RENAME_NOREPLACE)) {
+    if (ops.rename(dir, tmp.c_str(), dir, name, RENAME_NOREPLACE)) {
         const auto error = errno;
         struct stat source{}, dest{};
         const bool haveSource = !ops.lookup(dir, tmp.c_str(), &source, AT_SYMLINK_NOFOLLOW);
         const auto sourceError = errno;
-        const bool haveDest = !ops.lookup(dir, ruleName, &dest, AT_SYMLINK_NOFOLLOW);
+        const bool haveDest = !ops.lookup(dir, name, &dest, AT_SYMLINK_NOFOLLOW);
         if ((!haveSource && sourceError != ENOENT) || (!haveDest && errno != ENOENT))
             return 6;
         if (haveSource && same(source, staged) && (!haveDest || (error == EEXIST && !same(staged, dest))))
             return discard();
-        std::optional<std::string> actual;
-        if (haveSource || !haveDest || !same(staged, dest) || tree.rule(dir, actual) != RuleState::Intact || actual != id)
+        std::string actual;
+        if (haveSource || !haveDest || !same(staged, dest)
+            || tree.ownedFile(dir, name, contents.size(), actual) != RuleState::Intact || actual != contents)
             return 6;
     }
-    std::optional<std::string> actual;
-    if (ops.sync(dir) || tree.rule(dir, actual) != RuleState::Intact || actual != id)
+    std::string actual;
+    if (ops.sync(dir) || tree.ownedFile(dir, name, contents.size(), actual) != RuleState::Intact || actual != contents)
         return 6;
     return 0;
 }
 
-int removeRule(const Tree &tree, int dir, int pinned, const Request &request)
+int removeFile(const Tree &tree, int dir, const char *name, int pinned, std::string_view contents)
 {
     auto &ops = tree.ops;
     struct stat opened{}, entry{};
-    if (ops.stat(pinned, &opened) || ops.lookup(dir, ruleName, &entry, AT_SYMLINK_NOFOLLOW)
+    if (ops.stat(pinned, &opened) || ops.lookup(dir, name, &entry, AT_SYMLINK_NOFOLLOW)
         || !same(opened, entry) || !tree.file(entry, 0644))
         return 4;
-    const int rc = ops.unlink(dir, ruleName, 0);
-    std::optional<std::string> id;
-    const auto state = tree.rule(dir, id);
-    if (rc && state == RuleState::Intact && id == request.ruleId)
+    const int rc = ops.unlink(dir, name, 0);
+    std::string actual;
+    const auto state = tree.ownedFile(dir, name, contents.size(), actual);
+    if (rc && state == RuleState::Intact && actual == contents)
         return 4;
     if (state != RuleState::Absent || ops.sync(dir))
         return 6;
     return 0;
+}
+
+Fd procAnchor(const Tree &tree)
+{
+    auto proc = tree.dir("proc");
+    struct statfs fs{};
+    if (!proc || tree.ops.statfs(proc.fd, &fs) || fs.f_type != PROC_SUPER_MAGIC)
+        return Fd(tree.ops);
+    return proc;
+}
+
+Fd valueFile(Operations &ops, int proc, int mode)
+{
+    Fd file(ops, ops.open2(proc, "sys/kernel/perf_event_paranoid",
+                           mode | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC, confined | RESOLVE_NO_SYMLINKS));
+    struct stat st{};
+    if (!file || ops.stat(file.fd, &st) || !S_ISREG(st.st_mode))
+        return Fd(ops);
+    return file;
+}
+
+std::optional<int32_t> liveValue(Operations &ops, int proc)
+{
+    auto file = valueFile(ops, proc, O_RDONLY);
+    if (!file)
+        return {};
+    char bytes[13];
+    size_t used = 0;
+    while (used < sizeof(bytes)) {
+        const auto n = ops.pread(file.fd, bytes + used, sizeof(bytes) - used, used);
+        if (n < 0 && errno == EINTR)
+            continue;
+        if (n < 0)
+            return {};
+        if (!n)
+            break;
+        used += n;
+    }
+    if (used == sizeof(bytes) || !file.close())
+        return {};
+    return parseCounterValue({bytes, used});
+}
+
+// Never resume a partial numeric sysctl write. Even an error can have
+// changed the value, so only a fresh read decides what can be undone.
+std::optional<int32_t> setValue(Operations &ops, int proc, Fd &file, int32_t target)
+{
+    const auto bytes = std::to_string(target) + '\n';
+    ssize_t n;
+    do {
+        n = ops.pwrite(file.fd, bytes.data(), bytes.size(), 0);
+    } while (n < 0 && errno == EINTR);
+    file.close();
+    return liveValue(ops, proc);
+}
+
+int changeCounters(const Tree &tree, int run, int proc, const Request &request)
+{
+    auto &ops = tree.ops;
+    Fd pin(ops);
+    std::optional<CounterRecord> record;
+    const auto state = tree.record(run, record, &pin);
+    const auto &[live, previous] = *request.counters;
+    if (liveValue(ops, proc) != live)
+        return 4;
+
+    if (request.action == Action::CountersOn) {
+        if (state != RuleState::Absent)
+            return 4;
+        auto writer = valueFile(ops, proc, O_WRONLY);
+        if (!writer)
+            return 4;
+        const CounterRecord expected{request.nonce, live};
+        const auto contents = recordText(expected);
+        if (const int code = publishFile(tree, run, countersName, request.nonce, contents))
+            return code;
+        const auto after = setValue(ops, proc, writer, 0);
+        if (after == 0)
+            return 0;
+        if (after != live || tree.record(run, record, &pin) != RuleState::Intact || record != expected)
+            return 6;
+        // Only a verified reversal of this publication can return 4.
+        if (!removeFile(tree, run, countersName, pin.fd, contents))
+            return 4;
+        tree.record(run, record);
+        return 6;
+    }
+
+    if (state != RuleState::Intact || record->id != request.ruleId || record->previous != previous)
+        return 4;
+    if (live == 0) {
+        auto writer = valueFile(ops, proc, O_WRONLY);
+        if (!writer)
+            return 4;
+        const auto after = setValue(ops, proc, writer, *previous);
+        if (after == 0)
+            return 4;
+        if (after != previous)
+            return 6;
+    }
+    // The cleanup-only variant must never open the sysctl for writing.
+    if (removeFile(tree, run, countersName, pin.fd, recordText(*record)))
+        return 6;
+    return liveValue(ops, proc) == previous ? 0 : 6;
 }
 
 int grant(Operations &ops, int sys, const Request &request, const Snapshot &before, bool changed)
@@ -494,6 +617,25 @@ Inspection inspectPowerRule(int rootfd, uid_t uid, gid_t gid)
     return Tree{ops, rootfd, uid, gid}.inspect();
 }
 
+CounterInspection inspectCounters(Operations &ops, int rootfd, uid_t uid, gid_t gid)
+{
+    CounterInspection result;
+    const Tree tree{ops, rootfd, uid, gid};
+    if (!tree.safeDir(rootfd))
+        return result;
+    if (auto run = tree.dir("run"))
+        result.state = tree.record(run.fd, result.record);
+    if (auto proc = procAnchor(tree))
+        result.live = liveValue(ops, proc.fd);
+    return result;
+}
+
+CounterInspection inspectCounters(int rootfd, uid_t uid, gid_t gid)
+{
+    Operations ops;
+    return inspectCounters(ops, rootfd, uid, gid);
+}
+
 int runHelper(Operations &ops, int rootfd, uid_t uid, gid_t gid, const Request &request, int &lockfd)
 {
     const auto preflight = [&] {
@@ -501,13 +643,15 @@ int runHelper(Operations &ops, int rootfd, uid_t uid, gid_t gid, const Request &
         return 4;
     };
     const Tree tree{ops, rootfd, uid, gid};
-    if (buildHelperArgs(request).empty() || !ops.reload || !tree.safeDir(rootfd))
+    if (buildHelperArgs(request).empty() || !tree.safeDir(rootfd))
         return preflight();
-    auto sys = tree.dir("sys");
+    const bool counters = request.counters.has_value();
     auto run = tree.dir("run");
-    auto rules = tree.dir(rulesPath);
-    auto udev = tree.program("udevadm");
-    if (!sys || !run || !rules || !udev)
+    auto proc = counters ? procAnchor(tree) : Fd(ops);
+    auto sys = counters ? Fd(ops) : tree.dir("sys");
+    auto rules = counters ? Fd(ops) : tree.dir(rulesPath);
+    auto udev = counters ? Fd(ops) : tree.program("udevadm");
+    if (!run || (counters ? !proc : (!sys || !rules || !udev || !ops.reload)))
         return preflight();
     if (!writeAll(ops, STDOUT_FILENO, "PTM-START " + request.nonce + "\n"))
         return 4;
@@ -515,6 +659,8 @@ int runHelper(Operations &ops, int rootfd, uid_t uid, gid_t gid, const Request &
     const auto act = [&]() -> int {
         if (!acquire(tree, run.fd, lockfd))
             return 4;
+        if (counters)
+            return changeCounters(tree, run.fd, proc.fd, request);
         Snapshot before;
         if (request.action == Action::On && (!snapshot(ops, sys.fd, before) || !matches(before, request, false)))
             return 4;
@@ -524,12 +670,14 @@ int runHelper(Operations &ops, int rootfd, uid_t uid, gid_t gid, const Request &
             || rule.state != (request.ruleId ? RuleState::Intact : RuleState::Absent))
             return 4;
         if (request.action == Action::Off) {
-            if (const auto rc = removeRule(tree, rules.fd, pin.fd, request))
+            if (const auto rc = removeFile(tree, rules.fd, ruleName, pin.fd, ruleText(*rule.id)))
                 return rc;
             return ops.reload(udev.fd) ? 0 : 6;
         }
         if (!rule.id) {
-            if (const auto rc = publish(tree, rules.fd, request.nonce))
+            if (!tree.program("chmod"))
+                return 4;
+            if (const auto rc = publishFile(tree, rules.fd, ruleName, request.nonce, ruleText(request.nonce)))
                 return rc;
         }
         if (!ops.reload(udev.fd))
