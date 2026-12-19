@@ -8,7 +8,7 @@ it here, in `PLAN.md`, or in `docs/`.
 
 ## What this is
 
-**Platinum Task Manager**: a high-performance, well-optimized task manager for
+**Platinum Task Manager**: a low-overhead, accurate task manager for
 Linux desktops, written in C++ with Qt 6 Widgets and KDE Frameworks. Today it
 is a system information window; it grows into a full task manager step by
 step. **Performance is the primary goal of this project** (see Goals). It started as the About This Computer window of the user's
@@ -43,7 +43,7 @@ What it does today:
 
 Set by the user, 2026-12-02.
 
-### Primary goal: a high-performance, well-optimized task manager
+### Primary goal: an accurate, low-overhead task manager
 
 This is the reason the project exists, and it outranks every feature. The
 user's words: stability, correctness, accuracy, performance, latency, and CPU
