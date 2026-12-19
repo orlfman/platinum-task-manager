@@ -19,13 +19,13 @@ stop and hand back. If something can't work as written, stop and ask.
    `dark-1.5/`, and `mockup-source.cpp`. The mockup source is a scratch
    program: reuse its colour choices, not its structure (it has no
    states, no actions, no tests).
-5. Code: `preferences.{h,cpp}` (`counterRow()`, the power row mapping
+5. Code: `src/preferences/preferences.{h,cpp}` (`counterRow()`, the power row mapping
    around line 90, `buildCounterControls()`, `updateActionUi()`,
-   `fitDetails()`, `setClockState()`), `aboutwindow.cpp`
+   `fitDetails()`, `setClockState()`), `src/app/aboutwindow.cpp`
    (`updateCountersWanted()`, `privilegesChanged()`,
    `updateClockPreferences()`, where `counterAccess` arrives around line
-   3629), `clockcounters.cpp` (`ClockSession::retire()`, `openSet()`,
-   `probe()`, the minute schedule), `cpudata.{h,cpp}` (`CounterAccess`,
+   3629), `src/cpu/clockcounters.cpp` (`ClockSession::retire()`, `openSet()`,
+   `probe()`, the minute schedule), `src/cpu/cpudata.{h,cpp}` (`CounterAccess`,
    `ClockStatus`).
 
 Claim `ui` and `data` (one session, user's call).
@@ -35,7 +35,7 @@ Claim `ui` and `data` (one session, user's call).
 **Window (ui)**
 
 - New small widgets, in their own file pair (for example
-  `prefwidgets.{h,cpp}`): the switch (checkable `QAbstractButton`,
+  `src/preferences/prefwidgets.{h,cpp}`): the switch (checkable `QAbstractButton`,
   palette-painted, font-sized, focus ring, no animation), the warning
   note, the status pill, the card frame. All colours from the palette and
   `KColorScheme` as §3b says; nothing hard-coded; correct after a

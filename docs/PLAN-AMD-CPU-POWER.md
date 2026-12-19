@@ -21,7 +21,7 @@ until confirmed.
 
 ## 1. What today's code does
 
-`cpudata.cpp` `discoverRapl()` / `readPower()` read only powercap package
+`src/cpu/cpudata.cpp` `discoverRapl()` / `readPower()` read only powercap package
 zones: `intel-rapl:N`, and `intel-rapl-mmio:N` only when no `intel-rapl`
 package zone exists. A locked `intel-rapl` zone gives `Access` even when
 the MMIO alias is readable (`tests/cpudata-test.cpp` `powerUnavailable()`).
@@ -64,7 +64,7 @@ per its README; all its CPUs have RAPL; needs `k10temp` unloaded), and
 **Fix first, in today's code (#307):** the kernel names zones with a hex
 ID (`"%s:%x"`,
 [powercap_sys.c](https://github.com/torvalds/linux/blob/v7.3/drivers/powercap/powercap_sys.c#L550-L556)),
-but `discoverRapl()` parses it as decimal (`cpudata.cpp` 775), so a
+but `discoverRapl()` parses it as decimal (`src/cpu/cpudata.cpp` 775), so a
 top-level `intel-rapl:a` is silently dropped, and a missing `name` also
 shrinks the set without notice. Parse the ID as hex, and check the
 selected prefix's coverage separately from reading its files: every
@@ -72,7 +72,7 @@ selected prefix's coverage separately from reading its files: every
 `name`. An incomplete set is `ReadFailed` ("incomplete RAPL zones"), never
 filled from the other prefix. The expected package set comes from the CPU
 topology (`physical_package_id`); a machine where topology can't be read,
-or where RAPL zones are per die (`systemdata.cpp` 481–488 has no die IDs
+or where RAPL zones are per die (`src/data/systemdata.cpp` 481–488 has no die IDs
 yet), counts as unknown coverage, not as complete. Tests: IDs 9, a, 10; a
 missing `name`; a repeated package; an expected package with no zone at
 all; multi-die names. **Fixture fix first (#307):**
@@ -134,7 +134,7 @@ worker's generation number, so stale results are dropped. A known locked
 source isn't probed again until such a reset.
 
 **One hwmon scan, cached:** the temperature discovery already walks
-`/sys/class/hwmon` (`cpudata.cpp` 511–545). Whichever consumer runs first
+`/sys/class/hwmon` (`src/cpu/cpudata.cpp` 511–545). Whichever consumer runs first
 (temperature or power) fills one cache of candidates both use, including
 `zenergy`; a cancelled scan publishes nothing. The same reset clears it.
 
@@ -164,7 +164,7 @@ still masks to 32 bits
   `k` exists, has at least one online CPU, and all its CPUs share one
   `physical_package_id`; every package of the machine is covered exactly
   once. Otherwise zenergy is declined (next source). Topology that changed
-  or can't be read after hotplug (`systemdata.cpp` 481–488, `cpudata.cpp`
+  or can't be read after hotplug (`src/data/systemdata.cpp` 481–488, `src/cpu/cpudata.cpp`
   369–374) declines it until rediscovery.
 - **Models on the non-accumulating branch** (listed from zenergy's source
   at the pinned commit) are declined: a wrap missed between two reads need
@@ -213,7 +213,7 @@ locked:
   Codex checked every tag through 7.3), so no reads before 6.13. Reads
   only while the CPU page is shown and sampling, and only when no stronger
   source was selected. **Shared quiet window:** this reader and the GPU
-  page's history (`gpudata.cpp` 579–653, 1182–1231) use one per-device
+  page's history (`src/gpu/gpudata.cpp` 579–653, 1182–1231) use one per-device
   "last read" time and the same quiet deadline, so two readers taking
   turns can't keep postponing suspend;
 - after a rebind or driver reload, the device is rediscovered (3).
@@ -260,7 +260,7 @@ allows:
 - **"No other AMD GPU" needs positive evidence (#308):** a cached PCI scan
   (`/sys/bus/pci/devices`, vendor 0x1002, class 0x03xxxx), refreshed on PCI
   topology change, must show exactly this device. DRM `cardN` alone isn't
-  enough (`systemdata.cpp` 937–1001 lists only bound cards). A failed or
+  enough (`src/data/systemdata.cpp` 937–1001 lists only bound cards). A failed or
   incomplete scan skips the socket estimate; direct fields and the v3 APU
   estimate don't need this check.
 - **Estimates** are labeled as such in the tooltip ("estimate: APU power
@@ -285,10 +285,10 @@ unusable when **all the power fields the table lists for that row** are
 zero (the header itself is never zero). A core sum is **complete** only
 when every slot up to the package's **physical** core count is set,
 counting offline cores (from the topology's core IDs, not the online count
-in `systemdata.cpp` 606–631); trailing padding after that is allowed,
+in `src/data/systemdata.cpp` 606–631); trailing padding after that is allowed,
 interior holes and core counts above the array are not; summed in 64 bits.
 The read buffer is one byte larger than the largest accepted size, so an
-oversized blob is detected, as `gpudata.cpp` 155–165 does.
+oversized blob is detected, as `src/gpu/gpudata.cpp` 155–165 does.
 
 **Scope note:** the firmware value may be current or averaged depending on
 the producer; the tooltip says which, from the table.
@@ -341,7 +341,7 @@ The row is about RAPL access only.
 ## 8. Measurements (#302)
 
 - **Fixtures** measure parser and selection cost only; fixture roots also
-  turn off retained descriptors (`cpudata.cpp` 302–308), so they say
+  turn off retained descriptors (`src/cpu/cpudata.cpp` 302–308), so they say
   nothing about live cost.
 - **This Intel machine, Release, before and after:** sample CPU and wall,
   allocations, idle CPU, settled RSS/PSS, sample-to-screen latency,

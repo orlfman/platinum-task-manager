@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2026 orlfman
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-#include "procdata.h"
-#include "samplefile_p.h"
+#include "processes/procdata.h"
+#include "data/samplefile_p.h"
 
 #include <QDir>
 #include <QFile>

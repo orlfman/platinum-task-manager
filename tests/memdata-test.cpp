@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 orlfman
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-#include "memdata.h"
+#include "memory/memdata.h"
 #include "tools/allocation-counter_p.h"
 
 #include <QDir>

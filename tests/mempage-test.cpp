@@ -1,9 +1,9 @@
 // SPDX-FileCopyrightText: 2026 orlfman
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-#include "memdata.h"
-#include "mempage.h"
-#include "labeltips_p.h"
+#include "memory/memdata.h"
+#include "memory/mempage.h"
+#include "ui/labeltips_p.h"
 #include "tools/memory-preset.h"
 
 #include <QHelpEvent>

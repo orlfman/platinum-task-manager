@@ -1,9 +1,9 @@
 // SPDX-FileCopyrightText: 2026 orlfman
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-#include "netpage.h"
-#include "graphcolors_p.h"
-#include "labeltips_p.h"
+#include "network/netpage.h"
+#include "ui/graphcolors_p.h"
+#include "ui/labeltips_p.h"
 #include "network-fixture.h"
 #include "tools/network-preset.h"
 

@@ -1,9 +1,9 @@
 // SPDX-FileCopyrightText: 2026 orlfman
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-#include "aboutwindow.h"
-#include "preferences.h"
-#include "privaction.h"
+#include "app/aboutwindow.h"
+#include "preferences/preferences.h"
+#include "preferences/privaction.h"
 #include "privlauncher_test.h"
 
 #include <QApplication>

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "network-fixture.h"
-#include "memorysize_p.h"
+#include "ui/memorysize_p.h"
 
 using namespace NetworkTestFixture;
 

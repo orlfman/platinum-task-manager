@@ -3,8 +3,8 @@
 
 #pragma once
 
-#include "aboutwindow.h"
-#include "procpage.h"
+#include "app/aboutwindow.h"
+#include "processes/procpage.h"
 
 #include <QTimer>
 

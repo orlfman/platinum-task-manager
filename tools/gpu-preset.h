@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #pragma once
-#include "aboutwindow.h"
-#include "gpupage.h"
+#include "app/aboutwindow.h"
+#include "gpu/gpupage.h"
 #include <QTimer>
 #include <cmath>
 

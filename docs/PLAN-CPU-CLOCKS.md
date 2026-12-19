@@ -68,7 +68,7 @@ measurable CPU and wakes idle cores, which is why it is opt-in.
 
 ## 2. Fixes that apply in both modes (step 1)
 
-`cpudata.cpp` `calculateSpeed()` / `readClocks()`, `cpupage.cpp` Speed
+`src/cpu/cpudata.cpp` `calculateSpeed()` / `readClocks()`, `src/cpu/cpupage.cpp` Speed
 tooltip. No mode switch needed; ship first.
 
 **States, per group (#282).** A group is all CPUs (combined Speed) or one
@@ -92,7 +92,7 @@ state, not just `noClocks`. Tests: all 36 combinations of two CPUs (each
 unmeasured, measured idle or measured busy, × clock absent or present),
 which must land **4/9/2/9/7/3/2** in rows 1–7 (Codex's second re-audit,
 #282; enumerated again by Claude Code the same day), plus one core
-type entirely offline (`cpudata.cpp` `readUsage()` and `calculateSpeed()`, `cpupage.cpp` `applyReadings()`).
+type entirely offline (`src/cpu/cpudata.cpp` `readUsage()` and `calculateSpeed()`, `src/cpu/cpupage.cpp` `applyReadings()`).
 
 - **#281 (P3):** Busiest only when its busy ticks are > 0. Equal ticks:
   lower CPU number.
@@ -106,7 +106,7 @@ type entirely offline (`cpudata.cpp` `readUsage()` and `calculateSpeed()`, `cpup
   bursts." Precise text in 3.6.
 - **Rounding stays where it is:** each kHz reading is rounded half up to
   whole MHz before ranking and weighting; means keep their fractions
-  (`cpudata.cpp` `readClocks()`, the rounding cases in `tests/cpudata-test.cpp`). Precise interval
+  (`src/cpu/cpudata.cpp` `readClocks()`, the rounding cases in `tests/cpudata-test.cpp`). Precise interval
   clocks are rounded to whole MHz at the same point (moves the steady-P
   median by 0.39 MHz in Codex's replay).
 - Tests: every state above, per group; one core type entirely offline; a
@@ -251,14 +251,14 @@ restarting CPU never makes the sample a seed for the others.
   is a later optimization, measured separately.
 - The tooltip reports coverage ("precise for 22 of 24 CPUs") and refreshes
   when the source, reason or coverage changes, even at identical MHz
-  (`cpupage.cpp` `speedTipChanged()`, `applyReadings()`).
+  (`src/cpu/cpupage.cpp` `speedTipChanged()`, `applyReadings()`).
 - **Seeds and retention (Codex, #283):** the speed snapshot carries its
   values **with** its source, reason and coverage, and a seed keeps or
   clears all of them together, never part. A retained precise reading is
   never relabelled as fresh sysfs (for example after Turn Off). The
   existing rule decides retention: kept only for an immediate refresh
-  when the last usable history point had speed (`aboutwindow.cpp`
-  `updateCpuPage()`, `cpupage.cpp` `setSampleView()`); a regular tick
+  when the last usable history point had speed (`src/app/aboutwindow.cpp`
+  `updateCpuPage()`, `src/cpu/cpupage.cpp` `setSampleView()`); a regular tick
   with invalid usage (gap, failed stat) clears it. The current access
   state (Preferences, 3.8) is published separately from a retained
   tooltip.

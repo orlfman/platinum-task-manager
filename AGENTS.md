@@ -103,52 +103,44 @@ them wholesale.
 
 ## Layout
 
-```
-AGENTS.md  CLAUDE.md  GEMINI.md  PLAN.md  CHANGELOG.md  AUDIT.md  README.md
-CMakeLists.txt
-main.cpp                 entry point, single-instance D-Bus activation
-systemdata.{h,cpp}       data layer: os-release, meminfo, swaps, cgroups, PSS,
-                         desktop entries, CPU topology (plain functions + MemoryCollector)
-cpudata.{h,cpp}          CPU data layer: /proc/stat, clocks, temperatures, RAPL, load
-clockcounters{_p.h,.cpp} perf groups, reference checks and interval clocks
-gpudata.{h,cpp}          worker GPU collector, AMD sensors, Intel timing and runtime power status
-gpuclients.cpp, gpuclients_p.h  Intel DRM client scan and engine accounting
-gpuhelper.{h,cpp}        KDE helper lookup on the worker, GUI process owner and line parsers
-gpupage.{h,cpp}          lazy GPU page, card histories and linked hover
-temperaturecolors_p.h    CPU and GPU temperature colours and contrast
-aboutwindow.{h,cpp}      main window, menus, application table, sampling timer
-screenshot.{h,cpp}       on-demand KWin capture, window verification and bounded pipe reads
-cpupage.{h,cpp}          lazy CPU page, display snapshot and custom graph widgets
-appcontrol.{h,cpp}       Close Application / End Task target checks
-windowtasks.{h,cpp}      LibTaskManager plugin (MODULE), loaded on demand
-io.github.orlfman.PlatinumTaskManager.desktop.in  launcher template (@EXEC@)
-cmake/uninstall.cmake    `uninstall` target: removes what install_manifest.txt lists
-tests/                   systemdata-test and cpudata-test (fixtures),
-                         gpu-data-test (GPU fixtures and injected file errors),
-                         gpuhelper-test.cpp and fake-gpu-helper.cpp (pipe and lifetime tests),
-                         gpu-page-test (offscreen, 100% and 150%),
-                         aboutwindow-test and cpu-page-test (offscreen),
-                         preview-plasma-test.sh (preview startup and shutdown),
-                         lsan.supp (accepted third-party leaks, see Checks)
-tools/resize-bench.cpp   resize benchmark (-DPTM_BENCHMARKS=ON), see docs/PERFORMANCE.md
-tools/cpu-sample-bench.cpp  CPU data timing, descriptors and allocations (PTM_BENCHMARKS)
-tools/clock-bench.cpp    precise clocks worker costs and replay (PTM_BENCHMARKS)
-tools/precise-clocks-live.py  user-run control and live windows with turbostat
-tools/gpu-sample-bench.cpp  selected GPU timing and raw values (PTM_BENCHMARKS)
-tools/gpu-mockup.cpp     GPU previews using tools/gpu-preset.h (PTM_BENCHMARKS)
-tools/cpu-mockup.cpp     CPU layout preview (PTM_BENCHMARKS); cpu-presets.h is dev/test only
-tools/idle-cpu.sh        idle CPU per process and thread, user vs kernel time
-tools/preview-plasma*.sh the app in a nested KWin window: stock Plasma light,
-                         dark, or the user's current theme (--screenshot FILE)
-docs/HANDOFF-*.md        task hand-offs between agents
-tux/                     Larry Ewing's Tux + CREDITS.md
-docs/                    PERFORMANCE.md, one file per larger plan
-build/                   local builds (ignored)
-```
+Production C++ lives under `src/`. Use a bare filename for a sibling
+header and a path from `src/` elsewhere (e.g. `"cpu/cpudata.h"`).
+In the table, an unqualified stem denotes its .cpp and .h pair.
 
-Create new folders (`src/`, `tools/`, `docs/`) when a step needs them, not
-ahead of time. If the source tree is reorganized, update this section in the
-same session.
+| Folder | Contents |
+| --- | --- |
+| `src/app/` | `main.cpp` (single-instance activation), `aboutwindow` (window and sampling), `screenshot` (KWin capture) |
+| `src/cpu/` | `cpudata`, `cpupage`, `clockcounters.cpp` and `clockcounters_p.h` (interval clocks), `raplselect` (Qt-free RAPL selection shared with the helper) |
+| `src/gpu/` | `gpudata`, `gpupage`, `gpuclients.cpp` and `gpuclients_p.h` (Intel DRM clients), `gpuhelper` (KDE helper) |
+| `src/memory/` | `memdata`, `mempage`, `memreaders_p.h` (shared memory readers) |
+| `src/network/` | `netdata`, `netpage`, `netlink_p.h` (netlink parsing) |
+| `src/processes/` | `procdata`, `procpage`, `appcontrol` (target checks), `windowtasks` (on-demand LibTaskManager plugin) |
+| `src/preferences/` | `preferences`, `clocksettings`, `privaction`, `privlauncher`, `privlauncher_prod.cpp` (production app only) |
+| `src/helper/` | `helpermain.cpp`, `privhelper` (system changes), `privprotocol` (shared protocol) |
+| `src/data/` | `systemdata` (system information, Applications and PSS), `samplefile_p.h` (shared reader) |
+| `src/ui/` | `graphcolors_p.h`, `graphhover_p.h`, `historyring.h`, `labeltips_p.h`, `memorysize_p.h`, `temperaturecolors_p.h` |
+
+Keep the meminfo and swap readers declared in `memory/memreaders_p.h`
+implemented in `data/systemdata.cpp` so the short read path stays with
+Applications. Both belong to `about-system-data`. GPU, Processes and
+Preferences also use shared timing, tick, temperature and counter types
+from `cpu/cpudata.h`. Folder names do not imply separate build targets.
+
+- Root `CMakeLists.txt` defines all targets. It configures the launcher
+  `io.github.orlfman.PlatinumTaskManager.desktop.in` and
+  `cmake/uninstall.cmake.in`. Local builds go in ignored `build/`.
+- `tests/` holds collector and offscreen page/window tests, network and
+  screenshot fixtures, `fixtures/clock-replay/`, `private-gui-session.sh`,
+  fake GPU and pkexec helpers, the test launcher, quit probe, install and
+  preview checks, and `lsan.supp`. Window tests and tools link
+  `tests/privlauncher_test.cpp` in place of the production launcher.
+- `tools/` holds sample, clock and resize benchmarks plus page mockups and
+  presets (`PTM_BENCHMARKS=ON`), `idle-cpu.sh`, `precise-clocks-live.py`
+  and the nested KWin previews (`preview-plasma*.sh`).
+- `docs/` holds plans, handoffs and `PERFORMANCE.md`. `screenshots/` holds
+  published screenshots. `tux/` holds the embedded artwork and credits.
+
+Update this section in the same session as any source reorganization.
 
 ## Relationship to the Mac OS 9 theme
 
@@ -348,6 +340,10 @@ These are requirements, not suggestions. They serve the primary goal.
   interaction (e.g. CPU % and frame time while dragging the window edge). Use
   `perf stat`, `/proc/self/stat` and `smaps_rollup`, or a benchmark in
   `tools/`. Release builds only for numbers, with the machine state noted.
+- **Source move only (user, PLAN decision 41).** For the one migration
+  in `docs/PLAN-SOURCE-LAYOUT.md`, a recorded byte-for-byte match of all
+  four staged Release files against the immediate baseline satisfies the
+  performance rule. Otherwise measure as usual. All other checks remain.
 - **Unmeasured is not done.** A change without numbers can't be called done,
   finished, or fixed, even with tests passing. If it can't be measured in the
   session, the CHANGELOG entry and `PLAN.md` status say "performance not

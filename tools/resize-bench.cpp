@@ -18,7 +18,7 @@
 // worker doesn't add noise. Output: median and spread over runs, in µs/step,
 // and the GUI CPU % that cost would be at 120 resize steps per second (a drag
 // on a 120 Hz display).
-#include "aboutwindow.h"
+#include "app/aboutwindow.h"
 #include "cpu-presets.h"
 #include "memory-preset.h"
 #include "network-preset.h"

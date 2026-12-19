@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2026 orlfman
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-#include "cpudata.h"
-#include "clockcounters_p.h"
+#include "cpu/cpudata.h"
+#include "cpu/clockcounters_p.h"
 
 #include <QDir>
 #include <QFileInfo>

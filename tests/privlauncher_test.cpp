@@ -5,7 +5,7 @@
 
 #include <unistd.h>
 
-#include "privhelper.h"
+#include "helper/privhelper.h"
 #include <linux/magic.h>
 
 using namespace Qt::StringLiterals;

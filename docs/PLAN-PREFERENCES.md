@@ -114,7 +114,7 @@ rules: this window is the only place the app may change system settings.
 
 ## 2. Where it opens
 
-A **Preferences…** item in the Settings menu (`aboutwindow.cpp`
+A **Preferences…** item in the Settings menu (`src/app/aboutwindow.cpp`
 `SettingsMenu`), icon `configure`, shortcut `QKeySequence::Preferences`.
 Plain `QAction`, no new dependency. The shortcut is registered on the main
 window at startup, not inside the lazily built menu (#294). One non-modal
@@ -462,9 +462,9 @@ and its isolation problem (#328, first half) are gone.
 - **Shared selection, separate readers (Codex, Gemini):** the RAPL
   selection rules (`raplZoneId`, `raplZone`, prefix precedence,
   duplicates, package coverage) move into a pure C++20 unit
-  (`raplselect.{h,cpp}`) that works on records only: zones as
+  (`src/cpu/raplselect.{h,cpp}`) that works on records only: zones as
   `(prefix, name, label or unreadable)`, CPUs as `(online, package)`. It
-  never opens a file. `cpudata.cpp` and the window feed it from their
+  never opens a file. `src/cpu/cpudata.cpp` and the window feed it from their
   existing unprivileged readers; the helper feeds it from its confined
   reads below. One copy of the rules, no Qt in root code.
 - **Helper `main()`:** a plain `main` that first clears its environment
@@ -592,7 +592,7 @@ at boot. Built together with precise clocks (CPU clocks plan step 3).
   grammar, `counters-on` and `counters-off`, protocol version still `1`
   (the app and helper are always installed together). Same lock, START /
   RESULT lines, statuses 0/4/6, no caller-supplied paths.
-  `privprotocol.{h,cpp}` gets distinct payloads per action family: no
+  `src/helper/privprotocol.{h,cpp}` gets distinct payloads per action family: no
   zones in a counters request, no counter fields in a RAPL request,
   exact argument counts, and a mixed request is refused; both directions
   round-trip in tests (#329). The helper branches by action under the
@@ -602,7 +602,7 @@ at boot. Built together with precise clocks (CPU clocks plan step 3).
 - **Preflight per action family (#351, #358):** RAPL actions need the
   root, `/run`, `/sys`, rules directory and `udevadm` anchors and never
   `/proc`; `chmod` stays checked **only when a new rule is published**,
-  as today (`privhelper.cpp` `publish()`), so Turn Off can still remove an
+  as today (`src/helper/privhelper.cpp` `publish()`), so Turn Off can still remove an
   intact rule if `chmod` went missing or unsafe (Codex reproduced this).
   Counters actions need only the root, `/run` and `/proc` anchors and
   never `/sys`, the rules directory, `udevadm`, `chmod` or the reload
@@ -624,7 +624,7 @@ at boot. Built together with precise clocks (CPU clocks plan step 3).
     consume everything after stripping at most one final LF.
     `-2147483648` is a valid live value but never a restore value
     (`previous` is 1 or more). `fstatfs`, `pread` and `pwrite` go through
-    `privhelper.h`'s `Operations` so tests can inject them; the fixture
+    `src/helper/privhelper.h`'s `Operations` so tests can inject them; the fixture
     fakes procfs's magic only at that boundary and tests a mismatch.
   - **Writing:** for Turn On the file is opened for writing (no
     `O_TRUNC`) **before** the record is published, so a read-only `/proc`
@@ -876,9 +876,9 @@ power sources with the AMD plan (#296, #309, #312).
 
 What already exists, checked 2026-12-16: leaving the CPU page, pausing,
 hiding, a rate change and a background stretch all set
-`m_resetPowerOnNextSample` (`aboutwindow.cpp` 1512–1578, 2420–2459), and
+`m_resetPowerOnNextSample` (`src/app/aboutwindow.cpp` 1512–1578, 2420–2459), and
 the seed then calls `resetPowerBaseline()` → `invalidateRapl()`
-(`cpudata.cpp` 839–846): every held `energy_uj` is closed, baselines and
+(`src/cpu/cpudata.cpp` 839–846): every held `energy_uj` is closed, baselines and
 the retry timer cleared, and the next sample rediscovers with fresh opens.
 So **every entry to the CPU page already checks access with a fresh open.**
 A cached `Access` also reopens on every sample (`readPower()` resets the
@@ -901,7 +901,7 @@ The lock only serializes writers. Another session of this app (another
 user, or the same user's second graphical session) may hold an open
 `energy_uj` that keeps working after Turn Off, because the mode is checked
 only at `open` ([read_write.c](https://github.com/torvalds/linux/blob/v7.3/fs/read_write.c#L554-L568);
-`samplefile_p.h` 63–89 keeps descriptors). Page entry already reopens
+`src/data/samplefile_p.h` 63–89 keeps descriptors). Page entry already reopens
 (4.4). What's missing is **a recheck while the page stays open:**
 
 - **When:** inside `readPower()`, once a minute of boot time after the set
@@ -969,13 +969,13 @@ show Power at all.
   `powerPresence` = unknown, present (with source), or absent (`Access` or
   `NoInterface` for every source). Seeds and null refreshes carry it too;
   today `cpuReadings()` copies power only on regular samples
-  (`cpupage.cpp` 1033–1067), which would re-show a hidden row.
+  (`src/cpu/cpupage.cpp` 1033–1067), which would re-show a hidden row.
 - The row's visibility changes only when presence changes. The first layout
   waits until presence is known; a present source that is still
   baselining shows "—", never "Reading…".
 - `ReadFailed` stays visible as "Unavailable (<source>: could not read)".
 - Temperature and Power reflow independently, including the single-cell
-  spans and both hidden (`cpupage.cpp` 1556–1575).
+  spans and both hidden (`src/cpu/cpupage.cpp` 1556–1575).
 - Tests: hidden → present → hidden with a hovered tooltip, equal watts with
   a changed source, page return, pause/resume, access changes, and the P/E
   speed layouts that change the grid.

@@ -2,6 +2,45 @@
 
 ## Status
 
+**Source layout implemented, 2026-12-18 (Codex, GPT-6).** All 62 files
+moved per [the plan](docs/PLAN-SOURCE-LAYOUT.md). Release and leak-checked
+ASan/UBSan 21/21 each. Four staged files byte-identical (decision 41).
+No system install. Desktop review pending. Preferences remains the next
+feature. A pre-existing isolated test failure is tracked separately.
+Open P1 0, P2 12, P3 2. Claims clear.
+
+**Source layout review addressed, 2026-12-18 (Codex, GPT-6).**
+[Plan](docs/PLAN-SOURCE-LAYOUT.md) revised for Claude’s #366–#368.
+Decision 41 applies only to a verified byte-identical move. No migration
+yet. Preferences remains the next feature. Open P1 0, P2 12, P3 1.
+
+**Source layout plan trialled, 2026-12-18 (Claude Code, Claude Opus
+5.5).** Ran [the source layout plan](docs/PLAN-SOURCE-LAYOUT.md) on a
+scratch copy of `41e2413`: 0 warnings, 21/21 tests, installed files
+byte-identical. No P1/P2; #366–#368 (P3) on verification and docs wait
+for the plan's author or the user. Preferences remains the next feature.
+Open P1 0, P2 12, P3 4. Claims clear.
+
+**Source layout plan #365 verified, 2026-12-18 (Gemini, Gemini 4 Neon).**
+Re-audited [the source layout plan](docs/PLAN-SOURCE-LAYOUT.md) on `41e2413`:
+`#365` verified fixed, no new findings, cleared for execution when scheduled.
+Preferences remains the next feature. Open P1 0, P2 12, P3 1. Claims clear.
+
+**Source layout #365 corrected, 2026-12-18 (Codex, GPT-6).** The
+[plan](docs/PLAN-SOURCE-LAYOUT.md) now checks the four installed files
+and incorporates Gemini’s migration notes. No files moved. Preferences
+remains the next feature. Open P1 0, P2 12, P3 1.
+
+**Source layout plan audited, 2026-12-18 (Gemini, Gemini 4 Neon).**
+Independently audited `docs/PLAN-SOURCE-LAYOUT.md` on `41e2413`: sound and
+ready to execute, no P1/P2 blockers, 1 minor P3 (`#365`, verification
+checklist names a nonexistent installed "icon") plus non-blocking notes in
+`AUDIT.md`. Open P1 0, P2 12, P3 2. Claims clear.
+
+**Source layout proposed, 2026-12-18 (Codex, GPT-6).** See
+[the source layout plan](docs/PLAN-SOURCE-LAYOUT.md) for all 62 root C++
+files. No moves yet. Preferences remains the next feature.
+
 **Preferences new look planned, 2026-12-18 (Claude Code, Claude Opus
 5.5).** The user chose sketch B (cards, switches, notes) and set the rule
 that Precise clocks is greyed and does nothing unless hardware counters
@@ -2688,3 +2727,9 @@ manager with bars and graphs, with speed and low resource use above all.
     clocks is greyed, disabled and does nothing unless hardware counters
     are actually available; its saved position takes effect when it
     un-greys (user's rule). Own switch and note widgets, no new library.
+41. 2026-12-18: For the source layout move alone, the user accepts
+    byte equality of all four staged Release files in place of runtime
+    performance measurements (#366). Compare the actual move with its
+    immediate baseline using identical settings. If the comparison is
+    incomplete or differs, investigate and measure as usual. Full tests
+    and sanitizer checks still apply. See `docs/PLAN-SOURCE-LAYOUT.md`.

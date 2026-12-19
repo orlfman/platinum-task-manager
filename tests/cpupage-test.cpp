@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2026 orlfman
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-#include "aboutwindow.h"
-#include "labeltips_p.h"
+#include "app/aboutwindow.h"
+#include "ui/labeltips_p.h"
 #include "tools/cpu-presets.h"
 
 #include <KColorScheme>

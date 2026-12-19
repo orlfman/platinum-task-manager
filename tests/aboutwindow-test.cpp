@@ -1,24 +1,24 @@
 // SPDX-FileCopyrightText: 2026 orlfman
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-#include "aboutwindow.h"
-#include "labeltips_p.h"
-#include "preferences.h"
-#include "clocksettings.h"
-#include "privaction.h"
-#include "privhelper.h"
-#include "privlauncher.h"
-#include "privprotocol.h"
-#include "tests/privlauncher_test.h"
-#include "appcontrol.h"
-#include "netpage.h"
-#include "gpupage.h"
-#include "gpuhelper.h"
+#include "app/aboutwindow.h"
+#include "ui/labeltips_p.h"
+#include "preferences/preferences.h"
+#include "preferences/clocksettings.h"
+#include "preferences/privaction.h"
+#include "helper/privhelper.h"
+#include "preferences/privlauncher.h"
+#include "helper/privprotocol.h"
+#include "privlauncher_test.h"
+#include "processes/appcontrol.h"
+#include "network/netpage.h"
+#include "gpu/gpupage.h"
+#include "gpu/gpuhelper.h"
 #include <QComboBox>
-#include "procpage.h"
+#include "processes/procpage.h"
 #include "network-fixture.h"
 #include "screenshot-fixture.h"
-#include "windowtasks.h"
+#include "processes/windowtasks.h"
 
 #include <KIconLoader>
 

@@ -3,7 +3,7 @@
 
 #pragma once
 
-#include "screenshot.h"
+#include "app/screenshot.h"
 
 #include <QDBusArgument>
 #include <QDBusMessage>

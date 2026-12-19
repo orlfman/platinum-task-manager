@@ -1,0 +1,3712 @@
+// SPDX-FileCopyrightText: 2026 orlfman
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#include "aboutwindow.h"
+#include "processes/appcontrol.h"
+#include "cpu/cpupage.h"
+#include "ui/labeltips_p.h"
+#include "ui/memorysize_p.h"
+#include "network/netpage.h"
+#include "gpu/gpupage.h"
+#include "gpu/gpuhelper.h"
+#include "processes/procpage.h"
+#include "preferences/preferences.h"
+#include "preferences/clocksettings.h"
+#include "preferences/privaction.h"
+#include "screenshot.h"
+
+#include <KIconLoader>
+#include "processes/windowtasks.h"
+#include <QPluginLoader>
+#include <QSignalBlocker>
+#include <QSocketNotifier>
+#include <QUuid>
+
+#include <QAbstractTableModel>
+#include <QActionGroup>
+#include <QCollator>
+#include <QApplication>
+#include <QContextMenuEvent>
+#include <QDateTime>
+#include <QDesktopServices>
+#include <QDir>
+#include <QEvent>
+#include <QFileInfo>
+#include <QFontDatabase>
+#include <QFontMetrics>
+#include <QThread>
+#include <QGridLayout>
+#include <QGroupBox>
+#include <QHeaderView>
+#include <QIcon>
+#include <QIconEngine>
+#include <QLabel>
+#include <QListWidget>
+#include <QLocale>
+#include <QStackedWidget>
+#include <QToolButton>
+#include <QScopedValueRollback>
+#include <QShortcut>
+#include <QStyleOptionToolButton>
+#include <QResizeEvent>
+#include <QMenu>
+#include <QMessageBox>
+#include <QPainter>
+#include <QPointer>
+#include <QPushButton>
+#include <QSizeGrip>
+#include <QStandardPaths>
+#include <QStyleOptionProgressBar>
+#include <QStyledItemDelegate>
+#include <QFile>
+#include <QTimer>
+#include <QTreeView>
+#include <QVBoxLayout>
+#include <QWindow>
+#include <QtConcurrentRun>
+
+#include <algorithm>
+#include <cmath>
+#include <csignal>
+#include <limits>
+#include <numeric>
+#include <utility>
+#include <unistd.h>
+
+using namespace Qt::StringLiterals;
+
+namespace About
+{
+namespace
+{
+constexpr int IconSize = 16;
+// Cold Wayland enumeration on the desktop ended within 2.3 ms in ten
+// runs. Leave room for slower dispatch and cap a continuously changing list.
+constexpr int CloseQuietMs = 100;
+constexpr int CloseSettleCapMs = 1000;
+constexpr int CloseWindowsMs = 3000;
+constexpr int CloseGraceMs = 2000;
+constexpr auto ApplicationsPageShortcut = Qt::CTRL | Qt::Key_1;
+constexpr auto ProcessesPageShortcut = Qt::CTRL | Qt::Key_2;
+constexpr auto CpuPageShortcut = Qt::CTRL | Qt::Key_3;
+constexpr auto MemoryPageShortcut = Qt::CTRL | Qt::Key_4;
+constexpr auto GpuPageShortcut = Qt::CTRL | Qt::Key_6;
+constexpr auto NetworkPageShortcut = Qt::CTRL | Qt::Key_5;
+enum Column { Application, Cpu, Memory, Share, ColumnCount };
+constexpr int ShareRole = Qt::UserRole;
+
+QIcon tuxIcon()
+{
+    return QIcon(u":/tux/sit3-shine.7.gif"_s);
+}
+
+QString textTooltip(const QString &text)
+{
+    return u"<qt>"_s + text.toHtmlEscaped() + u"</qt>"_s;
+}
+
+// Quantize CPU percentage to displayed tenths of a percent so model diffing
+// and cell formatting agree exactly and ignore sub-display noise.
+std::optional<int> cpuDisplayTenths(const std::optional<double> &percent)
+{
+    if (!percent) {
+        return std::nullopt;
+    }
+    return std::clamp(int(std::lround(*percent * 10.0)), 0, 1000);
+}
+
+QString formatCpuPercent(double percent)
+{
+    const int tenths = *cpuDisplayTenths(percent);
+    return QObject::tr("%1%").arg(QLocale().toString(tenths / 10.0, 'f', 1));
+}
+
+QString swapDescription(const SwapDevice &swap)
+{
+    const auto size = readableSize(swap.kib);
+    const auto device = QFileInfo(swap.path).fileName();
+    if (device.startsWith(u"zram"_s) && swap.type == u"partition"_s) {
+        return QObject::tr("%1 compressed (zram)").arg(size);
+    }
+    if (swap.type == u"file"_s) {
+        return QObject::tr("%1 swap file").arg(size);
+    }
+    return QObject::tr("%1 on %2").arg(size, device);
+}
+
+QLabel *plainLabel(const QString &text)
+{
+    auto *label = new QLabel(text);
+    label->setTextFormat(Qt::PlainText);
+    return label;
+}
+
+QFont secondaryFont(const QFont &base)
+{
+    QFont smaller = base;
+    if (smaller.pointSizeF() > 0) {
+        smaller.setPointSizeF(std::max(7.0, smaller.pointSizeF() - 1.5));
+    } else if (smaller.pixelSize() > 0) {
+        smaller.setPixelSize(std::max(9, smaller.pixelSize() - 2));
+    }
+    return smaller;
+}
+
+QString formatCpuIdList(const QList<int> &cpus)
+{
+    if (cpus.isEmpty()) {
+        return {};
+    }
+    if (cpus.size() == 1) {
+        return QObject::tr("CPU %1").arg(cpus.front());
+    }
+    QStringList parts;
+    parts.reserve(cpus.size() - 1);
+    for (qsizetype i = 0; i < cpus.size() - 1; ++i) {
+        parts.append(QString::number(cpus[i]));
+    }
+    return QObject::tr("CPUs %1 and %2").arg(parts.join(u", "_s), QString::number(cpus.back()));
+}
+
+// The core/thread and favored-core lines under the processor name are hidden
+// for now: that information moves to the planned CPU tab (user, 2026-12-02).
+// The data, formatting and the processor tooltip stay; flip this to show the
+// lines again.
+constexpr bool ShowProcessorCounts = false;
+
+QString formatProcessorCounts(const MachineInfo &machine)
+{
+    const auto threadsText = [](int n) {
+        return n == 1 ? QObject::tr("1 thread") : QObject::tr("%1 threads").arg(n);
+    };
+    const auto coresText = [](int n) {
+        return n == 1 ? QObject::tr("1 core") : QObject::tr("%1 cores").arg(n);
+    };
+    if (machine.cpuCores && machine.cpuThreads) {
+        if (machine.performanceCores && machine.efficiencyCores) {
+            return QObject::tr("%1 (%2 P + %3 E), %4")
+                .arg(coresText(*machine.cpuCores))
+                .arg(*machine.performanceCores)
+                .arg(*machine.efficiencyCores)
+                .arg(threadsText(*machine.cpuThreads));
+        }
+        return QObject::tr("%1, %2").arg(coresText(*machine.cpuCores), threadsText(*machine.cpuThreads));
+    }
+    if (machine.cpuThreads) {
+        return threadsText(*machine.cpuThreads);
+    }
+    return {};
+}
+
+QString formatFavoredLine(const FavoredCpuInfo &favored)
+{
+    return favored.count == 1 ? QObject::tr("1 favored core") : QObject::tr("%1 favored cores").arg(favored.count);
+}
+
+QString formatLinesTooltip(const QStringList &lines)
+{
+    QStringList escaped;
+    escaped.reserve(lines.size());
+    for (const auto &line : lines) {
+        escaped.append(line.toHtmlEscaped());
+    }
+    return u"<qt>"_s + escaped.join(u"<br>"_s) + u"</qt>"_s;
+}
+
+QString formatProcessorTooltip(const MachineInfo &machine, const QString &countsLine)
+{
+    QStringList lines;
+    lines.append(!machine.cpuRawModel.isEmpty() ? machine.cpuRawModel : machine.cpuModel);
+    if (!countsLine.isEmpty()) {
+        lines.append(countsLine);
+    }
+    if (machine.offlineCpus && *machine.offlineCpus > 0) {
+        lines.append(QObject::tr("Offline CPUs: %1").arg(*machine.offlineCpus));
+    }
+    if (machine.favoredCores) {
+        const auto &f = *machine.favoredCores;
+        const QString cpuList = formatCpuIdList(f.cpus);
+        const QString others = f.fromPerformanceCores ? QObject::tr("other P-cores") : QObject::tr("other cores");
+        if (f.source == FavoredCpuInfo::Source::Cppc) {
+            lines.append(QObject::tr("Favored: %1 (CPPC highest performance %2, %3 %4)")
+                             .arg(cpuList)
+                             .arg(f.highestValue)
+                             .arg(others)
+                             .arg(f.otherMaxValue));
+        } else {
+            lines.append(QObject::tr("Favored: %1 (max clock %2 GHz, %3 %4 GHz)")
+                             .arg(cpuList,
+                                  QLocale().toString(f.highestValue / 1e6, 'f', 2),
+                                  others,
+                                  QLocale().toString(f.otherMaxValue / 1e6, 'f', 2)));
+        }
+    }
+    return formatLinesTooltip(lines);
+}
+
+QString formatGpuTooltip(const GpuInfo &gpu)
+{
+    QStringList lines;
+    lines.append(gpu.name);
+    if (!gpu.rawName.isEmpty() && gpu.rawName != gpu.name) {
+        lines.append(gpu.rawName);
+    }
+    if (!gpu.vendor.isEmpty()) {
+        lines.append(QObject::tr("Vendor: %1").arg(gpu.vendor));
+    }
+    if (!gpu.pciAddress.isEmpty()) {
+        lines.append(QObject::tr("PCI address: %1").arg(gpu.pciAddress));
+    } else if (!gpu.drmCard.isEmpty()) {
+        lines.append(QObject::tr("Device: %1").arg(gpu.drmCard));
+    }
+    if (!gpu.driver.isEmpty()) {
+        lines.append(QObject::tr("Driver: %1").arg(gpu.driver));
+    }
+    if (gpu.hasPciIds) {
+        const auto ids = u"%1:%2"_s.arg(gpu.vendorId, 4, 16, QChar(u'0')).arg(gpu.deviceId, 4, 16, QChar(u'0'));
+        lines.append(gpu.revision ? QObject::tr("PCI ID: %1 (rev %2)").arg(ids).arg(*gpu.revision, 2, 16, QChar(u'0'))
+                                  : QObject::tr("PCI ID: %1 (revision unknown)").arg(ids));
+    }
+    if (gpu.bootVga) {
+        lines.append(QObject::tr("Boot display device"));
+    }
+    return formatLinesTooltip(lines);
+}
+
+QLabel *memoryField(QGridLayout *layout, int row, int column, const QString &caption, QList<QLabel *> &captions)
+{
+    layout->setColumnStretch(column, 1);
+    auto *captionLabel = plainLabel(caption);
+    captions.append(captionLabel);
+    layout->addWidget(captionLabel, row, column);
+    auto *value = plainLabel(QObject::tr("Reading…"));
+    value->setAccessibleName(caption);
+    QFont font = value->font();
+    font.setBold(true);
+    value->setFont(font);
+    layout->addWidget(value, row + 1, column);
+    return value;
+}
+
+class ShareDelegate : public QStyledItemDelegate
+{
+public:
+    using QStyledItemDelegate::QStyledItemDelegate;
+
+    void paint(QPainter *painter, const QStyleOptionViewItem &option, const QModelIndex &index) const override
+    {
+        // Let the item view paint its background and focus before drawing the
+        // meter through the active Qt Widgets style.
+        QStyledItemDelegate::paint(painter, option, index);
+        const auto fraction = index.data(ShareRole);
+        if (!fraction.isValid() || !option.widget) {
+            return;
+        }
+        QStyleOptionProgressBar bar;
+        bar.initFrom(option.widget);
+        bar.rect = option.rect.adjusted(8, 2, -8, -2);
+        if (bar.rect.isEmpty()) {
+            return;
+        }
+        bar.state |= QStyle::State_Horizontal;
+        bar.minimum = 0;
+        bar.maximum = 10000;
+        bar.textVisible = false;
+        const double share = fraction.toDouble();
+        const int trackWidth = std::max(1, bar.rect.width() - 4);
+        const int onePixel = (bar.maximum + trackWidth - 1) / trackWidth;
+        bar.progress = share > 0 ? std::max(onePixel, qRound(share * bar.maximum)) : 0;
+        painter->save();
+        painter->setClipRect(bar.rect, Qt::IntersectClip);
+        option.widget->style()->drawControl(QStyle::CE_ProgressBar, &bar, painter, option.widget);
+        painter->restore();
+    }
+};
+}
+
+class ApplicationMemoryModel : public QAbstractTableModel
+{
+public:
+    enum class ShareMetric { Ram, Cpu };
+
+    explicit ApplicationMemoryModel(QObject *parent)
+        : QAbstractTableModel(parent)
+    {
+        qApp->installEventFilter(this);
+        connect(KIconLoader::global(), &KIconLoader::iconChanged, this, &ApplicationMemoryModel::scheduleIconReload);
+    }
+
+    ShareMetric shareMetric() const { return m_shareMetric; }
+
+    // Sorting (user, 2026-12-02): Application A–Z first (case-insensitive,
+    // locale-aware), CPU and Memory highest first; clicking again reverses.
+    // Rows without a value yet stay at the bottom in both directions.
+    Column sortColumn() const { return m_sortColumn; }
+    Qt::SortOrder sortOrder() const { return m_sortOrder; }
+    static Qt::SortOrder defaultSortOrder(int column)
+    {
+        return column == Application ? Qt::AscendingOrder : Qt::DescendingOrder;
+    }
+
+    void setSort(int column, Qt::SortOrder order)
+    {
+        if ((column != Application && column != Cpu && column != Memory)
+            || (column == m_sortColumn && order == m_sortOrder)) {
+            return;
+        }
+        m_sortColumn = Column(column);
+        m_sortOrder = order;
+        resortRows();
+    }
+
+    static QString shareHeading(ShareMetric metric)
+    {
+        return metric == ShareMetric::Cpu ? tr("Share of CPU") : tr("Share of RAM");
+    }
+
+    static QString unavailableText() { return tr("Unavailable"); }
+    static QString cpuPlaceholder() { return tr("—"); }
+
+    void setShareMetric(ShareMetric metric)
+    {
+        if (m_shareMetric == metric) {
+            return;
+        }
+        m_shareMetric = metric;
+        Q_EMIT headerDataChanged(Qt::Horizontal, Share, Share);
+        if (!m_rows.isEmpty()) {
+            Q_EMIT dataChanged(index(0, Share), index(rowCount() - 1, Share),
+                               {ShareRole, Qt::ToolTipRole, Qt::AccessibleTextRole});
+        }
+    }
+
+    void scheduleIconReload()
+    {
+        if (m_iconReloadPending) {
+            return;
+        }
+        m_iconReloadPending = true;
+        QTimer::singleShot(0, this, [this] {
+            m_iconReloadPending = false;
+            m_fallbackIcon = QIcon::fromTheme(u"application-x-executable"_s);
+            QSet<QString> changed;
+            for (auto icon = m_icons.begin(); icon != m_icons.end(); ++icon) {
+                if (icon->themed) {
+                    *icon = loadIcon(icon.key());
+                    changed.insert(icon.key());
+                }
+            }
+            for (int row = 0; row < rowCount(); ++row) {
+                if (changed.contains(m_rows[row].app.icon)) {
+                    const auto cell = index(row, Application);
+                    Q_EMIT dataChanged(cell, cell, {Qt::DecorationRole});
+                }
+            }
+        });
+    }
+
+    int rowCount(const QModelIndex &parent = {}) const override { return parent.isValid() ? 0 : int(m_rows.size()); }
+    int columnCount(const QModelIndex &parent = {}) const override { return parent.isValid() ? 0 : ColumnCount; }
+
+    QVariant headerData(int section, Qt::Orientation orientation, int role) const override
+    {
+        if (orientation != Qt::Horizontal) {
+            return {};
+        }
+        if (role == Qt::TextAlignmentRole && (section == Cpu || section == Memory)) {
+            return int(Qt::AlignRight | Qt::AlignVCenter);
+        }
+        if (role == Qt::ToolTipRole) {
+            if (section == Cpu) {
+                return tr("Share of total CPU capacity (0–100%) over the previous %1-second interval. "
+                          "The system row includes CPU usage that could not be assigned to an application.")
+                    .arg(MemoryCollector::SampleInterval.count());
+            }
+            if (section == Memory) {
+                return tr("App memory is proportional set size (PSS). It normally refreshes every %1 seconds "
+                          "and refreshes sooner when the app's processes change. The system estimate uses the latest app readings.")
+                    .arg(MemoryCollector::PssInterval.count());
+            }
+            if (section == Share) {
+                return m_shareMetric == ShareMetric::Cpu
+                    ? tr("Share of total CPU capacity (0–100%) over the previous %1-second interval. "
+                         "Click to show RAM instead.")
+                          .arg(MemoryCollector::SampleInterval.count())
+                    : tr("Share of total system RAM. Click to show CPU instead.");
+            }
+        }
+        if (role != Qt::DisplayRole) {
+            return {};
+        }
+        switch (section) {
+        case Application: return tr("Application");
+        case Cpu: return tr("CPU");
+        case Memory: return tr("Memory");
+        case Share: return shareHeading(m_shareMetric);
+        default: return {};
+        }
+    }
+
+    QVariant data(const QModelIndex &index, int role) const override
+    {
+        if (!index.isValid() || index.row() >= m_rows.size()) {
+            return {};
+        }
+        const auto &entry = m_rows[index.row()];
+        const auto &app = entry.app;
+        if (m_cpuMeasuring && (index.column() == Cpu || (index.column() == Share && m_shareMetric == ShareMetric::Cpu))) {
+            if (role == Qt::DisplayRole)
+                return cpuPlaceholder();
+            if (role == Qt::TextAlignmentRole && index.column() == Share)
+                return int(Qt::AlignCenter);
+            if (role == Qt::ToolTipRole || role == Qt::AccessibleTextRole)
+                return tr("Measuring CPU usage");
+        }
+        switch (role) {
+        case Qt::DisplayRole:
+            if (index.column() == Application) {
+                return app.name;
+            }
+            if (index.column() == Cpu) {
+                return entry.cpuText;
+            }
+            if (index.column() == Memory) {
+                return entry.memoryText;
+            }
+            break;
+        case Qt::DecorationRole:
+            if (index.column() == Application) {
+                return m_icons.value(app.icon).icon;
+            }
+            break;
+        case Qt::TextAlignmentRole:
+            if (index.column() == Cpu || index.column() == Memory) {
+                return int(Qt::AlignRight | Qt::AlignVCenter);
+            }
+            break;
+        case Qt::ToolTipRole:
+            if (app.id.isEmpty()
+                && (index.column() == Cpu || (index.column() == Share && m_shareMetric == ShareMetric::Cpu))) {
+                const auto estimate = tr("Estimated system CPU usage after subtracting measured application usage. "
+                                         "Small amounts can show as 0% because the counters are sampled separately.");
+                return index.column() == Share && entry.cpuTenths
+                    ? tr("%1 of CPU. %2").arg(entry.cpuText, estimate) : estimate;
+            }
+            if (app.id.isEmpty() && index.column() != Share) {
+                return app.partial
+                    ? tr("Estimated system memory. Some application processes could not be measured.")
+                    : tr("Estimated system memory after subtracting application memory excluding file-backed pages.");
+            }
+            if (index.column() == Cpu) {
+                return entry.cpuTenths
+                    ? textTooltip(tr("%1: %2 of total CPU over the last %3 seconds.")
+                                      .arg(app.name, entry.cpuText, QString::number(MemoryCollector::SampleInterval.count())))
+                    : textTooltip(tr("%1: CPU usage is measured across two samples.").arg(app.name));
+            }
+            if (app.partial && !(index.column() == Share && m_shareMetric == ShareMetric::Cpu)) {
+                return textTooltip(tr("%1: some processes could not be measured.").arg(app.name));
+            }
+            if (index.column() == Application) {
+                return textTooltip(app.name);
+            }
+            [[fallthrough]];
+        case Qt::AccessibleTextRole:
+            if (index.column() == Cpu) {
+                return entry.cpuTenths ? tr("%1 CPU").arg(entry.cpuText) : unavailableText();
+            }
+            if (index.column() == Share) {
+                if (m_shareMetric == ShareMetric::Cpu) {
+                    return entry.cpuTenths ? tr("%1 of CPU").arg(entry.cpuText) : unavailableText();
+                }
+                const auto share = shareValue(entry);
+                return share ? tr("%1% of RAM").arg(QLocale().toString(100 * *share, 'f', 1)) : unavailableText();
+            }
+            break;
+        case ShareRole:
+            if (const auto share = shareValue(entry)) {
+                return *share;
+            }
+            break;
+        }
+        return {};
+    }
+
+    const AppMemory &appAt(int row) const { return m_rows.at(row).app; }
+
+    void setCpuMeasuring(bool measuring)
+    {
+        if (m_cpuMeasuring == measuring)
+            return;
+        m_cpuMeasuring = measuring;
+        if (m_rows.isEmpty())
+            return;
+        Q_EMIT dataChanged(index(0, Cpu), index(rowCount() - 1, Cpu));
+        if (m_shareMetric == ShareMetric::Cpu)
+            Q_EMIT dataChanged(index(0, Share), index(rowCount() - 1, Share));
+    }
+
+    void update(QList<AppMemory> rows, std::optional<quint64> total, bool preserveCpu)
+    {
+        if (preserveCpu) {
+            // Keep the last regular interval visible while refreshing the
+            // application list after End Task.
+            for (auto &row : rows) {
+                const auto previous = std::ranges::find_if(std::as_const(m_rows),
+                    [&](const auto &entry) { return entry.app.id == row.id; });
+                row.cpuPercent = previous == m_rows.cend() ? std::nullopt : previous->app.cpuPercent;
+            }
+        }
+        QSet<QString> ids;
+        QHash<QString, CachedIcon> icons;
+        for (auto &row : rows) {
+            ids.insert(row.id);
+            // Give the system icon a resource key separate from the generic icon.
+            if (row.id.isEmpty()) {
+                row.icon = u":/tux/sit3-shine.7.gif"_s;
+            }
+            if (!icons.contains(row.icon)) {
+                icons.insert(row.icon, m_icons.contains(row.icon) ? m_icons.value(row.icon) : loadIcon(row.icon));
+            }
+        }
+        m_icons = std::move(icons);
+        // Order the sample by the current sort; the pass below then moves
+        // existing rows into place, which keeps selection and scrolling.
+        std::ranges::stable_sort(rows, [this](const AppMemory &left, const AppMemory &right) {
+            return lessThan(left, cpuDisplayTenths(left.cpuPercent), right, cpuDisplayTenths(right.cpuPercent));
+        });
+        const bool totalChanged = m_total != total;
+        m_total = total;
+        for (int row = rowCount() - 1; row >= 0; --row) {
+            if (!ids.contains(m_rows[row].app.id)) {
+                beginRemoveRows({}, row, row);
+                m_rows.removeAt(row);
+                endRemoveRows();
+            }
+        }
+        for (int row = 0; row < rows.size(); ++row) {
+            auto &incoming = rows[row];
+            const auto it = std::find_if(m_rows.cbegin() + row, m_rows.cend(),
+                                         [&](const auto &existing) { return existing.app.id == incoming.id; });
+            const int oldRow = int(it - m_rows.cbegin());
+            const auto incomingCpuTenths = cpuDisplayTenths(incoming.cpuPercent);
+            if (it == m_rows.cend()) {
+                const QString cpuText = formatCpuTenths(incomingCpuTenths);
+                const QString memoryText = formatMemory(incoming.kib);
+                beginInsertRows({}, row, row);
+                m_rows.insert(row, {std::move(incoming), incomingCpuTenths, cpuText, memoryText});
+                endInsertRows();
+                continue;
+            }
+            if (oldRow != row) {
+                beginMoveRows({}, oldRow, oldRow, {}, row);
+                m_rows.move(oldRow, row);
+                endMoveRows();
+            }
+            auto &entry = m_rows[row];
+            auto &previous = entry.app;
+            const bool nameChanged = previous.name != incoming.name;
+            const bool iconChanged = previous.icon != incoming.icon;
+            const bool cpuChanged = entry.cpuTenths != incomingCpuTenths;
+            const bool memoryChanged = previous.kib != incoming.kib;
+            const bool partialChanged = previous.partial != incoming.partial;
+            previous = std::move(incoming);
+            if (cpuChanged) {
+                entry.cpuTenths = incomingCpuTenths;
+                entry.cpuText = formatCpuTenths(incomingCpuTenths);
+            }
+            if (memoryChanged) {
+                entry.memoryText = formatMemory(entry.app.kib);
+            }
+            if (nameChanged || iconChanged || partialChanged) {
+                Q_EMIT dataChanged(index(row, Application), index(row, Application));
+            }
+            if (cpuChanged) {
+                Q_EMIT dataChanged(index(row, Cpu), index(row, Cpu));
+            }
+            if (memoryChanged || partialChanged) {
+                Q_EMIT dataChanged(index(row, Memory), index(row, Memory));
+            }
+            if (m_shareMetric == ShareMetric::Cpu) {
+                if (cpuChanged) {
+                    Q_EMIT dataChanged(index(row, Share), index(row, Share));
+                }
+            } else if (memoryChanged || partialChanged || totalChanged) {
+                Q_EMIT dataChanged(index(row, Share), index(row, Share));
+            }
+        }
+    }
+
+protected:
+    bool eventFilter(QObject *watched, QEvent *event) override
+    {
+        if (watched == qApp) {
+            if (event->type() == QEvent::ThemeChange) {
+                scheduleIconReload();
+            } else if (event->type() == QEvent::LocaleChange) {
+                m_collator = makeCollator();
+                for (auto &entry : m_rows) {
+                    entry.cpuText = formatCpuTenths(entry.cpuTenths);
+                    entry.memoryText = formatMemory(entry.app.kib);
+                }
+                if (!m_rows.isEmpty()) {
+                    Q_EMIT dataChanged(index(0, Cpu), index(rowCount() - 1, Memory), {Qt::DisplayRole});
+                    Q_EMIT dataChanged(index(0, Cpu), index(rowCount() - 1, Cpu),
+                                       {Qt::ToolTipRole, Qt::AccessibleTextRole});
+                    Q_EMIT dataChanged(index(0, Share), index(rowCount() - 1, Share),
+                                       {Qt::ToolTipRole, Qt::AccessibleTextRole});
+                }
+                resortRows();
+            }
+        }
+        return QAbstractTableModel::eventFilter(watched, event);
+    }
+
+private:
+    struct CachedIcon {
+        QIcon icon;
+        bool themed = false;
+    };
+
+    struct Row {
+        AppMemory app;
+        std::optional<int> cpuTenths;
+        QString cpuText;
+        QString memoryText;
+    };
+
+    static QCollator makeCollator()
+    {
+        QCollator collator; // the default locale, so it follows LocaleChange
+        collator.setCaseSensitivity(Qt::CaseInsensitive);
+        return collator;
+    }
+
+    // CPU sorts by the displayed tenth of a percent, so rows only move when
+    // the number on screen changes. Ties fall back to name order.
+    bool lessThan(const AppMemory &left, const std::optional<int> &leftCpu,
+                  const AppMemory &right, const std::optional<int> &rightCpu) const
+    {
+        const auto byName = [&](bool ascending) {
+            const int order = m_collator.compare(left.name, right.name);
+            if (order != 0) {
+                return ascending ? order < 0 : order > 0;
+            }
+            return ascending ? left.id < right.id : left.id > right.id;
+        };
+        if (m_sortColumn == Application) {
+            return byName(m_sortOrder == Qt::AscendingOrder);
+        }
+        std::optional<quint64> leftValue = left.kib;
+        std::optional<quint64> rightValue = right.kib;
+        if (m_sortColumn == Cpu) {
+            leftValue = leftCpu ? std::optional<quint64>(quint64(*leftCpu)) : std::nullopt;
+            rightValue = rightCpu ? std::optional<quint64>(quint64(*rightCpu)) : std::nullopt;
+        }
+        if (leftValue.has_value() != rightValue.has_value()) {
+            return leftValue.has_value(); // values first, "—"/"Unavailable" last
+        }
+        if (leftValue && *leftValue != *rightValue) {
+            return m_sortOrder == Qt::DescendingOrder ? *leftValue > *rightValue : *leftValue < *rightValue;
+        }
+        return byName(true);
+    }
+
+    // Reorders existing rows after a sort or locale change, keeping
+    // persistent indexes (selection, current row) on their application.
+    void resortRows()
+    {
+        if (m_rows.size() < 2) {
+            return;
+        }
+        Q_EMIT layoutAboutToBeChanged({}, QAbstractItemModel::VerticalSortHint);
+        const auto before = persistentIndexList();
+        QStringList ids;
+        ids.reserve(before.size());
+        for (const auto &index : before) {
+            ids.append(m_rows[index.row()].app.id);
+        }
+        std::ranges::stable_sort(m_rows, [this](const Row &left, const Row &right) {
+            return lessThan(left.app, left.cpuTenths, right.app, right.cpuTenths);
+        });
+        QHash<QString, int> rowOf;
+        for (int row = 0; row < m_rows.size(); ++row) {
+            rowOf.insert(m_rows[row].app.id, row);
+        }
+        QModelIndexList after;
+        after.reserve(before.size());
+        for (qsizetype i = 0; i < before.size(); ++i) {
+            after.append(index(rowOf.value(ids[i]), before[i].column()));
+        }
+        changePersistentIndexList(before, after);
+        Q_EMIT layoutChanged({}, QAbstractItemModel::VerticalSortHint);
+    }
+
+    static QString formatCpuTenths(const std::optional<int> &tenths)
+    {
+        return tenths ? QObject::tr("%1%").arg(QLocale().toString(*tenths / 10.0, 'f', 1)) : cpuPlaceholder();
+    }
+
+    static QString formatMemory(const std::optional<quint64> &kib)
+    {
+        return kib ? readableSize(*kib) : unavailableText();
+    }
+
+    CachedIcon loadIcon(const QString &name) const
+    {
+        if (name.startsWith(u'/') || name.startsWith(u":/"_s)) {
+            const QIcon image(name);
+            if (!image.isNull()) {
+                return {image, false};
+            }
+        }
+        if (name.isEmpty() || name.startsWith(u'/')) {
+            return {m_fallbackIcon, true};
+        }
+        return {QIcon::fromTheme(name, m_fallbackIcon), true};
+    }
+
+    std::optional<double> shareValue(const Row &entry) const
+    {
+        if (m_shareMetric == ShareMetric::Cpu) {
+            if (m_cpuMeasuring || !entry.cpuTenths) {
+                return std::nullopt;
+            }
+            return std::clamp(*entry.cpuTenths / 1000.0, 0.0, 1.0);
+        }
+        if (!entry.app.kib || m_total.value_or(0) == 0) {
+            return std::nullopt;
+        }
+        return std::min(1.0, double(*entry.app.kib) / *m_total);
+    }
+
+    QIcon m_fallbackIcon = QIcon::fromTheme(u"application-x-executable"_s);
+    QHash<QString, CachedIcon> m_icons;
+    bool m_iconReloadPending = false;
+    ShareMetric m_shareMetric = ShareMetric::Ram;
+    bool m_cpuMeasuring = false;
+    Column m_sortColumn = Application;
+    Qt::SortOrder m_sortOrder = Qt::AscendingOrder;
+    QCollator m_collator = makeCollator();
+    QList<Row> m_rows;
+    std::optional<quint64> m_total;
+};
+
+class SettingsMenu final : public QMenu
+{
+public:
+    explicit SettingsMenu(AboutWindow *window) : QMenu(window), m_window(window), m_root(this)
+    {
+        m_intervalMenu = new SettingsMenu(this);
+        m_intervalMenu->setTitle(AboutWindow::tr("Update Interval"));
+        addMenu(m_intervalMenu);
+        m_intervalSeparator = addSeparator();
+
+        auto *group = new QActionGroup(m_intervalMenu);
+        using Interval = AboutWindow::PageInterval;
+        const auto addInterval = [this, group](Interval interval, const QString &text) {
+            auto *action = m_intervalMenu->addAction(text, m_window, [this, interval] {
+                if (m_intervalPage && *m_intervalPage == m_window->m_page)
+                    m_window->setPageInterval(*m_intervalPage, interval);
+            });
+            action->setCheckable(true);
+            action->setData(int(interval));
+            group->addAction(action);
+        };
+        addInterval(Interval::HalfSecond, AboutWindow::tr("0.5 seconds"));
+        addInterval(Interval::OneSecond, AboutWindow::tr("1 second"));
+        addInterval(Interval::TwoSeconds, AboutWindow::tr("2 seconds (default)"));
+        addInterval(Interval::FiveSeconds, AboutWindow::tr("5 seconds"));
+        m_intervalMenu->addSeparator();
+        addInterval(Interval::Paused, AboutWindow::tr("Paused"));
+    }
+
+    void popupAbove(const QWidget *anchor)
+    {
+        const auto page = m_window->m_page;
+        using Page = AboutWindow::Page;
+        const bool hasInterval = page == Page::Cpu || page == Page::Memory || page == Page::Network || page == Page::Gpu;
+        m_window->m_toggleShareMetric->setVisible(page == Page::Applications);
+        m_intervalMenu->menuAction()->setVisible(hasInterval);
+        m_intervalSeparator->setVisible(hasInterval);
+        if (hasInterval) {
+            const auto current = m_window->pageInterval(page);
+            for (auto *action : m_intervalMenu->actions()) {
+                if (action->isCheckable() && action->data().toInt() == int(current)) {
+                    action->setChecked(true);
+                    break;
+                }
+            }
+            m_intervalPage = page;
+        } else {
+            m_intervalPage.reset();
+        }
+        syncIntel();
+        popup(anchor->mapToGlobal(QPoint(0, -sizeHint().height())));
+    }
+
+    void syncIntel()
+    {
+        const auto *gpu = m_window->m_page == AboutWindow::Page::Gpu ? m_window->m_gpuPage : nullptr;
+        const auto *card = gpu ? gpu->intelCard() : nullptr;
+        m_card = card ? gpu->selected() : -1;
+        if (card) {
+            if (!m_usageMenu) {
+                m_usageMenu = new SettingsMenu(this);
+                m_usageMenu->setTitle(AboutWindow::tr("Intel Usage"));
+                insertMenu(m_intervalSeparator, m_usageMenu);
+                auto *group = new QActionGroup(m_usageMenu);
+                for (auto source : {IntelSource::Whole, IntelSource::Apps}) {
+                    auto *item = m_usageMenu->addAction(AboutWindow::tr("Apps only"), m_window, [this, source] {
+                        if (m_card >= 0 && m_window->m_page == AboutWindow::Page::Gpu
+                            && m_window->m_gpuPage->selected() == m_card)
+                            m_window->chooseIntel(source);
+                    });
+                    item->setCheckable(true);
+                    group->addAction(item);
+                }
+            }
+            const auto choice = gpu->choice();
+            const auto items = m_usageMenu->actions();
+            items.first()->setEnabled(!choice.missing);
+            items.first()->setText(choice.missing ? AboutWindow::tr("Whole card (KDE helper not installed)")
+                : card->driver == u"xe" ? AboutWindow::tr("Whole card (KDE helper, keeps this GPU awake)")
+                                        : AboutWindow::tr("Whole card (KDE helper)"));
+            items[choice.source == IntelSource::Apps]->setChecked(true);
+        }
+        if (m_usageMenu)
+            m_usageMenu->menuAction()->setVisible(card != nullptr);
+    }
+
+    bool containsFocus(QWidget *focus) const
+    {
+        const auto *widget = focus ? focus : QApplication::activePopupWidget();
+        return widget == this || widget == m_intervalMenu || (m_usageMenu && widget == m_usageMenu);
+    }
+
+    void dismissForPageChange()
+    {
+        // QMenu hides before emitting triggered(). Invalidate the selection
+        // even if a page switch occurs during that dismissal.
+        m_intervalPage.reset();
+        m_card = -1;
+        if (isVisible())
+            hide();
+    }
+
+protected:
+    bool event(QEvent *event) override
+    {
+        // QMenu closes its platform window synchronously for Escape and
+        // activation, and closes a submenu the same way during hover or
+        // its sloppy-menu timer. Let Qt handle those closes without
+        // dismissing the root or rail ourselves.
+        switch (event->type()) {
+        case QEvent::KeyPress:
+        case QEvent::MouseButtonRelease:
+        case QEvent::Enter:
+        case QEvent::MouseMove:
+        case QEvent::Timer: {
+            const QScopedValueRollback handling(m_root->m_handlingMenuEvent, true);
+            return QMenu::event(event);
+        }
+        default:
+            return QMenu::event(event);
+        }
+    }
+
+    void keyPressEvent(QKeyEvent *event) override
+    {
+        // A grabbed popup receives keys in place of the window's shortcuts.
+        const auto key = event->keyCombination();
+        using Page = AboutWindow::Page;
+        if (key == ApplicationsPageShortcut)
+            m_window->selectPage(Page::Applications);
+        else if (key == ProcessesPageShortcut)
+            m_window->selectPage(Page::Processes);
+        else if (key == CpuPageShortcut)
+            m_window->selectPage(Page::Cpu);
+        else if (key == MemoryPageShortcut)
+            m_window->selectPage(Page::Memory);
+        else if (key == GpuPageShortcut)
+            m_window->selectPage(Page::Gpu);
+        else if (key == NetworkPageShortcut)
+            m_window->selectPage(Page::Network);
+        else
+            QMenu::keyPressEvent(event);
+    }
+
+    void showEvent(QShowEvent *event) override
+    {
+        QMenu::showEvent(event);
+        if (auto *handle = windowHandle())
+            handle->installEventFilter(this);
+    }
+
+    bool eventFilter(QObject *watched, QEvent *event) override
+    {
+        // A compositor can close the platform popup without forwarding the click.
+        // A close for an already hidden submenu can arrive after Escape.
+        if (event->type() == QEvent::Close && isVisible() && !m_root->m_handlingMenuEvent && watched == windowHandle()) {
+            m_window->closeOverlay();
+            if (this != m_root && m_root->isVisible())
+                m_root->hide();
+        }
+        return QMenu::eventFilter(watched, event);
+    }
+
+private:
+    explicit SettingsMenu(SettingsMenu *root) : QMenu(root), m_window(root->m_window), m_root(root) {}
+
+    AboutWindow *const m_window;
+    SettingsMenu *const m_root;
+    int m_card = -1;
+    SettingsMenu *m_usageMenu = nullptr;
+    SettingsMenu *m_intervalMenu = nullptr;
+    QAction *m_intervalSeparator = nullptr;
+    std::optional<AboutWindow::Page> m_intervalPage;
+    bool m_handlingMenuEvent = false;
+};
+
+class ApplicationsMenu final : public QMenu
+{
+public:
+    explicit ApplicationsMenu(AboutWindow *window) : QMenu(window), m_window(window) {}
+
+    void releaseTarget()
+    {
+        if (m_dispatchDepth)
+            m_releaseOnReturn = true;
+        else
+            m_window->m_applicationMenuRow.reset();
+    }
+
+protected:
+    bool event(QEvent *event) override
+    {
+        const QPointer<ApplicationsMenu> alive(this);
+        ++m_dispatchDepth;
+        const bool handled = QMenu::event(event);
+        if (alive && --m_dispatchDepth == 0 && std::exchange(m_releaseOnReturn, false))
+            releaseTarget();
+        return handled;
+    }
+
+private:
+    AboutWindow *const m_window;
+    int m_dispatchDepth = 0;
+    bool m_releaseOnReturn = false;
+};
+
+class ApplicationsView final : public QTreeView
+{
+public:
+    explicit ApplicationsView(AboutWindow *window) : m_window(window) {}
+
+protected:
+    void contextMenuEvent(QContextMenuEvent *event) override
+    {
+        event->accept();
+        if (event->reason() == QContextMenuEvent::Keyboard) {
+            openSelectedMenu();
+        } else if (event->reason() == QContextMenuEvent::Mouse) {
+            const QPoint pos = viewport()->mapFromGlobal(event->globalPos());
+            const QPersistentModelIndex row(indexAt(pos).siblingAtColumn(Application));
+            if (viewport()->rect().contains(pos) && row.isValid()) {
+                selectionModel()->setCurrentIndex(row, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
+                const QPoint anchor = event->globalPos();
+                if (QApplication::mouseButtons() & Qt::RightButton) {
+                    // A context event can arrive before the opening press has
+                    // finished dispatching. Keep that press out of the popup.
+                    QMetaObject::invokeMethod(this, [this, row, anchor] {
+                        m_window->openApplicationMenu(row, anchor);
+                    }, Qt::QueuedConnection);
+                } else {
+                    m_window->openApplicationMenu(row, anchor);
+                }
+            }
+        }
+    }
+
+    void keyPressEvent(QKeyEvent *event) override
+    {
+        const bool unmodified = event->modifiers() == Qt::NoModifier;
+        if ((event->key() == Qt::Key_Menu && unmodified)
+            || (event->key() == Qt::Key_F10 && event->modifiers() == Qt::ShiftModifier)) {
+            if (!event->isAutoRepeat())
+                openSelectedMenu();
+        } else if (event->key() == Qt::Key_Delete && unmodified && hasFocus()) {
+            if (!event->isAutoRepeat() && !QApplication::activePopupWidget()
+                && !QApplication::activeModalWidget() && m_window->m_endTask->isEnabled()) {
+                m_window->m_endTask->trigger();
+            }
+        } else {
+            QTreeView::keyPressEvent(event);
+            return;
+        }
+        event->accept();
+    }
+
+private:
+    void openSelectedMenu()
+    {
+        const auto rows = selectionModel()->selectedRows();
+        if (!hasFocus() || rows.isEmpty() || m_window->m_applicationMenuRow)
+            return;
+        const auto row = rows.front();
+        scrollTo(row);
+        const QRect visibleRow = visualRect(row).intersected(viewport()->rect());
+        if (!visibleRow.isEmpty())
+            m_window->openApplicationMenu(row, viewport()->mapToGlobal(visibleRow.bottomLeft()));
+    }
+
+    AboutWindow *const m_window;
+};
+
+// The rail's panel: the window colour, plus a one-pixel edge (text colour at 20%) on its right
+// while it floats over the page as the overlay (#52).
+class RailPanel final : public QWidget
+{
+public:
+    bool edge = false;
+
+    void setEdge(bool value)
+    {
+        edge = value;
+        layout()->setContentsMargins(0, 0, edge ? 1 : 0, 0); // keep the rows off the edge
+        update();
+    }
+
+protected:
+    void paintEvent(QPaintEvent *) override
+    {
+        if (edge) {
+            // Text at 20% over the window colour: visible in light and dark
+            // schemes alike (Breeze Dark's Mid is almost its window colour).
+            QColor line = palette().color(QPalette::WindowText);
+            line.setAlphaF(0.2f);
+            QPainter painter(this);
+            painter.fillRect(width() - 1, 0, 1, height(), line);
+        }
+    }
+};
+
+class RailSettingsButton final : public QToolButton
+{
+public:
+    QSize presentationSize(bool expanded) const
+    {
+        QStyleOptionToolButton option;
+        initStyleOption(&option);
+        option.toolButtonStyle = expanded ? Qt::ToolButtonTextBesideIcon : Qt::ToolButtonIconOnly;
+        QSize contents = option.iconSize;
+        if (expanded) {
+            const auto label = option.fontMetrics.size(Qt::TextShowMnemonic, option.text);
+            contents.rwidth() += label.width() + option.fontMetrics.horizontalAdvance(u' ') * 2 + 4;
+            contents.setHeight(std::max(contents.height(), label.height()));
+        }
+        return style()->sizeFromContents(QStyle::CT_ToolButton, &option, contents, this);
+    }
+
+    QSize sizeHint() const override
+    {
+        return presentationSize(toolButtonStyle() == Qt::ToolButtonTextBesideIcon);
+    }
+};
+
+// Keep the text colour of symbolic icons while the style paints the selected row.
+class RailIconEngine final : public QIconEngine
+{
+public:
+    explicit RailIconEngine(QIcon icon) : m_icon(std::move(icon)) {}
+
+    QIconEngine *clone() const override { return new RailIconEngine(m_icon); }
+    QString iconName() override { return m_icon.name(); }
+    bool isNull() override { return m_icon.isNull(); }
+
+    void paint(QPainter *painter, const QRect &rect, QIcon::Mode mode, QIcon::State state) override
+    {
+        m_icon.paint(painter, rect, Qt::AlignCenter, iconMode(mode), state);
+    }
+    QSize actualSize(const QSize &size, QIcon::Mode mode, QIcon::State state) override
+    {
+        return m_icon.actualSize(size, iconMode(mode), state);
+    }
+    QPixmap pixmap(const QSize &size, QIcon::Mode mode, QIcon::State state) override
+    {
+        return m_icon.pixmap(size, iconMode(mode), state);
+    }
+    QPixmap scaledPixmap(const QSize &size, QIcon::Mode mode, QIcon::State state, qreal scale) override
+    {
+        return m_icon.pixmap(size, scale, iconMode(mode), state);
+    }
+
+private:
+    static QIcon::Mode iconMode(QIcon::Mode mode) { return mode == QIcon::Selected ? QIcon::Normal : mode; }
+
+    QIcon m_icon;
+};
+
+// The dock advertises the folded minimum in both modes. Its panel can be
+// temporarily parented to the window's overlay without moving the page.
+class NavigationRail final : public QWidget
+{
+public:
+    // Space between the rail and the page, part of the rail's widths so the
+    // page keeps its width (#51). Same as the page's own spacing.
+    static constexpr int Gap = 8;
+
+    NavigationRail()
+    {
+        setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Expanding);
+        panel = new RailPanel;
+        panel->setParent(this);
+        panel->setAutoFillBackground(true);
+        auto *column = new QVBoxLayout(panel);
+        column->setContentsMargins(0, 0, 0, 0);
+        column->setSpacing(0);
+        toggle = new QToolButton;
+        toggle->setObjectName(u"navigationToggle"_s);
+        column->addWidget(toggle, 0, Qt::AlignLeft);
+        list = new QListWidget;
+        list->setFrameShape(QFrame::NoFrame);
+        // Draw on the panel's window colour, not the item view's Base (#51).
+        list->viewport()->setAutoFillBackground(false);
+        list->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+        list->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+        list->setIconSize(QSize(IconSize, IconSize));
+        list->setAccessibleName(tr("Pages"));
+        column->addWidget(list);
+        for (const auto &name : {tr("Applications"), tr("Processes"), tr("CPU"), tr("Memory"), tr("Network"), tr("GPU")}) {
+            auto *item = new QListWidgetItem(name, list);
+            item->setData(Qt::AccessibleTextRole, name);
+        }
+        list->setCurrentRow(0);
+        settings = new RailSettingsButton;
+        settings->setObjectName(u"navigationSettings"_s);
+        settings->setText(tr("Settings"));
+        settings->setAccessibleName(settings->text());
+        settings->setAutoRaise(true);
+        settings->setFocusPolicy(Qt::StrongFocus);
+        settings->setIconSize(list->iconSize());
+        // The expanding list takes the space above the Settings row.
+        column->addWidget(settings, 0, Qt::AlignLeft);
+        showNames(true);
+        reloadIcons();
+    }
+
+    void reloadIcons()
+    {
+        const auto themed = [](std::initializer_list<QString> names) {
+            for (const auto &name : names) {
+                if (auto icon = QIcon::fromTheme(name); !icon.isNull())
+                    return icon;
+            }
+            return QIcon();
+        };
+        const auto railIcon = [&](std::initializer_list<QString> names, QStyle::StandardPixmap fallback) {
+            auto icon = themed(names);
+            if (icon.isNull())
+                icon = style()->standardIcon(fallback, nullptr, list);
+            return QIcon(new RailIconEngine(std::move(icon)));
+        };
+        toggle->setIcon(themed({u"application-menu"_s, u"sidebar-collapse"_s}));
+        list->item(0)->setIcon(railIcon({u"view-list-icons"_s, u"applications-other"_s}, QStyle::SP_DesktopIcon));
+        list->item(1)->setIcon(railIcon({u"view-list-details"_s, u"system-run"_s}, QStyle::SP_FileDialogDetailedView));
+        list->item(2)->setIcon(railIcon({u"show-gpu-effects"_s, u"cpu-symbolic"_s, u"cpu"_s, u"computer"_s},
+                                   QStyle::SP_ComputerIcon));
+        list->item(3)->setIcon(railIcon({u"dialog-memory"_s, u"memory"_s, u"computer"_s}, QStyle::SP_ComputerIcon));
+        list->item(4)->setIcon(railIcon({u"network-wired"_s, u"network-workgroup"_s}, QStyle::SP_DriveNetIcon));
+        list->item(5)->setIcon(railIcon({u"monitor"_s, u"video-display"_s}, QStyle::SP_ComputerIcon));
+        settings->setIcon(themed({u"configure"_s, u"settings-configure"_s}));
+    }
+
+    void updateWidths()
+    {
+        // Measure both item presentations with the active style, including its padding.
+        QStyleOptionViewItem option;
+        option.initFrom(list);
+        option.font = list->font(); // initFrom() sets only the metrics (#56)
+        option.widget = list;
+        option.decorationSize = list->iconSize();
+        option.features = QStyleOptionViewItem::HasDecoration;
+        const auto rowWidth = [&] {
+            return list->style()->sizeFromContents(QStyle::CT_ItemViewItem, &option, {}, list).width();
+        };
+        const auto foldedSettings = settings->presentationSize(false);
+        const auto expandedSettings = settings->presentationSize(true);
+        foldedWidth = std::max({toggle->sizeHint().width(), rowWidth(), foldedSettings.width()}) + Gap;
+        option.features |= QStyleOptionViewItem::HasDisplay;
+        expandedWidth = std::max(foldedWidth, expandedSettings.width() + Gap);
+        for (int i = 0; i < list->count(); ++i) {
+            option.text = list->item(i)->data(Qt::AccessibleTextRole).toString();
+            expandedWidth = std::max(expandedWidth, rowWidth() + Gap);
+        }
+        minHeight = toggle->sizeHint().height() + std::max(foldedSettings.height(), expandedSettings.height());
+        for (int i = 0; i < list->count(); ++i)
+            minHeight += list->sizeHintForRow(i);
+        if (panel->parentWidget() != this) {
+            fitPanel();
+        }
+        updateGeometry();
+    }
+
+    void showNames(bool visible)
+    {
+        for (int i = 0; i < list->count(); ++i) {
+            auto *item = list->item(i);
+            const auto name = item->data(Qt::AccessibleTextRole).toString();
+            item->setText(visible ? name : QString());
+            item->setToolTip(visible ? QString() : name);
+        }
+        toggle->setToolTip(visible ? tr("Fold navigation") : tr("Expand navigation"));
+        toggle->setAccessibleName(toggle->toolTip());
+        settings->setToolButtonStyle(visible ? Qt::ToolButtonTextBesideIcon : Qt::ToolButtonIconOnly);
+        settings->setToolTip(visible ? QString() : settings->text());
+    }
+
+    void setFolded(bool value)
+    {
+        folded = value;
+        showNames(!folded);
+        updateGeometry();
+    }
+    QSize sizeHint() const override { return {folded ? foldedWidth : expandedWidth, minimumSizeHint().height()}; }
+    QSize minimumSizeHint() const override { return {foldedWidth, minHeight}; }
+    void fitPanel()
+    {
+        if (panel->parentWidget() == this) {
+            panel->setGeometry(0, 0, width() - Gap, height());
+        } else {
+            // Floating: the panel plus its edge, still clear of the page's text by the gap.
+            panel->setGeometry(QRect(pos(), QSize(expandedWidth - Gap + 1, height())));
+        }
+    }
+    void resizeEvent(QResizeEvent *) override { fitPanel(); }
+    void moveEvent(QMoveEvent *) override { fitPanel(); }
+
+    RailPanel *panel;
+    QToolButton *toggle;
+    QListWidget *list;
+    RailSettingsButton *settings;
+    bool folded = false;
+    int minHeight = 0;
+    int foldedWidth = 0;
+    int expandedWidth = 0;
+};
+
+struct AboutWindow::NetworkCapture {
+    std::unique_ptr<NetworkCollector> collector;
+    NetworkInventory inventory;
+    std::vector<std::optional<NetworkCounters>> counters;
+    std::optional<WifiDetails> wifi;
+    int wifiIfindex = 0;
+    quint64 inventoryVersion = 0;
+    bool inventoryFailed = false;
+};
+
+AboutWindow::AboutWindow(SystemPaths paths)
+    : m_paths(std::move(paths))
+    , m_collector(std::make_shared<MemoryCollector>(m_paths))
+{
+    m_clockSettings = std::make_unique<ClockSettings>(m_paths.root);
+    m_clockSettings->loaded = [this](bool enabled) { setPrecise(enabled); };
+    m_clockSettings->saved = [this](bool ok) {
+        m_saveFailed = !ok;
+        updateClockPreferences();
+    };
+    setWindowTitle(tr("Platinum Task Manager"));
+    setWindowIcon(tuxIcon());
+    // Label tooltips show only over the text, not over a stretched label's
+    // empty width (labeltips_p.h). Removed with the window.
+    qApp->installEventFilter(new LabelTextTips(this));
+
+    m_cpuColumns = std::max(1, QThread::idealThreadCount());
+    auto *body = new QHBoxLayout(this);
+    body->setContentsMargins(16, 12, 16, 6);
+    body->setSpacing(0);
+    m_rail = new NavigationRail;
+    // Starts collapsed, as if folded by hand: widening the window doesn't
+    // open it; ≡ does (docked above the threshold, as the overlay below it).
+    m_rail->setFolded(true);
+    m_manualFold = true;
+    body->addWidget(m_rail);
+    m_pageLayout = new QVBoxLayout;
+    m_pageLayout->setSpacing(8);
+    body->addLayout(m_pageLayout, 1);
+    m_pages = new QStackedWidget;
+    m_applicationsPage = new QWidget;
+    auto *appLayout = new QVBoxLayout(m_applicationsPage);
+    appLayout->setContentsMargins(0, 0, 0, 0);
+    appLayout->setSpacing(8);
+    m_pages->addWidget(m_applicationsPage);
+
+    auto *banner = new QHBoxLayout;
+    m_penguin = new QLabel;
+    banner->addWidget(m_penguin);
+    banner->setSpacing(12);
+    auto *identity = new QVBoxLayout;
+    identity->setSpacing(2);
+    m_banner = plainLabel(tr("Linux"));
+    m_banner->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+    identity->addWidget(m_banner);
+    m_system = plainLabel(tr("Reading system information…"));
+    m_system->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+    identity->addWidget(m_system);
+    banner->addLayout(identity, 1);
+    m_pageLayout->addLayout(banner);
+    m_pageLayout->addWidget(m_pages, 1);
+
+    m_systemInfo = new QGroupBox(tr("System Information"));
+    m_fields = new QGridLayout(m_systemInfo);
+    m_fields->setHorizontalSpacing(16);
+    m_fields->setVerticalSpacing(4);
+    for (int col = 0; col < 3; ++col) {
+        m_fields->setColumnStretch(col, 1);
+    }
+
+    // Hardware scaffold before the first paint (#8): Processor (its two count
+    // lines exist but stay hidden unless ShowProcessorCounts) + one GPU
+    // column, above the memory row.
+    m_cpuCaption = plainLabel(tr("Processor"));
+    m_fields->addWidget(m_cpuCaption, 0, 0);
+    auto *cpuCell = new QVBoxLayout;
+    cpuCell->setContentsMargins(0, 0, 0, 0);
+    cpuCell->setSpacing(1);
+    m_cpuValue = plainLabel(tr("Reading…"));
+    m_cpuValue->setAccessibleName(tr("Processor"));
+    m_cpuValue->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+    m_cpuCounts = plainLabel(tr("Reading…"));
+    m_cpuCounts->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+    m_cpuFavored = plainLabel(u" "_s);
+    m_cpuFavored->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+    m_cpuCounts->setVisible(ShowProcessorCounts);
+    m_cpuFavored->setVisible(ShowProcessorCounts);
+    cpuCell->addWidget(m_cpuValue);
+    cpuCell->addWidget(m_cpuCounts);
+    cpuCell->addWidget(m_cpuFavored);
+    m_fields->addLayout(cpuCell, 1, 0, Qt::AlignTop);
+
+    auto *firstGpuCaption = plainLabel(tr("GPU"));
+    auto *firstGpuValue = plainLabel(tr("Reading…"));
+    firstGpuValue->setAccessibleName(tr("GPU"));
+    firstGpuValue->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+    m_fields->addWidget(firstGpuCaption, 0, 1);
+    m_fields->addWidget(firstGpuValue, 1, 1, Qt::AlignTop);
+    m_gpuCaptions.append(firstGpuCaption);
+    m_gpuValues.append(firstGpuValue);
+
+    m_fields->setRowMinimumHeight(2, 4);
+    m_memoryRow = 3;
+    m_total = memoryField(m_fields, m_memoryRow, 0, tr("Total RAM"), m_memoryCaptions);
+    m_available = memoryField(m_fields, m_memoryRow, 1, tr("Available RAM"), m_memoryCaptions);
+    m_swap = memoryField(m_fields, m_memoryRow, 2, tr("Virtual Memory"), m_memoryCaptions);
+    m_swap->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+    m_boldLabels = {m_total, m_available, m_swap, m_cpuValue, firstGpuValue};
+    appLayout->addWidget(m_systemInfo);
+
+    m_apps = new ApplicationsView(this);
+    m_apps->setAccessibleName(tr("Running Applications"));
+    m_apps->setRootIsDecorated(false);
+    m_apps->setItemsExpandable(false);
+    m_apps->setUniformRowHeights(true);
+    m_apps->setAlternatingRowColors(true);
+    m_apps->setSelectionMode(QAbstractItemView::SingleSelection);
+    m_apps->setSelectionBehavior(QAbstractItemView::SelectRows);
+    m_apps->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    m_apps->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
+    m_apps->setIconSize(QSize(IconSize, IconSize));
+    m_model = new ApplicationMemoryModel(m_apps);
+    m_apps->setModel(m_model);
+    m_apps->setItemDelegateForColumn(Share, new ShareDelegate(m_apps));
+    auto *header = m_apps->header();
+    header->setStretchLastSection(false);
+    // Application fills the rest of the row, sized by fitColumns() when the
+    // viewport resizes. QHeaderView::Stretch does the same through a 0 ms
+    // timer, so every width change painted the table twice (old, then new
+    // column widths). See docs/PERFORMANCE.md, 2026-12-02.
+    header->setSectionResizeMode(Application, QHeaderView::Fixed);
+    header->setSectionResizeMode(Cpu, QHeaderView::Fixed);
+    header->setSectionResizeMode(Memory, QHeaderView::Fixed);
+    header->setSectionResizeMode(Share, QHeaderView::Fixed);
+    // Clicking Application, CPU or Memory sorts; clicking the Share heading
+    // switches it between RAM and CPU (user, 2026-12-02).
+    header->setSectionsClickable(true);
+    header->setSortIndicatorShown(true);
+    header->setSortIndicator(m_model->sortColumn(), m_model->sortOrder());
+    connect(header, &QHeaderView::sectionClicked, this, &AboutWindow::headerClicked);
+    appLayout->addWidget(m_apps, 1);
+    m_sizeGrip = new QSizeGrip(this);
+    m_pageLayout->addWidget(m_sizeGrip, 0, Qt::AlignTrailing);
+    m_overlay = new QWidget(this);
+    m_overlay->hide();
+    // Takes the focus a click on it gives, so the window itself (in the Tab
+    // chain for its shortcuts) never gets focus from that click (#54).
+    m_overlay->setFocusPolicy(Qt::ClickFocus);
+    m_overlay->installEventFilter(this);
+    auto *escape = new QShortcut(QKeySequence(Qt::Key_Escape), m_overlay);
+    escape->setContext(Qt::WidgetWithChildrenShortcut);
+    connect(escape, &QShortcut::activated, this, [this] { closeOverlay(); });
+    connect(m_rail->toggle, &QToolButton::clicked, this, &AboutWindow::toggleRail);
+    connect(m_rail->list, &QListWidget::currentRowChanged, this, qOverload<int>(&AboutWindow::selectPage));
+    connect(m_rail->list, &QListWidget::itemClicked, this, [this] { closeOverlay(); });
+    connect(m_rail->list, &QListWidget::itemActivated, this, [this] { closeOverlay(); });
+    connect(KIconLoader::global(), &KIconLoader::iconChanged, m_rail, &NavigationRail::reloadIcons);
+    createWindowActions();
+    connect(m_rail->settings, &QToolButton::clicked, this, [this] {
+        m_rail->settings->setFocus();
+        openSettingsMenu();
+    });
+    auto *settingsShortcut = new QShortcut(QKeySequence(Qt::Key_F10), this);
+    settingsShortcut->setAutoRepeat(false);
+    connect(settingsShortcut, &QShortcut::activated, this, &AboutWindow::openSettingsMenu);
+    connect(m_apps->selectionModel(), &QItemSelectionModel::selectionChanged,
+            this, &AboutWindow::updateApplicationActions);
+    setFocusPolicy(Qt::StrongFocus);
+    setFocus(Qt::OtherFocusReason);
+
+    connect(&m_watcher, &QFutureWatcher<Refresh>::finished, this, &AboutWindow::updateDisplay);
+    m_timer = new QTimer(this);
+    m_timer->setInterval(MemoryCollector::SampleInterval);
+    connect(m_timer, &QTimer::timeout, this, &AboutWindow::refresh);
+    m_banner->installEventFilter(this);
+    registerElidedLabel(m_system);
+    registerElidedLabel(m_swap);
+    registerElidedLabel(m_cpuValue, tr("Reading…"));
+    registerElidedLabel(m_cpuCounts, tr("Reading…"));
+    registerElidedLabel(m_cpuFavored, u" "_s);
+    registerElidedLabel(firstGpuValue, tr("Reading…"));
+    m_apps->viewport()->installEventFilter(this);
+    updateLayout();
+    m_openingSize = QSize(minimumWidth(), targetHeightForFourRows());
+    resize(m_openingSize); // Opens collapsed at natural width with room for at least four table rows.
+}
+
+void AboutWindow::selectPage(int row)
+{
+    if (row >= 0 && row < m_rail->list->count())
+        selectPage(static_cast<Page>(row));
+}
+
+void AboutWindow::selectPage(Page page)
+{
+    const QSignalBlocker blocker(m_rail->list);
+    m_rail->list->setCurrentRow(int(page));
+    if (page != m_page) {
+        if (m_settingsMenu)
+            static_cast<SettingsMenu *>(m_settingsMenu)->dismissForPageChange();
+        if (m_page == Page::Cpu)
+            m_cpuPage->setHistoryFrozen(false);
+        if (m_page == Page::Memory)
+            m_memoryPage->setHistoryFrozen(false);
+        if (m_page == Page::Gpu) {
+            m_gpuPage->stop(recordGpu());
+            m_gpuPending = false;
+            ++m_gpuVisit;
+        }
+        if (m_page == Page::Network && m_networkInterval != PageInterval::Paused)
+            m_networkPage->stop(cpuHistoryTimeMs());
+        m_page = page;
+        m_processKeepPending = false;
+        m_memoryReopenPending = page == Page::Memory;
+        QWidget *selected = m_applicationsPage;
+        switch (page) {
+        case Page::Processes:
+            if (!m_processPage) {
+                m_processPage = new ProcessPage;
+                m_processPage->setActions([this] {
+                    return m_endTaskSource ? *m_endTaskSource : systemEndTaskSource(m_paths, m_collector);
+                }, [this] { quit(); });
+                connect(m_processPage, &ProcessPage::actionRefreshRequested, this, &AboutWindow::refreshProcessesAfterAction);
+                connect(KIconLoader::global(), &KIconLoader::iconChanged, m_processPage, &ProcessPage::reloadIcons);
+                m_pages->addWidget(m_processPage);
+            }
+            selected = m_processPage;
+            m_processEntryPending = true;
+            m_resetPowerOnNextSample = true;
+            updateSampling(true);
+            break;
+        case Page::Cpu:
+            if (!m_cpuPage) {
+                m_cpuPage = new CpuPage(nullptr, &m_cpuHistory);
+                connect(m_cpuPage, &CpuPage::coreViewChanged, this, &AboutWindow::changeCpuView);
+                m_pages->addWidget(m_cpuPage);
+            }
+            selected = m_cpuPage;
+            // Let the worker seed while Qt lays out and shows the CPU page.
+            updateSampling(true);
+            if (m_cpuInterval == PageInterval::Paused) {
+                m_cpuPage->setMachine(m_machine ? &*m_machine : nullptr);
+                if (!m_cpuHistory.isEmpty())
+                    m_cpuPage->showHistoryThrough(m_cpuHistory.last().timeMs);
+            } else if (m_samplingCadence) {
+                updateCpuPage(nullptr, false);
+            }
+            break;
+        case Page::Memory:
+            if (!m_memoryPage) {
+                m_memoryPage = new MemoryPage(m_memoryHistory);
+                m_pages->addWidget(m_memoryPage);
+            }
+            selected = m_memoryPage;
+            m_resetPowerOnNextSample = true;
+            updateSampling(true);
+            if (!m_memoryHistory.isEmpty())
+                m_memoryPage->showHistoryThrough(m_memoryHistory.last().timeMs, m_memoryHistoryTotal);
+            break;
+        case Page::Gpu:
+            if (!m_gpuPage) {
+                m_gpuPage = new GpuPage;
+                m_pages->addWidget(m_gpuPage);
+                if (m_machine)
+                    m_gpuPage->setCards(m_machine->gpus);
+                connect(m_gpuPage, &GpuPage::cardChanged, this, [this] {
+                    if (m_settingsMenu)
+                        static_cast<SettingsMenu *>(m_settingsMenu)->dismissForPageChange();
+                    if (m_gpuHelper)
+                        m_gpuHelper->stop();
+                    if (m_samplingCadence && m_page == Page::Gpu)
+                        m_gpuPage->applyChoice();
+                    ++m_gpuVisit;
+                    m_gpuPending = true;
+                    refreshGpu();
+                });
+            }
+            selected = m_gpuPage;
+            m_resetPowerOnNextSample = true;
+            updateSampling(true);
+            break;
+        case Page::Network:
+            if (!m_networkPage) {
+                m_networkPage = new NetworkPage;
+                m_pages->addWidget(m_networkPage);
+            }
+            selected = m_networkPage;
+            // Network history stays unchanged off-page while Paused.
+            if (m_networkInterval != PageInterval::Paused)
+                m_networkPage->stop(cpuHistoryTimeMs());
+            m_resetPowerOnNextSample = true;
+            updateSampling(true);
+            break;
+        case Page::Applications:
+            m_resetPowerOnNextSample = true;
+            m_model->setCpuMeasuring(true);
+            break;
+        }
+        m_pages->setCurrentWidget(selected);
+        if (page == Page::Applications)
+            updateSampling(true);
+        updateApplicationActions();
+    }
+    closeOverlay();
+    if (page == Page::Applications)
+        fitText();
+}
+
+void AboutWindow::fitRail()
+{
+    if (!m_rail->folded && width() < m_foldThreshold) {
+        m_rail->setFolded(true);
+    } else if (!m_overlay->isHidden() && width() >= m_foldThreshold) {
+        // Opened by hand, so it stays open, docked, once there's room (#55).
+        closeOverlay();
+        m_manualFold = false;
+        m_rail->setFolded(false);
+    } else if (m_rail->folded && !m_manualFold && width() > m_foldThreshold + 16) {
+        closeOverlay();
+        m_rail->setFolded(false);
+    }
+}
+
+void AboutWindow::toggleRail()
+{
+    if (!m_overlay->isHidden()) {
+        closeOverlay();
+    } else if (!m_rail->folded) {
+        m_manualFold = true;
+        m_rail->setFolded(true);
+    } else if (width() >= m_foldThreshold) {
+        m_manualFold = false;
+        m_rail->setFolded(false);
+    } else {
+        m_overlay->setGeometry(rect());
+        m_rail->panel->setParent(m_overlay);
+        m_rail->panel->setEdge(true);
+        m_rail->fitPanel();
+        m_rail->showNames(true);
+        m_rail->panel->show();
+        m_overlay->show();
+        m_overlay->raise();
+        m_rail->list->setFocus();
+        // The overlay isn't modal: Tab would reach the covered page (#53).
+        // Focus going anywhere outside the panel closes it and stays there,
+        // also on the window itself (#54). A click on the overlay focuses
+        // the overlay first; the event filter then closes it, restoring
+        // focus. Losing activation (now == nullptr) closes it with focus
+        // back on the toggle for when the window comes back.
+        m_overlayFocus = connect(qApp, &QApplication::focusChanged, this, [this](QWidget *, QWidget *now) {
+            // A popup borrows focus from the rail. Ignore that handoff, but
+            // keep closing on real focus changes into the rest of the window.
+            if (m_settingsMenu && static_cast<SettingsMenu *>(m_settingsMenu)->containsFocus(now)) {
+                return;
+            }
+            if (now != m_overlay && !m_rail->panel->isAncestorOf(now)) {
+                closeOverlay(!now);
+            }
+        });
+    }
+}
+
+void AboutWindow::closeOverlay(bool restoreFocus)
+{
+    if (m_overlay->isHidden()) {
+        return;
+    }
+    disconnect(m_overlayFocus);
+    m_overlay->hide();
+    m_rail->panel->setParent(m_rail);
+    m_rail->panel->setEdge(false);
+    m_rail->fitPanel();
+    m_rail->showNames(false);
+    m_rail->panel->show();
+    if (m_settingsMenu && m_settingsMenu->isVisible())
+        m_settingsMenu->hide();
+    if (restoreFocus) {
+        m_rail->toggle->setFocus();
+    }
+}
+
+void AboutWindow::createWindowActions()
+{
+    m_quit = addAction(tr("Quit"), QKeySequence(Qt::CTRL | Qt::Key_Q), this, &AboutWindow::quit);
+    addAction(tr("Applications"), QKeySequence(ApplicationsPageShortcut), this, [this] { selectPage(Page::Applications); });
+    addAction(tr("Processes"), QKeySequence(ProcessesPageShortcut), this, [this] { selectPage(Page::Processes); });
+    addAction(tr("CPU"), QKeySequence(CpuPageShortcut), this, [this] { selectPage(Page::Cpu); });
+    addAction(tr("Memory"), QKeySequence(MemoryPageShortcut), this, [this] { selectPage(Page::Memory); });
+    addAction(tr("GPU"), QKeySequence(GpuPageShortcut), this, [this] { selectPage(Page::Gpu); });
+    addAction(tr("Network"), QKeySequence(NetworkPageShortcut), this, [this] { selectPage(Page::Network); });
+    m_preferencesAction = addAction(tr("Preferences…"), this, [this] {
+        if (!m_preferences) {
+            m_preferences = new Preferences(this, ensurePrivAction());
+            m_preferences->preciseChanged = [this](bool enabled) {
+                m_saveFailed = false;
+                setPrecise(enabled);
+                m_clockSettings->save(enabled);
+            };
+        }
+        m_preferences->setClockState(m_precise, m_counterAccess, m_counterStatus, m_saveFailed);
+        m_preferences->showAccess(m_paths);
+    });
+    m_preferencesAction->setShortcuts(QKeySequence::Preferences);
+    m_preferencesAction->setAutoRepeat(false);
+    m_toggleShareMetric = new QAction(tr("Show Share of CPU"), this);
+    connect(m_toggleShareMetric, &QAction::triggered, this, &AboutWindow::toggleShareMetric);
+
+    m_closeApplication = new QAction(tr("Close Application"), this);
+    m_endTask = new QAction(tr("End Task"), this);
+    m_closeApplication->setEnabled(false);
+    m_endTask->setEnabled(false);
+    connect(m_closeApplication, &QAction::triggered, this, [this] {
+        if (!m_applicationMenuRow || applicationMenuTargetSelected())
+            closeSelectedApplication();
+    });
+    connect(m_endTask, &QAction::triggered, this, [this] {
+        if (!m_applicationMenuRow || applicationMenuTargetSelected())
+            endSelectedApplication();
+    });
+}
+
+void AboutWindow::openSettingsMenu()
+{
+    if (!m_settingsMenu) {
+        auto *menu = new SettingsMenu(this);
+        menu->setObjectName(u"settingsMenu"_s);
+        m_screenshotAction = menu->addAction(tr("Take Screenshot"), this, &AboutWindow::takeScreenshot);
+        menu->addAction(m_toggleShareMetric);
+        m_preferencesAction->setIcon(QIcon::fromTheme(u"configure"_s));
+        menu->addAction(m_preferencesAction);
+        menu->addSeparator();
+        menu->addAction(tr("GitHub Repository"), this, [this] {
+            const auto address = u"https://github.com/orlfman/platinum-task-manager"_s;
+            if (!QDesktopServices::openUrl(QUrl(address))) {
+                QMessageBox::information(this, tr("GitHub Repository"), address);
+            }
+        });
+        menu->addSeparator();
+        menu->addAction(m_quit);
+        m_settingsMenu = menu;
+    }
+    if (!m_settingsMenu->isVisible())
+        static_cast<SettingsMenu *>(m_settingsMenu)->popupAbove(m_rail->settings);
+}
+
+void AboutWindow::openApplicationMenu(const QModelIndex &row, const QPoint &anchor)
+{
+    auto *selection = m_apps->selectionModel();
+    if (m_applicationMenuRow || !row.isValid() || !selection->isRowSelected(row.row(), row.parent()))
+        return;
+    if (!m_applicationMenu) {
+        auto *menu = new ApplicationsMenu(this);
+        m_applicationMenu = menu;
+        m_applicationMenu->addAction(m_closeApplication);
+        m_applicationMenu->addAction(m_endTask);
+        connect(menu, &QMenu::aboutToHide, this, [this, menu] {
+            m_model->disconnect(m_applicationMenu);
+            m_apps->selectionModel()->disconnect(m_applicationMenu);
+            // QMenu hides before triggering the action. Keep the row pinned
+            // until that input event has finished dispatching.
+            QTimer::singleShot(0, menu, [menu] { menu->releaseTarget(); });
+        });
+    }
+    m_applicationMenuRow.emplace(row);
+    connect(selection, &QItemSelectionModel::selectionChanged, m_applicationMenu, [this] {
+        if (!applicationMenuTargetSelected())
+            dismissApplicationMenu();
+    });
+    connect(m_model, &QAbstractItemModel::rowsAboutToBeRemoved, m_applicationMenu,
+            [this](const QModelIndex &, int first, int last) {
+        const int row = m_applicationMenuRow->row();
+        if (row >= first && row <= last)
+            dismissApplicationMenu();
+    });
+    // Moves and sorts preserve the pinned app through its persistent index.
+    connect(m_model, &QAbstractItemModel::modelAboutToBeReset, m_applicationMenu, [this] { dismissApplicationMenu(); });
+    m_applicationMenu->popup(anchor);
+}
+
+void AboutWindow::dismissApplicationMenu()
+{
+    // Preserve the guard for any action already on its way out of the popup.
+    *m_applicationMenuRow = QPersistentModelIndex();
+    m_applicationMenu->hide();
+}
+
+bool AboutWindow::applicationMenuTargetSelected() const
+{
+    const auto &row = *m_applicationMenuRow;
+    return row.isValid() && m_apps->selectionModel()->isRowSelected(row.row(), row.parent());
+}
+
+void AboutWindow::headerClicked(int section)
+{
+    if (section == Share) {
+        toggleShareMetric();
+    } else if (section == m_model->sortColumn()) {
+        m_model->setSort(section, m_model->sortOrder() == Qt::AscendingOrder ? Qt::DescendingOrder
+                                                                             : Qt::AscendingOrder);
+    } else {
+        m_model->setSort(section, ApplicationMemoryModel::defaultSortOrder(section));
+    }
+    // QHeaderView flips its own indicator on any click (Share included) before
+    // this runs; put it back on the column that is actually sorted.
+    m_apps->header()->setSortIndicator(m_model->sortColumn(), m_model->sortOrder());
+    // Some styles size only the sorted section for its arrow (#43): resize
+    // the columns for the new sort. A click is rare, so this costs nothing.
+    scheduleLayout();
+}
+
+void AboutWindow::toggleShareMetric()
+{
+    const bool toCpu = m_model->shareMetric() == ApplicationMemoryModel::ShareMetric::Ram;
+    m_model->setShareMetric(toCpu ? ApplicationMemoryModel::ShareMetric::Cpu
+                                  : ApplicationMemoryModel::ShareMetric::Ram);
+    m_toggleShareMetric->setText(toCpu ? tr("Show Share of RAM") : tr("Show Share of CPU"));
+}
+
+void AboutWindow::takeScreenshot()
+{
+    if (m_screenshotInFlight)
+        return;
+    m_screenshotInFlight = true;
+    if (m_settingsMenu)
+        m_settingsMenu->hide();
+    closeOverlay();
+    auto fallback = grab().toImage();
+    const auto prefix = u"Platinum Task Manager %1 "_s.arg(QDateTime::currentDateTime().toString(u"yyyy-MM-dd HH-mm-ss"_s));
+    m_screenshotCapture = Screenshot::capture(*this, std::move(fallback), m_screenshotSource,
+        [this, prefix](QImage image) { saveScreenshot(std::move(image), prefix); });
+}
+
+void AboutWindow::saveScreenshot(QImage image, const QString &prefix)
+{
+    const auto directory = QStandardPaths::writableLocation(QStandardPaths::PicturesLocation);
+    using SaveResult = std::pair<QString, QString>;
+    auto *watcher = new QFutureWatcher<SaveResult>(this);
+    connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher, directory] {
+        const auto [path, error] = watcher->result();
+        watcher->deleteLater();
+        m_screenshotCapture.reset();
+        m_screenshotInFlight = false;
+        auto *message = new QMessageBox(error.isEmpty() ? QMessageBox::Information : QMessageBox::Warning,
+            tr("Take Screenshot"), QString(), QMessageBox::Ok, this);
+        message->setTextFormat(Qt::PlainText);
+        message->setText(error.isEmpty() ? tr("Saved screenshot to %1").arg(path)
+                                        : tr("Could not save a screenshot in %1.\n%2").arg(directory, error));
+        message->setAttribute(Qt::WA_DeleteOnClose);
+        message->open();
+    });
+    watcher->setFuture(QtConcurrent::run([image = std::move(image), directory, prefix]() mutable -> SaveResult {
+        // Release the PNG source as soon as encoding ends, even if Qt keeps
+        // the runnable alive until sometime after publishing its result.
+        auto source = std::exchange(image, {});
+        if (directory.isEmpty()) {
+            return {{}, tr("The Pictures directory is unavailable.")};
+        }
+        if (!QDir().mkpath(directory)) {
+            return {{}, tr("The Pictures directory could not be created.")};
+        }
+        QFile file(QDir(directory).filePath(prefix + QUuid::createUuid().toString(QUuid::WithoutBraces) + u".png"_s));
+        if (!file.open(QIODevice::WriteOnly | QIODevice::NewOnly)) {
+            return {{}, file.errorString()};
+        }
+        if (!source.save(&file, "PNG") || !file.flush()) {
+            const auto error = file.error() == QFileDevice::NoError ? tr("PNG encoding failed.") : file.errorString();
+            file.close();
+            QFile::remove(file.fileName());
+            return {{}, error};
+        }
+        const auto path = file.fileName();
+        file.close();
+        if (file.error() != QFileDevice::NoError) {
+            const auto error = file.errorString();
+            QFile::remove(path);
+            return {{}, error};
+        }
+        return {path, {}};
+    }));
+}
+
+const AppMemory *AboutWindow::selectedApplication() const
+{
+    if (m_page != Page::Applications)
+        return nullptr;
+    const auto rows = m_apps->selectionModel()->selectedRows();
+    if (rows.isEmpty()) {
+        return nullptr;
+    }
+    const auto &app = m_model->appAt(rows.front().row());
+    if (app.id.isEmpty() || (m_paths.root != u"/"_s
+        && (!m_endTaskSource || m_endTaskSource->procRoot != m_paths.path(u"proc"_s)))) {
+        return nullptr;
+    }
+    return &app;
+}
+
+struct AboutWindow::CloseRequest : QObject {
+    enum class Stage { Preparing, Settling, Windows, Grace, Signalling };
+
+    CloseRequest(AboutWindow *owner, const QString &appId, bool ownRow)
+        : QObject(owner), id(appId), ownRow(ownRow)
+    {
+        timer.setSingleShot(true);
+        timer.setTimerType(Qt::PreciseTimer);
+    }
+
+    const QString id;
+    const bool ownRow;
+    Stage stage = Stage::Preparing;
+    std::stop_source preparation;
+    QTimer timer;
+    std::shared_ptr<const EndTargets> targets;
+    QSet<int> pids;
+    QList<QPersistentModelIndex> windows;
+    std::shared_ptr<SignalGuard> guard;
+    QFutureWatcherBase *worker = nullptr;
+};
+
+QModelIndexList AboutWindow::applicationWindows(const QSet<int> &pids) const
+{
+    QModelIndexList windows;
+    if (!m_tasks || pids.isEmpty())
+        return windows;
+    for (int row = 0; row < m_tasks->rowCount(); ++row) {
+        const auto index = m_tasks->index(row, 0);
+        if (pids.contains(index.data(m_taskPlugin->pid).toInt()))
+            windows.append(index);
+    }
+    return windows;
+}
+
+void AboutWindow::updateApplicationActions()
+{
+    const bool enabled = m_samplingCadence && !m_endingTask && selectedApplication();
+    m_endTask->setEnabled(enabled);
+    m_closeApplication->setEnabled(enabled);
+}
+
+bool AboutWindow::createCloseWindowModel()
+{
+    if (!m_taskPlugin) {
+        // Installed: <bindir>/../<libdir>/platinum-task-manager. Build tree: next to the executable.
+        const auto appDir = QCoreApplication::applicationDirPath();
+        const auto fileName = u"/libplatinum-task-manager-tasks.so"_s;
+        auto pluginPath = appDir + fileName;
+#ifdef PTM_PLUGIN_RELDIR
+        const auto installed = QDir::cleanPath(appDir + u'/' + QString::fromUtf8(PTM_PLUGIN_RELDIR)) + fileName;
+        if (QFileInfo::exists(installed))
+            pluginPath = installed;
+#endif
+        QPluginLoader loader(pluginPath);
+        m_taskPlugin = qobject_cast<WindowTasks *>(loader.instance());
+        if (!m_taskPlugin) {
+            qWarning() << loader.errorString();
+            return false;
+        }
+    }
+    m_tasks = m_taskPlugin->create(this);
+    if (!m_tasks)
+        return false;
+
+    const auto countChanged = [this] { closeWindowsChanged(true); };
+    connect(m_tasks, &QAbstractItemModel::rowsInserted, this, countChanged);
+    connect(m_tasks, &QAbstractItemModel::rowsRemoved, this, countChanged);
+    connect(m_tasks, &QAbstractItemModel::modelReset, this, countChanged);
+    connect(m_tasks, &QAbstractItemModel::layoutChanged, this, [this] { closeWindowsChanged(); });
+    connect(m_tasks, &QAbstractItemModel::dataChanged, this,
+            [this](const QModelIndex &, const QModelIndex &, const QList<int> &roles) {
+        if (roles.isEmpty() || roles.contains(m_taskPlugin->pid))
+            closeWindowsChanged();
+    });
+
+    m_closeWindowCount = m_tasks->rowCount();
+    m_closeSettleCap = QDeadlineTimer(CloseSettleCapMs, Qt::PreciseTimer);
+    m_closeSettleTimer = new QTimer(m_tasks);
+    m_closeSettleTimer->setSingleShot(true);
+    m_closeSettleTimer->setTimerType(Qt::PreciseTimer);
+    connect(m_closeSettleTimer, &QTimer::timeout, this, [this] {
+        std::exchange(m_closeSettleTimer, nullptr)->deleteLater();
+        for (const auto &id : m_closes.keys()) {
+            auto *request = m_closes.value(id);
+            if (request && request->stage == CloseRequest::Stage::Settling)
+                startClosingWindows(request);
+        }
+    });
+    m_closeSettleTimer->start(CloseQuietMs);
+    return true;
+}
+
+void AboutWindow::closeWindowsChanged(bool countMayHaveChanged)
+{
+    if (m_closeSettleTimer && countMayHaveChanged && !m_closeSettleCap.hasExpired()
+        && m_tasks->rowCount() != m_closeWindowCount) {
+        m_closeWindowCount = m_tasks->rowCount();
+        m_closeSettleTimer->start(int(std::min<qint64>(CloseQuietMs, m_closeSettleCap.remainingTime())));
+    }
+
+    using Stage = CloseRequest::Stage;
+    for (const auto &id : m_closes.keys()) {
+        auto *request = m_closes.value(id);
+        if (!request || request->stage < Stage::Windows)
+            continue;
+        const auto windows = applicationWindows(request->pids);
+        if (request->stage == Stage::Windows && windows.isEmpty()) {
+            advanceClose(request);
+        } else if (std::ranges::any_of(windows, [request](const auto &index) {
+            return request->stage != Stage::Windows || !request->windows.contains(QPersistentModelIndex(index));
+        })) {
+            cancelClose(id);
+        }
+    }
+}
+
+void AboutWindow::closeSelectedApplication()
+{
+    const auto *app = selectedApplication();
+    if (!app || m_endingTask)
+        return;
+
+    const bool ownRow = app->id == TaskManagerId && app->pids.contains(QString::number(getpid()));
+    cancelClose(app->id);
+    if (ownRow && app->pids.size() == 1) {
+        quit();
+        return;
+    }
+
+    auto *request = new CloseRequest(this, app->id, ownRow);
+    m_closes.insert(request->id, request);
+    connect(&request->timer, &QTimer::timeout, request, [this, request] { advanceClose(request); });
+    auto *watcher = new QFutureWatcher<std::shared_ptr<const EndTargets>>(request);
+    request->worker = watcher;
+    connect(watcher, &QFutureWatcherBase::finished, request, [this, watcher, request, name = app->name] {
+        auto targets = watcher->result();
+        request->worker = nullptr;
+        watcher->deleteLater();
+        // A cancelled preparation is disconnected before its result can arrive.
+        Q_ASSERT(targets);
+        if (!request->ownRow && !endTargetCount(*targets)) {
+            cancelClose(request->id);
+            showNoVerifiedTargets(tr("Close Application"), name, *targets);
+            return;
+        }
+        request->pids = otherTargetPids(*targets);
+        request->targets = std::move(targets);
+        request->stage = CloseRequest::Stage::Settling;
+        if (!m_tasks && !createCloseWindowModel()) {
+            cancelClose(request->id);
+            if (request->ownRow)
+                quit();
+        } else if (!m_closeSettleTimer) {
+            startClosingWindows(request);
+        }
+    });
+    const auto displays = currentGraphicalDisplays();
+    const auto source = m_endTaskSource ? *m_endTaskSource : systemEndTaskSource(m_paths, m_collector);
+    watcher->setFuture(QtConcurrent::run(prepareEndTask, *app, displays, source, request->preparation.get_token()));
+}
+
+void AboutWindow::startClosingWindows(CloseRequest *request)
+{
+    QList<QPersistentModelIndex> windows;
+    for (const auto &window : applicationWindows(request->pids))
+        windows.append(window);
+    const auto targets = request->targets;
+    if (!request->ownRow) {
+        request->stage = CloseRequest::Stage::Windows;
+        request->windows = windows;
+        if (!windows.isEmpty())
+            request->timer.start(CloseWindowsMs);
+    }
+    for (const auto &window : windows) {
+        // The model may change in response to a request. A dead pidfd
+        // also disqualifies a window that now uses the old numeric PID.
+        if (m_closes.value(request->id) != request)
+            return;
+        if (window.isValid() && window.data(m_taskPlugin->closable).toBool()
+            && isLiveTarget(*targets, window.data(m_taskPlugin->pid).toInt())) {
+            m_taskPlugin->closeWindow(m_tasks, window);
+        }
+    }
+    if (m_closes.value(request->id) != request)
+        return;
+    if (request->ownRow) {
+        cancelClose(request->id);
+        quit();
+    } else if (request->stage == CloseRequest::Stage::Windows && applicationWindows(request->pids).isEmpty()) {
+        advanceClose(request);
+    }
+}
+
+void AboutWindow::advanceClose(CloseRequest *request)
+{
+    using Stage = CloseRequest::Stage;
+    // Re-read the model at both deadlines, even if no model signal fired.
+    if (!applicationWindows(request->pids).isEmpty()) {
+        cancelClose(request->id);
+        return;
+    }
+    if (request->stage == Stage::Windows) {
+        request->windows.clear();
+        request->stage = Stage::Grace;
+        request->timer.start(CloseGraceMs);
+        return;
+    }
+
+    Q_ASSERT(request->stage == Stage::Grace);
+    request->stage = Stage::Signalling;
+    if (!m_closeSignals)
+        m_closeSignals.emplace();
+    request->guard = std::make_shared<SignalGuard>(m_closeSignals->get_token());
+    auto *watcher = new QFutureWatcher<EndResult>(request);
+    request->worker = watcher;
+    connect(watcher, &QFutureWatcherBase::finished, request, [this, request] { cancelClose(request->id); });
+    watcher->setFuture(QtConcurrent::run([targets = request->targets, guard = request->guard] {
+        return signalTargets(*targets, SIGTERM, guard.get());
+    }));
+}
+
+void AboutWindow::cancelClose(const QString &id)
+{
+    auto *request = m_closes.take(id);
+    if (!request)
+        return;
+    if (request->guard)
+        request->guard->cancel();
+    request->preparation.request_stop();
+    request->timer.stop();
+    request->targets.reset();
+    if (request->worker) {
+        request->worker->disconnect(request);
+        request->worker->deleteLater();
+    }
+    request->deleteLater();
+
+    if (m_closes.isEmpty()) {
+        m_closeSignals.reset();
+        if (auto *timer = std::exchange(m_closeSettleTimer, nullptr))
+            timer->stop();
+        if (auto *model = std::exchange(m_tasks, nullptr)) {
+            model->disconnect(this);
+            model->deleteLater();
+        }
+    }
+}
+
+void AboutWindow::cancelAllCloses()
+{
+    if (m_closeSignals)
+        m_closeSignals->request_stop();
+    for (const auto &id : m_closes.keys())
+        cancelClose(id);
+}
+
+PrivAction *AboutWindow::ensurePrivAction()
+{
+    if (!m_privAction) {
+        m_privAction = new PrivAction(QCoreApplication::instance());
+        connect(m_privAction, &PrivAction::finished, this,
+                [this](Priv::Action action, Priv::Outcome outcome, const QString &diagnostic) {
+                    if (outcome == Priv::Outcome::Status0 || outcome == Priv::Outcome::Status6
+                        || outcome == Priv::Outcome::Uncertain) {
+                        privilegesChanged();
+                    }
+                    if (m_preferences)
+                        m_preferences->handleActionFinished(action, outcome, diagnostic);
+                    if (m_quitAfterPrivAction) {
+                        m_quitAfterPrivAction = false;
+                        if (m_quitForTest) {
+                            m_quitForTest();
+                        } else {
+                            QMetaObject::invokeMethod(this, [this] {
+                                if (!isVisible() && (!m_preferences || !m_preferences->isVisible()))
+                                    QCoreApplication::quit();
+                            }, Qt::QueuedConnection);
+                        }
+                    }
+                });
+    }
+    return m_privAction;
+}
+
+void AboutWindow::deferQuitForPrivAction()
+{
+    cancelAllCloses();
+    m_quitAfterPrivAction = true;
+    if (m_preferences)
+        m_preferences->hide();
+    hide();
+    m_privAction->notifyFinishing();
+}
+
+void AboutWindow::quit()
+{
+    if (m_privAction && m_privAction->isRunning()) {
+        deferQuitForPrivAction();
+        return;
+    }
+    if (m_quitForTest)
+        m_quitForTest();
+    else
+        close();
+}
+
+void AboutWindow::closeEvent(QCloseEvent *event)
+{
+    if (m_privAction && m_privAction->isRunning()) {
+        event->ignore();
+        deferQuitForPrivAction();
+        return;
+    }
+    cancelAllCloses();
+    if (m_preferences)
+        m_preferences->close();
+    QWidget::closeEvent(event);
+}
+
+void AboutWindow::showNoVerifiedTargets(const QString &title, const QString &name, const EndTargets &targets)
+{
+    auto *message = new QMessageBox(QMessageBox::Information, title, QString(), QMessageBox::Ok, this);
+    message->setTextFormat(Qt::PlainText);
+    auto text = tr("No running processes for %1 could be verified in this session.").arg(name);
+    const auto skipped = endTargetSkips(targets);
+    if (skipped.total())
+        text += u'\n' + tr("%1 skipped for identity, %2 for session.").arg(skipped.identity).arg(skipped.session);
+    message->setText(text);
+    message->setAttribute(Qt::WA_DeleteOnClose);
+    message->open();
+}
+
+void AboutWindow::endSelectedApplication()
+{
+    const auto *app = selectedApplication();
+    if (!app || m_endingTask) {
+        return;
+    }
+    cancelClose(app->id);
+    const auto displays = currentGraphicalDisplays();
+    const auto source = m_endTaskSource ? *m_endTaskSource : systemEndTaskSource(m_paths, m_collector);
+    m_endingTask = true;
+    updateApplicationActions();
+    auto *watcher = new QFutureWatcher<std::shared_ptr<const EndTargets>>(this);
+    connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher, name = app->name] {
+        const auto targets = watcher->result();
+        watcher->deleteLater();
+        if (endTargetCount(*targets)) {
+            confirmEndTask(name, targets);
+            return;
+        }
+        showNoVerifiedTargets(tr("End Task"), name, *targets);
+        m_endingTask = false;
+        updateApplicationActions();
+    });
+    watcher->setFuture(QtConcurrent::run(prepareEndTask, *app, displays, source, std::stop_token{}));
+}
+
+void AboutWindow::confirmEndTask(const QString &name, std::shared_ptr<const EndTargets> targets)
+{
+    auto *confirm = new QMessageBox(QMessageBox::Warning, tr("End Task"), QString(),
+                                    QMessageBox::Cancel, this);
+    confirm->setAttribute(Qt::WA_DeleteOnClose);
+    confirm->setTextFormat(Qt::PlainText);
+    confirm->setText(tr("End %1?\n\nAll verified instances will be forced to quit. Unsaved work may be lost.").arg(name));
+    auto *end = confirm->addButton(tr("End Task"), QMessageBox::DestructiveRole);
+    confirm->setDefaultButton(QMessageBox::Cancel);
+    connect(confirm, &QDialog::finished, this, [this, confirm, end, targets] {
+        if (confirm->clickedButton() != end) {
+            m_endingTask = false;
+            updateApplicationActions();
+            return;
+        }
+        auto *watcher = new QFutureWatcher<EndResult>(this);
+        connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher] {
+            const auto result = watcher->result();
+            watcher->deleteLater();
+            if (result.failed || result.skipped.total()) {
+                auto text = result.failed
+                    ? tr("Termination requested for %1 processes. Could not end %2 processes.").arg(result.ended).arg(result.failed)
+                    : tr("Termination requested for %1 processes.").arg(result.ended);
+                if (result.skipped.total()) {
+                    text += u'\n' + tr("%1 skipped for identity, %2 for session.")
+                        .arg(result.skipped.identity).arg(result.skipped.session);
+                }
+                QMessageBox::warning(this, tr("End Task"), text);
+            } else if (!result.ended) {
+                QMessageBox::information(this, tr("End Task"), tr("The verified processes have already exited."));
+            }
+            m_endingTask = false;
+            updateApplicationActions();
+            if (m_page == Page::Applications)
+                restartSampling(/*refreshPss=*/false);
+        });
+        watcher->setFuture(QtConcurrent::run([targets] { return endTask(*targets); }));
+    });
+    confirm->open();
+}
+
+AboutWindow::~AboutWindow()
+{
+    m_screenshotCapture.reset();
+    cancelAllCloses();
+    // QWidget::~QWidget() clears focus while closing the window, after this
+    // destructor finishes; disconnect before focusChanged can touch *this (#57).
+    disconnect(m_overlayFocus);
+    if (m_settingsMenu)
+        m_settingsMenu->hide();
+    if (m_applicationMenu)
+        m_applicationMenu->hide();
+    m_stop.request_stop();
+    m_watcher.waitForFinished();
+    if (m_privAction) {
+        if (m_privAction->isRunning()) {
+            connect(m_privAction, &PrivAction::finished, m_privAction, &QObject::deleteLater);
+        } else {
+            delete m_privAction;
+        }
+        m_privAction = nullptr;
+    }
+}
+
+bool AboutWindow::event(QEvent *ev)
+{
+    const bool handled = QWidget::event(ev);
+    if (!m_timer) {
+        return handled;
+    }
+    switch (ev->type()) {
+    case QEvent::Resize:
+        fitRail();
+        if (!m_overlay->isHidden()) {
+            m_overlay->setGeometry(rect());
+        }
+        break;
+    case QEvent::WindowDeactivate:
+        closeOverlay();
+        break;
+    case QEvent::Hide:
+        closeOverlay(false);
+        if (m_settingsMenu)
+            m_settingsMenu->hide();
+        updateSampling();
+        break;
+    case QEvent::Show:
+    case QEvent::WindowStateChange:
+        // Wait for a fresh expose after a Processes resume. During Show
+        // and restore the platform handle may still carry the old expose.
+        if (m_page != Page::Processes || isMinimized()) {
+            updateSampling();
+        } else {
+            QTimer::singleShot(0, this, [this] {
+                if (m_page == Page::Processes)
+                    updateSampling();
+            });
+        }
+        break;
+    case QEvent::FontChange:
+    case QEvent::ApplicationFontChange:
+    case QEvent::DevicePixelRatioChange:
+        scheduleLayout();
+        break;
+    case QEvent::StyleChange:
+        scheduleLayout();
+        m_rail->reloadIcons();
+        m_model->scheduleIconReload();
+        break;
+    case QEvent::ThemeChange:
+        m_rail->reloadIcons();
+        m_model->scheduleIconReload();
+        break;
+    default:
+        break;
+    }
+    return handled;
+}
+
+bool AboutWindow::eventFilter(QObject *watched, QEvent *ev)
+{
+    if (watched == m_overlay) {
+        if (ev->type() == QEvent::MouseButtonPress) {
+            closeOverlay();
+            return true;
+        }
+        return false;
+    }
+    if (watched == windowHandle()) {
+        // The window's own Resize is not needed: the labels report every width
+        // change that matters, and listening here ran a second, redundant
+        // layout pass on every resize step (height-only drags included).
+        if (ev->type() == QEvent::Expose) {
+            updateSampling();
+        } else if (ev->type() == QEvent::DevicePixelRatioChange) {
+            scheduleLayout();
+        }
+    } else if (watched == m_apps->viewport()) {
+        if (ev->type() == QEvent::Resize) {
+            fitColumns(true);
+        }
+    } else if (ev->type() == QEvent::Resize) {
+        // Fit single-line elided labels directly on their Resize event, before
+        // the queued paint, so un-eliding during a horizontal drag does not
+        // trigger a second paint of the group box on a 0 ms timer.
+        for (auto &entry : m_elidedLabels) {
+            if (watched == entry.label) {
+                fitElidedLabel(entry);
+                return QWidget::eventFilter(watched, ev);
+            }
+        }
+        scheduleLayout(false); // Banner uses dynamic font stretch; defer it.
+    } else if (ev->type() == QEvent::DevicePixelRatioChange) {
+        scheduleLayout();
+
+    }
+    return QWidget::eventFilter(watched, ev);
+}
+
+void AboutWindow::showEvent(QShowEvent *ev)
+{
+    if (m_quitAfterPrivAction) {
+        m_quitAfterPrivAction = false;
+        if (m_privAction)
+            m_privAction->clearFinishingNotification();
+    }
+    QWidget::showEvent(ev);
+    if (auto *handle = windowHandle()) {
+        handle->installEventFilter(this);
+    }
+    scheduleLayout();
+}
+
+bool AboutWindow::visibleForSampling() const
+{
+    const auto *handle = windowHandle();
+    return isVisible() && !isMinimized() && (!handle || handle->isExposed());
+}
+
+AboutWindow::PageInterval AboutWindow::pageInterval(Page page) const
+{
+    switch (page) {
+    case Page::Applications:
+    case Page::Processes: return PageInterval::TwoSeconds;
+    case Page::Gpu: return m_gpuInterval;
+    case Page::Network: return m_networkInterval;
+    case Page::Cpu: return m_cpuInterval;
+    case Page::Memory: return m_memoryInterval;
+    }
+    return PageInterval::TwoSeconds;
+}
+
+void AboutWindow::setPageInterval(Page page, PageInterval interval)
+{
+    if (pageInterval(page) == interval)
+        return;
+    const bool paused = interval == PageInterval::Paused;
+    switch (page) {
+    case Page::Applications:
+    case Page::Processes:
+        return;
+    case Page::Gpu:
+        m_gpuInterval = interval;
+        break;
+    case Page::Cpu:
+        m_cpuInterval = interval;
+        break;
+    case Page::Memory:
+        m_memoryInterval = interval;
+        m_memoryReopenPending |= paused;
+        break;
+    case Page::Network:
+        m_networkInterval = interval;
+        m_networkPauseBreak |= paused;
+        break;
+    }
+    if (m_page == page)
+        updateSampling();
+    else if (page == Page::Gpu && m_gpuPage) {
+        m_gpuHistoryPending = false;
+        if (m_gpuHistoryActive)
+            m_stop.request_stop();
+        if (paused) {
+            m_gpuPage->stop();
+            if (m_gpuHelper)
+                m_gpuHelper->stop();
+        }
+    }
+}
+
+void AboutWindow::updateSampling(bool pageChanged)
+{
+    const bool visible = visibleForSampling();
+    const auto interval = pageInterval(m_page);
+    std::optional<std::chrono::milliseconds> cadence;
+    if (visible && interval != PageInterval::Paused)
+        cadence = std::chrono::milliseconds(int(interval));
+    if (m_page == Page::Network || m_networkWatcher)
+        updateNetworkWatcher(cadence.has_value() && m_page == Page::Network);
+
+    const bool background = visible && !cadence;
+    if (m_gpuHelper && (!visible || (m_page == Page::Gpu ? !cadence : !recordGpu())))
+        m_gpuHelper->stop();
+    if (cadence && m_page == Page::Gpu)
+        m_gpuPage->applyChoice();
+    // Keep a frozen copy through hide/show, even when the ring was empty.
+    // On resume restore the live ring before advancing the displayed end.
+    if (visible || interval != PageInterval::Paused) {
+        if (m_page == Page::Cpu)
+            m_cpuPage->setHistoryFrozen(background);
+        if (m_page == Page::Memory)
+            m_memoryPage->setHistoryFrozen(background);
+    }
+    if (cadence == m_samplingCadence && background == m_background && !pageChanged)
+        return;
+    const bool wasPageSampling = m_samplingCadence.has_value();
+    const bool wasRecording = recording();
+    if (m_background && cadence)
+        m_resetPowerOnNextSample = true; // Background seeds never read energy.
+    m_background = background;
+    m_samplingCadence = cadence;
+    updateCountersWanted();
+    m_gpuHistoryPending = false;
+    m_coreReadPending = false;
+    if (!visible) {
+        m_timer->stop();
+        m_regularSamplePending = false;
+        m_processKeepPending = false;
+        m_immediateSamplePending = interval != PageInterval::Paused;
+        m_stop.request_stop();
+        serveCounterStop();
+        if (wasRecording) {
+            if (m_gpuPage)
+                m_gpuPage->stop();
+            if (m_page == Page::Network && interval != PageInterval::Paused)
+                m_networkPage->stop(cpuHistoryTimeMs());
+            m_resetPowerOnNextSample = true;
+            m_resetUsageOnNextSample = true;
+            m_usageBreakPending = true;
+            m_memoryResumeBreak = true;
+            m_currentUsageSample.reset();
+        }
+        if (m_tasks || m_endTask->isEnabled())
+            updateApplicationActions();
+        return;
+    }
+
+    if (background) {
+        if (m_page == Page::Gpu)
+            m_gpuPage->stop();
+    } else if (m_page == Page::Network && (!wasPageSampling || pageChanged)) {
+        m_networkResyncPending = true;
+    } else if (m_page == Page::Processes && (!wasPageSampling || pageChanged)) {
+        m_processPage->clearCpu();
+    } else if (m_page == Page::Cpu) {
+        m_coreReadPending = m_hasCoreTemperatureSensors && m_cpuPage->showingLiveCores();
+        if (!wasPageSampling && !pageChanged)
+            updateCpuPage(nullptr, false);
+        if (!wasPageSampling || pageChanged || cadence != std::chrono::milliseconds(m_timer->interval()))
+            m_resetPowerOnNextSample = true;
+    }
+    const auto active = recordingCadence();
+    if (m_timer->interval() != active.count())
+        m_timer->setInterval(active);
+    if (!wasRecording) {
+        m_timer->start();
+        updateApplicationActions();
+    }
+    restartSampling();
+}
+
+void AboutWindow::updateNetworkWatcher(bool visible)
+{
+    if (!visible) {
+        m_networkNotifier.reset();
+        m_networkWatcher.reset();
+        return;
+    }
+    if (m_networkWatcher)
+        return;
+    auto watcher = m_makeNetworkWatcher ? m_makeNetworkWatcher() : std::make_unique<NetworkWatcher>();
+    if (!watcher || !watcher->open())
+        return;
+    m_networkWatcher = std::move(watcher);
+    m_networkNotifier = std::make_unique<QSocketNotifier>(m_networkWatcher->descriptor(), QSocketNotifier::Read);
+    connect(m_networkNotifier.get(), &QSocketNotifier::activated, this, [this] {
+        if (m_networkWatcher->drain(m_networkPage->inventory()))
+            m_networkResyncPending = true;
+    });
+    m_networkResyncPending = true;
+}
+
+void AboutWindow::updateClockPreferences()
+{
+    if (m_preferences && m_preferences->isVisible())
+        m_preferences->setClockState(m_precise, m_counterAccess, m_counterStatus, m_saveFailed);
+}
+
+void AboutWindow::setPrecise(bool enabled)
+{
+    const bool changed = m_precise.value_or(false) != enabled;
+    m_precise = enabled;
+    if (changed && m_page == Page::Cpu && m_samplingCadence) {
+        updateCountersWanted();
+        m_coreReadPending = m_hasCoreTemperatureSensors && m_cpuPage->showingLiveCores();
+        restartSampling(false);
+    } else {
+        updateClockPreferences();
+    }
+}
+
+void AboutWindow::updateCountersWanted(bool reset)
+{
+    const bool wanted = m_precise.value_or(false) && m_page == Page::Cpu && m_samplingCadence;
+    if (wanted == m_countersWanted && !reset)
+        return;
+    m_stopCountersPending |= m_countersWanted;
+    m_privilegeReset |= reset && m_stopCountersPending;
+    m_countersWanted = wanted;
+    ++m_clockGeneration;
+    m_counterAccess = CounterAccess::Untested;
+    m_counterStatus = {};
+    updateClockPreferences();
+}
+
+// A stop shares the collector gate but has no page, timer or cancellation
+// dependency. A quick return leaves the replacement seed queued behind it.
+bool AboutWindow::serveCounterStop()
+{
+    if (!m_stopCountersPending)
+        return false;
+    if (!m_refreshActive) {
+        m_stopCountersPending = false;
+        SampleTask task;
+        task.kind = SampleKind::StopCounters;
+        task.resetPower = std::exchange(m_privilegeReset, false);
+        dispatchSample(task);
+    }
+    return true;
+}
+
+void AboutWindow::privilegesChanged()
+{
+    updateCountersWanted(true);
+    m_resetPowerOnNextSample = true;
+    if (m_page == Page::Cpu && m_samplingCadence) {
+        m_coreReadPending = m_hasCoreTemperatureSensors && m_cpuPage->showingLiveCores();
+        restartSampling(/*refreshPss=*/false);
+    } else {
+        serveCounterStop();
+    }
+}
+
+void AboutWindow::restartSampling(bool refreshPss)
+{
+    m_immediateSamplePending = recording();
+    m_regularSamplePending = false;
+    m_gpuHistoryPending = false;
+    m_refreshPssOnNextSample |= refreshPss;
+    m_stop.request_stop();
+    if (m_immediateSamplePending) {
+        if (m_refreshActive)
+            m_timer->start();
+        refresh();
+    }
+}
+
+void AboutWindow::fitColumns(bool viewportResized)
+{
+    auto *header = m_apps->header();
+    const int rest = m_apps->viewport()->width()
+        - header->sectionSize(Cpu) - header->sectionSize(Memory) - header->sectionSize(Share);
+    const int width = std::max(header->minimumSectionSize(), rest);
+    if (header->sectionSize(Application) == width) {
+        return;
+    }
+    // On a viewport resize this runs before the paint that resize queued, and
+    // that paint covers the whole viewport. QTreeView would otherwise answer
+    // sectionResized with a second, 0 ms-timer repaint of the same rows. The
+    // view recomputes its scroll ranges in its own resizeEvent, which runs
+    // after this. Other callers (font changes) keep the normal signal.
+    const QSignalBlocker blocker(viewportResized ? header : nullptr);
+    header->resizeSection(Application, width);
+}
+
+void AboutWindow::scheduleLayout(bool metrics)
+{
+    m_metricsDirty = m_metricsDirty || metrics;
+    if (!m_layoutPending) {
+        m_layoutPending = true;
+        QTimer::singleShot(0, this, &AboutWindow::updateLayout);
+    }
+}
+
+void AboutWindow::updateLayout()
+{
+    m_layoutPending = false;
+    // New sample text can raise the layout's minimum (cached by QLayout, so
+    // this check is cheap); the window minimum must follow it.
+    if (m_metricsDirty || layout()->minimumSize().width() > minimumWidth()) {
+        m_metricsDirty = false;
+        updateMetrics();
+    }
+    // A Wayland configure for the pre-sample estimate can arrive after
+    // setMinimumWidth(). Repair it in the already queued layout pass.
+    if (width() < minimumWidth()) {
+        resize(minimumWidth(), height());
+    }
+    fitText();
+}
+
+void AboutWindow::registerElidedLabel(QLabel *label, const QString &initialText)
+{
+    label->installEventFilter(this);
+    m_elidedLabels.append({label, initialText, -1, -1, 0, !initialText.isEmpty()});
+}
+
+void AboutWindow::setElidedText(QLabel *label, const QString &text)
+{
+    for (auto &entry : m_elidedLabels) {
+        if (entry.label == label) {
+            if (entry.fullText != text) {
+                entry.fullText = text;
+                entry.fullWidth = -1;
+                entry.dirty = true;
+            }
+            return;
+        }
+    }
+}
+
+int AboutWindow::targetHeightForFourRows() const
+{
+    const auto margins = layout()->contentsMargins();
+    int rowHeight = std::max(m_apps->fontMetrics().height() + 10, IconSize + 10);
+    if (m_model->rowCount() > 0) {
+        const int actual = m_apps->visualRect(m_model->index(0, 0)).height();
+        if (actual > 0) {
+            rowHeight = std::max(rowHeight, actual);
+        }
+    }
+    const int headerHeight = std::max(m_apps->header()->sizeHint().height(),
+                                      m_apps->header()->fontMetrics().height() + 12);
+    const int tableHeight = headerHeight + m_apps->frameWidth() * 2 + 4 * rowHeight + 8;
+    const int spacing = m_pageLayout->spacing() * 3;
+    const int bannerHeight = std::max(48, m_banner->sizeHint().height() + m_system->sizeHint().height() + 2);
+    const int groupHeight = m_systemInfo->sizeHint().height();
+    const int gripHeight = m_sizeGrip->sizeHint().height();
+    int target = std::max(330, margins.top() + margins.bottom() + spacing + bannerHeight + groupHeight + tableHeight + gripHeight);
+    if (isVisible() && m_apps->viewport()->height() > 0) {
+        const int wantViewport = 4 * rowHeight + 4;
+        if (m_apps->viewport()->height() < wantViewport) {
+            target = std::max(target, height() + (wantViewport - m_apps->viewport()->height()));
+        }
+    }
+    return target;
+}
+
+void AboutWindow::updateMetrics()
+{
+    ++m_fontGeneration;
+    QFont bold = font();
+    bold.setBold(true);
+    for (auto *label : m_boldLabels) {
+        if (label->font() != bold) {
+            label->setFont(bold);
+        }
+    }
+    const QFont small = secondaryFont(font());
+    for (auto *label : {m_cpuCounts, m_cpuFavored}) {
+        if (label->font() != small) {
+            label->setFont(small);
+        }
+    }
+    const auto typicalZram = tr("%1 compressed (zram)").arg(readableSize(999ULL * 1024 * 1024));
+    m_fields->setColumnMinimumWidth(2, QFontMetrics(bold).horizontalAdvance(typicalZram) + 2);
+    auto *header = m_apps->header();
+    const QFontMetrics metrics(header->font());
+    const auto cpuHeading = m_model->headerData(Cpu, Qt::Horizontal, Qt::DisplayRole).toString();
+    // Sortable columns also need room for the style's sort arrow (#43): Qt's
+    // own section size hint includes it, so never go below that.
+    header->resizeSection(Cpu, std::max({metrics.horizontalAdvance(cpuHeading) + 24,
+                                         metrics.horizontalAdvance(formatCpuPercent(100.0)) + 24,
+                                         metrics.horizontalAdvance(ApplicationMemoryModel::cpuPlaceholder()) + 24,
+                                         header->sectionSizeHint(Cpu)}));
+    const auto memoryHeading = m_model->headerData(Memory, Qt::Horizontal, Qt::DisplayRole).toString();
+    header->resizeSection(Memory, std::max({metrics.horizontalAdvance(memoryHeading) + 24,
+                                            metrics.horizontalAdvance(ApplicationMemoryModel::unavailableText()) + 24,
+                                            header->sectionSizeHint(Memory)}));
+    using Metric = ApplicationMemoryModel::ShareMetric;
+    header->resizeSection(Share, std::max({164,
+                                           metrics.horizontalAdvance(ApplicationMemoryModel::shareHeading(Metric::Ram)) + 24,
+                                           metrics.horizontalAdvance(ApplicationMemoryModel::shareHeading(Metric::Cpu)) + 24}));
+    fitColumns();
+    m_rail->updateWidths();
+    const auto margins = layout()->contentsMargins();
+    // QStackedLayout caches its pages' minima across font and content changes.
+    m_systemInfo->layout()->activate();
+    m_systemInfo->updateGeometry();
+    m_applicationsPage->layout()->invalidate();
+    m_applicationsPage->updateGeometry();
+    m_pages->layout()->invalidate();
+    m_pages->updateGeometry();
+    m_pageLayout->invalidate();
+    const QFont cpuSmall = QFontDatabase::systemFont(QFontDatabase::SmallestReadableFont);
+    const int cpuWidth = CpuPage::requiredWidth(font(), cpuSmall, m_cpuColumns);
+    const int pageWidth = std::max({548, cpuWidth + margins.left() + margins.right(),
+                                    m_pageLayout->minimumSize().width() + margins.left() + margins.right(),
+                                    header->sectionSize(Cpu) + header->sectionSize(Memory) + header->sectionSize(Share)
+                                        + metrics.horizontalAdvance(tr("Application")) * 2 + 40});
+    // A floor, not a fixed width: the window can grow sideways and the
+    // Application column takes the extra room. Qt widens the window itself
+    // when the floor rises above the current width (e.g. a bigger font).
+    const bool atOpeningSize = !m_openingSize.isEmpty() && size() == m_openingSize;
+    m_foldThreshold = pageWidth + m_rail->expandedWidth;
+    const int floor = pageWidth + m_rail->foldedWidth;
+    if (minimumWidth() != floor) {
+        setMinimumWidth(floor);
+        if (atOpeningSize && (floor > m_openingSize.width() || m_correctOpeningWidth)) {
+            if (width() != floor) {
+                resize(floor, height());
+            }
+            m_openingSize.setWidth(floor);
+        }
+    }
+    m_correctOpeningWidth = false;
+    if (!m_openingSize.isEmpty()) {
+        fitRail();
+    }
+    const qreal ratio = windowHandle() ? windowHandle()->devicePixelRatio() : devicePixelRatioF();
+    if (m_penguin->pixmap().isNull() || !qFuzzyCompare(m_penguin->pixmap().devicePixelRatio(), ratio)) {
+        m_penguin->setPixmap(windowIcon().pixmap(QSize(48, 48), ratio));
+    }
+    layout()->activate();
+    if (atOpeningSize) {
+        // The bigger minimum can grow the height too; still the opening size (#56).
+        m_openingSize = m_openingSize.expandedTo(size());
+    }
+    m_bannerBaseWidth = -1;
+    m_bannerDirty = true;
+}
+
+void AboutWindow::fitElidedLabel(ElidedLabel &entry)
+{
+    if (entry.fullText.isEmpty() || !entry.label->isVisibleTo(this)) {
+        return;
+    }
+    const int width = entry.label->contentsRect().width();
+    if (!entry.dirty && entry.lastWidth == width && entry.fontGen == m_fontGeneration) {
+        return;
+    }
+    if (entry.fullWidth < 0 || entry.fontGen != m_fontGeneration) {
+        entry.fullWidth = entry.label->fontMetrics().horizontalAdvance(entry.fullText);
+    }
+    const QString fitted = (width > 0 && entry.fullWidth <= width)
+        ? entry.fullText
+        : entry.label->fontMetrics().elidedText(entry.fullText, Qt::ElideRight, width);
+    if (entry.label->text() != fitted) {
+        entry.label->setText(fitted);
+    }
+    entry.lastWidth = width;
+    entry.fontGen = m_fontGeneration;
+    entry.dirty = false;
+    ++m_counters.textRefits;
+}
+
+// Width-dependent only: runs on label resizes and changed text, skipping any
+// label whose text, width and font metrics have not changed (#12).
+void AboutWindow::fitText()
+{
+    if (m_machine) {
+        const int available = m_banner->contentsRect().width();
+        if (m_bannerDirty || m_bannerLastWidth != available || m_bannerFontGen != m_fontGeneration) {
+            if (m_bannerBaseWidth < 0) {
+                m_bannerBaseFont = font();
+                m_bannerBaseFont.setFamily(u"serif"_s);
+                m_bannerBaseFont.setStyleHint(QFont::Serif);
+                m_bannerBaseFont.setPointSizeF(std::max(20.0, m_bannerBaseFont.pointSizeF() + 9));
+                m_bannerBaseFont.setStretch(QFont::SemiCondensed);
+                m_bannerBaseWidth = QFontMetrics(m_bannerBaseFont).horizontalAdvance(m_machine->bannerName);
+            }
+            QFont bannerFont = m_bannerBaseFont;
+            if (m_bannerBaseWidth > available && available > 0) {
+                bannerFont.setStretch(std::max(1, bannerFont.stretch() * available / m_bannerBaseWidth));
+            }
+            if (m_banner->font() != bannerFont) {
+                m_banner->setFont(bannerFont);
+            }
+            const QString fitted = (m_bannerBaseWidth <= available && bannerFont == m_bannerBaseFont)
+                ? m_machine->bannerName
+                : m_banner->fontMetrics().elidedText(m_machine->bannerName, Qt::ElideRight, available);
+            m_banner->setText(fitted);
+            m_bannerLastWidth = available;
+            m_bannerFontGen = m_fontGeneration;
+            m_bannerDirty = false;
+            ++m_counters.textRefits;
+        }
+    }
+    for (auto &entry : m_elidedLabels) {
+        fitElidedLabel(entry);
+    }
+}
+
+void AboutWindow::populateHardware()
+{
+    const auto &machine = *m_machine;
+
+    const QString cpuName = machine.cpuModel.isEmpty() ? tr("Unknown processor") : machine.cpuModel;
+    const QString countsLine = formatProcessorCounts(machine);
+    const QString cpuTooltip = formatProcessorTooltip(machine, countsLine);
+
+    setElidedText(m_cpuValue, cpuName);
+    m_cpuValue->setAccessibleName(tr("Processor: %1").arg(cpuName));
+    m_cpuValue->setToolTip(cpuTooltip);
+
+    if (!countsLine.isEmpty()) {
+        setElidedText(m_cpuCounts, countsLine);
+        m_cpuCounts->setAccessibleName(countsLine);
+        m_cpuCounts->setToolTip(cpuTooltip);
+        m_cpuCounts->setVisible(ShowProcessorCounts);
+    } else {
+        m_cpuCounts->hide();
+    }
+
+    if (machine.favoredCores) {
+        const QString favoredLine = formatFavoredLine(*machine.favoredCores);
+        setElidedText(m_cpuFavored, favoredLine);
+        m_cpuFavored->setAccessibleName(favoredLine);
+        m_cpuFavored->setToolTip(cpuTooltip);
+        m_cpuFavored->setVisible(ShowProcessorCounts);
+    } else {
+        // No favored distinction: hide the second count line; the table takes
+        // its space without shrinking the window (#8).
+        m_cpuFavored->hide();
+    }
+
+    const auto &gpus = machine.gpus;
+    if (gpus.isEmpty()) {
+        m_gpuCaptions[0]->hide();
+        m_gpuValues[0]->hide();
+    } else {
+        // Move the memory row down if more than two GPUs need extra rows of three.
+        const int extraGpuRows = gpus.size() > 2 ? int((gpus.size() - 2 + 2) / 3) : 0;
+        const int gapRow = 2 + extraGpuRows * 2;
+        const int newMemoryRow = gapRow + 1;
+        if (newMemoryRow != m_memoryRow) {
+            m_fields->setRowMinimumHeight(m_memoryRow - 1, 0);
+            m_fields->setRowMinimumHeight(gapRow, 4);
+            QLabel *const memValues[3] = {m_total, m_available, m_swap};
+            for (int col = 0; col < 3; ++col) {
+                m_fields->removeWidget(m_memoryCaptions[col]);
+                m_fields->removeWidget(memValues[col]);
+                m_fields->addWidget(m_memoryCaptions[col], newMemoryRow, col);
+                m_fields->addWidget(memValues[col], newMemoryRow + 1, col);
+            }
+            m_memoryRow = newMemoryRow;
+        }
+
+        QFont bold = font();
+        bold.setBold(true);
+        for (qsizetype i = 0; i < gpus.size(); ++i) {
+            const QString caption = gpus.size() == 1 ? tr("GPU") : tr("GPU %1").arg(i + 1);
+            if (i >= m_gpuValues.size()) {
+                auto *capLabel = plainLabel(caption);
+                auto *valLabel = plainLabel(gpus[i].name);
+                valLabel->setFont(bold);
+                valLabel->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+                const int row = i == 1 ? 0 : 2 + int((i - 2) / 3) * 2;
+                const int col = i == 1 ? 2 : int((i - 2) % 3);
+                m_fields->addWidget(capLabel, row, col);
+                m_fields->addWidget(valLabel, row + 1, col, Qt::AlignTop);
+                m_gpuCaptions.append(capLabel);
+                m_gpuValues.append(valLabel);
+                m_boldLabels.append(valLabel);
+                registerElidedLabel(valLabel);
+            } else {
+                m_gpuCaptions[i]->setText(caption);
+            }
+            m_gpuCaptions[i]->show();
+            m_gpuValues[i]->show();
+            setElidedText(m_gpuValues[i], gpus[i].name);
+            m_gpuValues[i]->setAccessibleName(tr("%1: %2").arg(caption, gpus[i].name));
+            m_gpuValues[i]->setToolTip(formatGpuTooltip(gpus[i]));
+        }
+    }
+
+    m_fields->invalidate();
+    m_fields->activate();
+    m_systemInfo->updateGeometry();
+    layout()->invalidate();
+    layout()->activate();
+}
+
+void AboutWindow::refresh()
+{
+    if (serveCounterStop() || !recording())
+        return;
+    if (m_refreshActive) {
+        // Keep the next nominal deadline when a sensor read delays this tick.
+        if (!m_immediateSamplePending
+            && (m_coreReadActive || m_gpuHistoryActive || (!m_background && m_page == Page::Gpu)))
+            m_regularSamplePending = true;
+        return;
+    }
+
+    const bool seed = std::exchange(m_immediateSamplePending, false);
+    if (seed)
+        m_timer->start(); // Start the interval when the replacement task can run.
+    SampleTask task;
+    task.page = m_page;
+    task.cadence = recordingCadence();
+    task.kind = seed ? SampleKind::Seed : SampleKind::Regular;
+    task.background = m_background;
+    if (!task.background) {
+        task.processEntry = task.page == Page::Processes && m_processEntryPending;
+        task.reopenMemory = task.page == Page::Memory && m_memoryReopenPending;
+        if (task.page == Page::Gpu) {
+            task.gpuIndex = std::max(0, m_gpuPage->selected());
+            task.gpuVisit = m_gpuVisit;
+            task.gpuEntry = std::exchange(m_gpuPending, false) || seed;
+        }
+        if (task.page == Page::Network) {
+            task.resyncNetwork = std::exchange(m_networkResyncPending, false);
+            task.networkIfindex = m_networkPage->selectedIfindex();
+        }
+        if (task.page == Page::Applications && m_refreshPssOnNextSample)
+            task.pssMode = MemoryCollector::PssMode::Refresh;
+    }
+    if (seed) {
+        task.resetUsage = m_resetUsageOnNextSample;
+        task.resetPower = m_resetPowerOnNextSample;
+    }
+    m_counters.memoryReadRequests += task.page == Page::Applications;
+    dispatchSample(task, !task.background && task.page == Page::Cpu && !seed
+                   && m_hasCoreTemperatureSensors && m_cpuPage->showingLiveCores());
+}
+
+void AboutWindow::chooseIntel(IntelSource source, bool failed)
+{
+    if ((m_page != Page::Gpu && !failed) || !m_gpuPage || !m_gpuPage->intelCard())
+        return;
+    const auto choice = m_gpuPage->choice();
+    if (choice.source == source || (source == IntelSource::Whole && choice.missing))
+        return;
+    if (m_gpuHelper)
+        m_gpuHelper->stop();
+    m_gpuHistoryPending = false;
+    if (m_gpuHistoryActive)
+        m_stop.request_stop();
+    m_gpuPage->choose(source, failed);
+    if (m_settingsMenu && m_settingsMenu->isVisible())
+        static_cast<SettingsMenu *>(m_settingsMenu)->syncIntel();
+    ++m_gpuVisit;
+    if (!recording() || (m_page == Page::Gpu && !m_samplingCadence))
+        return;
+    m_gpuPage->applyChoice();
+    if (m_page != Page::Gpu)
+        return;
+    m_gpuPending = true;
+    refreshGpu();
+}
+
+// A card change leaves the regular deadline and both shared clocks alone.
+void AboutWindow::refreshGpu()
+{
+    if (m_page != Page::Gpu || !m_samplingCadence || m_refreshActive || !m_gpuPending)
+        return;
+    SampleTask task;
+    task.page = Page::Gpu;
+    task.kind = SampleKind::GpuOnly;
+    task.cadence = *m_samplingCadence;
+    task.gpuIndex = m_gpuPage->selected();
+    task.gpuVisit = m_gpuVisit;
+    task.gpuEntry = true;
+    m_gpuPending = false;
+    dispatchSample(task, false);
+}
+
+void AboutWindow::refreshProcessesAfterAction()
+{
+    if (m_page != Page::Processes || !m_samplingCadence || m_processEntryPending)
+        return;
+    m_processKeepPending = m_refreshActive;
+    if (m_refreshActive)
+        return;
+    SampleTask task;
+    task.page = Page::Processes;
+    task.kind = SampleKind::ProcessKeep;
+    task.cadence = *m_samplingCadence;
+    dispatchSample(task, false);
+}
+
+void AboutWindow::dispatchSample(SampleTask task, bool readCores)
+{
+    m_refreshActive = true;
+    m_stop = std::stop_source();
+    if (task.kind != SampleKind::StopCounters)
+        task.stop = m_stop.get_token();
+    task.precise = m_countersWanted && task.page == Page::Cpu && !task.background;
+    task.clockGeneration = m_clockGeneration;
+    if (!task.background && task.page == Page::Gpu) {
+        task.intel.source = m_gpuPage->choice().source;
+        if (m_gpuHelper)
+            task.intel.totals = m_gpuHelper->totals();
+    }
+    const bool needMachine = !m_machine.has_value();
+    const QString prettyName = task.page == Page::Applications && m_machine ? m_machine->prettyName : QString();
+    m_watcher.setFuture(QtConcurrent::run([this, task, readCores, needMachine, prettyName] {
+        return collect(task, needMachine, readCores, prettyName);
+    }));
+}
+
+AboutWindow::Refresh AboutWindow::collect(SampleTask task, bool needMachine, bool readCores, const QString &prettyName)
+{
+    Refresh result{};
+    result.task = task;
+    if (task.kind == SampleKind::StopCounters) {
+        if (m_cpuCollector) {
+            if (task.resetPower)
+                m_cpuCollector->privilegesChanged();
+            else
+                m_cpuCollector->stopCounters();
+        }
+        return result;
+    }
+    const auto &stop = task.stop;
+    if (stop.stop_requested())
+        return result;
+    if (task.kind == SampleKind::CoreTemperatures) {
+        if (const auto *cpu = m_cpuCollector->sample(CpuSamplePart::CoreTemperatures, stop, task.cadence))
+            result.cpu = *cpu;
+        return result;
+    }
+    if (needMachine) {
+        result.machine = readMachineInfo(m_paths, stop);
+        if (stop.stop_requested())
+            return result;
+        m_cpuCollector = std::make_unique<CpuCollector>(m_paths, *result.machine);
+    }
+    if (task.resetPower)
+        m_cpuCollector->resetPowerBaseline();
+    if (task.resetUsage)
+        m_cpuCollector->resetUsageBaseline();
+    bool seed = task.kind == SampleKind::Seed;
+    const auto part = seed ? CpuSamplePart::UsageBaseline : CpuSamplePart::Usage;
+    const CpuSnapshot *cpu = nullptr;
+    MeminfoSummary meminfo;
+    if (task.background) {
+        m_cpuCollector->captureStat(stop);
+        if (stop.stop_requested())
+            return result;
+        meminfo = m_collector->memoryReaders().readMeminfo();
+        cpu = m_cpuCollector->finishCapturedUsage(stop, part, task.cadence);
+    } else if (task.page == Page::Applications) {
+        const QString &systemName = result.machine ? result.machine->prettyName : prettyName;
+        result.memory = m_collector->read(systemName, stop, task.pssMode, [this](std::stop_token token) {
+            return m_cpuCollector->captureStat(token);
+        });
+        cpu = m_cpuCollector->finishCapturedUsage(stop, part, task.cadence);
+        result.preserveAppCpu = seed && task.pssMode == MemoryCollector::PssMode::Scheduled;
+        meminfo = {result.memory->total, result.memory->free, result.memory->available};
+    } else if (task.page == Page::Processes) {
+        using Sweep = ProcessCollector::Sweep;
+        using CpuUpdate = ProcessCollector::CpuUpdate;
+        if (!m_processCollector) {
+            ProcessPaths paths;
+            paths.root = QFile::encodeName(m_paths.path(u"proc"_s));
+            paths.uid = m_paths.uid;
+            paths.appSlice = m_paths.path(u"sys/fs/cgroup/user.slice/user-%1.slice/user@%1.service/app.slice"_s.arg(paths.uid));
+            m_processCollector = std::make_unique<ProcessCollector>(std::move(paths));
+        }
+        if (task.kind == SampleKind::ProcessKeep) {
+            result.processes = m_processCollector->sample({}, Sweep::Cached, CpuUpdate::Keep, m_collector.get(), stop);
+            return result;
+        }
+        const auto stat = m_cpuCollector->captureStat(stop);
+        if (stop.stop_requested())
+            return result;
+        const auto captured = m_processCollector->captureCpu(stat);
+        meminfo = m_collector->memoryReaders().readMeminfo();
+        seed |= m_processSweep == Sweep::Full || (m_processSampleTime && cpuSuspendedSince(*m_processSampleTime));
+        const auto sweep = seed ? Sweep::Full : m_processSweep;
+        result.processes = m_processCollector->sample(captured, sweep, seed ? CpuUpdate::Seed : CpuUpdate::Regular,
+                                                       m_collector.get(), stop, task.processEntry);
+        if (!result.processes || stop.stop_requested()) {
+            m_processSweep = Sweep::Full;
+            return result;
+        }
+        cpu = m_cpuCollector->finishCapturedUsage(stop, seed ? CpuSamplePart::UsageBaseline : part, task.cadence);
+        if (cpu) {
+            m_processSampleTime = cpu->sampleTime;
+            m_processSweep = sweep == Sweep::Even ? Sweep::Odd : Sweep::Even;
+        }
+    } else if (task.page == Page::Memory) {
+        // Capture at the tick. Commit the baseline only after the Memory read,
+        // which may block in a DIMM transfer or be cancelled on a page switch.
+        m_cpuCollector->captureStat(stop);
+        if (stop.stop_requested())
+            return result;
+        if (!m_memoryCollector)
+            m_memoryCollector = std::make_unique<MemoryPageCollector>(m_collector->memoryReaders());
+        if (task.reopenMemory)
+            m_memoryCollector->reopen();
+        if (const auto *memory = m_memoryCollector->sample(stop)) {
+            result.memoryPage = *memory;
+            meminfo = memory->meminfo.summary;
+        }
+        cpu = m_cpuCollector->finishCapturedUsage(stop, part, task.cadence);
+    } else if (task.page == Page::Gpu) {
+        const bool history = task.kind == SampleKind::GpuHistory;
+        const bool only = history || task.kind == SampleKind::GpuOnly;
+        if (!only)
+            m_cpuCollector->captureStat(stop);
+        if (stop.stop_requested())
+            return result;
+        if (!m_gpuCollector) {
+            const auto &cards = result.machine ? result.machine->gpus : m_machine->gpus;
+            m_gpuCollector = std::make_unique<GpuCollector>(m_paths, cards, CpuCollector::Clock{}, m_gpuFiles);
+        }
+        if (const auto *snapshot = m_gpuCollector->sample(task.gpuIndex, task.gpuEntry, stop, task.intel, history))
+            result.gpu = *snapshot;
+        if (only || stop.stop_requested())
+            return result;
+        meminfo = m_collector->memoryReaders().readMeminfo();
+        cpu = m_cpuCollector->finishCapturedUsage(stop, part, task.cadence);
+    } else if (task.page == Page::Network) {
+        m_cpuCollector->captureStat(stop);
+        if (stop.stop_requested())
+            return result;
+        captureNetworkCounters(task);
+        if (stop.stop_requested())
+            return result;
+        meminfo = m_collector->memoryReaders().readMeminfo();
+        captureNetworkWifi(task);
+        cpu = m_cpuCollector->finishCapturedUsage(stop, part, task.cadence);
+    } else {
+        if (task.precise)
+            m_cpuCollector->startCounters(task.clockGeneration);
+        auto parts = part | CpuSamplePart::Clocks | CpuSamplePart::PackageTemperatures
+            | CpuSamplePart::Power | CpuSamplePart::Load;
+        if (readCores)
+            parts |= CpuSamplePart::CoreTemperatures;
+        cpu = m_cpuCollector->sample(parts, stop, task.cadence);
+        if (cpu) {
+            result.cpu = *cpu;
+            if (!seed)
+                meminfo = m_collector->memoryReaders().readMeminfo();
+        }
+    }
+    if (cpu) {
+        const auto available = meminfo.usableAvailable();
+        result.memoryGraph = MemoryHistoryReading{cpu->sampleTime, meminfo.total,
+            available ? std::optional(*meminfo.total - *available) : std::nullopt};
+        result.seeded = seed;
+        result.pCapacity = cpu->pCapacity;
+        result.usageInterrupted = cpu->usageInterrupted;
+        if (!seed) {
+            result.graphPoint = CpuPoint{cpu->timeMs, cpu->pPercent ? cpu->pPercent : cpu->totalPercent,
+                                         cpu->ePercent, cpu->breakBefore, int(task.cadence.count())};
+            if (result.graphPoint->p)
+                result.usageSample = cpu->sampleTime;
+        }
+    }
+    return result;
+}
+
+void AboutWindow::captureNetworkCounters(const SampleTask &task)
+{
+    if (!m_networkCapture) {
+        m_networkCapture = std::make_unique<NetworkCapture>();
+        m_networkCapture->collector = m_makeNetworkCollector ? m_makeNetworkCollector()
+            : std::make_unique<NetworkCollector>(m_paths);
+    }
+    auto &capture = *m_networkCapture;
+    if (!capture.collector)
+        return;
+    capture.inventoryFailed = false;
+    if (task.resyncNetwork) {
+        if (auto inventory = capture.collector->readInventory()) {
+            ++capture.inventoryVersion;
+            capture.inventory = std::move(*inventory);
+            capture.counters.resize(size_t(capture.inventory.adapters.size()));
+        } else {
+            capture.inventoryFailed = true;
+        }
+    }
+    const auto &adapters = std::as_const(capture.inventory.adapters);
+    for (size_t i = 0; i < capture.counters.size() && !task.stop.stop_requested(); ++i) {
+        const auto &adapter = adapters[qsizetype(i)];
+        capture.counters[i] = adapter.connected && !adapter.adminDown && !adapter.runtimeSuspended
+            ? capture.collector->readCounters(adapter.ifindex) : std::nullopt;
+    }
+}
+
+void AboutWindow::captureNetworkWifi(const SampleTask &task)
+{
+    auto &capture = *m_networkCapture;
+    capture.wifi.reset();
+    capture.wifiIfindex = 0;
+    if (!capture.collector || task.stop.stop_requested())
+        return;
+    const int selected = selectNetworkAdapter(capture.inventory, task.networkIfindex);
+    const auto &adapters = std::as_const(capture.inventory.adapters);
+    const auto adapter = std::ranges::find(adapters, selected, &NetworkAdapter::ifindex);
+    if (adapter != adapters.end() && adapter->kind == NetworkKind::Wifi && adapter->connected
+        && !adapter->adminDown && !adapter->runtimeSuspended) {
+        capture.wifiIfindex = selected;
+        capture.wifi = capture.collector->readWifi(selected);
+    }
+}
+
+void AboutWindow::updateNetworkPage(const SampleTask &task, const CpuSampleTime &time)
+{
+    // The future has finished. The next worker can reuse these buffers after
+    // the GUI accepts the capture, so steady samples need no result allocation
+    // for the per-adapter readings.
+    const auto &capture = *m_networkCapture;
+    if (!capture.collector)
+        return;
+    if (std::exchange(m_networkPauseBreak, false))
+        m_networkPage->breakHistory();
+    if (capture.inventoryVersion != m_networkInventoryVersion) {
+        m_networkPage->setInventory(capture.inventory);
+        m_networkInventoryVersion = capture.inventoryVersion;
+    }
+    m_networkResyncPending |= capture.inventoryFailed;
+
+    const bool suspended = m_networkSampleTime && sampleCrossedSuspend(*m_networkSampleTime, time);
+    m_networkSampleTime = time;
+    m_networkPage->applySample(capture.counters, task.cadence, task.kind == SampleKind::Seed, suspended,
+        std::chrono::duration_cast<std::chrono::milliseconds>(time.boottime).count());
+    if (capture.wifiIfindex)
+        m_networkPage->applyWifi(capture.wifiIfindex, capture.wifi,
+                                capture.wifi ? capture.wifi->networkName() : QStringView{});
+}
+
+void AboutWindow::changeCpuView(bool showCores)
+{
+    if (!showCores) {
+        m_coreReadPending = false;
+        if (m_coreReadActive)
+            m_stop.request_stop();
+        return;
+    }
+    if (m_page != Page::Cpu)
+        return;
+    const auto *machine = m_machine ? &*m_machine : nullptr;
+    if (m_cpuInterval == PageInterval::Paused) {
+        const auto temperatures = m_cpuReadingsHaveTemperatures
+            ? std::span<const CpuReading>(m_cpuReadings) : std::span<const CpuReading>(m_coreTemperatures);
+        m_cpuPage->setCoreReadings(machine, m_cpuReadings, m_cpuReadingsRegular, temperatures);
+    } else if (m_samplingCadence) {
+        m_cpuPage->setCoreReadings(machine, m_cpuReadings, m_cpuReadingsRegular, {});
+        if (m_hasCoreTemperatureSensors) {
+            m_coreReadPending = true;
+            refreshCoreTemperatures();
+        }
+    }
+}
+
+void AboutWindow::refreshCoreTemperatures()
+{
+    if (!m_hasCoreTemperatureSensors || m_refreshActive || m_immediateSamplePending || !m_samplingCadence || !m_machine)
+        return;
+    m_coreReadPending = false;
+    m_coreReadActive = true;
+    SampleTask task;
+    task.page = Page::Cpu;
+    task.cadence = *m_samplingCadence;
+    task.kind = SampleKind::CoreTemperatures;
+    dispatchSample(task);
+}
+
+void AboutWindow::updateCoreTemperatureSensors(const CpuSnapshot &sample)
+{
+    if (!sample.temperatureSensorsKnown || m_hasCoreTemperatureSensors == sample.hasCoreTemperatureSensors)
+        return;
+
+    m_hasCoreTemperatureSensors = sample.hasCoreTemperatureSensors;
+    if (!m_hasCoreTemperatureSensors) {
+        m_cpuReadingsHaveTemperatures = false;
+        for (auto &reading : m_cpuReadings) {
+            reading.coreCelsius.reset();
+            reading.coreTemperatureState = CpuTemperatureState::Normal;
+            reading.coreTemperatureReason = CpuCoreTemperatureReason::NotSampled;
+        }
+        m_coreTemperatures.clear();
+        m_coreReadPending = false;
+        if (std::exchange(m_coreReadActive, false))
+            m_stop.request_stop();
+    } else {
+        m_coreReadPending = m_samplingCadence.has_value() && m_cpuPage->showingLiveCores();
+    }
+}
+
+void AboutWindow::updateCpuPage(CpuSnapshot *sample, bool regular)
+{
+    if (sample)
+        updateCoreTemperatureSensors(*sample);
+    const qint64 end = sample ? sample->timeMs : cpuHistoryTimeMs();
+    std::optional<double> usage;
+    if (m_currentUsageSample && (sample || !cpuSuspendedSince(*m_currentUsageSample))) {
+        const auto &last = m_cpuHistory.last();
+        if (last.p && last.timeMs > end - CpuHistory::SpanMs)
+            usage = *last.p + last.e.value_or(0.);
+    }
+    const auto *machine = m_machine ? &*m_machine : nullptr;
+    m_cpuPage->setMachine(machine);
+    m_cpuPage->setSampleView(sample, usage, m_pCapacity, end, regular,
+                            !regular && usage.has_value() && m_currentPointHasSpeed);
+    const bool readTemperatures = m_hasCoreTemperatureSensors && regular
+        && m_cpuPage->showingLiveCores() && !m_coreReadPending;
+    if (m_cpuReadingsHaveTemperatures && !readTemperatures)
+        m_coreTemperatures.swap(m_cpuReadings);
+    if (sample)
+        m_cpuReadings = std::move(sample->cpus);
+    else
+        m_cpuReadings.clear();
+    m_cpuReadingsRegular = regular;
+    m_cpuReadingsHaveTemperatures = false;
+    if (m_cpuPage->showingLiveCores()) {
+        const auto temperatures = readTemperatures
+            ? std::span<const CpuReading>(m_cpuReadings) : std::span<const CpuReading>();
+        m_cpuReadingsHaveTemperatures = !temperatures.empty();
+        m_cpuPage->setCoreReadings(machine, m_cpuReadings, regular, temperatures);
+    }
+}
+
+void AboutWindow::appendMemoryPoint(const MemoryHistoryReading &reading, std::chrono::milliseconds cadence)
+{
+    using std::chrono::duration_cast;
+    using std::chrono::milliseconds;
+    const auto &now = reading.time;
+    const bool interrupted = m_memorySampleTime && (sampleCrossedSuspend(*m_memorySampleTime, now)
+        || now.boottime - m_memorySampleTime->boottime > 3 * cadence / 2);
+    m_memorySampleTime = now;
+    m_memoryResumeBreak |= interrupted;
+    const bool breakBefore = reading.inUse && std::exchange(m_memoryResumeBreak, false);
+    m_memoryHistory.append({duration_cast<milliseconds>(now.boottime).count(), reading.inUse,
+                            breakBefore, int(cadence.count())});
+    m_memoryHistoryTotal = reading.total;
+}
+
+bool AboutWindow::recordGpu() const
+{
+    return m_gpuPage && m_gpuInterval != PageInterval::Paused && m_gpuPage->canRecord();
+}
+
+bool AboutWindow::gpuDue(qint64 now) const
+{
+    return recordingCadence().count() >= int(m_gpuInterval)
+        || now - m_gpuLastStart >= int(m_gpuInterval) * 85 / 100;
+}
+
+void AboutWindow::drainSamples()
+{
+    if (m_refreshActive || serveCounterStop() || !recording())
+        return;
+    if (m_immediateSamplePending)
+        refresh();
+    else if (m_processKeepPending)
+        refreshProcessesAfterAction();
+    else if (m_coreReadPending)
+        refreshCoreTemperatures();
+    else if (std::exchange(m_regularSamplePending, false))
+        refresh();
+    else if (m_page == Page::Gpu)
+        refreshGpu();
+    else if (std::exchange(m_gpuHistoryPending, false) && recordGpu()) {
+        SampleTask task;
+        task.kind = SampleKind::GpuHistory;
+        task.page = Page::Gpu;
+        task.gpuVisit = m_gpuVisit;
+        task.gpuIndex = m_gpuPage->selected();
+        task.cadence = std::max(recordingCadence(), std::chrono::milliseconds(int(m_gpuInterval)));
+        m_gpuHistoryActive = true;
+        dispatchSample(task, false);
+    }
+}
+
+void AboutWindow::updateDisplay()
+{
+    auto result = m_watcher.result();
+    m_refreshActive = false;
+    m_gpuHistoryActive = false;
+    applyResult(result);
+    // Includes all early returns, in particular the Applications layout.
+    drainSamples();
+}
+
+void AboutWindow::applyResult(Refresh &result)
+{
+    const auto &task = result.task;
+    if (task.kind == SampleKind::StopCounters)
+        return;
+    const bool immediate = task.kind == SampleKind::Seed || result.seeded;
+    const bool history = task.kind == SampleKind::GpuHistory;
+    const bool stale = task.stop.stop_requested()
+        || (task.precise && task.clockGeneration != m_clockGeneration)
+        || (history ? m_page == Page::Gpu || !recordGpu()
+                    : task.page != m_page || task.background != m_background);
+    if (task.kind == SampleKind::ProcessKeep) {
+        if (!stale && result.processes)
+            m_processPage->applySample(*result.processes);
+        return;
+    }
+    if (task.kind == SampleKind::CoreTemperatures) {
+        m_coreReadActive = false;
+        if (!stale && !m_coreReadPending && result.cpu) {
+            updateCoreTemperatureSensors(*result.cpu);
+            m_cpuPage->setTemperatureSensorPresence(*result.cpu);
+            if (m_hasCoreTemperatureSensors)
+                m_coreTemperatures = std::move(result.cpu->cpus);
+            m_cpuPage->setCoreReadings(&*m_machine, m_cpuReadings, m_cpuReadingsRegular, m_coreTemperatures);
+        }
+        return;
+    }
+    if (stale || (task.page == Page::Network && !result.memoryGraph))
+        m_networkResyncPending |= task.resyncNetwork;
+    if (stale) {
+        if (result.graphPoint && result.graphPoint->breakBefore)
+            m_usageBreakPending = true;
+        return;
+    }
+    if (result.seeded) {
+        if (task.resetUsage) {
+            m_resetUsageOnNextSample = false;
+            m_usageBreakPending = true;
+        }
+        if (task.resetPower)
+            m_resetPowerOnNextSample = false;
+    }
+    if (task.pssMode == MemoryCollector::PssMode::Refresh && result.memory)
+        m_refreshPssOnNextSample = false;
+    if (result.machine) {
+        ++m_counters.machineInfoTransfers;
+        if (!m_machine) {
+            m_machine = std::move(*result.machine);
+            if (m_gpuPage)
+                m_gpuPage->prepareCards(m_machine->gpus);
+            m_machineUiPending = true;
+        }
+    }
+    // A seed can add or remove the split without adding a history point.
+    // Keep that decision for synchronous page returns and resumes.
+    if (result.seeded || result.graphPoint)
+        m_pCapacity = result.pCapacity;
+    if (result.graphPoint) {
+        if (result.graphPoint->p && std::exchange(m_usageBreakPending, false))
+            result.graphPoint->breakBefore = true;
+        m_cpuHistory.append(*result.graphPoint);
+        m_currentUsageSample = result.usageSample;
+        m_currentPointHasSpeed = result.cpu.has_value();
+    } else if (result.usageInterrupted) {
+        m_currentUsageSample.reset();
+    }
+    if (result.memoryGraph) {
+        if (immediate) {
+            // The seed restarts the cadence without adding a point. Carry a
+            // suspend across the seed to the next valid point.
+            const auto &now = result.memoryGraph->time;
+            m_memoryResumeBreak |= m_memorySampleTime && sampleCrossedSuspend(*m_memorySampleTime, now);
+            m_memorySampleTime = now;
+        } else {
+            appendMemoryPoint(*result.memoryGraph, task.cadence);
+        }
+    }
+    if (task.page != Page::Gpu && recordGpu() && (task.kind == SampleKind::Seed || gpuDue(cpuHistoryTimeMs())))
+        m_gpuHistoryPending = true;
+    // Even the first machine snapshot waits for a foreground task to
+    // populate widgets. Network may not have a capture at all yet.
+    if (task.background)
+        return;
+    bool textChanged = false;
+    const bool atOpeningSize = !m_openingSize.isEmpty() && size() == m_openingSize;
+    if (!history && std::exchange(m_machineUiPending, false)) {
+        if (m_gpuPage)
+            m_gpuPage->showCards();
+        const auto kernel = m_machine->kernelRelease.isEmpty() ? tr("Linux")
+                                                               : tr("Linux %1").arg(m_machine->kernelRelease);
+        m_systemText = m_machine->plasmaVersion.isEmpty() ? kernel
+            : tr("%1   •   KDE Plasma %2").arg(kernel, m_machine->plasmaVersion);
+        m_banner->setToolTip(textTooltip(m_machine->bannerName));
+        m_system->setToolTip(textTooltip(m_systemText));
+        m_bannerDirty = true;
+        setElidedText(m_system, m_systemText);
+        if (m_machine->cpuThreads && *m_machine->cpuThreads > 0
+            && *m_machine->cpuThreads != m_cpuColumns) {
+            m_cpuColumns = *m_machine->cpuThreads;
+            if (atOpeningSize) {
+                m_correctOpeningWidth = true;
+            }
+            scheduleLayout(true);
+        }
+        textChanged = true;
+    }
+    if (result.processes) {
+        m_processEntryPending = false;
+        m_processPage->applySample(*result.processes);
+    }
+    if (task.page == Page::Gpu) {
+        if (result.gpu && task.gpuVisit == m_gpuVisit && task.gpuIndex == m_gpuPage->selected()
+            && (!history || task.intel.source == m_gpuPage->choice().source)) {
+            const auto &sample = *result.gpu;
+            const bool missing = m_gpuPage->choice().missing;
+            m_gpuLastStart = std::chrono::duration_cast<std::chrono::milliseconds>(sample.time.boottime).count();
+            m_gpuPage->apply(sample, task.cadence.count(), history);
+            if (m_settingsMenu && m_settingsMenu->isVisible() && missing != m_gpuPage->choice().missing)
+                static_cast<SettingsMenu *>(m_settingsMenu)->syncIntel();
+            if (sample.mayStart && recording() && m_gpuPage->choice().source == IntelSource::Whole
+                && (!m_gpuHelper || !m_gpuHelper->running())) {
+                if (!m_gpuHelper) {
+                    m_gpuHelper = std::make_unique<GpuHelper>();
+                    connect(m_gpuHelper.get(), &GpuHelper::failed, this, [this] {
+                        chooseIntel(IntelSource::Apps, true);
+                    });
+                }
+                m_gpuHelper->start(sample.helperPath, *m_gpuPage->intelCard());
+            }
+        }
+    }
+    if (task.page == Page::Network && result.memoryGraph)
+        updateNetworkPage(task, result.memoryGraph->time);
+    if (result.memoryPage) {
+        if (task.reopenMemory)
+            m_memoryReopenPending = false;
+        const auto end = result.memoryGraph
+            ? std::chrono::duration_cast<std::chrono::milliseconds>(result.memoryGraph->time.boottime).count()
+            : cpuHistoryTimeMs();
+        m_memoryPage->setSnapshot(*result.memoryPage, end);
+    }
+    if (result.cpu) {
+        if (task.precise) {
+            const auto &cpu = *result.cpu;
+            const auto status = cpu.counterAttempt.reason == CpuClockReason::None
+                ? cpu.speed.clock : cpu.counterAttempt;
+            if (m_counterAccess != cpu.counterAccess || m_counterStatus != status) {
+                m_counterAccess = cpu.counterAccess;
+                m_counterStatus = status;
+                updateClockPreferences();
+            }
+        }
+        updateCpuPage(&*result.cpu, !immediate);
+    }
+    const bool firstAppHardware = result.memory && m_machine && !m_appHardwareApplied;
+    if (firstAppHardware) {
+        m_appHardwareApplied = true;
+        populateHardware();
+        textChanged = true;
+    }
+    if (!result.memory) {
+        if (textChanged)
+            scheduleLayout(false);
+        return;
+    }
+    const auto &memory = *result.memory;
+    const QString totalText = memory.total ? readableSize(*memory.total) : tr("Unavailable");
+    const QString availableText = memory.available ? readableSize(*memory.available) : tr("Unavailable");
+    if (m_total->text() != totalText) {
+        m_total->setText(totalText);
+        textChanged = true;
+    }
+    if (m_available->text() != availableText) {
+        m_available->setText(availableText);
+        textChanged = true;
+    }
+    QString swapDetails;
+    QString newSwapText;
+    if (!memory.swaps) {
+        newSwapText = tr("Unavailable");
+    } else if (memory.swaps->isEmpty()) {
+        newSwapText = tr("Off");
+    } else if (memory.swaps->size() == 1) {
+        newSwapText = swapDescription(memory.swaps->front());
+        swapDetails = textTooltip(memory.swaps->front().path);
+    } else {
+        const quint64 total = std::accumulate(memory.swaps->cbegin(), memory.swaps->cend(), quint64(0),
+            [](quint64 sum, const SwapDevice &swap) {
+                constexpr quint64 maxKib = std::numeric_limits<quint64>::max();
+                return swap.kib > maxKib - sum ? maxKib : sum + swap.kib;
+            });
+        QStringList breakdown;
+        for (const auto &swap : *memory.swaps) {
+            breakdown.append(tr("%1 · %2").arg(swap.path, swapDescription(swap)).toHtmlEscaped());
+        }
+        newSwapText = tr("%1 on %n devices", nullptr, int(memory.swaps->size())).arg(readableSize(total));
+        swapDetails = u"<qt>"_s + breakdown.join(u"<br>"_s) + u"</qt>"_s;
+    }
+    if (m_swap->toolTip() != swapDetails) {
+        m_swap->setToolTip(swapDetails);
+    }
+    if (m_swapText != newSwapText) {
+        m_swapText = newSwapText;
+        setElidedText(m_swap, m_swapText);
+        textChanged = true;
+    }
+    const auto selected = m_apps->selectionModel()->selectedRows();
+    const QPersistentModelIndex previous = selected.isEmpty() ? QModelIndex() : selected.front();
+    if (!immediate)
+        m_model->setCpuMeasuring(false);
+    m_model->update(std::move(result.memory->apps), memory.total, result.preserveAppCpu);
+    if (firstAppHardware && atOpeningSize) {
+        const int neededHeight = targetHeightForFourRows();
+        if (neededHeight > height()) {
+            resize(width(), neededHeight);
+            m_openingSize = size();
+        }
+    }
+    if (!selected.isEmpty() && !previous.isValid()) {
+        // The view can advance to the next row when the selected app exits.
+        m_apps->selectionModel()->clearSelection();
+    }
+    if (m_tasks) {
+        updateApplicationActions();
+    }
+    if (textChanged) {
+        scheduleLayout(false); // Changed text only; updateLayout() catches a grown layout minimum (#12).
+    }
+}
+}

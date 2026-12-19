@@ -3,8 +3,8 @@
 
 #pragma once
 
-#include "aboutwindow.h"
-#include "netpage.h"
+#include "app/aboutwindow.h"
+#include "network/netpage.h"
 
 #include <QTimer>
 #include <cmath>

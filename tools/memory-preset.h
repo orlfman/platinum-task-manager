@@ -3,8 +3,8 @@
 
 #pragma once
 
-#include "memdata.h"
-#include "mempage.h"
+#include "memory/memdata.h"
+#include "memory/mempage.h"
 
 #include <QAction>
 #include <QDir>

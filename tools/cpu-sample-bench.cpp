@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 orlfman
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-#include "cpudata.h"
+#include "cpu/cpudata.h"
 #include "sample-bench_p.h"
 
 #include <QCoreApplication>

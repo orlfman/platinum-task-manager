@@ -3,7 +3,7 @@
 
 #pragma once
 
-#include "privlauncher.h"
+#include "preferences/privlauncher.h"
 
 #include <optional>
 

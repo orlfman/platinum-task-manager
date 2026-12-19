@@ -4,8 +4,8 @@
 #pragma once
 
 // Development executables only. Production receives CpuPageView from its caller.
-#include "cpupage.h"
-#include "cpudata.h"
+#include "cpu/cpupage.h"
+#include "cpu/cpudata.h"
 
 #include <QAction>
 #include <QStackedWidget>

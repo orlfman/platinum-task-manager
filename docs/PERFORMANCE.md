@@ -3,6 +3,13 @@
 Measurement log, newest last. Release builds only; machine state with each
 entry. A full sampling and painting baseline is still pending (`PLAN.md`).
 
+**Replaying older commands.** The move to `src/` follows `41e2413`
+(the last pre-move revision). For exact reproduction use the original
+entry’s revision and artifacts. For a current probe use `-Isrc` and
+qualified includes such as `"app/aboutwindow.h"`. Update explicit source
+and object paths too, e.g. `ptm-resize-bench.dir/src/app/aboutwindow.cpp.o`.
+See [the layout guide](../AGENTS.md#layout).
+
 ## How to measure
 
 - **Resize drag:** `tools/resize-bench.cpp`, built with `-DPTM_BENCHMARKS=ON`.
@@ -10562,3 +10569,85 @@ build, hardware counters turned on in Preferences, with load running
 - **Package power (median W):** 500 ms 60.20 → 61.15, 2 s 56.94 → 56.98;
   ranges overlap (56.95–62.21 vs 57.22–61.73; 53.95–60.38 vs
   54.06–58.17). No measurable power cost under this load.
+
+## 2026-12-18, Codex (GPT-6) — Source layout trial comparison (#366)
+
+Rechecked Claude’s retained scratch builds of `41e2413` before and after
+the proposed move. Both caches show Release, `-Wall -Wextra`,
+`PTM_BENCHMARKS=ON`, prefix `/usr/local`. Staged file sizes in bytes
+matched on both sides (app 2,952,896, task plugin 24,040, helper 176,248,
+launcher 250). All four `cmp` calls returned 0. Paths and modes matched.
+To repeat in the trial directory while available, or with fresh stages
+named `stage-base` and `stage-moved` in a scratch directory, use Bash.
+
+```bash
+diff -rqs stage-base stage-moved
+for path in usr/local/{bin/platinum-task-manager,lib/platinum-task-manager/libplatinum-task-manager-tasks.so,libexec/platinum-task-manager-helper,share/applications/io.github.orlfman.PlatinumTaskManager.desktop}; do
+    cmp "stage-base/$path" "stage-moved/$path" || exit 1
+done
+```
+
+Trial only. No runtime measurements. Decision 41 requires a new comparison
+for the actual source move. See `docs/PLAN-SOURCE-LAYOUT.md`.
+
+<a id="source-layout-comparison"></a>
+
+## 2026-12-18, Codex (GPT-6) — Source layout move, decision 41
+
+Compared the working tree with the 62 root sources at `41e2413`. Fresh
+Ninja Release builds used CMake 4.5.1, GCC 16.2.1, `-Wall -Wextra`,
+`PTM_BENCHMARKS=ON` and prefix `/usr/local`. Each produced 279 build
+steps with no warnings. Two separate empty stages contained exactly
+these four files. Permissions and sizes matched and each `cmp` returned 0.
+
+| Installed path under `/usr/local/` | Mode | Before bytes | After bytes |
+| --- | --- | ---: | ---: |
+| `bin/platinum-task-manager` | 0755 | 2,952,896 | 2,952,896 |
+| `lib/platinum-task-manager/libplatinum-task-manager-tasks.so` | 0755 | 24,040 | 24,040 |
+| `libexec/platinum-task-manager-helper` | 0755 | 176,248 | 176,248 |
+| `share/applications/io.github.orlfman.PlatinumTaskManager.desktop` | 0644 | 250 | 250 |
+
+The first baseline used `git archive`, which gave the unchanged Tux GIF
+the commit timestamp. Qt embeds its modification time. The generated
+`qrc_tux.cpp` differed only in that field. The app differed in four
+timestamp bytes and the 20-byte build ID. Verified GIF contents with
+`cmp`, copied the working image timestamp onto the scratch baseline GIF
+and rebuilt the baseline from scratch. The working tree stayed unchanged and no binaries were edited. With identical inputs all
+four outputs matched byte for byte. Decision 41 therefore applies to this
+move alone. No runtime performance measurements were taken.
+
+Reproduce from the repository root with the moved sources checked out.
+Use the same toolchain for both builds. The temporary folder belongs to
+this comparison. Local logs and hashes from this run are in ignored
+`build/source-layout/` (`matched` and `after`).
+
+```bash
+(
+    set -euo pipefail
+    w=$(mktemp -d)
+    mkdir "$w/base"
+    git archive 41e2413 | tar -x -C "$w/base"
+    cmp tux/sit3-shine.7.gif "$w/base/tux/sit3-shine.7.gif"
+    touch -r tux/sit3-shine.7.gif "$w/base/tux/sit3-shine.7.gif"
+    for side in base moved; do
+        source_dir="$w/base"
+        if [[ $side == moved ]]; then source_dir=$PWD; fi
+        cmake -S "$source_dir" -B "$w/$side-build" -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr/local \
+            '-DCMAKE_CXX_FLAGS=-Wall -Wextra' -DPTM_BENCHMARKS=ON
+        cmake --build "$w/$side-build"
+        DESTDIR="$w/$side-stage" cmake --install "$w/$side-build"
+        (cd "$w/$side-stage" && find . -type f -printf '%P %m %s\n' | sort) >"$w/$side-files"
+    done
+    diff -u "$w/base-files" "$w/moved-files"
+    test "$(wc -l <"$w/base-files")" -eq 4
+    while read -r path mode size; do
+        cmp "$w/base-stage/$path" "$w/moved-stage/$path"
+    done <"$w/base-files"
+    for side in base moved; do
+        DESTDIR="$w/$side-stage" cmake --build "$w/$side-build" --target uninstall
+        test -z "$(find "$w/$side-stage" ! -type d -print)"
+    done
+    rm -rf -- "$w"
+)
+```

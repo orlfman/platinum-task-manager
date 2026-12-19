@@ -1,9 +1,9 @@
 // SPDX-FileCopyrightText: 2026 orlfman
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-#include "gpupage.h"
-#include "graphhover_p.h"
-#include "memorysize_p.h"
+#include "gpu/gpupage.h"
+#include "ui/graphhover_p.h"
+#include "ui/memorysize_p.h"
 #include "tools/gpu-preset.h"
 #include <QComboBox>
 #include <QLabel>

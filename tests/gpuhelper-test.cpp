@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 orlfman
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-#include "gpuhelper.h"
+#include "gpu/gpuhelper.h"
 #include <QProcess>
 #include <QtTest>
 #include <sys/wait.h>

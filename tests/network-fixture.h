@@ -3,7 +3,7 @@
 
 #pragma once
 
-#include "netdata.h"
+#include "network/netdata.h"
 
 #include <QDir>
 #include <QFile>

@@ -25,21 +25,29 @@ include(GNUInstallDirs)
 set(PTM_ID io.github.orlfman.PlatinumTaskManager)
 set(PTM_PLUGIN_INSTALL_DIR "${CMAKE_INSTALL_LIBDIR}/platinum-task-manager")
 
-add_library(ptm-rapl STATIC raplselect.cpp)
-add_library(ptm-priv STATIC privprotocol.cpp privhelper.cpp)
-target_include_directories(ptm-priv PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
+add_library(ptm-rapl STATIC src/cpu/raplselect.cpp)
+add_library(ptm-priv STATIC src/helper/privprotocol.cpp src/helper/privhelper.cpp)
+target_include_directories(ptm-priv PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
 target_link_libraries(ptm-priv PUBLIC ptm-rapl)
-add_executable(platinum-task-manager-helper helpermain.cpp)
+add_executable(platinum-task-manager-helper src/helper/helpermain.cpp)
 target_link_libraries(platinum-task-manager-helper PRIVATE ptm-priv)
 set_target_properties(ptm-rapl ptm-priv platinum-task-manager-helper PROPERTIES AUTOMOC OFF)
 set_target_properties(platinum-task-manager-helper PROPERTIES SKIP_BUILD_RPATH TRUE INSTALL_RPATH ""
     INSTALL_RPATH_USE_LINK_PATH FALSE)
 set(PTM_HELPER_PATH "${CMAKE_INSTALL_FULL_LIBEXECDIR}/platinum-task-manager-helper")
 
-add_library(about-system-data STATIC systemdata.cpp cpudata.cpp clockcounters.cpp gpudata.cpp gpuclients.cpp memdata.cpp netdata.cpp procdata.cpp)
-target_include_directories(about-system-data PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
+add_library(about-system-data STATIC
+    src/data/systemdata.cpp
+    src/cpu/cpudata.cpp
+    src/cpu/clockcounters.cpp
+    src/gpu/gpudata.cpp
+    src/gpu/gpuclients.cpp
+    src/memory/memdata.cpp
+    src/network/netdata.cpp
+    src/processes/procdata.cpp)
+target_include_directories(about-system-data PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
 set(PTM_KDE_LIBEXECDIR "" CACHE PATH "Absolute directory containing KDE GPU helpers")
-target_sources(about-system-data PRIVATE gpuhelper.cpp)
+target_sources(about-system-data PRIVATE src/gpu/gpuhelper.cpp)
 target_compile_definitions(about-system-data PRIVATE
     PTM_KDE_LIBEXECDIR="${PTM_KDE_LIBEXECDIR}"
     PTM_LIBRARY_ARCH="${CMAKE_LIBRARY_ARCHITECTURE}")
@@ -49,18 +57,29 @@ if(TARGET PkgConfig::UDEV)
     target_compile_definitions(about-system-data PRIVATE PTM_HAVE_LIBUDEV)
 endif()
 
-add_library(platinum-task-manager-tasks MODULE windowtasks.cpp)
+add_library(platinum-task-manager-tasks MODULE src/processes/windowtasks.cpp)
 target_link_libraries(platinum-task-manager-tasks PRIVATE PW::LibTaskManager)
 
 # The Qt Wayland raster window uses this connection for the post-repaint fence.
 find_path(PTM_WAYLAND_INCLUDE_DIR wayland-client.h REQUIRED)
 find_library(PTM_WAYLAND_CLIENT wayland-client REQUIRED)
-add_library(ptm-screenshot STATIC screenshot.cpp)
+add_library(ptm-screenshot STATIC src/app/screenshot.cpp)
 target_include_directories(ptm-screenshot PRIVATE "${PTM_WAYLAND_INCLUDE_DIR}")
 target_link_libraries(ptm-screenshot PUBLIC Qt6::DBus PRIVATE Qt6::Concurrent Qt6::Widgets "${PTM_WAYLAND_CLIENT}")
 
-set(ptm_window_sources aboutwindow.cpp clocksettings.cpp preferences.cpp privlauncher.cpp privaction.cpp cpupage.cpp mempage.cpp netpage.cpp gpupage.cpp procpage.cpp appcontrol.cpp)
-add_executable(platinum-task-manager main.cpp privlauncher_prod.cpp ${ptm_window_sources})
+set(ptm_window_sources
+    src/app/aboutwindow.cpp
+    src/preferences/clocksettings.cpp
+    src/preferences/preferences.cpp
+    src/preferences/privlauncher.cpp
+    src/preferences/privaction.cpp
+    src/cpu/cpupage.cpp
+    src/memory/mempage.cpp
+    src/network/netpage.cpp
+    src/gpu/gpupage.cpp
+    src/processes/procpage.cpp
+    src/processes/appcontrol.cpp)
+add_executable(platinum-task-manager src/app/main.cpp src/preferences/privlauncher_prod.cpp ${ptm_window_sources})
 target_link_libraries(platinum-task-manager PRIVATE about-system-data ptm-screenshot
     Qt6::Concurrent Qt6::DBus Qt6::Widgets KF6::IconThemes KF6::ColorScheme KF6::WindowSystem)
 add_dependencies(platinum-task-manager platinum-task-manager-tasks)
@@ -135,6 +154,7 @@ if(BUILD_TESTING)
     add_test(NAME about-system-data COMMAND about-system-data-test)
 
     add_executable(memory-data-test tests/memdata-test.cpp)
+    target_include_directories(memory-data-test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
     target_link_libraries(memory-data-test PRIVATE about-system-data Qt6::Test)
     target_link_options(memory-data-test PRIVATE "LINKER:--wrap=open")
     add_test(NAME memory-data COMMAND memory-data-test)
@@ -172,30 +192,34 @@ if(BUILD_TESTING)
     add_test(NAME about-window-cpu-150 COMMAND ${ptm_gui_session} $<TARGET_FILE:about-window-test>
         -platform offscreen preciseSettings preciseCounters preciseLifecycle cpuSplitAcrossSeeds cpuPowerErrorFits cpuPrivilegesChanged preferences preferencesMinimumHeight preferencesLayout preferencesWideState preferencesSwitchStates preferencesSwitchActions)
     set_tests_properties(about-window-cpu-150 PROPERTIES ENVIRONMENT_MODIFICATION "QT_SCALE_FACTOR=set:1.5")
-    add_executable(memory-page-test tests/mempage-test.cpp mempage.cpp)
+    add_executable(memory-page-test tests/mempage-test.cpp src/memory/mempage.cpp)
+    target_include_directories(memory-page-test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
     target_link_libraries(memory-page-test PRIVATE about-system-data Qt6::Test Qt6::Widgets)
     add_test(NAME memory-page COMMAND ${ptm_gui_session} $<TARGET_FILE:memory-page-test> -platform offscreen)
 
-    add_executable(process-page-test tests/procpage-test.cpp procpage.cpp appcontrol.cpp)
+    add_executable(process-page-test tests/procpage-test.cpp src/processes/procpage.cpp src/processes/appcontrol.cpp)
     target_link_libraries(process-page-test PRIVATE about-system-data Qt6::Test Qt6::Widgets Qt6::Concurrent)
     target_link_options(process-page-test PRIVATE "LINKER:--wrap=readlinkat,--wrap=fstat,--wrap=read")
     add_test(NAME process-page COMMAND ${ptm_gui_session} $<TARGET_FILE:process-page-test> -platform offscreen)
     add_test(NAME process-page-150 COMMAND ${ptm_gui_session} $<TARGET_FILE:process-page-test> -platform offscreen)
     set_tests_properties(process-page-150 PROPERTIES ENVIRONMENT_MODIFICATION "QT_SCALE_FACTOR=set:1.5")
 
-    add_executable(network-page-test tests/netpage-test.cpp netpage.cpp)
+    add_executable(network-page-test tests/netpage-test.cpp src/network/netpage.cpp)
+    target_include_directories(network-page-test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
     target_link_libraries(network-page-test PRIVATE about-system-data Qt6::Test Qt6::Widgets)
     add_test(NAME network-page COMMAND ${ptm_gui_session} $<TARGET_FILE:network-page-test> -platform offscreen)
     add_test(NAME network-page-150 COMMAND ${ptm_gui_session} $<TARGET_FILE:network-page-test> -platform offscreen)
     set_tests_properties(network-page-150 PROPERTIES ENVIRONMENT_MODIFICATION "QT_SCALE_FACTOR=set:1.5")
 
-    add_executable(gpu-page-test tests/gpupage-test.cpp gpupage.cpp)
+    add_executable(gpu-page-test tests/gpupage-test.cpp src/gpu/gpupage.cpp)
+    target_include_directories(gpu-page-test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
     target_link_libraries(gpu-page-test PRIVATE about-system-data Qt6::Test Qt6::Widgets Qt6::Concurrent KF6::ColorScheme)
     add_test(NAME gpu-page COMMAND ${ptm_gui_session} $<TARGET_FILE:gpu-page-test> -platform offscreen)
     add_test(NAME gpu-page-150 COMMAND ${ptm_gui_session} $<TARGET_FILE:gpu-page-test> -platform offscreen)
     set_tests_properties(gpu-page-150 PROPERTIES ENVIRONMENT_MODIFICATION "QT_SCALE_FACTOR=set:1.5")
 
     add_executable(cpu-page-test tests/cpupage-test.cpp tests/privlauncher_test.cpp ${ptm_window_sources})
+    target_include_directories(cpu-page-test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
     target_link_libraries(cpu-page-test PRIVATE about-system-data ptm-screenshot Qt6::Test Qt6::Widgets Qt6::Concurrent KF6::IconThemes KF6::ColorScheme)
     qt_add_resources(cpu-page-test tux PREFIX "/" FILES tux/sit3-shine.7.gif)
     add_test(NAME cpu-page COMMAND ${ptm_gui_session} $<TARGET_FILE:cpu-page-test> -platform offscreen)

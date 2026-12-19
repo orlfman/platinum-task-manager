@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2026 orlfman
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-#include "systemdata.h"
-#include "cpudata.h"
+#include "data/systemdata.h"
+#include "cpu/cpudata.h"
 
 #include <QDir>
 #include <QFile>
