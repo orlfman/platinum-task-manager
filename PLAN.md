@@ -2,6 +2,14 @@
 
 ## Status
 
+**Preferences new look planned, 2026-12-18 (Claude Code, Claude Opus
+5.5).** The user chose sketch B (cards, switches, notes) and set the rule
+that Precise clocks is greyed and does nothing unless hardware counters
+are available (decision 40, `docs/PLAN-PREFERENCES.md` §3b). Breeze
+mockups in ignored `build/prefs-mockups/` approved by the user the same
+day. Next: build per `docs/HANDOFF-PREFS-NEW-LOOK.md`. Not audited, not
+built. Open P1 0, P2 12, P3 1. Claims clear.
+
 **Precise clocks accepted and committed, 2026-12-18 (user; recorded by
 Claude Code, Claude Opus 5.5).** After the real try (Turn On, precise
 speeds within 1 MHz of turbostat, restart reset, Turn Off) the user
@@ -2673,3 +2681,10 @@ manager with bars and graphs, with speed and low resource use above all.
     AMD source stays labeled untested in the README until an AMD owner
     confirms it (plan section 12). Nothing tested yet; fixtures only, once
     built. Status of the plan: see its header and `AUDIT.md`.
+40. 2026-12-18: Preferences gets a new look (user; `docs/PLAN-PREFERENCES.md`
+    §3b): cards with icons, status pills, switches and soft warning notes
+    (sketch B, Breeze mockups in `build/prefs-mockups/`). Hardware counters
+    moves to the CPU section with Precise clocks nested under it. Precise
+    clocks is greyed, disabled and does nothing unless hardware counters
+    are actually available; its saved position takes effect when it
+    un-greys (user's rule). Own switch and note widgets, no new library.

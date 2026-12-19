@@ -1,5 +1,26 @@
 # Changelog
 
+## 2026-12-18, Claude Code (Claude Opus 5.5) — Preferences new look: plan and mockups
+
+- The user asked for a prettier Preferences window, chose sketch B
+  (cards, switches, soft notes) and set the rule that Precise clocks is
+  greyed, disabled and does nothing unless hardware counters are
+  actually available.
+- `docs/PLAN-PREFERENCES.md` §3b (thirteenth revision): layout, own
+  switch and note widgets (no KMessageWidget: KF6WidgetsAddons isn't
+  loaded today), switch mapping for every counters and power state, the
+  new "Not available on this CPU" counters state, the availability rule
+  and hints, and the costs to measure. `docs/PLAN-CPU-CLOCKS.md`: the
+  minute recheck only reads the live value while counters aren't
+  available. `PLAN.md` decision 40.
+- Breeze mockups from a scratch Qt program (offscreen, Breeze style,
+  stock Breeze Light and Dark schemes and icons, 100 % and 150 %), five
+  states, in ignored `build/prefs-mockups/`. The offscreen dark Close
+  button icon renders faintly (no platform theme there); not a design
+  issue. Nothing built in the app, nothing committed.
+- The user approved the mockups ("Looks good"). Build hand-off for
+  Codex: `docs/HANDOFF-PREFS-NEW-LOOK.md` (claims `ui` and `data`).
+
 ## 2026-12-18, Claude Code (Claude Opus 5.5) — precise clocks accepted and committed
 
 - The user finished the real try (Turn Off back to 2) and accepted the

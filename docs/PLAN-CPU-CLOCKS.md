@@ -393,6 +393,11 @@ MHz.
     inconclusive and the next minute tries again; any partial set is
     closed. `ENODEV` on the probe CPU without a mask change is
     inconclusive too; the next minute probes another online CPU.
+  **Since the Preferences plan's thirteenth revision (§3b, user
+  2026-12-18):** the second branch runs only while counters are
+  *available* (live value ≤ 0 or a capability, counters present, not
+  refused at this value). While not available, the minute check only
+  reads the live value and nothing is opened.
   The kernel checks `perf_event_paranoid` at open, and reads have their
   own security hook, so a probe can't prove every member would still
   open; the next broken group is handled by the rules above. Details in

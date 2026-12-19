@@ -46,7 +46,12 @@ KConfig (#294, #355), status and text corrections (#350, #351, #353).
 Steps 1–4 (read-only window, CPU power switch,
 system-wide install) are built, accepted and committed. Next: the
 hardware-counters row, the config file and the Precise clocks checkbox,
-with the CPU clocks plan's step 3.
+with the CPU clocks plan's step 3. (Built, accepted and committed
+2026-12-18.) **Thirteenth revision 2026-12-18 by Claude Code:** §3b, a
+new look (cards, switches, notes; user chose it from sketches and Breeze
+mockups) and Precise clocks usable only while hardware counters are
+actually available (user). The user approved the mockups the same day
+("Looks good"). Not audited yet.
 
 Read `AGENTS.md` first, especially "The two exceptions" under Performance
 rules: this window is the only place the app may change system settings.
@@ -195,6 +200,126 @@ the CPU power row** (section 9).
   instead says what each action does, the exact file path and content, and
   for a conflict which paths to look at and why.
 - Mockups in stock Plasma light and dark before building.
+
+### 3b. New look, and Precise clocks only when counters are available (thirteenth revision, 2026-12-18)
+
+**User, 2026-12-18:** from two sketches (A: cards with buttons, B: cards
+with switches and soft notes) the user chose **B**, and set the rule for
+Precise clocks: *greyed means disabled and does nothing; it is enabled
+only when hardware counters are actually available; when it un-greys,
+the saved position takes effect.* Breeze mockups, light and dark, 100 %
+and 150 %, five states: `build/prefs-mockups/` (ignored; `sheet-light.png`,
+`sheet-dark.png`, per-state PNGs, and `mockup-source.cpp`, a scratch
+program that is not shipped). Nothing in the helper, the protocol, the
+Details texts or the state texts of §3, §4.1 and §4.2 changes, except
+where this section says so.
+
+**Layout**
+
+- Two sections. **CPU:** one card for Hardware counters with Precise
+  clocks nested under it (indented, after a separator). **System
+  access:** one card for CPU power. Close at the bottom right.
+- **Card:** rounded frame, `Base` fill, border 20 % `WindowText` over
+  `Window` (Kirigami cards use the View colours, so dark cards are a
+  little darker than the window). Top row: 22 px icon (`cpu`,
+  `preferences-system-power-management`; `speedometer` for Precise
+  clocks), bold name, stretch, status pill, switch. Under it, indented:
+  the outcome line (today's texts), the warning note, the Details toggle
+  (content unchanged).
+- **Status pill:** today's state text, tinted from `KColorScheme`
+  (View set): Positive background and text for On and On until restart;
+  Neutral background and text for Partly on, Rule installed · Partly on
+  now, Change didn't finish and both Changed outside this app states;
+  plain grey (10 % `WindowText` over `Window`) for the rest.
+- **Warning note:** a small widget of our own: rounded rectangle in
+  `KColorScheme` Window Neutral background, border half way to Neutral
+  text, 16 px `dialog-warning`, wrapped text. **Not `KMessageWidget`:**
+  KF6WidgetsAddons isn't loaded by the app today (`ldd` of the installed
+  binary, 2026-12-18), and the note is a few dozen lines painting colours
+  we already get from KF6ColorScheme (AGENTS.md, Dependencies). Counters
+  text, shorter (user's B sketch): "Any program can see what all your
+  CPUs are doing. This can make some attacks easier. Turns off at
+  restart." The CPU power sentence moves to Details. CPU power text
+  unchanged. No note when the row is Not available on this CPU.
+- **Precise clocks:** description "How fast your cores really ran
+  between updates. Uses a bit more CPU."; when greyed, one hint line
+  under it (info icon, normal text colour, not greyed).
+
+**The switch**
+
+- Qt Widgets has none: a small `QAbstractButton` subclass, checkable,
+  painted from the palette (`Highlight` track when on; 12 % `WindowText`
+  over `Window` with a 35 % border when off; `Button` knob), sized from
+  the font height (track = font height × twice that), a `Highlight`
+  focus ring, Space toggles, accessible name = the row's name and the
+  checked state through `QAbstractButton`. Paints only when its state,
+  focus or enabled state changes. **No animation timer** (Performance
+  rules); it jumps.
+- **A system switch shows what is, never what was asked.** Flipping it
+  doesn't move it: it stays put, disabled, with "Changing setting…" until
+  the outcome, then the row is read again and the switch shows the new
+  state. A cancelled password prompt leaves it exactly as it was.
+- **Mapping** (states from §4.1 and §4.2):
+
+  | Row | State | Switch | Flip does |
+  | --- | --- | --- | --- |
+  | Counters | Off | off | Turn On |
+  | Counters | On until restart, Change didn't finish | on | Turn Off |
+  | Counters | Allowed now, not by this app | on, disabled | nothing |
+  | Counters | Changed outside this app (both) | live ≤ 0 → on, else off; disabled | nothing |
+  | Counters | Unknown | hidden | — |
+  | Counters | Not available on this CPU (new, below) | hidden | — |
+  | Power | Off, Partly on | off | Turn On |
+  | Power | On | on | Turn Off |
+  | Power | Rule installed · Off now, · Partly on now | on, plus an **Apply now** button for Turn On | Turn Off |
+  | Power | *x*, this app's rule installed | on | Turn Off |
+  | Power | Readable now, no rule from this app | on, disabled | nothing |
+  | Power | Changed outside this app, Name conflict, Unknown, Not available on this CPU | hidden | — |
+
+  The helper check (§4.3) still gates every action: when it fails, the
+  switch and Apply now are disabled and Details says why, as today's
+  buttons.
+- **Counters, Not available on this CPU (new state):** the CPU has no
+  `msr` PMU (`/sys/bus/event_source/devices/msr` missing) or the clocks
+  probe found it unusable (CPU clocks plan §3, reference checks). No
+  switch and no note; Details says why. Turning counters on would do
+  nothing for this app there.
+
+**Precise clocks: available or greyed (user's rule)**
+
+- **Available** = the counters exist (as above) **and** this app may
+  open them: live `perf_event_paranoid` ≤ 0, or `CAP_PERFMON` or
+  `CAP_SYS_ADMIN` in the app's effective set (`capget`, read once at
+  start) **and** the CPU page hasn't been refused at this live value.
+  Ownership doesn't matter: "Allowed now, not by this app" is available.
+- **Greyed = disabled, and does nothing.** The switch keeps its saved
+  position, can't be changed, and the app **opens no counters and tries
+  none**: the CPU page shows the sysfs speeds and its tooltip says why
+  ("needs hardware counter access", or the CPU doesn't offer them). The
+  saved setting only changes when the user flips the enabled switch.
+- **Hint line while greyed:**
+  - live ≥ 1 and no capability: "Turn on hardware counters to use this."
+  - live unreadable and no capability: "Can't tell whether hardware
+    counters are allowed."
+  - no counters: "This CPU doesn't offer these counters."
+  - refused although allowed (for example a security module): "This
+    system refused hardware counters." Remembered until the live value
+    changes or the app restarts.
+- **When it changes:** at once after this app's own Turn On or Turn Off
+  (Turn Off also stops the counters first, as today); when Preferences
+  opens; and at the CPU clocks plan's minute recheck, which **reads the
+  live value** (one `pread` of `/proc/sys/kernel/perf_event_paranoid`,
+  the descriptor kept open) instead of trying to open the set while not
+  available. A change by another tool therefore shows within a minute.
+  After a restart it starts greyed (the value is back above 0). The
+  minute probe while groups are held stays as it is.
+- **Saved position on, becomes available:** counters start at the next
+  sample, with no click.
+
+**Costs to measure when built:** Preferences first paint and reopen
+(today 1,121 and 280 µs), resize, PSS with the window open, one switch
+repaint; the CPU sample path while greyed (no open attempts, one `pread`
+a minute) and while available (must stay unchanged).
 
 ### 3a. Step 3: the read-only first window (fourth revision, 2026-12-16)
 
