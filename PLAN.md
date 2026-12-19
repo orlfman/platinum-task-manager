@@ -2,6 +2,12 @@
 
 ## Status
 
+**#369 fixed, 2026-12-19 (Codex, GPT-6).**
+Windowless menu test 45/45 focused passes. Release and isolated
+leak-checked ASan/UBSan passed 21/21 each. The fix follows the source
+move (`b3b751a`) in a separate commit. Preferences remains the next feature.
+Open P1 0, P2 12, P3 1. Claims clear.
+
 **Source layout implemented, 2026-12-18 (Codex, GPT-6).** All 62 files
 moved per [the plan](docs/PLAN-SOURCE-LAYOUT.md). Release and leak-checked
 ASan/UBSan 21/21 each. Four staged files byte-identical (decision 41).

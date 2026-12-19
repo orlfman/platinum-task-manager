@@ -1,5 +1,18 @@
 # Changelog
 
+## 2026-12-19, Codex (GPT-6) — Fixed the windowless menu test race (#369)
+
+- `tests/aboutwindow-test.cpp` now waits for “Windowless Test App” before
+  asserting one row. The initial system row could already satisfy the old
+  wait. No change to application code or the process safety checks.
+- Focused isolated checks went from 0/6 to 20/20. Standard checks passed
+  25/25 after the fix. Full Release and isolated leak-checked ASan/UBSan
+  passed 21/21 each. The sanitizer launch passed. Test timing and the
+  eight unchanged production file hashes are recorded in `docs/PERFORMANCE.md`
+  and `build/fix-369/`.
+- Committed separately from the source move (`b3b751a`). No install.
+  Preferences remains the next feature.
+
 ## 2026-12-18, Codex (GPT-6) — Grouped production sources under src/
 
 - Moved all 28 .cpp files and 34 headers into ten feature and shared

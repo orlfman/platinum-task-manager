@@ -9506,9 +9506,10 @@ private Q_SLOTS:
         refresh.memory.emplace().apps = {app};
         window.m_watcher.setFuture(QtFuture::makeReadyValueFuture(std::move(refresh)));
         auto *tree = window.m_apps;
-        QTRY_COMPARE(tree->model()->rowCount(), 1);
+        // The initial sample may already have one row for the system.
+        QTRY_COMPARE(tree->model()->index(0, 0).data().toString(), app.name);
+        QCOMPARE(tree->model()->rowCount(), 1);
         const auto row = tree->model()->index(0, 0);
-        QCOMPARE(row.data().toString(), app.name);
         requestContextMenu(tree, tree->visualRect(row).center());
         QTRY_VERIFY(window.m_applicationMenu && window.m_applicationMenu->isVisible());
         QVERIFY(!noWindows.model);

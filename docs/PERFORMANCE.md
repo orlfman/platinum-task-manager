@@ -3,7 +3,7 @@
 Measurement log, newest last. Release builds only; machine state with each
 entry. A full sampling and painting baseline is still pending (`PLAN.md`).
 
-**Replaying older commands.** The move to `src/` follows `41e2413`
+**Replaying older commands.** The move to `src/` in `b3b751a` follows `41e2413`
 (the last pre-move revision). For exact reproduction use the original
 entry’s revision and artifacts. For a current probe use `-Isrc` and
 qualified includes such as `"app/aboutwindow.h"`. Update explicit source
@@ -10650,4 +10650,32 @@ this comparison. Local logs and hashes from this run are in ignored
     done
     rm -rf -- "$w"
 )
+```
+
+## 2026-12-19, Codex (GPT-6) — #369 windowless menu test
+
+Only the test in `tests/aboutwindow-test.cpp` changed relative to the
+source move in `b3b751a`. With Qt 6.12.1, GCC 16.2.1, Release, offscreen and
+a private D-Bus session, QtTest reported these full-case wall times
+(including initialization and cleanup). Runs spanned midnight in Phoenix.
+
+| Environment | Before | After |
+| --- | --- | --- |
+| Standard session | 5/5 passed, median 285 ms (285–287) | 5/5 repeat passed, median 287 ms (286–288) |
+| Private PID and network namespaces | 0/3 passed, median 81 ms to early failure | 10/10 passed, median 185 ms (182–190) |
+
+The first ten standard runs after the change overlapped parallel CTest
+startup and all passed (median 333.5 ms, 287–340). The smaller repeat ran
+after the short suites finished. These are test durations. The isolated
+failure used to stop before opening the menu, so its duration covers
+less work. No app path changed. SHA-256 checks of the app, plugin, helper
+and launcher in both build directories matched their pre-fix hashes
+(8/8). No runtime app benchmarks or use of decision 41 for this test fix.
+
+Run from the repository root with a Release build of the desired revision.
+For the isolated case use the command in `AUDIT.md` #369. Logs and the
+repeat script are in ignored `build/fix-369/`.
+
+```bash
+bash tests/private-gui-session.sh build/release/about-window-test -platform offscreen endTaskWindowlessMenu
 ```

@@ -1,11 +1,15 @@
 # Audit log
 
-Status: Codex (GPT-6), 2026-12-18. Source layout implemented, 21/21
+Status: Codex (GPT-6), 2026-12-19. #369 fixed and retested.
+Release and isolated leak-checked ASan/UBSan passed 21/21 each.
+Open P1 0, P2 12, P3 1. See the final entry.
+
+Earlier status: Codex (GPT-6), 2026-12-18. Source layout implemented, 21/21
 Release and leak-checked ASan/UBSan. #366–#368 addressed. A pre-existing
 window test also failed in an isolated PID namespace on both layouts.
 Open P1 0, P2 12, P3 2.
 
-**Replaying older commands.** The move to `src/` follows `41e2413`
+**Replaying older commands.** The move to `src/` in `b3b751a` follows `41e2413`
 (the last pre-move revision). For exact reproduction use the original
 entry’s revision and artifacts. For a current probe use `-Isrc` and
 qualified includes such as `"app/aboutwindow.h"`. Update explicit source
@@ -25465,3 +25469,42 @@ baseline. All 128 changed lines were includes resolving to the same files.
   run in an extra PID/network namespace passed 20/21 (windowless menu test).
   The full standard leak-checked ASan/UBSan rerun passed 21/21 (203.02 s).
   Logs and screenshot in ignored `build/source-layout/`.
+
+### #369 (P3, fixed 2026-12-19) — Windowless menu test can read the initial system row
+
+`tests/aboutwindow-test.cpp`, `endTaskWindowlessMenu()` posts a synthetic
+refresh and waits for one row. With only the system row visible that
+condition is already true. The test reads “CachyOS” before the posted
+“Windowless Test App” arrives. This assertion precedes the menu action.
+No sanitizer diagnostic. Reproduce from the root at `b3b751a` with a built test.
+
+```bash
+bwrap --die-with-parent --unshare-net --unshare-pid --bind / / --dev-bind /dev /dev --proc /proc -- \
+    bash tests/private-gui-session.sh build/release/about-window-test -platform offscreen endTaskWindowlessMenu
+```
+
+The focused case failed in that namespace and passed without it on all
+three builds (unmoved `41e2413` Release, moved Release and moved ASan).
+In a scratch copy of `41e2413`, waiting for the injected name and then
+checking the count passed 5/5 in each environment. Local candidate
+`build/source-layout/window-wait.patch` applies cleanly to the moved test.
+Kept this test logic change out of the layout-only diff.
+
+## 2026-12-19, Codex (GPT-6) — #369 fixed and retested
+
+Compared with the source move in `b3b751a`, the only code change is in
+`endTaskWindowlessMenu()` in `tests/aboutwindow-test.cpp`. The test now
+waits for the injected name at row zero, checks the exact row count and
+then obtains the index for the context menu. It still requires the
+selected test child to exit by SIGKILL and its sibling to stay alive.
+
+- Before, isolated Release and ASan each failed 3/3 on the initial
+  “CachyOS” row. Standard runs passed 5/5 per build.
+- After, the focused case passed 10/10 per build in each environment
+  plus a 5/5 standard Release timing repeat. See `docs/PERFORMANCE.md`.
+- Full Release CTest 21/21 (191.01 s). Full ASan/UBSan CTest with leak
+  checking and the PID/network isolation in the original reproduction
+  21/21 (199.85 s). No build warnings. Sanitizer launch and shutdown in
+  private virtual KWin passed. Both desktop launchers validated.
+- No new findings. Logs in ignored `build/fix-369/`. No production changes,
+  installation or regular desktop review.
