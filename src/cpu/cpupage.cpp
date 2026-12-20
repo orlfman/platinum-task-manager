@@ -982,6 +982,8 @@ QString clockReasonText(ClockStatus status)
     switch (status.reason) {
     case Reason::None: return {};
     case Reason::Reference: return QObject::tr("reference clock unknown");
+    case Reason::AccessUnknown: return QObject::tr("can't check hardware counter access");
+    case Reason::Refused: return QObject::tr("this system refused hardware counters");
     case Reason::Permission: return QObject::tr("needs hardware counter access");
     case Reason::MissingPmu:
     case Reason::Unsupported: return QObject::tr("not supported on this CPU");

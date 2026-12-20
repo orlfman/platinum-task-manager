@@ -3,8 +3,11 @@
 
 #include "clockcounters_p.h"
 
+#include "helper/privprotocol.h"
+
 #include <algorithm>
 #include <charconv>
+#include <linux/capability.h>
 #include <linux/perf_event.h>
 #include <sched.h>
 #include <sys/syscall.h>
@@ -15,7 +18,48 @@
 
 using namespace Qt::StringLiterals;
 
-namespace About::Detail
+namespace About
+{
+void ClockPolicy::observe(ClockSupport cpu, std::optional<int> value)
+{
+    observed = true;
+    support = cpu;
+    live = value;
+    if (live && live != refused)
+        refused.reset();
+}
+
+CpuClockReason ClockPolicy::unavailable() const
+{
+    using Reason = CpuClockReason;
+    if (support == ClockSupport::Missing || rejection == Reason::Unsupported)
+        return Reason::Unsupported;
+    if (support == ClockSupport::Unknown)
+        return Reason::Open;
+    if (support == ClockSupport::NoBase || rejection == Reason::Reference || referencePending)
+        return Reason::Reference;
+    if (refused && live == refused)
+        return Reason::Refused;
+    if (!capable && !live)
+        return Reason::AccessUnknown;
+    if (!capable && live > 0)
+        return Reason::Permission;
+    return Reason::None;
+}
+
+bool effectivePerfCapability()
+{
+    __user_cap_header_struct header{_LINUX_CAPABILITY_VERSION_3, 0};
+    __user_cap_data_struct words[2]{};
+    if (syscall(SYS_capget, &header, words))
+        return false;
+    const auto effective = [&](unsigned cap) {
+        return words[cap / 32].effective & (1u << (cap % 32));
+    };
+    return effective(CAP_PERFMON) || effective(CAP_SYS_ADMIN);
+}
+
+namespace Detail
 {
 namespace
 {
@@ -38,6 +82,7 @@ ClockStatus failure(int error)
 class Perf final : public ClockCounters
 {
     const SystemPaths paths;
+    SampleFile live;
     unsigned type = 0;
     quint64 aperf = 0, mperf = 0;
 
@@ -61,7 +106,19 @@ class Perf final : public ClockCounters
     }
 
 public:
-    explicit Perf(const SystemPaths &paths) : paths(paths) {}
+    explicit Perf(const SystemPaths &paths)
+        : paths(paths), live(paths.path(u"proc/sys/kernel/perf_event_paranoid"_s)) {}
+
+    std::optional<int> liveValue() override
+    {
+        char bytes[13];
+        const auto n = live.read(bytes, sizeof(bytes), true);
+        if (n > 0)
+            return Priv::parseCounterValue({bytes, size_t(n)});
+        closeLive();
+        return {};
+    }
+    void closeLive() override { live.fd.reset(); }
 
     int discover() override
     {
@@ -72,23 +129,29 @@ public:
         return attribute(u"events/mperf"_s, mperf, true);
     }
 
-    unsigned baseMHz(int cpu) override
+    unsigned localBaseMHz() override
     {
 #if defined(__i386__) || defined(__x86_64__)
+        unsigned a, b, c, d;
+        if (__get_cpuid(0x16, &a, &b, &c, &d))
+            return a & 0xffff;
+#endif
+        return 0;
+    }
+
+    std::optional<unsigned> baseMHz(int cpu) override
+    {
         if (cpu < 0 || cpu >= CPU_SETSIZE)
-            return 0;
+            return {};
         cpu_set_t mask;
         CPU_ZERO(&mask);
         CPU_SET(cpu, &mask);
         if (sched_setaffinity(0, sizeof(mask), &mask) || sched_getcpu() != cpu)
-            return 0;
-        unsigned a, b, c, d;
-        if (__get_cpuid(0x16, &a, &b, &c, &d) && sched_getcpu() == cpu)
-            return a;
-#else
-        (void)cpu;
-#endif
-        return 0;
+            return {};
+        const auto base = localBaseMHz();
+        if (sched_getcpu() != cpu)
+            return {};
+        return base;
     }
 
     int openEvent(int cpu, int leader) override
@@ -115,9 +178,18 @@ public:
         do {
             n = ::read(leader, &out, sizeof(out));
         } while (n < 0 && errno == EINTR);
-        return n;
+        return n < 0 ? -errno : n;
     }
 };
+}
+
+static ClockSupport discoverSupport(ClockCounters &events, int error, std::optional<unsigned> base = {})
+{
+    if (error == ENOENT || error == EINVAL)
+        return ClockSupport::Missing;
+    if (error)
+        return ClockSupport::Unknown;
+    return ((base ? *base : events.localBaseMHz()) & 0xffff) ? ClockSupport::Supported : ClockSupport::NoBase;
 }
 
 std::unique_ptr<ClockCounters> perfCounters(const SystemPaths &paths)
@@ -169,6 +241,7 @@ bool ClockSession::topology(const CpuSnapshot &out)
 bool ClockSession::verifyReference(std::stop_token stop)
 {
     unsigned base = 0;
+    bool inconsistent = false;
     try {
         std::thread probe([&] {
             for (const auto &group : groups) {
@@ -176,8 +249,14 @@ bool ClockSession::verifyReference(std::stop_token stop)
                     continue;
                 if (stop.stop_requested())
                     return;
-                const unsigned current = events.baseMHz(group.cpu) & 0xffff;
+                const auto measured = events.baseMHz(group.cpu);
+                if (!measured) {
+                    base = 0;
+                    return;
+                }
+                const unsigned current = *measured & 0xffff;
                 if (!current || (base && current != base)) {
+                    inconsistent = true;
                     base = 0;
                     return;
                 }
@@ -186,10 +265,17 @@ bool ClockSession::verifyReference(std::stop_token stop)
         });
         probe.join();
     } catch (const std::system_error &) {
+        base = 0;
+    }
+    if (stop.stop_requested())
+        return false;
+    if (!base) {
+        if (inconsistent)
+            reject(Reason::Reference);
+        else
+            policy.referencePending = true;
         return false;
     }
-    if (!base || stop.stop_requested())
-        return false;
     reference = base;
     return true;
 }
@@ -217,13 +303,56 @@ void ClockSession::retire(ClockStatus status, qint64 now)
     }
     active = false;
     attempt = status;
-    access = status.reason == Reason::Permission ? CounterAccess::Denied : CounterAccess::Unavailable;
-    checkAccess = status.reason == Reason::Permission || status.reason == Reason::Files || status.error == ENOMEM;
+    access = status.reason == Reason::Permission || status.reason == Reason::Refused
+        ? CounterAccess::Denied : CounterAccess::Unavailable;
+    checkAccess = status.reason == Reason::Files || status.error == ENOMEM;
     nextCheck = now + Minute;
-    if (status.reason == Reason::Reference) {
-        rejected = true;
-        opensLeft = 0;
+}
+
+void ClockSession::reject(Reason reason)
+{
+    policy.rejection = reason;
+    policy.rejectedOnline.clear();
+    for (const auto &group : groups)
+        if (group.online)
+            policy.rejectedOnline.append(group.cpu);
+    opensLeft = 0;
+}
+
+void ClockSession::denied(int error, qint64 now)
+{
+    policy.observe(policy.support, events.liveValue());
+    if (policy.unavailable() == Reason::None) {
+        if (!firstDenial || *firstDenial != policy.live) {
+            firstDenial.emplace(policy.live);
+            opensLeft = 1;
+            retire({Reason::Permission, error}, now);
+            return;
+        }
+        if (policy.live && *policy.live <= 0)
+            policy.refused = policy.live;
+        else
+            policy.capable = false;
     }
+    firstDenial.reset();
+    opensLeft = 0;
+    retire({policy.unavailable(), error}, now);
+}
+
+void ClockSession::openFailed(int error, qint64 now)
+{
+    const auto status = failure(error);
+    if (status.reason == Reason::Permission) {
+        denied(error, now);
+        return;
+    }
+    firstDenial.reset();
+    if (status.reason == Reason::Unsupported) {
+        opensLeft = std::min(opensLeft, 1);
+        if (!opensLeft)
+            reject(Reason::Unsupported);
+    }
+    retire(status, now);
 }
 
 void ClockSession::openSet(qint64 now, std::stop_token stop)
@@ -231,19 +360,6 @@ void ClockSession::openSet(qint64 now, std::stop_token stop)
     const bool recheck = !opensLeft;
     if (!recheck)
         --opensLeft;
-    if (!reference) {
-        if (const int error = events.discover()) {
-            retire(error == ENOENT ? ClockStatus{Reason::MissingPmu, error} : failure(error), now);
-            return;
-        }
-        if (!verifyReference(stop)) {
-            if (!stop.stop_requested())
-                retire({Reason::Reference}, now);
-            else if (!recheck)
-                ++opensLeft;
-            return;
-        }
-    }
     for (auto &group : groups) {
         if (!group.online)
             continue;
@@ -255,7 +371,7 @@ void ClockSession::openSet(qint64 now, std::stop_token stop)
             return;
         }
         if (const int err = openPair(group)) {
-            retire(failure(err), now);
+            openFailed(err, now);
             if (recheck && err == ENODEV)
                 checkAccess = true;
             return;
@@ -279,8 +395,7 @@ void ClockSession::probe(qint64 now)
         if (fd >= 0) {
             Fd temporary(fd);
         } else if (fd == -EACCES || fd == -EPERM) {
-            opensLeft = 0;
-            retire(failure(-fd), now);
+            denied(-fd, now);
         }
         return;
     }
@@ -294,9 +409,8 @@ void ClockSession::read(Group &group, bool measure, qint64 now)
         if (group.strikes >= 3 || group.offlineErrors >= 2 || (group.offlineErrors && (!measure || !group.ticks)))
             return;
         if (const int err = openPair(group)) {
-            if (err == EACCES || err == EPERM) {
-                opensLeft = 0;
-                retire(failure(err), now);
+            if (err == EACCES || err == EPERM || failure(err).reason == Reason::Unsupported) {
+                openFailed(err, now);
                 return;
             }
             if (err == ENODEV)
@@ -306,7 +420,12 @@ void ClockSession::read(Group &group, bool measure, qint64 now)
         }
     }
     auto &end = group.staged;
-    if (events.readGroup(group.cpu, group.leader.value, end) != sizeof(end) || end.count != 2) {
+    const auto bytes = events.readGroup(group.cpu, group.leader.value, end);
+    if (bytes == -EACCES || bytes == -EPERM) {
+        denied(int(-bytes), now);
+        return;
+    }
+    if (bytes != sizeof(end) || end.count != 2) {
         group.lost = true;
         group.fail();
         return;
@@ -338,6 +457,7 @@ void ClockSession::evaluate(Group &group, qint64 now)
     // Exact comparison at 1.01, even for large absolute 64-bit counters.
     using Wide = unsigned __int128;
     if (Wide(m) * 100000 > Wide(reference) * 101 * elapsed) {
+        reject(Reason::Reference);
         retire({Reason::Reference}, now);
         return;
     }
@@ -358,25 +478,71 @@ void ClockSession::stage(const CpuSnapshot &out, const ProcStat &stat, bool meas
     const bool changed = topology(out);
     for (auto &group : groups)
         group.lost = false;
-    if (rejected)
-        return;
-    if (changed)
-        reference = 0;
     if (stat.cpus.empty()) {
         active = false;
         return;
     }
-    if (active && !reference) {
-        if (!verifyReference(stop)) {
-            if (!stop.stop_requested())
-                retire({Reason::Reference}, out.timeMs);
+    const auto now = out.timeMs;
+    const bool due = !started || now >= nextCheck;
+    if (changed && policy.rejection != Reason::None
+        && !std::ranges::equal(stat.cpus, policy.rejectedOnline, {}, &ProcCpu::cpu)) {
+        policy.rejection = Reason::None;
+        policy.rejectedOnline.clear();
+    }
+    if (changed)
+        reference = 0;
+    if (due || changed) {
+        const auto previous = policy.unavailable();
+        const auto priorSupport = policy.support;
+        const auto priorLive = policy.live;
+        const bool fresh = !started && policy.observed;
+        int error = 0;
+        if (!started || changed || policy.support == ClockSupport::Unknown) {
+            error = events.discover();
+            policy.support = discoverSupport(events, error);
+        }
+        if (due) {
+            policy.observe(policy.support, events.liveValue());
+            nextCheck = now + Minute;
+        }
+        // Preferences uses the helper's stricter path checks. If its
+        // fresh read blocked access, a less restrictive seed must wait
+        // for the next minute check. Never mask a new worker denial.
+        if (fresh && policy.unavailable() == Reason::None && previous != Reason::None
+            && previous != Reason::Refused && !policy.referencePending) {
+            policy.observe(priorSupport, priorLive);
+            if (priorSupport == ClockSupport::Unknown)
+                error = EIO;
+        }
+        started = true;
+        policy.referencePending = false;
+        if (auto reason = policy.unavailable(); reason != Reason::None) {
+            if (policy.support == ClockSupport::Missing && error == ENOENT)
+                reason = Reason::MissingPmu;
+            firstDenial.reset();
+            opensLeft = 0;
+            retire({reason, error}, now);
             return;
         }
+        if (previous != Reason::None)
+            opensLeft = 2;
+        if (active && due) {
+            probe(now);
+            if (!active)
+                return;
+        }
     }
-    if (!active && (opensLeft || (checkAccess && out.timeMs >= nextCheck)))
-        openSet(out.timeMs, stop);
-    if (active && out.timeMs >= nextCheck)
-        probe(out.timeMs);
+    if (!active && policy.unavailable() != Reason::None)
+        return;
+    if (!reference && !verifyReference(stop)) {
+        if (!stop.stop_requested()) {
+            opensLeft = 0;
+            retire({Reason::Reference}, now);
+        }
+        return;
+    }
+    if (!active && (opensLeft || (checkAccess && due)))
+        openSet(now, stop);
     auto line = stat.cpus.begin();
     for (size_t i = 0; i < groups.size(); ++i) {
         auto &group = groups[i];
@@ -390,6 +556,9 @@ void ClockSession::stage(const CpuSnapshot &out, const ProcStat &stat, bool meas
             read(group, eligible, out.timeMs);
         }
     }
+    // A successful open alone does not rule out a denied group read.
+    if (active && !stop.stop_requested())
+        firstDenial.reset();
 }
 
 void ClockSession::breakInterval()
@@ -416,6 +585,7 @@ void ClockSession::finish(CpuSnapshot &out, bool valid)
                 break;
         }
     }
+    out.clockPolicy = policy;
     out.counterAccess = access;
     out.counterAttempt = attempt;
     auto &status = out.speed.clock;
@@ -487,5 +657,12 @@ void ClockSession::applyCells(CpuSnapshot &out) const
         if (out.speed.clock.precise ? !cell.clockMHz : g.note == Note::Precise)
             cell.clockMHz = g.mhz;
     }
+}
+}
+
+ClockSupport clockSupport(const SystemPaths &paths, std::optional<unsigned> localBase)
+{
+    Detail::Perf events(paths);
+    return Detail::discoverSupport(events, events.discover(), localBase);
 }
 }

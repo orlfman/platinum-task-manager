@@ -120,14 +120,24 @@ struct FakeCounters final : ClockCounters {
     Qt::HANDLE caller = QThread::currentThreadId();
     std::function<void(int)> onRead;
     int discover() override { ++discoveries; return error; }
-    unsigned baseMHz(int id) override
+    std::optional<int> live = 0;
+    int liveReads = 0;
+    std::function<void()> onOpen;
+    bool affinityFailed = false;
+    std::optional<int> liveValue() override { ++liveReads; return live; }
+    unsigned localBaseMHz() override { return 3700; }
+    std::optional<unsigned> baseMHz(int id) override
     {
+        if (affinityFailed)
+            return {};
         return QThread::currentThreadId() == caller ? 0 : cpu[id].base;
     }
     int openEvent(int id, int leader) override
     {
         auto &event = cpu[id];
         ++event.opens;
+        if (onOpen)
+            onOpen();
         if (const int err = leader < 0 ? event.leaderError : event.memberError)
             return -err;
         const int fd = ::open("/dev/null", O_RDONLY | O_CLOEXEC);
@@ -215,6 +225,8 @@ private Q_SLOTS:
     void counterSources();
     void counterIdleGroupUnmeasured();
     void counterErrors();
+    void counterAvailability();
+    void counterRejection();
     void counterRecovery();
     void counterRecheck();
     void counterOfflineRetry();
@@ -2160,7 +2172,7 @@ void CpuDataTest::counterErrors()
         c.startCounters(1);
         for (int i = 0; i < 4; ++i) {
             const auto &s = f.tick(c);
-            QCOMPARE(s.speed.clock.reason, reason);
+            QCOMPARE(s.speed.clock.reason, i && reason == Reason::Permission ? Reason::Refused : reason);
             QCOMPARE(s.counterAttempt.error, error);
             QCOMPARE(s.cpus[1].clockNote, Note::Sysfs);
             QCOMPARE(descriptorCount(), before);
@@ -2173,6 +2185,8 @@ void CpuDataTest::counterErrors()
     f.fake.error = ENOENT;
     QCOMPARE(f.tick(c).speed.clock.reason, Reason::MissingPmu);
     f.fake.error = 0;
+    f.time += 60s;
+    c.startCounters(10);
     f.fake.cpu[1].base = 0;
     QCOMPARE(f.tick(c).speed.clock.reason, Reason::Reference);
     f.fake.cpu[1].base = 3800;
@@ -2194,13 +2208,173 @@ void CpuDataTest::counterErrors()
     QCOMPARE(s->cpus[0].clockNote, Note::Sysfs);
     f.time += 2min;
     f.second = false;
-    QCOMPARE(f.tick(c).speed.clock.reason, Reason::Reference);
+    QCOMPARE(f.tick(c).speed.clock.reason, Reason::Starting);
     c.startCounters(4);
     f.tick(c);
     QVERIFY(f.tick(c).speed.clock.precise);
     f.second = true;
     f.fake.cpu[1].base = 0;
     QCOMPARE(f.tick(c).speed.clock.reason, Reason::Reference);
+}
+
+void CpuDataTest::counterAvailability()
+{
+    // An inconclusive PMU read precedes either reference failure, but
+    // cannot undo an actual unsupported event open (#374, #376).
+    ClockPolicy unknown;
+    unknown.observe(ClockSupport::Unknown, 0);
+    unknown.referencePending = true;
+    QCOMPARE(unknown.unavailable(), Reason::Open);
+    unknown.referencePending = false;
+    unknown.rejection = Reason::Reference;
+    QCOMPARE(unknown.unavailable(), Reason::Open);
+    unknown.observe(ClockSupport::Supported, 0);
+    QCOMPARE(unknown.unavailable(), Reason::Reference);
+    unknown.rejection = Reason::Unsupported;
+    unknown.observe(ClockSupport::Unknown, 0);
+    QCOMPARE(unknown.unavailable(), Reason::Unsupported);
+
+    Rig f;
+    auto c = f.make();
+    auto &a = f.fake.cpu[0];
+    f.fake.live = 2;
+    c.startCounters(1);
+    for (int minute = 0; minute < 4; ++minute) {
+        if (minute)
+            f.time += 60s;
+        for (int sample = 0; sample < 3; ++sample) {
+            QCOMPARE(f.tick(c).counterAttempt.reason, Reason::Permission);
+            QCOMPARE(f.fake.liveReads, minute + 1);
+            QCOMPARE(a.opens, 0);
+        }
+    }
+    f.fake.live.reset();
+    f.time += 60s;
+    QCOMPARE(f.tick(c).counterAttempt.reason, Reason::AccessUnknown);
+    QCOMPARE(a.opens, 0);
+    f.fake.live = 0;
+    f.time += 60s;
+    QCOMPARE(f.tick(c).counterAccess, CounterAccess::Granted);
+    QCOMPARE(a.opens, 2);
+    QVERIFY(f.tick(c).speed.clock.precise);
+
+    // The policy changes between the scheduled pread and the probe.
+    f.fake.onOpen = [&] { f.fake.live = 2; };
+    a.leaderError = EPERM;
+    f.time += 60s;
+    for (int path = 0; path < 3; ++path) {
+        if (path) {
+            c.startCounters(1 + path);
+            f.fake.live = 0;
+            if (path == 2) {
+                f.fake.onOpen = {};
+                a.leaderError = 0;
+                a.bytes = 32;
+                f.tick(c);
+                a.bytes = 40;
+                a.leaderError = EACCES;
+                f.fake.onOpen = [&] { f.fake.live = 2; };
+            }
+        }
+        const auto &denied = f.tick(c);
+        QCOMPARE(denied.counterAttempt.reason, Reason::Permission);
+        QVERIFY(!denied.clockPolicy.refused);
+        QCOMPARE(denied.clockPolicy.live, 2);
+        const int before = a.opens;
+        f.tick(c);
+        QCOMPARE(a.opens, before);
+    }
+
+    f.fake.onOpen = {};
+    f.fake.live = 0;
+    c.startCounters(4);
+    QCOMPARE(f.tick(c).counterAttempt.reason, Reason::Permission);
+    auto state = f.tick(c).clockPolicy;
+    QCOMPARE(state.refused, 0);
+    const int stopped = a.opens;
+    for (int visit = 5; visit <= 7; ++visit) {
+        c.stopCounters();
+        c.startCounters(visit, state);
+        QCOMPARE(f.tick(c).counterAttempt.reason, Reason::Refused);
+        QCOMPARE(a.opens, stopped);
+    }
+    f.fake.live = -1;
+    a.leaderError = 0;
+    f.time += 60s;
+    QCOMPARE(f.tick(c).counterAccess, CounterAccess::Granted);
+    QVERIFY(!f.tick(c).clockPolicy.refused);
+
+    for (auto live : {std::optional<int>(2), std::optional<int>()}) {
+        f.fake.live = live;
+        ClockPolicy policy;
+        policy.capable = true;
+        c.stopCounters();
+        c.startCounters(8, policy);
+        QCOMPARE(f.tick(c).counterAccess, CounterAccess::Granted);
+        a.leaderError = EPERM;
+        f.time += 60s;
+        QCOMPARE(f.tick(c).counterAttempt.reason, Reason::Permission);
+        state = f.tick(c).clockPolicy;
+        QVERIFY(!state.capable && !state.refused);
+        QCOMPARE(state.unavailable(), live ? Reason::Permission : Reason::AccessUnknown);
+        a.leaderError = 0;
+    }
+}
+
+void CpuDataTest::counterRejection()
+{
+    for (const bool member : {false, true}) {
+        Rig f;
+        auto c = f.make();
+        auto &event = f.fake.cpu[1];
+        int &error = member ? event.memberError : event.leaderError;
+        const int before = descriptorCount();
+        c.startCounters(1);
+        error = EOPNOTSUPP;
+        QCOMPARE(f.tick(c).counterAttempt.reason, Reason::Unsupported);
+        QCOMPARE(descriptorCount(), before);
+        error = 0;
+        QCOMPARE(f.tick(c).counterAccess, CounterAccess::Granted);
+        QVERIFY(f.tick(c).speed.clock.precise);
+        c.stopCounters();
+        c.startCounters(2);
+        error = EINVAL;
+        QCOMPARE(f.tick(c).clockPolicy.rejection, Reason::None);
+        const auto state = f.tick(c).clockPolicy;
+        QCOMPARE(state.rejection, Reason::Unsupported);
+        QCOMPARE(state.rejectedOnline, QList<int>({0, 1}));
+        QCOMPARE(descriptorCount(), before);
+        const int attempts = event.opens;
+        error = 0;
+        f.time += 2min;
+        QCOMPARE(f.tick(c).counterAttempt.reason, Reason::Unsupported);
+        c.stopCounters();
+        c.startCounters(3, state);
+        QCOMPARE(f.tick(c).counterAttempt.reason, Reason::Unsupported);
+        QCOMPARE(event.opens, attempts);
+        f.second = false;
+        QCOMPARE(f.tick(c).counterAccess, CounterAccess::Granted);
+        QVERIFY(f.tick(c).speed.clock.precise);
+    }
+
+    Rig f;
+    auto c = f.make();
+    f.fake.affinityFailed = true;
+    c.startCounters(1);
+    QVERIFY(f.tick(c).clockPolicy.referencePending);
+    f.fake.affinityFailed = false;
+    QCOMPARE(f.tick(c).counterAttempt.reason, Reason::Reference);
+    f.time += 60s;
+    QCOMPARE(f.tick(c).counterAccess, CounterAccess::Granted);
+    f.fake.cpu[1].base = 3600;
+    c.startCounters(2);
+    const auto state = f.tick(c).clockPolicy;
+    QCOMPARE(state.rejection, Reason::Reference);
+    f.fake.cpu[1].base = 3700;
+    c.startCounters(3, state);
+    QCOMPARE(f.tick(c).counterAttempt.reason, Reason::Reference);
+    f.second = false;
+    QCOMPARE(f.tick(c).counterAccess, CounterAccess::Granted);
 }
 
 void CpuDataTest::counterRecovery()
@@ -2213,7 +2387,7 @@ void CpuDataTest::counterRecovery()
         f.tick(c);
         f.advance();
         switch (failure) {
-        case 0: e.bytes = -1; break;
+        case 0: e.bytes = -EIO; break;
         case 1: e.bytes = 0; break;
         case 2: e.bytes = 32; break;
         case 3: e.end.count = 1; break;
@@ -2279,7 +2453,7 @@ void CpuDataTest::counterRecovery()
     e.leaderError = EACCES;
     QCOMPARE(f.tick(c).counterAccess, CounterAccess::Denied);
     e.leaderError = 0;
-    QCOMPARE(f.tick(c).speed.clock.reason, Reason::Permission);
+    QCOMPARE(f.tick(c).speed.clock.reason, Reason::Starting);
 }
 
 void CpuDataTest::counterOfflineRetry()
@@ -2319,6 +2493,7 @@ void CpuDataTest::counterRecheck()
     f.time += 59s;
     f.tick(c);
     QCOMPARE(a.opens, 2);
+    f.fake.live = -1; // Clear the confirmed refusal.
     for (int err : {EMFILE, ENOMEM, ENFILE, ENODEV, 0}) {
         a.leaderError = err;
         f.time += 60s;
@@ -2341,8 +2516,9 @@ void CpuDataTest::counterRecheck()
     f.time += 60s;
     QCOMPARE(f.tick(c).counterAccess, CounterAccess::Denied);
     QCOMPARE(descriptorCount(), before - 4);
+    QCOMPARE(f.tick(c).speed.clock.reason, Reason::Refused);
     a.leaderError = b.leaderError = 0;
-    QCOMPARE(f.tick(c).speed.clock.reason, Reason::Permission);
+    f.fake.live = 0;
     f.time += 60s;
     QCOMPARE(f.tick(c).counterAccess, CounterAccess::Granted);
     QVERIFY(f.tick(c).speed.clock.precise);

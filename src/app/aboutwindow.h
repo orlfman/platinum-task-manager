@@ -95,6 +95,7 @@ private:
         bool background = false; // Shared histories only, behind a paused page.
         bool precise = false;
         quint64 clockGeneration = 0;
+        ClockPolicy clockPolicy;
         bool resetUsage = false;
         bool resetPower = false;
         bool reopenMemory = false;
@@ -234,6 +235,7 @@ private:
     quint64 m_clockGeneration = 0;
     CounterAccess m_counterAccess = CounterAccess::Untested;
     ClockStatus m_counterStatus;
+    ClockPolicy m_clockPolicy;
     bool m_refreshActive = false;
     bool m_coreReadActive = false;
     bool m_coreReadPending = false;

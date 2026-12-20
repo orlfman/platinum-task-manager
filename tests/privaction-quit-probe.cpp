@@ -94,7 +94,7 @@ public:
 
         auto *dialog = window.m_preferences;
         auto *state = dialog->findChild<QLabel *>(u"powerPolicy"_s);
-        auto *turnOff = dialog->findChild<QPushButton *>(u"powerTurnOff"_s);
+        auto *turnOff = dialog->findChild<QAbstractButton *>(u"powerAction"_s);
         if (!state || !turnOff || !window.m_privAction)
             return 10;
 

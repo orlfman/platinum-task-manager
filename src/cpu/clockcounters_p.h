@@ -15,7 +15,8 @@ std::unique_ptr<ClockCounters> perfCounters(const SystemPaths &paths);
 class ClockSession
 {
 public:
-    explicit ClockSession(ClockCounters &backend) : events(backend) {}
+    ClockSession(ClockCounters &backend, ClockPolicy &state) : events(backend), policy(state) {}
+    ~ClockSession() { events.closeLive(); }
 
     void stage(const CpuSnapshot &out, const ProcStat &stat, bool measure, std::stop_token stop,
                const std::function<bool(size_t)> &validUsage);
@@ -44,11 +45,14 @@ private:
     };
 
     ClockCounters &events;
+    ClockPolicy &policy;
+    std::optional<std::optional<int>> firstDenial;
+    bool started = false;
     std::vector<Group> groups;
     CounterAccess access = CounterAccess::Untested;
     ClockStatus attempt;
     unsigned reference = 0;
-    bool active = false, rejected = false, checkAccess = false;
+    bool active = false, checkAccess = false;
     int opensLeft = 2;
     qint64 nextCheck = 0;
     size_t probeIndex = 0;
@@ -57,6 +61,9 @@ private:
     bool verifyReference(std::stop_token stop);
     int openPair(Group &group);
     void retire(ClockStatus failure, qint64 now);
+    void reject(CpuClockReason reason);
+    void denied(int error, qint64 now);
+    void openFailed(int error, qint64 now);
     void openSet(qint64 now, std::stop_token stop);
     void probe(qint64 now);
     void evaluate(Group &group, qint64 now);

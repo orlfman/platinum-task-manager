@@ -287,6 +287,7 @@ struct CpuCollector::Data {
     std::optional<StatCapture> capturedStat;
     CpuSnapshot out;
     std::unique_ptr<ClockCounters> counters;
+    ClockPolicy clockPolicy;
     std::unique_ptr<Detail::ClockSession> session;
     quint64 generation = 0;
 
@@ -1303,14 +1304,17 @@ const CpuSnapshot *CpuCollector::finishCapturedUsage(std::stop_token stop, CpuSa
     return captured ? d->sample(part, stop, cadence, captured) : nullptr;
 }
 
-void CpuCollector::startCounters(quint64 generation)
+void CpuCollector::startCounters(quint64 generation, const ClockPolicy &policy)
 {
     if (d->session && d->generation == generation)
         return;
     if (!d->counters)
         d->counters = Detail::perfCounters(d->paths);
+    d->session.reset();
     d->generation = generation;
-    d->session = std::make_unique<Detail::ClockSession>(*d->counters);
+    d->clockPolicy = policy;
+    d->clockPolicy.referencePending = false;
+    d->session = std::make_unique<Detail::ClockSession>(*d->counters, d->clockPolicy);
 }
 
 void CpuCollector::stopCounters()

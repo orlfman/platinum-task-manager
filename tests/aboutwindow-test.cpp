@@ -25,7 +25,7 @@
 #include <QAbstractScrollArea>
 #include <QAccessible>
 #include <QActionGroup>
-#include <QCheckBox>
+#include <QAbstractButton>
 #include <QContextMenuEvent>
 #include <QDBusMessage>
 #include <QDir>
@@ -196,9 +196,17 @@ extern "C" DIR *__wrap_opendir(const char *path)
     return __real_opendir(path);
 }
 
+static std::atomic<ino_t> failedPmuRead{0};
 extern "C" ssize_t __real_pread(int fd, void *buffer, size_t count, off_t offset);
 extern "C" ssize_t __wrap_pread(int fd, void *buffer, size_t count, off_t offset)
 {
+    if (const auto inode = failedPmuRead.load()) {
+        struct stat st{};
+        if (!fstat(fd, &st) && st.st_ino == inode) {
+            errno = EIO;
+            return -1;
+        }
+    }
     tracePauseRead(fd);
     if (auto *trace = networkReadTrace.load()) {
         struct stat info{};
@@ -266,6 +274,14 @@ struct Fixture {
         QVERIFY(QDir().mkpath(QFileInfo(file).absolutePath()));
         QVERIFY(file.open(QIODevice::WriteOnly));
         QCOMPARE(file.write(bytes), bytes.size());
+    }
+
+    void clockFiles()
+    {
+        write(u"sys/bus/event_source/devices/msr/type"_s, "12\n");
+        write(u"sys/bus/event_source/devices/msr/events/aperf"_s, "event=0x01\n");
+        write(u"sys/bus/event_source/devices/msr/events/mperf"_s, "event=0x02\n");
+        write(u"proc/sys/kernel/perf_event_paranoid"_s, "0\n");
     }
 
     void hybridCpu()
@@ -4846,6 +4862,7 @@ private Q_SLOTS:
     {
         using About::ClockSettings;
         Fixture f;
+        f.clockFiles();
         const auto dir = f.paths.path(u"config"_s);
         const auto file = u"config/platinum-task-managerrc"_s;
         QVERIFY(!ClockSettings::read(dir));
@@ -4874,7 +4891,9 @@ private Q_SLOTS:
         {
             Window w(f.paths);
             w.m_preferencesAction->trigger();
-            auto *check = w.m_preferences->findChild<QCheckBox *>();
+            w.m_preferences->setLocalBaseForTest(3700);
+            w.m_preferences->showAccess(f.paths);
+            auto *check = w.m_preferences->findChild<QAbstractButton *>(u"preciseClocks"_s);
             auto *note = w.m_preferences->findChild<QLabel *>(u"preciseNote"_s);
             QVERIFY(check && note);
             if (!w.m_precise) {
@@ -4899,13 +4918,19 @@ private Q_SLOTS:
         QVERIFY(saved.remove());
         QVERIFY(QDir().mkdir(saved.fileName())); // force rename failure
         w.m_preferencesAction->trigger();
-        w.m_preferences->findChild<QCheckBox *>()->click();
+        w.m_preferences->setLocalBaseForTest(3700);
+        w.m_preferences->showAccess(f.paths);
+        QTRY_VERIFY(w.m_preferences->findChild<QAbstractButton *>(u"preciseClocks"_s)->isEnabled());
+        w.m_preferences->findChild<QAbstractButton *>(u"preciseClocks"_s)->click();
         w.m_preferences->close();
         QTRY_VERIFY(w.m_saveFailed);
         w.m_preferencesAction->trigger();
-        QVERIFY(w.m_preferences->findChild<QLabel *>(u"preciseNote"_s)->text().contains(u"Couldn't save"));
+        w.m_preferences->setLocalBaseForTest(3700);
+        w.m_preferences->showAccess(f.paths);
+        QVERIFY(w.m_preferences->findChild<QLabel *>(u"preciseSaveError"_s)->isVisible());
         QVERIFY(QDir().rmdir(saved.fileName()));
-        w.m_preferences->findChild<QCheckBox *>()->click();
+        QTRY_VERIFY(w.m_preferences->findChild<QAbstractButton *>(u"preciseClocks"_s)->isEnabled());
+        w.m_preferences->findChild<QAbstractButton *>(u"preciseClocks"_s)->click();
         QTRY_VERIFY(!w.m_saveFailed && saved.exists());
         QVERIFY(!ClockSettings::read(dir));
     }
@@ -4914,6 +4939,7 @@ private Q_SLOTS:
     {
         using namespace About;
         Fixture f;
+        f.clockFiles();
         const auto helper = u"usr/local/libexec/ptm-fixture-helper"_s;
         const auto pkexec = u"usr/bin/fixture-pkexec"_s;
         f.write(helper, "h");
@@ -4936,9 +4962,11 @@ private Q_SLOTS:
         const auto record = u"run/platinum-task-manager.counters"_s;
         f.write(live, "2\n");
         w.m_preferencesAction->trigger();
+        w.m_preferences->setLocalBaseForTest(3700);
+        w.m_preferences->showAccess(f.paths);
         auto *dialog = w.m_preferences;
         auto *state = dialog->findChild<QLabel *>(u"counterPolicy"_s);
-        auto *button = dialog->findChild<QPushButton *>(u"counterAction"_s);
+        auto *button = dialog->findChild<QAbstractButton *>(u"counterAction"_s);
         auto *message = dialog->findChild<QLabel *>(u"counterMessage"_s);
         QVERIFY(state && button && message);
         QTRY_COMPARE(state->text(), u"Unknown"_s); // no /run
@@ -4946,14 +4974,29 @@ private Q_SLOTS:
             f.write(live, value);
             dialog->showAccess(f.paths);
             QTRY_COMPARE(state->text(), expected);
-            QCOMPARE(button->isVisible(), !action.isEmpty());
+            QCOMPARE(button->isVisible(), expected != u"Unknown" && expected != u"Not available on this CPU");
             QCOMPARE(button->isEnabled(), !action.isEmpty());
-            if (!action.isEmpty())
-                QCOMPARE(button->text(), action);
+            if (button->isVisible())
+                QCOMPARE(button->isChecked(), action == u"Turn Off" || value.toInt() <= 0);
         };
+        int activation = 0;
         const auto run = [&](const QString &expected) {
             QSignalSpy done(w.m_privAction, &PrivAction::finished);
-            button->click();
+            QSignalSpy toggles(button, &QAbstractButton::toggled);
+            const bool before = button->isChecked();
+            auto *iface = QAccessible::queryAccessibleInterface(button);
+            QVERIFY(iface && iface->actionInterface() && iface->state().checkable);
+            QCOMPARE(bool(iface->state().checked), before);
+            QCOMPARE(button->accessibleName(), u"Hardware counters"_s);
+            if (activation == 0)
+                QTest::mouseClick(button, Qt::LeftButton);
+            else if (activation == 1)
+                QTest::keyClick(button, Qt::Key_Space);
+            else
+                iface->actionInterface()->doAction(QAccessibleActionInterface::pressAction());
+            ++activation;
+            QCOMPARE(toggles.size(), 0);
+            QCOMPARE(button->isChecked(), before);
             QVERIFY(!button->isEnabled());
             QTRY_COMPARE(done.size(), 1);
             QTRY_VERIFY(button->isEnabled());
@@ -4969,14 +5012,18 @@ private Q_SLOTS:
         QVERIFY(QFile::remove(f.paths.path(record)));
         check("-1", u"Allowed now, not by this app"_s);
         check("2", u"Off"_s, on);
-        QVERIFY(state->toolTip().contains(u"untested"));
+        auto *details = dialog->findChild<QLabel *>(u"counterDetails"_s);
+        QVERIFY(details && details->text().contains(u"untested"));
+        QVERIFY(state->toolTip().contains(u"CPU speed") && state->toolTip().size() < 80);
+        QVERIFY(details->text().contains(u"perf_event_paranoid"));
+        QVERIFY(button->accessibleDescription().contains(u"Precise clocks"));
         run(u"allowed until restart"_s);
         f.write(record, QByteArray::fromStdString(Priv::recordText({std::string(32, 'a'), 2})));
         check("3", u"Changed outside this app (until restart)"_s);
         check("0", u"On until restart"_s, off);
         run(u"previous hardware counter"_s);
         check("2", u"Change didn't finish"_s, off);
-        QVERIFY(state->toolTip().contains(u"only remove"));
+        QVERIFY(details->text().contains(u"only remove"));
         run(u"previous hardware counter"_s);
         QFile output(log);
         QVERIFY(output.open(QIODevice::ReadOnly));
@@ -4988,6 +5035,28 @@ private Q_SLOTS:
         QVERIFY(output.atEnd());
         qputenv("PTM_FAKE_PKEXEC_MODE", "status6");
         run(u"Check Hardware counters"_s);
+        // No CPUID base. Only the ordinary Off state may lose its warning.
+        dialog->setLocalBaseForTest(0);
+        auto *warning = dialog->findChild<QWidget *>(u"counterWarning"_s);
+        check("0", u"On until restart"_s, off);
+        QVERIFY(warning->isVisible());
+        check("2", u"Change didn't finish"_s, off);
+        QVERIFY(warning->isVisible());
+        check("-1", u"Changed outside this app (until restart)"_s);
+        check("3", u"Changed outside this app (until restart)"_s);
+        check("bad", u"Unknown"_s);
+        f.write(record, "edited");
+        check("2", u"Changed outside this app"_s);
+        check("0", u"Changed outside this app"_s);
+        check("bad", u"Unknown"_s);
+        QVERIFY(QFile::remove(f.paths.path(record)));
+        check("0", u"Allowed now, not by this app"_s);
+        QVERIFY(warning->isVisible());
+        check("2", u"Not available on this CPU"_s);
+        QVERIFY(!warning->isVisible());
+        check("bad", u"Unknown"_s);
+        f.write(record, QByteArray::fromStdString(Priv::recordText({std::string(32, 'a'), 2})));
+        f.write(live, "2");
         QVERIFY(QFile::remove(f.paths.path(helper)));
         dialog->showAccess(f.paths);
         QTRY_COMPARE(state->text(), u"Change didn't finish"_s);
@@ -5004,11 +5073,16 @@ private Q_SLOTS:
             QSemaphore entered, resume;
             int opens = 0, reads = 0;
             int leader = -1;
+            int live = 0, memberError = 0;
             int discover() override { return 0; }
-            unsigned baseMHz(int) override { return 3700; }
+            std::optional<int> liveValue() override { return live; }
+            unsigned localBaseMHz() override { return 3700; }
+            std::optional<unsigned> baseMHz(int) override { return 3700; }
             int openEvent(int, int group) override
             {
                 ++opens;
+                if (group >= 0 && memberError)
+                    return -memberError;
                 int fd = ::open("/dev/null", O_RDONLY | O_CLOEXEC);
                 if (group < 0)
                     leader = fd;
@@ -5026,6 +5100,9 @@ private Q_SLOTS:
             }
         };
         Fixture f;
+        f.clockFiles();
+        f.write(u"run/platinum-task-manager.counters"_s,
+                QByteArray::fromStdString(Priv::recordText({std::string(32, 'a'), 2})));
         f.hybridCpu();
         Window w(f.paths);
         w.m_timer->disconnect(&w);
@@ -5033,20 +5110,27 @@ private Q_SLOTS:
         QTRY_VERIFY(w.m_machine && w.m_precise && !w.m_refreshActive);
         auto source = std::make_unique<Events>();
         auto *events = source.get();
-        w.m_cpuCollector = std::make_unique<CpuCollector>(f.paths, *w.m_machine, CpuCollector::Clock{},
-                                                          CpuCollector::FixtureFiles::Reopen, std::move(source));
+        std::chrono::nanoseconds offset{};
+        w.m_cpuCollector = std::make_unique<CpuCollector>(f.paths, *w.m_machine, [&] {
+            return CpuSampleTime{offset, offset};
+        }, CpuCollector::FixtureFiles::Reopen, std::move(source));
         auto release = qScopeGuard([&] { events->resume.release(); });
         w.selectPage(Page::Cpu);
         settleSamples(w);
         w.m_preferencesAction->trigger();
+        w.m_preferences->setLocalBaseForTest(3700);
+        w.m_preferences->showAccess(f.paths);
         auto *dialog = w.m_preferences;
-        auto *check = dialog->findChild<QCheckBox *>();
+        auto *check = dialog->findChild<QAbstractButton *>(u"preciseClocks"_s);
         auto *state = dialog->findChild<QLabel *>(u"counterPolicy"_s);
-        QTRY_VERIFY(state->toolTip().contains(u"untested"));
+        auto *details = dialog->findChild<QLabel *>(u"counterDetails"_s);
+        QVERIFY(details);
+        QTRY_VERIFY(details->text().contains(u"untested"));
+        QVERIFY(check->accessibleDescription().contains(u"average speed"));
         check->click();
         settleSamples(w);
         QCOMPARE(events->opens, 4);
-        QVERIFY(state->toolTip().contains(u"access: allowed"));
+        QVERIFY(details->text().contains(u"access: allowed"));
         dialog->close();
         const auto old = w.m_clockGeneration;
         events->gate = true;
@@ -5066,6 +5150,7 @@ private Q_SLOTS:
         settleSamples(w);
         QCOMPARE(events->opens, 8);
         f.write(u"proc/stat"_s, "cpu 6 0 0 20\ncpu0 3 0 0 10\ncpu1 3 0 0 10\nintr 0\n");
+        offset += std::chrono::seconds(2);
         w.refresh();
         settleSamples(w);
         QVERIFY(w.m_cpuReadings[0].clockNote == CpuClockNote::Precise);
@@ -5085,6 +5170,63 @@ private Q_SLOTS:
         w.selectPage(Page::Cpu);
         settleSamples(w);
         QCOMPARE(events->opens, 16);
+        const auto live = u"proc/sys/kernel/perf_event_paranoid"_s;
+        // Keep the worker at 0 while the fresh Preferences read reports
+        // 2. A less restrictive seed cannot reopen or trigger a loop.
+        f.write(live, "2");
+        w.m_preferencesAction->trigger();
+        QTRY_COMPARE(state->text(), u"Change didn't finish"_s);
+        settleSamples(w);
+        QCOMPARE(w.m_counterStatus.reason, CpuClockReason::Permission);
+        const auto blocked = w.m_clockGeneration;
+        QCoreApplication::processEvents();
+        settleSamples(w);
+        QCOMPARE(w.m_clockGeneration, blocked);
+        QCOMPARE(events->opens, 16);
+        QCOMPARE(fcntl(events->leader, F_GETFD), -1);
+        QVERIFY(check->isChecked() && !check->isEnabled());
+        f.write(live, "0");
+        events->live = 0;
+        offset += std::chrono::seconds(61);
+        w.refresh();
+        settleSamples(w);
+        QTRY_COMPARE(state->text(), u"On until restart"_s);
+        QVERIFY(check->isEnabled() && check->isChecked());
+        QCOMPARE(events->opens, 20);
+        events->memberError = EOPNOTSUPP;
+        w.privilegesChanged();
+        settleSamples(w);
+        QVERIFY(check->isEnabled());
+        QVERIFY(check->accessibleDescription().contains(u"Not supported"));
+        w.refresh();
+        settleSamples(w);
+        QCOMPARE(w.m_clockPolicy.rejection, CpuClockReason::Unsupported);
+        QVERIFY(check->isChecked() && !check->isEnabled());
+        const auto rejectedGeneration = w.m_clockGeneration;
+        dialog->close();
+        w.m_preferencesAction->trigger();
+        QTRY_COMPARE(state->text(), u"On until restart"_s);
+        QVERIFY(!check->isEnabled());
+        QVERIFY(dialog->findChild<QWidget *>(u"counterWarning"_s)->isVisible());
+        QVERIFY(dialog->findChild<QAbstractButton *>(u"counterAction"_s)->isChecked());
+        QCOMPARE(w.m_clockGeneration, rejectedGeneration);
+        events->memberError = 0;
+        w.selectPage(Page::Applications);
+        w.selectPage(Page::Cpu);
+        settleSamples(w);
+        QCOMPARE(events->opens, 24);
+        f.write(u"proc/stat"_s, "cpu 9 0 0 25\ncpu0 6 0 0 15\nintr 0\n");
+        w.refresh();
+        settleSamples(w);
+        QVERIFY(check->isEnabled() && check->isChecked());
+        QCOMPARE(events->opens, 26);
+        Window::Refresh stale;
+        stale.task.page = Page::Cpu;
+        stale.task.precise = true;
+        stale.task.clockGeneration = rejectedGeneration;
+        stale.cpu.emplace().clockPolicy.refused = 0;
+        w.applyResult(stale);
+        QVERIFY(!w.m_clockPolicy.refused);
         w.hide();
         settleSamples(w);
         QVERIFY(!w.recording());
@@ -5092,6 +5234,152 @@ private Q_SLOTS:
         QVERIFY(!w.m_stopCountersPending);
     }
 
+
+    void preciseAvailability()
+    {
+        using namespace About;
+        using Reason = CpuClockReason;
+        Fixture f;
+        f.clockFiles();
+        QDir().mkpath(f.paths.path(u"run"_s));
+        Preferences dialog(nullptr);
+        dialog.preciseChanged = [](bool) {};
+        dialog.setLocalBaseForTest(3700);
+        auto *check = dialog.findChild<QAbstractButton *>(u"preciseClocks"_s);
+        auto *note = dialog.findChild<QLabel *>(u"preciseNote"_s);
+        auto *save = dialog.findChild<QLabel *>(u"preciseSaveError"_s);
+        auto *state = dialog.findChild<QLabel *>(u"counterPolicy"_s);
+        auto *details = dialog.findChild<QLabel *>(u"counterDetails"_s);
+        const auto live = u"proc/sys/kernel/perf_event_paranoid"_s;
+        const auto show = [&](QString expected) {
+            dialog.showAccess(f.paths);
+            QTRY_COMPARE(state->text(), expected);
+        };
+        dialog.setClockState({}, CounterAccess::Untested, {}, true);
+        show(u"Allowed now, not by this app"_s);
+        QCOMPARE(note->text(), u"Loading…"_s);
+        QVERIFY(!save->isVisible() && !check->isEnabled() && !check->isChecked());
+        for (bool on : {false, true}) {
+            ClockPolicy policy;
+            const auto verify = [&](QString hint, bool enabled = false, ClockStatus status = {}) {
+                dialog.setClockState(on, CounterAccess::Untested, status, true, policy);
+                QCOMPARE(note->text(), hint);
+                QCOMPARE(note->isVisible(), !hint.isEmpty());
+                QCOMPARE(check->isChecked(), on);
+                QCOMPARE(check->isEnabled(), enabled);
+                QVERIFY(check->accessibleDescription().contains(hint));
+                QVERIFY(save->isVisible() && check->accessibleDescription().contains(save->text()));
+            };
+            verify({}, true);
+            policy.refused = 0;
+            verify(u"This system refused hardware counters."_s);
+            policy.rejection = Reason::Reference;
+            verify(u"Couldn't confirm this CPU's reference clock."_s);
+            policy.rejection = Reason::Unsupported;
+            verify(u"Precise clocks aren't supported on this CPU."_s);
+            policy = {};
+            verify(on ? u"Too many open files."_s : QString(), true, {Reason::Files});
+            verify(on ? u"A CPU went offline."_s : QString(), true, {Reason::Offline});
+            verify({}, true, {Reason::Starting});
+            f.write(live, "2");
+            dialog.showAccess(f.paths);
+            if (state->text() == u"Checking…")
+                verify(u"Checking…"_s);
+            QTRY_COMPARE(state->text(), u"Off"_s);
+            verify(u"Turn on hardware counters to use this."_s);
+            policy.capable = true;
+            verify({}, true);
+            f.write(live, "bad");
+            show(u"Unknown"_s);
+            verify({}, true);
+            policy.capable = false;
+            verify(u"Can't tell whether hardware counters are allowed."_s);
+            f.write(live, "0");
+            show(u"Allowed now, not by this app"_s);
+            verify({}, true);
+        }
+        f.write(live, "2");
+        const auto pmu = u"sys/bus/event_source/devices/msr/"_s;
+        for (const auto &file : {u"type"_s, u"events/aperf"_s, u"events/mperf"_s}) {
+            const auto path = QFile::encodeName(f.paths.path(pmu + file));
+            struct stat st{};
+            QCOMPARE(::stat(path.constData(), &st), 0);
+            failedPmuRead = st.st_ino;
+            auto reset = qScopeGuard([] { failedPmuRead = 0; });
+            show(u"Unknown"_s);
+            for (bool pending : {false, true}) {
+                ClockPolicy policy;
+                policy.referencePending = pending;
+                policy.rejection = pending ? Reason::None : Reason::Reference;
+                dialog.setClockState(true, CounterAccess::Unavailable, {Reason::Reference}, false, policy);
+                QCOMPARE(note->text(), u"Can't tell whether this CPU supports precise clocks."_s);
+                QVERIFY(check->accessibleDescription().contains(note->text()));
+                QVERIFY(!check->isEnabled() && check->isChecked());
+            }
+            dialog.setClockState(true, CounterAccess::Untested, {}, false);
+            failedPmuRead = 0;
+            QCOMPARE(::chmod(path.constData(), 0000), 0);
+            show(u"Unknown"_s);
+            QVERIFY(QFile::remove(QString::fromUtf8(path)));
+            show(u"Not available on this CPU"_s);
+            QCOMPARE(note->text(), u"Precise clocks aren't supported on this CPU."_s);
+            QVERIFY(!check->isEnabled() && check->isChecked());
+            QVERIFY(details->text().contains(u"APERF and MPERF"));
+            QVERIFY(!details->text().contains(u"Turn On") && !details->text().contains(u"Turn Off"));
+            f.clockFiles();
+            f.write(live, "2");
+        }
+        // The files exist but not in a format the app can use (#380).
+        f.write(pmu + u"events/aperf"_s, "event=0x01,umask=0x00");
+        show(u"Not available on this CPU"_s);
+        QVERIFY(details->text().contains(u"can't use on this system") && !details->text().contains(u"Turn On"));
+        f.clockFiles();
+        f.write(live, "2");
+        // An AMD CPU: the counters exist but the base clock isn't reported.
+        dialog.setLocalBaseForTest(0);
+        show(u"Not available on this CPU"_s);
+        QVERIFY(details->text().contains(u"CPUID leaf 0x16") && !details->text().contains(u"Turn On"));
+    }
+
+    void preferencesIcons()
+    {
+        Fixture f;
+        About::Preferences dialog(nullptr);
+        dialog.showAccess(f.paths);
+        QList<QLabel *> labels;
+        for (const auto &name : {u"cpuIcon"_s, u"powerIcon"_s, u"speedIcon"_s, u"infoIcon"_s,
+                                 u"counterWarningIcon"_s, u"powerWarningIcon"_s, u"saveWarningIcon"_s}) {
+            auto *label = dialog.findChild<QLabel *>(name);
+            QVERIFY(label);
+            labels.append(label);
+        }
+        // Replace the displayed pixels so the check also works when the
+        // system icon theme returns the same cached image on both requests.
+        const auto reload = [&](auto change) {
+            for (auto *label : labels)
+                label->clear();
+            change();
+            for (auto *label : labels) {
+                const auto image = label->pixmap();
+                QVERIFY2(!image.isNull(), qPrintable(label->objectName()));
+                QCOMPARE(image.devicePixelRatio(), dialog.devicePixelRatioF());
+            }
+            QCOMPARE(labels[4]->pixmap().cacheKey(), labels[5]->pixmap().cacheKey());
+            QCOMPARE(labels[4]->pixmap().cacheKey(), labels[6]->pixmap().cacheKey());
+        };
+        reload([&] {
+            auto pal = dialog.palette();
+            pal.setColor(QPalette::WindowText, QColor(33, 88, 155));
+            dialog.setPalette(pal);
+        });
+        for (auto type : {QEvent::ThemeChange, QEvent::ApplicationPaletteChange, QEvent::DevicePixelRatioChange}) {
+            reload([&] {
+                QEvent event(type);
+                QCoreApplication::sendEvent(&dialog, &event);
+            });
+        }
+        reload([] { Q_EMIT KIconLoader::global()->iconChanged(KIconLoader::Desktop); });
+    }
 
     void preferencesWideState()
     {
@@ -5138,12 +5426,12 @@ private Q_SLOTS:
         dialog.setClockState(true, CounterAccess::Granted, {}, false);
         dialog.showAccess(f.paths);
         const QSize checking = dialog.size();
-        auto *counters = dialog.findChild<QPushButton *>(u"counterAction"_s);
-        auto *power = dialog.findChild<QPushButton *>(u"powerTurnOn"_s);
+        auto *counters = dialog.findChild<QAbstractButton *>(u"counterAction"_s);
+        auto *power = dialog.findChild<QAbstractButton *>(u"powerAction"_s);
         auto *details = dialog.findChild<QToolButton *>(u"counterToggle"_s);
         QVERIFY(counters && power && details);
         QTRY_VERIFY(counters->isVisible() && power->isVisible());
-        QCOMPARE(counters->text(), u"Turn Off"_s);
+        QVERIFY(counters->isChecked());
 
         const auto checkFit = [&] {
             QCoreApplication::processEvents();
@@ -5187,7 +5475,7 @@ private Q_SLOTS:
         details->click();
         dialog.resize(1, 1);
         checkFit();
-        auto *powerDetails = dialog.findChild<QToolButton *>();
+        auto *powerDetails = dialog.findChild<QToolButton *>(u"powerToggle"_s);
         QVERIFY(powerDetails && powerDetails != details);
         powerDetails->click();
         QVERIFY(!details->isChecked());
@@ -5197,13 +5485,47 @@ private Q_SLOTS:
         checkFit();
     }
 
+    // Spare height (a taller window, or a compositor that keeps the old
+    // size after a warning hides) must not stretch the warning notes.
+    void preferencesSpareHeight()
+    {
+        Fixture f;
+        f.write(u"sys/class/powercap/intel-rapl:0/name"_s, "package-0\n");
+        f.write(u"sys/class/powercap/intel-rapl:0/energy_uj"_s, "1");
+        About::Preferences dialog(nullptr);
+        dialog.showAccess(f.paths);
+        auto *state = dialog.findChild<QLabel *>(u"powerPolicy"_s);
+        auto *toggle = dialog.findChild<QToolButton *>(u"counterToggle"_s);
+        auto *scroll = dialog.findChild<QScrollArea *>(u"counterScroll"_s);
+        const QList<QWidget *> notes{dialog.findChild<QWidget *>(u"counterWarning"_s),
+                                     dialog.findChild<QWidget *>(u"powerWarning"_s)};
+        QVERIFY(state && toggle && scroll && notes[0] && notes[1]);
+        QTRY_VERIFY(state->text() != u"Checking…");
+        QCoreApplication::processEvents();
+        QTRY_COMPARE(dialog.height(), dialog.layout()->totalHeightForWidth(dialog.width()));
+        const QList<int> heights{notes[0]->height(), notes[1]->height()};
+        dialog.resize(dialog.width(), dialog.height() + 200);
+        QCoreApplication::processEvents();
+        for (int i = 0; i < notes.size(); ++i)
+            QCOMPARE(notes[i]->height(), heights[i]);
+        // Open Details still get the room instead.
+        toggle->click();
+        QCoreApplication::processEvents();
+        const int area = scroll->height();
+        dialog.resize(dialog.width(), dialog.height() + 60);
+        QCoreApplication::processEvents();
+        QVERIFY(scroll->height() > area);
+        for (int i = 0; i < notes.size(); ++i)
+            QCOMPARE(notes[i]->height(), heights[i]);
+    }
+
     void preferencesLayout()
     {
         Fixture f;
         About::Preferences dialog(nullptr);
         auto *state = dialog.findChild<QLabel *>(u"powerPolicy"_s);
-        auto *toggle = dialog.findChild<QToolButton *>();
-        auto *scroll = dialog.findChild<QScrollArea *>();
+        auto *toggle = dialog.findChild<QToolButton *>(u"powerToggle"_s);
+        auto *scroll = dialog.findChild<QScrollArea *>(u"powerScroll"_s);
         QVERIFY(state && toggle && scroll);
         auto font = dialog.font();
         font.setPointSize(16);
@@ -5214,9 +5536,17 @@ private Q_SLOTS:
             return state->width() >= state->sizeHint().width()
                 && dialog.width() >= dialog.layout()->totalMinimumSize().width();
         };
+        // paintEvent can consume the worker result before its queued
+        // layout pass. Wait for each state's final wrapped height.
+        const auto settledHeight = [&] {
+            QCoreApplication::processEvents();
+            QTRY_COMPARE(dialog.height(), dialog.layout()->totalHeightForWidth(dialog.width()));
+        };
         QTRY_VERIFY(fits());
+        settledHeight();
         dialog.resize(1, dialog.height());
         QTRY_VERIFY(fits());
+        settledHeight();
         const int collapsed = dialog.height();
         toggle->click();
         QTRY_VERIFY(fits());
@@ -5232,6 +5562,8 @@ private Q_SLOTS:
         }
         dialog.showAccess(f.paths);
         QTRY_COMPARE(state->text(), u"Readable now, no rule from this app"_s);
+        settledHeight();
+        const int withWarning = dialog.height();
         QTRY_VERIFY(fits());
         toggle->click();
         auto *bar = scroll->verticalScrollBar();
@@ -5250,7 +5582,7 @@ private Q_SLOTS:
         QTRY_VERIFY(bar->maximum() > 0);
         QCOMPARE(scroll->focusPolicy(), Qt::StrongFocus);
         toggle->click();
-        QTRY_COMPARE(dialog.height(), collapsed);
+        QTRY_COMPARE(dialog.height(), withWarning);
     }
 
     void preferences()
@@ -5291,22 +5623,20 @@ private Q_SLOTS:
         QCOMPARE(dialog->windowTitle(), u"Preferences"_s);
         auto *state = dialog->findChild<QLabel *>(u"powerPolicy"_s);
         auto *details = dialog->findChild<QLabel *>(u"powerDetails"_s);
-        auto *toggle = dialog->findChild<QToolButton *>();
+        auto *toggle = dialog->findChild<QToolButton *>(u"powerToggle"_s);
         auto *close = dialog->findChild<QPushButton *>(u"preferencesClose"_s);
         QVERIFY(state && details && toggle && close);
         QTRY_COMPARE(state->text(), u"Readable now, no rule from this app"_s);
         QCOMPARE(trace.opens.load(), 1);
         QVERIFY(!trace.onGui.load());
-        QVERIFY(state->toolTip().contains(u"intel-rapl:0&nbsp;&nbsp;0444"));
-        QVERIFY(state->toolTip().contains(u"This app can read it: yes"));
-        QVERIFY(state->toolTip().contains(u"CVE-2020-12912"));
+        QVERIFY(details->text().contains(u"intel-rapl:0&nbsp;&nbsp;0444"));
+        QVERIFY(details->text().contains(u"This app can read it: yes"));
+        QVERIFY(details->text().contains(u"CVE-2020-12912"));
         QVERIFY(!details->isVisible());
         QVERIFY(close->isDefault());
         QTRY_VERIFY(close->hasFocus());
         const int height = dialog->height();
         QTest::keyClick(close, Qt::Key_Tab);
-        QCOMPARE(QApplication::focusWidget(), dialog->findChild<QCheckBox *>());
-        QTest::keyClick(QApplication::focusWidget(), Qt::Key_Tab);
         QCOMPARE(QApplication::focusWidget(), dialog->findChild<QToolButton *>(u"counterToggle"_s));
         for (int i = 0; i < 3 && QApplication::focusWidget() != toggle; ++i)
             QTest::keyClick(QApplication::focusWidget(), Qt::Key_Tab);
@@ -5316,7 +5646,7 @@ private Q_SLOTS:
         QTest::keyClick(toggle, Qt::Key_Space);
         QVERIFY(accessible->state().expanded);
         QTRY_VERIFY(details->isVisible());
-        QCOMPARE(details->text(), state->toolTip());
+        QVERIFY(state->toolTip().contains(u"watts") && state->toolTip().size() < 80);
         QTRY_VERIFY(dialog->height() > height);
         QTest::keyClick(toggle, Qt::Key_Space);
         QTRY_COMPARE(dialog->height(), height);
@@ -5334,7 +5664,7 @@ private Q_SLOTS:
         QCOMPARE(window.m_preferences, dialog);
         QCOMPARE(trace.opens.load(), 2);
         QTRY_VERIFY(dialog->isActiveWindow());
-        QVERIFY(state->toolTip().contains(u"This app can read it: yes"));
+        QVERIFY(details->text().contains(u"This app can read it: yes"));
         QTest::keyClick(dialog, Qt::Key_Escape);
         QTRY_VERIFY(!dialog->isVisible());
 
@@ -5493,28 +5823,30 @@ private Q_SLOTS:
         const QString z1Name = u"sys/class/powercap/intel-rapl:1/name"_s;
         const QString z1Energy = u"sys/class/powercap/intel-rapl:1/energy_uj"_s;
 
-        About::Preferences dialog(nullptr);
+        About::PrivAction launcher(nullptr);
+        About::Preferences dialog(nullptr, &launcher);
         auto *state = dialog.findChild<QLabel *>(u"powerPolicy"_s);
         auto *details = dialog.findChild<QLabel *>(u"powerDetails"_s);
-        auto *turnOn = dialog.findChild<QPushButton *>(u"powerTurnOn"_s);
-        auto *turnOff = dialog.findChild<QPushButton *>(u"powerTurnOff"_s);
-        QVERIFY(state && details && turnOn && turnOff);
+        auto *power = dialog.findChild<QAbstractButton *>(u"powerAction"_s);
+        auto *apply = dialog.findChild<QPushButton *>(u"powerApply"_s);
+        QVERIFY(state && details && power && apply);
 
         const auto reloadState = [&](const QString &expected) {
             dialog.showAccess(f.paths);
             QTRY_COMPARE(state->text(), expected);
+            QCOMPARE(dialog.findChild<QWidget *>(u"powerWarning"_s)->isVisible(), expected != u"Not available on this CPU");
             QTRY_VERIFY(state->width() >= state->sizeHint().width());
         };
 
         // Row 10: absent + Not available on this CPU.
         reloadState(u"Not available on this CPU"_s);
-        QVERIFY(!turnOn->isVisible() && !turnOff->isVisible());
+        QVERIFY(!power->isVisible() && !apply->isVisible());
 
         // Row 9: absent + Off -> Turn On visible & enabled; Details shows template (#334).
         f.write(z0Name, "package-0\n");
         writeMode(z0Energy, "10\n", 0400);
         reloadState(u"Off"_s);
-        QVERIFY(turnOn->isVisible() && turnOn->isEnabled() && !turnOff->isVisible());
+        QVERIFY(power->isVisible() && !power->isChecked() && power->isEnabled() && !apply->isVisible());
         QVERIFY(details->text().contains(u"# id=&lt;id&gt;"_s));
         QVERIFY(details->text().contains(u"SUBSYSTEM==&quot;powercap&quot;"_s));
         QVERIFY(details->text().contains(u"intended to grant package zones"_s));
@@ -5523,18 +5855,18 @@ private Q_SLOTS:
         f.write(z1Name, "package-1\n");
         writeMode(z1Energy, "20\n", 0444);
         reloadState(u"Partly on"_s);
-        QVERIFY(turnOn->isVisible() && turnOn->isEnabled() && !turnOff->isVisible());
+        QVERIFY(power->isVisible() && !power->isChecked() && power->isEnabled() && !apply->isVisible());
 
         // Row 8: absent + On -> Readable now, no rule from this app, no buttons.
         QCOMPARE(::chmod(QFile::encodeName(f.paths.path(z0Energy)).constData(), 0444), 0);
         reloadState(u"Readable now, no rule from this app"_s);
-        QVERIFY(!turnOn->isVisible() && !turnOff->isVisible());
+        QVERIFY(power->isVisible() && power->isChecked() && !power->isEnabled() && !apply->isVisible());
         QVERIFY(details->text().contains(u"until the next restart"_s));
 
         // Row 4: intact + On -> Turn Off only; Details explains Turn Off live effect + installed rule (#334).
         writeMode(ruleRel, validRule, 0644);
         reloadState(u"On"_s);
-        QVERIFY(!turnOn->isVisible() && turnOff->isVisible() && turnOff->isEnabled());
+        QVERIFY(power->isVisible() && power->isChecked() && power->isEnabled() && !apply->isVisible());
         QVERIFY(details->text().contains(u"live permissions on already-present files are left unchanged"_s));
         QVERIFY(details->text().contains(QString::fromStdString(ruleId)));
         QVERIFY(!details->text().contains(u"Turn On grants"_s));
@@ -5542,7 +5874,7 @@ private Q_SLOTS:
         // Row 6: intact + Partly on -> both buttons enabled; Details explains both actions + installed rule.
         QCOMPARE(::chmod(QFile::encodeName(f.paths.path(z0Energy)).constData(), 0400), 0);
         reloadState(u"Rule installed · Partly on now"_s);
-        QVERIFY(turnOn->isVisible() && turnOn->isEnabled() && turnOff->isVisible() && turnOff->isEnabled());
+        QVERIFY(power->isVisible() && power->isChecked() && power->isEnabled() && apply->isVisible() && apply->isEnabled());
         QVERIFY(details->text().contains(u"Turn On grants"_s));
         QVERIFY(details->text().contains(u"Turn Off removes"_s));
         QVERIFY(details->text().contains(QString::fromStdString(ruleId)));
@@ -5550,33 +5882,33 @@ private Q_SLOTS:
         // Row 5: intact + Off -> both buttons enabled.
         QCOMPARE(::chmod(QFile::encodeName(f.paths.path(z1Energy)).constData(), 0400), 0);
         reloadState(u"Rule installed · Off now"_s);
-        QVERIFY(turnOn->isVisible() && turnOn->isEnabled() && turnOff->isVisible() && turnOff->isEnabled());
+        QVERIFY(power->isVisible() && power->isChecked() && power->isEnabled() && apply->isVisible() && apply->isEnabled());
 
         // Helper check gate disables BOTH Turn On and Turn Off on Row 5.
         QCOMPARE(::chmod(QFile::encodeName(f.paths.path(u"usr/local/libexec/ptm-fixture-helper"_s)).constData(), 0644), 0);
         reloadState(u"Rule installed · Off now"_s);
-        QVERIFY(turnOn->isVisible() && !turnOn->isEnabled());
-        QVERIFY(turnOff->isVisible() && !turnOff->isEnabled());
+        QVERIFY(power->isVisible() && !power->isEnabled());
+        QVERIFY(apply->isVisible() && !apply->isEnabled());
         QVERIFY(details->text().contains(u"not installed safely"_s));
         QCOMPARE(::chmod(QFile::encodeName(f.paths.path(u"usr/local/libexec/ptm-fixture-helper"_s)).constData(), 0755), 0);
 
         // Row 3: Name conflict with our intact rule -> neither button, Details names both paths.
         writeMode(vendorRel, "vendor rule\n", 0644);
         reloadState(u"Name conflict"_s);
-        QVERIFY(!turnOn->isVisible() && !turnOff->isVisible());
+        QVERIFY(!power->isVisible() && !apply->isVisible());
         QVERIFY(details->text().contains(u"/usr/lib/udev/rules.d/90-platinum-task-manager-rapl.rules"_s));
         QVERIFY(details->text().contains(u"is installed"_s));
         // Name conflict without our rule installed.
         QVERIFY(QFile::remove(f.paths.path(ruleRel)));
         reloadState(u"Name conflict"_s);
-        QVERIFY(!turnOn->isVisible() && !turnOff->isVisible());
+        QVERIFY(!power->isVisible() && !apply->isVisible());
         QVERIFY(details->text().contains(u"is not installed"_s));
         QVERIFY(QFile::remove(f.paths.path(vendorRel)));
 
         // Row 2: Changed outside this app -> neither button, Details names path.
         writeMode(ruleRel, "edited\n", 0644);
         reloadState(u"Changed outside this app"_s);
-        QVERIFY(!turnOn->isVisible() && !turnOff->isVisible());
+        QVERIFY(!power->isVisible() && !apply->isVisible());
         QVERIFY(details->text().contains(u"/etc/udev/rules.d/90-platinum-task-manager-rapl.rules"_s));
 
         // Row 1: Unknown (unreadable loader directory) -> neither button.
@@ -5585,13 +5917,13 @@ private Q_SLOTS:
         QCOMPARE(::chmod(vendorDir.constData(), 0000), 0);
         const auto restoreVendorDir = qScopeGuard([&] { ::chmod(vendorDir.constData(), 0755); });
         reloadState(u"Unknown"_s);
-        QVERIFY(!turnOn->isVisible() && !turnOff->isVisible());
+        QVERIFY(!power->isVisible() && !apply->isVisible());
         QCOMPARE(::chmod(vendorDir.constData(), 0755), 0);
 
         // Row 7: intact + Not available on this CPU -> Turn Off enabled.
         QDir(f.paths.path(u"sys/class/powercap"_s)).removeRecursively();
         reloadState(u"Not available on this CPU, this app's rule installed"_s);
-        QVERIFY(!turnOn->isVisible() && turnOff->isVisible() && turnOff->isEnabled());
+        QVERIFY(power->isVisible() && power->isChecked() && power->isEnabled() && !apply->isVisible());
 
         // Row 7: intact + Unknown powercap -> Turn Off enabled.
         QDir().mkpath(f.paths.path(u"sys/class/powercap"_s));
@@ -5599,12 +5931,12 @@ private Q_SLOTS:
         QCOMPARE(::chmod(pcDir.constData(), 0000), 0);
         const auto restorePcDir = qScopeGuard([&] { ::chmod(pcDir.constData(), 0755); });
         reloadState(u"Unknown, this app's rule installed"_s);
-        QVERIFY(!turnOn->isVisible() && turnOff->isVisible() && turnOff->isEnabled());
+        QVERIFY(power->isVisible() && power->isChecked() && power->isEnabled() && !apply->isVisible());
 
         // Row 10: absent + Unknown powercap -> no buttons.
         QVERIFY(QFile::remove(f.paths.path(ruleRel)));
         reloadState(u"Unknown"_s);
-        QVERIFY(!turnOn->isVisible() && !turnOff->isVisible());
+        QVERIFY(!power->isVisible() && !apply->isVisible());
         QCOMPARE(::chmod(pcDir.constData(), 0755), 0);
 
         // Gate: missing /etc/udev/rules.d disables Turn On on Row 9.
@@ -5612,7 +5944,7 @@ private Q_SLOTS:
         writeMode(z0Energy, "10\n", 0400);
         QDir(f.paths.path(u"etc/udev/rules.d"_s)).removeRecursively();
         reloadState(u"Off"_s);
-        QVERIFY(turnOn->isVisible() && !turnOn->isEnabled());
+        QVERIFY(power->isVisible() && !power->isEnabled());
         QVERIFY(details->text().contains(u"/etc/udev/rules.d"_s));
         QDir().mkpath(f.paths.path(u"etc/udev/rules.d"_s));
 
@@ -5623,8 +5955,17 @@ private Q_SLOTS:
             writeMode(zone + u"energy_uj"_s, "1\n", 0400);
         }
         reloadState(u"Off"_s);
-        QVERIFY(turnOn->isVisible() && !turnOn->isEnabled());
+        QVERIFY(power->isVisible() && !power->isEnabled());
         QVERIFY(details->text().contains(u"64"_s));
+        writeMode(ruleRel, validRule, 0644);
+        reloadState(u"Rule installed · Off now"_s);
+        QVERIFY(power->isEnabled() && power->isChecked() && apply->isVisible() && !apply->isEnabled());
+        QCOMPARE(::chmod(QFile::encodeName(f.paths.path(z0Energy)).constData(), 0444), 0);
+        reloadState(u"Rule installed · Partly on now"_s);
+        QVERIFY(power->isEnabled() && power->isChecked() && apply->isVisible() && !apply->isEnabled());
+        QVERIFY(QFile::remove(f.paths.path(ruleRel)));
+        reloadState(u"Partly on"_s);
+        QVERIFY(!power->isEnabled() && !power->isChecked() && !apply->isVisible());
         dialog.close();
     }
 
@@ -5670,17 +6011,20 @@ private Q_SLOTS:
         auto *dialog = window.m_preferences;
         auto *state = dialog->findChild<QLabel *>(u"powerPolicy"_s);
         auto *message = dialog->findChild<QLabel *>(u"powerMessage"_s);
-        auto *turnOn = dialog->findChild<QPushButton *>(u"powerTurnOn"_s);
-        auto *turnOff = dialog->findChild<QPushButton *>(u"powerTurnOff"_s);
+        auto *turnOn = dialog->findChild<QAbstractButton *>(u"powerAction"_s);
+        auto *turnOff = turnOn;
         QVERIFY(state && message && turnOn && turnOff && window.m_privAction);
         QTRY_COMPARE(state->text(), u"Off"_s);
         QVERIFY(turnOn->isVisible() && turnOn->isEnabled());
 
-        const auto runMode = [&](const char *mode, QPushButton *button, const QString &expectedMsg, bool expectRefresh) {
+        const auto runMode = [&](const char *mode, QAbstractButton *button, const QString &expectedMsg, bool expectRefresh) {
             window.m_resetPowerOnNextSample = false;
             qputenv("PTM_FAKE_PKEXEC_MODE", mode);
             QSignalSpy spy(window.m_privAction, &About::PrivAction::finished);
+            const bool before = button->isChecked();
             button->click();
+            QCOMPARE(button->isChecked(), before);
+            QVERIFY(!button->isEnabled());
             QTRY_COMPARE(spy.count(), 1);
             QTRY_COMPARE(message->text(), expectedMsg);
             QCOMPARE(message->isVisible(), !expectedMsg.isEmpty());
@@ -5728,7 +6072,7 @@ private Q_SLOTS:
             return QString::fromUtf8(lf.readAll()).split(u'\n', Qt::SkipEmptyParts).size();
         };
         auto *details = dialog->findChild<QLabel *>(u"powerDetails"_s);
-        auto *toggle = dialog->findChild<QToolButton *>();
+        auto *toggle = dialog->findChild<QToolButton *>(u"powerToggle"_s);
         QVERIFY(details && toggle);
         toggle->click();
         QVERIFY(toggle->isChecked());
@@ -5772,7 +6116,7 @@ private Q_SLOTS:
         refreshTrace.resume.release();
         QTRY_COMPARE(state->text(), u"Readable now, no rule from this app"_s);
         QVERIFY(details->text().contains(u"until the next restart"_s));
-        QVERIFY(!turnOn->isVisible() && !turnOff->isVisible());
+        QVERIFY(turnOn->isVisible() && turnOn->isChecked() && !turnOn->isEnabled());
         QCOMPARE(logLineCount(), countBeforeGate + 1);
         qunsetenv("PTM_FAKE_PKEXEC_READY");
         qunsetenv("PTM_FAKE_PKEXEC_WAIT");

@@ -1045,6 +1045,12 @@ private slots:
         QVERIFY(label);
         tip(label, textCenter(label));
         QVERIFY(QToolTip::text().contains("needs hardware counter access"));
+        speed.clock.reason = CpuClockReason::AccessUnknown;
+        refresh();
+        QVERIFY(QToolTip::text().contains("can't check hardware counter access"));
+        speed.clock.reason = CpuClockReason::Refused;
+        refresh();
+        QVERIFY(QToolTip::text().contains("this system refused hardware counters"));
         speed.clock.reason = CpuClockReason::Reference;
         refresh();
         QVERIFY(QToolTip::text().contains("reference clock unknown"));

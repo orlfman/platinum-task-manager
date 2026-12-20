@@ -1308,6 +1308,7 @@ AboutWindow::AboutWindow(SystemPaths paths)
     : m_paths(std::move(paths))
     , m_collector(std::make_shared<MemoryCollector>(m_paths))
 {
+    m_clockPolicy.capable = effectivePerfCapability();
     m_clockSettings = std::make_unique<ClockSettings>(m_paths.root);
     m_clockSettings->loaded = [this](bool enabled) { setPrecise(enabled); };
     m_clockSettings->saved = [this](bool ok) {
@@ -1687,13 +1688,23 @@ void AboutWindow::createWindowActions()
     m_preferencesAction = addAction(tr("Preferences…"), this, [this] {
         if (!m_preferences) {
             m_preferences = new Preferences(this, ensurePrivAction());
+            m_preferences->policyRead = [this](ClockSupport cpu, std::optional<int> live) {
+                const bool changed = !m_clockPolicy.observed || m_clockPolicy.support != cpu || m_clockPolicy.live != live;
+                m_clockPolicy.observe(cpu, live);
+                if (changed && m_countersWanted) {
+                    updateCountersWanted(true);
+                    // This generation starts with a fresh independent observation.
+                    m_clockPolicy.observed = true;
+                    restartSampling(false);
+                }
+            };
             m_preferences->preciseChanged = [this](bool enabled) {
                 m_saveFailed = false;
                 setPrecise(enabled);
                 m_clockSettings->save(enabled);
             };
         }
-        m_preferences->setClockState(m_precise, m_counterAccess, m_counterStatus, m_saveFailed);
+        m_preferences->setClockState(m_precise, m_counterAccess, m_counterStatus, m_saveFailed, m_clockPolicy);
         m_preferences->showAccess(m_paths);
     });
     m_preferencesAction->setShortcuts(QKeySequence::Preferences);
@@ -2156,6 +2167,8 @@ PrivAction *AboutWindow::ensurePrivAction()
                 [this](Priv::Action action, Priv::Outcome outcome, const QString &diagnostic) {
                     if (outcome == Priv::Outcome::Status0 || outcome == Priv::Outcome::Status6
                         || outcome == Priv::Outcome::Uncertain) {
+                        if (action == Priv::Action::CountersOn || action == Priv::Action::CountersOff)
+                            m_clockPolicy.refused.reset();
                         privilegesChanged();
                     }
                     if (m_preferences)
@@ -2585,7 +2598,7 @@ void AboutWindow::updateNetworkWatcher(bool visible)
 void AboutWindow::updateClockPreferences()
 {
     if (m_preferences && m_preferences->isVisible())
-        m_preferences->setClockState(m_precise, m_counterAccess, m_counterStatus, m_saveFailed);
+        m_preferences->setClockState(m_precise, m_counterAccess, m_counterStatus, m_saveFailed, m_clockPolicy);
 }
 
 void AboutWindow::setPrecise(bool enabled)
@@ -2612,6 +2625,8 @@ void AboutWindow::updateCountersWanted(bool reset)
     ++m_clockGeneration;
     m_counterAccess = CounterAccess::Untested;
     m_counterStatus = {};
+    m_clockPolicy.referencePending = false;
+    m_clockPolicy.observed = false;
     updateClockPreferences();
 }
 
@@ -3090,6 +3105,8 @@ void AboutWindow::dispatchSample(SampleTask task, bool readCores)
         task.stop = m_stop.get_token();
     task.precise = m_countersWanted && task.page == Page::Cpu && !task.background;
     task.clockGeneration = m_clockGeneration;
+    if (task.precise)
+        task.clockPolicy = m_clockPolicy;
     if (!task.background && task.page == Page::Gpu) {
         task.intel.source = m_gpuPage->choice().source;
         if (m_gpuHelper)
@@ -3227,7 +3244,7 @@ AboutWindow::Refresh AboutWindow::collect(SampleTask task, bool needMachine, boo
         cpu = m_cpuCollector->finishCapturedUsage(stop, part, task.cadence);
     } else {
         if (task.precise)
-            m_cpuCollector->startCounters(task.clockGeneration);
+            m_cpuCollector->startCounters(task.clockGeneration, task.clockPolicy);
         auto parts = part | CpuSamplePart::Clocks | CpuSamplePart::PackageTemperatures
             | CpuSamplePart::Power | CpuSamplePart::Load;
         if (readCores)
@@ -3624,11 +3641,18 @@ void AboutWindow::applyResult(Refresh &result)
     if (result.cpu) {
         if (task.precise) {
             const auto &cpu = *result.cpu;
-            const auto status = cpu.counterAttempt.reason == CpuClockReason::None
-                ? cpu.speed.clock : cpu.counterAttempt;
-            if (m_counterAccess != cpu.counterAccess || m_counterStatus != status) {
+            const auto status = cpu.counterAttempt;
+            const auto &policy = cpu.clockPolicy;
+            const bool changed = policy.observed && (policy.support != m_clockPolicy.support || policy.live != m_clockPolicy.live);
+            if (m_counterAccess != cpu.counterAccess || m_counterStatus != status || m_clockPolicy != policy) {
+                m_clockPolicy = policy;
                 m_counterAccess = cpu.counterAccess;
                 m_counterStatus = status;
+                // A seed requested by a dialog read must not feed the same
+                // disagreement straight back into another stop/seed pair.
+                if (changed && !(immediate && task.clockPolicy.observed)
+                    && m_preferences && m_preferences->isVisible())
+                    m_preferences->refreshPolicy();
                 updateClockPreferences();
             }
         }

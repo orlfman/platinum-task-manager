@@ -73,7 +73,7 @@ struct CpuTemperatureLimits {
 
 enum class CpuClockNote : quint8 { Sysfs, Precise, TooIdle, Restarting, Failed };
 enum class CpuClockReason : quint8 {
-    None, MissingPmu, Reference, Permission, Unsupported, Files, Offline, Open,
+    None, MissingPmu, Reference, Permission, AccessUnknown, Refused, Unsupported, Files, Offline, Open,
     Starting, Read, PartialActivity, LowActivity
 };
 enum class CounterAccess : quint8 { Untested, Granted, Denied, Unavailable };
@@ -86,6 +86,23 @@ struct ClockStatus {
     bool operator==(const ClockStatus &) const = default;
 };
 
+enum class ClockSupport : quint8 { Unknown, Missing, NoBase, Supported };
+
+// Only AboutWindow carries these observations across visits. The sampler
+// takes a copy with the generation and returns it with the current sample.
+struct ClockPolicy {
+    ClockSupport support = ClockSupport::Unknown;
+    std::optional<int> live, refused;
+    bool capable = false, observed = false, referencePending = false;
+    CpuClockReason rejection = CpuClockReason::None;
+    QList<int> rejectedOnline;
+    bool operator==(const ClockPolicy &) const = default;
+    void observe(ClockSupport cpu, std::optional<int> value);
+    CpuClockReason unavailable() const;
+};
+bool effectivePerfCapability();
+ClockSupport clockSupport(const SystemPaths &paths, std::optional<unsigned> localBase = {});
+
 // Worker-only event source. Open transfers fd ownership (negative errno
 // on failure). The member is opened with the leader fd. No GUI or helper.
 class ClockCounters
@@ -96,8 +113,12 @@ public:
     };
     virtual ~ClockCounters() = default;
     virtual int discover() = 0; // zero or errno
-    virtual unsigned baseMHz(int cpu) = 0; // called only on a temporary probe thread
+    virtual std::optional<int> liveValue() = 0;
+    virtual void closeLive() {}
+    virtual unsigned localBaseMHz() = 0;
+    virtual std::optional<unsigned> baseMHz(int cpu) = 0; // called only on a temporary probe thread
     virtual int openEvent(int cpu, int leader) = 0;
+    // Returns byte count or negative errno.
     virtual ssize_t readGroup(int cpu, int leader, Endpoint &out) = 0;
 };
 
@@ -204,6 +225,7 @@ struct CpuSnapshot {
     bool breakBefore = false;
     bool usageInterrupted = false; // Awaiting the first valid point after a gap.
     quint64 clockGeneration = 0;
+    ClockPolicy clockPolicy;
     CounterAccess counterAccess = CounterAccess::Untested;
     ClockStatus counterAttempt{}; // last open result, independent of retained Speed
     CpuSpeed speed;
@@ -255,7 +277,7 @@ public:
     // Serialized with sample(). Start before the first Clocks + UsageBaseline
     // of a visit. A different generation starts fresh. Stop also resets all
     // retry budgets and access state, including after a privilege change.
-    void startCounters(quint64 generation);
+    void startCounters(quint64 generation, const ClockPolicy &policy = {});
     void stopCounters();
     void privilegesChanged();
     // Recheck the zone set on the next Power sample after a sampling break.

@@ -62,7 +62,9 @@ struct Fake final : ClockCounters {
     std::vector<Endpoint> data;
     explicit Fake(int n) : data(n, Endpoint{2, 0, 0, 0, 0}) {}
     int discover() override { return 0; }
-    unsigned baseMHz(int) override { return 3700; }
+    std::optional<int> liveValue() override { return 0; }
+    unsigned localBaseMHz() override { return 3700; }
+    std::optional<unsigned> baseMHz(int) override { return 3700; }
     int openEvent(int, int) override
     {
         const int fd = open("/dev/null", O_RDONLY | O_CLOEXEC);
