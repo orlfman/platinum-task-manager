@@ -10679,3 +10679,363 @@ repeat script are in ignored `build/fix-369/`.
 ```bash
 bash tests/private-gui-session.sh build/release/about-window-test -platform offscreen endTaskWindowlessMenu
 ```
+
+## 2026-12-19, Codex (GPT-6) — Preferences revision 14 plan re-check
+
+Reviewed the Dec 17 #362–#363 Release measurements (first paint 1,121 µs
+wall, populated reopen 283.05 µs wall, collapsed width resize 200.76 µs
+GUI CPU, open PSS 17,933 KiB) and Dec 18 live run (181–679 µs worker CPU
+per tick with 24 groups). These describe the existing implementation.
+The re-check stopped at #374 before code changes. No new feature timings.
+The existing Release collector test run in AUDIT.md #374 took 3 ms total
+with fake events. That duration does not measure sampling cost.
+
+## 2026-12-19, Codex (GPT-6) — Preferences new look baseline
+
+Before source edits on 5c43ef9, Release -Wall -Wextra, Qt 6.12.1,
+24 online, load 0.49, CPU 6, private D-Bus, offscreen. Using the
+scratch link.py and bench.cpp under build/prefs-new-look/src, open-bench
+first/repeat paint 1084/278 µs wall, checkbox repaint 12.29 µs GUI CPU,
+width/height resize 186.2/128.1 µs GUI CPU, worker inspection 52.90 µs.
+ptm-clock-bench --bench tests/fixtures/clock-replay/cpus.csv 1000 0
+at 2 s simulated cadence, denied/working 17.14/17.14 µs CPU per tick,
+zero allocations. Binaries saved in before/ for paired runs.
+
+## 2026-12-19, Codex (GPT-6) — Preferences revision 15, #374 and #375
+
+Release 5c43ef9 → working tree. CachyOS, Core Ultra 7 270K Plus,
+24 online CPUs, perf_event_paranoid 2, Qt 6.12.1, GCC 16.2.1. Active
+desktop, load 3.56 → 2.97 during the main comparison, overlapping tests
+and idle probes. Six pairs in alternating order, CPU 6, offscreen on
+private D-Bus. Medians across processes. The scratch programs use
+ptm-resize-bench objects with the test launcher and no new privileges.
+Host inspection is read-only. The action run uses temporary files and
+fake-pkexec. Reproduce from the repository root with the saved binaries
+and scripts in ignored build/prefs-new-look (raw output in logs/).
+
+```bash
+g=build/prefs-new-look
+bash tests/private-gui-session.sh bash "$g/src/measure.sh"
+python3 "$g/src/summary.py"
+bash tests/private-gui-session.sh bash "$g/src/extra.sh"
+bash tests/private-gui-session.sh env QT_QPA_PLATFORM=offscreen python3 "$g/src/idle.py"
+```
+
+bench.cpp measures the first paint of powerPolicy and the first paint
+with a result, after opening from Applications. One cold dialog per
+process then 60 reopens. First paint **1,048 → 3,276 µs wall**, repeat
+278 → 532 µs wall. First populated paint 211.39 → 214.63 ms wall
+(109.31 → 113.22 ms GUI CPU through return). The event pump spins
+while sharing one core with the worker. This exaggerates wait costs.
+Populated reopen 299/279 → 489/538 µs GUI CPU/wall through return
+and to paint respectively.
+
+| Operation (µs CPU/wall) | Before | After |
+| --- | ---: | ---: |
+| Precise control repaint | 23.81/24.01 | 14.60/14.62 |
+| Width change | 187.69/188.08 | 266.57/267.15 |
+| Height change | 129.13/129.42 | 208.98/209.45 |
+| Enabled Precise click | 119.64/126.87 | 15.74/22.15 |
+| Counters Details click | 414.86/415.75 | 533.60/535.11 |
+| Fixture power Turn On to painted result | 1879/2393 | 2289/2789 |
+| Worker access, rules, helper and now CPU support | 53.20/53.33 | 58.36/58.44 |
+
+400 direct repaints or one-pixel resizes per axis (100 px sawtooth,
+Details closed), draining events each time. extra.cpp times 60 clicks
+per control including eight event drains, excluding any later async
+write completion. 31 fixture outcomes per process, no real prompt.
+Worker inspection uses 101 batches of 20. Costs in #375 reflect more
+controls, theme and icon setup, nested wrapping and larger repaints.
+The CPU support check adds PMU reads and CPUID on the worker. No new
+animation, idle polling or per-paint colour scheme lookup. Repaint
+varied across runs (12.29 µs CPU in the initial baseline).
+
+With ptm-clock-bench --bench tests/fixtures/clock-replay/cpus.csv 3000 0
+on CPU 6, simulated 2 s cadence without sleeps, host sysfs, medians in
+µs worker CPU/wall per tick, zero steady allocations per tick:
+
+| Mode | Before | After |
+| --- | ---: | ---: |
+| Off | 17.320/17.463 | 17.051/17.195 |
+| Policy 2 | 17.221/17.362 | 17.357/17.500 |
+| Working injected groups | 17.779/17.922 | 17.397/17.543 |
+| Replay (26/26 precise both) | 4.834/4.969 | 4.866/4.995 |
+
+Small differences within run variation. Fast live-sysfs loops rarely
+yield a valid interval. Working events were injected, so real reads
+under load remain unmeasured here. Policy 2 start 61.93/1734.95 →
+24.52/24.70 µs, one sysctl descriptor cached instead of none. 48
+descriptors with working groups, zero left after stop in either case.
+Fixtures count zero event opens while greyed and one live read at
+start and per minute.
+
+Idle, Applications at 2 s, four unpinned concurrent processes, 12 s
+warm-up then 120 s of /proc stat ticks (100 Hz, % of one CPU) and
+final smaps_rollup in KiB, logs/idle-final:
+
+| State | CPU % | RSS | PSS |
+| --- | ---: | ---: | ---: |
+| Never opened | 3.017 → 3.075 | 73116 → 73376 | 16387 → 16366 |
+| Preferences open | 3.042 → 3.000 | 74116 → 74736 | 17239 → 17585 |
+
+Open PSS grew 346 KiB (earlier run +440 KiB). Builds, process counts
+and shared pages affect these numbers. Earlier open CPU 1.817 → 1.908%.
+No clear idle CPU change. The dialog costs need user review before commit.
+
+## 2026-12-19, Gemini (Gemini 4 Neon) — Independent #375 audit repeat (quiet machine)
+
+Verified provenance of `build/prefs-new-look/{bench,extra,ptm-clock-bench}`
+(all linked after the final `src/` edits and `build/release` objects) and
+recalculated all raw log medians in `build/prefs-new-look/logs/`: every value
+in Codex's revision 15 entry above matches the raw files. Repeated the full
+paired Release comparison (`measure.sh`, `extra.sh`, and 120 s `idle.py`)
+redirected into ignored `build/gemini-prefs.eEf3yv/` on a quiet machine
+(Core Ultra 7 270K Plus, 24 online CPUs, `perf_event_paranoid` 2, load
+`0.18, 0.41, 0.67`, CPU 6, offscreen on private D-Bus, six alternating pairs):
+
+| Operation (µs CPU/wall, or wall where noted) | Before (`5c43ef9`) | After (rev 15) | Delta |
+| --- | ---: | ---: | ---: |
+| First policy paint (wall) | 1,039.1 | 3,211.2 | +2,172.1 (+2.17 ms) |
+| First populated paint (wall / GUI CPU, pinned spin) | 41,900 / 23,821 | 45,527 / 27,099 | +3,627 / +3,278 |
+| Repeat reopen paint (wall) | 269.7 | 523.5 | +253.8 |
+| Repeat populated reopen (GUI CPU / wall) | 295.3 / 272.1 | 485.8 / 530.6 | +190.5 / +258.5 |
+| Precise control repaint | 23.47 / 23.65 | 14.57 / 14.60 | −8.90 / −9.06 |
+| Width change (400× 1 px sawtooth) | 188.89 / 189.17 | 266.22 / 266.65 | +77.33 / +77.48 |
+| Height change (400× 1 px sawtooth) | 129.49 / 129.69 | 209.02 / 209.42 | +79.53 / +79.73 |
+| Enabled Precise click (60×) | 119.92 / 127.20 | 15.80 / 22.22 | −104.12 / −104.98 |
+| Counters Details click (60×) | 413.36 / 414.41 | 530.89 / 531.81 | +117.53 / +117.40 |
+| Fixture power Turn On to painted result (31×) | 1,879 / 2,390 | 2,283 / 2,775 | +404 / +385 |
+| Worker inspection (101 × 20) | 51.09 / 51.15 | 56.28 / 56.35 | +5.19 / +5.20 |
+
+Steady `ptm-clock-bench --bench tests/fixtures/clock-replay/cpus.csv 3000 0`
+(CPU 6, simulated 2 s cadence, 0 steady allocations/tick, µs worker CPU/wall):
+Off `18.22/18.38 → 17.84/17.98`, Policy 2 `17.98/18.13 → 17.98/18.12` (cold
+start `84.29/3,327 → 24.67/24.85`, 1 cached sysctl fd), Working injected
+`18.64/18.78 → 18.38/18.52` (48 fds, 0 after stop), Replay (26/26 precise)
+`4.829/4.956 → 4.823/4.956`.
+
+Quiet 120 s `idle.py` repeat (12 s warm-up, 4 unpinned processes,
+`build/gemini-prefs.eEf3yv/idle`):
+
+| State | CPU % | RSS (KiB) | PSS (KiB) |
+| --- | ---: | ---: | ---: |
+| Never opened (`idle`) | 0.558 → 0.558 | 77,988 → 78,316 (+328) | 19,856 → 19,988 (+132) |
+| Preferences open (`open`) | 0.583 → 0.550 | 79,512 → 80,052 (+540) | 21,189 → 21,325 (+136) |
+
+Net `idle → open` PSS delta was `+1,333 KiB` before vs `+1,337 KiB` after
+(`+4 KiB`), with zero idle CPU regression.
+
+**Avoidability analysis (#375):** Part of the `+2.17 ms` first-paint and
+`+254 µs` reopen cost is avoidable: `Preferences` loads `dialog-warning` via
+`KIconEngine` three separate times (including the normally hidden `m_saveRow`),
+constructs `KColorScheme` four times during dialog setup instead of sharing one
+`Window` + one `View` lookup, and performs duplicate layout
+`activate()`/`invalidate()`/`resize()` passes across `showAccess()` and
+`fitDetails()`. The remaining cost (loading 5 distinct Breeze icons, richer
+nested cards/pills/switches with antialiasing, and `+5.19 µs` worker PMU+CPUID
+check) is inherent to the approved §3b design. All dialog interactions remain
+well below one 8.33 ms (120 Hz) frame, and steady-state sampling/idle paths
+have zero regression. `#375` stays open for the user's decision.
+
+## 2026-12-19, Codex (GPT-6) — #375–#377 pre-fix baseline
+
+Using Gemini's quiet repeat immediately above as the reviewed baseline.
+Saved copies of the matching Release bench, extra and ptm-clock-bench
+in ignored build/prefs-fix-376/before for interleaved measurements.
+First paint 3211 µs wall, reopen 523, width/height 266/209 µs GUI CPU.
+
+## 2026-12-19, Codex (GPT-6) — #376 hint order, #377 icons and #375 layout
+
+Release from Gemini's reviewed working tree → this fix, six alternating
+pairs on CPU 6, Qt 6.12.1 offscreen, private D-Bus, Core Ultra 7 270K Plus,
+24 online, live policy 2, desktop running, load 1.20 → 1.15. CTest and
+idle probes overlapped. Same method as revision 15 above. Reproduce
+with the preserved binaries and scripts from the repository root.
+
+```bash
+g=build/prefs-fix-376
+bash tests/private-gui-session.sh bash "$g/src/measure.sh"
+python3 "$g/src/summary.py"
+bash tests/private-gui-session.sh bash "$g/src/extra.sh"
+python3 "$g/src/actions.py"
+bash tests/private-gui-session.sh bash "$g/src/original.sh"
+python3 "$g/src/original.py"
+bash tests/private-gui-session.sh env QT_QPA_PLATFORM=offscreen python3 "$g/src/idle.py"
+```
+
+| Median | Reviewed | Fixed |
+| --- | ---: | ---: |
+| First policy paint µs wall | 3128 | 3130 |
+| First populated ms GUI CPU/wall | 70.37/131.41 | 69.01/128.68 |
+| Reopen paint µs wall | 529.60 | 517.08 |
+| Populated reopen µs GUI CPU/wall | 485/534 | 474/521 |
+| Precise repaint µs CPU/wall | 14.56/14.58 | 14.57/14.61 |
+| Width resize µs CPU/wall | 265.19/265.78 | 264.60/265.14 |
+| Height resize µs CPU/wall | 207.42/207.79 | 207.59/207.99 |
+| Precise click µs CPU/wall | 15.85/22.25 | 15.74/22.21 |
+| Details click µs CPU/wall | 532.22/533.05 | 532.91/533.87 |
+| Fixture power action µs CPU/wall | 2291/2786 | 2285/2781 |
+| Access inspection µs worker CPU/wall | 58.14/58.39 | 57.93/58.05 |
+| Clock tick off µs worker CPU/wall | 17.74/17.88 | 17.60/17.76 |
+| Clock tick greyed µs worker CPU/wall | 17.62/17.77 | 17.59/17.74 |
+| Clock tick working µs worker CPU/wall | 17.92/18.07 | 17.74/17.89 |
+| Replay 26/26 µs worker CPU/wall | 4.84/4.98 | 4.85/4.99 |
+
+Zero steady allocations, no fds left after stop. Simulated cadence
+and injected working groups only. First populated wait includes a
+spinning GUI sharing the worker's core. First paint varied from
+3.05 to 4.85 ms after the fix. Removing the intermediate resize and
+duplicate fits saved about 13 µs on reopen. The warning pixmap is now
+shared across three labels. First paint and resize remain effectively
+unchanged. The live nested Wayland probe (src/live.py) measured 48/77 µs
+wall per palette change in light/dark, 100 alternating changes each,
+including synchronous widget work before paint. Previously the icon
+pixels stayed stale. No palette resolution added to painting.
+
+**#375 remains open.** A separate six-pair comparison (original.sh)
+against the pre-redesign 5c43ef9 binary gave first paint 982 → 3267 µs
+wall, reopen 280 → 516 µs and width/height 187/128 → 265/208 µs GUI CPU.
+The extra controls, theme setup and nested layout still cost time.
+
+An isolated Release check of the other proposed deduplication
+(`bash build/prefs-fix-376/src/schemes.sh`, CPU 6 offscreen, 31 × 1000)
+took 13.94 µs wall for one extra Window and View KColorScheme pair with
+the six colour lookups. This happens on construction and palette changes
+only. Kept the widget-local colours so each widget can refresh against its
+own palette without a shared cache or invalidation ordering dependency.
+
+Four concurrent unpinned Applications instances at 2 s, 12 s warm-up
+then 120 s of /proc ticks and final smaps_rollup, reviewed → fixed.
+Never opened 1.783 → 1.725% of one CPU, RSS 72892 → 72992 KiB,
+PSS 17356 → 17308 KiB. Open 1.775 → 1.708%, RSS 75104 → 74808 KiB,
+PSS 18631 → 18607 KiB. This repeat overlapped both full test suites.
+Small differences with shared pages and changing process load do not
+establish an idle CPU or memory improvement. Source log in logs/idle.
+
+## 2026-12-19, Codex (GPT-6) — where #375 spends time
+
+Diagnostic builds only. Uncommitted #376–377 tree vs 5c43ef9. No shipping
+source edits. Scratch instruments the earlier open-bench (same test
+launcher), CPU 6, Release, Qt 6.12.1 offscreen, policy 2, load about
+0.6–1.1. Six processes per variant in rotating order on private D-Bus.
+Median first powerPolicy paint wall from Applications, then 400 resizes
+per axis with event drains, with and without QWidget updates. Disabling
+updates is a proxy for separating geometry from rendering. It also
+suppresses some update bookkeeping. Timings exclude the compositor.
+Reproduce with `bash build/prefs-375-study/src/reproduce.sh` from the
+repo root using the saved baseline build in build/prefs-new-look/base.
+See logs/, paint100/ and paint150/ in build/prefs-375-study/.
+
+| 100%, µs | First paint wall | Width CPU | Height CPU | Width/height CPU, updates disabled |
+| --- | ---: | ---: | ---: | ---: |
+| Original (old), 540 × 385 | 1083 | 188 | 129 | 58/7 |
+| Current (0), 540 × 469 | 3234 | 265 | 208 | 55/7 |
+| Same-size blank icons (1) | 2231 | 264 | 207 | 55/7 |
+| Skip card and note backgrounds and borders (2) | 3091 | 213 | 155 | 55/7 |
+
+Resolving five themed icons took 1003 µs on first construction,
+including 530 µs for the first lookup. Transparent placeholders saved
+about the same amount. This is a diagnostic bound, not an equivalent
+UI. Using QIcon::fromTheme (5) gave 3284 µs first paint. Static window
+contents (3) did not speed resize. Square cards (4) saved ~25 µs per
+axis. Skipping card painting entirely saved ~52–53 µs of the 77–79 µs
+extra CPU per resize. Geometry time alone was similar to the old design.
+
+Separate render trials, width/height GUI CPU in µs, 100% and 150%:
+
+| Variant | 100% | 150% |
+| --- | ---: | ---: |
+| Current rounded rectangles (0) | 265/208 | 611/431 |
+| Two fills with no stroke (6) | 267/215 | 638/460 |
+| Stretch a cached border with qDrawBorderPixmap (7) | 271/220 | 647/457 |
+| Cached corners and straight fills for edges and centre (8) | 234/178 | 565/371 |
+
+Compared QWidget grabs in the same process at the starting size. Variant
+8 changed 80 of 253260 pixels by at most one channel level at 100%.
+At 150% it changed 5518 of 570240 pixels by up to 75 levels. Fractional
+edge alignment needs more work before that approach could preserve the
+approved appearance. For now keep the native antialiased painting.
+Do not move icon work to startup or treat the blank controls as savings.
+No new sampling, idle or hardware claims.
+
+**User decision, 2026-12-19.** The user accepted #375 as a reasonable
+feature cost for the measured Preferences revision 15 implementation.
+Keep the current rendering, including at fractional scales.
+
+## 2026-12-19, Claude Code (Claude Opus 5.5) — #378 and #379, Preferences
+
+Release, reviewed tree → with fixes, six alternating pairs on CPU 6,
+offscreen, private D-Bus, quiet machine (load 0.06). The `open-bench` from
+`build/prefs-fix-376/src/bench.cpp`, binaries and logs in ignored
+`build/claude-prefs-cost/`. Medians:
+
+| Operation | Before | After |
+| --- | ---: | ---: |
+| First paint, µs wall (noisy) | 4054 | 3208 |
+| Reopen paint, µs wall | 522.86 | 522.02 |
+| Precise clocks repaint, µs CPU | 14.59 | 14.61 |
+| Width resize, µs CPU | 267.46 | 265.80 |
+| Height resize, µs CPU | 209.60 | 200.50 |
+
+First paint varies too much between runs to call that a gain. Sampling
+code is untouched.
+
+## 2026-12-19, Codex (GPT-6) — #378–#380 audit
+
+Recomputed medians from build/claude-prefs-cost/logs/{before,after}-*.txt
+using the summary.py from build/prefs-fix-376/src with the log path
+adjusted. Six pairs match Claude's table above. Reopen 522.86 → 522.02
+µs wall, height resize 209.60 → 200.50 µs CPU. No new regression evident.
+Reviewed measurements only. The scratch Details and resize probe checked
+correctness, without measuring latency.
+
+## 2026-12-19, Claude Code (Claude Opus 5.5) — #380 wording
+
+Same method as #378 and #379 above, six pairs, CPU 6, load about 0.5.
+Reopen 523.38 → 521.66 µs wall, width and height resize 267.27/200.95 →
+266.59/201.01 µs GUI CPU. No difference, as expected for one sentence.
+
+## 2026-12-19, Codex (GPT-6) — Preferences plain-language baseline
+
+Using the #380 Release tree above (522 µs reopen, width/height 267/201
+µs CPU). Saved its bench in build/prefs-plain/before before changing UI.
+
+## 2026-12-19, Codex (GPT-6) — plain-language Preferences (#381)
+
+Release #380 → revised copy, Core Ultra 7 270K Plus, Qt 6.12.1, CPU 6,
+private D-Bus offscreen. Two runs of six alternating pairs. Each opens
+from Applications, reopens 60 times, then compares medians across processes.
+Repaint and resize use the previous 400-event loops. Tests overlapped,
+load 4.66 → 4.52 then 2.48 → 2.52. Logs and binaries under the ignored
+build/prefs-wording directory. Reproduce from the project root.
+
+```bash
+g=build/prefs-wording
+bash tests/private-gui-session.sh bash "$g/repeat.sh"
+python3 "$g/src/repeat.py"
+bash tests/private-gui-session.sh env QT_QPA_PLATFORM=offscreen python3 "$g/src/idle.py"
+```
+
+| Operation | First comparison | Repeat |
+| --- | ---: | ---: |
+| First policy paint, µs wall | 5049 → 5671 | 4092 → 4954 |
+| Populated first paint, ms wall | 235 → 242 | 176 → 174 |
+| Reopen paint, µs wall | 522 → 591 | 519 → 585 |
+| Populated reopen, µs GUI CPU/wall | 477/528 → 550/600 | 474/523 → 544/592 |
+| Precise repaint, µs GUI CPU | 14.61 → 14.79 | 14.58 → 14.66 |
+| Width resize, µs GUI CPU | 267 → 305 | 264 → 301 |
+| Height resize, µs GUI CPU | 202 → 224 | 200 → 221 |
+
+The extra label and wrapped text add about 66–69 µs on reopen and
+37/21 µs per width/height change. Earlier longer draft was 624 µs wall
+on reopen and 322/234 µs CPU during resize. First paint is noisy
+(3.10–6.62 ms before and 3.29–5.15 ms after on repeat). The harness
+spins while sharing CPU 6 with the worker. No sampling changes. This
+increment needs review apart from the accepted #375 baseline.
+
+Four unpinned processes in Applications at the default 2 s interval,
+12 s warm-up then 120 s of /proc ticks and final smaps_rollup in KiB.
+Never opened CPU 2.133 → 2.100% of one core, RSS 72992 → 72792, PSS
+17012 → 16899. Open CPU 2.058 → 2.167%, RSS 74764 → 74552, PSS
+18357 → 18359. Concurrent tests and another idle comparison overlapped.
+This run cannot resolve small idle changes. No new timer or background work.

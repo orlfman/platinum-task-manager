@@ -167,8 +167,9 @@ elapsed time.
 precise mode off. **This is always global (fifth revision, #357):** every
 interval reading of that sample is discarded, the whole sample uses
 sysfs, the groups are closed, and the reason is "reference clock
-unknown" (row 2) until the next page visit or Preferences change, which
-re-runs the CPUID check (3.2) before opening again. It is never treated
+unknown" (row 2) until the set of online CPUs changes or the app
+restarts (since Preferences §3b, 2026-12-19, #371: a page visit no longer
+clears it, because Precise clocks is greyed meanwhile). It is never treated
 as one CPU's bad ratio. At exactly 1.01 × reference the check passes;
 just above, it fails. It catches a reference that is too low, not one that is
 too high (a true 3700 MHz rate passes a wrong 4000 MHz reference), which is
@@ -269,7 +270,9 @@ restarting CPU never makes the sample a seed for the others.
 | 1 | No `msr` PMU, or no `aperf`/`mperf` file | sysfs | "not supported on this CPU" |
 | 2 | Reference unknown or inconsistent | 3.2 | "reference clock unknown" |
 | 3 | Permission | `EACCES` / `EPERM` | "needs hardware counter access" (Preferences) |
-| 4 | Malformed or rejected event | `ENOENT` / `EINVAL` / `EOPNOTSUPP` | "not supported on this CPU" |
+| 3a | Live `perf_event_paranoid` unreadable and no capability, nothing opened (Preferences §3b) | failed read | "can't check hardware counter access" |
+| 3b | Refused twice although the live value allows it (Preferences §3b) | `EACCES` / `EPERM` with a fresh live read | "this system refused hardware counters" |
+| 4 | Malformed event or rejected event open (#374, see §3.7) | `ENOENT` / `EINVAL` / `EOPNOTSUPP` | "not supported on this CPU" |
 | 5 | Too many open files | `EMFILE` / `ENFILE` | "too many open files" |
 | 6 | CPU went away during open | `ENODEV` | this is the visit's one retry (3.7); a second `ENODEV` shows "a CPU went offline" until the next topology change or visit |
 | 7 | Other open errors | errno | "could not open counters (errno text)" |
@@ -393,11 +396,15 @@ MHz.
     inconclusive and the next minute tries again; any partial set is
     closed. `ENODEV` on the probe CPU without a mask change is
     inconclusive too; the next minute probes another online CPU.
-  **Since the Preferences plan's thirteenth revision (§3b, user
-  2026-12-18):** the second branch runs only while counters are
-  *available* (live value ≤ 0 or a capability, counters present, not
-  refused at this value). While not available, the minute check only
-  reads the live value and nothing is opened.
+  **Since Preferences §3b (user, 2026-12-18; fifteenth revision):** a
+  session reads the live value before its first open, and opens only
+  while counters are *available* (§3b there). While not available, the
+  minute check only reads the live value and opens nothing; reason 3 is
+  then shown for policy denial without an open attempt. Other causes keep
+  their own §3.4 reasons. An inconclusive reference check retries at
+  the minute boundary before any event is opened. Every `EACCES` or `EPERM` is
+  followed by a fresh live read before it counts as a refusal. What was
+  refused or rejected outlives the session and belongs to `AboutWindow`.
   The kernel checks `perf_event_paranoid` at open, and reads have their
   own security hook, so a probe can't prove every member would still
   open; the next broken group is handled by the rules above. Details in
@@ -413,6 +420,14 @@ MHz.
   the same sample. Real absences (`ENOENT`) still latch, so nothing spins
   on missing sensors. A detected hidden hotplug also refreshes that CPU's
   sysfs clock handle.
+- **Rejected event after discovery (#374):** on a row 4 failure opening
+  a leader or member, even on a per-CPU reopen, retire the set. Use the
+  one whole-set retry below if still available. While pending show row 4.
+  If exhausted, report event rejection to AboutWindow (Preferences §3b).
+  No minute opens, including after a policy change or page visit. A
+  changed online CPU set or app restart clears this rejection and permits
+  discovery and seeding again. A successful retry needs no further action.
+  A metadata parse error is a discovery result, not an event rejection.
 - **Retries of the whole open:** at most one reopen of the whole set per
   page visit, Preferences change or topology change after an open failure
   (an `ENODEV` during the first open uses that one retry, 3.4 row 6), so a

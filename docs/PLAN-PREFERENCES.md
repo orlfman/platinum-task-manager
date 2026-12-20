@@ -51,7 +51,14 @@ with the CPU clocks plan's step 3. (Built, accepted and committed
 new look (cards, switches, notes; user chose it from sketches and Breeze
 mockups) and Precise clocks usable only while hardware counters are
 actually available (user). The user approved the mockups the same day
-("Looks good"). Not audited yet.
+("Looks good"). Audited by Gemini 2026-12-19 (#370–#373).
+**Fourteenth revision 2026-12-19 by Claude Code:** §3b: Preferences
+checks the CPU itself and Not available replaces only Off (#370), one
+owner for what the app remembers about refusals (#371), the Loading,
+Checking and save-failed lines (#372), smaller corrections (#373).
+
+**Fifteenth revision 2026-12-19 by Codex:** §3b also handles events
+rejected after discovery (#374).
 
 Read `AGENTS.md` first, especially "The two exceptions" under Performance
 rules: this window is the only place the app may change system settings.
@@ -148,7 +155,7 @@ the CPU power row** (section 9).
 ```
 
 - **Warning texts (user, 2026-12-14): short, plain and human**, as drawn.
-  Technical details go in each row's tooltip: the current system values,
+  Each row's Details section lists current system values,
   the files this app writes, and for CPU power the CVEs (CVE-2020-8694,
   CVE-2020-8695, AMD CVE-2020-12912).
 - **Precise clocks** appears only once the CPU clocks plan's step 3 is
@@ -183,11 +190,11 @@ the CPU power row** (section 9).
   has tried in the current generation, the row says "untested"; after
   that it shows the real result. Policy at ≤ 0 isn't sufficient (a missing
   PMU, other kernel checks) and isn't necessary (a program with
-  `CAP_PERFMON`); the tooltip says so. The warning says it *can* let other
+  `CAP_PERFMON`); Details says so. The warning says it *can* let other
   programs read CPU power (where the perf power PMU exists).
 - **CPU power with a locked primary and readable MMIO** (like a
   half-applied rule): the selected set is the primary (`discoverRapl()`
-  prefix rule), so the row is Off; the tooltip notes the readable MMIO
+  prefix rule), so the row is Off; Details notes the readable MMIO
   alias. (With the switch, Turn On grants the selected set now, and the
   rule grants both prefixes on every later add, including at restart,
   4.2.)
@@ -201,7 +208,7 @@ the CPU power row** (section 9).
   for a conflict which paths to look at and why.
 - Mockups in stock Plasma light and dark before building.
 
-### 3b. New look, and Precise clocks only when counters are available (thirteenth revision, 2026-12-18)
+### 3b. New look, and Precise clocks only when counters are available (fifteenth revision, 2026-12-19)
 
 **User, 2026-12-18:** from two sketches (A: cards with buttons, B: cards
 with switches and soft notes) the user chose **B**, and set the rule for
@@ -239,11 +246,26 @@ where this section says so.
   we already get from KF6ColorScheme (AGENTS.md, Dependencies). Counters
   text, shorter (user's B sketch): "Any program can see what all your
   CPUs are doing. This can make some attacks easier. Turns off at
-  restart." The CPU power sentence moves to Details. CPU power text
-  unchanged. No note when the row is Not available on this CPU.
-- **Precise clocks:** description "How fast your cores really ran
-  between updates. Uses a bit more CPU."; when greyed, one hint line
-  under it (info icon, normal text colour, not greyed).
+  restart." The CPU power sentence moves to Details. CPU power text, as
+  in the approved mockups: "Any program can see how much power your CPU
+  uses. In rare cases that can help someone guess private data." The
+  note is hidden only when a row's whole state is Not available on this
+  CPU; "Not available on this CPU, this app's rule installed" keeps it.
+- **Everyday wording (user feedback, 2026-12-19).** Keep the benefit
+  visible when Details is closed. The Hardware counters switch lets
+  Precise clocks measure CPU speed more accurately. The Precise clocks description
+  explains average speed while a core was working, gives spotting
+  slowdowns in games as an example and mentions the extra CPU use.
+  Keep both access warnings. Hover tips are one short sentence. Move
+  system paths, access modes and vulnerability IDs into Details only.
+  Start counter Details with what the switches change before showing
+  the technical information.
+- **Precise clocks:** under the description show one status line when
+  there is something to say (info icon, normal text colour, not greyed),
+  and a separate save-failed line (both below).
+- **Colours are resolved once** and cached in the widgets, again only on
+  `PaletteChange` or `ApplicationPaletteChange`. No `KColorScheme` is
+  built in `paintEvent()` (the mockup source does; don't copy that).
 
 **The switch**
 
@@ -259,6 +281,9 @@ where this section says so.
   doesn't move it: it stays put, disabled, with "Changing setting…" until
   the outcome, then the row is read again and the switch shows the new
   state. A cancelled password prompt leaves it exactly as it was.
+  The two system switches override `nextCheckState()` to do nothing, so a
+  click, Space or an accessibility press only sends the request and never
+  changes `isChecked()` by itself. Precise clocks is an ordinary toggle.
 - **Mapping** (states from §4.1 and §4.2):
 
   | Row | State | Switch | Flip does |
@@ -268,7 +293,7 @@ where this section says so.
   | Counters | Allowed now, not by this app | on, disabled | nothing |
   | Counters | Changed outside this app (both) | live ≤ 0 → on, else off; disabled | nothing |
   | Counters | Unknown | hidden | — |
-  | Counters | Not available on this CPU (new, below) | hidden | — |
+  | Counters | Not available on this CPU (new, below; replaces only Off) | hidden | — |
   | Power | Off, Partly on | off | Turn On |
   | Power | On | on | Turn Off |
   | Power | Rule installed · Off now, · Partly on now | on, plus an **Apply now** button for Turn On | Turn Off |
@@ -276,50 +301,134 @@ where this section says so.
   | Power | Readable now, no rule from this app | on, disabled | nothing |
   | Power | Changed outside this app, Name conflict, Unknown, Not available on this CPU | hidden | — |
 
-  The helper check (§4.3) still gates every action: when it fails, the
-  switch and Apply now are disabled and Details says why, as today's
-  buttons.
-- **Counters, Not available on this CPU (new state):** the CPU has no
-  `msr` PMU (`/sys/bus/event_source/devices/msr` missing) or the clocks
-  probe found it unusable (CPU clocks plan §3, reference checks). No
-  switch and no note; Details says why. Turning counters on would do
-  nothing for this app there.
+  **Gates, as today's buttons:** every action needs the helper check
+  (§4.3). CPU power's Turn On also needs `buildTurnOnRequest()` to
+  succeed (`/etc/udev/rules.d` exists, at most 64 zones, usable modes).
+  When Turn On is blocked: in Off and Partly on the switch is disabled;
+  in the two Rule installed states only Apply now is, and the switch
+  still does Turn Off. Details says why.
+- **Counters, Not available on this CPU (new state, #370).** Turning
+  counters on would do nothing for this app here, so it isn't offered.
+  - **Checked by the Preferences read itself**, not learned from the CPU
+    page: the `msr` PMU's `type`, `events/aperf` and `events/mperf` files
+    (the same parser as the clock session's `discover()`) and CPUID leaf
+    0x16 with a non-zero base on the CPU it runs on. So an AMD CPU, which
+    has the PMU but not that leaf, shows it **before** anyone lowers the
+    setting for nothing. No perf event is opened. The CPUID answer is
+    injectable for tests.
+  - **Missing** = a confirmed `ENOENT`, an event format we can't use, or
+    no leaf 0x16. Any other read error (`EACCES`, `EIO`, `EMFILE`) =
+    **can't tell**, read again next time.
+  - **It replaces exactly one state: Off** (no record, live value ≥ 1).
+    "Can't tell" turns Off into Unknown. Every other row of the §4.1
+    table wins and looks as usual, switch, warning and Turn Off
+    included: an intact record always keeps its way out, and a live
+    value ≤ 0 always keeps its warning.
 
 **Precise clocks: available or greyed (user's rule)**
 
-- **Available** = the counters exist (as above) **and** this app may
-  open them: live `perf_event_paranoid` ≤ 0, or `CAP_PERFMON` or
-  `CAP_SYS_ADMIN` in the app's effective set (`capget`, read once at
-  start) **and** the CPU page hasn't been refused at this live value.
+- **Available** needs all of these:
+  1. the CPU offers what precise clocks need (the check above);
+  2. neither the reference clock nor an actual event has been rejected (#374),
+     and an inconclusive reference check isn't awaiting retry;
+  3. live `perf_event_paranoid` ≤ 0, or the app has a working capability;
+  4. the system hasn't refused this app at this live value.
+
   Ownership doesn't matter: "Allowed now, not by this app" is available.
 - **Greyed = disabled, and does nothing.** The switch keeps its saved
   position, can't be changed, and the app **opens no counters and tries
-  none**: the CPU page shows the sysfs speeds and its tooltip says why
-  ("needs hardware counter access", or the CPU doesn't offer them). The
-  saved setting only changes when the user flips the enabled switch.
-- **Hint line while greyed:**
-  - live ≥ 1 and no capability: "Turn on hardware counters to use this."
-  - live unreadable and no capability: "Can't tell whether hardware
-    counters are allowed."
-  - no counters: "This CPU doesn't offer these counters."
-  - refused although allowed (for example a security module): "This
-    system refused hardware counters." Remembered until the live value
-    changes or the app restarts.
-- **When it changes:** at once after this app's own Turn On or Turn Off
-  (Turn Off also stops the counters first, as today); when Preferences
-  opens; and at the CPU clocks plan's minute recheck, which **reads the
-  live value** (one `pread` of `/proc/sys/kernel/perf_event_paranoid`,
-  the descriptor kept open) instead of trying to open the set while not
-  available. A change by another tool therefore shows within a minute.
-  After a restart it starts greyed (the value is back above 0). The
-  minute probe while groups are held stays as it is.
+  none**: the CPU page shows the sysfs speeds and its tooltip says why.
+  The saved setting only changes when the user flips the enabled switch.
+- **Capability:** `CAP_PERFMON` (38) or `CAP_SYS_ADMIN` (21) in the
+  effective set, read once at start with `capget` version 3 and **two**
+  data words (38 is in the second); an error means no capability. The
+  result is a value passed in, so tests that run with `no_new_privs` can
+  set it. In a container the app can look capable and still be refused:
+  a refusal while the live value is ≥ 1 or unreadable means the
+  capability doesn't count, until the app restarts.
+- **What the app remembers (#371).** Three facts, and whether the
+  capability counts (above), owned by `AboutWindow`,
+  handed to the worker with each CPU task, returned with the sample, and
+  given to Preferences. Not in `ClockSession`, which is destroyed on
+  every page change, pause and hide:
+  - **refused at live value *n*** (*n* ≤ 0): forgotten when any read
+    (worker or Preferences) sees another value, and after this app's own
+    Turn On or Turn Off;
+  - **reference rejected:** a zero or differing CPUID base on some
+    online CPU, or the 1.01 × check (clocks §3.2). Forgotten when the set
+    of online CPUs changes or the app restarts, **not** on a page visit.
+    A check that couldn't run (no thread, CPU affinity refused, stopped)
+    is not a rejection; it is tried again at the next minute check.
+
+  - **event rejected (#374):** after successful discovery, an actual
+    leader or member open fails with `ENOENT`, `EINVAL` or `EOPNOTSUPP`
+    (clocks §3.4 row 4). Close the set, including on a per-CPU reopen.
+    Allow one whole-set retry next sample, showing the open error while
+    pending. If that retry also reports row 4, or no retry remains,
+    disable Precise clocks as unsupported. No more event attempts until
+    the observed online CPU set changes or the app restarts. Then clear
+    the rejection, rediscover and seed if otherwise allowed. A successful
+    retry clears the error. Other retry failures follow their own rules.
+    A held-set minute probe alone remains inconclusive for these errors.
+
+  Results from an older clock generation change none of these facts.
+  Neither file discovery nor changing policy clears either rejection.
+  They affect only Precise clocks. The system row, warning and Turn Off
+  still follow the record and live value. Publish the worker result
+  directly to an open dialog. Compare only independent observations
+  (support and live value) for re-reads, never a file check against
+  the combined result. A repeated identical read must not restart work.
+- **A denial is checked before it counts as a refusal (#371).** After
+  `EACCES` or `EPERM` anywhere (first open, minute probe, reopening one
+  CPU) the worker reads the live value again. If it no longer allows
+  access, someone just turned counters off: plain "not available",
+  nothing remembered. If it still does, the set is closed and tried once
+  more at the next sample; only a second denial at the same value is
+  remembered as refused.
+- **The line under Precise clocks** (first match, #372):
+
+  | Case | Switch | Line |
+  | --- | --- | --- |
+  | setting not loaded yet (§5) | off, disabled | Loading… |
+  | first read of the window pending, or re-read after an action | saved position, disabled | Checking… |
+  | CPU doesn't offer it or event rejected (#374) | saved position, disabled | Precise clocks aren't supported on this CPU. |
+  | can't tell whether it does | saved position, disabled | Can't tell whether this CPU supports precise clocks. |
+  | reference rejected or verification waiting for its minute retry | saved position, disabled | Couldn't confirm this CPU's reference clock. |
+  | refused at this value | saved position, disabled | This system refused hardware counters. |
+  | live value ≥ 1, no capability | saved position, disabled | Turn on hardware counters to use this. |
+  | live value unreadable, no capability | saved position, disabled | Can't tell whether hardware counters are allowed. |
+  | available, on, and opening failed (clocks §3.4 row 4 pending retry or rows 5–7) | on, enabled | that reason, as a sentence |
+  | available otherwise | saved position, enabled | none |
+
+  Per-sample reasons ("starting", "too little activity") stay in the CPU
+  page's tooltip; here they would make the window change height while
+  you read it. Today's "Open the CPU page to check access" goes away.
+  **Save failed** is its own line below, with the warning icon, in any
+  case except Loading: "Couldn't save this setting. It applies only to
+  this session." The switch's accessible description is the description
+  plus the lines shown.
+- **When the live value is read:** when Preferences opens and after every
+  action; by the worker when a clock session starts, at the minute check
+  (clocks §3.7) and after a denial. The minute check is one `pread` on a
+  descriptor kept open, and it runs only while precise clocks are wanted
+  (setting on, CPU page shown and sampling). So a change by another tool
+  shows within a minute there; otherwise at the next read.
+- **Keeping both sides in step:** if a Preferences read changes the
+  answer, `AboutWindow` restarts the clock session through the existing
+  stop-then-seed path, so counters still held from before are closed. If
+  the worker's answer disagrees with what an open Preferences window
+  shows, the window reads again.
+- **Own Turn On and Turn Off:** as today, the app closes its counters and
+  seeds again once the action has finished (`privilegesChanged()`), also
+  when the result is partial or uncertain.
 - **Saved position on, becomes available:** counters start at the next
   sample, with no click.
 
 **Costs to measure when built:** Preferences first paint and reopen
 (today 1,121 and 280 µs), resize, PSS with the window open, one switch
-repaint; the CPU sample path while greyed (no open attempts, one `pread`
-a minute) and while available (must stay unchanged).
+repaint, the added CPU check in the Preferences read; the CPU sample path
+while greyed (no open attempts, one `pread` at session start and one a
+minute) and while available (must stay unchanged).
 
 ### 3a. Step 3: the read-only first window (fourth revision, 2026-12-16)
 
@@ -352,23 +461,23 @@ asks for permission or runs a command.
   "World-readable" is the policy (`S_IROTH` on each zone's `energy_uj`),
   because the warning is about any program. Whether *this* app can read
   it is a separate fact (#292: a current-user open and world readability
-  are different tests): one fresh `open` per zone, shown in the tooltip
+  are different tests): one fresh `open` per zone, shown in Details
   as "This app can read it: yes/no" (root, or a group grant, can read
   with the policy Off).
 - **Selected set:** exactly the set `discoverRapl()` would select (prefix
   rule, hex IDs, package coverage, `IncompleteZones`), from one shared
   function, never a second copy of the rules. With a locked primary and a
-  world-readable MMIO alias, the row says Off and the tooltip notes the
+  world-readable MMIO alias, the row says Off and Details notes the
   alias (as above).
-- **Tooltip:** the selected prefix and each zone with its mode
+- **CPU power Details:** the selected prefix and each zone with its mode
   (`intel-rapl:0  0444`), "This app can read it", the MMIO note when it
   applies, and the CVEs (CVE-2020-8694, CVE-2020-8695, AMD
   CVE-2020-12912).
 - **Details button (user, 2026-12-16, from Codex's mockup review):** the
-  tooltip's text is also reachable without a mouse. A small "Details"
-  toggle on the row, collapsed by default, shows the same text inline
-  under the warning; it's in the Tab order, its expanded state is exposed
-  to screen readers, and the hover tooltip stays. Collapsed, the window
+  technical information is reachable without a mouse. A small "Details"
+  toggle on the row, collapsed by default, shows it inline under the
+  warning. It's in the Tab order and exposes its expanded state to
+  screen readers. The hover tooltip stays short (§3b). Collapsed, the window
   looks like the mockups. Expanding grows the window; collapsing gives
   the height back.
 - **Reading:** on a worker, never the GUI thread: when the window is
@@ -1038,9 +1147,8 @@ this would have added.
   A failed save is shown in Preferences, or if Preferences is closed, the
   next time it opens in this session; on quit it goes to the log. A save
   never holds up a running privileged action (§4.3).
-- With Precise clocks on but no counter access, the checkbox stays on and
-  its note gives the real reason from the CPU clocks plan (3.4), e.g.
-  "Waiting for hardware counter access" or "Not supported on this CPU".
+- With Precise clocks on but not available, the switch keeps its position,
+  greyed, and the line under it gives the cause (§3b).
 - **Tests:** absent file, absent key, empty, `true`, `false`, `True`,
   `fals`, `2`, `garbage`, an oversized file; a click while the load is
   pending (impossible: disabled) and the load arriving with on and off; a
@@ -1137,15 +1245,15 @@ exists, which this app never uses.
   the row shows Off, Turn On, check Power appears, Turn Off, check the
   rule is gone and live permissions are unchanged, **restart**, check
   Power is gone, then put the rule back and restart (#292). The
-  hardware-counters switch, once built: with `perf_event_paranoid` at 2,
-  the row shows Off. Tick Precise clocks, open the CPU page and keep some
-  load running; after the first interval the Speed tooltip says precise
-  clocks are unavailable ("needs hardware counter access"). Turn On,
-  check "On until restart", go back to the CPU page and wait for a
-  regular interval after the restart seed: the tooltip says precise.
-  Turn Off, check the value is 2 again and, after the next interval,
-  the fallback reason. Turn On again and restart: back to 2. Commands go to the user with
-  absolute paths.
+  hardware-counters switch (§3b): with `perf_event_paranoid` at 2, the
+  row shows Off and Precise clocks is greyed. Turn On, check "On until
+  restart" and that Precise clocks un-greys; switch it on, open the CPU
+  page and keep some load running: after a regular interval the Speed
+  tooltip says precise. Turn Off: the value is 2 again, Precise clocks is
+  greyed with its position kept, and after the next interval the tooltip
+  says "needs hardware counter access". Turn On again: precise comes back
+  with no other click. Restart: back to 2 and greyed. Commands go to the
+  user with absolute paths.
 - **Measurements (#295), Release:** first frame and first usable sample with
   no config and with one; worker load/write CPU and wall; first and repeat
   window open; toggle to repaint; fake action to refreshed state;

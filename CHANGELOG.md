@@ -1,5 +1,255 @@
 # Changelog
 
+## 2026-12-19, user with Claude Code (Claude Opus 5.5) — Preferences new look installed and committed
+
+- The user ran `sudo cmake --install` on `build/system`; installed app and
+  helper match the build, all files root-owned. Committed and pushed at
+  the user's request. No result of the real try is recorded yet.
+
+## 2026-12-19, Codex (GPT-6) — Short Preferences tips and CPU explanations
+
+- Updated src/preferences/preferences.cpp, tests/aboutwindow-test.cpp
+  and docs/PLAN-PREFERENCES.md. Show the benefit of each CPU option
+  beside its switch. Keep diagnostics under Details. Counter and power
+  tips now fit on one line in the Breeze previews.
+- Warning-free Release and leak-checked ASan/UBSan passed 21/21 each,
+  clean launch. See build/prefs-wording/index.html for 32 captures.
+  #381 open for the extra label and wrapping, reopen 519 → 585 µs
+  wall, width/height resize 264/200 → 301/221 µs CPU. See AUDIT.md
+  and docs/PERFORMANCE.md.
+- Rebuilt build/system and verified a staging install and uninstall.
+  Uncommitted. Live update, user review and cost decision pending.
+
+## 2026-12-19, Claude Code (Claude Opus 5.5) — system-wide build prepared for the Preferences new look
+
+- Rebuilt `build/system` (Release, `/usr/local`) from the uncommitted tree
+  over `5c43ef9` with #375–#380 settled, 0 warnings. Staged `DESTDIR`
+  install: four files with the right modes, launcher valid, helper path
+  embedded, helper links no Qt and has no RPATH; staged uninstall left
+  nothing. Only `platinum-task-manager` differs from the installed copy.
+- Waiting for the user's `sudo cmake --install`, look and real try.
+
+## 2026-12-19, Claude Code (Claude Opus 5.5) — #380 fixed
+
+- Details on an unsupported CPU now says the app "can't use" the APERF and
+  MPERF counters on this system, which is also true when the files exist
+  in a format it can't read. `preciseAvailability` covers that case.
+- 0 warnings; `about-window` and `about-window-cpu-150` pass in Release and
+  leak-checked ASan/UBSan. The other 19 suites were not rerun for this
+  one sentence. Costs unchanged (`docs/PERFORMANCE.md`). Uncommitted.
+
+## 2026-12-19, Codex (GPT-6) — Claude Preferences fixes audited
+
+- Verified #378 and the missing-file and CPUID cases of #379.
+  Recorded #380 (P3) for the unsupported event format explanation.
+  No new P1/P2. Release and leak-checked ASan/UBSan focused window
+  tests passed 11/11 each at both scales. Six scratch fixture cases.
+- Recalculated Claude's performance medians. Only AUDIT.md, PLAN.md,
+  docs/PERFORMANCE.md and this log updated. No fixes, install or commit.
+
+## 2026-12-19, Claude Code (Claude Opus 5.5) — Preferences new look reviewed, #378 and #379 fixed
+
+- Reviewed the whole diff over `5c43ef9` (counter policy and session,
+  window sync, widgets, Preferences), re-checked #376 and #377, and
+  compared the Breeze captures with the approved mockups.
+- #378: `src/preferences/preferences.{h,cpp}`: an empty stretch above
+  Close takes spare window height while Details is closed; open Details
+  get it instead. Before, it went into the warning notes. New test
+  `preferencesSpareHeight`, also on the 150% list in `CMakeLists.txt`.
+- #379: on a CPU where counters aren't offered, Details now gives the
+  reason instead of explaining Turn On and Turn Off.
+  `preciseAvailability` covers both reasons.
+- Release `-Wall -Wextra` and leak-checked ASan/UBSan: 0 warnings, 21/21
+  each, before and after the fixes. Costs in `docs/PERFORMANCE.md`:
+  opening unchanged, height resize about 4% cheaper.
+- Uncommitted, not installed. The user hasn't seen it on screen yet.
+
+## 2026-12-19, Codex (GPT-6) — User accepted #375
+
+- Recorded the user's acceptance of the measured Preferences overhead
+  in AUDIT.md, PLAN.md, docs/PERFORMANCE.md and both new-look handoffs.
+  Open P1 0, P2 12, P3 1.
+- Documentation only. No code changes, test rerun, install or commit.
+  Independent re-check of #376–#377 and user desktop review remain pending.
+
+## 2026-12-19, Codex (GPT-6) — #375 cost breakdown
+
+- Measured the uncommitted Preferences build in ignored scratch copies.
+  First paint 1.08 → 3.23 ms over 5c43ef9, including 1.00 ms resolving
+  icons. Rounded card painting accounts for about two thirds of the
+  resize increase. Cached corners improved width resize 265 → 234 µs
+  at 100% but altered fractional-scale edges. Kept production unchanged.
+- Updated docs/PERFORMANCE.md, AUDIT.md and PLAN.md. No new suite run.
+  #375 remains open pending user review. Nothing committed.
+
+## 2026-12-19, Codex (GPT-6) — Preferences audit fixes #376 and #377
+
+- Confirmed both reports. Corrected the hint priority in
+  src/cpu/clockcounters.cpp. An inconclusive support read takes precedence
+  over a pending or rejected reference. Gemini's probe now returns Open
+  in both cases. Its #371 and #374 checks still pass.
+- Updated src/preferences/{preferences,prefwidgets} headers and sources.
+  Refresh icons on palette, style, theme, icon loader and display scale
+  changes. Share one warning image across three rows, request repaints
+  after colour changes and remove duplicate layout work.
+- Added coverage in tests/{aboutwindow-test,cpudata-test}.cpp and the
+  CMakeLists.txt 150% list. Release and leak-checked ASan/UBSan 21/21
+  each, zero compiler warnings, clean sanitizer launch, both desktop
+  files validated. Focused repeats 40/40. Nested Breeze light and dark
+  palette and live 100 → 150 → 100% checks passed. New comparison gallery
+  in build/prefs-fix-376/index.html.
+- #375 remains open for user review. Reopen 530 → 517 µs wall against
+  the audited tree. First paint 3128 → 3130 µs and resize essentially
+  unchanged. Extra controls, themed icons and nested layout still cost
+  about 2.29 ms at first paint and 78–79 µs per resize versus 5c43ef9.
+  No clear idle or steady sampling regression. See docs/PERFORMANCE.md.
+- Uncommitted over 5c43ef9 including the new widget files. No install or
+  real privileged actions. Independent re-check, cost decision, real
+  hardware validation and user desktop review pending.
+
+## 2026-12-19, Gemini (Gemini 4 Neon) — Audited Preferences revision 15 implementation (`#370–#377`)
+
+- Independently audited Codex's uncommitted Preferences revision 15 tree over
+  `5c43ef9` per `docs/HANDOFF-PREFS-NEW-LOOK-AUDIT.md` (audit records only; no
+  code, test, plan, or evidence edits).
+- **Verified `#370–#374` in implementation** with zero new P1/P2 defects.
+  Ran strict `-Wall -Wextra -Werror` on all 6 changed/new production TUs (0
+  warnings), verified `ldd` (no `KF6WidgetsAddons`), helper `readelf -d`,
+  `desktop-file-validate`, focused Release & leak-checked ASan/UBSan
+  `cpu-data-test` (9/9 each) and `about-window-test` at 100% and 150% (8/8
+  each, 0 leaks), full `cpu-page-test` (38/38 each), an out-of-tree `#374`/`#371`
+  edge-case probe (`build/gemini-prefs-audit/probe`), and 7 Breeze captures
+  from `build/prefs-new-look/index.html`.
+- Opened **2 minor P3 findings**: `#376` (`ClockPolicy::unavailable()` checks
+  `rejection == Reference || referencePending` ahead of `ClockSupport::Unknown`,
+  reversing §3b table rows 4 and 5) and `#377` (`preferenceIcon()` bakes static
+  pixmaps that do not refresh on theme/palette/DPR change, and
+  `PreferenceCard`/`PreferenceSwitch` `refresh()` omit explicit `update()`).
+- **#375 (P2) stays open pending user decision:** verified provenance and raw
+  log medians, then repeated `measure.sh`, `extra.sh`, and 120 s `idle.py` on
+  a quiet machine (`load 0.18, 0.41, 0.67`, `build/gemini-prefs.eEf3yv/`):
+  first paint `1,039 → 3,211 µs` (+2.17 ms), reopen `270 → 523 µs` (+254 µs),
+  resize `189/129 → 266/209 µs` (+77/+80 µs), open PSS `+136 KiB` (`+4 KiB`
+  net `idle → open`), idle CPU `0.558% → 0.558%` / `0.583% → 0.550%`, steady
+  CPU sampling unchanged (`0` steady allocations). Recommended accepting `#375`
+  with optional icon/`KColorScheme`/layout deduplication follow-up.
+- Limits: no full 21/21 CTest rerun, no install, no real `pkexec`/helper
+  actions, no physical hotplug, and no user desktop review yet.
+
+## 2026-12-19, Codex (GPT-6) — Gemini Preferences audit handoff
+
+- Added `docs/HANDOFF-PREFS-NEW-LOOK-AUDIT.md` and linked it from
+  `PLAN.md`. Covers the uncommitted implementation including the two
+  untracked widget files, #370–#374 and independent checks of #375.
+- Checked the benchmark output redirection against the saved scripts.
+  Documentation only. No new build, test run, measurement or audit.
+  Gemini review and user cost decision pending. Uncommitted.
+
+## 2026-12-19, Codex (GPT-6) — Preferences new look and clock availability
+
+- Fixed #374 in docs/PLAN-PREFERENCES.md §3b, docs/PLAN-CPU-CLOCKS.md
+  and docs/HANDOFF-PREFS-NEW-LOOK.md. Re-checked revision 15 against
+  #370–#374 before building. No remaining P1/P2 plan findings.
+- Rebuilt Preferences in src/preferences/preferences and the new
+  prefwidgets pair. Added palette-aware cards, notes, pills and accessible
+  switches. System switches wait for the observed result. Kept Apply now,
+  Turn Off, warning and save errors independent of CPU support.
+- Updated src/app/aboutwindow and src/cpu/{clockcounters.cpp,
+  clockcounters_p.h, cpudata.cpp, cpudata.h, cpupage.cpp}. One rule
+  gates the switch and worker. Preserve the saved setting across failures.
+  If the kernel rejects an event after discovery, explain the fallback,
+  retry once, then disable until the observed online CPU set changes or
+  the app restarts. Page visits and dialog reads cannot drop a rejection.
+- Updated CMakeLists.txt, tests/{aboutwindow-test,cpudata-test,
+  cpupage-test,privaction-quit-probe}.cpp, tools/clock-bench.cpp,
+  AGENTS.md layout, PLAN.md, AUDIT.md and docs/PERFORMANCE.md. Both
+  builds warning-free. Release and leak-checked ASan/UBSan passed 21/21
+  each, plus a clean sanitizer launch. Fixed a test race waiting for
+  queued layout after collapse. Four focused cases passed 40/40 runs
+  across builds and scales. Both desktop files validated.
+- #375 needs user approval before commit. More controls, themed icons,
+  wrapped layouts and paint area cost first paint 1.05 → 3.28 ms,
+  reopen 0.28 → 0.53 ms, width resize 188 → 267 µs GUI CPU and open
+  PSS +346 KiB. Worker support check adds 5.15 µs CPU per inspection.
+  Injected working clock tick 17.78 → 17.40 µs CPU, no steady allocations.
+- Uncommitted over 5c43ef9, including untracked src/preferences/prefwidgets.cpp
+  and .h. No install or real privileged changes. Gemini review next.
+  See build/prefs-new-look/index.html for the Breeze comparison. User
+  desktop review, physical hotplug and real counter access still pending.
+
+## 2026-12-19, Codex (GPT-6) — Preferences plan re-check stopped at #374
+
+- Verified #370–#373 in the revised plans and handoff. Recorded #374
+  (P2) in `AUDIT.md`. A rejected event after successful discovery can
+  leave Precise clocks enabled without a reason while Speed uses sysfs.
+  Define the row 4 state and recovery before building.
+- Existing Release collector tests passed 3/3 focused cases in 3 ms
+  including setup and cleanup. Reviewed previous performance measurements.
+  No new build, UI, sanitizer run or runtime benchmark.
+- Only `AUDIT.md`, `PLAN.md` status, `docs/PERFORMANCE.md` and this log
+  updated by this review. No claims taken. All work remains uncommitted.
+
+## 2026-12-19, Claude Code (Claude Opus 5.5) — Preferences new-look plan revised for #370–#373
+
+- Checked Gemini's four findings against the code on `5c43ef9`; all
+  hold. Fixed in `docs/PLAN-PREFERENCES.md` (§3b fourteenth revision, §5,
+  §7), `docs/PLAN-CPU-CLOCKS.md` (§3.2, §3.4, §3.7) and
+  `docs/HANDOFF-PREFS-NEW-LOOK.md`.
+- #370: the Preferences read checks the PMU files and CPUID leaf 0x16
+  itself, so an AMD CPU shows Not available on this CPU before anything
+  is turned on. That state replaces only Off; our record always keeps
+  Turn Off and the warning.
+- #371: `AboutWindow` owns what was refused or rejected; a denial needs a
+  fresh live read and one retry; a rejection ends with an online CPU
+  change or an app restart; two new tooltip reasons; `capget` details.
+- #372: one ordered table for the line under Precise clocks, with
+  Loading, Checking and a separate save-failed line.
+- #373: Turn On gates, power warning text as in the mockups, claims, the
+  150% test list, cached colours, `nextCheckState()`, §7's steps.
+- Also corrected: §3b said Turn Off stops the counters first "as today".
+  The app closes them after the action finishes.
+- Text changes from the approved mockups: "This CPU doesn't offer these
+  counters." is now "Precise clocks aren't supported on this CPU." (AMD
+  CPUs have the counters but not the reference clock).
+- Documents only. No build, tests or measurements. Uncommitted.
+
+## 2026-12-19, Gemini (Gemini 4 Neon) — Audited Preferences new-look plan and hand-off (`#370–#373`)
+
+- Independently audited `docs/PLAN-PREFERENCES.md` (§3b, thirteenth revision),
+  `docs/HANDOFF-PREFS-NEW-LOOK.md`, and the §3b note in
+  `docs/PLAN-CPU-CLOCKS.md` against the post-move codebase on `5c43ef9`
+  (audit records only; no plan or code edits).
+- Opened **3 P2 findings (#370–#372)** to address before building:
+  - `#370`: Counters `Not available on this CPU` precedence can lock out Turn
+    Off and hide the security warning while `perf_event_paranoid == 0` (e.g.
+    AMD CPUs with `msr` PMU failing CPUID 0x16 after Turn On).
+  - `#371`: Availability/refusal/reference-rejection lifetime across
+    `stopCounters()` and `Preferences`, re-reading `perf_event_paranoid` on
+    denial to avoid false LSM refusals on external `0 → 2` changes, unreadable
+    sysctl reason on the CPU page, and `capget` v3 + injectability.
+  - `#372`: `Loading…`, initial `Checking…`, and `saveFailed` states for
+    Precise clocks omitted from §3b and the hand-off.
+- Opened **1 P3 finding (#373)** covering CPU power Turn On gating
+  (`rules.d`/zone cap), warning text mismatch with `mockup-source.cpp`, the
+  `shared` claim and `about-window-cpu-150` allowlist, caching `KColorScheme`
+  colors out of `paintEvent()`, `nextCheckState()` on system switches, and §7
+  round-trip wording.
+- Static plan/code review only; no builds, tests, or performance measurements.
+
+## 2026-12-19, user with Claude Code (Claude Opus 5.5) — system install updated to `5c43ef9`
+
+- Rebuilt `build/system` (Release, `/usr/local`) at `5c43ef9`, the first
+  commit after the source move. A staged `DESTDIR` install gave the
+  same four files, `desktop-file-validate` passed, the helper links no Qt,
+  and the staged `uninstall` left nothing behind.
+- The user ran `sudo cmake --install` on `build/system` in the Terminal
+  panel at 00:07. All four installed files `cmp` identical to the build;
+  helper root:root 0755. The files were already byte-identical to the
+  Dec 17 install, so the app's behaviour and performance are unchanged.
+- Tests were not re-run here (`build/system` has `BUILD_TESTING=OFF`);
+  Codex's Release and ASan/UBSan runs at `5c43ef9` passed 21/21 each.
+  Uncommitted: this entry and the `PLAN.md` status line.
+
 ## 2026-12-19, Codex (GPT-6) — Fixed the windowless menu test race (#369)
 
 - `tests/aboutwindow-test.cpp` now waits for “Windowless Test App” before

@@ -2,6 +2,110 @@
 
 ## Status
 
+**Preferences new look installed and committed, 2026-12-19 (user with
+Claude Code, Claude Opus 5.5).** The user installed the build (app and
+helper identical to `build/system`) and asked for the commit. No result of
+the real try (`docs/PLAN-PREFERENCES.md` §7) is recorded yet. #370–#380
+settled. Open P1 0, P2 12, P3 1. Claims clear.
+
+**Preferences wording, 2026-12-19 (Codex, GPT-6).** Short tips and
+visible CPU explanations built after the user's screenshot review.
+Release and leak-checked ASan/UBSan 21/21 each. System build staged
+and checked. Updated wording uninstalled, uncommitted. See
+build/prefs-wording/index.html. Desktop review and incremental cost
+decision (#381) pending. Open P1 0, P2 13, P3 1. Claims clear.
+
+**#380 fixed, 2026-12-19 (Claude Code, Claude Opus 5.5).** Codex's wording
+finding on #379 confirmed and fixed. Window tests pass at 100% and 150%
+in Release and leak-checked ASan/UBSan. Nothing open on the Preferences
+new look. Next: system-wide install, the user's look and real try
+(`docs/PLAN-PREFERENCES.md` §7), then commit. Uncommitted, not installed.
+Open P1 0, P2 12, P3 1. Claims clear.
+
+**Claude Preferences fixes audited, 2026-12-19 (Codex, GPT-6).**
+#378 verified. #379 works for absent files and missing CPU base.
+#380 (P3) remains for unsupported format wording. No new P1/P2.
+Uncommitted, no install. Open P1 0, P2 12, P3 2. Claims clear.
+
+**Preferences new look reviewed, #378 and #379 fixed, 2026-12-19 (Claude
+Code, Claude Opus 5.5).** Reviewed Codex's build after Gemini's audit:
+#376 and #377 verified, no P1/P2. Two P3 found and fixed: spare window
+height stretched the warning notes (#378), and Details didn't say why
+counters aren't available on a CPU (#379). Release and leak-checked
+ASan/UBSan 21/21 each, 0 warnings, no added cost. Next: system-wide
+install, the user's look and real try (`docs/PLAN-PREFERENCES.md` §7),
+then commit. Uncommitted, not installed. Open P1 0, P2 12, P3 1. Claims
+clear.
+
+**#375 accepted by the user, 2026-12-19 (Codex, GPT-6).** The measured
+Preferences revision 15 overhead is a reasonable feature cost. Keep the
+current rendering. Independent re-check of #376–#377, real hardware
+validation and user desktop review remain pending. Uncommitted and
+uninstalled. Open P1 0, P2 12, P3 1. Claims clear.
+
+**#375 measured, 2026-12-19 (Codex, GPT-6).** See docs/PERFORMANCE.md
+for the first paint and resize breakdown. Scratch experiments only.
+No production changes. User cost decision pending. Open P1 0, P2 13,
+P3 1. Claims clear.
+
+**Preferences audit fixes, 2026-12-19 (Codex, GPT-6).** Confirmed and
+fixed #376 and #377. Release and leak-checked ASan/UBSan 21/21 each.
+[Updated Breeze gallery](build/prefs-fix-376/index.html). #375 still
+needs user approval before commit. Reopen improved by 13 µs, first
+paint and resize costs remain. Uncommitted, no install. Independent
+re-check, hardware validation and user desktop review pending.
+Open P1 0, P2 13, P3 1. Claims clear.
+
+**Preferences revision 15 audited, 2026-12-19 (Gemini, Gemini 4 Neon).**
+Independent audit of Codex's uncommitted tree over `5c43ef9` per
+`docs/HANDOFF-PREFS-NEW-LOOK-AUDIT.md`: **#370–#374 verified in implementation,
+zero new P1/P2 defects, 2 minor P3 findings (#376, #377).** **#375 (P2) remains
+open for user cost decision** (quiet-machine repeat confirmed first paint
+`1,039 → 3,211 µs`, reopen `270 → 523 µs`, width/height resize `189/129 →
+266/209 µs`, open PSS `+136 KiB`, zero steady sampling or idle CPU regression;
+recommended accepting). Next: user decision on `#375` (and optional `#376–#377`
+fixes), then system install and user desktop review before commit. Open P1 0,
+P2 13, P3 3. Claims clear.
+
+**Preferences revision 15 built, 2026-12-19 (Codex, GPT-6).**
+#370–#374 verified in the plan before building. Release and leak-checked
+ASan/UBSan passed 21/21 each. Uncommitted on 5c43ef9, no install.
+See `build/prefs-new-look/index.html` and docs/HANDOFF-PREFS-NEW-LOOK.md.
+Next is [Gemini’s independent audit](docs/HANDOFF-PREFS-NEW-LOOK-AUDIT.md).
+#375 needs user review before commit (first paint
++2.23 ms, width resize +79 µs CPU, open PSS +346 KiB). Real privileged
+actions, physical hotplug and user desktop review still pending.
+Open P1 0, P2 13, P3 1. Claims clear.
+
+**Preferences plan re-check, 2026-12-19 (Codex, GPT-6).** #370–#373
+verified in revision 14. **Blocked on #374 (P2).** Define how an
+unsupported event at open (CPU clocks §3.4 row 4) affects Precise clocks
+after successful discovery, including recovery and sync, then re-check
+before building. Audit records only, uncommitted. Claims clear.
+Open P1 0, P2 13, P3 1.
+
+**Preferences new-look plan revised for #370–#373, 2026-12-19 (Claude
+Code, Claude Opus 5.5).** All four of Gemini's findings were confirmed in
+the code and fixed in the plan: `docs/PLAN-PREFERENCES.md` §3b
+(fourteenth revision), `docs/PLAN-CPU-CLOCKS.md` §3.2, §3.4, §3.7 and
+`docs/HANDOFF-PREFS-NEW-LOOK.md`. The findings stay open until a re-check
+of the revision. Documents only, nothing built, uncommitted. Open P1 0,
+P2 15, P3 2. Claims clear.
+
+**Preferences new-look plan audited, 2026-12-19 (Gemini, Gemini 4 Neon).**
+Independently audited `docs/PLAN-PREFERENCES.md` (§3b) and
+`docs/HANDOFF-PREFS-NEW-LOOK.md` on `5c43ef9`: **3 P2 blockers (#370–#372)**
+(Counters `Not available on this CPU` locking out Turn Off when our record
+exists, availability/refusal/reference-rejection lifetime and external `0 → 2`
+denial handling, and omitted `Loading…`/`Checking…`/`saveFailed` states for
+Precise clocks) and **1 P3 (#373)** recorded in `AUDIT.md`. Revise plan and
+hand-off before building. Open P1 0, P2 15, P3 2. Claims clear.
+
+**System install updated to `5c43ef9`, 2026-12-19 (user with Claude
+Code, Claude Opus 5.5).** `/usr/local` runs the post-move build since
+00:07; its files are byte-identical to the Dec 17 install. Open P1 0,
+P2 12, P3 1. Claims clear.
+
 **#369 fixed, 2026-12-19 (Codex, GPT-6).**
 Windowless menu test 45/45 focused passes. Release and isolated
 leak-checked ASan/UBSan passed 21/21 each. The fix follows the source

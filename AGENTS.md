@@ -115,7 +115,7 @@ In the table, an unqualified stem denotes its .cpp and .h pair.
 | `src/memory/` | `memdata`, `mempage`, `memreaders_p.h` (shared memory readers) |
 | `src/network/` | `netdata`, `netpage`, `netlink_p.h` (netlink parsing) |
 | `src/processes/` | `procdata`, `procpage`, `appcontrol` (target checks), `windowtasks` (on-demand LibTaskManager plugin) |
-| `src/preferences/` | `preferences`, `clocksettings`, `privaction`, `privlauncher`, `privlauncher_prod.cpp` (production app only) |
+| `src/preferences/` | `preferences`, `prefwidgets` (cards, status pills and switches), `clocksettings`, `privaction`, `privlauncher`, `privlauncher_prod.cpp` (production app only) |
 | `src/helper/` | `helpermain.cpp`, `privhelper` (system changes), `privprotocol` (shared protocol) |
 | `src/data/` | `systemdata` (system information, Applications and PSS), `samplefile_p.h` (shared reader) |
 | `src/ui/` | `graphcolors_p.h`, `graphhover_p.h`, `historyring.h`, `labeltips_p.h`, `memorysize_p.h`, `temperaturecolors_p.h` |

@@ -1,6 +1,58 @@
 # Audit log
 
-Status: Codex (GPT-6), 2026-12-19. #369 fixed and retested.
+Status: Codex (GPT-6), 2026-12-19. Preferences wording checked.
+#381 open for incremental dialog cost. Open P1 0, P2 13, P3 1.
+
+Earlier status: Claude Code (Claude Opus 5.5), 2026-12-19. #380 confirmed and
+fixed. Open P1 0, P2 12, P3 1. See the final entry.
+
+Earlier status: Codex (GPT-6), 2026-12-19. Claude's #378 and #379 reviewed.
+No new P1/P2. #380 (P3) open. Open P1 0, P2 12, P3 2.
+
+Earlier status: Claude Code (Claude Opus 5.5), 2026-12-19. Preferences new look
+reviewed. #376 and #377 verified, #378 and #379 (P3) found and fixed.
+Open P1 0, P2 12, P3 1. See the final entry.
+
+Earlier status: Codex (GPT-6), 2026-12-19. User accepted #375 as a reasonable
+feature cost for Preferences revision 15. Open P1 0, P2 12, P3 1.
+
+Earlier status: Codex (GPT-6), 2026-12-19. #375 measured in scratch builds.
+Still open for user decision. No new findings. Open P1 0, P2 13, P3 1.
+
+Earlier status: Codex (GPT-6), 2026-12-19. #376 and #377 fixed and tested
+in the working tree. #375 open pending user cost decision. Release and
+leak-checked ASan/UBSan passed 21/21 each. Open P1 0, P2 13, P3 1.
+
+Earlier status: Gemini (Gemini 4 Neon), 2026-12-19. Independently audited Codex's
+Preferences revision 15 implementation on the working tree over `5c43ef9`
+(audit records only, no code/test/plan edits): **#370–#374 verified in
+implementation; zero new P1/P2 defects; 2 minor P3 findings (#376–#377).**
+**#375 (P2) remains open pending user cost decision** (quiet-machine repeat
+confirmed the deltas, zero steady sampling/idle CPU regression, and +136 KiB
+open PSS). Open P1 0, P2 13, P3 3. See the final entry.
+
+Earlier status: Codex (GPT-6), 2026-12-19. Preferences revision 15 built.
+#370–#374 verified in the plan. #375 open for measured dialog costs.
+Open P1 0, P2 13, P3 1.
+
+Earlier status: Codex (GPT-6), 2026-12-19. #374 verified in revision 15.
+Open P1 0, P2 12, P3 1.
+
+Earlier status: Codex (GPT-6), 2026-12-19. #370–#373 verified in the revised plan.
+#374 (P2) blocks implementation. Open P1 0, P2 13, P3 1. See the final entry.
+
+Earlier status: Claude Code (Claude Opus 5.5), 2026-12-19. #370–#373 confirmed
+in the code and addressed in the plan and hand-off; open until a re-check.
+Open P1 0, P2 15, P3 2. See the final entry.
+
+Earlier status: Gemini (Gemini 4 Neon), 2026-12-19. Independently audited
+`docs/PLAN-PREFERENCES.md` (§3b, thirteenth revision) and
+`docs/HANDOFF-PREFS-NEW-LOOK.md` (plus the §3b note in `docs/PLAN-CPU-CLOCKS.md`)
+on `5c43ef9` (audit records only, no plan/code edits): **3 P2 blockers
+(#370–#372) and 1 P3 (#373)** to resolve before building. Open P1 0, P2 15,
+P3 2. See the final entry.
+
+Earlier status: Codex (GPT-6), 2026-12-19. #369 fixed and retested.
 Release and isolated leak-checked ASan/UBSan passed 21/21 each.
 Open P1 0, P2 12, P3 1. See the final entry.
 
@@ -25508,3 +25560,601 @@ selected test child to exit by SIGKILL and its sibling to stay alive.
   private virtual KWin passed. Both desktop launchers validated.
 - No new findings. Logs in ignored `build/fix-369/`. No production changes,
   installation or regular desktop review.
+
+## 2026-12-19, Gemini (Gemini 4 Neon) — Plan audit: Preferences new look (`docs/PLAN-PREFERENCES.md` §3b & `docs/HANDOFF-PREFS-NEW-LOOK.md`) on `5c43ef9`
+
+Independently audited `docs/PLAN-PREFERENCES.md` (§3b, thirteenth revision),
+`docs/HANDOFF-PREFS-NEW-LOOK.md`, and the §3b note in `docs/PLAN-CPU-CLOCKS.md`
+against the current codebase (`src/preferences/preferences.{h,cpp}`,
+`src/preferences/privlauncher.{h,cpp}`, `src/app/aboutwindow.cpp`,
+`src/cpu/clockcounters.cpp`, `src/cpu/clockcounters_p.h`,
+`src/cpu/cpudata.{h,cpp}`, `src/cpu/cpupage.cpp`, `CMakeLists.txt`,
+`docs/PERFORMANCE.md`, and `build/prefs-mockups/mockup-source.cpp`).
+Audit records only; no plan or source edits, no builds or runtime tests.
+
+**Verdict:** The visual design, switch semantics, and zero-new-dependency
+approach (`KF6::ColorScheme` and `KF6::IconThemes` are already linked by all
+window targets) are sound, and the file/symbol references in the hand-off match
+the post-move layout. However, **3 P2 design gaps (#370–#372)** should be
+resolved in the plan and hand-off before building, plus **1 P3 (#373)** of minor
+inconsistencies and implementation traps.
+
+### #370 (P2, open) — Counters `Not available on this CPU` precedence can lock out `Turn Off` and hide the warning while `perf_event_paranoid == 0`
+
+`docs/PLAN-PREFERENCES.md` §3b (switch mapping table and "Counters, Not
+available on this CPU") and `docs/HANDOFF-PREFS-NEW-LOOK.md` ("Availability")
+define `Not available on this CPU` (switch hidden, warning note hidden) whenever
+`/sys/bus/event_source/devices/msr` is missing **or** the clocks probe found it
+unusable (e.g. CPUID leaf 0x16 missing on every AMD CPU, missing/malformed
+`type`/`events/aperf`/`events/mperf`, or the 1.01× sanity check rejecting the
+reference), without defining its precedence against the §4.1 record/policy
+states.
+
+- **Failure scenario (every AMD Zen CPU with `msr` PMU, or any CPU triggering
+  the 1.01× sanity check):** before the CPU page runs `verifyReference()`, the
+  `msr` directory exists so Preferences shows `Off` with an enabled switch. The
+  user flips Hardware counters On (`perf_event_paranoid` becomes `0`,
+  `/run/platinum-task-manager.counters` is written). Precise clocks un-greys;
+  visiting the CPU page runs `verifyReference()`, which fails with
+  `Reason::Reference`. If `Not available on this CPU` overrides `On until
+  restart` (or `Change didn't finish`), the switch and security warning
+  disappear while `perf_event_paranoid == 0` and our intact record remains on
+  disk—locking the user out of Turn Off and violating §3 ("An intact install of
+  ours that is only partly effective always keeps a way out") and `AGENTS.md`
+  ("always reversible, with the security warning shown").
+- **Sysfs absence vs error:** like powercap in §3a, only confirmed `ENOENT` on
+  `msr` (or its `type`/`events/aperf`/`events/mperf` files, matching
+  `Perf::discover()`) should yield `Not available on this CPU`; `EACCES`/`EIO`
+  must stay `Unknown`.
+- **Expected fix:** keep `On until restart`, `Change didn't finish`, `Changed
+  outside this app`, and `Allowed now, not by this app` (when `live <= 0`) above
+  `Not available on this CPU`—or add an explicit intact-record state with Turn
+  Off and the warning note (mirroring CPU power's `"Not available on this CPU,
+  this app's rule installed"`).
+
+### #371 (P2, open) — Availability, refusal, and reference-rejection state lifetime & external `0 → 2` transition gaps
+
+`docs/PLAN-PREFERENCES.md` §3b ("Precise clocks: available or greyed"),
+`docs/PLAN-CPU-CLOCKS.md` §3.2 & §3.7, and `docs/HANDOFF-PREFS-NEW-LOOK.md`
+("Availability") leave four runtime/state transitions underspecified or
+contradictory:
+
+1. **Refusal lost on `stopCounters()`:** `CpuCollector::stopCounters()`
+   (`src/cpu/cpudata.cpp:1318`) destroys `d->session` whenever leaving the CPU
+   page, pausing, hiding, or toggling Precise clocks. Storing "refused although
+   allowed" only on `ClockSession` would forget it on tab switch, and
+   `Preferences::readPowerSnapshot()` runs on a separate worker without seeing
+   `ClockSession`. The refused live state (including `std::nullopt` when
+   allowed via `CAP_PERFMON` with unreadable sysctl) must be owned above
+   `ClockSession` (e.g. `AboutWindow` / `CpuCollector`) and passed to both.
+2. **Reference-rejection persistence contradiction:** `PLAN-CPU-CLOCKS.md` §3.2
+   resets a reference rejection on the next page visit or Preferences change,
+   whereas §3b uses it to classify Hardware counters as `Not available on this
+   CPU` and grey Precise clocks. Clarify the exact reset boundary.
+3. **False LSM refusal on external `0 → 2` change:** while groups are held at
+   `live == 0`, `ClockSession::probe()` (`src/cpu/clockcounters.cpp:271–287`)
+   receives `EACCES`/`EPERM` if another tool sets `perf_event_paranoid = 2`.
+   The worker must re-read live `perf_event_paranoid` on denial (both in
+   `probe()` and in `openSet()`) before latching "refused although allowed", so
+   an ordinary external `0 → 2` transition is never latched as a refusal at `0`.
+4. **Unreadable `perf_event_paranoid` on the CPU page & `capget` details:**
+   neither `PLAN-CPU-CLOCKS.md` §3.4 nor `clockReasonText()`
+   (`src/cpu/cpupage.cpp:979`) defines what `CpuClockReason` / Speed tooltip
+   text the CPU page shows when `ClockSession` skips opening because
+   `perf_event_paranoid` is unreadable. Also, `CAP_PERFMON` is capability 38
+   (word 1, bit 6), so `capget(2)` must use `_LINUX_CAPABILITY_VERSION_3` with
+   `__user_cap_data_struct[2]` (failing closed on error) and be injectable so
+   the §7 `no_new_privs` test binaries can run the `"capability path with live
+   2"` test.
+
+### #372 (P2, open) — `Loading…`, initial `Checking…`, and `saveFailed` states for Precise clocks omitted from §3b and the hand-off
+
+`docs/PLAN-PREFERENCES.md` §3b and `docs/HANDOFF-PREFS-NEW-LOOK.md` omit two
+existing states from §5 (`src/preferences/preferences.cpp:610–641`) plus the
+initial async read window:
+
+- `enabled == std::nullopt` (startup `ClockSettings` load pending, §5 #294):
+  the Precise clocks switch must stay disabled and show `"Loading…"`.
+- Initial `readPowerSnapshot()` pending (`m_pending == true`, `"Checking…"`):
+  the switch must stay disabled without flashing `"Can't tell whether hardware
+  counters are allowed."` before the snapshot arrives.
+- `saveFailed == true` (§5 #355): `"Couldn't save this setting. It applies only
+  to this session."` needs an explicit placement in the Precise clocks sub-row
+  and inclusion in the #362 height/no-clipping tests.
+
+### #373 (P3, open) — Minor plan/hand-off/mockup inconsistencies and implementation traps
+
+- **CPU power Turn On gating:** §3b mentions only the helper check gating the
+  power switch and `Apply now`, but §4.2 also disables Turn On when
+  `/etc/udev/rules.d` is missing or there are > 64 zones
+  (`buildTurnOnRequest()`). In `Off`/`Partly on` that must disable the switch;
+  in `Rule installed · Off/Partly on now` it must disable `Apply now` while
+  leaving the switch enabled for Turn Off.
+- **CPU power warning wording:** §3b says "CPU power text unchanged"
+  (`"Lets any program see how much power your CPU uses..."`), whereas
+  `build/prefs-mockups/mockup-source.cpp:315` has `"Any program can see how
+  much power your CPU uses..."`. Also clarify whether `"Not available on this
+  CPU, this app's rule installed"` keeps or hides the warning note.
+- **Handoff Claims & 150% test allowlist:** `HANDOFF-PREFS-NEW-LOOK.md` says
+  `Claim ui and data`, but adding `src/preferences/prefwidgets.{h,cpp}` edits
+  `CMakeLists.txt` and `AGENTS.md`, which require the `shared` claim
+  (`AGENTS.md`). Any new test slots in `tests/aboutwindow-test.cpp` must also
+  be added to `about-window-cpu-150` in `CMakeLists.txt:192–194`.
+- **Implementation traps:** `mockup-source.cpp` constructs `KColorScheme`
+  inside `paintEvent()` (lines 93, 120), which violates `AGENTS.md` Performance
+  rules; `prefwidgets` must cache resolved colors and refresh them only on
+  `PaletteChange`/`ApplicationPaletteChange`. System switches should override
+  `QAbstractButton::nextCheckState()` so clicking/Space does not mutate
+  `isChecked()` or emit spurious checked-state accessibility events before the
+  action outcome.
+- **Doc drift in §7:** §7 (real round trip) still tells the user to "Tick
+  Precise clocks" while `perf_event_paranoid` is at 2, which §3b disables.
+
+**Limits of the test:** static plan/code audit only; no builds, tests,
+sanitizers, or runtime measurements were run.
+
+## 2026-12-19, Claude Code (Claude Opus 5.5) — #370–#373 checked and addressed in the plan
+
+Checked against the code on `5c43ef9`, by reading only. All four hold.
+
+- **#370 confirmed.** `verifyReference()` needs CPUID 0x16, which AMD CPUs
+  lack while having the `msr` PMU. Fix: the Preferences read checks both
+  itself, and Not available on this CPU replaces only Off.
+- **#371 confirmed.** `stopCounters()` destroys the session and its
+  `rejected` flag; `probe()` and `read()` treat any `EACCES` as denied
+  without reading the live value. Fix: `AboutWindow` owns the two
+  remembered facts, with exact ends; fresh read and one retry before a
+  refusal counts; reasons 3a and 3b; `capget` version 3, injectable. Also
+  found: `verifyReference()` returns false when its thread can't start
+  or CPU affinity is refused, which must not count as a rejection.
+- **#372 confirmed** (`setClockState()`, `resetDisplayForRead()`). Fix:
+  one ordered table and a separate save-failed line.
+- **#373 confirmed**, all parts; each is in the plan or hand-off.
+- **Own error found:** §3b said Turn Off stops the counters first. It
+  closes them afterwards (`ensurePrivAction()`, `privilegesChanged()`).
+- Status: open until another agent re-checks the revision.
+- Limits: no build, tests or measurements; nothing is built yet.
+
+## 2026-12-19, Codex (GPT-6) — Preferences revision 14 re-check on the working tree over `5c43ef9`
+
+Checked the revised handoff, Preferences §3b against §§4.1–4.3, 5 and 7,
+and CPU clocks §§3.2, 3.4 and 3.7 against the current collector, window,
+Preferences, tests, CMake and mockup source. **#370–#373 verified in the
+plan. One new P2, #374.** Stopped before claims or implementation.
+
+- **#370 verified.** The independent PMU and local CPUID check only
+  replaces absent-record, positive-live Off. Missing and unreadable inputs
+  differ. In particular, intact/0 and intact/previous keep the warning
+  and Turn Off, and external changes retain §4.1 precedence.
+- **#371 verified.** AboutWindow outlives stopCounters() and owns refusal,
+  reference rejection and capability validity. Old generations cannot
+  overwrite them. Open, probe and reopen denials require a fresh live
+  read and a second denial at the same allowed value. An external 0 → 2
+  without capability stops immediately. The plan distinguishes a skipped
+  check from a rejection, defines resets, specifies injectable two-word
+  capget v3 and covers tooltip reasons 3a and 3b.
+- **#372 verified.** Loading precedes Checking, the saved position survives
+  Checking and disabled states, and the separate save error participates
+  in layout and accessibility checks.
+- **#373 verified.** The power gates preserve Turn Off when Apply now is
+  blocked. Warning text and visibility, cached colours, system switch
+  activation, shared and tests claims, the 150% test list and the §7
+  round trip are covered.
+
+### #374 (P2, plan verified by Codex in revision 15) — Precise clocks can show available after the kernel rejects an event
+
+1. Start with the setting on, live 0, readable and parseable PMU files,
+   matching nonzero bases and no prior refusal or reference rejection.
+2. Fail the **member open** with `EOPNOTSUPP` on both whole-set attempts.
+   This is after discovery. `src/cpu/clockcounters.cpp` lines 27–35,
+   212–226 and 229–262 map this to `Unsupported` and `Unavailable` and
+   close the set. CPU clocks §3.4 row 4 also covers `EINVAL` and `ENOENT`
+   from opening an event. There is no minute retry for Unsupported under
+   §3.7. Speed can stay on sysfs for the entire visit.
+3. All four tests in Preferences §3b lines 319–323 still pass. A fresh
+   Preferences read repeats the file and local CPUID checks without
+   opening an event, so it cannot detect this failure. It is neither a
+   permission refusal nor a rejected reference. Lines 365–372 give an
+   open-error line only to rows 5–7. The result is **on, enabled, no
+   explanation** while the CPU page says unsupported. This loses the
+   current reason shown by `Preferences::setClockState()` and conflicts
+   with decision 40.
+
+Specify how the worker's row 4 result overrides successful discovery in
+the common availability rule, when that result expires and how a retry
+can restore availability. Preserve the saved position, warning and Turn
+Off. A successful file-only refresh must not undo the result or cause
+repeated stop/seed cycles. Test leader and member failures after good
+discovery, with Preferences already open and reopened, then recovery.
+
+**Evidence and limits.** Ran the existing Release binary from the repo
+root with `build/release/cpu-data-test counterDiscovery counterErrors counterRecheck -v1`.
+All three passed (5/5 including setup and cleanup, 3 ms). In particular
+`tests/cpudata-test.cpp` lines 2150–2169 exercise valid discovery and
+reference followed by a member failure, two attempts and four sysfs
+samples. The predicted switch state follows from the table, not a run
+of the proposed UI. Reviewed the recorded Release costs in
+`docs/PERFORMANCE.md` (#362–#363 and Dec 18 live run). No new build,
+hardware or privileged action, sanitizer run or feature measurement.
+
+## 2026-12-19, Codex (GPT-6) — #374 fixed and re-checked in the plan
+
+Working tree over `5c43ef9`. Traced Preferences §3b revision 15, CPU clocks
+§§3.2, 3.4, 3.7 and the handoff against openPair, retire, the minute probe,
+counterErrors and AboutWindow generation changes. Both leader and member
+failure after discovery now show row 4 through the bounded retry and
+disable on exhaustion. Successful retry, page exit, online set change,
+policy change, stale result, warning and Turn Off all have explicit
+outcomes. File-only refresh cannot reset a rejection. No further P1/P2
+plan findings. Static re-check, previous Release baselines as above.
+
+## 2026-12-19, Codex (GPT-6) — Preferences revision 15 implementation
+
+Working tree on 5c43ef9. Checked the §3b mappings, action gates, hints,
+accessibility, fit, worker sync and lifecycle including #370–#374.
+No further correctness findings in this pass. Independent audit pending.
+After good discovery, an unsupported leader or member open gets one
+whole-set retry. On exhaustion the worker closes all groups and reports
+unsupported until the observed online set changes or the app restarts.
+File-only refresh, live policy changes and page visits cannot undo that
+decision. The saved position, warning and Turn Off survive.
+
+Release (-Wall -Wextra) and ASan/UBSan built without warnings. Final
+isolated ctest -j5 passed **21/21 each** in 190.75 and 204.86 s, leak
+detection on with the existing suppression. CPU data 105 passed, window
+368 passed and window CPU at 150% 15 passed per build. The unrelated
+native process actions case skips offscreen at both scales. Earlier
+ASan 150% caught a race in preferencesLayout capturing a height before
+the queued fit. Now it waits for the wrapped height before comparing.
+Repeated preferencesLayout, preferencesMinimumHeight, preciseLifecycle
+and preciseAvailability ten times per build and scale, 40/40 runs.
+Clean production sanitizer launch under nested Plasma. Both desktop
+files validated. See build/prefs-new-look/check-final.sh, *-final.log,
+*-testing/Temporary/LastTest.log, repeat.sh and logs/.
+
+Stock Breeze in nested KWin, 24 captures across light/dark and 100/150%,
+five states plus Details. See build/prefs-new-look/index.html. Test
+launcher, synthetic policy and fixture actions. No installation, real
+privileged actions, physical hotplug, hardware event validation or user
+desktop review. Performance measured below.
+
+### #375 (P2, accepted by the user, 2026-12-19) — Preferences costs more to open and resize
+
+Release on the active 24-CPU Core Ultra 7 270K Plus, policy 2, load
+3.56 → 2.97, CPU 6 offscreen, six alternating pairs against 5c43ef9.
+First policy paint 1,048 → 3,276 µs wall, repeat 278 → 532. Width
+and height resize 188 → 267 and 129 → 209 µs GUI CPU. Counters Details
+415 → 534 µs GUI CPU, fixture Turn On to paint 2.39 → 2.79 ms wall.
+Open PSS +346 KiB in a separate 120 s comparison. Added controls,
+theme setup, nesting and repaint area incur these costs. Worker access
+inspection 53.20 → 58.36 µs CPU including the new PMU and CPUID check.
+Working injected groups 17.78 → 17.40 µs CPU per tick, greyed
+17.22 → 17.36 with zero event opens in fixtures. No clear idle CPU
+change. Full method, limitations and user decision in docs/PERFORMANCE.md.
+
+```bash
+g=build/prefs-new-look
+bash tests/private-gui-session.sh bash "$g/src/measure.sh"
+python3 "$g/src/summary.py"
+bash tests/private-gui-session.sh bash "$g/src/extra.sh"
+bash tests/private-gui-session.sh env QT_QPA_PLATFORM=offscreen python3 "$g/src/idle.py"
+```
+
+## 2026-12-19, Gemini (Gemini 4 Neon) — Independent implementation audit: Preferences revision 15 (`5c43ef9` + working tree)
+
+Independently audited the uncommitted working tree over `5c43ef9` per
+`docs/HANDOFF-PREFS-NEW-LOOK-AUDIT.md`, including both untracked files
+(`src/preferences/prefwidgets.{h,cpp}`), all changed production and test files
+(`src/cpu/{clockcounters.cpp,clockcounters_p.h,cpudata.cpp,cpudata.h,cpupage.cpp}`,
+`src/preferences/preferences.{h,cpp}`, `src/app/aboutwindow.{h,cpp}`,
+`CMakeLists.txt`, `tools/clock-bench.cpp`, `tests/{aboutwindow,cpudata,cpupage}-test.cpp`,
+`tests/privaction-quit-probe.cpp`, `AGENTS.md`), `build/prefs-new-look/index.html`
+screenshots, and `#375` benchmark harnesses/logs. Audit records only; no edits
+to implementation, tests, plans, or original evidence; no staging, commit,
+install, or real privileged actions.
+
+### Per-finding verdicts (#370–#375)
+
+- **#370 (verified in implementation):** `readPowerSnapshot()` calls
+  `clockSupport(paths, base)` using the shared `Perf::discover()` parser
+  (`type`, `events/aperf`, `events/mperf`) plus local CPUID leaf `0x16` without
+  opening any perf event. `ENOENT`/`EINVAL` map to `ClockSupport::Missing`,
+  zero base to `NoBase`, and other errors (`EACCES`/`EIO`) to `Unknown`.
+  `counterRow()` replaces only `Off` (absent record, live ≥ 1); intact records,
+  `Allowed now`, and `Changed outside` retain full §4.1 precedence, warning
+  note, and `Turn Off`.
+- **#371 (verified in implementation; minor P3 `#376` below):** `AboutWindow`
+  owns `ClockPolicy` across `stopCounters()`, passes it into `ClockSession` and
+  `Preferences`, and discards stale generations in `applyResult()`.
+  `effectivePerfCapability()` uses `capget` v3 with two `__user_cap_data_struct`
+  words (`CAP_PERFMON` = 38, `CAP_SYS_ADMIN` = 21), fails closed, and is passed
+  as a boolean. `ClockSession::denied()` re-reads `liveValue()` on denial from
+  `openSet()`, `probe()`, per-CPU reopen, and `readGroup()`; external `0 → 2`
+  retires with `Permission` without latching `refused`; two denials at one
+  allowed value latch `refused` (live ≤ 0) or clear `capable` (live ≥ 1 or
+  unreadable).
+- **#372 (verified in implementation; minor P3 `#376`, `#377` below):**
+  `Loading…` precedes `Checking…`, saved position is preserved while disabled,
+  `preciseSaveError` is independent (hidden only during `Loading…`), and
+  `m_precise->accessibleDescription()` carries description + active hint + save
+  error. System switches (`PreferenceSwitch(true)`) override `nextCheckState()`
+  as a no-op and fire on `clicked`, so click, Space, and accessibility
+  activation issue one request without moving `isChecked()`. Verified
+  `preferencesLayout`'s `settledHeight()` wait does **not** conceal a layout
+  bug: it waits for the queued `QFutureWatcher::finished` → `fitDetails()` pass
+  after `paintEvent()` consumed the finished future early (resizing inside
+  `paintEvent()` is disallowed), and still asserts exact wrapped height.
+- **#373 (verified in implementation):** `buildTurnOnRequest()` gates
+  `m_powerAction` in `Off`/`Partly on` and `m_apply` only in the two `Rule
+  installed` states (keeping `m_powerAction` enabled for `Turn Off`). Warning
+  wording matches §3b rev 15; `"Not available on this CPU, this app's rule
+  installed"` keeps the note. No `KColorScheme` in `paintEvent()`. `CMakeLists.txt`
+  includes `preciseAvailability` in `about-window-cpu-150`; `AGENTS.md` layout
+  and `PLAN-PREFERENCES.md` §7 are updated.
+- **#374 (verified in implementation):** Verified across `ENOENT`, `EINVAL`,
+  and `EOPNOTSUPP` on leader open, member open, later CPU open, and per-CPU
+  reopen (`ClockSession::read()`). Partial descriptors are closed cleanly
+  (0 leaked fds). One whole-set retry runs next sample showing row 4 with the
+  switch enabled; retry success and alternate errors (`EMFILE`, `EACCES`,
+  `ENODEV`) do not latch rejection; exhaustion latches `policy.rejection =
+  Reason::Unsupported` with `rejectedOnline`, disabling Precise clocks with
+  `"Precise clocks aren't supported on this CPU."` while preserving saved
+  position, warning note, and `Turn Off`. Held-group minute `probe()` stays
+  inconclusive on row 4 errors. Zero opens while disabled across minutes,
+  pause, navigation, policy changes, and dialog reopen; recovers on equal-count,
+  different-ID online CPU change (`{0, 1}` → `{0, 2}`). Both sync directions
+  (including stricter dialog read followed by permissive worker seed) settle
+  without stop/seed loops.
+- **#375 (open P2 — user decision pending):** Verified binary provenance
+  (all `build/prefs-new-look/` binaries post-date the final `src/` edits and
+  `build/release` objects) and recalculated all raw log medians cleanly against
+  `docs/PERFORMANCE.md`. Independent quiet-machine repeats (load `0.18, 0.41,
+  0.67`, CPU 6, redirected to ignored `build/gemini-prefs.eEf3yv/`) reproduced
+  every delta: first paint `1,039 → 3,211 µs` (+2.17 ms), repeat reopen
+  `270 → 523 µs` (+254 µs), width/height resize `189/129 → 266/209 µs` GUI CPU
+  (+77/+80 µs), Counters Details `413 → 531 µs` (+118 µs), fake-action
+  `1,879/2,390 → 2,283/2,775 µs` (+404/+385 µs), worker inspection
+  `51.09 → 56.28 µs` (+5.19 µs), Precise repaint faster (`23.47 → 14.57 µs`),
+  enabled Precise click 7.6× faster (`119.9 → 15.8 µs`), steady sampling
+  unchanged (`0` steady allocations; Policy 2 start `84.3/3,327 → 24.7/24.9 µs`),
+  and 120 s idle repeat showed `0.558% → 0.558%` idle CPU (never opened),
+  `0.583% → 0.550%` (open), and `+136 KiB` open PSS (`+4 KiB` net `idle → open`
+  PSS delta). See `docs/PERFORMANCE.md` for full table and avoidability analysis.
+  **Recommendation:** acceptable to ship (all dialog costs remain well under one
+  8.33 ms 120 Hz frame and steady sampling/idle paths have zero regression),
+  with optional follow-up savings in shared `dialog-warning` icon / `KColorScheme`
+  lookup and deduplicating `showAccess()` + `fitDetails()` layout passes.
+
+### #376 (P3, open) — `ClockPolicy::unavailable()` reverses rows 4 and 5 of §3b's Precise clocks hint table
+
+In `src/cpu/clockcounters.cpp:37–40`, `support == ClockSupport::NoBase ||
+rejection == Reason::Reference || referencePending` is evaluated ahead of
+`support == ClockSupport::Unknown`. Under `docs/PLAN-PREFERENCES.md` §3b's
+first-match table, row 4 (`support == ClockSupport::Unknown`, `"Can't tell
+whether this CPU supports precise clocks."`) precedes row 5 (`rejection ==
+Reason::Reference` or `referencePending`, `"Couldn't confirm this CPU's
+reference clock."`), while `NoBase` belongs to row 3.
+
+- **Repro:** out-of-tree probe `build/gemini-prefs-audit/probe` (`CHECK 3a/3b`):
+  setting `support = ClockSupport::Unknown` with `rejection = Reason::Reference`
+  or `referencePending = true` returned `CpuClockReason::Reference` (2) instead
+  of `CpuClockReason::Open` (9).
+- **Expected:** check `support == ClockSupport::NoBase` before `Unknown`, and
+  `rejection == Reason::Reference || referencePending` after `Unknown`.
+
+### #377 (P3, open) — `preferenceIcon()` bakes static pixmaps at construction and does not refresh on theme/palette/DPR changes
+
+In `src/preferences/prefwidgets.cpp:53–59`, `preferenceIcon()` renders each
+icon once via `QIcon(new KIconEngine(...)).pixmap(size, size)` into a plain
+`QLabel`. Switching between light and dark Plasma color schemes or moving the
+dialog across 100%/150% displays while open leaves monochrome symbolic icons
+(`cpu`, `speedometer`, etc.) with stale colors/DPR. Also
+`PreferenceCard::refresh()` and `PreferenceSwitch::refresh()` omit explicit
+`update()` calls on `ApplicationPaletteChange` (unlike `StatusPill::refresh()`).
+
+### Checks run and limits
+
+- **Build freshness & warnings:** `ninja -C build/release -n` and `ninja -C
+  build/asan -n` both reported `no work to do`. Compiled all 6 changed/new
+  production TUs (`cpudata.cpp`, `clockcounters.cpp`, `aboutwindow.cpp`,
+  `preferences.cpp`, `prefwidgets.cpp`, `cpupage.cpp`) with strict `-Wall
+  -Wextra -Werror`: 6/6 passed, 0 warnings. `ldd build/release/platinum-task-manager`
+  confirms no `KF6WidgetsAddons` dependency (`KF6IconThemes` + `KF6ColorScheme`
+  only). Helper `readelf -d` shows no `RPATH`/`RUNPATH` and only
+  `libstdc++`/`libm`/`libgcc_s`/`libc`. `desktop-file-validate` passed.
+- **Own test runs:**
+  - Release `cpu-data-test` (7 focused counter slots): 9/9 passed (12 ms).
+  - ASan/UBSan `cpu-data-test` (same 7 slots, leak check on): 9/9 passed (42 ms, 0 leaks).
+  - Release `about-window-test` (6 focused Preferences/precise slots) at 100%
+    and 150%: 8/8 passed each (6.8 s at 150%).
+  - ASan/UBSan `about-window-test` (same 6 slots, leak check on) at 100% and
+    150%: 8/8 passed each (8.6 s at 150%, 0 leaks).
+  - Release and ASan/UBSan `cpu-page-test` (full): 38/38 passed each (0 leaks).
+  - Out-of-tree probe `build/gemini-prefs-audit/probe` (linked against
+    `build/release` libraries under `PR_SET_NO_NEW_PRIVS`): verified all three
+    `#374` errnos (`ENOENT`, `EINVAL`, `EOPNOTSUPP`) on leader/member/per-CPU
+    reopen, partial fd cleanup, alternate retry errors (`EMFILE`, `EACCES`,
+    `ENODEV`), held-group `probe()` inconclusiveness, equal-count different-ID
+    recovery (`{0, 1}` → `{0, 2}`), `readGroup()` `-EACCES`/`-EPERM` external
+    `0 → 2` vs twice-at-`0` refusal, `effectivePerfCapability()` false under
+    `no_new_privs`, and reproduced `#376`.
+- **Prior full-suite evidence inspected:** `build/prefs-new-look/release-final.log`
+  and `asan-final.log` (21/21 each in isolated `bwrap` CTest), `repeat-*.log`
+  (40/40 runs).
+- **Visual inspection:** Reviewed `build/prefs-new-look/index.html` and 7 Breeze
+  captures spanning all 6 scenes (`1-off`, `2-on`, `3-changing`, `4-rare`,
+  `5-no-counters`, `details`), light and dark, 100% and 150%: matches §3b rev 15
+  with no text or button clipping.
+- **Limits:** Did not re-run the full 21/21 CTest suites (relied on focused
+  Release + leak-checked ASan runs, full `cpu-page-test`, out-of-tree probe,
+  and Codex's verified `*-final.log` from the matching tree). No real system
+  install, no real `pkexec`/helper actions, no physical CPU hotplug, no live
+  `perf_event_open` hardware read measurement, and no user desktop review yet.
+
+## 2026-12-19, Codex (GPT-6) — Preferences audit fixes
+
+Gemini's reviewed working tree over 5c43ef9, uncommitted. Confirmed
+both P3 findings. No additional correctness findings in this pass.
+
+- **#376 fixed in the working tree.** In ClockPolicy::unavailable
+  unknown support takes precedence over pending or rejected reference.
+  Confirmed unsupported events still take priority. A local missing base
+  keeps the CPU tooltip's reference reason and the dialog's unsupported
+  hint. Tests cover the policy and the visible and accessible hints with
+  simulated PMU errors. Rebuilt Gemini's unchanged probe against the
+  updated Release libraries with assertions enabled. Checks 3a and 3b
+  both returned Open (9), formerly Reference (2). Its #371 and #374
+  denial, partial cleanup, retry, probe and online-set cases passed too.
+- **#377 fixed in the working tree.** Reload the seven icon labels from
+  the current dialog palette and device pixel ratio on theme, style,
+  palette, scale and KIconLoader notifications. Share the warning image.
+  Switches and cards schedule a repaint after refreshing colours.
+  preferencesIcons checks all labels including hidden warnings at both
+  scales. In a private virtual KWin session changed one open dialog from
+  100% to 150% and back in light and dark Breeze. All seven ratios matched
+  each step. The speedometer changed 22 → 33 → 22 physical pixels.
+  A test palette changed its pixels and restoring the palette restored
+  them exactly. The multicolour CPU icon kept its original colours.
+- **#375 remains open, P2.** Removed the intermediate resize and redundant
+  fits on read completion. Paired reopen 530 → 517 µs wall, first paint
+  3128 → 3130 µs, width/height resize 265/207 → 265/208 µs GUI CPU.
+  Direct comparison to 5c43ef9 still shows about 2.29 ms extra first
+  paint and 78/79 µs extra per width/height change. See docs/PERFORMANCE.md
+  for repeat commands, machine state and limits. User decision pending.
+
+Evidence in ignored build/prefs-fix-376/. See src/probe.sh, src/live.py,
+logs/live-{light,dark}, index.html (24 new captures with wrapped height
+checks plus 20 mockups), focus.sh and repeat.sh. Focused CPU tests passed
+6/6 per build, window 9/9 per scale and build including setup and
+cleanup. Repeated icons, layout, minimum height and availability 40/40
+runs across both builds at both scales. The production ASan launch
+exited cleanly under nested Plasma. Both desktop files validated.
+
+Both -Wall -Wextra builds warning-free. Initial suites and idle run
+were interrupted (exit 143). Restarted all three. Final isolated CTest
+Release 21/21 in 190.67 s and ASan/UBSan 21/21 in 202.78 s with leak
+checking on and existing suppressions. CPU data 105 passed, window 369
+and window CPU at 150% 16 per build. Native process actions skip in
+offscreen process-page runs as before. See *-final.log and
+*-testing/Temporary/LastTest.log. No system install, real privileged
+actions, physical hotplug, hardware event readings or desktop review
+by the user. Independent re-check of the fixes pending.
+
+## 2026-12-19, Codex (GPT-6) — #375 attribution, still open P2
+
+Compared the working tree after #376–377 with 5c43ef9 in instrumented
+Release scratch builds. No new findings. Five icon lookups accounted
+for about 1.00 ms of the 2.15 ms added first paint. With updates disabled
+resize CPU was similar. Suppressing card and warning painting saved ~52
+of the extra ~78 µs per resize. A corner cache saved 30–31 µs at 100%
+but changed fractional-scale edges. No candidate adopted. See the final
+#375 measurement in docs/PERFORMANCE.md for method, numbers and limits.
+No production edits, new suite runs, desktop validation or cost acceptance.
+
+## 2026-12-19, Codex (GPT-6) — #375 accepted by the user
+
+The user accepted the measured Preferences revision 15 overhead as a
+reasonable feature cost after reviewing the breakdown above. Retain the
+current themed icons and antialiased cards. #375 leaves the open P2 count.
+
+## 2026-12-19, Claude Code (Claude Opus 5.5) — Preferences new look review, #376–#379
+
+Codex's working tree over `5c43ef9` after Gemini's audit and Codex's
+fixes. Read the production diff and both new files; built fresh trees.
+
+- **#376 verified**: the order in `ClockPolicy::unavailable()` and the hint
+  matches §3b's table, with test cover for a pending and a rejected
+  reference. **#377 verified**: icons, switches and cards refresh on
+  palette, theme, style and scale changes; nothing resolves colours while
+  painting.
+- Availability, the two-denial rule, rejection lifetime, stale generations
+  and both sync directions follow §3b revision 15. If the two live-value
+  readers keep disagreeing, the restart repeats at most once a minute.
+- **#378 (P3, fixed in the working tree): spare height stretched the
+  warning notes.** Visible in Codex's own capture
+  `build/prefs-fix-376/images/5-no-counters-dark-100.png` (power note about
+  twice its height), where the window kept its earlier, taller size. Any
+  window made taller by hand did the same: +200 px took a note from 42 to
+  100 px. Cause: an inner layout stretch makes the cards expand.
+  Fix: a stretch above Close while Details is closed.
+  `preferencesSpareHeight` failed before the fix at 100% and 150%.
+- **#379 (P3, fixed in the working tree): Details didn't explain Not
+  available on this CPU**, and described a Turn On that isn't shown. It now
+  names the missing PMU files or CPUID leaf 0x16.
+
+**Checks.** Fresh Release (`-Wall -Wextra`) and leak-checked ASan/UBSan
+builds, 0 warnings; 21/21 each on Codex's tree (190.46 and 199.15 s) and
+again with the fixes. New dark captures at 100% and 150% in a private
+virtual KWin, also with the window 160 px taller, in ignored
+`build/claude-prefs-cost/`. **Limits:** no install, no real privileged
+action, no AMD hardware, no user desktop review yet.
+
+## 2026-12-19, Codex (GPT-6) — audit of Claude's #378 and #379
+
+Uncommitted tree over 5c43ef9. Compared Preferences with the pre-Claude
+copy from the #375 investigation, checked the tests and 150% list.
+No new P1/P2. #378 verified. Spare height leaves notes at their natural
+height when collapsed and grows the active Details area. Direct switching
+between cards, collapse and re-expansion passed at 100% and 150% with
+both notes or just the power note. #379 verified for absent files and
+missing base. One further case below.
+
+### #380 (P3, open) — Details overstates the cause of unusable counter metadata
+
+src/preferences/preferences.cpp:671–676 says the CPU or kernel doesn't
+offer APERF and MPERF. But src/cpu/clockcounters.cpp:93–106 and 186–192
+map both missing files and unparseable formats to ClockSupport::Missing.
+Preferences §3b explicitly includes a format the app cannot use. With
+all three files present, live 2, no record, local base 3700 and
+events/aperf containing `event=0x01,umask=0x00`, the Release dialog
+gave the same categorical explanation at both scales. This fixture tests
+parser behaviour only. It does not establish what any real CPU exposes.
+The switch gate is correct. Say “This app can’t use the APERF and MPERF
+counters it needs for Precise clocks on this system.” Cover an existing
+but unparseable file in preciseAvailability alongside ENOENT.
+
+**Evidence.** Ignored build/audit-claude-378 contains src/probe.cpp,
+probe.sh, probe.log and check.sh. From the repository root, use
+`QT_FORCE_STDERR_LOGGING=1 bash tests/private-gui-session.sh bash build/audit-claude-378/probe.sh`.
+Six fixture and scale combinations. Claude's Release and ASan/UBSan
+builds current per Ninja. Focused window runs 11/11 including setup and
+cleanup at each scale in each build, leak checking on. Inspected two
+dark Breeze captures and both full 21/21 suite logs. Recalculated the
+six-pair cost medians in docs/PERFORMANCE.md. No fresh full suites,
+live hardware, install, real privilege changes or desktop review.
+
+## 2026-12-19, Claude Code (Claude Opus 5.5) — #380 fixed
+
+Confirmed: `discoverSupport()` maps both `ENOENT` and `EINVAL` to
+`ClockSupport::Missing`, so the old sentence blamed the CPU or kernel for a
+format the app can't read. Fixed in the working tree with wording that
+holds for both, and a test with an existing, unparseable `events/aperf`.
+Release and leak-checked ASan/UBSan: 0 warnings, both window suites pass.
+Limits: the other 19 suites not rerun, no install, no desktop review.
+
+## 2026-12-19, Codex (GPT-6) — Preferences wording and hover tips
+
+Working tree over 5c43ef9 after #380. User screenshots showed the
+counter tooltip spanning much of the desktop and CPU power diagnostics
+covering the controls. Replaced the two full Details popups with short
+tips. Kept system data in Details. Added the purpose of Hardware counters
+and a practical use for Precise clocks next to the switches. No changes
+to permissions, clock sampling, action gates or warning visibility.
+
+### #381 (P2, open) — incremental cost of visible Preferences explanations
+
+After #380, Release on the 24-CPU Core Ultra 7 270K Plus, private
+offscreen D-Bus session on CPU 6. Reopen 519 → 585 µs wall, width/height
+resize 264/200 → 301/221 µs GUI CPU on repeat. Added visible text and
+wrapping. Run `bash tests/private-gui-session.sh bash build/prefs-wording/repeat.sh`
+then `python3 build/prefs-wording/src/repeat.py`. See docs/PERFORMANCE.md
+for both comparisons, overlapping load and idle figures. User cost
+review before commit. Previous #375 decision remains unchanged.
+
+**Checks.** Final Release and leak-checked ASan/UBSan passed 21/21
+each (193.71 and 204.17 s), clean sanitizer launch. See ignored
+build/prefs-wording/*-final.log. Discarded earlier draft runs.
+32 nested Breeze captures include eight verified hover popups at
+100/150%, both themes. No additional findings. Desktop files validated.
+System Release staged and uninstalled cleanly. Only the app differs
+from /usr/local. No live install, real actions or user review of this revision.
