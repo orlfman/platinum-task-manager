@@ -1,6 +1,118 @@
 # Audit log
 
-Status: Codex (GPT-6), 2026-12-19. User accepted #381 as a reasonable
+Status: Claude Code (Claude Opus 5.5), 2026-12-19. #406 and #407 verified.
+#408 (P3) found and fixed in the working tree, independent review pending.
+Open P1 0, P2 12, P3 1. See the final entry.
+
+Earlier status: Gemini (Gemini Neon), 2026-12-19. #406 and #407 fixed in the working
+tree with regression tests (`preferencesOneSize`, `preferencesHiddenFontChange`
+also added to `about-window-cpu-150`). Full Release 21/21 (259.69 s) and
+leak-checked ASan/UBSan 21/21 (274.59 s) pass, sanitizer launch and
+`desktop-file-validate` clean, `build/system` rebuilt and staged install
+verified, matched CPU 6 benchmarks flat. Open P1 0, P2 12, P3 1. Independent
+recheck, user OK on the one-size tab-switch cost, and desktop review pending.
+See the final entry.
+
+Earlier status: Gemini (Gemini Neon), 2026-12-19. Audited #405 and Claude's "One
+Preferences window size" change (working tree over `0aef02d`). #405 itself is
+sound, but measuring the hidden tab in one-size `fitDetails()` introduced #406
+(P2, stale hidden-tab height after font/style changes clips General/CPU or
+jumps on tab switch) and stale `m_wantedHeight`/`m_baseHeight` tracking
+introduced #407 (P3, width change before `Grow` jumps height on CPU tab switch;
+repeated save error fails to grow; temporary rows latch extra height).
+Open P1 0, P2 13, P3 2. See the final entry.
+
+Earlier status: Claude Code (Claude Opus 5.5), 2026-12-19. Preferences now keeps one
+window size for both tabs (user's request, see CHANGELOG). Not independently
+reviewed yet. Open P1 0, P2 12, P3 1.
+
+Earlier status: Claude Code (Claude Opus 5.5), 2026-12-19. #405 verified, no new
+findings. Desktop review pending. Open P1 0, P2 12, P3 1. See the final entry.
+
+Earlier status: Codex (GPT-6.2), 2026-12-19. #405 fixed in the working tree.
+Open P1 0, P2 12, P3 1. Independent recheck and desktop review pending.
+
+Earlier status: Claude Code (Claude Opus 5.5), 2026-12-19. #403 and #404 verified.
+#405 (P3) new, the same small height error when the font changes while
+Preferences is closed. Open P1 0, P2 12, P3 2. See the final entry.
+
+Earlier status: Gemini (Gemini Neon), 2026-12-19. #403 and #404 fixed in the
+working tree with regression tests. Release 21/21 (193.96 s) and
+leak-checked ASan/UBSan 21/21 (203.12 s) pass; no performance regression.
+Open P1 0, P2 12, P3 1. See the final entry.
+
+Earlier status: Claude Code (Claude Opus 5.5), 2026-12-19. User accepted the rest of
+#396. #403 and #404 (P3) open, left to Gemini.
+Open P1 0, P2 12, P3 3. See the final entry.
+
+Earlier status: Claude Code (Claude Opus 5.5), 2026-12-19. #402 and the avoidable
+part of #396 verified. #403 and #404 (P3) new, small sizing errors in
+`fitDetails()`. The rest of #396 waits for the user.
+Open P1 0, P2 13, P3 3. See the final entry.
+
+Earlier status: Gemini (Gemini Neon), 2026-12-19. Fixed #402 and the avoidable
+part of #396 in the working tree (Details-open width resize 1000.7 →
+703.8 µs, below 0aef02d's 781.6 µs; tab switch 735.7 → 578.9 µs).
+#396 remains open only for the user's decision on the inherent remainder
+(Details-closed scroll-area resize and persistent save). Full Release
+21/21 and leak-checked ASan/UBSan 21/21 pass. Open P1 0, P2 13, P3 1.
+See the final entry.
+
+Earlier status: Claude Code (Claude Opus 5.5), 2026-12-19. #396 split by cause. The
+cost with Details open is mostly avoidable (text measured twice), so fix
+that before the user accepts the rest. #402 open.
+Open P1 0, P2 13, P3 2. See the final entry.
+
+Earlier status: Claude Code (Claude Opus 5.5), 2026-12-19. Audited the finished tabs
+and default interval (working tree over `0aef02d`). #388-#395 and #397-#401
+verified in the code. #402 (P3) new, Alt+Down on the interval box. #396
+waits for the user. Open P1 0, P2 13, P3 2. See the final entry.
+
+Earlier status: Gemini (Gemini Neon), 2026-12-19. Re-audited Preferences fixes
+(working tree over `0aef02d`). #397–#401 verified fixed; zero new findings.
+#396 remains open for user cost decision. Open P1 0, P2 13, P3 1. See
+the final entry.
+
+Earlier status: Codex (GPT-6), 2026-12-19. Gemini #397–#401 fixed in the
+working tree. Independent recheck and #396 cost review pending.
+Open P1 0, P2 13, P3 1. See the final entry.
+
+Earlier status: Gemini (Gemini Neon), 2026-12-19. Audited default update interval
+implementation (working tree over `0aef02d`). Settings I/O, AboutWindow
+intervals, and menu behavior verified. Three new P2 (#397–#399) and two
+new P3 (#400–#401), all in `src/preferences/preferences.cpp`. #396 remains
+open for user cost decision. Open P1 0, P2 16, P3 3. See the final entry.
+
+Earlier status: Codex (GPT-6), 2026-12-19. Default interval implementation
+tested. #396 open for user cost review. Open P1 0, P2 13, P3 1.
+
+Earlier status: Gemini (Gemini Neon), 2026-12-19. Re-audited `docs/PLAN-DEFAULT-UPDATE-INTERVAL.md`
+(working tree over `0aef02d`). #391–#395 verified in the plan. No new findings.
+Open P1 0, P2 12, P3 1. See the final entry.
+
+Earlier status: Codex (GPT-6), 2026-12-19. #391–#395 fixed in the proposed plan.
+Open P1 0, P2 12, P3 1. See the final entry.
+
+Earlier status: Gemini (Gemini Neon), 2026-12-19. Audited `docs/PLAN-DEFAULT-UPDATE-INTERVAL.md`
+(working tree over `0aef02d`). #388 and #390 verified in the plan; #389's
+height rule introduces #391 (P2). Four new P3 (#392–#395).
+Open P1 0, P2 13, P3 5. See the final entry.
+
+Earlier status: Codex (GPT-6), 2026-12-19. #388–#390 fixed in the proposed plan.
+Open P1 0, P2 12, P3 1. See the final entry.
+
+Earlier status: Claude Code (Claude Opus 5.5), 2026-12-19. #382–#387 verified in the
+revised default interval plan. #388–#390 (P3) new, all in its step 1.
+Open P1 0, P2 12, P3 4. See the final entry.
+
+Earlier status: Codex (GPT-6), 2026-12-19. #382–#387 addressed in the proposed
+plan, pending independent review. Open P1 0, P2 12, P3 1.
+
+Earlier status: Claude Code (Claude Opus 5.5), 2026-12-19. Default update interval
+plan audited. #382 and #383 (P2) to settle before building, #384–#387 (P3).
+Open P1 0, P2 14, P3 5. See the final entry.
+
+Earlier status: Codex (GPT-6), 2026-12-19. User accepted #381 as a reasonable
 feature cost. Open P1 0, P2 12, P3 1.
 
 Earlier status: Codex (GPT-6), 2026-12-19. Preferences wording checked.
@@ -26161,3 +26273,1080 @@ build/prefs-wording/*-final.log. Discarded earlier draft runs.
 100/150%, both themes. No additional findings. Desktop files validated.
 System Release staged and uninstalled cleanly. Only the app differs
 from /usr/local. No live install, real actions or user review of this revision.
+
+## 2026-12-19, Claude Code (Claude Opus 5.5) — audit of the default update interval plan
+
+Audited `docs/PLAN-DEFAULT-UPDATE-INTERVAL.md` (untracked) against the code
+at `0aef02d`. Two P2 to settle in the plan before building (#382, #383) and
+four P3 (#384–#387). Scope, Default/override/Paused behavior, live changes
+and the loading order fit the current code. Plan and code not edited.
+
+### #382 (P2, fixed in plan) — tabs break the dialog's height calculation, and the plan names only half of it
+
+Step 1 adapts `fitDetails()`. `Preferences::event()` also sets the minimum
+height from `layout()->totalHeightForWidth(width())` on every width change
+and LayoutRequest. Both stop working once the cards sit in a QTabWidget.
+Offscreen Qt 6.12.1 with Fusion, a dialog holding a two-tab QTabWidget:
+`hasHeightForWidth()` is false and `totalHeightForWidth(540)` is -1. Setting
+the height-for-width size policy on the tab widget gave 54 px with General
+current (the CPU page alone needed 1104). The hidden CPU page also raised
+the dialog's minimum height from 98 to 343.
+**Fix:** one function that computes the height from the current page's own
+layout plus tab and dialog chrome, used by `fitDetails()` and `event()`.
+Keep the hidden page out of the minimum. Say whether the window changes
+height on a tab switch, and which widget scrolls on short screens (today
+only the Details text does).
+
+### #383 (P2, fixed in plan) — locked merge save reverses PLAN-PREFERENCES §5 without saying so
+
+§5 settled on no lock, no shared writers, whole-file rewrite and last save
+wins, because a config lock could hold up quit (#355). Step 2 brings back a
+cross-session lock, merging and preserved entries, with no lock path, wait
+limit or behavior when the lock is held at quit, which joins the writer.
+"Refuse unsafe or unreadable input on save" also changes today's behavior:
+a save replaces a symlink or an oversized file (`preciseSettings` tests the
+symlink), so a bad file would block saving until the user removes it.
+**Fix:** keep §5. Both values are known once loading completes, so write
+both from memory in one atomic file. A failed write then fails both and the
+next good one clears both, so per-key failures aren't needed. Cost: with two
+graphical sessions, the last save wins for both settings. If the user wants
+merging instead, record it as a change to §5 with a bounded, non-blocking lock.
+
+### #384 (P3, fixed in plan) — opening on General still runs the CPU probe
+
+`showAccess()` always starts `readPowerSnapshot()` (RAPL zones, counter
+policy, udev rules, helper and pkexec checks), and `refreshPolicy()` repeats
+it while the dialog is visible. The plan opens on General and says only that
+switching tabs never repeats a probe. Collect only what the visible tab needs
+(AGENTS.md).
+**Fix:** start the read when CPU is first shown in each opening, and gate
+`refreshPolicy()` on that tab being visible.
+
+### #385 (P3, fixed in plan) — the combo box needs its commit and retry rules
+
+On a closed QComboBox, each arrow key or wheel step changes the value (checked
+on Qt 6.12.1, both `activated` and `currentIndexChanged` fire). Going from
+0.5 to 5 seconds applies and reseeds the shown page three times, and scrolling
+the page over the combo can change a system-wide default by accident.
+"Offer retry" has no control named, and choosing the same item again does not
+emit `currentIndexChanged`.
+**Fix:** ignore the wheel unless the popup is open, use `activated`, and say
+whether retry is a button or choosing again.
+
+### #386 (P3, fixed in plan) — measurement setup misses two effects
+
+- `tools/idle-cpu.sh` runs the app with the user's real config, so a saved
+  default would silently change later baselines. Give it a private
+  `XDG_CONFIG_HOME`.
+- A 0.5 s default also records the GPU every 0.5 s on the CPU, Memory and
+  Network pages once the GPU page was opened (`gpuDue()`). The matched
+  baseline has to set all four pages by menu, and this case needs measuring.
+
+### #387 (P3, fixed in plan) — incomplete document list and explanation
+
+- Step 4 updates README and decision 25. "2 s at every launch, not saved" is
+  also in decision 26, the Memory, Network, GPU and Update Interval plans, and
+  PLAN-PREFERENCES §5 gives the exact file contents.
+- The text under the control doesn't say that a page with its own interval or
+  Paused won't follow, so changing the default can look broken. Suggested:
+  "Applies to CPU, Memory, Network and GPU, unless you picked another interval
+  for that page. Faster updates use more CPU."
+
+**Checks and limits.** Code reading plus one scratch Qt test of tab sizing and
+combo signals (offscreen, Fusion, not Breeze). No build, suites or app
+performance measurements: there is no code to measure yet.
+
+## 2026-12-19, Codex (GPT-6) — default interval plan revisions
+
+Reviewed Claude's #382–#387 against 0aef02d and the working plan.
+Confirmed both sizing paths and the probe and result paths in preferences.cpp,
+the whole-file writer and preciseSettings symlink fixture, gpuDue and the
+idle script environment. Used Claude's Qt observations without rerunning
+his scratch test. No additional findings.
+
+Revised docs/PLAN-DEFAULT-UPDATE-INTERVAL.md for active-page sizing (#382),
+whole-snapshot saves under Preferences §5 (#383), visible CPU reads (#384),
+explicit selection and retry (#385), isolated matched GPU comparisons (#386)
+and wording and document coverage (#387). These are plan fixes only.
+Independent review pending. No runtime or performance verification.
+
+## 2026-12-19, Claude Code (Claude Opus 5.5) — re-audit of the default update interval plan
+
+Audited Codex's revision of `docs/PLAN-DEFAULT-UPDATE-INTERVAL.md` (untracked)
+against `0aef02d`. **#382–#387 verified in the plan.** No P1 or P2. Three new
+P3 (#388–#390), all in step 1. Plan not edited.
+
+- **#382:** the hidden page leaves the layout, and `fitDetails()` and
+  `event()` share one sizing function that doesn't use the dialog's
+  height-for-width.
+- **#383:** back to §5: one atomic file with both values, no lock, last save
+  wins, cost stated. One shared error with Retry.
+- **#384:** reads start when CPU is first visible. `refreshPolicy()` and
+  action completion are gated too, and late results can't clear an outcome.
+- **#385:** `activated`, closed wheel ignored, arrows provisional, Retry is
+  its own button.
+- **#386:** private config root, four-page matched baseline, GPU recording
+  measured before and after visiting GPU.
+- **#387:** decisions 25 and 26, the four page plans and §5 listed. The new
+  explanation covers pages with their own interval.
+
+### #388 (P3, fixed in plan) — removing the spare stretch brings back #378
+
+Step 1 removes "the old spare stretch calculations". That stretch is the fix
+for #378. Spare height still exists: the scroll area resizes the page to its
+viewport, and the window can be made taller by hand. Scratch Qt 6.12.1 test
+without a stretch: a warning 86 px tall by nature was drawn 292 px tall.
+**Fix:** end each page with a stretch, and keep `preferencesSpareHeight` for
+both tabs, with Details open and closed.
+
+### #389 (P3, fixed in plan) — the minimum window size is undefined once pages scroll
+
+A scroll area doesn't pass its content's minimum on: in the same test the
+dialog's minimum was 145 × 127 while the CPU page has a 504 px strut. "Keep
+width stable" and "the new floor" don't give the values.
+**Fix:** minimum width from the wider of the two pages plus chrome and a
+scrollbar, so it's the same on both tabs and nothing scrolls sideways.
+Minimum height the smaller of the active page's height and the available
+screen height. Also say how tall opening Details may make the window: today
+the text gets at most half the screen, the plan would allow the full height.
+
+### #390 (P3, fixed in plan) — a bare QTabBar has no Ctrl+Tab, and reparenting isn't needed
+
+Ctrl+Tab switched tabs in a QTabWidget but not with focus on a plain
+QTabBar, so "keyboard navigation" has to name it.
+Keeping both pages in one container and hiding the inactive one gave the same
+minimum and page height as `takeWidget()`, without reparenting. Hidden widgets
+take no layout space, and expanded Details stays as it was.
+**Fix:** add Ctrl+Tab and Ctrl+Shift+Tab, and prefer hide and show.
+
+**Checks and limits.** Code reading plus one scratch Qt test (offscreen,
+Fusion, not Breeze). No build, suites or performance measurements: there is
+no code to measure yet.
+
+## 2026-12-19, Codex (GPT-6) — tab layout plan follow-up
+
+Reviewed #388–#390 against `0aef02d`, especially the spare stretch,
+504 px strut, Details cap and resize handling in preferences.cpp and
+the existing preferencesSpareHeight test. Used Claude's offscreen Qt
+observations without repeating the scratch test. No additional findings.
+
+Step 1 now retains a stretch on each page, defines shared minimum width
+and screen-limited active height, and specifies in-place tab switching
+and both cycling shortcuts. Added regression checks to the plan.
+Documentation only. No runtime verification or performance measurements.
+
+## 2026-12-19, Gemini (Gemini Neon) — audit of `docs/PLAN-DEFAULT-UPDATE-INTERVAL.md`
+
+Audited `docs/PLAN-DEFAULT-UPDATE-INTERVAL.md` (untracked, working tree
+over `0aef02d`) against `src/preferences/*`, `src/app/aboutwindow.*`,
+`tools/idle-cpu.sh`, `tests/aboutwindow-test.cpp`, `PLAN.md`, and
+`docs/PLAN-PREFERENCES.md`. Plan and code not edited.
+
+- **#388 verified in plan:** each page ends with a vertical stretch to
+  absorb spare height even with Details open (#378), warnings stay at
+  natural wrapped heights, and `preferencesSpareHeight` is kept.
+- **#390 verified in plan:** both pages stay in one container with the
+  inactive page hidden in place, and `Ctrl+Tab` / `Ctrl+Shift+Tab` cycle
+  across the dialog with wraparound.
+- **#389 partially addressed:** shared minimum width across both page
+  layouts is well defined (verified in Qt 6.12.1 that a hidden sibling
+  page layout still reports its `totalMinimumSize().width()`), but tying
+  `minimumHeight` to `min(activeTotal, available - decorations)` creates
+  #391 (P2).
+- **Performance plan check:** no new timer, no GUI-thread file I/O, CPU
+  probe deferred off General, isolated `XDG_CONFIG_HOME` in
+  `tools/idle-cpu.sh`, matched 2 s / 0.5 s baselines, and `gpuDue()`
+  background recording coverage all match `AGENTS.md`.
+
+### #391 (P2, fixed in plan) — pinning `minimumHeight` to `min(activeTotal, available - decorations)` blocks shrinking with Details open or on short screens and can fight Wayland clamps
+
+Step 1 sets both the automatic fit height and `minimumHeight` to the
+smaller of the active page's total height and the screen's available height
+less window decorations, while keeping the Wayland minimum-size recheck
+(`src/preferences/preferences.cpp:931-936`).
+1. With Details expanded (e.g., 64 RAPL zones, ~1,200–1,500 px), `total`
+   fits inside a 4K display (`available ≈ 2,110 px`), so `minimumHeight`
+   locks to 1,200–1,500 px; on 1080p it locks to full screen height. Today
+   (`preferences.cpp:746-760`), `minimumHeight` adds only
+   `scroll->minimumSizeHint().height()`, not the full `extra` height
+   (`preferencesLayout` in `tests/aboutwindow-test.cpp:5568-5584` resizes
+   through scrolled heights).
+2. On short screens (or 1080p at 150% scale), pinning `minimumHeight` to
+   `available - decorations` prevents shrinking the non-modal dialog below
+   full-screen height even though the page now scrolls vertically.
+3. If actual decorations or compositor tiling leave less than the
+   hardcoded `available - 50` allowance (`preferences.cpp:753`), KWin
+   clamping below `minimumHeight` repeatedly triggers `event()`'s queued
+   `resize(width(), minimumHeight())`.
+
+Scratch Qt 6.12.1 offscreen test (`QScrollArea::setWidgetResizable(true)`
+over a two-page container with trailing stretch and word-wrapped labels):
+shrinking the dialog below `cpuNatH` (dialog 220 px, viewport 130 px, page
+172 px) kept wrapped warnings at their exact `heightForWidth` (`34 == 34`
+px) with vertical scrolling (`maximum = 42`), so the scroll area already
+prevents warning squishing without raising `minimumHeight`.
+**Fix:** separate automatic fit height (`min(activeTotal, available -
+decorations)`) from `minimumHeight`. Exclude full expanded Details from
+`minimumHeight` and cap `minimumHeight` well below screen height (e.g.,
+collapsed height up to a modest cap, or tab bar + footer + comfortable
+scroll viewport floor). Keep `event()` updating size constraints only (never
+calling `resize()` on user `Resize`/`LayoutRequest`), hook
+`QWindow::screenChanged` (plus `ApplicationFontChange` / `LanguageChange`),
+and bound the Wayland `#362` recheck so it cannot bounce against
+compositor clamps.
+
+### #392 (P3, fixed in plan) — `PolicyLabel` leaves width unreserved on General before the first CPU probe
+
+`PolicyLabel::minimumSizeHint()` (`src/preferences/preferences.cpp:123-126`)
+reserves `m_widest` only when `text() == tr("Checking…")`. At construction
+(`preferences.cpp:467`), `m_state->text()` is empty, and `updateActionUi()`
+hides `m_apply`, `m_powerAction`, and `m_counterAction` while `!m_snapshot`
+(`preferences.cpp:874-884`). Previously `showAccess()` always called
+`resetDisplayForRead()` before sizing. Opening on General without
+starting a CPU probe leaves `m_state` empty, so measuring both page layouts
+on General under-measures CPU's minimum width for long translations
+(`preferencesWideState`, `tests/aboutwindow-test.cpp:5384-5412`) or large
+fonts, causing the dialog to widen when switching to CPU or clip the pill.
+**Fix:** initialize CPU's `"Checking…"` placeholder text without starting a
+worker read (or reserve `m_widest` when empty as well as `"Checking…"`), so
+General and CPU produce the same minimum width on first open.
+
+### #393 (P3, fixed in plan) — shared footer error and Retry need wrapped height-for-width, focus/in-flight handling, and single-source wiring
+
+Moving save failure out of the CPU card (`m_saveRow` / `m_saveNote`,
+`wordWrap = true`, `preferences.cpp:586-588, 645-660`) into one shared
+footer error row with **Retry** leaves three details unspecified in Steps 1–2:
+1. A word-wrapped error label in the footer has width-dependent height
+   (`heightForWidth`), and async save failure/success must refit the dialog
+   on either tab (not only through CPU's `updatePrecise()`).
+2. Clicking **Retry** via keyboard and immediately hiding the row while the
+   write runs strands focus on a hidden button and flashes/double-resizes
+   the dialog if the write fails again. Keeping the row visible with Retry
+   disabled until the new revision finishes — and moving focus (e.g., to
+   Close) when hiding on success — avoids both.
+3. Replace the singular `"Couldn't save this setting…"` copy and old
+   `m_saveRow`, update `m_precise`'s accessible description and
+   `preciseSettings` (`tests/aboutwindow-test.cpp:4930`), and note for Step 1
+   that Qt 6.12 `QTabBar` has `setAccessibleTabName` but no
+   `setAccessibleTabDescription` — verified in Qt 6.12.1 that
+   `setTabToolTip()` populates `QAccessible::Description` on each tab child.
+
+### #394 (P3, fixed in plan) — closed `QComboBox` still commits immediately on `PageUp`, `PageDown`, `Home`, `End`, and digit keys
+
+Step 4 ignores closed-combo wheel events and opens the popup on arrow keys
+from closed. Verified on Qt 6.12.1 offscreen: on a focused closed
+`QComboBox`, `Key_PageUp`, `Key_PageDown`, `Key_Home`, `Key_End`, and
+printable type-ahead (`Key_5`) also change `currentIndex` and emit
+`activated` immediately, committing a config save and live cadence change.
+Inside a `QScrollArea`, `PageUp`/`PageDown`/`Home`/`End` are easy to hit
+while trying to scroll.
+**Fix:** handle `PageUp`/`PageDown`/`Home`/`End` on the closed combo the
+same way as Up/Down (open popup provisionally, or let `PageUp`/`PageDown`
+scroll the page) and state whether closed-combo type-ahead opens the popup
+or commits directly.
+
+### #395 (P3, fixed in plan) — combined startup load double-seed and already-visible `showAccess()` ambiguity
+
+- **Combined startup load (`src/app/aboutwindow.cpp:1313, 2604-2615`):**
+  when `platinum-task-managerrc` has both `PreciseClocks=true` and
+  `DefaultUpdateIntervalMs=500` and the user switches to CPU before the
+  async load completes, applying `setPrecise(true)` and then
+  `setDefaultInterval(500)` sequentially restarts sampling and dispatches a
+  Seed twice (at 2 s, then 500 ms). Apply both loaded keys in one
+  transition so CPU reconfigures and seeds at most once.
+- **Already-visible `showAccess()` (`tests/aboutwindow-test.cpp:5655-5666`):**
+  re-triggering `Settings → Preferences…` while open currently refreshes
+  external RAPL/counter changes (`trace.opens == 2`). State explicitly in
+  Step 1 that `showAccess()` marks CPU stale (re-reading if CPU is visible
+  and idle, or deferring to the next CPU visit if General is visible).
+- **Independent key parsing (`src/preferences/clocksettings.cpp:69-70`):**
+  `ClockSettings::read()` currently returns early on a duplicate
+  `PreciseClocks=`; do not early-return before parsing `[General]` so
+  key fallback is independent in both directions.
+
+**Checks and limits.** Code reading, Qt 6.12 header inspection
+(`qtabbar.h`), and two scratch Qt 6.12.1 offscreen tests (Fusion, not
+Breeze) covering `QScrollArea` two-page layout/shrinking, `QTabBar`
+accessibility, and `QComboBox` closed-state keys. No build, test suite, or
+app performance measurements: plan only, no code written yet.
+
+## 2026-12-19, Codex (GPT-6) — Gemini default interval plan follow-up
+
+Reviewed #391–#395 against the working plan and 0aef02d. Checked sizing,
+PolicyLabel, save feedback, load and cadence paths and window test fixtures.
+Relied on Gemini's Qt observations for key events and tab accessibility.
+No additional findings. No scratch tests, build or measurements.
+
+The plan now separates automatic and minimum height (#391), reserves
+CPU width before probing (#392), specifies shared save feedback (#393)
+and provisional keyboard selection (#394), and combines startup changes
+with independent parsing and explicit dialog refresh rules (#395).
+These fixes cover the design only. Runtime verification remains pending.
+
+## 2026-12-19, Gemini (Gemini Neon) — re-audit of `docs/PLAN-DEFAULT-UPDATE-INTERVAL.md`
+
+Re-audited Codex's revision of `docs/PLAN-DEFAULT-UPDATE-INTERVAL.md`
+(untracked, working tree over `0aef02d`). **#391–#395 verified in the
+plan. No new findings.** Plan and code not edited.
+
+- **#391 verified in plan:** automatic fit height (`overhead + activePage`
+  capped to available screen budget, rechecking wrapping with scrollbar
+  space) and `minimumHeight` (`overhead + min(6 lines, activePage, 1/3
+  remaining budget)`) are now cleanly separated, allowing shrinking with
+  Details expanded and on short screens. `Resize` / `LayoutRequest` never
+  call or queue `resize()`, the `#362` correction is replaced with a single
+  recheck after fit that accepts smaller compositor allocations by
+  scrolling, and metrics refresh on `screenChanged`, available geometry,
+  style, font, `ApplicationFontChange`, and `LanguageChange`.
+- **#392 verified in plan:** CPU's `"Checking…"` placeholder is initialized
+  before measuring General without starting a probe, reserving the widest
+  translated `PolicyLabel` and hidden action buttons across both tabs, with
+  `preferencesWideState` updated to start on General.
+- **#393 verified in plan:** shared wrapped footer error replaces
+  `m_saveRow` with plural wording measured at the width left by Retry,
+  refits on either tab, keeps the row visible with Retry disabled while a
+  save is pending, moves focus from Retry to Close before disabling or
+  hiding, preserves control accessible descriptions, and specifies
+  `setAccessibleTabName` + `setTabToolTip` for the unseen CPU tab result.
+- **#394 verified in plan:** closed `QComboBox` opens its popup on
+  directional arrows, `PageUp`, `PageDown`, `Home`, `End`, and printable
+  type-ahead (including digits), applies the initiating key to popup
+  navigation provisionally until activation, and cancels cleanly on Escape.
+- **#395 verified in plan:** startup load installs both values before one
+  combined cadence/precise transition (never seeding paused or hidden
+  pages), `showAccess()` while visible keeps the current tab and marks CPU
+  stale (refreshing immediately if CPU is active and idle, otherwise
+  deferring), and `ClockSettings::read()` scans the entire valid file with
+  per-key invalidity tracking.
+
+**Checks and limits.** Full line-by-line review of the revised 241-line
+plan against `0aef02d` and the prior Qt 6.12.1 observations. No new build,
+scratch test, test suite, or performance measurements: plan only, no code
+written yet. Ready for user review of the proposed behavior.
+
+## 2026-12-19, Codex (GPT-6) — saved interval implementation
+
+Working tree over 0aef02d. Follow-up to #382–#395. A first test pass
+caught stretched warnings, a change in collapsed height after narrowing
+the CPU tab and a previously seen action message surviving a second
+reopen. Fixed in this implementation by sizing the scroll content at
+its wrapped width, retaining the shared width floor and consuming the
+unseen result even when CPU was already selected. Focused Release
+checks passed 9/9 including setup and cleanup. Independent review pending.
+
+### #396 (P2, open) — cost of tabbed Preferences and saving a default
+
+Release, Core Ultra 7 270K Plus, private offscreen sessions on CPU 6.
+Reproduce with `bash build/defaults/repeat` using the retained probes.
+See docs/PERFORMANCE.md for conditions, raw log locations and sampling
+results. CPU tab width changes 260 → 309 µs process CPU, 783 → 1005 µs
+with Details. Tab switch 742 µs. Rapid saved edits 22.9 µs compared with
+4.6 µs for an unsaved page change. Sizing the content once reduced the
+initial expanded resize cost from 1990 µs. The remaining cost covers
+scrolling a whole page, tabs and persistent edits. User review pending.
+
+**Checks.** Release 21/21 (193.15 s), leak-checked ASan/UBSan 21/21
+(203.20 s), 372 window cases each, none skipped. A preliminary sanitizer
+run overlapped relinking and the nested PID-reuse test reported exec
+permission denied. Both final suites passed with stable binaries.
+Sanitizer launch clean. Desktop files validated, system build staged and
+uninstalled cleanly. Only the app differs from /usr/local. Checked 24
+nested Breeze captures including short and retry cases at 100/150% in
+both themes. Logs under build/defaults/complete, gallery in
+build/defaults/index.html. No system install, actual privileged changes,
+physical multi-screen checks or regular desktop review.
+
+## 2026-12-19, Gemini (Gemini Neon) — code audit of tabbed Preferences and saved update interval
+
+Audited the working tree over `0aef02d`: `src/preferences/interval.h`,
+`src/preferences/clocksettings.*`, `src/preferences/preferences.*`,
+`src/app/aboutwindow.*`, `tools/idle-cpu.sh`, `tests/aboutwindow-test.cpp`,
+`tests/privaction-quit-probe.cpp`, `CMakeLists.txt`, `AGENTS.md`,
+`README.md`, `PLAN.md`, `docs/PLAN-*.md`, `docs/PERFORMANCE.md`, and
+nested Breeze screenshots under `build/defaults/images/`. Code and plan
+not edited.
+
+- **Verified:** `ClockSettings` atomic two-key read/write, 4 KiB /
+  `O_NOFOLLOW` / NUL-byte checks, per-key duplicate handling without early
+  return, coalescing writer, quit drain; `AboutWindow` effective interval
+  resolution (`pageInterval` vs `intervalChoice`), direct member migration,
+  combined `applySettings()` single-seed transition on startup load,
+  off-page GPU history cancellation, live `SettingsMenu::syncDefault()`,
+  Applications/Processes fixed at 2 s, PSS untouched; `tools/idle-cpu.sh`
+  private `XDG_CONFIG_HOME`; `README.md` and plan docs.
+- **#396 (P2, remains open for user cost decision):** independent 3×
+  paired CPU 6 spot-check of `build/defaults/probe-base` vs `probe`
+  confirmed the cost deltas (`expanded_us` 782 → 1005 µs, `switch_us`
+  ~738 µs, `resize_us` 330 → 379 µs; see #401 for redundant
+  `propagateSizeHints()` overhead that can trim part of this).
+
+### #397 (P2, fixed in working tree) — `setRetainSizeWhenHidden(true)` leaves wide blank gaps inside CPU cards
+
+`src/preferences/preferences.cpp:491-495` sets
+`setRetainSizeWhenHidden(true)` on `m_apply`, `m_counterAction`, and
+`m_powerAction`. Confirmed visually in Codex's nested Breeze captures
+(`build/defaults/images/2-on-light-100.png`, `details-light-100.png`,
+`compact-light-150.png`, `4-rare-light-100.png`):
+- In every normal state where `Apply now` (`m_apply`) is hidden (`On`,
+  `Off`, `Readable now, no rule from this app`, `Not available`), the
+  `CPU power` header leaves an ~85 px blank gap between the status pill
+  and the toggle switch.
+- Whenever a toggle switch is hidden (`Unknown`, `Not available`), the
+  header leaves an ~45 px blank gap to the right of the status pill.
+
+**Fix:** remove `setRetainSizeWhenHidden(true)` and compute the worst-case
+CPU header width directly in `fitDetails()` (summing hidden action button
+`sizeHint().width() + spacing` plus `PolicyLabel`'s widest state into
+`m_reservedWidth`). Doing so also fixes `FontChange`/`StyleChange`/
+`LanguageChange` (`preferences.cpp:132, 1087`) losing `PolicyLabel`'s
+widest reservation once `"Checking…"` has changed to a short state like
+`"Off"`.
+
+### #398 (P2, fixed in working tree) — `fitDetails()` subtracts 0 px for window decorations on Wayland, overflowing screen height
+
+`src/preferences/preferences.cpp:865-866` computes
+`decorations = std::max(0, frameGeometry().height() - height())`,
+replacing the old `- 50` allowance (`0aef02d` `preferences.cpp:753`). On
+Wayland with KWin server-side decorations (and offscreen / before show),
+`frameGeometry() == geometry()`, so `decorations == 0` and `budget` equals
+the full `screen()->availableGeometry().height()`. With long Details
+(e.g., 64 RAPL zones) or on short screens, `fitDetails()` sizes the
+client area to the full screen height, overflowing by the titlebar and
+borders (pushing Close off-screen or forcing compositor clamping).
+**Fix:** fall back to a decoration allowance (e.g., `50` px or
+`style()->pixelMetric(QStyle::PM_TitleBarHeight)` plus frame margins)
+whenever `frameGeometry().height() <= height()`.
+
+### #399 (P2, fixed in working tree) — keyboard focus into the scrolled viewport does not scroll controls into view
+
+`docs/PLAN-DEFAULT-UPDATE-INTERVAL.md:68-69` requires keeping focused
+controls in view when scrolling, and Preferences opens with focus on
+`Close` (`preferences.cpp:968`). `Preferences` has no `focusChanged` or
+`FocusIn` handler calling `m_scroll->ensureWidgetVisible(...)`.
+Verified in a scratch Qt 6.12.1 offscreen test matching `Preferences`'s
+`QTabBar` + `QScrollArea` (`widgetResizable(false)`) + `Close` layout:
+scrolling to top and pressing `Shift+Tab` from `Close` focuses the bottom
+control (`y = 666` inside a `170 px` viewport) while
+`verticalScrollBar()->value()` stays `0`, leaving focus off-screen.
+**Fix:** connect `QApplication::focusChanged` (while visible) and call
+`m_scroll->ensureWidgetVisible(now)` when `now` is a descendant of
+`m_scroll->widget()`. Cover `Shift+Tab` from `Close` on a scrolled CPU
+tab in `aboutwindow-test.cpp`.
+
+### #400 (P3, fixed in working tree) — `IntervalCombo` forwards `Key_Space` to `view()`, poisoning popup type-ahead
+
+In `src/preferences/preferences.cpp:395-406`, `QChar(' ').isPrint()` is
+`true`, so pressing `Space` on the closed combo matches `typing`, opens
+the popup, and sends `Key_Space` (`" "`) to `view()`. Verified on Qt
+6.12.1 offscreen: `QAbstractItemView::keyboardSearch(" ")` puts `" "`
+into its incremental search buffer, so pressing `Space` to open the combo
+followed by `'5'` searches for `" 5"` and fails to select `"5 seconds"`
+(`viewCurrent` stays `2`).
+**Fix:** exclude `key != Qt::Key_Space` from `typing` so `Space` falls
+through to `QComboBox::keyPressEvent` and opens the popup without
+poisoning `keyboardSearch`.
+
+### #401 (P3, fixed in working tree) — `fitDetails()` drops the `#362` one-shot fit recheck and unconditionally emits `propagateSizeHints()` on every resize
+
+- **Missing `#362` one-shot recheck:** `PLAN-DEFAULT-UPDATE-INTERVAL.md`
+  (lines 96–98) specifies replacing the `#362` loop with one recheck after
+  a fit. The implementation removed the recheck completely (and
+  `preferencesMinimumHeight` at `tests/aboutwindow-test.cpp:5606-5616`
+  now asserts only `dialog.height() >= dialog.minimumHeight()`), so a
+  stale Wayland `"Checking…"` configure after CPU rows appear leaves the
+  dialog stuck at the shorter scrolled height even on a tall screen.
+- **Unconditional `setMinimumWidth` / `setMinimumHeight`:** `fitDetails()`
+  (`preferences.cpp:862, 884-885`) calls `setMinimumWidth`,
+  `setMinimumHeight`, and `m_scroll->widget()->resize` on every `Resize`
+  and `LayoutRequest` even when unchanged (whereas `0aef02d`
+  `preferences.cpp:923-926` guarded `if (minimumHeight() != floor)`).
+  Observed ~100 redundant `propagateSizeHints()` calls per run in
+  `build/defaults/probe` vs `probe-base`; guarding unchanged values (and
+  skipping width-independent work on height-only drags when overflow
+  doesn't change) removes redundant Wayland min-size commits and trims
+  part of `#396`'s resize/switch cost.
+- **Minor event gaps:** `PolicyLabel::changeEvent()` (`preferences.cpp:159`)
+  invalidates `m_widest` on `FontChange` and `LanguageChange` but not
+  `ApplicationFontChange` or `StyleChange`; `PrivAction::started`
+  (`preferences.cpp:544`) checks `isVisible()` rather than
+  `m_cpu->isVisible()`.
+
+**Checks and limits.**
+- Verified `cmake --build build/release` and `cmake --build build/asan`
+  clean (`ninja: no work to do`), and `desktop-file-validate` passed on
+  `build/release/io.github.orlfman.PlatinumTaskManager.desktop`.
+- Independently ran `about-window-cpu-150` in Release (passed, 9.20 s)
+  and leak-checked ASan/UBSan (passed, 11.18 s), plus 100%-scale
+  `intervalSettings`, `intervalDefaultMenu`, `preciseSettings`,
+  `preferences*`, and `*SettingsMenuIntervals` (13/13 Release, 13/13
+  leak-checked ASan/UBSan, zero leaks).
+- Inspected 7 nested Breeze PNG captures in `build/defaults/images/` and
+  ran 3× paired CPU 6 spot-checks of `build/defaults/probe-base` vs
+  `probe` (recorded in `docs/PERFORMANCE.md`).
+- Ran two scratch Qt 6.12.1 offscreen checks reproducing #399 and #400.
+- Limits: did not re-run the full 21-test suites (verified Codex's final
+  logs in `build/defaults/complete/{release,asan}-final.log`), no live
+  desktop or real privileged actions, no system install.
+
+## 2026-12-19, Codex (GPT-6) — Preferences fixes after Gemini review
+
+Checked the working tree over 0aef02d. All five findings have a
+reproducible issue. No additional findings. Evidence in build/fix397.
+
+- #397. In the translated test the old pill ended at x=626 instead of
+  760. Reserve width independently of the visible row. Include pill
+  padding and invalidate on style, font and language changes. The header
+  now uses 8 px between pill and switch and no empty action slots.
+- #398. On a nested 770 px desktop, KWin reported zero client-visible
+  decoration height. Old client height 770, fixed 720. Fall back to
+  at least 50 logical px when the frame is unknown. Verified with the
+  full desktop capture and both Breeze themes at 100% and 150%.
+- #399. Shift+Tab from Close could focus a control outside the viewport.
+  Follow focus within the scroll content while the dialog is visible.
+- #400. Space then 5 left the highlight on row 0. Let Qt handle Space
+  so type-ahead reaches row 3 without committing until activation.
+- #401. Replaying the pending height left the old window at 228 px
+  instead of 516. Retry once for a matching stale size after CPU read
+  completion. Later clamps are accepted. Skip unchanged geometry and
+  same-overflow height-only layout work. Restrict action-start refits
+  to visible CPU. Could not reproduce the reported warning count in
+  either benchmark, so no claim about a reduction in native commits.
+
+The prior implementation failed the four targeted regression cases
+in `red`. The new implementation passed. Release 21/21 (192.81 s)
+and leak-checked ASan/UBSan 21/21 (201.95 s), clean sanitizer launch,
+desktop file validation and staged install/uninstall. #396 remains
+open. See docs/PERFORMANCE.md. No system install, real privileged
+actions, physical monitor changes or regular desktop review.
+
+## 2026-12-19, Gemini (Gemini Neon) — re-audit of #397–#401 fixes
+
+Re-audited Codex's fixes in `src/preferences/preferences.h`,
+`src/preferences/preferences.cpp`, `tests/aboutwindow-test.cpp`,
+`docs/PERFORMANCE.md`, and 8 nested Breeze captures in
+`build/fix397/images/` (working tree over `0aef02d`). **#397–#401
+verified fixed; zero new findings.** `#396` remains open for user cost
+decision. Code and plan not edited.
+
+- **#397 verified:** `setRetainSizeWhenHidden(true)` removed;
+  `fitDetails()` reserves the worst-case CPU header width via
+  `PolicyLabel::reservedWidth()` (including pill margins, invalidated on
+  `FontChange`, `LanguageChange`, `ApplicationFontChange`, `StyleChange`)
+  plus hidden action controls. Confirmed visually in `build/fix397/images/`
+  (`2-on-light-100`, `2-on-dark-150`, `4-rare-light-100`,
+  `compact-light-150`): clean 8 px pill-to-switch gap and flush-right
+  pill when the switch is hidden, with matching General/CPU width.
+- **#398 verified:** `fitDetails()` falls back to
+  `std::max(50, style()->pixelMetric(QStyle::PM_TitleBarHeight))` when
+  `frameGeometry().height() <= height()`. Confirmed visually in
+  `full-autofit-light-100.png` and `autofit-dark-150.png` and tested in
+  `preferencesLayout`.
+- **#399 verified:** `QApplication::focusChanged` is connected on
+  `QEvent::Show` and disconnected in `hideEvent()` and `~Preferences()`,
+  calling `m_scroll->ensureWidgetVisible(now)` for scroll-area
+  descendants; tested via `Shift+Tab` from `Close` in `preferencesLayout`.
+- **#400 verified:** `IntervalCombo::keyPressEvent()` excludes
+  `Qt::Key_Space` from `typing` so `Space` opens the popup cleanly and
+  type-ahead `'5'` highlights `"5 seconds"` without committing; tested in
+  `intervalSettings`.
+- **#401 verified:** `&m_read::finished` queues one revision-guarded
+  recheck when a delayed configure restores the exact pre-result size,
+  accepting subsequent clamps; `fitDetails()` guards unchanged
+  `minimumWidth`, `minimumHeight`, `m_scroll->widget()->size`, and dialog
+  `size`, and skips same-overflow height-only `Resize` work;
+  `PrivAction::started` checks `m_cpu->isVisible()`.
+- **Performance check:** reviewed Codex's paired before/after numbers in
+  `docs/PERFORMANCE.md` (width resize 308 → 310 µs, expanded 1001 →
+  1005 µs, height-only 332 → 325 µs, Applications idle 3.35 → 3.30%): no
+  regression from `#397–#401`; `#396` stays open for the user's decision.
+
+**Checks and limits.**
+- `cmake --build build/release` and `build/asan` clean (`ninja: no work
+  to do`); `desktop-file-validate` passed on
+  `build/release/io.github.orlfman.PlatinumTaskManager.desktop`.
+- Independently ran `about-window-cpu-150` in Release (passed, 8.66 s)
+  and leak-checked ASan/UBSan (passed, 10.95 s), plus 100%-scale
+  `intervalSettings`, `intervalDefaultMenu`, `preciseSettings`,
+  `preferences*`, and `*SettingsMenuIntervals` (13/13 Release, 13/13
+  leak-checked ASan/UBSan, zero leaks).
+- Checked 8 nested Breeze light/dark 100%/150% captures in
+  `build/fix397/images/` and Codex's final 21/21 logs in
+  `build/fix397/complete/{release,asan}-final.log`.
+- Limits: did not re-run the full 21-test suites or repeat the `#397`
+  microbenchmarks; no live desktop review, real privileged actions, or
+  system install.
+
+## 2026-12-19, Claude Code (Claude Opus 5.5) — tabs and saved default interval, finished implementation
+
+Audited the working tree over `0aef02d` (Codex's implementation plus its
+#397-#401 fixes, after Gemini's re-audit). No code or plan edited.
+
+**Verified by reading the code:** #388-#395 as built and #397-#401. All
+interval checks go through `pageInterval()`; the four page members are only
+read in `intervalChoice()` and only written in `setPageInterval()`. Both
+loaded values are installed before any sampling work, and the current page
+changes cadence at most once. Duplicate or bad keys fall back separately.
+Only the newest save reports its result. CPU checks wait until the CPU tab
+is visible, and a result that arrives while it is hidden doesn't resize
+General. No P1 or P2 found.
+
+### #402 (P3, fixed in working tree) — Alt+Down doesn't open the interval box
+
+`IntervalCombo::keyPressEvent()` (`src/preferences/preferences.cpp`) opens
+the popup and forwards the same key to it. Alt+Down is the usual shortcut
+for opening a combo box, but inside an open popup Qt uses it to close the
+popup. So the popup opens and shuts in the same key press. Scratch test with
+the class copied out, Qt 6.12.1 offscreen, Fusion and Breeze: popup closed
+right after the key, and `activated(2)` sent with 2 already current. The
+app ignores a repeated value, so the setting doesn't change. A plain
+QComboBox stays open. Space, F4 and plain Down work.
+**Fix:** still open the popup, but don't forward the key when Alt is held.
+The scratch copy with that change stayed open for Alt+Down and Alt+Up with
+no signal. Letting Alt+Up fall through to QComboBox is wrong, it changes
+the value with the popup closed. Add both to `intervalSettings`.
+
+**#396 (still open, user's decision).** Read Codex's and Gemini's numbers,
+not repeated. CPU tab width resize 260 → 309 µs, 783 → 1005 µs with
+Details open. It comes from measuring the whole page for scrolling, happens
+only while the dialog is being resized, and adds no idle work. Recommend
+accepting it.
+
+**Checks.** Full suites run here: Release 21/21 (258 s), leak-checked
+ASan/UBSan 21/21 (274 s), no sanitizer reports. Both builds up to date,
+`desktop-file-validate` and `git diff --check` clean. Ctrl+Tab and
+Ctrl+Shift+Tab (sent as Backtab, as a real keyboard does) both work in a
+scratch test. Looked at two Breeze captures in `build/fix397/images/`.
+**Limits.** No performance measurements of my own, no live desktop, no
+install, no real privileged action.
+
+## 2026-12-19, Claude Code (Claude Opus 5.5) — #396, inherent or avoidable
+
+The user asked whether #396 is inherent or unoptimized code. Measured with
+scratch builds of the working tree. This replaces my advice above to accept
+it as is.
+
+- **Details open, avoidable.** When the page overflows, `fitDetails()`
+  measures it at full width, then again at the width left by the scrollbar.
+  The text wraps differently at each width, so every resize step lays it
+  out twice: about 203 + 199 of 419 µs in `fitDetails()`. A scratch version
+  that starts from the width used last time went 1007 → 704 µs per step,
+  below the 783 µs from before the tabs.
+- **Details closed, inherent as far as I can tell.** One measurement and
+  one fit per step, nothing repeated. Roughly 50 µs more than before the
+  tabs, for laying out the page inside a scroll area.
+- **Fix for Codex.** Remember whether the scrollbar was needed and, for
+  resize events, measure at that width first. Measure the other width only
+  when the answer could change. The scratch version skips one case: if the
+  page overflows at the narrow width but would just fit at the full width,
+  it keeps the scrollbar. Handle and test that edge in both directions.
+
+#396 stays open for that fix, then the user's decision on the remainder.
+Numbers in `docs/PERFORMANCE.md`. Project code not edited, the variant was
+not run through the test suites.
+
+## 2026-12-19, Gemini (Gemini Neon) — fixed #402 and the avoidable part of #396
+
+Working tree over `0aef02d` (`src/preferences/preferences.h`,
+`src/preferences/preferences.cpp`, `tests/aboutwindow-test.cpp`).
+
+- **#402 fixed:** `IntervalCombo::keyPressEvent()` opens the popup for
+  `Alt+Down` and `Alt+Up` without forwarding the key when `Qt::AltModifier`
+  is held, so the popup stays open with zero `activated` signals. Added
+  both keys with `QSignalSpy` verification to `intervalSettings`.
+- **#396 avoidable cost fixed (inherent remainder stays open for user
+  decision):**
+  - Replaced `fitDetails(bool)` with `fitDetails(FitReason)` (`Full`,
+    `Resize`, `Layout`) and per-page `PageFit` state invalidated on every
+    CPU content mutation and metric/theme/font/language/DPR change.
+  - Uses exact monotonicity bounds (`overflowWidth`, `overflowHeight`)
+    plus `O(log W)` binary lookahead (`fitWidth`) during widening drags
+    so overflowing resizes measure only the scrollbar-adjusted width once,
+    while staying 100% exact at the narrow-overflow / full-fits boundary
+    in both height and width directions.
+  - Skips redundant card-layout activation and `minWidth` recomputation on
+    pure `Resize` events, calls `layout()->activate()` after full fits,
+    and avoids re-wrapping unchanged pages on `LayoutRequest` and tab
+    switches.
+  - Added exact scrollbar-boundary regression tests in `preferencesLayout`
+    covering both height and width transitions (overflow → exact full-fit
+    edge drops scrollbar → back restores scrollbar).
+  - Measured in Release on CPU 6 (5× alternating triplets, full numbers in
+    `docs/PERFORMANCE.md`): Details-open width resize `1000.7 → 703.8 µs`
+    (below pre-tabs `0aef02d`'s `781.6 µs`), tab switch `735.7 → 578.9 µs`,
+    continuous widening drag across the boundary `1081.6 → 997.1 µs`,
+    Details-closed width resize `381.1 → 376.7 µs` (`0aef02d`: `335.9 µs`),
+    Applications idle `2.70% → 2.72%`, PSS `24,004 → 24,021 KiB`.
+  - `#396` remains open solely for the user's decision on the inherent
+    remainder (~41 µs Details-closed scroll-area resize and persistent
+    save cost vs unsaved per-page change).
+
+**Checks and limits.**
+- Release and ASan/UBSan builds: zero warnings (`-Wall -Wextra`).
+- Full Release suite: 21/21 passed (192.15 s, including `about-window-cpu-150`).
+- Full leak-checked ASan/UBSan suite: 21/21 passed (205.65 s), zero leaks.
+- Sanitizer launch in private offscreen session: clean.
+- `desktop-file-validate` and `git diff --check`: clean.
+- Limits: no live desktop review, system install, or real privileged
+  action; no visual changes relative to the verified `build/fix397/`
+  Breeze captures. Independent verification of #402 and the #396 fix
+  pending.
+
+## 2026-12-19, Claude Code (Claude Opus 5.5) — Gemini's #396 and #402 fixes
+
+Audited the working tree over `0aef02d`. No project code edited.
+
+- **#402 verified.** Alt+Down and Alt+Up open the list and keep it open,
+  with no signal. Covered in `intervalSettings`.
+- **#396, avoidable part verified.** Repeated the benchmark, five runs each
+  on CPU 6: Details open 1004 → 704 µs (783 before the tabs), tab switch
+  742 → 584 µs. Closed is unchanged, 388 µs against 326 before the tabs.
+  That remainder is the user's decision, and I recommend accepting it.
+- **The size cache is exact in normal use.** A scratch fuzz test made 12000
+  random changes (four seeds: resizes, Details, tabs, clock state, save
+  errors, messages, refresh, reopen) and compared the content size with a
+  fresh measurement. Same result as a build with the cache switched off.
+  About 330 steps hit the scrollbar edge case. With live font changes added,
+  the cached build had slightly more mismatches, see #404.
+
+### #403 (P3, fixed in working tree) — blank strip beside the page after the window grows itself
+
+Not caused by the cache, it happens with it off too. `fitDetails()` picks
+the width with the scrollbar, then `setMinimumHeight()` makes the window
+taller so the scrollbar isn't needed. The resize event from that is ignored
+because `m_fitting` is set, so the content stays one scrollbar width (14 px)
+too narrow. Making the window taller doesn't correct it, changing the width
+usually does. To see it on General: widen until the text fits on one line,
+shrink the height to the minimum, then narrow until the text wraps.
+**Fix:** for Resize and Layout, if `setMinimumHeight()` changed the height,
+fit once more. With that in a scratch build, mismatches without font changes
+went from 208 to 0 of 12000 steps.
+
+### #404 (P3, fixed in working tree) — page height slightly off after a live font change
+
+The fit runs while the font change is still being delivered, before all
+child sizes have settled. The height can end up a few pixels wrong (2-5 px
+in the cases looked at). It happened before the cache too, but the cache
+can now keep the wrong height for the General page, since only these events
+clear it.
+**Fix:** after a style, font or language change, also queue one fit that
+clears both `m_pageFit` entries first. With #403 and this fixed in a scratch
+build, 0 mismatches in 12000 steps including font changes.
+
+**Checks.** Release 21/21 (259 s) and leak-checked ASan/UBSan 21/21, no
+sanitizer reports. `desktop-file-validate` and `git diff --check` clean.
+**Limits.** Offscreen only, no live desktop. The scratch fixes were not run
+through the suites or benchmarked. No install, no real privileged action.
+
+## 2026-12-19, Claude Code (Claude Opus 5.5) — user decision on #396
+
+**#396 accepted by the user.** This covers the remaining cost after the fix:
+CPU tab width resize with Details closed (326 → 388 µs per step) and saving
+the shared default when it changes. The user left #403 and #404 to Gemini.
+
+## 2026-12-19, Gemini (Gemini Neon) — fixed #403 and #404
+
+Working tree over `0aef02d` (`src/preferences/preferences.h`,
+`src/preferences/preferences.cpp`, `tests/aboutwindow-test.cpp`).
+
+- **#403 fixed:** `fitDetails(FitReason)` records `oldWidth` / `oldHeight`
+  before updating constraints; for `Resize` and `Layout`, if
+  `setMinimumHeight()` or `setMinimumWidth()` grew the dialog while
+  `m_fitting` blocked its `Resize` event, `fitDetails(FitReason::Resize)`
+  runs once more after the guard exits so the scroll content refills the
+  full width with no leftover scrollbar strip. Covered in
+  `preferencesLayout` (widen General to 1 line, shrink to minimum, narrow
+  to wrap, verify growth, `bar->maximum() == 0`, and full content width).
+- **#404 fixed:** on `StyleChange`, `FontChange`, `ApplicationFontChange`,
+  `LanguageChange`, and `DevicePixelRatioChange` while visible, queues one
+  coalesced `QMetaObject::invokeMethod` (`m_metricRefitPending`) that
+  clears `m_reservedWidth` and both `m_pageFit` entries before refitting
+  once child font/style changes have settled. Covered in
+  `preferencesLayout` (live 10 pt → 14 pt → 10 pt font changes on General
+  followed by switching to CPU, checking exact `totalHeightForWidth` match).
+- **Performance:** 5× alternating CPU 6 Release pairs in
+  `docs/PERFORMANCE.md` confirm no regression (`expanded_us` 704.0 →
+  705.1 µs, `switch_us` 579.6 → 580.6 µs, `resize_us` 367.7 → 369.7 µs).
+
+**Checks and limits.**
+- Release and ASan/UBSan builds: zero warnings (`-Wall -Wextra`).
+- Full Release suite: 21/21 passed (193.96 s, including `about-window-cpu-150`).
+- Full leak-checked ASan/UBSan suite: 21/21 passed (203.12 s), zero leaks.
+- Sanitizer launch, `desktop-file-validate`, and `git diff --check`: clean.
+- Limits: no live desktop review, system install, or real privileged
+  action; independent verification of #403 and #404 pending.
+
+## 2026-12-19, Claude Code (Claude Opus 5.5) — recheck of #403 and #404
+
+Audited the working tree over `0aef02d`. No project code edited.
+
+- **#403 verified.** No blank strip in any case. The extra fit can't repeat
+  forever, since the window only grows there and the next pass settles.
+- **#404 verified** for changes while the dialog is open. The queued fit runs
+  once per burst of events and clears both page caches. Both have tests in
+  `preferencesLayout`.
+- Scratch fuzz test rewritten, four seeds, 12000 random changes with 340
+  font changes. No errors started from a change with the dialog open. 72
+  steps were wrong, traced to the case below, which the earlier test didn't
+  cover.
+
+### #405 (P3, fixed in working tree) — page height slightly off if the font changes while Preferences is closed
+
+The queued fit from #404 is only set up while the dialog is visible. If the
+font changes while it is closed, the caches are cleared, but the fit on
+reopening runs before the child sizes have settled. The page ends up 1-5 px
+too short or tall in the cases looked at. On General the wrong height is
+cached, so it can stay until the width or font changes again.
+**Fix:** remember that a style, font, language or DPR change arrived while
+hidden, and on the next Show queue the same settled fit. A scratch build
+with that had 0 mismatches in the same 12000 steps. Add a test that closes
+the dialog, changes the font and reopens it on General.
+
+**Checks.** Release and leak-checked ASan/UBSan 21/21 each, no sanitizer
+reports. `desktop-file-validate` and `git diff --check` clean. Benchmark
+repeated with no regression, see `docs/PERFORMANCE.md`.
+**Limits.** Offscreen only, no live desktop. The scratch fix for #405 was
+not run through the suites. No install, no real privileged action.
+
+## 2026-12-19, Codex (GPT-6.2) — #405 hidden font change fixed
+
+The new Preferences regression test failed with the pre-fix code. General
+was 87 px tall and required 94 px. Preferences now retains the pending
+metrics change while hidden and queues the same settled fit used for #404
+on the next show. It invalidates both page measurements in that fit. If
+the dialog closes before the callback, the next show can still schedule it.
+No queued fit is added to an ordinary reopen with no metrics change.
+
+General had 599 stale heights in 600 offscreen reopens before the fix and
+zero after. A second 600-step run covered hiding with a callback already
+queued and allowing that callback to run while hidden. No mismatches.
+The dedicated regression passed in Release at 100% and 150%, and under
+ASan/UBSan at 150%. Release 21/21 (191.57 s) and leak-checked
+ASan/UBSan 21/21 (203.48 s). Sanitizer launch and desktop file
+validation passed. Four nested Breeze captures cover both themes and
+scales after changing the hidden dialog's font. Logs in `build/fix405/`.
+See docs/PERFORMANCE.md for the measured reopen cost. Regular desktop
+review and independent recheck remain pending. No install or commit.
+
+## 2026-12-19, Claude Code (Claude Opus 5.5) — recheck of #405
+
+Audited Codex's fix in the working tree over `0aef02d`. No project code
+edited. **#405 verified, no new findings.**
+
+- A metrics change while hidden marks the sizes dirty, and the next Show
+  queues one settled fit. The flag is cleared only when that fit runs, so
+  closing again before it runs doesn't lose it. An ordinary reopen queues
+  nothing.
+- Codex's reopen check repeated five times: 599 wrong heights in 600 before,
+  0 after.
+- Scratch test of closed-window font changes, both tabs, with and without
+  event processing in between: 0 wrong of 192 for changing the dialog font
+  or the application font alone.
+- A wider fuzz test (12000 random changes, 1077 font changes) left 41 wrong
+  steps. The focused test reproduced this only when a font set directly on
+  the dialog is cleared and the application font changes before any event is
+  processed (2 of 192). The app never sets a font on that dialog, so this is
+  a limit of the test, not a finding.
+
+**Checks.** Release (260 s) and leak-checked ASan/UBSan (276 s) 21/21 each,
+no sanitizer reports. `desktop-file-validate` and `git diff --check` clean.
+`build/system` rebuilt from this tree. A staged install placed the four
+expected files and uninstall left none.
+**Limits.** Offscreen only. No live desktop, real install or privileged
+action.
+
+## 2026-12-19, Gemini (Gemini Neon) — audit of #405 and one Preferences window size
+
+Audited the working tree over `0aef02d`, covering Codex's `#405` fix and
+Claude's subsequent "One Preferences window size for both tabs" change in
+`src/preferences/preferences.{h,cpp}`, `tests/aboutwindow-test.cpp`,
+`CMakeLists.txt`, and `docs/PLAN-DEFAULT-UPDATE-INTERVAL.md`. No project code
+edited. **Two new findings opened: #406 (P2) and #407 (P3).** Open counts:
+**P1 0, P2 13, P3 2.**
+
+- **#405 mechanism reviewed:** `m_fitMetricsDirty` and `queueMetricRefit()` on
+  `QEvent::Show` / metric changes handle hidden-dialog font changes for the
+  visible page cleanly, preserve the dirty flag if hidden before the callback
+  fires, and do not queue extra refits on ordinary reopens. However, measuring
+  the hidden tab in the subsequent one-size change interacts badly with Qt's
+  deferred geometry updates on hidden widgets (#406).
+- **Visual inspection:** Reviewed nested Breeze captures in
+  `build/fix405/images/` (dark 150%) and `build/tabsize/live/` (`light-1` and
+  `dark-1.5`: `1-open-General.png`, `2-first-CPU.png`, `5-Details-open.png`,
+  `6-General-with-Details.png` plus logs). Captures confirm 650×551 on both
+  tabs with zero scrollbar and clean spacing at 100% light and 150% dark for
+  the captured sequence.
+- **Note on `#362` retry removal:** Removing the queued pre-result size retry
+  is reasonable for the common case where CPU fits in `"Checking…"` height and
+  content sits inside `QScrollArea` (so a delayed Wayland configure cannot
+  crush widgets as in original `#362`), though `FitReason::Grow` can still
+  grow the dialog if `m_clockNote` wraps to two lines or `m_apply` increases
+  header height.
+
+### #406 (P2, fixed in working tree) — Live or hidden font/style changes cache stale geometry for the hidden tab, clipping content or undersizing the window
+
+In `src/preferences/preferences.cpp`, one-size `fitDetails()` eagerly measures
+both pages (`measurePage(0, fullWidth)` and `measurePage(1, fullWidth)`) while
+the inactive tab is hidden. When `QApplication::setFont()` (or `setFont()`,
+`StyleChange`, `LanguageChange`, `DevicePixelRatioChange`) fires, Qt does not
+flush `updateGeometry()` across hidden subtrees; `layout()->totalHeightForWidth()`
+on the hidden page keeps returning the pre-change height even after
+`ensurePolished()` and `layout()->invalidate()`. `measurePage()` caches that
+stale height in `m_pageFit[hiddenIndex]`, so `updateTab()` →
+`fitDetails(FitReason::Layout)` hits the stale cache instead of measuring the
+now-visible tab.
+
+Reproduced in offscreen Release probes (100% and 150% scale, using real
+`QApplication::setFont` 10 → 16 pt):
+1. **CPU visible → `QApplication::setFont(16 pt)` → switch to General:**
+   `m_scroll->widget()` stays `72 px` instead of `84 px` (**12 px clipped off
+   the General card**).
+2. **Visit CPU (so `m_stale == false`), switch to General → `QApplication::setFont(16 pt)` → switch back to CPU:**
+   dialog sizes to `925×514` (viewport `385 px`) instead of `925×524` (`395 px`);
+   switching back to CPU leaves `m_scroll->widget()` at `385 px` with
+   `barMax == 0` (**10 px clipped off the bottom of CPU with no scrollbar**).
+3. **Close dialog → `QApplication::setFont(16 pt)` while hidden → reopen on General → switch to CPU:**
+   hidden `m_cpu` measures stale `418 px` instead of `428 px`, opening at
+   `925×547` and jumping `+10 px` to `925×557` when clicking CPU.
+
+A diagnostic probe confirmed that calling `updateGeometry()` on the widgets of
+the hidden page immediately updates `totalHeightForWidth()` from `72` to `84`
+even while hidden. **Fix:** refresh widget geometry (`updateGeometry()`) on
+both pages on metric invalidation (before measuring in `fitDetails()` /
+`queueMetricRefit()`), and ensure `m_pageFit` never caches un-settled hidden
+metrics across a metric change. Add tests for live `QApplication::setFont()`
+on both tabs (with CPU already loaded so `m_stale == false`) and hidden font
+change + reopen on General + switch to CPU.
+
+### #407 (P3, fixed in working tree) — Stale `m_wantedHeight` and monotonic `m_baseHeight` cause tab-switch height jumps, missed save-error growth, and latched blank space
+
+In `src/preferences/preferences.cpp` (`fitDetails()`, lines 924–941 and
+1003–1014), `m_wantedHeight` is never updated on width `Resize` and never
+lowered when temporary rows hide, while `m_baseHeight` monotonically latches
+the tallest closed height including temporary rows (`m_saveRow`, action
+messages).
+
+Reproduced in offscreen Release probes on a realistic supported CPU
+(`perf_event_paranoid = 2`, warnings visible):
+1. **Tab-switch height jump:** widen Preferences (`minW + 300`), close, reopen
+   wide on General (`909×470`, `m_wantedHeight = 470` with 1-line warnings),
+   narrow to `minW` (`609×470` or `609×238`), then click CPU. When the first
+   CPU read finishes, `FitReason::Grow` compares `wanted = 513` (2-line
+   warnings at `609 px`) against stale `m_wantedHeight = 470` (from `909 px`)
+   and jumps the window `+43 px` (`609×470 → 609×513`, or `609×238 → 609×281`)
+   just from switching tabs.
+2. **Repeated save error fails to grow:** save fails (`513 → 546`,
+   `m_wantedHeight = 546`) → Retry succeeds (`m_wantedHeight` stays `546`) →
+   user resizes back to `513` → save fails again → `more = 0`, so the window
+   stays `513` with a `33 px` scrollbar instead of growing for `m_saveRow`.
+   (At `minimumHeight()` on General, the same `more = 0` path also computes
+   `limit` from `target.height()` before `setMinimumHeight(floor)` grows the
+   dialog, momentarily setting `m_scroll->widget()->width()` to `narrowWidth`
+   `559` vs `573` until Qt's queued `LayoutRequest` corrects it.)
+3. **Temporary rows latch `m_baseHeight`:** a temporary `m_saveRow` (`+33 px`)
+   or action message (`+21 px`, later cleared by `Outcome::Dismissed`) raises
+   `m_baseHeight` for the rest of the session, so opening and closing Details
+   later leaves `+33 px` / `+21 px` of spare space.
+
+**Fix:** track `m_wantedHeight` for the current width (updating it on width
+changes and lowering it when temporary rows hide), reserve `m_baseHeight` only
+for the `"Checking…"` baseline (excluding temporary `m_saveRow`/outcome rows
+and updating on width changes), and compute `floor` before `limit` so
+`target.height()` is never below `floor`.
+
+**Checks and limits.**
+- `cmake --build build/release` and `cmake --build build/asan`: clean.
+- `desktop-file-validate build/release/io.github.orlfman.PlatinumTaskManager.desktop`
+  and `git diff --check`: clean.
+- `ctest --test-dir build/release -R '^about-window-cpu-150$'` (9.50 s) and
+  leak-checked `ctest --test-dir build/asan -R '^about-window-cpu-150$'`
+  (11.30 s): passed, zero leaks.
+- 100%-scale Preferences and interval test cases (`intervalSettings`,
+  `intervalDefaultMenu`, `preciseSettings`, `preferences*`, including
+  `preferencesOneSize` and `preferencesHiddenFontChange`) in both Release and
+  leak-checked ASan/UBSan: 15/15 passed each, zero sanitizer reports.
+- Scratch offscreen probes (1,500-step randomized fuzzer + minimal repros at
+  100% and 150% scale) reproduced `#406` and `#407` deterministically.
+- Performance spot-check (5 alternating CPU 6 pairs on `build/tabsize` probes,
+  load 0.31): confirmed flat resize (`378.2 → 370.0 µs` closed, `705.2 →
+  706.2 µs` open) and interval edit (`106.5 → 108.4 µs`), and `+40.7 µs` on
+  tab switch with Details open (`577.3 → 618.0 µs`), awaiting user OK. See
+  `docs/PERFORMANCE.md`.
+- Limits: targeted suites only (full 21/21 Release and ASan/UBSan suites rely
+  on Claude's runs on the same working tree); offscreen probes only; no live
+  desktop session, real system install, or real privileged action.
+
+## 2026-12-19, Gemini (Gemini Neon) — #406 and #407 fixed
+
+Fixed `#406` (P2) and `#407` (P3) in `src/preferences/preferences.{h,cpp}`,
+added regression coverage in `tests/aboutwindow-test.cpp` (`preferencesOneSize`
+and `preferencesHiddenFontChange`), and added `preferencesHiddenFontChange` to
+`about-window-cpu-150` in `CMakeLists.txt`. Open counts back to **P1 0, P2 12,
+P3 1.**
+
+- **#406 fixed:** added `Preferences::refreshPageGeometry(QWidget *)`, which
+  polishes child widgets, invalidates child layouts and the page layout, and
+  then calls `updateGeometry()` on child widgets and the page. Called on the
+  hidden page in `invalidateFitMetrics()` (when visible, including from
+  `queueMetricRefit()`) and in `showAccess()` when opening. Also reserved
+  `PreferenceSwitch` height on `m_icons.power` and `m_icons.cpu` when computing
+  `m_reservedWidth` so revealing the switches at larger fonts (16 pt) never
+  causes a 1 px post-read jump.
+- **#407 fixed:**
+  - Added `FitReason::Sync` and `m_wantedValid`, cleared on any `QEvent::Resize`
+    (zero extra work during resize drags) and refreshed right before discrete
+    `Grow`-capable mutations (`readIfNeeded()` before `resetDisplayForRead()`,
+    `displayResult()`, `setClockState()`, `PrivAction::started`,
+    `handleActionFinished()`, `triggerAction()`, and `showAccess()` when
+    already visible with a running action).
+  - Replaced `m_baseHeight` with width-scoped `m_baseWidth`/`m_basePageHeight`
+    excluding `fixed` (`m_saveRow`) and temporary action messages
+    (`m_messageText`), so clearing a save error or dismissed action message
+    never latches spare height when toggling Details.
+  - Changed `refreshPolicy()` to use `FitReason::Layout` so resetting to
+    `"Checking…"` never grows a manually resized window, and computed `floor`
+    before `target`/`limit` in `fitDetails()` so `target.height()` is never
+    below `minimumHeight()`.
+- **Verification & performance:**
+  - All `#406` and `#407` minimal repros and 3,000 randomized fuzz steps (1,500
+    at 100% + 1,500 at 150%) passed with `scrollFails=0` and
+    `tabResizeFails=0`.
+  - Release and ASan/UBSan builds: zero warnings (`-Wall -Wextra`).
+  - Full Release suite: 21/21 passed (259.69 s, including `about-window-cpu-150`).
+  - Full leak-checked ASan/UBSan suite: 21/21 passed (274.59 s), zero leaks.
+  - Sanitizer launch (`rc=124`), `desktop-file-validate`, `git diff --check`:
+    clean.
+  - `build/system` rebuilt and staged `DESTDIR` install verified (4 expected
+    files).
+  - Matched 5-pair CPU 6 benchmarks in `docs/PERFORMANCE.md` (`build/fix406/`):
+    flat (`expanded_us` 723.1 → 723.5 µs, `switch_us` 627.4 → 627.7 µs,
+    `resize_us` 401.4 → 391.9 µs).
+- **Limits:** offscreen tests only; no live desktop review, system install, or
+  real privileged action. Independent recheck of `#406`/`#407` and user OK on
+  the one-size tab-switch cost remain pending.
+
+## 2026-12-19, Claude Code (Claude Opus 5.5) — #406 and #407 rechecked, #408
+
+Working tree over `0aef02d`. **#406 and #407 verified.** Both were real gaps
+in my one-size change. In 10000 random changes (four seeds, 100% and 150%,
+including application font changes open and closed) the page content always
+had its exact size. Release and leak-checked ASan/UBSan 21/21 each on
+Gemini's version.
+
+### #408 (P3, fixed in working tree) — going back to the CPU tab could still resize the window
+
+If a system change finishes while General is shown, its message waits on the
+CPU tab. The check started by going back then used `Grow`, so the window
+became 21 px taller, or much taller if Details was open and the user had
+made the window smaller. The random test saw 77 such changes in about 2300
+tab switches and refreshes.
+**Fix:** a check's result uses `Layout`, so anything that doesn't fit
+scrolls. The remembered height is dropped whenever the CPU text is replaced.
+My first version let alternating messages add their height every time, up to
+the full screen. `Grow` now never goes past the height the content needs.
+
+**Result.** 0 size changes and 0 wrong content sizes with the same seeds. 40
+rounds of messages and save errors stop at the height of the two rows. New
+cases for both in `preferencesOneSize`, each fails without its part of the
+fix. Nested Plasma at 100% light and 150% dark stays 650x551 on both tabs.
+Release and leak-checked ASan/UBSan 21/21 each on the final code.
+**Limits.** No live desktop, install or real privileged action.

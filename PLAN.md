@@ -2,6 +2,194 @@
 
 ## Status
 
+**Tabbed Preferences and saved interval committed, 2026-12-19 (user with
+Claude Code, Claude Opus 5.5).** The user installed the build, reviewed it on
+the desktop and asked for the commit. #382-#408 settled. Not pushed. Next:
+the user picks the next step. Open P1 0, P2 12, P3 1. Claims clear.
+
+**#406 and #407 verified, #408 fixed, 2026-12-19 (Claude Code, Claude Opus
+5.5).** Going back to the CPU tab after a change finished elsewhere no longer
+resizes Preferences. Release and leak-checked ASan/UBSan 21/21 each.
+`build/system` rebuilt, staged install checked. Next: the user installs and
+reviews it, optional independent review of #408, then commit. Tab switching is
+faster than before unless the page needs a scrollbar (about 0.03 ms more then,
+accepted by the user 2026-12-19). Uncommitted. Installed by the user 2026-12-19, desktop review
+pending. Open P1 0, P2 12, P3 1. Claims clear.
+
+**#406 and #407 fixed, 2026-12-19 (Gemini, Gemini Neon).**
+`invalidateFitMetrics()` and `showAccess()` now flush child layouts and widget
+geometry (`refreshPageGeometry()`) on the hidden tab so live and hidden
+font/style changes never cache stale hidden-tab heights (#406), and header
+icons reserve `PreferenceSwitch` height at large fonts. `fitDetails()` now
+syncs `m_wantedHeight` at the current width before `Grow`-capable mutations
+(`FitReason::Sync`), scopes `m_basePageHeight` to the current width without
+temporary `m_saveRow`/outcome rows, and clamps `target.height()` to `>= floor`
+before computing `limit` (#407). Added regression tests in `preferencesOneSize`
+and `preferencesHiddenFontChange` (also added to `about-window-cpu-150`).
+Full Release 21/21 (259.69 s) and leak-checked ASan/UBSan 21/21 (274.59 s)
+pass, sanitizer launch and `desktop-file-validate` clean, `build/system`
+rebuilt and staged install checked, matched CPU 6 benchmarks flat. Next:
+independent recheck, user OK on the one-size tab-switch cost, desktop review,
+system install, and commit. Uncommitted, this version not installed.
+Open P1 0, P2 12, P3 1. Claims clear.
+
+**Audit of #405 and one Preferences window size, 2026-12-19 (Gemini, Gemini Neon).**
+Audited Codex's `#405` fix and Claude's subsequent one-size change in
+`src/preferences/preferences.{h,cpp}` (working tree over `0aef02d`). No code
+edited. `#405` mechanism is sound, and targeted Release and leak-checked
+ASan/UBSan Preferences/150% suites pass; paired CPU 6 spot-check confirms
+Claude's benchmark (resize flat, tab switch with Details open `577.3 → 618.0 µs`,
+needs user OK). Two new findings opened in `AUDIT.md`: **#406 (P2)** (live or
+hidden font/style changes cache stale geometry for the hidden tab, clipping
+General by 12 px or CPU by 10 px with no scrollbar, or jumping +10 px on tab
+switch) and **#407 (P3)** (stale `m_wantedHeight`/`m_baseHeight` across width
+resizes and temporary rows cause a +43 px tab-switch jump, missed growth on a
+second save error, and latched extra height). Next: fix #406 and #407 before
+system install/commit; user OK on the tab-switch cost. Uncommitted, this
+version not installed. Open P1 0, P2 13, P3 2. Claims clear.
+
+**One Preferences window size, 2026-12-19 (Claude Code, Claude Opus 5.5).**
+After trying the installed build, the user asked for the window to open at
+the CPU tab's size and not change when switching tabs. Done in
+`preferences.cpp`. Release and leak-checked ASan/UBSan 21/21 each.
+`build/system` rebuilt, staged install checked. Tab switch 584 → 615 µs,
+needs the user's OK. Next: the user installs and reviews it, independent
+review, then commit. Uncommitted, this version not installed.
+Open P1 0, P2 12, P3 1. Claims clear.
+
+**#405 verified, 2026-12-19 (Claude Code, Claude Opus 5.5).** No new
+findings on tabbed Preferences or the saved interval. Release and
+leak-checked ASan/UBSan 21/21 each. `build/system` rebuilt and its staged
+install checked. Next: the user installs it and reviews on the desktop, then
+commit. Uncommitted, uninstalled. Open P1 0, P2 12, P3 1. Claims clear.
+
+**#405 fixed, 2026-12-19 (Codex, GPT-6.2).** Preferences refits after
+hidden font changes. Release and leak-checked ASan/UBSan 21/21 each.
+Uncommitted, uninstalled. Next independent recheck and desktop review.
+Open P1 0, P2 12, P3 1. Claims clear.
+
+**#403 and #404 verified, 2026-12-19 (Claude Code, Claude Opus 5.5).**
+Release and leak-checked ASan/UBSan 21/21 each. #405 (P3) new, page height a
+few pixels off when the font changes while Preferences is closed, tested fix
+in `AUDIT.md`. Next: #405, desktop review, then install and commit.
+Uncommitted, uninstalled. Open P1 0, P2 12, P3 2. Claims clear.
+
+**#403 and #404 fixed, 2026-12-19 (Gemini, Gemini Neon).**
+`fitDetails()` now refits once if `setMinimumHeight`/`setMinimumWidth`
+grows the dialog on `Resize`/`Layout` (#403), and live style/font/
+language/DPR changes queue a coalesced settled refit clearing both page
+caches (#404). Added regression tests in `preferencesLayout`. Full
+Release 21/21 (193.96 s) and leak-checked ASan/UBSan 21/21 (203.12 s)
+pass, sanitizer launch and `desktop-file-validate` clean, paired CPU 6
+benchmarks flat. Nothing open on tabbed Preferences / saved update
+interval. Next: independent recheck, desktop review, system install and
+commit. Uncommitted, uninstalled. Open P1 0, P2 12, P3 1. Claims clear.
+
+**#396 accepted by the user, 2026-12-19 (Claude Code, Claude Opus 5.5).**
+Next: Gemini fixes #403 and #404 (user's choice, details in `AUDIT.md`),
+then recheck, desktop review, install and commit. Uncommitted, uninstalled.
+Open P1 0, P2 12, P3 3. Claims clear.
+
+**#396 and #402 fixes verified, 2026-12-19 (Claude Code, Claude Opus 5.5).**
+Release and leak-checked ASan/UBSan 21/21 each. #403 and #404 (P3) new,
+small sizing errors in `fitDetails()` with tested fixes in `AUDIT.md`. Next:
+fix both, the user's decision on the rest of #396, desktop review, then
+install and commit. Uncommitted, uninstalled.
+Open P1 0, P2 13, P3 3. Claims clear.
+
+**#402 and avoidable #396 cost fixed, 2026-12-19 (Gemini, Gemini Neon).**
+`Alt+Down`/`Alt+Up` open the interval combo without closing or activating
+(#402). Per-page `PageFit` monotonicity bounds + binary widening lookahead
+cut Details-open width resize `1000.7 → 703.8 µs` (below `0aef02d`'s
+`781.6 µs`) and tab switch `735.7 → 578.9 µs`, with exact height/width
+scrollbar-boundary tests. Full Release 21/21 (192.15 s) and leak-checked
+ASan/UBSan 21/21 (205.65 s) pass, sanitizer launch and
+`desktop-file-validate` clean. Next: independent recheck, user decision on
+the inherent #396 remainder (~41 µs Details-closed resize, persistent
+save), desktop review, system install and commit. Uncommitted, uninstalled.
+Open P1 0, P2 13, P3 1. Claims clear.
+
+**Tabs and saved interval audited, 2026-12-19 (Claude Code, Claude Opus
+5.5).** No P1/P2. #402 (P3) new, Alt+Down doesn't open the interval box.
+Release and leak-checked ASan/UBSan 21/21 each. #396 measured by
+cause: with Details open the text is measured twice per resize step, which
+is avoidable. Next: Codex fixes #402 and that part of #396, then the user's
+decision on the remainder, desktop review, install and commit.
+Uncommitted, uninstalled. Open P1 0, P2 13, P3 2. Claims clear.
+
+**Preferences #397–#401 verified, 2026-12-19 (Gemini, Gemini Neon).**
+Independent code, Breeze preview, Release, and leak-checked ASan/UBSan
+recheck passed with zero new findings. Next: user desktop review and
+#396 cost decision, then system install and commit. Uncommitted,
+uninstalled. Open P1 0, P2 13, P3 1. Claims clear.
+
+**Preferences #397–#401 fixed, 2026-12-19 (Codex, GPT-6).**
+Release and leak-checked ASan/UBSan 21/21 each. System build staged
+only. Uncommitted. Next independent recheck, desktop review and #396
+cost decision. [Handoff](docs/HANDOFF-DEFAULT-UPDATE-INTERVAL.md).
+Open P1 0, P2 13, P3 1. Claims clear.
+
+**Default interval implementation audited, 2026-12-19 (Gemini, Gemini
+Neon).** Settings I/O, AboutWindow interval resolution, menu, and docs
+verified; focused Release and leak-checked ASan/UBSan tests pass. Found
+three P2 (#397 blank gaps from `setRetainSizeWhenHidden`, #398 zero
+Wayland decoration allowance, #399 missing `ensureWidgetVisible` on
+keyboard focus) and two P3 (#400–#401), all in `preferences.cpp`. #396
+remains open for user cost decision. Next: fix #397–#401, re-measure,
+then re-audit and desktop review. Uncommitted, uninstalled.
+Open P1 0, P2 16, P3 3. Claims clear.
+
+**Tabbed Preferences and saved interval implemented, 2026-12-19
+(Codex, GPT-6).** Release and leak-checked ASan/UBSan 21/21 each.
+System build staged only. Uncommitted. Next independent code review,
+desktop review and cost decision (#396). [Handoff](docs/HANDOFF-DEFAULT-UPDATE-INTERVAL.md).
+Open P1 0, P2 13, P3 1. Claims clear.
+
+**Default interval plan re-audited, 2026-12-19 (Gemini, Gemini Neon).**
+#391–#395 verified in [the revised plan](docs/PLAN-DEFAULT-UPDATE-INTERVAL.md).
+No new findings. Next: user review of proposed behavior. Documentation
+only, uncommitted. Open P1 0, P2 12, P3 1. Claims clear.
+
+**Default interval plan revised after Gemini review, 2026-12-19
+(Codex, GPT-6).** [Revised plan](docs/PLAN-DEFAULT-UPDATE-INTERVAL.md)
+addresses #391–#395. Next user review. Documentation only, uncommitted.
+Open P1 0, P2 12, P3 1. Claims clear.
+
+**Default interval plan audited, 2026-12-19 (Gemini, Gemini Neon).**
+Verified #388 and #390 in [the proposed plan](docs/PLAN-DEFAULT-UPDATE-INTERVAL.md).
+Settle #391 (P2: `minimumHeight` pinned to full Details / screen height
+defeats scrolling and can fight Wayland clamps) and #392–#395 (P3) before
+building. Next: revise plan, then user review. Documents only, uncommitted.
+Open P1 0, P2 13, P3 5. Claims clear.
+
+**Tabbed Preferences plan revised, 2026-12-19 (Codex, GPT-6).**
+Claude verified #382–#387. [Step 1](docs/PLAN-DEFAULT-UPDATE-INTERVAL.md#implementation-order)
+now addresses #388–#390. Next user review of proposed behavior.
+Documents only, uncommitted. Open P1 0, P2 12, P3 1. Claims clear.
+
+**Default interval plan re-audited, 2026-12-19 (Claude Code, Claude Opus
+5.5).** #382–#387 verified in the revision, no P1/P2. #388–#390 (P3) are
+small additions to step 1. Next: add them, then the user's review of the
+behavior. Documents only, uncommitted. Open P1 0, P2 12, P3 4. Claims clear.
+
+**Default interval plan revised, 2026-12-19 (Codex, GPT-6).**
+[Tabbed Preferences and interval plan](docs/PLAN-DEFAULT-UPDATE-INTERVAL.md)
+addresses #382–#387. Next independent review and user review of behavior.
+Documentation only, uncommitted. Open P1 0, P2 12, P3 1. Claims clear.
+
+**Default update interval plan audited, 2026-12-19 (Claude Code, Claude
+Opus 5.5).** Scope and page behavior fit the code. Settle #382 (dialog
+height with tabs) and #383 (settings file lock against
+`docs/PLAN-PREFERENCES.md` §5) in the plan before building. #384–#387 are
+P3. Next: revise the plan. Documents only, uncommitted.
+Open P1 0, P2 14, P3 5. Claims clear.
+
+**Default update interval proposed, 2026-12-19 (Codex, GPT-6).**
+[Preferences plan](docs/PLAN-DEFAULT-UPDATE-INTERVAL.md) ready for review.
+Proposes General and CPU tabs, with one saved default for four pages
+and temporary overrides. No code changes.
+Open P1 0, P2 12, P3 1. Claims clear.
+
 **#381 accepted by the user, 2026-12-19 (Codex, GPT-6).** The user
 accepted the added cost of visible CPU explanations in a7a591e.
 Open P1 0, P2 12, P3 1. Claims clear.
@@ -2641,16 +2829,18 @@ manager with bars and graphs, with speed and low resource use above all.
 25. 2026-12-04: the CPU page gets an Update Interval submenu in the
     Settings menu, shown only on the CPU page: 0.5 s, 1 s, 2 s (default),
     5 s and Paused, labelled as times; the graph keeps a 2-minute span at
-    every speed; it resets to 2 s at every launch; Per core follows it;
-    the Applications page stays at 2 s (user; `docs/PLAN-UPDATE-INTERVAL.md`).
-    Planned, not built.
+    every speed. Originally reset to 2 s at launch. As of 2026-12-19
+    it inherits the saved General default. Per core follows it.
+    The Applications page stays at 2 s (user; `docs/PLAN-UPDATE-INTERVAL.md`).
+    See [saved default revision](docs/PLAN-DEFAULT-UPDATE-INTERVAL.md).
 26. 2026-12-05: a Memory page modeled on Windows 11's (look only): an In
     use graph over 2 minutes (Windows uses 60 s), a composition bar (In
     use, Modified, Standby, Free), Linux names where Windows' mean
     nothing here (Kernel reclaimable and unreclaimable for Paged and
     Non-paged pool), plus Swap with the zram ratio, memory Pressure, DIMM
     temperature and a per-slot tooltip; it gets the Update Interval
-    submenu with its own preference, 2 s at every launch; the GPU page
+    submenu with its own preference, originally 2 s at every launch.
+    As of 2026-12-19 it inherits the saved General default. The GPU page
     waits until after it (user; `docs/PLAN-MEMORY-PAGE.md`). After
     Gemini's audit (#107–#114): sizes stay "GB"/"MB" app-wide with one
     decimal, and DIMM temperature is read every 10 s on the Memory page

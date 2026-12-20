@@ -110,8 +110,8 @@ We **don't** show:
 - **Width:** the page must fit `W_page` (584 px Platinum, 548 px floor)
   with three or more switcher items and translated strings.
 - **Settings:** the Update Interval submenu shows on Network with its
-  own preference (0.5, 1, 2, 5 s, Paused), 2 s at every launch and not
-  saved, like CPU and Memory.
+  own temporary override (0.5, 1, 2, 5 s or Paused). Default and a new
+  launch use the saved General interval (initially 2 s).
 
 ## 3. Data sources
 

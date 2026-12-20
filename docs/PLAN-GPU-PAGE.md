@@ -133,7 +133,7 @@ with one item checked:
 
 Rules:
 - **Hidden** on other pages, and for AMD and other cards.
-- **Default** at every launch, not saved, like Update Interval: Whole card
+- **Default** at every launch, not saved: Whole card
   on `i915`, Apps only on `xe`.
 - **On `xe`,** the first item reads **Whole card (KDE helper, keeps this
   GPU awake)**. KDE's `xe` helper works, but the GPU can't sleep while it
@@ -626,7 +626,8 @@ The caption says **Usage** with the helper and **App usage** without.
   over a quiet window (4.3).
 - Intel's first tick only sets the baseline and shows "—". AMD shows
   values at once.
-- Its own Update Interval (0.5, 1, 2, 5 s, Paused), 2 s at launch, with
+- Update Interval starts at the saved General default (initially 2 s).
+  Page overrides (0.5, 1, 2, 5 s or Paused) are temporary, with
   Network's pause and resume rules. Generalize the page checks from three
   pausable pages to four.
 - No live GPU reading, helper or app scan runs before the page is first

@@ -399,8 +399,9 @@ Builds on the CPU page's sampling (`docs/PLAN-CPU-TAB.md` 3,
    the heading.
 3. **Update interval:** the Settings menu's Update Interval submenu also
    shows on the Memory page, with the Memory page's **own** preference
-   (0.5, 1, 2, 5 s or Paused), 2 s at every launch, not saved. The CPU
-   and Memory preferences don't affect each other; Applications stays at
+   (Default, 0.5, 1, 2, 5 s or Paused). Each launch inherits the saved
+   General default (initially 2 s). CPU and Memory overrides are
+   independent and temporary. Applications stays at
    2 s. The sampling code from interval step 1 generalizes from "the CPU
    page's interval" to "the shown page's interval".
 4. **Graph:** In use only, 2-minute span like the CPU graph (Windows uses

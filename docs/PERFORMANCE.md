@@ -11040,3 +11040,421 @@ Never opened CPU 2.133 → 2.100% of one core, RSS 72992 → 72792, PSS
 17012 → 16899. Open CPU 2.058 → 2.167%, RSS 74764 → 74552, PSS
 18357 → 18359. Concurrent tests and another idle comparison overlapped.
 This run cannot resolve small idle changes. No new timer or background work.
+
+## 2026-12-19, Codex (GPT-6) — default interval plan review
+
+Documentation only. No runtime measurements. #386 adds private config
+roots and matched four-page rates before and after opening GPU to the
+[verification plan](PLAN-DEFAULT-UPDATE-INTERVAL.md#verification-before-shipping).
+Capture the Release baseline before implementation.
+
+## 2026-12-19, Codex (GPT-6) — tab layout plan follow-up
+
+#388–#390 are plan changes only. No new measurements. Include keyboard
+tab switching and manual resize with expanded Details in the planned
+Release comparison against the current dialog.
+
+## 2026-12-19, Codex (GPT-6) — Gemini interval plan follow-up
+
+Documentation only. No measurements. The proposed checks now include
+repeated resize detection under compositor constraints (#391) and counting
+seeds when both values load together on live CPU (#395).
+
+## 2026-12-19, Codex (GPT-6) — default interval implementation baseline
+
+Release 0aef02d, private offscreen sessions on the local host. Captured
+before changes under build/defaults. First window drain 27.95 ms wall,
+Preferences open 11.84 ms process CPU, width resize 381 µs closed and
+871 µs with counter Details, alternating CPU intervals 82 µs per edit.
+First 500 ms CPU run before GPU visited 1248 µs CPU/sample and 1212 µs
+timeout to paint. Full matched comparison follows.
+
+## 2026-12-19, Codex (GPT-6) — General and CPU tabs, saved interval (#396)
+
+Release 0aef02d → working tree. Core Ultra 7 270K Plus, Qt 6.12.1,
+private offscreen sessions, isolated XDG config, Precise clocks off.
+The suites, builds and preview runs overlapped parts of the measurements.
+Raw binaries, harness sources and results are in ignored `build/defaults/`.
+From the project root, `bash build/defaults/repeat` runs five alternating
+pairs pinned to CPU 6. Each process measures 100 width changes per CPU tab
+state, 100 tab changes where available and 100 alternating 500/1000 ms
+edits. Times include event draining. Medians across processes follow.
+
+| Operation | Before | First tab layout | Final |
+| --- | ---: | ---: | ---: |
+| Window construction through first event drain, ms wall | 24.29 | 23.42 | 24.65 |
+| First Preferences open, ms process CPU | 4.56 | 6.20 | 3.95 |
+| CPU width resize, µs CPU | 260 | 609 | 309 |
+| Same with Hardware counters Details open, µs CPU | 783 | 1990 | 1005 |
+| Tab switch, µs CPU | — | 1407 | 742 |
+| Interval edit, µs CPU | 4.6 | 62.8 | 22.9 |
+
+The new dialog opens on General, so the first open no longer includes
+starting a CPU policy read. The former edit only changed the CPU page.
+The new edit applies the shared value and queues persistence. Rapid edits
+coalesce. A separate 51-edit run waiting for each save callback measured
+27.3 µs median wall, 27.4 µs process CPU on temporary config storage
+(`complete/save.log`). This doesn't predict disk sync time on every system.
+The first layout resized content twice. Explicitly sizing the scroll
+content at the wrapped width halved the cost. The final CPU tab still
+pays for measuring and scrolling the whole page, including expanded text.
+User cost review pending before commit.
+
+`bash build/defaults/paired` runs four processes with 12.9 s per page
+and rate before and after opening GPU. The baseline uses the same setter
+as the menu on all four pages, the candidate reads the saved rate.
+CPU is process time per displayed tick including GPU history. Latency is
+from the timer signal to completion of the next window paint offscreen.
+Values below are before → after in µs. GPU counts matched in each pair.
+
+| Interval | Page | CPU before GPU visit | Paint latency | CPU after GPU visit | Paint latency | GPU samples after |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 2000 ms | CPU | 740 → 759 | 514 → 613 | 1504 → 1641 | 1244 → 1295 | 6 |
+| 2000 ms | Memory | 1334 → 1324 | 1367 → 1197 | 897 → 999 | 1105 → 848 | 6 |
+| 2000 ms | Network | 724 → 720 | 537 → 550 | 1262 → 1291 | 783 → 894 | 6 |
+| 500 ms | CPU | 806 → 797 | 724 → 670 | 2005 → 2011 | 1258 → 1195 | 25 |
+| 500 ms | Memory | 978 → 959 | 793 → 838 | 1213 → 951 | 802 → 666 | 24 |
+| 500 ms | Network | 1172 → 1151 | 905 → 858 | 1420 → 1366 | 800 → 885 | 24 |
+
+No GPU samples before the first GPU visit. Six ticks at 2 s, 24–25
+at 500 ms. These short runs check sampling behavior, with too few points
+to resolve small timing changes. Selecting 500 ms also increases the
+number of background GPU reads after visiting GPU.
+
+Applications, 2 s, five seconds warm-up plus 126 s, baseline on CPU 2
+and candidate on CPU 4 concurrently. Load 3.55 → 0.95 with 670 processes
+at end. CPU 3.51 → 3.43% of one core, RSS 78176 → 78148 KiB, PSS
+20185 → 20224 KiB, anonymous PSS 12480 KiB both. Pooled thread context
+switches differed (127 → 1751). Different cores and competing work make
+this inconclusive for scheduler effects. There is no periodic settings
+polling. Logs under `build/defaults/complete/idle-*`. Reproduce with
+`bash tests/private-gui-session.sh bash tools/idle-cpu.sh "$PWD/build/defaults/baseline" 126 2`
+and the same command with `candidate` and core 4.
+
+## 2026-12-19, Gemini (Gemini Neon) — independent spot-check of #396 probes
+
+Release `0aef02d` (`build/defaults/probe-base`) vs working tree
+(`build/defaults/probe`), 3 alternating pairs pinned to CPU 6 in private
+offscreen sessions (`QT_QPA_PLATFORM=offscreen`). Medians across the 3
+runs:
+
+- Startup (`startup_us`): `23.53 → 23.47 ms` (no regression)
+- First Preferences open (`open_us`): `10.90 → 9.21 ms` (faster on General)
+- CPU width resize (`resize_us`): `329.6 → 378.9 µs` (`+49.3 µs`)
+- CPU width resize with Details (`expanded_us`): `781.7 → 1004.5 µs` (`+222.8 µs`)
+- Tab switch (`switch_us`): `737.8 µs`
+- Interval edit (`interval_us`): `42.0 → 118.4 µs` (unsaved CPU edit vs saved shared default)
+
+Confirms `#396`'s direction and magnitude. Note (`#401`): `probe` emits
+~100 redundant `propagateSizeHints()` warnings per run because
+`fitDetails()` calls `setMinimumWidth()` / `setMinimumHeight()`
+unconditionally even when unchanged; guarding unchanged values should
+recover part of the resize/switch overhead once `#397–#401` are fixed.
+
+## 2026-12-19, Codex (GPT-6) — #397–#401 immediate baseline
+
+Retained the pre-fix Release application and probe in build/fix397.
+Private offscreen CPU 6 spot run (baseline.txt) measured 338/1000 µs
+per closed/expanded width resize and 739 µs per tab change. The
+probe emitted no size-hint warnings here (baseline.err). Recheck with
+paired runs after the changes.
+
+## 2026-12-19, Codex (GPT-6) — Preferences fixes #397–#401
+
+Immediate pre-fix working tree → corrected working tree over 0aef02d.
+Core Ultra 7 270K Plus, Qt 6.12.1, Release, offscreen private sessions.
+The retained binaries and logs are under ignored `build/fix397/`.
+`bash build/fix397/repeat` and `bash build/fix397/height-repeat` each
+alternate five pairs on CPU 6. Medians across processes, 100 operations
+per loop, process CPU including event draining unless marked wall.
+
+| Operation | Before | After |
+| --- | ---: | ---: |
+| Initial window through first event drain, ms wall | 24.64 | 24.49 |
+| Open Preferences, ms | 4.01 | 3.89 |
+| CPU width resize, µs | 308.1 | 310.2 |
+| Width with counter Details expanded, µs | 1000.5 | 1005.1 |
+| Switch tab, µs | 740.9 | 741.1 |
+| Rapid saved interval edit, µs | 21.9 | 23.8 |
+| Height only, same overflow state, µs (second series) | 331.7 | 325.0 |
+
+The second series measured 309.3 → 309.6 and 1002.7 → 1002.5 µs for
+the same two width loops. Open and edit varied with competing work
+(8.97 → 9.66 ms and 96.9 → 97.0 µs in that series). No evidence of a
+large change to #396. The first series overlapped builds and previews,
+the second overlapped tests. Neither version of the probe reproduced
+the reported 100 offscreen size-hint warnings. Guarding identical sizes
+is still worthwhile. The stock Breeze General and CPU width rose from
+634 to 650 logical px because the maximum pill width now includes both
+8 px insets. Hidden controls leave no holes inside the actual row.
+
+Applications at 2 s, CPUs 2 and 4 respectively, 5 s warm-up then 125 s,
+load 3.30 → 2.06, 623–626 processes. Run `tools/idle-cpu.sh` through
+`tests/private-gui-session.sh` with `build/fix397/before` and `after`.
+CPU 3.35 → 3.30% of one core, RSS 78564 → 78636 KiB and PSS
+19487 → 19549 KiB. Pooled thread context switches 194 → 1834 on
+different cores, as in the previous comparison. No sampling code
+changed. The dialog focus listener is connected only while shown.
+
+`bash build/fix397/paired` and `python3 build/fix397/stats.py` use
+the same saved interval for both builds. Across CPU, Memory and Network
+before and after visiting GPU, 12.9 s per case, per displayed tick
+including background GPU work:
+
+| Saved rate | Ticks each | GPU samples each | Process CPU, µs | Timeout to paint, µs |
+| --- | ---: | ---: | ---: | ---: |
+| 2 s | 36 | 18 | 1238 → 1007 | 1039 → 936 |
+| 0.5 s | 146 | 73 | 1321 → 1148 | 1006 → 778 |
+
+These short concurrent runs confirm cadence. They do not establish a
+speedup or resolve small differences in idle CPU or memory.
+
+## 2026-12-19, Claude Code (Claude Opus 5.5) — #396 by cause
+
+Release flags, offscreen private sessions, CPU 6, load 0.56. Codex's
+`build/fix397/src/probe.cpp` with the tab switch loop skipped, linked with
+scratch copies of `preferences.cpp`. Medians, process CPU per width step.
+
+| Build | Runs | Details closed, µs | Details open, µs |
+| --- | ---: | ---: | ---: |
+| Before the tabs (`build/defaults/probe-base`) | 3 | 320.7 | 783.2 |
+| Working tree | 5 | 376.5 | 1007.2 |
+| Scratch, overflow width measured once | 5 | 366.1 | 704.1 |
+
+Instrumented run, 101 fits with Details open: first measurement 203 µs,
+second 199 µs, content resize 15 µs, whole fit 419 µs. Details closed: one
+measurement, 44 µs, whole fit 71 µs. The closed numbers vary between runs
+(324-400 µs), so the closed difference is approximate.
+
+## 2026-12-19, Gemini (Gemini Neon) — #396 avoidable resize/switch cost and #402 fixed
+
+Release builds (`-Wall -Wextra -O3 -DNDEBUG`), Core Ultra 7 270K Plus,
+Qt 6.12.1, private offscreen sessions (`QT_QPA_PLATFORM=offscreen`),
+pinned to CPU 6. Retained binaries and raw logs under ignored
+`build/fix402/`. Load 2.38 → 1.44 during the probe runs, 0.27 → 0.20
+during the idle comparison.
+
+1. **5× alternating triplets on CPU 6** (`probe-0aef02d` vs immediate
+   pre-fix `probe-before` vs post-fix `probe-after`, using
+   `build/fix397/src/probe.cpp`, 100 ops per loop, process CPU medians
+   including event draining unless marked wall):
+
+| Operation | `0aef02d` (pre-tabs) | Before fix | After fix |
+| --- | ---: | ---: | ---: |
+| Startup through first drain, ms wall | 22.78 | 23.43 | 23.61 |
+| First Preferences open, ms CPU | 10.96 | 11.15 | 9.85 |
+| CPU width resize, Details closed, µs | 335.9 | 381.1 | 376.7 |
+| CPU width resize, Details open, µs | 781.6 | 1000.7 | **703.8** |
+| Tab switch with Details open, µs | — | 735.7 | **578.9** |
+| Interval edit, µs | 38.5 | 103.3 | 99.4 |
+
+   Details-open width resize dropped `1000.7 → 703.8 µs` (`-296.9 µs`,
+   `-29.7%`, and `77.8 µs` faster than `0aef02d` before tabs) by using a
+   per-page monotonicity overflow proof (`PageFit`) instead of measuring
+   both full and scrollbar-reduced widths on every step. Tab switching
+   with Details open dropped `735.7 → 578.9 µs` (`-156.8 µs`, `-21.3%`)
+   by avoiding redundant re-wrapping on unchanged tab switches and queued
+   `LayoutRequest` events.
+
+2. **5× alternating continuous widening drag and height-only pairs on CPU 6**
+   (`build/fix402/drag-before` vs `drag-after`, extending
+   `build/fix397/src/height.cpp` with 100 widening steps `minWidth + 2*i`
+   across the scrollbar-drop boundary):
+
+| Operation | Before fix | After fix |
+| --- | ---: | ---: |
+| Height-only resize, same overflow, µs | 327.1 | 333.6 |
+| CPU width resize, Details closed, µs | 312.2 | 311.0 |
+| CPU width resize, Details open, µs | 1010.8 | **707.9** |
+| Continuous widening drag (0 → 200 px, across boundary), µs | 1081.6 | **997.1** |
+| Tab switch with Details open, µs | 715.7 | **558.6** |
+
+3. **Applications idle, 2 s, 5 s warm-up + 60 s** (`tools/idle-cpu.sh`
+   through `tests/private-gui-session.sh`, `build/fix402/app-before` on
+   CPU 2 vs `build/release/platinum-task-manager` on CPU 4, load
+   0.27 → 0.20, 622 processes):
+   - Process CPU: `2.70%` (`0.15%` user, `2.55%` sys) → `2.72%` (`0.17%`
+     user, `2.55%` sys); GUI thread `0.02% / 0.00%` both.
+   - RSS `83,156 → 83,416 KiB`, PSS `24,004 → 24,021 KiB` (`Pss_Anon`
+     `12,376 → 12,400 KiB`, `Pss_File` `11,628 → 11,621 KiB`). No idle
+     or memory regression.
+
+Reproduce from `platinum-tm/`:
+`for n in 1 2 3 4 5; do for a in probe-0aef02d probe-before probe-after; do bash tests/private-gui-session.sh env QT_QPA_PLATFORM=offscreen taskset -c 6 ./build/fix402/$a 0; done; done`
+and `bash tests/private-gui-session.sh bash tools/idle-cpu.sh "$PWD/build/release/platinum-task-manager" 60 4`.
+
+## 2026-12-19, Claude Code (Claude Opus 5.5) — recheck of the #396 fix
+
+Gemini's `build/fix402` probes, five alternating runs on CPU 6, offscreen,
+load 0.76. Medians, process CPU in µs.
+
+| Operation | `0aef02d` | Before fix | After fix |
+| --- | ---: | ---: | ---: |
+| CPU width resize, Details closed | 326.1 | 374.3 | 387.6 |
+| CPU width resize, Details open | 782.2 | 1004.2 | 704.2 |
+| Tab switch with Details open | — | 741.8 | 583.9 |
+
+Confirms Gemini's numbers. Details closed varies by about 20 µs between runs.
+
+The user accepted the remaining #396 cost on 2026-12-19.
+
+## 2026-12-19, Gemini (Gemini Neon) — #403 and #404 fixes
+
+Release builds (`-Wall -Wextra -O3 -DNDEBUG`), Core Ultra 7 270K Plus,
+Qt 6.12.1, private offscreen sessions (`QT_QPA_PLATFORM=offscreen`), 5×
+alternating pairs on CPU 6 (`build/fix403/probe-before` vs `probe-after`,
+load 0.90 → 0.77). Medians, process CPU unless marked wall:
+
+| Operation | Before fix | After fix |
+| --- | ---: | ---: |
+| Startup through first drain, ms wall | 23.74 | 23.51 |
+| First Preferences open, ms CPU | 11.93 | 10.23 |
+| CPU width resize, Details closed, µs | 367.7 | 369.7 |
+| CPU width resize, Details open, µs | 704.0 | 705.1 |
+| Tab switch with Details open, µs | 579.6 | 580.6 |
+| Interval edit, µs | 119.6 | 101.9 |
+
+No performance regression. No sampling code changed. Reproduce with
+`for n in 1 2 3 4 5; do for a in probe-before probe-after; do bash tests/private-gui-session.sh env QT_QPA_PLATFORM=offscreen taskset -c 6 ./build/fix403/$a 0; done; done`.
+
+## 2026-12-19, Claude Code (Claude Opus 5.5) — recheck of #403 and #404
+
+Gemini's `build/fix403` probes, five alternating runs on CPU 6, offscreen,
+load 0.47. Medians before → after, process CPU. Width resize 365 → 374 µs
+with Details closed (runs span 361-394), 704.6 → 706.3 µs open, tab switch
+583.4 → 585.2 µs. No clear change.
+
+## 2026-12-19, Codex (GPT-6.2) — #405 hidden font change
+
+Immediate working tree before and after #405, Release, Qt 6.12.1, CPU 6
+on the Core Ultra 7 270K Plus. Five alternating pairs in private offscreen
+sessions. Logs and retained binaries are in `build/fix405/`. Reproduce
+from the repository with `bash build/fix405/measure.sh`.
+
+| Operation | Before | After |
+| --- | ---: | ---: |
+| Change font while closed and reopen, µs process CPU | 503.7 | 616.0 |
+| First Preferences open, ms process CPU | 3.83 | 3.80 |
+| Width resize with Details closed, µs process CPU | 311.1 | 309.6 |
+| Width resize with Details open, µs process CPU | 702.9 | 704.9 |
+| Switch tabs, µs process CPU | 585.6 | 581.2 |
+
+The first row uses 400 alternating 10/14 pt changes per process and
+includes draining queued events. The additional ~112 µs pays for the
+single refit after child fonts settle. Ordinary opens schedule a refit
+only if a prior metrics change still needs one. Interactive timings
+above did not show a meaningful change.
+
+At a saved 2 s interval on CPU, Memory and Network, matched before and
+after opening GPU, both builds produced 36 displayed ticks and 18
+background GPU samples. Process CPU per displayed tick, including
+background samples, was 1602 → 1597 µs. Timer-to-paint latency averaged
+1188 → 1176 µs. These short concurrent offscreen runs do not resolve
+small differences. Raw results in `sampling-before.log` and
+`sampling-after.log`.
+
+Applications idle at 2 s, paired on CPU 2 in private sessions with 5 s
+warm-up and 125 s measurement. Load 0.71 → 1.70. CPU 3.82 → 3.78% of
+one core, RSS 79876 → 79460 KiB and PSS 21099 → 20881 KiB. Anonymous
+PSS 13680 → 13720 KiB. The runs overlapped the test suites. Results
+are consistent with no meaningful idle change. See `idle-paired-*`.
+
+## 2026-12-19, Claude Code (Claude Opus 5.5) — recheck of #405
+
+Codex's `build/fix405` binaries, five alternating runs on CPU 6, offscreen,
+load 0.58. Medians before → after, process CPU. Reopen after a hidden font
+change 543 → 676 µs (`reopen-*` without the `measure` argument, so not the
+same loop as Codex's 504 → 616). Width resize 372 → 371 µs closed, 703.6 →
+704.3 µs open, tab switch 584.8 → 583.5 µs. Only the reopen changed.
+
+## 2026-12-19, Claude Code (Claude Opus 5.5) — one Preferences window size
+
+Working tree before and after sharing the CPU tab's size, Release, offscreen,
+CPU 6, five alternating runs, load 1.23. Binaries in `build/tabsize/`
+(`probe-before`, `probe-after`). Medians, process CPU.
+
+| Operation | Before | After |
+| --- | ---: | ---: |
+| First Preferences open, ms | 9.89 | 9.83 |
+| Width resize, Details closed, µs | 366.9 | 373.4 |
+| Width resize, Details open, µs | 704.4 | 704.4 |
+| Tab switch with Details open, µs | 584.0 | 615.4 |
+
+A tab switch costs about 31 µs more here. The likely reason is painting
+General in the taller window. Opening and resizing show no clear change. No
+sampling code changed, idle cost not measured again.
+
+## 2026-12-19, Gemini (Gemini Neon) — recheck of one Preferences window size
+
+Claude's `build/tabsize` probes (`probe-before`, `probe-after`), five
+alternating pairs on CPU 6, Release, offscreen, load 0.31. Medians before →
+after, process CPU:
+
+| Operation | Before | After |
+| --- | ---: | ---: |
+| First Preferences open, ms | 10.02 | 11.45 |
+| Width resize, Details closed, µs | 378.2 | 370.0 |
+| Width resize, Details open, µs | 705.2 | 706.2 |
+| Tab switch with Details open, µs | 577.3 | 618.0 |
+| Interval edit, µs | 106.5 | 108.4 |
+
+Confirms Claude's finding: width resize and interval edit are flat, while tab
+switch with Details open adds ~41 µs (577.3 → 618.0 µs) from painting General
+in the taller Details-expanded window. First-open single-shot runs had wide
+spread (before 3.98–11.02 ms, after 10.27–12.60 ms) and do not resolve a clear
+difference. No sampling code changed; idle cost not re-measured.
+
+## 2026-12-19, Gemini (Gemini Neon) — #406 and #407 fixes
+
+Immediate working tree before and after fixing `#406` and `#407`, matched
+Release builds against the same `build/release` objects, Qt 6.12.1, CPU 6 on
+the Core Ultra 7 270K Plus, offscreen, five alternating pairs, load 0.52.
+Retained binaries and logs in `build/fix406/`. Medians before → after, process
+CPU:
+
+| Operation | Before | After |
+| --- | ---: | ---: |
+| Startup, ms | 23.59 | 23.83 |
+| First Preferences open, ms | 10.44 | 10.74 |
+| Width resize, Details closed, µs | 401.4 | 391.9 |
+| Width resize, Details open, µs | 723.1 | 723.5 |
+| Tab switch with Details open, µs | 627.4 | 627.7 |
+| Interval edit, µs | 109.6 | 107.4 |
+
+No performance regression. Note that `build/fix406/probe-before` was linked
+against the current `build/release` objects for an apples-to-apples code
+comparison (the older `build/tabsize/probe-after` binary ran ~15–20 µs faster
+on resize/switch solely from object layout differences across rebuilds). No
+sampling code changed; idle cost not re-measured. Reproduce with
+`for n in 1 2 3 4 5; do for a in probe-before probe-after; do bash tests/private-gui-session.sh env QT_QPA_PLATFORM=offscreen taskset -c 6 ./build/fix406/$a 0; done; done`.
+
+## 2026-12-19, Claude Code (Claude Opus 5.5) — #408 fix
+
+Gemini's `build/fix406/probe-after` against `build/tabsize/probe-final`, five
+alternating runs on CPU 6, offscreen, load 1.08. Medians, process CPU. Open
+10.73 → 10.45 ms, width resize 378 → 368 µs closed, 723 → 705 µs with Details
+open, tab switch 628 → 617 µs. The two were linked in separate builds, so
+small differences may be object layout. No regression.
+
+## 2026-12-19, Claude Code (Claude Opus 5.5) — tab switch cost by cause
+
+The user asked whether the +31 µs above is our work or inherent. Per-tab
+window size (before) against one shared size (now), Release, offscreen, CPU
+6, five alternating runs of 400 switches, load 0.37. Process CPU per switch,
+average of both directions, medians in µs.
+
+| Screen | Details | Before | Now | Sizing and layout only |
+| --- | --- | ---: | ---: | ---: |
+| 3840x2160 | closed | 274 | 245 | not measured |
+| 3840x2160 | open | 466 | 441 | not measured |
+| 800x800 | closed | 273 | 248 | 69 → 62 |
+| 800x800 | open | 558 | 586 | 197 → 191 |
+
+Only the last case is slower, and all of it is drawing (324 → 366). The page
+doesn't fit that screen, so it needs the scrollbar. Going to the CPU tab then
+draws in two passes instead of one. On the 4K screen there is one pass, and
+switching is faster than before. Activating the dialog layout, or also
+sending the scroll area's pending layout requests, after the fit did not
+merge the two passes. The earlier benchmark only measured the 800x800 case.
+
+The user accepted this cost on 2026-12-19.

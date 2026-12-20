@@ -1112,7 +1112,7 @@ Turn On and its tooltip names the current source.
 
 **No KConfig for this (twelfth revision).** KF6's config library waits up
 to 45 s per lock attempt and syncs again on destruction (Codex, #355), and
-no timer can stop a write it has started. For one checkbox the app keeps
+no timer can stop a write it has started. The app keeps
 its own tiny file instead, which also drops the `KF6::ConfigCore` link
 this would have added.
 
@@ -1122,10 +1122,18 @@ this would have added.
   ```
   [CPU]
   PreciseClocks=true
+  [General]
+  DefaultUpdateIntervalMs=2000
   ```
-  (or `false`). The app rewrites the whole file from what it knows;
-  anything else in it is not kept. No lock file, no shared writers: with
-  two sessions the last save wins, which is fine for one checkbox.
+  PreciseClocks can also be `false`. Each atomic save writes both keys.
+  Unknown entries are discarded. No lock file. Across sessions the last
+  save wins for both values, even if only one was edited.
+- **General** accepts exactly 500, 1000, 2000 or 5000 milliseconds.
+  Invalid, duplicate and missing keys fall back independently (off for
+  clocks, 2000 for interval). Loading applies both settings together
+  without rewriting legacy files. Both controls wait for load. The
+  [tabbed dialog](PLAN-DEFAULT-UPDATE-INTERVAL.md) shows a shared error
+  and Retry on failure, retaining live choices until the next launch.
 - **Reading (#354):** at most 4 KiB, read as text; the value is on only if
   the `[CPU]` group has exactly `PreciseClocks=true`. A missing file or
   key, an empty value, `True`, `1` or anything else means off. Parsed

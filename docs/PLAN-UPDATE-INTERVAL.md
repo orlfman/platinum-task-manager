@@ -194,17 +194,19 @@ point steps and the cost keeps rising; not offered.
 
 ## 5. Choices (the user's, decided 2026-12-04, decision 25)
 
-Picked after an interactive mockup.
+Picked after an interactive mockup. The saved default revision of
+2026-12-19 supersedes the original fixed 2 s startup rule.
 
-1. **Intervals:** 0.5 s, 1 s, 2 s (default), 5 s and **Paused**.
-2. **Labels:** times: "0.5 seconds", "1 second", "2 seconds (default)",
+1. **Intervals** include Default, 0.5 s, 1 s, 2 s, 5 s and **Paused**.
+2. **Labels** begin with “Default (2 seconds)” using the saved value,
+   then "0.5 seconds", "1 second", "2 seconds",
    "5 seconds", then a separator and "Paused". Radio items.
 3. **Graph span:** **always 2 minutes**, with the history sized once at
    startup for the fastest interval (241 points; about 8.6 KB plus a
    5.8 KB polygon reserve, corrected from "about 3 KB" by #97); caption
    and accessible name stay "2 minutes".
-4. **Not remembered:** every launch starts at 2 s, like the rail and
-   Total / Per core; no settings file. A second launch that only raises
+4. **Only the General default persists.** A new session starts each
+   eligible page at that value. A second launch that only raises
    the running window keeps that window's choice. **Per core follows**
    the chosen interval (no cap).
 

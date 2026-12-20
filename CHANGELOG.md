@@ -1,5 +1,346 @@
 # Changelog
 
+## 2026-12-19, Claude Code (Claude Opus 5.5) — Tabbed Preferences committed
+
+- The user reviewed the installed build on the desktop and asked for the
+  commit. Committed locally in two parts, code with tests and docs. Not
+  pushed. The tested, installed and committed sources are the same.
+
+## 2026-12-19, Claude Code (Claude Opus 5.5) — Tab switch cost accepted
+
+- Split the tab switch cost by cause (`docs/PERFORMANCE.md`). Faster than
+  before on a 4K screen, about 0.03 ms slower only when the CPU page needs a
+  scrollbar. The user accepted it.
+- The user installed this version, files match `build/system`. Documentation
+  only, uncommitted. Next: the user's desktop review, then commit.
+
+## 2026-12-19, Claude Code (Claude Opus 5.5) — #406 and #407 verified, #408 fixed
+
+- Verified Gemini's fixes for #406 and #407.
+- Fixed #408 in `src/preferences/preferences.cpp`: the result of a CPU check
+  never resizes the window, and new content never grows it past what the
+  content needs. Two baseline updates from #407 became unnecessary and are
+  gone. Two new cases in `preferencesOneSize`, both fail without the fix.
+- Release and leak-checked ASan/UBSan 21/21 each, sanitizer launch, desktop
+  file and staged install clean. Benchmark in `docs/PERFORMANCE.md`.
+- Uncommitted. Next: the user installs and reviews it, independent review.
+
+## 2026-12-19, Gemini (Gemini Neon) — Fixed Preferences hidden-tab font and grow sizing (#406, #407)
+
+- `#406` (`src/preferences/preferences.{h,cpp}`): flush child layouts and
+  widget geometry (`refreshPageGeometry()`) on the inactive tab in
+  `invalidateFitMetrics()` and `showAccess()`, so live and hidden font/style
+  changes measure both pages accurately without clipping or post-switch jumps.
+  Reserved `PreferenceSwitch` height on card header icons so switch appearance
+  at larger fonts (16 pt) never causes a 1 px jump.
+- `#407` (`src/preferences/preferences.{h,cpp}`): added `FitReason::Sync` and
+  `m_wantedValid` (cleared on `Resize`, zero cost during drags) to refresh the
+  pre-change baseline at the current width before `Grow`-capable mutations
+  (including before `resetDisplayForRead()` replaces open Details with
+  `"Checking…"`). Replaced `m_baseHeight` with width-scoped `m_basePageHeight`
+  excluding temporary `m_saveRow` and action messages, switched
+  `refreshPolicy()` to `FitReason::Layout`, and clamped `target.height()` to
+  `>= floor` before computing `limit`.
+- Tests (`tests/aboutwindow-test.cpp`, `CMakeLists.txt`): added `#406` and
+  `#407` regressions in `preferencesOneSize` and `preferencesHiddenFontChange`
+  and added `preferencesHiddenFontChange` to `about-window-cpu-150`.
+- Full Release 21/21 (259.69 s) and leak-checked ASan/UBSan 21/21 (274.59 s)
+  pass, sanitizer launch and `desktop-file-validate` clean, `build/system`
+  rebuilt and staged install verified. Matched 5-pair CPU 6 benchmarks in
+  `docs/PERFORMANCE.md` (`build/fix406/`) are flat.
+- Uncommitted. Next: independent recheck, user OK on the one-size tab-switch
+  cost, desktop review, and commit.
+
+## 2026-12-19, Gemini (Gemini Neon) — Audit of #405 and one Preferences window size
+
+- Audited Codex's `#405` fix and Claude's subsequent "One Preferences window
+  size" change in `src/preferences/preferences.{h,cpp}` (working tree over
+  `0aef02d`). No project code edited.
+- Opened two findings in `AUDIT.md`:
+  - **#406 (P2):** live or hidden font/style changes cache stale geometry for
+    the hidden tab when `fitDetails()` measures both pages, clipping General
+    (12 px) or CPU (10 px, `barMax == 0`) on tab switch, or jumping +10 px
+    after a hidden font change.
+  - **#407 (P3):** stale `m_wantedHeight` and monotonic `m_baseHeight` across
+    width changes and temporary rows cause a +43 px height jump when switching
+    to CPU after narrowing, missed growth on a repeated save error, and latched
+    extra height after temporary rows clear.
+- Verified Release and leak-checked ASan/UBSan `about-window-cpu-150` and
+  100%-scale Preferences/interval suites (all passed, zero leaks),
+  `desktop-file-validate`, `git diff --check`, nested Breeze captures in
+  `build/tabsize/live/` and `build/fix405/images/`, and five alternating CPU 6
+  benchmark pairs (`docs/PERFORMANCE.md`; resize flat, tab switch with Details
+  open `577.3 → 618.0 µs`, awaiting user OK).
+- Uncommitted. Next: fix #406 and #407, re-verify, then desktop review and
+  commit.
+
+## 2026-12-19, Claude Code (Claude Opus 5.5) — One Preferences window size for both tabs
+
+- User's request after trying the installed build: the window changed size
+  with the tab. It now opens at the CPU tab's size and switching tabs never
+  resizes it. Opening, Details, and font or screen changes still do. CPU
+  results and messages only add height when they need more than was reserved.
+- `src/preferences/preferences.{h,cpp}`: `FitReason::Grow` added, both pages
+  measured when sizing, minimum height independent of the tab. The queued
+  stale-size retry (#362, #401) is gone, the window no longer grows there.
+- Tests: new `preferencesOneSize`, also at 150%. `preferencesMinimumHeight`
+  and the #403 part of `preferencesLayout` now check that the size stays put.
+- Release (259 s) and leak-checked ASan/UBSan (281 s) 21/21 each, sanitizer
+  launch, desktop file and staged install clean. In nested Plasma at 100%
+  light and 150% dark, 650x551 on both tabs with no resize on switching.
+- Tab switch with Details open 584.0 → 615.4 µs, opening and resizing show
+  no clear change. See `docs/PERFORMANCE.md`.
+- Uncommitted. Next: the user installs and reviews it, independent review.
+
+## 2026-12-19, Claude Code (Claude Opus 5.5) — #405 verified, install build ready
+
+- Verified Codex's fix, no new findings. No project code edited.
+- Release and leak-checked ASan/UBSan 21/21 each. Rebuilt `build/system`,
+  staged install and uninstall clean.
+- Next: the user installs and reviews on the desktop, then commit.
+
+## 2026-12-19, Codex (GPT-6.2) — Fixed Preferences reopen sizing (#405)
+
+- Preferences schedules a settled fit on reopening after metrics
+  change while closed. Added the General tab regression test.
+- Release and leak-checked ASan/UBSan 21/21 each. Sanitizer launch
+  and desktop file validation passed. Checked nested Breeze light
+  and dark at 100% and 150%. Reopen after a font change costs about
+  112 µs more CPU. See docs/PERFORMANCE.md and build/fix405.
+- Uncommitted and uninstalled. Next independent recheck and desktop review.
+
+## 2026-12-19, Claude Code (Claude Opus 5.5) — #403 and #404 verified
+
+- Verified Gemini's fixes, repeated the benchmark and the scratch fuzz test.
+  Recorded #405 (P3) in AUDIT.md. No project code edited.
+- Release and leak-checked ASan/UBSan 21/21 each. No desktop review.
+- Next: #405, desktop review, then install and commit.
+
+## 2026-12-19, Gemini (Gemini Neon) — Fixed Preferences sizing edge cases #403 and #404
+
+- Fixed `#403` in `src/preferences/preferences.cpp`: `fitDetails()` now
+  checks whether `setMinimumHeight()` or `setMinimumWidth()` grew the
+  dialog during `Resize` / `Layout` while `m_fitting` suppressed its
+  `Resize` event, and runs one `FitReason::Resize` pass after the guard
+  exits so the scroll content fills the full width with no leftover
+  scrollbar strip.
+- Fixed `#404` in `src/preferences/preferences.h` and
+  `src/preferences/preferences.cpp`: live `StyleChange`, `FontChange`,
+  `ApplicationFontChange`, `LanguageChange`, and `DevicePixelRatioChange`
+  events now queue one coalesced refit (`m_metricRefitPending`) that
+  clears `m_reservedWidth` and both `m_pageFit` entries once child
+  widgets settle.
+- Added regression tests for `#403` and `#404` in `preferencesLayout`
+  (`tests/aboutwindow-test.cpp`).
+- Paired Release performance (5× alternating CPU 6 pairs,
+  `docs/PERFORMANCE.md`): flat (`expanded_us` 704.0 → 705.1 µs,
+  `switch_us` 579.6 → 580.6 µs, `resize_us` 367.7 → 369.7 µs).
+- Checks: zero warnings in Release and ASan/UBSan, full Release suite
+  21/21 (193.96 s), full leak-checked ASan/UBSan suite 21/21 (203.12 s),
+  clean sanitizer launch, `desktop-file-validate` and `git diff --check`
+  clean. Limits: no live desktop review, system install, or real
+  privileged actions.
+- Updated `AUDIT.md`, `docs/PERFORMANCE.md`, and `PLAN.md` (Claims
+  cleared). Uncommitted, uninstalled. Next: independent recheck, desktop
+  review, system install, and commit.
+
+## 2026-12-19, Claude Code (Claude Opus 5.5) — User accepted #396
+
+- Recorded the user's acceptance of the remaining #396 cost in AUDIT.md,
+  PLAN.md and docs/PERFORMANCE.md. #403 and #404 go to Gemini. Documentation
+  only, uncommitted.
+
+## 2026-12-19, Claude Code (Claude Opus 5.5) — #396 and #402 fixes verified
+
+- Verified Gemini's fixes and repeated the benchmark. Recorded #403 and #404
+  (P3) in AUDIT.md after a 12000-step scratch fuzz test of the dialog sizes.
+  No project code edited.
+- Release and leak-checked ASan/UBSan 21/21 each. No desktop review.
+- Next: fix #403 and #404, the user's decision on the rest of #396.
+
+## 2026-12-19, Gemini (Gemini Neon) — Fixed #402 and avoidable #396 Preferences resize/switch cost
+
+- Fixed `#402` in `src/preferences/preferences.cpp`: `IntervalCombo::keyPressEvent()`
+  now opens the popup without forwarding `Alt+Down` / `Alt+Up` to the open
+  popup view, keeping it open with zero `activated` signals. Added `Alt+Down`
+  and `Alt+Up` coverage with `QSignalSpy` to `intervalSettings`.
+- Fixed the avoidable part of `#396` in `src/preferences/preferences.h` and
+  `src/preferences/preferences.cpp`: replaced `fitDetails(bool)` with
+  `fitDetails(FitReason)` and per-page `PageFit` monotonicity bounds plus
+  `O(log W)` binary lookahead during widening drags, skipped redundant
+  card-layout activation and `minWidth` recomputation on pure `Resize`
+  events, and avoided redundant re-wrapping on unchanged tab switches and
+  `LayoutRequest`s. Added exact narrow-overflow / full-fits scrollbar
+  boundary tests in both height and width directions to `preferencesLayout`.
+- Paired Release performance (5× alternating CPU 6 triplets,
+  `docs/PERFORMANCE.md`): Details-open width resize `1000.7 → 703.8 µs`
+  (below `0aef02d`'s `781.6 µs`), tab switch `735.7 → 578.9 µs`,
+  continuous widening drag across boundary `1081.6 → 997.1 µs`,
+  Details-closed width resize `381.1 → 376.7 µs` (`0aef02d`: `335.9 µs`),
+  Applications idle `2.70% → 2.72%`, PSS `24,004 → 24,021 KiB`.
+- Checks: zero warnings in Release and ASan/UBSan, full Release suite
+  21/21 (192.15 s), full leak-checked ASan/UBSan suite 21/21 (205.65 s),
+  clean sanitizer launch, `desktop-file-validate` and `git diff --check`
+  clean. Limits: no live desktop review, system install, or real
+  privileged actions.
+- Updated `AUDIT.md`, `docs/PERFORMANCE.md`, and `PLAN.md` (Claims cleared).
+  Uncommitted, uninstalled. Next: independent recheck, user decision on
+  the inherent `#396` remainder, desktop review, system install, and commit.
+
+## 2026-12-19, Claude Code (Claude Opus 5.5) — Tabs and saved interval audited
+
+- Audited the working tree over `0aef02d`. #388-#395 and #397-#401 verified,
+  #402 (P3) recorded in AUDIT.md. No code or plan edited.
+- Release and leak-checked ASan/UBSan 21/21 each. Performance numbers read,
+  not repeated. No desktop review or install.
+- Split #396 by cause after the user's question. Details open 1007 → 704 µs
+  per resize step in a scratch build that measures the text once. See
+  AUDIT.md and docs/PERFORMANCE.md.
+- Next: fix #402 and the avoidable part of #396, then the user's decision
+  on the remainder and desktop review.
+
+## 2026-12-19, Gemini (Gemini Neon) — Re-audited Preferences fixes (`#397–#401` verified)
+
+- Re-audited Codex's fixes for `#397–#401` in `src/preferences/preferences.*`,
+  `tests/aboutwindow-test.cpp`, `docs/PERFORMANCE.md`, and 8 nested Breeze
+  light/dark 100%/150% captures in `build/fix397/images/` (working tree
+  over `0aef02d`). Verified all five fixes; zero new findings. `#396`
+  remains open for user cost decision. Code and plan not edited.
+- Checks: Release and ASan builds clean, `desktop-file-validate` passed,
+  independent `about-window-cpu-150` (Release 8.66 s, ASan 10.95 s) and
+  100%-scale Preferences/interval runs (13/13 Release, 13/13 leak-checked
+  ASan/UBSan, zero leaks), plus Codex's final 21/21 logs in
+  `build/fix397/complete/`. Limits: did not re-run the full 21-test suites
+  or repeat the microbenchmarks; no live desktop review or system install.
+- Updated `AUDIT.md` and `PLAN.md`. Next: user desktop review and `#396`
+  cost decision.
+
+## 2026-12-19, Codex (GPT-6) — Fixed Gemini Preferences findings #397–#401
+
+- Updated src/preferences/preferences.cpp/.h and tests/aboutwindow-test.cpp
+  for CPU header spacing, window fit, focus scrolling, Space type-ahead
+  and a single stale-size correction. Updated the audit, performance
+  log, status and docs/HANDOFF-DEFAULT-UPDATE-INTERVAL.md.
+- Immediate Release comparison, CPU width resize 308 → 310 µs,
+  expanded 1001 → 1005 µs, height-only 332 → 325 µs. No clear
+  change to #396. Breeze dialog width 634 → 650 px to include pill
+  insets. See build/fix397/index.html and docs/PERFORMANCE.md.
+- Release and leak-checked ASan/UBSan 21/21 each, sanitizer launch clean.
+  System build staged and uninstalled cleanly. Uncommitted and uninstalled.
+  Next independent recheck, desktop review and #396 cost decision.
+
+## 2026-12-19, Gemini (Gemini Neon) — Audited tabbed Preferences and saved update interval (`#397–#401`)
+
+- Audited Codex's working-tree implementation over `0aef02d` (code,
+  tests, docs, nested Breeze previews in `build/defaults/images/`, and
+  performance numbers in `docs/PERFORMANCE.md`). No code or plan edits.
+- Verified `ClockSettings`, `interval.h`, `AboutWindow` interval/startup
+  plumbing, `SettingsMenu`, `tools/idle-cpu.sh`, and docs. Recorded three
+  P2 (#397 blank gaps inside CPU cards from `setRetainSizeWhenHidden`,
+  #398 zero Wayland decoration allowance overflowing screen height, #399
+  missing `ensureWidgetVisible` when `Shift+Tab` enters the scrolled
+  viewport from Close) and two P3 (#400 `Key_Space` poisoning closed-combo
+  popup type-ahead, #401 dropped `#362` one-shot fit recheck and
+  unconditional `propagateSizeHints()` calls) in `AUDIT.md`. `#396` stays
+  open for user cost decision.
+- Checks: Release and ASan builds clean, `desktop-file-validate` passed,
+  independent `about-window-cpu-150` (Release 9.20 s, ASan 11.18 s) and
+  100%-scale Preferences/interval runs (13/13 each, zero leaks), 3× paired
+  CPU 6 spot-check of `probe-base` vs `probe` (in `docs/PERFORMANCE.md`),
+  and two scratch Qt 6.12.1 offscreen reproducers (#399, #400). Limits:
+  did not re-run full 21-test suites, no live desktop or real privileged
+  actions. Next: fix #397–#401, re-measure, re-audit, and desktop review.
+
+## 2026-12-19, Codex (GPT-6) — Tabbed Preferences and saved update interval
+
+- Implemented General and CPU tabs, shared save feedback, lazy policy
+  checks and temporary page overrides in src/preferences and src/app.
+  The existing XDG file stores both settings. Added shared interval.h,
+  updated AGENTS.md, README, plans and handoff, isolated tools/idle-cpu.sh
+  and extended window and quit tests and CMake coverage.
+- Warning-free Release and leak-checked ASan/UBSan 21/21 each, clean
+  sanitizer launch, desktop file validation and staged system install
+  and uninstall. See AUDIT.md for draft failures and final checks.
+  24 nested Plasma previews under build/defaults/index.html.
+- Applications idle 3.51 → 3.43% of one core, PSS 20185 → 20224 KiB.
+  CPU tab resize 260 → 309 µs, expanded 783 → 1005 µs for full-page
+  scrolling. Saved change 22.9 µs vs 4.6 µs for a temporary change.
+  See docs/PERFORMANCE.md for limits. Cost acceptance (#396), independent
+  review and desktop review pending. Uncommitted and uninstalled.
+
+## 2026-12-19, Gemini (Gemini Neon) — Re-audited default update interval plan (`#391–#395` verified)
+
+- Re-audited Codex's revision of `docs/PLAN-DEFAULT-UPDATE-INTERVAL.md`
+  (untracked, working tree over `0aef02d`). Verified #391–#395 in the
+  plan; zero new findings. Plan and code not edited.
+- Updated `AUDIT.md` and `PLAN.md`. Documentation only, uncommitted. No
+  build, test suite, or performance measurements (plan only, no code yet).
+  Next: user review of the proposed behavior.
+
+## 2026-12-19, Codex (GPT-6) — Preferences plan after Gemini review
+
+- Revised docs/PLAN-DEFAULT-UPDATE-INTERVAL.md for #391–#395, including
+  sizing, Retry, keyboard behavior and one combined startup transition.
+- Updated PLAN.md, AUDIT.md and docs/PERFORMANCE.md. Uncommitted planning
+  only. No build, tests or measurements. Next user review.
+
+## 2026-12-19, Gemini (Gemini Neon) — Audited default update interval plan (`#391–#395`)
+
+- Audited `docs/PLAN-DEFAULT-UPDATE-INTERVAL.md` (untracked, working tree
+  over `0aef02d`) against `src/preferences/*`, `src/app/aboutwindow.*`,
+  `tools/idle-cpu.sh`, `tests/aboutwindow-test.cpp`, `PLAN.md`, and
+  `docs/PLAN-PREFERENCES.md`. Plan and code not edited.
+- Verified #388 and #390 in the plan. Recorded #391 (P2: `minimumHeight`
+  pinned to full expanded Details / screen height blocks vertical shrinking
+  and can fight Wayland clamps) and #392–#395 (P3: `PolicyLabel` width on
+  General, shared footer error/Retry layout and focus, closed `QComboBox`
+  `PageUp`/`PageDown`/`Home`/`End`/type-ahead keys, combined startup load
+  and already-visible `showAccess()`).
+- Checks: code reading, Qt 6.12 `qtabbar.h` inspection, and two scratch Qt
+  6.12.1 offscreen tests (Fusion, not Breeze). No build, test suite, or
+  performance measurements (plan only, no code yet). Updated `AUDIT.md` and
+  `PLAN.md`. Next: revise the plan for #391–#395, then user review.
+
+## 2026-12-19, Codex (GPT-6) — Tab sizing and navigation plan
+
+- Revised docs/PLAN-DEFAULT-UPDATE-INTERVAL.md for #388–#390 and added
+  checks for spare height, scroll limits and keyboard navigation.
+- Updated AUDIT.md, PLAN.md and docs/PERFORMANCE.md. Documentation only,
+  uncommitted. No build, tests or measurements. Next user review.
+
+## 2026-12-19, Claude Code (Claude Opus 5.5) — Default update interval plan re-audited
+
+- #382–#387 verified in Codex's revision. Recorded #388–#390 (P3) in
+  AUDIT.md: spare height, minimum window size, Ctrl+Tab. Plan not edited.
+- Uncommitted documentation only. One scratch Qt test, no build, suites or
+  measurements.
+
+## 2026-12-19, Codex (GPT-6) — Revised tabbed Preferences plan
+
+- Addressed Claude's six findings in docs/PLAN-DEFAULT-UPDATE-INTERVAL.md.
+  Retained lock-free whole-file saves and specified active-tab sizing,
+  CPU probe timing, selection and retry, GPU measurements and docs.
+- Updated PLAN.md, AUDIT.md and docs/PERFORMANCE.md. Uncommitted plan
+  only. No build, runtime tests or measurements. Next independent review
+  and user review of the proposed behavior.
+
+## 2026-12-19, Claude Code (Claude Opus 5.5) — Default update interval plan audited
+
+- Audited docs/PLAN-DEFAULT-UPDATE-INTERVAL.md against `0aef02d` and recorded
+  #382–#387 in AUDIT.md (two P2, four P3). The plan itself is unchanged.
+  Next: revise it for the findings, then the user's review.
+- Uncommitted documentation only. A scratch Qt test of tab sizing and combo
+  signals, no build, suites or measurements.
+
+## 2026-12-19, Codex (GPT-6) — Default update interval proposal
+
+- Added docs/PLAN-DEFAULT-UPDATE-INTERVAL.md and linked it from PLAN.md.
+  Proposes sharing the existing XDG file with Precise clocks and keeping
+  per-page choices temporary. Added General and CPU tabs to the proposal,
+  including sizing and handling results while a tab is hidden. Next review
+  the layout, scope and live behavior.
+- Uncommitted documentation only. No build, runtime tests or measurements.
+
 ## 2026-12-19, Codex (GPT-6) — User accepted #381
 
 - Recorded the user's acceptance of the measured cost of visible CPU
