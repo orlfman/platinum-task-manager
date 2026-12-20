@@ -1,6 +1,9 @@
 # Audit log
 
-Status: Codex (GPT-6), 2026-12-19. Preferences wording checked.
+Status: Codex (GPT-6), 2026-12-19. User accepted #381 as a reasonable
+feature cost. Open P1 0, P2 12, P3 1.
+
+Earlier status: Codex (GPT-6), 2026-12-19. Preferences wording checked.
 #381 open for incremental dialog cost. Open P1 0, P2 13, P3 1.
 
 Earlier status: Claude Code (Claude Opus 5.5), 2026-12-19. #380 confirmed and
@@ -26141,15 +26144,15 @@ tips. Kept system data in Details. Added the purpose of Hardware counters
 and a practical use for Precise clocks next to the switches. No changes
 to permissions, clock sampling, action gates or warning visibility.
 
-### #381 (P2, open) — incremental cost of visible Preferences explanations
+### #381 (P2, accepted by the user, 2026-12-19) — incremental cost of visible Preferences explanations
 
 After #380, Release on the 24-CPU Core Ultra 7 270K Plus, private
 offscreen D-Bus session on CPU 6. Reopen 519 → 585 µs wall, width/height
 resize 264/200 → 301/221 µs GUI CPU on repeat. Added visible text and
 wrapping. Run `bash tests/private-gui-session.sh bash build/prefs-wording/repeat.sh`
 then `python3 build/prefs-wording/src/repeat.py`. See docs/PERFORMANCE.md
-for both comparisons, overlapping load and idle figures. User cost
-review before commit. Previous #375 decision remains unchanged.
+for both comparisons, overlapping load and idle figures. The user accepted
+this increment separately from #375 on 2026-12-19.
 
 **Checks.** Final Release and leak-checked ASan/UBSan passed 21/21
 each (193.71 and 204.17 s), clean sanitizer launch. See ignored

@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-19, Codex (GPT-6) — User accepted #381
+
+- Recorded the user's acceptance of the measured cost of visible CPU
+  explanations in AUDIT.md, PLAN.md and docs/PERFORMANCE.md.
+- The wording and tests were already in a7a591e. Documentation only,
+  no new test run. Open P1 0, P2 12, P3 1.
+
 ## 2026-12-19, user with Claude Code (Claude Opus 5.5) — Preferences new look installed and committed
 
 - The user ran `sudo cmake --install` on `build/system`; installed app and

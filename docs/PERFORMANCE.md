@@ -11030,8 +11030,9 @@ The extra label and wrapped text add about 66–69 µs on reopen and
 37/21 µs per width/height change. Earlier longer draft was 624 µs wall
 on reopen and 322/234 µs CPU during resize. First paint is noisy
 (3.10–6.62 ms before and 3.29–5.15 ms after on repeat). The harness
-spins while sharing CPU 6 with the worker. No sampling changes. This
-increment needs review apart from the accepted #375 baseline.
+spins while sharing CPU 6 with the worker. No sampling changes. The user
+accepted this increment as a reasonable feature cost on 2026-12-19
+(#381), separately from the #375 baseline.
 
 Four unpinned processes in Applications at the default 2 s interval,
 12 s warm-up then 120 s of /proc ticks and final smaps_rollup in KiB.

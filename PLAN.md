@@ -2,6 +2,10 @@
 
 ## Status
 
+**#381 accepted by the user, 2026-12-19 (Codex, GPT-6).** The user
+accepted the added cost of visible CPU explanations in a7a591e.
+Open P1 0, P2 12, P3 1. Claims clear.
+
 **Preferences new look installed and committed, 2026-12-19 (user with
 Claude Code, Claude Opus 5.5).** The user installed the build (app and
 helper identical to `build/system`) and asked for the commit. No result of
