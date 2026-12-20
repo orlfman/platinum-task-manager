@@ -8,7 +8,14 @@
 #include <KIconLoader>
 
 #include <QAccessibleWidget>
+#include <QAbstractItemView>
+#include <QApplication>
+#include <QComboBox>
 #include <QDialogButtonBox>
+#include <QShortcut>
+#include <QTabBar>
+#include <QStyle>
+#include <QWindow>
 #include <QEvent>
 #include <QFile>
 #include <QHBoxLayout>
@@ -16,6 +23,7 @@
 #include <QPushButton>
 #include <QResizeEvent>
 #include <QScreen>
+#include <QScopedValueRollback>
 #include <QScrollArea>
 #include <QScrollBar>
 #include <QToolButton>
@@ -122,8 +130,14 @@ class PolicyLabel final : public StatusPill
 public:
     QSize minimumSizeHint() const override
     {
-        if (text() != QObject::tr("Checking…"))
-            return QLabel::minimumSizeHint();
+        auto size = QLabel::minimumSizeHint();
+        if (text() == QObject::tr("Checking…"))
+            size.setWidth(std::max(size.width(), reservedWidth()));
+        return size;
+    }
+
+    int reservedWidth() const
+    {
         if (!m_widest.isValid()) {
             const auto metrics = fontMetrics();
             const QStringList candidates{
@@ -143,13 +157,15 @@ public:
             for (const auto &text : candidates)
                 m_widest = m_widest.expandedTo(metrics.size(Qt::TextSingleLine, text));
         }
-        return QLabel::minimumSizeHint().expandedTo(m_widest);
+        const auto margins = contentsMargins();
+        return m_widest.width() + margins.left() + margins.right();
     }
 
 protected:
     void changeEvent(QEvent *event) override
     {
-        if (event->type() == QEvent::FontChange || event->type() == QEvent::LanguageChange)
+        if (event->type() == QEvent::FontChange || event->type() == QEvent::LanguageChange
+            || event->type() == QEvent::ApplicationFontChange || event->type() == QEvent::StyleChange)
             m_widest = {};
         StatusPill::changeEvent(event);
     }
@@ -377,6 +393,33 @@ QString outcomeMessage(Priv::Action action, Priv::Outcome outcome)
 }
 }
 
+// Navigate in the popup so scrolling or typing on the closed control
+// cannot silently change the sampling rate.
+class IntervalCombo final : public QComboBox
+{
+    void wheelEvent(QWheelEvent *event) override { event->ignore(); }
+
+    void keyPressEvent(QKeyEvent *event) override
+    {
+        const int key = event->key();
+        const bool navigation = key >= Qt::Key_Home && key <= Qt::Key_PageDown;
+        const bool typing = key != Qt::Key_Space && !event->text().isEmpty() && event->text().front().isPrint()
+            && !(event->modifiers() & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier));
+        if (!view()->isVisible() && (navigation || typing)) {
+            showPopup();
+            // Alt+Down/Alt+Up close an open Qt combo popup; open only (#402).
+            if (view()->isVisible() && !(event->modifiers() & Qt::AltModifier)) {
+                QKeyEvent copy(QEvent::KeyPress, key, event->modifiers(), event->text());
+                QApplication::sendEvent(view(), &copy);
+            }
+            return;
+        }
+        QComboBox::keyPressEvent(event);
+    }
+};
+
+static QLabel *heading(const QString &text);
+
 Preferences::Preferences(QWidget *parent, PrivAction *action)
     : QDialog(parent, Qt::Dialog | Qt::WindowTitleHint | Qt::WindowCloseButtonHint),
       m_action(action)
@@ -385,17 +428,101 @@ Preferences::Preferences(QWidget *parent, PrivAction *action)
     auto *body = new QVBoxLayout(this);
     body->setContentsMargins(18, 18, 18, 18);
     body->setSpacing(8);
-    body->addStrut(504);
     m_icons.refresh(*this);
     connect(KIconLoader::global(), &KIconLoader::iconChanged, this, [this] { m_icons.refresh(*this); });
-    buildCard(body, true);
-    body->addSpacing(6);
-    buildCard(body, false);
-    body->addSpacing(4);
-    // Spare height goes here, or to the card whose Details are open. It
-    // must never stretch the warning notes.
-    m_spare = body->count();
-    body->addStretch(1);
+    m_tabs = new QTabBar;
+    m_tabs->setExpanding(false);
+    m_tabs->addTab(tr("General"));
+    m_tabs->addTab(tr("CPU"));
+    m_tabs->setAccessibleTabName(0, tr("General"));
+    m_tabs->setAccessibleTabName(1, tr("CPU"));
+    body->addWidget(m_tabs);
+
+    m_scroll = new QScrollArea;
+    m_scroll->setObjectName(u"preferencesScroll"_s);
+    m_scroll->setFrameShape(QFrame::NoFrame);
+    m_scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    m_scroll->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Ignored);
+    m_scroll->setBackgroundRole(QPalette::Window);
+    m_scroll->setFocusPolicy(Qt::NoFocus);
+    connect(m_scroll->verticalScrollBar(), &QScrollBar::rangeChanged, this, [this](int low, int high) {
+        m_scroll->setFocusPolicy(high > low ? Qt::StrongFocus : Qt::NoFocus);
+    });
+    body->addWidget(m_scroll, 1);
+    auto *pages = new QWidget;
+    auto *stack = new QVBoxLayout(pages);
+    stack->setContentsMargins(0, 0, 0, 0);
+    m_general = new QWidget;
+    m_cpu = new QWidget;
+    stack->addWidget(m_general);
+    stack->addWidget(m_cpu);
+    stack->addStretch();
+    m_cpu->hide();
+    m_scroll->setWidget(pages);
+    pages->setAutoFillBackground(false);
+
+    auto *general = new QVBoxLayout(m_general);
+    general->setContentsMargins(0, 0, 0, 0);
+    auto *card = new PreferenceCard;
+    general->addWidget(card);
+    general->addStretch();
+    auto *content = new QVBoxLayout(card);
+    content->setContentsMargins(12, 12, 12, 12);
+    content->setSpacing(8);
+    auto *row = new QHBoxLayout;
+    auto *label = heading(tr("Default update interval"));
+    row->addWidget(label, 1);
+    m_interval = new IntervalCombo;
+    m_interval->setObjectName(u"defaultInterval"_s);
+    m_interval->setAccessibleName(label->text());
+    label->setBuddy(m_interval);
+    for (const auto rate : UpdateRates)
+        m_interval->addItem(intervalText(rate), int(rate));
+    m_interval->setCurrentIndex(m_interval->findData(int(UpdateInterval::TwoSeconds)));
+    m_interval->setEnabled(false);
+    row->addWidget(m_interval);
+    content->addLayout(row);
+    m_intervalHint = preferenceText(tr("CPU, Memory, Network and GPU follow this setting unless you pause them "
+                                      "or choose an interval for that page. Faster updates use more CPU."));
+    content->addWidget(m_intervalHint);
+    connect(m_interval, &QComboBox::activated, this, [this](int index) {
+        if (intervalChanged)
+            intervalChanged(UpdateInterval(m_interval->itemData(index).toInt()));
+    });
+
+    auto *cpu = new QVBoxLayout(m_cpu);
+    cpu->setContentsMargins(0, 0, 0, 0);
+    cpu->setSpacing(8);
+    buildCard(cpu, true);
+    cpu->addSpacing(6);
+    buildCard(cpu, false);
+    cpu->addStretch();
+    resetDisplayForRead();
+    m_saveRow = new QWidget;
+    auto *error = new QHBoxLayout(m_saveRow);
+    error->setContentsMargins(0, 0, 0, 0);
+    error->addWidget(m_icons.saveWarning);
+    m_saveNote = preferenceText(tr("Couldn't save preferences. Your changes still apply for this session."));
+    m_saveNote->setObjectName(u"preferencesSaveError"_s);
+    error->addWidget(m_saveNote, 1);
+    m_retry = new QPushButton(tr("Retry"));
+    m_retry->setObjectName(u"preferencesRetry"_s);
+    m_retry->setAutoDefault(false);
+    error->addWidget(m_retry);
+    connect(m_retry, &QPushButton::clicked, this, [this] {
+        if (retrySave)
+            retrySave();
+    });
+    body->addWidget(m_saveRow);
+    m_saveRow->hide();
+    connect(m_tabs, &QTabBar::currentChanged, this, &Preferences::updateTab);
+    for (int step : {-1, 1}) {
+        const auto key = step > 0 ? QKeySequence(Qt::CTRL | Qt::Key_Tab)
+                                  : QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_Tab);
+        new QShortcut(key, this, [this, step] {
+            m_tabs->setCurrentIndex((m_tabs->currentIndex() + step + m_tabs->count()) % m_tabs->count());
+        });
+    }
     auto *buttons = new QDialogButtonBox(QDialogButtonBox::Close);
     m_close = buttons->button(QDialogButtonBox::Close);
     m_close->setObjectName(u"preferencesClose"_s);
@@ -416,19 +543,25 @@ Preferences::Preferences(QWidget *parent, PrivAction *action)
     });
     if (m_action) {
         connect(m_action, &PrivAction::started, this, [this](Priv::Action action) {
+            if (m_cpu->isVisible())
+                fitDetails(FitReason::Sync);
             m_counterMessage = isCounterAction(action);
             m_messageText = tr("Changing setting…");
             updateActionUi();
-            if (isVisible())
-                fitDetails();
+            if (m_cpu->isVisible())
+                fitDetails(FitReason::Grow);
         });
     }
     connect(&m_read, &QFutureWatcherBase::finished, this, [this] {
         displayResult();
-        if (isVisible())
-            fitDetails();
+        // Visiting the CPU tab starts this check, so its result must not
+        // resize the window (#408). Anything that doesn't fit scrolls.
+        m_wantedValid = false;
+        if (m_cpu->isVisible())
+            fitDetails(FitReason::Layout);
     });
     updateActionUi();
+    m_ready = true;
 }
 
 static QLabel *heading(const QString &text)
@@ -440,6 +573,9 @@ static QLabel *heading(const QString &text)
     return label;
 }
 
+static constexpr int CardInset = 12;
+static constexpr int HeaderSpacing = 8;
+
 void Preferences::buildCard(QVBoxLayout *body, bool counters)
 {
     auto &name = counters ? m_counterName : m_name;
@@ -449,17 +585,17 @@ void Preferences::buildCard(QVBoxLayout *body, bool counters)
     auto &warning = counters ? m_counterWarning : m_warning;
     auto &toggle = counters ? m_counterToggle : m_toggle;
     auto &details = counters ? m_counterDetails : m_details;
-    auto &scroll = counters ? m_counterScroll : m_scroll;
     const auto prefix = counters ? u"counter"_s : u"power"_s;
 
-    body->addWidget(heading(counters ? tr("CPU") : tr("System access")));
+    if (!counters)
+        body->addWidget(heading(tr("System access")));
     auto *card = new PreferenceCard;
     body->addWidget(card);
     auto *content = new QVBoxLayout(card);
-    content->setContentsMargins(12, 10, 12, 12);
+    content->setContentsMargins(CardInset, 10, CardInset, 12);
     content->setSpacing(8);
     auto *row = new QHBoxLayout;
-    row->setSpacing(8);
+    row->setSpacing(HeaderSpacing);
     content->addLayout(row);
     row->addWidget(counters ? m_icons.cpu : m_icons.power);
     name = heading(counters ? tr("Hardware counters") : tr("CPU power"));
@@ -514,27 +650,14 @@ void Preferences::buildCard(QVBoxLayout *body, bool counters)
     details->setTextFormat(counters ? Qt::PlainText : Qt::RichText);
     details->setWordWrap(true);
     details->setAlignment(Qt::AlignLeft | Qt::AlignTop);
-    scroll = new QScrollArea;
-    scroll->setObjectName(prefix + u"Scroll");
-    scroll->setWidgetResizable(true);
-    scroll->setFrameShape(QFrame::NoFrame);
-    scroll->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Ignored);
-    scroll->setWidget(details);
-    scroll->setBackgroundRole(QPalette::Base);
-    details->setAutoFillBackground(false);
-    scroll->hide();
-    scroll->setFocusPolicy(Qt::NoFocus);
-    connect(scroll->verticalScrollBar(), &QScrollBar::rangeChanged, scroll, [scroll](int low, int high) {
-        scroll->setFocusPolicy(high > low ? Qt::StrongFocus : Qt::NoFocus);
-    });
-    inside->addWidget(scroll, 1);
-    connect(toggle, &QToolButton::toggled, this, [this, counters, toggle, scroll, body, card](bool open) {
+    details->hide();
+    inside->addWidget(details);
+    connect(toggle, &QToolButton::toggled, this, [this, counters, toggle, details](bool open) {
         if (open)
             (counters ? m_toggle : m_counterToggle)->setChecked(false);
-        body->setStretch(body->indexOf(card), open ? 1 : 0);
-        body->setStretch(m_spare, open ? 0 : 1);
         toggle->setArrowType(open ? Qt::DownArrow : Qt::RightArrow);
-        scroll->setVisible(open);
+        details->setVisible(open);
+        m_pageFit[1] = {};
         if (isVisible())
             fitDetails();
         QAccessible::State changed;
@@ -583,24 +706,32 @@ void Preferences::buildCard(QVBoxLayout *body, bool counters)
     m_clockNote = preferenceText({});
     m_clockNote->setObjectName(u"preciseNote"_s);
     m_hintRow = addLine(m_icons.info, m_clockNote);
-    m_saveNote = preferenceText(tr("Couldn't save this setting. It applies only to this session."));
-    m_saveNote->setObjectName(u"preciseSaveError"_s);
-    m_saveRow = addLine(m_icons.saveWarning, m_saveNote);
 }
 
 void Preferences::setClockState(std::optional<bool> enabled, CounterAccess access, ClockStatus status, bool saveFailed,
-                                const ClockPolicy &policy)
+                                const ClockPolicy &policy, UpdateInterval rate, bool saving)
 {
+    const bool footerChanged = m_saveFailed != saveFailed;
+    if ((saving || !saveFailed) && m_retry->hasFocus())
+        m_close->setFocus();
+    m_retry->setEnabled(!saving);
+    m_interval->setEnabled(enabled.has_value());
+    if (m_interval->currentData().toInt() != int(rate))
+        m_interval->setCurrentIndex(m_interval->findData(int(rate)));
     m_enabled = enabled;
     m_status = status;
     m_policy = policy;
     m_saveFailed = saveFailed;
+    const bool canGrow = (footerChanged || m_cpu->isVisible()) && isVisible()
+        && !testAttribute(Qt::WA_WState_InPaintEvent);
+    if (canGrow)
+        fitDetails(FitReason::Sync);
     if (m_counterAccess != access) {
         m_counterAccess = access;
         updateCounterDetails();
     }
-    if (updatePrecise() && isVisible() && !testAttribute(Qt::WA_WState_InPaintEvent))
-        fitDetails();
+    if (updatePrecise() && canGrow)
+        fitDetails(FitReason::Grow);
 }
 
 bool Preferences::updatePrecise()
@@ -648,9 +779,12 @@ bool Preferences::updatePrecise()
     const bool changed = m_clockNote->text() != hint || m_saveRow->isHidden() == failed;
     if (!changed)
         return false;
+    if (m_clockNote->text() != hint)
+        m_pageFit[1] = {};
     m_clockNote->setText(hint);
     m_hintRow->setVisible(!hint.isEmpty());
     m_saveRow->setVisible(failed);
+    m_interval->setAccessibleDescription(m_intervalHint->text() + (failed ? u' ' + m_saveNote->text() : QString()));
     auto description = m_description->text();
     if (!hint.isEmpty())
         description += u' ' + hint;
@@ -704,11 +838,15 @@ void Preferences::updateCounterDetails()
                              : tr("Open Details to see why Precise clocks is unavailable.");
     for (auto *label : std::array<QWidget *, 3>{m_counterName, m_counterState, m_counterWarning})
         label->setToolTip(tip);
-    m_counterDetails->setText(text);
+    if (m_counterDetails->text() != text) {
+        m_counterDetails->setText(text);
+        m_pageFit[1] = {};
+    }
 }
 
 Preferences::~Preferences()
 {
+    disconnect(m_focusChange);
     m_stop.request_stop();
 }
 
@@ -722,42 +860,207 @@ PrivEnvironment Preferences::activeEnvironment() const
     return m_testEnv ? *m_testEnv : defaultPrivEnvironment(m_paths);
 }
 
-void Preferences::fitDetails()
+void Preferences::watchScreen()
 {
-    // The cards own nested height-for-width layouts. Propagate a hidden
-    // note or scroll area before querying the dialog's cached size.
-    for (auto *label : {m_name, m_counterName})
-        label->parentWidget()->layout()->activate();
-    layout()->invalidate();
-    const int minWidth = layout()->totalMinimumSize().width();
-    if (!isVisible())
-        setMinimumWidth(minWidth);
-    const int w = isVisible() ? std::max(width(), minWidth) : minWidth;
-    int extra = 0, minimum = 0;
-    const bool counters = m_counterToggle->isChecked();
-    if (m_toggle->isChecked() || counters) {
-        auto *details = counters ? m_counterDetails : m_details;
-        auto *scroll = counters ? m_counterScroll : m_scroll;
+    disconnect(m_screenChange);
+    if (screen())
+        m_screenChange = connect(screen(), &QScreen::availableGeometryChanged, this, [this] { fitDetails(); });
+}
+
+void Preferences::fitDetails(FitReason reason)
+{
+    if (m_fitting || !m_ready)
+        return;
+    if (reason == FitReason::Sync && (m_wantedValid || !isVisible()))
+        return;
+    bool refitAfterGrow = false;
+    {
+        QScopedValueRollback guard(m_fitting, true);
+        const bool fit = reason == FitReason::Full || reason == FitReason::Grow;
+        const bool measureWanted = fit || reason == FitReason::Sync;
+        const int oldWidth = width();
+        const int oldHeight = height();
         const auto margins = layout()->contentsMargins();
-        const int needed = details->heightForWidth(w - margins.left() - margins.right() - 58);
-        const auto *display = screen();
-        const int limit = display ? std::max(1, display->availableGeometry().height() / 2) : 400;
-        extra = std::min(needed, limit);
-        minimum = std::min(extra, scroll->minimumSizeHint().height());
-        scroll->setMinimumHeight(minimum);
+        const int frame = 2 * m_scroll->frameWidth();
+        const int bar = m_scroll->verticalScrollBar()->sizeHint().width();
+        int minWidth = minimumWidth();
+        if ((reason != FitReason::Resize && reason != FitReason::Sync) || !m_reservedWidth) {
+            for (auto *label : {m_name, m_counterName})
+                label->parentWidget()->layout()->activate();
+            // Reserve the widest header at the dialog level. Hidden controls
+            // must take no space between a status pill and its switch (#397).
+            if (!m_reservedWidth) {
+                // Keep header row height steady when action switches appear after "Checking…".
+                m_icons.power->setMinimumHeight(m_powerAction->sizeHint().height());
+                m_icons.cpu->setMinimumHeight(m_counterAction->sizeHint().height());
+                const int power = m_icons.power->sizeHint().width() + m_name->sizeHint().width()
+                    + static_cast<PolicyLabel *>(m_state)->reservedWidth() + m_apply->sizeHint().width()
+                    + m_powerAction->sizeHint().width() + 4 * HeaderSpacing;
+                const int counters = m_icons.cpu->sizeHint().width() + m_counterName->sizeHint().width()
+                    + m_counterState->sizeHint().width() + m_counterAction->sizeHint().width() + 3 * HeaderSpacing;
+                m_reservedWidth = std::max(504, 2 * CardInset + std::max(power, counters));
+            }
+            m_reservedWidth = std::max({m_reservedWidth, m_cpu->layout()->minimumSize().width(),
+                                        m_general->layout()->minimumSize().width()});
+            minWidth = std::max(layout()->totalMinimumSize().width(),
+                                m_reservedWidth + frame + bar + margins.left() + margins.right());
+            if (minimumWidth() != minWidth)
+                setMinimumWidth(minWidth);
+        }
+        const int w = !isVisible() && !testAttribute(Qt::WA_Resized) ? minWidth : std::max(width(), minWidth);
+        const int inner = w - margins.left() - margins.right();
+        // Server-side decorations may be absent from frameGeometry on Wayland.
+        const int frameHeight = frameGeometry().height() - height();
+        const int decorations = frameHeight > 0 ? frameHeight : std::max(50, style()->pixelMetric(QStyle::PM_TitleBarHeight));
+        const int budget = screen() ? screen()->availableGeometry().height() - decorations : 800;
+        int fixed = margins.top() + margins.bottom() + frame;
+        for (int i = 0; i < layout()->count(); ++i) {
+            auto *item = layout()->itemAt(i);
+            if (item->widget() != m_scroll && !item->isEmpty())
+                fixed += layout()->spacing() + (item->hasHeightForWidth() ? item->heightForWidth(inner)
+                                                                          : item->sizeHint().height());
+        }
+        const int tab = m_tabs->currentIndex();
+        auto *page = tab ? m_cpu : m_general;
+        auto &cache = m_pageFit[tab];
+        const int room = std::max(0, budget - fixed);
+        const int floor = fixed + std::min(6 * fontMetrics().lineSpacing(), room / 3);
+        const int fullWidth = inner - frame;
+        const int narrowWidth = std::max(0, fullWidth - bar);
+        const auto measurePage = [&](int index, int cw) {
+            auto &fit = m_pageFit[index];
+            if (fit.lastWidth != cw || fit.lastHeight <= 0) {
+                fit.lastWidth = cw;
+                fit.lastHeight = (index ? m_cpu : m_general)->layout()->totalHeightForWidth(cw);
+            }
+            return fit.lastHeight;
+        };
+        QSize target = size();
+        if (measureWanted) {
+            // Size the window for the taller page, so switching tabs never
+            // changes it. Keep the tallest closed page height at this width
+            // (excluding temporary footer/action messages) so "Checking…"
+            // reserves the line a result may need or drop (#407).
+            const int pageWanted = std::max(measurePage(0, fullWidth), measurePage(1, fullWidth));
+            if (m_baseWidth != fullWidth) {
+                m_baseWidth = fullWidth;
+                m_basePageHeight = 0;
+            }
+            if (!m_toggle->isChecked() && !m_counterToggle->isChecked() && m_messageText.isEmpty())
+                m_basePageHeight = std::max(m_basePageHeight, pageWanted);
+            const int total = fixed + std::max(pageWanted, m_basePageHeight);
+            if (reason == FitReason::Sync) {
+                m_wantedHeight = total;
+                m_wantedValid = true;
+                return;
+            }
+            if (reason == FitReason::Full) {
+                m_wantedHeight = total;
+                target = QSize(w, std::max(floor, fixed + std::min(room, total - fixed)));
+            } else {
+                // Add to the user's own height, but never past what the
+                // content needs, so repeated messages can't creep (#408).
+                const int more = std::max(0, total - m_wantedHeight);
+                m_wantedHeight = std::max(m_wantedHeight, total);
+                target = QSize(w, std::max({height(), floor, std::min({fixed + room, height() + more, total})}));
+            }
+            m_wantedValid = true;
+        }
+        const int limit = target.height() - fixed;
+        if (cache.fitLimit != limit) {
+            cache.fitWidth = 0;
+            cache.fitLimit = limit;
+        }
+        // Size the content once at the actual wrapping width (#396). When an
+        // earlier full-width measurement already proved overflow at or above
+        // fullWidth, monotonicity guarantees overflow without re-measuring fullWidth.
+        int contentWidth = fullWidth;
+        int natural = 0;
+        const auto measure = [&](int cw) { return measurePage(tab, cw); };
+        const auto measureExact = [&] {
+            const int fullHeight = measure(fullWidth);
+            m_fitHeight = fixed + fullHeight;
+            if (fullHeight > limit) {
+                cache.overflow = true;
+                cache.overflowWidth = fullWidth;
+                cache.overflowHeight = fullHeight;
+                contentWidth = narrowWidth;
+                natural = measure(narrowWidth);
+            } else {
+                cache.overflow = false;
+                cache.overflowWidth = 0;
+                cache.overflowHeight = 0;
+                cache.fitWidth = 0;
+                natural = fullHeight;
+            }
+        };
+        if (bar <= 0) {
+            natural = measure(fullWidth);
+            cache.overflow = natural > limit;
+            m_fitHeight = fixed + natural;
+        } else if (cache.overflow && cache.overflowWidth >= fullWidth && cache.overflowHeight > limit) {
+            contentWidth = narrowWidth;
+            natural = measure(narrowWidth);
+            m_fitHeight = fixed + cache.overflowHeight;
+        } else if (cache.overflow && reason == FitReason::Resize && fullWidth > cache.overflowWidth
+                   && limit < cache.overflowHeight) {
+            // Binary lookahead during widening drags proves overflow across the
+            // upcoming span in O(log W) probes while staying exact at fullWidth.
+            const int probeWidth = cache.fitWidth > fullWidth ? (fullWidth + cache.fitWidth) / 2 : fullWidth + 256;
+            if (probeWidth >= fullWidth + 16) {
+                const int probeHeight = page->layout()->totalHeightForWidth(probeWidth);
+                if (probeHeight > limit) {
+                    cache.overflowWidth = probeWidth;
+                    cache.overflowHeight = probeHeight;
+                    contentWidth = narrowWidth;
+                    natural = measure(narrowWidth);
+                    m_fitHeight = fixed + probeHeight;
+                } else {
+                    cache.fitWidth = probeWidth;
+                    measureExact();
+                }
+            } else {
+                measureExact();
+            }
+        } else {
+            measureExact();
+        }
+        if (m_scroll->widget()->size() != QSize(contentWidth, natural))
+            m_scroll->widget()->resize(contentWidth, natural);
+        if (minimumHeight() != floor)
+            setMinimumHeight(floor);
+        if (fit) {
+            if (size() != target)
+                resize(target);
+            layout()->activate();
+        } else if (height() != oldHeight || width() != oldWidth) {
+            // setMinimumHeight/Width() grew the dialog while m_fitting blocked its
+            // Resize event; refit content width once for the settled size (#403).
+            refitAfterGrow = true;
+        }
     }
-    layout()->activate();
-    // Preserve the height of the wrapped warnings even with large fonts.
-    // Only the extra space for the scrollable text is discretionary.
-    const int base = layout()->totalHeightForWidth(w);
-    const int available = screen() ? screen()->availableGeometry().height() - 50 : base + extra;
-    // Lower the floor before collapsing, raise it after expanding so the
-    // window only needs to resize once.
-    if (minimumHeight() > base + minimum)
-        setMinimumHeight(base + minimum);
-    resize(w, base + std::clamp(available - base, minimum, extra));
-    if (minimumHeight() < base + minimum)
-        setMinimumHeight(base + minimum);
+    if (refitAfterGrow)
+        fitDetails(FitReason::Resize);
+}
+
+void Preferences::updateTab()
+{
+    const bool cpu = m_tabs->currentIndex() == 1;
+    auto *old = cpu ? m_general : m_cpu;
+    if (focusWidget() && old->isAncestorOf(focusWidget()))
+        m_tabs->setFocus();
+    old->hide();
+    (cpu ? m_cpu : m_general)->show();
+    m_scroll->verticalScrollBar()->setValue(0);
+    if (cpu) {
+        m_unseenOutcome = false;
+        m_tabs->setTabText(1, tr("CPU"));
+        m_tabs->setTabToolTip(1, {});
+        readIfNeeded();
+    }
+    // Both tabs share one window size.
+    if (isVisible())
+        fitDetails(FitReason::Layout);
 }
 
 void Preferences::startRead()
@@ -770,6 +1073,8 @@ void Preferences::startRead()
 
 void Preferences::resetDisplayForRead()
 {
+    m_wantedValid = false;
+    m_pageFit[1] = {};
     m_snapshot.reset();
     m_state->setStatus(tr("Checking…"));
     m_counterState->setStatus(m_state->text());
@@ -781,39 +1086,66 @@ void Preferences::resetDisplayForRead()
     m_details->setText(m_state->text());
 }
 
+void Preferences::readIfNeeded()
+{
+    if (!m_stale || !m_cpu->isVisible() || m_pending || (m_action && m_action->isRunning()))
+        return;
+    m_stale = false;
+    resetDisplayForRead();
+    startRead();
+    updateActionUi();
+}
+
 void Preferences::refreshPolicy()
 {
-    if (m_pending || (m_action && m_action->isRunning()))
-        return;
-    startRead();
-    resetDisplayForRead();
-    updateActionUi();
-    if (isVisible())
-        fitDetails();
+    m_stale = true;
+    readIfNeeded();
+    if (m_cpu->isVisible())
+        fitDetails(FitReason::Layout);
 }
 
 void Preferences::showAccess(const SystemPaths &paths)
 {
     m_paths = paths;
-    startRead();
-    resetDisplayForRead();
-    if (m_action && m_action->isRunning()) {
+    m_stale = true;
+    const bool opening = !isVisible();
+    const bool running = m_action && m_action->isRunning();
+    if (!opening && running)
+        fitDetails(FitReason::Sync);
+    if (running) {
         m_counterMessage = isCounterAction(*m_action->activeAction());
         m_messageText = tr("Changing setting…");
-        m_unseenOutcome = false;
-    } else if (m_unseenOutcome) {
-        m_unseenOutcome = false;
-    } else {
+    } else if (!m_unseenOutcome) {
         m_messageText.clear();
     }
-    updateActionUi();
-    if (!isVisible()) {
+    if (opening) {
         m_toggle->setChecked(false);
         m_counterToggle->setChecked(false);
+        if (running || m_unseenOutcome) {
+            if (m_tabs->currentIndex() == 1)
+                updateTab();
+            else
+                m_tabs->setCurrentIndex(1);
+        }
         m_close->setFocus();
+        resetDisplayForRead();
+        updateActionUi();
+        // The window is sized for both pages even while one is hidden (#406).
+        for (auto *page : {m_general, m_cpu}) {
+            if (!page->isVisible())
+                refreshPageGeometry(page);
+        }
+        m_baseWidth = 0;
+        m_basePageHeight = 0;
+        m_wantedValid = false;
+        fitDetails();
+    } else {
+        updateActionUi();
     }
-    fitDetails();
     showNormal();
+    readIfNeeded();
+    // The real window frame is known only once shown.
+    fitDetails(opening ? FitReason::Full : (running ? FitReason::Grow : FitReason::Layout));
     raise();
     activateWindow();
 }
@@ -821,17 +1153,19 @@ void Preferences::showAccess(const SystemPaths &paths)
 void Preferences::handleActionFinished(Priv::Action action, Priv::Outcome outcome, const QString &)
 {
     resetDisplayForRead();
+    if (m_cpu->isVisible()) {
+        updatePrecise();
+        fitDetails(FitReason::Sync);
+    }
     m_counterMessage = isCounterAction(action);
     m_messageText = outcomeMessage(action, outcome);
-    if (isVisible()) {
-        m_unseenOutcome = false;
-        startRead();
-        updateActionUi();
-        fitDetails();
-    } else {
-        m_unseenOutcome = !m_messageText.isEmpty();
-        updateActionUi();
-    }
+    m_unseenOutcome = !m_cpu->isVisible() && !m_messageText.isEmpty();
+    m_tabs->setTabText(1, m_unseenOutcome ? tr("CPU •") : tr("CPU"));
+    m_tabs->setTabToolTip(1, m_unseenOutcome ? m_messageText : QString());
+    updateActionUi();
+    refreshPolicy();
+    if (m_cpu->isVisible())
+        fitDetails(FitReason::Grow);
 }
 
 void Preferences::triggerAction(Priv::Action action)
@@ -857,15 +1191,18 @@ void Preferences::triggerAction(Priv::Action action)
         request = Priv::Request{Priv::Action::Off, {}, m_snapshot->rule.id, {}};
     }
     if (!request || !m_action->start(*request, activeEnvironment())) {
+        if (isVisible())
+            fitDetails(FitReason::Sync);
         m_messageText = tr("Couldn't start the change");
         updateActionUi();
         if (isVisible())
-            fitDetails();
+            fitDetails(FitReason::Grow);
     }
 }
 
 void Preferences::updateActionUi()
 {
+    m_pageFit[1] = {};
     const bool busy = (m_action && m_action->isRunning()) || m_pending;
     const bool allowed = !busy && m_snapshot && m_snapshot->helper.ok && m_action;
     const auto power = m_snapshot ? classifyPowerRow(*m_snapshot) : RowView{};
@@ -894,6 +1231,52 @@ void Preferences::updateActionUi()
     updatePrecise();
 }
 
+void Preferences::refreshPageGeometry(QWidget *page)
+{
+    for (auto *widget : page->findChildren<QWidget *>())
+        widget->ensurePolished();
+    for (auto *lay : page->findChildren<QLayout *>())
+        lay->invalidate();
+    if (auto *lay = page->layout())
+        lay->invalidate();
+    for (auto *widget : page->findChildren<QWidget *>())
+        widget->updateGeometry();
+    page->updateGeometry();
+}
+
+void Preferences::invalidateFitMetrics()
+{
+    m_reservedWidth = 0;
+    m_pageFit[0] = {};
+    m_pageFit[1] = {};
+    m_baseWidth = 0;
+    m_basePageHeight = 0;
+    m_wantedValid = false;
+    if (isVisible()) {
+        // Qt defers updateGeometry() across hidden subtrees; flush the
+        // inactive tab before measuring both pages (#406).
+        for (auto *page : {m_general, m_cpu}) {
+            if (!page->isVisible())
+                refreshPageGeometry(page);
+        }
+    }
+}
+
+void Preferences::queueMetricRefit()
+{
+    if (!m_fitMetricsDirty || m_metricRefitPending)
+        return;
+    m_metricRefitPending = true;
+    QMetaObject::invokeMethod(this, [this] {
+        m_metricRefitPending = false;
+        if (!isVisible())
+            return;
+        m_fitMetricsDirty = false;
+        invalidateFitMetrics();
+        fitDetails();
+    }, Qt::QueuedConnection);
+}
+
 bool Preferences::event(QEvent *event)
 {
     const bool handled = QDialog::event(event);
@@ -908,37 +1291,64 @@ bool Preferences::event(QEvent *event)
     default:
         break;
     }
-    const bool resized = event->type() == QEvent::Resize;
-    if (!isVisible() || (!resized && event->type() != QEvent::LayoutRequest))
+    if (!m_ready)
         return handled;
-
-    // A wrapped label's minimumSizeHint reserves just one line. Update
-    // the floor when the width, font or visible contents change.
-    if (!resized || static_cast<QResizeEvent *>(event)->oldSize().width() != width()) {
-        // The scroll areas use Ignored so Qt omits even their minimum
-        // height from totalHeightForWidth. Reserve the open one's share.
-        const auto *scroll = m_counterScroll->isVisible() ? m_counterScroll : m_scroll;
-        const int minimum = scroll->isVisible() ? scroll->minimumHeight() : 0;
-        const int floor = layout()->totalHeightForWidth(width()) + minimum;
-        if (!resized && minimumWidth() < layout()->totalMinimumSize().width())
-            setMinimumWidth(layout()->totalMinimumSize().width());
-        if (minimumHeight() != floor)
-            setMinimumHeight(floor);
+    if (event->type() == QEvent::Show) {
+        queueMetricRefit();
+        watchScreen();
+        if (!m_focusChange) {
+            m_focusChange = connect(qApp, &QApplication::focusChanged, this, [this](QWidget *, QWidget *now) {
+                if (now && m_scroll->widget()->isAncestorOf(now))
+                    m_scroll->ensureWidgetVisible(now);
+            });
+        }
+        if (windowHandle() && !m_windowChange) {
+            m_windowChange = connect(windowHandle(), &QWindow::screenChanged, this, [this] {
+                watchScreen();
+                fitDetails();
+            });
+        }
     }
-    // Wayland can still deliver an earlier "Checking…" size after the
-    // action rows appear. Native resizes bypass QWidget's minimum. Wait
-    // for the configure to finish and recheck against the current layout.
-    if (resized && height() < minimumHeight()) {
-        QMetaObject::invokeMethod(this, [this] {
-            if (isVisible() && height() < minimumHeight())
-                resize(width(), minimumHeight());
-        }, Qt::QueuedConnection);
+    if (event->type() == QEvent::StyleChange || event->type() == QEvent::FontChange
+        || event->type() == QEvent::ApplicationFontChange || event->type() == QEvent::LanguageChange
+        || event->type() == QEvent::DevicePixelRatioChange) {
+        invalidateFitMetrics();
+        m_fitMetricsDirty = true;
+    }
+    if (isVisible()) {
+        switch (event->type()) {
+        case QEvent::Resize: {
+            m_wantedValid = false;
+            const auto old = static_cast<QResizeEvent *>(event)->oldSize();
+            if (old.width() == width() && (old.height() < m_fitHeight) == (height() < m_fitHeight))
+                break;
+            fitDetails(FitReason::Resize);
+            break;
+        }
+        case QEvent::LayoutRequest:
+            fitDetails(FitReason::Layout);
+            break;
+        case QEvent::StyleChange:
+        case QEvent::FontChange:
+        case QEvent::ApplicationFontChange:
+        case QEvent::LanguageChange:
+        case QEvent::DevicePixelRatioChange:
+            fitDetails();
+            // Child widgets may still be receiving the font/style change;
+            // queue one settled fit that clears both page caches first (#404).
+            // Hidden changes use the same refit on the next show (#405).
+            queueMetricRefit();
+            break;
+        default:
+            break;
+        }
     }
     return handled;
 }
 
 void Preferences::hideEvent(QHideEvent *event)
 {
+    disconnect(m_focusChange);
     if (!event->spontaneous()) {
         m_stop.request_stop();
         m_pending = false;
@@ -959,6 +1369,10 @@ void Preferences::displayResult()
     if (!m_pending || !m_read.isFinished())
         return;
     m_pending = false;
+    if (m_stale) {
+        readIfNeeded();
+        return;
+    }
     m_snapshot = m_read.result();
     m_policy.observe(m_snapshot->support, m_snapshot->counters.live);
     if (policyRead)

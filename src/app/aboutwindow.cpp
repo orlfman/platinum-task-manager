@@ -812,12 +812,17 @@ public:
             action->setData(int(interval));
             group->addAction(action);
         };
-        addInterval(Interval::HalfSecond, AboutWindow::tr("0.5 seconds"));
-        addInterval(Interval::OneSecond, AboutWindow::tr("1 second"));
-        addInterval(Interval::TwoSeconds, AboutWindow::tr("2 seconds (default)"));
-        addInterval(Interval::FiveSeconds, AboutWindow::tr("5 seconds"));
+        addInterval(Interval::Inherit, {});
+        for (const auto rate : UpdateRates)
+            addInterval(rate, intervalText(rate));
         m_intervalMenu->addSeparator();
         addInterval(Interval::Paused, AboutWindow::tr("Paused"));
+    }
+
+    void syncDefault()
+    {
+        m_intervalMenu->actions().first()->setText(
+            AboutWindow::tr("Default (%1)").arg(intervalText(m_window->m_defaultInterval)));
     }
 
     void popupAbove(const QWidget *anchor)
@@ -829,7 +834,8 @@ public:
         m_intervalMenu->menuAction()->setVisible(hasInterval);
         m_intervalSeparator->setVisible(hasInterval);
         if (hasInterval) {
-            const auto current = m_window->pageInterval(page);
+            syncDefault();
+            const auto current = m_window->intervalChoice(page);
             for (auto *action : m_intervalMenu->actions()) {
                 if (action->isCheckable() && action->data().toInt() == int(current)) {
                     action->setChecked(true);
@@ -1310,8 +1316,11 @@ AboutWindow::AboutWindow(SystemPaths paths)
 {
     m_clockPolicy.capable = effectivePerfCapability();
     m_clockSettings = std::make_unique<ClockSettings>(m_paths.root);
-    m_clockSettings->loaded = [this](bool enabled) { setPrecise(enabled); };
+    m_clockSettings->loaded = [this](UserSettings settings) {
+        applySettings(settings.precise, settings.interval);
+    };
     m_clockSettings->saved = [this](bool ok) {
+        m_saving = false;
         m_saveFailed = !ok;
         updateClockPreferences();
     };
@@ -1504,7 +1513,7 @@ void AboutWindow::selectPage(Page page)
             m_gpuPending = false;
             ++m_gpuVisit;
         }
-        if (m_page == Page::Network && m_networkInterval != PageInterval::Paused)
+        if (m_page == Page::Network && pageInterval(Page::Network) != PageInterval::Paused)
             m_networkPage->stop(cpuHistoryTimeMs());
         m_page = page;
         m_processKeepPending = false;
@@ -1535,7 +1544,7 @@ void AboutWindow::selectPage(Page page)
             selected = m_cpuPage;
             // Let the worker seed while Qt lays out and shows the CPU page.
             updateSampling(true);
-            if (m_cpuInterval == PageInterval::Paused) {
+            if (pageInterval(Page::Cpu) == PageInterval::Paused) {
                 m_cpuPage->setMachine(m_machine ? &*m_machine : nullptr);
                 if (!m_cpuHistory.isEmpty())
                     m_cpuPage->showHistoryThrough(m_cpuHistory.last().timeMs);
@@ -1583,7 +1592,7 @@ void AboutWindow::selectPage(Page page)
             }
             selected = m_networkPage;
             // Network history stays unchanged off-page while Paused.
-            if (m_networkInterval != PageInterval::Paused)
+            if (pageInterval(Page::Network) != PageInterval::Paused)
                 m_networkPage->stop(cpuHistoryTimeMs());
             m_resetPowerOnNextSample = true;
             updateSampling(true);
@@ -1699,12 +1708,19 @@ void AboutWindow::createWindowActions()
                 }
             };
             m_preferences->preciseChanged = [this](bool enabled) {
-                m_saveFailed = false;
-                setPrecise(enabled);
-                m_clockSettings->save(enabled);
+                applySettings(enabled, m_defaultInterval);
+                saveSettings();
             };
+            m_preferences->intervalChanged = [this](PageInterval rate) {
+                if (m_precise && rate != m_defaultInterval) {
+                    applySettings(*m_precise, rate);
+                    saveSettings();
+                }
+            };
+            m_preferences->retrySave = [this] { saveSettings(); };
         }
-        m_preferences->setClockState(m_precise, m_counterAccess, m_counterStatus, m_saveFailed, m_clockPolicy);
+        m_preferences->setClockState(m_precise, m_counterAccess, m_counterStatus, m_saveFailed,
+                                     m_clockPolicy, m_defaultInterval, m_saving);
         m_preferences->showAccess(m_paths);
     });
     m_preferencesAction->setShortcuts(QKeySequence::Preferences);
@@ -2444,6 +2460,12 @@ bool AboutWindow::visibleForSampling() const
 
 AboutWindow::PageInterval AboutWindow::pageInterval(Page page) const
 {
+    const auto choice = intervalChoice(page);
+    return choice == PageInterval::Inherit ? m_defaultInterval : choice;
+}
+
+AboutWindow::PageInterval AboutWindow::intervalChoice(Page page) const
+{
     switch (page) {
     case Page::Applications:
     case Page::Processes: return PageInterval::TwoSeconds;
@@ -2457,8 +2479,9 @@ AboutWindow::PageInterval AboutWindow::pageInterval(Page page) const
 
 void AboutWindow::setPageInterval(Page page, PageInterval interval)
 {
-    if (pageInterval(page) == interval)
+    if (intervalChoice(page) == interval)
         return;
+    const auto previous = pageInterval(page);
     const bool paused = interval == PageInterval::Paused;
     switch (page) {
     case Page::Applications:
@@ -2479,13 +2502,19 @@ void AboutWindow::setPageInterval(Page page, PageInterval interval)
         m_networkPauseBreak |= paused;
         break;
     }
+    if (previous != pageInterval(page))
+        intervalChanged(page);
+}
+
+void AboutWindow::intervalChanged(Page page)
+{
     if (m_page == page)
         updateSampling();
     else if (page == Page::Gpu && m_gpuPage) {
         m_gpuHistoryPending = false;
         if (m_gpuHistoryActive)
             m_stop.request_stop();
-        if (paused) {
+        if (pageInterval(page) == PageInterval::Paused) {
             m_gpuPage->stop();
             if (m_gpuHelper)
                 m_gpuHelper->stop();
@@ -2598,20 +2627,39 @@ void AboutWindow::updateNetworkWatcher(bool visible)
 void AboutWindow::updateClockPreferences()
 {
     if (m_preferences && m_preferences->isVisible())
-        m_preferences->setClockState(m_precise, m_counterAccess, m_counterStatus, m_saveFailed, m_clockPolicy);
+        m_preferences->setClockState(m_precise, m_counterAccess, m_counterStatus, m_saveFailed,
+                                     m_clockPolicy, m_defaultInterval, m_saving);
 }
 
-void AboutWindow::setPrecise(bool enabled)
+void AboutWindow::applySettings(bool precise, PageInterval rate)
 {
-    const bool changed = m_precise.value_or(false) != enabled;
-    m_precise = enabled;
-    if (changed && m_page == Page::Cpu && m_samplingCadence) {
+    const bool clocksChanged = m_precise.value_or(false) != precise;
+    const auto previous = pageInterval(m_page);
+    const auto gpu = pageInterval(Page::Gpu);
+    m_precise = precise;
+    m_defaultInterval = rate;
+    if (m_settingsMenu)
+        static_cast<SettingsMenu *>(m_settingsMenu)->syncDefault();
+    // Install both values before dispatching a seed, even on late startup load.
+    if (m_page != Page::Gpu && gpu != pageInterval(Page::Gpu))
+        intervalChanged(Page::Gpu);
+    if (previous != pageInterval(m_page)) {
+        intervalChanged(m_page);
+    } else if (clocksChanged && m_page == Page::Cpu && m_samplingCadence) {
         updateCountersWanted();
         m_coreReadPending = m_hasCoreTemperatureSensors && m_cpuPage->showingLiveCores();
         restartSampling(false);
-    } else {
-        updateClockPreferences();
     }
+    updateClockPreferences();
+}
+
+void AboutWindow::saveSettings()
+{
+    if (!m_precise)
+        return;
+    m_saving = true;
+    updateClockPreferences();
+    m_clockSettings->save({*m_precise, m_defaultInterval});
 }
 
 void AboutWindow::updateCountersWanted(bool reset)
@@ -3354,7 +3402,7 @@ void AboutWindow::changeCpuView(bool showCores)
     if (m_page != Page::Cpu)
         return;
     const auto *machine = m_machine ? &*m_machine : nullptr;
-    if (m_cpuInterval == PageInterval::Paused) {
+    if (pageInterval(Page::Cpu) == PageInterval::Paused) {
         const auto temperatures = m_cpuReadingsHaveTemperatures
             ? std::span<const CpuReading>(m_cpuReadings) : std::span<const CpuReading>(m_coreTemperatures);
         m_cpuPage->setCoreReadings(machine, m_cpuReadings, m_cpuReadingsRegular, temperatures);
@@ -3452,13 +3500,13 @@ void AboutWindow::appendMemoryPoint(const MemoryHistoryReading &reading, std::ch
 
 bool AboutWindow::recordGpu() const
 {
-    return m_gpuPage && m_gpuInterval != PageInterval::Paused && m_gpuPage->canRecord();
+    return m_gpuPage && pageInterval(Page::Gpu) != PageInterval::Paused && m_gpuPage->canRecord();
 }
 
 bool AboutWindow::gpuDue(qint64 now) const
 {
-    return recordingCadence().count() >= int(m_gpuInterval)
-        || now - m_gpuLastStart >= int(m_gpuInterval) * 85 / 100;
+    return recordingCadence().count() >= int(pageInterval(Page::Gpu))
+        || now - m_gpuLastStart >= int(pageInterval(Page::Gpu)) * 85 / 100;
 }
 
 void AboutWindow::drainSamples()
@@ -3481,7 +3529,7 @@ void AboutWindow::drainSamples()
         task.page = Page::Gpu;
         task.gpuVisit = m_gpuVisit;
         task.gpuIndex = m_gpuPage->selected();
-        task.cadence = std::max(recordingCadence(), std::chrono::milliseconds(int(m_gpuInterval)));
+        task.cadence = std::max(recordingCadence(), std::chrono::milliseconds(int(pageInterval(Page::Gpu))));
         m_gpuHistoryActive = true;
         dispatchSample(task, false);
     }

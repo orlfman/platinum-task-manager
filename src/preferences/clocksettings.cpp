@@ -28,10 +28,10 @@ QString fileName(const QString &directory)
 ClockSettings::ClockSettings(const QString &root)
 {
     connect(&m_load, &QFutureWatcherBase::finished, this, [this] {
-        auto [directory, enabled] = m_load.result();
+        auto [directory, settings] = m_load.result();
         m_directory = directory;
         if (loaded)
-            loaded(enabled);
+            loaded(settings);
     });
     m_load.setFuture(QtConcurrent::run([root] {
         const auto directory = root == u"/" ? QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation)
@@ -40,48 +40,58 @@ ClockSettings::ClockSettings(const QString &root)
     }));
 }
 
-bool ClockSettings::read(const QString &directory)
+UserSettings ClockSettings::read(const QString &directory)
 {
     if (directory.isEmpty())
-        return false;
+        return {};
     const int fd = ::open(QFile::encodeName(fileName(directory)).constData(),
                           O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK);
     if (fd < 0)
-        return false;
+        return {};
     struct stat st{};
     QFile file;
     if (!file.open(fd, QIODevice::ReadOnly, QFileDevice::AutoCloseHandle)) {
         ::close(fd);
-        return false;
+        return {};
     }
     if (::fstat(fd, &st) || !S_ISREG(st.st_mode) || st.st_size > 4096)
-        return false;
+        return {};
     const auto bytes = file.read(4096);
     if (file.error() != QFileDevice::NoError || bytes.size() != st.st_size || bytes.contains('\0'))
-        return false;
-    bool cpu = false, enabled = false, seen = false;
+        return {};
+    UserSettings settings;
+    QByteArray group;
+    bool seenPrecise = false, seenInterval = false;
     for (auto line : bytes.split('\n')) {
         if (line.endsWith('\r'))
             line.chop(1);
         if (line.startsWith('[')) {
-            cpu = line == "[CPU]";
-        } else if (cpu && line.startsWith("PreciseClocks=")) {
-            if (seen)
-                return false;
-            seen = true;
-            enabled = line == "PreciseClocks=true";
+            group = line;
+        } else if (group == "[CPU]" && line.startsWith("PreciseClocks=")) {
+            settings.precise = !seenPrecise && line == "PreciseClocks=true";
+            seenPrecise = true;
+        } else if (group == "[General]" && line.startsWith("DefaultUpdateIntervalMs=")) {
+            settings.interval = UpdateInterval::TwoSeconds;
+            if (!seenInterval) {
+                for (const auto rate : UpdateRates) {
+                    if (line == "DefaultUpdateIntervalMs=" + QByteArray::number(int(rate)))
+                        settings.interval = rate;
+                }
+            }
+            seenInterval = true;
         }
     }
-    return enabled;
+    return settings;
 }
 
-bool ClockSettings::write(const QString &directory, bool enabled)
+bool ClockSettings::write(const QString &directory, UserSettings settings)
 {
     if (directory.isEmpty() || !QDir().mkpath(directory))
         return false;
     const auto path = fileName(directory);
     QTemporaryFile temp(path + u".XXXXXX"_s);
-    const QByteArray bytes = enabled ? "[CPU]\nPreciseClocks=true\n" : "[CPU]\nPreciseClocks=false\n";
+    QByteArray bytes = settings.precise ? "[CPU]\nPreciseClocks=true\n" : "[CPU]\nPreciseClocks=false\n";
+    bytes += "[General]\nDefaultUpdateIntervalMs=" + QByteArray::number(int(settings.interval)) + '\n';
     if (!temp.open() || temp.write(bytes) != bytes.size() || !temp.flush() || ::fsync(temp.handle()))
         return false;
     const auto source = QFile::encodeName(temp.fileName());
@@ -92,7 +102,7 @@ bool ClockSettings::write(const QString &directory, bool enabled)
     return true;
 }
 
-void ClockSettings::save(bool enabled)
+void ClockSettings::save(UserSettings settings)
 {
     if (!m_writer.joinable()) {
         try {
@@ -107,7 +117,7 @@ void ClockSettings::save(bool enabled)
     {
         std::lock_guard lock(m_mutex);
         ++m_revision;
-        m_pending = enabled;
+        m_pending = settings;
     }
     m_ready.notify_one();
 }
@@ -120,11 +130,11 @@ void ClockSettings::run()
         if (!m_pending)
             return;
         const auto revision = m_revision;
-        const bool enabled = *std::exchange(m_pending, std::nullopt);
+        const auto settings = *std::exchange(m_pending, std::nullopt);
         lock.unlock();
-        const bool ok = write(m_directory, enabled);
+        const bool ok = write(m_directory, settings);
         if (!ok)
-            qWarning("Could not save Precise clocks");
+            qWarning("Could not save preferences");
         QMetaObject::invokeMethod(this, [this, revision, ok] {
             // Both revision changes and delivery happen on the GUI thread.
             if (revision == m_revision && saved)

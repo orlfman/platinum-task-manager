@@ -27,7 +27,12 @@ What it does right now:
 - Press F10 or click the gear for settings and to take a screenshot of the
   window.
 
-In Preferences, turn on Precise clocks to see how fast your CPU cores ran
+In Preferences → General, choose the default update interval for CPU,
+Memory, Network and GPU. Faster updates use more CPU. To change just one
+page, open its gear menu and choose Update Interval. A specific interval
+or Paused lasts until you choose Default or restart the app.
+
+In Preferences → CPU, turn on Precise clocks to see how fast your CPU cores ran
 between updates. It uses a bit more CPU. If you need to turn on Hardware
 counters, you'll be asked for your password. That gives all programs access
 until you turn it off or restart your computer.

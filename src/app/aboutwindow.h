@@ -4,6 +4,7 @@
 #pragma once
 
 #include "data/systemdata.h"
+#include "preferences/interval.h"
 #include "cpu/cpudata.h"
 #include "cpu/cpupage.h"
 #include "memory/memdata.h"
@@ -85,7 +86,7 @@ private:
     friend struct Mockup::NetworkPreview;
     friend struct Mockup::ProcessPreview;
     enum class Page { Applications, Processes, Cpu, Memory, Network, Gpu };
-    enum class PageInterval { Paused, HalfSecond = 500, OneSecond = 1000, TwoSeconds = 2000, FiveSeconds = 5000 };
+    using PageInterval = UpdateInterval;
     using CpuInterval = PageInterval;
     enum class SampleKind { Regular, Seed, CoreTemperatures, ProcessKeep, GpuOnly, GpuHistory, StopCounters };
     struct SampleTask {
@@ -185,7 +186,10 @@ private:
     void setMemoryInterval(PageInterval interval) { setPageInterval(Page::Memory, interval); }
     PageInterval pageInterval(Page page) const;
     bool visibleForSampling() const;
-    void setPrecise(bool enabled);
+    void applySettings(bool precise, PageInterval rate);
+    void saveSettings();
+    PageInterval intervalChoice(Page page) const;
+    void intervalChanged(Page page);
     void updateCountersWanted(bool reset = false);
     void updateClockPreferences();
     bool serveCounterStop();
@@ -229,6 +233,7 @@ private:
     std::unique_ptr<ClockSettings> m_clockSettings;
     std::optional<bool> m_precise;
     bool m_saveFailed = false;
+    bool m_saving = false;
     bool m_countersWanted = false;
     bool m_stopCountersPending = false;
     bool m_privilegeReset = false;
@@ -256,10 +261,11 @@ private:
     {
         return m_samplingCadence.value_or(MemoryCollector::SampleInterval);
     }
-    PageInterval m_cpuInterval = PageInterval::TwoSeconds;
-    PageInterval m_memoryInterval = PageInterval::TwoSeconds;
-    PageInterval m_gpuInterval = PageInterval::TwoSeconds;
-    PageInterval m_networkInterval = PageInterval::TwoSeconds;
+    PageInterval m_defaultInterval = PageInterval::TwoSeconds;
+    PageInterval m_cpuInterval = PageInterval::Inherit;
+    PageInterval m_memoryInterval = PageInterval::Inherit;
+    PageInterval m_gpuInterval = PageInterval::Inherit;
+    PageInterval m_networkInterval = PageInterval::Inherit;
     bool m_layoutPending = false;
     bool m_metricsDirty = true;
     quint64 m_fontGeneration = 1;

@@ -6,6 +6,7 @@
 #include "cpu/cpudata.h"
 #include "helper/privhelper.h"
 #include "privlauncher.h"
+#include "interval.h"
 #include "prefwidgets.h"
 
 #include <QDialog>
@@ -14,6 +15,8 @@
 #include <optional>
 
 class QVBoxLayout;
+class QComboBox;
+class QTabBar;
 class QLabel;
 class QPushButton;
 class QScrollArea;
@@ -38,7 +41,10 @@ public:
     explicit Preferences(QWidget *parent, PrivAction *action = nullptr);
     ~Preferences() override;
     void setClockState(std::optional<bool> enabled, CounterAccess access, ClockStatus status, bool saveFailed,
-                       const ClockPolicy &policy = {});
+                       const ClockPolicy &policy = {}, UpdateInterval rate = UpdateInterval::TwoSeconds,
+                       bool saving = false);
+    std::function<void(UpdateInterval)> intervalChanged;
+    std::function<void()> retrySave;
     std::function<void(ClockSupport, std::optional<int>)> policyRead;
     void refreshPolicy();
     void setLocalBaseForTest(unsigned base) { m_localBase = base; }
@@ -53,6 +59,9 @@ protected:
     void paintEvent(QPaintEvent *event) override;
 
 private:
+    // Full sizes the window. Grow only adds room that new content needs.
+    // Sync refreshes the pre-change baseline at the current width for Grow.
+    enum class FitReason { Full, Grow, Resize, Layout, Sync };
     void buildCard(QVBoxLayout *body, bool counters);
     bool updatePrecise();
     void updateCounterDetails();
@@ -60,7 +69,13 @@ private:
     void resetDisplayForRead();
     void displayResult();
     void updateActionUi();
-    void fitDetails();
+    void fitDetails(FitReason reason = FitReason::Full);
+    void refreshPageGeometry(QWidget *page);
+    void invalidateFitMetrics();
+    void queueMetricRefit();
+    void updateTab();
+    void readIfNeeded();
+    void watchScreen();
     void triggerAction(Priv::Action action);
     PrivEnvironment activeEnvironment() const;
 
@@ -83,7 +98,33 @@ private:
     QLabel *m_counterName, *m_counterDetails, *m_counterResult;
     StatusPill *m_counterState, *m_state;
     QToolButton *m_counterToggle;
-    QScrollArea *m_counterScroll;
+    QTabBar *m_tabs;
+    QWidget *m_general, *m_cpu;
+    QComboBox *m_interval;
+    QLabel *m_intervalHint;
+    QPushButton *m_retry;
+    QMetaObject::Connection m_screenChange, m_windowChange, m_focusChange;
+    bool m_stale = true;
+    struct PageFit {
+        bool overflow = false;
+        int overflowWidth = 0;
+        int overflowHeight = 0;
+        int fitWidth = 0;
+        int fitLimit = 0;
+        int lastWidth = 0;
+        int lastHeight = 0;
+    };
+    int m_reservedWidth = 0;
+    int m_fitHeight = 0;
+    PageFit m_pageFit[2];
+    int m_baseWidth = 0;
+    int m_basePageHeight = 0; // Tallest closed page height at m_baseWidth (no temporary messages).
+    int m_wantedHeight = 0;
+    bool m_wantedValid = false;
+    bool m_fitting = false;
+    bool m_fitMetricsDirty = false;
+    bool m_metricRefitPending = false;
+    bool m_ready = false;
     QLabel *m_name, *m_message, *m_details;
     QPushButton *m_apply;
     QToolButton *m_toggle;
@@ -91,7 +132,6 @@ private:
     QPushButton *m_close;
     QFutureWatcher<PowerSnapshot> m_read;
     std::stop_source m_stop;
-    int m_spare = 0;
     bool m_pending = false;
     bool m_unseenOutcome = false;
 };

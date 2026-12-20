@@ -16,9 +16,10 @@ secs=${2:-60}
 cpu=${3:-2}
 tag=ptm-idle-$$-$cpu
 
-WAYLAND_DISPLAY=$tag QT_QPA_PLATFORM=offscreen taskset -c "$cpu" "$bin" >/dev/null 2>&1 &
+config=$(mktemp -d) || exit 1
+XDG_CONFIG_HOME="$config" WAYLAND_DISPLAY=$tag QT_QPA_PLATFORM=offscreen taskset -c "$cpu" "$bin" >/dev/null 2>&1 &
 pid=$!
-trap 'kill $pid 2>/dev/null; wait $pid 2>/dev/null' EXIT
+trap 'kill $pid 2>/dev/null; wait $pid 2>/dev/null; rm -rf -- "$config"' EXIT
 
 # utime and stime (stat fields 14 and 15). Parse after the last ')': thread
 # names such as "Thread (pooled)" contain spaces and shift naive splits.

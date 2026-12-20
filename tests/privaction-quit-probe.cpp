@@ -11,6 +11,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QLabel>
+#include <QTabBar>
 #include <QPushButton>
 #include <QThread>
 #include <QTimer>
@@ -93,6 +94,7 @@ public:
             return 10;
 
         auto *dialog = window.m_preferences;
+        dialog->findChild<QTabBar *>()->setCurrentIndex(1);
         auto *state = dialog->findChild<QLabel *>(u"powerPolicy"_s);
         auto *turnOff = dialog->findChild<QAbstractButton *>(u"powerAction"_s);
         if (!state || !turnOff || !window.m_privAction)

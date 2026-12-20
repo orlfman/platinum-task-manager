@@ -15,6 +15,8 @@
 #include "gpu/gpupage.h"
 #include "gpu/gpuhelper.h"
 #include <QComboBox>
+#include <QTabBar>
+#include <QAbstractItemView>
 #include "processes/procpage.h"
 #include "network-fixture.h"
 #include "screenshot-fixture.h"
@@ -56,6 +58,7 @@
 #include <QProcess>
 #include <QProxyStyle>
 #include <QPushButton>
+#include <QScreen>
 #include <QScrollArea>
 #include <QScrollBar>
 #include <QStandardPaths>
@@ -3620,7 +3623,7 @@ private Q_SLOTS:
             QVERIFY(!window.m_overlay->isVisible());
             submenu->actions().last()->trigger();
             QCOMPARE(window.m_cpuInterval, Interval::OneSecond);
-            QCOMPARE(window.m_memoryInterval, Interval::TwoSeconds);
+            QCOMPARE(window.m_memoryInterval, Interval::Inherit);
             QCOMPARE(window.m_timer->interval(), 2000);
             if (railState == 2)
                 toggle->click();
@@ -3628,7 +3631,7 @@ private Q_SLOTS:
             QTRY_VERIFY(root->isVisible());
             QVERIFY(entry->isVisible());
             QVERIFY(root->actions()[1]->isVisible() && root->actions()[1]->isSeparator());
-            QCOMPARE(submenu->actions()[2]->isChecked(), true);
+            QCOMPARE(submenu->actions()[0]->isChecked(), true);
             if (child) {
                 root->setActiveAction(entry);
                 QTest::keyClick(root, Qt::Key_Right);
@@ -3640,7 +3643,7 @@ private Q_SLOTS:
             QVERIFY(!window.m_overlay->isVisible());
             submenu->actions().last()->trigger();
             QCOMPARE(window.m_cpuInterval, Interval::OneSecond);
-            QCOMPARE(window.m_memoryInterval, Interval::TwoSeconds);
+            QCOMPARE(window.m_memoryInterval, Interval::Inherit);
             QCOMPARE(window.m_timer->interval(), 1000);
         }
     }
@@ -3658,8 +3661,8 @@ private Q_SLOTS:
 
         Window window(fixture.paths);
         window.m_timer->disconnect(&window);
-        QCOMPARE(window.m_cpuInterval, Interval::TwoSeconds);
-        QCOMPARE(window.m_memoryInterval, Interval::TwoSeconds);
+        QCOMPARE(window.m_cpuInterval, Interval::Inherit);
+        QCOMPARE(window.m_memoryInterval, Interval::Inherit);
         window.show();
         QTRY_VERIFY(window.m_machine && !window.m_refreshActive);
         QCOMPARE(window.m_timer->interval(), 2000);
@@ -3705,8 +3708,8 @@ private Q_SLOTS:
         }
 
         Window fresh(fixture.paths);
-        QCOMPARE(fresh.m_cpuInterval, Interval::TwoSeconds);
-        QCOMPARE(fresh.m_memoryInterval, Interval::TwoSeconds);
+        QCOMPARE(fresh.m_cpuInterval, Interval::Inherit);
+        QCOMPARE(fresh.m_memoryInterval, Interval::Inherit);
     }
 
     void memoryPausedBehavior()
@@ -4366,7 +4369,7 @@ private Q_SLOTS:
         const int cpuHeight = root->height();
         QVERIFY(cpuHeight > appsHeight);
         QCOMPARE(root->mapToGlobal(QPoint(0, root->height())), gear->mapToGlobal(QPoint()));
-        QVERIFY(submenu->actions()[1]->isChecked()); // 1 second
+        QVERIFY(submenu->actions()[2]->isChecked()); // 1 second
         QTest::keyClick(root, Qt::Key_Escape);
         QTRY_VERIFY(!root->isVisible());
 
@@ -4378,7 +4381,7 @@ private Q_SLOTS:
 
         const std::array intervals{Interval::HalfSecond, Interval::OneSecond, Interval::TwoSeconds,
                                    Interval::FiveSeconds, Interval::Paused};
-        const std::array labels{u"0.5 seconds"_s, u"1 second"_s, u"2 seconds (default)"_s,
+        const std::array labels{u"0.5 seconds"_s, u"1 second"_s, u"2 seconds"_s,
                                 u"5 seconds"_s, u"Paused"_s};
         // First reselect checked 5 s, then activate each choice through QMenu dispatch.
         for (int i : {3, 0, 1, 2, 3, 4}) {
@@ -4392,11 +4395,12 @@ private Q_SLOTS:
             QTRY_VERIFY(submenu->isVisible());
 
             const auto items = submenu->actions();
-            QCOMPARE(items.size(), 6);
+            QCOMPARE(items.size(), 7);
+            QCOMPARE(items.first()->text(), u"Default (2 seconds)"_s);
             auto *group = items[0]->actionGroup();
             QVERIFY(group && group->isExclusive());
             for (size_t j = 0; j < intervals.size(); ++j) {
-                const int index = j == 4 ? 5 : int(j);
+                const int index = j == 4 ? 6 : int(j) + 1;
                 QCOMPARE(items[index]->text(), labels[j]);
                 QCOMPARE(items[index]->isChecked(), window.m_memoryInterval == intervals[j]);
             }
@@ -4406,7 +4410,7 @@ private Q_SLOTS:
             const auto previous = window.m_watcher.result();
             QVERIFY(previous.memoryGraph);
             const auto sample = previous.memoryGraph->time.monotonic;
-            auto *choice = items[i == 4 ? 5 : i];
+            auto *choice = items[i == 4 ? 6 : i + 1];
             if (i % 2) {
                 QTest::mouseClick(submenu, Qt::LeftButton, {}, submenu->actionGeometry(choice).center());
             } else {
@@ -4447,7 +4451,7 @@ private Q_SLOTS:
             root->setActiveAction(entry);
             QTest::keyClick(root, Qt::Key_Right);
             QTRY_VERIFY(submenu->isVisible());
-            auto *choice = submenu->actions().first(); // 0.5 seconds (neither page is 0.5 s).
+            auto *choice = submenu->actions()[1]; // 0.5 seconds (neither page is 0.5 s).
             QSignalSpy triggered(choice, &QAction::triggered);
             auto conn = connect(root, &QMenu::aboutToHide, &window, [&window, switchTarget] {
                 window.selectPage(switchTarget);
@@ -4463,8 +4467,8 @@ private Q_SLOTS:
         }
 
         Window fresh(fixture.paths);
-        QCOMPARE(fresh.m_cpuInterval, Interval::TwoSeconds);
-        QCOMPARE(fresh.m_memoryInterval, Interval::TwoSeconds);
+        QCOMPARE(fresh.m_cpuInterval, Interval::Inherit);
+        QCOMPARE(fresh.m_memoryInterval, Interval::Inherit);
         QVERIFY(!fresh.m_settingsMenu);
     }
 
@@ -4858,6 +4862,154 @@ private Q_SLOTS:
         }
     }
 
+    void intervalSettings()
+    {
+        using namespace About;
+        using I = UpdateInterval;
+        Fixture f;
+        const auto dir = f.paths.path(u"config"_s);
+        const auto path = u"config/platinum-task-managerrc"_s;
+        const QByteArray cpu("[CPU]\nPreciseClocks=true\n");
+        const QByteArray general("[General]\nDefaultUpdateIntervalMs=");
+        for (const auto value : {"", "0", "0500", "500 ", "-1", "100", "1.0", "500\nDefaultUpdateIntervalMs=1000"}) {
+            f.write(path, general + value + '\n' + cpu);
+            const auto settings = ClockSettings::read(dir);
+            QVERIFY(settings.precise);
+            QCOMPARE(settings.interval, I::TwoSeconds);
+        }
+        for (const auto rate : UpdateRates) {
+            f.write(path, cpu + cpu + general + QByteArray::number(int(rate)) + '\n');
+            const auto settings = ClockSettings::read(dir);
+            QVERIFY(!settings.precise);
+            QCOMPARE(settings.interval, rate);
+        }
+        // Competing whole-file writes must leave one complete pair.
+        bool first = false;
+        std::thread writer([&] { first = ClockSettings::write(dir, {true, I::HalfSecond}); });
+        const bool second = ClockSettings::write(dir, {false, I::FiveSeconds});
+        writer.join();
+        QVERIFY(first && second);
+        const auto pair = ClockSettings::read(dir);
+        QCOMPARE(pair.interval, pair.precise ? I::HalfSecond : I::FiveSeconds);
+        f.write(path, cpu + general + "500\n");
+        {
+            Window w(f.paths);
+            w.setPageInterval(Window::Page::Gpu, I::TwoSeconds);
+            w.setMemoryInterval(I::Paused);
+            QTRY_VERIFY(w.m_precise.has_value());
+            QVERIFY(*w.m_precise);
+            QCOMPARE(w.pageInterval(Window::Page::Cpu), I::HalfSecond);
+            QCOMPARE(w.pageInterval(Window::Page::Gpu), I::TwoSeconds);
+            QCOMPARE(w.pageInterval(Window::Page::Memory), I::Paused);
+            w.m_preferencesAction->trigger();
+            auto *dialog = w.m_preferences;
+            auto *tabs = dialog->findChild<QTabBar *>();
+            auto *combo = dialog->findChild<QComboBox *>(u"defaultInterval"_s);
+            QVERIFY(tabs && combo && combo->isEnabled());
+            QCOMPARE(combo->currentData().toInt(), 500);
+            QCOMPARE(tabs->currentIndex(), 0);
+            dialog->activateWindow();
+            QVERIFY(QTest::qWaitForWindowActive(dialog));
+            combo->setFocus();
+            QWheelEvent wheel(QPointF(2, 2), QPointF(combo->mapToGlobal(QPoint(2, 2))), {}, QPoint(0, -120),
+                              Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+            QApplication::sendEvent(combo, &wheel);
+            QCOMPARE(combo->currentData().toInt(), 500);
+            // Space opens the popup without contributing a space to type-ahead.
+            QTest::keyClick(combo, Qt::Key_Space);
+            QTRY_VERIFY(combo->view()->isVisible());
+            QTest::keyClick(combo->view(), Qt::Key_5);
+            QCOMPARE(combo->view()->currentIndex().row(), combo->findData(5000));
+            QTest::keyClick(combo->view(), Qt::Key_Escape);
+            QTRY_VERIFY(!combo->view()->isVisible());
+            QCOMPARE(combo->currentData().toInt(), 500);
+            // Alt+Down and Alt+Up open the popup without closing or activating (#402).
+            QSignalSpy comboActivated(combo, &QComboBox::activated);
+            for (const auto key : {Qt::Key_Down, Qt::Key_Up}) {
+                QTest::keyClick(combo, key, Qt::AltModifier);
+                QTRY_VERIFY(combo->view()->isVisible());
+                QCOMPARE(comboActivated.count(), 0);
+                QCOMPARE(combo->currentData().toInt(), 500);
+                QTest::keyClick(combo->view(), Qt::Key_Escape);
+                QTRY_VERIFY(!combo->view()->isVisible());
+                QCOMPARE(comboActivated.count(), 0);
+                QVERIFY(dialog->isVisible() && !w.m_saving);
+            }
+            for (const auto key : {Qt::Key_Up, Qt::Key_Down, Qt::Key_Home, Qt::Key_End,
+                                   Qt::Key_PageUp, Qt::Key_PageDown, Qt::Key_5}) {
+                QTest::keyClick(combo, key);
+                QTRY_VERIFY(combo->view()->isVisible());
+                QTest::keyClick(combo->view(), Qt::Key_Escape);
+                QTRY_VERIFY(!combo->view()->isVisible());
+                QCOMPARE(combo->currentData().toInt(), 500);
+                QCOMPARE(w.m_defaultInterval, I::HalfSecond);
+                QVERIFY(dialog->isVisible() && !w.m_saving);
+            }
+            QTest::keyClick(combo, Qt::Key_End);
+            QTest::keyClick(combo->view(), Qt::Key_Return);
+            QTRY_COMPARE(w.m_defaultInterval, I::FiveSeconds);
+            QCOMPARE(w.pageInterval(Window::Page::Network), I::FiveSeconds);
+            QCOMPARE(w.pageInterval(Window::Page::Gpu), I::TwoSeconds);
+            QCOMPARE(w.pageInterval(Window::Page::Memory), I::Paused);
+            QCOMPARE(w.pageInterval(Window::Page::Processes), I::TwoSeconds);
+            QCOMPARE(w.pageInterval(Window::Page::Applications), I::TwoSeconds);
+            QTest::keyClick(combo, Qt::Key_Tab, Qt::ControlModifier);
+            QTRY_COMPARE(tabs->currentIndex(), 1);
+            QTest::keyClick(tabs, Qt::Key_Tab, Qt::ControlModifier | Qt::ShiftModifier);
+            QTRY_COMPARE(tabs->currentIndex(), 0);
+            dialog->preciseChanged(false);
+            dialog->intervalChanged(I::OneSecond);
+        }
+        const auto saved = ClockSettings::read(dir);
+        QVERIFY(!saved.precise);
+        QCOMPARE(saved.interval, I::OneSecond);
+        Window fresh(f.paths);
+        QTRY_VERIFY(fresh.m_precise.has_value());
+        for (auto page : {Window::Page::Gpu, Window::Page::Network, Window::Page::Memory, Window::Page::Cpu}) {
+            QCOMPARE(fresh.pageInterval(page), I::OneSecond);
+            fresh.setPageInterval(page, I::OneSecond);
+            fresh.applySettings(false, I::FiveSeconds);
+            QCOMPARE(fresh.pageInterval(page), I::OneSecond);
+            fresh.setPageInterval(page, I::Inherit);
+            QCOMPARE(fresh.pageInterval(page), I::FiveSeconds);
+            fresh.applySettings(false, I::OneSecond);
+        }
+    }
+
+    void intervalDefaultMenu()
+    {
+        using Page = Window::Page;
+        using I = Window::PageInterval;
+        Fixture f;
+        Window w(f.paths);
+        w.m_timer->disconnect(&w);
+        w.show();
+        QTRY_VERIFY(w.m_precise.has_value() && w.m_samplingCadence);
+        w.selectPage(Page::Cpu);
+        settleSamples(w);
+        QSignalSpy started(&w.m_watcher, &QFutureWatcherBase::started);
+        w.applySettings(true, I::HalfSecond);
+        settleSamples(w);
+        QCOMPARE(started.count(), 1);
+        QCOMPARE(w.m_timer->interval(), 500);
+        w.setCpuInterval(I::HalfSecond);
+        w.applySettings(true, I::FiveSeconds);
+        QCOMPARE(w.m_timer->interval(), 500);
+        w.openSettingsMenu();
+        auto *menu = w.m_settingsMenu->actions().first()->menu();
+        QCOMPARE(menu->actions().first()->text(), u"Default (5 seconds)"_s);
+        QVERIFY(menu->actions()[1]->isChecked());
+        w.applySettings(true, I::OneSecond);
+        QCOMPARE(menu->actions().first()->text(), u"Default (1 second)"_s);
+        menu->actions().first()->trigger();
+        QCOMPARE(w.m_timer->interval(), 1000);
+        w.m_settingsMenu->hide();
+        w.setCpuInterval(I::Paused);
+        w.applySettings(false, I::FiveSeconds);
+        QVERIFY(!w.m_samplingCadence);
+        QVERIFY(!QFileInfo::exists(f.paths.path(u"config/platinum-task-managerrc"_s)));
+    }
+
     void preciseSettings()
     {
         using About::ClockSettings;
@@ -4865,34 +5017,35 @@ private Q_SLOTS:
         f.clockFiles();
         const auto dir = f.paths.path(u"config"_s);
         const auto file = u"config/platinum-task-managerrc"_s;
-        QVERIFY(!ClockSettings::read(dir));
+        QVERIFY(!ClockSettings::read(dir).precise);
         for (auto value : {"", "false", "True", "fals", "2", "garbage", "1", "true ", " true", "true\nPreciseClocks=true"}) {
             f.write(file, QByteArray("[CPU]\nPreciseClocks=") + value + '\n');
-            QVERIFY(!ClockSettings::read(dir));
+            QVERIFY(!ClockSettings::read(dir).precise);
         }
         f.write(file, QByteArrayLiteral("[CPU]\nPreciseClocks=true\n\0"));
-        QVERIFY(!ClockSettings::read(dir));
+        QVERIFY(!ClockSettings::read(dir).precise);
         f.write(file, "[CPU]\nPreciseClocks=true\n[other]\n[CPU]\nPreciseClocks=true\n");
-        QVERIFY(!ClockSettings::read(dir));
+        QVERIFY(!ClockSettings::read(dir).precise);
         f.write(file, "[other]\nPreciseClocks=true\n");
-        QVERIFY(!ClockSettings::read(dir));
+        QVERIFY(!ClockSettings::read(dir).precise);
         f.write(file, "[CPU]\nPreciseClocks=true\n" + QByteArray(4096, ' '));
-        QVERIFY(!ClockSettings::read(dir));
+        QVERIFY(!ClockSettings::read(dir).precise);
         const auto nested = f.paths.path(u"missing/config"_s);
-        QVERIFY(ClockSettings::write(nested, true));
-        QVERIFY(ClockSettings::read(nested));
+        QVERIFY(ClockSettings::write(nested, {true}));
+        QVERIFY(ClockSettings::read(nested).precise);
         QVERIFY(QFile::remove(f.paths.path(file)));
         QVERIFY(QFile::link(nested + u"/platinum-task-managerrc"_s, f.paths.path(file)));
-        QVERIFY(!ClockSettings::read(dir));
-        QVERIFY(ClockSettings::write(dir, false));
-        QVERIFY(ClockSettings::read(nested));
-        QVERIFY(ClockSettings::write(dir, true));
-        QVERIFY(ClockSettings::read(dir));
+        QVERIFY(!ClockSettings::read(dir).precise);
+        QVERIFY(ClockSettings::write(dir, {false}));
+        QVERIFY(ClockSettings::read(nested).precise);
+        QVERIFY(ClockSettings::write(dir, {true}));
+        QVERIFY(ClockSettings::read(dir).precise);
         {
             Window w(f.paths);
             w.m_preferencesAction->trigger();
             w.m_preferences->setLocalBaseForTest(3700);
             w.m_preferences->showAccess(f.paths);
+            w.m_preferences->findChild<QTabBar *>()->setCurrentIndex(1);
             auto *check = w.m_preferences->findChild<QAbstractButton *>(u"preciseClocks"_s);
             auto *note = w.m_preferences->findChild<QLabel *>(u"preciseNote"_s);
             QVERIFY(check && note);
@@ -4909,7 +5062,7 @@ private Q_SLOTS:
         }
         QFile saved(f.paths.path(file));
         QVERIFY(saved.open(QIODevice::ReadOnly));
-        QCOMPARE(saved.readAll(), QByteArray("[CPU]\nPreciseClocks=false\n"));
+        QCOMPARE(saved.readAll(), QByteArray("[CPU]\nPreciseClocks=false\n[General]\nDefaultUpdateIntervalMs=2000\n"));
         saved.close();
         QCOMPARE(QDir(dir).entryList(QDir::Files | QDir::Hidden).size(), 1);
         Window w(f.paths);
@@ -4920,6 +5073,7 @@ private Q_SLOTS:
         w.m_preferencesAction->trigger();
         w.m_preferences->setLocalBaseForTest(3700);
         w.m_preferences->showAccess(f.paths);
+        w.m_preferences->findChild<QTabBar *>()->setCurrentIndex(1);
         QTRY_VERIFY(w.m_preferences->findChild<QAbstractButton *>(u"preciseClocks"_s)->isEnabled());
         w.m_preferences->findChild<QAbstractButton *>(u"preciseClocks"_s)->click();
         w.m_preferences->close();
@@ -4927,12 +5081,26 @@ private Q_SLOTS:
         w.m_preferencesAction->trigger();
         w.m_preferences->setLocalBaseForTest(3700);
         w.m_preferences->showAccess(f.paths);
-        QVERIFY(w.m_preferences->findChild<QLabel *>(u"preciseSaveError"_s)->isVisible());
+        w.m_preferences->findChild<QTabBar *>()->setCurrentIndex(1);
+        QVERIFY(w.m_preferences->findChild<QLabel *>(u"preferencesSaveError"_s)->isVisible());
+        auto *tabs = w.m_preferences->findChild<QTabBar *>();
+        tabs->setCurrentIndex(0);
+        auto *retry = w.m_preferences->findChild<QPushButton *>(u"preferencesRetry"_s);
+        QVERIFY(retry && retry->isVisible());
+        retry->setFocus();
+        QTest::keyClick(retry, Qt::Key_Space);
+        QVERIFY(!retry->isEnabled() && retry->isVisible());
+        QTRY_VERIFY(retry->isEnabled() && w.m_saveFailed);
         QVERIFY(QDir().rmdir(saved.fileName()));
+        retry->click();
+        QTRY_VERIFY(!w.m_saveFailed && saved.exists());
+        QVERIFY(!retry->isVisible());
+        QVERIFY(ClockSettings::read(dir).precise);
+        tabs->setCurrentIndex(1);
         QTRY_VERIFY(w.m_preferences->findChild<QAbstractButton *>(u"preciseClocks"_s)->isEnabled());
         w.m_preferences->findChild<QAbstractButton *>(u"preciseClocks"_s)->click();
-        QTRY_VERIFY(!w.m_saveFailed && saved.exists());
-        QVERIFY(!ClockSettings::read(dir));
+        QTRY_VERIFY(!w.m_saving && !w.m_saveFailed && saved.exists());
+        QVERIFY(!ClockSettings::read(dir).precise);
     }
 
     void preciseCounters()
@@ -4964,6 +5132,7 @@ private Q_SLOTS:
         w.m_preferencesAction->trigger();
         w.m_preferences->setLocalBaseForTest(3700);
         w.m_preferences->showAccess(f.paths);
+        w.m_preferences->findChild<QTabBar *>()->setCurrentIndex(1);
         auto *dialog = w.m_preferences;
         auto *state = dialog->findChild<QLabel *>(u"counterPolicy"_s);
         auto *button = dialog->findChild<QAbstractButton *>(u"counterAction"_s);
@@ -5120,6 +5289,7 @@ private Q_SLOTS:
         w.m_preferencesAction->trigger();
         w.m_preferences->setLocalBaseForTest(3700);
         w.m_preferences->showAccess(f.paths);
+        w.m_preferences->findChild<QTabBar *>()->setCurrentIndex(1);
         auto *dialog = w.m_preferences;
         auto *check = dialog->findChild<QAbstractButton *>(u"preciseClocks"_s);
         auto *state = dialog->findChild<QLabel *>(u"counterPolicy"_s);
@@ -5247,12 +5417,13 @@ private Q_SLOTS:
         dialog.setLocalBaseForTest(3700);
         auto *check = dialog.findChild<QAbstractButton *>(u"preciseClocks"_s);
         auto *note = dialog.findChild<QLabel *>(u"preciseNote"_s);
-        auto *save = dialog.findChild<QLabel *>(u"preciseSaveError"_s);
+        auto *save = dialog.findChild<QLabel *>(u"preferencesSaveError"_s);
         auto *state = dialog.findChild<QLabel *>(u"counterPolicy"_s);
         auto *details = dialog.findChild<QLabel *>(u"counterDetails"_s);
         const auto live = u"proc/sys/kernel/perf_event_paranoid"_s;
         const auto show = [&](QString expected) {
             dialog.showAccess(f.paths);
+            dialog.findChild<QTabBar *>()->setCurrentIndex(1);
             QTRY_COMPARE(state->text(), expected);
         };
         dialog.setClockState({}, CounterAccess::Untested, {}, true);
@@ -5283,6 +5454,7 @@ private Q_SLOTS:
             verify({}, true, {Reason::Starting});
             f.write(live, "2");
             dialog.showAccess(f.paths);
+            dialog.findChild<QTabBar *>()->setCurrentIndex(1);
             if (state->text() == u"Checking…")
                 verify(u"Checking…"_s);
             QTRY_COMPARE(state->text(), u"Off"_s);
@@ -5346,6 +5518,7 @@ private Q_SLOTS:
         Fixture f;
         About::Preferences dialog(nullptr);
         dialog.showAccess(f.paths);
+        dialog.findChild<QTabBar *>()->setCurrentIndex(1);
         QList<QLabel *> labels;
         for (const auto &name : {u"cpuIcon"_s, u"powerIcon"_s, u"speedIcon"_s, u"infoIcon"_s,
                                  u"counterWarningIcon"_s, u"powerWarningIcon"_s, u"saveWarningIcon"_s}) {
@@ -5401,6 +5574,9 @@ private Q_SLOTS:
         auto *state = dialog.findChild<QLabel *>(u"powerPolicy"_s);
         QVERIFY(state);
         dialog.showAccess(f.paths);
+        const int generalWidth = dialog.minimumWidth();
+        dialog.findChild<QTabBar *>()->setCurrentIndex(1);
+        QCOMPARE(dialog.minimumWidth(), generalWidth);
         // The first paint may see a finished worker before its queued signal.
         // Reserve the full width even while the label still says “Checking…”.
         const auto answer = tr("Not available on this CPU");
@@ -5409,6 +5585,9 @@ private Q_SLOTS:
         QVERIFY(state->width() >= state->fontMetrics().size(Qt::TextSingleLine, answer).width());
         QTRY_COMPARE(state->text(), answer);
         QVERIFY(state->width() >= state->sizeHint().width());
+        // Neither hidden action gets a slot to the right of the pill.
+        QTRY_COMPARE(state->geometry().right(), state->parentWidget()->contentsRect().right()
+                     - state->parentWidget()->layout()->contentsMargins().right());
     }
 
     void preferencesMinimumHeight()
@@ -5425,13 +5604,24 @@ private Q_SLOTS:
         Preferences dialog(nullptr);
         dialog.setClockState(true, CounterAccess::Granted, {}, false);
         dialog.showAccess(f.paths);
+        dialog.findChild<QTabBar *>()->setCurrentIndex(1);
+        // The result replaces "Checking…" without undoing the user's size.
+        dialog.resize(dialog.width(), dialog.minimumHeight() + 20);
         const QSize checking = dialog.size();
+        auto *policy = dialog.findChild<QLabel *>(u"powerPolicy"_s);
+        QVERIFY(policy);
+        QTRY_VERIFY(policy->text() != u"Checking…");
+        QCoreApplication::processEvents();
+        QCOMPARE(dialog.size(), checking);
         auto *counters = dialog.findChild<QAbstractButton *>(u"counterAction"_s);
         auto *power = dialog.findChild<QAbstractButton *>(u"powerAction"_s);
         auto *details = dialog.findChild<QToolButton *>(u"counterToggle"_s);
         QVERIFY(counters && power && details);
         QTRY_VERIFY(counters->isVisible() && power->isVisible());
         QVERIFY(counters->isChecked());
+        auto *pill = dialog.findChild<QLabel *>(u"powerPolicy"_s);
+        QVERIFY(pill);
+        QTRY_COMPARE(power->x() - pill->geometry().right() - 1, 8);
 
         const auto checkFit = [&] {
             QCoreApplication::processEvents();
@@ -5444,21 +5634,22 @@ private Q_SLOTS:
                     && !label->objectName().endsWith(u"Details"))
                     QVERIFY2(label->height() >= label->heightForWidth(label->width()), qPrintable(label->text()));
             }
-            QVERIFY(dialog.minimumHeight() >= dialog.layout()->totalHeightForWidth(dialog.width()));
+            auto *area = dialog.findChild<QScrollArea *>();
+            QVERIFY(dialog.minimumHeight() < area->widget()->height());
+            QCOMPARE(area->horizontalScrollBar()->maximum(), 0);
         };
-        // A native configure can override even an explicit QWidget minimum.
-        // Replay the old size after the worker added both rows (#362).
+        // A second clamp must be accepted without another correction (#401).
         QVERIFY(dialog.windowHandle());
         dialog.windowHandle()->resize(checking);
         QCoreApplication::processEvents();
-        QTRY_VERIFY(dialog.height() >= dialog.layout()->totalHeightForWidth(dialog.width()));
+        QTRY_COMPARE(dialog.size(), checking);
         checkFit();
         const int narrow = dialog.minimumHeight();
         dialog.resize(dialog.width(), 1);
         checkFit();
         dialog.resize(dialog.width() * 2, 1);
         checkFit();
-        QVERIFY(dialog.minimumHeight() < narrow);
+        QVERIFY(dialog.minimumHeight() <= narrow);
         dialog.resize(checking.width(), 1);
         checkFit();
         QCOMPARE(dialog.height(), narrow);
@@ -5487,6 +5678,253 @@ private Q_SLOTS:
 
     // Spare height (a taller window, or a compositor that keeps the old
     // size after a warning hides) must not stretch the warning notes.
+    void preferencesOneSize()
+    {
+        using namespace About;
+        Fixture f;
+        f.write(u"sys/class/powercap/intel-rapl:0/name"_s, "package-0\n");
+        f.write(u"sys/class/powercap/intel-rapl:0/energy_uj"_s, "1");
+        Preferences dialog(nullptr);
+        dialog.setClockState(true, CounterAccess::Granted, {}, false);
+        dialog.showAccess(f.paths);
+        auto *tabs = dialog.findChild<QTabBar *>();
+        auto *scroll = dialog.findChild<QScrollArea *>(u"preferencesScroll"_s);
+        auto *state = dialog.findChild<QLabel *>(u"powerPolicy"_s);
+        auto *toggle = dialog.findChild<QToolButton *>(u"counterToggle"_s);
+        QVERIFY(tabs && scroll && state && toggle);
+        QCoreApplication::processEvents();
+        const auto switchTabs = [&](const char *when) {
+            const QSize size = dialog.size();
+            const QSize minimum = dialog.minimumSize();
+            for (int i = 0; i < 4; ++i) {
+                tabs->setCurrentIndex(1 - tabs->currentIndex());
+                for (int n = 0; n < 4; ++n)
+                    QCoreApplication::processEvents();
+                QVERIFY2(dialog.size() == size && dialog.minimumSize() == minimum, when);
+            }
+        };
+        // General opens at the size of the CPU page, before any probe.
+        QCOMPARE(tabs->currentIndex(), 0);
+        const QSize opened = dialog.size();
+        tabs->setCurrentIndex(1);
+        QCoreApplication::processEvents();
+        QCOMPARE(dialog.size(), opened);
+        QCOMPARE(scroll->verticalScrollBar()->maximum(), 0);
+        QTRY_VERIFY(state->text() != u"Checking…");
+        QCoreApplication::processEvents();
+        QCOMPARE(dialog.size(), opened);
+        QCOMPARE(scroll->verticalScrollBar()->maximum(), 0);
+        switchTabs("after the result");
+
+        // Details resize the window, and closing them restores it.
+        toggle->click();
+        QCoreApplication::processEvents();
+        QVERIFY(dialog.height() > opened.height());
+        switchTabs("with Details open");
+        toggle->click();
+        QCoreApplication::processEvents();
+        QCOMPARE(dialog.size(), opened);
+
+        for (const QSize size : {opened + QSize(90, 120), QSize(opened.width(), dialog.minimumHeight() + 30)}) {
+            dialog.resize(size);
+            QCoreApplication::processEvents();
+            switchTabs("after a manual resize");
+            // A repeated check must leave a chosen size alone too.
+            dialog.refreshPolicy();
+            QTRY_VERIFY(state->text() != u"Checking…");
+            QCoreApplication::processEvents();
+            QCOMPARE(dialog.size(), size);
+        }
+
+        // A change that finishes while General is shown leaves a message for
+        // the CPU tab. Going back to read it must not resize the window (#408).
+        for (const bool open : {false, true}) {
+            tabs->setCurrentIndex(1);
+            if (toggle->isChecked() != open)
+                toggle->click();
+            dialog.resize(opened);
+            QCoreApplication::processEvents();
+            tabs->setCurrentIndex(0);
+            dialog.handleActionFinished(Priv::Action::CountersOn, Priv::Outcome::Status0, {});
+            QCoreApplication::processEvents();
+            QCOMPARE(dialog.size(), opened);
+            tabs->setCurrentIndex(1);
+            QTRY_VERIFY(state->text() != u"Checking…");
+            QCoreApplication::processEvents();
+            QCOMPARE(dialog.size(), opened);
+            QVERIFY(scroll->verticalScrollBar()->maximum() > 0);
+        }
+        toggle->click();
+        dialog.handleActionFinished(Priv::Action::CountersOn, Priv::Outcome::Dismissed, {});
+        QTRY_VERIFY(state->text() != u"Checking…");
+        QCoreApplication::processEvents();
+
+        // Messages that come and go must not add their height every time.
+        int tallest = 0;
+        for (int i = 0; i < 12; ++i) {
+            dialog.handleActionFinished(Priv::Action::CountersOn,
+                                        i % 2 ? Priv::Outcome::Dismissed : Priv::Outcome::Status6, {});
+            QTRY_VERIFY(state->text() != u"Checking…");
+            dialog.setClockState(true, CounterAccess::Granted, {}, i % 2 == 0);
+            QCoreApplication::processEvents();
+            if (i == 1)
+                tallest = dialog.height();
+            QVERIFY(i < 2 || dialog.height() == tallest);
+        }
+
+        // A save error adds its own row once and then stays the same.
+        dialog.resize(opened);
+        dialog.setClockState(true, CounterAccess::Granted, {}, true);
+        QCoreApplication::processEvents();
+        QVERIFY(dialog.height() > opened.height()
+                || dialog.frameGeometry().height() >= dialog.screen()->availableGeometry().height());
+        switchTabs("with a save error");
+
+        // Reopening starts over at the same size.
+        dialog.setClockState(true, CounterAccess::Granted, {}, false);
+        dialog.close();
+        tabs->setCurrentIndex(0);
+        dialog.showAccess(f.paths);
+        QCoreApplication::processEvents();
+        QCOMPARE(dialog.size(), opened);
+
+        // #406 and #407 regressions on a realistic supported CPU (both warnings
+        // and the clock hint stay visible, leaving zero slack).
+        {
+            Fixture cpuFix;
+            cpuFix.write(u"proc/cpuinfo"_s,
+                         "processor\t: 0\nflags\t\t: fpu constant_tsc nonstop_tsc aperfmperf\n\n");
+            cpuFix.write(u"sys/class/powercap/intel-rapl:0/name"_s, "package-0\n");
+            const auto energy = u"sys/class/powercap/intel-rapl:0/energy_uj"_s;
+            cpuFix.write(energy, "1");
+            QCOMPARE(::chmod(QFile::encodeName(cpuFix.paths.path(energy)).constData(), 0400), 0);
+            cpuFix.write(u"proc/sys/kernel/perf_event_paranoid"_s, "2\n");
+            PrivEnvironment env = defaultPrivEnvironment(cpuFix.paths);
+            env.root = cpuFix.paths.root;
+
+            Preferences d(nullptr);
+            d.setLocalBaseForTest(3000);
+            d.setPrivEnvironmentForTest(env);
+            d.setClockState(false, CounterAccess::Denied, {}, false);
+            d.showAccess(cpuFix.paths);
+            QCoreApplication::processEvents();
+            auto *dtabs = d.findChild<QTabBar *>();
+            auto *dscroll = d.findChild<QScrollArea *>(u"preferencesScroll"_s);
+            auto *dstate = d.findChild<QLabel *>(u"powerPolicy"_s);
+            auto *dtoggle = d.findChild<QToolButton *>(u"counterToggle"_s);
+            auto *dcombo = d.findChild<QComboBox *>(u"defaultInterval"_s);
+            QVERIFY(dtabs && dscroll && dstate && dtoggle && dcombo);
+            auto *genPage = dcombo->parentWidget()->parentWidget();
+            auto *cpuPage = dtoggle->parentWidget()->parentWidget();
+            const auto checkExactScroll = [&] {
+                auto *active = dtabs->currentIndex() ? cpuPage : genPage;
+                const auto m = d.layout()->contentsMargins();
+                const int fullW = d.width() - m.left() - m.right() - 2 * dscroll->frameWidth();
+                const int sbW = dscroll->verticalScrollBar()->sizeHint().width();
+                const int expectedW = dscroll->verticalScrollBar()->maximum() > 0 ? fullW - sbW : fullW;
+                QCOMPARE(dscroll->widget()->width(), expectedW);
+                QCOMPARE(dscroll->widget()->height(), active->layout()->totalHeightForWidth(expectedW));
+            };
+
+            // #407: reopen wide, narrow on General, then switch to CPU -> no jump.
+            d.resize(d.minimumWidth() + 300, d.height());
+            QCoreApplication::processEvents();
+            d.close();
+            d.showAccess(cpuFix.paths);
+            QCoreApplication::processEvents();
+            d.resize(d.minimumWidth(), d.minimumHeight() + 30);
+            QCoreApplication::processEvents();
+            const QSize narrowed = d.size();
+            dtabs->setCurrentIndex(1);
+            QTRY_VERIFY(dstate->text() != u"Checking…");
+            QCoreApplication::processEvents();
+            QCOMPARE(d.size(), narrowed);
+            checkExactScroll();
+
+            // #407: repeated save error after user restores height must grow again,
+            // and clearing temporary save error must not latch extra Details height.
+            d.close();
+            d.resize(d.minimumWidth(), d.height());
+            d.showAccess(cpuFix.paths);
+            QCoreApplication::processEvents();
+            QTRY_VERIFY(dstate->text() != u"Checking…");
+            QCoreApplication::processEvents();
+            const int baseH = d.height();
+            d.setClockState(false, CounterAccess::Denied, {}, true);
+            QCoreApplication::processEvents();
+            const int failH = d.height();
+            QVERIFY(failH > baseH
+                    || d.frameGeometry().height() >= d.screen()->availableGeometry().height());
+            d.setClockState(false, CounterAccess::Denied, {}, false);
+            QCoreApplication::processEvents();
+            d.resize(d.width(), baseH);
+            QCoreApplication::processEvents();
+            d.setClockState(false, CounterAccess::Denied, {}, true);
+            QCoreApplication::processEvents();
+            QCOMPARE(d.height(), failH);
+            checkExactScroll();
+            // Clearing save error + toggling Details returns to baseH (not latched to failH).
+            d.setClockState(false, CounterAccess::Denied, {}, false);
+            QCoreApplication::processEvents();
+            dtoggle->click();
+            QCoreApplication::processEvents();
+            dtoggle->click();
+            QCoreApplication::processEvents();
+            QCOMPARE(d.height(), baseH);
+            // #407 immediate check at minimumHeight() on General on repeated save error.
+            dtabs->setCurrentIndex(0);
+            QCoreApplication::processEvents();
+            d.setClockState(false, CounterAccess::Denied, {}, true);
+            QCoreApplication::processEvents();
+            d.setClockState(false, CounterAccess::Denied, {}, false);
+            QCoreApplication::processEvents();
+            d.resize(d.width(), 1);
+            QCoreApplication::processEvents();
+            d.setClockState(false, CounterAccess::Denied, {}, true);
+            checkExactScroll();
+            QCoreApplication::processEvents();
+            checkExactScroll();
+            d.setClockState(false, CounterAccess::Denied, {}, false);
+            QCoreApplication::processEvents();
+
+            // #406: live application font change must refresh the hidden tab too.
+            const QFont origAppFont = QApplication::font();
+            const auto restoreFont = qScopeGuard([&] {
+                QApplication::setFont(origAppFont);
+                QCoreApplication::processEvents();
+            });
+            auto bigger = origAppFont;
+            bigger.setPointSize(16);
+            // CPU visible (General hidden) -> font change -> switch to General.
+            dtabs->setCurrentIndex(1);
+            QCoreApplication::processEvents();
+            QApplication::setFont(bigger);
+            for (int n = 0; n < 4; ++n)
+                QCoreApplication::processEvents();
+            checkExactScroll();
+            const QSize cpuSized = d.size();
+            dtabs->setCurrentIndex(0);
+            for (int n = 0; n < 4; ++n)
+                QCoreApplication::processEvents();
+            QCOMPARE(d.size(), cpuSized);
+            checkExactScroll();
+            // General visible (CPU hidden, m_stale == false) -> font change -> switch to CPU.
+            QApplication::setFont(origAppFont);
+            for (int n = 0; n < 4; ++n)
+                QCoreApplication::processEvents();
+            QApplication::setFont(bigger);
+            for (int n = 0; n < 4; ++n)
+                QCoreApplication::processEvents();
+            checkExactScroll();
+            const QSize genSized = d.size();
+            dtabs->setCurrentIndex(1);
+            for (int n = 0; n < 4; ++n)
+                QCoreApplication::processEvents();
+            QCOMPARE(d.size(), genSized);
+            checkExactScroll();
+        }
+    }
+
     void preferencesSpareHeight()
     {
         Fixture f;
@@ -5494,21 +5932,22 @@ private Q_SLOTS:
         f.write(u"sys/class/powercap/intel-rapl:0/energy_uj"_s, "1");
         About::Preferences dialog(nullptr);
         dialog.showAccess(f.paths);
+        dialog.findChild<QTabBar *>()->setCurrentIndex(1);
         auto *state = dialog.findChild<QLabel *>(u"powerPolicy"_s);
         auto *toggle = dialog.findChild<QToolButton *>(u"counterToggle"_s);
-        auto *scroll = dialog.findChild<QScrollArea *>(u"counterScroll"_s);
+        auto *scroll = dialog.findChild<QScrollArea *>(u"preferencesScroll"_s);
         const QList<QWidget *> notes{dialog.findChild<QWidget *>(u"counterWarning"_s),
                                      dialog.findChild<QWidget *>(u"powerWarning"_s)};
         QVERIFY(state && toggle && scroll && notes[0] && notes[1]);
         QTRY_VERIFY(state->text() != u"Checking…");
         QCoreApplication::processEvents();
-        QTRY_COMPARE(dialog.height(), dialog.layout()->totalHeightForWidth(dialog.width()));
+        QTRY_VERIFY(dialog.height() >= dialog.minimumHeight());
         const QList<int> heights{notes[0]->height(), notes[1]->height()};
         dialog.resize(dialog.width(), dialog.height() + 200);
         QCoreApplication::processEvents();
         for (int i = 0; i < notes.size(); ++i)
             QCOMPARE(notes[i]->height(), heights[i]);
-        // Open Details still get the room instead.
+        // Spare space stays below the cards even with Details open.
         toggle->click();
         QCoreApplication::processEvents();
         const int area = scroll->height();
@@ -5525,12 +5964,13 @@ private Q_SLOTS:
         About::Preferences dialog(nullptr);
         auto *state = dialog.findChild<QLabel *>(u"powerPolicy"_s);
         auto *toggle = dialog.findChild<QToolButton *>(u"powerToggle"_s);
-        auto *scroll = dialog.findChild<QScrollArea *>(u"powerScroll"_s);
+        auto *scroll = dialog.findChild<QScrollArea *>(u"preferencesScroll"_s);
         QVERIFY(state && toggle && scroll);
         auto font = dialog.font();
         font.setPointSize(16);
         dialog.setFont(font);
         dialog.showAccess(f.paths);
+        dialog.findChild<QTabBar *>()->setCurrentIndex(1);
         QTRY_COMPARE(state->text(), u"Not available on this CPU"_s);
         const auto fits = [&] {
             return state->width() >= state->sizeHint().width()
@@ -5540,7 +5980,7 @@ private Q_SLOTS:
         // layout pass. Wait for each state's final wrapped height.
         const auto settledHeight = [&] {
             QCoreApplication::processEvents();
-            QTRY_COMPARE(dialog.height(), dialog.layout()->totalHeightForWidth(dialog.width()));
+            QTRY_VERIFY(dialog.height() >= dialog.minimumHeight());
         };
         QTRY_VERIFY(fits());
         settledHeight();
@@ -5561,6 +6001,7 @@ private Q_SLOTS:
             QCOMPARE(::chmod(QFile::encodeName(f.paths.path(zone + u"energy_uj"_s)).constData(), 0444), 0);
         }
         dialog.showAccess(f.paths);
+        dialog.findChild<QTabBar *>()->setCurrentIndex(1);
         QTRY_COMPARE(state->text(), u"Readable now, no rule from this app"_s);
         settledHeight();
         const int withWarning = dialog.height();
@@ -5570,6 +6011,29 @@ private Q_SLOTS:
         QTRY_VERIFY(bar->maximum() > 200);
         QCOMPARE(scroll->focusPolicy(), Qt::StrongFocus);
         const int start = dialog.height();
+        const int frame = dialog.frameGeometry().height() - start;
+        QVERIFY(start + (frame > 0 ? frame : 50) <= dialog.screen()->availableGeometry().height());
+        dialog.resize(dialog.width(), dialog.minimumHeight());
+        QTRY_VERIFY(dialog.height() < start);
+        // Re-enter the scroll area backwards from the fixed footer.
+        dialog.activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(&dialog));
+        auto *close = dialog.findChild<QPushButton *>(u"preferencesClose"_s);
+        QVERIFY(close);
+        close->setFocus();
+        bar->setValue(0);
+        const auto inView = [&] {
+            return scroll->viewport()->rect().contains(
+                QRect(toggle->mapTo(scroll->viewport(), QPoint()), toggle->size()));
+        };
+        QVERIFY(!inView());
+        QTest::keyClick(close, Qt::Key_Tab, Qt::ShiftModifier);
+        QTRY_COMPARE(dialog.focusWidget(), toggle);
+        QTRY_VERIFY(inView());
+        bar->setValue(bar->maximum());
+        QCOMPARE(bar->value(), bar->maximum());
+        dialog.resize(dialog.width(), start);
+        QCoreApplication::processEvents();
         const int area = scroll->viewport()->height();
         const int range = bar->maximum();
         dialog.resize(dialog.width(), start + 200);
@@ -5583,6 +6047,163 @@ private Q_SLOTS:
         QCOMPARE(scroll->focusPolicy(), Qt::StrongFocus);
         toggle->click();
         QTRY_COMPARE(dialog.height(), withWarning);
+
+        // Scrollbar boundary (#396): when content overflows at narrow width
+        // (with scrollbar) but just fits at full width, both height and width
+        // drags must drop and restore the scrollbar cleanly in both directions.
+        auto *counterToggle = dialog.findChild<QToolButton *>(u"counterToggle"_s);
+        QVERIFY(counterToggle);
+        counterToggle->click();
+        QCoreApplication::processEvents();
+        auto *cpuPage = counterToggle->parentWidget()->parentWidget();
+        QVERIFY(cpuPage && cpuPage->layout());
+        const int sbW = bar->sizeHint().width();
+        const auto dialogMargins = dialog.layout()->contentsMargins();
+        const int chromeW = dialogMargins.left() + dialogMargins.right() + 2 * scroll->frameWidth();
+        const int chromeH = dialog.height() - scroll->contentsRect().height();
+        int edgeDialogW = 0, edgeFullH = 0, edgeNarrowH = 0;
+        for (int dw = dialog.minimumWidth() + 60; dw <= dialog.minimumWidth() + 360; dw += 10) {
+            const int fw = dw - chromeW;
+            const int fh = cpuPage->layout()->totalHeightForWidth(fw);
+            const int nh = cpuPage->layout()->totalHeightForWidth(fw - sbW);
+            if (nh > fh) {
+                edgeDialogW = dw;
+                edgeFullH = fh;
+                edgeNarrowH = nh;
+                break;
+            }
+        }
+        QVERIFY2(edgeDialogW > 0 && edgeNarrowH > edgeFullH, "Expected a width where scrollbar changes wrapping");
+        const int edgeH = chromeH + edgeFullH; // Fits at full width, overflows at narrow width.
+        // Height direction: overflowing -> exact edgeH (must drop scrollbar) -> edgeH - 1 (must restore).
+        dialog.resize(edgeDialogW, edgeH - 40);
+        QTRY_VERIFY(bar->maximum() > 0);
+        QCOMPARE(scroll->widget()->width(), edgeDialogW - chromeW - sbW);
+        dialog.resize(edgeDialogW, edgeH);
+        QTRY_COMPARE(bar->maximum(), 0);
+        QCOMPARE(scroll->widget()->width(), edgeDialogW - chromeW);
+        dialog.resize(edgeDialogW, edgeH - 1);
+        QTRY_VERIFY(bar->maximum() > 0);
+        QCOMPARE(scroll->widget()->width(), edgeDialogW - chromeW - sbW);
+        // Width direction: narrow (overflowing) -> widen step-by-step to edgeDialogW (must drop scrollbar) -> narrow back.
+        dialog.resize(dialog.minimumWidth(), edgeH);
+        QTRY_VERIFY(bar->maximum() > 0);
+        dialog.resize(dialog.minimumWidth() + 20, edgeH);
+        QCoreApplication::processEvents();
+        dialog.resize(edgeDialogW, edgeH);
+        QTRY_COMPARE(bar->maximum(), 0);
+        QCOMPARE(scroll->widget()->width(), edgeDialogW - chromeW);
+        dialog.resize(dialog.minimumWidth(), edgeH);
+        QTRY_VERIFY(bar->maximum() > 0);
+        counterToggle->click();
+
+        // Settled height after live font changes (#404): queued refit clears
+        // stale page caches once child font updates have propagated.
+        auto *tabs = dialog.findChild<QTabBar *>();
+        auto *combo = dialog.findChild<QComboBox *>(u"defaultInterval"_s);
+        QVERIFY(tabs && combo);
+        tabs->setCurrentIndex(0);
+        QCoreApplication::processEvents();
+        auto *generalPage = combo->parentWidget()->parentWidget();
+        QVERIFY(generalPage && generalPage->layout());
+        for (int pt : {10, 14, 10}) {
+            auto fnt = dialog.font();
+            fnt.setPointSize(pt);
+            dialog.setFont(fnt);
+            QCoreApplication::processEvents();
+            QTRY_COMPARE(scroll->widget()->height(),
+                         generalPage->layout()->totalHeightForWidth(scroll->widget()->width()));
+            QCOMPARE(bar->maximum(), 0);
+        }
+
+        // The minimum height is the same for any wrapping, so narrowing
+        // General at its smallest height must neither grow the dialog nor
+        // leave a blank scrollbar strip (#403).
+        dialog.resize(dialog.minimumWidth() + 500, dialog.height());
+        QCoreApplication::processEvents();
+        dialog.resize(dialog.width(), 1);
+        QCoreApplication::processEvents();
+        const int smallest = dialog.height();
+        QCOMPARE(smallest, dialog.minimumHeight());
+        dialog.resize(dialog.minimumWidth(), dialog.height());
+        QCoreApplication::processEvents();
+        QCOMPARE(dialog.height(), smallest);
+        QCOMPARE(scroll->widget()->width(), dialog.width() - chromeW - (bar->maximum() > 0 ? sbW : 0));
+        QCOMPARE(scroll->widget()->height(), generalPage->layout()->totalHeightForWidth(scroll->widget()->width()));
+
+        tabs->setCurrentIndex(1);
+        QCoreApplication::processEvents();
+        QCOMPARE(scroll->widget()->height(), cpuPage->layout()->totalHeightForWidth(scroll->widget()->width()));
+    }
+
+    void preferencesHiddenFontChange()
+    {
+        Fixture f;
+        About::Preferences dialog(nullptr);
+        auto *tabs = dialog.findChild<QTabBar *>();
+        auto *combo = dialog.findChild<QComboBox *>(u"defaultInterval"_s);
+        auto *scroll = dialog.findChild<QScrollArea *>(u"preferencesScroll"_s);
+        QVERIFY(tabs && combo && scroll);
+        auto *page = combo->parentWidget()->parentWidget();
+        dialog.showAccess(f.paths);
+        for (int pt : {8, 13, 18, 10}) {
+            dialog.resize(dialog.minimumWidth() + 71, dialog.height());
+            QCoreApplication::processEvents();
+            dialog.close();
+            QVERIFY(!dialog.isVisible());
+            auto font = dialog.font();
+            font.setPointSize(pt);
+            dialog.setFont(font);
+            dialog.showAccess(f.paths);
+            QCOMPARE(tabs->currentIndex(), 0);
+            // Compare after the queued fit and its layout requests have run.
+            QCoreApplication::processEvents();
+            QCoreApplication::processEvents();
+            QCOMPARE(scroll->widget()->height(), page->layout()->totalHeightForWidth(scroll->widget()->width()));
+        }
+
+        // #406: hidden QApplication::setFont must also refresh hidden CPU metrics
+        // before opening on General, so switching to CPU neither clips nor jumps.
+        const QFont origAppFont = QApplication::font();
+        const auto restoreFont = qScopeGuard([&] {
+            QApplication::setFont(origAppFont);
+            QCoreApplication::processEvents();
+        });
+        f.write(u"proc/cpuinfo"_s, "processor\t: 0\nflags\t\t: fpu constant_tsc nonstop_tsc aperfmperf\n\n");
+        f.write(u"sys/class/powercap/intel-rapl:0/name"_s, "package-0\n");
+        const auto energy = u"sys/class/powercap/intel-rapl:0/energy_uj"_s;
+        f.write(energy, "1");
+        QCOMPARE(::chmod(QFile::encodeName(f.paths.path(energy)).constData(), 0400), 0);
+        f.write(u"proc/sys/kernel/perf_event_paranoid"_s, "2\n");
+        About::PrivEnvironment env = About::defaultPrivEnvironment(f.paths);
+        env.root = f.paths.root;
+        About::Preferences hidden(nullptr);
+        hidden.setLocalBaseForTest(3000);
+        hidden.setPrivEnvironmentForTest(env);
+        hidden.setClockState(false, About::CounterAccess::Denied, {}, false);
+        hidden.showAccess(f.paths);
+        QCoreApplication::processEvents();
+        hidden.close();
+        auto big = origAppFont;
+        big.setPointSize(16);
+        QApplication::setFont(big);
+        QCoreApplication::processEvents();
+        hidden.showAccess(f.paths);
+        for (int n = 0; n < 4; ++n)
+            QCoreApplication::processEvents();
+        auto *htabs = hidden.findChild<QTabBar *>();
+        auto *hscroll = hidden.findChild<QScrollArea *>(u"preferencesScroll"_s);
+        auto *hstate = hidden.findChild<QLabel *>(u"powerPolicy"_s);
+        auto *htoggle = hidden.findChild<QToolButton *>(u"counterToggle"_s);
+        QVERIFY(htabs && hscroll && hstate && htoggle);
+        auto *hcpu = htoggle->parentWidget()->parentWidget();
+        const QSize openedBig = hidden.size();
+        htabs->setCurrentIndex(1);
+        QTRY_VERIFY(hstate->text() != u"Checking…");
+        for (int n = 0; n < 4; ++n)
+            QCoreApplication::processEvents();
+        QCOMPARE(hidden.size(), openedBig);
+        QCOMPARE(hscroll->widget()->height(), hcpu->layout()->totalHeightForWidth(hscroll->widget()->width()));
     }
 
     void preferences()
@@ -5619,6 +6240,12 @@ private Q_SLOTS:
         auto *dialog = window.m_preferences;
         QTRY_VERIFY(dialog->isVisible());
         QVERIFY(!dialog->isModal());
+        auto *tabs = dialog->findChild<QTabBar *>();
+        QCOMPARE(tabs->currentIndex(), 0);
+        QCOMPARE(trace.opens.load(), 0);
+        action->trigger();
+        QCOMPARE(trace.opens.load(), 0);
+        tabs->setCurrentIndex(1);
         QVERIFY(!window.m_settingsMenu);
         QCOMPARE(dialog->windowTitle(), u"Preferences"_s);
         auto *state = dialog->findChild<QLabel *>(u"powerPolicy"_s);
@@ -5637,6 +6264,8 @@ private Q_SLOTS:
         QTRY_VERIFY(close->hasFocus());
         const int height = dialog->height();
         QTest::keyClick(close, Qt::Key_Tab);
+        QCOMPARE(QApplication::focusWidget(), tabs);
+        QTest::keyClick(tabs, Qt::Key_Tab);
         QCOMPARE(QApplication::focusWidget(), dialog->findChild<QToolButton *>(u"counterToggle"_s));
         for (int i = 0; i < 3 && QApplication::focusWidget() != toggle; ++i)
             QTest::keyClick(QApplication::focusWidget(), Qt::Key_Tab);
@@ -5833,6 +6462,7 @@ private Q_SLOTS:
 
         const auto reloadState = [&](const QString &expected) {
             dialog.showAccess(f.paths);
+            dialog.findChild<QTabBar *>()->setCurrentIndex(1);
             QTRY_COMPARE(state->text(), expected);
             QCOMPARE(dialog.findChild<QWidget *>(u"powerWarning"_s)->isVisible(), expected != u"Not available on this CPU");
             QTRY_VERIFY(state->width() >= state->sizeHint().width());
@@ -6009,6 +6639,7 @@ private Q_SLOTS:
         window.m_preferencesAction->trigger();
         QTRY_VERIFY(window.m_preferences && window.m_preferences->isVisible());
         auto *dialog = window.m_preferences;
+        dialog->findChild<QTabBar *>()->setCurrentIndex(1);
         auto *state = dialog->findChild<QLabel *>(u"powerPolicy"_s);
         auto *message = dialog->findChild<QLabel *>(u"powerMessage"_s);
         auto *turnOn = dialog->findChild<QAbstractButton *>(u"powerAction"_s);
@@ -6139,6 +6770,22 @@ private Q_SLOTS:
         QCOMPARE(offLine.at(2), u"1"_s);
         QCOMPARE(offLine.at(3), u"rapl-off"_s);
         QCOMPARE(offLine.at(5), u"intact:"_s + QString::fromStdString(ruleId));
+
+        // A result on the other tab is discoverable without stealing focus.
+        auto *tabs = dialog->findChild<QTabBar *>();
+        tabs->setCurrentIndex(0);
+        const auto generalSize = dialog->size();
+        dialog->handleActionFinished(About::Priv::Action::Off, About::Priv::Outcome::Status6, {});
+        QCOMPARE(tabs->currentIndex(), 0);
+        QCOMPARE(dialog->size(), generalSize);
+        QVERIFY(!tabs->tabToolTip(1).isEmpty());
+        auto *accessibleTabs = QAccessible::queryAccessibleInterface(tabs);
+        QVERIFY(accessibleTabs && accessibleTabs->child(1));
+        QCOMPARE(accessibleTabs->child(1)->text(QAccessible::Description), tabs->tabToolTip(1));
+        tabs->setCurrentIndex(1);
+        QVERIFY(tabs->tabToolTip(1).isEmpty());
+        QTRY_COMPARE(state->text(), u"On"_s);
+        QVERIFY(message->isVisible());
 
         // Lifetime (#305, #333): closing Preferences while running keeps the action alive and
         // preserves an unseen outcome until reopened beside a fresh snapshot.
@@ -6897,7 +7544,7 @@ private Q_SLOTS:
         QVERIFY(window.m_cpuHistory.last().breakBefore);
 
         About::AboutWindow fresh(f.paths);
-        QCOMPARE(fresh.m_cpuInterval, Interval::TwoSeconds);
+        QCOMPARE(fresh.m_cpuInterval, Interval::Inherit);
         fresh.selectPage(Window::Page::Cpu);
         fresh.show();
         QTRY_VERIFY(fresh.m_timer->isActive());
@@ -7794,7 +8441,7 @@ private Q_SLOTS:
         window.activateWindow();
         QVERIFY(QTest::qWaitForWindowActive(&window));
         QTRY_VERIFY(window.m_machine && !window.m_refreshActive);
-        QCOMPARE(window.m_cpuInterval, Interval::TwoSeconds);
+        QCOMPARE(window.m_cpuInterval, Interval::Inherit);
         window.selectPage(Window::Page::Cpu);
         QTRY_VERIFY(!window.m_refreshActive);
         fixture.write(u"proc/stat"_s, "cpu 125 0 0 175\ncpu0 125 0 0 175\nintr 0\n");
@@ -7806,7 +8453,7 @@ private Q_SLOTS:
 
         const std::array intervals{Interval::HalfSecond, Interval::OneSecond, Interval::TwoSeconds,
                                    Interval::FiveSeconds, Interval::Paused};
-        const std::array labels{u"0.5 seconds"_s, u"1 second"_s, u"2 seconds (default)"_s,
+        const std::array labels{u"0.5 seconds"_s, u"1 second"_s, u"2 seconds"_s,
                                 u"5 seconds"_s, u"Paused"_s};
         // First reselect 5 s, then activate each choice through QMenu dispatch.
         for (int i : {3, 0, 1, 2, 3, 4}) {
@@ -7823,15 +8470,16 @@ private Q_SLOTS:
             QTRY_VERIFY(submenu->isVisible());
 
             const auto items = submenu->actions();
-            QCOMPARE(items.size(), 6);
-            QVERIFY(items[4]->isSeparator());
+            QCOMPARE(items.size(), 7);
+            QCOMPARE(items.first()->text(), u"Default (2 seconds)"_s);
+            QVERIFY(items[5]->isSeparator());
             auto *group = items[0]->actionGroup();
             QVERIFY(group && group->isExclusive());
             auto *accessible = QAccessible::queryAccessibleInterface(submenu);
             QVERIFY(accessible);
             QCOMPARE(accessible->childCount(), items.size());
             for (size_t j = 0; j < intervals.size(); ++j) {
-                const int index = j == 4 ? 5 : int(j);
+                const int index = j == 4 ? 6 : int(j) + 1;
                 auto *item = items[index];
                 QVERIFY(item->isCheckable());
                 QCOMPARE(item->actionGroup(), group);
@@ -7845,7 +8493,7 @@ private Q_SLOTS:
             const auto previous = window.m_watcher.result();
             QVERIFY(previous.cpu);
             const auto sample = previous.cpu->sampleTime.monotonic;
-            auto *choice = items[i == 4 ? 5 : i];
+            auto *choice = items[i == 4 ? 6 : i + 1];
             if (i % 2) {
                 QTest::mouseClick(submenu, Qt::LeftButton, {}, submenu->actionGeometry(choice).center());
             } else {
@@ -7893,7 +8541,7 @@ private Q_SLOTS:
         QCOMPARE(window.m_cpuInterval, Interval::Paused);
 
         About::AboutWindow fresh(fixture.paths);
-        QCOMPARE(fresh.m_cpuInterval, Interval::TwoSeconds);
+        QCOMPARE(fresh.m_cpuInterval, Interval::Inherit);
         QVERIFY(!fresh.m_settingsMenu);
     }
 
@@ -7913,7 +8561,7 @@ private Q_SLOTS:
         constexpr std::array pages{Page::Applications, Page::Processes, Page::Cpu, Page::Memory, Page::Network, Page::Gpu};
         constexpr std::array intervals{Interval::TwoSeconds, Interval::TwoSeconds, Interval::OneSecond,
                                        Interval::FiveSeconds, Interval::HalfSecond, Interval::TwoSeconds};
-        constexpr std::array actionIndex{2, 2, 1, 3, 0, 2};
+        constexpr std::array actionIndex{3, 3, 2, 4, 1, 3};
         Fixture fixture;
         Window window(fixture.paths);
         window.m_makeNetworkCollector = [] { return std::unique_ptr<About::NetworkCollector>{}; };
@@ -7986,19 +8634,19 @@ private Q_SLOTS:
         window.m_settingsMenu->setActiveAction(window.m_settingsMenu->actions().first());
         QTest::keyClick(window.m_settingsMenu, Qt::Key_Right);
         QTRY_VERIFY(gpuMenu->isVisible());
-        gpuMenu->setActiveAction(gpuMenu->actions()[2]);
+        gpuMenu->setActiveAction(gpuMenu->actions()[3]);
         QTest::keyClick(gpuMenu, Qt::Key_Return);
         QCOMPARE(window.m_timer->id(), gpuTimer);
         QVERIFY(gpuToken == window.m_stop.get_token() && !window.m_refreshActive);
         QVERIFY(!gpuMenu->isVisible() && !window.m_settingsMenu->isVisible());
         open();
-        gpuMenu->actions()[3]->trigger();
+        gpuMenu->actions()[4]->trigger();
         QTRY_VERIFY(!window.m_refreshActive);
         QCOMPARE(window.pageInterval(Page::Gpu), Interval::FiveSeconds);
         window.m_settingsMenu->hide();
         open();
-        QVERIFY(gpuMenu->actions()[3]->isChecked());
-        gpuMenu->actions()[2]->trigger();
+        QVERIFY(gpuMenu->actions()[4]->isChecked());
+        gpuMenu->actions()[3]->trigger();
         window.m_settingsMenu->hide();
 
         window.selectPage(Page::Network);
@@ -8017,7 +8665,7 @@ private Q_SLOTS:
         QTRY_VERIFY(submenu->isVisible());
         const auto token = window.m_stop.get_token();
         const auto timer = window.m_timer->id();
-        submenu->setActiveAction(submenu->actions().first());
+        submenu->setActiveAction(submenu->actions()[1]);
         QTest::keyClick(submenu, Qt::Key_Return);
         QTRY_VERIFY(!submenu->isVisible() && !root->isVisible());
         QCOMPARE(window.pageInterval(Page::Network), Interval::HalfSecond);
