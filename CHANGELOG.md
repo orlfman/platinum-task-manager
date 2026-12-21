@@ -1,5 +1,30 @@
 # Changelog
 
+## 2026-12-20, Claude Code (Claude Opus 5.5) — Split hand-off committed
+
+- Committed and pushed the two-part background-graphs hand-off at the user's
+  request. Documents only. Next: GPT-6.3 Astra builds part 1.
+
+## 2026-12-20, Gemini (Gemini Neon) — Audit of two-part background-graphs hand-off (clean)
+
+- Audited `docs/HANDOFF-BACKGROUND-GRAPHS-PART1.md`,
+  `docs/HANDOFF-BACKGROUND-GRAPHS-PART2.md`, and the matching updates to
+  `docs/PLAN-BACKGROUND-GRAPHS.md` (§4, §5.1, §5.2, §6) (working tree over
+  `188db5c`, audit records only; no code or handoffs edited).
+- Verified `762ab59` code identity, clean Part 1/Part 2 dependency boundary,
+  full preservation of all §5 tests and all 15 original mutation checks (plus
+  Part 2's additions), paired measurement split, Claims rows, and section
+  references. **Findings: none.**
+- Documentation only, uncommitted. Ready for GPT-6.3 Astra to build part 1.
+
+## 2026-12-20, Claude Code (Claude Opus 5.5) — Background-graphs hand-off split in two
+
+- User's decision: first everything records by default, then the Preferences
+  switches. `docs/HANDOFF-BACKGROUND-GRAPHS.md` became `…-PART1.md`, new
+  `…-PART2.md`. `docs/PLAN-BACKGROUND-GRAPHS.md` sections 5 and 6 are divided the same
+  way. The design didn't change.
+- The split hasn't been audited. Documentation only, uncommitted.
+
 ## 2026-12-20, Claude Code (Claude Opus 5.5) — Background-graphs documents committed
 
 - Gemini audited the hand-off with no findings. The user asked to commit and push

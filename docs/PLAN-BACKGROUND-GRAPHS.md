@@ -1,8 +1,9 @@
 # Plan: graphs that keep recording on other pages
 
 2026-12-20, Claude Code (Claude Opus 5.5), against `762ab59`. **Handed
-off for building the same day** (`docs/HANDOFF-BACKGROUND-GRAPHS.md`), no code
-changed yet. The user finds it annoying that some graphs pause
+off for building in two parts** (user), no code changed yet:
+`docs/HANDOFF-BACKGROUND-GRAPHS-PART1.md`, everything records by default, then
+`docs/HANDOFF-BACKGROUND-GRAPHS-PART2.md`, the switches. The user finds it annoying that some graphs pause
 while another page is shown and asked for a list of what pauses and a plan.
 The goal is a choice in Preferences: **one switch per graph page, all on by
 default** (user, 2026-12-20). On keeps the graph recording on other pages, off
@@ -435,8 +436,10 @@ and Network: a `/proc/stat` usage read took 83–156 µs in the same session
 (`ptm-cpu-sample-bench`, three runs, noisy). Memory saves almost nothing, 1.7 µs
 per meminfo read. All of these are far below what anyone would notice.
 
-Measure paired Release builds against the base commit, with all switches on and
-with all off, both from a fresh launch and after visiting GPU and Network:
+Measure paired Release builds, both from a fresh launch and after visiting GPU and
+Network. Part 1 against `762ab59`, with everything recording. Part 2 against the
+finished part 1 with all switches on, and against `762ab59` with all off. The
+Preferences row belongs to part 2:
 
 - Launch to first paint and to the first filled page, 25 alternating launches.
 - Applications, Processes, CPU, Memory and GPU at 2 s, CPU also at 0.5 s: CPU
@@ -454,53 +457,41 @@ with all off, both from a fresh launch and after visiting GPU and Network:
 
 ## 5. Tests
 
-In `aboutwindow-test.cpp`, `netpage-test.cpp` and the network fixtures:
+In `aboutwindow-test.cpp`, `netpage-test.cpp`, the data and Preferences tests and
+the network fixtures.
 
-- Every switch, on and off, from its own page, another page, a paused page and a
-  hidden window: points, reads and gaps as in section 2.
-- All four off behind a paused page, or hidden: no timer and no reads.
-- Hidden with the last switch on, from every page: only graph reads, right
-  spacing, no gap on return, the shown page's own switch respected, no walk of
-  processes. The same for minimized, covered and hide during a reading.
-- Settings: each key missing, repeated and malformed without touching the
-  others, an old file without them, save failure and Retry, quit right after a
-  click, settings that load after the first page switch.
-- Preferences layout, keyboard, accessible names, 100% and 150%, light and dark,
-  one window size on both tabs, scrolling on a small screen.
+### 5.1 Part 1
+
+- Hidden with recording on, from every page: only graph reads, right spacing, no
+  gap on return, no walk of processes. The same for minimized, covered and hide
+  during a reading. Settings that arrive after a minimize start the recording.
 - Points keep coming on all five other pages, at the right spacing for every
   mix of 0.5, 1, 2 and 5 s, with no false gaps over many random page switches.
 - GPU and Network record from launch without a visit, with a fast and a
   slow settings load, and the first visit shows those points with no gap.
 - No GPU or Network reads before the first page's result or the loaded settings,
-  before the first show, after closing, while hidden with the last switch off,
-  while that page is Paused, or with its switch off.
+  before the first show, after closing, while hidden with `recordHidden` off, or
+  while that page is Paused.
 - Hide from pages at 0.5, 1, 2 and 5 s, just before and after a tick, during a
   reading, with precise clocks on, and right after a page switch: no CPU or
   Memory gap and no lost point.
-- CPU or Memory Paused with its own switch off and another graph recording:
-  hiding stops it and showing resumes it.
 - Seeds that aren't due on the GPU and Network pages: totals update, `i915` usage
   over the next point includes the time before the seed, the first reading and a
   reconnect still set a baseline.
-- A switch turned off and on again from another page, then a page change minutes
-  later: exactly one gap.
 - Hover over two points 1.9 intervals apart, on all four graphs, and across a real
   gap.
 - Hide, then restore: Close Application and End Task work. Quick hiding and
   showing adds no points and no gaps. No seed on hide.
 - Fast page switching for longer than the interval still gives points, at all
   mixes of intervals.
-- Preferences open while the main window is covered or minimized: each switch
-  acts at once. All off behind a paused page, then one on, starts recording.
 - A history task never starts another one. GPU and Network both due, on the GPU
   page and while hidden from it.
 - First GPU visit after recording from launch: the memory graph is drawn, and
   the video and memory graphs are right for cards without them.
 - The watcher fails to open at launch and later: adapters still record.
-- CPU off and Memory off each with Network shown: Network keeps updating.
 - From launch: AMD that could sleep, `xe`, Intel with and without the helper, no
   GPU, no adapters, two cards with the second one selected.
-- Hide with the switch off, suspend and Paused from another page each give
+- Hide with `recordHidden` off, suspend and Paused from another page each give
   exactly one gap.
 - Another page Paused: recording goes on every 2 s, or at the Network interval
   if that is longer.
@@ -512,37 +503,80 @@ In `aboutwindow-test.cpp`, `netpage-test.cpp` and the network fixtures:
 - GPU and Network due together, including at 0.5 s.
 - Two and three cards: each records on every page, switching cards shows no gap,
   a slow, sleeping, removed or failing card affects only its own graph.
-- Helper: every row of the table in 3.5, with the process count checked, one per
+- Helper: the rows of the table in 3.5 without a GPU switch that is off, and hidden
+  with `recordHidden` on and off, with the process count checked, one per
   card, none left after quit or a crash of the helper, quick pause and resume.
 - Existing tests that expect zero requests or a closed watcher off the page
   (`networkSamplingAndWatcher` and the page tables near line 1258) change on
   purpose. Their Paused cases stay.
 - **Existing hidden-window tests** expect hiding to stop everything (#415). They
-  set `RecordHidden=false` and keep testing that path, next to new cases with it
+  set `recordHidden` to off and keep testing that path, next to new cases with it
   on. Test cleanup that relies on `hide()` to stop sampling must stop it
   explicitly. `gpuHistoryHelper` also expects no GPU collector before the first
   visit, which changes on purpose.
 
-Then the full Release and leak-checked ASan/UBSan suites, and the user's look
-at the graph on the desktop.
+### 5.2 Part 2
+
+- Every switch, on and off, from its own page, another page, a paused page and a
+  hidden window: points, reads and gaps as in section 2.
+- All four off behind a paused page, or hidden: no timer and no reads.
+- Settings: each key missing, repeated and malformed without touching the
+  others, an old file without them, save failure and Retry, quit right after a
+  click, settings that load after the first page switch.
+- Preferences layout, keyboard, accessible names, 100% and 150%, light and dark,
+  one window size on both tabs, scrolling on a small screen.
+- CPU or Memory Paused with its own switch off and another graph recording:
+  hiding stops it and showing resumes it.
+- A switch turned off and on again from another page, then a page change minutes
+  later: exactly one gap.
+- Preferences open while the main window is covered or minimized: each switch
+  acts at once. All off behind a paused page, then one on, starts recording.
+- CPU off and Memory off each with Network shown: Network keeps updating.
+- Hidden with the shown page's own switch off: that graph pauses, the others go on.
+- No reads for a graph with its switch off before its page is opened, from launch
+  with a fast and a slow settings load.
+- Helper: the rows of the table in 3.5 with the GPU switch off, and selecting
+  another card with it off.
+
+After each part the full Release and leak-checked ASan/UBSan suites, and the
+user's look at it on the desktop.
 
 ## 6. Order
 
+Two parts (user, 2026-12-20). The app works fully after part 1, with everything
+recording and nothing to configure yet. Part 2 adds the choice.
+
+**Part 1, everything records by default**
+
 1. Record the baselines from section 4.
 2. Move the GPU and Network histories out of their pages into the window's
-   stores, no change in behavior, with the existing tests passing.
-3. The five settings: loading, saving and `applySettings()`, without the
-   switches in Preferences. Later steps need to know that they are loaded.
-4. Recording from launch, Network off its page and every GPU (section 3), with
-   tests.
-5. The CPU, Memory and GPU off paths and recording while hidden (section 2), with
-   tests.
-6. The card in Preferences, with tests.
-7. Paired measurements, docs (`PLAN.md` decision, README, `AGENTS.md`,
+   stores, no change in behavior, with the existing tests passing. A safe place
+   to stop.
+3. Recording from launch, Network off its page and every GPU (section 3).
+4. Recording while hidden (section 2.3), behind one internal `recordHidden`
+   value that is on. Nothing saves or shows it yet. The tests turn it off to keep
+   covering the present stop path.
+5. Paired measurements, docs (`PLAN.md` decision, README, `AGENTS.md`,
+   `PLAN-NETWORK-PAGE.md` section 5, choice 7 and known limits,
+   `PLAN-GPU-PAGE.md` section 11), independent review. Then the user tries a
+   build and decides on the commit.
+
+What waits for part 2: sections 2.1 and 2.2, every rule about a graph's own switch
+being off, and the switches changing while the window is open. One thing from 2.2
+belongs to part 1, `CpuCollector::now()`, because the history tasks use it. What
+records is decided in one function per graph, so part 2 only adds a condition to
+it.
+
+**Part 2, the switches**
+
+6. The five settings: loading, saving and `applySettings()` (section 2.1).
+7. The off paths for CPU, Memory, GPU and Network, also while hidden, and changing
+   a switch at any time (sections 2.2 and 2.3).
+8. The card in Preferences (section 2).
+9. Paired measurements, docs (`PLAN.md`, README, `AGENTS.md`,
    `PLAN-PREFERENCES.md`, `PLAN-DEFAULT-UPDATE-INTERVAL.md` for the General tab
-   and the window size, `PLAN-NETWORK-PAGE.md` section 5, choice 7 and known
-   limits, `PLAN-GPU-PAGE.md` section 11), independent review.
-8. Build `build/system`, the user installs and reviews it, then commit.
+   and the window size), independent review. Then the user tries a build and
+   decides on the commit.
 
 ## 7. Left as it is
 

@@ -2,6 +2,28 @@
 
 ## Status
 
+**Split background-graphs hand-off committed, 2026-12-20 (Claude Code, Claude Opus
+5.5).** Committed and pushed at the user's request after Gemini's clean audit. No
+code changed. Next: GPT-6.3 Astra builds part 1 from
+`docs/HANDOFF-BACKGROUND-GRAPHS-PART1.md`. Open P1 0, P2 12, P3 1. Claims clear.
+
+**Two-part background-graphs hand-off audited, clean, 2026-12-20 (Gemini,
+Gemini Neon).** Audited `docs/HANDOFF-BACKGROUND-GRAPHS-PART1.md`,
+`docs/HANDOFF-BACKGROUND-GRAPHS-PART2.md`, and the updated
+`docs/PLAN-BACKGROUND-GRAPHS.md` (§4–§6) (working tree over `188db5c`, no code
+or handoffs edited). Verified `762ab59` code identity, clean Part 1/Part 2
+boundary, all tests and mutation checks preserved, paired measurement split,
+Claims, and section references; zero findings. Ready for GPT-6.3 Astra to build
+part 1 (next finding `#419`). No code changed. Uncommitted. Open P1 0, P2 12,
+P3 1. Claims clear.
+
+**Background-graphs hand-off split in two, 2026-12-20 (Claude Code, Claude Opus
+5.5).** User's decision. Part 1 makes every graph record by default, on any page
+and while hidden (`docs/HANDOFF-BACKGROUND-GRAPHS-PART1.md`). Part 2 adds the five
+switches (`docs/HANDOFF-BACKGROUND-GRAPHS-PART2.md`). The design is unchanged, only
+its order and tests are divided. No code changed. Next: GPT-6.3 Astra builds part
+1. Uncommitted. Open P1 0, P2 12, P3 1. Claims clear.
+
 **Background-graphs documents committed, 2026-12-20 (Claude Code, Claude Opus
 5.5).** Committed and pushed at the user's request: plan, hand-off, audits and
 measurements. No code changed. Next: GPT-6.3 Astra builds from

@@ -1,6 +1,12 @@
 # Audit log
 
-Status: Gemini (Gemini Neon), 2026-12-20. Audited `docs/HANDOFF-BACKGROUND-GRAPHS.md`
+Status: Gemini (Gemini Neon), 2026-12-20. Audited two-part hand-off split
+(`docs/HANDOFF-BACKGROUND-GRAPHS-PART1.md`, `docs/HANDOFF-BACKGROUND-GRAPHS-PART2.md`,
+and `docs/PLAN-BACKGROUND-GRAPHS.md` §4–§6; working tree over `188db5c`, no code
+or docs edited). Findings: none. Ready to hand off part 1 to GPT-6.3 Astra
+(next finding remains #419). Open P1 0, P2 12, P3 1. See the final entry.
+
+Earlier status: Gemini (Gemini Neon), 2026-12-20. Audited `docs/HANDOFF-BACKGROUND-GRAPHS.md`
 (working tree over `762ab59`, documentation only, no code or docs edited).
 Findings: none. Ready to hand off to GPT-6.3 Astra (next finding remains #419).
 Open P1 0, P2 12, P3 1. See the final entry.
@@ -27872,3 +27878,35 @@ code or handoff edited) against `docs/PLAN-BACKGROUND-GRAPHS.md`,
   with an explicit sandbox fallback.
 - **Limits:** Documentation cross-check only; implementation and measurements
   remain to be audited once built.
+
+## 2026-12-20, Gemini (Gemini Neon) — Audit of the two-part hand-off split
+
+Audited the split of `docs/HANDOFF-BACKGROUND-GRAPHS.md` into
+`docs/HANDOFF-BACKGROUND-GRAPHS-PART1.md` and
+`docs/HANDOFF-BACKGROUND-GRAPHS-PART2.md`, plus the matching updates to
+`docs/PLAN-BACKGROUND-GRAPHS.md` (§4, §5.1, §5.2, §6) (working tree over
+`188db5c`, no code or handoffs edited).
+
+- **Split integrity & cross-checks:**
+  - Verified `git diff --stat 762ab59 HEAD` (`188db5c` touched docs only; `src/`,
+    `tests/`, `tools/`, and `CMakeLists.txt` remain identical to `762ab59`).
+  - Part 1 (steps 1–5: baselines, stores, from-launch/Network/multi-GPU
+    recording, hidden recording behind internal `recordHidden`, `CpuCollector::now()`,
+    paired measurements & docs) is self-contained and leaves the app complete
+    without Preferences changes; Part 2 (steps 6–9: `UserSettings`, off-paths,
+    Preferences card, paired measurements & docs) layers cleanly onto Part 1 and
+    explicitly checks whether Part 1 already decoupled foreground Network from
+    `memoryGraph`.
+  - Every test bullet from pre-split §5 and all 15 original mutation checks are
+    preserved across §5.1/§5.2 and Part 1/Part 2 (with 6 additional Part 2
+    mutation checks and 3 additional §5.2 test bullets).
+  - §4 paired measurement split (Part 1 vs `762ab59`; Part 2 all-on vs Part 1,
+    all-off vs `762ab59`, plus Preferences), `AGENTS.md` staged exception
+    wording, Claims rows (`data`, `ui`, `tests`, `shared`), section references,
+    and next finding number (`#419`) all match with zero contradictions.
+- **Findings:** none.
+- **Performance check:** Documentation split only; no code built or measured.
+  Both parts preserve full paired Release measurement coverage against
+  `762ab59` (and Part 2 all-on against Part 1) per `AGENTS.md`.
+- **Limits:** Documentation audit only; implementation and measurements remain
+  to be audited after each part is built.
