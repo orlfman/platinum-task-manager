@@ -11477,3 +11477,658 @@ reads 156.2 / 108.3 / 82.9 µs CPU over three runs, too noisy for a comparison.
 `ptm-memory-sample-bench short / 201 0` steady 1.687 µs CPU, one run.
 `ptm-gpu-sample-bench`, one run, RX 9070 XT, median CPU per reading of ten:
 first 1,637 µs, steady 656 µs. Full page readings, not history-only.
+
+## 2026-12-20, Codex (GPT-6) — Background graphs part 1, step 1 baseline
+
+Archived `762ab59` before editing code. Working tree `3b33e4c` had identical
+src, tests, tools and CMake inputs. Local evidence in
+`build/background-graphs-part1/` (below, `b`). Release, GCC 16.2.1, Qt 6.12.1,
+Linux 7.3.9-1-cachyos, 270K Plus, powersave, 62 GiB, RX 9070 XT active with
+control on, i915, eno1 and wlan0 connected. Private D-Bus, Qt offscreen.
+Fresh / after Network and GPU visits, 2 s unless marked, CPU as % of one
+core. The hidden row is fresh only.
+
+| View | CPU % | Voluntary switches | RSS KiB | PSS KiB | Tick to paint µs |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Minimized | 0.0001 / 0.0001 | 7 / 3 | 65136 / 67532 | 13440 / 15136 | — / — |
+| Hidden | 0.0001 | 7 | 65036 | 13425 | — |
+| Applications | 1.3996 / 1.3941 | 422 / 670 | 65624 / 67788 | 13651 / 15326 | 56388 / 55818 |
+| Processes | 1.5506 / 1.5768 | 501 / 826 | 66220 / 68288 | 13859 / 15538 | 61440 / 61460 |
+| CPU | 0.0714 / 0.0927 | 430 / 751 | 65548 / 67800 | 13524 / 15225 | 1642 / 1569 |
+| Memory | 0.0368 / 0.0488 | 320 / 567 | 67020 / 67664 | 15018 / 15191 | 764 / 1316 |
+| Network | 0.0563 / 0.0694 | 356 / 591 | 67360 / 67424 | 15184 / 15157 | 1809 / 1547 |
+| GPU | 0.0736 / 0.0710 | 363 / 375 | 66988 / 67776 | 14952 / 15196 | 1982 / 2008 |
+| CPU 0.5 s | 0.2438 / 0.2790 | 2012 / 2240 | 65652 / 67856 | 13573 / 15254 | 1919 / 2038 |
+| Network paused | 0.0143 / 0.0306 | 323 / 622 | 65268 / 67516 | 13495 / 15239 | — / — |
+
+Twenty concurrent probes pinned across cores 2–7. After 50 s warmup,
+182 s of Linux process CPU clock, voluntary switches from each thread's
+status, end smaps_rollup. The concurrent instances share library pages, so
+PSS is specific to this setup. Latency is median timer delivery through the
+first completed Qt UpdateRequest across the full run. Discarded a 23 s
+warmup run because worker expiry made sums of live thread times go backwards.
+Scheduler wakeups **not measured: sandbox**. Voluntary switches are a proxy.
+`perf stat -e sched:sched_wakeup -- true` failed on tracefs permissions.
+
+Launch, 25 after a warmup on core 2, median from before spawning the actual
+binary to the first main-window paint event and the first paint with
+`m_appHardwareApplied`, 27.90 and 109.24 ms. Alternation with the candidate
+belongs to step 5. Page switch medians in µs, 25 warm round trips, through
+four event drains, excluding the subsequent wait for sampling.
+
+| Applications to/from | Wall out / back | GUI CPU out / back |
+| --- | ---: | ---: |
+| Processes | 1033 / 2322 | 1027 / 653 |
+| CPU | 426 / 2219 | 424 / 558 |
+| Memory | 429 / 2220 | 428 / 562 |
+| Network | 402 / 2230 | 401 / 569 |
+| GPU | 492 / 2206 | 490 / 547 |
+
+Core 2, worker calls 2 s apart, median after five warmups, 19 each.
+Network page 317.1 µs CPU, AMD history 176.3 µs, zero allocations for each
+steady path. Short loops gave 114.6 and 1.17 µs so keep the spacing.
+Separate collector runs (`logs/collectors-before`) in CPU µs gave Ethernet
+93.32, Wi-Fi 2.21, empty watcher 0.216, warm inventory 132.44, CPU usage
+94.32, short meminfo 1.73 and AMD full read 364.06. No steady allocations
+for counters, CPU usage, meminfo or AMD. In 6.6 s traces, Network active
+sent 11 netlink requests, Network paused, CPU and minimized sent zero each.
+
+Reproduce in the repository from the archived build. Scratch files under
+`$b` contain the instrumentation only.
+
+```bash
+b=$PWD/build/background-graphs-part1
+bash "$b/link.sh" before "$b/release"
+bash tests/private-gui-session.sh python3 "$b/idle.py" before
+bash tests/private-gui-session.sh taskset -c 2 python3 "$b/launch.py" release
+for args in '6 2000 1 0' '7 2000 1 2000' '2 2000 2 12500'; do
+  bash tests/private-gui-session.sh env QT_QPA_PLATFORM=offscreen taskset -c 2 "$b/before-probe" $args
+done
+bash "$b/trace.sh" before
+for bench in 'network-sample-bench 201' 'gpu-sample-bench 20 10' 'cpu-sample-bench 101 5' 'memory-sample-bench short / 201 0'; do
+  taskset -c 2 "$b/release"/ptm-$bench
+done
+```
+
+Load 0.78 → 0.42 over the page measurement. Zero timer ticks while hidden
+and minimized, including the GPU-paused minimized case (0.00013%, 7
+voluntary switches, 65172 / 13442 KiB RSS / PSS). Network watcher absent
+off page. No watcher activations on either active Network run over 254 s.
+
+Intel helper and both-card cost **not measured: sandbox**. NoNewPrivs 1,
+no effective capabilities, perf_event_paranoid 2. The installed helper
+has cap_perfmon=ep. Selecting Intel through the application reported
+`helper 0 failed 1` after 12.5 s. Kernel tracing denied as above. No
+permission changes. On an idle desktop outside the sandbox, with the
+probes linked, repeat the helper check above, then run these offscreen
+commands and confirm a helper child persists for the recording leg.
+The probes leave the card to wake on its own.
+
+```bash
+b=$PWD/build/background-graphs-part1
+for version in before after; do
+  bash tests/private-gui-session.sh env QT_QPA_PLATFORM=offscreen taskset -c 6 python3 "$b/awake.py" "$version"
+done
+bash tests/private-gui-session.sh python3 "$b/idle.py" before after
+```
+
+Minimized baseline, Intel at 0000:00:02.0, no helper. Over 600.007 s of
+runtime PM counters, active 327.492 s (54.58%), suspended 272.515 s.
+Offscreen tests and probes overlapped this leg, load 4.22 → 0.45. This
+is a baseline only. Repeat both legs for an idle comparison. Both archived
+builds warning-free, Release and leak-checked ASan/UBSan 21/21 each.
+Sanitized launch and desktop validation passed.
+
+## 2026-12-20, Codex (GPT-6) — Background graphs part 1, step 2 stores
+
+Same machine, offscreen probes and 182 s method as step 1, archived
+`762ab59` → working tree (snapshot in `$b/stores.tar`). Forty probes,
+`bash tests/private-gui-session.sh python3 "$b/idle.py" before stores`,
+load 3.95 at launch, 0.50 at end. Full results in `$b/before-stores.json`.
+Fresh, then after both visits. Wakeup proxy as above.
+
+| View | CPU % | Voluntary switches | RSS KiB | PSS KiB | Tick to paint µs |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Minimized | .00012 → .00012 | 7 → 7 | 65092 → 65220 | 12914 → 12911 | — |
+| Network | .0609 → .0520 | 291 → 328 | 67432 → 67516 | 14646 → 14664 | 1060 → 2137 |
+| GPU | .0679 → .0715 | 375 → 358 | 66848 → 66828 | 14452 → 14445 | 1800 → 1881 |
+| Network after visits | .0687 → .0640 | 526 → 533 | 67308 → 67452 | 14650 → 14652 | 1803 → 1990 |
+| GPU after visits | .0689 → .0710 | 361 → 374 | 67604 → 67332 | 14689 → 14643 | 1713 → 1756 |
+
+25 alternating launches (`launch.py release stores`), first paint
+28.06 → 28.52 ms, filled 111.12 → 110.66 ms. GUI CPU µs for 25 warm
+switches from Applications and back, Network 394 / 570 → 390 / 565,
+GPU 492 / 531 → 493 / 528. Network timer to paint varied substantially
+under concurrent load, including between identical paths. Recheck in
+the final pair. GPU CPU up 0.002–0.004 percentage points in this run.
+No added reads, same tick and stop rules. Both suites 21/21.
+
+## 2026-12-20, Codex (GPT-6) — Background graphs part 1, step 3
+
+Archived `762ab59` → visible-page recording, working tree over `3b33e4c`.
+Hidden and minimized still stop. No final step 5 numbers yet.
+
+| View | CPU % | Voluntary switches | RSS KiB | PSS KiB | Tick to paint µs |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Minimized | 0.00007 → 0.00009 | 7 → 7 | 65660 → 66140 | 13383 → 13481 | — → — |
+| Hidden | 0.00010 → 0.00011 | 7 → 7 | 65588 → 66308 | 13369 → 13470 | — → — |
+| Applications | 1.2790 → 1.3074 | 457 → 1201 | 65772 → 66688 | 13600 → 13739 | 76784 → 76149 |
+| Processes | 1.1681 → 1.1879 | 475 → 1153 | 66432 → 67140 | 13833 → 13898 | 69132 → 68987 |
+| CPU | 0.0536 → 0.0735 | 492 → 997 | 65856 → 66756 | 13442 → 13627 | 1515 → 1667 |
+| Memory | 0.0327 → 0.0554 | 388 → 945 | 67784 → 68196 | 14998 → 15128 | 1439 → 1602 |
+| Network | 0.0548 → 0.0573 | 278 → 528 | 67748 → 67980 | 15099 → 15024 | 1024 → 1553 |
+| GPU | 0.0540 → 0.0725 | 324 → 510 | 67384 → 68056 | 14929 → 15028 | 2119 → 2056 |
+| CPU 0.5 s | 0.1822 → 0.2044 | 1800 → 2262 | 66096 → 66552 | 13489 → 13630 | 2532 → 2672 |
+| Network paused | 0.0113 → 0.0215 | 308 → 605 | 65952 → 68132 | 13443 → 15013 | — → — |
+| Minimized after visits | 0.00005 → 0.00005 | 3 → 3 | 67916 → 68060 | 15073 → 14960 | — → — |
+| Applications after visits | 1.3439 → 1.3246 | 833 → 1141 | 68388 → 68332 | 15272 → 15215 | 79151 → 77917 |
+| Processes after visits | 1.1880 → 1.5628 | 750 → 1060 | 68964 → 68840 | 15527 → 15421 | 69467 → 30986 |
+| CPU after visits | 0.0601 → 0.0701 | 756 → 1011 | 68164 → 68380 | 15135 → 15060 | 1789 → 1687 |
+| Memory after visits | 0.0451 → 0.0527 | 600 → 841 | 69816 → 69824 | 16690 → 16587 | 1299 → 1108 |
+| Network after visits | 0.0597 → 0.0560 | 537 → 525 | 68128 → 68276 | 15137 → 15097 | 1780 → 1776 |
+| GPU after visits | 0.0526 → 0.0804 | 328 → 587 | 68056 → 68288 | 15129 → 15045 | 2185 → 1281 |
+| CPU 0.5 s after visits | 0.2098 → 0.2132 | 2005 → 2288 | 68372 → 68460 | 15181 → 15047 | 2511 → 2775 |
+| Network paused after visits | 0.0246 → 0.0257 | 604 → 589 | 68124 → 68120 | 15179 → 15009 | — → — |
+
+| Median launch, ms | Before | Step 3 |
+| --- | ---: | ---: |
+| First paint | 27.80 | 27.81 |
+| First filled page | 88.97 | 89.91 |
+
+Same host and protocol as step 1. Forty concurrent private offscreen probes,
+50 s warmup, 182 s sample on cores 2–7. Load 3.33 at launch, 2.50 at
+measurement start, 0.51 at end. Full suites ran concurrently. One run
+per case, fresh then after visiting Network and GPU. PSS depends on shared
+libraries and the other probes. Voluntary switches are counts over 182 s.
+Direct scheduler wakeups and real Intel helper overhead **not measured: sandbox**.
+Step 1 records the restrictions and commands for the live check.
+
+25 alternating launches after warmup on core 2. GUI CPU µs to switch from
+Applications and back, 25 warm pairs. Network 387 / 474 → 423 / 480,
+GPU 478 / 459 → 501 / 450. Medians for direct worker calls 2 s apart
+after five warmups, 19 readings per path, CPU µs. Full Network 188.2 →
+345.2, AMD history 466.0 → 665.2. Separate step 3 counter-only Network
+117.7, two-card batch 61.7 (AMD plus i915 status and helper-source
+path with empty totals, no live helper). Zero steady worker allocations
+in all four step 3 cases. Concurrent probes share device state, so these
+are costs under load. The staggered pair ran a second apart as the
+other probes wound down. The larger single-card number than the two-card
+run illustrates how strongly device contention and timing can affect these
+medians. Recheck these increases in the final pair before attributing them
+to code. Fresh 2 s pages added 0.0025–0.0284 percentage points of one core.
+
+6.6 s traces from launch, including initial inventory. CPU 11, Network 13,
+Network paused after launch 5 and minimized after launch 5 netlink requests.
+No watcher activations during the idle runs. With GPU paused, minimized
+CPU was 0.00009% → 0.00010%. The new tasks and histories add work before
+a first visit. These costs need user acceptance before commit. Another pair
+is due after hidden recording. No Intel awake-time conclusion at this gate.
+
+Reproduce using the step 1 scratch directory and the final step 3 Release
+build. `cost3.sh` links the probe, copies the Release binary under the
+scratch directory and runs the idle, launch, worker, trace and switch checks.
+
+```bash
+b=build/background-graphs-part1
+bash "$b/cost3.sh"
+python3 "$b/report.py"
+for v in before step3; do
+  bash tests/private-gui-session.sh env QT_QPA_PLATFORM=offscreen taskset -c 2 "$b/$v-probe" 7 2000 3 2000 >"$b/logs/$v-worker-pair" 2>&1 &
+  sleep 1
+done
+wait
+```
+
+Raw results in `$b/before-step3.json` and `$b/logs/`. Each suite passed
+21/21. Offscreen measurements do not establish desktop responsiveness.
+
+## 2026-12-21, Codex (GPT-6) — Background graphs part 1, steps 4 and 5
+
+Archived `762ab59` → working tree over `3b33e4c`. Fresh launches, 2 s
+unless marked. CPU is percent of one core. Voluntary context switches
+are a proxy over 182 s. Direct scheduler wakeups **not measured: sandbox**.
+
+| Page | CPU % | Voluntary switches | RSS KiB | PSS KiB | Tick to paint µs |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Minimized | 0.00011 → 0.0340 | 7 → 903 | 73648 → 74348 | 13031 → 13219 | — |
+| Hidden | 0.00014 → 0.0442 | 7 → 701 | 73496 → 74484 | 13023 → 13214 | — |
+| Applications | 1.7321 → 1.6065 | 562 → 1029 | 73856 → 74952 | 13275 → 13452 | 36399 → 65104 |
+| Processes | 1.6889 → 1.7084 | 420 → 1078 | 74784 → 75300 | 13500 → 13577 | 67313 → 67025 |
+| CPU | 0.0489 → 0.0690 | 445 → 935 | 74240 → 74864 | 13115 → 13245 | 2277 → 2323 |
+| Memory | 0.0397 → 0.0573 | 388 → 895 | 75884 → 76512 | 14623 → 14776 | 996 → 1868 |
+| Network | 0.0570 → 0.0702 | 321 → 530 | 76044 → 76176 | 14767 → 14698 | 2482 → 2107 |
+| GPU | 0.0737 → 0.0731 | 294 → 536 | 75536 → 76008 | 14589 → 14665 | 1439 → 2294 |
+| CPU 0.5 s | 0.2021 → 0.2326 | 1796 → 2242 | 74160 → 74712 | 13127 → 13281 | 3009 → 3078 |
+| Network paused | 0.0125 → 0.0187 | 327 → 614 | 74004 → 76056 | 13111 → 14692 | — |
+| Minimized, GPU paused | 0.00012 → 0.0265 | 7 → 592 | 73800 → 74708 | 13019 → 13258 | — |
+| Minimized, AMD only | 0.00011 → 0.0413 | 7 → 793 | 73648 → 74468 | 13031 → 13192 | — |
+| Minimized, hidden recording off | 0.00011 → 0.00014 | 7 → 7 | 73648 → 74488 | 13031 → 13178 | — |
+| Hidden, hidden recording off | 0.00014 → 0.00016 | 7 → 7 | 73496 → 74504 | 13023 → 13163 | — |
+
+| Launch and power | Before | After |
+| --- | ---: | ---: |
+| First paint | 27.59 ms | 27.71 ms |
+| First filled Applications page | 89.53 ms | 90.63 ms |
+| Intel active, 600 s each, no working helper | 55.08% | 53.59% |
+
+For the additional AMD-only and hidden-recording-off controls, the
+baseline column repeats the fresh reading for the same window state.
+The minimized window now reads graph data instead of sleeping between
+window events. There were 126 timer ticks across the 254 s probe
+and no paints. The unexposed and minimized controls with the internal
+flag off had zero ticks. At 2 s, the extra GPU and Network tasks added
+worker dispatch, sensor reads, netlink queries, appends and resident
+history buffers. The user has not accepted the new costs (#420).
+
+**After visiting Network and GPU**
+
+| Page | CPU % | Voluntary switches | RSS KiB | PSS KiB | Tick to paint µs |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Minimized | 0.00006 → 0.0314 | 3 → 877 | 76224 → 76324 | 14735 → 14726 | — |
+| Applications | 1.5936 → 1.7320 | 649 → 1089 | 76508 → 76584 | 15022 → 14881 | 63997 → 36212 |
+| Processes | 1.7233 → 1.7221 | 807 → 1164 | 76828 → 76988 | 15175 → 15081 | 67335 → 67498 |
+| CPU | 0.0618 → 0.0820 | 683 → 1035 | 76408 → 76504 | 14800 → 14747 | 2375 → 1420 |
+| Memory | 0.0498 → 0.0603 | 585 → 844 | 76136 → 76648 | 14794 → 14688 | 1542 → 1762 |
+| Network | 0.0725 → 0.0723 | 526 → 572 | 76076 → 76396 | 14761 → 14702 | 2264 → 1187 |
+| GPU | 0.0563 → 0.0734 | 322 → 548 | 76116 → 76352 | 14797 → 14725 | 2396 → 2212 |
+| CPU 0.5 s | 0.2236 → 0.2331 | 2018 → 2218 | 76492 → 76668 | 14826 → 14725 | 3054 → 3404 |
+| Network paused | 0.0188 → 0.0256 | 584 → 661 | 76232 → 76392 | 14810 → 14709 | — |
+
+**Setup.** Same hardware and instrumentation as step 1. Linux
+7.3.9-1-cachyos, powersave, eno1 and wlan0 up. 43 offscreen probes
+on cores 2–7 with private D-Bus. The 1-minute load averages were
+1.2978515625 at launch, 0.6103515625 at measurement start and 0.26171875 at the
+end. No builds or CTest during these page runs. After 50 s warmup,
+measure process CPU clocks, thread voluntary switches and final
+`smaps_rollup`. Library sharing affects PSS. Latency is the median
+from timer delivery through the first completed Qt update request.
+The watcher had 0 activations across the final probes. Startup and
+switch measurements used core 2 before the concurrent idle run.
+Each launch median uses 25 alternating runs after warmup. The tests
+measure the Qt offscreen backend. The fresh Applications paint median
+rose from 36.4 to 65.1 ms, but the direction reversed after visits.
+A smaller 61.4 s repeat with two fresh Applications probes on core 4,
+launches staggered by one second, measured 39.85 →
+41.17 ms. This timing is sensitive to concurrent process
+walks. The paired run does not establish a desktop frame-time change.
+
+| Page | To page, µs | Back to Applications, µs | To page GUI CPU, µs | Back GUI CPU, µs |
+| --- | ---: | ---: | ---: | ---: |
+| Processes | 1023 → 981 | 2353 → 684 | 1019 → 977 | 687 → 632 |
+| CPU | 435 → 428 | 2223 → 2190 | 434 → 425 | 564 → 526 |
+| Memory | 425 → 429 | 2220 → 2221 | 424 → 427 | 562 → 560 |
+| Network | 404 → 452 | 2232 → 2217 | 403 → 451 | 571 → 556 |
+| GPU | 496 → 514 | 1751 → 574 | 490 → 512 | 533 → 517 |
+
+25 warm switches each way. Wall times include scheduling and may
+overlap the worker. GUI CPU better isolates the switch itself.
+Network entry GUI CPU rose from 403 to 451 µs, GPU from 490.5 to
+512 µs. The pages now show histories already present on return.
+
+**Worker CPU.** Direct Release calls 2 s apart, 19 measured after
+five warmups. Full Network 323.8 → 325.0 µs, AMD history
+224.1 → 179.7 µs. New paths took 156.2 µs for hidden CPU and
+Memory, 174.1 µs for Network counters and 558.0 µs for a two-card
+batch. The latter exercises AMD and the i915 helper-source path
+with empty totals. Zero steady C++ allocations on these worker calls.
+The hidden and history probes ran alongside page measurements.
+The corrected full readings ran afterward, staggered by 1 s.
+Driver timings varied between runs.
+
+**Correction to step 3 and the first direct worker probes.** Probe mode
+3 paused GPU without visiting Network. The archived build then had
+an empty adapter list. The new one had two adapters at startup.
+Discard the resulting 188.2 → 345.2 µs Network comparison from step 3,
+and the first two mode 3 pairs at this gate. The corrected mode 7
+above visits Network, verifies two connected awake adapters in each
+build, then times steady reads. Logs are `before-equal5` and
+`after-equal5`. The page-level runs used normal sampling and needed
+no correction.
+
+In 6.6 s strace runs the final build sent 11 route requests on CPU,
+13 on Network and 11 while minimized. With hidden recording disabled
+it sent five at startup and none during minimization. With Network
+paused before launch it sent none. The latter two cases use probe-only
+controls. No user-facing switches were added.
+
+**Intel limitation.** KDE helper CPU, resident memory, wakeups and
+effect on GPU sleep with both cards recording **not measured: sandbox**.
+The process had NoNewPrivs 1, no effective capabilities and
+`perf_event_paranoid` 2. The installed helper carries `cap_perfmon=ep`.
+The cold recording run reported `helper 0 failed 1`. No permissions
+changed. The default result here includes the AMD card and Intel
+fallback when the helper fails. AMD only explicitly disables the second card in the probe.
+It cannot estimate the incremental cost of a working helper.
+
+Runtime PM counters for 0000:00:02.0, sampled every minute after
+12 s settling, minimized and offscreen. Baseline 330.469 s active,
+269.538 s suspended. Recording 321.540 s active, 278.467 s suspended.
+The card still slept in both runs. Neither had a persistent helper.
+Builds and tests overlapped parts of these legs. No concurrent idle
+probes. The recording leg began before #421's destructor-only fix.
+That change affects multiple helper owners at shutdown, outside
+this measurement. All page, launch and worker pairs use the final build.
+
+**Quit.** Three test children ignoring termination took 3002 ms just
+to destroy their window before #421. The entire focused test took
+3184 ms before and 1181, 1179 and 1182 ms after. The original run
+used the Release production objects with a fast-built test harness,
+the repeat used the full Release test. All three children reaped.
+No user processes involved.
+
+**Reproduction.** Local instrumentation in the existing ignored build
+tree. Start in the repository. `cost5.sh` uses private offscreen sessions
+and saves the raw pairs in `before-after.json` and `logs/`.
+
+```bash
+cd /home/pieman/Files/Archive/projects/platinum-task-manager/platinum-tm
+b="$PWD/build/background-graphs-part1"
+bash "$b/cost5.sh" prepare
+bash "$b/cost5.sh" >"$b/logs/cost5" 2>&1
+bash "$b/equal.sh" >"$b/logs/paired5" 2>&1
+bash "$b/latency5.sh"
+python3 "$b/report5.py"
+```
+
+Outside the sandbox, on an idle desktop, repeat the two legs before
+the page runs. Check for a persistent helper PID and `helper 1 failed 0`
+in the recording leg. If it keeps the GPU awake, stop and report it.
+The commands below sample only test processes and existing power
+counters. No permission changes are needed for these instructions.
+
+```bash
+cd /home/pieman/Files/Archive/projects/platinum-task-manager/platinum-tm
+b="$PWD/build/background-graphs-part1"
+for v in before after; do
+  bash tests/private-gui-session.sh env QT_QPA_PLATFORM=offscreen taskset -c 6 python3 "$b/awake.py" "$v"
+done
+bash tests/private-gui-session.sh python3 "$b/idle5.py" before after
+for v in before after; do
+  bash tests/private-gui-session.sh env QT_QPA_PLATFORM=offscreen perf stat -e sched:sched_wakeup "$b/$v-probe" -1 2000 0 182000
+done
+```
+
+Tracefs scheduler events were inaccessible here. The perf event above
+counts wakeups emitted by the monitored tasks. It does not count all
+wakeups received by them. The per-thread proxy and Qt watcher activation
+counts are reported separately.
+
+## 2026-12-21, Codex (GPT-6) — Window restore after hidden recording (#424–425)
+
+Compared the uncommitted part 1 tree over `3b33e4c` immediately before
+the restore fixes with the same tree after them. Saved the sources and
+linked a separate Release probe before editing. Same Core Ultra 7 270K
+Plus, powersave, Linux 7.3.9-1-cachyos, RX 9070 XT and i915. Private
+D-Bus, Qt offscreen, 2 s interval. The desktop was active and test runs
+overlapped these comparisons. The Intel row measures app fallback.
+`NoNewPrivs=1` here, no successful live Intel helper run.
+
+Each restore followed a hide and a completed hidden refresh. Medians of
+four run medians per build, 41 restores per run after five warmups,
+CPU 2, before/after/after/before then the reverse. Times in µs, before
+→ after. The first two columns start just before show and end after
+handling the exposed window event and the first window paint respectively.
+Settled includes the foreground sample and event processing.
+
+| Page | GUI CPU through expose | Wall to first paint | Settled GUI CPU | Settled wall |
+| --- | ---: | ---: | ---: | ---: |
+| Memory | 424.9 → 429.4 | 216.5 → 219.6 | 468.6 → 468.8 | 620.6 → 620.6 |
+| Network | 412.2 → 409.9 | 228.1 → 225.1 | 468.0 → 459.3 | 619.6 → 611.3 |
+| GPU AMD | 450.3 → 466.4 | 224.7 → 238.1 | 572.8 → 582.5 | 1023.6 → 1232.2 |
+| GPU Intel | 357.3 → 369.3 | 207.8 → 218.3 | 409.6 → 421.6 | 562.5 → 574.8 |
+
+GPU spends 12–16 µs more GUI CPU through expose to clear hover and
+refresh captions, tooltips and readings before the worker returns.
+AMD settled wall time varied substantially (1006–1295 µs before,
+990–1393 µs after). The +209 µs median includes the asynchronous read
+and scheduling. Memory advances the graph end immediately (+4.5 µs
+through expose). These costs are part of the pending #420 decision.
+
+Page entry from Applications, same run order on CPU 6, 25 warm switches
+per run. Median GUI CPU / wall µs through four event drains, before waiting
+for worker completion. Memory 415.4 / 416.7 → 420.4 / 423.1, Network
+439.8 / 441.8 → 435.8 / 438.2, AMD GPU 511.5 / 515.3 → 490.9 / 494.0.
+The GPU keeps its existing card selector on return.
+
+Paired processes on CPUs 2–5, one CPU per page shared by both versions.
+After 50 s warmup, measured process CPU as a percentage of one core
+over 182 s, summed voluntary context switches across threads as a wakeup
+proxy, then read RSS/PSS from smaps_rollup. Tick to completed Qt update
+is the median over the 254 s run. No compositor timing. All eight runs
+had 126–127 ticks, zero network notifier activations and no live helper.
+
+| State | CPU % | Switches | RSS KiB | PSS KiB | Tick to update µs |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Memory | 0.0616 → 0.0580 | 882 → 915 | 76424 → 76376 | 16973 → 17053 | 1133 → 1251 |
+| Network | 0.0558 → 0.0543 | 595 → 581 | 76268 → 76376 | 16916 → 16907 | 958 → 972 |
+| AMD GPU | 0.0699 → 0.0689 | 607 → 608 | 76148 → 76116 | 16895 → 16890 | 892 → 1021 |
+| Minimized | 0.0310 → 0.0271 | 916 → 898 | 74676 → 74596 | 15381 → 15344 | No paint |
+
+Single paired observation. Onscreen update medians increased by 14–130 µs
+in this run. The new work runs on entry and restore, outside steady
+sampling. A separate before-only run measured 1012, 1619 and 1608 µs
+respectively. The pairs share a CPU and libraries, so scheduling and PSS
+can differ from isolated runs. Direct wakeup tracing unavailable.
+
+Local reproduction with the retained Release binaries and probe sources
+in the ignored build directory (pre linked before edits, post after).
+
+```bash
+f=build/fix424-425
+bash "$f/bench.sh" pre post post pre post pre pre post
+for v in pre post post pre post pre pre post; do
+  bash tests/private-gui-session.sh env QT_QPA_PLATFORM=offscreen taskset -c 6 "$f/$v-probe" 6 2000 0 0
+done
+bash tests/private-gui-session.sh python3 "$f/idle.py" pre post
+```
+
+## 2026-12-21, Gemini (Gemini Neon) — #420 targeted optimization audit (per-thread switches, syscalls, live Intel helper)
+
+Working tree over `3b33e4c` (after `#424–#425` fixes, using existing Release
+`build/background-graphs-part1/after-probe`). Core Ultra 7 270K Plus, powersave,
+Linux 7.3.9-1-cachyos, RX 9070 XT (`0000:04:00.0`, `amdgpu`, `control=on`),
+Intel iGPU (`0000:00:02.0`, `i915`, `control=auto`), `eno1` + `wlan0` up,
+private D-Bus, Qt offscreen, pinned to CPU 2. Active desktop session; `NoNewPrivs=0`
+allowed `/usr/lib/ksystemstats_intel_helper` (`cap_perfmon=ep`) to run normally.
+
+Per-thread voluntary context switches and CPU over 14.00 s (7 ticks at 2 s)
+after 5 s warmup, single probe at a time (no concurrent probe contention):
+
+| Mode (Minimized, 2 s) | GUI vol_sw (/ 2 s) | Worker vol_sw (/ 2 s) | Main vol_sw (/ 2 s) | Helper vol_sw (/ 2 s) | Main CPU % | Helper CPU % |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| GPU paused (`Regular` + `NetworkHistory`) | 3.00 (21) | 2.00 (14) | 5.00 (35) | — | 0.0263% | — |
+| AMD-only (`Regular` + `GpuHistory` + `NetworkHistory`) | 4.00 (28) | 3.00 (21) | 7.00 (49) | — | 0.0437% | — |
+| Default (live `ksystemstats_intel_helper`) | 6.00 (42) | 3.00 (21) | 9.00 (63) | 2.00 (14) | 0.0634% | 0.0186% |
+
+- **Dispatch cost:** Every sequential `QtConcurrent::run` + `QFutureWatcher`
+  round-trip adds exactly `2.00` voluntary switches per 2 s tick (`1.00` GUI +
+  `1.00` `Thread (pooled)`). `QDBusConnectionManager` had `0` switches.
+- **Syscall trace (`strace -f -T -tt -y` on minimized AMD-only, mode 5):**
+  One 2 s tick ran 21 `write(eventfd)`, 6 `read(eventfd)`, 15 `futex`, and 6
+  `ppoll` calls around 17 collector syscalls (`/proc/stat`, `/proc/meminfo`,
+  5 AMD `pread64`, and 5 syscalls × 2 NICs). Zero `openat`/`close`/`stat` in
+  steady state.
+- **GPU two-card batch (`strace -T -y` on `after-probe 7 2000 0 0`):** 7
+  `pread64` syscalls total (5 `amdgpu`, 2 `i915` with empty totals; 1 `i915`
+  once helper runs), `15.0 µs` tight-loop, zero allocations. At 2 s spacing,
+  `amdgpu`'s `gpu_busy_percent` SMU read took `~289 µs`; `i915` `runtime_status`
+  took `~1.8 µs`.
+- **Network counters:** `eno1` `sendto(RTM_GETLINK)` took `~148 µs` inside
+  `igc`; `wlan0` took `~20 µs`.
+- **Live `ksystemstats_intel_helper`:** Persistent single-threaded child
+  (`VmRSS: 4,620 KiB`, `RssAnon: 248 KiB`, `RssFile: 4,372 KiB`), `0.0186%`
+  CPU (`186 µs/s`), `1.00` vol_sw/s (hardcoded 1 s `sleep(1)` loop). Waking
+  Platinum's GUI thread every 1 s via `readyReadStandardOutput` added `+0.0095%`
+  GUI CPU (`0.0074% → 0.0169%`) and `+2.00` vol_sw / 2 s.
+- **PM limit:** `0000:00:02.0` stayed `active` across all three 14 s legs
+  (including GPU-paused) due to active desktop usage (lifetime counters
+  4,419 s active / 3,371 s suspended). Idle-desktop 10-minute paired sleep
+  check still pending. `perf_event_paranoid` is `2`.
+
+Reproduce:
+
+```bash
+cd /home/pieman/Files/Archive/projects/platinum-task-manager/platinum-tm
+bash tests/private-gui-session.sh env QT_QPA_PLATFORM=offscreen strace -f -T -tt -y taskset -c 2 build/background-graphs-part1/after-probe -1 2000 5 8500
+bash tests/private-gui-session.sh env QT_QPA_PLATFORM=offscreen strace -T -y taskset -c 2 build/background-graphs-part1/after-probe 7 2000 0 0
+```
+
+## 2026-12-21, Claude Code (Claude Opus 5.5) — Review of the #420 optimization audit
+
+Current part 1 tree (`build/fix424-425/post-probe`, no code changed), Release,
+minimized, 2 s, one probe at a time on CPU 2, private D-Bus, offscreen, load 0.2 to
+0.3. `NoNewPrivs` 0, so KDE's real Intel helper runs. Thread CPU from `schedstat`,
+6 s warmup, then 24 s (30 s for the default case). Everything per 2 s tick.
+
+| Case | GUI thread | Worker | Process CPU | GUI / worker switches |
+| --- | ---: | ---: | ---: | ---: |
+| GPU paused | 170 µs | 491 µs | 0.0330% | 3.00 / 2.00 |
+| AMD only | 200 µs | 945 µs | 0.0572% | 4.08 / 3.00 |
+| Default, both cards | 373 µs | 1,022 µs | 0.0697% | 6.07 / 3.00 |
+
+The helper itself used 65 µs per 2 s (0.0032%) and 1.93 switches, with the Intel
+card asleep for about 40% of that run.
+
+**One extra worker dispatch.** A standalone Qt program with an empty worker task,
+20 ticks 2 s apart: 24, 109, 153 and 195 µs of process CPU per tick with 0, 1, 2
+and 3 dispatches in a row. So 43 µs for each one after the first. Three together
+take 174 µs of wall time, right after the tick.
+
+**Reading the helper.** Standalone, a fake helper that prints an i915 line once a
+second, 15 ticks 2 s apart:
+
+| Reader | Process CPU per 2 s | Switches per 2 s |
+| --- | ---: | ---: |
+| No helper | 30 µs | 1.00 |
+| `QProcess` output, as now | 121 µs | 3.00 |
+| Same with a coarse watchdog and a stack array | 112 µs | 3.00 |
+| Pipe read without blocking at the tick | 37 µs | 1.00 |
+
+Parsing alone: 0.139 µs per line with the `QSet`, 0.057 µs with the stack array.
+
+**Intel GPU sleep with the real helper.** Runtime PM counters of 0000:00:02.0, legs
+of 100 s after 10 s of settling, in this order, minimized, desktop in light use,
+load 0.50 falling to 0.03. The helper was running at all 20 checks of both "both cards"
+legs and never in the others.
+
+| Leg | Awake |
+| --- | ---: |
+| No app | 57.5% |
+| Both cards | 57.4% |
+| AMD only | 56.0% |
+| AMD only | 54.2% |
+| Both cards | 52.2% |
+| No app | 50.5% |
+
+Averages 54.0% without the app, 55.1% AMD only, 54.8% both. Recording doesn't keep
+the card awake here. The slow drift is larger than any difference between legs.
+
+Sources in `build/review420/`. Reproduce the first table with
+
+```bash
+bash tests/private-gui-session.sh env QT_QPA_PLATFORM=offscreen python3 build/review420/prof.py build/fix424-425/post-probe 0 2 30
+```
+
+and the sleep legs (about 11 minutes) with
+
+```bash
+bash tests/private-gui-session.sh env QT_QPA_PLATFORM=offscreen python3 build/review420/legs.py build/fix424-425/post-probe 100 n0550n
+```
+
+## 2026-12-21, Claude Code (Claude Opus 5.5) — #426, Intel helper read at the tick
+
+Before is `build/fix424-425/post-probe`, after is the same probe with the new
+`gpuhelper.cpp`. Release, offscreen, private D-Bus, KDE's real helper, load 0.1 to
+0.4. Measured only once the helper was running, after 6 s more. Everything per 2 s.
+
+**Minimized, 2 s, both cards**
+
+| Run | GUI thread | GUI switches | Worker |
+| --- | ---: | ---: | ---: |
+| Side by side, 3 × 24 s, before | 393 µs | 6.22 | 1,104 µs |
+| Side by side, 3 × 24 s, after | 238 µs | 4.22 | 747 µs |
+| Alone, 2 × 18 s, before | 324 µs | 6.00 | 1,052 µs |
+| Alone, 2 × 18 s, after | 230 µs | 4.67 | 779 µs |
+
+So 95 to 156 µs and up to two switches less. Side by side means both at once on CPUs
+2 and 4, swapped every round. **Don't count the worker column as a gain.** Its code
+hasn't changed. It is mostly the AMD reading, and in an earlier set of runs it was
+the other way round (910 and 977 µs before, 1,039 and 1,152 µs after). That set is
+left out above because the Intel card was asleep at launch in two of its four runs, so
+the helper started late.
+
+**Window visible,** side by side, 2 × 14 s
+
+| Case | GUI before | GUI after | Switches before | after |
+| --- | ---: | ---: | ---: | ---: |
+| CPU page, 2 s | 1,507 µs | 1,493 µs | 6.00 | 3.79 |
+| Intel GPU page, 0.5 s | 2,406 µs | 2,420 µs | 14.78 | 12.86 |
+
+Two switches less, CPU time the same within noise, also when it reads more often than
+the helper writes.
+
+**Calls,** fake helper, process with 120 MB in use, median of 60, three runs
+
+| Call | Before | After |
+| --- | ---: | ---: |
+| `start()` | 663, 700, 688 µs | 496, 662, 650 µs |
+| `start()` without `UseVFork` | | 637 µs, one run |
+| `totals()` with one or two lines | 0.2 µs | 7 to 17 µs |
+| `stop()` | 20 to 22 µs | 8 to 19 µs |
+
+**Memory,** both running: RSS 78,892 and 78,768 KiB, PSS 23,664 and 23,511 KiB,
+private dirty 11,724 and 11,716 KiB. Same number of open files (60 and 44). The
+helper itself is unchanged at 62 to 84 µs and two switches.
+
+Sources in `build/fix426/`. Reproduce with
+
+```bash
+bash tests/private-gui-session.sh env QT_QPA_PLATFORM=offscreen python3 build/fix426/pair.py -1 2000 0 24 3
+```
+
+and `solo.py` with the same arguments for one at a time.
+
+## 2026-12-21, Claude Code (Claude Opus 5.6) — Audit of #426, measured again
+
+Same probe source and the same "before" binary as the entry above, "after" built fresh in
+`build/audit-426/rel`. Release, offscreen, private D-Bus, KDE's real helper, load under
+0.3. Side by side on CPUs 2 and 4, swapped every round, with an even number of rounds so
+each version gets both. Per 2 s.
+
+| Run | GUI before | GUI after | Switches before | after |
+| --- | ---: | ---: | ---: | ---: |
+| Minimized, 2 s, 4 × 11 s, before started first | 331 µs | 218 µs | 5.73 | 4.00 |
+| Minimized, 2 s, 2 × 16 s, after started first | 344 µs | 277 µs | 6.00 | 4.31 |
+| Intel GPU page, 0.5 s, 2 × 14 s | 2,977 µs | 2,296 µs | 14.36 | 12.57 |
+
+The GPU page rounds vary too much (2,147 to 3,381 µs) to call that a gain, only no loss.
+The worker used less in the new version in both minimized runs (1,435 and 1,293 µs
+before, 671 and 763 µs after). Its code is the same and the cause wasn't found, so don't
+count it. PSS is 1.6 to 1.9 MB higher for whichever version is read second, because the
+other has already been stopped and no longer shares its file pages. Private dirty memory is the same
+(12,060 to 12,100 KiB minimized), and so are the open files (33 and 44).
+
+```bash
+bash tests/private-gui-session.sh env QT_QPA_PLATFORM=offscreen python3 build/audit-426/pair.py -1 2000 0 11 4
+```
+
+`pair-rev.py` with the same arguments starts the new version first.
+
+## 2026-12-21, Claude Code (Claude Opus 5.6) — #427, limit for a silent helper
+
+Before is the working tree with #426, after has the 4.2 s limit. In the disassembly of
+`gpuhelper.cpp` only the constant differs, in two places. Release, offscreen, KDE's real
+helper, minimized at 2 s, side by side on CPUs 2 and 4, swapped, 2 × 18 s. Per 2 s.
+
+| | Before | After |
+| --- | ---: | ---: |
+| GUI thread | 147 µs | 156 µs |
+| GUI switches | 4.06 | 4.00 |
+| Worker | 837 µs | 879 µs |
+| Private anonymous memory | 12,104 to 12,108 KiB | 12,056 to 12,072 KiB |
+
+The differences are noise. Startup and sample-to-screen latency weren't measured.
+
+```bash
+bash tests/private-gui-session.sh env QT_QPA_PLATFORM=offscreen python3 build/audit-426/pair-rev.py -1 2000 0 18 2
+```

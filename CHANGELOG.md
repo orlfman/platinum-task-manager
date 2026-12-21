@@ -1,5 +1,205 @@
 # Changelog
 
+## 2026-12-21, Claude Code (Claude Opus 5.6) — Part 1 committed, #420 accepted
+
+- The user installed `build/system` and accepted the cost of recording while minimized
+  (#420). The installed app and root helper match the build. Committed, not pushed.
+- The user hasn't reported the desktop check separately. Next: part 2.
+
+## 2026-12-21, Gemini (Gemini Neon) — Independent audit of #426, #427, and #428
+
+- Independently audited Claude's `#426`, `#427`, and `#428` fixes in the
+  working tree over `3b33e4c` (audit logs only; no code, tests, or plan docs
+  edited). Verified tick-time private pipe reading in `src/gpu/gpuhelper.*`,
+  the 4.2 s `LineLimit` and updated `docs/PLAN-GPU-PAGE.md` 4.5, the new
+  `GpuHelperTest::silence` and `aboutwindow-test.cpp` tests, and paired
+  Release numbers in `docs/PERFORMANCE.md`. Zero new findings.
+- Verified warning-free Release (`-Wall -Wextra -DPTM_BENCHMARKS=ON`) 21/21
+  (312.07 s), leak-checked ASan/UBSan 21/21 (327.87 s), sanitized offscreen
+  launch, `desktop-file-validate`, isolated `DESTDIR` install/uninstall, and
+  `git diff --check`. `#420` remains open for the user's cost decision and
+  desktop check. No commit, push, or installation.
+
+## 2026-12-21, Claude Code (Claude Opus 5.6) — Notice a silent Intel helper sooner (#427, #428)
+
+- `src/gpu/gpuhelper.cpp`: the limit goes from 4.5 to 4.2 s. At the 5 s GPU rate with a
+  0.5 s page, readings are 4.5 s apart and the old limit was often just missed.
+- `tests/gpuhelper-test.cpp`: new test `silence`. 4 s without a line is fine, 4.4 s
+  isn't, and a helper that recovered is still watched. It adds 12 s to `gpu-helper`.
+- `docs/PLAN-GPU-PAGE.md` 4.5 corrected: at most about 13 s at the 5 s rate, not 11.
+- Reviewed Gemini's check of the #426 audit. It agrees, no new findings.
+- All 21 tests pass in Release and leak-checked ASan/UBSan. Only the constant differs in
+  the compiled helper, no measurable cost. Details in `AUDIT.md`.
+- `build/system` rebuilt without warnings. Staged install, desktop file and removal
+  checked. Uncommitted. Next: the user installs it, then the desktop check and #420.
+
+## 2026-12-21, Claude Code (Claude Opus 5.6) — Audit of the #426 fix
+
+- The fix is correct and its savings are confirmed: minimized, the GUI thread uses 68 to
+  112 µs less per 2 s and wakes 1.7 times less. Same private memory.
+- Opened #427 (P3): at the 5 s GPU rate a stalled helper goes unnoticed for up to about
+  14 s, the docs say 11. Opened #428 (P3): two details of that check aren't tested.
+- All 21 tests pass in Release and leak-checked ASan/UBSan. Details in `AUDIT.md`,
+  numbers in `docs/PERFORMANCE.md`, sources in `build/audit-426/`.
+- Only the logs were edited. Uncommitted, `build/system` not rebuilt, not installed.
+  Next: fix #427 and #428 if the user wants, then the desktop check and #420.
+
+## 2026-12-21, Claude Code (Claude Opus 5.5) — Read the Intel helper at the tick (#426)
+
+- `src/gpu/gpuhelper.{h,cpp}`: the helper writes to our own pipe, and `totals()`
+  empties it when a GPU reading is due. Before, every line woke the app once a second.
+- Bad output is reported after the sample is dispatched. Silence is noticed at a
+  reading, after 7 to 9 s at 2 s (6 s before). An exit is still noticed at once.
+- Tests: backlog, no wakeups, app and helper stopped together, open files, and bad
+  output while the window prepares a sample. 14 broken versions all caught.
+- Release and leak-checked ASan/UBSan 21/21. Minimized, the GUI thread uses 95 to
+  156 µs less per 2 s and wakes twice less. No measured cost elsewhere. Numbers in
+  `docs/PERFORMANCE.md`, details in `AUDIT.md`.
+- `docs/PLAN-GPU-PAGE.md` 4.5 updated. Nothing else in part 1 was changed.
+  Uncommitted, together with Codex's part 1. `build/system` not rebuilt, not installed.
+  Next: the user's desktop check and cost decision (#420), then part 2.
+
+## 2026-12-21, Claude Code (Claude Opus 5.5) — Review of the #420 optimization audit
+
+- Repeated Gemini's measurements, same switch counts. Measured what a worker
+  dispatch and the Intel helper's output cost.
+- Opened #426 (P3): read the helper at the tick instead of every second. Advises
+  against merging the worker tasks. Details in `AUDIT.md`.
+- Ran the check with KDE's real helper that Codex's sandbox couldn't: the Intel GPU
+  sleeps as much with recording as without.
+- No code changed, no suites run. Test sources in `build/review420/`. Uncommitted.
+  Next: the user's decision on #426 and the cost (#420), then the desktop check.
+
+## 2026-12-21, Gemini (Gemini Neon) — Targeted optimization audit for #420
+
+- Profiled per-thread voluntary context switches, steady-state `strace`
+  syscalls, and live `ksystemstats_intel_helper` overhead (`NoNewPrivs=0`) on
+  the background graphs part 1 working tree over `3b33e4c` (logs only; no code,
+  tests, or plan docs edited).
+- Confirmed GPU/Network collector CPU is already tight and driver-bound (7
+  `pread64` syscalls for both GPUs, 15.0 µs tight-loop; `amdgpu` SMU
+  `gpu_busy_percent` ~289 µs at 2 s; `eno1` `igc` `RTM_GETLINK` ~148 µs).
+- Measured live `ksystemstats_intel_helper` (`0.0186%` CPU, `4,620 KiB` VmRSS /
+  `248 KiB` `RssAnon`, `1.00` vol_sw/s) plus `+0.0095%` GUI CPU and `+2.00`
+  GUI vol_sw / 2 s from its 1 Hz pipe wakeups.
+- Identified two low-risk optimizations under `#420` (consolidating background
+  worker dispatches 3 → 1 while hidden and 3 → 2 on visible non-GPU/Net pages
+  to save 4.00 / 2.00 vol_sw per 2 s tick, plus zero-alloc parsing and coarse
+  watchdog timer in `src/gpu/gpuhelper.cpp`). Logged in `AUDIT.md`, `PLAN.md`,
+  and `docs/PERFORMANCE.md`.
+
+## 2026-12-21, Gemini (Gemini Neon) — Re-audit of #424 and #425 fixes
+
+- Independently re-audited Codex's (GPT-6) fixes for `#424` and `#425` on the
+  background graphs part 1 working tree over `3b33e4c` (audit logs only; no
+  code, tests, or plan docs edited).
+- Verified both `#424` (immediate GPU captions/tooltips/history refresh on
+  restore via `GpuPage::showCards()`) and `#425` (shared `selectPage()` and
+  restore logic for Network expiry/suspend/pause break and Memory
+  `showHistoryThrough()` while preserving paused frozen views), along with
+  the new `restoreIntel`, `restoreNetwork`, and `hiddenSampling` regression
+  tests and `docs/PERFORMANCE.md` restore measurements. Zero new findings.
+- Verified Release 21/21 (277.30 s), leak-checked ASan/UBSan 21/21 (295.72 s),
+  sanitized offscreen launch, `desktop-file-validate`, isolated `DESTDIR`
+  install/uninstall, and `git diff --check`. `#420` remains open for the
+  user's cost decision, idle-desktop live Intel helper check, and desktop
+  review. No commit, push, or installation.
+
+## 2026-12-21, Codex (GPT-6) — Refresh recorded graphs on window restore
+
+- Confirmed Gemini #424 and #425. In `src/app/aboutwindow.cpp`, page entry
+  and restore now show recorded GPU and Memory history and check Network
+  rates for expiry, suspend and pause breaks before the worker returns.
+  In `src/gpu/gpupage.cpp`, clear hover and refresh Intel fallback labels
+  and tooltips even if the source changed while hidden. Reuse the card list.
+- Regression tests in `tests/aboutwindow-test.cpp` and `CMakeLists.txt`.
+  Six reproduced failures, then 82/82 focused checks. Final warning-free
+  Release 21/21 (212.28 s), leak-checked ASan/UBSan 21/21 (222.74 s),
+  sanitized launch, desktop validation and `git diff --check` passed.
+- Paired Release restore GUI CPU through exposure (µs) was 424.9 → 429.4
+  on Memory, 412.2 → 409.9 on Network, 450.3 → 466.4 on AMD and
+  357.3 → 369.3 on Intel fallback. The extra work updates the graph and
+  source immediately. AMD wall time including the worker rose from 1024
+  to 1232 µs with overlapping ranges. Steady update medians rose 14–130 µs
+  in one paired run with no steady sampling change. See `docs/PERFORMANCE.md`.
+- Updated `AUDIT.md` and `PLAN.md`. Uncommitted over `3b33e4c`. No Preferences
+  edits, system build, installation or push. Actual desktop review, live
+  Intel helper measurements and user acceptance of costs (#420) remain.
+
+## 2026-12-21, Gemini (Gemini Neon) — Audit of background graphs part 1
+
+- Independent audit of Codex's (GPT-6) background graphs part 1 working tree
+  over `3b33e4c` (audit logs only; no code, tests, or plan docs edited).
+- Found two P2 bugs on hidden-to-visible restore in `src/app/aboutwindow.cpp`:
+  - `#424`: Restoring onto `Page::Gpu` after an `i915` helper failure or
+    missing helper discovered while hidden leaves Intel captions and tooltips
+    permanently stuck in `Whole card` wording (and waits for the seed to show
+    recorded points), because `m_gpuStore` already applied `Apps` while hidden
+    and neither `updateSampling()` nor the next `GpuStore::apply()` triggers
+    `m_gpuPage->captions()`.
+  - `#425`: Restoring onto `Page::Network` skips `selectPage()`'s
+    suspend/pause `breakHistory()` and `expire()` checks before `showStore()`,
+    and restoring onto `Page::Memory` skips `showHistoryThrough()`.
+- Verified Release 21/21 (278.72 s), leak-checked ASan/UBSan 21/21 (300.76 s),
+  sanitized offscreen launch, `desktop-file-validate`, isolated `DESTDIR`
+  install/uninstall, and `git diff --check`. `#420` remains open for the
+  user's cost decision and idle-desktop live Intel helper check. No commit,
+  push, or installation.
+
+## 2026-12-21, Codex (GPT-6) — Background graphs part 1, steps 4 and 5
+
+- `src/app/aboutwindow.*` keeps graph sampling on by default between first
+  show and close. Hide preserves the pending deadline and accepts graph
+  points already in flight. The next ticks run every 2 s, respecting
+  slower GPU and Network intervals. Process scans, Wi-Fi details, power,
+  temperatures and precise counters stop. Restore re-enables application
+  actions. No Preferences changes or new saved settings.
+- `src/gpu/gpuhelper.*` and the window now share the quit deadline across
+  all cards. Fixed a startup race and added window and quit tests, including
+  coverage of the old stop path. `CMakeLists.txt` includes the restore
+  action check at 150% scale. Updated decision 42, README, agent rules and
+  the Network and GPU plans.
+- Release and leak-checked ASan/UBSan 21/21 each, clean builds, sanitized
+  launch, desktop-file validation, staging and removal passed. Detected
+  all 17 mutations. Three unresponsive test helpers took 3.18 s in the
+  focused test before the fix and 1.18 s afterward.
+- Over 182 s minimized, CPU went from 0.00011% to
+  0.0340% of one core. Voluntary switches went from 7
+  to 903, RSS 73648 → 74348 KiB and PSS 13031 → 13219 KiB.
+  First paint 27.59 → 27.71 ms and first filled page 89.53 → 90.63 ms.
+  The new cost pays for graph readings, worker dispatch and retained
+  histories. See `docs/PERFORMANCE.md` for page pairs and methods.
+- Intel active time over ten minutes was 55.08% → 53.59% without a
+  working KDE helper. Real helper performance not measured. The sandbox
+  also blocked direct wakeup tracing. Independent review, user desktop
+  review and cost acceptance are pending. Uncommitted and uninstalled.
+
+## 2026-12-20, Codex (GPT-6) — Background graphs part 1 through step 3
+
+- Paused at the user's request. Working tree over `3b33e4c`. No commit,
+  installation, Preferences or saved settings changes.
+- Step 1 measured archived `762ab59` before edits. Step 2 moved rings and
+  per-device state into window-owned `gpu/gpuhistory.*` and
+  `network/nethistory.*`, updated views, CMake, tests and the agent guide.
+  Step 3 changed `app/aboutwindow.*`, GPU data, stores and pages, CPU clock
+  access and shared hover. The first result and loaded settings enable
+  recording on visible pages. Network uses counters only off page.
+  Eligible GPUs share one worker batch with independent timers and helpers.
+  No early page creation. Pause remains available for Network and GPU.
+- Release and leak-checked ASan/UBSan each passed 21/21 at all three steps.
+  Desktop validation, isolated staging and sanitized launch passed. Window,
+  GPU data and both device page tests cover the new scheduling and baselines.
+  See `AUDIT.md` for test fixture repairs and `docs/PERFORMANCE.md` for
+  measurements. On fresh pages at 2 s, recording added 0.0025–0.0284 percentage
+  points of one core in the paired run. Applications went from 1.2790% to
+  1.3074%, CPU from 0.0536% to 0.0735%. Network timer to paint rose from
+  1.02 to 1.55 ms. More reads and worker completions start at launch.
+  User acceptance required before commit.
+- Step 4 is untouched. Continue in `app/aboutwindow.*` and the window tests
+  with §2.3 and the internal default-on flag. Preserve the old hidden tests
+  with the flag off. Step 5, live Intel and desktop checks, user sign-off on
+  costs and independent review still pending. Leave `build/system` alone.
+
 ## 2026-12-20, Claude Code (Claude Opus 5.5) — Split hand-off committed
 
 - Committed and pushed the two-part background-graphs hand-off at the user's

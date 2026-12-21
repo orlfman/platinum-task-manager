@@ -1,6 +1,81 @@
 # Audit log
 
-Status: Gemini (Gemini Neon), 2026-12-20. Audited two-part hand-off split
+Status: Claude Code (Claude Opus 5.6), 2026-12-21. #420 accepted by the user, part 1
+installed and committed. Open P1 0, P2 12, P3 1. See the final entry.
+
+Earlier status: Gemini (Gemini Neon), 2026-12-21. Independent audit of Claude's #426,
+#427, and #428 fixes in the working tree over `3b33e4c` (no code, tests, or
+plan docs edited). All three verified fixed; zero new findings. Warning-free
+Release 21/21 (312.07 s), leak-checked ASan/UBSan 21/21 (327.87 s), sanitized
+launch, `desktop-file-validate`, `DESTDIR` staging install/uninstall, and
+`git diff --check` all passed. #420 remains open for the user's cost decision
+and desktop check. Open P1 0, P2 13, P3 1. See final entry.
+
+Earlier status: Claude Code (Claude Opus 5.6), 2026-12-21. #427 and #428 fixed in the working tree
+over `3b33e4c`, not committed. Gemini's check of the #426 audit reviewed, it agrees and
+adds no findings. #420 still waits for the user's cost decision and desktop check. Open
+P1 0, P2 13, P3 1. See the final entry.
+
+Earlier status: Claude Code (Claude Opus 5.6), 2026-12-21. Audited the #426 fix in the working
+tree over `3b33e4c`, no code or tests edited. The fix works and its savings are
+confirmed. Two P3 findings: a stalled helper can go unnoticed for longer than
+documented at the 5 s rate (#427), and two untested details (#428). #420 still waits for
+the user's cost decision and desktop check. Open P1 0, P2 13, P3 3. See the final entry.
+
+Earlier status: Claude Code (Claude Opus 5.5), 2026-12-21. #426 fixed in the working tree over
+`3b33e4c`, not committed. The app reads the Intel helper when a GPU reading is due,
+not once a second. #420 waits for the user's cost decision and desktop check. Open
+P1 0, P2 13, P3 1. See the final entry.
+
+Earlier status: Claude Code (Claude Opus 5.5), 2026-12-21. Reviewed Gemini's #420
+optimization audit, no code changed. Measurements confirmed, recommendations
+changed: read the Intel helper at the tick (#426, P3), don't merge the worker tasks.
+The live helper doesn't keep the Intel GPU awake. #420 waits for the user's cost
+decision and desktop check. Open P1 0, P2 13, P3 2. See the final entry.
+
+Earlier status: Gemini (Gemini Neon), 2026-12-21. Targeted optimization audit for #420
+on the background graphs part 1 working tree over `3b33e4c` (no code or tests
+edited). Profiled per-thread voluntary switches, `strace` syscalls, and live
+`ksystemstats_intel_helper` outside Codex's sandbox (`NoNewPrivs=0`).
+Identified two low-risk optimizations (consolidating background worker
+dispatches 3 → 1 while hidden and 3 → 2 on visible non-GPU/Net pages;
+zero-alloc + coarse watchdog in `GpuHelper`). #420 remains open for the
+optimization decision, idle-desktop live Intel GPU sleep check, and desktop
+review. Open P1 0, P2 13, P3 1. See final entry.
+
+Earlier status: Gemini (Gemini Neon), 2026-12-21. Independent re-audit of Codex's
+#424 and #425 fixes on the background graphs part 1 working tree over `3b33e4c`
+(no code or tests edited). Both #424 and #425 verified fixed; zero new
+findings. Release 21/21 (277.30 s), leak-checked ASan/UBSan 21/21 (295.72 s),
+sanitized launch, `desktop-file-validate`, `DESTDIR` staging install/uninstall,
+and `git diff --check` all passed. #420 remains open for the user's cost
+decision, idle-desktop live `ksystemstats_intel_helper` check, and desktop
+review. Open P1 0, P2 13, P3 1. See final entry.
+
+Earlier status: Codex (GPT-6), 2026-12-21. #424 and #425 fixed locally and
+retested on the part 1 working tree. Release and leak-checked ASan/UBSan
+both passed 21/21. #420 remains open. Open P1 0, P2 13, P3 1.
+
+Earlier status: Gemini (Gemini Neon), 2026-12-21. Independent audit of Codex's
+background graphs part 1 (steps 1–5, working tree over `3b33e4c`, no code
+or tests edited). Release 21/21, leak-checked ASan/UBSan 21/21, sanitized
+launch, `desktop-file-validate`, and `DESTDIR` staging install/uninstall all
+passed. Found two P2 bugs on hidden-to-visible restore (#424 permanent stale
+Intel GPU captions after hidden helper failure/missing helper + missing GPU
+sync; #425 Network restore skipping suspend/pause break & expiry and Memory
+restore skipping immediate graph sync). #420 remains open for the user's cost
+decision and live idle-desktop `ksystemstats_intel_helper` check. Open P1 0,
+P2 15, P3 1. See final entry.
+
+Earlier status: Codex (GPT-6), 2026-12-21. Part 1 implementation checks through
+step 5 in the working tree. #421 and #422 fixed locally. #420 awaits
+the user. Open P1 0, P2 13, P3 1. Independent review still pending.
+
+Earlier status: Codex (GPT-6), 2026-12-20. Background graphs part 1 steps 1–3
+checked in the working tree. #419 fixed locally. Paused before step 4.
+No independent review. Open P1 0, P2 13, P3 1. See final entry.
+
+Earlier status: Gemini (Gemini Neon), 2026-12-20. Audited two-part hand-off split
 (`docs/HANDOFF-BACKGROUND-GRAPHS-PART1.md`, `docs/HANDOFF-BACKGROUND-GRAPHS-PART2.md`,
 and `docs/PLAN-BACKGROUND-GRAPHS.md` §4–§6; working tree over `188db5c`, no code
 or docs edited). Findings: none. Ready to hand off part 1 to GPT-6.3 Astra
@@ -27910,3 +27985,670 @@ Audited the split of `docs/HANDOFF-BACKGROUND-GRAPHS.md` into
   `762ab59` (and Part 2 all-on against Part 1) per `AGENTS.md`.
 - **Limits:** Documentation audit only; implementation and measurements remain
   to be audited after each part is built.
+
+## 2026-12-20, Codex (GPT-6) — Background graphs part 1, steps 1–3
+
+Implementation checks on the working tree over `3b33e4c`. Baseline from
+`762ab59` before changes. Independent review remains separate.
+
+**#419 P1, fixed in working tree.** The Release application-menu test aborted
+in the allocator. A check immediately before its synthetic watcher replacement
+proved a history task could still be using the window's buffers. The test now
+drains real work before publishing and waits for all follow-ups after the
+synthetic result. The injected paused GPU menu can also have cards without
+live sessions. Source selection now respects Pause before accessing a session.
+The focused tests and both full suites passed after these changes.
+The sanitized menu test also passed 12 repetitions without a leak report.
+
+- Warning-free Release with benchmarks, leak-checked ASan/UBSan, 21/21 each
+  at each gate. Private offscreen D-Bus sessions, desktop-file validation,
+  staged install/uninstall test and sanitized launch. No live desktop checks.
+- Tested fast and late settings, cold inventories without widgets, watcher
+  failure and retry, three cards with two fake Intel helpers, card switch
+  timing, Pause, removal, disconnect, counter rollback, rate and Intel seeds,
+  first-visit VRAM scale and missing engines, tooltip continuity and gaps.
+- `build/background-graphs-part1/mutate.py` substituted isolated objects.
+  Eleven mutations each failed a test. Covered Network queuing GPU, the
+  old GPU drain branch, successful-open-only inventory, shared helper state
+  or start time, omitted VRAM capacity, AMD sleep bypass, moved Network or
+  i915 baseline and both 1.5 gap limits. Restored copies byte-compared with
+  source. No edits to tracked files during mutation runs.
+- Extra offscreen build in the same scratch directory (`aboutwindow-test.cpp`,
+  `extra.sh`, `logs/extra-check`) exercised 200,000 timing decisions including
+  rapid switches, a failed inventory retry and a stalled off-page read
+  cancelled by switching to CPU. All four test functions including setup and
+  cleanup passed.
+- **#420 P2, accepted by the user 2026-12-21 (final entry).** Fresh pages
+  at 2 s added 0.0025–0.0284 points of one core in this pair. CPU page
+  PSS rose 185 KiB and voluntary switches rose from 492 to 997 over 182 s.
+  Network timer to paint went from 1024 to 1553 µs. Load fell from
+  3.33 to 0.51. Reproduce with `bash build/background-graphs-part1/cost3.sh`.
+  Per-page measurements, commands and
+  sandbox limits are in `docs/PERFORMANCE.md`. No performance acceptance
+  assumed. Hidden-on checks and mutations await step 4.
+
+## 2026-12-21, Codex (GPT-6) — Background graphs part 1, steps 4 and 5
+
+Working tree over `3b33e4c`. Implementation checks only. Independent
+review remains a separate handoff.
+
+**#421 P2, fixed locally.** A shutdown deadline per GPU helper could
+serialize waits across cards. Three fake helpers ignoring SIGTERM
+reproduced 3002 ms in the window destructor. Stop all children before
+waiting and share the graceful and forced deadlines across owners.
+`quitSeveralHelpers` checked that all three children were reaped. Whole
+test 3184 ms before, 1181, 1179 and 1182 ms after.
+
+**#422 P2, fixed locally.** Initial show could run a hidden seed before
+first exposure. With the only worker slot held, `pageSwitchCancelsQueuedSample`
+observed zero Applications requests instead of one. Let first exposure
+choose the initial task for normal show. The minimized startup path still
+records without exposure. The affected test and four other focused cases
+passed ten consecutive runs (52 including setup and cleanup).
+
+- Each step passed full Release and leak-checked sanitizers before the
+  next. Repeated both suites after #421. Final Release 21/21 in 209.79 s,
+  ASan/UBSan 21/21 in 222.04 s. No compiler warnings. Sanitized launch,
+  desktop validation and temporary DESTDIR installation and removal passed.
+- 72 hidden timing cases across six pages, including minimize, loss of
+  exposure, delayed results and rapid restore. Tested pending page seeds,
+  precise counter shutdown during a read, late settings after minimize,
+  application actions, closure, helpers and Network watcher lifetime.
+  Existing stop tests set the internal flag off. All checks offscreen on
+  private buses. Process-control tests used fixtures or test-owned children.
+- In `build/background-graphs-part1`, `mutate4.py` built isolated copies,
+  restored them and checked bytes. All 17 changes failed tests, including
+  wrong first cadence, dropped points, a seed on hide, early start, late
+  stop and wrong default. Logs in `logs/final4-*` and `mutants4/`.
+- **#423 P2, corrected measurement.** Direct worker mode 3 skipped
+  initial Network inventory on the baseline only. Discarded that pair
+  and repeated with two connected awake adapters verified in both
+  builds. The correction applies to step 3's direct Network comparison
+  too. Normal page and minimized pairs were unaffected.
+- **#420 P2 remains open for the user's cost decision.** Over 182 s minimized, CPU went from 0.00011% to
+  0.0340% of one core. Voluntary switches went from 7
+  to 903, RSS 73648 → 74348 KiB and PSS 13031 → 13219 KiB.
+  First paint 27.59 → 27.71 ms and first filled page 89.53 → 90.63 ms.
+  The new cost pays for graph readings, worker dispatch and retained
+  histories. See `docs/PERFORMANCE.md` for page pairs and methods.
+  Reproduce with `bash build/background-graphs-part1/cost5.sh` from the
+  repository after preparing probes as documented. The sandbox blocked
+  scheduler events and a functioning KDE Intel helper. No hardware power
+  conclusion for that helper and no real desktop validation.
+
+## 2026-12-21, Gemini (Gemini Neon) — Independent audit of background graphs part 1
+
+Audited Codex's (GPT-6) background graphs part 1 implementation (steps 1–5,
+working tree over `3b33e4c`, no code/tests/plan docs edited) against
+`docs/PLAN-BACKGROUND-GRAPHS.md` (§2.3 with internal `recordHidden`, §3, §4,
+§5.1, §6 steps 1–5), `docs/HANDOFF-BACKGROUND-GRAPHS-PART1.md`, and `AGENTS.md`.
+Reviewed all 27 modified files and 4 new files (`src/gpu/gpuhistory.{h,cpp}`,
+`src/network/nethistory.{h,cpp}`), tests, documentation diffs, and
+`docs/PERFORMANCE.md`.
+
+### Findings
+
+- **#424 P2 — Restoring from hidden on `Page::Gpu` leaves Intel captions
+  permanently stale after a hidden `i915` helper failure or missing helper
+  (and skips immediate page sync).**
+  - When the window is hidden while already on `Page::Gpu` (`m_recordHidden`
+    is true, `m_samplingCadence` is empty):
+    1. If a running `i915` helper fails, `GpuHelper::failed` calls
+       `AboutWindow::chooseIntel(index, IntelSource::Apps, true)`
+       (`src/app/aboutwindow.cpp:3147–3172`). Because `!m_samplingCadence` is
+       true at line 3165, it calls `m_gpuStore.applyChoice(index)` and returns
+       without updating `m_gpuPage`. `GpuStore::applyChoice()`
+       (`src/gpu/gpuhistory.cpp:46–60`) updates `c.sample.source = Apps` and
+       `c.displayedHelperFailure = true` in the store alone.
+    2. Likewise, if `GpuHistory` (or a `hiddenResult`) discovers that
+       `ksystemstats_intel_helper` is missing (`s.helperPath.isEmpty()`),
+       `GpuStore::apply()` (`src/gpu/gpuhistory.cpp:93–97`) sets
+       `c.choice = {Apps, true, false}` and calls `applyChoice(index)` in the
+       store alone.
+  - On restore, `AboutWindow::updateSampling()`
+    (`src/app/aboutwindow.cpp:2548–2549`) calls `m_gpuPage->applyChoice()`,
+    which delegates to `m_store.applyChoice(selected())`
+    (`src/gpu/gpupage.cpp:356–363`) and returns `false` because
+    `c.sample.source == c.choice.source` (`Apps == Apps`) already.
+    `updateSampling()`'s `returning` branch (`src/app/aboutwindow.cpp:2607–2624`)
+    does not sync `m_gpuPage`.
+  - When the foreground `Seed` arrives, `GpuStore::apply()`
+    (`src/gpu/gpuhistory.cpp:90–92`) computes `changed == false` because
+    `c.sample.source`, `c.choice.missing`, and `c.displayedHelperFailure`
+    already match the snapshot. `change.captions` is therefore `false`, so
+    `m_gpuPage->captions()` is never called again. The card runs in `Apps`-only
+    fallback mode while permanently showing `"Usage"`, `"The whole card, read
+    by KDE's helper. Compute work isn't included."`, and `"Updates every 10
+    seconds."` on Shared memory until the user switches pages or cards.
+    Restoring on `Page::Gpu` also waits for the foreground seed instead of
+    immediately displaying points recorded while hidden.
+  - `gpuHistoryHelper()` (`tests/aboutwindow-test.cpp:2210–2219`) missed this
+    because it terminated the helper while on `Page::Cpu` and then called
+    `selectPage(Page::Gpu)`, which invokes `m_gpuPage->showCards()`.
+  - **Fix:** Sync `m_gpuPage` from `m_gpuStore` (clearing hover, refreshing
+    captions, and displaying recorded history) on `returning && m_page ==
+    Page::Gpu` in `updateSampling()` when `m_gpuPage` exists and `m_firstResult`
+    is true, and add a regression test for hidden `i915` helper failure and
+    missing helper on `Page::Gpu` followed by restore.
+- **#425 P2 — Restoring from hidden on `Page::Network` or `Page::Memory` skips
+  `selectPage()`'s stale-data expiry/break and immediate graph sync.**
+  - On `Page::Network`, `selectPage(Page::Network)`
+    (`src/app/aboutwindow.cpp:1592–1597`) checks `m_networkPauseBreak` /
+    `cpuSuspendedSince(*m_networkSampleTime)` to call
+    `m_networkStore.breakHistory()` and calls
+    `m_networkStore.expire(cpuHistoryTimeMs())` before
+    `m_networkPage->showStore()`. On restore, `updateSampling()`
+    (`src/app/aboutwindow.cpp:2607–2608`) calls `m_networkPage->showStore()`
+    directly without those checks, briefly showing stale pre-suspend rates and
+    expired points until the foreground seed returns.
+  - On `Page::Memory`, `selectPage(Page::Memory)`
+    (`src/app/aboutwindow.cpp:1563–1564`) calls
+    `m_memoryPage->showHistoryThrough(m_memoryHistory.last().timeMs,
+    m_memoryHistoryTotal)` so the graph immediately reflects points recorded
+    off-page while the Memory seed (which may block on DIMM sensors) runs.
+    `updateSampling()` omits this on `returning && m_page == Page::Memory &&
+    !background`, leaving the pre-hide graph window visible until the seed
+    finishes.
+  - **Fix:** Share the same pre-display expiry/break logic for Network and
+    `showHistoryThrough()` sync for Memory between `selectPage()` and
+    `updateSampling()`'s `returning` path.
+
+### Verified items & notes
+
+- **Scope & architecture:** Part 1 cleanly respects the Part 1/Part 2 boundary
+  (no Preferences UI or saved settings changes; `m_recordHidden` internal
+  only). `GpuStore`, `NetworkStore`, `CpuCollector::now()`, `nearestHistoryPoint`
+  `joined` rule, per-card GPU sessions/helpers/staggered `lastStart`, AMD
+  off-page sleep protection (`canSleep()` + no `0%` points for sleeping AMD
+  off-page), `i915` missing-helper early bailout without `/proc` scans,
+  `keepBaseline` on early GPU seeds, Network counter-only off-page reads with
+  `NetworkPage::detachHistory()` across `LanguageChange`, `AGENTS.md`,
+  `README.md`, `PLAN.md` decision 42, and `docs/PLAN-{GPU,NETWORK}-PAGE.md` all
+  align with the spec.
+- **Local fixes verified:** `#419` (drain real samples before synthetic watcher
+  replacement in menu test; pause guard in `chooseIntel`), `#421`
+  (`GpuHelper::finishAll` shared graceful/forced shutdown deadlines + safe
+  member destruction), `#422` (first `Show` waiting for initial `Expose` while
+  keeping minimized startup recording; minor note: a window launched fully
+  occluded on an inactive Wayland desktop without `Expose` waits until first
+  exposed to start recording), and `#423` (corrected direct Network worker
+  comparison with both builds initialized to two awake adapters).
+- **Performance check:** Reviewed `docs/PERFORMANCE.md` (lines 11481–11854).
+  Paired Release measurements against `762ab59` are complete for all sandbox-
+  permitted paths, report zero steady-state C++ worker allocations, and
+  explicitly document `#423` and sandbox limits. **#420 remains open** for the
+  user's cost decision (minimized 182 s CPU 0.00011% → 0.0340%, voluntary
+  switches 7 → 903, RSS +700 KiB, PSS +188 KiB; first paint 27.59 → 27.71 ms;
+  first filled Applications page 89.53 → 90.63 ms) and for running the idle-
+  desktop live `ksystemstats_intel_helper` awake-time and cost check outside
+  Codex's sandbox (`NoNewPrivs 1` blocked `cap_perfmon=ep` there; tracefs
+  scheduler wakeups remain gated by `perf_event_paranoid 2`).
+
+### Checks run
+
+- `git diff --check`: clean.
+- `cmake --build build/release` (`Release`, `-Wall -Wextra`, `-DPTM_BENCHMARKS=ON`)
+  and `cmake --build build/asan` (`Debug`, `-Wall -Wextra -fsanitize=address,undefined
+  -fno-omit-frame-pointer`): both up to date and clean.
+- `ctest --test-dir build/release --output-on-failure`: **21/21 passed** (278.72 s).
+- `ctest --test-dir build/asan --output-on-failure` (leak-checked): **21/21
+  passed** (300.76 s), zero sanitizer or leak reports.
+- `desktop-file-validate build/release/io.github.orlfman.PlatinumTaskManager.desktop`:
+  passed.
+- Isolated `DESTDIR` staging install (`cmake --install build/release`) and
+  `uninstall` target: 4 expected files installed, 0 leftover files after
+  uninstall.
+- Sanitized offscreen launch (`bash tests/private-gui-session.sh timeout -s INT
+  3s build/asan/platinum-task-manager -platform offscreen`): clean exit (124),
+  zero sanitizer or leak errors.
+
+### Limits
+
+- Code, test, documentation, build, and offscreen/sanitizer verification only.
+  No live desktop visual check, no 10-minute idle-desktop live
+  `ksystemstats_intel_helper` run (user desktop active; `perf_event_paranoid`
+  is `2` so tracefs wakeup tracing is also unavailable), and no production code
+  or test edits made.
+
+## 2026-12-21, Codex (GPT-6) — Restore findings #424 and #425
+
+Reproduced both Gemini findings on the working tree over `3b33e4c`.
+The new tests observe the UI when the first foreground job starts,
+before the result can hide a stale display. Six failures before changes,
+with the fresh and paused Network controls passing.
+
+- **#424 P2, fixed locally.** On the GPU page, both a failed test helper
+  and missing helper discovery while hidden left the plot labelled
+  “Usage” after the store selected Apps. Entry and restore now clear
+  hover and read the current card, captions and history from the store.
+  Verified “App usage” before and after the seed, both fallback reasons
+  and removal of the whole-card Shared memory update hint.
+- **#425 P2, fixed locally.** Network still displayed 8.0 Kbps after expiry,
+  simulated suspend or a pending pause break. Memory lagged by 10 s in
+  the 2 s hide case. Both pages now use the same checks on entry and
+  restore. Verified stale rates clear, fresh and paused rates persist,
+  and the live Memory end advances while a paused display stays frozen.
+  Covered hide, minimize and loss of exposure at all four intervals.
+- An extra test initially hid a window with recording disabled and then
+  expected uninterrupted CPU history. Both initial suites failed only
+  that assertion. Moved the check to the recording fixture where a hidden
+  reading can advance the live ring. No change to stop semantics.
+- Focused run 82/82. Final Release 21/21 (212.28 s), ASan/UBSan with leak
+  checks 21/21 (222.74 s), sanitized launch, desktop file validation and
+  whitespace checks passed. Logs in `build/background-graphs-part1/logs/sync425-*`
+  and `build/fix424-425/logs/`. No further findings in this retest.
+- See the 2026-12-21 restore measurements in `docs/PERFORMANCE.md`.
+  GUI CPU through exposure rose 12–16 µs on GPU and 4.5 µs on Memory.
+  #420 remains open for the user's cost decision and live Intel helper
+  measurement. Offscreen checks only. No real suspend or desktop review.
+
+## 2026-12-21, Gemini (Gemini Neon) — Re-audit of #424 and #425 fixes (background graphs part 1)
+
+Independently re-audited Codex's (GPT-6) fixes for `#424` and `#425` on the
+background graphs part 1 working tree over `3b33e4c` (no code, tests, or plan
+docs edited).
+
+### Verification
+
+- **#424 verified fixed:** `GpuPage::showCards()` (`src/gpu/gpupage.cpp:349–363`)
+  clears hover and refreshes `captions()` and `display()` while preserving the
+  existing card switcher when `m_known` is already true (`setCards()` resets
+  `m_known = false`). `AboutWindow::updateSampling()`
+  (`src/app/aboutwindow.cpp:2556–2569`) invokes `m_gpuPage->showCards()` on
+  both `pageChanged` and `returning` when `m_firstResult` is true, so hidden
+  `i915` helper failures and missing-helper discoveries update captions,
+  tooltips, and recorded history immediately on restore. `restoreIntel`
+  (`tests/aboutwindow-test.cpp:1617–1691`, also in `about-window-cpu-150`)
+  verifies `"App usage"` before and after the foreground seed, both fallback
+  tooltips, and removal of the 10-second Shared memory hint.
+- **#425 verified fixed:** `AboutWindow::updateSampling()`
+  (`src/app/aboutwindow.cpp:2556–2565`) now shares the exact `selectPage()`
+  pre-display logic for both `pageChanged` and `returning`: Network runs
+  `m_networkPauseBreak` / `cpuSuspendedSince(*m_networkSampleTime)` →
+  `breakHistory()` and `expire(cpuHistoryTimeMs())` before `showStore()` when
+  not Paused, and Memory calls `showHistoryThrough(m_memoryHistory.last().timeMs,
+  m_memoryHistoryTotal)` when `pageChanged || cadence` (preserving a frozen
+  paused Memory view on restore). `restoreNetwork`
+  (`tests/aboutwindow-test.cpp:1693–1752`, also in `about-window-cpu-150`) and
+  the updated `hiddenSampling` assertions (`tests/aboutwindow-test.cpp:2050–2088`)
+  observe the UI before the first foreground seed completes.
+- **Findings:** none.
+- **Performance check:** Reviewed the paired Release restore measurements in
+  `docs/PERFORMANCE.md` (lines 11856–11923): restore GUI CPU through expose
+  rose +4.5 µs on Memory and +12–16 µs on GPU (while AMD GPU page entry fell
+  from 511.5 to 490.9 µs by reusing the card switcher), with no steady-state
+  sampling changes. **#420 remains open** for the user's cost acceptance
+  (including the restore costs) and the idle-desktop live
+  `ksystemstats_intel_helper` awake-time and cost measurement outside the
+  sandbox.
+
+### Checks run
+
+- `git diff --check`: clean.
+- `cmake --build build/release` (`Release`, `-Wall -Wextra`, `-DPTM_BENCHMARKS=ON`)
+  and `cmake --build build/asan` (`Debug`, `-Wall -Wextra -fsanitize=address,undefined
+  -fno-omit-frame-pointer`): both clean.
+- `ctest --test-dir build/release --output-on-failure`: **21/21 passed** (277.30 s).
+- `ctest --test-dir build/asan --output-on-failure` (leak-checked): **21/21
+  passed** (295.72 s), zero sanitizer or leak reports.
+- `desktop-file-validate build/release/io.github.orlfman.PlatinumTaskManager.desktop`:
+  passed.
+- Isolated `DESTDIR` staging install (`cmake --install build/release`) and
+  `uninstall` target: 4 expected files installed, 0 leftover files after
+  uninstall.
+- Sanitized offscreen launch (`bash tests/private-gui-session.sh timeout -s INT
+  3s build/asan/platinum-task-manager -platform offscreen`): clean exit (124),
+  zero sanitizer or leak reports.
+
+### Limits
+
+- Offscreen, sanitizer, build, and code/test verification only. No live
+  desktop visual check, no real suspend, and no 10-minute idle-desktop live
+  `ksystemstats_intel_helper` measurement (user desktop active;
+  `perf_event_paranoid` is `2`). No production code or tests edited.
+
+## 2026-12-21, Gemini (Gemini Neon) — Targeted optimization audit for #420
+
+Performed a focused optimization audit of worker dispatches, voluntary context
+switches, collector syscalls, and live `ksystemstats_intel_helper` overhead on
+the background graphs part 1 working tree over `3b33e4c` (no code or tests
+edited). Full numbers and reproduction commands logged in `docs/PERFORMANCE.md`.
+
+### Findings (under #420)
+
+- **Worker dispatches & context switches (highest-value target):**
+  - Isolated per-thread profiling over 14.00 s (7 ticks at 2 s, core 2,
+    offscreen) accounted for every voluntary switch:
+    - GPU paused (`Regular` + `NetworkHistory`): **5.00 / 2 s** (GUI 3.00,
+      worker 2.00; main CPU 0.0263%).
+    - AMD-only (`Regular` + `GpuHistory` + `NetworkHistory`): **7.00 / 2 s**
+      (GUI 4.00, worker 3.00; main CPU 0.0437%).
+    - Default with live `ksystemstats_intel_helper`: **9.00 / 2 s** main
+      (GUI 6.00, worker 3.00; main CPU 0.0634%) + **2.00 / 2 s** helper
+      (helper CPU 0.0186%) = **11.00 / 2 s** total.
+  - Each sequential `QtConcurrent::run` + `QFutureWatcher` dispatch costs
+    exactly **2.00 voluntary switches / 2 s** (1 GUI + 1 worker) plus 6–7
+    `eventfd` writes and `futex` round-trips (`strace` of one minimized tick
+    showed 21 `write(eventfd)`, 6 `read(eventfd)`, 15 `futex`, and 6 `ppoll`
+    calls wrapping 17 lightweight collector syscalls).
+  - **Recommendation 1 (high value, low risk):** Consolidate background worker
+    dispatches in `src/app/aboutwindow.cpp` (`collect()`, `startHistories()`,
+    `applyResult()`):
+    - When `task.background` is true (hidden/minimized or behind a paused
+      page), run CPU/Memory + due GPU batch + due Network counters in **1**
+      worker dispatch instead of 3 (cuts minimized main switches by **−4.00 /
+      2 s**: **−57%** AMD-only `7 → 3 / 2 s`, **−44%** with live helper
+      `9 → 5 / 2 s`, and cuts `eventfd`/`futex` traffic by 67%).
+    - When visible on `Applications`/`Processes`/`CPU`/`Memory`, keep the
+      foreground task first (zero foreground latency impact), then run due GPU
+      + due Network in **1** combined follow-up dispatch instead of 2 (**−2.00
+      switches / 2 s**).
+- **Collector CPU (GPU & Network already well-optimized):**
+  - `GpuHistory` for both cards executes only 7 `pread64` syscalls on open fds
+    with zero `openat`/`close`/`stat`/allocations (15.0 µs back-to-back). The
+    180–558 µs cost at 2 s spacing is kernel/SMU mailbox latency on
+    `amdgpu`'s `gpu_busy_percent` (~289 µs in trace); `i915` `GpuHistory` is
+    1 `pread64(runtime_status)` (~2 µs) plus two integer subtractions.
+  - `NetworkHistory` does 5 syscalls per connected adapter (`flags`,
+    `runtime_status`, `sendto(RTM_GETLINK)`, `recvmsg(MSG_PEEK)`, `recvmsg`)
+    with zero `openat`/`close`/allocations and zero watcher activations. Cost
+    is dominated by `eno1`'s `igc` driver (`~148 µs`). `NLM_F_DUMP` would wake
+    down/sleeping NICs; dropping `MSG_PEEK` saves only ~20–40 µs/tick and is
+    not recommended.
+- **Live `ksystemstats_intel_helper` (`NoNewPrivs=0` here):**
+  - Helper process (`/usr/lib/ksystemstats_intel_helper`, `cap_perfmon=ep`,
+    hardcoded 1 s `sleep(1)` loop) cost **0.0186% CPU** (`186 µs/s`),
+    **4,620 KiB VmRSS** (`248 KiB` `RssAnon`, `4,372 KiB` `RssFile`), and
+    **1.00 vol_sw/s**.
+  - Waking Platinum's GUI thread every 1 s via `readyReadStandardOutput` added
+    **+0.0095% GUI CPU** (`+95.5 µs/s`, doubling minimized GUI CPU from
+    `0.0074% → 0.0169%`) and **+2.00 vol_sw / 2 s**.
+  - **Recommendation 2 (trivial cleanup):** In `src/gpu/gpuhelper.cpp`, replace
+    the per-line `QSet<QByteArrayView> names` allocation (`line()`, line 60)
+    with a small fixed stack array, and change the 5 s watchdog timer
+    (`start()`, line 133) from `Qt::PreciseTimer` to `Qt::CoarseTimer`.
+  - Note on Codex's `probe.cpp:115`: `QApplication::quit()` closes the window
+    and stops the helper right before `helper 0` is printed, so live helper
+    persistence during `awake.py` should be confirmed via
+    `/proc/<pid>/task/<pid>/children`.
+
+### Limits
+
+- Active desktop session: `0000:00:02.0` stayed `active` across all 3 modes
+  (including GPU-paused; lifetime counters 4,419 s active / 3,371 s
+  suspended), so a 10-minute idle-desktop paired run is still required to
+  verify whether the live `ksystemstats_intel_helper` affects Intel GPU sleep.
+  `perf_event_paranoid` is `2` (no tracefs wakeup tracing). No code or tests
+  modified.
+
+## 2026-12-21, Claude Code (Claude Opus 5.5) — Review of the #420 optimization audit
+
+Checked Gemini's audit against the working tree over `3b33e4c` and measured again
+with the current Release probe, one at a time. No code or tests changed, no suites
+run. This reviews that audit only, not all of part 1. Numbers in
+`docs/PERFORMANCE.md`.
+
+**Confirmed.** 5 switches per 2 s with the GPU paused, 7 with AMD only, 9 with the
+helper. Two per dispatch. The collectors are tight. The helper's output adds about
+0.009% of one core to the GUI thread (173 µs per 2 s).
+
+**Recommendation 1, one worker task instead of three: not recommended.**
+
+- It saves little. An extra dispatch costs 43 µs, so two are 86 µs per 2 s, 0.004% of
+  one core, about 6 to 8% of the app's cost while minimized. The audit gives switch
+  counts but no CPU saving.
+- The switches it removes aren't separate wakeups of an idle CPU. The three tasks
+  run back to back right after the tick, within about 0.2 ms plus the reads.
+- It isn't low risk. (1) Restoring the window cancels the running task
+  (`restartSampling()`), and `applyResult()` drops everything in a cancelled one.
+  Today the CPU and Memory points are already stored by then. Merged, they would be
+  lost, and the CPU baseline has moved. (2) A slow GPU or netlink read would hold
+  back the CPU and Memory points. (3) `refresh()` keeps a tick that comes due only
+  during history, core and GPU page reads, not during a background reading, so a
+  slow merged one would lose a tick. (4) Pausing GPU or Network cancels only that
+  graph's task today. All of it can be handled, but this is the timing code that
+  #409 to #418 were about.
+- For visible pages it would save 43 µs per 2 s. Not worth touching.
+
+**Recommendation 2, stack array and coarse watchdog: no measurable gain.** The set
+costs 0.08 µs more per line, one line a second. The watchdog is restarted before it
+ever fires. Fine as part of #426, not on its own.
+
+**#426 P3, fixed 2026-12-21 (next entry). The Intel helper wakes the app every second for numbers it uses
+every 2 s or less often.** `GpuHelper::start()` reads each line as it arrives.
+`totals()` is only read when a GPU task is dispatched
+(`src/app/aboutwindow.cpp:3228`, `3685`). These wakeups come between the ticks, so
+they are real extra ones, two per 2 s. Fix: give the helper its own pipe
+(`QProcess::setChildProcessModifier()` with `dup2()`, both public) and read it
+without blocking right before `totals()`. In a standalone test this dropped the
+cost of the reader from 91 to 7 µs per 2 s and removed both wakeups. That is about
+twice what recommendation 1 would save, and it leaves the sampling order alone.
+To keep: the limits on line and buffer size, failing after three bad lines, failing
+at once when the process exits, and failing after 5 s without a line, checked at the
+tick against the time of the last good line and with room for a stalled GUI thread.
+`xe` on its own page uses the same reader. The app's own saving is to be measured.
+
+**Still missing in #420, now measured.** With KDE's real helper running, the Intel
+GPU was awake 54.8% of the time with both cards recording, 55.1% with AMD only and
+54.0% without the app (six legs of 100 s). It isn't kept awake.
+
+**Cost while minimized, default:** 0.070% of one core plus 0.003% for the helper,
+about 11 switches per 2 s including the helper, against practically nothing before.
+The plan's estimate of 0.02 to 0.03% was too low, mainly because the AMD reading takes
+about 450 µs at 2 s spacing. That is the driver's time and can't be saved without
+reading less often.
+
+**Limits.** Offscreen on one machine, desktop in light use. Short runs of 24 to 30 s,
+so small differences are uncertain. The pipe was tested outside the app only.
+
+## 2026-12-21, Claude Code (Claude Opus 5.5) — #426 fixed: Intel helper read at the tick
+
+Working tree over `3b33e4c`, on top of Codex's part 1. User's go-ahead. Changed
+`src/gpu/gpuhelper.{h,cpp}`, `tests/gpuhelper-test.cpp`, `tests/fake-gpu-helper.cpp`
+and one new test in `tests/aboutwindow-test.cpp`. `aboutwindow.cpp` is untouched.
+
+**What it does now.** The helper writes to a pipe of our own. `totals()` empties it
+without blocking just before a GPU sample is dispatched. `QProcess` only starts the
+helper and reports its end. The parser and its limits are the same.
+
+**Gemini's three notes,** checked against the code:
+
+- No failure from inside `dispatchSample()` or `startHistories()`: correct, and
+  handled. Bad output is reported through a queued call. It arrives before the
+  sample's own result, which is then dropped because the visit counter has moved.
+- No unused `QProcess` pipe: done, standard output is the null device before
+  `dup2()`. Only the read end is non-blocking. Both ends sharing it would make the
+  helper lose lines on a full pipe.
+- Tests must read the helper: done.
+
+**Also needed.** A child modifier makes Qt use a full `fork()`. `UseVFork` keeps the
+fast start, seen as `CLONE_VFORK` in `strace`.
+
+**What changes in behaviour.**
+
+- An exit is still noticed at once. Bad output and silence are noticed at the next
+  reading. Silence takes 7 to 9 s at 2 s and at most about 11 s at the 5 s rate,
+  6 s before. The limit is 4.5 s plus one second, so one missed reading is enough at 5 s.
+- Stopping closes the pipe. A helper that ignores SIGTERM now ends at its next line.
+
+**Checks.** Release and leak-checked ASan/UBSan 21/21 each. The window test for bad
+output during a reading (GPU page shown, and in the background) was added after that,
+then the window, helper, GPU page and GPU data tests passed again in both builds. 14
+deliberately broken versions of `gpuhelper.cpp` all fail the helper test. The first
+round missed one (both ends non-blocking), so a check was added. Sanitized launch with
+KDE's real helper: no report, helper gone after the app was killed. That launch ends
+by a signal, so it checks no leaks. No warnings with `-Wall -Wextra -Wpedantic`,
+`git diff --check` clean.
+
+**Cost.** The GUI thread uses 95 to 156 µs less per 2 s while minimized (0.005 to
+0.008% of one core) and wakes twice less. Everything else is the same within noise.
+See `docs/PERFORMANCE.md`.
+
+**Limits.** Offscreen, one machine, i915 only. The `xe` format was tested with the
+fake helper only. Not seen on the desktop by the user. The three worker tasks were
+left alone, as recommended in the entry above.
+
+## 2026-12-21, Claude Code (Claude Opus 5.6) — Audit of the #426 fix
+
+Audited `src/gpu/gpuhelper.{h,cpp}`, its callers in `aboutwindow.cpp`, the tests and
+the docs in the working tree over `3b33e4c`. No code or tests edited. This covers #426
+only, not the rest of part 1.
+
+**Result: the fix is correct.** #426 verified. No P1 or P2 findings.
+
+- The pipe is closed on every path (stop, failure, failed start, quit), and only our
+  end is non-blocking. A late report from an old run can't touch a new one.
+- A failure never comes from inside `totals()`. The reading in progress is dropped
+  because the visit counter has moved, and other cards in the same batch are kept.
+- `dup2()` is safe with `UseVFork`.
+
+**#427 P3, fixed 2026-12-21 (next entry). At the 5 s GPU rate a stalled helper goes unnoticed for up to about
+14 s, not 11.** `docs/PLAN-GPU-PAGE.md` 4.5, the #426 entry above and the comment at
+`src/gpu/gpuhelper.cpp:160` assume readings 5 s apart. `due()` accepts a reading from
+85% of the rate, at the next tick of the open page, so they are really 4.5 s apart
+with a 0.5 s page and 6 s apart minimized or with a 2 s page. At 4.5 s the 4.5 s limit
+is a coin toss, and a miss costs another 4.5 s. Measured with the window and a fake
+helper stopped at six different moments:
+
+| Open page | GPU rate | Noticed after |
+| --- | ---: | ---: |
+| Minimized | 2 s | 7.7 to 8.7 s |
+| Minimized | 5 s | 7.7 to 12.6 s |
+| Memory at 0.5 s | 5 s | 7.7 to 14.2 s |
+| Memory at 1 s | 5 s | 6.7 to 10.7 s |
+| Memory at 2 s | 5 s | 7.7 to 12.6 s |
+| GPU at 5 s | 5 s | 6.1 to 10.2 s |
+
+No points are added to the graph meanwhile (`src/gpu/gpuhistory.cpp:112`), so nothing
+wrong is recorded. The switch to app usage just comes later. Suggested:
+a limit of 4.2 s, which removes the coin toss and changes nothing at 2 s, and "up to
+about 13 s" in the docs.
+
+**#428 P3, fixed 2026-12-21 (next entry). Two details aren't tested.** The helper test still passes when
+`overdue` is never cleared after a helper recovers (a second stall would then never be
+noticed), and when the limit is raised to 5.5 s. The code is right today.
+
+**Checks.** Fresh builds in `build/audit-426`. No warnings with `-Wall -Wextra` in the
+app or tests. One in `tools/cpu-sample-bench.cpp:117` (unused variable, sanitizer
+build), not part of #426. Release and leak-checked ASan/UBSan: all 21 tests pass, with
+`about-window` run as 125 separate functions (709 passes in each build). The author's 14
+broken versions are all caught. Of five more, two are #428 and three have no functional
+effect. KDE's real helper ended within 1 s of the app being killed, in Release and
+sanitized, also when the app was started with standard output closed. `git diff --check`
+clean before this entry.
+
+**Cost.** Minimized, the GUI thread uses 68 to 112 µs less per 2 s and wakes 1.7 times
+less, close to the author's 95 to 156 µs. Private memory and open files are the same.
+See `docs/PERFORMANCE.md`.
+
+**Limits.** Offscreen, one machine, i915 only, `xe` with the fake helper only. The
+sanitized app was ended by a signal, so only the tests checked for leaks. Startup and
+sample-to-screen latency weren't measured here. Install and desktop file weren't
+rechecked, #426 doesn't touch them. Not seen on the desktop.
+
+## 2026-12-21, Claude Code (Claude Opus 5.6) — Gemini's check reviewed, #427 and #428 fixed
+
+Working tree over `3b33e4c`. User's request.
+
+**Gemini's check (Gemini Neon, 2026-12-21).** It was given in chat only, so it's recorded
+here. Gemini read the #426 code and both entries above and ran no tests. It agrees that
+#426 is correct, that #427 and #428 are real and P3, and with the 4.2 s limit. No new
+findings. Its one note: if file descriptor 1 were free when the pipe is made, the pipe
+could be overwritten by the null device. Correct in theory. It doesn't happen in the app,
+which opens other files first: started with standard output closed, the helper still wrote
+to our pipe (it ended with the app, see the entry above). No change made.
+
+**#427, fixed.** `LineLimit` in `src/gpu/gpuhelper.cpp` is 4.2 s instead of 4.5. That is
+just under the 4.25 s at which `due()` accepts a reading at the 5 s rate, and over two
+readings at 2 s. Six stalls each, same method as before:
+
+| Open page | GPU rate | Before | After |
+| --- | ---: | ---: | ---: |
+| Minimized | 2 s | 7.7 to 8.7 s | 7.5 to 8.6 s |
+| Minimized | 5 s | 7.7 to 12.6 s | 7.5 to 12.4 s |
+| Memory at 0.5 s | 5 s | 7.7 to 14.2 s | 6.0 to 9.5 s |
+| Memory at 1 s | 5 s | 6.7 to 10.7 s | 6.6 to 10.5 s |
+| Memory at 2 s | 5 s | 7.7 to 12.6 s | 7.5 to 12.4 s |
+| GPU at 5 s | 5 s | 6.1 to 10.2 s | 6.4 to 10.5 s |
+
+The rest of the wait is the gap between readings. The longest possible is about 13 s, and
+`docs/PLAN-GPU-PAGE.md` 4.5 now says so.
+
+**#428, fixed.** New test `silence` in `tests/gpuhelper-test.cpp`. It fails when `overdue`
+is never cleared, and with a limit of 3.9, 4.5 or 5.5 s.
+
+**Checks.** Release and leak-checked ASan/UBSan: all 21 tests pass, `about-window` as 125
+separate functions. The 14 earlier broken versions are still caught. `git diff --check`
+clean.
+
+**Cost.** None measurable, see `docs/PERFORMANCE.md`.
+
+**Limits.** Offscreen, one machine, fake helper for the stalls. Fixed and checked by the
+same agent. Not seen on the desktop.
+
+## 2026-12-21, Gemini (Gemini Neon) — Independent audit of #426, #427, and #428
+
+Independently audited Claude's `#426`, `#427`, and `#428` changes
+(`src/gpu/gpuhelper.{h,cpp}`, `tests/gpuhelper-test.cpp`,
+`tests/fake-gpu-helper.cpp`, `tests/aboutwindow-test.cpp`,
+`docs/PLAN-GPU-PAGE.md`, and `docs/PERFORMANCE.md`) in the working tree over
+`3b33e4c` (no code, tests, or plan docs edited).
+
+### Verification
+
+- **#426 verified fixed:** `GpuHelper` routes helper stdout to a private
+  `pipe2(..., O_CLOEXEC)` pipe with `O_NONBLOCK` on the read end only, sets
+  `QProcess` stdout to `nullDevice()` before `dup2()` in
+  `setChildProcessModifier()`, keeps `UseVFork`, closes the pipe on `stop()`
+  and failure, drains up to 64 KiB per `totals()` call, and queues `fail(p)`
+  so `totals()` never re-enters `AboutWindow::dispatchSample()` or
+  `startHistories()`. `tests/aboutwindow-test.cpp` verifies bad helper output
+  during a reading on both `Page::Gpu` and `Page::Memory`, and
+  `tests/gpuhelper-test.cpp` covers `backlog`, `noWakeups`, `stopped`,
+  `descriptors`, `closedPipe`, `quit`, and all `failure` modes.
+- **#427 verified fixed:** `LineLimit` lowered to `4200` ms
+  (`src/gpu/gpuhelper.cpp:163`), cleanly below `due()`'s 85% threshold at the
+  5 s rate (4.25 s / 4.5 s on a 0.5 s page) and above two 2 s readings.
+  `docs/PLAN-GPU-PAGE.md` 4.5 accurately documents the 4.2 s + 1 s limit and
+  the up-to-13 s bound at 5 s.
+- **#428 verified fixed:** `GpuHelperTest::silence`
+  (`tests/gpuhelper-test.cpp:247–279`) verifies that 4.0 s silence stays alive,
+  recovery clears `overdue` so a second stall is caught, and 4.4 s silence
+  triggers failure via the 1 s grace timer without re-entering `totals()`.
+- **Findings:** none.
+- **Performance check:** Reviewed the paired Release measurements in
+  `docs/PERFORMANCE.md` (lines 12038–12134): `#426` consistently saved
+  ~68–156 µs/2 s GUI CPU and ~1.7–2.0 GUI switches/2 s while minimized with
+  unchanged private memory and open-fd counts; `#427` changed only the
+  constant with no measurable cost. **#420 remains open** for the user's cost
+  decision and desktop visual check.
+
+### Checks run
+
+- `git diff --check`: clean.
+- `cmake --build build/release` (`Release`, `-Wall -Wextra`, `-DPTM_BENCHMARKS=ON`)
+  and `cmake --build build/asan` (`Debug`, `-Wall -Wextra -fsanitize=address,undefined
+  -fno-omit-frame-pointer`): both rebuilt with zero warnings.
+- `ctest --test-dir build/release --output-on-failure`: **21/21 passed** (312.07 s).
+- `ctest --test-dir build/asan --output-on-failure` (leak-checked): **21/21
+  passed** (327.87 s), zero sanitizer or leak reports.
+- `desktop-file-validate build/release/io.github.orlfman.PlatinumTaskManager.desktop`:
+  passed.
+- Isolated `DESTDIR` staging install (`cmake --install build/release`) and
+  `uninstall` target: 4 expected files installed, 0 leftover files after
+  uninstall.
+- Sanitized offscreen launch (`bash tests/private-gui-session.sh timeout -s INT
+  3s build/asan/platinum-task-manager -platform offscreen`): clean exit (124),
+  zero sanitizer or leak reports.
+
+### Limits
+
+- Offscreen, sanitizer, build, and code/test/doc verification only. No live
+  desktop visual check; `xe` tested via fake helper only. No production code,
+  tests, or plan docs edited.
+
+## 2026-12-21, Claude Code (Claude Opus 5.6) — #420 accepted by the user
+
+The user accepted the cost of recording the graphs while minimized: about 0.070% of one
+core plus 0.003% for the Intel helper at the default rates, measured before #426, which
+lowered the GUI thread's part. No audit or tests in this entry.

@@ -2,6 +2,125 @@
 
 ## Status
 
+**Background graphs part 1 installed and committed, 2026-12-21 (Claude Code, Claude Opus
+5.6).** The user installed it and accepted the cost while minimized (#420), about 0.07%
+of one core. The user hasn't reported the desktop check separately. Next: part 2, the
+five Preferences switches (`docs/HANDOFF-BACKGROUND-GRAPHS-PART2.md`). Not pushed. Open
+P1 0, P2 12, P3 1. Claims clear.
+
+**#426, #427, and #428 independently audited, clean, 2026-12-21 (Gemini,
+Gemini Neon).** Independently audited Claude's fixes for `#426`, `#427`, and
+`#428` in the working tree over `3b33e4c` (no code, tests, or plan docs
+edited); zero new findings. Warning-free Release 21/21 (312.07 s),
+leak-checked ASan/UBSan 21/21 (327.87 s), sanitized launch,
+`desktop-file-validate`, `DESTDIR` staging install/uninstall, and
+`git diff --check` all passed. Next: rebuild `build/system` when ready,
+user's desktop check of part 1 and cost decision (`#420`), commit part 1,
+then part 2. Uncommitted, not installed. Open P1 0, P2 13, P3 1. Claims clear.
+
+**#427 and #428 fixed, 2026-12-21 (Claude Code, Claude Opus 5.6).** Gemini checked the
+#426 audit and agreed. The limit for a silent Intel helper is now 4.2 s, so at the 5 s
+GPU rate it's noticed after at most about 13 s (14.2 s measured before), and a new
+test covers the limit and a second stall. All 21 tests pass in Release and leak-checked
+ASan/UBSan. No measurable cost. `build/system` rebuilt and its staged install
+checked. Next: the user installs it, then the desktop check of part 1 and the cost decision (#420), then part 2. Uncommitted, not installed. Open
+P1 0, P2 13, P3 1. Claims clear.
+
+**#426 fix audited, 2026-12-21 (Claude Code, Claude Opus 5.6).** Correct, savings
+confirmed. All 21 tests pass in Release and leak-checked ASan/UBSan. Two P3 findings: a
+stalled Intel helper goes unnoticed for up to about 14 s at the 5 s GPU rate, not 11
+(#427), and two untested details (#428). No code changed. Next: the user decides on
+#427 and #428, then rebuild `build/system`, the desktop check of part 1 and the cost
+decision (#420), then part 2. Uncommitted, not installed. Open P1 0, P2 13, P3 3.
+Claims clear.
+
+**#426 fixed, Intel helper read at the tick, 2026-12-21 (Claude Code, Claude Opus
+5.5).** Working tree over `3b33e4c`, on top of Codex's part 1. The app reads the
+helper only when a GPU reading is due. Minimized, the GUI thread uses 95 to 156 µs
+less per 2 s and wakes twice less. Release and leak-checked ASan/UBSan 21/21. Next:
+rebuild `build/system`, the user's desktop check of part 1 and the cost decision
+(#420), then part 2. Uncommitted, not installed. Open P1 0, P2 13, P3 1. Claims clear.
+
+**#420 optimization audit reviewed, 2026-12-21 (Claude Code, Claude Opus 5.5).**
+Gemini's measurements confirmed. Merging the three worker tasks isn't recommended,
+it saves 0.004% of one core and touches the timing rules. Better: read the Intel
+helper at the tick (#426, P3), about twice the saving and two real wakeups less per
+2 s. Live check done: recording doesn't keep the Intel GPU awake. Cost while
+minimized 0.070% of one core plus 0.003% for the helper. Next: the user decides on
+#426 and on the cost (#420), then the desktop check. No code changed. Uncommitted.
+Open P1 0, P2 13, P3 2. Claims clear.
+
+**#420 targeted optimization audit logged, 2026-12-21 (Gemini, Gemini Neon).**
+Profiled per-thread voluntary context switches, steady-state `strace` syscalls,
+and live `ksystemstats_intel_helper` overhead (`NoNewPrivs=0`) on the part 1
+working tree over `3b33e4c` (no code or tests edited). Collector CPU and memory
+are already tight (driver-bound); the main avoidable wakeup source is running 3
+sequential `QtConcurrent::run` dispatches per hidden tick (`7.00` vol_sw / 2 s
+AMD-only, `9.00` main + `2.00` helper with live Intel helper). Consolidating
+hidden ticks to 1 dispatch (and visible off-page GPU+Network to 1 follow-up
+dispatch) would cut minimized main switches by 44–57%, plus a minor zero-alloc
+/ coarse-watchdog cleanup in `GpuHelper`. Logged in `AUDIT.md` and
+`docs/PERFORMANCE.md`. Next: user decision on doing this optimization pass vs
+accepting `#420`, plus idle-desktop live Intel GPU sleep check and desktop
+review. No system rebuild, installation, commit, or push. Open P1 0, P2 13,
+P3 1. Claims clear.
+
+**Background graphs part 1 re-audited, clean, 2026-12-21 (Gemini, Gemini
+Neon).** Independently verified Codex's fixes for `#424` and `#425` in the
+working tree over `3b33e4c` (no code or tests edited); zero new findings.
+Release 21/21 (277.30 s), leak-checked ASan/UBSan 21/21 (295.72 s), sanitized
+launch, `desktop-file-validate`, `DESTDIR` staging install/uninstall, and
+`git diff --check` all passed. Next: user desktop check, idle-desktop live
+`ksystemstats_intel_helper` measurement, and user cost decision (`#420`). No
+system rebuild, installation, commit, or push. Open P1 0, P2 13, P3 1. Claims
+clear.
+
+**Background graphs part 1 restore fixes, 2026-12-21 (Codex, GPT-6).**
+Reproduced and fixed Gemini #424 and #425 in the working tree over
+`3b33e4c`. Release and leak-checked ASan/UBSan passed 21/21 each.
+See the restore measurements in `docs/PERFORMANCE.md`. Next is a desktop
+check, idle-desktop live Intel helper measurement and the user's cost
+decision (#420), including the restore costs. No Preferences changes.
+No system rebuild, installation, commit or push. Open P1 0, P2 13, P3 1.
+Claims clear.
+
+Earlier checkpoints follow.
+
+**Background graphs part 1 audited, two P2 findings, 2026-12-21 (Gemini,
+Gemini Neon).** Independent audit of Codex's working tree over `3b33e4c` (no
+code or tests edited). Release 21/21 (278.72 s), leak-checked ASan/UBSan 21/21
+(300.76 s), sanitized launch, `desktop-file-validate`, `DESTDIR` staging
+install/uninstall, and `git diff --check` all passed. Found two P2 bugs on
+hidden-to-visible restore (`#424` permanent stale Intel GPU captions after
+hidden helper failure/missing helper + missing GPU sync; `#425` Network
+restore skipping suspend/pause break & expiry and Memory restore skipping
+immediate graph sync). `#420` remains open for the user's cost decision and
+idle-desktop live `ksystemstats_intel_helper` check. Next: fix `#424` and
+`#425`, re-verify, then user desktop check and cost decision (`#420`). Do not
+rebuild `build/system`, install, commit, or push yet. Open P1 0, P2 15, P3 1.
+Claims clear.
+
+**Background graphs part 1 through step 5, 2026-12-21 (Codex, GPT-6).**
+Working tree over `3b33e4c`. Decision 42. The four histories continue
+while hidden. No Preferences or settings changes. Each code gate passed
+21/21 in Release and leak-checked ASan/UBSan. All 17 mutations detected.
+Paired measurements recorded against `762ab59`. Live Intel helper performance
+not measured. Direct wakeup tracing unavailable. Next is independent
+review by another agent, then the user's desktop check and cost decision
+(#420). Do not rebuild `build/system` before review. No commit, push or
+installation. Open P1 0, P2 13, P3 1. Claims clear.
+
+Earlier checkpoints follow. The step 3 pause below is historical.
+
+**Background graphs part 1 paused after step 3, 2026-12-20 (Codex, GPT-6).**
+Working tree over `3b33e4c`. Baselines taken before code. Stores and recording
+on visible pages passed both suites at each step. Next is step 4 of
+`docs/PLAN-BACKGROUND-GRAPHS.md` §6 per `docs/HANDOFF-BACKGROUND-GRAPHS-PART1.md`.
+Hiding still stops recording. No Preferences changes. Step 4 and the final
+measurements, docs, desktop check and independent review are outstanding.
+Live Intel helper performance not measured. No installation or commit.
+Open P1 0, P2 13, P3 1. Claims clear.
+
 **Split background-graphs hand-off committed, 2026-12-20 (Claude Code, Claude Opus
 5.5).** Committed and pushed at the user's request after Gemini's clean audit. No
 code changed. Next: GPT-6.3 Astra builds part 1 from
@@ -3143,3 +3262,13 @@ manager with bars and graphs, with speed and low resource use above all.
     immediate baseline using identical settings. If the comparison is
     incomplete or differs, investigate and measure as usual. Full tests
     and sanitizer checks still apply. See `docs/PLAN-SOURCE-LAYOUT.md`.
+42. 2026-12-20 (user, `docs/PLAN-BACKGROUND-GRAPHS.md`). Record CPU,
+    Memory, connected awake network adapters and every eligible GPU from
+    launch, across page switches and while hidden or minimized. This
+    supersedes the Network page restriction in decision 28 and the first
+    visit and selected card limits in decision 35. It replaces the
+    stop-on-hide rule in decision 36. Only graph readings continue while
+    hidden. Never keep a device awake to fill a graph. Pausing
+    GPU stops its helpers. Pausing Network stops the watcher. CPU and Memory
+    Pause freeze their views and leave shared histories running. Part 1 adds
+    no settings. User controls are separate work for part 2.
