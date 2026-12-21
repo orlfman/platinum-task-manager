@@ -2,6 +2,90 @@
 
 ## Status
 
+**Background-graphs documents committed, 2026-12-20 (Claude Code, Claude Opus
+5.5).** Committed and pushed at the user's request: plan, hand-off, audits and
+measurements. No code changed. Next: GPT-6.3 Astra builds from
+`docs/HANDOFF-BACKGROUND-GRAPHS.md`. Open P1 0, P2 12, P3 1. Claims clear.
+
+**Background-graphs handoff audited, clean, 2026-12-20 (Gemini, Gemini Neon).**
+Audited `docs/HANDOFF-BACKGROUND-GRAPHS.md` against
+`docs/PLAN-BACKGROUND-GRAPHS.md`, `src/app/aboutwindow.cpp`, `CMakeLists.txt`,
+`PLAN.md` Claims, `AGENTS.md`, and `build/background-graphs-mockup/` (working
+tree over `762ab59`, no code or handoff edited). All 22 code/line anchors, doc
+references, Claims rows, suite count (21), traps, mutation checks, and
+measurement requirements verified; zero findings. Ready to hand off to
+GPT-6.3 Astra (next finding `#419`). No code changed. Uncommitted. Open P1 0,
+P2 12, P3 1. Claims clear.
+
+**Background graphs handed off, 2026-12-20 (Claude Code, Claude Opus 5.5).** The
+user gives the build to GPT-6.3 Astra. Hand-off:
+`docs/HANDOFF-BACKGROUND-GRAPHS.md`, design: `docs/PLAN-BACKGROUND-GRAPHS.md`,
+steps 1 to 7 of its section 6. Then an independent review, the measured cost to
+the user, a system build to try, and only then a commit. No code changed yet.
+Documents uncommitted. Open P1 0, P2 12, P3 1. Claims clear.
+
+**Background-graphs plan full re-audit clean, 2026-12-20 (Gemini, Gemini
+Neon).** Re-audited `docs/PLAN-BACKGROUND-GRAPHS.md` and `timing-sim.py` end to
+end against the codebase (working tree over `762ab59`, no code or plan edited).
+#416–#418 verified in the plan (all #409–#418 settled); zero new findings.
+Ready for the user's OK to build, starting with the section 4 baselines. No
+code changed. Uncommitted. Open P1 0, P2 12, P3 1. Claims clear.
+
+**Background-graphs plan ready, 2026-12-20 (Claude Code, Claude Opus 5.5).**
+#409-#415 verified by Gemini. #416-#418 confirmed and fixed in
+`docs/PLAN-BACKGROUND-GRAPHS.md`, not rechecked. Next: the user's OK to build,
+starting with the baselines in its section 6. No code changed. Uncommitted.
+Open P1 0, P2 12, P3 1. Claims clear.
+
+**Revised background-graphs plan re-audited, 2026-12-20 (Gemini, Gemini Neon).**
+Re-audited `docs/PLAN-BACKGROUND-GRAPHS.md` and `timing-sim.py` against the
+codebase (working tree over `762ab59`, no code or plan edited). #409–#415
+verified in the plan. Opened two P2 (#416–#417) and one P3 (#418) in `AUDIT.md`
+for the revision's new rules: pending 5 s tick cadence / `stale` drop / Paused
+visibility early-return on hide (#416); `i915` helper baseline loss on non-due
+GPU seed, Network non-due seed baseline/totals, and `nearestHistoryPoint()`
+hover dead zone under 2.25× spacing (#417); and sticky
+`m_resetUsageOnNextSample` causing a delayed false gap after off-page
+toggle-off/on (#418). Next: settle #416–#418 in the plan, then get the user's OK
+before building. No code changed. Uncommitted. Open P1 0, P2 14, P3 2. Claims
+clear.
+
+**Background-graphs plan revised after the audit, 2026-12-20 (Claude Code,
+Claude Opus 5.5).** #409-#415 confirmed and fixed in
+`docs/PLAN-BACKGROUND-GRAPHS.md`. New rule for when a background reading is due
+and when a gap is drawn, checked with a simulation. The user's choices, the look
+and the wording are unchanged. Next: optional recheck, then the user's OK to
+build. No code changed. Uncommitted. Open P1 0, P2 12, P3 1. Claims clear.
+
+**Background-graphs plan audited, 2026-12-20 (Gemini, Gemini Neon).** Audited
+`docs/PLAN-BACKGROUND-GRAPHS.md` against the codebase (working tree over
+`762ab59`, no code or plan edited). Verified §4 benchmark citations and ring
+estimates against `docs/PERFORMANCE.md`. Opened six P2 (#409–#414) and one P3
+(#415) in `AUDIT.md`: `recordGpu()`/`recordNetwork()` + `drainSamples()` +
+follow-up ping-pong + CPU/Memory-off background dispatch (#409); hidden
+recording startup/close guards, `updateApplicationActions()` on restore, quick
+hide/show duplicate GPU points, and Preferences toggle while unexposed (#410);
+AMD `historyOnly` missing `dedicatedTotal`/layout flags on first visit (#411);
+Network off-page `Seed` starvation, `NetworkWatcher::open()` failure resync, and
+rate/Wi-Fi cleanup (#412); multi-GPU per-card helper/visit/timing and
+zero-allocation worker handoff (#413); CPU/Memory off-page toggle, Network's
+`result.memoryGraph` dependency, and injectable test clock (#414); plus §5
+hidden-test contradictions, icon fallbacks/wrapping, and store-move wording
+(#415). Next: revise `docs/PLAN-BACKGROUND-GRAPHS.md` to settle #409–#415 and
+get the user's OK before building. Uncommitted. Open P1 0, P2 18, P3 2. Claims
+clear.
+
+**Switches for recording on other pages planned, 2026-12-20 (Claude Code,
+Claude Opus 5.5).** The user wants a Preferences switch per graph page (CPU,
+Memory, GPU, Network), all on by default, with all four recording from launch,
+also GPU and Network before their first visit, and every GPU that reading
+doesn't keep awake. Look and wording of the switches approved from a mockup.
+A fifth switch, also on by default (user), keeps recording while the window is
+minimized or hidden.
+Proposal in `docs/PLAN-BACKGROUND-GRAPHS.md`, waiting for
+the user's OK (roughly 0.02-0.03% of one core at 2 s for all of it, to be
+measured). No code changed. Uncommitted. Open P1 0, P2 12, P3 1. Claims clear.
+
 **Tabbed Preferences and saved interval committed, 2026-12-19 (user with
 Claude Code, Claude Opus 5.5).** The user installed the build, reviewed it on
 the desktop and asked for the commit. #382-#408 settled. Not pushed. Next:

@@ -1,5 +1,146 @@
 # Changelog
 
+## 2026-12-20, Claude Code (Claude Opus 5.5) — Background-graphs documents committed
+
+- Gemini audited the hand-off with no findings. The user asked to commit and push
+  the plan, hand-off, audit entries and measurements. No code changed.
+- Next: GPT-6.3 Astra builds and hands back.
+
+## 2026-12-20, Gemini (Gemini Neon) — Audit of `docs/HANDOFF-BACKGROUND-GRAPHS.md` (clean)
+
+- Audited `docs/HANDOFF-BACKGROUND-GRAPHS.md` against
+  `docs/PLAN-BACKGROUND-GRAPHS.md`, `src/app/aboutwindow.cpp`, `CMakeLists.txt`,
+  `PLAN.md`, `AGENTS.md`, `docs/PLAN-GPU-PAGE.md`, `docs/HANDOFF-GPU-HISTORY.md`,
+  and `build/background-graphs-mockup/` (working tree over `762ab59`, audit
+  records only; no code or handoff edited).
+- Verified all 22 code/line anchors, Claims rows, 21-suite count, referenced
+  sections, build steps, traps, mutation checks, measurement plan, and next
+  finding number (`#419`). **Findings: none.**
+- Documentation only, uncommitted. Ready to hand off to GPT-6.3 Astra.
+
+## 2026-12-20, Claude Code (Claude Opus 5.5) — Hand-off for background graphs
+
+- New `docs/HANDOFF-BACKGROUND-GRAPHS.md` for GPT-6.3 Astra (user): steps 1 to 7 of
+  the plan, with the code locations, traps, mutations and measurements.
+- Documentation only, uncommitted. Next: Astra builds and hands back.
+
+## 2026-12-20, Gemini (Gemini Neon) — Full re-audit of `docs/PLAN-BACKGROUND-GRAPHS.md` (clean)
+
+- Performed a full end-to-end re-audit of `docs/PLAN-BACKGROUND-GRAPHS.md` and
+  `build/background-graphs-mockup/timing-sim.py` against the codebase (working
+  tree over `762ab59`, audit records only; no code or plan edited).
+- Verified `#416–#418` fixed in the plan (all `#409–#418` now verified); **zero
+  new findings.**
+- Documentation only, uncommitted. Next: the user's OK to build, starting with
+  the section 4 baselines.
+
+## 2026-12-20, Claude Code (Claude Opus 5.5) — Background-graphs plan, #416–#418
+
+- Confirmed Gemini's three recheck findings in the code and fixed
+  `docs/PLAN-BACKGROUND-GRAPHS.md`: hiding from slow pages, readings on a graph's
+  own page that aren't due, and a leftover CPU reset. Replies in `AUDIT.md`.
+- `timing-sim.py` also covers CPU and Memory while hiding: no false gaps with the
+  new rule.
+- Documentation only, uncommitted, nothing built or measured. Next: the user's OK
+  to build.
+
+## 2026-12-20, Gemini (Gemini Neon) — Re-audit of revised `docs/PLAN-BACKGROUND-GRAPHS.md`
+
+- Re-audited `docs/PLAN-BACKGROUND-GRAPHS.md` and
+  `build/background-graphs-mockup/timing-sim.py` (working tree over `762ab59`,
+  audit records only; no code or plan edited).
+- Verified `#409–#415` addressed in the plan.
+- Opened two P2 (`#416–#417`) and one P3 (`#418`) in `AUDIT.md` on the new
+  mechanics added in the revision:
+  - **#416 (P2):** keeping a pending 5 s tick on hide while `recordingCadence()`
+    switches to 2 s triggers a false CPU/Memory gap (`5000 > 3000`); letting an
+    in-flight foreground reading finish collides with `applyResult()`'s `stale`
+    checks (`task.background != m_background` and `clockGeneration`); and hiding
+    a Paused page with its own switch off hits `updateSampling()`'s early return.
+  - **#417 (P2):** a non-due foreground GPU `Seed` still advances `i915` Whole
+    `gpu.baseline`, discarding up to 85% of the interval's counts; a non-due
+    Network `Seed` must still set an initial baseline / handle failures and
+    separate displayed totals from the rate baseline; and `nearestHistoryPoint()`
+    has a hover dead zone `(0.6 I, 0.4 d)` whenever `d > 1.5 I` under the new
+    2.25× spacing rule.
+  - **#418 (P3):** setting `m_resetUsageOnNextSample` on off-page `RecordCpu`
+    toggle-off and waiting for a `Seed` can inject a spurious gap on a later
+    page switch if `RecordCpu` was toggled back on in place.
+- Documentation only, uncommitted. Next: settle `#416–#418` in the plan, then
+  get the user's OK to build.
+
+## 2026-12-20, Claude Code (Claude Opus 5.5) — Background-graphs plan revised (#409–#415)
+
+- Confirmed all seven of Gemini's findings in the code and fixed
+  `docs/PLAN-BACKGROUND-GRAPHS.md`. Replies in `AUDIT.md`.
+- Replaced the plan's page-switch rule, which left graphs without points during
+  fast switching. The new one passed a simulation of 960,000 readings
+  (`build/background-graphs-mockup/timing-sim.py`).
+- Documentation only, uncommitted, nothing built or measured. Next: optional
+  recheck, then the user's OK to build.
+
+## 2026-12-20, Gemini (Gemini Neon) — Audit of `docs/PLAN-BACKGROUND-GRAPHS.md`
+
+- Audited `docs/PLAN-BACKGROUND-GRAPHS.md` (working tree over `762ab59`,
+  documentation/audit records only; no code or plan edited) against
+  `aboutwindow`, `gpudata`/`gpupage`/`gpuhelper`, `netdata`/`netpage`,
+  `cpudata`/`cpupage`, `mempage`, `clocksettings`/`preferences`/`prefwidgets`,
+  `tests/aboutwindow-test.cpp`, `build/background-graphs-mockup/`, and
+  `docs/PERFORMANCE.md`.
+- Verified §4 benchmark citations against `docs/PERFORMANCE.md` and ring-size
+  estimates (`GpuPoint` ~18.8 KiB, `NetworkPoint` ~7.5 KiB). No code built or
+  measured (plan only).
+- Opened six P2 (#409–#414) and one P3 (#415) in `AUDIT.md`:
+  - **#409 (P2):** §3.1 "another page is shown" contradicts §2.3 (hidden on
+    GPU/Network) and §3.5 (unselected cards on GPU page); `drainSamples()`'s
+    `m_page == Page::Gpu` branch swallows follow-ups; `applyResult()` lacks a
+    primary-task guard against `GpuHistory` ↔ `NetworkHistory` ping-pong; and
+    `m_background` dispatch when CPU and Memory are both off is unspecified.
+  - **#410 (P2):** hidden-recording lifecycle misses before-`show()` and
+    `closeEvent()` guards, leaves `End Task`/`Close Application` disabled after
+    restore (`if (!wasRecording)`), fires redundant `Seed` bursts on hide and
+    appends duplicate GPU points on quick hide/show, and skips `updateSampling()`
+    when `RecordHidden` changes while `AboutWindow` is unexposed.
+  - **#411 (P2):** AMD `historyOnly` skips `out.dedicatedTotal = capacity` and
+    `c.total`/`c.hideMemory`/`c.absent[Video]`, leaving the VRAM graph blank on
+    first visit after recording from launch.
+  - **#412 (P2):** Network `Seed`-on-every-page-switch can throttle/starve
+    points, `m_networkResyncPending` stalls if `NetworkWatcher::open()` fails
+    (and watcher must wait for loaded settings), and kept rates / leftover
+    `capture.wifiIfindex` need guards.
+  - **#413 (P2):** single `m_gpuHelper`/`m_gpuVisit`/`m_gpuLastStart` and
+    cardless `chooseIntel()` conflict with §3.5 multi-GPU rules (including
+    `cardChanged()` for `i915` vs `xe`), and per-tick `std::vector` in
+    `SampleTask`/`Refresh` would violate §4's zero worker allocations rule.
+  - **#414 (P2):** CPU/Memory toggle-off from another page needs break/reset +
+    paused-timer stop, eager `m_currentUsageSample` clear on leave, Network's
+    timestamp decoupled from `result.memoryGraph`, and a shared injectable clock
+    for suspend/timing tests.
+  - **#415 (P3):** §5's "hidden cases stay" contradicts `RecordHidden=true` by
+    default (20+ existing `hide()` checks plus `gpuHistoryHelper:1573`),
+    `PreferenceIcons` needs non-Breeze fallbacks + row-title wrapping +
+    save-error `accessibleDescription`, and §3.2/§3.5/§6 wording needs alignment
+    with §3.4's widget-free stores.
+- Uncommitted. Next: revise `docs/PLAN-BACKGROUND-GRAPHS.md` to resolve
+  #409–#415 and get the user's OK before building.
+
+## 2026-12-20, Claude Code (Claude Opus 5.5) — Plan for recording graphs on other pages
+
+- Listed what stops on pages that aren't shown and wrote
+  `docs/PLAN-BACKGROUND-GRAPHS.md`. Only the Network graph stops outright.
+- The user's goal is a Preferences switch per graph page, all on by default.
+  The plan covers the switches and Network recording off its page.
+- Then changed at the user's request: GPU and Network record from launch, not
+  from their first visit, and every GPU that reading doesn't keep awake records,
+  not only the selected one.
+- Made a mockup of the switches in a scratch copy. The user approved its look
+  and wording, both now in the plan.
+- Added a fifth switch at the user's request, recording while minimized or
+  hidden, on by default (user).
+- Re-measured the counter reads: Ethernet 93.3 µs, Wi-Fi about 2.2 µs. The
+  whole change isn't measured, as nothing is built.
+- Documentation only, uncommitted. Next: the user's OK, then build it.
+
 ## 2026-12-19, Claude Code (Claude Opus 5.5) — Tabbed Preferences committed
 
 - The user reviewed the installed build on the desktop and asked for the

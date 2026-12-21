@@ -11458,3 +11458,22 @@ sending the scroll area's pending layout requests, after the fit did not
 merge the two passes. The earlier benchmark only measured the 800x800 case.
 
 The user accepted this cost on 2026-12-19.
+
+## 2026-12-20, Claude Code (Claude Opus 5.5) — Network counter reads, for planning
+
+`taskset -c 2 build/release/ptm-network-sample-bench 201`, three runs, existing
+Release build of 2026-12-19, load 0.29. Mean CPU per read, no failures, no
+steady-state allocations in the counter reads. No code changed.
+
+| Read | Run 1 | Run 2 | Run 3 |
+| --- | ---: | ---: | ---: |
+| Ethernet counters | 93.259 µs | 93.279 µs | 93.289 µs |
+| Wi-Fi counters | 2.206 µs | 2.092 µs | 2.261 µs |
+| Watcher, empty | 0.216 µs | 0.216 µs | 0.218 µs |
+| Inventory, warm | 131.447 µs | 131.578 µs | 132.116 µs |
+
+Same session, same build and core: `ptm-cpu-sample-bench` usage-only steady
+reads 156.2 / 108.3 / 82.9 µs CPU over three runs, too noisy for a comparison.
+`ptm-memory-sample-bench short / 201 0` steady 1.687 µs CPU, one run.
+`ptm-gpu-sample-bench`, one run, RX 9070 XT, median CPU per reading of ten:
+first 1,637 µs, steady 656 µs. Full page readings, not history-only.

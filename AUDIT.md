@@ -1,6 +1,36 @@
 # Audit log
 
-Status: Claude Code (Claude Opus 5.5), 2026-12-19. #406 and #407 verified.
+Status: Gemini (Gemini Neon), 2026-12-20. Audited `docs/HANDOFF-BACKGROUND-GRAPHS.md`
+(working tree over `762ab59`, documentation only, no code or docs edited).
+Findings: none. Ready to hand off to GPT-6.3 Astra (next finding remains #419).
+Open P1 0, P2 12, P3 1. See the final entry.
+
+Earlier status: Gemini (Gemini Neon), 2026-12-20. Full re-audit of revised
+`docs/PLAN-BACKGROUND-GRAPHS.md` (working tree over `762ab59`, documentation
+only, no code or plan edited). #416–#418 verified in the plan (all ten
+findings #409–#418 settled in the plan); zero new findings. Ready for user OK
+to build. Open P1 0, P2 12, P3 1. See the final entry.
+
+Earlier status: Claude Code (Claude Opus 5.5), 2026-12-20. #416–#418 confirmed and fixed in
+`docs/PLAN-BACKGROUND-GRAPHS.md`. Nothing is built. Open P1 0, P2 12, P3 1. See the
+final entry.
+
+Earlier status: Gemini (Gemini Neon), 2026-12-20. Re-audited revised
+`docs/PLAN-BACKGROUND-GRAPHS.md` (working tree over `762ab59`, documentation
+only, no code or plan edited). #409–#415 verified in the plan; the revision's
+new hide/seed/2.25× rules introduce two P2 (#416–#417) and one P3 (#418).
+Open P1 0, P2 14, P3 2. See the final entry.
+
+Earlier status: Claude Code (Claude Opus 5.5), 2026-12-20. #409–#415 confirmed against the
+code and fixed in `docs/PLAN-BACKGROUND-GRAPHS.md`, recheck pending. Nothing is
+built. Open P1 0, P2 12, P3 1. See the final entry.
+
+Earlier status: Gemini (Gemini Neon), 2026-12-20. Audited `docs/PLAN-BACKGROUND-GRAPHS.md`
+(working tree over `762ab59`, documentation only, no code edited). Found six P2
+(#409–#414) and one P3 (#415) design/codebase mismatches to settle before
+building. Open P1 0, P2 18, P3 2. See the final entry.
+
+Earlier status: Claude Code (Claude Opus 5.5), 2026-12-19. #406 and #407 verified.
 #408 (P3) found and fixed in the working tree, independent review pending.
 Open P1 0, P2 12, P3 1. See the final entry.
 
@@ -27350,3 +27380,495 @@ cases for both in `preferencesOneSize`, each fails without its part of the
 fix. Nested Plasma at 100% light and 150% dark stays 650x551 on both tabs.
 Release and leak-checked ASan/UBSan 21/21 each on the final code.
 **Limits.** No live desktop, install or real privileged action.
+
+## 2026-12-20, Gemini (Gemini Neon) — Audit of `docs/PLAN-BACKGROUND-GRAPHS.md`
+
+Audited the proposed plan `docs/PLAN-BACKGROUND-GRAPHS.md` (working tree over
+`762ab59`, no code or plan edited) against `src/app/aboutwindow.{h,cpp}`,
+`src/app/main.cpp`, `src/gpu/gpu{data,page,helper}.{h,cpp}`,
+`src/network/net{data,page}.{h,cpp}`, `src/cpu/cpu{data,page}.{h,cpp}`,
+`src/memory/mempage.{h,cpp}`, `src/preferences/{clocksettings,preferences,prefwidgets}.{h,cpp}`,
+`tests/aboutwindow-test.cpp`, `build/background-graphs-mockup/`, `AGENTS.md`,
+and `docs/PERFORMANCE.md`.
+
+**Performance plan check.** Verified all numbers cited in §4 against
+`docs/PERFORMANCE.md` (2026-12-14 paired GPU-history runs, lines 8179–8239, and
+2026-12-20 microbenchmarks, lines 11462–11479): all cited figures match, and the
+ring-buffer size estimates (~20 KiB/GPU, ~10 KiB/adapter) match `GpuPoint`
+(80 B × 241 ≈ 18.8 KiB) and `NetworkPoint` (32 B × 241 ≈ 7.5 KiB). The paired
+measurement matrix in §4 (including hidden/minimized CPU/wakeups/memory, 10-min
+i915 awake legs, startup latency, and zero worker allocations) satisfies
+`AGENTS.md`. Four performance traps in the proposed mechanics are flagged below
+(steady-state worker allocations in `#413`, redundant `Seed` burst on hide in
+`#410`, unthrottled `NetworkHistory` reads on page switches in `#412`, and
+optional `Hwmon` deferral on launch `historyOnly` in `#411`). Note also that
+starting `ksystemstats_intel_helper` from launch with `RecordHidden=true` adds
+~4.7 MB RSS and 1 wakeup/s continuously while minimized all day; §4 rightly
+gates commit on measuring and showing that number to the user.
+
+### #409 (P2, fixed in the plan, verified by Gemini) — Contradiction between §3.1, §2.3, and §3.5 on `recordGpu()`/`recordNetwork()`, `drainSamples()`, and follow-up scheduling
+
+1. **Eligibility contradiction:** §3.1 defines `recordNetwork()` and
+   `recordGpu()` as requiring "another page is shown", matching
+   `src/app/aboutwindow.cpp:3557,3625` (`m_page == Page::Gpu` / `task.page != Page::Gpu`).
+   That directly contradicts §2.3 (while minimized/hidden with
+   `RecordHidden=true`, "The shown page counts as another page", so GPU/Network
+   must record via `GpuHistory`/`NetworkHistory` even when `m_page` is GPU or
+   Network) and §3.5 ("This holds on the GPU page too: the selected card is read
+   in full, the others get history readings").
+2. **`drainSamples()` blocks follow-up tasks on the GPU page:**
+   `src/app/aboutwindow.cpp:3524–3526` has
+   `else if (m_page == Page::Gpu) refreshGpu(); else if (m_gpuHistoryPending...)`.
+   When `m_page == Page::Gpu` and `m_gpuPending` is `false`, `refreshGpu()`
+   returns early and swallows the `else if` chain, so neither `NetworkHistory`
+   nor unselected-card `GpuHistory` would ever be dispatched on the GPU page.
+3. **Mutual `GpuHistory` ↔ `NetworkHistory` ping-pong loop:**
+   `src/app/aboutwindow.cpp:3625–3626` queues `m_gpuHistoryPending` without
+   checking `task.kind == Seed || task.kind == Regular` — it only avoided
+   self-requeueing because `GpuHistory` set `task.page = Page::Gpu`. With
+   `NetworkHistory` (`task.page == Page::Network`), completing `NetworkHistory`
+   satisfies `task.page != Page::Gpu` and re-queues `GpuHistory` (which is
+   always due when `recordingCadence() >= pageInterval(Gpu)`), looping
+   back-to-back.
+4. **Background ticks when CPU and Memory are both OFF:** Under §2.2/§2.3,
+   behind a paused page or hidden window with `RecordCpu=false` and
+   `RecordMemory=false` but GPU or Network ON, no primary `/proc/stat` or
+   `/proc/meminfo` read is needed; §3.1 only dispatches `GpuHistory` /
+   `NetworkHistory` from `drainSamples()` after a primary task finishes, leaving
+   unspecified how `refresh()` dispatches them without a wasted empty worker hop.
+
+**Fix in plan:** Define background eligibility via `!m_samplingCadence || m_page != Page::Network`
+for Network and per-card eligibility (skipping `selected` only when
+`m_page == Page::Gpu && m_samplingCadence`) for GPU; gate `drainSamples()`'s
+`Page::Gpu` branch on `m_gpuPending && m_samplingCadence`; restrict follow-up
+queuing in `applyResult()` to `Seed`/`Regular` completions; and let `refresh()`
+dispatch due `GpuHistory`/`NetworkHistory` directly when `m_background` needs
+neither CPU nor Memory reads.
+
+### #410 (P2, fixed in the plan, verified by Gemini) — Hidden-recording lifecycle (§2.3) breaks startup/close boundaries, Applications action enablement, quick hide/show, and Preferences toggle while unexposed
+
+1. **Before first `show()` and during `close()`:** §2.3 defines hidden as
+   `!visibleForSampling()` and excludes only `m_quitAfterPrivAction`.
+   `ClockSettings` loads in `AboutWindow`'s constructor before `show()`, and
+   normal `close()` triggers `QEvent::Hide` (`closeEvent()` at
+   `src/app/aboutwindow.cpp:2230–2241` does not stop sampling). With
+   `RecordHidden=true` by default, hidden recording can start before the window
+   is ever shown (violating §3.4) and survive `close()` (leaving timer,
+   `GpuHelper`, and `NetworkWatcher` running until `~AboutWindow()`).
+2. **`End Task` and `Close Application` stay disabled after restore:**
+   `updateSampling()` (`src/app/aboutwindow.cpp:2599–2602`) calls
+   `updateApplicationActions()` only inside `if (!wasRecording)`. With
+   `RecordHidden=true`, `wasRecording` stays `true` across hide → show while
+   `m_samplingCadence` drops to `nullopt` and returns to `2 s`, leaving
+   `m_endTask` and `m_closeApplication` disabled on Applications after restore
+   (or enabled while hidden if the stop path is bypassed).
+3. **Hide bursts and duplicate GPU points on quick hide/show:** Falling through
+   `updateSampling()` on hide calls `restartSampling()`
+   (`src/app/aboutwindow.cpp:2603`), cancelling in-flight samples and firing an
+   immediate `Seed` burst on every minimize/unexpose. Moreover, `GpuPage::apply()`
+   appends a point on every foreground `Seed` and `GpuHistory`, `applyResult():3625`
+   forces `GpuHistory` on every `Seed`, and `gpuDue():3508` returns `true` after
+   1 ms whenever `recordingCadence() >= pageInterval(Gpu)`. A quick hide/show
+   therefore appends extra GPU points, violating §2.3 ("Hide and show in quick
+   succession must not add points or false gaps").
+4. **Preferences toggled while `AboutWindow` is unexposed:** §2.3 assumes
+   "Turning it off or on needs no special case, as Preferences is only used with
+   the window open." `Preferences` is a separate `QDialog` that can sit on
+   another monitor or cover a small `AboutWindow` (`!isExposed()`), and
+   `ClockSettings::loaded` can arrive after minimize.
+
+**Fix in plan:** Gate hidden recording on `m_shown && !m_closing && !m_quitAfterPrivAction`
+(setting `m_closing` in `closeEvent()`, clearing it in `showEvent()`); call
+`updateApplicationActions()` whenever `wasPageSampling != m_samplingCadence.has_value()`;
+transition `visible → hidden` with `RecordHidden=true` without `restartSampling()`
+(adjusting the timer and stopping only off-switched graphs + `StopCounters`),
+and suppress duplicate GPU points on quick hide/show seeds; call
+`updateSampling()` in `applySettings()` whenever any of the five recording
+switches changes (which also wakes a stopped paused-page timer when a switch is
+turned back ON).
+
+### #411 (P2, fixed in the plan, verified by Gemini) — AMD GPU recording from launch (§3.4) leaves the Memory graph blank and Video/Memory visibility wrong on first visit
+
+§3.4 states "AMD needs nothing else" and "The first visit shows the recorded
+graph at once." In `src/gpu/gpudata.cpp:524–527`, `Sensors::live()` omits
+`out.dedicatedTotal = capacity;` whenever `historyOnly == true`, even though
+`s.prepare()` already read and cached `s.capacity` in memory at zero extra I/O
+cost. In `src/gpu/gpupage.cpp:459–480`, `c.total`, `c.hideMemory`, and
+`c.absent[Video]` are updated only inside `if (!historyOnly)`. Consequently, on
+first visit after launch background recording, `card.total == 0`, so
+`GpuPage::Graph::paintEvent()` (`src/gpu/gpupage.cpp:180,200`) computes
+`scale = 0` and draws a blank VRAM graph (and mis-sizes/flashes the Video and
+Memory plot boxes on cards without VCN or dedicated VRAM) until the first full
+foreground sample completes.
+
+**Fix in plan:** Populate `out.dedicatedTotal = capacity;` on `historyOnly`
+reads in `Sensors::live()`, and update `total`, `hideMemory`, and
+`absent[Video]` in the GPU history store from `historyOnly` snapshots too.
+(Optional P3 optimization: skip `Hwmon` discovery/binding inside `s.prepare()`
+when `historyOnly == true` to trim the 1.6 ms first-launch read when GPU isn't
+opened.)
+
+### #412 (P2, fixed in the plan, verified by Gemini) — Network off-page `Seed` handling (§3.1, §3.2) starves points on page switches, fails silently if `NetworkWatcher::open()` fails, and risks stale rates/Wi-Fi
+
+1. **Starvation and unthrottled reads on page switches:** §3.1 runs a
+   baseline-only `NetworkHistory` read after every `Seed` of another page. That
+   queries netlink faster than Network's own interval during page switching
+   (contradicting §3), throws away nearly complete intervals, and — if it
+   updates `m_networkLastStart` — resets the baseline on every page switch so a
+   5 s Network graph records zero points while switching pages every few seconds.
+2. **Silent stall if `NetworkWatcher::open()` fails:** In
+   `src/app/aboutwindow.cpp:2616–2624`, `m_networkResyncPending = true` is only
+   set after `watcher->open()` succeeds (or on entering `Page::Network` at line
+   2586). If `NetworkWatcher::open()` fails at launch or when re-enabling
+   `RecordNetwork`, off-page `NetworkHistory` runs with `resyncNetwork == false`
+   against an empty `capture.inventory` forever. Conversely, `NetworkWatcher`
+   must wait for loaded settings and the first page result before opening, so
+   `RecordNetwork=false` performs zero netlink setup at launch (§4, §5).
+3. **Keeping rates on `Seed` and stale `capture.wifi`:** §3.2 keeps the last
+   rates across a foreground `Seed` after continuous recording, whereas
+   `NetworkSeries::sample()` (`src/network/netpage.cpp:196`) unconditionally
+   resets `rates`; keeping them must still clear `rates` on `!reading`,
+   `suspended`, `m_breakPending`, registration change, or stale elapsed time
+   (`> 3 * allowed / 2`). Also, `captureNetworkCounters()`
+   (`src/app/aboutwindow.cpp:3324–3350`) does not reset `capture.wifiIfindex` /
+   `capture.wifi`, so `NetworkHistory` must not invoke `applyWifi()` with stale
+   Wi-Fi data from an earlier Network visit.
+
+**Fix in plan:** Only run a baseline-only `NetworkHistory` seed on another
+page's `Seed` when the new page's next tick would otherwise cross
+`3 * allowed / 2` (or emit a real point if already due, and never starve
+`m_networkLastStart` on non-point seeds); set `m_networkResyncPending = true`
+whenever Network transitions from stopped to recording even if
+`NetworkWatcher::open()` fails, and gate watcher open on settings loaded + first
+page result; specify the continuity check for keeping rates on `Seed` and clear
+or ignore `capture.wifiIfindex` on `NetworkHistory`.
+
+### #413 (P2, fixed in the plan, verified by Gemini) — Multi-GPU helper lifecycle, per-card visits/timing, and zero-allocation worker handoff (§3.5, §4) are underspecified
+
+1. **Per-card helper, visit, and `cardChanged()` transitions:** `AboutWindow`
+   currently has one `m_gpuHelper`, one `m_gpuVisit`, one `m_gpuLastStart`, and
+   a cardless `chooseIntel(IntelSource, bool)` (`src/app/aboutwindow.cpp:1575–1580,
+   3093–3116, 3659–3676`). To satisfy §3.5 ("Changing the source or losing the
+   helper on one card breaks or clears only that card's graph", one helper per
+   recorded `i915` card plus `xe` while shown), `m_gpuHelper` and `m_gpuVisit`
+   must be per-card, `chooseIntel()` must take a card index, and `cardChanged()`
+   must keep an old `i915` Whole helper and history continuity when
+   `RecordGpu=true` while still stopping an old `xe` helper and breaking `xe`
+   history (and stopping everything on the old card when `RecordGpu=false`).
+2. **Shared `m_gpuLastStart` across cards:** Sharing one `m_gpuLastStart`
+   between the selected card's foreground `Regular`/`GpuOnly` reads and
+   unselected cards' `GpuHistory` batches (or updating it per card instead of
+   per batch) skews due checks when switching cards or mixing `amdgpu`/`i915`/`xe`.
+3. **Steady-state worker allocations (§4):** Putting a `std::vector` of card
+   requests into `SampleTask` (copied into `Refresh::task` at
+   `src/app/aboutwindow.cpp:3173`) or a `std::vector<GpuSnapshot>` into
+   `Refresh` allocates on the worker thread on every steady-state `GpuHistory`
+   tick, violating §4 ("No steady-state worker allocations").
+
+**Fix in plan:** Specify per-card helper slots, per-card visit counters,
+`chooseIntel(int cardIndex, ...)`, exact `cardChanged()` handling for `i915` vs
+`xe` under `RecordGpu` on/off, separate history-batch timing, and a reusable
+worker-to-GUI capture buffer (like `m_networkCapture`) or inline storage for
+multi-card `GpuHistory` so steady-state ticks make zero heap allocations.
+
+### #414 (P2, fixed in the plan, verified by Gemini) — CPU/Memory-off transitions (§2.2) miss off-page toggle-off, Network's dependency on `result.memoryGraph`, and the injectable test clock
+
+1. **Toggling `RecordCpu` / `RecordMemory` off on another page:** §2.2 only
+   describes *leaving* CPU/Memory setting `m_usageBreakPending` /
+   `m_memoryResumeBreak` and the return seed dropping current usage. Toggling
+   either switch off from Preferences while already on another page must also
+   set the break/reset flags, clear `m_currentUsageSample`, drop any in-flight
+   off-page point in `applyResult()`, and stop `m_timer` if behind a paused page
+   with no remaining active recorders. Clearing `m_currentUsageSample` on *leave*
+   (and toggle-off) rather than waiting for the return seed also avoids flashing
+   stale CPU usage during `selectPage(Page::Cpu)`'s synchronous
+   `updateCpuPage(nullptr, false)` (`src/app/aboutwindow.cpp:1552,3459`).
+   Similarly, `selectPage(Page::Memory)` (`src/app/aboutwindow.cpp:1564`) passes
+   the stale `m_memoryHistory.last().timeMs` when `RecordMemory=false`, causing
+   a one-frame jump until the seed arrives.
+2. **Turning Memory OFF breaks the foreground Network page:**
+   `src/app/aboutwindow.cpp:3575,3679` gates `updateNetworkPage()` on
+   `result.memoryGraph`. Omitting `result.memoryGraph` when `RecordMemory=false`
+   without giving `Refresh` an independent sample timestamp stops foreground
+   Network updates and loops `m_networkResyncPending`.
+3. **Injectable clock seam:** `tests/aboutwindow-test.cpp:2539–2540` injects the
+   fake clock (including suspend offsets) into `m_cpuCollector`. When
+   `RecordCpu=false` skips `captureStat()`/`finishCapturedUsage()` (and in
+   `NetworkHistory`), reading `clock_gettime` directly instead of through a
+   shared/injectable clock (e.g. `CpuCollector::now()` or window clock) breaks
+   deterministic suspend and timing tests (§5). Also note `Applications` and
+   `Processes` still call `captureStat()` when `RecordCpu=false` and must skip
+   `finishCapturedUsage()` / `graphPoint` publication without losing
+   `m_processSampleTime` or `memoryGraph` timestamps.
+
+**Fix in plan:** Specify off-page switch toggle-off/on break/reset/cancel rules,
+eagerly clear `m_currentUsageSample` on CPU leave/toggle-off, give `Refresh` a
+standalone `sampleTime` sourced from the injectable clock (separate from
+`memoryGraph`), and clarify `Applications`/`Processes` with `RecordCpu=false`.
+
+### #415 (P3, fixed in the plan, verified by Gemini) — Test plan (§5) contradicts `RecordHidden=true` default, misses `gpuHistoryHelper` startup check, and has minor plan/UI inconsistencies (§2, §3.2, §6)
+
+1. **Existing hidden-window and startup tests (§5):** §5 states "Their hidden
+   and Paused cases stay." With `RecordHidden=true` by default, 20+ existing
+   `hide()` / `showMinimized()` checks in `tests/aboutwindow-test.cpp` (e.g.
+   `processesPage:785–803`, `gpuHistoryPages:1446–1529`,
+   `gpuHistoryHelper:1611–1616`, `networkSamplingAndWatcher`) expect hiding to
+   stop sampling, stop `GpuHelper`, close `NetworkWatcher`, and insert breaks;
+   they must explicitly set `RecordHidden=false` to keep testing the off path
+   alongside new `RecordHidden=true` cases. `gpuHistoryHelper:1573` also asserts
+   `!w.m_gpuCollector` before visiting GPU, and test cleanup guards that rely on
+   `window.hide()` stopping sampling (`aboutwindow-test.cpp:2531–2535`) need to
+   stop sampling explicitly or close cleanly.
+2. **Preferences icons, wrapping, and save-error accessibility (§2):**
+   `PreferenceIcons::refresh()` (`src/preferences/prefwidgets.cpp:73–78`) uses a
+   single icon name with no fallback list, unlike `NavigationRail::reloadIcons()`
+   (`src/app/aboutwindow.cpp:1221–1225`); non-Breeze themes can render blank
+   icons unless fallbacks are added for all five rows. In
+   `build/background-graphs-mockup/mockup.diff:51`, row title `QLabel`s lack
+   `setWordWrap(true)` and `Qt::PlainText`, risking wider `minimumWidth()` at
+   large fonts or long translations. The five switches should also append
+   `m_saveNote` to their `accessibleDescription` when `m_saveFailed` is true,
+   matching `m_interval` and `m_precise`.
+3. **Store-move wording and Step 3/4 dependency (§3.2, §3.5, §6):** §3.2 and
+   §3.5 still refer to `NetworkPage::applySample()` / `GpuPage::apply()` for
+   off-page updates even though §3.4 moves histories into widget-free window
+   stores with lazy page creation (`nullptr` before first visit). In §6, Step 3
+   (§3.1) depends on settings-loaded gating introduced in Step 4; and Step 5's
+   doc list should also check `docs/PLAN-DEFAULT-UPDATE-INTERVAL.md` (which
+   documents the General tab).
+
+**Checks and limits.**
+- Static code and plan audit against the working tree over `762ab59` (no code
+  changed, no build or tests run; plan is unimplemented).
+- Inspected `build/background-graphs-mockup/{mockup.diff,preferences-light.png,preferences-dark.png}`
+  and cross-checked §4 numbers against `docs/PERFORMANCE.md`.
+- Limits: plan review only; runtime behavior, UI layout, and performance numbers
+  remain to be measured once implemented.
+
+## 2026-12-20, Claude Code (Claude Opus 5.5) — Reply to #409–#415
+
+All seven findings are right. Checked by reading the code they name, not by
+running the app. Fixed in `docs/PLAN-BACKGROUND-GRAPHS.md`, no code changed.
+
+- **#409:** 3.1 now says what records in the background, that only seeds and
+  regular readings queue history tasks, and that `refresh()` starts them itself
+  when CPU and Memory are off.
+- **#410:** 2.3 records only between the first show and closing, hides without a
+  seed, updates the application actions and applies switches at any time.
+- **#411:** 3.4 carries the video memory size and the missing-engine flags in
+  history readings. Skipping the sensor search at launch is optional.
+- **#412:** fixed differently from the suggestion. Background readings are always
+  real points, never a baseline only, and are taken once 85% of the interval has
+  passed. The gap limit becomes 2.25 times the longest interval in effect, for
+  GPU too. The suggested limit of 1.5 would still draw false gaps with this rule.
+  Simulated in `build/background-graphs-mockup/timing-sim.py`: 960,000 readings,
+  longest spacing 1.94 intervals, no false gaps, none closer than half an
+  interval. The watcher and Wi-Fi points are in 3.2 and 3.3.
+- **#413:** 3.5 has per-card state, what happens to the card that is left, and one
+  reusable buffer. Due times are per card instead of per batch, because the cards
+  can have been read at different times.
+- **#414:** 2.2 has the same pause steps for leaving a page and turning a switch
+  off, a `sampleTime` in every result and `CpuCollector::now()`.
+- **#415:** section 2, 5 and 6 updated. Loading the settings is now a step before
+  recording from launch.
+
+**Limits.** The simulation models the timing rule, not the app. Recheck by another
+agent pending.
+
+## 2026-12-20, Gemini (Gemini Neon) — Re-audit of revised `docs/PLAN-BACKGROUND-GRAPHS.md`
+
+Re-audited the revised `docs/PLAN-BACKGROUND-GRAPHS.md` (working tree over
+`762ab59`, no code or plan edited) and `build/background-graphs-mockup/timing-sim.py`
+against `src/app/aboutwindow.cpp`, `src/cpu/cpudata.cpp`, `src/gpu/gpu{data,page}.cpp`,
+`src/network/netpage.cpp`, and `src/ui/graphhover_p.h`.
+
+- **#409–#415 verified in the plan:** per-graph background eligibility,
+  `drainSamples()` guard, primary-only follow-up queueing, and CPU/Memory-off
+  `refresh()` dispatch (#409); first-show/close guards, `updateApplicationActions()`,
+  and off-focus Preferences switch handling (#410); AMD `historyOnly`
+  `dedicatedTotal` and absent/hide flags (#411); Network watcher open failure,
+  settings-loaded gating, rate continuity, and stale Wi-Fi guard (#412);
+  per-card GPU state, `cardChanged()` table, and zero-allocation reusable buffer
+  (#413); off-page CPU/Memory pause steps, standalone `sampleTime`, and
+  `CpuCollector::now()` (#414); and Preferences icon fallbacks/wrapping/save-error
+  accessibility, hidden-window test updates, store wording, and Step 3/4 order
+  (#415).
+- **Performance check:** No new code to measure; the new zero-allocation buffer
+  (§3.5) and no-seed-on-hide rule (§2.3) are clear wins over the earlier draft,
+  and §4's measurement plan remains sound.
+
+Three new findings in the revision's new hide, non-due foreground seed, 2.25×
+gap, and CPU-off rules:
+
+### #416 (P2, fixed in the plan) — "Hiding doesn't restart anything" (§2.3) causes false CPU/Memory gaps from 5 s pages, drops in-flight graph points under `stale`, and misses hide/show on Paused pages
+
+1. **5 s → hidden false gap:** §2.3 keeps the pending timer tick on hide and
+   switches the timer to 2 s when it fires. When hiding from a 5 s page,
+   `recordingCadence()` (`src/app/aboutwindow.h:260–263`) drops to `2000 ms` as
+   soon as `m_samplingCadence` clears. When the pending 5 s tick fires,
+   `task.cadence = 2000 ms` is passed to `CpuCollector::usageGap()`
+   (`src/cpu/cpudata.cpp:419`) and `appendMemoryPoint()`
+   (`src/app/aboutwindow.cpp:3492`), where `5000 ms > 3 * 2000 / 2 = 3000 ms`,
+   producing a false gap on both CPU and Memory and dropping the CPU point.
+2. **In-flight foreground reading dropped as `stale`:** §2.3 lets an in-flight
+   foreground reading finish so "Its graph points count, its page part is
+   dropped." In `src/app/aboutwindow.cpp:3555–3558`, `stale` rejects any result
+   where `task.background != m_background` or (on CPU with Precise clocks, which
+   stop on hide per §2.3) `task.clockGeneration != m_clockGeneration` — dropping
+   the graph points too while `m_cpuCollector` already advanced its baseline.
+3. **Paused page with its own switch OFF misses hide/show:** When `CPU` (or
+   `Memory`) is Paused with `RecordCpu=false` (or `RecordMemory=false`),
+   `RecordHidden=true`, and another graph still records, hiding/showing leaves
+   `m_samplingCadence` (`nullopt`) and `m_background` (`true`) unchanged.
+   `updateSampling()` hits its early return (`src/app/aboutwindow.cpp:2548`) and
+   never pauses or resumes the shown Paused page's graph on hide/show.
+
+**Fix in plan:** Carry the pending tick's actual interval (`m_timer->interval()`)
+as `task.cadence` on that first hidden tick before switching `m_timer` to 2 s;
+define the explicit `applyResult()` path for a foreground task finishing after
+hide (keeping only currently enabled graph points and dropping widget updates,
+ignoring `clockGeneration` for CPU usage); and key `updateSampling()`'s early
+return on visibility / the active per-graph recording mask, not only
+`(cadence, background)`.
+
+### #417 (P2, fixed in the plan) — §3.1 non-due foreground `Seed` and 2.25× gap rules lose `i915` helper usage, stall Network totals/initial baseline, and create a Network hover dead zone
+
+1. **`i915` Whole card loses helper counts on a non-due GPU `Seed`:** On the GPU
+   page, a foreground `Seed` before 85% of the interval calls
+   `GpuCollector::sample(..., historyOnly=false)`, whose `sampleIntel()`
+   (`src/gpu/gpudata.cpp:689–708,1117`) unconditionally advances
+   `gpu.baseline = totals.latest`. Dropping that point in the UI (§3.1)
+   permanently discards up to 85% of the interval's usage/video counts (and
+   leaves `c.sample`'s readouts out of sync with `c.end`).
+2. **Network non-due foreground `Seed` vs initial baseline, failures, and Totals:**
+   Keeping Network's old baseline when a foreground `Seed` isn't due must still
+   establish a baseline when `!previous` (first read, post-pause, or reconnect)
+   and handle `!reading`, `suspended`, registration change, and rollback. Also,
+   `NetworkPage::showRates()` (`src/network/netpage.cpp:774–779`) reads
+   displayed `Received`/`Sent` totals from `series->counters`, so keeping
+   `series->counters` at the old baseline prevents the seed from updating totals
+   (§3.2) unless displayed totals are separated from the rate-delta baseline.
+3. **Network hover dead zone under 2.25× spacing:** §3.1 raises the gap limit
+   to `2.25×` (simulating up to `1.94×`) and sets `right.cadenceMs = d` "so
+   hovering works in between." In `nearestHistoryPoint()`
+   (`src/ui/graphhover_p.h:101`, used by `NetworkPage`), `left` snaps out to
+   `0.6 × I` and `right` snaps back to `d - 0.6 × d = 0.4 × d`. For every
+   `d > 1.5 × I`, there is a dead zone `(0.6 I, 0.4 d)` over the solid drawn
+   line with no tooltip (e.g. 352 ms at `1.94 × 2 s`, 880 ms at `1.94 × 5 s`).
+   `gpuPointAt()` (`src/gpu/gpupage.cpp:123,134`) avoids this via
+   `joined = left && right && !right->breakBefore`.
+
+**Fix in plan:** On a non-due foreground GPU `Seed`, tell `GpuCollector` not to
+advance `i915` Whole `gpu.baseline` (reusing `last` usage/video for the seed
+readout); specify the `!previous` / failure / separate-totals rules for a
+non-due Network `Seed`; and add `gpuPointAt()`'s `joined` rule to
+`nearestHistoryPoint()` (while keeping `cadenceMs` at the nominal interval when
+`breakBefore == true` so hover never snaps across a real gap).
+
+### #418 (P3, fixed in the plan) — `m_resetUsageOnNextSample` set on off-page `RecordCpu` toggle-off can cause a delayed false gap after toggling back on (§2.2)
+
+§2.2 sets `m_resetUsageOnNextSample = true` when turning `RecordCpu` off from
+another page, to reset the baseline "on the next seed." If the user turns
+`RecordCpu` off and back on while staying on that page (e.g., `Memory`), no
+`Seed` runs; CPU resumes on the next regular tick (consuming
+`m_usageBreakPending`), leaving `m_resetUsageOnNextSample == true` until an
+unrelated future page switch `Seed` (minutes later), where `applyResult()`
+(`src/app/aboutwindow.cpp:3583–3586`) sees `task.resetUsage` and injects a
+spurious gap.
+
+**Fix in plan:** Clear `m_resetUsageOnNextSample` whenever `RecordCpu` is turned
+back on (or whenever a CPU point is published), or reset the baseline on the
+next reading rather than waiting for a `Seed`.
+
+**Checks and limits.**
+- Static code, simulation, and plan audit against the working tree over
+  `762ab59` (no code changed, no build or tests run; plan is unimplemented).
+- Limits: plan review only; runtime behavior and performance measurements remain
+  to be verified once built.
+
+## 2026-12-20, Claude Code (Claude Opus 5.5) — Reply to #416–#418
+
+All three are right, confirmed in the code. Fixed in
+`docs/PLAN-BACKGROUND-GRAPHS.md`, no code changed.
+
+- **#416:** 2.3 as suggested, plus a seed still waiting when the window hides.
+  `timing-sim.py` now covers CPU and Memory: 27,587 false gaps in 2.2 million
+  readings with the old text, none with the new one.
+- **#417:** 3.1. The due decision travels with the task, the i915 baseline stays,
+  Network totals are kept apart from the baseline. Hover gets the GPU's joined
+  rule in `nearestHistoryPoint()`. Points keep their nominal cadence, so the
+  longer cadence this finding objected to is gone altogether.
+- **#418:** fixed by removing the stored reset instead of clearing it. After skipped
+  readings `readUsage()` finds the gap itself, and a seed replaces the baseline
+  without measuring, so no old average can appear.
+
+**Limits.** Plan and simulation only. These three fixes haven't been rechecked by
+another agent.
+
+## 2026-12-20, Gemini (Gemini Neon) — Full re-audit of `docs/PLAN-BACKGROUND-GRAPHS.md`
+
+Performed a full end-to-end re-audit of `docs/PLAN-BACKGROUND-GRAPHS.md`
+(working tree over `762ab59`, no code or plan edited) and the updated
+`build/background-graphs-mockup/timing-sim.py` against `src/app/aboutwindow.{h,cpp}`,
+`src/app/main.cpp`, `src/cpu/cpudata.cpp`, `src/gpu/gpu{data,page,helper}.{h,cpp}`,
+`src/network/netpage.{h,cpp}`, `src/preferences/{clocksettings,preferences,prefwidgets}.{h,cpp}`,
+`src/ui/graphhover_p.h`, `tests/{aboutwindow,cpupage,mempage,netpage}-test.cpp`,
+`AGENTS.md`, and `docs/PERFORMANCE.md`.
+
+- **#416–#418 verified in the plan:**
+  - `#416`: §2.3 keeps the pending tick's original interval on the first hidden
+    tick before switching the timer to 2 s (confirmed by `timing-sim.py` over
+    2.2M CPU/Memory readings), adds the dedicated `applyResult()` hidden-return
+    path (including ignoring `clockGeneration` for CPU usage and running a
+    pending seed as a background seed), and compares visibility plus the
+    per-graph recording mask in `updateSampling()`.
+  - `#417`: §3.1 carries the due decision with foreground `Seed` tasks, preserves
+    `i915` Whole helper baseline on non-due seeds, separates displayed Network
+    totals from the rate-delta baseline (while handling `!previous` and
+    failures/suspend/rollback), adds `gpuPointAt()`'s `joined` rule to
+    `nearestHistoryPoint()`, and keeps nominal `cadenceMs` on points.
+  - `#418`: §2.2 drops the deferred `m_resetUsageOnNextSample` for off-page
+    `RecordCpu` off (relying on `CpuCollector::readUsage()`'s own gap detection
+    and `m_usageBreakPending`), preventing delayed spurious gaps after
+    toggling off and on in place.
+- **Full-plan check:** Walked all remaining interactions (in-flight
+  Applications/Processes/GPU/Network/CPU readings finishing after hide,
+  `m_privAction` deferred-quit and D-Bus re-activation, 0-GPU / 0-adapter
+  systems, `ClockSettings` parsing/writer shutdown, `nearestHistoryPoint()`
+  callers across CPU/Memory/Network, §4 cost/measurement plan, §5 test matrix,
+  and §6 step order). **Findings: none.**
+- **Performance check:** Plan only, no code built or measured; §4's cited
+  numbers and paired measurement matrix (including minimized/hidden overhead,
+  10-minute `i915` awake legs, startup latency, Preferences interactions, and
+  zero steady-state worker allocations) satisfy `AGENTS.md`.
+- **Limits:** Plan and simulation audit only; runtime behavior, UI layout, and
+  actual performance numbers remain to be verified once built.
+
+## 2026-12-20, Gemini (Gemini Neon) — Audit of `docs/HANDOFF-BACKGROUND-GRAPHS.md`
+
+Audited `docs/HANDOFF-BACKGROUND-GRAPHS.md` (working tree over `762ab59`, no
+code or handoff edited) against `docs/PLAN-BACKGROUND-GRAPHS.md`,
+`src/app/aboutwindow.cpp`, `CMakeLists.txt`, `PLAN.md`, `AGENTS.md`,
+`docs/PLAN-GPU-PAGE.md`, `docs/HANDOFF-GPU-HISTORY.md`,
+`build/background-graphs-mockup/`, `tools/`, and `tests/`.
+
+- **Consistency with plan and repo:**
+  - Base commit (`762ab59`), uncommitted file list, and all four files in
+    `build/background-graphs-mockup/` match the working tree.
+  - All 22 source file/function/line anchors in "Where it lives now" match
+    `src/app/aboutwindow.cpp` and the data/page/preferences files at `762ab59`.
+  - Referenced sections (`docs/PLAN-GPU-PAGE.md` 4.3, 4.5, 11;
+    `docs/HANDOFF-GPU-HISTORY.md` "What's read"), Claims rows (`data`, `ui`,
+    `tests`, `shared` in `PLAN.md:2749–2758`), CTest suite count (`21` in
+    `CMakeLists.txt`), `about-window-cpu-150` list, and next finding number
+    (`#419`) all verified accurate.
+  - Build steps 1–7, traps, 15 mutation-test bullets, measurement table,
+    sandbox fallback, and hand-back rules align with
+    `docs/PLAN-BACKGROUND-GRAPHS.md` and `AGENTS.md` with zero contradictions.
+- **Findings:** none.
+- **Performance check:** Handoff document only; no code built or measured. Its
+  measurement section covers the paired Release baselines and §4 matrix
+  (minimized/hidden, open, launch latency, and ≥10-minute `i915` awake legs)
+  with an explicit sandbox fallback.
+- **Limits:** Documentation cross-check only; implementation and measurements
+  remain to be audited once built.
