@@ -45,6 +45,7 @@ struct HelperTotals {
 struct IntelRequest {
     IntelSource source = IntelSource::Default;
     HelperTotals totals;
+    bool keepBaseline = false; // Early i915 page seed, details only.
 };
 
 struct GpuSnapshot {

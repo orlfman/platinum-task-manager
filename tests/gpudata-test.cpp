@@ -298,6 +298,7 @@ private Q_SLOTS:
             QCOMPARE(s.state, S::Active);
             QCOMPARE(s.videoPercent.value, binary ? 77 : 0);
             QCOMPARE(s.dedicatedUsed.value, 123456789);
+            QCOMPARE(s.dedicatedTotal.value, 17095983104ULL);
             QCOMPARE(s.sharedUsed.state, V::NoReading);
             QCOMPARE(s.edge.state, V::NoReading);
             QCOMPARE(s.limitUw.state, V::NoReading);
@@ -454,6 +455,21 @@ private Q_SLOTS:
         QCOMPARE(s.videoPercent.value, asleep ? 0 : 30 - count);
         QCOMPARE(s.usagePercent.at, latest);
         QCOMPARE(s.videoPercent.at, latest);
+    }
+
+    void intelDetailsBetweenPoints()
+    {
+        IntelFixture f;
+        f.installHelper();
+        f.request.source = IntelSource::Whole;
+        f.request.totals = {1, true, {}, {{20, 100}, {10, 100}}};
+        QCOMPARE(f.record(2s).usagePercent.value, 20);
+        f.request.keepBaseline = true;
+        f.request.totals.latest.render = {100, 200};
+        QCOMPARE(f.tick(3s, true).usagePercent.value, 20);
+        f.request.keepBaseline = false;
+        f.request.totals.latest.render = {110, 300};
+        QCOMPARE(f.record(4s).usagePercent.value, 45);
     }
 
     void historyIntel()

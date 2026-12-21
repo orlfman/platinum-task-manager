@@ -42,6 +42,8 @@ int main(int argc, char **argv)
             std::printf("%llu|Copy|0|Video|%llu|Enhance|0\n", n * 350000000, n * 200000000);
         }
         std::fflush(stdout);
+        if (mode == "burst" && n < 2000)
+            continue; // More than a pipe holds.
         if (n == 1 && mode == "stall")
             pause();
         if (mode == "fast")

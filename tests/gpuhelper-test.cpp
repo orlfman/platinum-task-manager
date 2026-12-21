@@ -2,8 +2,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "gpu/gpuhelper.h"
+#include <QAbstractEventDispatcher>
 #include <QProcess>
 #include <QtTest>
+#include <signal.h>
 #include <sys/wait.h>
 #include <sys/prctl.h>
 #include <unistd.h>
@@ -125,7 +127,21 @@ private Q_SLOTS:
             QVERIFY(QFile::setPermissions(file, QFile::ReadOwner));
         }
         owner.start(file, card);
-        QTRY_COMPARE_WITH_TIMEOUT(failed.size(), 1, 8500);
+        if (QList<QByteArray>{"missing","denied","exit","error"}.contains(mode)) {
+            // An ended helper is noticed without reading its output.
+            QTRY_COMPARE_WITH_TIMEOUT(failed.size(), 1, 2000);
+        } else {
+            QTest::qWait(300);
+            QCOMPARE(failed.size(), 0);
+            owner.totals();
+            QCOMPARE(failed.size(), 0); // Never from inside the call.
+            QVERIFY(owner.running());
+            if (mode == "bad" || mode == "long" || mode == "flood") {
+                QCoreApplication::processEvents();
+                QCOMPARE(failed.size(), 1);
+            }
+            QTRY_VERIFY_WITH_TIMEOUT((owner.totals(), failed.size() == 1), 8500);
+        }
         QVERIFY(!owner.running());
         QTRY_VERIFY(owner.findChildren<QProcess *>().isEmpty());
     }
@@ -152,6 +168,133 @@ private Q_SLOTS:
         owner.stop();
         QTRY_VERIFY(owner.findChildren<QProcess *>().isEmpty());
         QCOMPARE(failed.size(), 0);
+    }
+
+    void backlog()
+    {
+        qputenv("PTM_TEST_HELPER", "burst");
+        GpuHelper owner;
+        QSignalSpy failed(&owner, &GpuHelper::failed);
+        owner.start(path, card);
+        QTest::qWait(300);
+        const auto totals = owner.totals();
+        QCOMPARE(totals.first.render.base, 0);
+        QVERIFY(totals.latest.render.base > 0);
+        QVERIFY(totals.latest.render.base < 1999000000000ULL);
+        // A full pipe makes the helper wait. It must not lose lines.
+        QTest::qWait(100);
+        const auto next = owner.totals().latest.render.base;
+        QVERIFY(next > totals.latest.render.base);
+        QVERIFY(next < 1999000000000ULL);
+        QTRY_VERIFY(owner.totals().latest.render.base >= 2000000000000ULL);
+        QVERIFY(owner.running());
+        QCOMPARE(failed.size(), 0);
+    }
+
+    void noWakeups()
+    {
+        qputenv("PTM_TEST_HELPER", "fast");
+        GpuHelper owner;
+        owner.start(path, card);
+        QTRY_VERIFY(owner.totals().received);
+        const auto before = owner.totals().latest.render.base;
+        int woken = 0;
+        connect(QAbstractEventDispatcher::instance(), &QAbstractEventDispatcher::awake, this, [&] { ++woken; });
+        QEventLoop loop;
+        QTimer::singleShot(1000, Qt::PreciseTimer, &loop, &QEventLoop::quit);
+        loop.exec();
+        disconnect(QAbstractEventDispatcher::instance(), nullptr, this, nullptr);
+        QVERIFY2(woken < 6, qPrintable(QString::number(woken)));
+        QVERIFY(owner.totals().latest.render.base > before + 10000000000ULL);
+    }
+
+    // Both the app and the helper can be stopped for longer than the limit.
+    void stopped()
+    {
+        qputenv("PTM_TEST_HELPER", "fast");
+        GpuHelper owner;
+        QSignalSpy failed(&owner, &GpuHelper::failed);
+        const auto freeze = [&] {
+            const auto pid = owner.findChildren<QProcess *>().last()->processId();
+            kill(pid, SIGSTOP); // Our own fake helper.
+            QTest::qSleep(50);
+            owner.totals();
+            QTest::qSleep(5100);
+            owner.totals();
+            return pid;
+        };
+        owner.start(path, card);
+        QTRY_VERIFY(owner.totals().received);
+        const auto old = owner.totals().latest.render.base;
+        kill(freeze(), SIGCONT);
+        QTest::qWait(1200);
+        QVERIFY(owner.running());
+        QVERIFY(owner.totals().latest.render.base > old);
+
+        // The extra second belongs to one run only.
+        kill(freeze(), SIGCONT);
+        owner.stop();
+        qputenv("PTM_TEST_HELPER", "silent");
+        owner.start(path, card);
+        QTest::qWait(1200);
+        QVERIFY(owner.running());
+        QVERIFY(!owner.totals().received);
+        QCOMPARE(failed.size(), 0);
+        QTRY_VERIFY_WITH_TIMEOUT((owner.totals(), failed.size() == 1), 6000);
+    }
+
+    // How late a line may be, and that a helper that recovered is still watched.
+    void silence()
+    {
+        qputenv("PTM_TEST_HELPER", "fast");
+        GpuHelper owner;
+        QSignalSpy failed(&owner, &GpuHelper::failed);
+        owner.start(path, card);
+        QTRY_VERIFY(owner.totals().received);
+        const auto pid = owner.findChildren<QProcess *>().last()->processId();
+        const auto freeze = [&] {
+            QTest::qSleep(100);
+            kill(pid, SIGSTOP); // Our own fake helper.
+            QTest::qSleep(50);
+            return owner.totals().latest.render.base;
+        };
+        const auto old = freeze();
+        QTest::qSleep(4000); // Two readings at 2 s.
+        owner.totals();
+        QTest::qWait(1100);
+        QVERIFY(owner.running());
+        owner.totals(); // Late now.
+        kill(pid, SIGCONT);
+        QTest::qWait(1200);
+        QVERIFY(owner.running());
+        QVERIFY(owner.totals().latest.render.base > old);
+
+        freeze();
+        QTest::qSleep(4400); // Under the shortest gap at 5 s, which is 4.5 s.
+        owner.totals();
+        QVERIFY(owner.running());
+        QCOMPARE(failed.size(), 0);
+        QTRY_COMPARE_WITH_TIMEOUT(failed.size(), 1, 1500);
+        QVERIFY(!owner.running());
+    }
+
+    void descriptors()
+    {
+        qputenv("PTM_TEST_HELPER", "fast");
+        const auto open = [] { return QDir(u"/proc/self/fd"_s).entryList(QDir::Files | QDir::System).size(); };
+        GpuHelper owner;
+        qsizetype count = 0;
+        for (int i = 0; i < 6; ++i) {
+            owner.start(i % 2 ? path : path + u".missing"_s, card);
+            if (i % 2)
+                QTRY_VERIFY(owner.totals().received);
+            owner.stop();
+            QTRY_VERIFY(owner.findChildren<QProcess *>().isEmpty());
+            if (i == 1)
+                count = open();
+        }
+        QVERIFY(count > 0);
+        QCOMPARE(open(), count);
     }
 
     void closedPipe()

@@ -272,6 +272,7 @@ public:
     std::optional<CpuTicks> captureStat(std::stop_token stop);
     const CpuSnapshot *finishCapturedUsage(std::stop_token stop, CpuSamplePart part = CpuSamplePart::Usage,
                                            std::chrono::milliseconds cadence = MemoryCollector::SampleInterval);
+    CpuSampleTime now() const;
     void resetUsageBaseline();
 
     // Serialized with sample(). Start before the first Clocks + UsageBaseline

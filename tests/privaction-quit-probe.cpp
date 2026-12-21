@@ -118,7 +118,8 @@ public:
         else
             window.close();
 
-        if (window.isVisible() || dialog->isVisible() || !window.m_privAction->isRunning() || !notified)
+        if (window.isVisible() || dialog->isVisible() || window.recording()
+            || !window.m_privAction->isRunning() || !notified)
             return 13;
 
         // Release fake-pkexec shortly after entering the real QApplication::exec() loop.

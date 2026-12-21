@@ -41,9 +41,11 @@ add_library(about-system-data STATIC
     src/cpu/cpudata.cpp
     src/cpu/clockcounters.cpp
     src/gpu/gpudata.cpp
+    src/gpu/gpuhistory.cpp
     src/gpu/gpuclients.cpp
     src/memory/memdata.cpp
     src/network/netdata.cpp
+    src/network/nethistory.cpp
     src/processes/procdata.cpp)
 target_include_directories(about-system-data PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
 set(PTM_KDE_LIBEXECDIR "" CACHE PATH "Absolute directory containing KDE GPU helpers")
@@ -191,7 +193,7 @@ if(BUILD_TESTING)
     set(ptm_gui_session /bin/bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/private-gui-session.sh")
     add_test(NAME about-window COMMAND ${ptm_gui_session} $<TARGET_FILE:about-window-test> -platform offscreen)
     add_test(NAME about-window-cpu-150 COMMAND ${ptm_gui_session} $<TARGET_FILE:about-window-test>
-        -platform offscreen intervalSettings intervalDefaultMenu preciseSettings preciseCounters preciseLifecycle preciseAvailability cpuSplitAcrossSeeds cpuPowerErrorFits cpuPrivilegesChanged preferences preferencesMinimumHeight preferencesLayout preferencesHiddenFontChange preferencesOneSize preferencesSpareHeight preferencesIcons preferencesWideState preferencesSwitchStates preferencesSwitchActions)
+        -platform offscreen hiddenActions restoreIntel restoreNetwork intervalSettings intervalDefaultMenu preciseSettings preciseCounters preciseLifecycle preciseAvailability cpuSplitAcrossSeeds cpuPowerErrorFits cpuPrivilegesChanged preferences preferencesMinimumHeight preferencesLayout preferencesHiddenFontChange preferencesOneSize preferencesSpareHeight preferencesIcons preferencesWideState preferencesSwitchStates preferencesSwitchActions)
     set_tests_properties(about-window-cpu-150 PROPERTIES ENVIRONMENT_MODIFICATION "QT_SCALE_FACTOR=set:1.5")
     add_executable(memory-page-test tests/mempage-test.cpp src/memory/mempage.cpp)
     target_include_directories(memory-page-test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")

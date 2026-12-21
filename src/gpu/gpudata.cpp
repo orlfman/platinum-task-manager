@@ -521,10 +521,9 @@ struct Sensors {
 
     void live(Batch &batch, GpuSnapshot &out, bool historyOnly)
     {
-        if (!historyOnly) {
-            out.dedicatedTotal = capacity;
+        out.dedicatedTotal = capacity;
+        if (!historyOnly)
             out.sharedUsed = shared.scalar(batch);
-        }
         out.dedicatedUsed = vram.scalar(batch);
         out.usagePercent = usage.scalar(batch, 100);
         if (!binary) {
@@ -966,8 +965,9 @@ struct Device {
     }
 
     void sampleIntel(GpuSnapshot &out, GpuFiles &io, const CpuCollector::Clock &clock,
-                     Runtime runtime, bool entering, std::stop_token stop, const HelperTotals &totals, bool historyOnly)
+                     Runtime runtime, bool entering, std::stop_token stop, const IntelRequest &request, bool historyOnly)
     {
+        const auto &totals = request.totals;
         auto &gpu = *intel;
         const bool whole = out.source == IntelSource::Whole;
         const bool unlocked = whole && totals.received;
@@ -1114,7 +1114,12 @@ struct Device {
                     out.sharedUsed = {State::Failed, 0, {}, failure};
                 }
             }
-            gpu.readings(out, totals);
+            // keep() already restored the last usage and video. Leave the
+            // cumulative helper totals for the next real point.
+            if (request.keepBaseline && !gpu.xe && !out.crossedSuspend && gpu.run == totals.start)
+                out.state = GpuState::Quiet;
+            else
+                gpu.readings(out, totals);
             gpu.describe(out);
             last = out;
             return;
@@ -1163,7 +1168,7 @@ struct Device {
         if (!amd) {
             if (!intel)
                 intel = std::make_unique<Intel>(base, QFile::encodeName(paths.path(u"proc"_s)), out.driver == u"xe");
-            sampleIntel(out, io, clock, runtime, entering, stop, request.totals, historyOnly);
+            sampleIntel(out, io, clock, runtime, entering, stop, request, historyOnly);
             if (out.source == IntelSource::Whole && !request.totals.start && !stop.stop_requested()
                 && (out.state == GpuState::Active || out.state == GpuState::Quiet)) {
                 GpuFailure error;

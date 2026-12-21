@@ -88,7 +88,9 @@ const Point *nearestHistoryPoint(qsizetype count, At point, Valid valid, qint64 
     const Point *left = lo > 0 && point(lo - 1).timeMs > end - spanMs ? &point(lo - 1) : nullptr;
     const Point *right = lo < count && point(lo).timeMs > end - spanMs
         && point(lo).timeMs <= end ? &point(lo) : nullptr;
-    if (left && right && (!valid(*left) || !valid(*right) || right->breakBefore)) {
+    if (left && right && valid(*left) && valid(*right) && !right->breakBefore)
+        return t - left->timeMs < right->timeMs - t ? left : right;
+    if (left && right) {
         // A missing point or break ends the nearest-point region on each side.
         const auto leftDistance = t - left->timeMs;
         const auto rightDistance = right->timeMs - t;

@@ -147,11 +147,11 @@ both connected. Everything was read-only, as the user, with no root.
 | Adapter list | `/sys/class/net/*` with `type`, `device`, `uevent` | **Physical** means all of: `type` is 1 (`ARPHRD_ETHER`); `device` resolves outside `/sys/devices/virtual/`; no `IFLA_INFO_KIND`; `DEVTYPE` is not `bluetooth` or `wwan`. That keeps Ethernet, Wi-Fi, USB Ethernet, USB tethering and Thunderbolt networking, and drops `lo`, tunnels, bridges, `veth`, `mac80211_hwsim`, monitor interfaces, CAN, InfiniBand, 802.15.4, Bluetooth PAN and WWAN. **Wi-Fi** means a `phy80211` link or `DEVTYPE=wlan`; the old `wireless/` directory is only a fallback (`CONFIG_CFG80211_WEXT=n` removes it). USB tethering and Thunderbolt count as Ethernet. |
 | Counters | `RTM_GETLINK` for one `ifindex` (`IFLA_STATS64`), one request per adapter per tick | One `dev_get_stats()` call gives an atomic receive and transmit pair. Skip adapters that are admin-down or `device/power/runtime_status` is `suspended`, so a sleeping NIC is never woken (`AGENTS.md`). Their history breaks, and reads resume on a link event. |
 | Connected | `operstate`, `carrier`, `IFF_RUNNING` | Connected if `operstate` is `up`, or if it's `unknown` and the link is running (`Documentation/networking/operstates.rst`). `dormant` is not connected. An unreadable `carrier` (admin down) means not connected. |
-| Link speed | `speed` (signed Mbit/s) | Read on page open and on link events, never per tick (it takes `rtnl_lock` and can do MDIO or USB transfers). Hidden when ≤ 0, unreadable, or not connected. |
+| Link speed | `speed` (signed Mbit/s) | Read at inventory time and on link events, never per tick (it takes `rtnl_lock` and can do MDIO or USB transfers). Hidden when ≤ 0, unreadable, or not connected. |
 | Default route | `RTM_GETROUTE` dump, IPv4 then IPv6 | Only routes that are up and not reject, in any table, whose output device is a connected physical adapter. Lowest metric wins; ties use switcher order. Read on page open and on route events. |
 | Addresses | `RTM_GETADDR` dump | Prefer `IFA_LOCAL` over `IFA_ADDRESS`. Skip `IFA_F_DADFAILED` and `IFA_F_TENTATIVE`. Filtered and ordered as in section 4. |
 | Model name | udev `ID_VENDOR_FROM_DATABASE` + `ID_MODEL_FROM_DATABASE`, else the USB `product` string | Through the optional `libudev`. Never read `ID_NET_NAME_MAC`, `ID_OUI_FROM_DATABASE` or `address`. Section 4 has the naming rules. |
-| Changes | `NETLINK_ROUTE` on link, address and route groups | Open only while the Network page is shown and the window is visible (section 5). |
+| Changes | `NETLINK_ROUTE` on link, address and route groups | Open while recording, including off the page (section 5). |
 | Wi-Fi details | `nl80211` over generic netlink | Section 4. Our own minimal code, no new dependency: `libnl` and `libmnl` aren't loaded today, and `AGENTS.md` prefers the kernel interface directly. |
 
 **Netlink parser invariants** (#138). These are required, and tested with
@@ -184,9 +184,10 @@ Cite them next to each rule they support.
     with elapsed time from `CLOCK_BOOTTIME`.
   - If elapsed ≤ 0, there's no point.
   - **Any counter rollback** (driver reset, re-registration, a new
-    `ifindex`), a failed read (#67), a gap over 1.5 × the cadence, or a
-    suspend: **no point**. The rate re-baselines, and the **next**
-    valid point carries `breakBefore` (#70).
+    `ifindex`), a failed read (#67), a suspend or a gap over 2.25 times
+    the longest interval in effect since the previous reading interrupts
+    the line. Establish a new baseline and mark the **next** valid point
+    with `breakBefore` (#70, decision 42).
   - The counters are 64-bit (`rtnl_link_stats64`), so there's no 32-bit
     unwrap.
 - **Totals:** the raw counters, with the honest tooltip in section 2.
@@ -267,69 +268,41 @@ Cite them next to each rule they support.
 
 ## 5. Sampling
 
-**Network counters are read only on the Network page** (the user's
-choice 7). The Network graph doesn't fill while another page is shown,
-which saves this machine's 93 µs Ethernet read on every other page's
-ticks.
-- **Leaving the Network page is a stop.**
-  - The Network history keeps its points.
-  - The first point after returning carries a break.
-  - Points older than 2 minutes scroll off as usual.
+Decision 42 and `PLAN-BACKGROUND-GRAPHS.md` §3 replace the original
+page-only rule. Network starts after the first page result and the
+existing settings load, even if the window has already been minimized.
+The window owns the adapter inventory, selection, counters and 241-point
+rings. The Network widgets are built on the first visit.
 
-  So a quick trip to another page leaves a gap, and the graph only
-  starts empty after more than 2 minutes away.
-- **On the Network page,** each tick reads:
-  - the counters of every connected, non-sleeping physical adapter, one
-    request each, so switching adapters keeps each one's history;
-  - for a shown, connected Wi-Fi adapter, `nl80211`.
-
-  Each adapter has its own 241-point history ring, **keyed by
-  `ifindex`**.
-  - A new adapter is baselined first, so it never spikes on its first
-    tick.
-  - A removed adapter's ring is dropped on `RTM_DELLINK`.
-- **Link speed, addresses, default route and model names** are read on
-  page entry and when a netlink event says they changed.
-- **The CPU and Memory graphs keep filling on the Network page** from
-  `/proc/stat` and `/proc/meminfo`, as on the other pages (user,
-  2026-12-08). The Applications process walk stays paused.
-- **Capture order in `collect()`:**
-  1. `/proc/stat` and the network counters at the tick;
-  2. `/proc/meminfo`;
-  3. `nl80211` last.
-
-  Commit baselines only if the task wasn't stopped, as
-  `captureStat()`/`finishCapturedUsage()` do.
-- **The netlink change socket:**
-  - Open only while the Network page is shown and the window is
-    visible. It's closed on other pages, when hidden or minimized, and
-    while Network is Paused. A full resync runs on return.
-  - The GUI thread only drains it into a coalesced flag, and the worker
-    does the resync on the next tick. No filesystem, udev or netlink
-    dump work runs on the GUI thread.
-  - Events for non-physical adapters, and address refreshes that change
-    nothing shown, are ignored.
-- **Startup:** nothing network-related runs until the Network page
-  first opens (`AGENTS.md` Startup rule).
-- **Stops and breaks (#113, #118):**
-  - Hiding, minimizing and suspending break every history.
-  - A page-switch seed onto Network re-baselines the counters without
-    adding a point. Until the first real tick, the details are filled,
-    rates show "—", and the graph shows its history as it stands.
-  - Network Paused:
-    - freezes the page, with hover, language, locale, font and palette
-      changes served from cached readings (#100, #105);
-    - switching adapters while Paused shows cached details and reads
-      nothing;
-    - resuming breaks the Network history.
-- **Code to generalize from two pausable pages to three:**
-  - `setPageInterval()`'s binary CPU/Memory choice and its pause-break
-    flags (add `m_networkInterval` and `m_networkPauseBreak`);
-  - `SettingsMenu::popupAbove()`'s page check;
-  - the `Ctrl+1..3` wiring in `SettingsMenu::keyPressEvent()` and
-    `createWindowActions()`;
-  - the cross-page pause-break propagation in `updateDisplay()`;
-  - `showHistoryThrough()` on returning to a Paused Network page.
+- Read each connected, enabled, awake physical adapter once per due
+  reading. Check the adapter state before asking for its counters.
+  Keep a ring per `ifindex` and registration. Drop removed adapters.
+  Reused indexes start fresh. A first reading establishes a baseline.
+- On the active Network page, capture `/proc/stat`, counters and
+  `/proc/meminfo` in that order. Query `nl80211` last, only for the
+  selected connected Wi-Fi adapter. Returning shows the recorded
+  history and any still-valid rates immediately.
+- On other pages and while hidden, read counters in a separate worker
+  task after the primary result and any due GPU batch. Skip Wi-Fi
+  details, widget updates and the process walk. A history task cannot
+  schedule another history task.
+- At a regular tick with a cadence at least as long as the Network
+  interval, read every time. With faster ticks or after a seed, read
+  when at least 85% of the interval has elapsed since the previous
+  counted reading started. Hidden ticks settle to 2 s. A Network page
+  seed that is early still refreshes details and totals without moving
+  the speed baseline. A reset or failed read still interrupts the line.
+- Keep the netlink change socket open while recording. The GUI drains
+  events into one resync request. The next due worker refreshes the
+  inventory, including model names, link speed, addresses and routes.
+  Cancelled results return their request to the queue. Request inventory
+  on every start, even if the socket cannot open. Retry opening on the
+  next start.
+- Page switches and hiding preserve continuity. Suspend, disconnect,
+  invalid counters and missed readings follow section 4. Network Paused
+  stops the watcher and counter reads. Switching adapters, hover and
+  translation use cached data. Resume starts a fresh baseline and leaves
+  one gap.
 
 ## 6. Choices (the user's, 2026-12-08, decision 28)
 
@@ -343,9 +316,9 @@ ticks.
    loopback.
 6. Global IPv6 addresses are hidden as public, and EUI-64 IPv6 addresses
    as MAC-derived.
-7. **Network counters are read only on the Network page.** Its graph
-   doesn't keep filling on other pages, because on this machine each
-   Ethernet read costs about 93 µs (#137).
+7. **Revised 2026-12-20, decision 42.** Keep Network recording from
+   launch on every page and while hidden. Network Paused stops it.
+   The original page-only choice saved the Ethernet read (#137).
 
 ## 7. Cost
 
@@ -356,11 +329,9 @@ Memory page (#114). Log everything in `docs/PERFORMANCE.md`:
   CPU, and wakeups. Expected: about 93 µs per tick for this machine's
   Ethernet, plus `nl80211` with Wi-Fi shown. At 2 s it should stay at or
   below the CPU page's idle at 2 s. Report it either way.
-- **Other pages unchanged:** Applications, CPU and Memory idle against
-  the base, especially at 0.5 s. Expected unchanged, since no network
-  reads happen there.
-- **Zero netlink wakeups** while hidden, minimized, Paused or on other
-  pages.
+- Compare other pages and the minimized window against the base. Include
+  worker dispatch and watcher wakeups in the cost. Network Paused should
+  have no ongoing netlink activity.
 - **Zero steady-state worker allocations.**
 - **The graph:** 241 points with two series, for sync, paint and hover,
   plus `ptm-resize-bench` with a Network preset.
@@ -397,7 +368,7 @@ Regressions need the user's OK.
    - screenshots in Breeze Light, Breeze Dark and `--theme current`, at
      100% and 150%.
 3. **The Update Interval on Network:** its own preference, Paused, the
-   submenu on Network and the three-page generalization (section 5), as
+   submenu on Network and the three-page generalization, as
    Memory step 4 did.
 
 Each step gets its own audit.
@@ -456,12 +427,14 @@ they came from. The fixture tests must cover at least:
 - **No per-app network usage** (section 1).
 - **Virtual adapters are hidden,** so traffic that never leaves the
   machine isn't shown.
-- **The Network graph doesn't fill on other pages** (choice 7). It
-  breaks on return, and is empty after more than 2 minutes away.
+- **Background readings skip Wi-Fi details.** Link quality and network
+  name refresh when the Network page samples the selected adapter.
+- If the watcher fails to open, initial inventory and counter reads
+  still work. Adapter changes can be missed until recording restarts.
 - **Wi-Fi details need `nl80211`.** Without it, the Wi-Fi rows hide and
   throughput still works.
 - **Totals count from when the adapter was set up,** which isn't always
   boot.
 - **A machine with only a public address** shows no address row.
 - **Ethernet reads cost what the driver costs:** about 93 µs per tick
-  on the user's `igc` card while the Network page is shown.
+  on the user's `igc` card, including readings on other pages.

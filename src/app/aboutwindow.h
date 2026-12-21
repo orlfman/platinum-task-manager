@@ -9,8 +9,8 @@
 #include "cpu/cpupage.h"
 #include "memory/memdata.h"
 #include "memory/mempage.h"
-#include "network/netdata.h"
-#include "gpu/gpudata.h"
+#include "network/nethistory.h"
+#include "gpu/gpuhistory.h"
 #include "processes/procdata.h"
 
 #include <QDeadlineTimer>
@@ -88,12 +88,15 @@ private:
     enum class Page { Applications, Processes, Cpu, Memory, Network, Gpu };
     using PageInterval = UpdateInterval;
     using CpuInterval = PageInterval;
-    enum class SampleKind { Regular, Seed, CoreTemperatures, ProcessKeep, GpuOnly, GpuHistory, StopCounters };
+    enum class SampleKind { Regular, Seed, CoreTemperatures, ProcessKeep, GpuOnly, GpuHistory, NetworkHistory, StopCounters };
     struct SampleTask {
         Page page = Page::Applications;
         std::chrono::milliseconds cadence = MemoryCollector::SampleInterval;
         SampleKind kind = SampleKind::Regular;
-        bool background = false; // Shared histories only, behind a paused page.
+        bool background = false; // Only graph readings, behind a paused page or while hidden.
+        bool deferDevices = false;
+        bool due = true;
+        qint64 started = 0;
         bool precise = false;
         quint64 clockGeneration = 0;
         ClockPolicy clockPolicy;
@@ -116,6 +119,7 @@ private:
     };
     struct Refresh {
         SampleTask task;
+        CpuSampleTime sampleTime{};
         bool seeded = false;
         std::optional<MachineInfo> machine; // Populated on the first poll only (#12).
         std::optional<MemorySnapshot> memory;
@@ -180,7 +184,7 @@ private:
     void updateNetworkWatcher(bool visible);
     void captureNetworkCounters(const SampleTask &task);
     void captureNetworkWifi(const SampleTask &task);
-    void updateNetworkPage(const SampleTask &task, const CpuSampleTime &time);
+    void applyNetwork(const SampleTask &task, const CpuSampleTime &time, bool foreground);
     void setPageInterval(Page page, PageInterval interval);
     void setCpuInterval(PageInterval interval) { setPageInterval(Page::Cpu, interval); }
     void setMemoryInterval(PageInterval interval) { setPageInterval(Page::Memory, interval); }
@@ -256,6 +260,8 @@ private:
     bool m_networkPauseBreak = false; // A Network pause survives visits to other pages.
     std::optional<std::chrono::milliseconds> m_samplingCadence;
     bool m_background = false;
+    bool m_recordHidden = true;
+    bool m_openForSampling = false; // From showEvent until close or deferred quit.
     bool recording() const { return m_background || m_samplingCadence.has_value(); }
     std::chrono::milliseconds recordingCadence() const
     {
@@ -291,18 +297,55 @@ private:
     void refreshGpu();
     void drainSamples();
     void applyResult(Refresh &result);
+    struct Graphs {
+        bool cpu, memory, network, gpu;
+        bool operator==(const Graphs &) const = default;
+    };
+    bool recordCpu() const { return recording(); }
+    bool recordMemory() const { return recording(); }
+    bool recordNetwork() const;
     bool recordGpu() const;
-    bool gpuDue(qint64 now) const;
-    qint64 m_gpuLastStart = 0;
-    bool m_gpuHistoryActive = false;
-    bool m_gpuHistoryPending = false;
-    void chooseIntel(IntelSource source, bool failed = false);
-    std::unique_ptr<GpuHelper> m_gpuHelper;
+    bool backgroundGpu(int index) const;
+    Graphs graphs() const;
+    Graphs m_graphs{};
+    bool m_visibleSampling = false;
+    bool m_firstResult = false;
+    bool devicesReady() const { return m_firstResult && m_precise.has_value(); }
+    void syncGraphs();
+    void queueHistories(const SampleTask *primary = nullptr);
+    void startHistories();
+    static bool due(qint64 now, std::optional<qint64> last, int interval, bool regular, int cadence);
+    bool m_regularHistories = false;
+    std::chrono::milliseconds m_historyCadence = MemoryCollector::SampleInterval;
+    int m_sampledCard = -1;
+    bool m_gpuHistoryActive = false, m_networkHistoryActive = false;
+    bool m_gpuHistoryPending = false, m_networkHistoryPending = false;
+    std::optional<qint64> m_networkLastStart;
+    void chooseIntel(int index, IntelSource source, bool failed = false);
+    void applyGpu(const GpuSnapshot &sample, quint64 visit, int cadence, bool foreground, bool point, qint64 start);
+    void leaveCard(int index);
+    struct GpuSession {
+        std::unique_ptr<GpuHelper> helper;
+        quint64 visit = 0;
+        bool unavailable = false, needsPoint = false;
+        std::optional<qint64> lastStart;
+    };
+    std::vector<GpuSession> m_gpuSessions;
+    // One writer at a time. GUI builds a batch, worker fills it, GUI consumes
+    // every snapshot before dispatching any more work.
+    struct GpuReading {
+        int index;
+        quint64 visit;
+        IntelRequest request;
+        std::optional<GpuSnapshot> result;
+    };
+    std::vector<GpuReading> m_gpuBatch;
+    GpuStore m_gpuStore;
     GpuPage *m_gpuPage = nullptr;
     std::unique_ptr<GpuCollector> m_gpuCollector;
     GpuFiles *m_gpuFiles = nullptr;
-    quint64 m_gpuVisit = 0;
     bool m_gpuPending = false;
+    NetworkStore m_networkStore;
     NetworkPage *m_networkPage = nullptr;
     std::unique_ptr<NetworkWatcher> m_networkWatcher;
     std::unique_ptr<QSocketNotifier> m_networkNotifier;

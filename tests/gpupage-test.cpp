@@ -47,9 +47,47 @@ class GpuPageTest : public QObject
         return p.findChild<QWidget *>(u"gpuPlot%1"_s.arg(i));
     }
 private Q_SLOTS:
+    void firstVisitWithHistory()
+    {
+        for (bool absent : {false, true}) {
+            GpuInfo card;
+            card.driver = u"amdgpu"_s;
+            GpuStore store;
+            store.prepareCards({card});
+            auto s = sample(1);
+            if (absent)
+                s.videoPercent.state = s.dedicatedTotal.state = V::Absent;
+            store.apply(s, 2000, true);
+            s.time.boottime += std::chrono::milliseconds(3800);
+            store.apply(s, 2000, true);
+            const auto &h = store.history(0);
+            QCOMPARE(h.size(), 2);
+            QVERIFY(!h.last().breakBefore);
+            QCOMPARE(gpuPointAt(h, 5800, 3800), &h[0]);
+            store.stop(0);
+            s.time.boottime += std::chrono::milliseconds(3800);
+            store.apply(s, 2000, true);
+            QVERIFY(!gpuPointAt(h, 9600, 7600));
+            GpuPage p(store);
+            p.showCards();
+            p.resize(516, 550);
+            p.show();
+            QApplication::processEvents();
+            QCOMPARE(plot(p, 1)->isVisible(), !absent);
+            QCOMPARE(plot(p, 2)->isVisible(), !absent);
+            if (!absent) {
+                const auto scale = readableSize(ByteSize{s.dedicatedTotal.value}, p.locale());
+                const auto labels = plot(p, 2)->parentWidget()->findChildren<QLabel *>();
+                QVERIFY(std::ranges::any_of(labels, [&](auto *label) { return label->text() == scale; }));
+                QVERIFY(h.last().values[2]);
+            }
+        }
+    }
+
     void historyOnly()
     {
-        GpuPage p;
+        GpuStore store;
+        GpuPage p(store);
         p.setLocale(QLocale::c());
         cards(p);
         auto first = sample(0);
@@ -131,7 +169,8 @@ private Q_SLOTS:
     void historyExcluded()
     {
         for (auto driver : {u"i915"_s, u"xe"_s, u"amdgpu"_s, u"nvidia"_s}) {
-            GpuPage p;
+            GpuStore store;
+            GpuPage p(store);
             cards(p, 1, driver);
             if (driver == u"nvidia") {
                 QVERIFY(!p.canRecord());
@@ -158,7 +197,8 @@ private Q_SLOTS:
 
     void states()
     {
-        GpuPage p;
+        GpuStore store;
+        GpuPage p(store);
         p.setLocale(QLocale::c());
         auto *combo = p.findChild<QComboBox *>();
         QCOMPARE(combo->accessibleName(), u"Graphics card"_s);
@@ -211,7 +251,8 @@ private Q_SLOTS:
 
     void placeholder()
     {
-        GpuPage p;
+        GpuStore store;
+        GpuPage p(store);
         cards(p, 1, u"nouveau"_s);
         p.apply(sample(1), 2000);
         QApplication::processEvents();
@@ -229,7 +270,8 @@ private Q_SLOTS:
     void intelPage()
     {
         for (auto driver : {u"i915"_s, u"xe"_s}) {
-            GpuPage p;
+            GpuStore store;
+            GpuPage p(store);
             p.setLocale(QLocale::c());
             GpuInfo amd, intel;
             amd.driver = u"amdgpu"_s;
@@ -326,7 +368,8 @@ private Q_SLOTS:
     void wholePage()
     {
         using namespace std::chrono_literals;
-        GpuPage p;
+        GpuStore store;
+        GpuPage p(store);
         cards(p, 1, u"i915"_s);
         auto s = Preview::sample(0, u"intel-whole");
         p.apply(s, 1000);
@@ -383,7 +426,8 @@ private Q_SLOTS:
         QFETCH(bool, changeLanguage);
         constexpr auto failure = u"KDE's helper stopped working. You can pick Whole card again in the Settings menu.";
         constexpr auto translatedFailure = u"Der KDE-Helfer ist ausgefallen.";
-        GpuPage page;
+        GpuStore store;
+        GpuPage page(store);
         cards(page, 2, u"i915"_s);
         page.choose(IntelSource::Apps, true);
         page.applyChoice();
@@ -439,7 +483,8 @@ private Q_SLOTS:
     void intelSpacing()
     {
         using namespace std::chrono;
-        GpuPage p;
+        GpuStore store;
+        GpuPage p(store);
         cards(p, 1, u"i915"_s);
         auto s = Preview::sample(0,u"intel");
         auto push = [&](int ms, S state) {
@@ -474,7 +519,8 @@ private Q_SLOTS:
 
     void temperatureDescriptions()
     {
-        GpuPage p;
+        GpuStore store;
+        GpuPage p(store);
         cards(p);
         auto s = sample(1);
         using State = CpuTemperatureState;
@@ -490,7 +536,8 @@ private Q_SLOTS:
 
     void memoryAndRows()
     {
-        GpuPage p;
+        GpuStore store;
+        GpuPage p(store);
         p.setLocale(QLocale::c());
         for (bool absent : {false,true}) {
             cards(p);
@@ -535,7 +582,8 @@ private Q_SLOTS:
 
     void formatting()
     {
-        GpuPage p;
+        GpuStore store;
+        GpuPage p(store);
         cards(p,2);
         p.setLocale(QLocale(QLocale::English, QLocale::UnitedStates));
         auto s = sample(1);
@@ -599,7 +647,8 @@ private Q_SLOTS:
 
     void timeline()
     {
-        GpuPage p;
+        GpuStore store;
+        GpuPage p(store);
         cards(p,2);
         const auto &h = p.history(0);
         p.apply(sample(1), 2000);
@@ -643,7 +692,8 @@ private Q_SLOTS:
 
     void intervalChanges()
     {
-        GpuPage p;
+        GpuStore store;
+        GpuPage p(store);
         cards(p);
         auto push = [&](int ms, int cadence, S state = S::Active) {
             auto s = sample(0, state);
@@ -672,11 +722,11 @@ private Q_SLOTS:
         for (bool quiet : {false, true}) {
             push(now += 5000, 5000);
             push(now += 4900, 500, quiet ? S::Quiet : S::Active);
-            push(now += 750, 500);
+            push(now += 1125, 500);
             QVERIFY(!h.last().breakBefore);
             push(now += 5000, 5000);
             push(now += 4900, 500, quiet ? S::Quiet : S::Active);
-            push(now += 751, 500);
+            push(now += 1126, 500);
             QVERIFY(h.last().breakBefore);
         }
     }
@@ -698,7 +748,8 @@ private Q_SLOTS:
     {
         QFETCH(QString, driver);
         QFETCH(int, series);
-        GpuPage p;
+        GpuStore store;
+        GpuPage p(store);
         cards(p, 1, driver);
         const bool amd = driver == u"amdgpu";
         // Skip two ticks for a timeline gap, then fail just the tested series.
@@ -755,7 +806,8 @@ private Q_SLOTS:
 
     void linkedHover()
     {
-        GpuPage p;
+        GpuStore store;
+        GpuPage p(store);
         cards(p,2);
         for (int i = 0; i <= 240; ++i)
             p.apply(Preview::sample(i),500);

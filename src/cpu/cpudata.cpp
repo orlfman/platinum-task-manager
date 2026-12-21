@@ -1329,6 +1329,11 @@ void CpuCollector::privilegesChanged()
     resetPowerBaseline();
 }
 
+CpuSampleTime CpuCollector::now() const
+{
+    return d->clock();
+}
+
 void CpuCollector::resetUsageBaseline()
 {
     // Use the same re-baseline and pending break as a failed stat read.

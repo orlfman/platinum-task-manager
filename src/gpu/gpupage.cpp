@@ -156,7 +156,7 @@ public:
 
     int position(qint64 time) const
     {
-        return qRound((1. - double(owner->m_cards[owner->selected()].end - time) / span) * (width() - 1));
+        return qRound((1. - double(owner->m_store.m_cards[owner->selected()].end - time) / span) * (width() - 1));
     }
 
 protected:
@@ -164,7 +164,7 @@ protected:
     {
         if (owner->selected() < 0)
             return;
-        const auto &card = owner->m_cards[owner->selected()];
+        const auto &card = owner->m_store.m_cards[owner->selected()];
         const int w = width() - 1, h = height() - 1;
         QPainter p(this);
         const QColor grid = palette().color(QPalette::Mid);
@@ -234,7 +234,7 @@ private:
     QPolygonF line;
 };
 
-GpuPage::GpuPage(QWidget *parent) : QWidget(parent)
+GpuPage::GpuPage(GpuStore &store, QWidget *parent) : QWidget(parent), m_store(store)
 {
     setObjectName(u"gpuPage"_s);
     auto *outer = new QVBoxLayout(this);
@@ -319,13 +319,14 @@ GpuPage::GpuPage(QWidget *parent) : QWidget(parent)
         }
     }
     connect(m_switcher, &QComboBox::currentIndexChanged, this, [this](int index) {
-        if (index < 0 || index == m_selected)
+        if (index < 0 || index == selected())
             return;
-        stop();
-        m_selected = index;
+        const int previous = selected();
+        stop(canRecord());
+        m_store.m_selected = index;
         captions();
         display();
-        Q_EMIT cardChanged();
+        Q_EMIT cardChanged(previous);
     });
     fonts();
     translate();
@@ -337,164 +338,54 @@ GpuPage::~GpuPage()
     delete m_content; // Graph hide events still need their owner.
 }
 
-void GpuPage::Card::initialize(const GpuInfo &gpu)
-{
-    info = gpu;
-    intel = info.driver == u"i915" || info.driver == u"xe";
-    if (intel) {
-        // Also applies before the first sample, e.g. switching while paused.
-        choice.source = gpu.driver == u"i915" ? IntelSource::Whole : IntelSource::Apps;
-        sample.source = choice.source;
-        hideMemory = true;
-        for (auto field : {Memory, Power, Temperature, Hotspot, MemoryTemp, MemoryClock, Fan})
-            absent.set(field);
-    }
-}
-
 void GpuPage::setCards(const QList<GpuInfo> &cards)
 {
     stop();
-    prepareCards(cards);
+    m_store.prepareCards(cards);
+    m_known = false;
     showCards();
-}
-
-void GpuPage::prepareCards(const QList<GpuInfo> &cards)
-{
-    m_cards.clear();
-    m_cards.resize(cards.size());
-    for (int i = 0; i < cards.size(); ++i)
-        m_cards[i].initialize(cards[i]);
-    m_selected = cards.isEmpty() ? -1 : 0;
 }
 
 void GpuPage::showCards()
 {
+    clearHover();
+    // Recording can change the selection's readings and source, but the
+    // card list stays fixed. Keep the switcher intact on return.
+    if (m_known) {
+        captions();
+        display();
+        return;
+    }
     m_known = true;
-    m_empty->setVisible(m_cards.empty());
-    m_content->setVisible(!m_cards.empty());
+    m_empty->setVisible(m_store.m_cards.empty());
+    m_content->setVisible(!m_store.m_cards.empty());
     translate();
-}
-
-const GpuInfo *GpuPage::intelCard() const
-{
-    return m_selected >= 0 && m_cards[m_selected].intel ? &m_cards[m_selected].info : nullptr;
-}
-
-void GpuPage::choose(IntelSource source, bool failed)
-{
-    auto &choice = m_cards[m_selected].choice;
-    choice.source = source;
-    choice.failed = failed;
 }
 
 void GpuPage::applyChoice()
 {
-    if (!intelCard())
-        return;
-    auto &c = m_cards[m_selected];
-    if (c.sample.source == c.choice.source)
-        return;
-    clearHover();
-    Card next;
-    next.initialize(c.info);
-    next.choice = c.choice;
-    next.sample.source = c.choice.source;
-    next.displayedHelperFailure = c.choice.failed;
-    c = std::move(next);
-    captions();
-    display();
-}
-
-bool GpuPage::canRecord() const
-{
-    if (m_selected < 0)
-        return false;
-    const auto &c = m_cards[m_selected];
-    return c.info.driver == u"amdgpu"
-        || (c.info.driver == u"i915" && c.choice.source == IntelSource::Whole);
+    if (m_store.applyChoice(selected())) {
+        clearHover();
+        captions();
+        display();
+    }
 }
 
 void GpuPage::stop(bool keepRecording)
 {
     clearHover();
-    if (!keepRecording && m_selected >= 0)
-        m_cards[m_selected].pending = true;
+    if (!keepRecording)
+        m_store.stop(selected());
 }
 
-void GpuPage::apply(const GpuSnapshot &s, int cadence, bool historyOnly)
+void GpuPage::apply(const GpuSnapshot &sample, int cadence, bool historyOnly, bool due)
 {
-    if (m_selected < 0 || s.index != m_selected)
-        return;
-    auto &c = m_cards[m_selected];
-    const bool displayedHelperFailure = c.choice.failed && s.source == IntelSource::Apps;
-    const bool changed = c.intel && (c.sample.source != s.source || c.choice.missing != s.helperPath.isEmpty()
-        || c.displayedHelperFailure != displayedHelperFailure);
-    if (historyOnly && c.intel && s.helperPath.isEmpty()) {
-        c.choice = {IntelSource::Apps, true, false};
-        applyChoice();
-        return;
-    }
-    if ((c.generation && *c.generation != s.generation) || (c.sampled && c.sample.source != s.source)) {
+    const auto change = m_store.apply(sample, cadence, historyOnly, due);
+    if (change.reset)
         clearHover();
-        Card next;
-        next.initialize(c.info);
-        next.choice = c.choice;
-        next.sample.source = s.source;
-        c = std::move(next);
-    }
-    c.generation = s.generation;
-    if (historyOnly && (s.state == S::Unavailable || s.state == S::Gone)) {
-        c.pending = true;
-        return; // No recording. Leave the end of the graph in place.
-    }
-    const auto now = std::chrono::duration_cast<std::chrono::milliseconds>(s.time.boottime).count();
-    // Quiet advances the clock but leaves the last point and any pending break intact.
-    // Only the first result after a change can span the previous interval.
-    const auto spacing = std::max<qint64>(cadence, s.spacingMs);
-    const auto allowed = std::max(c.cadenceMs, spacing);
-    c.pending |= s.crossedSuspend || now < c.end || now - c.end > 3 * allowed / 2;
-    c.cadenceMs = spacing;
-    c.end = now;
-    const bool point = (c.intel || c.info.driver == u"amdgpu") && (s.state == S::Active || s.state == S::Asleep);
-    if (!historyOnly) {
-        c.sampled = true;
-        c.sample = s;
-        if (c.intel) {
-            c.choice.source = s.source;
-            c.choice.missing = s.helperPath.isEmpty();
-            c.displayedHelperFailure = displayedHelperFailure;
-            if (changed)
-                captions();
-        }
-        if (point) {
-            const std::array fields{s.usagePercent.state, s.videoPercent.state, s.dedicatedUsed.state,
-                s.powerUw.state, s.edge.state, s.gpuHz.state, V::NoReading, s.junction.state,
-                s.memory.state, s.memoryHz.state, s.sharedUsed.state, s.fanRpm.state};
-            for (size_t i = 0; i < fields.size(); ++i)
-                if (fields[i] == V::Absent)
-                    c.absent.set(i);
-            c.hideMemory |= s.dedicatedTotal.state == V::Absent;
-            if (s.dedicatedTotal.state == V::Fresh)
-                c.total = s.dedicatedTotal.value;
-        }
-    }
-    if (point) {
-        GpuPoint p{now, spacing, c.pending, {}, {}};
-        const std::array values{s.usagePercent, s.videoPercent, s.dedicatedUsed};
-        for (int i = 0; i < 3; ++i) {
-            if (values[i].state == V::Fresh && !(i == Memory && c.hideMemory) && !(i == Video && c.absent[Video]))
-                p.values[i] = values[i].value;
-            else
-                p.breaks.set(i);
-        }
-        if (!p.breaks.all()) {
-            c.history.append(p);
-            c.pending = false;
-        } else
-            c.pending = true;
-    } else if (s.state != S::Quiet)
-        c.pending = true;
-    if (!historyOnly)
+    if (change.captions)
+        captions();
+    if (change.display)
         display();
 }
 
@@ -520,13 +411,13 @@ void GpuPage::translate()
     const QSignalBlocker block(m_switcher);
     m_switcher->setAccessibleName(tr("Graphics card"));
     m_switcher->clear();
-    for (const auto &c : m_cards) {
+    for (const auto &c : m_store.m_cards) {
         const int i = m_switcher->count();
         m_switcher->addItem(tr("GPU %1").arg(locale().toString(i + 1)));
         m_switcher->setItemData(i, plainTooltip(c.info.name), Qt::ToolTipRole);
     }
-    m_switcher->setCurrentIndex(m_selected);
-    m_switcher->setVisible(m_cards.size() > 1);
+    m_switcher->setCurrentIndex(selected());
+    m_switcher->setVisible(m_store.m_cards.size() > 1);
     m_empty->setText(m_known ? tr("No graphics cards found") : QString());
     m_title->setText(tr("GPU"));
     m_caption->setText(tr("Last 2 minutes"));
@@ -537,7 +428,7 @@ void GpuPage::translate()
 
 void GpuPage::captions()
 {
-    const bool intel = m_selected >= 0 && m_cards[m_selected].intel;
+    const bool intel = selected() >= 0 && m_store.m_cards[selected()].intel;
     if (intel != m_intelLayout) {
         m_intelLayout = intel;
         m_large->removeWidget(m_labels[Clock]);
@@ -545,7 +436,7 @@ void GpuPage::captions()
         m_large->addWidget(m_labels[Clock], intel ? 2 : 4, intel ? 0 : 1);
         m_large->addWidget(m_values[Clock], intel ? 3 : 5, intel ? 0 : 1);
     }
-    const bool whole = intel && m_cards[m_selected].sample.source == IntelSource::Whole;
+    const bool whole = intel && m_store.m_cards[selected()].sample.source == IntelSource::Whole;
     const std::array captions{intel && !whole ? tr("App usage") : tr("Usage"), tr("Video engine"), tr("Memory"), tr("Power"), tr("Temperature"),
         tr("GPU clock"), tr("Status"), tr("Hot spot"), tr("Memory temperature"), tr("Memory clock"),
         tr("Shared memory"), tr("Fan"), tr("Driver")};
@@ -560,7 +451,7 @@ void GpuPage::captions()
     auto tip = whole ? tr("The whole card, read by KDE's helper. Compute work isn't included.")
                      : intel ? tr("Added up from the apps Platinum Task Manager can read. The desktop itself isn't included.") : QString();
     if (intel && !whole) {
-        const auto &c = m_cards[m_selected];
+        const auto &c = m_store.m_cards[selected()];
         if (c.displayedHelperFailure)
             tip += u'\n' + tr("KDE's helper stopped working. You can pick Whole card again in the Settings menu.");
         else if (c.choice.missing && c.info.driver == u"i915")
@@ -609,9 +500,9 @@ void GpuPage::row(Field field, const QString &text, const QString &tip)
 
 void GpuPage::display()
 {
-    if (m_selected < 0)
+    if (selected() < 0)
         return;
-    const auto &c = m_cards[m_selected];
+    const auto &c = m_store.m_cards[selected()];
     const auto &s = c.sample;
     const auto loc = locale();
     const bool live = (c.intel || c.info.driver == u"amdgpu") && (!c.sampled || s.state != S::Unsupported);
@@ -758,9 +649,9 @@ void GpuPage::refreshHover()
 
 void GpuPage::hover(Graph *graph, QPoint pos)
 {
-    if (m_selected < 0 || graph->width() < 2)
+    if (selected() < 0 || graph->width() < 2)
         return;
-    const auto &c = m_cards[m_selected];
+    const auto &c = m_store.m_cards[selected()];
     const auto time = c.end - span + qRound64(double(pos.x()) * span / (graph->width() - 1));
     const auto *point = gpuPointAt(c.history, c.end, time);
     if (!point) {

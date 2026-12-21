@@ -32,6 +32,16 @@ Memory, Network and GPU. Faster updates use more CPU. To change just one
 page, open its gear menu and choose Update Interval. A specific interval
 or Paused lasts until you choose Default or restart the app.
 
+The graphs keep the last two minutes, even while you use another page or
+minimize the window. This uses a little power. You can pause Network or GPU
+to stop recording that page. Pausing CPU or Memory freezes its display
+while the graph keeps recording.
+
+Network records connected adapters that are awake. Each GPU records from
+launch if it can do so without keeping the card awake. For AMD cards that
+can sleep, Intel Xe cards and Intel cards set to Apps only, the graph
+updates only while you view that card.
+
 In Preferences → CPU, turn on Precise clocks to see how fast your CPU cores ran
 between updates. It uses a bit more CPU. If you need to turn on Hardware
 counters, you'll be asked for your password. That gives all programs access

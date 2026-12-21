@@ -131,7 +131,8 @@ class NetworkPageTest : public QObject
 private Q_SLOTS:
     void mockupAddressesPassFilter()
     {
-        NetworkPage page;
+        NetworkStore store;
+        NetworkPage page(store);
         Mockup::NetworkPreview::populate(page, false);
         const auto &preset = page.inventory();
 
@@ -162,7 +163,8 @@ private Q_SLOTS:
 
     void switcherAndDetails()
     {
-        NetworkPage page;
+        NetworkStore store;
+        NetworkPage page(store);
         page.setLocale(QLocale::c());
         page.resize(548, 450);
         page.show();
@@ -263,7 +265,8 @@ private Q_SLOTS:
     void graphFills()
     {
         QFETCH(QColor, accent);
-        NetworkPage page;
+        NetworkStore store;
+        NetworkPage page(store);
         page.setLocale(QLocale::c());
         page.resize(548, 450);
         page.show();
@@ -371,7 +374,8 @@ private Q_SLOTS:
     {
         QFETCH(QColor, accent);
         QFETCH(Qt::LayoutDirection, direction);
-        NetworkPage page;
+        NetworkStore store;
+        NetworkPage page(store);
         page.setLayoutDirection(direction);
         page.resize(548, 450);
         page.show();
@@ -438,7 +442,8 @@ private Q_SLOTS:
         QFETCH(Qt::LayoutDirection, direction);
         LabelTextTips filter;
         qApp->installEventFilter(&filter);
-        NetworkPage page;
+        NetworkStore store;
+        NetworkPage page(store);
         page.setLocale(QLocale::c());
         page.setLayoutDirection(direction);
         page.resize(900, 450);
@@ -519,7 +524,8 @@ private Q_SLOTS:
     // The Wi-Fi signal bars' dBm tip shows only over the bars.
     void signalTooltipOnlyOverBars()
     {
-        NetworkPage page;
+        NetworkStore store;
+        NetworkPage page(store);
         page.resize(900, 450);
         page.show();
         page.setInventory(inventory());
@@ -547,7 +553,8 @@ private Q_SLOTS:
 
     void ratesAndScale()
     {
-        NetworkPage page;
+        NetworkStore store;
+        NetworkPage page(store);
         page.setLocale(QLocale::c());
         page.resize(548, 450);
         page.show();
@@ -596,6 +603,33 @@ private Q_SLOTS:
             QCOMPARE(pixmap.devicePixelRatio(), 1.5);
     }
 
+    void totalsBetweenPoints()
+    {
+        NetworkSeries series;
+        auto read = [&](std::chrono::milliseconds t, quint64 bytes, bool seed = false) {
+            series.sample(NetworkCounters{1, 10, bytes, 0, t}, 2s, seed, false);
+        };
+        read(0s, 0, true);
+        read(2s, 200);
+        read(3s, 390, true);
+        QCOMPARE(series.history.size(), 1);
+        QCOMPARE(series.counters->receiveBytes, 390u);
+        read(4s, 400);
+        QCOMPARE(series.rates->receiveBps, 800.);
+        read(7800ms, 780);
+        QVERIFY(series.rates && !series.history.last().breakBefore);
+        series.noteInterval(5000);
+        series.noteInterval(2000);
+        read(13s, 1300);
+        QVERIFY(series.rates && !series.history.last().breakBefore);
+        read(14s, 1600, true);
+        read(15s, 1500, true); // Still above the baseline but below the latest total.
+        QVERIFY(!series.rates);
+        read(17s, 1700);
+        QVERIFY(series.history.last().breakBefore);
+        QCOMPARE(series.rates->receiveBps, 800.);
+    }
+
     void interruptedRate_data()
     {
         QTest::addColumn<int>("interruption");
@@ -624,7 +658,7 @@ private Q_SLOTS:
             series.sample(counters, 2s, false, false);
         }
         QVERIFY(!series.history.last().breakBefore);
-        counters.sampledAt += interruption == 1 ? 0ms : interruption == 2 ? -1ms : interruption == 6 ? 3001ms : 2s;
+        counters.sampledAt += interruption == 1 ? 0ms : interruption == 2 ? -1ms : interruption == 6 ? 4501ms : 2s;
         if (interruption == 3)
             counters.receiveBytes = 0;
         if (interruption == 4)
@@ -644,9 +678,9 @@ private Q_SLOTS:
             QVERIFY(!series.rates);
         }
 
-        counters.sampledAt += 3s; // The exact 1.5× boundary still produces a point.
-        counters.receiveBytes += 3000;
-        counters.transmitBytes += 1500;
+        counters.sampledAt += 4500ms; // The exact 2.25× boundary still produces a point.
+        counters.receiveBytes += 4500;
+        counters.transmitBytes += 2250;
         series.sample(counters, 2s, false, false);
         QCOMPARE(series.history.size(), 3);
         QVERIFY(series.history.last().breakBefore);
@@ -673,7 +707,8 @@ private Q_SLOTS:
                 return {};
             }
         } translator;
-        NetworkPage page;
+        NetworkStore store;
+        NetworkPage page(store);
         page.resize(548, 460);
         page.setLocale(QLocale::c());
         page.show();

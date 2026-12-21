@@ -36,8 +36,8 @@ What it does today:
 - One window per graphical session (session-scoped D-Bus name; a second launch
   raises the first window).
 - Sampling on a worker thread every 2 s, with exact PSS normally refreshed
-  every 4 s. Sampling pauses while the window is hidden, minimized, or not
-  exposed.
+  every 4 s. Only graph readings continue while the window is hidden,
+  minimized or not exposed (decision 42).
 
 ## Goals
 
@@ -111,9 +111,9 @@ In the table, an unqualified stem denotes its .cpp and .h pair.
 | --- | --- |
 | `src/app/` | `main.cpp` (single-instance activation), `aboutwindow` (window and sampling), `screenshot` (KWin capture) |
 | `src/cpu/` | `cpudata`, `cpupage`, `clockcounters.cpp` and `clockcounters_p.h` (interval clocks), `raplselect` (Qt-free RAPL selection shared with the helper) |
-| `src/gpu/` | `gpudata`, `gpupage`, `gpuclients.cpp` and `gpuclients_p.h` (Intel DRM clients), `gpuhelper` (KDE helper) |
+| `src/gpu/` | `gpudata`, `gpuhistory` (window-owned cards and histories), `gpupage`, `gpuclients.cpp` and `gpuclients_p.h` (Intel DRM clients), `gpuhelper` (KDE helper) |
 | `src/memory/` | `memdata`, `mempage`, `memreaders_p.h` (shared memory readers) |
-| `src/network/` | `netdata`, `netpage`, `netlink_p.h` (netlink parsing) |
+| `src/network/` | `netdata`, `nethistory` (window-owned adapters and histories), `netpage`, `netlink_p.h` (netlink parsing) |
 | `src/processes/` | `procdata`, `procpage`, `appcontrol` (target checks), `windowtasks` (on-demand LibTaskManager plugin) |
 | `src/preferences/` | `preferences`, `prefwidgets` (cards, status pills and switches), `interval.h` (shared rates), `clocksettings` (both app settings), `privaction`, `privlauncher`, `privlauncher_prod.cpp` (production app only) |
 | `src/helper/` | `helpermain.cpp`, `privhelper` (system changes), `privprotocol` (shared protocol) |
@@ -362,6 +362,10 @@ These are requirements, not suggestions. They serve the primary goal.
   exposed (already done; keep it working for every new view). Collect only
   what the visible tabs and columns need. Expensive sources (per-process
   `smaps_rollup`, GPU fdinfo walks) are sampled only while their view is open.
+
+  **One exception (user, 2026-12-20).** While the window is hidden, the CPU,
+  Memory, Network and GPU graphs keep recording. Only the graph readings run,
+  nothing else.
 - **Cheap reads.** Keep `/proc` and `/sys` files that are read every sample
   open and `pread` them from offset 0. Parse in place without per-line
   allocations (the existing zero-allocation parser is the model). Cache
@@ -390,6 +394,8 @@ These are requirements, not suggestions. They serve the primary goal.
   `PLAN.md` by what it saves. Prefer reading the kernel interface directly.
 - **Startup.** Window on screen fast, data filled in after. Don't load what the
   first view doesn't need (the on-demand task plugin is the model).
+  Network and GPU recording starts after the first page result and settings
+  load. Keep the page widgets lazy.
 
 ## Accuracy rules
 

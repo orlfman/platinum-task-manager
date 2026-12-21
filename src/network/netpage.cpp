@@ -17,7 +17,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <tuple>
 #include <utility>
 
 using namespace Qt::StringLiterals;
@@ -180,49 +179,6 @@ private:
     QPen m_pen;
     QBrush m_fill;
 };
-}
-
-void NetworkSeries::stop()
-{
-    counters.reset();
-    rates.reset();
-    breakHistory();
-}
-
-void NetworkSeries::sample(const std::optional<NetworkCounters> &reading, std::chrono::milliseconds cadence,
-                           bool seed, bool suspended)
-{
-    const auto previous = std::exchange(counters, reading);
-    rates.reset();
-    if (!reading || suspended) {
-        m_breakPending = true;
-        return;
-    }
-    if (!previous || seed)
-        return;
-    const auto elapsed = reading->sampledAt - previous->sampledAt;
-    if (elapsed <= std::chrono::nanoseconds::zero() || elapsed > 3 * cadence / 2
-        || networkCounterChange(*previous, *reading) != NetworkCounterChange::Continuous) {
-        m_breakPending = true;
-        return;
-    }
-    const auto seconds = std::chrono::duration<double>(elapsed).count();
-    rates = NetworkRates{double(reading->receiveBytes - previous->receiveBytes) * 8 / seconds,
-                         double(reading->transmitBytes - previous->transmitBytes) * 8 / seconds};
-    history.append({std::chrono::duration_cast<std::chrono::milliseconds>(reading->sampledAt).count(),
-                    *rates, std::exchange(m_breakPending, false), int(cadence.count())});
-}
-
-int selectNetworkAdapter(const NetworkInventory &inventory, int selectedIfindex)
-{
-    if (std::ranges::find(inventory.adapters, selectedIfindex, &NetworkAdapter::ifindex) != inventory.adapters.end())
-        return selectedIfindex;
-    if (inventory.defaultIfindex)
-        return *inventory.defaultIfindex;
-    const auto connected = std::ranges::find(inventory.adapters, true, &NetworkAdapter::connected);
-    if (connected != inventory.adapters.end())
-        return connected->ifindex;
-    return inventory.adapters.isEmpty() ? 0 : inventory.adapters.front().ifindex;
 }
 
 class NetworkPage::DetailLabel final : public QLabel
@@ -506,7 +462,7 @@ private:
     Hover m_hover;
 };
 
-NetworkPage::NetworkPage(QWidget *parent) : QWidget(parent)
+NetworkPage::NetworkPage(NetworkStore &store, QWidget *parent) : QWidget(parent), m_store(store)
 {
     setObjectName(u"networkPage"_s);
     auto *layout = new QVBoxLayout(this);
@@ -604,40 +560,33 @@ NetworkPage::NetworkPage(QWidget *parent) : QWidget(parent)
     retranslate();
 }
 
+void NetworkPage::showStore()
+{
+    m_attached = true;
+    rebuildSwitcher();
+    showAdapter();
+}
+
+void NetworkPage::detachHistory()
+{
+    m_attached = false;
+    // Off-page inventory changes can erase the selected ring.
+    m_graph->sync(nullptr, m_store.m_end);
+}
+
 void NetworkPage::setInventory(const NetworkInventory &inventory)
 {
-    const auto selected = selectNetworkAdapter(inventory, m_selected);
-    if (m_selected != selected)
-        m_graph->sync(nullptr, m_end);
-    for (const auto &old : m_inventory.adapters) {
-        const auto current = std::ranges::find(inventory.adapters, old.ifindex, &NetworkAdapter::ifindex);
-        if (current == inventory.adapters.end()) {
-            m_adapters.erase(old.ifindex);
-        } else if (current->registration != old.registration) {
-            // Preserve a break marker even if the same ifindex is reused.
-            auto &view = m_adapters.at(old.ifindex);
-            view = {};
-            view.series.stop();
-        } else if (!current->connected || current->adminDown || current->runtimeSuspended) {
-            auto &view = m_adapters.at(old.ifindex);
-            view.series.stop();
-            view.wifi.reset();
-            view.networkName.clear();
-        }
-    }
-    for (const auto &adapter : inventory.adapters)
-        m_adapters.try_emplace(adapter.ifindex);
-    m_inventory = inventory;
-    m_selected = selected;
+    if (selectedIfindex() != selectNetworkAdapter(inventory, selectedIfindex()))
+        m_graph->sync(nullptr, m_store.m_end);
+    m_store.setInventory(inventory);
     rebuildSwitcher();
     showAdapter();
 }
 
 void NetworkPage::selectAdapter(int ifindex)
 {
-    if (ifindex == m_selected || !m_adapters.contains(ifindex))
+    if (!m_store.selectAdapter(ifindex))
         return;
-    m_selected = ifindex;
     {
         const QSignalBlocker blocker(m_switcher);
         m_switcher->setCurrentIndex(m_switcher->findData(ifindex));
@@ -647,63 +596,30 @@ void NetworkPage::selectAdapter(int ifindex)
 
 void NetworkPage::stop(qint64 end)
 {
-    m_end = end;
-    for (auto &[index, view] : m_adapters)
-        view.series.stop();
-    showRates(series(m_selected));
+    m_store.stop(end);
+    showRates(series(selectedIfindex()));
     showHistory();
-}
-
-void NetworkPage::breakHistory()
-{
-    for (auto &[index, view] : m_adapters)
-        view.series.breakHistory();
 }
 
 void NetworkPage::applySample(std::span<const std::optional<NetworkCounters>> readings, std::chrono::milliseconds cadence,
                               bool seed, bool suspended, qint64 end)
 {
-    Q_ASSERT(readings.size() == size_t(m_inventory.adapters.size()));
-    m_end = end;
-    for (size_t i = 0; i < readings.size(); ++i) {
-        auto &series = m_adapters.at(m_inventory.adapters[qsizetype(i)].ifindex).series;
-        series.sample(readings[i], cadence, seed, suspended);
-        if (readings[i])
-            m_end = std::max<qint64>(m_end, std::chrono::duration_cast<std::chrono::milliseconds>(readings[i]->sampledAt).count());
-    }
-    showRates(series(m_selected));
+    m_store.applySample(readings, cadence, seed, suspended, end);
+    showRates(series(selectedIfindex()));
     showHistory();
 }
 
 void NetworkPage::applyWifi(int ifindex, const std::optional<WifiDetails> &details, QStringView name)
 {
-    const auto found = m_adapters.find(ifindex);
-    if (found == m_adapters.end())
-        return;
-    auto &view = found->second;
-    const auto fields = [](const WifiDetails &w) {
-        return std::tie(w.signalDbm, w.widthMHz, w.signalBars, w.receiveKbps, w.transmitKbps, w.generation, w.band);
-    };
-    if (view.networkName == name && view.wifi.has_value() == details.has_value()
-        && (!details || fields(*view.wifi) == fields(*details)))
-        return;
-    view.wifi = details;
-    view.networkName = name.toString();
-    if (ifindex == m_selected)
-        showWifi(view);
-}
-
-const NetworkSeries *NetworkPage::series(int ifindex) const
-{
-    const auto view = m_adapters.find(ifindex);
-    return view == m_adapters.end() ? nullptr : &view->second.series;
+    if (m_store.applyWifi(ifindex, details, name) && ifindex == selectedIfindex())
+        showWifi(m_store.m_adapters.at(ifindex));
 }
 
 void NetworkPage::rebuildSwitcher()
 {
     const QSignalBlocker blocker(m_switcher);
     m_switcher->clear();
-    for (const auto &adapter : m_inventory.adapters) {
+    for (const auto &adapter : inventory().adapters) {
         auto label = kindText(adapter.kind);
         if (adapter.labelNumber)
             label = tr("%1 %2").arg(label, locale().toString(adapter.labelNumber));
@@ -712,17 +628,17 @@ void NetworkPage::rebuildSwitcher()
         m_switcher->addItem(label, adapter.ifindex);
         m_switcher->setItemData(m_switcher->count() - 1, label, Qt::ToolTipRole);
     }
-    m_switcher->setCurrentIndex(m_switcher->findData(m_selected));
+    m_switcher->setCurrentIndex(m_switcher->findData(selectedIfindex()));
 }
 
 void NetworkPage::showAdapter()
 {
-    const auto adapter = std::ranges::find(m_inventory.adapters, m_selected, &NetworkAdapter::ifindex);
-    const bool hasAdapter = adapter != m_inventory.adapters.end();
+    const auto adapter = std::ranges::find(inventory().adapters, selectedIfindex(), &NetworkAdapter::ifindex);
+    const bool hasAdapter = adapter != inventory().adapters.end();
     m_contents->setVisible(hasAdapter);
     m_empty->setVisible(!hasAdapter);
     if (!hasAdapter) {
-        m_graph->sync(nullptr, m_end);
+        m_graph->sync(nullptr, m_store.m_end);
         return;
     }
 
@@ -739,7 +655,7 @@ void NetworkPage::showAdapter()
 
     const bool wifi = adapter->kind == NetworkKind::Wifi;
     m_captions[Link]->sync(wifi ? tr("Link rate") : tr("Link speed"));
-    const auto &view = m_adapters.at(m_selected);
+    const auto &view = m_store.m_adapters.at(selectedIfindex());
     if (wifi) {
         showWifi(view);
     } else {
@@ -755,14 +671,16 @@ void NetworkPage::showAdapter()
 
 void NetworkPage::showHistoryThrough(qint64 end)
 {
-    m_end = end;
+    m_store.m_end = end;
     showHistory();
 }
 
 void NetworkPage::showHistory()
 {
-    const auto *view = series(m_selected);
-    m_graph->sync(view ? &view->history : nullptr, m_end);
+    if (!m_attached)
+        return;
+    const auto *view = series(selectedIfindex());
+    m_graph->sync(view ? &view->history : nullptr, m_store.m_end);
 }
 
 void NetworkPage::showRates(const NetworkSeries *series)
