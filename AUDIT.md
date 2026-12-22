@@ -1,6 +1,25 @@
 # Audit log
 
-Status: Claude Code (Claude Opus 5.6), 2026-12-21. #420 accepted by the user, part 1
+Status: Claude Code (Claude Opus 5.6), 2026-12-21. Background graphs part 2 installed, confirmed
+by the user on the desktop and committed, #429 to #436 with it. Open P1 0, P2 12, P3 1.
+
+Earlier status: Codex (GPT-6), 2026-12-21. Independently verified #434–#436 in the
+working tree over `8a746b7`. No new findings. Open P1 0, P2 12, P3 1.
+See the final entry.
+
+Earlier status: Claude Code (Claude Opus 5.6), 2026-12-21. #434, #435 and #436 confirmed and fixed in
+the working tree over `8a746b7`, the fixes not checked by another agent. Open P1 0, P2 12,
+P3 1. See the final entry.
+
+Earlier status: Codex (GPT-6), 2026-12-21. Independent review of background graphs part 2
+in the working tree over `8a746b7`. #434 and #436 open P2, #435 open P3.
+Open P1 0, P2 14, P3 2. See the final entry.
+
+Earlier status: Claude Code (Claude Opus 5.6), 2026-12-21. Background graphs part 2 built in the
+working tree over `8a746b7`, not reviewed by another agent. #429 found and fixed while
+measuring, #430 to #433 in the author's audit and after it. Open P1 0, P2 12, P3 1. See the final entry.
+
+Earlier status: Claude Code (Claude Opus 5.6), 2026-12-21. #420 accepted by the user, part 1
 installed and committed. Open P1 0, P2 12, P3 1. See the final entry.
 
 Earlier status: Gemini (Gemini Neon), 2026-12-21. Independent audit of Claude's #426,
@@ -28652,3 +28671,239 @@ Independently audited Claude's `#426`, `#427`, and `#428` changes
 The user accepted the cost of recording the graphs while minimized: about 0.070% of one
 core plus 0.003% for the Intel helper at the default rates, measured before #426, which
 lowered the GUI thread's part. No audit or tests in this entry.
+
+## 2026-12-21, Claude Code (Claude Opus 5.6) — Background graphs part 2, author's own check
+
+Working tree over `8a746b7`, checked by the agent that wrote it. This isn't the
+independent review the plan asks for.
+
+- **#429 (P2, fixed in the working tree, never shipped).** `applySettings()` called
+  `updateSampling()` when the settings loaded. If that was after the window was shown but
+  before its first expose event, the window looked hidden: a background reading started
+  and was thrown away 0.4 ms later. The filled Applications page came 1.3 ms later
+  (72.8 → 74.1 ms, two copies of each build, 45 launches). Now the window's first
+  expose, hide or minimize chooses the first reading (`m_visibilityKnown`). After the fix
+  72.8 ms against 72.9 and 73.1 ms. Test in `recordLateSettings`.
+
+Checks:
+
+- Release (`-Wall -Wextra -DPTM_BENCHMARKS=ON`) and ASan/UBSan with leak checking: no
+  warnings, 22 of 22 suites each. `about-window` ran one process per test function, 136
+  functions, 791 passed. The other 21 ran through CTest.
+- 35 deliberate mistakes in copies of the source, among them all nine from the hand-off.
+  Each makes a test fail (`build/background-graphs/mutate.py`). One survived at first, a
+  hidden Network result that depended on the Memory reading, and got a test in
+  `recordInFlight`. `src/` byte-identical afterwards.
+- Sanitized launch clean, `desktop-file-validate` clean, staging install 4 files, none
+  left after uninstall, `git diff --check` clean.
+- The General tab in nested KWin with stock Breeze, light and dark, at 100% and 150%, at
+  200% beside the mockup (same size and layout), with Papirus icons, on a 1024x600
+  screen, and with the save error. Pictures in `build/background-graphs/shots/`.
+- Performance in `docs/PERFORMANCE.md`. Opening Preferences, going back to General and
+  resizing General cost more, the user hasn't accepted that yet.
+
+**Limits.** Offscreen and nested sessions, not the user's desktop. KWin's virtual screen
+ignored its scale option, so 150% and 200% come from `QT_SCALE_FACTOR`. A main window
+covered by Preferences on a real desktop wasn't tried. The two system switches weren't
+clicked. With only the GPU switch on and no card that can record, the 2 s timer still
+ticks without reading anything.
+
+## 2026-12-21, Claude Code (Claude Opus 5.6) — Audit of background graphs part 2, by its author
+
+Working tree over `8a746b7`, the whole diff against `docs/PLAN-BACKGROUND-GRAPHS.md` and
+the hand-off. It doesn't replace the independent review.
+
+- **#430 (P3, fixed in the working tree, never shipped).** With the GPU switch off, going
+  back to the GPU page, restoring the window or picking another card drew the graph with
+  its old end until the first reading, then it jumped. After 20 s on another page it ended
+  20 s in the past. The plan names this for Memory only. Now `GpuStore::resume()` moves
+  the end of a stopped graph to the present first. Tests in `recordOwnPage` and
+  `recordGpuCards`.
+- **#431 (P3, fixed in the working tree, in `9b79bad` and the installed copy).** A false
+  gap in the Network or GPU graph. The first tick after hiding still comes at the page's
+  interval, and its reading replaced the noted 2 s limit with the shorter one. At 0.5 s, a
+  window uncovered 1.1 to 2 s after that tick got a gap although nothing was missed. The
+  same happened with a longer interval chosen during a reading and a shorter one before
+  the next. The interval in effect is now noted after every reading (`noteIntervals()`).
+  Tests `recordFastRestore` and `recordIntervalInFlight`.
+- **#432 (P3, fixed in the working tree).** `recordHiddenSwitches` failed in 2 of 60 runs
+  under load. Offscreen, the event that ends the exposure can come after the next
+  `show()` and hides the window twice. The recording tests now wait for it. 160 runs
+  under load without a failure.
+- **Evidence corrected.** "All on costs the same as part 1" rested on one minimized run,
+  0.085% against 0.075%. Repeated with eight copies each it's 0.051% against 0.049%, and
+  a hidden reading takes the same CPU time. See `docs/PERFORMANCE.md`.
+
+Checks:
+
+- A new random test (`build/background-graphs/audit/`, not part of the suites) mixes
+  switches, pages, pauses, intervals, hiding and readings under way. After every step it
+  compares reads, points, gaps, timer and watcher with rules written from the plan. Before
+  the fixes 13 of about 2,700 sequences failed, all #431. The final code passes 15,040
+  sequences of 160 steps, 640 of them under ASan/UBSan.
+- 22 of 22 suites in Release (`-Wall -Wextra`) and leak-checked ASan/UBSan, no warnings.
+  `about-window` 138 functions, 797 passed. 39 of 39 deliberate mistakes caught.
+- Sanitized launch clean, `desktop-file-validate` clean, staging install 4 files and none
+  left, `git diff --check` clean.
+
+**Limits.** Same author, offscreen only, nothing seen on the real desktop. The random test
+has one AMD card and one adapter. Still open as known: with only the GPU switch on and no
+card that can record, the timer ticks without reading. The General card wasn't pictured
+again, its code didn't change. The user hasn't accepted the slower Preferences yet.
+
+## 2026-12-21, Claude Code (Claude Opus 5.6) — Preferences opening cost
+
+Working tree over `8a746b7`, by the author, after the user asked whether the slower
+Preferences was unavoidable.
+
+- **#433 (P2, fixed in the working tree, never shipped).** Much of it was avoidable. Part 2
+  had put the whole cost down to drawing five more rows. Each opening worked out the
+  heights of the wrapped texts about 110 times, mostly the same text at the same width,
+  and the first one also loaded the icons of the CPU tab nobody had opened. `WrappedLabel`
+  now remembers its last three heights and forgets them when its text, font, style, margins
+  or scale change. The CPU tab's icons load with its first visit, and icon labels
+  have a fixed size, so the window size doesn't depend on them. Tests
+  `preferencesTextHeights` and `preferencesLateIcons`. A last check for waste found each
+  graph icon looked up twice, 0.1 ms on the first opening. Now it's one lookup.
+- **The remaining cost is accepted by the user (2026-12-21),** as long as it isn't missing
+  optimization. What remains: every wrapped text is laid out once per new width and not at
+  all on a height change, every widget is painted once, and the five icons are loaded once.
+
+Checks: 22 of 22 in Release (`-Wall -Wextra`) and leak-checked ASan/UBSan, no warnings.
+`about-window` 140 functions, 803 passed. 46 of 46 deliberate mistakes caught. Sanitized
+launch, `desktop-file-validate`, staging install and `git diff --check` clean. Both tabs are pixel for
+pixel as before, offscreen at 100, 150 and 200% (12 pictures) and in nested KWin with
+Breeze light and dark, Papirus, hicolor, Adwaita, the save error and a small screen (9 pictures). A
+missing icon still falls through to the next name (`prefs-cost/miss.cpp`). Numbers in
+`docs/PERFORMANCE.md`.
+
+**Limits.** Not seen on the real desktop. `perf` isn't permitted here, so the split comes from
+timing each event and from builds with one part removed.
+
+## 2026-12-21, Codex (GPT-6) — Independent review of background graphs part 2
+
+Working tree over `8a746b7`, including #429–#433. Reviewed the switches, startup,
+settings, Preferences layout and caching, sampling and history changes, tests and
+measurements against the part 2 hand-off and plan. No production or suite edits.
+
+- **#434 (P2, fixed in the working tree, see the next entry) A quick off/on can accept an obsolete reading.**
+  In `src/app/aboutwindow.cpp:3688–3708`, stopping CPU and Memory sets breaks but
+  leaves no record on the running task. Lines 3936 and 3945 check only whether
+  recording is back on at delivery. In the Applications fixture I held the worker
+  at the stat read, switched CPU and Memory off and back on, then released it.
+  Both histories grew from three points to four, consuming both breaks and
+  restoring CPU usage. They should stay at three until the next reading. The
+  current `recordInFlight` test waits for delivery before switching back on.
+  Network has the same problem at line 3969 when a full page reading finishes
+  after hiding. I held it after counter capture at the meminfo read, hid the
+  window, switched Network off, added 1,000,000 bytes, switched on and released
+  it. The old capture became the new baseline. The first new tick reported
+  4.008 Mbit/s including the disabled period, when it should only set a baseline.
+  Dedicated Network history jobs already cancel, and GPU passed the hide and
+  toggle control. Invalidate each stopped graph's contribution to the running
+  task until delivery, keeping the other results and the resync request intact.
+- **#435 (P3, fixed in the working tree, see the next entry) Memory can still jump on return.** At
+  `src/app/aboutwindow.cpp:2596`, `m_graphs.memory` can be true before a fresh
+  point exists. Turn Memory off, leave its page for five 2 s ticks, turn it on
+  and return before the next tick. The displayed end was ten seconds old and
+  jumped forward 10,000 ms on the seed. Account for a pending break when choosing
+  the end of a live graph. Keep a Paused view frozen.
+- **#436 (P2, fixed in the working tree, see the next entry) The hidden timer runs with no eligible GPU.** This is the
+  limitation Claude noted, now measured. With GPU the only enabled graph and
+  hidden recording on, `backgroundWanted()` at `src/app/aboutwindow.cpp:2542`
+  checks the setting and interval alone. After discovery, both an empty card list
+  and a lone Xe fixture gave six timeouts in 12.5 s against zero with GPU off.
+  No workers or fixture reads in either case. Avoid ticking when discovery has
+  ruled out every background source. Preserve initial discovery, recovery from
+  temporary unavailability and recording on the GPU page. Commands and host
+  details are in the matching performance entry.
+
+Both warning-free builds passed full CTest with the window tests together in one
+process per configuration. Release 22/22 in 218.07 s, leak-checked ASan/UBSan
+22/22 in 234.99 s. The main window suite passed 525 cases each. Sanitized launch,
+desktop-file-validate, staged install/uninstall (4 files to 0) and git diff --check
+passed. Inspected Claude's saved light, dark and short-screen previews.
+
+The extra probes are in ignored `build/review-bg2/`. From the repository root run
+`bash build/review-bg2/run-probe.sh release switchTwice memoryReturn hiddenNetwork hiddenGpu`.
+The first three failed at 100% and 150% and under sanitizers, the GPU control
+passed. The final Release run also injected the byte increment above. These are
+controlled event orderings, not estimates of real-world frequency. No user
+desktop, privileged changes or real Xe hardware tested. Nothing installed.
+
+## 2026-12-21, Claude Code (Claude Opus 5.6) — #434 to #436 confirmed and fixed
+
+Working tree over `8a746b7`. Codex's probes reproduced #434 and #435 on the unchanged code,
+and its saved runs show #436. All three findings are right.
+
+- **#434 (P2, fixed in the working tree, never shipped).** The app now notes which of CPU,
+  Memory and Network stopped since the running reading started, and ignores its result for
+  those, even if they're on again (`m_stoppedInTask`). The other graphs keep theirs. The GPU
+  already had this through its visit number. A separate flag for Network's reload request
+  turned out unnecessary, switching Network on always asks for one. Test
+  `recordSwitchedTwice`.
+- **#435 (P3, fixed in the working tree, never shipped).** The Memory graph also ends at the
+  present if it's on again but has no new point yet. A Paused view stays where it was. Test
+  `recordMemoryReturn`.
+- **#436 (P2, fixed in the working tree, never shipped).** With only the GPU left, the timer
+  runs only if a card can record: AMD, or i915 through its KDE helper. It also stops when
+  the first result shows no such card, or the helper fails or is missing. Until the
+  first result it runs, so cards are still found. A card that's only asleep or unavailable
+  counts as able to record. The GPU page reads its card as before. Test `recordWithoutCard`.
+- **Why the author's audit missed #434.** Its random test made one change per reading. It
+  now also switches off and on within one, adds bytes during a pause and uses a card that
+  can't record.
+
+Checks:
+
+- Codex's probes, copied to `build/review-codex-fix/`, pass: `switchTwice`, `memoryReturn`,
+  `hiddenNetwork`, `hiddenGpu`, and `idleWithoutCard` with no card and with Xe.
+- 22 of 22 suites in Release (`-Wall -Wextra`) and leak-checked ASan/UBSan, no warnings.
+  `about-window` 143 functions, 812 passed. 55 of 55 deliberate mistakes caught.
+- Random test: 12,000 sequences in Release and 960 under ASan/UBSan without a failure.
+- Sanitized launch, staging install (4 files, none left) and `git diff --check` clean. Numbers
+  in `docs/PERFORMANCE.md`.
+
+**Limits.** Offscreen only, not seen on the real desktop, no real Xe card. Fixed by the author
+of part 2.
+
+## 2026-12-21, Codex (GPT-6) — Independent recheck of #434–#436
+
+Working tree over `8a746b7`. **All three verified fixed. No new findings.**
+Compared `src/` with `build/background-graphs/before434-src/`. The fixes are
+confined to `aboutwindow.*` and `gpuhistory.*`. I built the saved pre-fix source
+with the same tests and CMake list as the current tree. All three new test
+functions failed there and passed here. Recompiled the original independent
+probes with the unchanged `checks.inc` from `build/review-bg2/`.
+
+- **#434 (P2, verified).** The worker held at the stat read no longer added
+  CPU or Memory points after toggling both off and on. CPU usage stayed clear,
+  and Network and GPU each gained a point. Held after network counter capture,
+  the old result left the break pending. The next tick only set a baseline.
+  In an additional test, three off/on cycles during the same reading with a
+  million extra bytes each left one gap per stopped graph and the correct
+  8,000 bit/s next rate. GPU stayed continuous.
+- **#435 (P3, verified).** The ten-second jump on re-entry is now zero, including
+  at 150%. Returning from a hidden window also retained the correct end through
+  the first reading. The new suite covers the Paused exception.
+- **#436 (P2, verified).** Zero timer events for no cards and Xe alone. Tested
+  late and early settings with a missing or exiting fixture i915 helper. The
+  timer stopped for that card alone, continued with a second AMD card, and
+  restarted for Network. Retrying Whole card with a working test helper kept
+  recording after hiding. A suspended or temporarily unreadable AMD fixture
+  recovered with one gap both while hidden and behind Paused Network.
+
+The original timing probes passed at 100% and 150% in Release and leak-checked
+ASan/UBSan. The extra helper, recovery and repeated toggle checks passed in
+both builds. See `build/recheck434/` for `old-target.log`, `release-target.log`,
+the original probes under `release/` and `asan/`, and additional cases in
+`more.inc` and `recovery.inc`. Paired Release costs are in the matching
+performance entry. The no-card case dropped from 20 timer events to zero
+over 40 s. The host cards kept all 20.
+
+Full CTest passed 22/22 in Release (219.40 s) and 22/22 in leak-checked
+ASan/UBSan (237.79 s), 528 main window cases each, no project build warnings.
+Sanitized launch, desktop-file-validate, staging install and uninstall (4 files
+to 0) and git diff --check passed. Private offscreen sessions only. No real
+Xe hardware, desktop review or privileged changes. No source or suite edits,
+system build, installation or commit.

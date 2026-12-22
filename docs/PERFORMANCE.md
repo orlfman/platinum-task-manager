@@ -12132,3 +12132,266 @@ The differences are noise. Startup and sample-to-screen latency weren't measured
 ```bash
 bash tests/private-gui-session.sh env QT_QPA_PLATFORM=offscreen python3 build/audit-426/pair-rev.py -1 2000 0 18 2
 ```
+
+## 2026-12-21, Claude Code (Claude Opus 5.6) — Background graphs part 2, the switches
+
+| | Result |
+| --- | --- |
+| All switches on | Same as part 1 |
+| All switches off | Same as before background graphs (`762ab59`) |
+| Minimized, all on | 0.051% of one core (part 1 0.049% in the same run) plus 0.002% for the Intel helper |
+| Minimized, all off or only the last one off | 0.0004 to 0.0006%, nothing is read |
+| Launch, first paint and filled page | Same as part 1 |
+| Opening Preferences | First time 2.8 → 3.1 ms, again 1.8 ms as before (4.4 and 2.7 ms before #433) |
+| Clicking a switch, with its save | 0.02 ms of GUI time, saved after 0.05 to 0.12 ms |
+
+Working tree over `8a746b7`, against part 1 (`8a746b7`) and `762ab59`. Release, Core Ultra
+7 270K Plus, powersave, Linux 7.3.9-1-cachyos, private D-Bus, Qt offscreen, 2 s, AMD and
+Intel cards with KDE's real Intel helper, `NoNewPrivs=0`.
+
+**While open,** CPU in % of one core, round 1 / round 2 of 60 s after 35 s warmup, with
+the order of the variants reversed. 34 processes on CPUs 2 to 7, load 1.7 falling to 1.0.
+The minimized and hidden rows come from one separate run of 45 s after 38 s.
+
+| Page | `762ab59` | Part 1 | All on | All off | Only the last one off |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Applications | 1.474 / 1.599 | 1.517 / 1.345 | 1.474 / 1.358 | 1.436 / 1.333 | — |
+| Processes | 1.177 / 1.293 | 1.207 / 1.349 | 1.220 / 1.327 | 1.592 / 1.280 | — |
+| CPU | 0.079 / 0.075 | 0.129 / 0.105 | 0.125 / 0.104 | 0.073 / 0.070 | — |
+| Memory | 0.048 / 0.056 | 0.073 / 0.107 | 0.081 / 0.097 | 0.032 / 0.045 | — |
+| Network | 0.064 / 0.057 | 0.095 / 0.087 | 0.092 / 0.082 | 0.063 / 0.056 | — |
+| GPU | 0.067 / 0.090 | 0.094 / 0.096 | 0.089 / 0.088 | 0.065 / 0.058 | — |
+| Minimized | 0.0004 | 0.0753 | 0.0846 | 0.0006 | 0.0004 |
+| Hidden | 0.0003 | 0.0917 | 0.0871 | 0.0004 | 0.0004 |
+
+Applications and Processes vary from round to round by more than the differences (all off
+on Processes 1.592 then 1.280). The helper used 0.002 to 0.003% wherever GPU records off its page
+and didn't run with the switches off. The timer didn't tick at all while minimized or
+hidden with recording off.
+
+PSS in KiB, voluntary context switches per second (both rounds), then tick to finished
+paint in µs (both rounds):
+
+| Page | `762ab59` | Part 1 | All on | All off |
+| --- | --- | --- | --- | --- |
+| Applications | 13789, 2.6 / 2.5, 45648 / 32415 | 13926, 7.0 / 5.4, 44187 / 77460 | 13785, 6.5 / 6.3, 59065 / 78555 | 13803, 1.9 / 2.4, 58042 / 78537 |
+| Processes | 14141, 1.9 / 2.2, 70622 / 52392 | 14172, 4.8 / 5.4, 70769 / 52909 | 13987, 4.4 / 5.4, 70531 / 50892 | 14023, 2.7 / 2.5, 32417 / 51065 |
+| CPU | 13685, 2.8 / 2.1, 2078 / 1713 | 13932, 6.3 / 5.7, 3088 / 3584 | 13689, 5.8 / 5.5, 2809 / 3915 | 13734, 2.6 / 2.8, 2063 / 2635 |
+| Memory | 15267, 1.7 / 2.1, 865 / 1663 | 15398, 5.1 / 5.7, 2010 / 2390 | 15226, 5.1 / 5.2, 2171 / 1926 | 15201, 2.0 / 2.1, 1564 / 1638 |
+| Network | 15425, 1.8 / 1.8, 3390 / 2855 | 15287, 3.2 / 3.1, 3146 / 2411 | 15122, 3.2 / 3.0, 2937 / 2582 | 15157, 1.6 / 1.5, 1188 / 1118 |
+| GPU | 15192, 2.4 / 1.6, 2278 / 1813 | 15321, 4.9 / 4.4, 2275 / 3048 | 15143, 4.9 / 4.6, 2259 / 2795 | 15156, 2.1 / 1.9, 2355 / 2393 |
+| Minimized | 16354, 0.1 | 16699, 3.7 | 16015, 3.7 | 16047, 0.1 |
+| Hidden | 16370, 0.1 | 16624, 3.5 | 16009, 3.5 | 16119, 0.1 |
+
+The paint times on Applications and Processes depend on what other probes walk `/proc`
+at the same moment. They show no loss and don't prove a gain.
+
+**Correction.** The first run also had minimized and hidden rows, some of them negative.
+That script added up the time of the threads alive at the end, and Qt ends an idle worker after 30 s.
+Those rows are discarded. The separate run reads the clock of the whole process.
+
+**Preferences,** median of 12 processes each, alternating, CPU 4, GUI thread in µs. The
+fastest and slowest process are within 7% of each other.
+
+| | Part 1 | Now |
+| --- | ---: | ---: |
+| First open, CPU (until painted, wall) | 3,074 (2,754) | 4,855 (4,366) |
+| Open again, CPU (wall) | 1,838 (1,836) | 2,666 (2,668) |
+| Switch to CPU | 337 | 338 |
+| Switch to General | 124 | 424 |
+| Resize step, General, width / height | 127 / 104 | 407 / 289 |
+| Resize step, CPU tab, width / height | 328 / 243 | 331 / 247 |
+
+General has five more rows to lay out and paint, and now costs about what the CPU tab
+does, 5% of one core at 120 steps a second. It only counts while that window is used. This is a measurable
+regression, reduced in #433 below, and the user accepted the rest. A click on one of the five switches takes 16 to
+18 µs of GUI time for the change, the repaint and handing over the save, and the file is
+written after 46 to 117 µs (scratch folder in memory, a disk takes longer). 40 clicks
+each, every one changed, saved and repainted.
+
+**Launch,** 45 alternating launches on CPU 2, two copies of each build, ms.
+
+| | Part 1 | Now, before #429 | Now |
+| --- | ---: | ---: | ---: |
+| First paint | 27.41 / 27.40 | 27.45 / 27.52 | 27.35 / 27.37 |
+| Filled Applications page | 72.88 / 73.09 | 74.18 / 74.07 | 72.77 / 72.80 |
+
+The middle column was measured in a run of its own, with part 1 at 72.73 / 72.95.
+
+**Repeated in the audit the same day, final code with #430 and #431.** The minimized row
+above was one copy each, too little to compare. Eight copies each, one of both per core
+(CPUs 0 to 7), 50 s after 14 s, load 1.5:
+
+| Minimized | CPU, median (range) |
+| --- | ---: |
+| Part 1 | 0.0488% (0.040 to 0.053) |
+| All on | 0.0505% (0.043 to 0.058) |
+| `762ab59`, one copy | 0.0007% |
+| All off / only the last one off, one copy each | 0.0005% / 0.0005% |
+
+This run was before the last change to #431. The final code was timed directly, medians of
+4,000 hidden readings of all graphs, six alternating runs on CPUs 2 and 3, whole process:
+part 1 144.3 to 151.1 µs, now 143.3 to 152.6 µs. The two fixes, medians of 400 and 300 in three
+alternating runs on CPU 4: opening the GPU page 54.0 to 54.3 → 53.9 to 54.5 µs, the first hidden
+tick 24.8 to 29.1 → 25.0 to 28.4 µs of GUI time. No measurable change. Preferences and launch
+weren't measured again, their code didn't change except for one short call per reading.
+
+**Preferences after #433,** the same run as the Preferences table above, 12 processes each.
+CPU of the GUI thread in µs, wall time in brackets:
+
+| | Part 1 | Before #433 | Now |
+| --- | ---: | ---: | ---: |
+| First open | 3,076 (2,765) | 4,855 (4,366) | 3,430 (3,142) |
+| Open again | 1,782 (1,792) | 2,666 (2,668) | 1,829 (1,835) |
+| Switch to CPU | 339 | 338 | 270 |
+| Switch to General | 124 | 424 | 322 |
+| Resize step, General, width / height | 128 / 104 | 407 / 289 | 365 / 290 |
+| Resize step, CPU tab, width / height | 330 / 245 | 331 / 247 | 303 / 247 |
+
+The middle column is from the earlier run. A second probe with all three in one run agrees.
+It counts less around each action, so its values are lower: first open 3,552 / 5,428 /
+4,039, open again 443 / 1,096 / 456, General 121 / 421 / 319. First visit to the CPU tab,
+median of nine: 1,272 / 1,154 / 1,370, which now includes its icons.
+
+The two opening rows were measured again after the last change, one icon lookup instead of
+two (second probe: first open 4,034 → 3,939). A run before it had 1,804 and 1,771 for opening again, so
+that row is the same within the noise.
+
+**What's left, checked for waste.** The user accepted the rest on that condition.
+
+- Texts: 12 laid out per width step or opening, one for each text. None on a height step or on
+  switching back to General.
+- Painting: each widget once per step. A width step paints 34 widgets in 256 µs (part 1: 6 in 68), a
+  height step the same in 248 µs. Layout takes 74 µs (25) and 2 µs (2).
+- First opening: without the five icons it costs the same as part 1 (3,524 against 3,575 µs).
+  Loading them takes about 0.4 ms, once.
+
+Not measured: resizing and paint times on the real desktop, power use, and saves to a real disk.
+
+```bash
+cd /home/pieman/Files/Archive/projects/platinum-task-manager/platinum-tm
+b="$PWD/build/background-graphs"
+"$b/cost-link.sh"
+bash tests/private-gui-session.sh python3 "$b/cost/idle.py"
+bash tests/private-gui-session.sh python3 "$b/cost/rest.py"
+bash tests/private-gui-session.sh env QT_QPA_PLATFORM=offscreen taskset -c 4 "$b/cost/prefs.sh"
+bash tests/private-gui-session.sh taskset -c 2 python3 "$b/cost/launch.py" 45 v1 v2 v1b v2b
+```
+
+The audit's scripts are in `build/background-graphs/audit/` (`min.py`, `entry.cpp`), the
+Preferences probe is in `build/background-graphs/prefs-cost/`.
+`rest.py` ends with an error in its printout, its results are in `cost/rest.json`.
+
+## 2026-12-21, Codex (GPT-6) — Background graphs part 2 independent audit
+
+Working tree over `8a746b7`. Checked the author's launch, sampling, memory,
+latency and Preferences measurements above. Repeated the Preferences comparison
+and measured the known idle timer case. No code changes. Core Ultra 7 270K Plus,
+powersave, Linux 7.3.9-1-cachyos, Qt 6.12.1 offscreen with private D-Bus, Release
+on CPU 4, test suites running. Load 1.77 to 1.67 during the pairs. Verified the
+saved part 1 source and tools against HEAD, then linked the same cost probe
+against each build. Medians of eight processes per version, alternating order.
+
+| Preferences, µs | Part 1 | Part 2 |
+| --- | ---: | ---: |
+| First paint after open, wall | 2820.5 | 3190.5 |
+| Reopen, wall | 1539 | 1672.5 |
+| Switch to General, GUI CPU | 123 | 323.5 |
+| Switch to CPU, GUI CPU | 339.5 | 270.5 |
+| General width / height step, GUI CPU | 128 / 104 | 366 / 293.5 |
+| CPU width / height step, GUI CPU | 330 / 246 | 304.5 / 248.5 |
+
+First open increased 0.37 ms, consistent with #433. Reopen varied substantially
+(1348–1734 vs 1163–1837 µs wall), so this run cannot resolve a small difference.
+Each switch changed, saved and painted 320/320 times. Per-switch medians were
+16–18 µs of GUI CPU and 48.5–118 µs elapsed including a save to scratch storage.
+
+**#436.** With Memory hidden after discovery and the hidden setting on, counted
+the actual sampling timer's timeout signals over 12.5 s. CPU, Memory and Network
+recording were off. No cards and one Xe card each gave 6 timeouts with GPU on,
+0 with it off, no worker starts or fixture reads in any leg. This measures
+redundant timer events only. No estimate of power or CPU cost. The harness
+reconnects the fixture's disconnected timer to refresh and lets Qt drive it.
+The GPU-on checks expect zero and currently fail.
+
+```bash
+b=build/review-bg2
+g=build/background-graphs
+bash "$g/link.sh" "$g/part1" "$g/part1-src" "$g/cost.cpp" "$b/v1" -DPTMV=1
+bash "$g/link.sh" build/release . "$g/cost.cpp" "$b/v2" -DPTMV=2
+bash tests/private-gui-session.sh env QT_QPA_PLATFORM=offscreen taskset -c 4 bash "$b/compare.sh"
+bash "$b/run-probe.sh" release hiddenGpu
+for flags in 'OFF=1' '' 'XE=1 OFF=1' 'XE=1'; do
+    bash tests/private-gui-session.sh env $flags taskset -c 4 "$b/probe" -platform offscreen idleWithoutCard
+done
+```
+
+Raw output in `build/review-bg2/pair.log` and `gpu-*.log`. No new live-desktop,
+helper power, RSS/PSS or long-duration idle measurements in this review.
+
+## 2026-12-21, Claude Code (Claude Opus 5.6) — #434 to #436
+
+Before = the working tree Codex reviewed, now = with the fixes. Core Ultra 7 270K Plus,
+powersave, Linux 7.3.9-1-cachyos, Qt 6.12.1 offscreen, Release, load 2.7 to 1.4. Six processes
+each in alternating order on CPU 4, median of the processes' medians, all graphs on.
+
+| µs | Before | Now |
+| --- | ---: | ---: |
+| Opening the Memory page, GUI CPU | 41.1 | 40.9 |
+| Hidden reading, GUI CPU | 11.3 | 11.3 |
+| Hidden reading, whole process | 134.4 | 133.3 |
+
+No difference beyond the noise. Three more flags per window, no new allocation.
+
+Hidden for 40 s with only the GPU switch on, two processes each, a CPU of its own per
+process, whole process:
+
+| Card | Before | Now |
+| --- | ---: | ---: |
+| None | 20 ticks, 1.0 and 1.9 ms | 0 ticks, 0.3 and 0.4 ms |
+| This machine's | 20 ticks, 12.9 and 13.9 ms | 20 ticks, 11.9 and 14.2 ms |
+
+```bash
+bash tests/private-gui-session.sh bash build/background-graphs/audit/fix434.sh
+```
+
+Not measured: RSS and PSS, power, the real desktop.
+
+## 2026-12-21, Codex (GPT-6) — Independent recheck of #434–#436
+
+Compared Claude's saved `build/background-graphs/before434-src` with the working
+tree over `8a746b7`. Relinked the same `audit/fix434.cpp` against both Release
+builds. Core Ultra 7 270K Plus, powersave, Linux 7.3.9-1-cachyos, Qt 6.12.1
+offscreen, private D-Bus, load 3.41 to 2.14 with both test suites running.
+Six alternating processes each on CPU 4, 600 Memory entries and 4,000 hidden
+readings per process. Values are medians of process medians in µs.
+
+| Operation | Before | With fixes |
+| --- | ---: | ---: |
+| Enter Memory, GUI CPU | 41.02 | 41.30 |
+| Hidden reading, GUI CPU | 11.40 | 11.32 |
+| Hidden reading, process CPU | 133.63 | 131.46 |
+
+All ranges overlap. Memory entry ranged from 40.83 to 41.70 µs before and
+40.65 to 42.04 µs after. No clear regression.
+
+With only GPU recording while hidden, two 40 s runs per version on separate
+cores gave 20 → 0 sampling timeouts with the card list cleared and 20 → 20
+with this machine's cards. Without cards the process used 830 and 1,189 µs
+before, 209 and 213 µs after. With the host cards it used 8.23 and 5.81 ms
+before, 4.99 and 4.81 ms after. Two runs do not establish a speedup with cards.
+The original 12.5 s fixture checks also went from six events to zero with
+either no card or only Xe. The all-off controls stayed at zero.
+
+The following commands use the scratch files in `build/recheck434/` from the project root.
+
+```bash
+b=build/recheck434
+g=build/background-graphs
+bash "$g/link.sh" "$g/before434" "$g/before434-src" "$g/audit/fix434.cpp" "$b/f-before"
+bash "$g/link.sh" build/release . "$g/audit/fix434.cpp" "$b/f-now"
+bash tests/private-gui-session.sh bash "$b/paired.sh"
+```
+
+See `paired.log` and `release/gpu-*.log`. This audit did not measure RSS/PSS,
+power or desktop rendering. No production changes.

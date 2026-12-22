@@ -2,6 +2,58 @@
 
 ## Status
 
+**Background graphs part 2 installed and committed, 2026-12-21 (Claude Code, Claude Opus
+5.6).** The user installed it, tried it on the desktop and says everything works. The
+installed files match `build/system`. Codex verified #434 to #436 with no new findings. That
+finishes the background graphs (decisions 42 and 43). Next: the user decides. Not pushed.
+Open P1 0, P2 12, P3 1. Claims clear.
+
+**Background graphs part 2 fixes independently verified, 2026-12-21 (Codex,
+GPT-6).** #434–#436 pass the original probes and new regression tests. No new
+findings. Release and leak-checked ASan/UBSan 22/22 each. Next, rebuild
+`build/system` and check its staged install before the user's desktop review
+and commit decision. Uncommitted, not installed. Open P1 0, P2 12, P3 1.
+Claims clear.
+
+**Codex's findings on part 2 fixed, 2026-12-21 (Claude Code, Claude Opus 5.6).** #434, #435
+and #436 all confirmed and fixed in the working tree over `8a746b7`. Codex's own probes pass
+now. 22 of 22 in Release and leak-checked ASan/UBSan, no measurable cost. `build/system` is
+rebuilt from this and ready. Next: the user installs it, tries the switches on the desktop
+and decides on the commit. No other agent has checked the three fixes. Uncommitted, not installed. Open
+P1 0, P2 12, P3 1. Claims clear.
+
+**Background graphs part 2 independently reviewed, 2026-12-21 (Codex, GPT-6).**
+Three open findings in the working tree over `8a746b7`. A quick off/on can admit an
+old reading (#434), the Memory graph can jump after re-enabling it (#435), and
+the hidden timer can tick without an eligible GPU (#436). Release and leak-checked
+ASan/UBSan 22/22 each. Extra probes in `build/review-bg2/` reproduce the failures.
+Next, resolve #434–#436 and recheck before the system build and desktop review.
+Uncommitted, not installed. Open P1 0, P2 14, P3 2. Claims clear.
+
+**Preferences opens faster again, 2026-12-21 (Claude Code, Claude Opus 5.6).** The user
+asked why part 2 made it slower and wanted both fixes (#433). Opening it again now costs
+the same as in part 1, the first opening 0.4 ms more instead of 1.6 ms. General still takes
+about 0.2 ms more to switch to or per resize step, which is mostly drawing its new rows.
+**The user accepted that rest on 2026-12-21,** provided it isn't missing optimization. Checked
+piece by piece, it isn't (`docs/PERFORMANCE.md`). 22 of 22 in Release and leak-checked ASan/UBSan. Next: the
+independent review. Uncommitted, not installed. Open P1 0, P2 12, P3 1. Claims clear.
+
+**Background graphs part 2 audited by its author, 2026-12-21 (Claude Code, Claude Opus
+5.6).** Three P3 findings, all fixed in the working tree: with its switch off the GPU
+graph came back ending in the past (#430), a false gap in Network or GPU after a quick
+restore at 0.5 s, there since part 1 and so in the installed copy (#431), and an unstable
+test (#432). 22 of 22 in Release and leak-checked ASan/UBSan, no measurable cost. The
+independent review is still the next step.
+
+**Background graphs part 2 built, not reviewed, 2026-12-21 (Claude Code, Claude Opus
+5.6).** Working tree over `8a746b7`: Preferences > General has five switches for the
+background graphs, all on by default and saved (decision 43). All 22 tests pass in
+Release and leak-checked ASan/UBSan. With all switches on the cost is the same as part 1.
+With them off it's back to what it was before background graphs, 0.0004 to 0.0006% of one
+core minimized. Opening Preferences takes 1.6 ms longer the first time. Next: an independent review by
+another agent, then rebuild `build/system`, the user tries it and decides on the commit.
+Uncommitted, not installed. Open P1 0, P2 12, P3 1. Claims clear.
+
 **Background graphs part 1 installed and committed, 2026-12-21 (Claude Code, Claude Opus
 5.6).** The user installed it and accepted the cost while minimized (#420), about 0.07%
 of one core. The user hasn't reported the desktop check separately. Next: part 2, the
@@ -3272,3 +3324,11 @@ manager with bars and graphs, with speed and low resource use above all.
     GPU stops its helpers. Pausing Network stops the watcher. CPU and Memory
     Pause freeze their views and leave shared histories running. Part 1 adds
     no settings. User controls are separate work for part 2.
+43. 2026-12-20, built 2026-12-21 (user, `docs/PLAN-BACKGROUND-GRAPHS.md`
+    section 2). Preferences > General has five switches, all on by default and
+    saved: CPU, Memory, Network, GPU, and When minimized or hidden. The first
+    four decide whether a graph records away from its own page, the last
+    whether any graph records while the window is hidden, minimized or covered.
+    What is switched off isn't read. Until the settings are loaded no graph
+    counts as switched on, so nothing is read that the user turned off. A
+    page's own Paused keeps its meaning.

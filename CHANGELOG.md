@@ -1,5 +1,120 @@
 # Changelog
 
+## 2026-12-21, Claude Code (Claude Opus 5.6) — Background graphs part 2 installed and committed
+
+- The user installed `build/system`, tried it on the desktop and says everything works. The
+  installed files match the build, and the source hasn't changed since.
+- Codex had verified #434 to #436 before that, no new findings.
+- Committed in two parts, code and records. Not pushed. Next: the user decides.
+
+## 2026-12-21, Codex (GPT-6) — Background graph fixes #434–#436 verified
+
+- All three new tests failed before the fixes and passed after. Original probes
+  and additional checks for helper loss, recovery and repeated toggles passed.
+- Release and leak-checked ASan/UBSan 22/22 each. No new findings. No clear
+  timing regression. With no cards, the hidden GPU-only case went from 20
+  timeouts to zero in 40 s. The host cards kept all 20.
+- Updated the audit, performance log and plan status. Evidence in
+  `build/recheck434/`. No source or test suite edits. Uncommitted and
+  uninstalled. System build and the user's desktop review remain pending.
+
+## 2026-12-21, Claude Code (Claude Opus 5.6) — Codex's three findings on part 2 fixed
+
+- Switching CPU, Memory or Network off and on again quickly no longer lets the old reading
+  through (#434). For Network it could show traffic from the time it was off.
+- The Memory graph no longer jumps when you switch it back on and return to its page before
+  the next reading (#435).
+- If the GPU is the only graph left and no card can record in the background, the timer
+  stops (#436).
+- `src/app/aboutwindow.*`, `src/gpu/gpuhistory.*`. Three new tests, also in the 150% run.
+- 22 of 22 in Release and leak-checked ASan/UBSan, no warnings, Codex's probes pass, 55 of 55
+  deliberate mistakes caught, 12,960 random sequences without a failure.
+- Cost: a hidden reading and opening the Memory page take the same time as before. With no
+  card that can record: no timer events, before that 20 in 40 s.
+- `build/system` rebuilt from this without warnings, 22 of 22 there too. Staged install 4
+  files, none left after removal. Only `platinum-task-manager` differs from the installed copy.
+- Not verified: the real desktop. Uncommitted, not installed. Next: the user installs, tries
+  it and decides on the commit.
+
+## 2026-12-21, Codex (GPT-6) — Independent audit of background graphs part 2
+
+- Reviewed Claude's working tree over `8a746b7` through #433. Updated `AUDIT.md`,
+  `docs/PERFORMANCE.md` and `PLAN.md`. No production or test suite changes.
+- #434 (P2) A quick off/on can let the old CPU, Memory or Network reading through.
+  #435 (P3) Memory jumped ten seconds on return after re-enabling recording.
+  #436 (P2) With only GPU enabled and no eligible card, the hidden timer fired
+  six times in 12.5 s against zero with GPU off. No workers or fixture reads.
+- Release and leak-checked ASan/UBSan 22/22 each. Separate probes reproduced
+  the issues. Sanitized launch, launcher validation, staging install/uninstall
+  and diff checks passed. First Preferences open took 2.82 → 3.19 ms, consistent
+  with #433. Logs and probes in `build/review-bg2/`.
+- Uncommitted and uninstalled. Resolve and retest #434–#436 before the system
+  build. The user's desktop review is pending.
+
+## 2026-12-21, Claude Code (Claude Opus 5.6) — Preferences opens faster again
+
+- Texts in Preferences remember their last few heights instead of laying out the same text
+  again (#433). `src/preferences/prefwidgets.*`.
+- The CPU tab's icons load when that tab is first shown, not when Preferences opens.
+  `src/preferences/prefwidgets.*`, `preferences.cpp`.
+- The graph icons are looked up once instead of twice.
+- Part 1 → before → now: first opening 2.8 → 4.4 → 3.1 ms, again 1.8 → 2.7 → 1.8 ms,
+  switching to General 0.12 → 0.42 → 0.32 ms, a resize step in width 0.13 → 0.41 → 0.37
+  ms. The first visit to the CPU tab costs about 0.1 ms more than in part 1.
+- What's left is drawing the new rows and loading their icons once. The user accepted it,
+  provided it isn't missing optimization. The check for that is in `docs/PERFORMANCE.md`.
+- Two new tests, also in the 150% run, the icon one on the small screen too. 22 of 22 in
+  Release and leak-checked ASan/UBSan, no warnings. Pictures identical to before.
+- Not verified: the real desktop. Uncommitted, `build/system` not rebuilt. Next: the
+  independent review.
+
+## 2026-12-21, Claude Code (Claude Opus 5.6) — Audit of background graphs part 2, three fixes
+
+- With its switch off, the GPU graph now ends at the present as soon as you return to it
+  (#430). `src/gpu/gpuhistory.*`, `src/app/aboutwindow.cpp`.
+- No more false gap in Network or GPU after covering and uncovering the window quickly at
+  0.5 s (#431). This one came with part 1, so the installed copy has it.
+  `src/app/aboutwindow.*`.
+- An unstable test fixed (#432). Two new test functions, `recordFastRestore` and
+  `recordIntervalInFlight`, both also in the 150% run.
+- 22 of 22 in Release and leak-checked ASan/UBSan, no warnings, 39 of 39 deliberate
+  mistakes caught, 15,040 random sequences without a failure.
+- Cost: opening the GPU page takes at most 0.3 µs more (54 µs), a hidden reading the same as
+  part 1. The comparison while minimized was repeated with more copies.
+- Not verified: the real desktop. Uncommitted, `build/system` not rebuilt. Next: the
+  independent review, as in the entry below.
+
+## 2026-12-21, Claude Code (Claude Opus 5.6) — Switches for the background graphs (part 2)
+
+- Preferences > General has a second card, Keep graphs going in the background, with
+  switches for CPU, Memory, Network, GPU, and When minimized or hidden. All on by
+  default, saved, and they act at once.
+- `src/preferences/clocksettings.*`: five new keys, each read on its own. Only a plain
+  `false` turns one off, a missing or broken key means on. Every save writes everything.
+- `src/app/aboutwindow.*`: a graph that's off isn't read away from its page and gets one
+  gap. Turning one off cancels its reading under way. With nothing left to record the
+  timer stops. Network no longer depends on the Memory reading.
+- Until the settings are loaded no graph counts as switched on. A window that starts
+  minimized therefore records from the moment they're loaded.
+- `src/preferences/preferences.*`, `prefwidgets.*`: the card, its icons with fallbacks for
+  other icon themes, and the save error in each switch's description. The window opens at
+  650x597 for both tabs, as in the approved mockup. Small screens scroll.
+- Found while measuring and fixed: a wasted first reading at launch, 1.3 ms (#429).
+- Tests: 11 new functions in `about-window`. The 150% run has a larger test screen,
+  because the old one was only 533 px high, and `about-window-small-screen` is new, so
+  there are 22 suites. `hiddenStartup` and `launchHistories` changed on purpose for the
+  rule about loading.
+- 22 of 22 in Release and leak-checked ASan/UBSan, no warnings. 35 deliberate mistakes
+  all caught.
+- Cost: all on is the same as part 1, all off the same as before background graphs,
+  0.0004 to 0.0006% of one core minimized. Opening Preferences takes 1.6 ms longer the
+  first time and 0.8 ms after that, going back to General 0.3 ms. That needs the user's
+  OK before the commit. Numbers in `docs/PERFORMANCE.md`.
+- Not verified: the real desktop, and review by another agent. Known limit: with only the
+  GPU switch on and no card that can record, the timer still ticks without reading.
+- Uncommitted, all of it finished. `build/system` not rebuilt, not installed. Next: the
+  independent review, then `build/system`, then the user tries it.
+
 ## 2026-12-21, Claude Code (Claude Opus 5.6) — Part 1 committed, #420 accepted
 
 - The user installed `build/system` and accepted the cost of recording while minimized
