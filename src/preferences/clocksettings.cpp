@@ -9,6 +9,8 @@
 #include <QTemporaryFile>
 #include <QtConcurrentRun>
 
+#include <array>
+#include <bitset>
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -19,6 +21,14 @@ namespace About
 {
 namespace
 {
+constexpr std::array<std::pair<QByteArrayView, bool RecordGraphs::*>, 5> RecordKeys{{
+    {"RecordCpu=", &RecordGraphs::cpu},
+    {"RecordMemory=", &RecordGraphs::memory},
+    {"RecordGpu=", &RecordGraphs::gpu},
+    {"RecordNetwork=", &RecordGraphs::network},
+    {"RecordHidden=", &RecordGraphs::hidden},
+}};
+
 QString fileName(const QString &directory)
 {
     return directory + u"/platinum-task-managerrc"_s;
@@ -62,6 +72,7 @@ UserSettings ClockSettings::read(const QString &directory)
     UserSettings settings;
     QByteArray group;
     bool seenPrecise = false, seenInterval = false;
+    std::bitset<RecordKeys.size()> seenRecord;
     for (auto line : bytes.split('\n')) {
         if (line.endsWith('\r'))
             line.chop(1);
@@ -79,6 +90,15 @@ UserSettings ClockSettings::read(const QString &directory)
                 }
             }
             seenInterval = true;
+        } else if (group == "[General]") {
+            for (size_t i = 0; i < RecordKeys.size(); ++i) {
+                const auto &[key, value] = RecordKeys[i];
+                if (!line.startsWith(key))
+                    continue;
+                // Anything but a single plain "false" leaves the graph on.
+                settings.record.*value = seenRecord[i] || QByteArrayView(line).sliced(key.size()) != "false";
+                seenRecord.set(i);
+            }
         }
     }
     return settings;
@@ -92,6 +112,8 @@ bool ClockSettings::write(const QString &directory, UserSettings settings)
     QTemporaryFile temp(path + u".XXXXXX"_s);
     QByteArray bytes = settings.precise ? "[CPU]\nPreciseClocks=true\n" : "[CPU]\nPreciseClocks=false\n";
     bytes += "[General]\nDefaultUpdateIntervalMs=" + QByteArray::number(int(settings.interval)) + '\n';
+    for (const auto &[key, value] : RecordKeys)
+        bytes.append(key).append(settings.record.*value ? "true\n" : "false\n");
     if (!temp.open() || temp.write(bytes) != bytes.size() || !temp.flush() || ::fsync(temp.handle()))
         return false;
     const auto source = QFile::encodeName(temp.fileName());

@@ -1317,7 +1317,7 @@ AboutWindow::AboutWindow(SystemPaths paths)
     m_clockPolicy.capable = effectivePerfCapability();
     m_clockSettings = std::make_unique<ClockSettings>(m_paths.root);
     m_clockSettings->loaded = [this](UserSettings settings) {
-        applySettings(settings.precise, settings.interval);
+        applySettings(settings);
     };
     m_clockSettings->saved = [this](bool ok) {
         m_saving = false;
@@ -1569,8 +1569,10 @@ void AboutWindow::selectPage(Page page)
                     if (m_settingsMenu)
                         static_cast<SettingsMenu *>(m_settingsMenu)->dismissForPageChange();
                     leaveCard(previous);
-                    if (m_samplingCadence && m_page == Page::Gpu)
+                    if (m_samplingCadence && m_page == Page::Gpu) {
+                        m_gpuStore.resume(m_gpuStore.selected(), cpuHistoryTimeMs());
                         m_gpuPage->applyChoice();
+                    }
                     m_gpuPending = true;
                     refreshGpu();
                 });
@@ -1699,19 +1701,31 @@ void AboutWindow::createWindowActions()
                 }
             };
             m_preferences->preciseChanged = [this](bool enabled) {
-                applySettings(enabled, m_defaultInterval);
+                auto next = settings();
+                next.precise = enabled;
+                applySettings(next);
                 saveSettings();
             };
             m_preferences->intervalChanged = [this](PageInterval rate) {
                 if (m_precise && rate != m_defaultInterval) {
-                    applySettings(*m_precise, rate);
+                    auto next = settings();
+                    next.interval = rate;
+                    applySettings(next);
+                    saveSettings();
+                }
+            };
+            m_preferences->recordChanged = [this](const RecordGraphs &record) {
+                if (m_precise && record != m_record) {
+                    auto next = settings();
+                    next.record = record;
+                    applySettings(next);
                     saveSettings();
                 }
             };
             m_preferences->retrySave = [this] { saveSettings(); };
         }
         m_preferences->setClockState(m_precise, m_counterAccess, m_counterStatus, m_saveFailed,
-                                     m_clockPolicy, m_defaultInterval, m_saving);
+                                     m_clockPolicy, m_defaultInterval, m_saving, m_record);
         m_preferences->showAccess(m_paths);
     });
     m_preferencesAction->setShortcuts(QKeySequence::Preferences);
@@ -2520,34 +2534,60 @@ void AboutWindow::setPageInterval(Page page, PageInterval interval)
 
 void AboutWindow::intervalChanged(Page page)
 {
-    if (m_page == page)
+    if (m_page == page || page == Page::Gpu || page == Page::Network)
         updateSampling();
-    else if (page == Page::Gpu || page == Page::Network)
-        syncGraphs();
+}
+
+// Whether a graph still has something to record while no page is sampled.
+bool AboutWindow::backgroundWanted(bool visible) const
+{
+    const auto device = [this](bool RecordGraphs::*graph, Page page) {
+        return switchedOn(graph) && pageInterval(page) != PageInterval::Paused;
+    };
+    return switchedOn(&RecordGraphs::cpu) || switchedOn(&RecordGraphs::memory)
+        || (visible && (m_page == Page::Cpu || m_page == Page::Memory))
+        || device(&RecordGraphs::network, Page::Network)
+        // The first result brings the cards. One that is only unavailable or
+        // asleep for now still counts.
+        || (device(&RecordGraphs::gpu, Page::Gpu) && (!m_firstResult || m_gpuStore.canRecordAny()));
+}
+
+// The first result can show that no card records, and an Intel card can lose
+// its helper. Without any other graph the timer would tick for nothing.
+void AboutWindow::stopIfNothingRecords()
+{
+    if (m_background && !backgroundWanted(m_visibleSampling))
+        updateSampling();
 }
 
 void AboutWindow::updateSampling(bool pageChanged)
 {
     const bool open = m_openForSampling && !m_quitAfterPrivAction;
     const bool visible = open && visibleForSampling();
+    m_visibilityKnown |= open;
     const auto interval = pageInterval(m_page);
     std::optional<std::chrono::milliseconds> cadence;
     if (visible && interval != PageInterval::Paused)
         cadence = std::chrono::milliseconds(int(interval));
-    const bool background = !cadence && (visible || (open && m_recordHidden));
+    const bool background = !cadence && (visible || (open && switchedOn(&RecordGraphs::hidden)))
+        && backgroundWanted(visible);
     if (cadence && m_page == Page::Gpu)
         m_gpuPage->applyChoice();
     // Keep a frozen copy through hide/show, even when the ring was empty.
     // On resume restore the live ring before advancing the displayed end.
     if (visible || interval != PageInterval::Paused) {
         if (m_page == Page::Cpu)
-            m_cpuPage->setHistoryFrozen(visible && background);
+            m_cpuPage->setHistoryFrozen(interval == PageInterval::Paused);
         if (m_page == Page::Memory)
-            m_memoryPage->setHistoryFrozen(visible && background);
+            m_memoryPage->setHistoryFrozen(interval == PageInterval::Paused);
     }
     if (cadence == m_samplingCadence && background == m_background && !pageChanged
-        && visible == m_visibleSampling && graphs() == m_graphs)
+        && visible == m_visibleSampling) {
+        // A switch or another page's interval can still change which graphs
+        // record. The running timer and the shown page stay as they are.
+        syncGraphs();
         return;
+    }
     const bool wasPageSampling = m_samplingCadence.has_value();
     const bool wasRecording = recording();
     const bool returning = !m_visibleSampling && visible && !pageChanged;
@@ -2562,8 +2602,15 @@ void AboutWindow::updateSampling(bool pageChanged)
             }
             m_networkPage->showStore();
         } else if (m_page == Page::Memory && (pageChanged || cadence) && !m_memoryHistory.isEmpty()) {
-            m_memoryPage->showHistoryThrough(m_memoryHistory.last().timeMs, m_memoryHistoryTotal);
+            // After a pause the last point is old, also if the graph is on
+            // again but has no new point yet. End at the present, or it would
+            // jump when the seed arrives.
+            const bool current = m_graphs.memory && !m_memoryResumeBreak;
+            m_memoryPage->showHistoryThrough(current || !cadence ? m_memoryHistory.last().timeMs
+                                                                : cpuHistoryTimeMs(), m_memoryHistoryTotal);
         } else if (m_page == Page::Gpu && m_firstResult) {
+            if (cadence)
+                m_gpuStore.resume(m_gpuStore.selected(), cpuHistoryTimeMs());
             m_gpuPage->showCards();
         }
     }
@@ -2603,9 +2650,6 @@ void AboutWindow::updateSampling(bool pageChanged)
                 m_networkStore.stop(cpuHistoryTimeMs());
             m_resetPowerOnNextSample = true;
             m_resetUsageOnNextSample = true;
-            m_usageBreakPending = true;
-            m_memoryResumeBreak = true;
-            m_currentUsageSample.reset();
         }
         return;
     }
@@ -2657,23 +2701,27 @@ void AboutWindow::updateClockPreferences()
 {
     if (m_preferences && m_preferences->isVisible())
         m_preferences->setClockState(m_precise, m_counterAccess, m_counterStatus, m_saveFailed,
-                                     m_clockPolicy, m_defaultInterval, m_saving);
+                                     m_clockPolicy, m_defaultInterval, m_saving, m_record);
 }
 
-void AboutWindow::applySettings(bool precise, PageInterval rate)
+void AboutWindow::applySettings(const UserSettings &settings)
 {
-    const bool clocksChanged = m_precise.value_or(false) != precise;
+    const bool clocksChanged = m_precise.value_or(false) != settings.precise;
     const auto previous = pageInterval(m_page);
     const bool loaded = m_precise.has_value();
-    m_precise = precise;
-    m_defaultInterval = rate;
+    m_precise = settings.precise;
+    m_defaultInterval = settings.interval;
+    m_record = settings.record;
     if (m_settingsMenu)
         static_cast<SettingsMenu *>(m_settingsMenu)->syncDefault();
-    // Install both values before dispatching a seed, even on late startup load.
-    syncGraphs();
-    if (previous != pageInterval(m_page)) {
-        intervalChanged(m_page);
-    } else if (clocksChanged && m_page == Page::Cpu && m_samplingCadence) {
+    // Every value is in place before a seed starts, even on late startup load.
+    // A window that is about to appear still looks hidden, so its first event
+    // chooses the first task.
+    if (m_visibilityKnown)
+        updateSampling();
+    else
+        syncGraphs();
+    if (previous == pageInterval(m_page) && clocksChanged && m_page == Page::Cpu && m_samplingCadence) {
         updateCountersWanted();
         m_coreReadPending = m_hasCoreTemperatureSensors && m_cpuPage->showingLiveCores();
         restartSampling(false);
@@ -2696,7 +2744,7 @@ void AboutWindow::saveSettings()
         return;
     m_saving = true;
     updateClockPreferences();
-    m_clockSettings->save({*m_precise, m_defaultInterval});
+    m_clockSettings->save(settings());
 }
 
 void AboutWindow::updateCountersWanted(bool reset)
@@ -3111,6 +3159,18 @@ void AboutWindow::refresh()
     task.kind = seed ? SampleKind::Seed : SampleKind::Regular;
     task.background = m_background;
     task.deferDevices = !devicesReady() && (m_page == Page::Gpu || m_page == Page::Network);
+    task.cpuGraph = recordCpu();
+    task.memoryGraph = recordMemory();
+    if (task.background && m_firstResult && !task.cpuGraph && !task.memoryGraph) {
+        // Only Network or GPU is left, so there is no shared reading to wait
+        // for. A usage reset must not stay behind and fire in a later seed,
+        // it would add a second gap (#418). The pending break marks the gap.
+        if (seed)
+            m_resetUsageOnNextSample = false;
+        queueHistories(&task);
+        startHistories();
+        return;
+    }
     if (!task.background) {
         task.processEntry = task.page == Page::Processes && m_processEntryPending;
         task.reopenMemory = task.page == Page::Memory && m_memoryReopenPending;
@@ -3140,7 +3200,7 @@ void AboutWindow::leaveCard(int index)
         return;
     auto &session = m_gpuSessions[index];
     ++session.visit;
-    if (!recordGpu() || !m_gpuStore.canRecord(index) || session.unavailable) {
+    if (!recordOtherGpus() || !m_gpuStore.canRecord(index) || session.unavailable) {
         if (session.helper)
             session.helper->stop();
         session.lastStart.reset();
@@ -3168,6 +3228,7 @@ void AboutWindow::chooseIntel(int index, IntelSource source, bool failed)
     ++session.visit;
     if (!selected || !m_samplingCadence) {
         m_gpuStore.applyChoice(index);
+        stopIfNothingRecords();
         return;
     }
     m_gpuPage->applyChoice();
@@ -3207,6 +3268,7 @@ void AboutWindow::refreshProcessesAfterAction()
 void AboutWindow::dispatchSample(SampleTask task, bool readCores)
 {
     m_refreshActive = true;
+    m_stoppedInTask = {};
     m_stop = std::stop_source();
     if (task.kind != SampleKind::StopCounters)
         task.stop = m_stop.get_token();
@@ -3290,12 +3352,29 @@ AboutWindow::Refresh AboutWindow::collect(SampleTask task, bool needMachine, boo
     const auto part = seed ? CpuSamplePart::UsageBaseline : CpuSamplePart::Usage;
     const CpuSnapshot *cpu = nullptr;
     MeminfoSummary meminfo;
+    // Applications, Processes and CPU always need /proc/stat. Elsewhere only
+    // the CPU graph does, and without it the tick supplies the time.
+    std::optional<CpuSampleTime> tick;
+    const auto captureUsage = [&] {
+        if (task.cpuGraph)
+            m_cpuCollector->captureStat(stop);
+        else
+            tick = m_cpuCollector->now();
+        return !stop.stop_requested();
+    };
+    const auto finishUsage = [&] {
+        if (!tick)
+            cpu = m_cpuCollector->finishCapturedUsage(stop, part, task.cadence);
+    };
+    const auto readMeminfo = [&] {
+        if (task.memoryGraph)
+            meminfo = m_collector->memoryReaders().readMeminfo();
+    };
     if (task.background || task.deferDevices) {
-        m_cpuCollector->captureStat(stop);
-        if (stop.stop_requested())
+        if (!captureUsage())
             return result;
-        meminfo = m_collector->memoryReaders().readMeminfo();
-        cpu = m_cpuCollector->finishCapturedUsage(stop, part, task.cadence);
+        readMeminfo();
+        finishUsage();
     } else if (task.page == Page::Applications) {
         const QString &systemName = result.machine ? result.machine->prettyName : prettyName;
         result.memory = m_collector->read(systemName, stop, task.pssMode, [this](std::stop_token token) {
@@ -3322,7 +3401,7 @@ AboutWindow::Refresh AboutWindow::collect(SampleTask task, bool needMachine, boo
         if (stop.stop_requested())
             return result;
         const auto captured = m_processCollector->captureCpu(stat);
-        meminfo = m_collector->memoryReaders().readMeminfo();
+        readMeminfo();
         seed |= m_processSweep == Sweep::Full || (m_processSampleTime && cpuSuspendedSince(*m_processSampleTime));
         const auto sweep = seed ? Sweep::Full : m_processSweep;
         result.processes = m_processCollector->sample(captured, sweep, seed ? CpuUpdate::Seed : CpuUpdate::Regular,
@@ -3339,8 +3418,7 @@ AboutWindow::Refresh AboutWindow::collect(SampleTask task, bool needMachine, boo
     } else if (task.page == Page::Memory) {
         // Capture at the tick. Commit the baseline only after the Memory read,
         // which may block in a DIMM transfer or be cancelled on a page switch.
-        m_cpuCollector->captureStat(stop);
-        if (stop.stop_requested())
+        if (!captureUsage())
             return result;
         if (!m_memoryCollector)
             m_memoryCollector = std::make_unique<MemoryPageCollector>(m_collector->memoryReaders());
@@ -3350,12 +3428,10 @@ AboutWindow::Refresh AboutWindow::collect(SampleTask task, bool needMachine, boo
             result.memoryPage = *memory;
             meminfo = memory->meminfo.summary;
         }
-        cpu = m_cpuCollector->finishCapturedUsage(stop, part, task.cadence);
+        finishUsage();
     } else if (task.page == Page::Gpu) {
         const bool only = task.kind == SampleKind::GpuOnly;
-        if (!only)
-            m_cpuCollector->captureStat(stop);
-        if (stop.stop_requested())
+        if (!only && !captureUsage())
             return result;
         if (!m_gpuCollector) {
             const auto &cards = result.machine ? result.machine->gpus : m_machine->gpus;
@@ -3365,18 +3441,17 @@ AboutWindow::Refresh AboutWindow::collect(SampleTask task, bool needMachine, boo
             result.gpu = *snapshot;
         if (only || stop.stop_requested())
             return result;
-        meminfo = m_collector->memoryReaders().readMeminfo();
-        cpu = m_cpuCollector->finishCapturedUsage(stop, part, task.cadence);
+        readMeminfo();
+        finishUsage();
     } else if (task.page == Page::Network) {
-        m_cpuCollector->captureStat(stop);
-        if (stop.stop_requested())
+        if (!captureUsage())
             return result;
         captureNetworkCounters(task);
         if (stop.stop_requested())
             return result;
-        meminfo = m_collector->memoryReaders().readMeminfo();
+        readMeminfo();
         captureNetworkWifi(task);
-        cpu = m_cpuCollector->finishCapturedUsage(stop, part, task.cadence);
+        finishUsage();
     } else {
         if (task.precise)
             m_cpuCollector->startCounters(task.clockGeneration, task.clockPolicy);
@@ -3388,18 +3463,26 @@ AboutWindow::Refresh AboutWindow::collect(SampleTask task, bool needMachine, boo
         if (cpu) {
             result.cpu = *cpu;
             if (!seed)
-                meminfo = m_collector->memoryReaders().readMeminfo();
+                readMeminfo();
         }
     }
-    if (cpu) {
+    if (cpu)
         result.sampleTime = cpu->sampleTime;
+    else if (tick && !stop.stop_requested())
+        result.sampleTime = tick;
+    else
+        return result;
+    result.seeded = seed;
+    if (task.memoryGraph) {
         const auto available = meminfo.usableAvailable();
-        result.memoryGraph = MemoryHistoryReading{cpu->sampleTime, meminfo.total,
+        result.memoryGraph = MemoryHistoryReading{*result.sampleTime, meminfo.total,
             available ? std::optional(*meminfo.total - *available) : std::nullopt};
-        result.seeded = seed;
+    }
+    if (cpu) {
+        result.usageRead = true;
         result.pCapacity = cpu->pCapacity;
         result.usageInterrupted = cpu->usageInterrupted;
-        if (!seed) {
+        if (!seed && task.cpuGraph) {
             result.graphPoint = CpuPoint{cpu->timeMs, cpu->pPercent ? cpu->pPercent : cpu->totalPercent,
                                          cpu->ePercent, cpu->breakBefore, int(task.cadence.count())};
             if (result.graphPoint->p)
@@ -3596,31 +3679,45 @@ void AboutWindow::appendMemoryPoint(const MemoryHistoryReading &reading, std::ch
 
 bool AboutWindow::recordNetwork() const
 {
-    return recording() && devicesReady() && pageInterval(Page::Network) != PageInterval::Paused;
+    return recording() && devicesReady() && pageInterval(Page::Network) != PageInterval::Paused
+        && (switchedOn(&RecordGraphs::network) || (m_samplingCadence && m_page == Page::Network));
 }
 
 bool AboutWindow::recordGpu() const
 {
-    return recording() && devicesReady() && pageInterval(Page::Gpu) != PageInterval::Paused;
+    return recording() && devicesReady() && pageInterval(Page::Gpu) != PageInterval::Paused
+        && (switchedOn(&RecordGraphs::gpu) || (m_samplingCadence && m_page == Page::Gpu));
 }
 
 bool AboutWindow::backgroundGpu(int index) const
 {
-    return recordGpu() && (m_page != Page::Gpu || !m_samplingCadence || index != m_gpuStore.selected())
+    return recordOtherGpus() && (m_page != Page::Gpu || !m_samplingCadence || index != m_gpuStore.selected())
         && m_gpuStore.canRecord(index);
 }
 
 AboutWindow::Graphs AboutWindow::graphs() const
 {
-    return {recordCpu(), recordMemory(), recordNetwork(), recordGpu()};
+    return {recordCpu(), recordMemory(), recordNetwork(), recordGpu(), recordOtherGpus()};
 }
 
 void AboutWindow::syncGraphs()
 {
     const auto next = graphs();
+    // The next published point marks the gap. A reading under way drops the
+    // point, also if the graph is on again by then.
+    if (m_graphs.cpu && !next.cpu) {
+        m_stoppedInTask.cpu = true;
+        m_usageBreakPending = true;
+        m_currentUsageSample.reset();
+    }
+    if (m_graphs.memory && !next.memory) {
+        m_stoppedInTask.memory = true;
+        m_memoryResumeBreak = true;
+    }
     if (m_graphs.network != next.network) {
         updateNetworkWatcher(next.network);
         if (!next.network) {
+            m_stoppedInTask.network = true;
             if (m_networkHistoryActive)
                 m_stop.request_stop();
             m_networkHistoryPending = false;
@@ -3628,18 +3725,25 @@ void AboutWindow::syncGraphs()
             m_networkPauseBreak = true;
         }
     }
-    if (m_graphs.gpu && !next.gpu) {
+    if ((m_graphs.gpu && !next.gpu) || (m_graphs.otherGpus && !next.otherGpus)) {
         if (m_gpuHistoryActive)
             m_stop.request_stop();
         m_gpuHistoryPending = false;
         for (int i = 0; i < m_gpuStore.count(); ++i)
-            leaveCard(i);
+            if (!next.gpu || i != m_gpuStore.selected())
+                leaveCard(i);
     }
     m_graphs = next;
+    noteIntervals();
+}
+
+// How long a graph may now have to wait for its next reading.
+void AboutWindow::noteIntervals()
+{
     const int cadence = recordingCadence().count();
-    if (next.gpu)
+    if (m_graphs.gpu)
         m_gpuStore.noteInterval(std::max(cadence, int(pageInterval(Page::Gpu))));
-    if (next.network)
+    if (m_graphs.network)
         m_networkStore.noteInterval(std::max(cadence, int(pageInterval(Page::Network))));
 }
 
@@ -3659,13 +3763,13 @@ void AboutWindow::queueHistories(const SampleTask *primary)
     m_networkHistoryPending = !(full && primary->page == Page::Network)
         && recordNetwork() && (m_page != Page::Network || !m_samplingCadence)
         && (m_networkResyncPending || !m_networkStore.inventory().adapters.isEmpty());
-    m_gpuHistoryPending = recordGpu() && m_gpuStore.count();
+    m_gpuHistoryPending = recordOtherGpus() && m_gpuStore.count();
 }
 
 void AboutWindow::startHistories()
 {
     // Run after the foreground result. Only one worker may own the buffers.
-    if (std::exchange(m_gpuHistoryPending, false) && recordGpu()) {
+    if (std::exchange(m_gpuHistoryPending, false) && recordOtherGpus()) {
         SampleTask task;
         task.kind = SampleKind::GpuHistory;
         task.page = Page::Gpu;
@@ -3769,6 +3873,10 @@ void AboutWindow::updateDisplay()
     m_refreshActive = false;
     m_gpuHistoryActive = m_networkHistoryActive = false;
     applyResult(result);
+    // A reading started before the interval grew, by hiding or a setting,
+    // must not leave the shorter one as its graph's limit for a gap.
+    noteIntervals();
+    stopIfNothingRecords();
     // Includes all early returns, in particular the Applications layout.
     drainSamples();
 }
@@ -3791,7 +3899,7 @@ void AboutWindow::applyResult(Refresh &result)
         if (task.stop.stop_requested() || !recordNetwork())
             m_networkResyncPending |= task.resyncNetwork;
         else
-            applyNetwork(task, result.sampleTime, false);
+            applyNetwork(task, *result.sampleTime, false);
         return;
     }
     // Stopping precise clocks on hide invalidates clock details, not the
@@ -3817,7 +3925,7 @@ void AboutWindow::applyResult(Refresh &result)
         }
         return;
     }
-    if (stale || (task.page == Page::Network && !result.memoryGraph))
+    if (stale || (task.page == Page::Network && !result.sampleTime))
         m_networkResyncPending |= task.resyncNetwork;
     if (stale) {
         if (result.graphPoint && result.graphPoint->breakBefore)
@@ -3843,9 +3951,9 @@ void AboutWindow::applyResult(Refresh &result)
     }
     // A seed can add or remove the split without adding a history point.
     // Keep that decision for synchronous page returns and resumes.
-    if (result.seeded || result.graphPoint)
+    if (result.usageRead)
         m_pCapacity = result.pCapacity;
-    if (result.graphPoint) {
+    if (result.graphPoint && recordCpu() && !m_stoppedInTask.cpu) {
         if (result.graphPoint->p && std::exchange(m_usageBreakPending, false))
             result.graphPoint->breakBefore = true;
         m_cpuHistory.append(*result.graphPoint);
@@ -3854,7 +3962,7 @@ void AboutWindow::applyResult(Refresh &result)
     } else if (result.usageInterrupted) {
         m_currentUsageSample.reset();
     }
-    if (result.memoryGraph) {
+    if (result.memoryGraph && recordMemory() && !m_stoppedInTask.memory) {
         if (immediate) {
             // The seed restarts the cadence without adding a point. Carry a
             // suspend across the seed to the next valid point.
@@ -3878,8 +3986,9 @@ void AboutWindow::applyResult(Refresh &result)
         if (hiddenResult) {
             if (result.gpu)
                 applyGpu(*result.gpu, task.gpuVisit, task.cadence.count(), false, task.due, task.started);
-            if (task.page == Page::Network && !task.deferDevices && result.memoryGraph && recordNetwork())
-                applyNetwork(task, result.sampleTime, false);
+            if (task.page == Page::Network && !task.deferDevices && result.sampleTime && recordNetwork()
+                && !m_stoppedInTask.network)
+                applyNetwork(task, *result.sampleTime, false);
         } else if (devicesReady() && task.deferDevices && !task.background) {
             m_immediateSamplePending = true;
         }
@@ -3918,13 +4027,13 @@ void AboutWindow::applyResult(Refresh &result)
     }
     if (result.gpu)
         applyGpu(*result.gpu, task.gpuVisit, task.cadence.count(), true, task.due, task.started);
-    if (task.page == Page::Network && !task.deferDevices && result.memoryGraph)
-        applyNetwork(task, result.sampleTime, true);
+    if (task.page == Page::Network && !task.deferDevices && result.sampleTime)
+        applyNetwork(task, *result.sampleTime, true);
     if (result.memoryPage) {
         if (task.reopenMemory)
             m_memoryReopenPending = false;
-        const auto end = result.memoryGraph
-            ? std::chrono::duration_cast<std::chrono::milliseconds>(result.memoryGraph->time.boottime).count()
+        const auto end = result.sampleTime
+            ? std::chrono::duration_cast<std::chrono::milliseconds>(result.sampleTime->boottime).count()
             : cpuHistoryTimeMs();
         m_memoryPage->setSnapshot(*result.memoryPage, end);
     }

@@ -33,9 +33,14 @@ page, open its gear menu and choose Update Interval. A specific interval
 or Paused lasts until you choose Default or restart the app.
 
 The graphs keep the last two minutes, even while you use another page or
-minimize the window. This uses a little power. You can pause Network or GPU
-to stop recording that page. Pausing CPU or Memory freezes its display
-while the graph keeps recording.
+minimize the window. This uses a little power. In Preferences → General,
+under Keep graphs going in the background, you can turn this off for CPU,
+Memory, Network or GPU. That graph then stops when you leave its page and
+shows a gap when you come back. Turn off When minimized or hidden to stop all
+of them while you can't see the window.
+
+You can also pause Network or GPU to stop recording that page. Pausing CPU or
+Memory freezes its display while the graph keeps recording.
 
 Network records connected adapters that are awake. Each GPU records from
 launch if it can do so without keeping the card awake. For AMD cards that

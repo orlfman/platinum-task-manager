@@ -37,7 +37,8 @@ What it does today:
   raises the first window).
 - Sampling on a worker thread every 2 s, with exact PSS normally refreshed
   every 4 s. Only graph readings continue while the window is hidden,
-  minimized or not exposed (decision 42).
+  minimized or not exposed, and Preferences can turn each one off
+  (decisions 42 and 43).
 
 ## Goals
 
@@ -115,7 +116,7 @@ In the table, an unqualified stem denotes its .cpp and .h pair.
 | `src/memory/` | `memdata`, `mempage`, `memreaders_p.h` (shared memory readers) |
 | `src/network/` | `netdata`, `nethistory` (window-owned adapters and histories), `netpage`, `netlink_p.h` (netlink parsing) |
 | `src/processes/` | `procdata`, `procpage`, `appcontrol` (target checks), `windowtasks` (on-demand LibTaskManager plugin) |
-| `src/preferences/` | `preferences`, `prefwidgets` (cards, status pills and switches), `interval.h` (shared rates), `clocksettings` (both app settings), `privaction`, `privlauncher`, `privlauncher_prod.cpp` (production app only) |
+| `src/preferences/` | `preferences`, `prefwidgets` (cards, status pills and switches), `interval.h` (shared rates), `clocksettings` (all saved app settings), `privaction`, `privlauncher`, `privlauncher_prod.cpp` (production app only) |
 | `src/helper/` | `helpermain.cpp`, `privhelper` (system changes), `privprotocol` (shared protocol) |
 | `src/data/` | `systemdata` (system information, Applications and PSS), `samplefile_p.h` (shared reader) |
 | `src/ui/` | `graphcolors_p.h`, `graphhover_p.h`, `historyring.h`, `labeltips_p.h`, `memorysize_p.h`, `temperaturecolors_p.h` |
@@ -130,7 +131,8 @@ from `cpu/cpudata.h`. Folder names do not imply separate build targets.
   `io.github.orlfman.PlatinumTaskManager.desktop.in` and
   `cmake/uninstall.cmake.in`. Local builds go in ignored `build/`.
 - `tests/` holds collector and offscreen page/window tests, network and
-  screenshot fixtures, `fixtures/clock-replay/`, `private-gui-session.sh`,
+  screenshot fixtures, `fixtures/clock-replay/`, `fixtures/screen-*.json` (offscreen screens for the
+  150% and small screen runs), `private-gui-session.sh`,
   fake GPU and pkexec helpers, the test launcher, quit probe, install and
   preview checks, and `lsan.supp`. Window tests and tools link
   `tests/privlauncher_test.cpp` in place of the production launcher.
@@ -364,8 +366,8 @@ These are requirements, not suggestions. They serve the primary goal.
   `smaps_rollup`, GPU fdinfo walks) are sampled only while their view is open.
 
   **One exception (user, 2026-12-20).** While the window is hidden, the CPU,
-  Memory, Network and GPU graphs keep recording. Only the graph readings run,
-  nothing else.
+  Memory, Network and GPU graphs keep recording, unless the user turns that
+  off in Preferences. Only the graph readings run, nothing else.
 - **Cheap reads.** Keep `/proc` and `/sys` files that are read every sample
   open and `pread` them from offset 0. Parse in place without per-line
   allocations (the existing zero-allocation parser is the model). Cache

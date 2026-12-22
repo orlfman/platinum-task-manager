@@ -463,9 +463,9 @@ Preferences::Preferences(QWidget *parent, PrivAction *action)
 
     auto *general = new QVBoxLayout(m_general);
     general->setContentsMargins(0, 0, 0, 0);
+    general->setSpacing(8);
     auto *card = new PreferenceCard;
     general->addWidget(card);
-    general->addStretch();
     auto *content = new QVBoxLayout(card);
     content->setContentsMargins(12, 12, 12, 12);
     content->setSpacing(8);
@@ -489,6 +489,8 @@ Preferences::Preferences(QWidget *parent, PrivAction *action)
         if (intervalChanged)
             intervalChanged(UpdateInterval(m_interval->itemData(index).toInt()));
     });
+    buildRecordCard(general);
+    general->addStretch();
 
     auto *cpu = new QVBoxLayout(m_cpu);
     cpu->setContentsMargins(0, 0, 0, 0);
@@ -575,6 +577,68 @@ static QLabel *heading(const QString &text)
 
 static constexpr int CardInset = 12;
 static constexpr int HeaderSpacing = 8;
+
+// In the order of the rows and of PreferenceIcons::graphs.
+static constexpr std::array RecordRows{&RecordGraphs::cpu, &RecordGraphs::memory, &RecordGraphs::network,
+                                       &RecordGraphs::gpu, &RecordGraphs::hidden};
+
+void Preferences::buildRecordCard(QVBoxLayout *body)
+{
+    auto *card = new PreferenceCard;
+    body->addWidget(card);
+    auto *content = new QVBoxLayout(card);
+    content->setContentsMargins(CardInset, 12, CardInset, 12);
+    content->setSpacing(10);
+    auto *top = new QVBoxLayout;
+    top->setSpacing(4);
+    top->addWidget(heading(tr("Keep graphs going in the background")));
+    top->addWidget(preferenceText(tr("These graphs keep recording while you're on another page, so nothing is "
+                                     "missing when you come back. Turn one off if you'd rather it pause.")));
+    content->addLayout(top);
+    const struct {
+        QString id, name, text;
+    } rows[] = {
+        {u"recordCpu"_s, tr("CPU"), tr("How busy your processor is.")},
+        {u"recordMemory"_s, tr("Memory"), tr("How much of your memory is in use.")},
+        {u"recordNetwork"_s, tr("Network"), tr("Download and upload speed for each of your connections.")},
+        {u"recordGpu"_s, tr("GPU"), tr("How busy your graphics cards are. Cards that go to sleep to save power "
+                                      "are left alone.")},
+        {u"recordHidden"_s, tr("When minimized or hidden"), tr("Keep recording even when you can't see this window. "
+                                                              "Uses a little more power.")},
+    };
+    static_assert(std::size(rows) == RecordRows.size());
+    for (size_t i = 0; i < RecordRows.size(); ++i) {
+        auto *line = new QFrame;
+        line->setFrameShape(QFrame::HLine);
+        line->setFrameShadow(QFrame::Sunken);
+        content->addWidget(line);
+        auto *row = new QHBoxLayout;
+        row->setSpacing(10);
+        row->addWidget(m_icons.graphs[i]);
+        auto *words = new QVBoxLayout;
+        words->setSpacing(1);
+        // Wraps, so a large font or a long translation can't widen the window.
+        words->addWidget(wrappedText(rows[i].name));
+        m_recordHints[i] = preferenceText(rows[i].text);
+        words->addWidget(m_recordHints[i]);
+        row->addLayout(words, 1);
+        auto *toggle = m_record[i] = new PreferenceSwitch(false);
+        toggle->setObjectName(rows[i].id);
+        toggle->setAccessibleName(rows[i].name);
+        toggle->setAccessibleDescription(rows[i].text);
+        toggle->setChecked(true);
+        toggle->setEnabled(false);
+        row->addWidget(toggle);
+        content->addLayout(row);
+        connect(toggle, &QAbstractButton::clicked, this, [this] {
+            RecordGraphs record;
+            for (size_t i = 0; i < RecordRows.size(); ++i)
+                record.*RecordRows[i] = m_record[i]->isChecked();
+            if (recordChanged)
+                recordChanged(record);
+        });
+    }
+}
 
 void Preferences::buildCard(QVBoxLayout *body, bool counters)
 {
@@ -709,7 +773,8 @@ void Preferences::buildCard(QVBoxLayout *body, bool counters)
 }
 
 void Preferences::setClockState(std::optional<bool> enabled, CounterAccess access, ClockStatus status, bool saveFailed,
-                                const ClockPolicy &policy, UpdateInterval rate, bool saving)
+                                const ClockPolicy &policy, UpdateInterval rate, bool saving,
+                                const RecordGraphs &record)
 {
     const bool footerChanged = m_saveFailed != saveFailed;
     if ((saving || !saveFailed) && m_retry->hasFocus())
@@ -718,6 +783,10 @@ void Preferences::setClockState(std::optional<bool> enabled, CounterAccess acces
     m_interval->setEnabled(enabled.has_value());
     if (m_interval->currentData().toInt() != int(rate))
         m_interval->setCurrentIndex(m_interval->findData(int(rate)));
+    for (size_t i = 0; i < RecordRows.size(); ++i) {
+        m_record[i]->setEnabled(enabled.has_value());
+        m_record[i]->setChecked(record.*RecordRows[i]);
+    }
     m_enabled = enabled;
     m_status = status;
     m_policy = policy;
@@ -784,13 +853,14 @@ bool Preferences::updatePrecise()
     m_clockNote->setText(hint);
     m_hintRow->setVisible(!hint.isEmpty());
     m_saveRow->setVisible(failed);
-    m_interval->setAccessibleDescription(m_intervalHint->text() + (failed ? u' ' + m_saveNote->text() : QString()));
+    const auto saveError = failed ? u' ' + m_saveNote->text() : QString();
+    m_interval->setAccessibleDescription(m_intervalHint->text() + saveError);
+    for (size_t i = 0; i < m_record.size(); ++i)
+        m_record[i]->setAccessibleDescription(m_recordHints[i]->text() + saveError);
     auto description = m_description->text();
     if (!hint.isEmpty())
         description += u' ' + hint;
-    if (failed)
-        description += u' ' + m_saveNote->text();
-    m_precise->setAccessibleDescription(description);
+    m_precise->setAccessibleDescription(description + saveError);
     return true;
 }
 
@@ -1050,6 +1120,7 @@ void Preferences::updateTab()
     if (focusWidget() && old->isAncestorOf(focusWidget()))
         m_tabs->setFocus();
     old->hide();
+    m_icons.showCpu(*this, cpu);
     (cpu ? m_cpu : m_general)->show();
     m_scroll->verticalScrollBar()->setValue(0);
     if (cpu) {

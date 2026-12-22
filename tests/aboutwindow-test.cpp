@@ -528,6 +528,17 @@ class AboutWindowTest : public QObject
         }
     };
 
+    // Keep the "When minimized or hidden" switch off, also if the settings
+    // of this window finish loading later.
+    static void stopWhenHidden(Window &w)
+    {
+        w.m_record.hidden = false;
+        w.m_clockSettings->loaded = [&w](About::UserSettings settings) {
+            settings.record.hidden = false;
+            w.applySettings(settings);
+        };
+    }
+
     static void useNetworkFixture(Window &w, NetworkTestFixture::Fixture &f)
     {
         namespace N = NetworkTestFixture;
@@ -599,6 +610,157 @@ class AboutWindowTest : public QObject
             QCOMPARE(errno, EBADF);
         }
     }
+
+    // One AMD card, one adapter, a clock the test moves, and every switch.
+    struct RecordFixture {
+        using Page = Window::Page;
+        using Kind = Window::SampleKind;
+        using Counts = QList<int>; // CPU, Memory, Network, GPU
+        static constexpr std::array Pages{Page::Cpu, Page::Memory, Page::Network, Page::Gpu};
+        static constexpr std::array Switches{&About::RecordGraphs::cpu, &About::RecordGraphs::memory,
+                                             &About::RecordGraphs::network, &About::RecordGraphs::gpu};
+        NetworkTestFixture::Fixture f;
+        Window w;
+        int opens = 0, closes = 0, drains = 0;
+        QString gpu = u"sys/bus/pci/devices/0000:01:00.0/"_s;
+        PauseTrace trace;
+        QList<Kind> tasks;
+
+        explicit RecordFixture(qint64 behindMs = 0) : w(prepare(f, behindMs)), trace{f.dir.path() + u'/', {}}
+        {
+            w.m_timer->disconnect(&w);
+            w.m_clockSettings->loaded = {};
+            w.m_machine = About::readMachineInfo(f.paths);
+            About::GpuInfo card;
+            card.driver = u"amdgpu"_s;
+            card.pciAddress = u"0000:01:00.0"_s;
+            w.m_machine->gpus = {card};
+            f.file(gpu + u"drm/card0/dev"_s, "1:3");
+            f.file(gpu + u"power/runtime_status"_s, "active");
+            f.file(gpu + u"power/control"_s, "on");
+            f.file(gpu + u"gpu_busy_percent"_s, "32");
+            f.file(gpu + u"mem_info_vram_used"_s, "512");
+            f.file(gpu + u"mem_info_vram_total"_s, "1024");
+            QVERIFY(QFile::link(card.driver, f.paths.path(gpu + u"driver"_s)));
+            const auto clock = [this] { return About::CpuSampleTime{f.now, f.now}; };
+            w.m_cpuCollector = std::make_unique<About::CpuCollector>(f.paths, *w.m_machine, clock);
+            w.m_gpuCollector = std::make_unique<About::GpuCollector>(f.paths, w.m_machine->gpus, clock);
+            useNetworkFixture(w, f);
+            w.m_makeNetworkWatcher = [this] {
+                return std::make_unique<About::NetworkWatcher>(
+                    std::make_unique<NetworkEventTransport>(opens, closes, drains));
+            };
+            connect(&w.m_watcher, &QFutureWatcherBase::started, &w, [this] {
+                tasks << w.m_watcher.future().result().task.kind;
+            });
+            pauseTrace = &trace;
+        }
+        ~RecordFixture() { pauseTrace = nullptr; }
+
+        static About::SystemPaths prepare(NetworkTestFixture::Fixture &f, qint64 behindMs)
+        {
+            f.device(u"eth2"_s, 2);
+            f.now = std::chrono::milliseconds(About::cpuHistoryTimeMs() - behindMs);
+            f.file(u"proc/meminfo"_s, "MemTotal: 1000 kB\nMemAvailable: 400 kB\n");
+            stat(f);
+            return f.paths;
+        }
+        static void stat(NetworkTestFixture::Fixture &f)
+        {
+            const auto n = QByteArray::number(f.now.count() / 1000000);
+            const auto fields = n + " 0 0 " + n + "\n";
+            f.file(u"proc/stat"_s, "cpu " + fields + "cpu0 " + fields);
+        }
+        void advance(int ms = 2000)
+        {
+            f.now += std::chrono::milliseconds(ms);
+            f.rx += ms;
+            stat(f);
+        }
+        void tick(int times = 1, int ms = 2000)
+        {
+            for (int i = 0; i < times; ++i) {
+                advance(ms);
+                w.refresh();
+                settleSamples(w);
+            }
+        }
+        void open(Page page)
+        {
+            w.selectPage(page);
+            w.show();
+            QTRY_VERIFY(w.m_visibleSampling && !w.m_refreshActive);
+        }
+        void select(Page page)
+        {
+            w.selectPage(page);
+            settleSamples(w);
+        }
+        // The event that ends the exposure can come late. After show() it
+        // would hide the window a second time.
+        void showAgain()
+        {
+            QTRY_VERIFY(!w.windowHandle()->isExposed());
+            w.show();
+            QTRY_VERIFY(w.m_visibleSampling && !w.m_refreshActive);
+        }
+        void set(About::RecordGraphs record)
+        {
+            auto next = w.settings();
+            next.record = record;
+            w.applySettings(next);
+        }
+        void flip(bool About::RecordGraphs::*graph, bool on)
+        {
+            auto record = w.m_record;
+            record.*graph = on;
+            set(record);
+        }
+        // Points with a value, and gaps between two of them.
+        template <class Ring, class Valid>
+        static std::pair<int, int> count(const Ring &ring, Valid valid)
+        {
+            int points = 0, gaps = 0;
+            for (int i = 0; i < ring.size(); ++i) {
+                if (!valid(ring[i]))
+                    continue;
+                gaps += points && ring[i].breakBefore;
+                ++points;
+            }
+            return {points, gaps};
+        }
+        QList<std::pair<int, int>> rings() const
+        {
+            const auto any = [](const auto &) { return true; };
+            const auto *net = w.m_networkStore.series(2);
+            return {count(w.m_cpuHistory, [](const auto &p) { return p.p.has_value(); }),
+                    count(w.m_memoryHistory, [](const auto &p) { return p.inUseKib.has_value(); }),
+                    net ? count(net->history, any) : std::pair{0, 0},
+                    w.m_gpuStore.count() ? count(w.m_gpuStore.history(0), any) : std::pair{0, 0}};
+        }
+        Counts points() const
+        {
+            Counts out;
+            for (const auto &[points, gaps] : rings())
+                out << points;
+            return out;
+        }
+        Counts gaps() const
+        {
+            Counts out;
+            for (const auto &[points, gaps] : rings())
+                out << gaps;
+            return out;
+        }
+        static Counts plus(Counts counts, const Counts &more)
+        {
+            for (int i = 0; i < counts.size(); ++i)
+                counts[i] += more[i];
+            return counts;
+        }
+        bool read(const QString &file) const { return trace.files.contains(file); }
+    };
+    static constexpr About::RecordGraphs NothingRecords{false, false, false, false, true};
 
 private Q_SLOTS:
     void initTestCase()
@@ -746,7 +908,7 @@ private Q_SLOTS:
         processReadTrace = &trace;
         const auto reset = qScopeGuard([] { processReadTrace = nullptr; });
         Window window(fixture.paths);
-        window.m_recordHidden = false;
+        stopWhenHidden(window);
         window.m_endTaskSource = std::make_shared<About::EndTaskSource>(fixture.source);
         window.m_makeNetworkCollector = [] { return std::unique_ptr<About::NetworkCollector>{}; };
         window.m_makeNetworkWatcher = [] { return std::unique_ptr<About::NetworkWatcher>{}; };
@@ -1116,7 +1278,7 @@ private Q_SLOTS:
             };
             write(10);
             Window w(f.paths);
-            w.m_recordHidden = false;
+            stopWhenHidden(w);
             w.m_timer->disconnect(&w);
             w.m_machine = About::readMachineInfo(f.paths);
             w.m_cpuCollector = std::make_unique<About::CpuCollector>(f.paths, *w.m_machine,
@@ -1450,7 +1612,7 @@ private Q_SLOTS:
         auto now = 10000ms, sleep = 0ms;
         auto clock = [&] { return About::CpuSampleTime{now, now + sleep}; };
         Window w(f.paths);
-        w.m_recordHidden = false;
+        stopWhenHidden(w);
         w.setPageInterval(Window::Page::Network, Window::PageInterval::Paused);
         w.m_machine = About::readMachineInfo(f.paths);
         About::GpuInfo card;
@@ -1651,7 +1813,7 @@ private Q_SLOTS:
         w.m_machine->gpus = {card};
         w.m_cpuCollector = std::make_unique<About::CpuCollector>(f.paths, *w.m_machine);
         if (installed)
-            w.applySettings(false, Interval::TwoSeconds);
+            w.applySettings({false, Interval::TwoSeconds});
         w.selectPage(Page::Gpu);
         w.show();
         QTRY_VERIFY(w.m_firstResult && w.m_samplingCadence && !w.m_refreshActive);
@@ -1670,7 +1832,7 @@ private Q_SLOTS:
             child->terminate(); // Our own fake helper.
             QTRY_VERIFY(page->choice().failed);
         } else {
-            w.applySettings(false, Interval::TwoSeconds); // First device discovery while hidden.
+            w.applySettings({false, Interval::TwoSeconds}); // First device discovery while hidden.
             QTRY_VERIFY(page->choice().missing);
         }
         settleSamples(w);
@@ -1718,7 +1880,7 @@ private Q_SLOTS:
         w.m_timer->disconnect(&w);
         useNetworkFixture(w, f);
         w.m_clockSettings->loaded = {};
-        w.applySettings(false, Window::PageInterval::TwoSeconds);
+        w.applySettings({false, Window::PageInterval::TwoSeconds});
         w.selectPage(Page::Network);
         w.show();
         QTRY_VERIFY(w.m_firstResult && w.m_samplingCadence && !w.m_refreshActive);
@@ -1770,13 +1932,17 @@ private Q_SLOTS:
                 std::make_unique<NetworkEventTransport>(opens, closes, drains));
         };
         w.showMinimized();
-        QTRY_VERIFY(w.m_firstResult && w.m_background && !w.m_refreshActive);
-        QVERIFY(!w.m_visibleSampling && w.recording());
+        QTRY_VERIFY(w.isMinimized() && !w.m_visibleSampling);
+        // The switches aren't known yet, so nothing is read while hidden.
+        QVERIFY(!w.recording() && !w.m_refreshActive && !w.m_firstResult && !w.m_timer->isActive());
         QCOMPARE(opens, 0);
         QVERIFY(f.routeSocket->sent.isEmpty());
         QCOMPARE(w.steadyStateCounters().memoryReadRequests, 0u);
-        w.applySettings(false, Interval::FiveSeconds);
+        w.applySettings({false, Interval::FiveSeconds});
+        QVERIFY(w.m_background && w.m_timer->isActive());
         settleSamples(w);
+        QVERIFY(w.m_firstResult);
+        QCOMPARE(w.steadyStateCounters().memoryReadRequests, 0u);
         QCOMPARE(opens, 1);
         QVERIFY(w.m_networkStore.series(2) && w.m_networkStore.series(2)->counters);
         QVERIFY(!w.m_networkPage && !w.m_gpuPage);
@@ -1840,7 +2006,7 @@ private Q_SLOTS:
         Window w(f.paths);
         w.m_timer->disconnect(&w);
         w.m_clockSettings->loaded = {};
-        w.applySettings(true, Window::PageInterval::FiveSeconds);
+        w.applySettings({true, Window::PageInterval::FiveSeconds});
         w.m_machine = readMachineInfo(f.paths);
         auto source = std::make_unique<TestClockEvents>();
         auto *events = source.get();
@@ -1960,7 +2126,7 @@ private Q_SLOTS:
                 std::make_unique<NetworkEventTransport>(opens, closes, drains));
         };
         w.m_clockSettings->loaded = {};
-        w.applySettings(false, Interval(period));
+        w.applySettings({false, Interval(period)});
         w.selectPage(page);
         w.updateSampling(true);
         w.refresh();
@@ -2146,7 +2312,7 @@ private Q_SLOTS:
                 tasks << w.m_watcher.future().result().task.kind;
             });
             if (!late)
-                w.applySettings(false, Interval::HalfSecond);
+                w.applySettings({false, Interval::HalfSecond});
             QVERIFY(!w.recordGpu() && !w.recordNetwork() && !opens);
             w.show();
             QTRY_VERIFY(w.m_firstResult && !w.m_refreshActive);
@@ -2155,8 +2321,8 @@ private Q_SLOTS:
                 QVERIFY(w.m_gpuStore.history(0).isEmpty());
                 QVERIFY(f.routeSocket->sent.isEmpty());
                 w.showMinimized();
-                QTRY_VERIFY(w.m_background && !w.m_visibleSampling);
-                w.applySettings(false, Interval::HalfSecond);
+                QTRY_VERIFY(!w.m_visibleSampling && !w.recording());
+                w.applySettings({false, Interval::HalfSecond});
                 settleSamples(w);
             }
             QCOMPARE(opens, 1);
@@ -2243,6 +2409,770 @@ private Q_SLOTS:
         }
     }
 
+    void recordSwitches_data()
+    {
+        QTest::addColumn<int>("shown");
+        QTest::addColumn<int>("graph");
+        for (int page = 0; page < 6; ++page)
+            for (int graph = 0; graph < 4; ++graph)
+                QTest::addRow("page %d graph %d", page, graph) << page << graph;
+    }
+
+    // Off and on again while the window shows any page.
+    void recordSwitches()
+    {
+        using Page = Window::Page;
+        QFETCH(int, shown);
+        QFETCH(int, graph);
+        const auto page = Page(shown);
+        const bool own = RecordFixture::Pages[graph] == page;
+        const auto toggle = RecordFixture::Switches[graph];
+        RecordFixture r;
+        auto &w = r.w;
+        w.applySettings({});
+        r.open(page);
+        r.tick(3);
+        auto points = r.points();
+        for (int count : points)
+            QVERIFY(count >= 2);
+        QCOMPARE(r.gaps(), QList({0, 0, 0, 0}));
+
+        QSignalSpy started(&w.m_watcher, &QFutureWatcherBase::started);
+        const auto timer = w.m_timer->id();
+        r.flip(toggle, false);
+        QCOMPARE(started.size(), 0); // No seed, the running deadline stays.
+        QCOMPARE(w.m_timer->id(), timer);
+        QCOMPARE(bool(w.m_networkWatcher), graph != 2 || own);
+        if (graph == 0)
+            QCOMPARE(w.m_currentUsageSample.has_value(), own);
+        r.trace.files.clear();
+        const auto requests = r.f.routeSocket->sent.size();
+        r.tick(3);
+        auto more = QList({3, 3, 3, 3});
+        if (!own)
+            more[graph] = 0;
+        points = RecordFixture::plus(points, more);
+        QCOMPARE(r.points(), points);
+        QCOMPARE(r.gaps(), QList({0, 0, 0, 0}));
+        const bool lists = page == Page::Applications || page == Page::Processes;
+        QCOMPARE(r.read(u"proc/stat"_s), graph != 0 || lists || own);
+        QCOMPARE(r.read(u"proc/meminfo"_s), graph != 1 || page == Page::Applications || own);
+        QCOMPARE(r.read(r.gpu + u"gpu_busy_percent"_s), graph != 3 || own);
+        QCOMPARE(r.f.routeSocket->sent.size() > requests, graph != 2 || own);
+
+        r.flip(toggle, true);
+        QCOMPARE(w.m_timer->id(), timer);
+        r.tick(3);
+        more = {3, 3, 3, 3};
+        // The first reading only sets a new baseline for these.
+        if (!own && (graph == 2 || (graph == 0 && !lists)))
+            more[graph] = 2;
+        points = RecordFixture::plus(points, more);
+        QCOMPARE(r.points(), points);
+        auto gaps = QList({0, 0, 0, 0});
+        gaps[graph] = !own;
+        QCOMPARE(r.gaps(), gaps);
+        // Nothing is left behind that would break the graph again later (#418).
+        for (auto next : {Page::Memory, Page::Applications, Page::Gpu, Page::Processes, Page::Network, Page::Cpu}) {
+            r.select(next);
+            r.tick(2);
+        }
+        QCOMPARE(r.gaps(), gaps);
+    }
+
+    void recordOwnPage_data()
+    {
+        QTest::addColumn<int>("graph");
+        for (int graph = 0; graph < 4; ++graph)
+            QTest::addRow("graph %d", graph) << graph;
+    }
+
+    // With its switch off a graph records on its page and pauses on others.
+    void recordOwnPage()
+    {
+        using Page = Window::Page;
+        QFETCH(int, graph);
+        const auto page = RecordFixture::Pages[graph];
+        for (auto other : {Page::Applications, Page::Processes, graph == 1 ? Page::Cpu : Page::Memory}) {
+            // The points lie behind the present, so the end of the graph shows
+            // which of the two it follows.
+            RecordFixture r(graph == 1 || graph == 3 ? 60000 : 0);
+            auto &w = r.w;
+            About::RecordGraphs record;
+            record.*RecordFixture::Switches[graph] = false;
+            w.applySettings({false, Window::PageInterval::TwoSeconds, record});
+            r.open(page);
+            r.tick(4);
+            const auto points = r.points()[graph];
+            QVERIFY(points >= 3);
+            r.select(other);
+            if (graph == 0)
+                QVERIFY(!w.m_currentUsageSample);
+            r.tick(3);
+            QCOMPARE(r.points()[graph], points);
+            const auto present = About::cpuHistoryTimeMs();
+            w.selectPage(page);
+            if (graph == 0)
+                QVERIFY(!w.m_currentUsageSample); // The old usage never flashes.
+            if (graph == 1)
+                QVERIFY(w.m_memoryPage->m_historyEnd >= present); // Before the seed is back.
+            if (graph == 2)
+                QVERIFY(!w.m_networkStore.series(2)->rates);
+            if (graph == 3)
+                QVERIFY(w.m_gpuStore.m_cards[0].end >= present);
+            settleSamples(w);
+            r.tick(2);
+            QCOMPARE(r.points()[graph], points + (graph == 3 ? 3 : 2)); // The GPU's seed is a point.
+            QCOMPARE(r.gaps()[graph], 1);
+        }
+    }
+
+    void recordHiddenSwitches_data() { recordSwitches_data(); }
+
+    void recordHiddenSwitches()
+    {
+        using Page = Window::Page;
+        using Kind = Window::SampleKind;
+        QFETCH(int, shown);
+        QFETCH(int, graph);
+        const auto page = Page(shown);
+        const bool own = RecordFixture::Pages[graph] == page;
+        const auto toggle = RecordFixture::Switches[graph];
+        RecordFixture r;
+        auto &w = r.w;
+        w.applySettings({});
+        r.open(page);
+        r.tick(3);
+        r.flip(toggle, false);
+        auto points = r.points();
+        // The shown page counts as another page once the window is hidden.
+        w.hide();
+        QVERIFY(w.m_background && w.m_timer->isActive());
+        r.trace.files.clear();
+        r.tick(3);
+        auto more = QList({3, 3, 3, 3});
+        more[graph] = 0;
+        points = RecordFixture::plus(points, more);
+        QCOMPARE(r.points(), points);
+        QCOMPARE(r.gaps(), QList({0, 0, 0, 0}));
+        QCOMPARE(r.read(u"proc/stat"_s), graph != 0);
+        QCOMPARE(r.read(u"proc/meminfo"_s), graph != 1);
+        QCOMPARE(r.read(r.gpu + u"gpu_busy_percent"_s), graph != 3);
+        QCOMPARE(bool(w.m_networkWatcher), graph != 2);
+        r.showAgain();
+        r.tick(2);
+        auto gaps = QList({0, 0, 0, 0});
+        gaps[graph] = own;
+        QCOMPARE(r.gaps(), gaps);
+
+        // Without CPU and Memory there is no shared reading left.
+        w.hide();
+        r.set({false, false, true, true, true});
+        QVERIFY(w.recording() && w.m_timer->isActive());
+        r.tick(); // A graph just switched on needs its baseline.
+        points = r.points();
+        const auto before = r.gaps();
+        r.trace.files.clear();
+        r.tasks.clear();
+        r.tick(3);
+        QCOMPARE(r.points(), RecordFixture::plus(points, {0, 0, 3, 3}));
+        QCOMPARE(r.gaps()[3], before[3]);
+        QCOMPARE(r.tasks, (QList<Kind>{Kind::GpuHistory, Kind::NetworkHistory, Kind::GpuHistory,
+                                       Kind::NetworkHistory, Kind::GpuHistory, Kind::NetworkHistory}));
+        QVERIFY(!r.read(u"proc/stat"_s) && !r.read(u"proc/meminfo"_s));
+
+        // Nothing on: no timer, no watcher, no reads.
+        r.set(NothingRecords);
+        QVERIFY(!w.recording() && !w.m_timer->isActive() && !w.m_networkWatcher && !w.m_refreshActive);
+        points = r.points();
+        r.trace.files.clear();
+        r.tasks.clear();
+        r.tick(2);
+        QCOMPARE(r.points(), points);
+        QVERIFY(r.trace.files.isEmpty() && r.tasks.isEmpty());
+
+        // One switch starts it again at once, without showing the window.
+        r.flip(toggle, true);
+        QVERIFY(w.m_background && w.m_timer->isActive());
+        settleSamples(w);
+        r.tick(3);
+        for (int i = 0; i < 4; ++i)
+            QCOMPARE(r.points()[i] > points[i], i == graph);
+        // The last switch stops all of them.
+        r.set({true, true, true, true, false});
+        QVERIFY(!w.recording() && !w.m_timer->isActive() && !w.m_networkWatcher);
+        r.flip(&About::RecordGraphs::hidden, true);
+        QVERIFY(w.recording() && w.m_timer->isActive() && w.m_networkWatcher);
+        settleSamples(w);
+    }
+
+    void recordPausedPages()
+    {
+        using Page = Window::Page;
+        using Interval = Window::PageInterval;
+        for (int graph = 0; graph < 4; ++graph) {
+            for (bool others : {false, true}) {
+                const auto page = RecordFixture::Pages[graph];
+                RecordFixture r;
+                auto &w = r.w;
+                w.applySettings({});
+                r.open(page);
+                r.tick(3);
+                w.setPageInterval(page, Interval::Paused);
+                settleSamples(w);
+                r.tick(2);
+                auto record = NothingRecords;
+                if (others)
+                    record = {true, true, true, true, true};
+                record.*RecordFixture::Switches[graph] = false;
+                r.set(record);
+                settleSamples(w);
+                const bool shared = graph < 2; // CPU and Memory go on behind their own page.
+                QCOMPARE(w.recording(), shared || others);
+                QCOMPARE(w.m_timer->isActive(), shared || others);
+                if (graph == 1)
+                    QVERIFY(w.m_memoryPage->m_frozenHistory);
+                auto points = r.points();
+                r.trace.files.clear();
+                r.tick(2);
+                QCOMPARE(r.points()[graph], points[graph] + (shared ? 2 : 0));
+                if (!shared && !others)
+                    QVERIFY(r.trace.files.isEmpty());
+
+                // Hidden, it is a page like any other.
+                points = r.points();
+                w.hide();
+                QCOMPARE(w.recording(), others);
+                QCOMPARE(w.m_timer->isActive(), others);
+                r.tick(2);
+                QCOMPARE(r.points()[graph], points[graph]);
+                r.showAgain();
+                QCOMPARE(w.recording(), shared || others);
+                r.tick(3);
+                if (shared) {
+                    QVERIFY(r.points()[graph] >= points[graph] + 2);
+                    QCOMPARE(r.gaps()[graph], 1);
+                    if (graph == 1)
+                        QVERIFY(w.m_memoryPage->m_frozenHistory);
+                }
+                // Another graph's switch starts a stopped timer.
+                const int next = graph == 0 ? 1 : 0;
+                r.flip(RecordFixture::Switches[next], true);
+                QVERIFY(w.recording() && w.m_timer->isActive());
+                settleSamples(w);
+                points = r.points();
+                r.tick(2);
+                // Joining readings that already run, CPU first needs its baseline.
+                QCOMPARE(r.points()[next], points[next] + (graph == 1 && !others ? 1 : 2));
+                QCOMPARE(r.gaps()[next], others ? 0 : 1);
+                w.selectPage(Page::Applications);
+                settleSamples(w);
+                r.tick(2);
+                QCOMPARE(r.gaps()[next], others ? 0 : 1);
+            }
+        }
+    }
+
+    // A stop resets the CPU baseline at the next seed. If that seed reads no
+    // usage, the reset must not wait for a later page change (#418).
+    void recordResetNotKept()
+    {
+        using Page = Window::Page;
+        RecordFixture r;
+        auto &w = r.w;
+        w.applySettings({});
+        r.open(Page::Network);
+        r.tick(3);
+        r.set({false, false, true, true, false});
+        w.hide();
+        QVERIFY(!w.recording());
+        w.setPageInterval(Page::Network, Window::PageInterval::Paused);
+        r.showAgain();
+        QVERIFY(w.m_background);
+        r.tick(2);
+        QCOMPARE(r.gaps()[3], 1);
+        r.flip(&About::RecordGraphs::cpu, true);
+        r.tick(4);
+        QCOMPARE(r.gaps()[0], 1);
+        for (auto page : {Page::Memory, Page::Cpu, Page::Applications}) {
+            r.select(page);
+            r.tick(3);
+        }
+        QCOMPARE(r.gaps()[0], 1);
+        QCOMPARE(r.gaps()[3], 1);
+    }
+
+    // A switch turned off while its reading is on the way drops that reading.
+    void recordInFlight()
+    {
+        using Page = Window::Page;
+        using Kind = Window::SampleKind;
+        for (auto page : {Page::Applications, Page::Network, Page::Gpu}) {
+            RecordFixture r;
+            auto &w = r.w;
+            w.applySettings({});
+            r.open(page);
+            r.tick(3);
+            auto points = r.points();
+            r.advance();
+            w.refresh();
+            w.m_watcher.waitForFinished();
+            r.set({false, false, true, true, true});
+            settleSamples(w);
+            QCOMPARE(r.points(), RecordFixture::plus(points, {0, 0, 1, 1}));
+            r.set({});
+            r.tick(3);
+            QCOMPARE(r.gaps(), QList({1, 1, 0, 0}));
+        }
+        // A page's own reading that comes back after hiding still counts for
+        // that page, with or without the shared CPU and Memory reading.
+        for (int graph : {2, 3}) {
+            for (bool shared : {false, true}) {
+                RecordFixture r;
+                auto &w = r.w;
+                w.applySettings({});
+                r.set({shared, shared, true, true, true});
+                r.open(RecordFixture::Pages[graph]);
+                r.tick(3);
+                const auto points = r.points();
+                r.advance();
+                w.refresh();
+                w.m_watcher.waitForFinished();
+                w.hide();
+                settleSamples(w);
+                QCOMPARE(r.points(), RecordFixture::plus(points, {shared, shared, 1, 1}));
+                r.tick(2);
+                QCOMPARE(r.points(), RecordFixture::plus(points, {3 * shared, 3 * shared, 3, 3}));
+                QCOMPARE(r.gaps(), QList({0, 0, 0, 0}));
+            }
+        }
+        for (int graph : {2, 3}) {
+            RecordFixture r;
+            auto &w = r.w;
+            w.applySettings({});
+            r.open(Page::Applications);
+            r.tick(3);
+            const auto points = r.points();
+            r.advance();
+            w.refresh();
+            const auto kind = graph == 2 ? Kind::NetworkHistory : Kind::GpuHistory;
+            for (int i = 0; i < 8 && !(graph == 2 ? w.m_networkHistoryActive : w.m_gpuHistoryActive); ++i) {
+                w.m_watcher.waitForFinished();
+                QCoreApplication::sendPostedEvents(&w.m_watcher);
+            }
+            QVERIFY(w.m_refreshActive);
+            r.flip(RecordFixture::Switches[graph], false);
+            QVERIFY(w.m_stop.stop_requested());
+            settleSamples(w);
+            QVERIFY(r.tasks.contains(kind));
+            QCOMPARE(r.points()[graph], points[graph]);
+            QCOMPARE(r.points()[0], points[0] + 1);
+            r.flip(RecordFixture::Switches[graph], true);
+            r.tick(3);
+            QCOMPARE(r.gaps()[graph], 1);
+        }
+    }
+
+    // Off and on again during one reading: it started before the pause, so its
+    // result counts for the other graphs only (#434).
+    void recordSwitchedTwice()
+    {
+        using Page = Window::Page;
+        for (auto page : {Page::Applications, Page::Gpu}) {
+            for (int graph : {0, 1}) {
+                RecordFixture r;
+                auto &w = r.w;
+                w.applySettings({});
+                r.open(page);
+                r.tick(3);
+                const auto points = r.points();
+                r.advance();
+                w.refresh();
+                w.m_watcher.waitForFinished();
+                r.flip(RecordFixture::Switches[graph], false);
+                r.flip(RecordFixture::Switches[graph], true);
+                settleSamples(w);
+                auto more = QList({1, 1, 1, 1});
+                more[graph] = 0;
+                QCOMPARE(r.points(), RecordFixture::plus(points, more));
+                QVERIFY(w.m_currentUsageSample.has_value() == (graph != 0));
+                r.tick(2);
+                auto gaps = QList({0, 0, 0, 0});
+                gaps[graph] = 1;
+                QCOMPARE(r.gaps(), gaps);
+            }
+        }
+        // The Network page's own reading, finished after hiding. As the new
+        // baseline it would count the bytes of the pause.
+        RecordFixture r;
+        auto &w = r.w;
+        w.applySettings({});
+        r.open(Page::Network);
+        r.tick(3);
+        const auto points = r.points()[2];
+        r.advance();
+        w.refresh();
+        w.m_watcher.waitForFinished();
+        w.hide();
+        r.flip(&About::RecordGraphs::network, false);
+        r.f.rx += 1000000;
+        r.flip(&About::RecordGraphs::network, true);
+        settleSamples(w);
+        QVERIFY(w.m_networkResyncPending);
+        r.tick(); // Baseline
+        QCOMPARE(r.points()[2], points);
+        r.tick();
+        QCOMPARE(r.points()[2], points + 1);
+        QCOMPARE(w.m_networkStore.series(2)->rates->receiveBps, 8000.);
+        QCOMPARE(r.gaps()[2], 1);
+    }
+
+    // Memory is on again, but its last point is still from before the pause
+    // (#435). A Paused view stays where it was.
+    void recordMemoryReturn()
+    {
+        using Page = Window::Page;
+        for (bool paused : {false, true}) {
+            RecordFixture r(60000);
+            auto &w = r.w;
+            w.applySettings({});
+            r.open(Page::Memory);
+            r.tick(3);
+            r.select(Page::Applications);
+            r.flip(&About::RecordGraphs::memory, false);
+            r.tick(5);
+            r.flip(&About::RecordGraphs::memory, true);
+            if (paused)
+                w.setPageInterval(Page::Memory, Window::PageInterval::Paused);
+            const auto present = About::cpuHistoryTimeMs();
+            w.selectPage(Page::Memory);
+            QCOMPARE(w.m_memoryPage->m_historyEnd >= present, !paused);
+            if (paused)
+                QCOMPARE(*w.m_memoryPage->m_historyEnd, w.m_memoryHistory.last().timeMs);
+            settleSamples(w);
+        }
+    }
+
+    // Nothing but the GPU switch, and no card that can record: no timer (#436).
+    void recordWithoutCard()
+    {
+        using Page = Window::Page;
+        qputenv("PTM_TEST_HELPER", "fast");
+        const auto cleanup = qScopeGuard([] { qunsetenv("PTM_TEST_HELPER"); });
+        for (const auto &driver : {QString(), u"xe"_s, u"amdgpu"_s, u"i915"_s}) {
+            for (bool late : {false, true}) {
+                RecordFixture r;
+                auto &w = r.w;
+                if (driver.isEmpty())
+                    w.m_machine->gpus.clear();
+                else
+                    w.m_machine->gpus[0].driver = driver;
+                w.m_gpuCollector = std::make_unique<About::GpuCollector>(
+                    r.f.paths, w.m_machine->gpus, [&r] { return About::CpuSampleTime{r.f.now, r.f.now}; });
+                QVERIFY(QDir().mkpath(r.f.paths.path(u"usr/lib"_s)));
+                QVERIFY(QFile::copy(QCoreApplication::applicationDirPath() + u"/fake-gpu-helper"_s,
+                                    r.f.paths.path(u"usr/lib/ksystemstats_intel_helper"_s)));
+                bool can = driver == u"amdgpu"_s || driver == u"i915"_s;
+                w.applySettings({false, Window::PageInterval::TwoSeconds, {false, false, false, true, true}});
+                if (late) {
+                    // The first result comes while hidden and still finds the cards.
+                    w.showMinimized();
+                    QTRY_VERIFY(w.m_firstResult && !w.m_refreshActive);
+                } else {
+                    r.open(Page::Applications);
+                    w.hide();
+                }
+                settleSamples(w);
+                QCOMPARE(w.recording(), can);
+                QCOMPARE(w.m_timer->isActive(), can);
+                if (driver == u"i915"_s) { // Its helper fails: per-app usage only.
+                    w.chooseIntel(0, About::IntelSource::Apps, true);
+                    can = false;
+                    QVERIFY(!w.recording() && !w.m_timer->isActive());
+                }
+                // Any other graph goes on as before.
+                r.flip(&About::RecordGraphs::memory, true);
+                QVERIFY(w.recording() && w.m_timer->isActive());
+                settleSamples(w);
+                r.flip(&About::RecordGraphs::memory, false);
+                QCOMPARE(w.m_timer->isActive(), can);
+                // The page itself still reads its card.
+                w.showNormal();
+                w.selectPage(Page::Gpu);
+                QTRY_VERIFY(w.m_samplingCadence && !w.m_refreshActive);
+                QVERIFY(w.m_timer->isActive());
+                w.setPageInterval(Page::Gpu, Window::PageInterval::Paused);
+                settleSamples(w);
+                QVERIFY(!w.m_timer->isActive());
+            }
+        }
+    }
+
+    // The first tick after hiding still comes at the page's fast interval.
+    // Uncovering the window before the 2 s one that follows leaves no gap.
+    void recordFastRestore()
+    {
+        using Page = Window::Page;
+        for (auto page : {Page::Network, Page::Gpu}) {
+            for (bool flight : {false, true}) {
+                RecordFixture r;
+                auto &w = r.w;
+                w.applySettings({false, Window::PageInterval::HalfSecond});
+                r.open(page);
+                r.tick(4, 500);
+                r.advance(500);
+                if (flight) {
+                    w.refresh(); // This page's own reading is under way.
+                    w.m_watcher.waitForFinished();
+                }
+                w.hide();
+                if (!flight)
+                    w.refresh();
+                settleSamples(w);
+                r.advance(1900);
+                // Without the event loop the window is still exposed, so it
+                // becomes visible in one step, like a covered one.
+                w.show();
+                QVERIFY(w.m_visibleSampling);
+                settleSamples(w);
+                r.tick(3, 500);
+                QCOMPARE(r.gaps(), QList({0, 0, 0, 0}));
+            }
+        }
+    }
+
+    // A longer interval chosen during a reading, and a shorter one before the
+    // next: the reading in between was never late.
+    void recordIntervalInFlight()
+    {
+        using Page = Window::Page;
+        using Interval = Window::PageInterval;
+        RecordFixture r;
+        auto &w = r.w;
+        w.applySettings({});
+        r.open(Page::Processes);
+        r.tick(3);
+        r.advance();
+        w.refresh();
+        const auto running = [&w] { return w.m_networkHistoryActive; };
+        for (int i = 0; i < 8 && !running(); ++i) {
+            w.m_watcher.waitForFinished();
+            QCoreApplication::sendPostedEvents(&w.m_watcher);
+        }
+        QVERIFY(running());
+        w.applySettings({false, Interval::FiveSeconds});
+        settleSamples(w);
+        const auto points = r.points()[2];
+        r.tick(2);
+        QCOMPARE(r.points()[2], points); // Not due yet.
+        w.applySettings({false, Interval::OneSecond});
+        r.tick(2);
+        QCOMPARE(r.points()[2], points + 2);
+        QCOMPARE(r.gaps(), QList({0, 0, 0, 0}));
+    }
+
+    // Until the settings are loaded nothing counts as switched on.
+    void recordLateSettings()
+    {
+        using Page = Window::Page;
+        for (bool on : {false, true}) {
+            RecordFixture r;
+            auto &w = r.w;
+            r.open(Page::Applications);
+            QTRY_VERIFY(w.m_firstResult && !w.m_refreshActive);
+            r.tick(2);
+            QCOMPARE(r.points(), QList({0, 0, 0, 0}));
+            for (bool loaded : {false, true}) {
+                if (loaded)
+                    r.set(NothingRecords);
+                settleSamples(w);
+                r.trace.files.clear();
+                r.select(Page::Processes);
+                r.tick(2);
+                QVERIFY(!r.read(u"proc/meminfo"_s));
+                r.select(Page::Cpu);
+                r.tick(2);
+                QVERIFY(!r.read(u"proc/meminfo"_s));
+                r.trace.files.clear();
+                r.select(Page::Memory);
+                r.tick(2);
+                QVERIFY(r.read(u"proc/meminfo"_s) && !r.read(u"proc/stat"_s));
+                QVERIFY(!r.read(r.gpu + u"gpu_busy_percent"_s) && r.f.routeSocket->sent.isEmpty());
+                QVERIFY(!w.m_networkWatcher && r.opens == 0);
+                QCOMPARE(r.points(), loaded ? QList({4, 4, 0, 0}) : QList({2, 2, 0, 0}));
+                w.hide();
+                QVERIFY(!w.recording() && !w.m_timer->isActive());
+                r.showAgain();
+                r.select(Page::Applications);
+            }
+            if (on) {
+                r.set({});
+                r.tick(3);
+                for (int count : r.points())
+                    QVERIFY(count >= 2);
+            }
+        }
+        // Loaded between show and the first expose, the window isn't taken
+        // for a hidden one. Its first reading belongs to the page.
+        for (bool hide : {false, true}) {
+            RecordFixture r;
+            auto &w = r.w;
+            w.show();
+            QVERIFY(!w.windowHandle()->isExposed());
+            if (hide)
+                w.hide();
+            w.applySettings({});
+            QCOMPARE(w.recording(), hide);
+            QCOMPARE(w.m_refreshActive, hide);
+            QTRY_VERIFY(w.m_firstResult && !w.m_refreshActive);
+            QCOMPARE(w.m_background, hide);
+            QCOMPARE(w.m_appHardwareApplied, !hide);
+        }
+        // Loaded with a mix of switches before the window shows, the first
+        // reading is hidden and has nothing but the machine to read.
+        RecordFixture r;
+        auto &w = r.w;
+        w.applySettings({false, Window::PageInterval::TwoSeconds, {false, false, true, false, true}});
+        w.showMinimized();
+        QTRY_VERIFY(w.m_firstResult && !w.m_refreshActive);
+        QVERIFY(w.m_background && !r.read(u"proc/stat"_s) && !r.read(u"proc/meminfo"_s));
+        r.tick(3);
+        QVERIFY(!r.read(u"proc/stat"_s) && !r.read(u"proc/meminfo"_s) && !r.read(r.gpu + u"gpu_busy_percent"_s));
+        QCOMPARE(r.points(), QList({0, 0, 3, 0}));
+    }
+
+    // With the GPU switch off only the selected card is read, on its page.
+    void recordGpuCards()
+    {
+        using Page = Window::Page;
+        using Interval = Window::PageInterval;
+        using Kind = Window::SampleKind;
+        qputenv("PTM_TEST_HELPER", "fast");
+        const auto cleanup = qScopeGuard([] { qunsetenv("PTM_TEST_HELPER"); });
+        NetworkTestFixture::Fixture f;
+        f.now = std::chrono::milliseconds(About::cpuHistoryTimeMs());
+        f.file(u"proc/meminfo"_s, "MemTotal: 1000 kB\nMemAvailable: 400 kB\n");
+        f.file(u"proc/stat"_s, "cpu 100 0 0 100\ncpu0 100 0 0 100\n");
+        QVERIFY(QDir().mkpath(f.paths.path(u"usr/lib"_s)));
+        QVERIFY(QFile::copy(QCoreApplication::applicationDirPath() + u"/fake-gpu-helper"_s,
+                            f.paths.path(u"usr/lib/ksystemstats_intel_helper"_s)));
+        Window w(f.paths);
+        w.m_timer->disconnect(&w);
+        w.m_clockSettings->loaded = {};
+        w.setPageInterval(Page::Network, Interval::Paused);
+        w.m_machine = About::readMachineInfo(f.paths);
+        w.m_machine->gpus.clear();
+        for (int i = 0; i < 3; ++i) {
+            About::GpuInfo card;
+            card.driver = i ? u"i915"_s : u"amdgpu"_s;
+            card.pciAddress = u"0000:0%1:00.0"_s.arg(i + 1);
+            const auto base = u"sys/bus/pci/devices/"_s + card.pciAddress + u'/';
+            f.file(base + u"power/runtime_status"_s, "active");
+            f.file(base + u"drm/card%1/dev"_s.arg(i), "1:3");
+            f.file(base + u"power/control"_s, "on");
+            f.file(base + u"gpu_busy_percent"_s, "32");
+            f.file(base + u"mem_info_vram_used"_s, "512");
+            f.file(base + u"mem_info_vram_total"_s, "1024");
+            QVERIFY(QFile::link(card.driver, f.paths.path(base + u"driver"_s)));
+            w.m_machine->gpus << card;
+        }
+        const auto clock = [&] { return About::CpuSampleTime{f.now, f.now}; };
+        w.m_cpuCollector = std::make_unique<About::CpuCollector>(f.paths, *w.m_machine, clock);
+        w.m_gpuCollector = std::make_unique<About::GpuCollector>(f.paths, w.m_machine->gpus, clock);
+        QList<Kind> tasks;
+        connect(&w.m_watcher, &QFutureWatcherBase::started, &w, [&] {
+            tasks << w.m_watcher.future().result().task.kind;
+        });
+        const auto running = [&] {
+            QList<bool> out;
+            for (const auto &session : w.m_gpuSessions)
+                out << (session.helper && session.helper->running());
+            return out;
+        };
+        const auto tick = [&] {
+            f.now += std::chrono::milliseconds(2000);
+            w.refresh();
+            settleSamples(w);
+        };
+        About::RecordGraphs record;
+        record.gpu = false;
+        w.applySettings({false, Interval::TwoSeconds, record});
+        w.show();
+        QTRY_VERIFY(w.m_firstResult && !w.m_refreshActive);
+        tick();
+        QVERIFY(!tasks.contains(Kind::GpuHistory));
+        QCOMPARE(running(), QList({false, false, false}));
+        w.selectPage(Page::Gpu);
+        settleSamples(w);
+        tick();
+        QCOMPARE(w.m_gpuStore.history(0).size(), 2);
+        QVERIFY(!tasks.contains(Kind::GpuHistory));
+        QCOMPARE(running(), QList({false, false, false}));
+        auto *cards = w.m_gpuPage->findChild<QComboBox *>();
+        QVERIFY(cards);
+        cards->setCurrentIndex(1);
+        settleSamples(w);
+        QCOMPARE(running(), QList({false, true, false}));
+        tick();
+        QCOMPARE(w.m_gpuStore.history(0).size(), 2);
+        // Back on the first card, its graph ends at the present at once.
+        w.m_gpuStore.m_cards[0].end = 0;
+        const auto present = About::cpuHistoryTimeMs();
+        cards->setCurrentIndex(0);
+        QVERIFY(w.m_gpuStore.m_cards[0].end >= present);
+        settleSamples(w);
+        QCOMPARE(w.m_gpuStore.history(0).size(), 3);
+        cards->setCurrentIndex(1);
+        settleSamples(w);
+        cards->setCurrentIndex(2);
+        settleSamples(w);
+        QCOMPARE(running(), QList({false, false, true}));
+        w.selectPage(Page::Memory);
+        settleSamples(w);
+        QCOMPARE(running(), QList({false, false, false}));
+        tick();
+        QVERIFY(!tasks.contains(Kind::GpuHistory));
+        w.selectPage(Page::Gpu);
+        settleSamples(w);
+        QCOMPARE(running(), QList({false, false, true}));
+        const auto selected = w.m_gpuSessions[2].helper->totals().start;
+
+        // On: every card joins at the next reading. Off: only the others stop.
+        record.gpu = true;
+        w.applySettings({false, Interval::TwoSeconds, record});
+        tick();
+        QVERIFY(tasks.contains(Kind::GpuHistory));
+        QCOMPARE(running(), QList({false, true, true}));
+        QCOMPARE(w.m_gpuStore.history(0).size(), 4);
+        QVERIFY(w.m_gpuStore.history(0).last().breakBefore);
+        record.gpu = false;
+        w.applySettings({false, Interval::TwoSeconds, record});
+        QCOMPARE(running(), QList({false, false, true}));
+        QCOMPARE(w.m_gpuSessions[2].helper->totals().start, selected);
+        tasks.clear();
+        tick();
+        QVERIFY(!tasks.contains(Kind::GpuHistory));
+        QCOMPARE(w.m_gpuStore.history(0).size(), 4);
+
+        w.hide();
+        QVERIFY(w.recording());
+        QCOMPARE(running(), QList({false, false, false}));
+        tick();
+        QVERIFY(!tasks.contains(Kind::GpuHistory));
+        w.show();
+        QTRY_VERIFY(w.m_samplingCadence && !w.m_refreshActive);
+        QCOMPARE(running(), QList({false, false, true}));
+        w.setPageInterval(Page::Gpu, Interval::Paused);
+        settleSamples(w);
+        QCOMPARE(running(), QList({false, false, false}));
+        w.selectPage(Page::Applications);
+        record.gpu = true;
+        w.applySettings({false, Interval::TwoSeconds, record});
+        settleSamples(w);
+        tick();
+        QCOMPARE(running(), QList({false, false, false})); // Paused wins over the switch.
+    }
+
     void gpuHelperBadOutput_data()
     {
         QTest::addColumn<bool>("shown");
@@ -2279,7 +3209,7 @@ private Q_SLOTS:
         w.m_machine = About::readMachineInfo(f.paths);
         w.m_machine->gpus = {card};
         w.m_cpuCollector = std::make_unique<About::CpuCollector>(f.paths, *w.m_machine);
-        w.applySettings(false, Interval::TwoSeconds);
+        w.applySettings({false, Interval::TwoSeconds});
         w.selectPage(shown ? Page::Gpu : Page::Memory);
         w.show();
         QTRY_VERIFY(w.m_firstResult && w.m_samplingCadence && !w.m_refreshActive);
@@ -2359,7 +3289,7 @@ private Q_SLOTS:
                                     f.paths.path(u"usr/lib/ksystemstats_intel_helper"_s)));
             }
             auto window = std::make_unique<Window>(f.paths);
-            window->m_recordHidden = false;
+            stopWhenHidden(*window);
             auto &w = *window;
             w.setPageInterval(Page::Network, Interval::Paused);
             w.m_machine = About::readMachineInfo(f.paths);
@@ -2524,7 +3454,7 @@ private Q_SLOTS:
             }
         } files;
         Window window(fixture.paths);
-        window.m_recordHidden = false;
+        stopWhenHidden(window);
         // Keep task-order assertions specific to the GPU pipeline.
         window.setPageInterval(Page::Network, Window::PageInterval::Paused);
         window.m_gpuFiles = &files;
@@ -2860,7 +3790,7 @@ private Q_SLOTS:
         fixture.write(u"proc/meminfo"_s, "MemTotal: 1000 kB\nMemAvailable: 400 kB\n");
         fixture.write(u"proc/stat"_s, "cpu 100 0 0 100\ncpu0 100 0 0 100\n");
         Window w(fixture.paths);
-        w.m_recordHidden = false;
+        stopWhenHidden(w);
         w.m_machine = About::readMachineInfo(fixture.paths);
         w.m_machine->gpus.clear();
         for (const auto &driver : {u"i915"_s, u"xe"_s}) {
@@ -3299,7 +4229,7 @@ private Q_SLOTS:
         const auto clearTrace = qScopeGuard([] { networkReadTrace = nullptr; });
 
         Window window(fixture.paths);
-        window.m_recordHidden = false;
+        stopWhenHidden(window);
         window.m_timer->disconnect(&window);
         N::FakeTransport *route = nullptr, *generic = nullptr;
         int inventories = 0, addressDumps = 0, routeDumps = 0;
@@ -3835,7 +4765,7 @@ private Q_SLOTS:
         const auto noCollector = [] { return std::unique_ptr<About::NetworkCollector>{}; };
         const auto noWatcher = [] { return std::unique_ptr<About::NetworkWatcher>{}; };
         Window window(fixture.paths);
-        window.m_recordHidden = false;
+        stopWhenHidden(window);
         window.m_makeNetworkCollector = noCollector;
         window.m_makeNetworkWatcher = noWatcher;
         window.m_timer->disconnect(&window);
@@ -3998,7 +4928,7 @@ private Q_SLOTS:
         };
         stat();
         Window window(fixture.paths);
-        window.m_recordHidden = false;
+        stopWhenHidden(window);
         window.show();
         QTRY_VERIFY(window.m_machine && !window.m_refreshActive);
         const auto tick = [&] {
@@ -4878,7 +5808,7 @@ private Q_SLOTS:
         stat();
         About::CpuSampleTime now{8s, 10s};
         Window window(fixture.paths);
-        window.m_recordHidden = false;
+        stopWhenHidden(window);
         window.setPageInterval(Window::Page::Network, Window::PageInterval::Paused);
         window.m_timer->disconnect(&window);
         window.m_machine = About::readMachineInfo(fixture.paths);
@@ -5469,7 +6399,7 @@ private Q_SLOTS:
         std::atomic_bool dimmFail = true;
         std::atomic_int dimmMilliDegrees = 38000;
         Window window(fixture.paths);
-        window.m_recordHidden = false;
+        stopWhenHidden(window);
         window.m_timer->disconnect(&window);
         window.m_machine = About::readMachineInfo(fixture.paths);
         window.m_cpuCollector = std::make_unique<About::CpuCollector>(fixture.paths, *window.m_machine,
@@ -5852,12 +6782,80 @@ private Q_SLOTS:
         for (auto page : {Window::Page::Gpu, Window::Page::Network, Window::Page::Memory, Window::Page::Cpu}) {
             QCOMPARE(fresh.pageInterval(page), I::OneSecond);
             fresh.setPageInterval(page, I::OneSecond);
-            fresh.applySettings(false, I::FiveSeconds);
+            fresh.applySettings({false, I::FiveSeconds});
             QCOMPARE(fresh.pageInterval(page), I::OneSecond);
             fresh.setPageInterval(page, I::Inherit);
             QCOMPARE(fresh.pageInterval(page), I::FiveSeconds);
-            fresh.applySettings(false, I::OneSecond);
+            fresh.applySettings({false, I::OneSecond});
         }
+    }
+
+    void recordSettings()
+    {
+        using namespace About;
+        using I = UpdateInterval;
+        Fixture f;
+        const auto dir = f.paths.path(u"config"_s);
+        const auto path = u"config/platinum-task-managerrc"_s;
+        const QByteArray old("[CPU]\nPreciseClocks=true\n[General]\nDefaultUpdateIntervalMs=500\n");
+        const std::array<std::pair<QByteArray, bool RecordGraphs::*>, 5> keys{{
+            {"RecordCpu=", &RecordGraphs::cpu}, {"RecordMemory=", &RecordGraphs::memory},
+            {"RecordGpu=", &RecordGraphs::gpu}, {"RecordNetwork=", &RecordGraphs::network},
+            {"RecordHidden=", &RecordGraphs::hidden}}};
+        const auto same = [](const UserSettings &s, const RecordGraphs &record) {
+            return s.precise && s.interval == I::HalfSecond && s.record == record;
+        };
+        // No file, and a file from before the switches existed.
+        QVERIFY(ClockSettings::read(dir).record == RecordGraphs{});
+        f.write(path, old);
+        QVERIFY(same(ClockSettings::read(dir), {}));
+        for (const auto &[key, value] : keys) {
+            RecordGraphs one, others{false, false, false, false, false};
+            one.*value = false;
+            others.*value = true;
+            f.write(path, old + key + "false\n");
+            QVERIFY2(same(ClockSettings::read(dir), one), key.constData());
+            f.write(path, "[Other]\n" + key + "false\n" + old);
+            QVERIFY2(same(ClockSettings::read(dir), {}), key.constData());
+            f.write(path, "[CPU]\n" + key + "false\n" + old);
+            QVERIFY2(same(ClockSettings::read(dir), {}), key.constData());
+            // This key missing, repeated or broken, all others off.
+            QByteArray rest = old;
+            for (const auto &[name, unused] : keys)
+                if (name != key)
+                    rest += name + "false\n";
+            f.write(path, rest);
+            QVERIFY2(same(ClockSettings::read(dir), others), key.constData());
+            for (const auto broken : {"", "False", "0", "no", "false ", " false", "fals", "falsee", "true", "garbage"}) {
+                f.write(path, rest + key + broken + '\n');
+                QVERIFY2(same(ClockSettings::read(dir), others), key + broken);
+                f.write(path, old + key + broken + '\n' + rest.sliced(old.size()));
+                QVERIFY2(same(ClockSettings::read(dir), others), key + broken);
+            }
+            f.write(path, rest + key + "false\n" + key + "false\n");
+            QVERIFY2(same(ClockSettings::read(dir), others), key.constData());
+        }
+        for (int bits = 0; bits < 32; ++bits) {
+            RecordGraphs record;
+            for (size_t i = 0; i < keys.size(); ++i)
+                record.*keys[i].second = bits & (1 << i);
+            QVERIFY(ClockSettings::write(dir, {true, I::HalfSecond, record}));
+            QVERIFY(same(ClockSettings::read(dir), record));
+        }
+        // The other two settings and the switches never overwrite each other.
+        const RecordGraphs mixed{false, true, false, true, false};
+        QVERIFY(ClockSettings::write(dir, {true, I::HalfSecond, mixed}));
+        {
+            Window w(f.paths);
+            QTRY_VERIFY(w.m_precise.has_value());
+            QVERIFY(same(w.settings(), mixed));
+            w.m_preferencesAction->trigger();
+            w.m_preferences->intervalChanged(I::OneSecond);
+            w.m_preferences->preciseChanged(false);
+            QVERIFY(w.settings().record == mixed);
+        }
+        auto saved = ClockSettings::read(dir);
+        QVERIFY(!saved.precise && saved.interval == I::OneSecond && saved.record == mixed);
     }
 
     void intervalDefaultMenu()
@@ -5873,24 +6871,24 @@ private Q_SLOTS:
         w.selectPage(Page::Cpu);
         settleSamples(w);
         QSignalSpy started(&w.m_watcher, &QFutureWatcherBase::started);
-        w.applySettings(true, I::HalfSecond);
+        w.applySettings({true, I::HalfSecond});
         settleSamples(w);
         QCOMPARE(started.count(), 1);
         QCOMPARE(w.m_timer->interval(), 500);
         w.setCpuInterval(I::HalfSecond);
-        w.applySettings(true, I::FiveSeconds);
+        w.applySettings({true, I::FiveSeconds});
         QCOMPARE(w.m_timer->interval(), 500);
         w.openSettingsMenu();
         auto *menu = w.m_settingsMenu->actions().first()->menu();
         QCOMPARE(menu->actions().first()->text(), u"Default (5 seconds)"_s);
         QVERIFY(menu->actions()[1]->isChecked());
-        w.applySettings(true, I::OneSecond);
+        w.applySettings({true, I::OneSecond});
         QCOMPARE(menu->actions().first()->text(), u"Default (1 second)"_s);
         menu->actions().first()->trigger();
         QCOMPARE(w.m_timer->interval(), 1000);
         w.m_settingsMenu->hide();
         w.setCpuInterval(I::Paused);
-        w.applySettings(false, I::FiveSeconds);
+        w.applySettings({false, I::FiveSeconds});
         QVERIFY(!w.m_samplingCadence);
         QVERIFY(!QFileInfo::exists(f.paths.path(u"config/platinum-task-managerrc"_s)));
     }
@@ -5947,7 +6945,9 @@ private Q_SLOTS:
         }
         QFile saved(f.paths.path(file));
         QVERIFY(saved.open(QIODevice::ReadOnly));
-        QCOMPARE(saved.readAll(), QByteArray("[CPU]\nPreciseClocks=false\n[General]\nDefaultUpdateIntervalMs=2000\n"));
+        QCOMPARE(saved.readAll(), QByteArray("[CPU]\nPreciseClocks=false\n[General]\nDefaultUpdateIntervalMs=2000\n"
+                                              "RecordCpu=true\nRecordMemory=true\nRecordGpu=true\n"
+                                              "RecordNetwork=true\nRecordHidden=true\n"));
         saved.close();
         QCOMPARE(QDir(dir).entryList(QDir::Files | QDir::Hidden).size(), 1);
         Window w(f.paths);
@@ -6128,7 +7128,7 @@ private Q_SLOTS:
                 QByteArray::fromStdString(Priv::recordText({std::string(32, 'a'), 2})));
         f.hybridCpu();
         Window w(f.paths);
-        w.m_recordHidden = false;
+        stopWhenHidden(w);
         w.m_timer->disconnect(&w);
         w.show();
         QTRY_VERIFY(w.m_machine && w.m_precise && !w.m_refreshActive);
@@ -6376,7 +7376,9 @@ private Q_SLOTS:
         dialog.findChild<QTabBar *>()->setCurrentIndex(1);
         QList<QLabel *> labels;
         for (const auto &name : {u"cpuIcon"_s, u"powerIcon"_s, u"speedIcon"_s, u"infoIcon"_s,
-                                 u"counterWarningIcon"_s, u"powerWarningIcon"_s, u"saveWarningIcon"_s}) {
+                                 u"counterWarningIcon"_s, u"powerWarningIcon"_s, u"saveWarningIcon"_s,
+                                 u"recordCpuIcon"_s, u"recordMemoryIcon"_s, u"recordNetworkIcon"_s,
+                                 u"recordGpuIcon"_s, u"recordHiddenIcon"_s}) {
             auto *label = dialog.findChild<QLabel *>(name);
             QVERIFY(label);
             labels.append(label);
@@ -6407,6 +7409,283 @@ private Q_SLOTS:
             });
         }
         reload([] { Q_EMIT KIconLoader::global()->iconChanged(KIconLoader::Desktop); });
+    }
+
+    // The CPU tab's icons load with its first visit, without moving anything.
+    void preferencesLateIcons()
+    {
+        Fixture f;
+        About::Preferences dialog(nullptr);
+        dialog.showAccess(f.paths);
+        QCoreApplication::processEvents();
+        auto *tabs = dialog.findChild<QTabBar *>();
+        const auto icon = [&](const QString &name) { return dialog.findChild<QLabel *>(name); };
+        const QList late{icon(u"cpuIcon"_s), icon(u"powerIcon"_s), icon(u"speedIcon"_s), icon(u"infoIcon"_s),
+                         icon(u"counterWarningIcon"_s), icon(u"powerWarningIcon"_s)};
+        const auto loaded = [&] {
+            return std::ranges::count_if(late, [](auto *label) { return !label->pixmap().isNull(); });
+        };
+        QCOMPARE(loaded(), 0);
+        QVERIFY(!icon(u"recordCpuIcon"_s)->pixmap().isNull() && !icon(u"saveWarningIcon"_s)->pixmap().isNull());
+        QList<QSize> hints;
+        for (auto *label : late)
+            hints << label->minimumSizeHint();
+        const QSize opened = dialog.size();
+        tabs->setCurrentIndex(1);
+        QCOMPARE(loaded(), late.size());
+        for (int i = 0; i < late.size(); ++i)
+            QCOMPARE(late[i]->minimumSizeHint(), hints[i]);
+        QCOMPARE(late[4]->minimumSizeHint(), QSize(16, 16));
+        QCOMPARE(dialog.size(), opened);
+        // Not loaded twice, and a change while hidden waits for the next visit.
+        const auto key = late[0]->pixmap().cacheKey();
+        tabs->setCurrentIndex(0);
+        tabs->setCurrentIndex(1);
+        QCOMPARE(late[0]->pixmap().cacheKey(), key);
+        tabs->setCurrentIndex(0);
+        for (auto *label : late)
+            label->clear();
+        auto pal = dialog.palette();
+        pal.setColor(QPalette::WindowText, QColor(33, 88, 155));
+        dialog.setPalette(pal);
+        QCOMPARE(loaded(), 0);
+        tabs->setCurrentIndex(1);
+        QCOMPARE(loaded(), late.size());
+        QCOMPARE(dialog.size(), opened);
+    }
+
+    // The heights a text remembers follow its text, font, style and margins.
+    void preferencesTextHeights()
+    {
+        QWidget parent;
+        auto *text = About::wrappedText(u"One two three four five six seven eight nine ten."_s);
+        auto *plain = new QLabel(text->text());
+        plain->setTextFormat(Qt::PlainText);
+        plain->setWordWrap(true);
+        for (auto *label : {text, plain}) {
+            label->setParent(&parent);
+            label->ensurePolished();
+        }
+        const auto same = [&] {
+            for (int pass = 0; pass < 2; ++pass)
+                for (int width : {60, 90, 60, 140, 400, 90, 60})
+                    if (text->heightForWidth(width) != plain->heightForWidth(width))
+                        return false;
+            return text->heightForWidth(60) > text->heightForWidth(400);
+        };
+        QVERIFY(same());
+        const auto change = [&](auto apply) {
+            const int before = text->heightForWidth(60);
+            for (auto *label : {text, plain})
+                apply(label);
+            return same() && text->heightForWidth(60) != before;
+        };
+        QVERIFY(change([](QLabel *l) { l->setText(l->text() + u" And a few more words to wrap."_s); }));
+        QVERIFY(change([](QLabel *l) { auto f = l->font(); f.setPixelSize(31); l->setFont(f); }));
+        QVERIFY(change([](QLabel *l) { l->setContentsMargins(3, 40, 3, 40); }));
+        QVERIFY(change([](QLabel *l) { l->setStyleSheet(u"font-size: 11px"_s); }));
+        const int before = text->heightForWidth(60);
+        auto font = parent.font();
+        font.setPixelSize(47);
+        for (auto *label : {text, plain}) {
+            label->setStyleSheet({});
+            label->setFont({});
+        }
+        parent.setFont(font); // Inherited
+        QVERIFY(same() && text->heightForWidth(60) != before);
+    }
+
+    void preferencesRecord()
+    {
+        using namespace About;
+        Fixture f;
+        Preferences dialog(nullptr);
+        QList<RecordGraphs> changes;
+        dialog.recordChanged = [&](const RecordGraphs &record) { changes << record; };
+        const QStringList ids{u"recordCpu"_s, u"recordMemory"_s, u"recordNetwork"_s, u"recordGpu"_s, u"recordHidden"_s};
+        const QStringList names{u"CPU"_s, u"Memory"_s, u"Network"_s, u"GPU"_s, u"When minimized or hidden"_s};
+        const std::array values{&RecordGraphs::cpu, &RecordGraphs::memory, &RecordGraphs::network,
+                                &RecordGraphs::gpu, &RecordGraphs::hidden};
+        QList<QAbstractButton *> switches;
+        for (const auto &id : ids) {
+            switches << dialog.findChild<QAbstractButton *>(id);
+            QVERIFY(switches.last());
+        }
+        dialog.showAccess(f.paths);
+        for (auto *button : switches) {
+            QVERIFY(!button->isEnabled()); // Until the settings are loaded.
+            button->click();
+        }
+        QVERIFY(changes.isEmpty());
+        const auto show = [&](const RecordGraphs &record, bool failed = false) {
+            dialog.setClockState(false, CounterAccess::Untested, {}, failed, {}, UpdateInterval::TwoSeconds, false, record);
+        };
+        for (int i = 0; i < 5; ++i) {
+            RecordGraphs record;
+            record.*values[i] = false;
+            show(record);
+            for (int j = 0; j < 5; ++j) {
+                QVERIFY(switches[j]->isEnabled());
+                QCOMPARE(switches[j]->isChecked(), i != j);
+            }
+            // One click reports all five, with only this one changed.
+            changes.clear();
+            switches[i]->click();
+            QVERIFY(changes == QList{RecordGraphs{}});
+            switches[i]->click();
+            QVERIFY(changes == (QList{RecordGraphs{}, record}));
+        }
+        const auto error = dialog.findChild<QLabel *>(u"preferencesSaveError"_s)->text();
+        for (bool failed : {true, false}) {
+            show({}, failed);
+            for (int i = 0; i < 5; ++i) {
+                auto *face = QAccessible::queryAccessibleInterface(switches[i]);
+                QVERIFY(face);
+                QCOMPARE(face->role(), QAccessible::CheckBox);
+                QVERIFY(face->state().checkable && face->state().checked);
+                QCOMPARE(face->text(QAccessible::Name), names[i]);
+                const auto description = face->text(QAccessible::Description);
+                QVERIFY(description.size() > 20);
+                QCOMPARE(description.contains(error), failed);
+            }
+        }
+        // Keyboard, in the order of the rows, always scrolled into view.
+        dialog.activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(&dialog));
+        auto *scroll = dialog.findChild<QScrollArea *>(u"preferencesScroll"_s);
+        auto *bar = scroll->verticalScrollBar();
+        auto *tabs = dialog.findChild<QTabBar *>();
+        const QSize opened = dialog.size();
+        QVERIFY(dialog.frameGeometry().height() <= dialog.screen()->availableGeometry().height());
+        for (bool small : {false, true}) {
+            if (small) {
+                dialog.resize(dialog.width(), 1);
+                QCoreApplication::processEvents();
+                QTRY_VERIFY(bar->maximum() > 0);
+            }
+            dialog.findChild<QComboBox *>(u"defaultInterval"_s)->setFocus();
+            for (int i = 0; i < 5; ++i) {
+                QTest::keyClick(dialog.focusWidget(), Qt::Key_Tab);
+                QCOMPARE(dialog.focusWidget(), switches[i]);
+                QVERIFY(scroll->viewport()->rect().contains(
+                    QRect(switches[i]->mapTo(scroll->viewport(), QPoint()), switches[i]->size())));
+                changes.clear();
+                QTest::keyClick(switches[i], Qt::Key_Space);
+                QCOMPARE(changes.size(), 1);
+                QVERIFY(!(changes.last().*values[i]));
+                QTest::keyClick(switches[i], Qt::Key_Space);
+                QVERIFY(changes.last() == RecordGraphs{});
+            }
+        }
+        // Clicking never resizes, both tabs share one size, nothing is cut off.
+        dialog.resize(opened);
+        QCoreApplication::processEvents();
+        for (auto *button : switches) {
+            QTest::mouseClick(button, Qt::LeftButton);
+            QCoreApplication::processEvents();
+            QCOMPARE(dialog.size(), opened);
+        }
+        for (int tab : {1, 0, 1, 0}) {
+            tabs->setCurrentIndex(tab);
+            for (int n = 0; n < 4; ++n)
+                QCoreApplication::processEvents();
+            QCOMPARE(dialog.size(), opened);
+        }
+        const auto checkLabels = [&] {
+            auto *general = switches[0]->parentWidget()->parentWidget();
+            int seen = 0;
+            for (auto *label : general->findChildren<QLabel *>()) {
+                if (label->wordWrap()) {
+                    ++seen;
+                    QVERIFY2(label->height() >= label->heightForWidth(label->width()), qPrintable(label->text()));
+                }
+            }
+            QCOMPARE(seen, 12);
+            QCOMPARE(scroll->horizontalScrollBar()->maximum(), 0);
+            QCOMPARE(scroll->widget()->height(), general->layout()->totalHeightForWidth(scroll->widget()->width()));
+        };
+        checkLabels();
+        // Long names and large fonts wrap instead of widening the window.
+        const int minimum = dialog.minimumWidth();
+        for (auto *label : switches[0]->parentWidget()->findChildren<QLabel *>()) {
+            if (names.contains(label->text())) {
+                QCOMPARE(label->textFormat(), Qt::PlainText);
+                label->setText(QStringList(20, u"<b>langer</b>"_s).join(u' '));
+            }
+        }
+        QEvent translated(QEvent::LanguageChange); // Drops the measured heights.
+        QCoreApplication::sendEvent(&dialog, &translated);
+        for (int n = 0; n < 4; ++n)
+            QCoreApplication::processEvents();
+        QCOMPARE(dialog.minimumWidth(), minimum);
+        QCOMPARE(dialog.width(), opened.width());
+        checkLabels();
+        auto font = dialog.font();
+        font.setPointSize(20);
+        dialog.setFont(font);
+        for (int n = 0; n < 6; ++n)
+            QCoreApplication::processEvents();
+        checkLabels();
+    }
+
+    // The switches from the click to the file and to the graphs.
+    void preferencesRecordSaves()
+    {
+        using namespace About;
+        Fixture f;
+        f.write(u"proc/meminfo"_s, "MemTotal: 1000 kB\nMemAvailable: 400 kB\n");
+        f.write(u"proc/stat"_s, "cpu 100 0 0 100\ncpu0 100 0 0 100\n");
+        const auto dir = f.paths.path(u"config"_s);
+        const auto file = dir + u"/platinum-task-managerrc"_s;
+        const auto button = [](Window &w, const QString &id) { return w.m_preferences->findChild<QAbstractButton *>(id); };
+        QVERIFY(ClockSettings::write(dir, {true, UpdateInterval::OneSecond}));
+        {
+            Window w(f.paths);
+            w.m_timer->disconnect(&w);
+            w.show();
+            QTRY_VERIFY(w.m_precise && w.m_firstResult && !w.m_refreshActive);
+            w.m_preferencesAction->trigger();
+            // Preferences covers the main window, which counts as hidden then.
+            w.windowHandle()->setVisible(false);
+            QTRY_VERIFY(!w.m_visibleSampling && w.recording());
+            for (const auto &id : {u"recordCpu"_s, u"recordMemory"_s, u"recordNetwork"_s, u"recordGpu"_s})
+                button(w, id)->click();
+            QVERIFY(!w.recording() && !w.m_timer->isActive());
+            button(w, u"recordMemory"_s)->click();
+            QVERIFY(w.recording() && w.m_timer->isActive() && w.recordMemory() && !w.recordCpu());
+            button(w, u"recordHidden"_s)->click();
+            QVERIFY(!w.recording());
+            settleSamples(w);
+            QVERIFY(w.m_saving);
+        } // Quits right after the click. The last state is still written.
+        auto saved = ClockSettings::read(dir);
+        QVERIFY(saved.precise && saved.interval == UpdateInterval::OneSecond);
+        QVERIFY(saved.record == (RecordGraphs{false, true, false, false, false}));
+
+        Window w(f.paths);
+        w.m_timer->disconnect(&w);
+        QTRY_VERIFY(w.m_precise.has_value());
+        QVERIFY(w.m_record == saved.record);
+        w.m_preferencesAction->trigger();
+        QVERIFY(!button(w, u"recordCpu"_s)->isChecked() && button(w, u"recordMemory"_s)->isChecked());
+        QVERIFY(QFile::remove(file) && QDir().mkdir(file)); // force rename failure
+        button(w, u"recordGpu"_s)->click();
+        QTRY_VERIFY(w.m_saveFailed && !w.m_saving);
+        QVERIFY(w.m_record.gpu); // Still applies for this session.
+        auto *retry = w.m_preferences->findChild<QPushButton *>(u"preferencesRetry"_s);
+        QVERIFY(retry->isVisible());
+        QVERIFY(QDir().rmdir(file));
+        retry->click();
+        QTRY_VERIFY(!w.m_saveFailed && !w.m_saving);
+        saved = ClockSettings::read(dir);
+        QVERIFY(saved.precise && saved.record == (RecordGraphs{false, true, false, true, false}));
+        // Setting the interval or precise clocks keeps the switches.
+        w.m_preferences->intervalChanged(UpdateInterval::FiveSeconds);
+        w.m_preferences->preciseChanged(false);
+        QTRY_VERIFY(!w.m_saving);
+        QVERIFY(w.m_record == saved.record);
+        QTRY_VERIFY(ClockSettings::read(dir).record == saved.record && !ClockSettings::read(dir).precise);
+        QCOMPARE(int(ClockSettings::read(dir).interval), 5000);
     }
 
     void preferencesWideState()
@@ -6607,7 +7886,9 @@ private Q_SLOTS:
             QTRY_VERIFY(state->text() != u"Checking…");
             QCoreApplication::processEvents();
             QCOMPARE(dialog.size(), opened);
-            QVERIFY(scroll->verticalScrollBar()->maximum() > 0);
+            // While Details are closed the taller General tab leaves room.
+            if (open)
+                QVERIFY(scroll->verticalScrollBar()->maximum() > 0);
         }
         toggle->click();
         dialog.handleActionFinished(Priv::Action::CountersOn, Priv::Outcome::Dismissed, {});
@@ -7835,7 +9116,7 @@ private Q_SLOTS:
         std::atomic_bool gate = false;
         QSemaphore entered, unblock;
         Window w(f.paths);
-        w.m_recordHidden = false;
+        stopWhenHidden(w);
         w.setPageInterval(Window::Page::Network, Window::PageInterval::Paused);
         const auto release = qScopeGuard([&] { unblock.release(); });
         w.m_timer->disconnect(&w);
@@ -8051,7 +9332,7 @@ private Q_SLOTS:
             return count;
         };
         About::AboutWindow window(f.paths);
-        window.m_recordHidden = false;
+        stopWhenHidden(window);
         EndTaskFixture endTask;
         endTask.source.procRoot = f.paths.path(u"proc"_s);
         window.m_endTaskSource = std::make_shared<About::EndTaskSource>(endTask.source);
@@ -8334,7 +9615,7 @@ private Q_SLOTS:
         };
         stat(100, 100);
         About::AboutWindow window(f.paths);
-        window.m_recordHidden = false;
+        stopWhenHidden(window);
         window.m_timer->disconnect(&window);
         window.selectPage(Window::Page::Cpu);
         window.show();
@@ -8582,7 +9863,7 @@ private Q_SLOTS:
 
         CpuClockTrace clockTrace;
         About::AboutWindow window(f.paths);
-        window.m_recordHidden = false;
+        stopWhenHidden(window);
         window.setPageInterval(Window::Page::Network, Window::PageInterval::Paused);
         // This test supplies its own regular ticks. Keep the timer running
         // for the sampling gates and timer-ID checks.
@@ -8807,7 +10088,7 @@ private Q_SLOTS:
         };
 
         Window window(f.paths);
-        window.m_recordHidden = false;
+        stopWhenHidden(window);
         window.setPageInterval(Window::Page::Network, Window::PageInterval::Paused);
         window.m_timer->disconnect(&window);
         window.show();
@@ -8977,7 +10258,7 @@ private Q_SLOTS:
         };
         stat(100, 100);
         About::AboutWindow window(f.paths);
-        window.m_recordHidden = false;
+        stopWhenHidden(window);
         if (startOnCpu)
             window.selectPage(Window::Page::Cpu);
         window.show();
@@ -11525,7 +12806,7 @@ private Q_SLOTS:
         fixture.process(neighbor);
         TestWindowTasks tasks;
         Window window(fixture.paths);
-        window.m_recordHidden = false;
+        stopWhenHidden(window);
         window.m_taskPlugin = &tasks;
         window.m_endTaskSource = std::make_shared<About::EndTaskSource>(fixture.source);
         publishCloseRows(window, {app, other});
@@ -11949,7 +13230,7 @@ private Q_SLOTS:
         fixture.pss(100, 1048575);
 
         About::AboutWindow window(fixture.paths);
-        window.m_recordHidden = false;
+        stopWhenHidden(window);
         window.show();
         auto *view = window.findChild<QTreeView *>();
         auto *model = view->model();

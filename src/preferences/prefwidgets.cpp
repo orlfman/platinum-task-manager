@@ -9,7 +9,9 @@
 #include <QAccessibleWidget>
 #include <QEvent>
 #include <QHBoxLayout>
+#include <QIcon>
 #include <QPainter>
+#include <QStyle>
 
 using namespace Qt::StringLiterals;
 
@@ -50,43 +52,150 @@ public:
 };
 }
 
-static QLabel *iconLabel(const QString &name, int width)
+// The layouts ask for the same few heights again and again, and QLabel lays
+// out its text each time.
+class WrappedLabel final : public QLabel
 {
-    auto *label = new QLabel;
+public:
+    using QLabel::QLabel;
+    int heightForWidth(int width) const override
+    {
+        if (m_text != text() || m_font != font()) {
+            m_text = text();
+            m_font = font();
+            m_heights = {};
+        }
+        for (const auto &known : m_heights) {
+            if (known.width == width)
+                return known.height;
+        }
+        const int height = QLabel::heightForWidth(width);
+        m_heights[m_next] = {width, height};
+        m_next = (m_next + 1) % m_heights.size();
+        return height;
+    }
+
+protected:
+    bool event(QEvent *event) override
+    {
+        switch (event->type()) {
+        case QEvent::Polish:
+        case QEvent::StyleChange:
+        case QEvent::FontChange:
+        case QEvent::ApplicationFontChange:
+        case QEvent::ContentsRectChange:
+        case QEvent::ScreenChangeInternal:
+        case QEvent::DevicePixelRatioChange:
+            m_heights = {};
+            break;
+        default:
+            break;
+        }
+        return QLabel::event(event);
+    }
+
+private:
+    struct Known { int width = -1, height = 0; };
+    mutable std::array<Known, 3> m_heights;
+    mutable size_t m_next = 0;
+    mutable QString m_text;
+    mutable QFont m_font;
+};
+
+// Takes the same room before its icon is loaded, because the window is sized
+// for both tabs. An empty QLabel is as high as a line of text.
+class IconLabel final : public QLabel
+{
+public:
+    explicit IconLabel(QSize size) : m_size(size) {}
+    QSize sizeHint() const override { return m_size; }
+    QSize minimumSizeHint() const override { return m_size; }
+
+private:
+    QSize m_size;
+};
+
+static QLabel *iconLabel(const QString &name, int width, int height)
+{
+    auto *label = new IconLabel({width, height});
     label->setObjectName(name);
     label->setFixedWidth(width);
     return label;
 }
 
 PreferenceIcons::PreferenceIcons()
-    : cpu(iconLabel(u"cpuIcon"_s, 26)), power(iconLabel(u"powerIcon"_s, 26)),
-      speed(iconLabel(u"speedIcon"_s, 26)), info(iconLabel(u"infoIcon"_s, 16)),
-      counterWarning(iconLabel(u"counterWarningIcon"_s, 16)), powerWarning(iconLabel(u"powerWarningIcon"_s, 16)),
-      saveWarning(iconLabel(u"saveWarningIcon"_s, 16))
+    : cpu(iconLabel(u"cpuIcon"_s, 26, 22)), power(iconLabel(u"powerIcon"_s, 26, 22)),
+      speed(iconLabel(u"speedIcon"_s, 26, 22)), info(iconLabel(u"infoIcon"_s, 16, 16)),
+      counterWarning(iconLabel(u"counterWarningIcon"_s, 16, 16)),
+      powerWarning(iconLabel(u"powerWarningIcon"_s, 16, 16)), saveWarning(iconLabel(u"saveWarningIcon"_s, 16, 16)),
+      graphs{iconLabel(u"recordCpuIcon"_s, 22, 22), iconLabel(u"recordMemoryIcon"_s, 22, 22),
+             iconLabel(u"recordNetworkIcon"_s, 22, 22), iconLabel(u"recordGpuIcon"_s, 22, 22),
+             iconLabel(u"recordHiddenIcon"_s, 22, 22)}
 {
+}
+
+static QPixmap iconPixmap(const QWidget &dialog, const QString &name, int size)
+{
+    return KDE::icon(name, KIconColors(dialog.palette())).pixmap(QSize(size, size), dialog.devicePixelRatioF());
+}
+
+void PreferenceIcons::showCpu(const QWidget &dialog, bool shown)
+{
+    m_cpuShown = shown;
+    if (!shown || std::exchange(m_cpuLoaded, true))
+        return;
+    cpu->setPixmap(iconPixmap(dialog, u"cpu"_s, 22));
+    power->setPixmap(iconPixmap(dialog, u"preferences-system-power-management"_s, 22));
+    speed->setPixmap(iconPixmap(dialog, u"speedometer"_s, 22));
+    info->setPixmap(iconPixmap(dialog, u"dialog-information"_s, 16));
+    for (auto *label : {counterWarning, powerWarning})
+        label->setPixmap(saveWarning->pixmap());
 }
 
 void PreferenceIcons::refresh(const QWidget &dialog)
 {
-    const KIconColors colors(dialog.palette());
     const auto dpr = dialog.devicePixelRatioF();
-    const auto pixmap = [&](const QString &name, int size) {
-        return KDE::icon(name, colors).pixmap(QSize(size, size), dpr);
+    const KIconColors colors(dialog.palette());
+    saveWarning->setPixmap(iconPixmap(dialog, u"dialog-warning"_s, 16));
+    m_cpuLoaded = false;
+    showCpu(dialog, m_cpuShown);
+
+    // The sidebar's icons and fallbacks (NavigationRail::reloadIcons()), so
+    // other icon themes and desktops without KDE's don't leave a blank.
+    const auto themed = [&](std::initializer_list<QString> names, QStyle::StandardPixmap fallback) {
+        for (const auto &name : names) {
+            // One lookup, like iconPixmap() but null for a missing icon.
+            const auto icon = KIconLoader::global()->loadScaledIcon(name, KIconLoader::Desktop, dpr, QSize(22, 22),
+                KIconLoader::DefaultState, {}, nullptr, true, colors);
+            if (!icon.isNull())
+                return icon;
+        }
+        for (const auto &name : names) {
+            if (const auto icon = QIcon::fromTheme(name); !icon.isNull())
+                return icon.pixmap(QSize(22, 22), dpr);
+        }
+        return dialog.style()->standardIcon(fallback, nullptr, &dialog).pixmap(QSize(22, 22), dpr);
     };
-    cpu->setPixmap(pixmap(u"cpu"_s, 22));
-    power->setPixmap(pixmap(u"preferences-system-power-management"_s, 22));
-    speed->setPixmap(pixmap(u"speedometer"_s, 22));
-    info->setPixmap(pixmap(u"dialog-information"_s, 16));
-    const auto warning = pixmap(u"dialog-warning"_s, 16);
-    for (auto *label : {counterWarning, powerWarning, saveWarning})
-        label->setPixmap(warning);
+    graphs[0]->setPixmap(themed({u"show-gpu-effects"_s, u"cpu-symbolic"_s, u"cpu"_s, u"computer"_s},
+                                QStyle::SP_ComputerIcon));
+    graphs[1]->setPixmap(themed({u"dialog-memory"_s, u"memory"_s, u"computer"_s}, QStyle::SP_ComputerIcon));
+    graphs[2]->setPixmap(themed({u"network-wired"_s, u"network-workgroup"_s}, QStyle::SP_DriveNetIcon));
+    graphs[3]->setPixmap(themed({u"monitor"_s, u"video-display"_s}, QStyle::SP_ComputerIcon));
+    graphs[4]->setPixmap(themed({u"view-hidden"_s, u"view-conceal-symbolic"_s, u"window-minimize"_s,
+                                 u"window-minimize-symbolic"_s}, QStyle::SP_TitleBarMinButton));
+}
+
+QLabel *wrappedText(const QString &text)
+{
+    auto *label = new WrappedLabel(text);
+    label->setTextFormat(Qt::PlainText);
+    label->setWordWrap(true);
+    return label;
 }
 
 QLabel *preferenceText(const QString &text)
 {
-    auto *label = new QLabel(text);
-    label->setTextFormat(Qt::PlainText);
-    label->setWordWrap(true);
+    auto *label = wrappedText(text);
     auto font = label->font();
     if (font.pointSizeF() > 0)
         font.setPointSizeF(font.pointSizeF() * 0.9);

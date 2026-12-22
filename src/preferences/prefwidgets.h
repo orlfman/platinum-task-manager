@@ -6,6 +6,8 @@
 #include <QAbstractButton>
 #include <QLabel>
 
+#include <array>
+
 namespace About
 {
 class PreferenceSwitch final : public QAbstractButton
@@ -61,11 +63,19 @@ private:
 
 // The dialog layouts own the labels. Resolve each distinct icon once
 // per theme, palette or scale change, including the hidden error rows.
+// Those of the CPU tab wait until it's shown.
 struct PreferenceIcons {
     PreferenceIcons();
     void refresh(const QWidget &dialog);
+    void showCpu(const QWidget &dialog, bool shown);
 
     QLabel *cpu, *power, *speed, *info, *counterWarning, *powerWarning, *saveWarning;
+    // The background graph rows, in the order they are shown.
+    std::array<QLabel *, 5> graphs;
+
+private:
+    bool m_cpuShown = false, m_cpuLoaded = false;
 };
-QLabel *preferenceText(const QString &text);
+QLabel *wrappedText(const QString &text);
+QLabel *preferenceText(const QString &text); // Smaller
 }

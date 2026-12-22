@@ -68,10 +68,27 @@ bool GpuStore::canRecord(int index) const
         || (c.info.driver == u"i915" && c.choice.source == IntelSource::Whole);
 }
 
+bool GpuStore::canRecordAny() const
+{
+    for (int i = 0; i < count(); ++i) {
+        if (canRecord(i))
+            return true;
+    }
+    return false;
+}
+
 void GpuStore::stop(int index)
 {
     if (index >= 0)
         m_cards[index].pending = true;
+}
+
+// A stopped graph ends at the present when it's shown again, or it would jump
+// when its first reading arrives.
+void GpuStore::resume(int index, qint64 now)
+{
+    if (index >= 0 && m_cards[index].pending)
+        m_cards[index].end = std::max(m_cards[index].end, now);
 }
 
 void GpuStore::noteInterval(int ms)

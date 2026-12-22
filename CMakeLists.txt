@@ -193,8 +193,13 @@ if(BUILD_TESTING)
     set(ptm_gui_session /bin/bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/private-gui-session.sh")
     add_test(NAME about-window COMMAND ${ptm_gui_session} $<TARGET_FILE:about-window-test> -platform offscreen)
     add_test(NAME about-window-cpu-150 COMMAND ${ptm_gui_session} $<TARGET_FILE:about-window-test>
-        -platform offscreen hiddenActions restoreIntel restoreNetwork intervalSettings intervalDefaultMenu preciseSettings preciseCounters preciseLifecycle preciseAvailability cpuSplitAcrossSeeds cpuPowerErrorFits cpuPrivilegesChanged preferences preferencesMinimumHeight preferencesLayout preferencesHiddenFontChange preferencesOneSize preferencesSpareHeight preferencesIcons preferencesWideState preferencesSwitchStates preferencesSwitchActions)
+        -platform "offscreen:configfile=${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/screen-150.json"
+        hiddenActions recordSwitches recordOwnPage recordHiddenSwitches recordPausedPages recordResetNotKept recordInFlight recordSwitchedTwice recordMemoryReturn recordWithoutCard recordFastRestore recordIntervalInFlight recordLateSettings recordGpuCards restoreIntel restoreNetwork intervalSettings recordSettings intervalDefaultMenu preciseSettings preciseCounters preciseLifecycle preciseAvailability cpuSplitAcrossSeeds cpuPowerErrorFits cpuPrivilegesChanged preferences preferencesMinimumHeight preferencesLayout preferencesHiddenFontChange preferencesOneSize preferencesSpareHeight preferencesIcons preferencesLateIcons preferencesTextHeights preferencesRecord preferencesRecordSaves preferencesWideState preferencesSwitchStates preferencesSwitchActions)
     set_tests_properties(about-window-cpu-150 PROPERTIES ENVIRONMENT_MODIFICATION "QT_SCALE_FACTOR=set:1.5")
+    # Shorter than either Preferences tab, so the window is held to the screen.
+    add_test(NAME about-window-small-screen COMMAND ${ptm_gui_session} $<TARGET_FILE:about-window-test>
+        -platform "offscreen:configfile=${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/screen-small.json"
+        preferencesRecord preferencesMinimumHeight preferencesHiddenFontChange preferencesSpareHeight preferencesIcons preferencesLateIcons)
     add_executable(memory-page-test tests/mempage-test.cpp src/memory/mempage.cpp)
     target_include_directories(memory-page-test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
     target_link_libraries(memory-page-test PRIVATE about-system-data Qt6::Test Qt6::Widgets)
@@ -233,7 +238,7 @@ if(BUILD_TESTING)
         "${CMAKE_CURRENT_SOURCE_DIR}/tools/preview-plasma.sh")
     set_tests_properties(preview-plasma PROPERTIES TIMEOUT 10)
     # Leak checking stays on in sanitizer builds; see tests/lsan.supp.
-    set_tests_properties(about-system-data memory-data network-data process-data cpu-data gpu-data about-window about-window-cpu-150 memory-page process-page process-page-150 network-page network-page-150 gpu-page gpu-page-150 cpu-page cpu-page-150 PROPERTIES
+    set_tests_properties(about-system-data memory-data network-data process-data cpu-data gpu-data about-window about-window-cpu-150 about-window-small-screen memory-page process-page process-page-150 network-page network-page-150 gpu-page gpu-page-150 cpu-page cpu-page-150 PROPERTIES
         ENVIRONMENT "LSAN_OPTIONS=suppressions=${CMAKE_CURRENT_SOURCE_DIR}/tests/lsan.supp:print_suppressions=1")
 endif()
 

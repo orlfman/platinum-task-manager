@@ -14,9 +14,17 @@
 
 namespace About
 {
+// Which graphs keep recording while their page isn't shown, and whether any
+// do while the window is hidden. On unless the user turned one off.
+struct RecordGraphs {
+    bool cpu = true, memory = true, network = true, gpu = true, hidden = true;
+    bool operator==(const RecordGraphs &) const = default;
+};
+
 struct UserSettings {
     bool precise = false;
     UpdateInterval interval = UpdateInterval::TwoSeconds;
+    RecordGraphs record = {};
 };
 
 // Owned by the window. File I/O never runs on its thread.

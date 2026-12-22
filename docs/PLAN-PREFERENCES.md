@@ -1124,10 +1124,18 @@ this would have added.
   PreciseClocks=true
   [General]
   DefaultUpdateIntervalMs=2000
+  RecordCpu=true
+  RecordMemory=true
+  RecordGpu=true
+  RecordNetwork=true
+  RecordHidden=true
   ```
-  PreciseClocks can also be `false`. Each atomic save writes both keys.
+  PreciseClocks and the five Record keys (since 2026-12-21, the background
+  graph switches) can also be `false`. Each atomic save writes every key.
   Unknown entries are discarded. No lock file. Across sessions the last
-  save wins for both values, even if only one was edited.
+  save wins for all values, even if only one was edited.
+- **Record keys:** only a single plain `false` turns one off. Missing,
+  repeated or malformed means on, each key on its own.
 - **General** accepts exactly 500, 1000, 2000 or 5000 milliseconds.
   Invalid, duplicate and missing keys fall back independently (off for
   clocks, 2000 for interval). Loading applies both settings together

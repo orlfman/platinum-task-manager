@@ -1,5 +1,8 @@
 # Plan: graphs that keep recording on other pages
 
+**Both parts are built, 2026-12-21.** Part 1 is committed in `9b79bad`. Part 2 waits
+for an independent review and the user (see `PLAN.md` status).
+
 2026-12-20, Claude Code (Claude Opus 5.5), against `762ab59`. **Handed
 off for building in two parts** (user), no code changed yet:
 `docs/HANDOFF-BACKGROUND-GRAPHS-PART1.md`, everything records by default, then
@@ -124,6 +127,11 @@ Each key is parsed on its own. Only `true` and `false` count. Missing, repeated
 or malformed gives `true` without affecting the other keys. An older version of
 the app drops these keys when it saves. `applySettings()` takes the whole
 `UserSettings` instead of a growing parameter list.
+
+Built with two details this plan left open (2026-12-21). Until the settings are
+loaded no graph counts as switched on, so a window that starts minimized reads
+nothing until then. If they load between showing the window and its first expose
+event, that event still chooses the first reading (#429).
 
 ### 2.2 CPU and Memory off
 

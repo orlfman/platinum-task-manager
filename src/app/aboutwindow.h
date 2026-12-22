@@ -4,7 +4,7 @@
 #pragma once
 
 #include "data/systemdata.h"
-#include "preferences/interval.h"
+#include "preferences/clocksettings.h"
 #include "cpu/cpudata.h"
 #include "cpu/cpupage.h"
 #include "memory/memdata.h"
@@ -45,7 +45,6 @@ class ApplicationsMenu;
 class ApplicationsView;
 class NavigationRail;
 class Preferences;
-class ClockSettings;
 class PrivAction;
 class GpuPage;
 class GpuHelper;
@@ -95,6 +94,7 @@ private:
         SampleKind kind = SampleKind::Regular;
         bool background = false; // Only graph readings, behind a paused page or while hidden.
         bool deferDevices = false;
+        bool cpuGraph = false, memoryGraph = false; // Decided when the task starts.
         bool due = true;
         qint64 started = 0;
         bool precise = false;
@@ -119,8 +119,9 @@ private:
     };
     struct Refresh {
         SampleTask task;
-        CpuSampleTime sampleTime{};
+        std::optional<CpuSampleTime> sampleTime; // Only for a completed reading.
         bool seeded = false;
+        bool usageRead = false;
         std::optional<MachineInfo> machine; // Populated on the first poll only (#12).
         std::optional<MemorySnapshot> memory;
         std::optional<GpuSnapshot> gpu;
@@ -190,7 +191,8 @@ private:
     void setMemoryInterval(PageInterval interval) { setPageInterval(Page::Memory, interval); }
     PageInterval pageInterval(Page page) const;
     bool visibleForSampling() const;
-    void applySettings(bool precise, PageInterval rate);
+    void applySettings(const UserSettings &settings);
+    UserSettings settings() const { return {m_precise.value_or(false), m_defaultInterval, m_record}; }
     void saveSettings();
     PageInterval intervalChoice(Page page) const;
     void intervalChanged(Page page);
@@ -235,7 +237,8 @@ private:
     std::stop_source m_stop;
     QFutureWatcher<Refresh> m_watcher;
     std::unique_ptr<ClockSettings> m_clockSettings;
-    std::optional<bool> m_precise;
+    std::optional<bool> m_precise; // Empty until the settings are loaded.
+    RecordGraphs m_record;
     bool m_saveFailed = false;
     bool m_saving = false;
     bool m_countersWanted = false;
@@ -260,8 +263,8 @@ private:
     bool m_networkPauseBreak = false; // A Network pause survives visits to other pages.
     std::optional<std::chrono::milliseconds> m_samplingCadence;
     bool m_background = false;
-    bool m_recordHidden = true;
     bool m_openForSampling = false; // From showEvent until close or deferred quit.
+    bool m_visibilityKnown = false; // From the first expose, hide or minimize.
     bool recording() const { return m_background || m_samplingCadence.has_value(); }
     std::chrono::milliseconds recordingCadence() const
     {
@@ -299,15 +302,32 @@ private:
     void applyResult(Refresh &result);
     struct Graphs {
         bool cpu, memory, network, gpu;
+        bool otherGpus; // Every card except the one the GPU page is reading.
         bool operator==(const Graphs &) const = default;
     };
-    bool recordCpu() const { return recording(); }
-    bool recordMemory() const { return recording(); }
+    // Nothing counts as switched on until the settings are loaded.
+    bool switchedOn(bool RecordGraphs::*graph) const { return m_precise && m_record.*graph; }
+    // CPU and Memory also record behind their own Paused page.
+    bool recordCpu() const
+    {
+        return recording() && (switchedOn(&RecordGraphs::cpu) || (m_visibleSampling && m_page == Page::Cpu));
+    }
+    bool recordMemory() const
+    {
+        return recording() && (switchedOn(&RecordGraphs::memory) || (m_visibleSampling && m_page == Page::Memory));
+    }
     bool recordNetwork() const;
     bool recordGpu() const;
+    bool recordOtherGpus() const { return recordGpu() && switchedOn(&RecordGraphs::gpu); }
+    bool backgroundWanted(bool visible) const;
+    void stopIfNothingRecords();
+    void noteIntervals();
     bool backgroundGpu(int index) const;
     Graphs graphs() const;
     Graphs m_graphs{};
+    // Graphs that stopped since the running task started. Its result can't
+    // count for them, even if they are back on when it arrives.
+    struct { bool cpu = false, memory = false, network = false; } m_stoppedInTask;
     bool m_visibleSampling = false;
     bool m_firstResult = false;
     bool devicesReady() const { return m_firstResult && m_precise.has_value(); }

@@ -6,7 +6,7 @@
 #include "cpu/cpudata.h"
 #include "helper/privhelper.h"
 #include "privlauncher.h"
-#include "interval.h"
+#include "clocksettings.h"
 #include "prefwidgets.h"
 
 #include <QDialog>
@@ -42,8 +42,9 @@ public:
     ~Preferences() override;
     void setClockState(std::optional<bool> enabled, CounterAccess access, ClockStatus status, bool saveFailed,
                        const ClockPolicy &policy = {}, UpdateInterval rate = UpdateInterval::TwoSeconds,
-                       bool saving = false);
+                       bool saving = false, const RecordGraphs &record = {});
     std::function<void(UpdateInterval)> intervalChanged;
+    std::function<void(const RecordGraphs &)> recordChanged;
     std::function<void()> retrySave;
     std::function<void(ClockSupport, std::optional<int>)> policyRead;
     void refreshPolicy();
@@ -63,6 +64,7 @@ private:
     // Sync refreshes the pre-change baseline at the current width for Grow.
     enum class FitReason { Full, Grow, Resize, Layout, Sync };
     void buildCard(QVBoxLayout *body, bool counters);
+    void buildRecordCard(QVBoxLayout *body);
     bool updatePrecise();
     void updateCounterDetails();
     void startRead();
@@ -102,6 +104,8 @@ private:
     QWidget *m_general, *m_cpu;
     QComboBox *m_interval;
     QLabel *m_intervalHint;
+    std::array<PreferenceSwitch *, 5> m_record;
+    std::array<QLabel *, 5> m_recordHints;
     QPushButton *m_retry;
     QMetaObject::Connection m_screenChange, m_windowChange, m_focusChange;
     bool m_stale = true;

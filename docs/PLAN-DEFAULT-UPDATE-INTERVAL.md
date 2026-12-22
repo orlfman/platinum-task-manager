@@ -11,7 +11,7 @@ single Close button below them. Start with two tabs.
 
 | Tab | Contents |
 | --- | --- |
-| General | Default update interval and its short explanation |
+| General | Default update interval and its short explanation. Since 2026-12-21 also Keep graphs going in the background, five switches (`PLAN-BACKGROUND-GRAPHS.md` section 2) |
 | CPU | Hardware counters with Precise clocks, then CPU power under System access |
 
 Keep Hardware counters and Precise clocks together so the dependency is
@@ -24,6 +24,11 @@ Open on General the first time. Remember the last tab for this session
 only. If a system change is running or its result hasn't been seen when
 the dialog reopens, show CPU. While the dialog is open, flag an unseen
 result on its tab with an accessible description and leave focus alone.
+
+**General is the taller tab since 2026-12-21.** With the five switches the window
+opens at 650x597 in stock Breeze (650x551 before) and the CPU tab has the spare
+height. The rule below is unchanged, the window opens at the size the taller
+tab needs. A screen too small for that gets a scrollbar.
 
 **One window size (user, 2026-12-19, after the desktop review).** The
 window opens at the size the CPU tab needs, whichever tab is shown, and
@@ -128,6 +133,9 @@ paused and GPU stays at 1 second. A fresh launch starts all four at
    [General]
    DefaultUpdateIntervalMs=2000
    ```
+
+   Since 2026-12-21 the five background graph switches follow in the same
+   group ([Preferences §5](PLAN-PREFERENCES.md)).
 
    Retain the 4 KiB regular-file limit, no symlink following and strict
    CPU parsing. Accept only ASCII 500, 1000, 2000 or 5000 for the interval.

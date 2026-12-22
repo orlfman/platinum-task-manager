@@ -9,6 +9,8 @@
 #include <bitset>
 #include <vector>
 
+class AboutWindowTest;
+
 namespace About
 {
 struct GpuPoint {
@@ -42,13 +44,16 @@ public:
     void choose(int index, IntelSource source, bool failed = false);
     bool applyChoice(int index);
     bool canRecord(int index) const;
+    bool canRecordAny() const;
     void stop(int index);
+    void resume(int index, qint64 now);
     void noteInterval(int ms);
     Change apply(const GpuSnapshot &sample, int cadenceMs, bool historyOnly = false, bool due = true);
     const GpuHistory &history(int index) const { return m_cards.at(index).history; }
 
 private:
     friend class GpuPage;
+    friend class ::AboutWindowTest;
     enum Field { Usage, Video, Memory, Power, Temperature, Clock, Status, Hotspot, MemoryTemp,
                  MemoryClock, Shared, Fan, Driver, Count };
     struct Card {
