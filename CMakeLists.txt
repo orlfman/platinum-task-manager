@@ -177,6 +177,9 @@ if(BUILD_TESTING)
 
     add_executable(cpu-data-test tests/cpudata-test.cpp)
     target_link_libraries(cpu-data-test PRIVATE about-system-data Qt6::Test)
+    # Lets the tests return the errors sysfs gives for a removed zone and replace
+    # zones during a check. Builds with _FILE_OFFSET_BITS=64 call the 64 names.
+    target_link_options(cpu-data-test PRIVATE -Wl,--wrap=pread,--wrap=pread64,--wrap=fstatat,--wrap=fstatat64)
     add_test(NAME cpu-data COMMAND cpu-data-test)
 
     add_executable(privaction-quit-probe tests/privaction-quit-probe.cpp tests/privlauncher_test.cpp ${ptm_window_sources})

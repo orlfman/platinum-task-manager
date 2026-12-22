@@ -87,6 +87,23 @@ QByteArray readAttribute(const QDir &dir, const QString &name)
     return file.open(QIODevice::ReadOnly | QIODevice::Unbuffered) ? file.read(128).trimmed() : QByteArray();
 }
 
+Fd openAt(int dir, const char *name)
+{
+    Fd file;
+    do {
+        file.reset(::openat(dir, name, O_RDONLY | O_CLOEXEC));
+    } while (file.value < 0 && errno == EINTR);
+    return file;
+}
+
+QByteArray readAttribute(const Fd &dir, const char *name)
+{
+    const auto file = openAt(dir.value, name);
+    char bytes[128];
+    const auto n = file.value < 0 ? -1 : ::pread(file.value, bytes, sizeof(bytes), 0);
+    return n > 0 ? QByteArray(bytes, n).trimmed() : QByteArray();
+}
+
 // AMD node numbers use the PCI slot, independently of the hwmon index.
 std::optional<int> amdNodeFromPciAddress(QByteArrayView address)
 {
@@ -173,7 +190,8 @@ CpuPowerReason powerError(ssize_t n)
     if (n == -EACCES || n == -EPERM) {
         return CpuPowerReason::Access;
     }
-    return n == -ENOENT ? CpuPowerReason::NoInterface : CpuPowerReason::ReadFailed;
+    // A held file of a removed zone gives ENODEV.
+    return n == -ENOENT || n == -ENODEV || n == -EOPNOTSUPP ? CpuPowerReason::NoInterface : CpuPowerReason::ReadFailed;
 }
 }
 
@@ -258,8 +276,12 @@ struct CpuCollector::Data {
         CpuTemperatureState state = CpuTemperatureState::Normal;
     };
 
+    // The label, range and energy are all opened through one held directory.
+    // Its files are gone for good once the zone is, even if another zone gets
+    // the same name, so the energy always belongs to the label (#296, #437).
     struct RaplPackage {
-        SampleFile energy;
+        Fd zone;
+        Fd energy;
         std::optional<quint64> range;
         quint64 previous = 0, current = 0;
     };
@@ -275,6 +297,9 @@ struct CpuCollector::Data {
     std::vector<RaplPackage> rapl;
     CpuPowerReason raplFailure = CpuPowerReason::NoInterface;
     nanoseconds retryRaplAt{}; // Discovery when empty, fresh-open check otherwise.
+    int raplSearches = 0; // Left to do on consecutive samples, after zones went away.
+    bool raplFound = false; // The energy files were there since the last discovery.
+    bool raplMmio = false, raplMmioLocked = false;
     bool temperaturesKnown = false, temperatureRefresh = false;
     bool hasCoreTemperatureSensors = false;
     bool hybrid = false;
@@ -306,6 +331,7 @@ struct CpuCollector::Data {
     bool discoverAmdTemperatures(QList<QDir> devices, bool zenpower, std::vector<Temperature> &found, std::stop_token stop);
     bool readTemperatures(CpuSampleParts parts, std::stop_token stop);
     void invalidateRapl();
+    void loseRapl();
     bool discoverRapl(std::stop_token stop);
     enum class RaplCheck { Keep, Replaced, Missing, Denied };
     RaplCheck recheckRapl(std::stop_token stop) const;
@@ -851,6 +877,17 @@ void CpuCollector::Data::invalidateRapl()
     rapl.clear();
     powerTime.reset();
     retryRaplAt = {};
+    raplSearches = 0;
+}
+
+void CpuCollector::Data::loseRapl()
+{
+    // A driver reload brings the zones back soon, maybe one by one and under
+    // other names. Look on the next few samples, then once a minute.
+    if (raplFound)
+        raplSearches = 5;
+    rapl.clear();
+    raplFailure = CpuPowerReason::NoInterface;
 }
 
 namespace
@@ -859,6 +896,7 @@ struct RaplSelection {
     CpuPowerReason reason = CpuPowerReason::NoInterface;
     QString prefix;
     QStringList packages;
+    std::vector<Fd> zones; // The directory each package's label was read from.
     QStringList mmio;
 };
 
@@ -869,6 +907,11 @@ struct RaplCpu {
 };
 
 using RaplCpus = QVarLengthArray<RaplCpu, 64>;
+
+Fd openZone(const QDir &powercap, const QString &name)
+{
+    return Fd(::open(QFile::encodeName(powercap.filePath(name)).constData(), O_PATH | O_DIRECTORY | O_CLOEXEC));
+}
 
 // Keep selection separate from energy reads. Only Preferences inspects the
 // unused MMIO names, and those can never invalidate a selected primary set.
@@ -909,12 +952,14 @@ RaplSelection selectRapl(const SystemPaths &paths, const RaplCpus &cpus, std::st
         if (entries.isEmpty())
             continue;
         std::vector<Rapl::Zone> zones;
+        std::vector<Fd> dirs;
         zones.reserve(entries.size());
+        dirs.reserve(entries.size());
         for (const auto &name : entries) {
             if (stop.stop_requested())
                 return result;
-            const auto label = readAttribute(QDir(powercap.filePath(name)), u"name"_s);
-            zones.push_back({name.toStdString(), label.toStdString()});
+            const auto &dir = dirs.emplace_back(openZone(powercap, name));
+            zones.push_back({name.toStdString(), readAttribute(dir, "name").toStdString()});
         }
         const auto selected = Rapl::select(zones);
         if (selected.state == Rapl::State::Empty)
@@ -935,8 +980,10 @@ RaplSelection selectRapl(const SystemPaths &paths, const RaplCpus &cpus, std::st
         }
         if (!selected.covers(topology))
             return result;
-        for (auto i : selected.indices)
+        for (auto i : selected.indices) {
             result.packages.append(entries[i]);
+            result.zones.push_back(std::move(dirs[i]));
+        }
         result.prefix = prefix == Rapl::Prefix::Primary ? u"intel-rapl"_s : u"intel-rapl-mmio"_s;
         result.reason = CpuPowerReason::None;
         break;
@@ -944,12 +991,59 @@ RaplSelection selectRapl(const SystemPaths &paths, const RaplCpus &cpus, std::st
     return result;
 }
 
-RaplZoneAccess energyAccess(const QString &name, const QByteArray &path)
+RaplZoneAccess energyAccess(const QString &name, const Fd &zone)
 {
     struct stat info{};
-    if (::stat(path.constData(), &info) < 0 || !S_ISREG(info.st_mode))
+    if (::fstatat(zone.value, "energy_uj", &info, 0) < 0 || !S_ISREG(info.st_mode))
         return {name, {}, {}};
     return {name, info.st_mode & 07777, info.st_ino};
+}
+
+RaplAccess readRaplAccess(const SystemPaths &paths, const RaplSelection &selected, std::stop_token stop)
+{
+    RaplAccess result;
+    if (stop.stop_requested())
+        return {};
+    if (selected.reason == CpuPowerReason::NoInterface)
+        result.policy = RaplPolicy::Unavailable;
+    if (selected.reason != CpuPowerReason::None)
+        return result;
+
+    result.prefix = selected.prefix;
+    bool readable = true, unknown = false;
+    qsizetype granted = 0;
+    for (qsizetype i = 0; i < selected.packages.size(); ++i) {
+        if (stop.stop_requested())
+            return {};
+        const auto &zone = selected.zones[i];
+        result.zones.append(energyAccess(selected.packages[i], zone));
+        const auto probe = openAt(zone.value, "energy_uj");
+        if (probe.value < 0 && powerError(-errno) == CpuPowerReason::NoInterface)
+            result.zones.last() = {selected.packages[i], {}, {}}; // Gone since the line before.
+        const auto mode = result.zones.last().mode;
+        unknown |= !mode;
+        granted += (mode.value_or(0) & S_IROTH) != 0;
+        readable &= probe.value >= 0;
+    }
+    result.readable = readable;
+    if (!unknown)
+        result.policy = granted == 0 ? RaplPolicy::Off
+            : granted == result.zones.size() ? RaplPolicy::On : RaplPolicy::Partial;
+
+    if (selected.prefix == u"intel-rapl") {
+        const QDir powercap(paths.path(u"sys/class/powercap"_s));
+        for (const auto &name : selected.mmio) {
+            if (stop.stop_requested())
+                return {};
+            const auto zone = openZone(powercap, name);
+            if (!Rapl::packageOf(readAttribute(zone, "name").toStdString()))
+                continue;
+            const auto alias = energyAccess(name, zone);
+            if (alias.mode && (*alias.mode & S_IROTH))
+                result.worldReadableAliases.append(alias);
+        }
+    }
+    return result;
 }
 }
 
@@ -979,52 +1073,15 @@ RaplAccess readRaplAccess(const SystemPaths &paths, std::stop_token stop)
             }
         }
     }
-    const auto selected = selectRapl(paths, cpus, stop);
+    // Zones replaced during the check show up as missing files, never as those
+    // of another zone (#439). Then look once more.
     RaplAccess result;
-    if (stop.stop_requested())
-        return {};
-    if (selected.reason == CpuPowerReason::NoInterface)
-        result.policy = RaplPolicy::Unavailable;
-    if (selected.reason != CpuPowerReason::None)
-        return result;
-
-    const QDir powercap(paths.path(u"sys/class/powercap"_s));
-    result.prefix = selected.prefix;
-    bool readable = true, unknown = false;
-    qsizetype granted = 0;
-    for (const auto &name : selected.packages) {
+    for (int attempt = 0; attempt < 2; ++attempt) {
+        result = readRaplAccess(paths, selectRapl(paths, cpus, stop), stop);
         if (stop.stop_requested())
             return {};
-        const auto path = QFile::encodeName(powercap.filePath(name + u"/energy_uj"_s));
-        result.zones.append(energyAccess(name, path));
-        const auto mode = result.zones.last().mode;
-        unknown |= !mode;
-        granted += (mode.value_or(0) & S_IROTH) != 0;
-        if (stop.stop_requested())
-            return {};
-        Fd probe;
-        do {
-            probe.reset(::open(path.constData(), O_RDONLY | O_CLOEXEC));
-        } while (probe.value < 0 && errno == EINTR);
-        readable &= probe.value >= 0;
-    }
-    result.readable = readable;
-    if (!unknown)
-        result.policy = granted == 0 ? RaplPolicy::Off
-            : granted == result.zones.size() ? RaplPolicy::On : RaplPolicy::Partial;
-
-    if (selected.prefix == u"intel-rapl") {
-        for (const auto &name : selected.mmio) {
-            if (stop.stop_requested())
-                return {};
-            const QDir zone(powercap.filePath(name));
-            const auto label = readAttribute(zone, u"name"_s);
-            if (!Rapl::packageOf(label.toStdString()))
-                continue;
-            const auto alias = energyAccess(name, QFile::encodeName(zone.filePath(u"energy_uj"_s)));
-            if (alias.mode && (*alias.mode & S_IROTH))
-                result.worldReadableAliases.append(alias);
-        }
+        if (std::ranges::all_of(result.zones, [](const auto &zone) { return zone.mode.has_value(); }))
+            break;
     }
     return result;
 }
@@ -1034,41 +1091,39 @@ bool CpuCollector::Data::discoverRapl(std::stop_token stop)
     RaplCpus topology;
     for (const auto &cpu : cpus)
         topology.append({cpu.topology.cpu, cpu.online, cpu.topology.packageId});
-    const auto selected = selectRapl(paths, topology, stop);
+    auto selected = selectRapl(paths, topology, stop);
     if (stop.stop_requested())
         return false;
+    std::vector<RaplPackage> found;
     if (selected.reason == CpuPowerReason::None) {
-        const QDir powercap(paths.path(u"sys/class/powercap"_s));
-        std::vector<RaplPackage> found;
-        found.reserve(selected.packages.size());
-        for (const auto &name : selected.packages) {
+        found.reserve(selected.zones.size());
+        for (auto &zone : selected.zones) {
             if (stop.stop_requested())
                 return false;
-            const QDir zone(powercap.filePath(name));
-            found.push_back({SampleFile(zone.filePath(u"energy_uj"_s)),
-                             number<quint64>(readAttribute(zone, u"max_energy_range_uj"_s))});
+            const auto range = number<quint64>(readAttribute(zone, "max_energy_range_uj"));
+            found.push_back({std::move(zone), {}, range});
         }
-        rapl = std::move(found);
+        raplMmio = selected.prefix != u"intel-rapl";
     } else {
         raplFailure = selected.reason == CpuPowerReason::IncompleteZones
             ? CpuPowerReason::IncompleteZones : CpuPowerReason::NoInterface;
     }
+    rapl = std::move(found);
+    raplFound = raplMmioLocked = false;
     retryRaplAt = out.sampleTime.boottime + minutes(1);
     return true;
 }
 
 CpuCollector::Data::RaplCheck CpuCollector::Data::recheckRapl(std::stop_token stop) const
 {
-    // Held reads can outlive a permission change. Check identity too, in
-    // case the same zone path now names a different counter.
+    // Held reads can outlive a permission change. Check identity too.
     auto result = RaplCheck::Keep;
     for (const auto &package : rapl) {
         if (stop.stop_requested())
             break;
-        const auto &energy = package.energy;
-        Fd fresh(::open(energy.path.constData(), O_RDONLY | O_CLOEXEC));
+        const auto fresh = openAt(package.zone.value, "energy_uj");
         struct stat current, held;
-        if (fresh.value < 0 || ::fstat(fresh.value, &current) < 0 || ::fstat(energy.fd.value, &held) < 0) {
+        if (fresh.value < 0 || ::fstat(fresh.value, &current) < 0 || ::fstat(package.energy.value, &held) < 0) {
             const auto error = powerError(-errno);
             if (error == CpuPowerReason::Access)
                 return RaplCheck::Denied; // Takes precedence over any missing zone.
@@ -1084,8 +1139,12 @@ CpuCollector::Data::RaplCheck CpuCollector::Data::recheckRapl(std::stop_token st
 
 bool CpuCollector::Data::readPower(std::stop_token stop, milliseconds cadence)
 {
-    if (rapl.empty() && out.sampleTime.boottime >= retryRaplAt && !discoverRapl(stop)) {
-        return false;
+    // Locked MMIO zones may only be standing in while the primary set is away.
+    // Any other failure is of a zone known to be the same, so a search can't help.
+    if ((rapl.empty() || raplMmioLocked) && (raplSearches > 0 || out.sampleTime.boottime >= retryRaplAt)) {
+        if (!discoverRapl(stop))
+            return false;
+        raplSearches = std::max(raplSearches - 1, 0);
     }
     if (stop.stop_requested()) {
         return false;
@@ -1106,9 +1165,21 @@ bool CpuCollector::Data::readPower(std::stop_token stop, milliseconds cadence)
         if (stop.stop_requested()) {
             return false;
         }
-        reopened &= package.energy.fd.value < 0;
+        const bool open = package.energy.value < 0;
+        reopened &= open;
+        if (open)
+            package.energy = openAt(package.zone.value, "energy_uj");
         char bytes[64];
-        const auto n = package.energy.read(bytes, sizeof(bytes), keepOpen);
+        ssize_t n = -1;
+        if (package.energy.value >= 0) {
+            do {
+                n = ::pread(package.energy.value, bytes, sizeof(bytes), 0);
+            } while (n < 0 && errno == EINTR);
+        }
+        if (n < 0)
+            n = -errno;
+        if (!keepOpen)
+            package.energy.reset();
         const auto energy = n > 0 && n < ssize_t(sizeof(bytes)) ? number<quint64>(QByteArrayView(bytes, n)) : std::nullopt;
         if (!energy) {
             reason = powerError(n);
@@ -1116,7 +1187,7 @@ bool CpuCollector::Data::readPower(std::stop_token stop, milliseconds cadence)
             // A package read earlier in this loop must not keep a held file
             // that outlives its own access while the set is failing (#320).
             for (auto &held : rapl)
-                held.energy.fd.reset();
+                held.energy.reset();
             break;
         }
         package.current = *energy;
@@ -1141,20 +1212,25 @@ bool CpuCollector::Data::readPower(std::stop_token stop, milliseconds cadence)
         retryRaplAt = out.sampleTime.boottime + minutes(1);
         if (check == RaplCheck::Denied) {
             for (auto &package : rapl)
-                package.energy.fd.reset();
+                package.energy.reset();
             reason = CpuPowerReason::Access;
-        } else if (check == RaplCheck::Missing || check == RaplCheck::Replaced) {
+        } else if (check == RaplCheck::Missing) {
+            reason = CpuPowerReason::NoInterface;
+        } else if (check == RaplCheck::Replaced) {
             invalidateRapl();
             // A readable replacement stays visible while we re-baseline.
-            out.power = check == RaplCheck::Missing
-                ? CpuPowerReading{CpuPowerState::Unavailable, CpuPowerReason::NoInterface, {}}
-                : CpuPowerReading{CpuPowerState::Baseline, CpuPowerReason::None, {}};
+            out.power = CpuPowerReading{CpuPowerState::Baseline, CpuPowerReason::None, {}};
             return true;
         }
     }
     if (stop.stop_requested()) {
         return false;
     }
+    raplMmioLocked = raplMmio && reason == CpuPowerReason::Access;
+    if (reason == CpuPowerReason::NoInterface)
+        loseRapl();
+    else
+        raplFound = true;
     if (reason != CpuPowerReason::None) {
         powerTime.reset();
         out.power = CpuPowerReading{CpuPowerState::Unavailable, reason, {}};

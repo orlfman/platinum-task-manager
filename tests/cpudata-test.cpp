@@ -12,6 +12,7 @@
 
 #include <fcntl.h>
 #include <fstream>
+#include <functional>
 #include <sys/prctl.h>
 #include <sys/resource.h>
 #include <numeric>
@@ -22,6 +23,50 @@
 using namespace About;
 using namespace Qt::StringLiterals;
 using namespace std::chrono_literals;
+
+// The error for the next read of an energy file, once.
+static int nextPowerError = 0;
+static bool failsPowerRead(int fd)
+{
+    if (!nextPowerError || !QFile::symLinkTarget(u"/proc/self/fd/%1"_s.arg(fd)).contains(u"/energy_uj"_s))
+        return false;
+    errno = std::exchange(nextPowerError, 0);
+    return true;
+}
+extern "C" ssize_t __real_pread(int fd, void *buffer, size_t size, off_t offset);
+extern "C" ssize_t __wrap_pread(int fd, void *buffer, size_t size, off_t offset)
+{
+    return failsPowerRead(fd) ? -1 : __real_pread(fd, buffer, size, offset);
+}
+extern "C" ssize_t __real_pread64(int fd, void *buffer, size_t size, off64_t offset);
+extern "C" ssize_t __wrap_pread64(int fd, void *buffer, size_t size, off64_t offset)
+{
+    return failsPowerRead(fd) ? -1 : __real_pread64(fd, buffer, size, offset);
+}
+
+// Called before and after the permissions of an energy file are read.
+static std::function<void()> aroundPowerStat;
+static void powerStat(const char *name)
+{
+    if (aroundPowerStat && QByteArrayView(name).endsWith("energy_uj"))
+        aroundPowerStat();
+}
+extern "C" int __real_fstatat(int dir, const char *name, struct stat *info, int flags);
+extern "C" int __wrap_fstatat(int dir, const char *name, struct stat *info, int flags)
+{
+    powerStat(name);
+    const int result = __real_fstatat(dir, name, info, flags);
+    powerStat(name);
+    return result;
+}
+extern "C" int __real_fstatat64(int dir, const char *name, struct stat64 *info, int flags);
+extern "C" int __wrap_fstatat64(int dir, const char *name, struct stat64 *info, int flags)
+{
+    powerStat(name);
+    const int result = __real_fstatat64(dir, name, info, flags);
+    powerStat(name);
+    return result;
+}
 
 namespace
 {
@@ -95,6 +140,13 @@ struct Fixture {
     void joules(const QString &zone, const QByteArray &energy)
     {
         write(u"sys/class/powercap/"_s + zone + u"/energy_uj"_s, energy + '\n');
+    }
+
+    void setEnergy(const QString &zone, int joules) // In place, so a held file sees it.
+    {
+        QFile file(paths.path(u"sys/class/powercap/"_s + zone + u"/energy_uj"_s));
+        QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        QVERIFY(file.write(QByteArray::number(qint64(joules) * 1000000)) > 0);
     }
 
     CpuCollector collector(CpuCollector::FixtureFiles files = CpuCollector::FixtureFiles::Reopen)
@@ -250,6 +302,8 @@ private Q_SLOTS:
     void raplAccess();
     void raplAccessCoverage();
     void raplAccessDenied();
+    void raplAccessReplaced_data();
+    void raplAccessReplaced();
     void power();
     void powerZones();
     void powerPrefixCoverage();
@@ -263,6 +317,14 @@ private Q_SLOTS:
     void powerAccessRecovery();
     void powerIdentity();
     void powerRecheckRetry();
+    void powerSearches();
+    void powerFallbackDenied();
+    void powerReturns_data();
+    void powerReturns();
+    void powerReplacedUnseen();
+    void powerReplacedDuringSearch();
+    void powerErrors_data();
+    void powerErrors();
     void powerClockAdvance();
     void invalidRange_data();
     void invalidRange();
@@ -1406,6 +1468,64 @@ void CpuDataTest::raplAccessDenied()
     QCOMPARE(reason, CpuPowerReason::NoInterface);
 }
 
+void CpuDataTest::raplAccessReplaced_data()
+{
+    QTest::addColumn<int>("first"); // Two calls per permission read, before and after it.
+    QTest::addColumn<int>("times");
+    QTest::addColumn<RaplPolicy>("policy");
+    QTest::addColumn<QStringList>("zones");
+    const auto last = u"intel-rapl:2"_s;
+    QTest::newRow("not") << 0 << 0 << RaplPolicy::On << QStringList{Primary, Secondary};
+    QTest::newRow("first-zone") << 1 << 1 << RaplPolicy::On << QStringList{Primary, last};
+    QTest::newRow("first-zone-before-the-open") << 2 << 1 << RaplPolicy::On << QStringList{Primary, last};
+    QTest::newRow("second-zone-before-the-open") << 4 << 1 << RaplPolicy::On << QStringList{Primary, last};
+    QTest::newRow("second-zone") << 3 << 1 << RaplPolicy::On << QStringList{Primary, last};
+    QTest::newRow("mmio-alias") << 5 << 1 << RaplPolicy::On << QStringList{Primary, Secondary};
+    // Never what a mix of two sets would give, which is Partial.
+    QTest::newRow("again-and-again") << 1 << 100 << RaplPolicy::Unknown << QStringList{Primary, last};
+}
+
+void CpuDataTest::raplAccessReplaced()
+{
+    QFETCH(int, first);
+    QFETCH(int, times);
+    QFETCH(RaplPolicy, policy);
+    QFETCH(QStringList, zones);
+    Fixture f;
+    f.write(u"sys/devices/system/cpu/online"_s, "0-1");
+    f.write(u"sys/devices/system/cpu/cpu0/topology/physical_package_id"_s, "0");
+    f.write(u"sys/devices/system/cpu/cpu1/topology/physical_package_id"_s, "1");
+    const auto zone = [&](const QString &name, const QByteArray &label, mode_t mode) {
+        f.zone(name, label, "1", {});
+        const auto path = f.paths.path(u"sys/class/powercap/%1/energy_uj"_s.arg(name));
+        QCOMPARE(::chmod(QFile::encodeName(path).constData(), mode), 0);
+    };
+    zone(Primary, "package-0", 0444);
+    zone(Secondary, "package-1", 0444);
+    zone(Mmio, "package-0", 0444);
+    int calls = 0;
+    aroundPowerStat = [&] {
+        if (++calls < first || calls >= first + times)
+            return;
+        [&] { QVERIFY(QDir(f.paths.path(u"sys/class/powercap"_s)).removeRecursively()); }();
+        zone(Primary, "package-0", 0444);
+        zone(Secondary, "psys", 0000); // The old name of package 1.
+        zone(u"intel-rapl:2"_s, "package-1", 0444);
+        zone(Mmio, "psys", 0444);
+    };
+    const auto clear = qScopeGuard([] { aroundPowerStat = {}; });
+    const auto access = readRaplAccess(f.paths);
+    QVERIFY(calls >= 5 || times > 1);
+    QCOMPARE(access.policy, policy);
+    QCOMPARE(access.readable, policy == RaplPolicy::On);
+    QStringList names;
+    for (const auto &entry : access.zones)
+        names.append(entry.name);
+    QCOMPARE(names, zones);
+    // The world-readable MMIO zone is an alias only while it is a package.
+    QCOMPARE(access.worldReadableAliases.size(), times == 0 ? 1 : 0);
+}
+
 void CpuDataTest::power()
 {
     Fixture f({CpuKind::Plain, CpuKind::Plain});
@@ -1895,6 +2015,345 @@ void CpuDataTest::powerRecheckRetry()
         else
             QCOMPARE(power().reason, CpuPowerReason::NoInterface);
     }
+}
+
+void CpuDataTest::powerSearches()
+{
+    if (::geteuid() == 0)
+        QSKIP("Root can open mode 000 files");
+    Fixture f;
+    f.zone(Primary, "package-0", "0", {});
+    auto collector = f.collector(CpuCollector::FixtureFiles::KeepOpen);
+    const auto power = [&] { return *collector.sample(Part::Power)->power; };
+    f.time = 10s;
+    QCOMPARE(power().state, Power::Baseline);
+    const int notify = inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
+    QVERIFY(notify >= 0);
+    const auto cleanup = qScopeGuard([&] { ::close(notify); });
+    const auto powercap = QFile::encodeName(f.paths.path(u"sys/class/powercap"_s));
+    QVERIFY(inotify_add_watch(notify, powercap.constData(), IN_OPEN | IN_ONLYDIR) >= 0);
+    const auto listed = [&] { // Whether the zones were listed since the last call.
+        alignas(inotify_event) char buffer[4096];
+        bool found = false;
+        for (ssize_t n; (n = ::read(notify, buffer, sizeof(buffer))) > 0;) {
+            for (ssize_t at = 0; at < n;) {
+                const auto *event = reinterpret_cast<const inotify_event *>(buffer + at);
+                found |= event->len == 0; // Named events are for its entries.
+                at += ssize_t(sizeof(*event) + event->len);
+            }
+        }
+        return found;
+    };
+    // The samples, two seconds apart, that listed the zones.
+    const auto searches = [&](int samples, CpuPowerReason reason) {
+        QList<int> result;
+        listed();
+        for (int i = 0; i < samples; ++i) {
+            f.time += 2s;
+            if (const auto now = power().reason; now != reason)
+                return QList<int>{-1, i, int(now)};
+            if (listed())
+                result.append(i);
+        }
+        return result;
+    };
+    const auto path = QFile::encodeName(f.paths.path(u"sys/class/powercap/intel-rapl:0/energy_uj"_s));
+    const QDir zone(f.paths.path(u"sys/class/powercap/intel-rapl:0"_s));
+
+    // The zone is still there, so a search can't help, however long it fails.
+    f.joules(Primary, "broken");
+    collector.resetPowerBaseline();
+    QCOMPARE(searches(75, CpuPowerReason::ReadFailed), QList<int>{0}); // The reset's own.
+    f.joules(Primary, "0");
+    QCOMPARE(::chmod(path.constData(), 0000), 0);
+    QCOMPARE(searches(75, CpuPowerReason::Access), QList<int>{});
+    QCOMPARE(::chmod(path.constData(), 0644), 0);
+    QCOMPARE(searches(2, CpuPowerReason::None), QList<int>{});
+
+    // The zone went away. Five searches in a row, then one a minute.
+    QVERIFY(QDir(zone).removeRecursively());
+    nextPowerError = ENODEV;
+    const auto clear = qScopeGuard([] { nextPowerError = 0; });
+    QCOMPARE(searches(70, CpuPowerReason::NoInterface), QList<int>({1, 2, 3, 4, 5, 35, 65}));
+    // Back under another name, and found by the next one.
+    f.zone(Secondary, "package-0", "0", {});
+    QCOMPARE(searches(25, CpuPowerReason::NoInterface), QList<int>{});
+    QCOMPARE(searches(3, CpuPowerReason::None), QList<int>{0});
+
+    // Without its file a zone is no use, and finding it doesn't start over.
+    QVERIFY(QFile::remove(f.paths.path(u"sys/class/powercap/intel-rapl:1/energy_uj"_s)));
+    nextPowerError = ENODEV;
+    QCOMPARE(searches(40, CpuPowerReason::NoInterface), QList<int>({1, 2, 3, 4, 5, 35}));
+
+    // A page re-entry looks once, and doesn't add searches in a row, even if
+    // the zone worked until then.
+    f.joules(Secondary, "0");
+    collector.resetPowerBaseline();
+    QCOMPARE(searches(2, CpuPowerReason::None), QList<int>{0});
+    QVERIFY(QFile::remove(f.paths.path(u"sys/class/powercap/intel-rapl:1/energy_uj"_s)));
+    collector.resetPowerBaseline();
+    QCOMPARE(searches(40, CpuPowerReason::NoInterface), QList<int>({0, 30}));
+
+    // The same in the middle of the searches in a row.
+    f.joules(Secondary, "0");
+    collector.resetPowerBaseline();
+    QCOMPARE(searches(2, CpuPowerReason::None), QList<int>{0});
+    QVERIFY(QFile::remove(f.paths.path(u"sys/class/powercap/intel-rapl:1/energy_uj"_s)));
+    nextPowerError = ENODEV;
+    QCOMPARE(searches(3, CpuPowerReason::NoInterface), QList<int>({1, 2}));
+    collector.resetPowerBaseline();
+    QCOMPARE(searches(10, CpuPowerReason::NoInterface), QList<int>{0});
+
+    // An earlier reason doesn't come back between searches.
+    f.joules(Primary, "0"); // No name.
+    collector.resetPowerBaseline();
+    QCOMPARE(searches(3, CpuPowerReason::IncompleteZones), QList<int>{0});
+    QVERIFY(QDir(zone).removeRecursively());
+    f.time += 1min;
+    QCOMPARE(searches(5, CpuPowerReason::NoInterface), QList<int>{0});
+}
+
+void CpuDataTest::powerFallbackDenied()
+{
+    if (::geteuid() == 0)
+        QSKIP("Root can open mode 000 files");
+    Fixture f;
+    f.zone(Primary, "package-0", "0", {});
+    f.zone(Mmio, "package-0", "0", {});
+    const auto mmio = QFile::encodeName(f.paths.path(u"sys/class/powercap/intel-rapl-mmio:0/energy_uj"_s));
+    QCOMPARE(::chmod(mmio.constData(), 0000), 0);
+    const auto restore = qScopeGuard([&] { ::chmod(mmio.constData(), 0644); });
+    auto collector = f.collector();
+    const auto power = [&] { return *collector.sample(Part::Power)->power; };
+    const QDir primary(f.paths.path(u"sys/class/powercap/intel-rapl:0"_s));
+    f.time = 10s;
+    QCOMPARE(power().state, Power::Baseline);
+
+    // While the primary zone is away a search falls back to the locked MMIO
+    // zone. That must not hide the primary zone for good.
+    for (const int away : {3, 20}) {
+        QVERIFY(QDir(primary).removeRecursively());
+        f.time += 2s;
+        QCOMPARE(power().reason, CpuPowerReason::NoInterface);
+        for (int i = 0; i < away; ++i) {
+            f.time += 2s;
+            QCOMPARE(power().reason, CpuPowerReason::Access);
+        }
+        f.zone(Primary, "package-0", "0", {});
+        // Five searches in a row, then a minute after the fifth.
+        for (int i = away; i >= 5 && i < 34; ++i) {
+            f.time += 2s;
+            QCOMPARE(power().reason, CpuPowerReason::Access);
+        }
+        f.time += 2s;
+        QCOMPARE(power().state, Power::Baseline);
+        f.joules(Primary, "2000000");
+        f.time += 2s;
+        QCOMPARE(power().watts, 1.);
+    }
+}
+
+namespace
+{
+struct FixtureZone {
+    QString zone;
+    QByteArray label; // Empty writes no name file.
+    int joulesPerSecond;
+    bool locked = false;
+};
+using FixtureZones = QList<FixtureZone>;
+}
+
+void CpuDataTest::powerReturns_data()
+{
+    // Zones that are back on the third and on the fourth sample after they
+    // went away, then the first sample with a baseline and the watts.
+    QTest::addColumn<int>("packages");
+    QTest::addColumn<FixtureZones>("third");
+    QTest::addColumn<FixtureZones>("fourth");
+    QTest::addColumn<int>("incompleteUntil");
+    QTest::addColumn<int>("baseline");
+    QTest::addColumn<double>("watts");
+    const auto psys = u"intel-rapl:1"_s, last = u"intel-rapl:2"_s;
+    const FixtureZones all{{Primary, "package-0", 1}, {psys, "psys", 9}, {last, "package-1", 2}};
+    QTest::newRow("complete") << 2 << all << FixtureZones{} << 0 << 16 << 3.;
+    QTest::newRow("in-stages") << 2 << all.first(2) << all.last(1) << 18 << 18 << 3.;
+    QTest::newRow("half-under-new-numbers") << 2 << FixtureZones{{last, "package-0", 1}}
+                                            << FixtureZones{{u"intel-rapl:3"_s, "package-1", 2}} << 18 << 18 << 3.;
+    QTest::newRow("after-an-empty-search") << 2 << FixtureZones{} << all << 0 << 18 << 3.;
+    QTest::newRow("locked-other-zone") << 2 << FixtureZones{{Primary, "package-0", 1}, {psys, "psys", 9, true}, {last, "package-1", 2}}
+                                       << FixtureZones{} << 0 << 16 << 3.;
+    QTest::newRow("swapped") << 2 << FixtureZones{{Primary, "package-1", 1}, {Secondary, "package-0", 2}}
+                             << FixtureZones{} << 0 << 16 << 3.;
+    QTest::newRow("reused-number") << 1 << FixtureZones{}
+                                   << FixtureZones{{Primary, "psys", 9}, {Secondary, "package-0", 2}} << 0 << 18 << 2.;
+    QTest::newRow("duplicate") << 1 << FixtureZones{{Primary, "package-0", 9}, {Secondary, "package-0", 2}}
+                               << FixtureZones{} << 200 << 0 << 0.;
+    QTest::newRow("no-name") << 1 << FixtureZones{{Primary, {}, 9}, {Secondary, "package-0", 2}}
+                             << FixtureZones{} << 200 << 0 << 0.;
+    QTest::newRow("duplicate-after-an-empty-search")
+        << 1 << FixtureZones{} << FixtureZones{{Primary, "package-0", 9}, {Secondary, "package-0", 2}} << 200 << 0 << 0.;
+}
+
+void CpuDataTest::powerReturns()
+{
+    QFETCH(int, packages);
+    QFETCH(FixtureZones, third);
+    QFETCH(FixtureZones, fourth);
+    QFETCH(int, incompleteUntil);
+    QFETCH(int, baseline);
+    QFETCH(double, watts);
+    Fixture f({CpuKind::Plain, CpuKind::Plain});
+    f.machine.cpuTopology[1].packageId = packages - 1;
+    f.zone(Primary, "package-0", "0", {});
+    if (packages > 1)
+        f.zone(Secondary, "package-1", "0", {});
+    auto collector = f.collector(CpuCollector::FixtureFiles::KeepOpen);
+    const auto power = [&] { return *collector.sample(Part::Power)->power; };
+    f.time = 10s;
+    QCOMPARE(power().state, Power::Baseline);
+
+    // sysfs answers a held file of a removed zone with ENODEV.
+    QVERIFY(QDir(f.paths.path(u"sys/class/powercap"_s)).removeRecursively());
+    nextPowerError = ENODEV;
+    const auto clear = qScopeGuard([] { nextPowerError = 0; });
+    f.time = 12s;
+    QCOMPARE(power().reason, CpuPowerReason::NoInterface);
+    QCOMPARE(nextPowerError, 0);
+    f.time = 14s;
+    QCOMPARE(power().reason, CpuPowerReason::NoInterface);
+
+    FixtureZones present;
+    const auto add = [&](const FixtureZones &zones) {
+        for (const auto &zone : zones) {
+            if (zone.label.isEmpty())
+                f.joules(zone.zone, "0");
+            else
+                f.zone(zone.zone, zone.label, "0", {});
+            if (zone.locked)
+                QCOMPARE(::chmod(QFile::encodeName(f.paths.path(u"sys/class/powercap/"_s + zone.zone + u"/energy_uj"_s)).constData(), 0000), 0);
+        }
+        present += zones;
+    };
+    for (int t = 16; t <= 150; t += 2) {
+        if (t == 16)
+            add(third);
+        if (t == 18)
+            add(fourth);
+        for (const auto &zone : present) {
+            if (zone.locked)
+                continue;
+            f.setEnergy(zone.zone, t * zone.joulesPerSecond);
+        }
+        f.time = std::chrono::seconds(t);
+        const auto now = power();
+        const auto when = QByteArray::number(t) + " s";
+        if (present.isEmpty()) {
+            QVERIFY2(now.reason == CpuPowerReason::NoInterface && !now.watts, when.constData());
+        } else if (t < incompleteUntil) {
+            QVERIFY2(now.reason == CpuPowerReason::IncompleteZones && !now.watts, when.constData());
+        } else if (t == baseline) {
+            QVERIFY2(now.state == Power::Baseline, when.constData());
+        } else {
+            QVERIFY2(now.watts && qFuzzyCompare(*now.watts, watts),
+                     (when + ' ' + QByteArray::number(now.watts.value_or(-1))).constData());
+        }
+    }
+}
+
+void CpuDataTest::powerReplacedUnseen()
+{
+    if (::geteuid() == 0)
+        QSKIP("Root can open mode 000 files");
+    // Everything happens between two samples. The old name now belongs to
+    // another locked zone, but the held directory shows that ours is gone.
+    Fixture f;
+    f.zone(Primary, "package-0", "0", {});
+    const auto lock = [&] {
+        const auto path = f.paths.path(u"sys/class/powercap/intel-rapl:0/energy_uj"_s);
+        QCOMPARE(::chmod(QFile::encodeName(path).constData(), 0000), 0);
+    };
+    lock();
+    auto collector = f.collector(CpuCollector::FixtureFiles::KeepOpen);
+    const auto power = [&] { return *collector.sample(Part::Power)->power; };
+    f.time = 10s;
+    QCOMPARE(power().reason, CpuPowerReason::Access);
+    QVERIFY(QDir(f.paths.path(u"sys/class/powercap/intel-rapl:0"_s)).removeRecursively());
+    f.zone(Primary, "psys", "0", {});
+    lock();
+    f.zone(Secondary, "package-0", "0", {});
+    f.time = 12s;
+    QCOMPARE(power().reason, CpuPowerReason::NoInterface);
+    f.time = 14s;
+    QCOMPARE(power().state, Power::Baseline);
+    f.setEnergy(Secondary, 4);
+    f.time = 16s;
+    QCOMPARE(power().watts, 2.);
+}
+
+void CpuDataTest::powerReplacedDuringSearch()
+{
+    // The zones change after their labels were checked and before the first
+    // energy read, as if the worker had been held up there (#437).
+    Fixture f({CpuKind::Plain, CpuKind::Plain});
+    f.machine.cpuTopology[1].packageId = 1;
+    const auto third = u"intel-rapl:2"_s;
+    const QDir powercap(f.paths.path(u"sys/class/powercap"_s));
+    f.zone(Primary, "package-0", "0", {});
+    f.zone(Secondary, "package-1", "0", {});
+    int calls = 0;
+    CpuCollector collector(f.paths, f.machine, [&] {
+        if (++calls == 2) {
+            [&] { QVERIFY(QDir(powercap).removeRecursively()); }();
+            f.zone(Primary, "package-0", "0", {});
+            f.zone(Secondary, "psys", "0", {});
+            f.zone(third, "package-1", "0", {});
+        }
+        return CpuSampleTime{f.time, f.time};
+    }, CpuCollector::FixtureFiles::KeepOpen);
+    const auto power = [&] { return *collector.sample(Part::Power)->power; };
+    f.time = 10s;
+    QCOMPARE(power().reason, CpuPowerReason::NoInterface);
+    QVERIFY(calls >= 2);
+    f.time = 70s;
+    QCOMPARE(power().state, Power::Baseline);
+    f.setEnergy(Primary, 2);
+    f.setEnergy(Secondary, 18);
+    f.setEnergy(third, 4);
+    f.time = 72s;
+    QCOMPARE(power().watts, 3.);
+}
+
+void CpuDataTest::powerErrors_data()
+{
+    QTest::addColumn<int>("error");
+    QTest::addColumn<CpuPowerReason>("reason");
+    QTest::newRow("ENOENT") << ENOENT << CpuPowerReason::NoInterface;
+    QTest::newRow("ENODEV") << ENODEV << CpuPowerReason::NoInterface;
+    QTest::newRow("EOPNOTSUPP") << EOPNOTSUPP << CpuPowerReason::NoInterface;
+    QTest::newRow("EACCES") << EACCES << CpuPowerReason::Access;
+    QTest::newRow("EPERM") << EPERM << CpuPowerReason::Access;
+    QTest::newRow("EIO") << EIO << CpuPowerReason::ReadFailed;
+    QTest::newRow("EBUSY") << EBUSY << CpuPowerReason::ReadFailed;
+}
+
+void CpuDataTest::powerErrors()
+{
+    QFETCH(int, error);
+    QFETCH(CpuPowerReason, reason);
+    Fixture f;
+    f.zone(Primary, "package-0", "0", {});
+    auto collector = f.collector(CpuCollector::FixtureFiles::KeepOpen);
+    const auto power = [&] { return *collector.sample(Part::Power)->power; };
+    QCOMPARE(power().state, Power::Baseline);
+    nextPowerError = error;
+    const auto clear = qScopeGuard([] { nextPowerError = 0; });
+    f.time += 2s;
+    QCOMPARE(power().reason, reason);
+    f.time += 2s;
+    QCOMPARE(power().state, Power::Baseline);
+    f.time += 2s;
+    QCOMPARE(power().watts, 0.);
 }
 
 void CpuDataTest::powerClockAdvance()
