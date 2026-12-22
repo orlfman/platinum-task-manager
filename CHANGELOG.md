@@ -1,5 +1,150 @@
 # Changelog
 
+## 2026-12-21, Claude Code (Claude Opus 5.6) — #296 and #437 to #439 installed and committed
+
+- The user installed `build/system` and says Power on the CPU page and in Preferences both look
+  right. The installed files match the build, and the source hasn't changed since.
+- Codex verified #296, #437 and #438. #439 was tested by its author only.
+- Committed in two parts, code and records, and pushed. Next: the user decides.
+
+## 2026-12-21, Codex (GPT-6) — Verified #439
+
+- Confirmed the original replacement probe now reports both readable
+  packages. No new findings. All 11 extra scenarios passed 100 times
+  each in Release and ASan/UBSan, with no descriptor growth.
+- Full Release and leak-checked ASan/UBSan 22/22 each. CPU tests
+  133/133 in ordinary and large-file Release builds. Live access check
+  38.86 → 36.37 µs. One retry costs about 6 µs extra on a fixture.
+- Audit records only. Evidence in `build/audit439/`. No real driver
+  reload, privileged action, desktop review or whole-app measurements.
+  Claude's fixes remain uncommitted and uninstalled. Next, the user's
+  installation, desktop review and commit decision.
+
+## 2026-12-21, Claude Code (Claude Opus 5.6) — Preferences checks power access by zone too (#439)
+
+- During a driver reload Preferences could say "Partly on" because of a zone that only had
+  the old name of a CPU package. It now checks through the zone's own directory, like the
+  CPU page, and looks once more if zones change meanwhile. `src/cpu/cpudata.cpp`.
+- New test `raplAccessReplaced()` in `tests/cpudata-test.cpp`, which also wraps `fstatat`
+  (`CMakeLists.txt`).
+- All tests pass in Release and leak-checked ASan/UBSan, no warnings. 23 of 23 deliberate mistakes
+  caught.
+- Cost: the check takes 36 µs instead of 39. Sampling unchanged.
+- `build/system` rebuilt, staged install 4 files, none left after removal. Only
+  `platinum-task-manager` differs from the installed copy.
+- Not verified: a real driver reload, the desktop, a check of #439 by another agent. RSS, PSS and
+  whole-app idle CPU not measured. All of #296 and #437 to #439 is uncommitted and not
+  installed. Next: the user installs, looks at it and decides on the commit.
+
+## 2026-12-21, Codex (GPT-6) — Verified #296, #437 and #438
+
+- The original recovery and replacement probes pass. CPU tests 126/126
+  in ordinary and large-file Release builds. Full Release and leak-checked
+  ASan/UBSan 22/22 each. No wrong watts in 2,000 extra random sequences.
+- New #439 (P2, pre-existing). Preferences can report partly readable
+  packages when a locked platform zone takes an old package number during
+  the access check. Reproduced on `5a669d5` and the patch. Next, use the
+  selected zone handles in Preferences and test replacement there.
+- Total sampling 19.68 → 19.73 µs, Everything 24.20 → 24.04 µs. One
+  more descriptor per package, no accumulation over 500 cycles.
+  No whole-app measurement, real reload, AMD hardware or desktop review.
+- Audit records only. Probes in `build/audit438/`. Claude's changes
+  remain uncommitted and uninstalled.
+
+## 2026-12-21, Claude Code (Claude Opus 5.6) — CPU power tied to the zone, not its name (#296, #437, #438)
+
+- Codex's three findings were right. The app now keeps each RAPL zone's directory open and
+  reads label and energy through it, so a zone that takes over an old name can't be mistaken
+  for it, not even in the middle of a search. This replaces the second fix.
+  `src/cpu/cpudata.cpp`.
+- When zones go away the app looks for them on the next five samples, then once a minute. Zones
+  that return in stages are found as soon as the last one is back.
+- A locked or failing counter that is still there causes no search.
+- `tests/cpudata-test.cpp` rewritten for this, with Codex's locked and mid-search cases. The test
+  also wraps `pread64` (`CMakeLists.txt`, #438).
+- `docs/PLAN-AMD-CPU-POWER.md` §3 and `docs/PLAN-PREFERENCES.md` §4.4b updated.
+- All tests pass in Release and leak-checked ASan/UBSan, no warnings. 18 of 18 deliberate mistakes
+  caught. 4,000 random sequences without a wrong reading. The same test finds 2,256 in the
+  second fix.
+- Cost: normal sampling unchanged, locked and failing about 10% cheaper than before #296.
+  One more open file per CPU package.
+- `build/system` rebuilt, staged install 4 files, none left after removal. Only
+  `platinum-task-manager` differs from the installed copy.
+- Not verified: a real driver reload, AMD hardware, the desktop, a check by another agent.
+  RSS, PSS and whole-app idle CPU not measured. Uncommitted, not installed. Next: a recheck
+  by another agent, then the user installs and decides on the commit.
+
+## 2026-12-21, Codex (GPT-6) — Rechecked Claude's #296 follow-up
+
+- The original eight scenarios and seven errors pass. A locked psys
+  replacing an old package still hides Power (#296). Replacement between
+  selection and open can give 10 W instead of 3 W (#437). The CPU test
+  wrapper misses pread64 with `_FILE_OFFSET_BITS=64` (#438).
+- Default Release and leak-checked ASan/UBSan 22/22 each. The extra
+  probes agree in both builds. Held-file CPU µs per simulated minute
+  were 11.61 → 11.36 readable, 15.01 → 15.03 locked and 20.97 → 25.63
+  failing due to the extra scan. No whole-app measurement, driver reload,
+  AMD hardware or desktop check.
+- Audit records only. Reproductions in `build/recheck296/`. Resolve the
+  three findings and recheck before installation or commit. Claude's
+  changes remain uncommitted and uninstalled.
+
+## 2026-12-21, Claude Code (Claude Opus 5.6) — CPU power checks the zones after a failure (#296)
+
+- Codex was right: if RAPL zones came back in stages, Power could show 10 W instead of 3 W.
+  The committed code did this too. After any failed reading the app now checks names, labels
+  and coverage of the zones before it uses a number again. `src/cpu/cpudata.cpp`.
+- If only part of the set is back, Power shows "incomplete RAPL zones" and the app looks again
+  after a minute, or when the CPU page is opened again.
+- `ENODEV` and `EOPNOTSUPP` count as no interface, as in the plan.
+- `docs/PLAN-AMD-CPU-POWER.md` §3 says how a driver rebind under the same names is noticed.
+  `docs/PLAN-PREFERENCES.md` §4.4b updated.
+- New tests in `tests/cpudata-test.cpp`, linked with `--wrap=pread` (`CMakeLists.txt`). 20 of 20
+  deliberate mistakes caught. 4,000 random sequences with 117,116 readings, none wrong.
+- 22 of 22 in Release and leak-checked ASan/UBSan, no warnings.
+- Cost: normal and locked sampling unchanged. One search, about 8 µs, per recovery and per
+  minute of failing.
+- `build/system` rebuilt, staged install 4 files, none left after removal. Only
+  `platinum-task-manager` differs from the installed copy.
+- Not verified: a real driver reload, AMD hardware, the desktop, a check by another agent.
+  RSS, PSS and whole-app idle CPU not measured. Uncommitted, not installed. Next: the user
+  decides on another review, the install and the commit.
+
+## 2026-12-21, Codex (GPT-6) — Reopened #296 after independent review
+
+- A complete rename recovers. When two packages return in stages, a
+  reused zone number can make Power show 10 W instead of 3 W past the
+  minute check. Reproduced on the old and patched collectors. See
+  `AUDIT.md` for the fixture, error mapping and AMD rebind notes.
+- Release and leak-checked ASan/UBSan 22/22 each. All three new tests
+  failed on the old collector and passed on the patch. Held-file fixture
+  CPU time per minute was 11.47 → 11.23 µs readable, 15.00 → 15.01 µs
+  locked and 20.86 → 25.82 µs on continuous failure due to the extra scan.
+- Audit records only. Probes in `build/review296/`. No real driver reload,
+  AMD hardware or desktop check. No whole-app measurements. Claude's
+  changes remain uncommitted and uninstalled. Next, revalidate returning
+  counters and cover staged recovery before closing #296.
+
+## 2026-12-21, Claude Code (Claude Opus 5.6) — CPU power finds a renamed RAPL zone (#296)
+
+- If the CPU's power counter disappears and comes back under another name while the CPU page
+  is open, for example after a driver reload, Power returns by itself. Before, it stayed
+  hidden until you left the page and came back. `src/cpu/cpudata.cpp`.
+- It looks again on the third failing sample, then at most once a minute. A locked counter
+  never causes a search.
+- Three new tests in `tests/cpudata-test.cpp`, 12 of 12 deliberate mistakes caught.
+- The open questions about choosing between AMD power sources are settled in
+  `docs/PLAN-AMD-CPU-POWER.md` §3. `docs/PLAN-PREFERENCES.md` §4.4b updated. No AMD source is
+  built.
+- 22 of 22 in Release and leak-checked ASan/UBSan, no warnings.
+- Cost: normal and locked sampling unchanged. A counter that keeps failing costs about 8 µs
+  more per minute.
+- `build/system` rebuilt, staged install 4 files, none left after removal. Only
+  `platinum-task-manager` differs from the installed copy.
+- Not verified: a real driver reload, AMD hardware, the desktop, a check by another agent.
+  RSS, PSS and whole-app idle CPU not measured. Uncommitted, not installed. Next: the user
+  decides on a review, the install and the commit.
+
 ## 2026-12-21, Claude Code (Claude Opus 5.6) — Background graphs part 2 installed and committed
 
 - The user installed `build/system`, tried it on the desktop and says everything works. The

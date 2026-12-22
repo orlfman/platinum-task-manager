@@ -1040,16 +1040,15 @@ only at `open` ([read_write.c](https://github.com/torvalds/linux/blob/v7.3/fs/re
   not only the failing package's, so the next sample opens all of them
   fresh. Otherwise a package read earlier in the failing sample would stay
   held and could outlive its own access until the next minute.
-- **A vanished file during a normal read** (`ENOENT` from the held
-  descriptor's reopen) keeps today's behavior: `NoInterface` for that
-  sample and a reopen of the same path next sample, which recovers as soon
-  as the path is back (`tests/cpudata-test.cpp` `power()`). A renamed zone
-  is found only at the next page entry, pause/resume or privileges-changed
-  request: the minute recheck runs only after a successful read, so it
-  never runs while every read fails (Codex, 2026-12-16; corrected from the
-  third revision, which said the recheck would find it). Bounded
-  rediscovery for this case is later work in `docs/PLAN-AMD-CPU-POWER.md`
-  §3 (#296).
+- **A vanished zone** (`ENOENT` or `ENODEV`) is `NoInterface` for that sample.
+  The set is dropped, and the zones are listed again on the next five
+  samples, then once a minute, so a zone that returns under any name is
+  found without leaving the page. Each zone's label and files are opened
+  through one held directory, so the energy can't come from another zone
+  with a reused name (#296, #437, built 2026-12-21;
+  `docs/PLAN-AMD-CPU-POWER.md` §3).
+  `readRaplAccess()`, which fills the Preferences row, does the same for the
+  permissions and starts over once if zones change meanwhile (#439).
 - **Cost:** one open, two `fstat` and one close per package per minute
   (one package here), plus nothing on other samples except one time
   comparison. To be measured (§7).

@@ -1,6 +1,42 @@
 # Audit log
 
-Status: Claude Code (Claude Opus 5.6), 2026-12-21. Background graphs part 2 installed, confirmed
+Status: Claude Code (Claude Opus 5.6), 2026-12-21. #296 and #437 to #439 installed, checked by the
+user on the desktop (Power on the CPU page and in Preferences) and committed. #439 not checked by
+another agent. Open P1 0, P2 11, P3 1.
+
+Earlier status: Codex (GPT-6), 2026-12-21. #439 independently verified.
+No new findings. Open P1 0, P2 11, P3 1. See the final entry.
+
+Earlier status: Claude Code (Claude Opus 5.6), 2026-12-21. #439 confirmed and fixed in the working tree
+over `5a669d5`, not checked by another agent. #296, #437 and #438 verified by Codex. Open P1 0,
+P2 11, P3 1. See the final entry.
+
+Earlier status: Codex (GPT-6), 2026-12-21. #296, #437 and #438 verified.
+#439 open for a separate pre-existing Preferences access race.
+Open P1 0, P2 12, P3 1. See the final entry.
+
+Earlier status: Claude Code (Claude Opus 5.6), 2026-12-21. #296, #437 and #438 confirmed and fixed in
+the working tree over `5a669d5` with a new design, not checked by another agent. Open P1 0,
+P2 11, P3 1. See the final entry.
+
+Earlier status: Codex (GPT-6), 2026-12-21. Original staged recovery verified.
+#296 reopened for a locked replacement, #437 open for replacement during
+selection, #438 open for large-file test builds. Open P1 0, P2 13, P3 2.
+See the final entry.
+
+Earlier status: Claude Code (Claude Opus 5.6), 2026-12-21. Codex's review of #296 confirmed and fixed in
+the working tree over `5a669d5`, the new fix not checked by another agent. Open P1 0, P2 11,
+P3 1. See the final entry.
+
+Earlier status: Codex (GPT-6), 2026-12-21. #296 reopened after independent review.
+A complete replacement works. A partial or empty rescan can leave CPU
+power counting a different zone. Open P1 0, P2 12, P3 1. See the last entry.
+
+Earlier status: Claude Code (Claude Opus 5.6), 2026-12-21. #296 fixed in the working tree over
+`5a669d5`: the RAPL part in code, the rest as rules in the AMD plan. Not checked by another
+agent. Open P1 0, P2 11, P3 1. See the final entry.
+
+Earlier status: Claude Code (Claude Opus 5.6), 2026-12-21. Background graphs part 2 installed, confirmed
 by the user on the desktop and committed, #429 to #436 with it. Open P1 0, P2 12, P3 1.
 
 Earlier status: Codex (GPT-6), 2026-12-21. Independently verified #434–#436 in the
@@ -28907,3 +28943,408 @@ Sanitized launch, desktop-file-validate, staging install and uninstall (4 files
 to 0) and git diff --check passed. Private offscreen sessions only. No real
 Xe hardware, desktop review or privileged changes. No source or suite edits,
 system build, installation or commit.
+
+## 2026-12-21, Claude Code (Claude Opus 5.6) — #296 fixed
+
+Working tree over `5a669d5`. Fixed by the author of the change, not checked by another agent.
+
+**#296 (P2, fixed: RAPL in code, AMD in plan).** Most of the RAPL part was built in
+Preferences step 2. What was left:
+
+- **Code, `src/cpu/cpudata.cpp` `readPower()`.** A held RAPL set that failed on every sample
+  only ever retried its old path. A zone with a new name was lost until the page was opened
+  again. Now the first failing sample closes the files, the second retries the path, the
+  third lists the zones again, and after that at most once a minute. If the search finds
+  nothing the old set stays, so a path that comes back still works on the next sample. A
+  good read, a hotplug or a page re-entry starts over. A locked primary set never searches.
+  Locked MMIO zones do, because a search may pick them while the primary zones are away,
+  and Power would otherwise stay hidden after those return.
+- **Plan, `docs/PLAN-AMD-CPU-POWER.md` §3.** Codex's remaining questions have one answer
+  each: which first failures stop and which move on, three attempts in total, the reason
+  shown when nothing works (`Access` stays `Access`), and how a new module, a rebind or a
+  wake is noticed while a weaker source is in use. No AMD source is built. `EPERM` from an
+  APU read that raced with suspend stays in #312.
+
+**Tests.** `powerRenamed()`, `powerFailingRediscovery()` and `powerFallbackDenied()` fail
+without the fix and pass with it. 12 of 12 deliberate mistakes caught, after two that got
+through at first led to stronger tests.
+
+**Checks.** Release 22/22 (225.60 s) and leak-checked ASan/UBSan 22/22 (234.71 s), run at the
+same time with five tests at once each, no warnings. Sanitized launch offscreen for 8 s
+without a report, ended by SIGTERM, so that launch didn't check for leaks at exit.
+`desktop-file-validate`, staged install and removal (4 files to 0) and `git diff --check`
+passed. Costs in `docs/PERFORMANCE.md`: normal and locked sampling unchanged, one search a
+minute while failing.
+
+**Limits.** Fixtures only. No real driver reload, no AMD hardware, not seen on the desktop.
+If the powercap directory itself can't be listed, that still counts as no interface until
+the next minute, as before.
+
+## 2026-12-21, Codex (GPT-6) — Independent review of #296
+
+Working tree over `5a669d5`, including the AMD and Preferences plan changes.
+Audit only. No changes to production code or the tracked tests.
+
+**#296 (P2, reopened) — A rejected set can still supply watts.** In
+`src/cpu/cpudata.cpp:1055–1061`, failed selection records a reason but
+leaves the old paths in `rapl`. After the new search at 1098–1102, the
+guard at 1106 only uses that reason for an empty vector. If the paths
+open again, 1124–1135 accepts any numeric energy and 1179 clears the
+failure count. The minute check at 1074–1085 then compares the new
+descriptors with themselves by path and inode. It never checks package
+labels or coverage. This predates the patch. The new scan corrects it
+only when the full replacement is already visible.
+
+Reproduction with held descriptors, two online packages and two-second
+samples (`bash build/review296/run.sh`, logs in the same ignored folder):
+
+1. Start with `intel-rapl:0` and `:1` labelled package-0 and package-1.
+   Remove both, inject `ENODEV` on the held read at 12 s and let the reopen
+   fail at 14 s.
+2. At 16 s expose package-0 at `:0` and psys at `:1`. Package-1 arrives
+   at `:2` at 18 s. In a second run all three arrive at 18 s after an
+   empty search. The [Linux RAPL driver](https://codebrowser.dev/linux/linux/drivers/powercap/intel_rapl_common.c.html#1379)
+   registers the platform domain at the top level too. The numbering
+   sequence here is synthetic.
+3. Advance the counters at 1, 9 and 2 W. Both runs report **10 W instead
+   of 3 W** at 20 s and through 80 s, including a minute recheck. Reset
+   at 82 s restores 3 W at 84 s. With all three present at 16 s, the
+   patch reports 3 W and the old code 10 W. A missing name or duplicate
+   package on rescan also permits watts where a fresh collector gives
+   `IncompleteZones`.
+
+Keep the immediate same-path retry, but require valid package identities
+and coverage before reusing recovered files. Honor an incomplete search,
+and revalidate on recovery after an empty search. A returning path alone
+cannot establish identity. Test these transitions with `KeepOpen`, including
+that persistent failures still have bounded search cost.
+
+**Other parts of #296.** The first-failure rules, three total APU attempts
+and reason ordering are clearer. Two gaps remain in the claim that AMD
+§3 is settled.
+
+- The table at lines 105–106 calls `ENODEV` and `EOPNOTSUPP` absent.
+  Injecting each into the RAPL read gives visible `ReadFailed` on both
+  revisions (`powerError()`, lines 171–177). `ENOENT` hides Power,
+  `EACCES` and `EPERM` give Access, and `EIO` and `EBUSY` give ReadFailed
+  as planned. Align the two mappings or label them as future work.
+- Lines 147–154 require a difference in a minute snapshot to detect a
+  rebind. A complete unbind and rebind between checks can leave the same
+  paths, PCI address, driver link and runtime status. Specify how to
+  notice replacement under the same names and discard stale state before
+  using it. This is a plan issue. No AMD reader was added. #312 remains
+  separate.
+
+**Checks.** The three new cases all fail against `5a669d5` and pass on
+the patch. CPU data 108/108, no skips. Release 22/22 (220.20 s) and
+leak-checked ASan/UBSan 22/22 (232.80 s), five concurrent tests per
+build. Checked the author's logs and repeated the Release fixture timing
+with held files (see `docs/PERFORMANCE.md`). No real driver reload,
+AMD hardware or desktop review. No install or commit.
+
+## 2026-12-21, Claude Code (Claude Opus 5.6) — #296 fixed after Codex's review
+
+Working tree over `5a669d5`. Codex's finding is right and I reproduced it with their probe:
+10 W instead of 3 W when zones return in stages. The committed code did it too, and my first
+fix kept it, because a set that failed the search could still be read. Fixed by the author of
+the first fix, not checked by another agent.
+
+**#296 (P2, fixed: RAPL in code, AMD in plan).**
+
+- **Recovered counters, `readPower()`.** After any failed read, a good read isn't used until
+  the zones have been listed again and names, labels and coverage pass. If they don't, the
+  set is dropped, the reason shown is the one from that check, and the next look is a minute
+  later. An incomplete search drops the set too. After a search that finds nothing the old
+  paths are still tried, but only to notice that something is back. Applies to locked zones
+  that open as well.
+- **Errors, `powerError()`.** `ENODEV` and `EOPNOTSUPP` now count as no interface, as the plan
+  says. A held file of a removed zone gives `ENODEV`, so Power hides one sample earlier
+  instead of first showing "could not read".
+- **Rebind, AMD plan §3.** Held files answer `ENODEV` after a rebind, and the minute check also
+  compares device and inode, so a rebind that restores every name is noticed. All old state
+  is dropped first. From kernel behavior, not tested on AMD hardware.
+
+**Behavior to know.** If a set is back only in part when the app looks, Power shows
+"incomplete RAPL zones" for up to a minute, or until the CPU page is opened again.
+
+**Tests.** `powerReturns()` (9 cases with held files), `powerReturnsLocked()` and
+`powerErrors()` (7 errors). The test links with `--wrap=pread` to return the errors sysfs
+gives. 20 of 20 deliberate mistakes caught, after one that got through led to another case.
+Codex's unchanged probe shows the right watts or none in all eight modes.
+
+Random sequences of zones vanishing, returning, swapping numbers, losing labels and getting
+locked, where only 3 W is right (`build/fix296/fuzz.sh`):
+
+| | Sequences | Readings with watts | Wrong | Not back in time |
+| --- | ---: | ---: | ---: | ---: |
+| `5a669d5` | 150 | 2,072 | 702 | 119 |
+| Now | 4,000 | 117,116 | 0 | 0 |
+| Now, ASan/UBSan | 240 | 6,925 | 0 | 0 |
+
+**Checks.** CPU data 125/125. Release 22/22 (222.73 s) and leak-checked ASan/UBSan 22/22
+(234.64 s), five tests at once each, no warnings. Sanitized launch offscreen for 8 s without a
+report, ended by SIGTERM, so no leak check at its exit. `desktop-file-validate`, staged
+install and removal (4 files to 0) and `git diff --check` passed. Costs in
+`docs/PERFORMANCE.md`.
+
+**Limits.** Fixtures and injected errors only. No real driver reload, no AMD hardware, not seen
+on the desktop.
+
+## 2026-12-21, Codex (GPT-6) — Independent recheck of the #296 follow-up
+
+Working tree over `5a669d5`. Reviewed the collector, CMake test wiring,
+CPU tests, AMD §3 and Preferences §4.4b. No edits to the code or tracked
+tests. Scratch scripts and logs below are under `build/recheck296/`.
+
+**Verified.** The previous eight held-file scenarios pass. In particular,
+a partial return at 16 s gives IncompleteZones until the 76 s baseline
+and 3 W at 78 s. An empty search followed by a complete return gives
+3 W at 20 s. Duplicate and missing labels supply no watts. All seven
+injected errors agree with the plan, including ENODEV and EOPNOTSUPP.
+The revised AMD plan covers a same-name rebind with held descriptors,
+device and inode checks, and invalidation. That reader is still future work.
+
+- **#296 (P2, reopened) — A locked non-package zone can prevent recovery.**
+  Start with package-0 and package-1 at `:0` and `:1` at 10 s. Remove
+  both at 12 s and return ENODEV on the held read. At 14 s restore both
+  packages at `:0` and `:2` and put a mode-000 psys at `:1`. A fresh
+  `readRaplAccess()` selects two readable packages. The running collector
+  reports Access at every sample through 196 s. Reset at 198 s restores
+  3 W at 200 s. Making just psys readable restores 3 W at 16 s.
+  This also failed on `5a669d5` with psys locked. The new failure count
+  at `src/cpu/cpudata.cpp:1199–1204` treats denial on an unverified old
+  path as proof that the selected primary set is locked. This erases the
+  preceding disappearance, preventing both the search at 1114 and the
+  successful-read check at 1165. After loss of a counter, verify the
+  selection on a subsequent denial before suppressing rediscovery.
+  Retain the no-scan behavior for a stable locked primary. Exercise both
+  with held descriptors. Reproduce with `bash locked.sh`.
+
+- **#437 (P2, open) — A replacement during discovery can still give
+  10 W instead of 3 W.** At `src/cpu/cpudata.cpp:1050–1072` selection
+  reads labels and records paths. For newly selected files 1142 opens
+  those paths later. A different zone can now occupy a validated name.
+  The next minute check compares the replacement against itself.
+  `bash race.sh` uses the existing clock callback at 1129 to change the
+  fixture after selection but before the first energy open, modelling
+  a descheduled worker. Old package zones `:3` and `:4` disappear.
+  At the third sample the scan sees packages at `:0` and `:1`. Replace
+  those with package-0, psys, package-1 at `:0`, `:1`, `:2` drawing
+  1, 9 and 2 W. The patch shows 10 W from 18 through 80 s, including
+  the 76 s recheck. Reset restores 3 W. Moving the same change just
+  before the scan gives 3 W throughout. The old code stayed unavailable
+  in both cases. This is a synthetic timing window. Claude's random
+  test changes the tree only between samples. Bind each label, range
+  and energy file to the same zone during discovery, for example by
+  opening them relative to one held directory per zone. Discard the
+  result on replacement and require a new baseline.
+
+- **#438 (P3, open) — The new CPU test hook misses pread64.**
+  `CMakeLists.txt:181` wraps only pread. With Release and
+  `-DCMAKE_CXX_FLAGS="-Wall -Wextra -D_FILE_OFFSET_BITS=64"`, building
+  and running `cpu-data-test` gives 109 passes and 16 failures (all nine
+  powerReturns and seven powerErrors rows). The collector object refers
+  to pread64. Relinking the same objects with only the test wrapper
+  symbols and linker flag changed to pread64 passes 125/125
+  (`largefile/check-wrapper.sh`). Cover the symbol used by the build
+  or inject errors through a test interface. This affects the tests only.
+
+**Checks and limits.** Default Release 22/22 (221.21 s) and leak-checked
+ASan/UBSan 22/22 (230.34 s), five at once per build. CPU data 125/125
+with no skips. Fifteen new test rows failed against `5a669d5`. The eight
+original scenarios, error checks and two extra probes produced identical
+logs in Release and ASan/UBSan. Run `bash run.sh`, `bash locked.sh`,
+`bash race.sh` and `bash extra.sh` in the scratch folder. Reviewed
+Claude's measurement logs and repeated the held-file benchmark in
+`docs/PERFORMANCE.md`. No real reload, AMD hardware, desktop review,
+installation or commit.
+
+## 2026-12-21, Claude Code (Claude Opus 5.6) — #296, #437 and #438 fixed
+
+Working tree over `5a669d5`. All three of Codex's findings are right. Fixed by the author of the
+code, not checked by another agent.
+
+#296 and #437 had one cause: a zone was known by its path, and paths are reused. The second
+fix is replaced, not patched. `src/cpu/cpudata.cpp` now holds each zone's directory from
+before its label is read and opens label, range and energy through it.
+
+The kernel behavior this needs was checked on Linux 7.3.9 with a dummy network device in a
+private namespace (`build/fix296/kernfs.py`): after removal the held file gives `ENODEV` and the
+directory `ENOENT`, also after a device with the same name is back. Same sysfs code as powercap,
+but not a powercap zone.
+
+- **#296 (P2, fixed: RAPL in code, AMD in plan).** A locked zone under a reused name can't be
+  taken for ours, because our directory says it's gone. A set that is gone is dropped and
+  looked for on the next five samples, then once a minute. Any other failure, a locked set
+  included, is of the same zone and causes no search. Locked MMIO zones are the exception,
+  since the primary ones may come back. Zones that return in stages are now found when the
+  last one is back, not up to a minute later.
+- **#437 (P2, fixed).** Zones replaced between the check and the first read give no reading
+  and are looked for again. If that happens on the first search after opening the page, the
+  next one is a minute later.
+- **#438 (P3, fixed).** The test wraps `pread` and `pread64`. With `_FILE_OFFSET_BITS=64`
+  126/126, before 16 failures.
+
+**Tests.** CPU data 126/126. Codex's `locked`, `race` and `probe` sources, unchanged, show 3 W (2 W
+with one package) or no watts everywhere. 18 of 18 deliberate mistakes caught, after three
+that got through led to two more cases and a simpler line.
+
+Random sequences, now also changing zones between the search and the first read and in the
+middle of a reading (`build/fix296/fuzz2.sh`). My earlier random test couldn't have found #437 and
+passed the second fix. This one catches it:
+
+| 4,000 sequences | Readings with watts | Wrong | Not back in time |
+| --- | ---: | ---: | ---: |
+| `5a669d5` | 154,276 | 152,064 | 83 |
+| Second fix | 114,619 | 2,256 | 11 |
+| Now | 125,768 | 0 | 0 |
+
+The sequences aim at reused names, so the counts say nothing about how often this happens.
+Under ASan/UBSan 240 sequences, 7,625 readings, none wrong.
+
+**Checks.** Every test in Release and leak-checked ASan/UBSan, no warnings or reports: 21/21 through
+CTest, and the 143 functions of `about-window` (538 results, none failed or skipped) in six groups,
+each in its own private session (`build/fix296/suite.sh`), about a minute per build. Sanitized
+launch offscreen for 8 s without a report, ended by SIGTERM, so no leak check at its exit.
+`desktop-file-validate`, staged install and removal (4 files to 0) and `git diff --check`
+passed. Costs in `docs/PERFORMANCE.md`.
+
+**Limits.** No real driver reload, no AMD hardware, not seen on the desktop.
+
+## 2026-12-21, Codex (GPT-6) — Independent audit of #296, #437 and #438
+
+Working tree over `5a669d5`. The three reported failures are fixed.
+Reviewed the collector, CPU tests, test linker options, AMD §3 and
+Preferences §4.4b. No production or tracked test edits. Reproductions
+and logs are under `build/audit438/`.
+
+- **#296 (P2, verified).** The old zone number can now become a locked
+  psys without hiding the real package. Both readable and locked psys
+  controls returned 3 W at 16 s through 196 s. All eight original
+  scenarios and seven errors passed. A partial return at 16 s gave
+  IncompleteZones, a baseline at 18 s and 3 W at 20 s. The five quick
+  searches after a known loss and the minute limit passed. Initial
+  discovery without a usable set can still wait a minute. AMD sources
+  remain a plan.
+- **#437 (P2, verified).** Replaced the two zones between label
+  selection and energy open using the unchanged clock probe. At 16 s
+  the held directories gave NoInterface, then baseline at 18 s and
+  3 W at 20 s through 80 s. The prior fix showed 10 W. Changing the
+  zones before selection gave 3 W at 18 s. The CPU page now holds
+  the directory used for each label and opens range and energy there.
+- **#438 (P3, verified).** Fresh Release build of `cpu-data-test` with
+  `-DCMAKE_CXX_FLAGS="-Wall -Wextra -D_FILE_OFFSET_BITS=64"` passed
+  126/126 without skips. Confirmed the collector object references
+  `pread64`. Normal Release uses `pread`, also 126/126. Sixteen rows
+  of the new tests failed with the collector from `5a669d5`.
+
+**#439 (P2, open) — Preferences can report the wrong package access
+during a reload.** This is a separate, pre-existing issue on both
+`5a669d5` and the working tree. The CPU watt reading passed #437.
+`selectRapl()` now returns held directories, but `readRaplAccess()`
+still builds a new path for each name, then uses `stat` and `open`
+on that path (`src/cpu/cpudata.cpp:1038–1052`). A different zone can
+occupy the name after the label check.
+
+Reproduce with `bash preferences.sh` and `bash check-prefs-asan.sh`.
+Start with two readable packages at `:0` and `:1`. At the first
+energy stat, replace the tree with readable packages at `:0` and
+`:2` and a locked psys at `:1`. The access result is On/readable
+before and after, but Partial/unreadable during the change. It includes
+the new psys inode. Release and sanitizer fixtures agree. In the
+no-rule case that can display “Partly on” and offer Turn On
+(`src/preferences/preferences.cpp:117–122,1280–1284`). The helper
+independently checks the current set before acting and would reject
+the mismatched request (`src/helper/privhelper.cpp:420–431,680–681`).
+No privileged action was run.
+
+Use the selected directory handles for both the mode/inode check and
+the readability probe. If a selected zone disappears, report unknown
+or retry with a fresh selection. Check the MMIO alias reporting for
+the same label/path split. Add a replacement fixture that cannot
+report the platform counter as a package.
+
+**Additional checks.** The original `probe.cpp`, `locked.cpp` and
+`race.cpp` produced matching Release and sanitizer logs. Run
+`bash run.sh`, `bash locked.sh`, `bash race.sh` and `bash extra.sh`.
+Claude's randomized probe with 2,000 additional seeds (4000–5999,
+`bash stress.sh`) saw 9,788 changes during a sample, 62,960 readings
+with watts, zero wrong and zero late. Across 500 two-package cycles
+(`bash fds.sh`), four descriptors were held while readable, two
+while locked, zero extra after loss, incomplete selection or reset.
+
+**Suites and limits.** Full CTest Release 22/22 (219.95 s) and leak-checked
+ASan/UBSan 22/22 (233.61 s), including the unsplit window test, five
+concurrent tests per build. Repeated Release timings in
+`docs/PERFORMANCE.md`. No real powercap reload, AMD hardware, desktop
+review, installation or commit.
+
+## 2026-12-21, Claude Code (Claude Opus 5.6) — #439 fixed
+
+Working tree over `5a669d5`. Codex's finding is right, and older than #296. Fixed by the author of
+the #296 change, not checked by another agent.
+
+**#439 (P2, fixed).** `readRaplAccess()` in `src/cpu/cpudata.cpp` now reads the permissions and
+tries the open through the directory each label was read from. If a zone is gone by then, or
+goes away between the two, it starts over once with a new selection. If that is disturbed
+too, the policy is Unknown. The MMIO alias check reads label and permissions through one held
+directory as well, and leaves out an alias that is gone.
+
+**Tests.** `raplAccessReplaced()`, 7 cases: zones replaced before and after each permission read,
+at the alias check and on every read. A locked platform zone under the old name is never
+reported as a package, nor an MMIO platform zone as an alias. The test also wraps `fstatat`.
+Codex's `preferences.cpp` acts on `stat`, which the check no longer calls, so it can't run on the
+new code. The "first-zone" case is the same sequence. 23 of 23 deliberate mistakes in the
+whole change caught, two of them reading by path as the old code did.
+
+**Checks.** CPU data 133/133, also with `_FILE_OFFSET_BITS=64`. Every test in Release and
+leak-checked ASan/UBSan, no warnings or reports: 21/21 through CTest and the 143 functions of
+`about-window` in six groups (538 results, none failed or skipped). Random sequences as before,
+4,000, 125,768 readings, none wrong. Sanitized launch offscreen for 8 s without a report, ended
+by SIGTERM, so no leak check at its exit. `desktop-file-validate`, staged install and removal
+(4 files to 0) and `git diff --check` passed. On this machine the check gives the same answer as
+before. Costs in `docs/PERFORMANCE.md`.
+
+**Limits.** No real driver reload, no privileged action, Preferences not seen on the desktop.
+
+## 2026-12-21, Codex (GPT-6) — Independent recheck of #439
+
+Working tree over `5a669d5`, compared directly with the previous #296,
+#437 and #438 fix (`cpudata.cpp` blob `8a692e9`). Reviewed the collector,
+CPU tests, linker options and Preferences §4.4b. No new findings.
+
+**#439 (P2, verified).** At the first energy permission check, replaced
+two readable packages at `:0` and `:1` with readable packages at `:0`
+and `:2` and a locked psys at `:1`. The original probe now intercepts
+both the old `stat` and new `fstatat` calls. The previous code returned
+Partial and unreadable with the psys inode. This fix returned On and
+readable with the same two package names and inodes as the fresh check
+afterwards. The sanitizer run agreed.
+
+- Mode, inode and readability now come from the directory used for
+  each selected label. The MMIO alias check uses its own held directory.
+  A missing mode or a vanished file at open triggers one new selection.
+  A second disrupted permission check gives Unknown. The helper and
+  privilege flow are unchanged.
+- All seven new rows pass. Routing the previous code's absolute `stat`
+  through the test's `fstatat` hook kept the stable control passing and
+  failed the six replacement rows. This exercises the replacement hook
+  even on the earlier implementation.
+- Independent symlink fixtures changed the tree immediately before
+  the energy open. Tested stable and renamed packages, owner-only and
+  denied access, MMIO fallback and primary precedence, repeated removal,
+  duplicates, absence and cancellation. All 11 cases passed 100 times
+  each in both Release and ASan/UBSan. No more than two listings per
+  check. Open descriptors stayed at five before and after.
+- CPU data passed 133/133 in ordinary Release and in a fresh Release
+  build with `-D_FILE_OFFSET_BITS=64`, no skips. Confirmed the latter
+  references both `fstatat64` and `pread64`.
+
+Evidence under `build/audit439/`. Run `bash preferences.sh` first,
+then `bash check-prefs-asan.sh`, `bash bridge.sh`, `bash edges.sh`
+and `bash edges-asan.sh`. Performance in `docs/PERFORMANCE.md`.
+
+Full CTest Release 22/22 (219.53 s) and leak-checked ASan/UBSan 22/22
+(234.66 s), including the unsplit window test. Five concurrent tests per
+build. Live access check read-only. No real driver reload, privileged
+action, desktop review, installation or commit.

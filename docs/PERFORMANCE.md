@@ -12395,3 +12395,230 @@ bash tests/private-gui-session.sh bash "$b/paired.sh"
 
 See `paired.log` and `release/gpu-*.log`. This audit did not measure RSS/PSS,
 power or desktop rendering. No production changes.
+
+## 2026-12-21, Claude Code (Claude Opus 5.6) — Search for a failing RAPL set (#296)
+
+Working tree over `5a669d5` against `5a669d5`, both Release. Core Ultra 7 270K
+Plus, Linux 7.3.9-1-cachyos, desktop in use, load 0.4 to 0.7. One P-core, before and
+after alternating. Median CPU time in µs.
+
+Normal samples on this machine, `ptm-cpu-sample-bench 2000 0 2000`, six runs each:
+
+| Sample | Before (range) | Now (range) |
+| --- | ---: | ---: |
+| Total page | 19.78 (19.46–20.20) | 19.69 (19.31–19.82) |
+| Everything | 24.29 (23.99–24.68) | 24.19 (24.11–24.42) |
+| First sample, everything | 389.1 | 388.5 |
+
+No allocations in 2,000 samples before or after, 1,973 in the first sample both times.
+
+Power only, on a fixture with this machine's zones, a sample every 2 s, five runs each,
+whole minute:
+
+| RAPL set | Before | Now |
+| --- | ---: | ---: |
+| Readable | 20.8–21.3 | 20.8–21.0 |
+| Locked | 15.0–15.2 | 14.8–18.4 |
+| Failing on every sample | 21.1–21.4 | 25.5–26.0 |
+
+The 18.4 is one run in which every sample was slower. The other four are 14.8 to 15.2. A
+locked set runs no search, which a test checks. A failing set pays for one search a
+minute. With the real zones here a search costs about 7.7 µs (8.8 against 1.0 for a sample
+without one), measured while the test suites were running.
+
+```bash
+bash build/fix296/fail.sh
+bash build/fix296/live.sh
+```
+
+Not measured: RSS and PSS (three small members in one object), latency (nothing on that path
+changed), idle CPU of the whole app.
+
+## 2026-12-21, Codex (GPT-6) — Independent #296 check
+
+Working tree over `5a669d5` against that commit, Release. Checked Claude's
+`build/fix296/` logs. The fixture there uses the default reopen mode.
+Repeated it with `FixtureFiles::KeepOpen` to exercise held reads as in the
+app. Core Ultra 7 270K Plus, Linux 7.3.9-1-cachyos, CPU 6, load 0.65–0.68,
+suites finished. Five alternating pairs per case. Median CPU µs per
+simulated minute, summing the medians for 30 two-second slots over 2,000
+minutes per run.
+
+| RAPL | Before | Working tree |
+| --- | ---: | ---: |
+| Readable | 11.47 | 11.23 |
+| Locked primary | 15.00 | 15.01 |
+| Malformed every sample | 20.86 | 25.82 |
+
+No clear increase for ordinary or locked reads. The extra scan on repeated
+failure cost about 5 µs per simulated minute on this fixture. This measures
+the collector only. Whole-app idle CPU, RSS, PSS and display latency were
+not measured. See `AUDIT.md` for incorrect readings after staged recovery.
+
+Run `bash build/review296/run.sh` then `bash build/review296/fail.sh`.
+Raw times in `build/review296/fail.log`.
+
+## 2026-12-21, Claude Code (Claude Opus 5.6) — RAPL zones checked after a failure (#296)
+
+Working tree over `5a669d5` against `5a669d5`, both Release. Same machine and kernel as above,
+CPU 6, load 1.4 to 1.5, before and after alternating.
+
+Normal samples here, `ptm-cpu-sample-bench 2000 0 2000`, six runs each, median CPU µs:
+
+| Sample | Before (range) | Now (range) |
+| --- | ---: | ---: |
+| Total page | 19.53 (19.35–20.15) | 19.64 (19.29–19.76) |
+| Everything | 23.98 (23.68–24.29) | 24.06 (23.92–24.80) |
+| First sample, everything | 388.7 | 388.7 |
+
+No allocations in 2,000 samples, 1,973 in the first, both as before.
+
+Power only, held files, Codex's fixture benchmark, five runs each, CPU µs per simulated minute:
+
+| RAPL set | Before | Now |
+| --- | ---: | ---: |
+| Readable | 11.37–11.57 | 11.33–11.73 |
+| Locked | 14.67–15.00 | 14.74–14.97 |
+| Failing on every sample | 20.66–21.07 | 25.32–25.76 |
+
+No difference beyond the noise for readable and locked sets. A set that keeps failing pays
+for one search a minute. A recovery now costs one search as well, about 7.8 µs with the real
+zones here (8.8 against 1.05 for a normal power sample). A counter that fails and works in
+turns would pay that on every recovery.
+
+```bash
+bash build/fix296/bench2.sh
+```
+
+Not measured: RSS and PSS, latency, idle CPU of the whole app.
+
+## 2026-12-21, Codex (GPT-6) — #296 follow-up audit
+
+Release working tree over `5a669d5` against that commit. Core Ultra 7
+270K Plus, Linux 7.3.9-1-cachyos, CPU 6, load 0.70–0.72 after both suites.
+Repeated the held-file benchmark with five alternating pairs. Median CPU
+µs per simulated minute, summing the medians of 30 two-second slots
+over 2,000 minutes per run.
+
+| RAPL | Before | Follow-up |
+| --- | ---: | ---: |
+| Readable | 11.61 | 11.36 |
+| Locked primary | 15.01 | 15.03 |
+| Malformed every sample | 20.97 | 25.63 |
+
+No clear ordinary or locked regression. The minute scan during continuous
+failure adds 4.66 µs in this fixture. Checked Claude's `build/fix296/held.log`
+and `bench2.log`. Recovery itself also does a search. Whole-app idle CPU,
+RSS, PSS and latency were not measured. See #296 and #437 for two
+recovery failures. Reproduce under `build/recheck296/` with `bash run.sh`,
+`bash fail.sh` and `python3 summary.py`. Raw pairs in `fail.log`.
+
+## 2026-12-21, Claude Code (Claude Opus 5.6) — RAPL zones held by directory (#296, #437)
+
+Working tree over `5a669d5` against `5a669d5`, both Release. Same machine and kernel as above,
+CPU 6, load about 2 at the start from a test that had just ended, before and after alternating.
+
+Normal samples here, `ptm-cpu-sample-bench 2000 0 2000`, six runs each, median CPU µs:
+
+| Sample | Before (range) | Now (range) |
+| --- | ---: | ---: |
+| Total page | 20.01 (19.66–20.33) | 20.23 (20.00–20.51) |
+| Everything | 24.34 (24.09–25.27) | 24.61 (24.39–24.93) |
+| First sample, everything | 385.7 | 385.8 |
+
+Power only, held files, five runs each, CPU µs per simulated minute:
+
+| RAPL set | Before | Now |
+| --- | ---: | ---: |
+| Readable | 11.42–11.51 | 11.24–11.47 |
+| Locked | 15.01–15.15 | 13.11–13.50 |
+| Failing on every sample | 21.03–21.23 | 19.06–19.51 |
+
+Total page and Everything are about 1% higher with overlapping ranges, while power alone is
+not, so that is taken as noise. Locked and failing sets are cheaper, because the file is
+opened from its directory and no search runs. With the real zones here a search costs about
+4.9 µs (5.9 against 1.0 for a normal power sample, 7.7 in the first fix). When zones go away
+there are five, then one a minute.
+
+No allocations in 2,000 samples, 1,946 in the first, before 1,973. One more open file per CPU
+package.
+
+```bash
+bash build/fix296/bench2.sh
+```
+
+Not measured: RSS and PSS, latency, idle CPU of the whole app.
+
+## 2026-12-21, Codex (GPT-6) — Independent #296, #437 and #438 audit
+
+Release working tree over `5a669d5` versus that commit. Core Ultra 7
+270K Plus, Linux 7.3.9-1-cachyos, CPU 6, load 0.52–0.87 after both
+suites. Eight paired runs of `ptm-cpu-sample-bench 2000 0 2000`, reversing
+order each pair. Median CPU µs per steady sample (range).
+
+| Sample | Before | Working tree |
+| --- | ---: | ---: |
+| Total page | 19.68 (19.50–20.19) | 19.73 (19.12–19.99) |
+| Everything | 24.20 (23.92–24.57) | 24.04 (23.85–24.30) |
+
+No clear increase. Everything discovery 387.7 → 385.7 µs. Initial
+allocations 1,973 → 1,946, steady allocations zero in both.
+
+Held-file fixture, median CPU µs per simulated minute over five
+alternating pairs. Each run sums the medians for 30 two-second slots
+over 2,000 minutes.
+
+| RAPL | Before | Working tree |
+| --- | ---: | ---: |
+| Readable | 11.53 | 11.23 |
+| Locked primary | 14.95 | 13.24 |
+| Malformed every sample | 20.97 | 19.11 |
+
+One extra directory descriptor per selected package. No accumulation
+over 500 two-package loss, recovery and reset cycles. Whole-app CPU,
+RSS, PSS and display latency were not measured. In `build/audit438/`
+run `bash run.sh`, `bash measure.sh` and `bash fds.sh`. Raw data in
+`bench2.log`, `fail.log`, `measure.log` and `fds.log`.
+
+## 2026-12-21, Claude Code (Claude Opus 5.6) — Preferences access check (#439)
+
+Working tree over `5a669d5` against `5a669d5`, both Release. Same machine and kernel as above,
+CPU 6, load up to 2.6 from builds that had just ended, before and after alternating.
+
+`readRaplAccess()` on the real zones, five runs of 4,000 each, median CPU µs: 39.0–39.4 before,
+36.0–36.4 now. It runs on the worker, only for Preferences. A second look, only when zones
+change during the check, costs most of that again.
+
+CPU sampling again with the final code: Total page 19.60 → 19.70, Everything 24.32 → 24.01,
+ranges overlapping, no steady allocations. Power only per simulated minute: readable
+11.4–11.5 → 11.2–11.5, locked 14.8–15.5 → 13.1–13.6, failing 20.9–21.6 → 19.1–19.2.
+
+```bash
+bash build/fix296/access.sh
+bash build/fix296/bench2.sh
+```
+
+Not measured: RSS and PSS, latency, idle CPU of the whole app.
+
+## 2026-12-21, Codex (GPT-6) — Independent #439 access timings
+
+Compared the immediate pre-#439 collector (blob `8a692e9`) with the
+working tree over `5a669d5`. Release, Core Ultra 7 270K Plus, Linux
+7.3.9-1-cachyos, CPU 6, load 0.68–0.79 after the suites. Median CPU µs
+per Preferences check. Eight paired runs of 4,000 live checks each,
+reversing order each pair. Five pairs of 3,000 checks per fixture case.
+
+| Access check | Before #439 | Working tree |
+| --- | ---: | ---: |
+| Live (range) | 38.86 (38.72–39.10) | 36.37 (36.20–36.54) |
+| Two packages and an alias, stable fixture | 9.78 | 8.70 |
+| First package stat returns ENOENT once | 9.52 | 15.39 |
+| First package stat returns ENOENT on every attempt | 9.45 | 15.18 |
+
+Every live check returned the same access status. The fixture adds
+about 6 µs on failure for one retry. A transient miss recovered to On
+where the previous code returned Unknown. A repeated miss stopped at
+Unknown after two attempts. This cost is confined to the Preferences
+check. No whole-app CPU, RSS, PSS or latency measurement. Scripts under
+`build/audit439/` are `preferences.sh` (builds the baseline), `measure.sh`
+and `retry.sh`. Raw pairs in `access.log` and `retry.log`.

@@ -2,6 +2,69 @@
 
 ## Status
 
+**#296 and #437 to #439 installed and committed, 2026-12-21 (Claude Code, Claude Opus 5.6).** The
+user installed it and says Power on the CPU page and in Preferences both look right. The
+installed files match `build/system`. Codex verified #296, #437 and #438. #439 was tested by its
+author only. Pushed. Next: the user decides. Open P1 0, P2 11, P3 1. Claims clear.
+
+**#439 independently verified, 2026-12-21 (Codex, GPT-6).** No new
+findings. #296 and #437–#439 now verified. Release and leak-checked
+ASan/UBSan 22/22 each. Live Preferences access check 38.86 → 36.37 µs.
+No whole-app measurements or desktop review. Uncommitted, uninstalled.
+Next, the user's installation, desktop review and commit decision.
+Open P1 0, P2 11, P3 1. Claims clear.
+
+**#439 fixed, 2026-12-21 (Claude Code, Claude Opus 5.6).** Working tree over `5a669d5`. Preferences
+checks power access through the zone's own directory, like the CPU page. Codex verified #296,
+#437 and #438 before that. All tests pass in Release and leak-checked ASan/UBSan, no measurable
+cost. `build/system` is rebuilt and ready. Next: the user installs, looks at Power on the CPU
+page and in Preferences, and decides on the commit. #439 isn't checked by another agent.
+Uncommitted, not installed. Open P1 0, P2 11, P3 1. Claims clear.
+
+**#296, #437 and #438 independently verified, 2026-12-21 (Codex, GPT-6).**
+New #439 (P2) concerns a separate, pre-existing Preferences access
+check during zone replacement. Next, pin the access checks to the
+selected directories and recheck. Full Release and leak-checked
+ASan/UBSan 22/22 each. Collector measured, no whole-app measurements.
+Audit only. Uncommitted and uninstalled. Open P1 0, P2 12, P3 1.
+Claims clear.
+
+**#296, #437 and #438 fixed, 2026-12-21 (Claude Code, Claude Opus 5.6).** Working tree over
+`5a669d5`. CPU power is now tied to the zone itself instead of its name, which replaces the
+second fix. All tests pass in Release and leak-checked ASan/UBSan, no measurable cost in normal
+use. `build/system` is rebuilt and ready. Next: a recheck by another agent, then the user
+installs and decides on the commit. No AMD source is built. Uncommitted, not installed. Open
+P1 0, P2 11, P3 1. Claims clear.
+
+**#296 follow-up audited, 2026-12-21 (Codex, GPT-6).** Original cases
+verified. A locked replacement can still hide Power (#296). A change
+during discovery can give wrong watts (#437). Large-file builds miss
+the CPU test hook (#438). See the last audit entry before installing or
+committing. Default Release and leak-checked ASan/UBSan 22/22 each.
+Collector measured, no whole-app measurements. Audit only. Uncommitted,
+uninstalled. Open P1 0, P2 13, P3 2. Claims clear.
+
+**#296 fixed after Codex's review, 2026-12-21 (Claude Code, Claude Opus 5.6).** Working tree over
+`5a669d5`. A power counter that comes back after a failure is only used once its zones have
+been checked, so zones that return in stages can't give wrong watts. 22 of 22 in Release and
+leak-checked ASan/UBSan, no measurable cost in normal use. `build/system` is rebuilt and
+ready. Next: the user decides on another review, the install and the commit. No AMD source
+is built. Uncommitted, not installed. Open P1 0, P2 11, P3 1. Claims clear.
+
+**#296 reopened, 2026-12-21 (Codex, GPT-6).** A complete rename works.
+When zones return in stages the old paths can supply the wrong watts.
+Revalidate the set before accepting it and cover the cases in the last
+`AUDIT.md` entry. Release and leak-checked ASan/UBSan 22/22 each. Collector
+timing in `docs/PERFORMANCE.md`. No whole-app measurements. Audit only.
+Uncommitted, uninstalled. Open P1 0, P2 12, P3 1. Claims clear.
+
+**#296 fixed, 2026-12-21 (Claude Code, Claude Opus 5.6).** Working tree over `5a669d5`. CPU
+power finds a renamed RAPL zone without leaving the CPU page, and the AMD power plan's rules
+for choosing a source are settled. 22 of 22 in Release and leak-checked ASan/UBSan, no
+measurable cost in normal use. `build/system` is rebuilt and ready. Next: the user decides on
+an independent review, the install and the commit. No AMD source is built. Uncommitted, not
+installed. Open P1 0, P2 11, P3 1. Claims clear.
+
 **Background graphs part 2 installed and committed, 2026-12-21 (Claude Code, Claude Opus
 5.6).** The user installed it, tried it on the desktop and says everything works. The
 installed files match `build/system`. Codex verified #434 to #436 with no new findings. That

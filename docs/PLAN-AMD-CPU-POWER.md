@@ -3,7 +3,10 @@
 Written 2026-12-14 by Claude Code (Claude Opus 5.5) at the user's request
 ("add amd cpu power"). Audited by Codex twice on 2026-12-15 (`AUDIT.md`
 #296–#304, #306–#310). **Second revision 2026-12-15 by Claude Code for the
-re-audit (verified). Not re-audited again, nothing built.** All open questions answered
+re-audit (verified).** Section 3's selection and rediscovery rules were
+settled on 2026-12-21 by Claude Code (Claude Opus 5.6) for #296, not checked
+by another agent. Only #307 and the RAPL part of section 3 are built, no AMD
+source is. All open questions answered
 2026-12-15 (section 9).
 
 Read `AGENTS.md` first. There is no AMD CPU on the user's machine: every
@@ -102,36 +105,85 @@ are never summed.
 | `ENOENT`, `ENODEV`, source gone | `NoInterface` for it; rediscover | same |
 | `EOPNOTSUPP` | `NoInterface` for it | same |
 | `EIO`, `EBUSY`, short or malformed read | `ReadFailed`, shown at once (today's behavior, tests unchanged) | transient: no watts this interval ("—"); `ReadFailed` after 3 in a row |
-| sentinel, device not active | — | transient, as above |
+| sentinel | — | transient, as above |
+| device not active | — | no watts, keeps the selection, not counted (below) |
 
-**When nothing qualifies:** a transient failure on the *first* attempt
-(no source selected yet) keeps presence "unknown" and retries next sample,
-up to 3 times, then counts as that source's `ReadFailed`; permanent ones
-move to the next source at once. With no source at all: `NoInterface`,
-Power hidden.
+**First attempt, by source (#296, settled 2026-12-21):**
+
+- RAPL zones exist but give a malformed read, or the set is incomplete:
+  stop there and show it, as today. A broken RAPL isn't papered over with a
+  weaker source.
+- RAPL locked, or no RAPL zone at all: next source.
+- zenergy denied, absent or declined: next source. A malformed zenergy read
+  stops there, like RAPL.
+- APU transient failure: presence stays "unknown" for the first and second
+  attempts, on consecutive samples. The third attempt in total, not a third
+  retry, makes it `ReadFailed`. After that, one attempt a minute.
+
+**When nothing qualifies**, the reason shown is the strongest one any source
+gave: `ReadFailed`, then `Access`, then `NoInterface`. A locked RAPL set with
+nothing else present is therefore `Access`, never `NoInterface`, which means
+that no source exists at all. Power is hidden for both, but Preferences
+needs the difference. One gap in today's code: if the powercap directory
+itself can't be listed, that counts as `NoInterface` until the next minute.
 
 **When to discover again:** discovery runs only while the CPU page is
 shown and sampling (Power is part of its Details, so this never depends on
-the Power row being visible). It runs again only on: the "privileges
-changed" request, a fresh-open recheck that disagrees (Preferences 4.4b),
-a CPU or PCI topology change, a new or vanished hwmon or DRM device (seen
-by the cached scans), APU wake or rebind, page entry, or a selected
-source's permanent failure. With no source selected, at most once a minute
-otherwise. A persistent `ENOENT` therefore can't restart the scan in a
-loop. **Bounded rediscovery for a held set that keeps failing (later,
-user 2026-12-16, from Codex's step 2 note):** today (Preferences step 2)
-an `ENOENT` read reopens the same path every sample and never rediscovers,
-so a renamed zone stays hidden until page entry. Keep the same-path reopen
-for the first failing sample, then rediscover once; while it keeps
-failing, rediscover at most once a minute. Tests: a zone renamed from
-`intel-rapl:0` to `intel-rapl:1` while sampled, found within a minute, no
-discovery on every sample. Tests keep today's cases as they are (`tests/cpudata-test.cpp`
-975–982 missing then next baseline, 1041–1057 locked primary).
+the Power row being visible). There are three cases:
 
-**Invalidation:** any of those triggers resets the selection, held
+1. **At once**, with everything reset (Invalidation below): the "privileges
+   changed" request, a fresh-open recheck that disagrees (Preferences 4.4b),
+   a CPU topology change, page entry, and resuming from pause.
+2. **A selected source that fails.** Every source keeps a handle on its
+   directory from before its label is read, and opens its files only through
+   that handle, never again by path. On sysfs the handle of a removed device
+   gives `ENOENT` and a held file `ENODEV`, for good, even when a new device
+   gets the same name (checked on Linux 7.3.9 with a dummy network device).
+   So there are two kinds of failure:
+   - **`NoInterface`: it is gone.** The set is dropped at once. Discovery runs
+     on the next five samples, because a driver reload brings zones back
+     soon, maybe one by one and under other names, then once a minute.
+   - **Anything else, locked included: it is still the same one.** Its files
+     are tried again on every sample and used as soon as they work. No
+     discovery, except for locked MMIO zones, which may only be standing in
+     while the primary zones are away.
+
+   **Built for RAPL 2026-12-21** (`readPower()`, `loseRapl()`; tests
+   `powerSearches()`, `powerFallbackDenied()`, `powerReturns()`,
+   `powerReplacedUnseen()`, `powerReplacedDuringSearch()`, `powerErrors()`).
+3. **No source, or a weaker one than RAPL selected:** once a minute, together
+   with the fresh-open recheck. It lists `/sys/class/powercap` and
+   `/sys/class/hwmon` again, and the PCI address, driver link and
+   `runtime_status` of the APU, and compares them with the cache. It also
+   compares device and inode of every file and hwmon directory in use, with
+   `stat` and without reading. A rebind between two checks can restore every
+   name, but it creates the sysfs files again, and those get new inodes. That
+   is how a new module, a rebind or a new device is noticed. Only a
+   difference runs discovery, with all old state dropped first. It never
+   reads `gpu_metrics` and never wakes the GPU. An open of a locked RAPL file
+   is part of it, so granted access is seen within a minute even without the
+   Preferences request.
+
+Between two checks the held handles cover a rebind as in case 2. For zenergy
+that is the hwmon directory, which goes away with the driver. The APU's PCI
+directory does not: it survives a rebind and would open the new driver's
+file. So `gpu_metrics` itself stays open, and an `ENODEV` from it runs the whole
+gate in 4.3 again before anything is reopened.
+
+With MMIO selected and readable, primary zones that appear later are used
+from the next page entry. Both count the same package energy.
+
+**APU asleep:** `runtime_status` is read before every read anyway (4.3), so
+sleep and wake are seen on the next sample. Asleep gives no watts and keeps
+the selection; it isn't a failure and isn't counted. The first good read
+after a wake is shown, since the APU fields are power, not energy. `EPERM`
+from a read that raced with suspend is #312, still open.
+
+**Invalidation:** any trigger of case 1 resets the selection, held
 descriptors, timestamps and every per-package baseline together, under the
-worker's generation number, so stale results are dropped. A known locked
-source isn't probed again until such a reset.
+worker's generation number, so stale results are dropped. In case 2 the
+baselines are already gone, because a failed read drops them, and a source
+found again always starts with a new baseline.
 
 **One hwmon scan, cached:** the temperature discovery already walks
 `/sys/class/hwmon` (`src/cpu/cpudata.cpp` 511–545). Whichever consumer runs first
@@ -332,8 +384,10 @@ The row is about RAPL access only.
 - Selection: RAPL readable wins; locked primary with readable MMIO keeps
   `Access` (today's test) and falls through; partial package sets
   rejected; permanent vs transient failures; promotion back to RAPL after
-  "privileges changed"; no repeated probe of a known locked source; reset,
-  suspend, hwmon cache invalidation.
+  "privileges changed"; a locked source probed at most once a minute while a
+  weaker one is in use; reset, suspend, hwmon cache invalidation; the first
+  attempt and the reason order in 3; a module arriving, a rebind and a device
+  added while a weaker source is selected.
 - Intel unchanged: every existing RAPL test passes as is, plus the new
   #307 cases (3).
 - Two collectors sharing one fixture policy (Preferences 4.4b).
