@@ -154,9 +154,9 @@ the old launcher doesn't hide the new version:
 ### Hardware notes
 
 - **AMD CPUs:** Shows usage, per-core speeds, chip temperature (`k10temp` or
-  `zenpower`), and CPU power in watts (when supported by your kernel and turned
-  on in Preferences). Per-core temperatures aren't available, and **Precise
-  clocks** isn't supported on most AMD CPUs.
+  `zenpower`), and CPU power in watts via RAPL when turned on in Preferences
+  (untested on real AMD hardware). Per-core temperatures aren't available, and
+  **Precise clocks** isn't supported on most AMD CPUs.
 - **Intel CPUs:** Shows usage, per-core speeds, package and per-core
   temperatures (`coretemp`), CPU power in watts, and **Precise clocks** on
   supported CPUs (generally Skylake and newer) once turned on in Preferences.
