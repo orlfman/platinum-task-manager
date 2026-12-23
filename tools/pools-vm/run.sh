@@ -12,7 +12,22 @@ build=${PTM_BUILD:-$project/build/release}
 [ -f "$data/kernel/order" ] || { echo "Run tools/pools-vm/prepare.sh first."; exit 1; }
 [ -r /dev/kvm ] && [ -w /dev/kvm ] || { echo "No access to /dev/kvm"; exit 1; }
 cmake --build "$build" --target about-system-data > /dev/null
-work=$(mktemp -d "$data/run.XXXX")
+# The disks are thrown away, and all tests together write more than 6 GB. So
+# they go to memory if /tmp is there and both have plenty of room, for the
+# machines as well. Otherwise to the folder named in build/pools-vm/fallback.
+place=$data
+if [ "${PTM_VM_MEMORY:-yes}" = yes ] && [ "$(findmnt -nro FSTYPE -T /tmp)" = tmpfs ] \
+    && [ "$(df --output=avail -k /tmp | tail -1)" -gt $((16 * 1024 * 1024)) ] \
+    && [ "$(awk '/^MemAvailable:/ {print $2}' /proc/meminfo)" -gt $((32 * 1024 * 1024)) ]; then
+    place=/tmp
+elif [ -f "$data/fallback" ]; then
+    other=$(head -1 "$data/fallback")
+    if [ -d "$other" ] && [ -w "$other" ] && [ "$(df --output=avail -k "$other" | tail -1)" -gt $((16 * 1024 * 1024)) ]; then
+        place=$other
+    fi
+fi
+echo "Disks in $place"
+work=$(mktemp -d "$place/ptm-pools-vm.XXXX")
 trap 'rm -rf -- "$work"' EXIT
 
 # The machine's system: a few programs of this computer and what they load.

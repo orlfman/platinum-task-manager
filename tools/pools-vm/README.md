@@ -13,6 +13,11 @@ Each title says what to expect. The numbers have to match those of `zfs list`
 and `df` printed below them. The exit code only says whether every machine
 got to its end: read the output.
 
+The disks are in memory when `/tmp` is a tmpfs with 16 GB free and 32 GB of memory
+are available. Otherwise a full run writes about 6 GB to a drive: the one with the
+folder that `build/pools-vm/fallback` names, a file with one line, or else
+the project's. `PTM_VM_MEMORY=no` skips the memory.
+
 `probe.cpp` starts the app's disk thread as an ordinary user and prints what the
 page would get. `*` is the disk that's selected first. It's built with `build/release`, or the folder in `PTM_BUILD`.
 A new test is one more `.sh` file here. `common.sh` runs in front of it.

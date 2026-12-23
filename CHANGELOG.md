@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-12-23, Claude Code (Claude Opus 5.6) — The test machines' disks are in memory
+
+- `tools/pools-vm/run.sh` puts its throwaway disks into `/tmp` when that's a tmpfs with 16 GB free and 32 GB of memory are available (user).
+  Without that much room they go to the folder that the ignored file `build/pools-vm/fallback` names, on another drive of the user's.
+  A full run wrote 6.3 GB to `/home` and now writes 2 MB. It needs 7 GB in `/tmp` at most, and 39 of 62 GB of memory stayed free.
+- **For all agents:** own guests and copies of `run.sh` in `build/` should make their work folder in `/tmp` as well. All together had written
+  most of 145 GB in half a day.
+- All seven jobs come out as before. No change to the app.
+
 ## 2026-12-23, Claude Code (Claude Opus 5.6) — #523 to #529 committed and pushed
 
 - FAT sticks and SD cards without waiting, cheaper checks of all disks, and the fixes around them, committed and pushed at the user's

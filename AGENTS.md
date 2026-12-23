@@ -140,7 +140,10 @@ from `cpu/cpudata.h`. Folder names do not imply separate build targets.
 - `tools/` holds sample, clock and resize benchmarks plus page mockups and
   presets (`PTM_BENCHMARKS=ON`), `idle-cpu.sh`, `precise-clocks-live.py`
   and the nested KWin previews (`preview-plasma*.sh`). `tools/pools-vm/` runs the
-  Disk code on real ZFS and bcachefs in a virtual machine (its README).
+  Disk code on real ZFS, bcachefs and NTFS in a virtual machine (its README).
+  Put the disks of test machines in `/tmp`, or without enough memory in the
+  folder that `build/pools-vm/fallback` names, not in `build/`: they write
+  gigabytes to the user's drive (user, 2026-12-23).
 - `docs/` holds plans, handoffs and `PERFORMANCE.md`. `screenshots/` holds
   published screenshots. `tux/` holds the embedded artwork and credits.
 
