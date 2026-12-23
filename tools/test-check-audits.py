@@ -1,0 +1,364 @@
+#!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 orlfman
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Exercise the audit checker on scratch copies, without writing Git or project files."""
+
+from datetime import date, datetime, timezone
+import importlib.util
+from pathlib import Path
+import re
+import unittest
+from unittest.mock import patch
+
+spec = importlib.util.spec_from_file_location("audits", Path(__file__).with_name("check-audits.py"))
+audit = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(audit)
+
+DAY = audit.ARCHIVE + "2026/12/23.md"
+NEXT = audit.ARCHIVE + "2026/12/24.md"
+TODAY = date(2026, 12, 23)
+TOMORROW = date(2026, 12, 24)
+
+
+def report(day=23, title="Correction"):
+    return f"## 2026-12-{day}, Test (fixture) — {title}\n\nNo new findings.\n".encode()
+
+
+class ArchiveTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.original = audit.git("show", audit.BASE + ":AUDIT.md")
+        cls.parts = audit.split(cls.original)
+        cls.parent = {**cls.parts, audit.MANIFEST: audit.manifest(cls.parts)}
+        cls.parent[DAY] += b"\n" + report(title="First new entry")
+
+    def setUp(self):
+        self.files = self.parent.copy()
+
+    def check(self, day=TODAY):
+        audit.check_history(self.files, self.parent, day, self.parts)
+
+    def test_migration(self):
+        audit.check_history(self.files, {audit.REGISTER: self.original}, TODAY, self.parts)
+
+    def test_same_day_correction(self):
+        self.files[DAY] += b"\n" + report()
+        self.check()
+
+    def test_delayed_append(self):
+        self.files[DAY] += b"\n" + report()
+        self.check(TOMORROW)
+
+    def test_delayed_new_day(self):
+        self.files[NEXT] = report(24)
+        self.check(date(2026, 12, 25))
+
+    def test_multiple_days(self):
+        self.files[DAY] += b"\n" + report()
+        self.files[NEXT] = report(24)
+        self.check(TOMORROW)
+
+    def test_old_append(self):
+        self.files[DAY.replace("23.md", "22.md")] += b"\n" + report(22)
+        with self.assertRaisesRegex(ValueError, "older day"):
+            self.check()
+
+    def test_backdated_creation(self):
+        self.files[DAY.replace("23.md", "01.md")] = report(1)
+        with self.assertRaisesRegex(ValueError, "backdated"):
+            self.check()
+
+    def test_future(self):
+        self.files[NEXT] = report(24)
+        with self.assertRaisesRegex(ValueError, "future"):
+            self.check()
+
+    def test_wrong_day(self):
+        self.files[NEXT] = report(23)
+        with self.assertRaisesRegex(ValueError, "out-of-order"):
+            self.check(TOMORROW)
+
+    def test_reversed_dates(self):
+        self.files[NEXT] = report(24) + report(23)
+        with self.assertRaisesRegex(ValueError, "out-of-order"):
+            self.check(TOMORROW)
+
+    def test_incomplete_report(self):
+        for suffix in (b"\n", b"stray text\n", report().split(b"\n")[0]+b"\n", report()[:-1]):
+            with self.subTest(suffix=suffix), self.assertRaises(ValueError):
+                self.files[DAY] = self.parent[DAY] + suffix
+                self.check()
+
+    def test_committed_edit_after_import(self):
+        self.files[DAY] = self.files[DAY].replace(b"First new entry", b"Edited")
+        with self.assertRaisesRegex(ValueError, "committed bytes"):
+            self.check()
+
+    def test_later_day_protected(self):
+        self.parent = {**self.parent, NEXT: report(24)}
+        for changed in (b"", report(24, "Edited"), report(24)[:-1]):
+            with self.subTest(changed=changed), self.assertRaisesRegex(ValueError, "committed bytes"):
+                self.files[NEXT] = changed
+                self.check(TOMORROW)
+
+    def test_delete_or_rename(self):
+        self.parent = {**self.parent, NEXT: report(24)}
+        with self.assertRaisesRegex(ValueError, "committed bytes"):
+            self.check(TOMORROW)
+        self.files[NEXT.replace("24.md", "25.md")] = report(25)
+        with self.assertRaisesRegex(ValueError, "committed bytes"):
+            self.check(date(2026, 12, 25))
+
+    def test_imported_byte(self):
+        self.files[DAY] = b"!" + self.files[DAY][1:]
+        with self.assertRaisesRegex(ValueError, "imported bytes"):
+            self.check()
+
+    def test_imported_prefix_truncated(self):
+        self.files[DAY] = self.parts[DAY][:-1]
+        with self.assertRaisesRegex(ValueError, "truncated"):
+            self.check()
+
+    def test_legacy(self):
+        self.files[audit.LEGACY] += b"x"
+        with self.assertRaisesRegex(ValueError, "legacy"):
+            self.check()
+
+    def test_commit_uses_phoenix_day_and_parent(self):
+        # 03:00 UTC on Dec 24 is still the 23rd in Phoenix. Simulate Git
+        # metadata without creating a commit or modifying the user's index.
+        stamp = datetime(2026, 12, 24, 3, tzinfo=timezone.utc)
+        responses = [self.original, b"revision", str(int(stamp.timestamp())).encode()]
+        with (patch("sys.argv", ["check-audits.py", "--commit", "HEAD"]),
+              patch.object(audit, "git", side_effect=responses),
+              patch.object(audit, "snapshot", side_effect=lambda rev: rev),
+              patch.object(audit, "validate") as validate, patch("builtins.print")):
+            audit.main()
+        self.assertEqual(validate.call_args.args[:3], ("revision", "revision^", TODAY))
+
+    def test_duplicate_heading_suffix(self):
+        entries = list(audit.headings(["## Same", "## Same", "## Same-1", "## Same"]))
+        self.assertEqual([a for _, a in entries], ["same", "same-1", "same-1-1", "same-2"])
+
+    def test_manifest(self):
+        self.files[audit.MANIFEST] += b"untracked row"
+        with self.assertRaisesRegex(ValueError, "manifest"):
+            self.check()
+
+
+class RegisterTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.parts = audit.split(audit.git("show", audit.BASE + ":AUDIT.md"))
+        # Use the migration as a fixed fixture even after live statuses change.
+        migration = audit.git("log", "-1", "--diff-filter=A", "--format=%H",
+                              "HEAD", "--", audit.INDEX).decode().strip()
+        cls.files = audit.snapshot(migration or None)
+        cls.catalog = audit.reports(cls.files)
+        cls.today = datetime.now(audit.ZONE).date()
+        cls.register = cls.files[audit.REGISTER].decode()
+        cls.index = cls.files[audit.INDEX].decode()
+        cls.first = next(line for line in cls.index.splitlines() if 'id="finding-1"' in line)
+
+    def tables(self, index=None, register=None):
+        files = self.files.copy()
+        if index is not None:
+            files[audit.INDEX] = index.encode()
+        if register is not None:
+            files[audit.REGISTER] = register.encode()
+        return audit.check_tables(files, self.catalog, self.today, self.parts)
+
+    def test_valid(self):
+        self.assertGreaterEqual(self.tables(), 529)
+
+    def test_missing(self):
+        with self.assertRaisesRegex(ValueError, "missing ID"):
+            self.tables(index=self.index.replace(self.first, ""))
+
+    def test_duplicate(self):
+        with self.assertRaisesRegex(ValueError, "duplicate"):
+            self.tables(index=self.index.replace(self.first, self.first + "\n" + self.first))
+
+    def test_reservation(self):
+        number = self.tables() + 1
+        updated = self.register.replace(f"Next finding number #{number}", f"Next finding number #{number+1}")
+        header = "| ID | Author | Date | Subject |\n| --- | --- | --- | --- |"
+        row = f"\n| #{number} | Test | 2026-12-23 | Example |"
+        self.assertEqual(self.tables(register=updated.replace(header, header+row)), number)
+        with self.assertRaisesRegex(ValueError, "duplicate reservation"):
+            self.tables(register=updated.replace(header, header+row+row))
+
+    def test_explained_gap(self):
+        number = self.tables() + 1
+        updated = self.register.replace(f"Next finding number #{number}", f"Next finding number #{number+1}")
+        header = "| ID | Author | Date | Reason |\n| --- | --- | --- | --- |"
+        row = f"\n| #{number} | Test | 2026-12-23 | Duplicate issue |"
+        self.assertEqual(self.tables(register=updated.replace(header, header+row)), number)
+
+    def test_stale_total(self):
+        with self.assertRaisesRegex(ValueError, "stale priority"):
+            self.tables(register=self.register.replace("| P1 |", "| P1 | 9", 1))
+
+    def test_next(self):
+        with self.assertRaisesRegex(ValueError, "wrong next"):
+            self.tables(register=self.register.replace("Next finding number #", "Next finding number #9"))
+
+    def test_bad_anchor(self):
+        with self.assertRaisesRegex(ValueError, "missing report"):
+            self.tables(index=self.index.replace(self.first, self.first.replace(".md#20", ".md#wrong-20")))
+
+    def test_line_outside_report(self):
+        changed = re.sub(r"L\d+\]", "L999999]", self.first, count=1)
+        with self.assertRaisesRegex(ValueError, "outside report"):
+            self.tables(index=self.index.replace(self.first, changed))
+
+    def test_wrong_state(self):
+        cells = self.first.split("|")
+        cells[5] = " Probably fixed "
+        with self.assertRaisesRegex(ValueError, "invalid state"):
+            self.tables(index=self.index.replace(self.first, "|".join(cells)))
+
+    def test_recent(self):
+        with self.assertRaisesRegex(ValueError, "recent report"):
+            start, marker, recent = self.register.partition("## Recent audits")
+            self.tables(register=start + marker + recent.replace(".md#20", ".md#wrong-20"))
+
+    def test_broken_replacement(self):
+        files = self.files.copy()
+        files[audit.INDEX] = files[audit.INDEX].replace(b"AGENTS.md#layout", b"AGENTS.md#missing")
+        with self.assertRaisesRegex(ValueError, "broken link"):
+            audit.check_links(files, self.catalog, self.parts)
+
+    def test_bad_intermediate_reference(self):
+        bad = self.files[audit.TRACE].replace(b"[r1310]: audits/", b"[r1310]: missing/")
+        files = {**self.files, audit.TRACE: bad}
+        with self.assertRaisesRegex(ValueError, "intermediate report"):
+            audit.check_tables(files, self.catalog, self.today, self.parts)
+
+    def test_wrong_calendar(self):
+        with self.assertRaisesRegex(ValueError, "calendar"):
+            self.tables(index=self.index.replace("[2026-12-02]", "[2026-12-01]"))
+
+    def append_report(self, title, body, day=TODAY):
+        files = self.files.copy()
+        stamp = day.isoformat()
+        path = audit.ARCHIVE + day.strftime("%Y/%m/%d.md")
+        title = f"{stamp}, Reviewer (fixture) — {title}"
+        blob = files.get(path, b"")
+        if blob:
+            blob += b"\n"
+        n = blob.count(b"\n") + 3
+        files[path] = blob + f"## {title}\n\n{body}\n".encode()
+        dest = path + "#" + audit.slug(title)
+        link = f"[{stamp[5:].replace('-', '/')} L{n}]({dest[len(audit.ARCHIVE):]})"
+        index = self.index
+        calendar = f"| [{stamp}]({path[len(audit.ARCHIVE):]}) |"
+        count = sum(k.startswith(path + "#") for k in self.catalog)
+        if count:
+            index = index.replace(f"{calendar} {count} |", f"{calendar} {count+1} |")
+        else:
+            last = index.split("## Calendar\n")[1].split("\n\n###")[0].splitlines()[-1]
+            index = index.replace(last, last + f"\n{calendar} 1 |")
+        register = re.sub(r"Last updated [0-9-]+", "Last updated " + stamp, self.register)
+        start, marker, recent = register.partition("## Recent audits\n")
+        entries = recent.strip().splitlines()
+        register = start + marker + "\n" + "\n".join(entries[:2] + [f"| [{stamp} · Example]({dest}) | Test |"] + entries[2:6]) + "\n"
+        files[audit.REGISTER] = register.encode()
+        files[audit.INDEX] = index.encode()
+        return files, link
+
+    @staticmethod
+    def revise(files, ident, *, state=None, priority=None, latest=None):
+        index = files[audit.INDEX].decode()
+        line = next(row for row in index.splitlines() if f'id="finding-{ident}"' in row)
+        cells = line.split("|")
+        for column, value in ((2, priority), (5, state), (7, latest)):
+            if value is not None:
+                cells[column] = f" {value} "
+        return {**files, audit.INDEX: index.replace(line, "|".join(cells)).encode()}
+
+    def test_close_188_without_report(self):
+        files = self.revise(self.files, 188, state="Verified in code")
+        # Remove the active row and correct the count too. The tables agree.
+        register = re.sub(r"(?m)^\| \[#188\].*\n", "", self.register)
+        register = register.replace("| P3 | 1 | 0 | 0 | 0 | 0 |", "| P3 | 0 | 0 | 0 | 0 | 0 |")
+        files[audit.REGISTER] = register.encode()
+        with self.assertRaisesRegex(ValueError, "new report for #188"):
+            audit.validate(files, self.files, self.today, self.parts)
+
+    def test_change_111_acceptance(self):
+        files = self.revise(self.files, 111, state="Deferred")
+        with self.assertRaisesRegex(ValueError, "new report for #111"):
+            audit.validate(files, self.files, self.today, self.parts)
+
+    def test_change_292_deferral(self):
+        files = self.revise(self.files, 292, state="Accepted")
+        with self.assertRaisesRegex(ValueError, "new report for #292"):
+            audit.validate(files, self.files, self.today, self.parts)
+
+    def test_change_408_priority(self):
+        files = self.revise(self.files, 408, priority="P2")
+        with self.assertRaisesRegex(ValueError, "new report for #408"):
+            audit.validate(files, self.files, self.today, self.parts)
+
+    def test_migration_checks_reconciled_rows(self):
+        files = self.revise(self.files, 111, state="Deferred")
+        baseline = {audit.REGISTER: b"".join(self.parts.values())}
+        with self.assertRaisesRegex(ValueError, "migration trace for #111"):
+            audit.validate(files, baseline, self.today, self.parts)
+
+    def test_changed_state_with_new_report(self):
+        files, link = self.append_report("Decision", "User deferred #111 for this test.")
+        updated = self.revise(files, 111, state="Deferred", latest=link)
+        audit.validate(updated, self.files, self.today, self.parts)
+        # Even another later mention already in the parent cannot be reused.
+        with self.assertRaisesRegex(ValueError, "new report for #111"):
+            audit.validate(updated, files, self.today, self.parts)
+
+    def test_changed_priority_on_new_day(self):
+        files, link = self.append_report("Reclassification", "#408 raised to P2 for this test.", TOMORROW)
+        updated = self.revise(files, 408, priority="P2", latest=link)
+        audit.validate(updated, self.files, TOMORROW, self.parts)
+
+    def test_wrong_id_on_new_line(self):
+        files, link = self.append_report("Decision", "User deferred #1110 for this test.")
+        updated = self.revise(files, 111, state="Deferred", latest=link)
+        with self.assertRaisesRegex(ValueError, "wrong latest line for #111"):
+            audit.validate(updated, self.files, self.today, self.parts)
+
+    def test_later_report_and_finding(self):
+        i = self.tables() + 1
+        files, link = self.append_report("New test finding", f"- #{i} P3. Test.")
+        path = DAY
+        row = f'| <a id="finding-{i}"></a>#{i} | P3 | Test | Example | Open | {link} | {link} |'
+        index = files[audit.INDEX].decode().replace(self.first, self.first + "\n" + row)
+        register = files[audit.REGISTER].decode()
+        register = register.replace(f"Next finding number #{i}", f"Next finding number #{i+1}")
+        header = "| ID | Priority | State | Area | Remaining work or decision | Latest report |\n| --- | --- | --- | --- | --- | --- |"
+        ref = link.replace("](", "](" + audit.ARCHIVE)
+        register = register.replace(header, header + f"\n| [#{i}]({audit.INDEX}#finding-{i}) | P3 | Open | Test | Example | {ref} |")
+        register = re.sub(r"\| P3 \| (\d+) \|", lambda m: f"| P3 | {int(m[1])+1} |", register, count=1)
+        files[audit.REGISTER] = register.encode()
+        files[audit.INDEX] = index.encode()
+        audit.validate(files, self.files, self.today, self.parts)
+        without_row = {**files, audit.REGISTER: re.sub(rf"(?m)^\| \[#{i}\].*\n", "", register).encode()}
+        with self.assertRaisesRegex(ValueError, "missing active findings"):
+            audit.check_tables(without_row, audit.reports(files), self.today, self.parts)
+        closed = {**files, audit.INDEX: index.replace(row, row.replace(" Open ", " Accepted ")).encode()}
+        with self.assertRaisesRegex(ValueError, "active/index mismatch"):
+            audit.check_tables(closed, audit.reports(files), self.today, self.parts)
+        # Change both tables consistently on a post-migration ID.
+        updated = self.revise(files, i, state="Accepted")
+        updated[audit.REGISTER] = without_row[audit.REGISTER].replace(
+            b"| P3 | 2 |", b"| P3 | 1 |")
+        with self.assertRaisesRegex(ValueError, f"new report for #{i}"):
+            audit.validate(updated, files, self.today, self.parts)
+        # The committed new text has the same append-only protection.
+        edited = files.copy()
+        edited[path] = edited[path][:-2] + b"!\n"
+        with self.assertRaisesRegex(ValueError, "committed bytes"):
+            audit.validate(edited, files, self.today, self.parts)
+
+
+if __name__ == "__main__":
+    unittest.main()

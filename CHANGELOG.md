@@ -1,5 +1,33 @@
 # Changelog
 
+## 2026-12-23, Codex (GPT-6) — Audit migration review and checker fix
+
+- Recorded [Claude's review and the fix](docs/audits/2026/12/23.md#2026-12-23-codex-gpt-6--migration-review-and-evidence-check).
+  The migration must match all 529 reviewed dispositions. Later changes to
+  state or priority require a new report line naming the ID.
+- All 43 checker tests passed. [Validation time](docs/PERFORMANCE.md#2026-12-23-codex-gpt-6--audit-evidence-check)
+  went from 55.37 to 51.98 ms in memory. The reconstruction command passed
+  in Bash and zsh. No application changes or additional app runs.
+- The user approved one local migration commit. Next, Claude checks the
+  commit before the user decides whether to push.
+
+## 2026-12-23, Codex (GPT-6) — Audit register and daily history prepared for review
+
+- Applied Claude Code's independent review to the [529-finding trace](docs/FINDING-RECONCILIATION-2026-12-23.md).
+  Recorded the user's acceptance of #111, #112 and #114 and deferral of
+  eight findings until AMD CPU power work starts. #188 remains open.
+  #291, #311, #324 and #325 are verified in code.
+- Replaced the working copy of `AUDIT.md` with a [short register](AUDIT.md).
+  Added the [index](docs/audits/INDEX.md), opening history, 22 daily files
+  and manifest under `docs/audits/`. All 2,394,069 original bytes matched
+  `6946097`. Added two December 23 reports after the preserved prefix.
+  Updated `AGENTS.md`, `PLAN.md` and the [review checklist](docs/PLAN-AUDIT-CLEANUP.md#migration-review-checklist).
+- Added `tools/check-audits.py` and `tools/test-check-audits.py`. All 35
+  checker tests passed. Checker median 139 ms. See the [validation log](docs/PERFORMANCE.md#2026-12-23-codex-gpt-6--audit-migration-validation).
+  Release and leak-checked ASan/UBSan passed 25/25 targets each, with
+  two native process-action skips per build. No app change, install or push.
+  Uncommitted. Next, independent migration review before commit approval.
+
 ## 2026-12-23, Codex (GPT-6) — Audit cleanup reviews and delayed commits
 
 - Updated [the plan](docs/PLAN-AUDIT-CLEANUP.md) and recorded all three Claude reviews and Codex's checks

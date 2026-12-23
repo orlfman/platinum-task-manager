@@ -1,0 +1,453 @@
+#!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 orlfman
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Check Platinum's audit register and archive. Requires the local Git history."""
+
+import argparse
+from collections import Counter
+from datetime import date, datetime
+from hashlib import sha256
+from pathlib import Path
+import posixpath
+import re
+import subprocess
+import sys
+from zoneinfo import ZoneInfo
+
+ROOT = Path(__file__).resolve().parents[1]
+BASE = "6946097330beccecf6654d69b63796436f9b9a7d"
+DIGEST = "27d4fd2eb5b8b831a8ab37fcd18bb9ef8b66d4bb596adc454b2929f01fd57f04"
+ZONE = ZoneInfo("America/Phoenix")
+ARCHIVE = "docs/audits/"
+INDEX = ARCHIVE + "INDEX.md"
+MANIFEST = ARCHIVE + "MANIFEST.tsv"
+LEGACY = ARCHIVE + "legacy-status.md"
+TRACE = "docs/FINDING-RECONCILIATION-2026-12-23.md"
+REGISTER = "AUDIT.md"
+FILES = [REGISTER, ARCHIVE, TRACE, "AGENTS.md", "docs/PERFORMANCE.md"]
+ACTIVE = ("Open", "Plan recheck", "Code recheck", "User decision", "Needs reconciliation")
+CLOSED = ("Verified in code", "Verified in plan", "Accepted", "Deferred", "Not an issue")
+PRIORITIES = ("P1", "P2", "P3")
+DAY = re.compile(r"docs/audits/(\d{4}/\d{2}/\d{2})\.md")
+HEADING = re.compile(r"## (\d{4}-\d{2}-\d{2}), (.+) — (.+)")
+LINK = re.compile(r"\[([^\]\n]+)\]\(([^)\s]+)\)")
+EXCEPTIONS = {
+    576: "AGENTS.md#layout",
+    10941: "docs/PERFORMANCE.md#2026-12-09-codex-gpt-6--processes-cgroup-ownership-watches-168172",
+    13880: "docs/PERFORMANCE.md",
+    14582: "docs/PERFORMANCE.md",
+}
+
+
+def require(ok, why):
+    if not ok:
+        raise ValueError(why)
+
+
+def git(*args, data=None):
+    return subprocess.run(["git", *args], cwd=ROOT, input=data,
+                          stdout=subprocess.PIPE, check=True).stdout
+
+
+def snapshot(rev, names=FILES):
+    """Read a worktree, Git index (:) or revision without checking anything out."""
+    if rev is None:
+        paths = [ROOT / name for name in names if name != ARCHIVE]
+        if ARCHIVE in names:
+            paths.extend((ROOT / ARCHIVE).rglob("*"))
+        result = {}
+        for path in paths:
+            require(not path.is_symlink(), f"unexpected symlink {path}")
+            if path.is_file() and path.resolve().is_relative_to(ROOT):
+                result[path.relative_to(ROOT).as_posix()] = path.read_bytes()
+        return result
+
+    staged = rev == ":"
+    cmd = ["ls-files", "-s"] if staged else ["ls-tree", "-r", rev]
+    paths, oids = [], []
+    for entry in git("--literal-pathspecs", *cmd, "-z", "--", *names).split(b"\0"):
+        if not entry:
+            continue
+        meta, path = entry.split(b"\t", 1)
+        mode, second, third = meta.split()
+        require(mode in (b"100644", b"100755") and (not staged or third == b"0"), f"bad mode or conflict {path}")
+        paths.append(path.decode())
+        oids.append(second if staged else third)
+    raw = git("cat-file", "--batch", data=b"".join(oid + b"\n" for oid in oids))
+    result = {}
+    offset = 0
+    for path in paths:
+        end = raw.index(b"\n", offset)
+        length = int(raw[offset:end].split()[2])
+        result[path] = raw[end + 1:end + 1 + length]
+        offset = end + length + 2
+    return result
+
+
+def split(original):
+    """Derive every boundary from the Git blob, never from the proposed manifest."""
+    require(sha256(original).hexdigest() == DIGEST, "incorrect Git baseline")
+    parts = {LEGACY: bytearray()}
+    current = LEGACY
+    for line in original.splitlines(keepends=True):
+        if line.startswith(b"## 20"):
+            stamp = date.fromisoformat(line[3:13].decode())
+            path = ARCHIVE + stamp.strftime("%Y/%m/%d.md")
+            require(current == LEGACY or path >= current, "baseline dates reversed")
+            current = path
+        parts.setdefault(current, bytearray()).extend(line)
+    return {path: bytes(part) for path, part in parts.items()}
+
+
+def manifest(parts):
+    rows = [f"# {BASE} AUDIT.md {DIGEST}",
+            "path\toffset\tbytes\tsha256\tfirst_line\tlast_line\treports"]
+    offset, first = 0, 1
+    for path, part in parts.items():
+        last = first + part.count(b"\n") - 1
+        count = len(re.findall(rb"^## 20", part, re.M))
+        rows.append(f"{path[len(ARCHIVE):]}\t{offset}\t{len(part)}\t{sha256(part).hexdigest()}"
+                    f"\t{first}\t{last}\t{count}")
+        offset += len(part)
+        first = last + 1
+    return ("\n".join(rows) + "\n").encode()
+
+
+def slug(text):
+    # GitHub heading fragments for this archive's plain text and inline code.
+    return re.sub(r"[^\w -]", "", text.lower()).replace(" ", "-")
+
+
+def headings(lines):
+    used = set()
+    for n, line in enumerate(lines, 1):
+        title = re.fullmatch(r"#{1,6} (.+)", line)
+        if title:
+            base = slug(title[1].strip())
+            anchor, suffix = base, 0
+            while anchor in used:
+                suffix += 1
+                anchor = f"{base}-{suffix}"
+            used.add(anchor)
+            yield n, anchor
+
+
+def days(files):
+    return {path: blob for path, blob in files.items() if DAY.fullmatch(path)}
+
+
+def check_history(files, previous, today, parts):
+    require(files[MANIFEST] == manifest(parts), "manifest differs from Git baseline")
+    require(files[LEGACY] == parts[LEGACY], "legacy opening changed")
+    require(parts.keys() <= files.keys(), f"missing imported files {parts.keys() - files.keys()}")
+    reconstructed = b"".join(files[path][:len(part)] for path, part in parts.items())
+    require(reconstructed == b"".join(parts.values()), "imported bytes changed or truncated")
+    unknown = [p for p in files if p.startswith(ARCHIVE)
+               and p not in (MANIFEST, INDEX, LEGACY) and not DAY.fullmatch(p)]
+    require(not unknown, f"unexpected archive files {unknown}")
+    old = days(previous)
+    if not old:
+        require(previous[REGISTER] == reconstructed and MANIFEST not in previous,
+                "missing parent archive or incorrect unsplit parent")
+        old = days(parts)
+    floor = max(old)
+    for path, blob in old.items():
+        require(path in files and files[path].startswith(blob), f"committed bytes lost in {path}")
+        require(path >= floor or files[path] == blob, f"older day changed {path}")
+    for path, blob in sorted(days(files).items()):
+        stamp = date.fromisoformat(DAY.fullmatch(path)[1].replace("/", "-"))
+        require(stamp <= today, f"future report {path}")
+        before = old.get(path, b"")
+        if path in old and blob == before:
+            continue
+        require(path >= floor, f"backdated report {path}")
+        extra = blob[len(before):].decode()
+        require(extra.endswith("\n") and extra.lstrip("\n").startswith("## "),
+                f"expected complete appended reports in {path}")
+        for block in re.split(r"(?m)(?=^## )", extra.lstrip("\n")):
+            if not block:
+                continue
+            title, _, body = block.partition("\n")
+            match = HEADING.fullmatch(title)
+            require(match and match[1] == stamp.isoformat() and body.strip(),
+                    f"invalid or out-of-order report {title!r} in {path}")
+
+
+def reports(files):
+    """Map each rendered report heading to its inclusive line range."""
+    result = {}
+    for path, blob in sorted(days(files).items()):
+        lines = blob.decode().splitlines()
+        entries = [(n, key) for n, key in headings(lines) if lines[n-1].startswith("## ")]
+        require(entries and entries[0][0] == 1, f"missing first report {path}")
+        for j, (n, key) in enumerate(entries):
+            end = entries[j+1][0] - 1 if j+1 < len(entries) else len(lines)
+            require(lines[n-1][3:13] == DAY.fullmatch(path)[1].replace("/", "-"),
+                    f"wrong date at {path}:{n}")
+            result[path + "#" + key] = (n, end, lines)
+    return result
+
+
+def table(text, section, width):
+    marker = f"## {section}\n"
+    require(text.count(marker) == 1, f"missing or duplicate {section} section")
+    block = text.split(marker)[1].split("\n## ", 1)[0]
+    rows = []
+    for line in block.splitlines():
+        if line.startswith("|"):
+            row = [cell.strip() for cell in line[1:-1].split("|")]
+            require(line.endswith("|") and len(row) == width, f"malformed {section} row {line}")
+            rows.append(row)
+    require(len(rows) >= 2, f"missing {section} table")
+    return rows[2:]
+
+
+def target(source, url):
+    path, sep, key = url.partition("#")
+    dest = posixpath.normpath(posixpath.join(posixpath.dirname(source), path)) if path else source
+    return dest + sep + key
+
+
+def names_id(line, ident):
+    return str(ident) in re.findall(r"#([0-9]+)\b", line)
+
+
+def evidence(cell, catalog, ident, first=False, source=INDEX):
+    link = LINK.fullmatch(cell)
+    require(link, f"bad evidence link for #{ident}")
+    dest = target(source, link[2])
+    require(dest in catalog, f"missing report for #{ident} at {dest}")
+    start, end, lines = catalog[dest]
+    label = re.fullmatch(r"(\d{2}/\d{2}) L(\d+)", link[1])
+    require(label and label[1] == lines[start-1][8:13].replace("-", "/"), f"bad date for #{ident}")
+    n = int(label[2])
+    require(start <= n <= end and lines[n-1].strip(), f"line outside report for #{ident}")
+    if first:
+        require(names_id(lines[n-1], ident), f"wrong first finding #{ident}")
+    return dest, n
+
+
+def trace_locations(files, parts, catalog):
+    """Resolve the frozen reconciliation's baseline line numbers independently."""
+    locations = {}
+    offset = 0
+    for path, part in parts.items():
+        lines = part.count(b"\n")
+        for n in range(1, lines + 1):
+            locations[offset + n] = path, n
+        offset += lines
+    trace = {}
+    text = files[TRACE].decode()
+    links = dict(re.findall(r"^\[r(\d+)\]: (\S+)$", text, re.M))
+    for label, n in re.findall(r"\[(\d+)\]\[r(\d+)\]", text):
+        require(label == n, f"trace label {label} disagrees with report {n}")
+        dest = target(TRACE, links[n])
+        require(dest in catalog and (dest.split("#")[0], catalog[dest][0]) == locations[int(n)],
+                f"bad intermediate report at baseline line {n}")
+    for line in text.splitlines():
+        if not line.startswith('| <a id="trace-'):
+            continue
+        label, priority, _, status, first, _, _, decision, _ = line[1:-1].split("|")
+        match = re.fullmatch(r'<a id="trace-(\d+)"></a>#\1', label.strip())
+        require(match, f"malformed trace anchor {label}")
+        i = int(match[1])
+        require(i not in trace, f"duplicate trace #{i}")
+        refs = []
+        for cell in (first, decision):
+            link = LINK.fullmatch(cell.strip())
+            require(link and link[1].isdigit(), f"bad trace evidence #{i}")
+            path, n = locations[int(link[1])]
+            dest = target(TRACE, link[2])
+            if path == LEGACY:
+                require(dest == LEGACY, f"wrong status history #{i}")
+            else:
+                require(dest in catalog and dest.split("#")[0] == path, f"wrong trace date #{i}")
+                start, end, _ = catalog[dest]
+                require(start <= n <= end, f"wrong trace heading #{i}")
+            refs.append((dest, n))
+        trace[i] = (priority.strip(), status.strip(), *refs)
+    require(set(trace) == set(range(1, 530)), "incomplete migration trace")
+    return trace
+
+
+def findings(index):
+    for label, priority, area, description, state, first, last in table(index, "Findings", 7):
+        match = re.fullmatch(r'<a id="finding-([1-9]\d*)"></a>(.+)', label)
+        require(match, f"invalid ID anchor {label}")
+        i = int(match[1])
+        expected = f"[#{i}](../{Path(TRACE).name}#trace-{i})" if i <= 529 else f"#{i}"
+        require(match[2] == expected, f"missing or unexpected trace link #{i}")
+        yield i, priority, area, description, state, first, last
+
+
+def check_tables(files, catalog, today, parts, previous=None):
+    register = files[REGISTER].decode()
+    index = files[INDEX].decode()
+    tick = re.findall(r"^Last updated (\S+)$", register, re.M)
+    require(len(tick) == 1 and date.fromisoformat(tick[0]) <= today
+            and tick[0] >= max(days(files))[-13:-3].replace("/", "-"), "wrong register date")
+    trace = trace_locations(files, parts, catalog)
+    allocated, active = set(), {}
+    totals = Counter()
+    prior = {}
+    migration = previous is None or INDEX not in previous
+    if not migration:
+        prior = {i: (priority, state) for i, priority, _, _, state, _, _
+                 in findings(previous[INDEX].decode())}
+    for i, priority, area, description, state, first, last in findings(index):
+        require(i not in allocated, f"duplicate or invalid finding #{i}")
+        allocated.add(i)
+        require(state in ACTIVE + CLOSED and priority in PRIORITIES and area and description,
+                f"invalid state, priority or scope for #{i}")
+        begin = evidence(first, catalog, i, True)
+        finish = evidence(last, catalog, i)
+        require((begin[0].split("#")[0], begin[1]) <= (finish[0].split("#")[0], finish[1]),
+                f"reversed evidence for #{i}")
+        if i in trace:
+            original_priority, original_state, initial, _ = trace[i]
+            require(initial == begin, f"first evidence changed for #{i}")
+            # The migration has no parent index. Its reviewed trace covers
+            # even rows whose latest link points to the reconciliation.
+            if migration:
+                require((priority, state) == (original_priority, original_state),
+                        f"disposition differs from migration trace for #{i}")
+        # Historical group decisions sometimes omit individual IDs. All
+        # subsequent changes must name the exact ID in an appended report.
+        changed = i in prior and prior[i] != (priority, state)
+        if changed:
+            path = finish[0].split("#")[0]
+            # History validation already guarantees ordered, append-only files.
+            committed = previous.get(path, b"").count(b"\n")
+            require(catalog[finish[0]][0] > committed,
+                    f"changed priority or state requires a new report for #{i}")
+        if changed or i not in trace or finish != trace[i][3]:
+            lines = catalog[finish[0]][2]
+            require(names_id(lines[finish[1]-1], i), f"wrong latest line for #{i}")
+        if state in ACTIVE:
+            active[i] = (priority, state, area, finish)
+            totals[priority, state] += 1
+    require(trace.keys() <= allocated, "missing ID from migration")
+    require(prior.keys() <= allocated, "committed finding removed")
+    for section in ("Reservations", "Abandoned reservations"):
+        for label, author, stamp, subject in table(register, section, 4):
+            require(re.fullmatch(r"#[1-9]\d*", label) and author and subject
+                    and date.fromisoformat(stamp) <= today, f"bad reservation {label}")
+            i = int(label[1:])
+            require(i not in allocated, f"duplicate reservation #{i}")
+            allocated.add(i)
+    require(max(allocated) == len(allocated),
+            "missing ID or unexplained gap")
+    require(re.findall(r"^Next finding number #(\d+)$", register, re.M) == [str(len(allocated)+1)],
+            "wrong next ID")
+    for label, priority, state, area, work, latest in table(register, "Active findings", 6):
+        match = re.fullmatch(r"\[#(\d+)\]\(docs/audits/INDEX.md#finding-\1\)", label)
+        require(match and work, f"bad active row {label}")
+        i = int(match[1])
+        require(active.pop(i, None) == (priority, state, area, evidence(latest, catalog, i, source=REGISTER)),
+                f"active/index mismatch for #{i}")
+    require(not active, f"missing active findings {list(active)}")
+    expected = [[p] + [str(totals[p, s]) for s in ACTIVE] for p in PRIORITIES]
+    require(table(register, "Current counts", 6) == expected, "stale priority totals")
+    latest = table(register, "Recent audits", 2)
+    require(len(latest) == 5, "expected five recent reports")
+    for (cell, summary), dest in zip(latest, reversed(catalog)):
+        link = LINK.fullmatch(cell)
+        heading, _, lines = catalog[dest]
+        require(link and summary and link[2] == dest and link[1].startswith(lines[heading-1][3:13]),
+                f"stale recent report, expected {dest}")
+    calendar = table(index, "Calendar", 2)
+    expected = [[f"[{p[-13:-3].replace('/', '-')}]({p[len(ARCHIVE):]})", str(count)]
+                for p, count in Counter(key.split("#")[0] for key in catalog).items()]
+    require(calendar == expected, "stale report calendar")
+    return len(allocated)
+
+
+def check_links(files, catalog, parts, rev=None):
+    anchors = set(catalog)
+    for path in (INDEX, REGISTER, TRACE, "AGENTS.md", "docs/PERFORMANCE.md"):
+        text = files[path].decode()
+        anchors.update(path + "#" + anchor for _, anchor in headings(text.splitlines()))
+        anchors.update(path + "#" + key for key in re.findall(r'<a id="([^"]+)"></a>', text))
+    # Imported Markdown is immutable. Its four moved links have live alternatives.
+    alternatives = Counter()
+    extra = set()
+    for path in (INDEX, REGISTER, TRACE, *days(files)):
+        text = files[path][len(parts.get(path, b"")):].decode()
+        for _, url in LINK.findall(text):
+            if url.startswith(("http://", "https://")):
+                continue
+            key = target(path, url)
+            if key not in anchors and key not in files:
+                name = key.split("#")[0]
+                require(name and name not in files and not name.startswith(("/", "../", ".git/")),
+                        f"broken link in {path}: {url}")
+                extra.add(key)
+            if path == INDEX:
+                alternatives[key] += 1
+    if extra:
+        linked = snapshot(rev, {k.partition("#")[0] for k in extra})
+        for key in extra:
+            name, _, anchor = key.partition("#")
+            require(name in linked, f"missing target {key}")
+            if anchor:
+                lines = linked[name].decode().splitlines()
+                numeric = re.fullmatch(r"L(\d+)(?:-L(\d+))?", anchor)
+                if numeric:
+                    require(1 <= int(numeric[1]) <= int(numeric[2] or numeric[1]) <= len(lines),
+                            f"invalid line in {key}")
+                else:
+                    require(anchor in dict(headings(lines)).values(), f"missing heading {key}")
+    for path, count in Counter(EXCEPTIONS.values()).items():
+        require(alternatives[path] >= count, f"missing alternative for {path}")
+    found = {}
+    for n, line in enumerate(b"".join(parts.values()).decode().splitlines(), 1):
+        for _, url in LINK.findall(re.sub(r"`[^`]*`", "", line)):
+            if not url.startswith(("http://", "https://")):
+                found[n] = url
+    require(found == EXCEPTIONS, f"unexpected legacy links {found}")
+
+
+def validate(files, previous, today, parts, rev=None):
+    check_history(files, previous, today, parts)
+    catalog = reports(files)
+    count = check_tables(files, catalog, today, parts, previous)
+    if INDEX in previous:
+        before = re.search(rb"(?m)^Next finding number #(\d+)$", previous[REGISTER])
+        require(before and count + 1 >= int(before[1]), "allocated numbers lost")
+        require(files[TRACE] == previous[TRACE], "change to historical trace, append a correction instead")
+        abandoned = table(previous[REGISTER].decode(), "Abandoned reservations", 4)
+        current = table(files[REGISTER].decode(), "Abandoned reservations", 4)
+        require(all(row in current for row in abandoned), "abandoned ID reused")
+    check_links(files, catalog, parts, rev)
+    return f"{count} IDs, {len(catalog)} reports, {len(days(files))} days, baseline SHA-256 {DIGEST}"
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--commit", help="compare a migration or later commit with its first parent")
+    args = parser.parse_args()
+    try:
+        parts = split(git("show", BASE + ":AUDIT.md"))
+    except subprocess.CalledProcessError:
+        sys.exit(f"Audit check incomplete. Git history must include {BASE}.")
+    if args.commit:
+        rev = git("rev-parse", "--verify", "--end-of-options", args.commit + "^{commit}").decode().strip()
+        stamp = int(git("show", "-s", "--format=%ct", rev))
+        day = datetime.fromtimestamp(stamp, ZONE).date()
+        print(rev, validate(snapshot(rev), snapshot(rev + "^"), day, parts, rev))
+    else:
+        previous = snapshot("HEAD")
+        today = datetime.now(ZONE).date()
+        staged = snapshot(":")
+        if staged == previous and MANIFEST not in previous:
+            print("Index still at unsplit baseline.")
+        else:
+            print("Index:", validate(staged, previous, today, parts, ":"))
+        print("Working tree:", validate(snapshot(None), previous, today, parts))
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (ValueError, KeyError, OSError, subprocess.CalledProcessError) as error:
+        sys.exit(f"Audit check failed: {error}")

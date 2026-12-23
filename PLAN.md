@@ -2,6 +2,16 @@
 
 ## Status
 
+**Audit migration reviewed, 2026-12-23 (Codex, GPT-6).**
+[Current findings](AUDIT.md) · [Index](docs/audits/INDEX.md) · [Reconciliation](docs/FINDING-RECONCILIATION-2026-12-23.md).
+Claude independently reproduced the original log and approved the split
+subject to an evidence check. Codex fixed it and all 43 checker tests passed.
+The user approved one local migration commit. Next, Claude checks the real
+commit before the user decides on a push. No app change or installation.
+The feature freeze continues.
+
+### Earlier status (historical)
+
 **Audit cleanup reviews recorded, 2026-12-23 (Codex, GPT-6).** [Third revision](docs/PLAN-AUDIT-CLEANUP.md)
 allows delayed commits. All three Claude reviews and Codex's checks are in the [unsplit log](AUDIT.md).
 Next, user approval for the documentation baseline only. Then trace every ID and independently review the
@@ -3447,6 +3457,7 @@ Suites: `ctest --test-dir build/release` and leak-checked ASan/UBSan passed
 | tests | nobody |
 | packaging | nobody |
 | shared | nobody |
+| audit | nobody |
 
 ## Goals
 

@@ -1,5 +1,51 @@
 # Plan to organize the Platinum audit history
 
+**Migration reviewed, 2026-12-23.** Claude Code (Claude Opus 5.6)
+independently reproduced the baseline `6946097` and reviewed the
+[trace](FINDING-RECONCILIATION-2026-12-23.md) and migration. Codex applied the
+corrections and user decisions. See the [register](../AUDIT.md),
+[index](audits/INDEX.md), [manifest](audits/MANIFEST.tsv) and
+[review and fix](audits/2026/12/23.md#2026-12-23-codex-gpt-6--migration-review-and-evidence-check).
+The user approved a local migration commit after the checker tests passed.
+A push requires a separate decision.
+
+## Migration review checklist
+
+1. Verify the 23 file prefixes against Git without using the checker.
+   From the project root in Bash or zsh, run the following. The comparison should
+   exit successfully and the hash should match the manifest header.
+
+   ```bash
+   set -o pipefail
+   original_audit() {
+       tail -n +3 docs/audits/MANIFEST.tsv |
+       while IFS=$'\t' read -r part_file offset bytes rest; do
+           head -c "$bytes" "docs/audits/$part_file" || return 1
+       done
+   }
+   original_audit | cmp - <(git show 6946097:AUDIT.md)
+   original_audit | sha256sum
+   ```
+
+2. Expect 2,394,069 bytes, 541 original reports and 22 dates. December 23
+   starts with 67,871 imported bytes followed by the reconciliation,
+   validation and review reports. The original opening and 21 earlier days end with
+   the exact blank separators that preceded the next heading. Git's
+   whitespace check flags those 22 endings. Keep them intact.
+3. From the top of the register follow #4, #296, #529 and #188 to their
+   first and latest reports. Try the intermediate links in the trace and
+   the no-new-findings recheck under the calendar. Compare the corrected
+   dispositions and December 23 decisions with the dated reconciliation.
+4. Run `python3 tools/check-audits.py` for the working tree and Git
+   index, and `python3 tools/test-check-audits.py` for the scratch cases.
+   Run `python3 tools/check-audits.py --commit HEAD` to compare the latest
+   commit with its first parent. At migration the trace supplies all 529
+   dispositions. Later changes to priority or state must cite an appended
+   report line naming that ID. Human review still determines whether the
+   evidence supports the decision.
+
+## Original proposal and pre-baseline measurements
+
 **Third revision, 2026-12-23.** Codex (GPT-6), working tree over `9185030`,
 after three reviews by Claude Code (Claude Opus 5.6). Step 5 now allows
 reports to be committed after the day they were written.

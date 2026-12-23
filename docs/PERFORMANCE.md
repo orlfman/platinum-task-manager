@@ -14266,3 +14266,47 @@ Matches Codex's pre-#528 paired results (`515.7 → 333.5`, `187.7 → 160.7`, `
 Documentation only over `9185030`. No runtime or benchmark code changed.
 No application measurements were needed or run. The report counts and date
 checks in [the audit log](../AUDIT.md) concern record preservation only.
+
+## 2026-12-23, Codex (GPT-6) — Audit migration validation
+
+Offline documentation tooling only. No change to the application or its hot paths.
+
+- Working tree over `6946097`, Core Ultra 7 270K Plus desktop, warm
+  filesystem cache. The sanitizer suite was running concurrently. One-minute
+  load average 1.65. One warm-up then seven timed runs per command using
+  Python `time.perf_counter()`. Medians include process startup.
+- The original Git blob checksum alone took 6.75 ms
+  (`git show 6946097:AUDIT.md | sha256sum`). The new offline checker took
+  139.22 ms (`python3 tools/check-audits.py`, working tree with unchanged
+  baseline index). Its child process peak RSS was 57,356 KiB. It checks
+  preservation, report order, allocations, dispositions, links and totals.
+  These commands perform different amounts of work. The application
+  never runs the checker. No new application cost or hardware measurement.
+- 35 scratch tests passed with `python3 tools/test-check-audits.py`.
+  A temporary index with a separate object directory accepted the proposed
+  files and rejected removal of December 2. The real index was unchanged.
+  A separate Markdown parse found 543 dated headings and checked 4,613
+  local links in the register, index, trace and December 23 file.
+  The independent migration review remains pending.
+- Release and leak-checked ASan/UBSan passed 25/25 CTest targets each
+  (394.82 s and 424.45 s). Each skipped the two native process-action
+  cases requiring isolated KWin. No sanitizer reports. Confirmed
+  `usageGaps`, `preciseAvailability`, `preferencesOneSize`, `tableSortingEdges`,
+  `diskStoppedPage`, `processSampling` and `perCoreSampling` in both logs.
+  No repetition of the #507 load experiment. The sanitizer build launched
+  and exited normally in a private virtual Wayland session with hwmon
+  hidden. Desktop file validation passed. No install or real privileged
+  action.
+
+## 2026-12-23, Codex (GPT-6) — Audit evidence check
+
+Offline checker only, working tree over `6946097`. No application changes.
+On the Core Ultra 7 270K Plus desktop, one-minute load 1.17, timed
+`validate()` with the same 543-report snapshot as parent and candidate.
+Warm files, one warm-up per version, five ABBA rounds, ten samples each,
+Python `time.perf_counter()`. Median 55.37 ms before and 51.98 ms after.
+This excludes process startup and loading Git snapshots. One shared pattern
+now reads IDs instead of compiling a different expression per finding.
+The checker also reads the parent index and checks evidence for changes.
+All 43 tests passed. The app suites were unchanged and were not repeated
+for this Python and documentation follow-up.
