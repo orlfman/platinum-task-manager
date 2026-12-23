@@ -3,6 +3,8 @@
 
 // Runs the app's own disk thread once and prints what the Disk page would get.
 // probe [seconds to wait [seconds until the next time ...]]
+// probe --steady looks [pause]: every ten seconds or pause, as with the page
+// open and nothing changing.
 // probe --space pool seconds: asks for its space without a pause, and counts
 // the different sums. The same pool has only one, give or take its bookkeeping.
 
@@ -59,6 +61,8 @@ int main(int argc, char **argv)
             std::printf("used + available = %llu MB: %d\n", sum * 10, count);
         return 0;
     }
+    const bool steady = argc > 2 && qstrcmp(argv[1], "--steady") == 0;
+    const int looks = steady ? std::atoi(argv[2]) : std::max(argc, 2) - 1;
     std::mutex mutex;
     DiskStore store; // Decides what is selected first.
     DiskFindings found;
@@ -66,11 +70,11 @@ int main(int argc, char **argv)
     scanner.setFound([&](const DiskFindings &findings) { const std::scoped_lock lock(mutex); found = findings; });
     scanner.scan();
     std::this_thread::sleep_for(std::chrono::milliseconds(400));
-    for (int round = 1; round < std::max(argc, 2); ++round) {
+    for (int round = 1; round <= looks; ++round) {
         // A new list of mounts each time, as after a mount. The disks stay.
         DiskLook look;
         look.visit = look.list = 1;
-        look.mounts = quint64(round);
+        look.mounts = steady ? 1 : quint64(round);
         {
             const std::scoped_lock lock(mutex);
             look.inventory = store.inventory();
@@ -79,7 +83,7 @@ int main(int argc, char **argv)
             look.shown << disk.id;
         scanner.mountsChanged(look.mounts);
         scanner.look(look);
-        std::this_thread::sleep_for(std::chrono::seconds(argc > 1 && round == 1 ? std::atoi(argv[1]) : 1));
+        std::this_thread::sleep_for(std::chrono::seconds(steady ? (argc > 3 ? std::atoi(argv[3]) : 10) : argc > 1 && round == 1 ? std::atoi(argv[1]) : 1));
         {
             const std::scoped_lock lock(mutex);
             if (argc > 2)
@@ -87,7 +91,7 @@ int main(int argc, char **argv)
             print(store, found);
             std::fflush(stdout);
         }
-        if (round + 1 < argc)
+        if (!steady && round < looks)
             std::this_thread::sleep_for(std::chrono::seconds(std::atoi(argv[round + 1])));
     }
 }

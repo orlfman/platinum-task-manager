@@ -1,12 +1,12 @@
-# ZFS and bcachefs test machine
+# ZFS, bcachefs and NTFS test machine
 
-Runs the Disk page's own code on real ZFS and bcachefs, in a virtual machine
+Runs the Disk page's own code on real ZFS, bcachefs and NTFS, in a virtual machine
 with five empty disks that are files. Nothing is installed, and no real disk is
 touched. For use on this project's development machine.
 
 ```bash
 tools/pools-vm/run.sh              # all tests, side by side
-tools/pools-vm/run.sh zfs          # or by name: zfs, zfs-broken, zfs-changes, zfs-busy, bcachefs
+tools/pools-vm/run.sh zfs          # or by name: zfs, zfs-broken, zfs-changes, zfs-busy, bcachefs, ntfs, ntfs-hangs
 ```
 
 Each title says what to expect. The numbers have to match those of `zfs list`
@@ -40,6 +40,9 @@ version of each, and run `tools/pools-vm/prepare.sh` (two minutes):
 | `zfs-utils` | CachyOS mirror | 2.4.5-1 |
 | `bcachefs-dkms`, the module's source | CachyOS mirror | 1.40.2-1.1 |
 | `bcachefs-tools` | CachyOS mirror | 1.40.2-1.1 |
+| `ntfs-3g` | CachyOS mirror | 2026.11.30-1.1 |
+| `ntfsprogs`, makes NTFS disks | CachyOS mirror | 2026.11.30-1.1 |
+| `libntfs-3g`, for both of them | CachyOS mirror | 2026.11.30-1.1 |
 | `rust-bindgen` | CachyOS mirror | 0.73.2-1.1 |
 | `rust-src-<version>.tar.xz` | `https://static.rust-lang.org/dist/` | 1.98.0 |
 

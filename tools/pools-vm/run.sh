@@ -2,7 +2,7 @@
 # SPDX-FileCopyrightText: 2026 orlfman
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-# Runs the app's disk code on real ZFS and bcachefs in a throwaway virtual
+# Runs the app's disk code on real ZFS, bcachefs and NTFS in a throwaway virtual
 # machine. See README.md. run.sh [test ...], all of them by default.
 set -eu
 here=$(realpath "$(dirname "$0")")
@@ -19,7 +19,7 @@ trap 'rm -rf -- "$work"' EXIT
 root=$work/root
 mkdir -p "$root"/{proc,sys,dev,tmp,run,mnt,etc,work,modules,usr/bin,usr/lib/locale}
 ln -s usr/bin "$root/bin"; ln -s usr/bin "$root/sbin"; ln -s usr/lib "$root/lib"; ln -s usr/lib "$root/lib64"; ln -s bin "$root/usr/sbin"
-for name in bash seq chroot cat ls mount umount mkdir dd sleep timeout insmod sfdisk mkfs.ext4 chmod setpriv sync grep sed head tail ps df cp tr date rm; do
+for name in bash seq chroot cat ls mount umount mkdir dd sleep timeout insmod sfdisk mkfs.ext4 kill stat chmod setpriv sync grep sed head tail ps df cp tr date rm; do
     cp -L "/usr/bin/$name" "$root/usr/bin/"
 done
 cp "$data"/programs/bin/* "$root/usr/bin/"
@@ -27,6 +27,7 @@ cp -a "$data"/programs/lib/* "$root/usr/lib/"
 cp -rL /usr/lib/locale/C.utf8 "$root/usr/lib/locale/"
 cp "$data"/kernel/*.ko "$data/kernel/order" "$root/modules/"
 cp "$here/init" "$root/init"
+cc -O2 -shared -fPIC "$here/delay.c" -o "$root/usr/lib/delay.so"
 chmod +x "$root/init"
 g++ -std=c++20 -fPIC -O2 -I"$project/src" "$here/probe.cpp" "$build"/lib{about-system-data,ptm-rapl,ptm-priv}.a \
     $(pkg-config --cflags --libs Qt6Core) -lKF6ConfigCore -lKF6CoreAddons -ludev -o "$root/usr/bin/probe"
@@ -50,7 +51,7 @@ machine() { # One test with five empty 2 GB disks, for 90 seconds at most.
         -initrd "$dir/image" -append "console=ttyS0 quiet loglevel=3 panic=-1" "${disks[@]}" < /dev/null 2>&1 | tr -d '\r' > "$dir/output" || true
 }
 tests=("$@")
-[ $# -gt 0 ] || tests=(zfs zfs-broken zfs-changes zfs-busy bcachefs)
+[ $# -gt 0 ] || tests=(zfs zfs-broken zfs-changes zfs-busy bcachefs ntfs ntfs-hangs)
 for name in "${tests[@]}"; do
     [ -f "$here/$name.sh" ] || { echo "No such test: $name"; exit 1; }
     machine "$name" &

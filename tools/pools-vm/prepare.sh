@@ -36,6 +36,8 @@ add() { # A module of this kernel, after those it needs.
     order+=("$1")
 }
 add nvme
+add ntfs
+add ntfs3
 for name in spl zfs; do
     zstd -dqf "${modules[0]}/extramodules/$name.ko.zst" -o "$data/kernel/$name.ko"
     order+=("$name")
@@ -55,6 +57,6 @@ else
     echo "bcachefs didn't build, see $data/bcachefs-build.log. ZFS works without it."
 fi
 printf '%s\n' "${order[@]}" > "$data/kernel/order"
-cp "$work"/usr/bin/{zfs,zpool,mount.zfs,bcachefs} "$data/programs/bin/"
+cp "$work"/usr/bin/{zfs,zpool,mount.zfs,bcachefs,mkntfs,ntfs-3g} "$data/programs/bin/"
 cp -a "$work"/usr/lib/*.so* "$data/programs/lib/"
 echo "Ready: tools/pools-vm/run.sh"
