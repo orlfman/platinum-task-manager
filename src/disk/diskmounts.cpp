@@ -594,11 +594,41 @@ DiskSpaceRule diskSpaceRule(const DiskFilesystem &filesystem, const DiskInventor
 
 bool diskSolid(const Disk &disk)
 {
-    return !disk.removable && (disk.type == DiskType::Nvme || disk.type == DiskType::Ssd);
+    return disk.motor == false;
+}
+
+QByteArrayList diskPowerFiles(const Disk &disk, const SystemPaths &paths)
+{
+    const auto devices = QFile::encodeName(QFileInfo(paths.path(u"sys/devices"_s)).canonicalFilePath());
+    if (disk.multipath || devices.isEmpty() || !below(disk.slot, devices))
+        return {};
+    QByteArrayList result;
+    for (auto folder = disk.slot; folder.size() > devices.size(); folder.truncate(folder.lastIndexOf('/'))) {
+        const auto file = folder + "/power/runtime_status";
+        if (::access(file.constData(), F_OK) == 0 || errno != ENOENT)
+            result << file;
+    }
+    return result;
 }
 
 bool diskAwake(const Disk &disk, const SystemPaths &paths)
 {
+    // The quick way: only the files that are there.
+    bool complete = !disk.power.isEmpty();
+    for (const auto &file : disk.power) {
+        const Fd fd(::open(file.constData(), O_RDONLY | O_CLOEXEC));
+        char text[16];
+        const auto size = fd.value < 0 ? -1 : ::read(fd.value, text, sizeof(text));
+        if (size <= 0) {
+            complete = false; // Anything is possible, so look at all of it.
+            break;
+        }
+        const auto status = QByteArrayView(text, size).trimmed();
+        if (status != "active" && status != "unsupported")
+            return false;
+    }
+    if (complete)
+        return true;
     const auto devices = QFileInfo(paths.path(u"sys/devices"_s)).canonicalFilePath();
     // The block device and an NVMe controller say unsupported. The PCI or USB
     // device further up is the one that sleeps.

@@ -74,8 +74,10 @@ int main(int argc, char **argv)
     cold.print("list cold");
     if (!inventory)
         return 1;
+    const auto listed = inventory->disks; // As a scan gets them, before anything that can wait.
     for (int i = 0; i < samples; ++i) {
-        list.measure([&] { return listDisks({}, {}, nullptr, &complete).has_value() && complete; });
+        // A scan has the list from before.
+        list.measure([&] { return listDisks({}, {}, &*inventory, &complete).has_value() && complete; });
         counting.measure([&] {
             bool all = true;
             for (auto &disk : inventory->disks)
@@ -83,14 +85,17 @@ int main(int argc, char **argv)
             return all;
         });
         // A scan does this once per disk, and only for those that need it.
+        for (qsizetype n = 0; n < listed.size(); ++n) {
+            inventory->disks[n].type = listed[n].type;
+            inventory->disks[n].motor = listed[n].motor;
+        }
         type.measure([&] {
             bool all = true;
-            for (auto &disk : inventory->disks) {
-                if (disk.type == DiskType::Ssd || disk.type == DiskType::HardDisk)
-                    disk.type = DiskType::Unknown;
+            for (auto &disk : inventory->disks)
                 all &= readDiskType(disk);
-            }
-            return all;
+            return all && std::ranges::none_of(inventory->disks, [](const Disk &disk) {
+                return disk.type == DiskType::Unknown || (!disk.motor && disk.type != DiskType::Virtual);
+            });
         });
         // The first reading opens the files.
         openAll.measure([&] {
@@ -102,7 +107,8 @@ int main(int argc, char **argv)
     }
     list.print("list warm");
     counting.print("counting check");
-    type.print("hard disk or SSD");
+    type.print("hard disk or SSD, motor");
+    std::cout << "asked for that=" << std::ranges::count_if(listed, [](const Disk &disk) { return !disk.motor && disk.type != DiskType::Virtual; }) << '\n';
     openAll.print("open files and read");
     std::cout << "disks=" << inventory->disks.size() << ", omitted=" << inventory->omitted << '\n';
     if (cold.failures || list.failures || counting.failures || type.failures || openAll.failures) {
@@ -138,7 +144,8 @@ int main(int argc, char **argv)
     spaced.print("counters, spaced");
     apply.print("history, spaced");
     // What a look does every ten seconds, on the scan thread, under the same
-    // rules. What they don't allow is counted and left alone.
+    // rules. What they don't allow is counted and left alone, and so are disks
+    // that sleep, which only shows right before they'd be asked.
     int failed = 0;
     const auto first = readDiskMounts();
     if (!first) {
@@ -146,8 +153,9 @@ int main(int argc, char **argv)
         return 1;
     }
     const auto expected = diskFilesystems(*first, *inventory).size();
-    Timings find(samples), ready(samples), space(samples);
+    Timings find(samples), rules(samples), space(samples);
     size_t asked = 0;
+    int asleep = 0;
     // Rounds count together only for the same mounts on the same disks.
     struct Target {
         DiskMount mount;
@@ -170,9 +178,9 @@ int main(int argc, char **argv)
         if (find.failures)
             break;
         std::vector<const DiskFilesystem *> allowed;
-        ready.measure([&] {
+        rules.measure([&] {
             for (const auto &filesystem : std::as_const(filesystems)) {
-                if (diskSpaceRule(filesystem, *inventory) == DiskSpaceRule::Always && disksReady(filesystem, *inventory))
+                if (diskSpaceRule(filesystem, *inventory) == DiskSpaceRule::Always)
                     allowed.push_back(&filesystem);
             }
             return true;
@@ -189,13 +197,19 @@ int main(int argc, char **argv)
         if (allowed.empty())
             break;
         answered.clear();
+        int sleeping = 0;
         space.measure([&] {
             return std::ranges::all_of(allowed, [&](const DiskFilesystem *filesystem) {
-                const auto answer = readDiskSpace(*filesystem, watch, [&](quint64) { return disksReady(*filesystem, *inventory); });
+                bool awake = true;
+                const auto answer = readDiskSpace(*filesystem, watch, [&](quint64) { return awake = disksReady(*filesystem, *inventory); });
+                sleeping += !awake;
                 answered.push_back(answer.identity);
-                return answer.space.has_value();
+                return answer.space.has_value() || !awake;
             });
         });
+        // One that fell asleep or woke up in between makes rounds of two kinds.
+        failed += i > 0 && sleeping != asleep;
+        asleep = sleeping;
         // Mounted again in between, it looks the same and isn't.
         failed += i > 0 && answered != identities;
         identities = answered;
@@ -203,12 +217,12 @@ int main(int argc, char **argv)
             break;
     }
     find.print("find filesystems");
-    ready.print("rules and power state");
+    rules.print("rules");
     if (asked)
         space.print("space, power state included");
-    std::cout << "mounts=" << first->size() << ", filesystems=" << expected << ", asked for space=" << asked
+    std::cout << "mounts=" << first->size() << ", filesystems=" << expected << ", asked for space=" << asked - size_t(asleep) << ", asleep=" << asleep
               << ", not allowed=" << size_t(expected) - asked << '\n';
-    failed += find.failures + ready.failures + space.failures;
+    failed += find.failures + rules.failures + space.failures;
     int withoutSensor = 0;
     for (const auto &disk : inventory->disks) {
         DiskThermometer thermometer;

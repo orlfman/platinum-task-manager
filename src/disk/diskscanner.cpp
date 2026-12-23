@@ -170,37 +170,27 @@ public:
         });
         const auto program = [](const DiskFilesystem &f) { return !f.pool.isEmpty() || f.mount.type == "fuseblk"; };
         const auto turn = [&](const DiskFilesystem &f) { const auto entry = m_turns.find(f.mount.id); return entry == m_turns.end() ? Turn() : entry->second; };
-        const auto eligible = [&](const DiskFilesystem &f) {
-            const auto rule = diskSpaceRule(f, look.inventory);
-            return rule != DiskSpaceRule::Never && std::ranges::any_of(f.disks, [&](const DiskId &id) { return look.shown.contains(id); })
-                && (rule == DiskSpaceRule::Always || known(f) != m_known.end() || justActive(f));
-        };
-        std::optional<int> overdue; // The one slow mount that goes before the other programs.
-        QList<int> asleep; // Those that were tried for it and weren't ready.
+        const auto overdue = [&](const DiskFilesystem &f) { const auto last = turn(f); return last.slow && started - last.askedMs >= OverdueMs; };
         if (!m_turns.empty() || std::ranges::any_of(filesystems, program)) {
-            // The oldest that can be asked now. One on a disk that isn't shown
-            // or sleeps would keep the turn for good.
-            std::vector<const DiskFilesystem *> waiting;
-            for (const auto &filesystem : filesystems) {
-                const auto last = turn(filesystem);
-                if (last.slow && started - last.askedMs >= OverdueMs && eligible(filesystem))
-                    waiting.push_back(&filesystem);
-            }
-            std::ranges::stable_sort(waiting, {}, [&](const DiskFilesystem *f) { return turn(*f).askedMs; });
-            for (const auto *filesystem : waiting) {
-                if (disksReady(*filesystem, look.inventory, m_shared.paths)) {
-                    overdue = filesystem->mount.id;
-                    break;
-                }
-                asleep << filesystem->mount.id;
-            }
             std::ranges::stable_sort(sorted, {}, [&](const DiskFilesystem &f) {
-                const auto last = turn(f);
-                const int group = f.mount.id == overdue ? 1 : last.slow ? 3 : program(f) ? 2 : 0;
-                return std::make_pair(group, last.askedMs);
+                return std::make_pair(overdue(f) ? 1 : turn(f).slow ? 3 : program(f) ? 2 : 0, turn(f).askedMs);
             });
         }
-        for (const auto &filesystem : filesystems) {
+        // Only one of the overdue goes before the other programs, the oldest
+        // that can be asked now. The rest of them starts off the slow ones.
+        std::vector<const DiskFilesystem *> queue;
+        for (const auto &filesystem : filesystems)
+            queue.push_back(&filesystem);
+        auto slow = size_t(std::ranges::find_if(queue, [&](const DiskFilesystem *f) { return turn(*f).slow && !overdue(*f); }) - queue.begin());
+        const auto ahead = slow;
+        bool passed = false;
+        for (size_t i = 0; i < queue.size(); ++i) {
+            const auto &filesystem = *queue[i];
+            const bool first = i < ahead && overdue(filesystem);
+            if (first && passed) {
+                queue.insert(queue.begin() + ptrdiff_t(slow++), &filesystem);
+                continue;
+            }
             const auto wanted = [&] { return m_shared.current(look); };
             const auto rule = diskSpaceRule(filesystem, look.inventory);
             if (rule == DiskSpaceRule::Never
@@ -208,28 +198,35 @@ public:
                 continue;
             auto counted = known(filesystem);
             const bool maybe = rule == DiskSpaceRule::Always || counted != m_known.end() || justActive(filesystem);
-            if (!maybe || asleep.contains(filesystem.mount.id) || (filesystem.mount.id != overdue && turn(filesystem).slow && now() - started >= SlowBudgetMs)
-                // The overdue one was checked to be chosen, and all are again
-                // right before they're asked. So nobody pays for the choice.
-                || (filesystem.mount.id != overdue && !disksReady(filesystem, look.inventory, m_shared.paths)))
+            if (!maybe || (!first && turn(filesystem).slow && now() - started >= SlowBudgetMs))
                 continue;
             if (!wanted())
                 return false;
             quint64 opened = 0;
+            bool asked = false;
+            // The disks are checked here and nowhere before, because opening
+            // the mount doesn't touch them.
             const auto may = [&](quint64 identity) {
                 opened = identity;
                 // vfat counts its clusters once per mount, so only that very
                 // mount is spared the question.
                 const bool answered = identity && counted != m_known.end() && counted->identity == identity;
-                return disksReady(filesystem, look.inventory, m_shared.paths)
+                // In this order: reading the state of the disks can take long
+                // enough for the last activity to be too old (#528).
+                const bool now = disksReady(filesystem, look.inventory, m_shared.paths)
                     && (rule == DiskSpaceRule::Always || answered || justActive(filesystem)) && wanted();
+                asked |= now;
+                return now;
             };
             const auto time = now(); // It may be older than its arrival, never younger.
             const auto answer = ask(filesystem, watch, may);
-            if (const bool slow = now() - time >= SlowMs; slow || program(filesystem))
-                m_turns[filesystem.mount.id] = {time, slow};
-            else if (!m_turns.empty())
-                m_turns.erase(filesystem.mount.id);
+            if (asked) {
+                passed |= first;
+                if (const bool late = now() - time >= SlowMs; late || program(filesystem))
+                    m_turns[filesystem.mount.id] = {time, late};
+                else if (!m_turns.empty())
+                    m_turns.erase(filesystem.mount.id);
+            }
             const bool same = std::ranges::all_of(filesystem.disks, [&](const DiskId &id) {
                 return diskPresent(*std::ranges::find(look.inventory.disks, id, &Disk::id), m_shared.paths);
             });

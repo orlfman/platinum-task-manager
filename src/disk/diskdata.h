@@ -37,6 +37,12 @@ struct Disk {
     QString model; // Untrusted text, may be empty.
     DiskType type = DiskType::Unknown;
     quint64 bytes = 0;
+    // Whether it has one that a request can start. For some disks unset until
+    // readDiskType() has run, or for good.
+    std::optional<bool> motor;
+    // The power/runtime_status of everything it hangs from, itself included.
+    // They don't change as long as it's there. Empty for multipath disks.
+    QByteArrayList power;
     bool removable = false;
     bool exchangeableMedia = false;
     bool multipath = false;
@@ -95,7 +101,8 @@ std::optional<DiskInventory> listDisks(const SystemPaths &paths = {}, const Disk
 // while it sends commands. Never call them on the GUI thread or the sampling
 // worker. False: it couldn't be read.
 bool readDiskCounting(Disk &disk, const SystemPaths &paths = {}, const DiskSources &sources = {});
-// Tells hard disks from SSDs. Does nothing when the type is already known.
+// Tells hard disks from SSDs, and whether there's a motor in a USB disk. Does
+// nothing when that is known already.
 bool readDiskType(Disk &disk, const SystemPaths &paths = {}, const DiskSources &sources = {});
 QString shortDiskModel(const QString &model);
 // Whether this very disk, with the same medium, is still there.

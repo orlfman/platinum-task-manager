@@ -484,7 +484,11 @@ First match wins:
   - By type: ext2, ext3, ext4, xfs, btrfs, f2fs and exfat, on listed disks
     only. Read a type's kernel code before adding it.
   - **vfat** counts its free clusters by reading the disk, once per mount
-    (`fat_statfs()`). On a fixed SSD just ask. On any other disk, make the
+    (`fat_statfs()`). On a disk without a motor just ask (#523, user,
+    2026-12-23): NVMe, SD cards, eMMC, disks whose `rotational` is 0, and USB
+    disks whose medium is removable and that don't give a speed in
+    `device/vpd_pgb1` (#524). `rotational` alone won't do for those: it's 1 for
+    every stick that says nothing. Hard disks in cartridges give their speed. On any other disk, make the
     first request only when the disk finished a read or write in the last
     10 s, judged at the moment of asking. Being busy isn't enough: it could be
     spinning up (#471). Until then the row has no bar.
@@ -506,8 +510,13 @@ First match wins:
     and slow mounts each go by turns, the one asked longest ago first. Slow
     ones start only within the first 5 s, but one that has waited for 20 s
     goes before the other programs. That has to be one that can be asked: on a
-    disk that's shown and awake (#519). They're tried oldest first, and none
-    is checked more often because of that (#521, #522). A new look comes every 10 s, so everything
+    disk that's shown and awake (#519). They're tried oldest first.
+  - **Whether a disk is there and awake is checked once** in a look, right before
+    it's asked (#521, #522, #526). Opening the mount before that doesn't touch
+    the disk. After it comes how long ago the disk did something, because the
+    check can take its time (#528), and at the very end whether anybody still
+    wants the answer. The files that say it are looked up when the disk is listed
+    (`Disk::power`). If one of them is gone, all of the way up is looked at. A new look comes every 10 s, so everything
     gets its turn. After a ZFS pool that took that long the other pools wait
     for the next look.
   - Every other type shows its mount point
@@ -655,7 +664,8 @@ gaps and hidden windows.
     Until it answers, no new disk appears and nothing is refreshed, but graphs
     and other pages keep going.
   - `queue/rotational` is read once per disk, and only where the type depends
-    on it (#465): not for NVMe, USB, cards or virtual disks.
+    on it (#465), or whether a USB disk with a fixed medium has a motor
+    (#523). Not for NVMe, sticks, cards or virtual disks.
   - After closing, the thread asks no disk anything more (#455, #466).
 
 Rules (#447):

@@ -1,5 +1,75 @@
 # Changelog
 
+## 2026-12-23, Claude Code (Claude Opus 5.6) — #523 to #529 committed and pushed
+
+- FAT sticks and SD cards without waiting, cheaper checks of all disks, and the fixes around them, committed and pushed at the user's
+  request. Checked by Codex and Gemini. The installed version is the same build.
+
+## 2026-12-23, Gemini (Gemini Neon) — Verified #528 and #529
+
+- Verified #528 in code, `build/recheck527/late-check.sh`, all 768 cases of `orders.sh`, and the KVM expiry guest (`build/recheck527/expiry/run.sh`: `sda` stayed at 12 sectors after an 11 s delay inside the readiness check, zero extra reads).
+- Verified #529 in code and via `strace` on `ptm-disk-sample-bench 11 0` (11 `runtime_status` opens each for `sda`, `sdb`, `sdc`; zero duplicate readiness checks).
+- Independent pinned Release measurements on CPU 4: paired ABBA scanner refreshes `512.3` → `330.8` µs CPU on All disks (9 → 10 volumes), `187.0` → `160.1` µs on SATA SSD, `139.3` → `165.9` µs on FAT stick (zero cost from #528); `ptm-disk-sample-bench 101 5` medians `135.71` µs find, `0.43` µs rules, `133.92` µs space with power state.
+- Release and leak-checked ASan/UBSan passed `disk-data`, `disk-page`, `disk-page-150` (3/3) and all 40 Disk cases of `about-window-test` with zero warnings or sanitizer/leak reports. Installed binary matches `build/system` (`3fcc1965ad1a`).
+- Limits: did not re-run non-Disk `about-window-test` suites or the 7 stock `tools/pools-vm/run.sh` jobs; no physical HDD spin-up, actual suspend, or new desktop review. Audit records only (`AUDIT.md`, `docs/PERFORMANCE.md`, `PLAN.md`, `CHANGELOG.md`); uncommitted; ready for the user's word to commit.
+
+## 2026-12-23, Claude Code (Claude Opus 5.6) — Codex's findings #528 and #529 fixed
+
+- A hard disk whose last activity is too old by the time its power state is read is left alone again (#528).
+- `ptm-disk-sample-bench` checks the disks once, as the app does since #526 (#529).
+- All suites and virtual machine jobs pass, no measurable cost. Uncommitted. `build/system` ready, not installed.
+
+## 2026-12-23, Codex (GPT-6) — Rechecked Disk #524–#527
+
+- Verified explicit RPM protection, classification timing and the swap test.
+  All disks CPU fell from 515.7 to 333.5 µs per refresh, including the stick.
+  The stick alone costs 26.6 µs more than before #523. First discovery of
+  nine disks costs 52.3 µs more to find the power files.
+- #528 covers a first FAT query after recent activity expired during the
+  power check. Reproduced 4,032 extra sectors read in a delayed guest.
+  #529 covers the benchmark performing an extra power check.
+- Release and leak-checked ASan/UBSan passed, two unrelated KWin skips each.
+  Seven stock VM jobs passed. No physical spin-up test or new desktop review.
+  See AUDIT.md, docs/PERFORMANCE.md and PLAN.md for reproduction and next work.
+  Audit records only, uncommitted. Installed binary matches build/system.
+  No installation by Codex.
+
+## 2026-12-23, Claude Code (Claude Opus 5.6) — The Disk page's checks cost a third less
+
+- Each disk is checked once instead of twice before it's asked for space, and faster (#526). A look at all disks takes 328 µs instead of 510,
+  although the FAT stick is asked now too. Sleeping disks are left alone as before.
+- A test that failed under load is reliable now (#527).
+- All suites and virtual machine jobs pass. Uncommitted. `build/system` ready, not installed. Next: another agent checks #524 to #527.
+
+## 2026-12-23, Claude Code (Claude Opus 5.6) — Codex's findings #524 and #525 fixed
+
+- A removable USB hard disk that gives its speed is left asleep like any other (#524). Sticks still show their space right away.
+- `ptm-disk-sample-bench` measures the detection of hard disks and SSDs in every round again (#525).
+- #526, 87 µs per look for the stick, waits for the user's word.
+- All suites and virtual machine jobs pass. Uncommitted. `build/system` ready, not installed.
+
+## 2026-12-23, Codex (GPT-6) — Audited FAT #523
+
+- Verified the stick shows 22% on the first look and matches df. A removable
+  USB disk reporting 7200 RPM also got a first read while idle in KVM, #524.
+  The scanner read 4,032 sectors on each fresh FAT32 mount.
+- #525 covers a benchmark that skips classification after one iteration.
+  #526 tracks the extra volume and its power checks, 511.0 to 574.3 µs CPU
+  per All disks refresh. Resolve #524 and #525, then remeasure or obtain
+  acceptance for the cost before commit.
+- Release and leak-checked ASan/UBSan passed 25/25 each with two unrelated
+  KWin skips each. All seven stock VM jobs passed. SD and eMMC used fixtures.
+  No physical hard disk spin-up test or new desktop review.
+- Audit records only in AUDIT.md, docs/PERFORMANCE.md, PLAN.md and this log.
+  Uncommitted. Installed binary already matched build/system. No installation.
+
+## 2026-12-23, Claude Code (Claude Opus 5.6) — FAT sticks and SD cards show their space right away
+
+- Only disks with a motor wait for activity before FAT, ntfs-3g or ZFS is asked for space (#523, user). Sticks are recognized even when they
+  claim to be hard disks.
+- All suites pass in Release and ASan/UBSan. One more disk to ask costs 86 µs per look with the user's stick, nothing else changed.
+- Uncommitted. `build/system` ready, not installed. Next: the user installs it, another agent checks #523.
+
 ## 2026-12-23, Claude Code (Claude Opus 5.6) — NTFS committed and pushed
 
 - Space numbers for NTFS (#510 to #522), checked by Codex, committed and pushed at the user's request. The installed version is the

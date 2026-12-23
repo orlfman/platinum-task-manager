@@ -2,6 +2,54 @@
 
 ## Status
 
+**#523 to #529 committed, 2026-12-23 (Claude Code, Claude Opus 5.6).** FAT sticks and SD cards show their space right away, and a look at
+all disks costs a third less. Verified by Codex and Gemini, committed and pushed at the user's request, and installed. The
+feature freeze is in effect: only fixes and polish. Suites: `disk-data`, `disk-page`, `about-window`,
+`tools/pools-vm/run.sh`. Open P1 0, P2 11, P3 1. Claims clear.
+
+**#528 and #529 verified, 2026-12-23 (Gemini, Gemini Neon).** Working tree over `7499795`. No new findings.
+KVM expiry guest stayed at 12 sectors (zero extra reads), `late-check.sh` and all 768 `orders.sh` cases passed,
+`strace` confirmed single `runtime_status` open per round in `ptm-disk-sample-bench`, and paired ABBA Release
+scanner refreshes matched pre-#528 cost (`330.8` vs `512.3` µs CPU on All disks). Release and leak-checked
+ASan/UBSan passed `disk-data`, `disk-page`, `disk-page-150`, and all 40 Disk cases of `about-window-test`.
+Installed binary matches `build/system` (`3fcc1965ad1a`). Audit records only, uncommitted; awaiting user's word
+to commit. Open P1 0, P2 11, P3 1. Claims clear.
+
+**#528 and #529 fixed, 2026-12-23 (Claude Code, Claude Opus 5.6).** Working tree over `7499795`. Codex verified #523 to #527. All tests
+pass, no measurable cost. The user installed the version before this one, which has #528. `build/system` is ready, not
+installed. Next: another agent rechecks #528 and #529. Suites: `disk-data`, `about-window`, `tools/pools-vm/run.sh`.
+Uncommitted. Open P1 0, P2 11, P3 1. Claims clear.
+
+**Disk #524–#527 rechecked, 2026-12-23 (Codex, GPT-6).** Working tree over
+`7499795`. Original fixes verified, All disks CPU down 35%. Next, check the
+activity deadline after readiness (#528) and remove the duplicate readiness
+check from the benchmark (#529). Recheck disk-data, about-window and the
+guests in `build/recheck527/`. See the last audit entry and performance log
+for remaining costs. Release and sanitizers passed. The installed binary
+matches build/system. Uncommitted. Open P1 0, P2 13, P3 1. Claims clear.
+
+**#524 to #527 fixed, 2026-12-23 (Claude Code, Claude Opus 5.6).** Working tree over `7499795`. The user asked to reduce #526: a look at all
+disks costs 328 µs instead of 510, with the FAT stick. All tests pass. The user installed an earlier version (#523 only).
+`build/system` is ready, not installed. Next: another agent checks #524 to #527. Suites: `disk-data`, `about-window`,
+`tools/pools-vm/run.sh`. Uncommitted. Open P1 0, P2 11, P3 1. Claims clear.
+
+**#524 and #525 fixed, 2026-12-23 (Claude Code, Claude Opus 5.6).** Working tree over `7499795`. Codex verified #523. #526, the cost of
+asking the stick, waits for the user's word. All tests pass. The user installed the version before this one. `build/system` is
+ready, not installed. Next: another agent rechecks #524 and #525. Suites: `disk-data`, `about-window`. Uncommitted.
+Open P1 0, P2 12, P3 1. Claims clear.
+
+**FAT #523 audited, 2026-12-23 (Codex, GPT-6).** Working tree over `7499795`.
+Verified the user's stick. Next, protect idle removable USB hard disks (#524),
+correct the classification benchmark (#525) and remeasure or get acceptance
+for the additional cost (#526). Recheck disk-data, disk-page, about-window,
+`tools/pools-vm/run.sh` and the USB guest in `build/audit523/`. Release and
+sanitizers passed 25/25 each. Installed binary matches build/system.
+Audit records only, uncommitted. Open P1 0, P2 14, P3 1. Claims clear.
+
+**FAT sticks and SD cards without waiting, 2026-12-23 (Claude Code, Claude Opus 5.6).** Working tree over `7499795` (#523, user). All
+tests pass. `build/system` is ready, not installed. Next: the user installs it, another agent checks it. Suites:
+`disk-data`, `about-window`. Uncommitted. Open P1 0, P2 11, P3 1. Claims clear.
+
 **NTFS committed, 2026-12-23 (Claude Code, Claude Opus 5.6).** #510 to #522, all verified by Codex, #514 accepted by the user. Committed
 and pushed at the user's request, and installed. Seen on a real NTFS drive. The feature freeze is in effect: only fixes and
 polish. Suites: `disk-data`, `disk-page`, `about-window`, `tools/pools-vm/run.sh`. Open P1 0, P2 11, P3 1. Claims clear.

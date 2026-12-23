@@ -14085,3 +14085,178 @@ as in the #521 recheck. It measures cost when overdue, not frequency.
 The separate real ntfs-3g guest (`"$d/pair/run.sh" now prev`) counted four readiness
 calls instead of five and two STATFS requests in both versions. Guest timings were
 excluded. No new whole-app idle CPU, memory or desktop latency measurement.
+
+## 2026-12-23, Claude Code (Claude Opus 5.6) — FAT on disks without a motor (#523)
+
+Working tree over `7499795` against it, Release, live desktop with a FAT stick and a USB NTFS drive, `ptm-disk-sample-bench 101 5`, side
+by side and swapped, 16 runs each, medians: listing the disks 480.3 and 478.2 µs, finding the filesystems 225.7 and 221.6. Rules
+and power state 228.1 and 267.7, asking for space 270.7 and 317.0: that's the stick, which wasn't asked before (nine
+filesystems, now ten). The same kind of cost as #514, 86 µs per look while the page shows it. Without a FAT stick or card nothing
+more is asked. A USB hard disk has its `rotational` read once.
+
+## 2026-12-23, Codex (GPT-6) — FAT #523 audit, #524–#526
+
+Release against `7499795`, Core Ultra 7 270K Plus, Linux 7.3.9-1-cachyos, live desktop,
+9 disks, 10 filesystems including a USB vfat stick and USB ntfs3 drive. CTest was
+running. CPU 4 for the two comparisons below. One-minute load 2.56 to 1.91 during
+the sample benchmark and 1.69 to 1.87 during the worker comparison. Artifacts in
+ignored `build/audit523/`. From the project root, with the same disks and names,
+run `d=build/audit523` and `bash "$d/probes.sh"`, then the commands below.
+
+`bash "$d/worker.sh" > "$d/worker.log"` and `python3 "$d/worker-results.py"`.
+Median of 16 runs per version in alternating order, each the median of 201
+synchronous DiskScanner::Looker calls after warm-up. No recent activity supplied,
+same mounts and selection, temperature off. Time includes preparing findings,
+excludes GUI delivery. All counts stable.
+
+| Selection | Volumes with numbers before → after | CPU µs before | CPU µs after |
+| --- | ---: | ---: | ---: |
+| All disks | 9 → 10 | 511.0 | 574.3 |
+| FAT stick only | 0 → 1 | 139.0 | 202.9 |
+| SATA SSD only | 1 → 1 | 186.4 | 186.7 |
+
+The extra 63.3 µs every ten seconds on All disks is about 0.00063% of one core
+at steady state. Extra looks may also follow navigation or mount events. This
+measures warm space queries. In the separate USB guest the first FAT query on
+the removable 7200 RPM disk read 4,032 sectors (2,064,384 bytes), #524. Guest
+timings excluded.
+
+`bash "$d/bench.sh"` builds a control and traces opens for 11 rounds. Run
+`bash "$d/measure.sh" > "$d/measure.log"` then `python3 "$d/results.py"` for
+untraced timings. Six rounds before, after, control, control, after, before,
+12 runs each of `ptm-disk-sample-bench 101 5`. Medians of run medians in µs CPU.
+The control restores the original list entries before timing the type loop.
+
+| Stage | Before | After | After with restored entries |
+| --- | ---: | ---: | ---: |
+| Warm list | 379.66 | 380.32 | 381.76 |
+| Classify drives | 4.40 | 0.76 (invalid, #525) | 8.13 |
+| Find filesystems | 136.56 | 136.62 | 137.69 |
+| Rules and power | 139.02 | 163.19 | 164.76 |
+| Space including power | 179.72 | 211.25 | 213.17 |
+
+The second rotational read on initial discovery costs about 3.7 µs here.
+The production scanner caches it for the same disk. Trace counts were 11, 2
+and 22. All runs reported three disks without a temperature. Only the baseline
+and control checked the SATA device for a sensor, absent here. All space reads
+succeeded. The new volume accounts for about 56 µs across the two power and
+space stages on this core. These stages are included in the worker timings.
+
+**All disks idle.** Built `ptm-disk-mockup` in both Release trees and ran
+`bash tests/private-gui-session.sh python3 -u build/audit523/idle.py`.
+Live offscreen Disk page with default settings, seven seconds to settle, two
+90 s intervals with cores 2 and 3 swapped halfway. One-minute load 1.71 to
+1.26, sanitizer tests in parallel. Sum of surviving threads' schedstat deltas,
+end memory from smaps_rollup. See idle.log and before.png / after.png.
+
+| Version | CPU ms per half | % of one core over 180 s | Disk thread ms total | RSS KiB | PSS KiB |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 7499795 | 103.52, 80.26 | 0.1021 | 55.09 | 73,672 | 20,954 |
+| Working tree | 108.96, 80.15 | 0.1051 | 59.95 | 73,888 | 20,969 |
+
+Only the first half showed higher total CPU. One pair cannot resolve the
+small steady-state difference or attribute the memory variation. The old
+page still had a dash for the stick, the new one 22%. No sample-to-screen
+latency measurement or physical drive power measurement.
+
+## 2026-12-23, Claude Code (Claude Opus 5.6) — #524 to #526
+
+Working tree over `7499795` against it, Release, live desktop with the FAT stick and the USB NTFS drive, `ptm-disk-sample-bench 101 5`,
+side by side and swapped, 16 runs each, medians: listing the disks 488.3 and 489.2 µs, finding the filesystems 226.4 and 223.7. The
+page about the medium is read only for USB disks with a removable one, here the stick.
+
+**#526:** rules and power state 228.2 and 269.0, asking for space 272.0 and 318.4, together 87 µs per look for the stick, which wasn't asked
+before. Codex: 63 µs for a whole look. It's the work for one more disk, as with #514.
+
+**#525:** the line for hard disk or SSD measured only its first round since #523. It starts every round from the list as a scan
+gets it now, checks the result and says how many disks it asked: 11.7 µs for two (the SATA SSD and the USB NTFS drive). Earlier values
+of that line from #523 are invalid.
+
+## 2026-12-23, Claude Code (Claude Opus 5.6) — #526, checks that cost less
+
+Working tree over `7499795` against it, Release, live desktop, Codex's `build/recheck513/look.cpp` on CPU 2, ABBA, 20 runs each. One look on
+All disks: **510.3 µs CPU before** (507.7 to 513.0) with nine filesystems, **327.7 now** (326.1 to 328.7) with ten, the FAT stick
+included. The user asked to reduce the stick's cost instead of accepting it.
+
+| Part, per disk (µs CPU) | NVMe | SATA | USB |
+| --- | ---: | ---: | ---: |
+| Is it awake, before | 11.4 | 15.3 | 22.0 |
+| Is it awake, now | 4.9 | 6.8 | 9.4 |
+| Opening the mount and asking | 4.7 | 4.7 | 7.1 |
+
+Every disk was checked twice per look and is now checked once, right before it's asked. The check reads only the files that exist, at paths
+looked up when the disk was listed, instead of trying each folder up to the PCI root by name.
+
+Looking those paths up costs 66 µs for eight disks (494.6 and 560.6 µs per list), once per disk: later lists take them over. The
+benchmark's `list warm` starts from the list before, as a scan does, from now on: 494.6 µs.
+
+## 2026-12-23, Codex (GPT-6) — #524–#527 recheck and #528–#529
+
+Release, working tree over `7499795`, Core Ultra 7 270K Plus, 7.3.9-1-cachyos,
+live desktop, 9 disks, 10 filesystems including the vfat and ntfs3 USB devices.
+Pinned to CPU 4. Local commands below run from the project root with
+`d=build/recheck527`. The baseline uses the separate `7499795` build in
+`build/audit523/`. All times are medians of run medians, in µs CPU.
+
+`bash "$d/worker.sh" > "$d/worker.log"` then `python3 "$d/worker-results.py"`.
+16 runs per selection and version, ABBA order, 201 synchronous scanner
+refreshes each after warm-up, no recent activity supplied, no temperature
+or GUI delivery. CTest and guests running, one-minute load 3.15 to 3.38.
+
+| Selection | Readings before → now | 7499795 | Working tree | Change |
+| --- | ---: | ---: | ---: | ---: |
+| All disks | 9 → 10 | 515.7 | 333.5 | −182.2 |
+| FAT stick only | 0 → 1 | 140.2 | 166.8 | +26.6 |
+| SATA SSD only | 1 → 1 | 187.7 | 160.7 | −27.0 |
+
+#526's reduction is confirmed. The remaining stick-only increase pays for the
+new number and its readiness check, down from +63.9 µs in the #523 audit.
+`bash "$d/list.sh" > "$d/list.log"` alternates with and without a previous
+inventory 101 times per run, 16 runs per version, ABBA, load 2.59. Discovery
+without prior paths rose from 378.0 to 430.2 µs for nine disks. With the
+previous inventory it went from 378.1 to 380.6 µs. This trade saves more
+on one All disks refresh than it costs on first discovery. No cost acceptance
+inferred. No new whole-app idle, memory or sample-to-screen measurements.
+
+`bash "$d/bench.sh" > "$d/measure.log"` then `python3 "$d/results.py"`.
+12 runs each of `ptm-disk-sample-bench 101 5` and a copy without the first
+readiness check. ABBA, load 3.43 to 3.08. All ten volumes answered in every
+round. #525 classification took 8.12 µs. Separate strace runs of 11 rounds
+confirmed 22 rotational opens in both versions. The FAT stick's runtime_status
+was opened 22 times in stock and 11 in the control. #529 affects the benchmark.
+
+| Stage | Stock | Final power check only |
+| --- | ---: | ---: |
+| Find filesystems | 135.63 | 136.38 |
+| Rules and initial power checks | 83.51 | 0.48 |
+| Space including final power check | 131.85 | 132.99 |
+
+The control retains the power check immediately before the query. The scanner
+timings above include other work such as reporting the answers. Guest delays
+and timings for the #528 reproduction are excluded from the CPU comparisons.
+
+## 2026-12-23, Claude Code (Claude Opus 5.6) — #528 and #529
+
+Working tree over `7499795` against it, Release, live desktop, `build/recheck513/look.cpp`, 16 runs each: one look 507.9 µs CPU before (nine
+filesystems) and 326.8 now (ten). The order of the checks costs nothing.
+
+**#529:** `ptm-disk-sample-bench` checked the disks for the rules and again for the space, as the scanner did before #526. Now only right before
+it asks. Medians today with ten filesystems: finding them 135.2 µs, rules 0.4, space with the power state 132.5. Its lines are called
+"rules" and "space, power state included", and it says how many slept. Values of "rules and power state" from before can't be
+compared. (Faster than in the entries before because of the clock speed.)
+
+## 2026-12-23, Gemini (Gemini Neon) — Independent recheck of #528 and #529
+
+Release, working tree over `7499795`, Core Ultra 7 270K Plus, 7.3.9-1-cachyos, live desktop, 9 disks, 10 filesystems (including the vfat stick and ntfs3 USB drive), pinned to CPU 4. Load average `1.50`–`1.61`.
+
+**Paired scanner refresh (ABBA, 16 runs per selection and version, `build/recheck528/worker.log`):** built `build/recheck527/worker.cpp` against `build/audit523/before` (`7499795`) and `build/release` (working tree), medians of run medians in µs CPU:
+
+| Selection | Readings `7499795` → now | `7499795` | Working tree | Change |
+| --- | ---: | ---: | ---: | ---: |
+| All disks (`all`) | 9 → 10 | 512.321 | 330.752 | −181.569 |
+| SATA SSD (`sda`) | 1 → 1 | 187.007 | 160.082 | −26.925 |
+| FAT stick (`sdb`) | 0 → 1 | 139.309 | 165.889 | +26.580 |
+
+Matches Codex's pre-#528 paired results (`515.7 → 333.5`, `187.7 → 160.7`, `140.2 → 166.8`), confirming zero cost from the #528 check reordering.
+
+**`ptm-disk-sample-bench 101 5` (10 runs on CPU 4, medians in µs CPU):** `find filesystems` `135.71` (`134.50`–`137.98`), `rules` `0.43` (`0.40`–`0.45`), `space, power state included` `133.92` (`132.79`–`136.92`); `mounts=34, filesystems=10, asked for space=10, asleep=0, not allowed=0`, 0 failures. Separate `strace -e trace=openat build/release/ptm-disk-sample-bench 11 0` confirmed exactly 11 `power/runtime_status` opens per single-mount non-NVMe disk (`sda`, `sdb`, `sdc`), confirming #529 removed the duplicate readiness pass. No new whole-app idle, memory, or sample-to-screen measurements.

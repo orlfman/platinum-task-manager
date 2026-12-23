@@ -340,6 +340,9 @@ private Q_SLOTS:
     void order();
     void cap();
     void types();
+    void motors_data();
+    void motors();
+    void motorHidden();
     void models();
     void shortModels_data();
     void shortModels();
@@ -454,6 +457,7 @@ private Q_SLOTS:
     void heatSwapped();
     void looksOtherDisk();
     void looksWhenAwake();
+    void looksStick();
     void looksStop();
     void lookStuck();
     void exactPercent();
@@ -642,6 +646,100 @@ void DiskDataTest::types()
     QCOMPARE(after["sdb"], DiskType::Ssd);
     QCOMPARE(after["sdc"], DiskType::Unknown);
     QCOMPARE(after["sdd"], DiskType::Usb);
+}
+
+// Only a disk with a motor has to be left asleep.
+void DiskDataTest::motors_data()
+{
+    using Motor = std::optional<bool>;
+    QTest::addColumn<QString>("name");
+    QTest::addColumn<QStringList>("place");
+    QTest::addColumn<QByteArray>("rotational");
+    QTest::addColumn<QByteArray>("removable");
+    QTest::addColumn<Motor>("listed"); // Before anything is read that can wait.
+    QTest::addColumn<Motor>("motor");
+    QTest::addColumn<QByteArray>("page"); // vpd_pgb1. Empty: not there.
+    const QStringList pci{u"pci0000:00"_s, u"pci@0000:05:00.0"_s}, usb = pci + QStringList{u"usb@1-1"_s}, mmc{u"platform@soc"_s, u"mmc@mmc0:0001"_s};
+    const auto row = [](const char *title, const QString &name, const QStringList &place, const char *rotational, const char *removable, Motor listed, Motor motor, int rate = -1, int length = 64) {
+        QByteArray page("\x00\xb1\x00\x3c", 4);
+        page += char(rate >> 8);
+        page += char(rate & 0xff);
+        QTest::newRow(title) << name << place << QByteArray(rotational) << QByteArray(removable) << listed << motor
+                             << (rate < 0 ? QByteArray() : page.leftJustified(64, '\0').first(length));
+    };
+    row("hard disk", u"sda"_s, pci, "1", "0", {}, true);
+    row("ssd", u"sda"_s, pci, "0", "0", {}, false);
+    row("neither", u"sda"_s, pci, "?", "0", {}, {});
+    row("stick that claims to turn", u"sda"_s, usb, "1", "1", false, false);
+    row("honest stick", u"sda"_s, usb, "0", "1", false, false);
+    // A hard disk in a cartridge says how fast it turns (#524).
+    row("cartridge", u"sda"_s, usb, "1", "1", true, true, 7200);
+    row("cartridge, slowest", u"sda"_s, usb, "1", "1", true, true, 0x401);
+    row("stick with a page", u"sda"_s, usb, "1", "1", false, false, 0);
+    row("stick, reserved", u"sda"_s, usb, "1", "1", false, false, 0x400);
+    row("stick, reserved too", u"sda"_s, usb, "1", "1", false, false, 0xffff);
+    row("stick that says it doesn't", u"sda"_s, usb, "0", "1", false, false, 1);
+    row("stick with half a page", u"sda"_s, usb, "1", "1", false, false, 7200, 5);
+    row("usb hard disk", u"sda"_s, usb, "1", "0", {}, true);
+    row("usb hard disk with a page", u"sda"_s, usb, "1", "0", {}, true, 5400);
+    row("usb ssd", u"sda"_s, usb, "0", "0", {}, false);
+    row("usb, no answer", u"sda"_s, usb, "?", "0", {}, {});
+    row("removable, not usb", u"sda"_s, pci, "1", "1", {}, true);
+    row("sd card", u"mmcblk0"_s, mmc, "1", "0", false, false);
+    row("virtual", u"vda"_s, pci + QStringList{u"virtio@virtio0"_s}, "0", "0", {}, {});
+}
+
+void DiskDataTest::motors()
+{
+    using Motor = std::optional<bool>;
+    QFETCH(QString, name);
+    QFETCH(QStringList, place);
+    QFETCH(QByteArray, rotational);
+    QFETCH(QByteArray, removable);
+    QFETCH(Motor, listed);
+    QFETCH(Motor, motor);
+    QFETCH(QByteArray, page);
+    Fixture f;
+    f.disk(name, place);
+    f.set(name, u"queue/rotational"_s, rotational + '\n');
+    f.set(name, u"removable"_s, removable + '\n');
+    if (!page.isEmpty())
+        f.set(name, u"device/vpd_pgb1"_s, page);
+    int reads = 0;
+    DiskSources sources;
+    sources.queue = [&](const QByteArray &, const char *file) -> std::optional<QByteArray> {
+        reads += qstrcmp(file, "rotational") == 0;
+        return rotational;
+    };
+    auto inventory = listDisks(f.paths, sources);
+    QCOMPARE(inventory->disks.size(), 1);
+    QCOMPARE(inventory->disks.front().motor, listed);
+    const bool known = readDiskType(inventory->disks.front(), f.paths, sources);
+    QCOMPARE(inventory->disks.front().motor, motor);
+    QCOMPARE(known, motor.has_value() || name == u"vda"_s);
+    // The next list still knows it and doesn't ask again.
+    const int before = reads;
+    auto next = listDisks(f.paths, sources, &*inventory);
+    QCOMPARE(next->disks.front().motor, motor);
+    readDiskType(next->disks.front(), f.paths, sources);
+    QCOMPARE(reads - before, int(rotational == "?"));
+}
+
+// The page is there and can't be read: in doubt it has a motor.
+void DiskDataTest::motorHidden()
+{
+    if (::geteuid() == 0)
+        QSKIP("Root can read everything.");
+    Fixture f;
+    f.disk(u"sda"_s, {u"pci0000:00"_s, u"pci@0000:05:00.0"_s, u"usb@1-1"_s});
+    f.set(u"sda"_s, u"removable"_s, "1\n");
+    f.set(u"sda"_s, u"queue/rotational"_s, "1\n");
+    f.set(u"sda"_s, u"device/vpd_pgb1"_s, "x");
+    QVERIFY(QFile::setPermissions(f.path(u"sys/block/sda/device/vpd_pgb1"_s), {}));
+    auto inventory = listDisks(f.paths);
+    QVERIFY(!inventory->disks.front().motor);
+    QVERIFY(readDiskType(inventory->disks.front(), f.paths));
+    QCOMPARE(inventory->disks.front().motor, true);
 }
 
 void DiskDataTest::models()
@@ -1735,10 +1833,9 @@ void DiskDataTest::neverAsked()
     QTEST(int(diskSpaceRule(filesystems.front(), inventory)), "rule");
     if (type != "vfat" && type != "fuseblk")
         return;
-    inventory.disks.front().type = DiskType::HardDisk;
+    inventory.disks.front().motor = true;
     QCOMPARE(diskSpaceRule(filesystems.front(), inventory), DiskSpaceRule::WhenAwake);
-    inventory.disks.front().type = DiskType::Ssd;
-    inventory.disks.front().removable = true;
+    inventory.disks.front().motor.reset(); // When in doubt.
     QCOMPARE(diskSpaceRule(filesystems.front(), inventory), DiskSpaceRule::WhenAwake);
 }
 
@@ -1860,8 +1957,30 @@ void DiskDataTest::awake()
         f.write(pci + u"power/runtime_status"_s, status);
         QCOMPARE(diskAwake(disk, f.paths), expected);
     }
+    // The same with the files known from the list.
+    f.write(pci + u"power/runtime_status"_s, "active\n");
+    const auto listed = listDisks(f.paths)->disks.front();
+    QCOMPARE(listed.power.size(), 3);
+    const auto before = listDisks(f.paths);
+    QCOMPARE(listDisks(f.paths, {}, &*before)->disks.front(), listed); // Taken over by the next list.
+    QVERIFY(diskAwake(listed, f.paths));
+    for (const auto &file : {u"sys/block/nvme0n1/power/runtime_status"_s, pci + u"nvme/nvme0/power/runtime_status"_s, pci + u"power/runtime_status"_s}) {
+        for (const auto &[status, expected] : {std::pair("active\n", true), std::pair("unsupported\n", true), std::pair("suspended\n", false),
+                 std::pair("suspending\n", false), std::pair("resuming\n", false), std::pair("error\n", false), std::pair("", false),
+                 std::pair("active and more than fits\n", false)}) {
+            f.write(file, status);
+            QCOMPARE(diskAwake(listed, f.paths), expected);
+        }
+        f.write(file, "active\n");
+    }
+    // One of them is gone, and only that: the others still decide.
+    QVERIFY(QFile::remove(f.path(pci + u"nvme/nvme0/power/runtime_status"_s)));
+    QVERIFY(diskAwake(listed, f.paths));
+    f.write(pci + u"power/runtime_status"_s, "suspended\n");
+    QVERIFY(!diskAwake(listed, f.paths));
     f.remove(u"nvme0n1"_s);
     QVERIFY(!diskAwake(disk, f.paths));
+    QVERIFY(!diskAwake(listed, f.paths));
 }
 
 // Its own folder is virtual and says nothing about the controllers.
@@ -3111,6 +3230,24 @@ void DiskDataTest::looksSlow()
     QCOMPARE(look(), names({0, 1, 2}));
     QCOMPARE(look(), names({3, 4, 5}));
     QCOMPARE(look(), names({6, 7, 0}));
+    // Two that waited for more than 20 s: only the older one goes before those
+    // that are fast, the other one starts off the slow ones.
+    seconds = 0;
+    look();
+    look();
+    f.wait = [&] {
+        const auto last = f.questions().last();
+        if (last == "/a5" || last == "/a2")
+            later += seconds;
+    };
+    seconds = 2;
+    look();
+    seconds = 0;
+    later += 25;
+    const auto two = look();
+    QCOMPARE(two.size(), 9);
+    QCOMPARE(two.first(1) + two.last(1), (QByteArrayList{"/z", two.contains("/a2") && two[1] == "/a2" ? "/a5" : "/a2"}));
+    QVERIFY(two[1] == "/a2" || two[1] == "/a5");
     // Fast again: all of them in every look, as soon as they had their turn.
     seconds = 0;
     look();
@@ -3120,8 +3257,8 @@ void DiskDataTest::looksSlow()
     QCOMPARE(all, (QByteArrayList{"/a0", "/a1", "/a2", "/a3", "/a4", "/a5", "/a6", "/a7", "/z"}));
 }
 
-// Choosing the overdue one costs no check of a disk: twice for each that is
-// asked, once for one that sleeps (#521, #522).
+// Every disk is checked once, right before it's asked, whatever the order and
+// whether it's overdue or sleeps (#521, #522, #526).
 void DiskDataTest::looksChecks_data()
 {
     QTest::addColumn<bool>("firstOlder");
@@ -3179,7 +3316,7 @@ void DiskDataTest::looksChecks()
     else
         QCOMPARE(questions, QByteArrayList{sleeps ? "/a0" : "/a1"});
     for (int i = 0; i < 2; ++i)
-        QCOMPARE(checks[size_t(i)].load(), i == sleeps ? 1 : 2);
+        QCOMPARE(checks[size_t(i)].load(), 1);
 }
 
 // Six that are just not slow use up the time in every look. The one that was
@@ -3698,6 +3835,9 @@ void DiskDataTest::changesOnTheWay_data()
     QTest::newRow("another disk") << 1;
     QTest::newRow("asleep") << 2;
     QTest::newRow("long ago") << 3;
+    // Reading the power state can take its time as well (#528).
+    QTest::newRow("nothing, late") << 4;
+    QTest::newRow("long ago, late") << 5;
 }
 
 void DiskDataTest::changesOnTheWay()
@@ -3709,21 +3849,24 @@ void DiskDataTest::changesOnTheWay()
     f.number(f.canonical(u"sys/block/sda"_s));
     if (!f.realRoot(u"sda"_s, "vfat"))
         QSKIP("No / in the mount list.");
+    const bool late = change >= 4;
+    if (late)
+        f.write(u"sys/devices/pci0000:00/0000:01:00.0/power/runtime_status"_s, "active\n");
     f.start();
     const auto inventory = f.typed();
     const auto id = inventory.disks.front().id;
     spaceCalls = 0;
-    Hold hold("/fdinfo");
+    Hold hold(late ? "/power" : "/fdinfo");
     f.look(1, inventory, {id}, {{id, f.now()}});
     QVERIFY(hold.wait());
     if (change == 1)
         f.set(u"sda"_s, u"diskseq"_s, "99\n");
     else if (change == 2)
         f.write(u"sys/devices/pci0000:00/0000:01:00.0/power/runtime_status"_s, "suspended\n");
-    else if (change == 3)
+    else if (change == 3 || change == 5)
         later = 11;
     hold.go.release();
-    if (change == 0) {
+    if (change == 0 || change == 4) {
         QTRY_VERIFY(f.measured(id));
         QCOMPARE(spaceCalls.load(), 1);
         return;
@@ -4105,6 +4248,32 @@ void DiskDataTest::looksOtherDisk()
     QTRY_COMPARE(f.questions().size(), 2);
     QTRY_VERIFY(f.found().details.contains(id));
     QVERIFY(!f.measured(id));
+}
+
+// A FAT stick that has done nothing for a while. It can't spin up, but it can
+// be suspended.
+void DiskDataTest::looksStick()
+{
+    LookFixture f;
+    f.disk(u"sda"_s, {u"pci0000:00"_s, u"pci@0000:01:00.0"_s, u"usb@1-1"_s});
+    f.number(f.canonical(u"sys/block/sda"_s));
+    f.set(u"sda"_s, u"queue/rotational"_s, "1\n");
+    f.set(u"sda"_s, u"removable"_s, "1\n");
+    f.root();
+    f.mount(u"sda"_s, "/run/media/someone/STICK", "vfat");
+    f.start();
+    const auto status = u"sys/devices/pci0000:00/0000:01:00.0/1-1/power/runtime_status"_s;
+    f.write(status, "suspended\n");
+    const auto inventory = f.typed();
+    QCOMPARE(inventory.disks.front().power.size(), 1);
+    const auto id = inventory.disks.front().id;
+    f.look(1, inventory, {id});
+    QTRY_COMPARE(f.found().visit, 1ULL);
+    QTest::qWait(50);
+    QCOMPARE(f.questions(), QByteArrayList());
+    f.write(status, "active\n");
+    f.look(2, inventory, {id});
+    QTRY_VERIFY(f.measured(id));
 }
 
 void DiskDataTest::looksWhenAwake()

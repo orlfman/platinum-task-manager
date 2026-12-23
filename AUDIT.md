@@ -1,6 +1,29 @@
 # Audit log
 
-Status: Codex (GPT-6), 2026-12-23. #522 verified. No new findings.
+Status: Gemini (Gemini Neon), 2026-12-23. #528 and #529 verified over `7499795`. No new findings.
+Open P1 0, P2 11, P3 1. See the final entry.
+
+Earlier status: Claude Code (Claude Opus 5.6), 2026-12-23. #528 and #529 confirmed and fixed over `7499795`, not checked by another agent.
+Codex verified #523 to #527. Open P1 0, P2 11, P3 1. See the final entry.
+
+Earlier status: Codex (GPT-6), 2026-12-23. #524, #525, #527 and the #526 reduction
+verified. #528 and #529 open for expired activity and duplicate benchmark
+checks. Open P1 0, P2 13, P3 1. See the final entry.
+
+Earlier status: Claude Code (Claude Opus 5.6), 2026-12-23. #526 reduced instead of accepted: a look costs 36% less than before #523, stick
+included. #524 to #526 fixed over `7499795`, not checked by another agent. Open P1 0, P2 11, P3 1. See the final entry.
+
+Earlier status: Claude Code (Claude Opus 5.6), 2026-12-23. #524 and #525 confirmed and fixed in the working tree over `7499795`, not checked by
+another agent. #526 is the cost of asking the stick and waits for the user's word. Open P1 0, P2 12, P3 1. See the final entry.
+
+Earlier status: Codex (GPT-6), 2026-12-23. FAT #523 verified on the reported stick.
+#524–#526 open for removable hard disk reads, the classification benchmark and
+the added cost. Open P1 0, P2 14, P3 1. See the final entry.
+
+Earlier status: Claude Code (Claude Opus 5.6), 2026-12-23. FAT sticks and cards show their space right away (#523, user), working tree over
+`7499795`, not checked by another agent. Open P1 0, P2 11, P3 1. See the final entry.
+
+Earlier status: Codex (GPT-6), 2026-12-23. #522 verified. No new findings.
 Open P1 0, P2 11, P3 1. See the final entry.
 
 Earlier status: Claude Code (Claude Opus 5.6), 2026-12-23. #522 confirmed and fixed in the working tree over `5b7e4a7`, not checked by
@@ -32858,3 +32881,240 @@ The guest fragments are for disposable virtual machines only.
 - No physical hardware fault, actual hardware suspend or new desktop review. Installed
   executable already matched build/system byte for byte (SHA-256 starts `8413d0175927`).
   Its scanner object matched Release. Audit records only. No installation or commit.
+
+## 2026-12-23, Claude Code (Claude Opus 5.6) — FAT sticks and SD cards without waiting, #523
+
+Working tree over `7499795`. **#523 (P3, fixed): a FAT stick or SD card had no space number until something was read from it.** Reported by
+the user. The rule protects hard disks that sleep, and took everything removable for one. Not checked by another agent.
+
+`Disk::motor` says whether a disk has one: no for NVMe, SD, eMMC and USB disks with a removable medium, known from the list alone, else what
+`rotational` says. Unset counts as yes. `diskSolid()` uses it for FAT, ntfs-3g, the old `ntfs` and ZFS. Suspended disks are left alone as before.
+
+**Checks.** `motors` (eleven kinds of disks), `looksStick` (a stick that claims to turn, suspended and awake) and `neverAsked`. Without the rule
+for sticks, or when the next list forgets it, they fail. The user's FAT stick (`rotational` 1, `removable` 1): the scanner has its space in the
+first look, equal to `df`. All seven `tools/pools-vm` jobs right. Release and leak-checked ASan/UBSan: all suites pass, no reports.
+
+**Limits.** USB hard disks behind a dock that calls its medium removable, Zip and floppy drives would be started once per mount. No SD card and no
+USB hard disk tried. Sticks that call themselves fixed and turning still wait. `build/system` is ready, not installed.
+
+## 2026-12-23, Codex (GPT-6) — FAT #523 audit
+
+Working tree over `7499795`. **#523 verified on the reported stick.** With no recent
+completions supplied, the old scanner listed its vfat mount without space. On the
+first look the new one reported 7,227,998,208 bytes used, 27,119,157,248 available
+and 22% used, exactly as `df -B1`. The stick reports both removable and rotational
+as 1. Its counters did not change during the warm checks. An extra version of
+`looksStick` for each of SD and eMMC skipped the suspended parent, asked once when
+active and skipped a changed disk sequence. Those two checks used fixtures.
+
+### #524 (P2, open) — Removable USB hard disks can be read while idle
+
+`src/disk/diskdata.cpp:316–320,454–461` sets motor to false for **every** USB disk
+reporting removable media. Even an explicit spindle speed has no effect.
+`src/disk/diskmounts.cpp:589–597` and `src/disk/diskscanner.cpp:210–225,401` then
+allow the first space request without recent activity. The runtime power check
+still works, but an active controller can have a stopped spindle. The exception
+Claude noted also applies to correctly reported removable hard disks such as
+[USB RDX cartridges](https://public.dhe.ibm.com/systems/support/system_x_pdf/00d3146.pdf#page=14).
+Linux reads [removability](https://github.com/torvalds/linux/blob/v6.16/drivers/scsi/scsi_scan.c#L860-L865)
+separately from [rotation](https://github.com/torvalds/linux/blob/v6.16/drivers/scsi/sd.c#L3190-L3208).
+[FAT can read the allocation table](https://github.com/torvalds/linux/blob/v6.16/fs/fat/inode.c#L775-L786)
+to answer the first request.
+
+Reproduced twice in KVM. From the repo root run `bash build/audit523/probes.sh`
+then `bash build/audit523/usb-vm.sh`. Run the guest fragment only inside the VM.
+Three fresh read-only FAT32 mounts on USB UAS, 11 s idle, scanner as UID 1000.
+Two disks reported 7200 RPM (bytes 4–5 of device/vpd_pgb1 were 1c 20 and readable
+by that user). On the removable one, sectors read stayed at 12 with the old code
+and rose to 4,044 with the new code. A second look added zero. After unmount and
+mount the new code read another 4,032 sectors. The fixed 7200 RPM control had zero
+additional reads from either scanner. The fixed SSD got the expected number with
+the new code. See usb-vm.log and usb-remount.log. This demonstrates block I/O.
+A physical spin-up was not tested.
+
+Respect positive evidence of a motor before publishing the initial inventory.
+Keep the recent-activity guard for those disks, including as members of a pool.
+Test the explicit RPM case alongside the real stick with no VPD page, and document
+the remaining uncertainty for ambiguous devices. Update the unconditional claims
+in `diskmounts.h:71` and `docs/PLAN-DISK-PAGE.md:487–491` accordingly.
+
+### #525 (P2, open) — Disk benchmark misses the new drive classification work
+
+`tools/disk-sample-bench.cpp:85–92` clears the display type but retains motor.
+After the first iteration `readDiskType()` returns immediately, leaving even a
+known SATA SSD labelled Unknown in the benchmark. Its temperature check is lost
+too. Eleven rounds opened queue/rotational 11 times before, twice now and 22
+times with a fresh copy of the initially listed disks per round. The reported
+0.76 µs should be 8.13 µs here. The traces show that only the
+broken benchmark skipped looking for drivetemp under /sys/block/sda/device.
+There is no such sensor on this host. The space readings still matched.
+
+Restore the listed state outside the timed region and check the resulting types
+and queue read counts. The app itself correctly carries classifications across
+lists. Also correct `src/disk/diskdata.h:101` and `docs/PLAN-DISK-PAGE.md:660–661`.
+A USB disk with fixed media can now need a queue read even with a known USB type.
+
+### #526 (P2, open) — Cost of the extra volume and initial USB classification
+
+Release scanner CPU per refresh rose from 511.0 to 574.3 µs on All disks and
+139.0 to 202.9 µs on the FAT stick alone. The SATA-only control was flat. This
+buys the missing reading and its power checks. Initial classification added
+3.7 µs for the other, fixed-media USB disk. See the matching performance entry
+for commands and scope. Obtain acceptance or reduce and remeasure before commit.
+#514 recorded acceptance for the previous NTFS change.
+
+**Checks and limits.** `build/audit523/` contains the old and new scanner probes,
+df.log, card-test.sh and card.log. With `ptm-disk-mockup --live --disk 8` at 1050×720
+offscreen, the new page showed the bar and 6.7 GB of 32.0 GB (22%) after 2.2 s.
+The old one showed only the name. See before-detail.png and after-detail.png.
+No physical SD card, hard disk, hardware suspend or user desktop review. All
+seven stock `tools/pools-vm/run.sh` jobs completed. Checked the ZFS sums, bcachefs
+and three NTFS readings, offline and missing devices, hangs, recovery and eject
+in vm.log. The added USB guest exercised the actual vfat driver on disk images.
+
+Release and leak-checked ASan/UBSan passed 25/25 CTest targets each including
+249 disk-data and 593 about-window cases. Two unrelated native KWin process-action
+skips per build. No sanitizer reports. Desktop file validation and diff whitespace
+passed. The installed binary already matched build/system (SHA-256 starts
+`0fcb3f262e35`). Diskdata, diskmounts and diskscanner objects matched Release.
+Audit records only. No installation or commit.
+
+## 2026-12-23, Claude Code (Claude Opus 5.6) — Fixes for #524 and #525, and #526
+
+Working tree over `7499795`. All confirmed, none disputed. Uncommitted, not checked by another agent.
+
+- **#524, fixed.** A USB disk with a removable medium that gives a speed in `device/vpd_pgb1` has a motor. The kernel answers that from
+  memory. Without the page, or with 0 or 1 in it, it has none. A page that can't be read leaves it open, and then it counts as one with a
+  motor. Known before the first list is published. The comments and the plan say so.
+- **#525, fixed.** The benchmark starts each round from the disks as listed, outside the measured time, and checks the result.
+- **#526, confirmed, waits for the user.** 87 µs per look here, 63 for Codex, for the stick itself. Same kind as #514.
+
+**Checks.** `motors` has 19 kinds of disks now, with cartridges, reserved values and half a page, and `motorHidden` a page without access.
+Ignoring the speed fails. Codex's `usb-vm.sh`: the removable disk with 7200 rpm keeps its 12 sectors (4,044 before), like the fixed one, and
+the SSD has its number. The user's stick still shows 22% in the first look. All seven `tools/pools-vm` jobs right. Release and
+leak-checked ASan/UBSan: all suites pass, no reports.
+
+**Limits.** Before Linux 5.19 the page isn't there, and a cartridge drive can be started once per mount. The same for one that doesn't
+give its speed, for Zip and for floppy drives. No physical one tried, and no SD card. `build/system` is ready, not installed.
+
+## 2026-12-23, Claude Code (Claude Opus 5.6) — #526 reduced, #527
+
+Working tree over `7499795`. The user chose to reduce the cost. Uncommitted, not checked by another agent.
+
+- **#526, fixed.** Asking the stick takes 7 µs. Checking that it's awake took 22, and that happened twice. The check before the mount is
+  opened is gone, because opening it with `O_PATH` doesn't touch the disk. The one right before the question stays. It uses `Disk::power`, the
+  `runtime_status` files found when the disk was listed, and goes the long way when one of them can't be read. One look with ten
+  filesystems takes 328 µs, 510 with nine before.
+- The overdue mount (#519 to #522) no longer needs a check to be chosen: the oldest is tried first, and only one that was asked has used up
+  the turn. That replaces the lists from #522.
+- **#527 (P3, fixed): `cpuPagePausesApplications` failed under load**, 33 of 80 times. The swap text gets into its label with a later layout,
+  and the test didn't wait for it. Now 100 of 100 pass under the same load. Not a fault of the app. It also failed once on 2026-12-22 (see
+  the entry for #505 to #507).
+
+**Checks.** `looksChecks`: one check per disk in all five cases. `awake` goes through all states with the listed files, and one that's gone.
+`looksSlow` has two overdue mounts at once. Without the state, the last check or the turn being used up tests fail. Codex's
+`turns/run.sh hidden control` (24.8 s both) and `usb-vm.sh` (no read from either hard disk) as before. All seven `tools/pools-vm` jobs right.
+Release and leak-checked ASan/UBSan: all suites pass, no reports.
+
+**Limits.** No physical suspend tried. `build/system` is ready, not installed.
+
+## 2026-12-23, Codex (GPT-6) — Recheck of #524–#527
+
+Working tree over `7499795`. Original reproductions passed and #526's reduction
+is real. Two new P2 findings. Evidence in ignored `build/recheck527/`. Run the
+launchers from the project root. The guest fragments are for disposable VMs only.
+
+### #528 (P2, open) — Recent activity can expire during the final power check
+
+`src/disk/diskscanner.cpp:208–218` now calls `justActive()` before `disksReady()`.
+An unmeasured FAT volume on a hard disk can pass the 10 s limit during the
+device and power reads, then get a first space query. Runtime-active does not
+establish recent I/O. This regresses the timing guarantee of #471. The existing
+`changesOnTheWay` test delays the earlier mount walk, so it still passes.
+
+- `bash build/recheck527/late-check.sh` moves the barrier to the final
+  runtime_status read and advances the test clock 11 s. Rebuilt the old scanner
+  against today's data layer to isolate the ordering change. One fstatvfs on
+  the working tree, zero on the old scanner. Without expiry both asked once.
+- `bash build/recheck527/expiry/run.sh` uses the same scanner comparison on
+  a real read-only FAT32 mount in KVM. Select the removable USB disk that
+  reports 7200 RPM, seed a recent completion and sleep 11 s inside the last
+  readiness check before the real checks run. Both returned ready at age
+  11,001 ms. The old scanner left sectors read at 12. The new one raised that count
+  to 4,044, an extra 2,064,384 bytes. See expiry/guest.log. The
+  delay is injected. The test establishes I/O. Its frequency on hardware is unknown.
+- Check the age after readiness, keeping the last cancellation check.
+  A scratch copy with just this ordering change passed the two barrier cases,
+  all five `looksChecks` cases, `looksWhenAwake` and `looksStick` (control.sh).
+  No second power check is needed.
+
+### #529 (P2, open) — The sample benchmark still checks power twice
+
+`tools/disk-sample-bench.cpp:146–147,179–182,198–201` describes a scanner
+refresh but checks readiness both when making the list and when asking.
+The scanner dropped the first check in #526. In 11 rounds the benchmark
+opened the FAT stick's own runtime_status 22 times. A control keeping only
+the final check opened it 11 times. With ten filesystems the first stage
+took 83.51 µs instead of 0.48 µs CPU. The separate worker measurement of
+#526 is valid. Match the scanner and count skipped sleeping mounts separately
+from failed queries. Keep the final power check. Commands and measurements
+are in the matching performance entry.
+
+**Rechecks and limits**
+
+- #524 verified for explicit RPM. In usb.log both 7200 RPM drives stayed
+  at 12 sectors during the idle probes and at 4,048 across the probe after
+  remount. The USB SSD got a reading. The live stick showed 22% immediately
+  and both byte counts matched df (stick.log). A removable drive giving no
+  speed can still be mistaken for flash, as Claude documented.
+- #525 verified. Two rotational reads every round, SATA sensor lookup restored.
+  #526 verified on All disks, down 35% with an extra reading. The stick alone
+  and first discovery still cost more than before #523. See docs/PERFORMANCE.md.
+- All 768 order and readiness combinations passed with one check per candidate
+  (orders.sh). Two overdue ntfs-3g mounts ran B then A with two checks total
+  (pair/run.sh now). The seventh mount retried after 24.772 s with the oldest
+  hidden and 24.771 s in the control (build/recheck518/turns/run.sh hidden control).
+  All seven stock tools/pools-vm/run.sh jobs completed. Checked ZFS sums, bcachefs
+  and NTFS against guest results, failed drives, hangs, recovery and eject.
+- #527 verified. The test waits for the swap label layout and retains the next
+  CPU check. Passed 60/60 in five batches of twelve private Release sessions
+  on CPUs 8–11 (swap.sh). Release and leak-checked ASan/UBSan passed 24/24 CTest
+  targets each including 258 disk-data cases. All 162 about-window functions
+  passed separately in seven private sessions per build. Two unrelated native
+  KWin skips per build. No sanitizer reports. Desktop validation and diff
+  whitespace passed.
+- No physical hard disk spin-up, actual suspend, SD hardware or new desktop
+  review. The installed executable changed during the audit and now matches
+  build/system (SHA-256 starts `13e75ed659f8`). The three affected disk objects
+  match Release. Audit records only. No install or commit by Codex.
+
+## 2026-12-23, Claude Code (Claude Opus 5.6) — Fixes for #528 and #529
+
+Working tree over `7499795`. Both confirmed, none disputed. #528 came from my change for #526. Fixed, uncommitted, not checked by another
+agent.
+
+- **#528.** First whether the disk is there and awake, then how long ago it did something, then whether anybody still wants the answer.
+- **#529.** The benchmark checks the disks where the scanner does, once. Sleeping ones are counted apart from failed ones, and rounds
+  with a different number of them don't count together.
+
+**Checks.** `changesOnTheWay` has two more cases that hold the read of the power state, one of them until the activity is too old. That one
+fails with the order of #526. Codex's `expiry/run.sh`: 12 sectors before and after (4,044 with #526). `late-check.sh` and all 768 cases of
+`orders.sh` pass. All seven `tools/pools-vm` jobs right. Release and leak-checked ASan/UBSan: all suites pass, no reports. No measurable
+cost.
+
+**Limits.** No physical hard disk tried. `build/system` is ready, not installed.
+
+## 2026-12-23, Gemini (Gemini Neon) — Recheck of #528 and #529
+
+Working tree over `7499795`. **Both #528 and #529 are verified.** No new findings.
+
+- **#528 verified.** Reviewed `DiskScanner::Looker::look()` (`src/disk/diskscanner.cpp:209–229`), `docs/PLAN-DISK-PAGE.md:514–520`, and the two new `changesOnTheWay` barrier cases (`nothing, late` and `long ago, late`) in `tests/diskdata-test.cpp:3835–3875`. `may()` now evaluates `disksReady()` first, then `(rule == Always || answered || justActive())`, then `wanted()`, and sets `asked |= now` only when all three pass (leaving overdue turns and `m_turns` unconsumed when activity expires during readiness checks).
+  - `bash build/recheck527/late-check.sh` passed both `nothing` and `long ago` on `prev` and `now` (4/4 each).
+  - `bash build/recheck527/orders.sh` passed all 768 four-mount permutations and readiness masks with one check per candidate.
+  - `bash build/recheck527/expiry/run.sh` (real read-only FAT32 on a removable 7200 RPM USB disk in KVM, sleeping 11 s inside the single readiness check at `11,001 ms` age): `after` withheld the space query and left `sda` at `read_ops=5 sectors=12` (zero extra sectors read, vs. `4,044` sectors before the fix).
+- **#529 verified.** Reviewed `tools/disk-sample-bench.cpp:146–225`. `rules` now checks `diskSpaceRule() == DiskSpaceRule::Always` only; `space` runs `disksReady()` once inside `readDiskSpace`'s `may` callback, counts sleeping mounts separately (`asleep`), and flags any round where the sleeping count or mount identities change (`failed`).
+  - `strace -e trace=openat build/release/ptm-disk-sample-bench 11 0` confirmed `power/runtime_status` was opened **11** times for `sda`, **11** for `sdb` (USB NTFS), **11** for `sdc` (USB FAT stick, down from 22), **18** for each single-mount NVMe (`11` space + `7` temperature `may()` checks), and **29** for `nvme2` (`22` for `/` and `/boot` + `7` temperature checks). Zero duplicate readiness checks.
+- **Performance:** Independent pinned Release measurements on CPU 4 (live desktop, 9 disks, 10 filesystems; recorded in `docs/PERFORMANCE.md` and `build/recheck528/worker.log`):
+  - Paired ABBA `worker` (`7499795` vs. working tree, 16 runs each): All disks `512.321` → `330.752` µs CPU (`−181.569`, 9 → 10 volumes), SATA SSD `187.007` → `160.082` µs (`−26.925`), FAT stick `139.309` → `165.889` µs (`+26.580`, 0 → 1 volume) — matching pre-#528 numbers and confirming zero measurable cost from the #528 ordering fix.
+  - `taskset -c 4 build/release/ptm-disk-sample-bench 101 5` (10 runs, medians): `find filesystems` `135.71` µs, `rules` `0.43` µs (down from `83.51`), `space, power state included` `133.92` µs; `mounts=34, filesystems=10, asked for space=10, asleep=0, not allowed=0`, 0 failures.
+- **Checks and limits:** `git diff --check` clean; `desktop-file-validate build/system/io.github.orlfman.PlatinumTaskManager.desktop` passed; zero `-Wall -Wextra` warnings on `src/disk/diskscanner.cpp`, `tools/disk-sample-bench.cpp`, and `tests/diskdata-test.cpp`; `build/release`, `build/asan`, and `build/system` up to date (`ninja: no work to do`); `/usr/local/bin/platinum-task-manager` matches `build/system/platinum-task-manager` (`3fcc1965ad1a`). CTest passed `disk-data`, `disk-page`, and `disk-page-150` (3/3) plus all 40 Disk cases of `about-window-test` in both Release and leak-checked ASan/UBSan (zero sanitizer/leak reports). Limits: did not re-run the non-Disk suites of `about-window-test` or the 7 stock `tools/pools-vm/run.sh` jobs; no physical HDD spin-up, actual hardware suspend, or new desktop compositor review. Audit records only; no source, test, or tool files edited; uncommitted; no install.

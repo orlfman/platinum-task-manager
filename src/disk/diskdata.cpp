@@ -267,6 +267,23 @@ DiskType diskType(const QByteArray &name, int directory, bool usb)
     return usb ? DiskType::Usb : DiskType::Unknown;
 }
 
+// Of a USB disk with a removable medium. Most are sticks and card readers that
+// say nothing about it, and then rotational is 1. But there are hard disks in
+// cartridges, and those give their speed (SBC-4, medium rotation rate). The
+// kernel keeps that page in memory, since Linux 5.19 also for us.
+std::optional<bool> removableMotor(int directory)
+{
+    const Fd fd(::openat(directory, "device/vpd_pgb1", O_RDONLY | O_CLOEXEC));
+    if (fd.value < 0)
+        return errno == ENOENT ? std::optional(false) : std::nullopt;
+    unsigned char page[6];
+    const auto size = ::pread(fd.value, page, sizeof(page), 0);
+    if (size < 0)
+        return {};
+    const int rate = size == sizeof(page) ? page[4] << 8 | page[5] : 0; // 1: it doesn't turn.
+    return rate > 0x400 && rate < 0xffff;
+}
+
 enum class Listed { Yes, No, Unknown };
 
 Listed readDisk(Disk &disk, const QByteArray &name, const SystemPaths &paths, const DiskSources &sources)
@@ -313,6 +330,10 @@ Listed readDisk(Disk &disk, const QByteArray &name, const SystemPaths &paths, co
     const auto removable = readField(directory.value, "removable");
     const auto events = readField(directory.value, "events");
     disk.removable = removable.text == "1" || link.usb || disk.type == DiskType::SdCard;
+    if (disk.type == DiskType::Nvme || name.startsWith("mmcblk"))
+        disk.motor = false;
+    else if (link.usb && removable.text == "1")
+        disk.motor = removableMotor(directory.value);
     // Only these can call inc_diskseq() on a disk that stays registered. If
     // it can't be told, watch the sequence rather than trust the disk.
     disk.exchangeableMedia = removable.text == "1" || !events.text.value_or(QByteArray()).isEmpty()
@@ -398,7 +419,13 @@ std::optional<DiskInventory> listDisks(const SystemPaths &paths, const DiskSourc
                 disk.counting = old->counting;
                 if (disk.type == DiskType::Unknown)
                     disk.type = old->type;
+                if (!disk.motor)
+                    disk.motor = old->motor;
+                if (disk.slot == old->slot)
+                    disk.power = old->power;
             }
+            if (disk.power.isEmpty())
+                disk.power = diskPowerFiles(disk, paths);
             disks.append(std::move(disk));
         } else if (listed == Listed::Unknown) {
             // Not knowing isn't a removal, and it isn't a new disk either.
@@ -446,15 +473,17 @@ bool readDiskCounting(Disk &disk, const SystemPaths &paths, const DiskSources &s
 
 bool readDiskType(Disk &disk, const SystemPaths &paths, const DiskSources &sources)
 {
-    // The cards and drives that aren't on the SCSI layer say what they are.
-    if (disk.type != DiskType::Unknown || disk.kernelName.startsWith("mmcblk"))
+    // The cards and drives that aren't on the SCSI layer say what they are. A
+    // virtual disk doesn't know what it's stored on.
+    if (disk.motor || disk.type == DiskType::Virtual)
         return true;
     const auto text = readQueue(disk, "rotational", paths, sources);
-    if (text == "1")
-        disk.type = DiskType::HardDisk;
-    else if (text == "0")
-        disk.type = DiskType::Ssd;
-    return disk.type != DiskType::Unknown;
+    if (text != "0" && text != "1")
+        return false;
+    disk.motor = text == "1";
+    if (disk.type == DiskType::Unknown)
+        disk.type = *disk.motor ? DiskType::HardDisk : DiskType::Ssd;
+    return true;
 }
 
 bool diskPresent(const Disk &disk, const SystemPaths &paths)

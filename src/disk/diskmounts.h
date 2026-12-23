@@ -68,10 +68,12 @@ enum class DiskSpaceRule {
     Always, // Answered from memory.
     WhenAwake, // Reads the disk the first time.
 };
-// Built in and without a motor, so asking it wakes nothing up.
+// Without a motor as far as anybody can tell, so asking it starts nothing.
 bool diskSolid(const Disk &disk);
 DiskSpaceRule diskSpaceRule(const DiskFilesystem &filesystem, const DiskInventory &inventory);
 
+// For Disk::power.
+QByteArrayList diskPowerFiles(const Disk &disk, const SystemPaths &paths = {});
 // False when the disk or anything it hangs from is suspended, or can't tell.
 // A multipath disk needs all of its controllers awake.
 bool diskAwake(const Disk &disk, const SystemPaths &paths = {});
