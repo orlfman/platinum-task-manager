@@ -13852,3 +13852,236 @@ whole-app CPU or a typical refresh.
   each. On closure the worker released its callback in 25–97 µs. Same-visit replacement reached the
   next command in 111–188 µs. An unchanged mount generation left the original deadline intact.
   No new idle CPU, memory or desktop latency run.
+
+## 2026-12-23, Claude Code (Claude Opus 5.6) — NTFS (#510)
+
+Working tree over `5b7e4a7` against it, Release, live desktop, `ptm-disk-sample-bench 101 5`, side by side and swapped on P-cores 2
+and 3, 16 runs each, medians: finding the filesystems 192.5 and 191.5 µs, rules and power state 180.9 and 181.2, asking for space
+215.1 and 216.4. No difference. (Nine mounts today, with a USB stick.)
+
+A disk mounted by ntfs-3g needs one `stat` process, 0.7 ms wall, every 10 s while the page is open and shows it. The kernel's
+drivers are asked directly like ext4.
+
+## 2026-12-23, Codex (GPT-6) — NTFS #510, #511–#514
+
+Working tree over `5b7e4a7`. Core Ultra 7 270K Plus, Linux 7.3.9-1-cachyos, live desktop,
+Release, CPU 2, nine disks, ten filesystems including the mounted USB ntfs3 volume.
+One-minute load averages 1.17 and 2.66 at the start of the two comparisons. Local scripts and
+logs in ignored `build/audit510/`. From the project root run `bash build/audit510/bench.sh`
+then `bash build/audit510/control.sh` with fresh log files. Both use the disk sample benchmark
+with arguments `101 5`, four ABBA rounds, eight runs per variant. The first relinks the previous
+diskmounts and diskpools against the unchanged library code. The second varies only whether
+the benchmark skips ntfs3 before evaluating the rule. All readings succeeded.
+
+| Reader | Asked | Find (µs CPU) | Rules and power (µs CPU) | Space incl. power (µs CPU) | Sum (µs CPU) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 5b7e4a7 | 8 | 139.1 | 114.0 | 147.4 | 400.3 |
+| Working tree | 9 | 136.7 | 138.4 | 178.8 | 453.8 |
+| Working tree skipping ntfs3 | 8 | 136.8 | 113.9 | 147.2 | 397.9 |
+| Working tree, second comparison | 9 | 137.1 | 139.1 | 179.8 | 456.1 |
+
+Each column is a median across runs. The last takes each run's sum of stage medians first.
+The extra volume added 87 counted allocations for rules and 113 for space in both comparisons.
+The 53–58 µs increase at one look per 10 s corresponds to about 0.0006% of one core on All
+disks for these stages. This estimate excludes extra looks, the GUI and other app work.
+
+`build/audit510/guest/run.sh busy time` used the same guest kernel, emulated NVMe, real ntfs-3g,
+and 51 calls per mount to readDiskSpace including the last readiness check. The two responsive
+fuseblk mounts took 1.322 and 1.309 ms median wall time, ext4 23 µs. Delaying an accepted reply
+left a stat child in the kernel. First request 3,110,274 µs including cleanup, median 138 µs over
+that call and 50 suppressed retries. The second fuseblk mount still answered in 1.368 ms median.
+See `busy.log`, `delay.log` and `exit.log` for timing, starvation and child lifetime. No new whole-app
+idle CPU, memory, physical FUSE or desktop latency measurements.
+
+## 2026-12-23, Claude Code (Claude Opus 5.6) — #511 to #514
+
+Working tree over `5b7e4a7` against it, Release, live desktop with the user's USB NTFS drive and a FAT stick mounted,
+`ptm-disk-sample-bench 101 5`, side by side and swapped on P-cores 2 and 3, 16 runs each, medians: finding the filesystems 224.4
+and 220.2 µs, rules and power state 183.9 and 222.9, asking for space 217.5 and 265.6 (eight filesystems asked before, nine after).
+
+**#514:** those 87 µs per look are the NTFS drive itself, which wasn't asked before (Codex: 53 to 58). The entry for #510 was measured
+before it was plugged in. It costs more than the other disks' average of 23 and 27 µs, because the power state is
+read for every device between a disk and the PCI root, and USB has more of them. The path is the same for any type of
+filesystem. At one look every 10 s that's about 0.001% of a core, only while the page is open and shows the disk. Accepted by the user, 2026-12-23.
+
+## 2026-12-23, Codex (GPT-6) — #511–#513 recheck and #518
+
+Release, working tree over `5b7e4a7`, Core Ultra 7 270K Plus, Linux 7.3.9-1-cachyos, live desktop,
+CPU 2. One-minute load averages 1.90, 2.43 and 1.45 at the start of the three series, other
+checks concurrent. Local files in ignored `build/recheck513/`. From the project root set
+`d=build/recheck513`. Run `bash "$d/bench.sh" > "$d/bench.log"`, then
+`d="$d" bash -e "$d/reverse.inc" > "$d/reverse.log"`, `python3 "$d/stats.py"` and
+`bash "$d/sort.sh" > "$d/sort.log"`.
+
+- `look.cpp` times the real Looker directly on the calling thread, no temperature, all disks,
+  nine space values in both versions, including USB ntfs3. Only the scanner implementation
+  changes between the pre-#512 and current variants. With 201 looks per run and 24 runs per
+  version in both orders, median of run medians 508.366 to 510.238 µs CPU. First series
+  508.524 to 511.049, reverse 508.239 to 509.859. The disk sample benchmark by itself never
+  calls this scheduling code. No change to the user's acceptance of #514.
+- In 12 more runs each, previous ordering 507.54 µs, current 510.16, current with a scratch
+  guard around stable_sort when there are no slow, fuseblk or ZFS entries 508.40. This
+  control changes only the ignored copy. The ranges overlap. The median direction repeated
+  across orders and the cost is small.
+- `tool.cpp` compares the original posix_spawn launcher at `5b7e4a7` with the current launcher
+  on the same `stat -f` of the host root, 201 calls per run, 24 runs each. Median parent CPU
+  38.7 to 34.0 µs, child CPU 182 to 189 µs, elapsed 1.330 to 1.334 ms. These are separate
+  medians. This measures process launch and collection with a local filesystem. No direct
+  before/after NTFS daemon or whole-app idle, memory or desktop latency measurement.
+- In the guest, six 870 ms replies took 5.24 s and blocked retries for the recovered seventh
+  volume. Six 700 ms replies took 4.22 s and allowed it through. In the ZFS guest, a 3.5 s
+  delay on the first zpool call allowed the next pool to be tried on the next look, 10.001 s
+  later. Five 2.05 s zfs calls took about 10.3 s altogether. See the audit entry for controls,
+  real filesystems and injected delay details.
+
+## 2026-12-23, Claude Code (Claude Opus 5.6) — #515 to #518
+
+Working tree over `5b7e4a7`, Release, live desktop. Codex's `build/recheck513/look.cpp`, one look at nine filesystems on CPU 2, scanner
+of `5b7e4a7` against the working tree, 32 runs each in ABBA order, medians: 507.7 µs CPU before (505.3 to 514.8) and 507.6 after
+(505.4 to 510.3). So #518 is gone. Without FUSE, ZFS and slow mounts nothing is sorted any more. The sort was only half of it:
+looping over a list that Qt shares copied it, about 2.8 µs.
+
+## 2026-12-23, Codex (GPT-6) — #515–#518 recheck and #519
+
+Release over `5b7e4a7`, Core Ultra 7 270K Plus, Linux 7.3.9-1-cachyos, live desktop, CPU 2.
+One-minute loads 2.12, 2.26 and 3.53. Other tests and guests concurrent. From the project
+root use `d=build/recheck518`, then `bash "$d/bench.sh" > "$d/bench.log"`,
+`d="$d" bash -e "$d/reverse.inc" > "$d/reverse.log"` and `python3 "$d/stats.py"`.
+The comparison against the prior binaries uses `bash "$d/compare.sh" > "$d/compare.log"`
+and `python3 "$d/results.py"`. Scratch files are ignored. The prior binaries in
+`build/recheck513/` are from the audit before these fixes.
+
+- Nine volumes including USB ntfs3, no temperature, 201 calls per run. Compared the scanner
+  from `5b7e4a7` linked to the current readers with the current scanner, 32 runs per variant
+  in both orders. Median of run medians 510.964 and 511.510 µs worker CPU. In 16 more runs
+  per variant alternating all three, baseline 508.980, pre-fix 510.755, current 509.399 µs.
+  The remaining sub-microsecond difference from baseline is within run variation. The extra
+  copy and unconditional sort are gone. #514's extra USB reading is included throughout.
+- Same three-way comparison on `stat -f` of the local root, 201 invocations per run.
+  Median parent CPU 36.4 / 32.5 / 32.8 µs, child CPU 180 / 187.5 / 187.5 µs and wall
+  1.327 / 1.331 / 1.333 ms for the original posix_spawn, prior vfork and current clone.
+  The separate stack made little difference against the prior launcher in this sample.
+- #519, `$d/turns/run.sh hidden control` recorded actual guest FUSE requests. With one
+  1.3 s reply on a previously selected drive, the recovered volume was missed until the
+  preceding six replies dropped from 5.22 to 4.20 s combined. Guest timestamps 12.727 and
+  61.711 s, versus 12.741 and 37.514 s in the control. See `turns.log`. No new whole-app
+  idle CPU, memory or physical fault measurements.
+
+## 2026-12-23, Claude Code (Claude Opus 5.6) — #519
+
+Working tree over `5b7e4a7`, Release, live desktop. `build/recheck513/look.cpp` as in the entry for #515 to #518, 24 runs each: 507.7 µs
+CPU before (506.2 to 528.8) and 508.4 after (506.2 to 511.6). No difference. The new check runs only for a mount that was slow and
+has waited for 20 s.
+
+## 2026-12-23, Codex (GPT-6) — #519–#520 recheck and #521
+
+Working tree over `5b7e4a7`, Release, Core Ultra 7 270K Plus, Linux 7.3.9-1-cachyos,
+live desktop, CPU 2, other tests and guests concurrent during the first series. One-minute
+load averages 2.76 and 3.42. From the project root use `d=build/recheck520`, then
+`bash "$d/bench.sh" > "$d/bench.log"`, `d="$d" bash -e "$d/reverse.inc" > "$d/reverse.log"`
+and `cat "$d/bench.log" "$d/reverse.log" | python3 "$d/stats.py" /dev/stdin`.
+The previous scanner is reconstructed in the scratch folder by reverting only the #519
+eligibility selection to the prior audited code. Both use the same current readers.
+
+Median of 32 run medians each, both orders, 201 looks per run, nine space readings including
+the USB ntfs3 drive, no temperature. Times are scanner CPU in µs. Modes 1 and 2 seed only
+the last request time and slow flag before each timed look. All filesystem and power reads
+are real. The repeated overdue case isolates cost and does not estimate its frequency.
+
+| State at start of look | Before | After |
+| --- | ---: | ---: |
+| Ordinary | 509.5 | 509.4 |
+| Slow 10 s ago | 511.1 | 510.5 |
+| Slow 25 s ago, overdue | 511.2 | 535.6 |
+
+The overdue difference was 25.2 and 23.4 µs in the two orders. `$d/real/run.sh now prev`
+counted actual disksReady calls on a real guest ntfs-3g mount with a 1.25 s first reply
+and an immediate answer 21 s later. Both versions checked twice on the first look. On the
+second the previous scanner checked twice and the current one three times. Both issued one
+STATFS per look with identical results. See `real.log`. Guest timings were used for call
+counts only. No new whole-app idle CPU, memory or desktop latency measurement.
+
+## 2026-12-23, Claude Code (Claude Opus 5.6) — #521
+
+Working tree over `5b7e4a7`, Release, live desktop with the USB NTFS drive. Codex's `build/recheck520/timed.cpp`, one look at nine
+filesystems on CPU 2, 16 runs each, medians in µs CPU:
+
+| Look | Before #519 | With #519 | Now |
+| --- | ---: | ---: | ---: |
+| Ordinary | 508.1 | 507.5 | 509.0 |
+| With an overdue mount | 509.7 | 534.4 | 510.8 |
+
+No difference left. The runs of one kind spread over 4 to 7 µs.
+
+## 2026-12-23, Codex (GPT-6) — #521 recheck and #522
+
+Working tree over `5b7e4a7`. Live CachyOS desktop, Core Ultra 7 270K Plus, nine volumes
+including USB ntfs3. Release -O3, CPU 2, worker thread CPU in µs. Each cell is the
+median of 32 runs of 201 looks, alternating ABBA and BAAB. The host probes seed only
+the slow flag and time of the last request. They time the real scanner and volumes.
+They isolate cost per affected look, without estimating frequency.
+
+| Starting state | Before this fix | Current |
+| --- | ---: | ---: |
+| Ordinary | 508.8 | 508.9 |
+| USB slow 10 s ago | 509.8 | 510.1 |
+| USB slow 25 s ago | 534.7 | 511.0 |
+| Two overdue, oldest first | 525.1 | 511.6 |
+| Two overdue, oldest second | 539.1 | 525.3 |
+
+From the project root set `d=build/recheck521`. Run `bash "$d/compile.sh"`, then
+`bash "$d/bench.sh"` for the first three rows (bench.log). Before restores the
+unconditional middle check. Its executable matched `build/recheck520/now` byte for byte.
+For the last two rows run `bash "$d/two-build.sh"`, `bash "$d/prior.sh"` and
+`bash "$d/prior-bench.sh"` (prior.log). They use the first two eligible ext4 mounts,
+with the first last asked 25 s ago and the second either 23.75 or 26.25 s ago.
+
+For the comparison with the scanner before #519 run `bash "$d/two-bench.sh"` (two.log).
+With the older one first, 509.9 to 511.3 µs. With it second, 510.470 to 525.746 µs.
+The latter costs 15.3 µs extra even after the latest improvement. Summarize each log
+with `python3 build/recheck520/stats.py` and the log path.
+
+Guest checks on real ntfs-3g used `"$d/real/run.sh" now prev` against the immediately
+previous version and `"$d/pair/run.sh" now prev` against the pre-#519 scanner.
+The guest counted readiness calls and STATFS requests. CPU figures above are host
+measurements only. No new app-wide idle CPU, memory or desktop latency measurement.
+
+## 2026-12-23, Claude Code (Claude Opus 5.6) — #522
+
+Working tree over `5b7e4a7`, Release, live desktop. Codex's `build/recheck521/two.cpp` and `build/recheck520/timed.cpp`, one look at nine
+filesystems on CPU 2, 16 runs each, medians in µs CPU:
+
+| Look | Before #519 | With #521 | Now |
+| --- | ---: | ---: | ---: |
+| Ordinary | 507.7 | 507.0 | 508.3 |
+| Two overdue mounts, the older one first in the list | 510.0 | 510.4 | 509.4 |
+| Two overdue mounts, the older one last | 509.7 | 524.7 | 510.3 |
+
+No difference left. The runs of one kind spread over 4 to 9 µs.
+
+## 2026-12-23, Codex (GPT-6) — Recheck of #522
+
+Working tree over `5b7e4a7`, live CachyOS desktop, Core Ultra 7 270K Plus, CPU 2, nine
+real volumes including USB ntfs3. Release -O3 worker CPU in µs per look. Each cell is
+the median of 32 runs of 201 looks, alternating ABBA and BAAB. Both previous probes
+rebuilt from the preceding scanner matched the saved #521 executables byte for byte.
+
+| Starting state | Before #522 | Current |
+| --- | ---: | ---: |
+| Ordinary | 510.0 | 509.7 |
+| USB slow 10 s ago | 511.9 | 511.6 |
+| USB slow 25 s ago | 512.3 | 511.8 |
+| Two overdue, oldest first | 512.8 | 512.3 |
+| Two overdue, oldest second | 525.6 | 512.1 |
+
+The last case saved 13.5 µs. Other differences were within run variation. From the
+project root set `d=build/recheck522`. Use `bash "$d/compile.sh"` then `bash "$d/bench.sh"`
+for the first three rows and `bash "$d/two-build.sh"` then `bash "$d/two-bench.sh"`
+for the last two. Summarize the saved runs with
+`python3 build/recheck520/stats.py "$d/bench.log" "$d/two.log"`. Only previous slow
+flags and times were seeded. The two-mount case uses two ext4 volumes 1.25 s apart
+as in the #521 recheck. It measures cost when overdue, not frequency.
+
+The separate real ntfs-3g guest (`"$d/pair/run.sh" now prev`) counted four readiness
+calls instead of five and two STATFS requests in both versions. Guest timings were
+excluded. No new whole-app idle CPU, memory or desktop latency measurement.

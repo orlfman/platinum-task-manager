@@ -27,10 +27,11 @@ std::optional<quint64> readDiskPoolState(const QByteArray &pool, const SystemPat
 // It can take several questions. More is asked before each but the first.
 std::optional<DiskSpace> readDiskPoolSpace(const QByteArray &pool, const DiskSources &sources = {}, const std::function<bool()> &more = {});
 
-// Runs zpool or zfs, the first argument, for three seconds at most: a pool
-// that lost its disks can keep them waiting for good. Empty optional: not
-// installed, failed or too late.
-std::optional<QByteArray> runDiskTool(const QByteArrayList &arguments);
+// Runs zpool, zfs or stat, the first argument, for three seconds at most: a
+// pool that lost its disks or a FUSE server can keep them waiting for good.
+// Input becomes its standard input. Empty optional: not installed, failed, too
+// late, or one for the same purpose is still stuck.
+std::optional<QByteArray> runDiskTool(const QByteArrayList &arguments, int input = -1, const QByteArray &purpose = "zfs");
 
 // Which pool is on which devices, kept between looks. For one thread.
 //
@@ -46,6 +47,8 @@ public:
     std::optional<DiskPool> known(const QByteArray &pool) const;
     // It was known until something changed.
     bool outdated(const QByteArray &pool) const;
+    // When it was asked last, whatever has changed since. 0: never.
+    qint64 asked(const QByteArray &pool) const;
     // Asks when it isn't known or half a minute old. True: known() has another
     // answer now. After a failure it isn't known any more.
     bool update(const QByteArray &pool, const DiskSources &sources, qint64 nowMs);
@@ -56,6 +59,7 @@ private:
         std::optional<DiskPool> pool;
         bool certain = false;
         std::optional<qint64> askedMs;
+        qint64 lastMs = 0;
         QList<DiskMount> mounts;
     };
     std::map<QByteArray, Entry> m_pools;

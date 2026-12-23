@@ -488,7 +488,29 @@ First match wins:
     first request only when the disk finished a read or write in the last
     10 s, judged at the moment of asking. Being busy isn't enough: it could be
     spinning up (#471). Until then the row has no bar.
-  - Every other type, `fuseblk` (ntfs-3g) included, shows its mount point
+  - **NTFS** (#510, user, 2026-12-23): `ntfs3` answers from memory (v5.15 to
+    v7.3), and so does `ntfs` since Linux 6.9, first as `ntfs3`'s other name,
+    since 7.1 as a new driver. The old `ntfs` reads its bitmap, so it's
+    treated like vfat. `fuseblk` is mostly ntfs-3g, which keeps the number,
+    but another program answers and can hang. So `stat -f` asks, for 3 s at
+    most, with the opened mount as its standard input instead of a path. On a
+    disk with a motor or a removable one it's treated like vfat as well. All
+    zero means this user may not ask (`fuse_statfs()`).
+    - The tool ends with the app (`PR_SET_PDEATHSIG`), or it would keep the
+      disk from being ejected (#511). One that can't be killed is waited for
+      by a thread that sleeps until it has gone (#513), and nobody asks for
+      the same mount again before that. Without a thread to be had the next
+      question looks whether it has gone (#515).
+  - **Order of a look** (#512, #516): what the kernel answers, then other
+    programs, then mounts that took a second or more the last time. Programs
+    and slow mounts each go by turns, the one asked longest ago first. Slow
+    ones start only within the first 5 s, but one that has waited for 20 s
+    goes before the other programs. That has to be one that can be asked: on a
+    disk that's shown and awake (#519). They're tried oldest first, and none
+    is checked more often because of that (#521, #522). A new look comes every 10 s, so everything
+    gets its turn. After a ZFS pool that took that long the other pools wait
+    for the next look.
+  - Every other type shows its mount point
     without a bar or numbers, never "Not mounted". The same goes for a
     failed or late read.
   - Also not one that's covered by another mount, or whose path leads through

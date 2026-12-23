@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdio>
 #include <dirent.h>
 #include <linux/openat2.h>
 #include <poll.h>
@@ -19,6 +20,7 @@
 #include <sys/statvfs.h>
 #include <sys/syscall.h>
 #include <sys/sysmacros.h>
+#include <sys/utsname.h>
 
 namespace About
 {
@@ -265,7 +267,7 @@ bool betterMount(const DiskMount &a, const DiskMount &b)
 bool walkable(const QByteArray &type)
 {
     static constexpr std::array types{"ext2", "ext3", "ext4", "xfs", "btrfs", "f2fs", "exfat", "vfat", "tmpfs", "ramfs",
-        "devtmpfs", "squashfs", "erofs", "zfs", "bcachefs", "ntfs3", "overlay"};
+        "devtmpfs", "squashfs", "erofs", "zfs", "bcachefs", "ntfs", "ntfs3", "overlay"};
     return std::ranges::any_of(types, [&](const char *known) { return type == known; });
 }
 }
@@ -541,6 +543,21 @@ DiskMountName diskMountName(const QByteArray &path)
     return {whole, whole};
 }
 
+namespace
+{
+bool kernelFrom(int major, int minor)
+{
+    static const auto running = [] {
+        utsname name{};
+        std::pair release{0, 0};
+        if (::uname(&name) == 0)
+            std::sscanf(name.release, "%d.%d", &release.first, &release.second);
+        return release;
+    }();
+    return running >= std::pair(major, minor);
+}
+}
+
 DiskSpaceRule diskSpaceRule(const DiskFilesystem &filesystem, const DiskInventory &inventory)
 {
     // With an unknown part it could be on a server or a disk that sleeps.
@@ -553,15 +570,22 @@ DiskSpaceRule diskSpaceRule(const DiskFilesystem &filesystem, const DiskInventor
         return DiskSpaceRule::Never;
     // These add up counters they keep in memory: ext4_statfs, xfs_fs_statfs,
     // btrfs_statfs, f2fs_statfs, exfat_statfs and ext2_statfs in Linux v7.3,
-    // bch2_statfs in v6.7 to v6.17 and bcachefs 1.40.
-    static constexpr std::array memory{"ext2", "ext3", "ext4", "xfs", "btrfs", "f2fs", "exfat", "bcachefs"};
+    // bch2_statfs in v6.7 to v6.17 and bcachefs 1.40, ntfs3's ntfs_statfs in
+    // v5.15 to v7.3.
+    static constexpr std::array memory{"ext2", "ext3", "ext4", "xfs", "btrfs", "f2fs", "exfat", "bcachefs", "ntfs3"};
     const auto &type = filesystem.mount.type;
     if (std::ranges::any_of(memory, [&](const char *known) { return type == known; }))
         return DiskSpaceRule::Always;
-    if (type != "vfat" && filesystem.pool.isEmpty())
+    // From Linux 6.9 on that's ntfs3 under another name, and from 7.1 on a new
+    // driver that counts once, right after mounting.
+    if (type == "ntfs" && kernelFrom(6, 9))
+        return DiskSpaceRule::Always;
+    if (type != "vfat" && type != "ntfs" && type != "fuseblk" && filesystem.pool.isEmpty())
         return DiskSpaceRule::Never;
-    // fat_statfs() counts the free clusters on the disk once per mount. ZFS may
-    // have to load what it knows about the pool's first dataset.
+    // fat_statfs() counts the free clusters on the disk once per mount, and so
+    // does the old ntfs, whose bitmap then stays in the page cache. ZFS may
+    // have to load what it knows about the pool's first dataset. fuseblk is
+    // mostly ntfs-3g, which keeps the number, but it can be any program.
     const bool solid = std::ranges::all_of(filesystem.disks, [&](const DiskId &id) {
         return diskSolid(*std::ranges::find(inventory.disks, id, &Disk::id));
     });
@@ -704,17 +728,37 @@ DiskSpaceAnswer readDiskSpace(const DiskFilesystem &filesystem, DiskMountWatch &
         const auto space = readDiskPoolSpace(filesystem.pool, sources, [&] { return !watch.changed() && (!may || may(unique)); });
         return watch.changed() ? DiskSpaceAnswer{{}, true} : DiskSpaceAnswer{space, false, unique};
     }
+    const auto answer = [&](quint64 unit, quint64 blocks, quint64 free, quint64 usable) -> DiskSpaceAnswer {
+        quint64 total, unused, available;
+        if (free > blocks || __builtin_mul_overflow(blocks, unit, &total) || __builtin_mul_overflow(free, unit, &unused)
+            || __builtin_mul_overflow(usable, unit, &available)) {
+            return {};
+        }
+        return {DiskSpace{total, total - unused, available}, false, unique};
+    };
+    if (filesystem.mount.type == "fuseblk") {
+        // Another program answers, and may never do so. So a third one asks,
+        // which can be given up. It gets the mount itself, not its path.
+        const QByteArrayList stat{"stat", "-f", "-c", "%S %b %f %a", "/proc/self/fd/0"};
+        const auto text = sources.tool ? sources.tool(stat)
+                                       : runDiskTool(stat, mount.fd.value, "stat " + QByteArray::number(filesystem.mount.device));
+        if (watch.changed())
+            return {{}, true};
+        std::array<quint64, 4> values;
+        const auto fields = text.value_or(QByteArray()).trimmed().split(' ');
+        for (size_t i = 0; i < values.size(); ++i) {
+            const auto value = fields.size() == 4 ? number<quint64>(fields[qsizetype(i)]) : std::nullopt;
+            if (!value)
+                return {};
+            values[i] = *value;
+        }
+        // All zero: this user may not ask (fuse_statfs).
+        return values[1] ? answer(values[0], values[1], values[2], values[3]) : DiskSpaceAnswer{};
+    }
     struct statvfs space{};
     if (::fstatvfs(mount.fd.value, &space) != 0)
         return {};
-    const quint64 unit = space.f_frsize;
-    quint64 total, unused, available;
-    if (space.f_bfree > space.f_blocks || __builtin_mul_overflow(quint64(space.f_blocks), unit, &total)
-        || __builtin_mul_overflow(quint64(space.f_bfree), unit, &unused)
-        || __builtin_mul_overflow(quint64(space.f_bavail), unit, &available)) {
-        return {};
-    }
-    return {DiskSpace{total, total - unused, available}, false, unique};
+    return answer(space.f_frsize, space.f_blocks, space.f_bfree, space.f_bavail);
 }
 
 bool DiskThermometer::open(const Disk &disk, const SystemPaths &paths)

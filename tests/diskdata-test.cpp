@@ -11,9 +11,11 @@
 #include <QTest>
 
 #include <atomic>
+#include <thread>
 #include <condition_variable>
 #include <mutex>
 #include <fcntl.h>
+#include <sys/resource.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <sys/statvfs.h>
@@ -239,6 +241,7 @@ std::shared_ptr<std::function<void(const QByteArray &)>> readHook;
 std::atomic<bool> hooked = false;
 std::atomic<int> spaceCalls = 0, clockCalls = 0, steps = 0;
 std::atomic<int> later = 0; // Seconds added to the time since the start.
+std::atomic<int> laterMs = 0; // And milliseconds.
 
 void setReadHook(std::function<void(const QByteArray &)> hook)
 {
@@ -310,7 +313,9 @@ int __wrap_clock_gettime(clockid_t clock, timespec *time)
 {
     const int result = __real_clock_gettime(clock, time);
     if (clock == CLOCK_BOOTTIME) {
-        time->tv_sec += later;
+        const long nanoseconds = time->tv_nsec + (laterMs % 1000) * 1000000L;
+        time->tv_sec += later + laterMs / 1000 + nanoseconds / 1000000000;
+        time->tv_nsec = nanoseconds % 1000000000;
         ++clockCalls;
     }
     return result;
@@ -325,7 +330,7 @@ private Q_SLOTS:
     void cleanup()
     {
         unplugged = 0;
-        later = 0;
+        later = laterMs = 0;
         setReadHook({});
     }
     void localDisks();
@@ -396,6 +401,15 @@ private Q_SLOTS:
     void bcachefsMembers_data();
     void bcachefsMembers();
     void diskTools();
+    void diskToolsEnd();
+    void looksSlow();
+    void looksChecks_data();
+    void looksChecks();
+    void looksOverdue_data();
+    void looksOverdue();
+    void diskToolsWithoutThreads();
+    void ntfs3g_data();
+    void ntfs3g();
     void unplugWithoutSequence();
     void limitsFail();
     void heatLimitFails();
@@ -1587,6 +1601,89 @@ void DiskDataTest::unplacedPools_data()
     QTest::newRow("container") << QByteArray("overlay") << QByteArray("overlay") << false;
 }
 
+// The app ends while a tool still waits, for a FUSE server for example (#511).
+void DiskDataTest::diskToolsEnd()
+{
+    QTemporaryDir folder;
+    const auto file = QFile::encodeName(folder.filePath(u"pid"_s));
+    const pid_t app = ::fork();
+    QVERIFY(app >= 0);
+    if (app == 0) {
+        std::thread([&] { runDiskTool({"sh", "-c", "echo $$ > " + file + "; exec sleep 20"}); }).detach();
+        for (int wait = 0; wait < 300 && ::access(file.constData(), F_OK) != 0; ++wait)
+            ::usleep(10000);
+        ::usleep(100000);
+        ::_exit(0);
+    }
+    int status = 0;
+    QCOMPARE(::waitpid(app, &status, 0), app);
+    QFile pid(folder.filePath(u"pid"_s));
+    QVERIFY(pid.open(QIODevice::ReadOnly));
+    const auto tool = pid.readAll().trimmed();
+    QVERIFY(tool.toInt() > 1);
+    // Zombie, dead or nothing to read any more: it has ended, and only its new
+    // parent has to notice. All three can follow each other (#517).
+    const auto alive = [&] {
+        QFile stat(u"/proc/"_s + QString::fromLatin1(tool) + u"/stat"_s);
+        const auto text = stat.open(QIODevice::ReadOnly) ? stat.readAll() : QByteArray();
+        const auto state = text.indexOf(") ");
+        return state > 0 && !QByteArrayView("ZXx").contains(text.at(state + 2));
+    };
+    QTRY_VERIFY_WITH_TIMEOUT(!alive(), 2000);
+}
+
+void DiskDataTest::ntfs3g_data()
+{
+    QTest::addColumn<QByteArray>("text");
+    QTest::addColumn<bool>("known");
+    QTest::newRow("full") << QByteArray("4096 1000 250 250\n") << true;
+    QTest::newRow("empty disk") << QByteArray("4096 1000 1000 1000\n") << true;
+    QTest::newRow("may not ask") << QByteArray("4096 0 0 0\n") << false;
+    QTest::newRow("no answer") << QByteArray() << false;
+    QTest::newRow("more free than there is") << QByteArray("4096 10 20 20\n") << false;
+    QTest::newRow("overflow") << QByteArray("4096 18446744073709551615 0 0\n") << false;
+    QTest::newRow("too few") << QByteArray("4096 1000 250\n") << false;
+    QTest::newRow("words") << QByteArray("4096 1000 ? 250\n") << false;
+}
+
+// Another program answers for fuseblk, so it's never asked directly.
+void DiskDataTest::ntfs3g()
+{
+    QFETCH(QByteArray, text);
+    QFETCH(bool, known);
+    DiskMountWatch watch;
+    const auto mounts = readDiskMounts({}, &watch);
+    QVERIFY(mounts);
+    const auto root = std::ranges::find(mounts->crbegin(), mounts->crend(), QByteArray("/"), &DiskMount::path);
+    QVERIFY(root != mounts->crend());
+    DiskFilesystem filesystem;
+    filesystem.mount = *root;
+    filesystem.mount.type = "fuseblk";
+    filesystem.way = {root->id};
+    DiskSources sources;
+    int calls = 0;
+    sources.tool = [&](const QByteArrayList &arguments) {
+        ++calls;
+        return arguments[0] == "stat" && !text.isEmpty() ? std::optional(text) : std::nullopt;
+    };
+    spaceCalls = 0;
+    const auto answer = readDiskSpace(filesystem, watch, {}, sources);
+    QCOMPARE(calls, 1);
+    QCOMPARE(spaceCalls.load(), 0);
+    QCOMPARE(answer.space.has_value(), known);
+    if (text.startsWith("4096 1000 250 "))
+        QCOMPARE(*answer.space, (DiskSpace{4096000, 3072000, 1024000}));
+    QVERIFY(!readDiskSpace(filesystem, watch, [](quint64) { return false; }, sources).space);
+    QCOMPARE(calls, 1); // Nobody wants it.
+    // Something was mounted meanwhile. A closed pipe stands for the event.
+    int ends[2];
+    QCOMPARE(::pipe2(ends, O_CLOEXEC), 0);
+    DiskMountWatch old(ends[0]);
+    sources.tool = [&](const QByteArrayList &) { ::close(ends[1]); return std::optional(text); };
+    const auto late = readDiskSpace(filesystem, old, {}, sources);
+    QVERIFY(!late.space && late.replaced);
+}
+
 // Before Linux 5.15 the folder of a disk that has gone still looks the same.
 void DiskDataTest::unplugWithoutSequence()
 {
@@ -1608,11 +1705,12 @@ void DiskDataTest::neverAsked_data()
 {
     QTest::addColumn<QByteArray>("type");
     QTest::addColumn<int>("rule");
-    for (const auto *type : {"ext4", "ext3", "ext2", "xfs", "btrfs", "f2fs", "exfat"})
+    for (const auto *type : {"ext4", "ext3", "ext2", "xfs", "btrfs", "f2fs", "exfat", "ntfs3"})
         QTest::newRow(type) << QByteArray(type) << int(DiskSpaceRule::Always);
-    for (const auto *type : {"fuseblk", "fuse.sshfs", "ntfs3", "zfs", "bcachefs", "nfs4", "iso9660", "new"})
+    for (const auto *type : {"fuseblk.new", "fuse", "fuse.sshfs", "zfs", "bcachefs", "nfs4", "iso9660", "new"})
         QTest::newRow(type) << QByteArray(type) << int(DiskSpaceRule::Never);
-    QTest::newRow("vfat") << QByteArray("vfat") << int(DiskSpaceRule::Always); // On a built-in SSD.
+    for (const auto *type : {"vfat", "ntfs", "fuseblk"})
+        QTest::newRow(type) << QByteArray(type) << int(DiskSpaceRule::Always); // On a built-in SSD.
 }
 
 void DiskDataTest::neverAsked()
@@ -1635,7 +1733,7 @@ void DiskDataTest::neverAsked()
     const auto filesystems = diskFilesystems(*readDiskMounts(f.paths), inventory, f.paths);
     QCOMPARE(filesystems.size(), 1); // Listed all the same.
     QTEST(int(diskSpaceRule(filesystems.front(), inventory)), "rule");
-    if (type != "vfat")
+    if (type != "vfat" && type != "fuseblk")
         return;
     inventory.disks.front().type = DiskType::HardDisk;
     QCOMPARE(diskSpaceRule(filesystems.front(), inventory), DiskSpaceRule::WhenAwake);
@@ -2890,6 +2988,12 @@ void DiskDataTest::diskTools()
     QVERIFY(!runDiskTool({"sleep", "20"}));
     QVERIFY2(timer.elapsed() >= 2900 && timer.elapsed() < 4000, qPrintable(QString::number(timer.elapsed())));
     QCOMPARE(runDiskTool({"echo"}), "\n"); // And it goes on.
+    const int root = ::open("/", O_PATH | O_CLOEXEC);
+    struct statvfs expected{};
+    QCOMPARE(::statvfs("/", &expected), 0);
+    const auto text = runDiskTool({"stat", "-f", "-c", "%S %b", "/proc/self/fd/0"}, root, "stat");
+    ::close(root);
+    QCOMPARE(text, QByteArray::number(quint64(expected.f_frsize)) + ' ' + QByteArray::number(quint64(expected.f_blocks)) + '\n');
     QVERIFY(::waitpid(-1, nullptr, WNOHANG) < 0 && errno == ECHILD); // Nobody is left behind.
 }
 
@@ -2930,7 +3034,7 @@ void DiskDataTest::looks()
     f.root();
     f.mount(u"sda1"_s, "/a", "ext4");
     f.mount(u"sda2"_s, "/big", "ext4");
-    f.mount(u"sdb"_s, "/run/media/someone/1A2B-3C4D", "fuseblk");
+    f.mount(u"sdb"_s, "/run/media/someone/1A2B-3C4D", "udf");
     f.start();
     const auto inventory = f.typed();
     const auto a = inventory.disks[0].id, b = inventory.disks[1].id;
@@ -2945,7 +3049,7 @@ void DiskDataTest::looks()
     QCOMPARE(found.details.at(b).volumes->size(), 1);
     QCOMPARE(found.details.at(b).volumes->front().name, QString());
     QTRY_COMPARE(f.questions(), (QByteArrayList{"/a", "/big"}));
-    f.look(2, inventory, {a, b}); // fuseblk is never asked.
+    f.look(2, inventory, {a, b}); // Nobody has checked udf, so it's never asked.
     QTRY_COMPARE(f.questions().size(), 4);
     QTRY_COMPARE(f.found().visit, 2ULL);
     QVERIFY(!f.measured(b));
@@ -2964,6 +3068,222 @@ void DiskDataTest::looks()
 }
 
 // Another disk's filesystem, and one that's partly on a server.
+// Several that take their time, or never answer. The others don't wait for
+// them, and they take turns (#512).
+void DiskDataTest::looksSlow()
+{
+    LookFixture f;
+    f.sata(u"sda"_s, u"0000:01:00.0"_s);
+    f.root();
+    for (int i = 0; i < 9; ++i)
+        f.partition(u"sda"_s, u"sda%1"_s.arg(i + 1));
+    for (int i = 0; i < 8; ++i)
+        f.mount(u"sda%1"_s.arg(i + 1), "/a" + QByteArray::number(i), "fuseblk");
+    f.mount(u"sda9"_s, "/z", "ext4");
+    std::atomic<int> seconds = 0; // How long each of the others takes.
+    f.wait = [&] {
+        if (f.questions().last() != "/z")
+            later += seconds;
+    };
+    f.start();
+    const auto inventory = f.typed();
+    const auto id = inventory.disks.front().id;
+    quint64 list = 0;
+    const auto look = [&] {
+        {
+            const std::scoped_lock lock(f.mutex);
+            f.asked.clear();
+        }
+        f.look(1, inventory, {id}, {}, false, 0, ++list);
+        QTest::qWait(150);
+        return f.questions();
+    };
+    const auto names = [](std::initializer_list<int> numbers) {
+        QByteArrayList result{"/z"};
+        for (const int n : numbers)
+            result << "/a" + QByteArray::number(n);
+        return result;
+    };
+    QCOMPARE(look(), names({0, 1, 2, 3, 4, 5, 6, 7})); // The kernel's own first, although it's the last one.
+    seconds = 2;
+    QCOMPARE(look(), names({0, 1, 2, 3, 4, 5, 6, 7})); // Nobody knew.
+    // From now on for five seconds, the oldest first.
+    QCOMPARE(look(), names({0, 1, 2}));
+    QCOMPARE(look(), names({3, 4, 5}));
+    QCOMPARE(look(), names({6, 7, 0}));
+    // Fast again: all of them in every look, as soon as they had their turn.
+    seconds = 0;
+    look();
+    auto all = look();
+    QCOMPARE(all.front(), "/z");
+    std::ranges::sort(all);
+    QCOMPARE(all, (QByteArrayList{"/a0", "/a1", "/a2", "/a3", "/a4", "/a5", "/a6", "/a7", "/z"}));
+}
+
+// Choosing the overdue one costs no check of a disk: twice for each that is
+// asked, once for one that sleeps (#521, #522).
+void DiskDataTest::looksChecks_data()
+{
+    QTest::addColumn<bool>("firstOlder");
+    QTest::addColumn<int>("sleeps");
+    QTest::newRow("oldest first") << true << -1;
+    QTest::newRow("oldest last") << false << -1;
+    QTest::newRow("oldest sleeps") << true << 0;
+    QTest::newRow("oldest sleeps, last") << false << 1;
+    QTest::newRow("the other sleeps") << true << 1;
+}
+
+void DiskDataTest::looksChecks()
+{
+    QFETCH(bool, firstOlder);
+    QFETCH(int, sleeps);
+    LookFixture f;
+    f.root();
+    QStringList status;
+    for (int i = 0; i < 2; ++i) {
+        const auto name = u"sd"_s + QChar(u'a' + i), slot = u"0000:0%1:00.0"_s.arg(i + 1);
+        f.sata(name, slot);
+        f.mount(name, "/a" + QByteArray::number(i), "fuseblk");
+        status << u"sys/devices/pci0000:00/%1/power/runtime_status"_s.arg(slot);
+        f.write(status[i], "active\n");
+    }
+    std::atomic<int> lag = 1300;
+    f.wait = [&] { laterMs += lag; };
+    f.start();
+    const auto inventory = f.typed();
+    const QList ids{inventory.disks[0].id, inventory.disks[1].id};
+    // One after the other, so one of them has waited longer.
+    for (const int i : {firstOlder ? 0 : 1, firstOlder ? 1 : 0}) {
+        const auto before = f.questions().size();
+        f.look(quint64(i + 1), inventory, {ids[i]});
+        QTRY_COMPARE(f.questions().size(), before + 1);
+        QTest::qWait(50);
+    }
+    lag = 0;
+    laterMs += 25000;
+    if (sleeps >= 0)
+        f.write(status[sleeps], "suspended\n");
+    std::array<std::atomic<int>, 2> checks{};
+    setReadHook([&](const QByteArray &path) {
+        for (int i = 0; i < 2; ++i)
+            checks[size_t(i)] += path.endsWith(QFile::encodeName(status[i]));
+    });
+    const auto before = f.questions().size();
+    f.look(9, inventory, ids);
+    QTRY_COMPARE(f.found().visit, 9ULL);
+    QTest::qWait(100);
+    setReadHook({});
+    const auto questions = f.questions().sliced(before);
+    if (sleeps < 0)
+        QCOMPARE(questions, firstOlder ? (QByteArrayList{"/a0", "/a1"}) : (QByteArrayList{"/a1", "/a0"}));
+    else
+        QCOMPARE(questions, QByteArrayList{sleeps ? "/a0" : "/a1"});
+    for (int i = 0; i < 2; ++i)
+        QCOMPARE(checks[size_t(i)].load(), i == sleeps ? 1 : 2);
+}
+
+// Six that are just not slow use up the time in every look. The one that was
+// slow gets its turn all the same (#516).
+void DiskDataTest::looksOverdue_data()
+{
+    QTest::addColumn<bool>("other");
+    QTest::addColumn<bool>("sleeps");
+    QTest::newRow("one disk") << false << false;
+    // Another slow one waits even longer, and can't be asked (#519).
+    QTest::newRow("another disk was shown before") << true << false;
+    QTest::newRow("another disk sleeps") << true << true;
+}
+
+void DiskDataTest::looksOverdue()
+{
+    QFETCH(bool, other);
+    QFETCH(bool, sleeps);
+    LookFixture f;
+    f.sata(u"sda"_s, u"0000:01:00.0"_s);
+    f.sata(u"sdb"_s, u"0000:02:00.0"_s);
+    f.partition(u"sdb"_s, u"sdb1"_s);
+    f.root();
+    for (int i = 0; i < 7; ++i) {
+        f.partition(u"sda"_s, u"sda%1"_s.arg(i + 1));
+        f.mount(u"sda%1"_s.arg(i + 1), "/a" + QByteArray::number(i), "fuseblk");
+    }
+    if (other)
+        f.mount(u"sdb1"_s, "/other", "fuseblk");
+    std::atomic<int> last = 3000;
+    f.wait = [&] {
+        const auto question = f.questions().last();
+        laterMs += question == "/a6" ? last.load() : question == "/other" ? 1300 : 870;
+    };
+    f.start();
+    const auto inventory = f.typed();
+    const auto id = inventory.disks.front().id, second = inventory.disks.back().id;
+    if (other) {
+        f.look(1, inventory, {second});
+        QTRY_COMPARE(f.questions(), QByteArrayList{"/other"});
+        QTest::qWait(50);
+        laterMs += 10000;
+        if (sleeps)
+            f.write(u"sys/devices/pci0000:00/0000:02:00.0/power/runtime_status"_s, "suspended\n");
+    }
+    const quint64 visit = other ? 2 : 1;
+    const auto shown = sleeps ? QList{id, second} : QList{id};
+    QByteArrayList firsts;
+    int asked = 0;
+    for (quint64 list = 1; list <= 6; ++list) {
+        {
+            const std::scoped_lock lock(f.mutex);
+            f.asked.clear();
+        }
+        const int start = laterMs;
+        f.look(visit, inventory, shown, {}, false, 0, list);
+        QTest::qWait(150);
+        const auto questions = f.questions();
+        QCOMPARE(questions.count("/a0"), 1); // And the others still get theirs.
+        QCOMPARE(questions.count("/a5"), 1);
+        asked += questions.contains("/a6");
+        QVERIFY(!questions.contains("/other"));
+        if (list > 1 && questions.contains("/a6"))
+            firsts << questions.first();
+        laterMs += std::max(0, 10000 - (laterMs - start));
+    }
+    QCOMPARE(firsts, QByteArrayList({"/a6", "/a6"})); // Every third time while it's slow.
+    QCOMPARE(asked, 3);
+    last = 0;
+    for (quint64 list = 7; list <= 10; ++list) {
+        f.look(visit, inventory, shown, {}, false, 0, list);
+        QTest::qWait(150);
+        laterMs += 10000;
+    }
+    const std::scoped_lock lock(f.mutex);
+    QVERIFY(f.asked.count("/a6") >= 2); // One of the others again.
+}
+
+// The system has no thread or process left (#515). A tool that is stuck then
+// needs a real FUSE server: tools/pools-vm/ntfs-hangs.sh.
+void DiskDataTest::diskToolsWithoutThreads()
+{
+    const pid_t app = ::fork();
+    QVERIFY(app >= 0);
+    if (app == 0) {
+        rlimit none{1, 1};
+        if (::setrlimit(RLIMIT_NPROC, &none) != 0)
+            ::_exit(77);
+        if (const pid_t another = ::fork(); another >= 0) { // As root there is no limit (#520).
+            if (another > 0)
+                ::waitpid(another, nullptr, 0);
+            ::_exit(77);
+        }
+        DiskScanner scanner([](const DiskInventory &) {});
+        scanner.scan(); // No thread for it either.
+        ::_exit(runDiskTool({"true"}) ? 3 : 0);
+    }
+    int status = 0;
+    QCOMPARE(::waitpid(app, &status, 0), app);
+    if (WIFEXITED(status) && WEXITSTATUS(status) == 77)
+        QSKIP("The number of processes can't be limited here.");
+    QVERIFY(WIFEXITED(status) && WEXITSTATUS(status) == 0);
+}
+
 void DiskDataTest::looksOnlyAsked()
 {
     LookFixture f;

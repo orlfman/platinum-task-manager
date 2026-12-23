@@ -9,6 +9,7 @@
 #include <mutex>
 #include <pthread.h>
 #include <set>
+#include <system_error>
 #include <thread>
 #include <time.h>
 
@@ -115,6 +116,7 @@ public:
         m_look = look;
         m_shared.lookVisit = look.visit;
         m_shared.lookMounts = look.mounts;
+        const auto started = now();
         DiskMountWatch watch;
         const auto mounts = readDiskMounts(m_shared.paths, &watch);
         if (m_sensor != sensor())
@@ -131,11 +133,13 @@ public:
         // only its own tool can tell. One that was known a moment ago is worth
         // the wait, or its row would come and go with every mount.
         auto &pools = m_shared.pools;
-        std::set<QByteArray> names;
+        QList<QByteArray> names;
         for (const auto &mount : mounts.value_or(QList<DiskMount>())) {
-            if (const auto pool = diskPoolName(mount); !pool.isEmpty())
-                names.insert(pool);
+            if (const auto pool = diskPoolName(mount); !pool.isEmpty() && !names.contains(pool))
+                names << pool;
         }
+        if (names.size() > 1)
+            std::ranges::stable_sort(names, {}, [&](const QByteArray &pool) { return pools.asked(pool); });
         pools.check(mounts.value_or(QList<DiskMount>()), look.inventory, m_shared.paths);
         const bool wait = std::ranges::any_of(names, [&](const QByteArray &pool) { return pools.outdated(pool); });
         if (!wait)
@@ -144,7 +148,10 @@ public:
         for (const auto &pool : names) {
             if (!m_shared.current(look))
                 return false;
-            changed |= pools.update(pool, m_shared.sources, now());
+            const auto time = now();
+            changed |= pools.update(pool, m_shared.sources, time);
+            if (now() - time >= SlowMs)
+                break; // The others next time, or nothing else gets its turn.
         }
         if (!names.empty() && watch.changed())
             return true; // The answers may be about pools that this list doesn't have.
@@ -152,7 +159,47 @@ public:
             find();
 
         bool outdated = false;
-        const auto filesystems = m_filesystems.value_or(QList<DiskFilesystem>());
+        // What the kernel answers comes first. Then other programs, those that
+        // took long the last time at the end, and each group by turns, because
+        // a new look comes every ten seconds and starts all over.
+        // Read through the constant one: otherwise the list is copied.
+        auto sorted = m_filesystems.value_or(QList<DiskFilesystem>());
+        const auto &filesystems = std::as_const(sorted);
+        std::erase_if(m_turns, [&](const auto &entry) {
+            return std::ranges::none_of(filesystems, [&](const DiskFilesystem &f) { return f.mount.id == entry.first; });
+        });
+        const auto program = [](const DiskFilesystem &f) { return !f.pool.isEmpty() || f.mount.type == "fuseblk"; };
+        const auto turn = [&](const DiskFilesystem &f) { const auto entry = m_turns.find(f.mount.id); return entry == m_turns.end() ? Turn() : entry->second; };
+        const auto eligible = [&](const DiskFilesystem &f) {
+            const auto rule = diskSpaceRule(f, look.inventory);
+            return rule != DiskSpaceRule::Never && std::ranges::any_of(f.disks, [&](const DiskId &id) { return look.shown.contains(id); })
+                && (rule == DiskSpaceRule::Always || known(f) != m_known.end() || justActive(f));
+        };
+        std::optional<int> overdue; // The one slow mount that goes before the other programs.
+        QList<int> asleep; // Those that were tried for it and weren't ready.
+        if (!m_turns.empty() || std::ranges::any_of(filesystems, program)) {
+            // The oldest that can be asked now. One on a disk that isn't shown
+            // or sleeps would keep the turn for good.
+            std::vector<const DiskFilesystem *> waiting;
+            for (const auto &filesystem : filesystems) {
+                const auto last = turn(filesystem);
+                if (last.slow && started - last.askedMs >= OverdueMs && eligible(filesystem))
+                    waiting.push_back(&filesystem);
+            }
+            std::ranges::stable_sort(waiting, {}, [&](const DiskFilesystem *f) { return turn(*f).askedMs; });
+            for (const auto *filesystem : waiting) {
+                if (disksReady(*filesystem, look.inventory, m_shared.paths)) {
+                    overdue = filesystem->mount.id;
+                    break;
+                }
+                asleep << filesystem->mount.id;
+            }
+            std::ranges::stable_sort(sorted, {}, [&](const DiskFilesystem &f) {
+                const auto last = turn(f);
+                const int group = f.mount.id == overdue ? 1 : last.slow ? 3 : program(f) ? 2 : 0;
+                return std::make_pair(group, last.askedMs);
+            });
+        }
         for (const auto &filesystem : filesystems) {
             const auto wanted = [&] { return m_shared.current(look); };
             const auto rule = diskSpaceRule(filesystem, look.inventory);
@@ -161,7 +208,10 @@ public:
                 continue;
             auto counted = known(filesystem);
             const bool maybe = rule == DiskSpaceRule::Always || counted != m_known.end() || justActive(filesystem);
-            if (!maybe || !disksReady(filesystem, look.inventory, m_shared.paths))
+            if (!maybe || asleep.contains(filesystem.mount.id) || (filesystem.mount.id != overdue && turn(filesystem).slow && now() - started >= SlowBudgetMs)
+                // The overdue one was checked to be chosen, and all are again
+                // right before they're asked. So nobody pays for the choice.
+                || (filesystem.mount.id != overdue && !disksReady(filesystem, look.inventory, m_shared.paths)))
                 continue;
             if (!wanted())
                 return false;
@@ -176,6 +226,10 @@ public:
             };
             const auto time = now(); // It may be older than its arrival, never younger.
             const auto answer = ask(filesystem, watch, may);
+            if (const bool slow = now() - time >= SlowMs; slow || program(filesystem))
+                m_turns[filesystem.mount.id] = {time, slow};
+            else if (!m_turns.empty())
+                m_turns.erase(filesystem.mount.id);
             const bool same = std::ranges::all_of(filesystem.disks, [&](const DiskId &id) {
                 return diskPresent(*std::ranges::find(look.inventory.disks, id, &Disk::id), m_shared.paths);
             });
@@ -266,6 +320,14 @@ public:
 
 private:
     static constexpr qint64 TemperaturePauseMs = 10000;
+    static constexpr qint64 SlowMs = 1000, SlowBudgetMs = 5000; // With three more seconds still below ten.
+    static constexpr qint64 OverdueMs = 20000; // Two looks.
+
+    // Of a mount that another program answers for, or that took long.
+    struct Turn {
+        qint64 askedMs = 0;
+        bool slow = false;
+    };
 
     // How full a mount was, and that it has answered before.
     struct Known {
@@ -401,6 +463,7 @@ private:
     std::optional<QList<DiskFilesystem>> m_filesystems;
     bool m_unplaced = false;
     std::vector<Known> m_known;
+    std::map<int, Turn> m_turns; // By mount.
     DiskThermometer m_thermometer;
     std::optional<DiskTemperature> m_temperature;
     Sensor m_sensor;
@@ -487,11 +550,15 @@ void DiskScanner::start()
         return;
     // The thread owns what it uses. Detached, because a disk that doesn't
     // answer would otherwise hold up the window.
-    std::thread([shared = m_shared] {
-        ::pthread_setname_np(::pthread_self(), "ptm-disks");
-        run(shared);
-    }).detach();
-    m_started = true;
+    try {
+        std::thread([shared = m_shared] {
+            ::pthread_setname_np(::pthread_self(), "ptm-disks");
+            run(shared);
+        }).detach();
+        m_started = true;
+    } catch (const std::system_error &) {
+        // No thread to be had. The next request tries again.
+    }
 }
 
 void DiskScanner::scanOnce(Shared &shared, bool &complete)

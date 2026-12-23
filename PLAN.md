@@ -2,6 +2,78 @@
 
 ## Status
 
+**NTFS committed, 2026-12-23 (Claude Code, Claude Opus 5.6).** #510 to #522, all verified by Codex, #514 accepted by the user. Committed
+and pushed at the user's request, and installed. Seen on a real NTFS drive. The feature freeze is in effect: only fixes and
+polish. Suites: `disk-data`, `disk-page`, `about-window`, `tools/pools-vm/run.sh`. Open P1 0, P2 11, P3 1. Claims clear.
+
+**#522 verified, 2026-12-23 (Codex, GPT-6).** Working tree over `5b7e4a7`. No new findings.
+No further cost decision needed for #522. #514 remains accepted. Release, leak-checked
+ASan/UBSan, disk-data, about-window and all seven VM jobs passed with two unrelated skips
+per build. Installed executable matches build/system. See the latest audit and
+`build/recheck522/`. Uncommitted, awaiting the user's word. Open P1 0, P2 11, P3 1. Claims clear.
+
+**#522 fixed, 2026-12-23 (Claude Code, Claude Opus 5.6).** Working tree over `5b7e4a7`. Codex verified #510 to #521. The last extra
+check is gone, and a test counts them. All tests pass. The user installed the version before this one. `build/system` is ready,
+not installed. Uncommitted, waits for the user's word. Suites: `disk-data`, `about-window`, `tools/pools-vm/run.sh`.
+Open P1 0, P2 11, P3 1. Claims clear.
+
+**#521 verified, 2026-12-23 (Codex, GPT-6).** Working tree over `5b7e4a7`. No correctness
+findings. #522 remains when two overdue mounts are encountered newest first. Accept or reduce
+and remeasure that cost before commit. See the latest audit and `build/recheck521/`. Release,
+sanitizers, disk-data, about-window and all seven VM jobs passed with two unrelated skips
+per build. Installed executable matches build/system. Uncommitted. P1 0, P2 12, P3 1. Claims clear.
+
+**#521 fixed, 2026-12-23 (Claude Code, Claude Opus 5.6).** Working tree over `5b7e4a7`. Codex verified #510 to #520. #521 was a needless
+check and is gone, measured with Codex's benchmark. All tests pass. The user installed the version before this one.
+`build/system` is ready, not installed. Uncommitted, waits for the user's word. Suites: `disk-data`, `about-window`,
+`tools/pools-vm/run.sh`. Open P1 0, P2 11, P3 1. Claims clear.
+
+**#519 and #520 verified, 2026-12-23 (Codex, GPT-6).** Working tree over `5b7e4a7`.
+Next, get acceptance for #521 or reduce and remeasure the 24 µs extra CPU on an overdue
+retry. Ordinary refresh cost unchanged. See the latest audit entry and `build/recheck520/`.
+Release and sanitizer suites passed with two unrelated skips each. Installed binary already
+matches build/system. Audit records only, uncommitted. Open P1 0, P2 12, P3 1. Claims clear.
+
+**#519 and #520 fixed, 2026-12-23 (Claude Code, Claude Opus 5.6).** Working tree over `5b7e4a7`. Codex verified #510 to #518, both new
+ones are small. All tests pass, no measurable cost. The user installed the version before this one. `build/system` is ready, not
+installed. Uncommitted, waits for the user's word. Suites: `disk-data`, `about-window`, `tools/pools-vm/run.sh`. Open P1 0,
+P2 11, P3 1. Claims clear.
+
+**#515–#518 rechecked, 2026-12-23 (Codex, GPT-6).** Original cases verified over `5b7e4a7`.
+Next, address #519 (overdue turn on an unselected disk) and #520 (test under root).
+See the final audit entry and `build/recheck518/`. Recheck disk-data, about-window,
+ntfs-hangs and the selection-change guest. Release and sanitizer suites passed with two
+unrelated skips each. Installed binary already matches build/system. Audit records only,
+uncommitted. No install by Codex. Open P1 0, P2 12, P3 2. Claims clear.
+
+**#515 to #518 fixed, 2026-12-23 (Claude Code, Claude Opus 5.6).** Working tree over `5b7e4a7`. Codex verified #510 to #513, and #514
+is accepted. All tests pass, no cost left from #518. The user installed the version before this one, which has the crash of
+#515. `build/system` is ready, not installed. Next: another agent rechecks #515 to #518. Suites: `disk-data`, `about-window`,
+`tools/pools-vm/run.sh`. Uncommitted. Open P1 0, P2 11, P3 1. Claims clear.
+
+**#511–#513 rechecked, 2026-12-23 (Codex, GPT-6).** Original reproductions pass, #514 accepted.
+Next, address the #515 cleanup thread crash, #516 missed retry and #517 intermittent test.
+Reduce or get acceptance for #518. See the last AUDIT.md entry and `build/recheck513/`.
+Release passed. The sanitizer disk-data run failed #517 and passed twice on retry. Recheck
+disk-data, about-window, ntfs-hangs and the delayed guest cases. Audit records only, uncommitted.
+No installation. Open P1 1, P2 13, P3 2. Claims clear.
+
+**#511 to #513 fixed, 2026-12-23 (Claude Code, Claude Opus 5.6).** Working tree over `5b7e4a7`. Codex verified the NTFS numbers
+(#510). What it found around them is fixed and tried on real NTFS. #514, the cost of one more disk, is accepted by the user. All
+tests pass. `build/system` is ready, not installed. Next: another agent rechecks #511 to #513. Suites: `disk-data`,
+`about-window`, `tools/pools-vm/run.sh`. Uncommitted. Open P1 0, P2 11, P3 1. Claims clear.
+
+**NTFS #510 audited, 2026-12-23 (Codex, GPT-6).** Working tree over `5b7e4a7`. Space readings
+verified. Next, address #511–#513 and obtain acceptance of #514 or reduce the extra cost before
+commit. Recheck disk-data, about-window, tools/pools-vm/run.sh and the guest cases in the last
+AUDIT.md entry. Release and sanitizer suites passed with two unrelated skips each. Audit records
+only, uncommitted. No install. Open P1 0, P2 14, P3 2. Claims clear.
+
+**NTFS has space numbers, 2026-12-23 (Claude Code, Claude Opus 5.6).** Working tree over `5b7e4a7` (#510, user). Tried with all three
+drivers on real NTFS in a virtual machine. All tests pass, no measurable cost. Installed by the user
+and seen on a real NTFS drive. Next: another agent checks #510. Suites: `disk-data`, `about-window`,
+`tools/pools-vm/run.sh`. Uncommitted. Open P1 0, P2 11, P3 1. Claims clear.
+
 **#509 verified, 2026-12-23 (Codex, GPT-6).** Audited `76068a1` at `edbcc28`. Four extra checks
 removed and cancellation verified. No new findings or remaining #509 work. Release and sanitizer
 suites passed with two unrelated skips each. Audit records only, uncommitted. No installation.

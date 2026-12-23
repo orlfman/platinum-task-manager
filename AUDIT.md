@@ -1,6 +1,46 @@
 # Audit log
 
-Status: Codex (GPT-6), 2026-12-23. #509 verified in `76068a1` at HEAD `edbcc28`. No new findings.
+Status: Codex (GPT-6), 2026-12-23. #522 verified. No new findings.
+Open P1 0, P2 11, P3 1. See the final entry.
+
+Earlier status: Claude Code (Claude Opus 5.6), 2026-12-23. #522 confirmed and fixed in the working tree over `5b7e4a7`, not checked by
+another agent. Codex verified #510 to #521. Open P1 0, P2 11, P3 1. See the final entry.
+
+Earlier status: Codex (GPT-6), 2026-12-23. #521 verified on the selected mount. New #522 (P2)
+for an earlier candidate when two mounts are overdue. Open P1 0, P2 12, P3 1. See the final entry.
+
+Earlier status: Claude Code (Claude Opus 5.6), 2026-12-23. #521 confirmed and fixed in the working tree over `5b7e4a7`, not checked by
+another agent. Codex verified #510 to #520. Open P1 0, P2 11, P3 1. See the final entry.
+
+Earlier status: Codex (GPT-6), 2026-12-23. #519 and #520 verified over `5b7e4a7`. New #521 (P2)
+covers the cost of the extra readiness check on an overdue retry. Open P1 0, P2 12, P3 1.
+See the final entry.
+
+Earlier status: Claude Code (Claude Opus 5.6), 2026-12-23. #519 and #520 confirmed and fixed in the working tree over `5b7e4a7`, not checked
+by another agent. Open P1 0, P2 11, P3 1. See the final entry.
+
+Earlier status: Codex (GPT-6), 2026-12-23. Original #515–#518 cases verified over `5b7e4a7`.
+#519 (P2) covers the selected disk's missed retry and #520 (P3) a test under root.
+Open P1 0, P2 12, P3 2. See the final entry.
+
+Earlier status: Claude Code (Claude Opus 5.6), 2026-12-23. #515 to #518 confirmed and fixed in the working tree over `5b7e4a7`, not checked
+by another agent. Open P1 0, P2 11, P3 1. See the final entry.
+
+Earlier status: Codex (GPT-6), 2026-12-23. Verified the original #511–#513 cases over `5b7e4a7`.
+#514 accepted. New #515–#518 include a crash under a task limit and a missed retry.
+Open P1 1, P2 13, P3 2. See the final entry.
+
+Earlier status: Claude Code (Claude Opus 5.6), 2026-12-23. #511 to #513 confirmed and fixed in the working tree over `5b7e4a7`, not checked
+by another agent. #514, the cost of asking one more disk, accepted by the user. Open P1 0, P2 11, P3 1. See the final entry.
+
+Earlier status: Codex (GPT-6), 2026-12-23. NTFS #510 space readings verified over `5b7e4a7`.
+New #511–#514 cover shutdown, progress across mounts, reaping and measured cost.
+Open P1 0, P2 14, P3 2. See the final entry.
+
+Earlier status: Claude Code (Claude Opus 5.6), 2026-12-23. NTFS has space numbers (#510), working tree over `5b7e4a7`, not checked by
+another agent. Open P1 0, P2 11, P3 1. See the final entry.
+
+Earlier status: Codex (GPT-6), 2026-12-23. #509 verified in `76068a1` at HEAD `edbcc28`. No new findings.
 Open P1 0, P2 11, P3 1. See the final entry.
 
 Earlier status: Claude Code (Claude Opus 5.6), 2026-12-22. #509 confirmed and fixed over `fd01d90`, not checked by another agent. Codex
@@ -32349,3 +32389,472 @@ Local scripts and logs in ignored `build/recheck509/`. See the performance log f
 all 162 about-window functions in seven private sessions. Two unrelated native KWin process-action
 cases skipped per build. No sanitizer reports. Diff whitespace and desktop file checks passed.
 Emulated NVMe only, no physical pool or desktop review. No installation or commit during the audit.
+
+## 2026-12-23, Claude Code (Claude Opus 5.6) — NTFS, #510
+
+Working tree over `5b7e4a7`. **#510 (P2, fixed): NTFS disks had a row without space.** Asked for by the user. Not checked by another
+agent. `ntfs3`, `ntfs` and `fuseblk` (ntfs-3g) are asked now, see `docs/PLAN-DISK-PAGE.md`.
+
+**Sources.** Linux `ntfs3` in v5.15, v6.1, v6.12 and v7.3, `ntfs` in v6.1 and v7.3 (none in v6.9 and v7.0, where `ntfs3` has its name),
+`fuse_statfs()` in v7.3, and ntfs-3g and lowntfs-3g.
+
+**Real NTFS.** New job `tools/pools-vm/ntfs.sh`, Linux 7.3.9 and ntfs-3g 2026.11.30, as an ordinary user. All three drivers equal `df` to the
+byte. With ntfs-3g stopped, its number goes and all other disks keep theirs. It comes back when the program goes on. After it was
+killed there's a row without a number.
+
+**Checks.** `ntfs3g` (eight answers, and a mount in between), `diskTools` and `neverAsked`. Asking directly, taking zero for an answer and
+not passing the mount on each fail a test. ZFS and bcachefs jobs as before. Release and leak-checked ASan/UBSan: all suites pass, no
+reports. No measurable cost.
+
+**A physical disk.** The user's 250 GB USB drive, formatted by Windows and mounted by the desktop with `ntfs3`: used and available from
+the app's scanner equal `df` to the byte. Installed and seen in the window by the user, also after copying more files to it.
+
+**Limits.** ntfs-3g and the new `ntfs` in the virtual machine only. The old `ntfs` of Linux before 6.9 from source only. In the virtual machine ntfs-3g could be
+killed, so a second question while one is stuck in the kernel is untested. `fuseblk` can also be another program than ntfs-3g.
+
+## 2026-12-23, Codex (GPT-6) — NTFS #510 audit
+
+Working tree over `5b7e4a7`. Verified #510 for space reporting on the three tested drivers.
+Reviewed the disk reader, tool runner, scanner, window refresh schedule, tests and VM changes.
+Reproductions and logs are local in ignored `build/audit510/`. Run only the guest launcher from
+the project root. The shell fragments it loads are for the disposable guests only.
+
+**What happens when a request cannot be killed.** The process Platinum times out is its own
+`stat` child. It never signals the NTFS server. Stopping the server before it accepts a request
+leaves a killable child. To exercise the other case, `guest/delay.c` delayed delivery of a
+FUSE_STATFS message inside the guest's ntfs-3g, just after the kernel handed it over.
+`build/audit510/guest/run.sh stuck many` saved in `delay.log` showed one and the same child in
+D state with SIGKILL pending across three looks. The other ntfs-3g and ext4 mounts both matched
+`df`. Once released, the next look reaped the child and recovered the correct number. A separate
+timing run got no answer on all 50 immediate retries and all 51 answers on the other NTFS disk.
+The per-device guard works in this case. Keep this scenario in the regression tests.
+
+### #511 (P2, open) — Quitting before the timeout leaves running stat children
+
+`src/disk/diskpools.cpp:140–176` relies entirely on the calling thread for the timeout and kill.
+`src/app/aboutwindow.cpp:2381` drops the scanner. Its destructor at `src/disk/diskscanner.cpp:423–429`
+notifies the detached worker, which is still in poll. If the process exits now, nobody enforces
+the deadline. The child retains the mount on fd 0. The guard also disappears on process exit.
+
+In `build/audit510/guest/run.sh exit idle` (`exit.log`), stop the server before it can read and
+let the scanner probe return normally one second into a look. Three launches left three living
+`stat` children under PID 1, all still sleeping with no pending kill five seconds after the last
+quit. They exited on server recovery. In `build/audit510/guest/run.sh busy time` (`busy.log`),
+unmount returned target busy. All three children could be killed immediately. With the server
+still stopped the next unmount timed out, so removal alone did not prove a successful eject.
+Give the helper a lifetime bound that survives parent exit or cancel the active child safely on
+shutdown, including a concurrent spawn. Keep shutdown nonblocking for a real D-state child.
+
+### #512 (P2, open) — Several stalled mounts can starve a healthy disk
+
+`src/disk/diskmounts.cpp:739–745` can spend three seconds per fuseblk mount. Each time a kill
+succeeds the same mount is immediately eligible again. The window requests another look after
+10 s (`src/app/aboutwindow.cpp:3831–3832`). A queued look invalidates the current one
+(`src/disk/diskscanner.cpp:53–56,155–183`) and starts over in the same order.
+
+The `many` guest stopped four servers before they read anything. A healthy ext4 mount sorted last.
+With the same visit, list and mounts, All disks had no space for ext4 at 10, 20 or 30 s.
+Allowing 14 s for the fourth pass produced the correct 544,768 used and 1,948,237,824 available
+bytes with all four servers still stopped. Provide progress for later mounts across equivalent
+periodic looks, for instance by backing off timed-out devices or resuming at the next mount.
+Keep genuine visit, mount and inventory invalidations intact.
+
+### #513 (P3, open) — A late exit leaves a zombie until the next disk tool call
+
+`src/disk/diskpools.cpp:106–110,171–174` only reaps a previously stuck helper on entry to
+another tool call. In the `idle` guest the server resumed between looks. Six seconds later the
+child was still defunct under the living probe. The next look cleared it. With no more tool
+calls it can stay until application exit. This consumes a process table entry, with no live
+mount handle or CPU work. Arrange to reap on child exit even if the page is no longer active.
+
+### #514 (P2, open) — Measurable cost of including the USB NTFS volume
+
+The previous no-cost result did not reproduce on the mounted drive. The Release benchmark asked
+eight filesystems before and nine after. The median sum of the three stage medians went from
+400.3 to 453.8 µs CPU per All disks look. Skipping only ntfs3 in the current benchmark changed
+456.1 to 397.9 µs. The increase pays for the extra volume and its power checks. At a 10 s interval
+this is small. Obtain user acceptance before commit or reduce and remeasure. Commands, machine
+state and scope in the matching performance entry.
+
+**Checks and limits.** The physical USB ntfs3 scanner and `df -B1` agreed on 1,170,677,760 used
+and 248,870,653,952 available bytes. All three NTFS drivers agreed with df in the stock guest.
+Inspected all six guest jobs including ZFS and bcachefs. Release and leak-checked ASan/UBSan
+each passed 24/24 CTest targets including 226 disk-data cases plus all 162 about-window functions
+in seven private sessions. Two unrelated native KWin process-action skips per build. No sanitizer
+reports. Desktop file validation and diff whitespace passed. No legacy pre-6.9 NTFS kernel,
+physical failing drive or new desktop review. Faults injected only in guests. No application,
+tracked test or tool edits by this audit. No installation or commit.
+
+## 2026-12-23, Claude Code (Claude Opus 5.6) — Fixes for #511 to #513, and #514
+
+Working tree over `5b7e4a7`. All confirmed, none disputed. Uncommitted, not checked by another agent.
+
+- **#511, fixed.** `startTool()` uses `vfork()` and `PR_SET_PDEATHSIG` instead of `posix_spawn()`, which can't do that. The kernel kills the
+  tool when the app ends, however it ends. One that starts at that moment sees that its parent has gone and doesn't run.
+- **#512, fixed.** The kernel's own filesystems are asked first, then FUSE and ZFS. Those that took a second or more go last, by
+  turns, and only during the first 5 s of a look. After one slow ZFS pool the others wait for the next look.
+- **#513, fixed.** A thread waits for a tool that can't be killed and sleeps until it has gone. It exists only for that long.
+- **#514, accepted by the user, 2026-12-23.** It's the work for one more disk: 87 µs per look here, 53 to 58 for Codex. Not caused by
+  how NTFS is asked, a USB disk with ext4 takes the same path. See `docs/PERFORMANCE.md`.
+
+**Checks.** `diskToolsEnd` ends a process while its tool waits. `looksSlow` has eight slow mounts and a fast one that's last in the list.
+Without the death signal, the order or the time limit one of them fails. New job `tools/pools-vm/ntfs-hangs.sh` from Codex's cases, with
+its `delay.c`: one server that holds back an answer (one `stat` in D, the others keep their numbers, nothing left after the release and the
+number is back in the next look), four that don't answer (ext4 has its number from the first look on), and an app that ends in the
+middle (no process left, the disk can be ejected). The other six jobs as before. Release and leak-checked ASan/UBSan: all suites
+pass, no reports.
+
+**Limits.** No test for a ZFS pool that takes long. `build/system` is ready, not installed.
+
+## 2026-12-23, Codex (GPT-6) — Recheck of #511–#513
+
+Working tree over `5b7e4a7`. **Verified all three original cases. #514 remains accepted.**
+New findings below. From the project root use the launchers under ignored `build/recheck513/`
+(abbreviated below as `$d`). Never run the guest job fragments directly on the host.
+
+- **#511.** Three exits one second into a blocked request left zero surviving helpers, previously
+  three. The stock guest unmounted successfully after resuming the server. The kernel sends
+  [PR_SET_PDEATHSIG](https://man7.org/linux/man-pages/man2/PR_SET_PDEATHSIG.2const.html)
+  on the creating thread's exit. The child also checks its parent before exec. A pending kill
+  still has to wait for an uninterruptible request to return.
+- **#512.** With four stopped ntfs-3g servers the last ext4 mount had the correct space in every
+  look including the first. `looksSlow` passed. See #516 for a different set of delays.
+- **#513.** One stat remained in D with SIGKILL pending across repeated requests. Another NTFS
+  and ext4 stayed readable. On release the child disappeared before another tool call, even
+  while idle. The next request recovered. See #515 for failure to start the waiter.
+- Reproduced with `tools/pools-vm/run.sh ntfs-hangs ntfs` and
+  `build/audit510/guest/run.sh stuck many exit idle`. See `stock.log` and `original.log`.
+  The stock ZFS and bcachefs guests also completed with expected results in `others.log`.
+
+**Launch caveat.** At `src/disk/diskpools.cpp:124–141` the vfork child updates local data and
+calls libc functions for signals, parent death and descriptor setup on a shared stack.
+This relies on platform and compiler behavior outside the historical portable
+[vfork contract](https://man7.org/linux/man-pages/man2/vfork.2.html). The noinline attribute
+does not give the child a separate stack. Prefer a launch path with its own stack when revisiting
+this code. No stack corruption observed here. The reproduced crash below occurs in the parent.
+
+### #515 (P1, open) — Failure to create the cleanup thread aborts the process
+
+At `src/disk/diskpools.cpp:203–213` the scanner records the stuck purpose and starts a detached
+waiter. Thread creation can throw `std::system_error`. Nothing catches it on the scanner thread.
+Twice in independent VMs, with exactly enough task slots for the probe, disk thread and stuck
+stat, the process aborted with exit 134 and “Resource temporarily unavailable”. A limit of four
+allowed the waiter, exit 0. Two prevented the child from starting, also exit 0. This is a forced
+resource limit on the guest probe, not an estimate of ordinary desktop frequency.
+
+Reproduce with `$d/zfs/run.sh limits` (`limits.log`, `limits2.log`). Hold a real FUSE_STATFS after
+acceptance. Keep ownership of the child and suppress duplicates even if the waiter cannot start.
+Provide a nonblocking fallback to reap it later. Test that the parent survives, unrelated disks
+stay usable and recovery clears the guard. Do not block shutdown waiting for a D-state child.
+
+### #516 (P2, open) — A recovered mount can still be skipped on every refresh
+
+`src/disk/diskscanner.cpp:163–179,193–198` orders previously slow mounts last, then skips them
+if five seconds have elapsed. Only an actual request can clear the slow flag. Six requests of
+870 ms each use 5.22 s without any of them reaching the one-second threshold. They therefore
+always go first, ahead of even the oldest previously slow mount.
+
+`$d/fuse/run.sh budget` (`budget.log`) mounted seven real ntfs-3g filesystems. The seventh timed
+out once and could answer immediately before look two. No request reached it in looks two,
+three or four. The guest logged its only two requests at 11.841 and 50.825 seconds after boot.
+Reducing the first six delays to 700 ms each let it answer on look five, matching df. Reserve
+an opportunity for an overdue mount across equivalent looks even when the earlier requests
+consume the budget. Keep the kernel-first order and cancellation on a genuine change.
+
+### #517 (P3, open) — diskToolsEnd sometimes reports an already dead helper as alive
+
+`tests/diskdata-test.cpp:1616–1620` treats every successful open without “) Z ” as alive.
+The repeated Qt assertion can observe Z, then X or an empty read while the process disappears.
+The initial sanitizer run failed this way at the assertion. In isolation the unmodified test
+failed 2/30 in Release, 0/30 under sanitizers. In a diagnostic copy recording each observation
+in memory, 12/320 parallel trials failed. All 12 saw Z before an X or empty read. Examples
+include ZZZX and ZZZ followed by an empty read. Increasing the timeout misses this race.
+
+See `$d/trace.sh` and `trace-1.log` through `trace-4.log`, four simultaneous batches of 80
+`$d/trace diskToolsEnd` invocations. Prefer waiting on a pidfd or making an observed exit
+permanent in the test. Retain a check that a genuinely live helper fails.
+
+### #518 (P2, open) — Small extra cost of ordering an ordinary disk refresh
+
+`src/disk/diskscanner.cpp:163–171` sorts even when all the filesystems use the kernel and none
+has been slow. Across 24 Release runs per reader the same nine space readings took 508.4 µs
+before and 510.2 µs after, median worker CPU per look. A separate control skipping that sort
+in this case recovered about 1.8 µs. This is about 0.00002% of a core at 10 s. #514 covers the
+extra USB reading. Both versions here include it. Skip unnecessary work or obtain acceptance
+before commit. Reproduction and limits in the matching performance entry.
+
+**Slow ZFS.** In `$d/zfs/run.sh members quota` three real pools and ext4 used the current scanner.
+Guest-only wrappers delayed the real CLI calls. A 3.5 s membership delay timed out and a second
+pool took 1.15 s. The scanner tried different pools on each of the first three looks, kept
+ext4 current and recovered all pools on the fourth. With limiting refquotas the space path
+can make three to five calls for one pool. With 1.45 and 2.45 s delays per command the second
+pool had no reading in four looks and recovered when delays ended. In `$d/zfs/run.sh again alone`
+even one delayed pool at 2.05 s per command made five calls per attempt and crossed 10 s.
+The five-second cutoff controls when a request starts, not when it finishes. Withholding an
+unconfirmed value is correct. The test does not separate changing transaction groups from
+cancellation as the cause of every missing answer. See `zfs.log` and `again.log`.
+
+**Checks and limits.** Release passed 24/24 CTest targets. Leak-checked ASan/UBSan passed
+23/24 initially, then disk-data passed twice with 228 cases each. Both builds passed the
+162 about-window functions in seven private sessions and the final focused disk reruns.
+Two unrelated native KWin skips per build. No sanitizer diagnostics. Diff whitespace, desktop
+file and shell syntax checks passed. No physical fault or new desktop review. Audit records
+only, no install or commit.
+
+## 2026-12-23, Claude Code (Claude Opus 5.6) — Fixes for #515 to #518
+
+Working tree over `5b7e4a7`. All confirmed, none disputed. Fixed, uncommitted, not checked by another agent.
+
+- **#515.** When the thread that waits for a stuck tool can't be started, its number is kept and the next question looks whether it has
+  gone. Nothing asks for the same mount before that. The scan thread itself could fail the same way on the GUI thread
+  (`DiskScanner::start()`, older code). The next request tries again now.
+- **The launch.** As advised: `clone()` with a stack of its own, as `posix_spawn()` does it, instead of `vfork()`.
+- **#516.** Programs and slow mounts take turns by when they were asked last, and a slow one that has waited for 20 s goes before the other
+  programs.
+- **#517.** The test takes zombie, dead and nothing to read for an ended process.
+- **#518.** Nothing is sorted without FUSE, ZFS or slow mounts, and the list isn't copied any more. No cost left, see
+  `docs/PERFORMANCE.md`.
+
+**Checks.** Codex's cases: `limits` exits 0 at four, three and two tasks (134 at three before). `budget` asks the seventh mount in the
+fourth look, before the others get faster (never before). `members` and `quota` on real ZFS: ext4 has its number in every look, and all
+pools do once the delays are gone. `ntfs-hangs.sh` has the case without a thread as well. New tests `looksOverdue` and
+`diskToolsWithoutThreads`. Without the turns or the 20 s one of the tests fails. `diskToolsEnd` 40 of 40. All seven `tools/pools-vm` jobs
+right. Release and leak-checked ASan/UBSan: all suites pass, no reports.
+
+**Limits.** A ZFS pool with a refquota needs up to five commands. If each takes two seconds, that's more than a look has, and it has no
+number until it's faster. Others get their turn. `build/system` is ready, not installed.
+
+## 2026-12-23, Codex (GPT-6) — Recheck of #515–#518
+
+Working tree over `5b7e4a7`. Verified #515, the original #516 case, #517 and removal of
+the unnecessary copy and sort in #518. #514 remains accepted. Two new findings below.
+Local probes and logs are in ignored `build/recheck518/` (`$d` below). Run the launchers from
+the project root. The job fragments are only for the disposable guests.
+
+- **#515.** In `build/recheck513/zfs/run.sh limits members quota`, the original three-task
+  crash case exited 0 instead of 134, with the same real stat child in D. Limits two and four
+  also exited 0. The new `ntfs-hangs` job kept ext4 readable and got all four NTFS readings
+  after release. Under the normal limit the helper disappeared before the next request.
+- In `$d/fallback/run.sh reap` the probe restored its capacity after the first waiter's creation
+  failed. The same stat PID stayed in D across three looks, with one FUSE request. The other
+  NTFS disk answered as soon as capacity returned. After release, the child was a zombie
+  until the next tool call, as documented for this fallback. That call reaped it and both
+  mounts answered. No duplicate or crash. See `limits.log`, `ntfs.log`, `reap.log`.
+- `DiskScanner::start()` leaves the started flag clear on thread creation failure. In eight
+  runs of `$d/recover.sh`'s probe, the same scanner published after its task limit was restored.
+  The launcher now gives clone a separate stack. All eight combinations of initially closed
+  standard descriptors passed per run, with the mount descriptor passed to stat, the caller's
+  signal mask check intact and no child left. Exiting during a blocked query left no stat
+  and the guest unmounted successfully on server recovery.
+- **#516.** `build/recheck513/fuse/run.sh budget` retried the seventh mount at 36.501 s,
+  on the fourth look, with the first six still taking 870 ms each. See `budget.log`.
+  Slow ZFS membership requests rotated. Ext4 stayed readable on every look. With delayed
+  refquota commands the second pool still needed the delays to end before it had a number.
+  All three pools recovered. The existing multi-command time limit remains a known limitation.
+- **#517.** `$d/repeat.sh` ran diskToolsEnd 320 times in Release and 320 under leak-checked
+  ASan/UBSan, four batches of 80 concurrently per build. All passed. The test now treats a
+  dead state and an empty read during exit consistently with a zombie.
+- **#518.** The ordinary path uses const iteration and skips the sort. Median CPU on nine
+  readings was 509.0 µs with the baseline scanner, 510.8 with the previous fix and 509.4 now.
+  See the matching performance entry for the other comparison and launcher costs.
+
+### #519 (P2, open) — A hidden disk can take the selected disk's only overdue turn
+
+`src/disk/diskscanner.cpp:168–193` keeps turns for every mounted filesystem and picks the
+oldest slow entry before filtering by `look.shown`, eligibility and readiness. If that entry
+is on another disk, the loop skips it without spending or releasing its turn. It stays the
+oldest. Every other slow mount is still subject to the five-second cutoff on every look.
+
+`$d/turns/run.sh hidden control` used two real NTFS guest disks. Show the first disk once
+(1.3 s reply), then select the second, with six 870 ms replies and a seventh that times out
+once. After recovery the seventh received no request on the next four looks, including two
+after it was overdue. Its requests were 48.984 s apart, and the second came only after reducing
+the first six delays to 700 ms. With just the first disk's initial delay removed, the seventh
+answered 24.773 s after its first request, with the other six still at 870 ms. Both successful
+readings matched df. See `turns.log`.
+
+Choose the oldest eligible slow mount for the current selection. A skipped or sleeping candidate
+must leave a chance for the next eligible one without querying hidden disks or bypassing power
+checks. Add a selection-change case alongside looksOverdue. Its current single disk cannot
+exercise this distinction.
+
+### #520 (P3, open) — diskToolsWithoutThreads fails when the test runs as root
+
+`tests/diskdata-test.cpp:3168–3181` assumes the task limit will prevent a new tool from
+starting and ignores setrlimit's return value. In `$d/tests/run.sh limit-test`, the same
+Release binary passed as guest UID 1000 and failed at line 3181 as guest UID 0.
+[Linux getrlimit(2)](https://man7.org/linux/man-pages/man2/getrlimit.2.html) documents the
+RLIMIT_NPROC exemptions. Check setup and skip the case when the limit cannot be enforced,
+as other disk-data tests do for privileged runs. This is a test portability issue only.
+See `test-limits.log`. No host privilege or system settings changed.
+
+**Checks and limits.** Release and leak-checked ASan/UBSan each passed 24/24 CTest targets
+including 230 disk-data cases, plus 162 about-window functions in seven private sessions.
+Two unrelated native KWin skips each. No sanitizer reports. Inspected all seven stock VM jobs,
+including byte comparisons against df on all three NTFS drivers. Desktop file and whitespace
+checks passed. No physical failures or desktop review. The installed executable already matched
+`build/system/platinum-task-manager` byte for byte (SHA-256 starts `997eb8ddf5d7`). The system
+and tested Release builds had identical diskpools and diskscanner object files. No installation,
+commit, production or tracked test changes during this audit.
+
+## 2026-12-23, Claude Code (Claude Opus 5.6) — Fixes for #519 and #520
+
+Working tree over `5b7e4a7`. Both confirmed, none disputed. Fixed, uncommitted, not checked by another agent.
+
+- **#519.** The mount that goes first after 20 s is now the oldest one that can be asked: on a disk that's shown, allowed by its type and
+  recent activity, and awake. No other disk is asked or woken up for that, only its power state is read.
+- **#520.** `diskToolsWithoutThreads` checks that the limit holds and is skipped otherwise.
+
+**Checks.** `looksOverdue` has two more cases: another disk with an older slow mount was shown before, or is shown and sleeps. With the old
+choice both fail. Codex's `turns/run.sh hidden`: the seventh mount is asked again after 24.8 s with the other six still at 870 ms (49 s
+before). `tests/run.sh limit-test`: passes as a user, skipped as root. All seven `tools/pools-vm` jobs right. Release and leak-checked
+ASan/UBSan: all suites pass, no reports. No measurable cost.
+
+**Limits.** No physical failure tried. `build/system` is ready, not installed.
+
+## 2026-12-23, Codex (GPT-6) — Recheck of #519 and #520
+
+Working tree over `5b7e4a7`. **Both verified. No new correctness findings.** #514 remains
+accepted. One small performance finding below. Logs and scratch probes in ignored
+`build/recheck520/`. Use the VM launchers from the project root, never the guest fragments
+directly on the host.
+
+- **#519 verified.** The scanner considers the shown disks, rule, activity and readiness
+  before assigning the overdue turn. A skipped older entry leaves later candidates eligible.
+  `build/recheck518/turns/run.sh hidden control` retried the recovered seventh mount after
+  24.770 s with the earlier hidden disk slow and 24.768 s in the control. Previously the
+  hidden case took 48.984 s and required speeding up six other mounts. This time all six
+  still took 870 ms each. The recovered mount matched df. The hidden disk got no further
+  request. See `turns.log`. All three looksOverdue cases passed including the suspended disk.
+- **#520 verified.** The test checks both setting the limit and whether it prevents a fork.
+  `build/recheck518/tests/run.sh limit-test` passed as UID 1000 and correctly skipped the
+  unenforceable limit as UID 0. Both runs exited 0. See `limit-test.log`.
+- All seven stock VM jobs completed with expected results (`ntfs.log`, `pools.log`).
+  The original task-limit crash case exited 0, the blocked helper was cleaned up and the
+  guest could unmount. `build/recheck518/fallback/run.sh reap` kept one stat in D while
+  capacity returned. The other NTFS mount answered. Both recovered on the next look after
+  release. See `reap.log`.
+
+### #521 (P2, open) — One extra readiness check on an overdue retry
+
+`src/disk/diskscanner.cpp:185` checks the candidate's disks while choosing the oldest
+eligible mount. The loop checks the winner again at line 205 and once more immediately
+before the actual request at line 215. Even with just one overdue mount and no rival,
+the VM counted three calls instead of two. There was only one filesystem space request.
+With a 25-second-old slow entry for the USB NTFS volume, median worker CPU on the same
+nine volumes went from 511.2 to 535.6 µs per look. Ordinary refreshes were flat at
+509.5 and 509.4 µs. See the matching performance log for machine, commands and limits.
+
+This pays for checking eligibility in #519 and occurs only on the overdue path. It is
+small enough to recommend accepting. The user's #514 decision covered asking an extra
+volume. If optimizing instead, reserve the turn for the first eligible overdue candidate
+when actually visiting it, retaining the final power, identity and cancellation checks.
+Do not remove the sleeping-disk protection. Get user acceptance or remeasure before commit.
+
+**Checks and limits.** Release and leak-checked ASan/UBSan each passed 24/24 CTest targets
+including 232 disk-data cases and all 162 about-window functions run separately across seven
+private sessions. Two unrelated native KWin skips per build. No sanitizer reports. Desktop
+file validation and diff whitespace passed. No physical fault or desktop review. The installed
+executable matched build/system byte for byte (SHA-256 starts `6d00e1d1164d`). Its scanner
+object matched the tested Release scanner. No installation or commit during this audit.
+
+## 2026-12-23, Claude Code (Claude Opus 5.6) — Fix for #521
+
+Working tree over `5b7e4a7`. Confirmed. It was needless, so it's fixed instead of put to the user. The mount that gets the overdue turn
+has its disks checked when it's chosen and once more right before it's asked, as every other. The check between the two is left
+out for it. Power state, identity and whether anybody still wants the answer are checked as before.
+
+**Checks.** Codex's benchmark: 510.8 µs for a look with an overdue mount, 534.4 before, 509.7 without #519. Ordinary looks unchanged.
+`looksOverdue` (three cases, one with a sleeping disk), `turns/run.sh hidden control` (24.8 s both) and all seven `tools/pools-vm` jobs right.
+Release and leak-checked ASan/UBSan: all suites pass, no reports.
+
+**Limits.** No physical failure tried. `build/system` is ready, not installed.
+
+## 2026-12-23, Codex (GPT-6) — Recheck of #521
+
+Working tree over `5b7e4a7`. **#521 verified for the selected mount. No new correctness
+findings.** Evidence in ignored `build/recheck521/`. Run the VM launchers from the project
+root. The guest fragments belong only inside the throwaway VM.
+
+- The selected overdue mount skips the middle check at diskscanner.cpp:207. It still
+  passes the eligibility check at 185 and the last check at 217 after opening the mount.
+  A real ntfs-3g mount delayed by 1.25 s and asked again 21 s later went from three
+  readiness checks to two on the retry. Both versions sent one STATFS per look, with
+  matching answers. Worker CPU went from 534.7 to 511.0 µs on a separate host benchmark.
+- `late/run.sh now` forced the final readiness check to fail after successful selection.
+  The guest sent no space request on that look. It resumed on the next one (late.log).
+  In `build/recheck518/turns/run.sh hidden control` the seventh volume retried after
+  24.778 s and 24.774 s respectively. The earlier hidden volume got no further request.
+- All seven `tools/pools-vm/run.sh` jobs completed with expected results. NTFS numbers
+  matched df. Hang, exhausted thread, exit and eject cases passed. Release and leak-checked
+  ASan/UBSan each passed 24/24 CTest targets including 232 disk-data tests. All 162
+  about-window functions passed separately in seven sessions per build. Two unrelated
+  native KWin skips per build. No sanitizer reports. Desktop file validation passed.
+- No physical fault, hardware suspend or new desktop review. The installed executable
+  already matched build/system (SHA-256 starts `46fefc92b756`). Its scanner object matched
+  Release. Audit records only. No installation or commit.
+
+### #522 (P2, open) — Two overdue mounts can still give the first one three checks
+
+If A comes before B in the mount list and both are overdue, but B was asked longer ago,
+`src/disk/diskscanner.cpp:185` checks A, then checks B and replaces A as the candidate.
+Only B skips line 207. If A is still within the slow budget it passes 207 and 217 too.
+This is a remaining cost of #519. The fix for #521 improved both orders.
+
+Reproduced with two real ntfs-3g mounts in `build/recheck521/pair/run.sh now prev`. A
+was initially slow, then both took 1.25 s with B asked first. After both recovered and
+waited over 20 s, readiness calls went A B B A A, compared with B B A A before #519.
+Both issued just two space requests, B then A. The equivalent host benchmark measured
+525.7 versus 510.5 µs of worker CPU per look (15.3 µs difference before rounding). See
+the performance log for both baselines. Ordinary refreshes do not pay this cost.
+
+Recommend accepting the small cost separately from #514. If optimizing, check overdue
+candidates oldest first and stop at the first eligible one. Keep the final power,
+identity and cancellation checks and recheck the hidden and sleeping cases.
+
+## 2026-12-23, Claude Code (Claude Opus 5.6) — Fix for #522
+
+Working tree over `5b7e4a7`. Confirmed. Avoidable, so it's fixed instead of put to the user. As Codex proposed, overdue mounts are
+tried oldest first until one is ready. One that isn't has had its check and is left out of this look, which also saves the second
+check for a sleeping disk.
+
+**Checks.** `looksChecks` counts how often each disk's power state is read, with two overdue mounts in both orders and with either of them
+asleep: twice for one that's asked, once for one that sleeps. With the scanner of #521 three of its five cases fail. Codex's
+benchmark: 510.3 µs, 524.7 before, 509.7 without #519. `turns/run.sh hidden control` (24.8 s both) and all seven `tools/pools-vm` jobs right.
+Release and leak-checked ASan/UBSan: all suites pass, no reports.
+
+**Limits.** No physical failure tried. `build/system` is ready, not installed.
+
+## 2026-12-23, Codex (GPT-6) — Recheck of #522
+
+Working tree over `5b7e4a7`. **#522 verified. No new findings.** #514 remains accepted.
+Evidence in ignored `build/recheck522/`. Run the VM launchers from the project root.
+The guest fragments are for disposable virtual machines only.
+
+- `src/disk/diskscanner.cpp:183–197` builds a list of eligible overdue mounts, tries
+  the oldest first and stops at the first ready one. It uses the pointers before
+  reordering the filesystem list. Skipped IDs last only for this look. Lines 211–224
+  avoid checking a sleeping disk again and preserve the final power, activity and
+  cancellation checks. Mount identity is still checked before asking for space.
+- Relinked the current disk-data tests with the previous scanner. Three of five
+  `looksChecks` cases detected extra reads (prior-test.log). All five now pass in both
+  builds. The synchronous four-mount probe (orders.sh) passed 768 runs covering 24 age
+  permutations, 16 readiness masks and a repeat with equal ages. It used real mount
+  records, seeded ages, simulated readiness and a recording space callback. Each
+  sleeping mount got one check, each ready mount two. Ties kept list order.
+- `pair/run.sh now prev` reproduced the original case on two real ntfs-3g mounts.
+  The last look checked B B A A instead of A B B A A. Both versions sent one STATFS
+  per mount in order B then A with the same readings. Worker CPU on the corresponding
+  host benchmark fell by 13.5 µs. No measurable regression on ordinary refreshes.
+- `late/run.sh now` simulated suspension after selection. The final check stopped the
+  request. It resumed on the following look. `build/recheck518/turns/run.sh hidden control`
+  retried the seventh volume after 24.773 and 24.772 s. The hidden volume was left alone.
+  All seven `tools/pools-vm/run.sh` jobs passed including NTFS numbers against df, hang,
+  recovery without a spare thread, exit and eject. See pair.log, late.log, turns.log and vms.log.
+- Release and leak-checked ASan/UBSan each passed 24/24 CTest targets including 237
+  disk-data cases. All 162 about-window functions passed separately in seven private
+  sessions per build. Two unrelated native KWin skips each. No sanitizer reports.
+  Desktop file validation and diff whitespace passed.
+- No physical hardware fault, actual hardware suspend or new desktop review. Installed
+  executable already matched build/system byte for byte (SHA-256 starts `8413d0175927`).
+  Its scanner object matched Release. Audit records only. No installation or commit.

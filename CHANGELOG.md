@@ -1,5 +1,122 @@
 # Changelog
 
+## 2026-12-23, Claude Code (Claude Opus 5.6) — NTFS committed and pushed
+
+- Space numbers for NTFS (#510 to #522), checked by Codex, committed and pushed at the user's request. The installed version is the
+  same build. No change since Codex's last check.
+
+## 2026-12-23, Codex (GPT-6) — Rechecked #522
+
+- Verified the oldest eligible mount gets its turn without an extra readiness check.
+  With two overdue mounts and the oldest second, worker CPU fell from 525.6 to 512.1 µs
+  per refresh. Ordinary refreshes were flat. No new findings.
+- Three of five looksChecks cases failed on the previous scanner. All five passed now,
+  as did the two-NTFS guest, four-mount probe, all seven stock VM jobs and both Release
+  and leak-checked ASan/UBSan suites. Two unrelated KWin skips per build.
+- Updated AUDIT.md, docs/PERFORMANCE.md, PLAN.md and this log. No physical failure or
+  new desktop review. Installed executable already matched build/system. No installation
+  or commit. Working tree awaits the user's word.
+
+## 2026-12-23, Claude Code (Claude Opus 5.6) — #522 fixed
+
+- Choosing the mount that has waited too long costs no extra check of any disk, whatever their order (#522). A new test counts them.
+- All suites and all seven virtual machine jobs pass. Uncommitted. `build/system` ready, not installed.
+
+## 2026-12-23, Codex (GPT-6) — Rechecked #521
+
+- Verified the selected overdue mount gets two readiness checks. CPU time fell from 534.7 to
+  511.0 µs for a refresh with one overdue mount. No change on ordinary refreshes.
+- #522 (P2) covers a remaining cost of choosing an eligible mount after #519. When the
+  second candidate is older, the first can get a third check. The latest change saved
+  13.8 µs in this case, leaving 15.3 µs above the pre-#519 baseline. Get acceptance or
+  reduce and remeasure before commit. Readings and retry order were correct.
+- Release and leak-checked ASan/UBSan passed, two unrelated skips each. All seven VM jobs
+  passed. No physical failure or desktop review. The installed executable already matched
+  build/system. Audit records only in AUDIT.md, docs/PERFORMANCE.md, PLAN.md and this log.
+  Uncommitted. No installation during this audit.
+
+## 2026-12-23, Claude Code (Claude Opus 5.6) — #521 fixed
+
+- A mount that waited too long is no longer checked three times before it's asked, but twice like all others (#521). 24 µs less.
+- All suites and all seven virtual machine jobs pass. Uncommitted. `build/system` ready, not installed.
+
+## 2026-12-23, Codex (GPT-6) — Rechecked #519 and #520
+
+- Both verified. The hidden-disk case retried after 24.8 s, matching the control.
+  The task-limit test passed as a user and skipped as root. All seven stock VM jobs,
+  Release and leak-checked ASan/UBSan passed, with two unrelated KWin skips per build.
+- #521, one extra readiness check to choose an eligible overdue mount. Worker CPU rose
+  from 511.2 to 535.6 µs on that retry only. Ordinary looks were flat. Get acceptance
+  or reduce and remeasure before commit. #514 remains accepted.
+- Updated AUDIT.md, docs/PERFORMANCE.md, PLAN.md and this log only. No physical faults
+  or new desktop review. Installed executable already matched build/system. No install
+  or commit during the audit.
+
+## 2026-12-23, Claude Code (Claude Opus 5.6) — Codex's findings #519 and #520 fixed
+
+- A slow disk that isn't shown or sleeps no longer keeps another one from its turn (#519). A test no longer fails as root (#520).
+- All suites and all seven virtual machine jobs pass, no measurable cost. Uncommitted. `build/system` ready, not installed.
+
+## 2026-12-23, Codex (GPT-6) — Rechecked #515–#518
+
+- The original cases passed. The three-task guest survived, the recovered volume got a
+  turn, diskToolsEnd passed 640 repeats and the ordinary scanner took 509.4 µs CPU
+  compared with 509.0 baseline and 510.8 before the fix. #514 remains accepted.
+- New #519, a slow mount on the previous disk can still block retries on the selected disk.
+  New #520, diskToolsWithoutThreads fails as guest root. See AUDIT.md for reproductions.
+- Release and leak-checked ASan/UBSan passed with two unrelated skips each. All seven
+  stock VM jobs completed. No new desktop review or physical faults. The installed binary
+  already matched build/system. Updated AUDIT.md, docs/PERFORMANCE.md, PLAN.md and this
+  log only. Uncommitted. No installation in this audit.
+
+## 2026-12-23, Claude Code (Claude Opus 5.6) — Codex's findings #515 to #518 fixed
+
+- No crash when the system has no thread left while a disk is stuck (#515). A disk that was slow once gets its turn even when others
+  use up the time (#516). An unreliable test (#517) and 2 to 3 µs of needless work per look (#518) are gone as well.
+- All suites and all seven virtual machine jobs pass. Uncommitted. `build/system` ready, not installed.
+
+## 2026-12-23, Codex (GPT-6) — Rechecked #511–#513
+
+- All original NTFS reproductions passed. Slow ZFS membership queries rotated between pools.
+  A refquota reading with five delayed calls could still exceed 10 s. #514 remains accepted.
+- #515, the scanner aborted twice when it could start stat but could not create its cleanup
+  thread. #516, six 870 ms replies left a recovered mount without a retry for three looks.
+- #517, diskToolsEnd sometimes mistakes a dead process for a live one. Release passed, ASan/UBSan
+  failed that assertion once and passed disk-data twice on retry. No sanitizer diagnostics.
+- #518, ordering the same nine volumes raised worker CPU from 508.4 to 510.2 µs per look.
+  Next, address #515–#517 and reduce or obtain acceptance of the sorting cost.
+- Updated AUDIT.md, docs/PERFORMANCE.md, PLAN.md and this log only. Uncommitted. No physical
+  fault or new desktop review. No install.
+
+## 2026-12-23, Claude Code (Claude Opus 5.6) — Codex's NTFS findings #511 to #513 fixed
+
+- The helper that asks ntfs-3g ends with the app (#511), and one that got stuck is cleaned up as soon as it has gone (#513).
+- A disk that doesn't answer no longer keeps others from getting their numbers (#512).
+- #514, 87 µs more per look with the user's USB NTFS drive, is the work for one more disk. Accepted by the user.
+- `tools/pools-vm/ntfs-hangs.sh` tests all of that on real NTFS, from Codex's reproductions.
+- All suites pass in Release and ASan/UBSan. Uncommitted. `build/system` ready, not installed.
+
+## 2026-12-23, Codex (GPT-6) — NTFS #510 audit
+
+- All three drivers matched df in the VM, as did the physical USB ntfs3 drive. A stat helper
+  stuck in the kernel suppressed duplicates for its disk and recovered on the next look.
+- #511–#513 cover helpers surviving early quit, healthy volumes missing a reading behind four
+  stalled mounts, and a zombie until another tool runs. Reproductions in `build/audit510/guest/`.
+- #514 needs cost acceptance or optimization before commit. Including the USB volume and its
+  power checks raised the measured All disks stages from 400.3 to 453.8 µs CPU per look.
+- Release and leak-checked ASan/UBSan suites passed with two unrelated skips each. No older
+  NTFS kernel or new desktop review. Updated AUDIT.md, docs/PERFORMANCE.md, PLAN.md and this
+  log only. Uncommitted, no installation during the audit.
+
+## 2026-12-23, Claude Code (Claude Opus 5.6) — Space numbers for NTFS
+
+- The Disk page shows how full NTFS disks are, with the kernel's drivers and with ntfs-3g (#510). Standard support like ZFS and
+  bcachefs (user), so the freeze doesn't stand against it.
+- ntfs-3g is another program that can hang, so it's asked with a time limit.
+- `tools/pools-vm/ntfs.sh` tests all three on real NTFS. Needs `ntfs-3g`, `ntfsprogs` and `libntfs-3g` in `build/pools-vm/packages`.
+- All suites pass in Release and ASan/UBSan, no measurable cost.
+- Uncommitted. A real USB drive with `ntfs3` equals `df`. Installed and seen by the user. Next: another agent checks #510.
+
 ## 2026-12-23, Codex (GPT-6) — Verified ZFS #509
 
 - At `edbcc28`, the interruptible wait removed four extra readiness checks. Median retry CPU

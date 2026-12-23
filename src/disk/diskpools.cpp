@@ -6,12 +6,16 @@
 
 #include <algorithm>
 #include <array>
-#include <atomic>
 #include <chrono>
 #include <csignal>
 #include <fcntl.h>
+#include <mutex>
 #include <poll.h>
-#include <spawn.h>
+#include <pthread.h>
+#include <sched.h>
+#include <memory>
+#include <system_error>
+#include <sys/prctl.h>
 #include <sys/wait.h>
 #include <unistd.h>
 #include <thread>
@@ -35,10 +39,6 @@ QByteArray toolPath(const QByteArray &name)
     return {};
 }
 
-// One that was killed and is still stuck in the kernel. Until it has gone
-// another one would only get stuck as well.
-std::atomic<pid_t> stuck = 0;
-
 bool reaped(pid_t pid, int *status = nullptr)
 {
     pid_t result;
@@ -46,6 +46,42 @@ bool reaped(pid_t pid, int *status = nullptr)
         result = ::waitpid(pid, status, WNOHANG);
     } while (result < 0 && errno == EINTR);
     return result != 0;
+}
+
+// Those that were killed and are still stuck in the kernel, by purpose. Until
+// one has gone another would only get stuck as well. Never destroyed, because
+// a thread that waits for one can outlive main().
+struct Stuck {
+    std::mutex mutex;
+    std::map<QByteArray, pid_t> tools; // 0: a thread waits for it.
+
+    bool contains(const QByteArray &purpose)
+    {
+        const std::scoped_lock lock(mutex);
+        std::erase_if(tools, [](const auto &tool) { return tool.second && reaped(tool.second); });
+        return tools.contains(purpose);
+    }
+
+    void add(const QByteArray &purpose, pid_t pid)
+    {
+        const std::scoped_lock lock(mutex);
+        tools[purpose] = 0;
+        // Sleeps until it has gone, whether anybody asks again or not.
+        try {
+            std::thread([this, purpose, pid] {
+                while (::waitpid(pid, nullptr, 0) < 0 && errno == EINTR) { }
+                const std::scoped_lock lock(mutex);
+                tools.erase(purpose);
+            }).detach();
+        } catch (const std::system_error &) {
+            tools[purpose] = pid; // No thread to be had. The next question looks after it.
+        }
+    }
+};
+Stuck &stuck()
+{
+    static auto &instance = *new Stuck;
+    return instance;
 }
 }
 
@@ -99,42 +135,84 @@ std::optional<DiskPool> parseDiskPool(QByteArrayView text, const QByteArray &poo
     return result.devices.isEmpty() ? std::nullopt : std::optional(result);
 }
 
-std::optional<QByteArray> runDiskTool(const QByteArrayList &arguments)
+namespace
+{
+struct Launch {
+    const char *path;
+    char *const *arguments, *const *environment;
+    std::array<int, 3> files;
+    pid_t parent;
+};
+
+// In the child, which shares our memory until it's another program. So only
+// system calls, and a stack of its own.
+int launched(void *data)
+{
+    const auto &launch = *static_cast<const Launch *>(data);
+    for (int number = 1; number < NSIG; ++number) {
+        struct sigaction action;
+        if (::sigaction(number, nullptr, &action) == 0 && (number == SIGPIPE || action.sa_handler != SIG_IGN)) {
+            action.sa_handler = SIG_DFL;
+            action.sa_flags = 0;
+            ::sigaction(number, &action, nullptr);
+        }
+    }
+    sigset_t none;
+    ::sigemptyset(&none);
+    ::sigprocmask(SIG_SETMASK, &none, nullptr);
+    bool ready = ::prctl(PR_SET_PDEATHSIG, SIGKILL) == 0 && ::getppid() == launch.parent; // It may have ended just now.
+    for (int number = 0; ready && number < 3; ++number)
+        ready = ::dup2(launch.files[size_t(number)], number) == number;
+    if (ready)
+        ::execve(launch.path, launch.arguments, launch.environment);
+    ::_exit(127);
+}
+
+// As posix_spawn() does it, which can't tie the child to this thread: when the
+// app ends the kernel ends the child too, however it ended. Otherwise one that
+// waits for a FUSE server would stay and keep the disk from being ejected.
+pid_t startTool(Launch launch)
+{
+    launch.parent = ::getpid();
+    constexpr size_t StackBytes = 64 * 1024;
+    const auto stack = std::make_unique_for_overwrite<std::byte[]>(StackBytes + 16);
+    void *top = stack.get();
+    size_t room = StackBytes + 16;
+    std::align(16, StackBytes, top, room);
+    sigset_t all, before;
+    ::sigfillset(&all);
+    ::pthread_sigmask(SIG_SETMASK, &all, &before); // No handler of ours may run in the child.
+    const pid_t child = ::clone(launched, static_cast<std::byte *>(top) + StackBytes, CLONE_VM | CLONE_VFORK | SIGCHLD, &launch);
+    ::pthread_sigmask(SIG_SETMASK, &before, nullptr);
+    return child;
+}
+}
+
+std::optional<QByteArray> runDiskTool(const QByteArrayList &arguments, int standardInput, const QByteArray &purpose)
 {
     using namespace std::chrono;
-    if (const auto pid = stuck.load(); pid && !reaped(pid))
+    if (stuck().contains(purpose))
         return {};
-    stuck = 0;
     const auto path = toolPath(arguments.value(0));
     int ends[2];
     if (path.isEmpty() || ::pipe2(ends, O_CLOEXEC) != 0)
         return {};
     Fd output(ends[0]), input(ends[1]);
-    posix_spawn_file_actions_t files;
-    posix_spawnattr_t attributes;
-    ::posix_spawn_file_actions_init(&files);
-    ::posix_spawnattr_init(&attributes);
-    ::posix_spawn_file_actions_addopen(&files, 0, "/dev/null", O_RDONLY, 0);
-    ::posix_spawn_file_actions_adddup2(&files, input.value, 1);
-    ::posix_spawn_file_actions_addopen(&files, 2, "/dev/null", O_WRONLY, 0);
-    sigset_t none, usual;
-    ::sigemptyset(&none);
-    ::sigemptyset(&usual);
-    ::sigaddset(&usual, SIGPIPE);
-    ::posix_spawnattr_setsigmask(&attributes, &none);
-    ::posix_spawnattr_setsigdefault(&attributes, &usual);
-    ::posix_spawnattr_setflags(&attributes, POSIX_SPAWN_SETSIGMASK | POSIX_SPAWN_SETSIGDEF);
+    const Fd null(::open("/dev/null", O_RDWR | O_CLOEXEC));
+    // Above 2, so that none is overwritten by another or keeps its O_CLOEXEC.
+    const auto high = [](int file) { return Fd(::fcntl(file, F_DUPFD_CLOEXEC, 3)); };
+    std::array<Fd, 3> files{high(standardInput >= 0 ? standardInput : null.value), high(input.value), high(null.value)};
+    if (std::ranges::any_of(files, [](const Fd &file) { return file.value < 0; }))
+        return {};
     std::vector<char *> argv;
     for (const auto &argument : arguments)
         argv.push_back(const_cast<char *>(argument.constData()));
     argv.push_back(nullptr);
     std::array<char *, 2> environment{const_cast<char *>("LC_ALL=C"), nullptr};
-    pid_t pid = 0;
-    const int failed = ::posix_spawn(&pid, path.constData(), &files, &attributes, argv.data(), environment.data());
-    ::posix_spawn_file_actions_destroy(&files);
-    ::posix_spawnattr_destroy(&attributes);
+    const pid_t pid = startTool({path.constData(), argv.data(), environment.data(), {files[0].value, files[1].value, files[2].value}, 0});
     input = Fd(-1);
-    if (failed)
+    files = {};
+    if (pid < 0)
         return {};
     const auto deadline = steady_clock::now() + seconds(3);
     const auto left = [&] { return int(std::max<qint64>(duration_cast<milliseconds>(deadline - steady_clock::now()).count(), 0)); };
@@ -162,7 +240,7 @@ std::optional<QByteArray> runDiskTool(const QByteArrayList &arguments)
         if (wait == 100)
             ::kill(pid, SIGKILL);
         if (wait == 200) {
-            stuck = pid;
+            stuck().add(purpose, pid);
             return {};
         }
         std::this_thread::sleep_for(milliseconds(1));
@@ -324,6 +402,12 @@ bool DiskPools::outdated(const QByteArray &pool) const
     return entry != m_pools.end() && entry->second.pool && !entry->second.certain;
 }
 
+qint64 DiskPools::asked(const QByteArray &pool) const
+{
+    const auto entry = m_pools.find(pool);
+    return entry == m_pools.end() ? 0 : entry->second.lastMs;
+}
+
 bool DiskPools::update(const QByteArray &pool, const DiskSources &sources, qint64 nowMs)
 {
     const auto entry = m_pools.find(pool);
@@ -334,7 +418,7 @@ bool DiskPools::update(const QByteArray &pool, const DiskSources &sources, qint6
     const auto text = ask({"zpool", "list", "-HvPLp", pool}, sources);
     state.pool = text ? parseDiskPool(*text, pool) : std::nullopt;
     state.certain = state.pool && !m_watch.changed();
-    state.askedMs = nowMs;
+    state.askedMs = state.lastMs = nowMs;
     return known(pool) != before;
 }
 }
