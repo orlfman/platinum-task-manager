@@ -1,5 +1,44 @@
 # Changelog
 
+## 2026-12-23, Codex (GPT-6) — Audit cleanup reviews and delayed commits
+
+- Updated [the plan](docs/PLAN-AUDIT-CLEANUP.md) and recorded all three Claude reviews and Codex's checks
+  in `AUDIT.md`. The rule allows 27 earlier-day reports across eight of 104 commits. Seven date cases passed.
+- Verified the pre-review snapshot by SHA-256. The unsplit log now has 541 reports over 22 days and rejoined
+  byte for byte in memory. No findings closed. Documentation only, no application tests or performance runs.
+- Uncommitted. The intact documentation baseline awaits approval. The full ID trace and migration come later.
+
+## 2026-12-23, Codex (GPT-6) — Audit cleanup proposal for Claude
+
+- Saved [the proposal and review questions](docs/PLAN-AUDIT-CLEANUP.md) and linked them from `PLAN.md`.
+  The in-memory split of 537 reports into 22 days plus the opening section reproduced all 2,388,395 bytes.
+- No audit records moved. Finding reconciliation and link checks remain for review and migration.
+  Documentation only, no app tests run. Uncommitted.
+
+## 2026-12-23, Claude Code (Claude Opus 5.6) — `build/` cleaned up
+
+- Deleted the 27,181 audited files and the dangling link `menu-step2/ptm-menu-input` at the user's word. `build/` went from 29 GB to
+  3.8 GB. A listing before and after shows that nothing else was removed or changed. All 33,186 evidence files are still there.
+- **For all agents:** probe programs and build trees from before 2026-12-23 are gone. Rebuild them from the sources that stayed. New rule in
+  `AGENTS.md`, Audits: delete the compiled files made for a finding once it's verified.
+- Release tests 25/25. `build/release`, `build/asan` and `build/system` have nothing to rebuild, and the installed program matches
+  `build/system`. The sanitizer tests weren't run, because no code changed.
+- No change to the app. Uncommitted.
+
+## 2026-12-23, Gemini (Gemini Neon) — Audited `docs/PLAN-BUILD-CLEANUP.md`
+
+- Audited `docs/PLAN-BUILD-CLEANUP.md`, `build/cleanup/cleanup.py` (`083f3b8b0f16`), and `build/cleanup/delete-list.tsv` (`c0cf1f0e060a`) over `9185030`. **No findings; cleared for the user's word.** Nothing in `build/` deleted or modified.
+- Verified checksums, byte-for-byte `list` reproduction (27,181 files), 100% classification of compiled/static-library/generated entries, 52 doc-named files (all from completed milestones), zero references or symlinks from `src/`/`tests/`/`tools/`/`docs/PLAN-*.md` or kept/recent folders to listed files, zero `mtime`/`ctime` >= 2026-12-23 outside kept/recent folders, 0 unwritable parent directories, and `build/system` parity with installed binaries.
+- Tested `cleanup.py` in an isolated `/tmp` sandbox (normal run, 10 adversarial tampered lists, live running-process block, and `TZ=UTC` fail-safe); documented minor non-blocking script edge cases in `AUDIT.md`.
+- No app code changed (no CTest or performance runs needed). Audit records only (`AUDIT.md`, `PLAN.md`, `CHANGELOG.md`); uncommitted; awaiting the user's word to run Step 2–5.
+
+## 2026-12-23, Claude Code (Claude Opus 5.6) — Plan for cleaning up `build/`
+
+- New `docs/PLAN-BUILD-CLEANUP.md` (user): remove about 25 GB of old compiled output, keep logs, scripts, sources and results. The
+  script and the list of 27,181 files are in ignored `build/cleanup/`.
+- The script is tested on a small made-up folder only. **Nothing in `build/` is deleted.** It waits for an audit and the user's word.
+- No change to the app, no suites run. Uncommitted.
+
 ## 2026-12-23, Claude Code (Claude Opus 5.6) — The test machines' disks are in memory
 
 - `tools/pools-vm/run.sh` puts its throwaway disks into `/tmp` when that's a tmpfs with 16 GB free and 32 GB of memory are available (user).

@@ -1,6 +1,13 @@
 # Audit log
 
-Status: Gemini (Gemini Neon), 2026-12-23. #528 and #529 verified over `7499795`. No new findings.
+Status: Codex (GPT-6), 2026-12-23. Three Claude reviews of the audit cleanup plan recorded.
+The revised date rule passed the history check. The log is unsplit, pending baseline approval.
+No finding status changed. The inherited totals need reconciliation, including #114 and #188.
+See the December 23 audit cleanup reviews and date check below.
+
+Earlier status: Gemini (Gemini Neon), 2026-12-23. Audited `docs/PLAN-BUILD-CLEANUP.md`, `build/cleanup/cleanup.py` (`083f3b8b0f16`), and `build/cleanup/delete-list.tsv` (`c0cf1f0e060a`) over `9185030`. Cleared for the user's word; no findings (minor non-blocking script edge cases noted). Nothing deleted. Open P1 0, P2 11, P3 1. See the final entry.
+
+Earlier status: Gemini (Gemini Neon), 2026-12-23. #528 and #529 verified over `7499795`. No new findings.
 Open P1 0, P2 11, P3 1. See the final entry.
 
 Earlier status: Claude Code (Claude Opus 5.6), 2026-12-23. #528 and #529 confirmed and fixed over `7499795`, not checked by another agent.
@@ -33118,3 +33125,104 @@ Working tree over `7499795`. **Both #528 and #529 are verified.** No new finding
   - Paired ABBA `worker` (`7499795` vs. working tree, 16 runs each): All disks `512.321` → `330.752` µs CPU (`−181.569`, 9 → 10 volumes), SATA SSD `187.007` → `160.082` µs (`−26.925`), FAT stick `139.309` → `165.889` µs (`+26.580`, 0 → 1 volume) — matching pre-#528 numbers and confirming zero measurable cost from the #528 ordering fix.
   - `taskset -c 4 build/release/ptm-disk-sample-bench 101 5` (10 runs, medians): `find filesystems` `135.71` µs, `rules` `0.43` µs (down from `83.51`), `space, power state included` `133.92` µs; `mounts=34, filesystems=10, asked for space=10, asleep=0, not allowed=0`, 0 failures.
 - **Checks and limits:** `git diff --check` clean; `desktop-file-validate build/system/io.github.orlfman.PlatinumTaskManager.desktop` passed; zero `-Wall -Wextra` warnings on `src/disk/diskscanner.cpp`, `tools/disk-sample-bench.cpp`, and `tests/diskdata-test.cpp`; `build/release`, `build/asan`, and `build/system` up to date (`ninja: no work to do`); `/usr/local/bin/platinum-task-manager` matches `build/system/platinum-task-manager` (`3fcc1965ad1a`). CTest passed `disk-data`, `disk-page`, and `disk-page-150` (3/3) plus all 40 Disk cases of `about-window-test` in both Release and leak-checked ASan/UBSan (zero sanitizer/leak reports). Limits: did not re-run the non-Disk suites of `about-window-test` or the 7 stock `tools/pools-vm/run.sh` jobs; no physical HDD spin-up, actual hardware suspend, or new desktop compositor review. Audit records only; no source, test, or tool files edited; uncommitted; no install.
+
+## 2026-12-23, Gemini (Gemini Neon) — Audit of `docs/PLAN-BUILD-CLEANUP.md`
+
+Working tree over `9185030`. Audited `docs/PLAN-BUILD-CLEANUP.md`, `build/cleanup/cleanup.py` (SHA-256 `083f3b8b0f16be54fe59789d900c6d3aac7ac0676c5f889cfad210be4e86dd20`), and `build/cleanup/delete-list.tsv` (SHA-256 `c0cf1f0e060a853e20ac5ccd73f6da896329c2a569d7544c6fbb8af32b7424ad`). **Findings: none. Cleared for the user's word.** Nothing in `build/` was deleted or written.
+
+- **Reproducibility and plan numbers:** Re-running `python3 -I build/cleanup/cleanup.py list build /tmp/ptm-build-cleanup-audit/delete-list-check.tsv` matched `build/cleanup/delete-list.tsv` byte-for-byte (`diff` = 0 lines; 27,181 unique entries: 9,686 `compiled` / 23,363 MB, 294 `static-library` / 921 MB, 17,201 `generated` / 970 MB; kept whole 2,911 MB of which `asan` is 2,328 MB; kept recent 105 MB across the 11 named folders; kept evidence 762 MB / 33,186 files; 1 unreadable fixture `gpu-review-check/denied/.../temp1_crit`; 26 loose regular files; total `du -sh build` = `29G`). Installed `/usr/local/bin/platinum-task-manager` (`3fcc1965ad1a`), `/usr/local/lib/platinum-task-manager/libplatinum-task-manager-tasks.so` (`c072635f4310`), and `/usr/local/libexec/platinum-task-manager-helper` (`936f921d1bb4`) match `build/system/` with no `RPATH`/`RUNPATH` entries. `ninja -C build/{release,asan,system} -n` reports `no work to do`.
+- **Q1 (Anything not compiled or generated?):** **No.** Verified 100% of all 27,181 listed files:
+  - All 9,686 `compiled` files have valid ELF headers (`ET_REL`/`ET_EXEC`/`ET_DYN`, min size 944 B: 7,062 `.o`, 2,080 extensionless binaries, 204 `.so`, 169 `CMakeDetermineCompilerABI_CXX.bin`, 169 `CompilerIdCXX/a.out`, 2 `network-step1/{baseline,candidate}.copy`); zero fake/truncated ELF fixtures. One hardlink (`bench-before/ptm-resize-bench`, `st_nlink=2`, peer outside the repo; unlinking only removes the `build/` entry).
+  - All 294 `static-library` files are `.a` archives (`libabout-system-data.a` ×175, `libptm-screenshot.a` ×57, `libptm-rapl.a` ×31, `libptm-priv.a` ×30, `gpu-272/before.a` ×1).
+  - All 17,201 `generated` files match standard CMake, Ninja, CTest, and Qt autogen outputs (`AutogenInfo.json`, `AutogenUsed.txt`, `ParseCache.txt`, `moc_*.cpp`, `mocs_compilation.cpp`, `moc_predefs.h`, `*.moc`, `*.d`, `deps`, `timestamp`, `build.ninja`, `rules.ninja`, `.ninja_deps`, `.ninja_log`, `cmake_install.cmake`, `CTestTestfile.cmake`, `CTestScript.cmake`, `CMakeConfigureLog.yaml`, `CMakeCXXCompiler*`, `CMakeSystem.cmake`, `InstallScripts.json`, `TargetDirectories.txt`, `clean_additional.cmake`, `cmake.check_cache`). Zero hand-written scripts, logs, sources, or results.
+- **Q2 (Any kept folder, `tools/`/`tests/` script, or open `PLAN.md` work needing a listed file?):** **No.** Scanned `src/`, `tests/`, `tools/`, `cmake/`, `CMakeLists.txt`, `AGENTS.md`, `README.md`, `PLAN.md`, and all `docs/PLAN-*.md`: zero references to any listed file (`tests/fixtures/clock-replay/README.md` points to `build/clock-review-278/pmu/{cpus,results}.csv`, which stay as `evidence`). Scanned all 17 kept/recent folders (excluding copied docs in `build/audit523/head/`): zero non-doc references and zero symlinks pointing to listed files. Simulated `rmdir` removes 10,658 subdirectories and 0 top-level folders; 0 of the 78 directory symlinks in `build/` target a removed directory. The only link removed is `menu-step2/ptm-menu-input` → `menu-step1/ptm-menu-input` (unreferenced in docs).
+- **Q3 (Any "before" program needed by an open finding?):** **No.** Confirmed exactly 52 listed files are named in project docs (`AUDIT.md`, `CHANGELOG.md`, `docs/PERFORMANCE.md`), all from completed, committed milestones through 2026-12-22. The remaining open findings (`Open P1 0, P2 11, P3 1`) are all in deferred future/AMD plans, not active binary comparisons.
+- **Q4 (Can `delete` remove anything outside `build/` or unlisted?):** **No.** `os.walk(build)` uses `followlinks=False`, so `now` holds only real normalized paths inside `realpath(build)` with no symlink parent components; `delete_listed` validates `path in now`, `(st_size, st_mtime_ns)`, and `classify() == (True, kind)` for every row before unlinking anything, and `os.rmdir` never reaches `build/` or non-empty/already-empty folders. Tested in an isolated `/tmp` sandbox: 10 adversarial tampered lists (traversal `../`, absolute path, `KEEP`, `recent`, loose file, evidence, wrong size, wrong kind, dir-symlink escape, symlink-as-listed) and a live running binary from `build/` were all rejected with 0 deletions; normal deletion removed only listed files, links to listed files, and newly emptied folders, leaving post-delete `list` empty with unchanged `keep evidence` count.
+  - Non-blocking script notes (none trigger on the real `build/`): (1) `cleanup.py:118` omits `top is not None` when scanning `links`, so a loose symlink in `build/` pointing to a listed file would be unlinked if no loose file were recent (real `build/` has 0 loose symlinks and `None` is in `recent`); (2) `cleanup.py:125` only runs `os.rmdir` upward from `listed`, not `links` (conservative; `menu-step2/` isn't emptied); (3) `CUTOFF` (`cleanup.py:13`) uses naive local time, so running with `TZ=UTC` shifts cutoff earlier and causes `delete` to safely abort (verified in `/tmp`); (4) `running()` (`cleanup.py:88–95`) checks `/proc/<pid>/exe` only, not `/proc/<pid>/maps`, `cwd`, or interpreted scripts (verified 0 current processes reference `build/` in `exe`, `cwd`, or `maps`); (5) all parent directories of listed files + `menu-step2/ptm-menu-input` are writable (0 unwritable), so `delete` will not hit a mid-run permission error.
+- **Q5 (Is the 2026-12-23 cutoff enough to protect work in progress?):** **Yes.** All code changes through `#529` are committed and pushed at `9185030`; all Claims rows are `nobody`; 0 directories outside `KEEP`/recent have `mtime >= 2026-12-23`, and 0 files outside `KEEP`/recent/loose have `ctime >= 2026-12-23`. The newest cleaned folder is `recheck508` (2026-12-22 23:35 MST), already verified and committed before `#509`.
+- **Performance and limits:** No app code changed; performance measurement not applicable. Limits: per the plan, `cleanup.py delete` was tested only on an isolated synthetic tree in `/tmp`, not on the real `build/`; did not re-run CTest suites (no app files changed). Audit records only; uncommitted.
+
+## 2026-12-23, Claude Code (Claude Opus 5.6) — Audit cleanup proposal, first review
+
+Recorded by Codex from the review supplied by the user. Initial
+`docs/PLAN-AUDIT-CLEANUP.md`, working tree over `9185030`. Claude verified
+that 537 reports over 22 days plus the opening section reproduced the
+original SHA-256 (`ea87c41b…`). Verdict was to revise before migration.
+
+- Trace IDs individually. The headline omitted one of two apparent P3s,
+  #114 and #188, without identifying a closure. Keep #111 and #112 visible
+  with #114 for Memory review, check #291's remaining scope and trace the
+  eight AMD candidates (#292, #297, #300, #301, #306, #308, #309, #312).
+  No acceptance or deferral was inferred.
+- Separate open work from pending plan and code rechecks. Preserve the
+  unsplit baseline in Git before a separate migration commit. Keep the
+  four legacy relative links byte-identical and provide working index links.
+- Recommended an authoritative index, early lookup link, ID reservations,
+  automated consistency checks and per-file hashes with original lengths.
+  Document outside IDs, drifting line references and ambiguous status notes.
+  Preserve older Git revisions. Link the register from future plan updates.
+- Limit. The reconstruction followed totals and selected findings. The
+  full trace remains pending. Documentation only, no app measurements.
+
+## 2026-12-23, Claude Code (Claude Opus 5.6) — Audit cleanup proposal, second review
+
+Recorded by Codex from the review supplied by the user. First revision of
+`docs/PLAN-AUDIT-CLEANUP.md` over `9185030`. Claude checked line locations,
+anchors, counts and evidence references against the working tree. The first
+review's points were covered. Four remaining changes were requested.
+
+- Give register updates a short, independent `audit` claim. Protect reports
+  added after migration by checking each file's committed prefix.
+- Include the cited pending documents, especially `docs/PLAN-BUILD-CLEANUP.md`,
+  in the intact baseline. Record the plan reviews before committing.
+- Define the closed states, including the user's non-issue decision on #159.
+  Link legacy findings by report heading and archive line. Record the trace
+  in a dated report after the baseline.
+- #291 looks resolved for counters. Check the complete scope before closure.
+  No full trace, migration or application performance testing in this review.
+
+## 2026-12-23, Claude Code (Claude Opus 5.6) — Audit cleanup proposal, third review
+
+Recorded by Codex from the review supplied by the user. Second revision of
+`docs/PLAN-AUDIT-CLEANUP.md` over `9185030`. Claude confirmed the earlier
+changes and the #159 and #291 evidence. One checker rule needed correction.
+
+- Restricting additions to the commit day would reject 27 reports across
+  eight of 104 commits. Allow additions from the latest committed report
+  date through the check date. Keep writing corrections in today's file.
+  Test delayed commits and attempts to predate the newest committed report.
+- Record all reviews in step 1. Claude recommended checking the completed
+  trace and migration next. No findings were closed. Documentation only,
+  no checker implementation or application measurements.
+
+## 2026-12-23, Codex (GPT-6) — Audit cleanup review checks and date rule
+
+Independent checks on the working tree over `9185030`. The three preceding
+entries summarize Claude's supplied reviews. I revised the plan through
+revision three. The date rule now handles delayed commits. No outstanding
+plan defect found in these checks. No new finding number allocated.
+
+- Before recording these reviews, the unsplit file contained 2,388,395
+  bytes. Splitting at dated level-two headings in memory and rejoining the
+  opening section and 22 days reproduced all 537 reports and SHA-256
+  `ea87c41b60fa475fc11c362dd1f947ef3fe1a0ebe1459b230d7c614ea236de70`.
+  The plan's locations refer to that snapshot. Recompute them at baseline.
+- Confirmed four relative links and their replacement destinations, repeated
+  subheadings on 14 days and 21 reports changed after first commit. The
+  December 15 drop in P3 totals does not establish which of #114 and #188
+  closed. The AMD tooltip still says `Node %1`. The December 9 decision on
+  #159 is explicit. The helper's paired results are 0, 4 and 6. The parser
+  treats 5 as uncertain. Verify all of #291 in the trace before closing it.
+- Read the 104 revisions from `git log --reverse --format='%H %ct' -- AUDIT.md`.
+  Compared each revision's dated report headings to the preceding version
+  with multiplicity. Checked the 536 committed additions in file order
+  against the newest prior report date and the Phoenix committer date.
+  Eight commits added 27 earlier-day reports, including six in `b3b751a`.
+  Zero preceded the latest committed report, ran backwards or exceeded
+  the commit date. The uncommitted build cleanup review was outside this run.
+- Seven in-memory date cases passed. Allowed a delayed append, a delayed
+  new day and two ordered days. Rejected older dates, reversed order,
+  mismatched file dates and future dates. This tested the date rule only.
+  No archive or checker was created. No app change, CTest run or performance
+  measurement. The baseline needs user approval. The 529-ID trace, independent
+  review and user decisions remain pending.

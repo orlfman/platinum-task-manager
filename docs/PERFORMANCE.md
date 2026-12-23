@@ -14260,3 +14260,9 @@ Release, working tree over `7499795`, Core Ultra 7 270K Plus, 7.3.9-1-cachyos, l
 Matches Codex's pre-#528 paired results (`515.7 → 333.5`, `187.7 → 160.7`, `140.2 → 166.8`), confirming zero cost from the #528 check reordering.
 
 **`ptm-disk-sample-bench 101 5` (10 runs on CPU 4, medians in µs CPU):** `find filesystems` `135.71` (`134.50`–`137.98`), `rules` `0.43` (`0.40`–`0.45`), `space, power state included` `133.92` (`132.79`–`136.92`); `mounts=34, filesystems=10, asked for space=10, asleep=0, not allowed=0`, 0 failures. Separate `strace -e trace=openat build/release/ptm-disk-sample-bench 11 0` confirmed exactly 11 `power/runtime_status` opens per single-mount non-NVMe disk (`sda`, `sdb`, `sdc`), confirming #529 removed the duplicate readiness pass. No new whole-app idle, memory, or sample-to-screen measurements.
+
+## 2026-12-23, Codex (GPT-6) — Audit cleanup plan review
+
+Documentation only over `9185030`. No runtime or benchmark code changed.
+No application measurements were needed or run. The report counts and date
+checks in [the audit log](../AUDIT.md) concern record preservation only.

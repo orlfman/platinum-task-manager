@@ -332,6 +332,9 @@ doesn't give you the right to edit an area you haven't claimed.
 - When another agent reports a finding against your work and you verify it, fix
   it in the same session if you hold the claim. If you disagree, say why in
   `AUDIT.md` and leave it for the user.
+- When a finding is verified, delete the compiled files and build trees made
+  for it in `build/`. Keep the logs, scripts, probe sources and results that
+  the documents name.
 
 ## Performance rules
 

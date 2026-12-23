@@ -2,6 +2,29 @@
 
 ## Status
 
+**Audit cleanup reviews recorded, 2026-12-23 (Codex, GPT-6).** [Third revision](docs/PLAN-AUDIT-CLEANUP.md)
+allows delayed commits. All three Claude reviews and Codex's checks are in the [unsplit log](AUDIT.md).
+Next, user approval for the documentation baseline only. Then trace every ID and independently review the
+result before replacing the log. No finding status changed. No app change. Uncommitted. Claims clear.
+
+**Audit cleanup proposed, 2026-12-23 (Codex, GPT-6).** [Plan for Claude to review](docs/PLAN-AUDIT-CLEANUP.md).
+No records moved. Next, review the proposal and reconcile the reported open counts before migration.
+No app change. Uncommitted. Reported open P1 0, P2 11, P3 1. Claims clear.
+
+**`build/` cleaned up, 2026-12-23 (Claude Code, Claude Opus 5.6).** `docs/PLAN-BUILD-CLEANUP.md` is done: 29 GB down to 3.8 GB. Logs,
+scripts, probe sources and results stay, old probe programs need a rebuild. New rule in `AGENTS.md`, Audits: delete compiled files
+once a finding is verified. Release tests 25/25. Next: the `AUDIT.md` cleanup, if the user wants it. No change to the app.
+Uncommitted. Open P1 0, P2 11, P3 1. Claims clear.
+
+**`build/` cleanup plan audited, 2026-12-23 (Gemini, Gemini Neon).** Audited `docs/PLAN-BUILD-CLEANUP.md`, `build/cleanup/cleanup.py`
+(`083f3b8b0f16`), and `build/cleanup/delete-list.tsv` (`c0cf1f0e060a`) over `9185030`. No findings; cleared for the user's word
+(minor non-blocking script edge cases noted in `AUDIT.md`). Nothing in `build/` deleted. No change to the app. Uncommitted.
+Open P1 0, P2 11, P3 1. Claims clear.
+
+**Plan for cleaning up `build/` written, 2026-12-23 (Claude Code, Claude Opus 5.6).** `docs/PLAN-BUILD-CLEANUP.md`: about 25 of 29 GB
+is old compiled output. Nothing deleted. Next: another agent audits the plan, `build/cleanup/cleanup.py` and its list, then the
+user decides. No change to the app. Uncommitted. Open P1 0, P2 11, P3 1. Claims clear.
+
 **#523 to #529 committed, 2026-12-23 (Claude Code, Claude Opus 5.6).** FAT sticks and SD cards show their space right away, and a look at
 all disks costs a third less. Verified by Codex and Gemini, committed and pushed at the user's request, and installed. The
 feature freeze is in effect: only fixes and polish. Suites: `disk-data`, `disk-page`, `about-window`,
