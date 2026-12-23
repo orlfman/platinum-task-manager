@@ -150,9 +150,43 @@ the old launcher doesn't hide the new version:
   locks both behind root by default, so turning them on asks for your password.
   CPU power stays on across reboots until you turn it off; Hardware counters
   reset when you reboot.
-- **Drive notes:** The Disk page only lists local and USB drives, not network
-  mounts. NVMe temperatures work out of the box; SATA SSDs need the `drivetemp`
-  kernel module loaded.
+
+### Hardware notes
+
+- **AMD CPUs:** Shows usage, per-core speeds, chip temperature (`k10temp` or
+  `zenpower`), and CPU power in watts (when supported by your kernel and turned
+  on in Preferences). Per-core temperatures aren't available, and **Precise
+  clocks** isn't supported on most AMD CPUs.
+- **Intel CPUs:** Shows usage, per-core speeds, package and per-core
+  temperatures (`coretemp`), CPU power in watts, and **Precise clocks** on
+  supported CPUs (generally Skylake and newer) once turned on in Preferences.
+- **AMD GPUs:** Shows usage, video activity (where the driver exposes it), VRAM
+  and shared memory, temperatures (edge, hotspot, memory), power draw, clocks,
+  and fan speed on cards using the `amdgpu` driver. Older cards on the legacy
+  `radeon` driver don't have live graphs, and cards that sleep to save power
+  only update while you're viewing them.
+- **Intel GPUs:** Shows usage, video activity, shared memory, and clock speed
+  on `i915` and `xe` drivers, either for the whole card (using KDE's
+  `ksystemstats` helper when installed) or just your own apps. Temperatures,
+  power draw, fan speed, and dedicated VRAM aren't shown. On `xe` cards, or when
+  set to *Apps only*, the graph updates while you're viewing the card rather
+  than in the background.
+- **NVIDIA GPUs:** Your card shows up in system info, but live graphs and
+  sensor readings aren't supported yet (planned for later).
+- **Disk:** Shows internal drives (NVMe, SATA SSDs, hard drives), SD/eMMC, and
+  USB drives with live activity, speeds, response time, and free space. Network
+  drives aren't listed, and sleeping drives are left alone. NVMe temperatures
+  work out of the box; SATA SSDs need the `drivetemp` kernel module loaded, and
+  hard drive or USB drive temperatures aren't read.
+- **Ethernet:** Shows physical wired adapters (including USB Ethernet) with
+  live graphs, link speed, and local IP addresses. Virtual interfaces (like
+  VPNs, Docker bridges, and loopback) aren't listed, and disconnected or
+  sleeping adapters aren't recorded.
+- **Wi-Fi:** Shows connected Wi-Fi adapters with live graphs, network name,
+  signal strength, Wi-Fi generation (Wi-Fi 4–7), band and channel width,
+  send/receive speeds, and local IP addresses. Disconnected or sleeping
+  adapters aren't recorded, and Bluetooth or mobile broadband adapters aren't
+  listed.
 
 ## Thanks
 
