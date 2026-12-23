@@ -2,11 +2,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "diskscanner.h"
+#include "diskpools.h"
 
 #include <algorithm>
 #include <condition_variable>
 #include <mutex>
 #include <pthread.h>
+#include <set>
 #include <thread>
 #include <time.h>
 
@@ -17,6 +19,7 @@ using namespace std::chrono;
 struct DiskScanner::Shared {
     std::mutex mutex;
     std::condition_variable wake;
+    std::condition_variable changed; // For pause(), or every change would wake an idle thread.
     bool wanted = false, closed = false;
     quint64 stops = 0; // How often scanning was stopped.
     std::optional<DiskLook> next;
@@ -27,9 +30,18 @@ struct DiskScanner::Shared {
     SystemPaths paths;
     DiskSources sources;
     // Used by the scan thread only.
+    quint64 lookVisit = 0, lookMounts = 0; // Those of the look under way.
     quint64 scanStops = 0; // As it was when the scan under way began.
     std::optional<DiskInventory> published;
     std::optional<DiskFindings> findings;
+    DiskPools pools;
+
+    static qint64 now()
+    {
+        timespec time{};
+        ::clock_gettime(CLOCK_BOOTTIME, &time);
+        return qint64(time.tv_sec) * 1000 + time.tv_nsec / 1000000;
+    }
 
     bool scanStopped()
     {
@@ -42,6 +54,13 @@ struct DiskScanner::Shared {
     {
         const std::scoped_lock lock(mutex);
         return !closed && !next && visit == look.visit && mounts == look.mounts; // A new list always brings a look.
+    }
+
+    // In the middle of a look. Ends at once when current() does.
+    void pause(milliseconds time)
+    {
+        std::unique_lock lock(mutex);
+        changed.wait_for(lock, time, [&] { return closed || next || visit != lookVisit || mounts != lookMounts; });
     }
 
     // The same for a temperature. It belongs to the drive, so a change of
@@ -94,16 +113,43 @@ public:
     bool look(const DiskLook &look)
     {
         m_look = look;
+        m_shared.lookVisit = look.visit;
+        m_shared.lookMounts = look.mounts;
         DiskMountWatch watch;
         const auto mounts = readDiskMounts(m_shared.paths, &watch);
-        m_filesystems.reset();
-        if (mounts) {
-            m_filesystems = diskFilesystems(*mounts, look.inventory, m_shared.paths, m_shared.sources);
-            forgetOld(watch);
-        }
         if (m_sensor != sensor())
             m_temperature.reset();
-        report(); // The names are known without asking a disk.
+        m_filesystems.reset();
+        const auto find = [&] {
+            if (mounts) {
+                m_filesystems = diskFilesystems(*mounts, look.inventory, m_shared.paths, m_shared.sources, &m_unplaced);
+                forgetOld(watch);
+            }
+            report();
+        };
+        // The names are known without asking a disk, except those of ZFS, which
+        // only its own tool can tell. One that was known a moment ago is worth
+        // the wait, or its row would come and go with every mount.
+        auto &pools = m_shared.pools;
+        std::set<QByteArray> names;
+        for (const auto &mount : mounts.value_or(QList<DiskMount>())) {
+            if (const auto pool = diskPoolName(mount); !pool.isEmpty())
+                names.insert(pool);
+        }
+        pools.check(mounts.value_or(QList<DiskMount>()), look.inventory, m_shared.paths);
+        const bool wait = std::ranges::any_of(names, [&](const QByteArray &pool) { return pools.outdated(pool); });
+        if (!wait)
+            find();
+        bool changed = wait;
+        for (const auto &pool : names) {
+            if (!m_shared.current(look))
+                return false;
+            changed |= pools.update(pool, m_shared.sources, now());
+        }
+        if (!names.empty() && watch.changed())
+            return true; // The answers may be about pools that this list doesn't have.
+        if (changed)
+            find();
 
         bool outdated = false;
         const auto filesystems = m_filesystems.value_or(QList<DiskFilesystem>());
@@ -207,7 +253,7 @@ public:
             const auto limit = m_thermometer.readNextLimit();
             if (!ready())
                 return;
-            m_thermometer.keep(limit);
+            m_thermometer.keep(limit); // Decides whether a failed one is tried again.
             keep();
         }
     }
@@ -276,18 +322,22 @@ private:
     template <typename May>
     DiskSpaceAnswer ask(const DiskFilesystem &filesystem, DiskMountWatch &watch, May may) const
     {
-        if (!m_shared.sources.space)
-            return readDiskSpace(filesystem, watch, may);
+        const auto &sources = m_shared.sources;
+        if (!sources.space)
+            return readDiskSpace(filesystem, watch, may, sources);
         const auto unique = identity(filesystem, watch);
-        return may(unique) ? DiskSpaceAnswer{m_shared.sources.space(filesystem.mount.path), false, unique} : DiskSpaceAnswer{};
+        return may(unique) ? DiskSpaceAnswer{sources.space(filesystem.mount.path), false, unique} : DiskSpaceAnswer{};
     }
 
-    // Did every disk under it finish something in the last ten seconds?
+    // Did every disk under it that has a motor finish something in the last ten
+    // seconds? One for ZFS's cache or log can idle while the others work.
     bool justActive(const DiskFilesystem &filesystem) const
     {
         constexpr qint64 AwakeMs = 10000;
         const auto time = now();
         return std::ranges::all_of(filesystem.disks, [&](const DiskId &id) {
+            if (diskSolid(*std::ranges::find(m_look.inventory.disks, id, &Disk::id)))
+                return true;
             const auto finished = m_look.finished.find(id);
             return finished != m_look.finished.end() && time - finished->second <= AwakeMs;
         });
@@ -307,12 +357,7 @@ private:
         return disk ? Sensor{m_look.visit, disk->id, disk->type, disk->available} : Sensor{};
     }
 
-    static qint64 now()
-    {
-        timespec time{};
-        ::clock_gettime(CLOCK_BOOTTIME, &time);
-        return qint64(time.tv_sec) * 1000 + time.tv_nsec / 1000000;
-    }
+    static qint64 now() { return Shared::now(); }
 
     void report()
     {
@@ -325,6 +370,7 @@ private:
             if (!m_filesystems)
                 continue; // Unknown, which isn't "not mounted".
             details.volumes.emplace();
+            details.unplaced = m_unplaced;
             const DiskFilesystem *main = nullptr;
             for (const auto &filesystem : std::as_const(*m_filesystems)) {
                 if (!filesystem.disks.contains(disk.id))
@@ -353,6 +399,7 @@ private:
     Shared &m_shared;
     DiskLook m_look; // The last one, for a temperature that's due without a new one.
     std::optional<QList<DiskFilesystem>> m_filesystems;
+    bool m_unplaced = false;
     std::vector<Known> m_known;
     DiskThermometer m_thermometer;
     std::optional<DiskTemperature> m_temperature;
@@ -367,6 +414,9 @@ DiskScanner::DiskScanner(Publish publish, const SystemPaths &paths, DiskSources 
     m_shared->publish = std::move(publish);
     m_shared->paths = paths;
     m_shared->sources = std::move(sources);
+    if (!m_shared->sources.pool)
+        m_shared->sources.pool = [shared = m_shared.get()](const QByteArray &name) { return shared->pools.known(name); };
+    m_shared->sources.pause = [shared = m_shared.get()](milliseconds time) { shared->pause(time); };
     m_shared->sources.stopped = [shared = m_shared.get()] { return shared->scanStopped(); };
 }
 
@@ -375,6 +425,7 @@ DiskScanner::~DiskScanner()
     const std::scoped_lock lock(m_shared->mutex);
     m_shared->closed = true;
     m_shared->wake.notify_one();
+    m_shared->changed.notify_one();
 }
 
 void DiskScanner::setFound(Found found)
@@ -410,6 +461,7 @@ void DiskScanner::look(const DiskLook &look)
         m_shared->list = look.list;
         m_shared->next = look;
         m_shared->wake.notify_one();
+        m_shared->changed.notify_one();
     }
     start();
 }
@@ -419,12 +471,14 @@ void DiskScanner::stopLooking()
     const std::scoped_lock lock(m_shared->mutex);
     m_shared->visit = 0;
     m_shared->next.reset();
+    m_shared->changed.notify_one();
 }
 
 void DiskScanner::mountsChanged(quint64 mounts)
 {
     const std::scoped_lock lock(m_shared->mutex);
     m_shared->mounts = mounts;
+    m_shared->changed.notify_one();
 }
 
 void DiskScanner::start()
@@ -447,7 +501,22 @@ void DiskScanner::scanOnce(Shared &shared, bool &complete)
         complete = false;
         return;
     }
-    // Show the list before anything that can wait, with what is known.
+    // With / on ZFS only its tool knows the system disk, which decides what is
+    // selected first. It's asked now, for three seconds at most.
+    const auto mounts = readDiskMounts(shared.paths).value_or(QList<DiskMount>());
+    const auto root = std::find_if(mounts.crbegin(), mounts.crend(), [](const DiskMount &m) { return m.path == "/"; });
+    if (const auto pool = root == mounts.crend() ? QByteArray() : diskPoolName(*root); !pool.isEmpty()) {
+        if (shared.scanStopped())
+            return;
+        shared.pools.check(mounts, *inventory, shared.paths);
+        shared.pools.update(pool, shared.sources, Shared::now());
+        inventory = listDisks(shared.paths, shared.sources, shared.published ? &*shared.published : nullptr, &complete);
+        if (!inventory) {
+            complete = false;
+            return;
+        }
+    }
+    // Show the list before anything that can wait for a disk, with what is known.
     shared.deliver(*inventory);
     for (qsizetype i = 0; i < inventory->disks.size(); ++i) {
         if (shared.scanStopped())

@@ -13574,3 +13574,244 @@ Working tree over `c200f9a`, Release, live desktop. Command:
 | The same through paint (µs) | 105.2 | 105.1 |
 
 No regression.
+
+## 2026-12-22, Claude Code (Claude Opus 5.6) — Five bugs from the second review (#493 to #497)
+
+Working tree over `fd01d90`, Release, live desktop. `ptm-disk-sample-bench 101 5`, old and new side by side on P-cores 2
+and 3, swapped, six runs each. 32 mounts, 8 filesystems. Medians, CPU µs:
+
+| Case | Before | After |
+| --- | ---: | ---: |
+| Find the filesystems | 152 to 165 | 157 to 169 |
+| Ask all eight for space, power state included | 216 to 224 | 216 to 225 |
+
+`ptm-resize-bench 60 1 disk`, three pairs: one reading applied 6.5 to 6.7 µs before and 6.6 to 6.7 after, through paint
+107.6 to 108.7 and 107.9 to 109.3. No difference beyond the noise. Finding the filesystems makes 8 more allocations
+(604 to 612). It runs on the disk thread when the page opens or something is mounted. 200 bind mounts of one filesystem
+take 1.0 ms, also when all of them are covered. A temperature limit that fails costs at most two more requests a visit.
+The app's average CPU use wasn't measured again: nothing that runs every sample changed.
+
+## 2026-12-22, Claude Code (Claude Opus 5.6) — ZFS and bcachefs (#498)
+
+Working tree over `fd01d90` against `fd01d90`, Release, live desktop without either filesystem. `ptm-disk-sample-bench 101 5`,
+side by side on P-cores 2 and 3, swapped, six runs each. Medians, CPU µs:
+
+| Case | Before | After |
+| --- | ---: | ---: |
+| List the disks | 279 to 294 | 275 to 294 |
+| Find the filesystems | 157 to 166 | 158 to 166 |
+| Rules and power state | 172 to 183 | 175 to 184 |
+| Ask for space | 215 to 221 | 216 to 220 |
+| Read the counters | 4.8 to 4.9 | 4.8 to 4.9 |
+
+No difference. A scan also reads the mount list once more, to see whether `/` is on ZFS: about 30 µs on the disk thread
+when a disk comes or goes.
+
+With a ZFS pool, in a virtual machine with ZFS 2.4.5: `zpool list` 2 to 4 ms and `zfs list` 2 to 3 ms wall time each,
+started by the disk thread. While the Disk page is open that is `zfs list` every 10 s and `zpool list` every 30 s per pool,
+about 0.03% of a core. Nothing in the background, except once for the system disk.
+
+## 2026-12-22, Codex (GPT-6) — Disk audit #493–#498, ZFS dataset scaling #502
+
+Release over `fd01d90`, live Core Ultra 7 270K Plus desktop, P-core 2. Evidence in ignored `build/audit498/`.
+Checked Claude's paired figures above. Local non-pool spot check during other tests with
+`taskset -c 2 build/release/ptm-disk-sample-bench 101 5` gave 216.1 µs warm list, 105.0 µs finding filesystems,
+115.1 µs rules and power, 148.1 µs space including power (7 disks, 32 mounts, 8 filesystems, zero failures).
+Counters took 4.79 µs back to back and 28.96 µs spaced, both without allocations. Offscreen
+`ptm-resize-bench 200 3 disk-all` on the same core took 29.4 µs to apply six readings and 102.2 µs through
+paint. These single runs do not establish a before/after difference. No new idle CPU or memory run.
+
+For #502, `bash build/audit498/bench.sh` from the project root, after the suites finished, load 1.50/1.72/1.85.
+Two passes in opposite order. Median process CPU µs of 21 calls to `diskFilesystems` with premade mount records
+and a cached pool of four local NVMe paths. Real path resolution, synthetic membership, no tool launches or
+space reads. Each supporting version returned one reachable row with four members. The comparison copy in
+`compare.cpp` checks for an existing pool before resolving device paths again. It is a timing experiment only.
+
+| Mounted datasets on one pool | fd01d90 (skips ZFS) | Working tree | Resolve once in scratch |
+| ---: | ---: | ---: | ---: |
+| 10 | 0–1 | 211–212 | 38 |
+| 100 | 5 | 1,959–1,963 | 72 |
+| 500 | 476 | 9,726–9,733 | 256–259 |
+| 1,000 | 1,151–1,152 | 19,388–19,495 | 522–548 |
+
+At 1,000 mounts the working tree made 1,000 pool lookups in memory and resolved the four paths each time.
+The extra ~19 ms every 10 s is about 0.19% of one core while showing Disk at that cadence, estimated from
+the isolated calls. The scan thread can also repeat this work when membership changes. See `triple.log`.
+
+## 2026-12-22, Claude Code (Claude Opus 5.6) — #499 to #502
+
+Working tree over `fd01d90`, Release, live desktop. Codex's `build/audit498/bench.sh` (made-up datasets on one pool with four
+devices, P-core 2), CPU per call:
+
+| Datasets | Before (Codex) | After |
+| ---: | ---: | ---: |
+| 100 | 1.96 ms | 68 µs |
+| 1000 | 19.39 to 19.50 ms | 0.47 to 0.50 ms |
+
+Without ZFS, `ptm-disk-sample-bench 101 5` as in the #498 entry, against `fd01d90`: finding the filesystems 156 to 167 µs
+before and 156 to 166 after, asking for space 215 to 221 and 216 to 223, listing the disks 280 to 298 and 275 to 295,
+counters 4.8 to 4.9 both. No difference.
+
+With ZFS, one `zpool list` (2 to 4 ms wall, on the disk thread) more after each change of mounts or disks, 200 ms after the
+last one of a burst. With `/` on ZFS the list of disks is read twice in a scan, 0.3 ms.
+
+## 2026-12-22, Codex (GPT-6) — #499–#502 recheck and #504 cancellation
+
+Working tree over `fd01d90`, Release, live Core Ultra 7 270K Plus desktop during the sanitizer suite,
+load 1.96/1.83/1.93. Run `bash build/recheck502/bench.sh` from the project root. Same #502 probe as the
+previous audit, median process CPU µs of 21 calls, three passes on cores 2, 3, 2. One synthetic pool,
+four real NVMe device paths. One lookup per call at each size. No tool or space queries in this probe.
+
+| Mounted datasets | Before #502 | Recheck |
+| ---: | ---: | ---: |
+| 10 | 211–212 | 38 |
+| 100 | 1,959–1,963 | 68 |
+| 500 | 9,726–9,733 | 236–239 |
+| 1,000 | 19,388–19,495 | 477–480 |
+
+Checked Claude's non-ZFS pairs above. Spot check with seven disks and 32 mounts, 101 samples spaced 5 ms,
+on core 2. Warm listing 215.9 µs, filesystem discovery 105.6, power checks 115.4, space including power 149.9,
+tight counters 4.77. No failures. Offscreen single-disk view, six-disk preset, 6.1 µs to apply and 107.0
+through paint. No new whole-app idle CPU or memory run.
+
+For #504, `build/recheck502/guest/run.sh timeout` in an isolated four-vCPU KVM guest, ZFS 2.4.5 with a
+64 MiB root refquota and unrestricted child. Wall time for the child lookup was 2,321 µs normally and
+2,401 µs when it ran after stopLooking. Substituting sleep only for the second command through the same
+production timeout path kept the disk thread occupied for 3,003,448 µs after cancellation. This was an
+injected timeout. No real ZFS command timed out. Raw logs under `build/recheck502/`.
+
+## 2026-12-22, Claude Code (Claude Opus 5.6) — #501, #503, #504
+
+Working tree over `fd01d90` against `fd01d90`, Release, live desktop, `ptm-disk-sample-bench 101 5`, side by side and swapped, six
+runs each. Finding the filesystems 157 to 172 µs before and 155 to 170 after, asking for space 208 to 220 and 208 to 221. No
+difference.
+
+A ZFS pool whose first dataset is cut off by a refquota needs three commands for its space instead of two, five when it
+changes meanwhile, 2 to 9 ms wall each in the virtual machine. All other pools need one, as before.
+
+## 2026-12-22, Codex (GPT-6) — #501, #503 and #504 recheck
+
+Release working tree over `fd01d90`, live Core Ultra 7 270K Plus, load 0.89/1.27/1.68 during the suites
+and VM checks. Reviewed Claude's paired figures above. Independent spot checks from
+`bash build/recheck504/bench.sh`, logs in ignored `build/recheck504/`.
+
+- One pool lookup at every size. 1,000 synthetic datasets took 477–499 µs CPU per pass (previous audit
+  477–480), 100 took 68–69 µs. Medians of 21, cores 2, 3, 2.
+- Non-pool host, seven disks, 32 mounts, eight filesystems, core 2. `ptm-disk-sample-bench 101 5` measured
+  warm list 214.7 µs, discovery 104.9, power checks 115.8, space including power 148.1, tight counters 4.81.
+  The offscreen single-disk view took 6.6 µs to apply a reading and 110.1 µs through paint. These are spot
+  checks. No new whole-app idle CPU or memory measurement.
+- KVM guest, `edges.log`. Stable refquota case took three space calls (3.584, 2.913 and 1.781 ms wall in
+  the cancel control). A single reservation transition required five calls on retry. After cancellation
+  zero further commands ran, removing the previous 2.401 ms child query and the injected 3.003 s timeout.
+  The separate rapid-transition stress test still produced incorrect values (#503, final audit entry).
+
+## 2026-12-22, Claude Code (Claude Opus 5.6) — #503 again
+
+Working tree over `fd01d90` against `fd01d90`, Release, live desktop, `ptm-disk-sample-bench 101 5`, side by side and swapped, six
+runs each. Finding the filesystems 155 to 168 µs before and 152 to 169 after, asking for space 214 to 219 and 213 to 218. No
+difference.
+
+A ZFS pool cut off by a refquota still needs three commands, and reads `txgs` twice: 6 ms wall in all in the virtual machine
+(509 readings in 3 s). At most five commands and two pauses of 20 ms when it keeps changing. All other pools need one
+command and don't read `txgs`.
+
+## 2026-12-22, Codex (GPT-6) — #503 transaction checks, #505 and #506
+
+Release over `fd01d90`, live Core Ultra 7 270K Plus, P-core 2, load 2.06/2.41/2.05. Reproduce from
+the project root with `bash build/txg503/tail.sh`. See ignored `build/txg503/tail.log`. Medians of 21
+calls, two passes in opposite order. Immediate fixture replies isolate the time inside readDiskPoolSpace.
+The scratch copy `compare.cpp` changes only the sleep condition to `attempt == 1`.
+
+| Case | Working tree wall time | Scratch wall time |
+| --- | ---: | ---: |
+| Transaction history unavailable throughout | 40.15–40.27 ms | 20.08–20.09 ms |
+| Group changed, next state unavailable | 20.11 ms | 2–12 µs |
+
+The two versions returned no value and made the same number of queries. In the first case the interval
+from the last tool reply to return alone fell from 20.07–20.14 ms to 7–9 µs (#505). In a real KVM guest,
+`build/txg503/guest/run.sh late` measured one unnecessary history read after cancellation at 12 or 30 µs
+(#506). No further tool launched. Stable refquota case in that guest took 2.067, 2.143 and 1.907 ms
+for the commands, 74 and 56 µs for the two history reads. The five stock VM jobs and the original stress
+probes ran during other tests. Count withheld readings separately from errors, as in the audit log.
+
+Reviewed Claude's paired host measurements. Independent non-pool Release spot check with seven disks
+and 32 mounts, `ptm-disk-sample-bench 101 5`, warm list 214.7 µs CPU, discovery 104.3, power checks
+114.8, space including power 148.2, tight counters 4.77. No new idle CPU or memory run.
+
+## 2026-12-22, Claude Code (Claude Opus 5.6) — #505 and #506
+
+Working tree over `fd01d90`, Release, live desktop. Codex's `build/txg503/tail.sh`, a ZFS pool with a limit whose state can't be read:
+20.05 ms and one command, before 40.2 ms and three (one pause of 20 ms instead of two). `ptm-disk-sample-bench 101 5` against
+`fd01d90`, side by side and swapped, 24 runs each: finding the filesystems 162.0 µs before (155 to 177) and 165.4 after (153 to
+171), 604 and 612 allocations. That's all of #493 to #506 together, once per look on the disk thread, every 10 s while the page
+is open. Asking for space, six runs each: 214 to 220 and 213 to 219. No difference.
+
+## 2026-12-22, Codex (GPT-6) — ZFS #505 and #506 recheck, #508
+
+Working tree over `fd01d90`. Release on Core Ultra 7 270K Plus, live desktop, CPU 2 for host probes,
+other tests running. Local scripts and logs in ignored `build/recheck506/`. Times below are elapsed
+worker time unless stated otherwise. The host probes inject replies to isolate retry and cancellation
+costs. `before.cpp` restores the original unconditional last wait in the saved #503 comparison source.
+
+- `bash build/recheck506/tail.sh`, 21 samples per median, before/current/current/before. With no history,
+  40.26–40.28 ms and three tools became 20.13–20.15 ms and one tool. With a group change and no final
+  state, 20.15–20.17 ms became 1.42–3.32 µs. Stops at the first and child replies went from one and
+  two extra history reads respectively to zero.
+- `bash build/recheck506/stops.sh` stops on each tool or history reply, including retries. In modes 1
+  and 2, stop 2 cancels as the first history reply returns empty. The old reader returned within
+  0.06 µs of cancellation, the current reader in 20.06–20.07 ms. `bash build/recheck506/compare.sh`
+  repeated with the current reader and a scratch copy adding `&& wanted()` to the wait condition,
+  in both orders. Medians of 11 trials, 20.07–20.14 ms current, 0.04–0.29 µs with the extra check.
+- `build/recheck506/replace/run.sh late` and `build/recheck506/guardedvm/run.sh late` use a disposable
+  ZFS guest with history disabled. Hold the first empty history reply, stop the look, queue another
+  visit and release the reply. The next visit started its first zfs command 20,282 and 20,281 µs
+  after release with the current reader, 660 and 112 µs with the scratch change. Holding the initial
+  root command instead gave 84 and 333 µs on the current reader. The forced timing demonstrates the
+  cost when the race occurs, not its frequency.
+- Non-pool spot check, `ptm-disk-sample-bench 101 5` on seven disks and 32 mounts. Warm inventory
+  214.6 µs CPU, filesystem discovery 104.5, power checks 115.0, space including power 148.2, tight
+  counters 4.82. No new idle CPU, memory or desktop latency measurement.
+
+## 2026-12-22, Claude Code (Claude Opus 5.6) — #508
+
+Working tree over `fd01d90`, Release. Codex's `build/recheck506/replace/run.sh late`, a ZFS guest without history: after a stop during
+the look at the state the next visit's first command starts after 0.17 and 0.14 ms, before 20.28. A pool whose state can't be read
+takes 20.6 ms instead of 20.1, for four pauses instead of one. `ptm-disk-sample-bench 101 5` against `fd01d90`, 24 runs each: finding
+the filesystems 162.7 µs before (149 to 173) and 164.5 after (154 to 172).
+
+## 2026-12-22, Codex (GPT-6) — #508 cancellation and #509 retry cost
+
+Working tree over `fd01d90`, Release on Core Ultra 7 270K Plus, live desktop. Local evidence in ignored
+`build/recheck508/`. The comparison source `before.cpp` restores just the single 20 ms sleep from
+immediately before #508. Run VM launchers from the repository root. All pool operations inside disposable
+KVM guests, ZFS 2.4.5 on Linux 7.3.9. History disabled in the following timing guests.
+
+- `build/recheck506/replace/run.sh late` held the first empty state reply until a replacement was queued.
+  The new visit's first zfs command started 129 and 118 µs after release, previously 20,282 and
+  20,281 µs. `build/recheck508/{midold,mid}/run.sh` (run each with `late`) stopped the scan 1, 7, 12
+  and 17 ms into the wait, then repeated in reverse. Old time to next command was 19.27, 13.25–13.33,
+  8.27–8.31 and 3.25–3.38 ms respectively. Current was 4.19–4.23, 3.28–3.56, 3.41–3.53 and
+  3.52–3.70 ms. This measures a scheduling sample, not a hard time bound.
+- `build/recheck508/costvm/run.sh late`, three-way NVMe mirror with a limiting root refquota, no
+  cancellation. A wrapper around real transaction history reads measured the interval from the end of
+  the first read to the start of the second on the actual scanner thread. No external command runs
+  inside this interval. Medians of 31 visits per run, before/current/current/before, same guest.
+  `CLOCK_THREAD_CPUTIME_ID` gave 295, 1083, 904 and 168 µs CPU. Elapsed time was 20.417, 21.429,
+  21.208 and 20.229 ms. Voluntary context switches per interval were 1, 4, 4 and 1 on every visit.
+  Those are a proxy for wakeups. This is the cost of a completed retry, not an idle CPU estimate.
+- `bash build/recheck508/cost.sh`, CPU 2, other tests running. Same order, medians of 31. Host
+  `readDiskSpace` with real mount watch and `disksReady` on awake solid-state disks, injected tool
+  replies and transaction states. No history (mode 1) raised callback count from 3 to 7 and worker
+  CPU from 124–143 to 287–315 µs for one disk, 226–431 to 555–591 µs for three. Temporary gap
+  (mode 2) raised checks from 6 to 10. With stable state (mode 0) both made five checks, three disks
+  about 210–213 µs CPU in all runs. The normal non-pool benchmark misses this retry path.
+  No new desktop latency, idle CPU or memory measurement.
+
+## 2026-12-22, Claude Code (Claude Opus 5.6) — #509
+
+Working tree over `fd01d90`, Release. Codex's `build/recheck508/costvm/run.sh late`, a three-way mirror in a ZFS guest, CPU of the disk
+thread between the two looks at the state, medians of 31, single sleep/current/current/single sleep: 323, 332, 333 and 335 µs, one
+voluntary switch each. With four checks it was 904 to 1083 µs and four switches (Codex). `replace/run.sh late`: the next visit's
+first command 0.09 to 0.40 ms after a stop. `ptm-disk-sample-bench 101 5` against `fd01d90`, 24 runs each: finding the filesystems
+160.9 µs before (152 to 173) and 165.9 after (152 to 173).

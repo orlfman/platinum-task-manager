@@ -169,11 +169,17 @@ void DiskStore::setInventory(const DiskInventory &inventory)
                 volume.space.reset();
         }
     }
+    // The system disk can become known only later. Then it's selected first
+    // after all, unless the user has chosen by now.
+    const auto system = [](const DiskInventory &list) { return !list.disks.isEmpty() && list.disks.front().system.value_or(false); };
+    const bool late = !m_chosen && !system(m_inventory) && system(inventory);
     m_inventory = inventory;
     m_listed = true;
     m_all = m_all && m_inventory.disks.size() > 1;
-    if (!m_series.contains(m_selected))
+    const bool gone = !m_series.contains(m_selected);
+    if (gone || late)
         m_selected = m_inventory.disks.isEmpty() ? DiskId{} : m_inventory.disks.front().id;
+    m_chosen = m_chosen && !gone;
 }
 
 const Disk *DiskStore::selected() const
@@ -184,7 +190,10 @@ const Disk *DiskStore::selected() const
 
 bool DiskStore::select(const DiskId &id)
 {
-    if ((id == m_selected && !m_all) || !m_series.contains(id))
+    if (!m_series.contains(id))
+        return false;
+    m_chosen = true;
+    if (id == m_selected && !m_all)
         return false;
     m_selected = id;
     m_all = false;
@@ -195,7 +204,7 @@ bool DiskStore::selectAll()
 {
     if (m_all || m_inventory.disks.size() < 2)
         return false;
-    m_all = true;
+    m_all = m_chosen = true;
     return true;
 }
 

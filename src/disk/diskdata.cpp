@@ -320,7 +320,9 @@ Listed readDisk(Disk &disk, const QByteArray &name, const SystemPaths &paths, co
     disk.model = sources.model ? sources.model(path).simplified()
                                : readModel(canonical, name, directory.value, paths.root == u"/"_s);
     // Everything above belongs to this disk only if it is still the same one.
-    return diskId(directory.value) == id ? Listed::Yes : unknown();
+    // Without diskseq the folder alone can't tell that its disk has gone.
+    const bool same = diskId(directory.value) == id && (id->sequence || !removed(directory.value));
+    return same ? Listed::Yes : unknown();
 }
 
 // Folder by folder: PCI addresses have a fixed width, and ata9 comes before ata10.

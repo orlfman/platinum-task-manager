@@ -5,6 +5,9 @@
 
 #include "diskhistory.h"
 
+#include <algorithm>
+#include <array>
+
 namespace About
 {
 // One line of /proc/self/mountinfo, unescaped.
@@ -37,15 +40,18 @@ struct DiskFilesystem {
     QList<DiskId> disks;
     quint64 deviceBytes = 0;
     bool complete = true; // False when something under it isn't a listed disk.
-    bool moreDisks = false; // Btrfs that can't name its other disks.
+    bool moreDisks = false; // It can't name its other disks, or misses some.
+    QByteArray pool; // Of ZFS. The mount stands for all its datasets.
     // Nothing hides it, and nothing on the way can hang.
     bool reachable = true;
     QList<int> way; // The mounts its path may lead through, itself included.
 };
 
-// Reads only sysfs attributes that the kernel answers from memory.
+// Reads only sysfs attributes that the kernel answers from memory. Unplaced
+// tells whether a pool is mounted that can't be traced to its disks.
 QList<DiskFilesystem> diskFilesystems(const QList<DiskMount> &mounts, const DiskInventory &inventory,
-                                      const SystemPaths &paths = {}, const DiskSources &sources = {});
+                                      const SystemPaths &paths = {}, const DiskSources &sources = {},
+                                      bool *unplaced = nullptr);
 // Sets Disk::system, or leaves it unset where that isn't certain.
 void markSystemDisks(DiskInventory &inventory, const QList<DiskMount> &mounts, const SystemPaths &paths = {},
                      const DiskSources &sources = {});
@@ -62,6 +68,8 @@ enum class DiskSpaceRule {
     Always, // Answered from memory.
     WhenAwake, // Reads the disk the first time.
 };
+// Built in and without a motor, so asking it wakes nothing up.
+bool diskSolid(const Disk &disk);
 DiskSpaceRule diskSpaceRule(const DiskFilesystem &filesystem, const DiskInventory &inventory);
 
 // False when the disk or anything it hangs from is suspended, or can't tell.
@@ -79,7 +87,7 @@ struct DiskSpaceAnswer {
 // stops at anything that wasn't in the list or when the list has changed since.
 // May is asked with the mount's identity right before the call that can wait.
 DiskSpaceAnswer readDiskSpace(const DiskFilesystem &filesystem, DiskMountWatch &watch,
-                              const std::function<bool(quint64 identity)> &may = {});
+                              const std::function<bool(quint64 identity)> &may = {}, const DiskSources &sources = {});
 // A number that no other mount gets until the next start, unlike DiskMount::id.
 // 0 when it can't tell, as before Linux 6.8. Never waits for a disk.
 quint64 diskMountIdentity(const DiskFilesystem &filesystem, DiskMountWatch &watch);
@@ -93,8 +101,9 @@ public:
     std::optional<int> readCelsius();
     // Three failures in a row, until the page is opened again.
     bool finished() const { return m_failures >= 3; }
-    // One at a time, because on NVMe each can be a command to the drive.
-    bool needsLimit() const { return m_limits < 2; }
+    // One at a time, because on NVMe each can be a command to the drive. One
+    // that failed waits for the next temperature, three times at most.
+    bool needsLimit() const { return nextLimit() < m_limits.size(); }
     // Nothing is remembered until keep(), so an answer that came at the wrong
     // moment leaves the limit to be read again.
     struct Limit {
@@ -103,14 +112,22 @@ public:
     };
     Limit readNextLimit() const;
     void keep(const Limit &limit);
-    std::optional<int> warning() const { return m_warning; }
-    std::optional<int> critical() const { return m_critical; }
+    std::optional<int> warning() const { return m_limits[0].celsius; }
+    std::optional<int> critical() const { return m_limits[1].celsius; }
 
 private:
     std::optional<int> degrees(const char *file, int least, int most, bool *failed = nullptr) const;
+    struct LimitState {
+        std::optional<int> celsius;
+        bool known = false, waits = false;
+        int failures = 0;
+    };
+    size_t nextLimit() const
+    {
+        return size_t(std::ranges::find_if(m_limits, [](const LimitState &l) { return !l.known && !l.waits; }) - m_limits.begin());
+    }
     std::shared_ptr<const int> m_folder; // An open folder can't become another drive's.
-    int m_limits = 0;
-    std::optional<int> m_warning, m_critical;
+    std::array<LimitState, 2> m_limits; // temp1_max, temp1_crit
     int m_failures = 0;
 };
 }

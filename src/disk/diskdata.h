@@ -56,6 +56,13 @@ struct DiskInventory {
 };
 
 // Replaceable for tests. Empty members read the running system.
+// A ZFS pool. See diskpools.h.
+struct DiskPool {
+    QByteArrayList devices; // The working ones, as /dev/sda1 or a file.
+    bool complete = true; // False when it misses a device.
+    bool operator==(const DiskPool &) const = default;
+};
+
 struct DiskSources {
     std::function<QString(const QString &sysfsPath)> model;
     std::function<std::optional<QByteArray>(const QByteArray &kernelName, const char *field)> queue;
@@ -65,6 +72,14 @@ struct DiskSources {
     std::function<quint64(const QByteArray &mountPoint)> mountIdentity;
     // The device number of a path like /dev/sda1.
     std::function<std::optional<quint64>(const QByteArray &path)> deviceNumber;
+    // What is known about a ZFS pool, without waiting.
+    std::function<std::optional<DiskPool>(const QByteArray &name)> pool;
+    // Instead of readDiskPoolState().
+    std::function<std::optional<quint64>(const QByteArray &pool)> poolState;
+    // Waits that long, or until the answer isn't wanted any more.
+    std::function<void(std::chrono::milliseconds)> pause;
+    // The output of a command such as zpool list.
+    std::function<std::optional<QByteArray>(const QByteArrayList &arguments)> tool;
     // Asked before every disk and every read that can wait. True ends the work.
     std::function<bool()> stopped;
 };

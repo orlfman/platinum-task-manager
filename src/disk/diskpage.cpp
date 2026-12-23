@@ -299,9 +299,9 @@ public:
         updateFonts();
     }
 
-    void sync(const std::optional<QList<DiskVolume>> &volumes, const DiskId &disk, const DiskInventory &inventory,
-              const QLocale &locale)
+    void sync(const DiskDetails &details, const DiskId &disk, const DiskInventory &inventory, const QLocale &locale)
     {
+        const auto &volumes = details.volumes;
         const auto count = volumes ? volumes->size() : 0;
         while (qsizetype(m_rows.size()) < count) {
             const int row = int(m_rows.size());
@@ -330,6 +330,8 @@ public:
             row.bar->sync(volume.percent().value_or(0));
             row.bar->setToolTip(plainTooltip(tip));
         }
+        m_note->setText(details.unplaced ? DiskPage::tr("Can't tell if it's mounted") : DiskPage::tr("Not mounted"));
+        m_note->setToolTip(details.unplaced ? plainTooltip(DiskPage::tr("A storage pool is mounted, and it may be on this disk.")) : QString());
         m_note->setVisible(volumes && volumes->isEmpty());
         // Another disk's list starts at its beginning.
         if (m_disk != disk) {
@@ -346,8 +348,6 @@ public:
         if (m_grid->contentsMargins() != margins)
             m_grid->setContentsMargins(margins);
     }
-
-    void setNote(const QString &text) { m_note->setText(text); }
 
     // Room for the longest list of any disk, so switching moves nothing.
     void reserve(int rows)
@@ -762,13 +762,17 @@ DiskPage::DiskPage(DiskStore &store, QWidget *parent) : QWidget(parent), m_store
     m_switcher->setMinimumContentsLength(14);
     m_switcher->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
     layout->addWidget(m_switcher);
-    connect(m_switcher, &QComboBox::currentIndexChanged, this, [this](int index) {
+    const auto choose = [this](int index) {
         // All disks comes first.
         if (index == 0)
             selectAll();
-        else if (index > 0)
+        else if (index > 0 && index <= m_store.inventory().disks.size())
             select(m_store.inventory().disks[index - 1].id);
-    });
+    };
+    connect(m_switcher, &QComboBox::currentIndexChanged, this, choose);
+    // Picking the disk that's already there is a choice as well, and only this
+    // tells.
+    connect(m_switcher, &QComboBox::activated, this, choose);
 
     m_views = new QStackedWidget;
     layout->addWidget(m_views, 1);
@@ -1064,7 +1068,7 @@ void DiskPage::showDetails()
         return;
     const auto loc = locale();
     const auto &details = m_store.details(disk->id);
-    m_volumes->sync(details.volumes, disk->id, m_store.inventory(), loc);
+    m_volumes->sync(details, disk->id, m_store.inventory(), loc);
     setRow(System, !disk->system ? QString() : *disk->system ? tr("Yes") : tr("No"));
     if (!details.temperature) {
         setRow(Temperature, {});
@@ -1136,7 +1140,6 @@ void DiskPage::retranslate()
     m_activeScale->setAccessibleName(tr("Active time scale"));
     m_rateScale->setAccessibleName(tr("Transfer rate scale"));
     m_volumes->setAccessibleName(tr("Filesystems"));
-    m_volumes->setNote(tr("Not mounted"));
     m_overview->setAccessibleName(tr("All disks"));
     m_overview->retranslate();
     const std::array<QString, Count> captions{tr("Active time"), tr("Response time"), tr("Read speed"), tr("Write speed"),

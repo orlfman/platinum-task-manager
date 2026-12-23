@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "diskmounts.h"
+#include "diskpools.h"
 #include "data/samplefile_p.h"
 
 #include <QFileInfo>
@@ -189,34 +190,66 @@ private:
     std::set<QString> m_visited;
 };
 
-// The names of these folders are UUIDs. They only lead to the devices folder
-// inside and are dropped with this object.
-struct BtrfsMembers {
+// Which devices belong to one filesystem, from sysfs. The names of these
+// folders are UUIDs. They only lead to the devices inside and are dropped with
+// this object.
+struct Members {
     std::vector<QStringList> filesystems; // Canonical device folders of each.
 
-    explicit BtrfsMembers(const SystemPaths &paths)
+    Members(const SystemPaths &paths, const QByteArray &type)
     {
-        const auto root = QFile::encodeName(paths.path(u"sys/fs/btrfs/"_s));
+        const auto root = QFile::encodeName(paths.path(u"sys/fs/"_s)) + type + '/';
         for (const auto &entry : names(root).value_or(QByteArrayList())) {
-            QStringList members;
-            const auto folder = root + entry + "/devices/";
-            // A missing member keeps its place as an empty path.
-            for (const auto &member : names(folder).value_or(QByteArrayList()))
-                members << QFileInfo(QFile::decodeName(folder + member)).canonicalFilePath();
-            // A device that is missing altogether has no link, only an entry
-            // in devinfo (btrfs_sysfs_add_device, Linux 5.6 and newer).
-            const auto info = root + entry + "/devinfo/";
-            const auto devices = names(info).value_or(QByteArrayList());
-            const bool all = devices.size() == members.size() && std::ranges::all_of(devices, [&](const QByteArray &device) {
-                return contents(info + device + "/missing").value_or(QByteArray()).trimmed() == "0";
-            });
-            if (!all && !members.isEmpty())
-                members << QString();
+            const auto members = type == "btrfs" ? btrfs(root + entry) : bcachefs(root + entry);
             if (!members.isEmpty())
                 filesystems.push_back(members);
         }
     }
+
+private:
+    static QStringList btrfs(const QByteArray &filesystem)
+    {
+        QStringList members;
+        const auto folder = filesystem + "/devices/";
+        // A missing member keeps its place as an empty path.
+        for (const auto &member : names(folder).value_or(QByteArrayList()))
+            members << QFileInfo(QFile::decodeName(folder + member)).canonicalFilePath();
+        // A device that is missing altogether has no link, only an entry
+        // in devinfo (btrfs_sysfs_add_device, Linux 5.6 and newer).
+        const auto info = filesystem + "/devinfo/";
+        const auto devices = names(info).value_or(QByteArrayList());
+        const bool all = devices.size() == members.size() && std::ranges::all_of(devices, [&](const QByteArray &device) {
+            return contents(info + device + "/missing").value_or(QByteArray()).trimmed() == "0";
+        });
+        if (!all && !members.isEmpty())
+            members << QString();
+        return members;
+    }
+
+    // dev-0, dev-1, each with a link to its device, which goes when the device
+    // does (bch2_dev_sysfs_online). One that was missing from the start has no
+    // folder, and nothing else here tells.
+    static QStringList bcachefs(const QByteArray &filesystem)
+    {
+        QStringList members;
+        for (const auto &member : names(filesystem).value_or(QByteArrayList())) {
+            if (member.startsWith("dev-"))
+                members << QFileInfo(QFile::decodeName(filesystem + '/' + member + "/block")).canonicalFilePath();
+        }
+        return members;
+    }
 };
+
+// bcachefs names all its devices in one word, /dev/sda1:/dev/sdb1. A single
+// name can have colons too, as in by-path/pci-0000:00. Any of them will do.
+std::optional<quint64> firstDevice(const QByteArray &source, const std::function<std::optional<quint64>(const QByteArray &)> &number)
+{
+    for (auto end = source.size(); end > 0; end = source.lastIndexOf(':', end - 1)) {
+        if (const auto device = number(source.first(end)))
+            return device;
+    }
+    return {};
+}
 
 // Better places first: / and /home, a whole filesystem before a bind mount of
 // one of its folders, then the shortest path.
@@ -290,62 +323,106 @@ std::optional<QList<DiskMount>> readDiskMounts(const SystemPaths &paths, DiskMou
 }
 
 QList<DiskFilesystem> diskFilesystems(const QList<DiskMount> &mounts, const DiskInventory &inventory,
-                                      const SystemPaths &paths, const DiskSources &sources)
+                                      const SystemPaths &paths, const DiskSources &sources, bool *unplaced)
 {
+    if (unplaced)
+        *unplaced = false;
     DeviceTree tree(inventory, paths);
-    std::optional<BtrfsMembers> btrfs;
+    std::optional<Members> btrfs, bcachefs;
     struct Entry {
         QString key;
         DiskFilesystem filesystem;
+        QList<DiskMount> places;
     };
     std::vector<Entry> entries;
+    const auto deviceOf = [&](const QByteArray &path) -> std::optional<quint64> {
+        if (!path.startsWith("/dev/"))
+            return {};
+        return sources.deviceNumber ? sources.deviceNumber(path) : blockDevice(path.sliced(5));
+    };
+    const auto lost = [unplaced] {
+        if (unplaced)
+            *unplaced = true;
+    };
     for (const auto &mount : mounts) {
-        quint64 device = mount.device;
-        if (major(device) == 0) {
-            // Only a source below /dev names a device. Anything else is a
-            // server, a pool or just a word.
-            if (!mount.source.startsWith("/dev/"))
-                continue;
-            if (sources.deviceNumber) {
-                device = sources.deviceNumber(mount.source).value_or(0);
-            } else {
-                device = blockDevice(mount.source.sliced(5)).value_or(0);
-            }
-            if (!device)
-                continue;
-        }
-        const auto folder = tree.folder(device);
-        if (folder.isEmpty())
-            continue;
-        QStringList members{folder};
+        QString key;
+        QStringList members;
         bool moreDisks = false;
-        if (mount.type == "btrfs") {
-            if (!btrfs)
-                btrfs.emplace(paths);
-            const auto &all = btrfs->filesystems;
-            const auto has = [&](const QStringList &list) { return list.contains(folder); };
-            if (std::ranges::count_if(all, has) == 1)
-                members = *std::ranges::find_if(all, has);
-            else
-                moreDisks = true;
+        const auto pool = diskPoolName(mount);
+        const auto entryFor = [&] { return std::ranges::find(entries, key, &Entry::key); };
+        if (!pool.isEmpty()) {
+            // Every dataset has a device number of its own, but they share the
+            // disks and the space, so the pool is one filesystem here.
+            // There can be thousands of them, so its devices are looked up once.
+            key = u"zfs "_s + QString::fromLatin1(pool);
+            if (const auto same = entryFor(); same != entries.end()) {
+                same->places.append(mount);
+                continue;
+            }
+            const auto known = sources.pool ? sources.pool(pool) : std::nullopt;
+            if (!known) {
+                lost();
+                continue;
+            }
+            moreDisks = !known->complete;
+            if (moreDisks)
+                lost(); // The missing one may well be here, only taken out of the pool.
+            for (const auto &path : known->devices) {
+                const auto device = deviceOf(path);
+                members << (device ? tree.folder(*device) : QString());
+                if (members.last().isEmpty() && path.startsWith("/dev/"))
+                    lost();
+            }
+        } else {
+            quint64 device = mount.device;
+            if (major(device) == 0) {
+                // Only a source below /dev names a device. Anything else is a
+                // server or just a word.
+                device = (mount.type == "bcachefs" ? firstDevice(mount.source, deviceOf) : deviceOf(mount.source)).value_or(0);
+                if (!device) {
+                    if (mount.type == "zfs" || mount.type == "bcachefs" || mount.type == "btrfs")
+                        lost();
+                    continue;
+                }
+            }
+            const auto folder = tree.folder(device);
+            if (folder.isEmpty())
+                continue;
+            members << folder;
+            if (mount.type == "btrfs" || mount.type == "bcachefs") {
+                // bcachefs up to Linux 6.17 has the number of its first device,
+                // newer ones have none.
+                auto &type = mount.type == "btrfs" ? btrfs : bcachefs;
+                if (!type)
+                    type.emplace(paths, mount.type);
+                const auto &all = type->filesystems;
+                const auto has = [&](const QStringList &list) { return list.contains(folder); };
+                if (std::ranges::count_if(all, has) == 1) {
+                    members = *std::ranges::find_if(all, has);
+                    if (members.contains(QString()))
+                        lost();
+                } else {
+                    moreDisks = true;
+                    lost();
+                }
+            }
+            members.sort();
+            key = members.join(u'\n');
         }
-        members.sort();
-        const auto key = members.join(u'\n');
-        const auto known = std::ranges::find(entries, key, &Entry::key);
-        if (known != entries.end()) {
-            if (betterMount(mount, known->filesystem.mount))
-                known->filesystem.mount = mount;
+        if (const auto same = entryFor(); same != entries.end()) {
+            same->places.append(mount);
             continue;
         }
         DiskFilesystem filesystem;
-        filesystem.mount = mount;
         filesystem.moreDisks = moreDisks;
+        filesystem.pool = pool;
         for (const auto &member : std::as_const(members)) {
             filesystem.complete &= tree.disks(member, filesystem.disks);
             filesystem.deviceBytes += tree.bytes(member);
         }
-        if (!filesystem.disks.isEmpty())
-            entries.push_back({key, filesystem});
+        if (filesystem.disks.isEmpty() && QFileInfo(members.first()).fileName().startsWith(u"zd"_s))
+            lost(); // A volume in a ZFS pool. Its device doesn't tell which.
+        entries.push_back({key, filesystem, {mount}});
     }
     QHash<int, qsizetype> byId;
     QMultiHash<int, qsizetype> children;
@@ -356,6 +433,7 @@ QList<DiskFilesystem> diskFilesystems(const QList<DiskMount> &mounts, const Disk
     // Follows the parents up to /. A sibling mounted on the same folder or on
     // one above it takes this one's place in the path.
     const auto findWay = [&](DiskFilesystem &filesystem) {
+        filesystem.way.clear();
         const auto *mount = &filesystem.mount;
         const auto covered = [&](const DiskMount &parent, const QByteArray &path, int except) {
             const auto [first, last] = children.equal_range(parent.id);
@@ -388,7 +466,18 @@ QList<DiskFilesystem> diskFilesystems(const QList<DiskMount> &mounts, const Disk
     QList<DiskFilesystem> result;
     for (auto &entry : entries) {
         auto &filesystem = entry.filesystem;
-        filesystem.reachable = findWay(filesystem);
+        if (filesystem.disks.isEmpty())
+            continue;
+        // The best place that can be reached, else the best one.
+        std::ranges::sort(entry.places, betterMount);
+        filesystem.reachable = std::ranges::any_of(entry.places, [&](const DiskMount &place) {
+            filesystem.mount = place;
+            return findWay(filesystem);
+        });
+        if (!filesystem.reachable) {
+            filesystem.mount = entry.places.front();
+            filesystem.way.clear();
+        }
         result.append(filesystem);
     }
     std::ranges::sort(result, {}, [](const DiskFilesystem &f) {
@@ -427,11 +516,22 @@ DiskMountName diskMountName(const QByteArray &path)
         const auto user = whole.indexOf(u'/', media.size());
         if (user < 0 || user + 1 == whole.size())
             break;
-        // udisks falls back to the UUID when there is no label: 4 or 8 hex
-        // digits a part, or 16 in one for NTFS.
+        // udisks falls back to the UUID when there is no label, and adds a
+        // number when the folder exists. Only the exact shapes, because labels
+        // like 2026-12-22 consist of the same characters.
         const auto identifier = [](QStringView part) {
-            return part.size() >= 8 && std::ranges::all_of(part, [](QChar c) {
-                return c == u'-' || (c >= u'0' && c <= u'9') || (c.toLower() >= u'a' && c.toLower() <= u'f');
+            static constexpr std::array shapes{
+                QStringView(u"xxxx-xxxx"), // FAT and exFAT
+                QStringView(u"xxxxxxxxxxxxxxxx"), // NTFS and UDF
+                QStringView(u"xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"),
+                QStringView(u"xxxx-xx-xx-xx-xx-xx-xx")}; // ISO 9660, its date and time
+            const auto digit = [](QChar c) { return c >= u'0' && c <= u'9'; };
+            return std::ranges::any_of(shapes, [&](QStringView shape) {
+                return part.size() >= shape.size() && part.size() <= shape.size() + 2
+                    && std::ranges::equal(part.first(shape.size()), shape, [&](QChar c, QChar x) {
+                        return x == u'-' ? c == x : digit(c) || (c.toLower() >= u'a' && c.toLower() <= u'f');
+                    })
+                    && std::ranges::all_of(part.sliced(shape.size()), digit);
             });
         };
         const auto parts = QStringView(whole).sliced(user + 1).split(u'/', Qt::SkipEmptyParts);
@@ -448,23 +548,29 @@ DiskSpaceRule diskSpaceRule(const DiskFilesystem &filesystem, const DiskInventor
         const auto disk = std::ranges::find(inventory.disks, id, &Disk::id);
         return disk != inventory.disks.end() && disk->available;
     });
-    if (!known || !filesystem.reachable || !filesystem.complete || filesystem.moreDisks)
+    // ZFS knows which devices it misses and doesn't wait for those.
+    if (!known || !filesystem.reachable || !filesystem.complete || (filesystem.moreDisks && filesystem.pool.isEmpty()))
         return DiskSpaceRule::Never;
     // These add up counters they keep in memory: ext4_statfs, xfs_fs_statfs,
-    // btrfs_statfs, f2fs_statfs, exfat_statfs and ext2_statfs in Linux v7.3.
-    static constexpr std::array memory{"ext2", "ext3", "ext4", "xfs", "btrfs", "f2fs", "exfat"};
+    // btrfs_statfs, f2fs_statfs, exfat_statfs and ext2_statfs in Linux v7.3,
+    // bch2_statfs in v6.7 to v6.17 and bcachefs 1.40.
+    static constexpr std::array memory{"ext2", "ext3", "ext4", "xfs", "btrfs", "f2fs", "exfat", "bcachefs"};
     const auto &type = filesystem.mount.type;
     if (std::ranges::any_of(memory, [&](const char *known) { return type == known; }))
         return DiskSpaceRule::Always;
-    if (type != "vfat")
+    if (type != "vfat" && filesystem.pool.isEmpty())
         return DiskSpaceRule::Never;
-    // fat_statfs() counts the free clusters on the disk once per mount. An SSD
-    // that is built in has nothing to spin up.
+    // fat_statfs() counts the free clusters on the disk once per mount. ZFS may
+    // have to load what it knows about the pool's first dataset.
     const bool solid = std::ranges::all_of(filesystem.disks, [&](const DiskId &id) {
-        const auto disk = std::ranges::find(inventory.disks, id, &Disk::id);
-        return !disk->removable && (disk->type == DiskType::Nvme || disk->type == DiskType::Ssd);
+        return diskSolid(*std::ranges::find(inventory.disks, id, &Disk::id));
     });
     return solid ? DiskSpaceRule::Always : DiskSpaceRule::WhenAwake;
+}
+
+bool diskSolid(const Disk &disk)
+{
+    return !disk.removable && (disk.type == DiskType::Nvme || disk.type == DiskType::Ssd);
 }
 
 bool diskAwake(const Disk &disk, const SystemPaths &paths)
@@ -585,7 +691,7 @@ quint64 diskMountIdentity(const DiskFilesystem &filesystem, DiskMountWatch &watc
 }
 
 DiskSpaceAnswer readDiskSpace(const DiskFilesystem &filesystem, DiskMountWatch &watch,
-                              const std::function<bool(quint64 identity)> &may)
+                              const std::function<bool(quint64 identity)> &may, const DiskSources &sources)
 {
     const auto mount = openMount(filesystem, watch);
     if (mount.fd.value < 0)
@@ -593,6 +699,11 @@ DiskSpaceAnswer readDiskSpace(const DiskFilesystem &filesystem, DiskMountWatch &
     const auto unique = identity(mount);
     if (may && !may(unique))
         return {};
+    if (!filesystem.pool.isEmpty()) {
+        // By its name, which can be another pool's after a change of mounts.
+        const auto space = readDiskPoolSpace(filesystem.pool, sources, [&] { return !watch.changed() && (!may || may(unique)); });
+        return watch.changed() ? DiskSpaceAnswer{{}, true} : DiskSpaceAnswer{space, false, unique};
+    }
     struct statvfs space{};
     if (::fstatvfs(mount.fd.value, &space) != 0)
         return {};
@@ -649,6 +760,8 @@ std::optional<int> DiskThermometer::readCelsius()
 {
     if (!m_folder || finished())
         return {};
+    for (auto &limit : m_limits)
+        limit.waits = false;
     const auto now = degrees("temp1_input", -40, 125);
     m_failures = now ? 0 : m_failures + 1;
     return now;
@@ -658,14 +771,17 @@ DiskThermometer::Limit DiskThermometer::readNextLimit() const
 {
     Limit limit;
     if (needsLimit())
-        limit.celsius = degrees(m_limits == 0 ? "temp1_max" : "temp1_crit", 40, 120, &limit.failed);
+        limit.celsius = degrees(nextLimit() == 0 ? "temp1_max" : "temp1_crit", 40, 120, &limit.failed);
     return limit;
 }
 
 void DiskThermometer::keep(const Limit &limit)
 {
-    if (needsLimit())
-        (m_limits == 0 ? m_warning : m_critical) = limit.celsius;
-    ++m_limits;
+    if (!needsLimit())
+        return;
+    auto &state = m_limits[nextLimit()];
+    state.celsius = limit.celsius;
+    state.waits = limit.failed && ++state.failures < 3;
+    state.known = !state.waits;
 }
 }

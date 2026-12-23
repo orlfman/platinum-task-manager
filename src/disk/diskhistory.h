@@ -52,6 +52,7 @@ struct DiskTemperature {
 // What the slow reads find out. Unset members aren't known.
 struct DiskDetails {
     std::optional<QList<DiskVolume>> volumes; // In display order.
+    bool unplaced = false; // A pool is mounted that may be on this disk too.
     std::optional<DiskTemperature> temperature;
     std::optional<QString> mainMount; // As shown. Empty like DiskVolume::name.
     bool operator==(const DiskDetails &) const = default;
@@ -64,7 +65,7 @@ struct DiskDetails {
 
 private:
     // Whether boot partitions count too.
-    bool onlyBoot() const { return volumes && std::ranges::all_of(*volumes, &DiskVolume::boot); }
+    bool onlyBoot() const { return volumes && !unplaced && std::ranges::all_of(*volumes, &DiskVolume::boot); }
 };
 
 class DiskSeries
@@ -138,6 +139,7 @@ private:
     std::map<DiskId, DiskDetails> m_details;
     DiskId m_selected;
     bool m_all = false, m_listed = false;
+    bool m_chosen = false; // By the user, not just the first in the list.
     qint64 m_end = 0;
 };
 }

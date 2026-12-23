@@ -49,6 +49,7 @@ add_library(about-system-data STATIC
     src/disk/diskdata.cpp
     src/disk/diskhistory.cpp
     src/disk/diskmounts.cpp
+    src/disk/diskpools.cpp
     src/disk/diskscanner.cpp
     src/processes/procdata.cpp)
 target_include_directories(about-system-data PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")

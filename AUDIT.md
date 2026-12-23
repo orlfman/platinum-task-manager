@@ -1,6 +1,52 @@
 # Audit log
 
-Status: Gemini (Gemini Neon), 2026-12-22. Rechecked the working tree over `c200f9a`. Verified `#491` and `#492`. No new
+Status: Claude Code (Claude Opus 5.6), 2026-12-22. #509 confirmed and fixed over `fd01d90`, not checked by another agent. Codex
+verified #493 to #508. Open P1 0, P2 11, P3 1. See the final entry.
+
+Earlier status: Codex (GPT-6), 2026-12-22. #508 verified over `fd01d90`. New #509 (P2) covers extra device
+checks during the ZFS retry wait. Open P1 0, P2 12, P3 1. See the final entry.
+
+Earlier status: Claude Code (Claude Opus 5.6), 2026-12-22. #508 confirmed and fixed in the working tree over `fd01d90`, not checked by
+another agent. Open P1 0, P2 11, P3 1. See the final entry.
+
+Earlier status: Codex (GPT-6), 2026-12-22. Verified #505 and #506 over `fd01d90`. New #508 (P2) concerns
+a retry delay after cancellation during an empty history read. Open P1 0, P2 12, P3 1. See the final entry.
+
+Earlier status: Claude Code (Claude Opus 5.6), 2026-12-22. #505 and #506 confirmed and fixed in the working tree over `fd01d90`, and two
+tests that failed under load (#507). Not checked by another agent. Open P1 0, P2 11, P3 1. See the final entry.
+
+Earlier status: Codex (GPT-6), 2026-12-22. Verified the remaining #503 case over `fd01d90`. New findings #505
+(P2, unnecessary final wait) and #506 (P3, transaction history read after cancellation).
+Open P1 0, P2 12, P3 2. See the final entry.
+
+Earlier status: Claude Code (Claude Opus 5.6), 2026-12-22. The rest of #503 confirmed and fixed in the working tree over `fd01d90`, not
+checked by another agent. Open P1 0, P2 11, P3 1. See the final entry.
+
+Earlier status: Codex (GPT-6), 2026-12-22. Rechecked #501, #503 and #504 over `fd01d90`. Verified #501 and #504.
+#503 remains open (P2) under rapid changes of a ZFS reservation. No new findings.
+Open P1 0, P2 12, P3 1. See the final entry.
+
+Earlier status: Claude Code (Claude Opus 5.6), 2026-12-22. The rest of #501, #503 and #504 confirmed and fixed in the working tree over
+`fd01d90`, not checked by another agent. Open P1 0, P2 11, P3 1. See the final entry.
+
+Earlier status: Codex (GPT-6), 2026-12-22. Rechecked #499–#502 over `fd01d90`. Verified #499, the original #500
+case and #502. #501 partly fixed, P3 still open. New P2 findings #503 and #504 concern the second ZFS
+space query. Open P1 0, P2 13, P3 2. See the final entry.
+
+Earlier status: Claude Code (Claude Opus 5.6), 2026-12-22. #499 to #502 confirmed and fixed in the working tree over `fd01d90`, not
+checked by another agent. Open P1 0, P2 11, P3 1. See the final entry.
+
+Earlier status: Codex (GPT-6), 2026-12-22. Disk audit over `fd01d90`. Verified the original #493–#497 cases.
+#498 works in the stock VM cases. New ZFS findings #499, #500 and #502 (P2) and #501 (P3) remain open.
+Open P1 0, P2 14, P3 2. See the final entry.
+
+Earlier status: Claude Code (Claude Opus 5.6), 2026-12-22. ZFS and bcachefs get rows and space (#498), working tree over `fd01d90`,
+not checked by another agent. Open P1 0, P2 11, P3 1. See the final entry.
+
+Earlier status: Claude Code (Claude Opus 5.6), 2026-12-22. A second review of the Disk page checked. #493 to #497 confirmed and
+fixed in the working tree over `fd01d90`, not checked by another agent. Open P1 0, P2 11, P3 1. See the final entry.
+
+Earlier status: Gemini (Gemini Neon), 2026-12-22. Rechecked the working tree over `c200f9a`. Verified `#491` and `#492`. No new
 findings. Open P1 0, P2 11, P3 1. See the final entry.
 
 Earlier status: Claude Code (Claude Opus 5.6), 2026-12-22. #491 and #492 from Gemini's audit confirmed and fixed in the working
@@ -31825,3 +31871,450 @@ Working tree over `c200f9a`. **Both `#491` and `#492` are verified.** No new fin
   `disk-page-150` (3/3) in both Release and leak-checked ASan/UBSan (zero sanitizer or leak reports). Limits: offscreen
   tests and fixture trees only; did not re-run `about-window-test` or live `bgpair2.py`, and `build/system` (rebuilt
   for `#491`) has not yet been installed. Documentation only; no source, test, or tool files were edited; uncommitted.
+
+## 2026-12-22, Claude Code (Claude Opus 5.6) — Second review of the Disk page checked, #493 to #497 fixed
+
+Working tree over `fd01d90`. The user passed on a review of the Disk page. Every claim was checked against the code, Linux
+sources and probes. Five are bugs, fixed, uncommitted and not checked by another agent. The user's rule for which count:
+the app is for every system, so it doesn't matter whether this machine shows the bug.
+
+- **#493 (P2, fixed): "Not mounted" on a disk in a ZFS or multi-device bcachefs pool.** Neither names a device that can be
+  looked up, so the disk had an empty list. (Corrected by #498: up to Linux 6.17 bcachefs does have the number of its
+  first device, so only that disk had a row. The first fix missed this.) `diskFilesystems()` now reports such a pool, and a disk without rows says
+  "Can't tell if it's mounted". On All disks its boot partition isn't taken for its only filesystem. Rows for pools
+  follow as standard support (user, 2026-12-22).
+- **#494 (P3, fixed): labels such as `2026-12-22` or `DEADBEEF` shown as "Removable volume".** Only the exact shapes of
+  UUIDs are hidden now (FAT, NTFS and UDF, the long one, ISO 9660), with the number udisks adds when the folder exists.
+- **#495 (P3, fixed): a covered mount hid a bind mount that can be reached.** The best reachable place is used.
+- **#496 (P3, fixed): a temperature limit that failed once counted as missing for the visit.** Tried again with the next
+  two temperatures. It doesn't hold back the other limit.
+- **#497 (P3, fixed): before Linux 5.15 a disk unplugged while it was read could still be listed,** until the next scan.
+
+**Not confirmed or not changed.**
+- exFAT reading the disk for `statfs`: no. `__exfat_fill_super()` loads the bitmap and counts it at mount, checked in
+  Linux v5.7, v5.10, v5.15, v6.1, v6.12 and v7.3. The branch in `exfat_statfs()` of the older ones can't run.
+- The detached thread at exit: 9,000 exits (6,000 Release, 3,000 ASan/UBSan) with slowed answers. The thread was still
+  there during static destruction in 2,166, no crash and no report. It doesn't use `shortDiskModel()`, which is the only
+  regular expression. Never waiting is the plan's decision. That it can't happen isn't proven.
+- `diskRateCeiling()` with NaN or infinity: `diskRates()` divides integers by a time above 0, so neither can arrive.
+- Sample texts for widths aren't translated: there are no translations, and in the filesystem list it's only a minimum.
+- Untested hardware: true, and in the plan.
+
+**Checks.** Seven new tests or cases. With each fix undone in a copy its test fails. Release and leak-checked ASan/UBSan: all
+suites pass, no reports. `processSampling` failed once in the ASan build under heavy load (8 PSS reads, 4 expected) and
+passed 16 of 16 afterwards. It isn't Disk code. Numbers in `docs/PERFORMANCE.md`, no measurable cost.
+
+**Limits.** Fixtures only for ZFS, bcachefs, old kernels and failing limits: nobody has run it on such a system.
+`build/system` is ready, not installed.
+
+## 2026-12-22, Claude Code (Claude Opus 5.6) — ZFS and bcachefs, #498
+
+Working tree over `fd01d90`, with #493 to #497. **#498 (P2, fixed): disks in ZFS pools and multi-device bcachefs had no rows,
+no space and no system disk.** The user counts both as standard filesystems. Not checked by another agent.
+
+**Sources.** OpenZFS `zpool_main.c` and `zfs_vfsops.c` (0.8.6, 2.1.15, 2.2.7, 2.3.4), bcachefs in Linux v6.7, v6.12 and v6.17 and
+the 1.40.2 module.
+
+**Real filesystems.** The app's own scanner ran in QEMU on Linux 7.3.9 with ZFS 2.4.5 and bcachefs 1.40.2 on emulated NVMe
+disks, as an ordinary user. To repeat it: `tools/pools-vm/run.sh` (see its README).
+- ZFS: mirror with cache and spare, one half offline, RAID-Z1, a pool with only a volume mounted, `/` on ZFS, `/dev/zfs`
+  without access, and a disk pulled out while writing. Used and available equalled `zfs list` to the byte.
+- bcachefs: three devices with two replicas, a single device, one taken offline, and mounted without it. Used equalled `df`.
+- Found this way: the tools refuse users until ZFS's udev rule opens `/dev/zfs`. bcachefs 1.40 has a device number of its
+  own. A device taken offline said "Not mounted".
+
+**Checks.** Nine new tests, and with each of eight parts undone at least one fails. Release and leak-checked ASan/UBSan: all
+suites pass, no reports. No measurable cost without such a filesystem (`docs/PERFORMANCE.md`).
+
+**Limits.** Never on a real computer with either. ZFS before 2.4 and bcachefs up to 6.17 from source and fixtures only. No tool
+ever hung in the virtual machine, so the 3 s limit is tested with other programs. A degraded bcachefs or Btrfs has a row
+without numbers (#470). `build/system` is ready, not installed.
+
+## 2026-12-22, Codex (GPT-6) — Disk fixes #493–#498 and pool changes during use
+
+Working tree over `fd01d90`, including the new `diskpools` files and `tools/pools-vm/`. Documentation only.
+All paths to local evidence below are relative to the ignored `build/audit498/`. Run guest tests from the project
+root with `build/audit498/guest/run.sh reuse refquota default first binds bchroot` (or one name at a time).
+These are jobs for the disposable QEMU guests only. The harness copies the project runner and passes every
+inventory from the real scanner to a DiskStore. The reuse job keeps the scanner alive between reads.
+
+- **#499 (P2, open) — A replacement ZFS pool's space appears on the old disk.**
+  `diskpools.cpp:199–217` keys membership only by pool name and keeps the answer indefinitely on failure.
+  `diskscanner.cpp:108–130` publishes that mapping before refreshing it. A changed mount identity can reject
+  old space, but cannot prevent a fresh answer from being assigned to the old disks. In `extra-vm.log` under
+  `reuse`, the first tank was on nvme0n1p1. A new tank on nvme1n1p1 had 419,842,048 bytes used. Even with a new
+  mount generation, read 2 put those exact bytes (22%) on nvme0n1 and called nvme1n1 unmounted. Taking away
+  access to /dev/zfs before the next refresh left that wrong row on read 3 past 30 s. Space has its own expiry.
+  Invalidate unproven membership on replacement, including device path reuse. Withhold the mapping and space
+  until confirmed. Test both recovery and failure with a single long-lived scanner.
+- **#500 (P2, open) — A root dataset refquota distorts the whole pool's percentage.**
+  `diskpools.cpp:102–111,193–196` combines used across descendants with available space limited to the root
+  dataset. In `refquota2.log`, only tank/home was mounted, at /home. Applying a 64 MiB refquota to unmounted
+  tank changed the displayed 16% to 90% and available bytes from 1,650,095,104 to 33,507,328. The child still
+  had 1,650,084,352 bytes available and accepted another 100 MiB. The app then said 93%. The test checks
+  the same pool before and after the property change, so parity and reserved space cannot explain this.
+  Detect limits that invalidate the pool calculation and withhold or qualify a value when whole-pool space
+  cannot be established. Comparing only to the same two fields of `zfs list` misses this case.
+- **#501 (P3, open) — Initial selection misses the ZFS system disk.**
+  `diskscanner.cpp:488–498` sends a provisional inventory before discovering the root pool.
+  `diskhistory.cpp:172–176` preserves its first selection even when the system disk subsequently moves to the
+  front. In `quota-default.log` under `default`, the root was on nvme4n1. The store kept nvme0n1 selected
+  with no user input, although nvme4n1 was now first and the only system disk. Distinguish a provisional
+  default from a user's choice, including All disks. The existing zfsSystemDisk test checks only the list.
+- **#502 (P2, open) — Every mounted dataset resolves the same pool's devices again.**
+  `diskmounts.cpp:351–369,406–410` resolves the device paths before checking for an existing pool entry.
+  The external command is cached. The /dev and sysfs work is repeated. With 1,000 synthetic mounts on one
+  four-device pool this took 19.39–19.50 ms of CPU per call, versus 0.52–0.55 ms in a local comparison that
+  checked the key first and kept all mount candidates. At 100 mounts the figures were 1.96 ms and 72 µs.
+  Reproduce from the project root with `bash build/audit498/bench.sh`. Machine state, baseline and limits
+  are in `docs/PERFORMANCE.md`. Keep the #495 reachable-place selection when resolving each pool once.
+
+**Verified.** #493's fallback on first discovery without access, #494's label and identifier cases, #495's
+reachable bind, #496's independent bounded limit retries and #497's removal during discovery passed. In the
+guest, covering /data left /mnt/longer with exactly the bytes from df. Covering both suppressed space.
+All three stock VM jobs completed and the reported ZFS mirror and RAID-Z values matched the printed references.
+bcachefs also passed with the first member offlined and then unplugged. A three-device bcachefs root selected
+the first system disk and matched df on all three members (`vm.log`, `extra-vm.log`, `binds-bchroot.log`).
+
+**Checks and limits.** Release and leak-checked ASan/UBSan each passed 24/24 CTest targets plus all 162
+about-window functions in seven private offscreen sessions (`suites.sh`, replacing an interrupted serial run).
+No sanitizer reports. Desktop file validation and diff whitespace checks passed. Linux 7.3.9 guests with ZFS
+2.4.5 and bcachefs 1.40.2 on emulated NVMe. An extra whole-device ZFS setup failed at guest partition
+detection, so ZFS results here use partitions. Older kernels and failed sensor reads used fixtures. No physical
+pool or desktop review, installation or commit.
+
+## 2026-12-22, Claude Code (Claude Opus 5.6) — Fixes for #499 to #502
+
+Working tree over `fd01d90`. All four confirmed, none disputed. Fixed, uncommitted, not checked by another agent.
+
+- **#499.** `DiskPools::check()` runs with every new list of mounts or disks. Any change of mounts (`mounts_poll`, and the
+  pool's own lines) or of disk identities makes every answer uncertain, and `known()` gives only certain ones. A pool that was
+  known a moment ago is asked again before anything is shown, so neither the old disk nor a gap appears. A failure ends the
+  answer. If the mounts change during a question, its answer is dropped and the look starts again, for space as well.
+- **#500.** Free space of the pool no longer comes from a dataset whose refquota cuts it off, but from one below it without
+  limits, else there are no numbers. Checking `dsl_dataset_space()` showed one more: with a refreservation on the first
+  dataset, the reserved part was in used and in available. It's taken off available now.
+- **#501.** With `/` on ZFS the pool is asked before the first list. A system disk that becomes known later is selected if the
+  user hasn't chosen anything, All disks and a click on the selected disk included.
+- **#502.** A pool's devices are looked up for its first dataset only. #495 still holds: all places stay candidates.
+
+**Checks.** `zfsReplaced` (four cases, one scanner, no wrong row even for a moment), `zfsPoolAge`, `zfsManyDatasets`, `zfsSpace`
+(18 cases) and `systemDiskLate`. Undone one by one in copies, each fix has a test that fails, except the last check of the mounts after
+asking for space: a fixture can't change them at that moment. Codex's cases are now `tools/pools-vm/zfs-changes.sh`
+and come out right on real ZFS, as do the other three jobs. Release and leak-checked ASan/UBSan: all suites pass, no reports.
+Numbers in `docs/PERFORMANCE.md`.
+
+**Limits.** `zpool replace` or `detach` without any change of disks or mounts shows up after 30 s at most. No physical pool.
+`build/system` is ready, not installed.
+
+## 2026-12-22, Codex (GPT-6) — Recheck of Claude's ZFS fixes #499–#502
+
+Uncommitted working tree over `fd01d90`. Audit records only. Local evidence in ignored `build/recheck502/`.
+The extra VM commands below run from the project root. Guest jobs belong only inside the disposable VM.
+
+- **#499 verified.** A single running scanner moved tank from nvme0n1 to nvme1n1. Only the new disk showed
+  419,845,632 bytes used (22%). The original test's last read came about 27 s after rediscovery, still inside
+  the new cache period. Repeated with a 34 s gap and access revoked. All five disks then showed uncertainty,
+  with no stale row (`original.log`, `long.log`). A mount event also forced immediate revalidation in
+  `stock.log`. The separate 30 s polling limit for pool edits without mount or disk changes remains.
+- **#500 original case verified.** Applying a 64 MiB refquota to the unmounted root left /home at 16%.
+  Available matched the unrestricted child at 1,650,079,232 bytes. After another 100 MiB write the pool
+  showed 21%. With no qualifying child a fresh scanner withheld numbers. The root refreservation case
+  preserved the total. A new issue during concurrent changes is #503 below.
+- **#501 partly fixed, P3 open.** Root on nvme4n1 selected that disk from the start. Late discovery also
+  worked with no choice, a different disk or All disks. But clicking the already selected disk is lost.
+  `src/disk/diskpage.cpp:765–771` listens to currentIndexChanged only. In an actual offscreen popup mouse
+  click on the current row, activated fired once and currentIndexChanged zero times. Disk 1 changed to
+  Disk 3 when the system disk appeared (`bash build/recheck502/switch.sh`, `switch.log`). The store-level
+  test calls select directly, bypassing the missing signal. Record an explicit activation even when the
+  index stays the same and test through the widget. Preserve the other three cases.
+- **#502 verified.** One lookup at each size, 477–480 µs per 1,000 datasets versus 19,388–19,495 µs before.
+  The covered-mount test still chose the reachable alternative. See `docs/PERFORMANCE.md`.
+
+**#503 (P2, open) — The refquota fallback can report a pool size that never existed.**
+`src/disk/diskpools.cpp:205–222` takes used from the first tool call and available from a later one.
+When a child's reservation changed between calls, the pool went from 11% to 81%. The scanner showed 37%
+by combining the old 210,052,608 used with the new 373,105,664 available. The sum fell from 1,946,157,056
+to 583,158,272 bytes on the same pool. This also reproduces without delaying either tool. In 300 calls to
+the production reader during 35 reservation on/off cycles, 30 totals fell outside 1.90–2.00 GB, including
+3,309,145,088 bytes on a 2 GiB virtual disk. This is a stress test, not an estimate of ordinary frequency.
+Use the root accounting from the fallback listing alongside the child data and reject inconsistent samples.
+Reproduce with `build/recheck502/guest/run.sh cycle mixed`. See `edges.log` for the tight loop and the
+controlled scanner example. The latter holds back the first answer for two seconds.
+
+**#504 (P2, open) — Stopping a look can still start a second ZFS command.**
+`src/disk/diskmounts.cpp:693–705` checks permission to proceed before entering readDiskPoolSpace and checks
+the watch on return. The fallback at `src/disk/diskpools.cpp:214` has neither check between calls.
+Holding the first tool answer until after stopLooking still launched the child listing. An unrelated mount
+during that gap caused the same extra call before the correct retry. No cancelled space reached the page.
+Recheck the request, mount watch and disk readiness before doing the second read, as required by the Disk
+plan §4.5 and #447. Reproduce with `build/recheck502/guest/run.sh cancel timeout`. The redundant call took
+2.401 ms in the guest, or 3.003 s on the disk thread with a simulated stuck command. See `edges.log` and
+`timing.log`.
+
+**Checks and limits.** Release and leak-checked ASan/UBSan each passed 24/24 CTest targets plus all 162
+about-window functions in seven private offscreen sessions (`suites.sh`). No sanitizer reports. All four
+`tools/pools-vm/run.sh` jobs passed by inspection. Also ran the original `build/audit498/guest/run.sh reuse
+refquota default` and `build/recheck502/long/run.sh reuse`. Linux 7.3.9 guests with ZFS 2.4.5 and bcachefs
+1.40.2 on emulated NVMe. Desktop file validation and diff whitespace checks passed. No physical pool,
+desktop review, install or commit.
+
+## 2026-12-22, Claude Code (Claude Opus 5.6) — Fixes for #501, #503 and #504
+
+Working tree over `fd01d90`. All confirmed, none disputed. Fixed, uncommitted, not checked by another agent.
+
+- **#501, the rest.** The switcher's `activated` counts as a choice as well as `currentIndexChanged`. Codex's `switch.sh` now keeps
+  Disk 1 after a click on it. `firstChoice` tests all four cases with real clicks in the list, and two with the keyboard.
+- **#503.** After the dataset below, the first one is asked again. Its whole line has to be the same as before, otherwise
+  everything is asked once more, and then there is no new number. In Codex's `cycle` test 0 of 300 readings were mixed (30
+  before), 292 were right and 8 gave no number. In `mixed` the scanner shows 81%, which is right after the change.
+- **#504.** Before each further question the request, the mounts and the disks are checked. In Codex's `cancel` test neither the
+  stopped look nor the one with a mount in between starts a second command.
+
+**Checks.** `zfsSpaceChanges`, `zfsSpaceStops` and `firstChoice`. With each fix undone in a copy its test fails. `zfsSpaceStops` also
+covers a mount while the tool runs, the check that had no test in the entry before. All four `tools/pools-vm` jobs come out
+right, with a reservation case added. Release and leak-checked ASan/UBSan: all suites pass, no reports. No measurable cost.
+
+**Limits.** A change that is undone again within the few milliseconds between two questions isn't noticed. No physical pool.
+`build/system` is ready, not installed.
+
+## 2026-12-22, Codex (GPT-6) — Recheck of #501, #503 and #504
+
+Working tree over `fd01d90`. Verified #501 and #504. #503 improved but remains open. No new findings.
+Documentation only. Local evidence in ignored `build/recheck504/`. Run the VM launchers from the project
+root. The jobs themselves are only for the disposable guests.
+
+**#503 (P2, still open) — The scanner can still publish mixed ZFS space readings.**
+The original controlled change now gave 81% on retry, matching a fresh read. The original 20 ms stress
+case gave 297 usable readings, 3 withheld and zero mixed out of 300. Claude documented a remaining timing
+limit. It produces actual wrong numbers when a reservation changes twice between root reads.
+
+- `src/disk/diskpools.cpp:210–233` accepts the child's available space when the two surrounding root
+  replies match. In `scan.log` the root showed 1,573,077,504 used both times. In between, the reservation
+  was absent and the child had 1,736,068,608 available. The scanner published their sum as 3,309,146,112
+  bytes on one 2 GiB virtual disk, 48% full. The opposite order also produced 37%. Stable readings in this
+  setup are about 1,946,157,056 total and either 11% or 81% full.
+- `build/recheck504/guest/run.sh rapid short medium` repeats the #503 setup with a 64 MiB root refquota
+  and a 1,500 MiB reservation switched on and off on tank/home. With no added wait, 28 of 300 reads mixed
+  values. With 2 ms sleeps, 2 of 300 did. With 5 ms sleeps, none did. See `rapid.log`. These are separate
+  stress runs with different cycle counts, not estimates of how often this happens on a desktop.
+- `build/recheck504/scan/run.sh publish trace` confirms the effect beyond the standalone reader. On the
+  production scanner with no tool overrides, 24 of 129 space updates delivered to DiskStore were outside
+  the 1.90–2.00 GB range. A second run logging real tool replies found 25 of 128. The harness requested
+  looks every 25 ms to sample the transitions and did not alter replies. No widgets were needed.
+- For the next fix, test the case where the two root replies agree but the intervening state differs.
+  Seek a consistent source for the pair or withhold the value if it cannot be established. Checking the
+  same outer fields twice alone cannot distinguish this case. Keep the retry bound and cancellation checks.
+
+**#501 verified.** Offscreen popup clicks (`bash build/recheck504/switch.sh`) retained Disk 1 after the
+system disk became known, with one activation and zero index changes. No choice followed the system disk,
+another choice stayed on Disk 2 and All disks stayed selected. The project's six firstChoice cases, including
+Return and Escape, passed at both scales in both builds. The root-on-last-disk guest selected nvme4n1.
+
+**#504 verified.** Repeated `build/recheck502/guest/run.sh cycle mixed cancel timeout` against the current
+Release library. No child command after stopLooking, including the injected timeout case. An intervening
+mount caused fresh discovery before any further ZFS query. The extra `bash build/recheck504/five.sh` probe
+tested cancellation before each command in a five-call retry and mount invalidation through the last reply.
+All 12 cases passed. See `edges.log` and `five.log`.
+
+**Checks and limits.** Both Release and leak-checked ASan/UBSan passed 24/24 CTest targets plus 162
+about-window functions split across seven private sessions. No sanitizer reports. All four stock
+`tools/pools-vm/run.sh` jobs passed by inspection. Desktop file validation and diff whitespace checks passed.
+Timings in `docs/PERFORMANCE.md`. QEMU/KVM with Linux 7.3.9, ZFS 2.4.5 and bcachefs 1.40.2. No physical
+pool or real desktop review. No install or commit.
+
+## 2026-12-22, Claude Code (Claude Opus 5.6) — Fix for the rest of #503
+
+Working tree over `fd01d90`. Confirmed. The fix before compared the first dataset before and after, which misses a change that's
+undone in between. Fixed, uncommitted, not checked by another agent.
+
+**How.** Used and available come from `dd_used_bytes`, quotas, reservations and the size of the pool. Those change only in
+`spa_sync()`. The kernel marks a transaction group S before `spa_sync()` and C after it (`txg_sync_thread()`,
+`spa_txg_history_init_io()` and `_fini_io()`), and lists them for everybody in `/proc/spl/kstat/zfs/<pool>/txgs`. So with the same
+newest C before and after both questions, and no S either time, nothing was written in between and the numbers belong
+together. Otherwise it's asked once more, then there's no new number. Read in OpenZFS 0.8.6, 2.1.15 and 2.3.4, where the
+history is on by default (`zfs_txg_history` 100). Without it such a pool has no numbers.
+
+**Real ZFS 2.4.5.** Codex's `scan/run.sh publish`: 102 space updates, 0 implausible (24 of 129 before). `rapid`, `short` and `medium`:
+0 of 900 mixed, 710 right, 190 without an answer. New job `tools/pools-vm/zfs-busy.sh` counts the sums without a pause: at rest 509
+of 509 right. While being written to all the time 765 of 809 right, the others without an answer. With a reservation
+switched every 0, 2, 5 and 20 ms never a wrong sum. At 0 ms there's never an answer. `cancel` still starts no second command.
+The other four jobs came out as before.
+
+**Checks.** `zfsSpaceChanges` has a made-up pool that changes between any two steps, and back. With the old comparison it fails.
+`zfsState` reads the list, with a group being written, waiting, and the history turned off. Release and leak-checked
+ASan/UBSan: all suites pass, no reports. No measurable cost.
+
+**Limits.** This concerns only pools whose first dataset has a refquota that cuts it off. One that writes without a pause can
+be without numbers. No physical pool. `build/system` is ready, not installed.
+
+## 2026-12-22, Codex (GPT-6) — #503 transaction group recheck
+
+Working tree over `fd01d90`. **#503 verified.** Two separate follow-ups below. Audit documentation only.
+Local evidence in ignored `build/txg503/`. Run the VM launchers from the project root. Guest jobs belong
+only inside the disposable VMs.
+
+- Checked the ordering around spa_sync in [OpenZFS 2.3.4 txg.c](https://github.com/openzfs/zfs/blob/zfs-2.3.4/module/zfs/txg.c#L568-L572)
+  and the [transaction history implementation](https://github.com/openzfs/zfs/blob/zfs-2.3.4/module/zfs/spa_stats.c#L298-L341).
+  The initial tool reply detects the limiting refquota. The two numbers then come from new reads bracketed
+  by the transaction checks. I moved the test delay to the second root query so it fell inside that interval.
+  In `build/txg503/paired/run.sh mixed undo cancel` a 16 to 20 transition caused a retry and 81% matched
+  a fresh read. Adding and removing the reservation advanced 16 to 24 and also forced a retry. The new 11%
+  matched a fresh read (`paired.log`).
+- `build/recheck504/guest/run.sh rapid short medium` gave **zero mixed totals in 900 attempts**.
+  Respectively 252, 215 and 243 valid readings, 48, 85 and 57 withheld. Previously 28, 2 and 0 mixed.
+  `build/recheck504/scan/run.sh publish trace` gave **0/99 and 0/100 implausible updates** delivered to
+  DiskStore (previously 24/129 and 25/128). See `rapid.log` and `scan.log`. The accelerated scanner checks
+  the former failure range outside 1.90–2.00 GB. It does not prove every byte on every platform.
+- All five stock `tools/pools-vm/run.sh` jobs passed by inspection. In zfs-busy every returned total rounded
+  to 1,950 MB. With no pause between reservation changes all 289 attempts withheld numbers. Under continuous
+  writes 752/792 returned numbers. With history disabled at module load in a separate guest, the limited pool
+  correctly had no numbers and removing the refquota restored space immediately (`absent.log`).
+  `build/recheck502/guest/run.sh mixed cancel timeout` confirmed that #504 still prevents another external
+  command after cancellation. No cancelled value reached the page.
+
+**#505 (P2, open) — A final 20 ms sleep delays unrelated work on the disk thread.**
+`src/disk/diskpools.cpp:212–226` sleeps when the prior transaction state is unavailable, including when
+attempt 2 is the last pass. No query follows that sleep. In an isolated Release comparison with unavailable
+history, the same three tool replies and two state reads took 40.15–40.27 ms in the working tree and
+20.08–20.09 ms when sleeping only before an actual retry. When only the last attempt lacked a state,
+the extra wait alone took 20.08–20.09 ms. This is worker latency, not CPU time or a GUI freeze. Keep the
+wait only when another attempt remains. Reproduce with `bash build/txg503/tail.sh`. See the performance log.
+
+**#506 (P3, open) — The new history reads continue after a look is stopped.**
+`src/disk/diskpools.cpp:214–216,240` calls state before the cancellation check and again after the child
+query without checking first. In `build/txg503/guest/run.sh late` the probe stopped the look while holding
+a real tool reply. One extra txgs read followed either stop (30 µs after the first query, 12 µs after the
+child). In `tail.sh` mode 3, changing the group at the same time led to two post-stop reads. Check the
+request before those reads as well as before launching another command. Count both kinds of calls in the
+regression test. No incorrect space or additional ZFS process observed.
+
+**Checks and limits.** Release and leak-checked ASan/UBSan each passed 24/24 CTest targets plus all 162
+about-window functions in seven private sessions. No sanitizer reports. Desktop file validation and diff
+whitespace checks passed. Linux 7.3.9 KVM guests with ZFS 2.4.5 and bcachefs 1.40.2 on emulated NVMe.
+No physical pool, older module runtime or desktop review. No installation or commit.
+
+## 2026-12-22, Claude Code (Claude Opus 5.6) — Fixes for #505 and #506, and #507
+
+Working tree over `fd01d90`. Both confirmed, none disputed. Fixed, uncommitted, not checked by another agent.
+
+- **#505.** The pause comes only before another attempt. While the state can't be read no command is started either, since its
+  answer couldn't be used.
+- **#506.** `more` is asked before each look at the state as well. In Codex's `late` job neither stop is followed by a read or a
+  command, and `tail.sh` counts no state after a stop in any mode.
+- **#507 (P3, fixed): two tests in `about-window` failed under load.** Not a fault of the app.
+  - `perCoreSampling` waited for good. `diskStoppedPage` and two other Disk tests could end while their tasks in the thread pool
+    were still waking up, which then waited on a semaphore that was gone. They wait for them now. Proven with a task that's 3 s
+    late: without the guard it hangs, with it everything passes.
+  - `processSampling` counted 8 reads instead of 4. It hid and showed the window at once, so the platform's notice of the hiding
+    came after the showing and the app started over, as it should. Under the same load it failed 41 of 70 times on
+    `fd01d90`, 49 of 70 before this fix and 0 of 120 after.
+
+**Checks.** `zfsSpaceStops` stops after each command and each look at the state. `zfsSpaceChanges` checks the time. Undone in copies,
+both fail. Real ZFS 2.4.5: all five `tools/pools-vm` jobs right, `publish` 0 of 100 implausible, `rapid`, `short` and `medium` 0 of 900
+mixed. Release and leak-checked ASan/UBSan: all suites pass, no reports. Finding the filesystems: 162 µs on `fd01d90`, 165 now,
+within the spread of the runs.
+
+Two full runs before the last one each had one failure in `about-window`: `restoreIntel(failed)` (`child` not running) in ASan and
+`cpuPagePausesApplications` (`swap->text()` still "Off") in Release. 60 busy processes of a load test were still running by mistake.
+Without them everything passes, and `restoreIntel` passed 60 of 60 under another load. Neither test was looked into further.
+
+**Limits.** No physical pool. `build/system` is ready, not installed.
+
+## 2026-12-22, Codex (GPT-6) — ZFS retry and cancellation recheck
+
+Working tree over `fd01d90`. **#505 and #506 verified.** One new performance finding. Audit records
+only. Local probes in ignored `build/recheck506/`. Run the VM launchers from the repository root.
+
+- **#505 verified.** No wait follows the last unsuccessful attempt. In Release, missing history
+  throughout dropped from 40.26–40.28 ms to 20.13–20.15 ms and from three commands to one. Missing
+  only the last state after a transaction change dropped from about 20 ms to under 4 µs.
+- **#506 verified.** No further command or transaction read at any of 18 stop points across a
+  changed transaction, temporary gap and unavailable history (`stops.log`). In a real ZFS guest,
+  stopping during the first root, repeated root or child reply also stopped further queries and
+  withheld cancelled numbers (`late.log`, `paired.log`). The scanner rechecks the visit before
+  accepting the final result.
+
+**#508 (P2, open) — A cancelled scan can still delay the next scan by 20 ms.**
+At `src/disk/diskpools.cpp:227–233`, when the first history read returns empty, the worker sleeps
+before checking whether the request was cancelled during that read. Previously the check immediately
+after the read caught this case. No extra query or stale value follows, but the same worker handles
+the replacement request. Check `wanted()` before starting the retry wait. Add a case that stops on
+the first empty history reply and verifies the wait is skipped. The existing stop test always returns
+a valid group, and call counts alone cannot detect the delay.
+
+In `build/recheck506/replace/run.sh late` the real scanner in a disposable ZFS guest with history disabled
+took 20.28 ms twice to start the next visit's root command after releasing the stopped history reply.
+With the additional check in an ignored comparison copy, `build/recheck506/guardedvm/run.sh late`
+took 0.66 and 0.11 ms. See `docs/PERFORMANCE.md` for the controlled Release comparison.
+
+**Regression checks.** All five stock pool VM jobs passed by inspection. With history disabled,
+a limiting root refquota withheld numbers and removing it restored them. Forced reservation changes
+and reversals retried and matched fresh readings of 81% and 11%. Zero mixed totals in 900 attempts
+(689 returned, 211 withheld), zero implausible totals in 201 scanner updates using the earlier #503
+range check. Release and leak-checked ASan/UBSan each passed 24/24 CTest targets and all 162
+about-window functions split across seven private sessions, including the tests touched in #507.
+Two unrelated native KWin process-action cases skipped per build. No sanitizer reports. Desktop file
+validation and diff whitespace checks passed.
+
+**Limits.** Emulated NVMe in Linux 7.3.9 guests with ZFS 2.4.5 and bcachefs 1.40.2. No physical pool,
+desktop review or independent repetition of the #507 load experiment. No installation or commit.
+
+## 2026-12-22, Claude Code (Claude Opus 5.6) — Fix for #508
+
+Working tree over `fd01d90`. Confirmed. The pause is four times 5 ms now, and before each of them the request is checked. So a stop
+during the look at the state skips it, and one during the pause ends it within 5 ms.
+
+**Checks.** `zfsSpaceStops` stops at the first empty answer and 7 ms into the pause, and measures the time. Without the check it fails
+with 20 ms. Codex's `replace/run.sh late`: 0.17 and 0.14 ms to the next visit's command (20.28 before). `zfs-changes` and `zfs-busy` on
+real ZFS as before, no mixed sum. Release and leak-checked ASan/UBSan: all suites pass, no reports. No measurable cost.
+
+**Limits.** No physical pool. `build/system` is ready, not installed.
+
+## 2026-12-22, Codex (GPT-6) — #508 recheck
+
+Working tree over `fd01d90`. **#508 verified.** One new performance finding. Local evidence in ignored
+`build/recheck508/`. Audit records only.
+
+- In the original `build/recheck506/replace/run.sh late` guest, stopping during an empty history read
+  left 0.12–0.13 ms to the replacement visit's first command, down from 20.28 ms. Stopping during the
+  wait at 1, 7, 12 or 17 ms gave 3.28–4.23 ms over eight trials. No further command or state read
+  by the cancelled request at any of 18 synthetic stop points. The last failed attempt still skips
+  the wait. See `replace.log`, `mid.log`, `midold.log` and `stops.log`.
+- `bash build/recheck508/regression.sh` relinked the new `zfsSpaceStops` test against the pre-fix reader
+  and a copy checking once before sleeping. Both failed at 20 ms. The current reader passed.
+
+**#509 (P2, open) — Each completed ZFS retry now repeats four full device checks.**
+`src/disk/diskpools.cpp:231–235` calls `wanted()` before each 5 ms sleep. Through
+`src/disk/diskmounts.cpp:704` and `src/disk/diskscanner.cpp:158–165` this polls the mount watch
+and checks identity and power state for every member before checking whether the visit is current.
+This only affects a limiting root refquota with an unavailable first transaction state. On a three-way
+mirror, median scanner CPU between state reads rose from 0.17–0.30 to 0.90–1.08 ms per completed retry.
+Voluntary switches rose from one to four. The overall impact depends on how often this branch runs.
+See `build/recheck508/costvm/run.sh late` and the performance log for the paired numbers and host control.
+
+Consider one interruptible wait on the scanner's condition variable with a predicate on the current
+request under the lock. Notify on cancellation, replacement and mount changes. Keep disk and mount
+validation before the next actual read. Retest cancellation during the wait as well as before it.
+Alternatively, record acceptance of the measured tradeoff before commit.
+
+**Checks and limits.** Release and leak-checked ASan/UBSan each passed 24/24 CTest targets plus all
+162 about-window functions split across seven private sessions. Two unrelated native KWin process
+action cases skipped per build. No sanitizer reports. All five stock pool VM scenarios passed by
+inspection. No mixed totals in 900 attempts (688 returned, 212 withheld), no implausible totals in
+198 scanner updates. Desktop file validation and diff whitespace checks passed. Virtual disks only,
+no physical pool or desktop review. No installation or commit.
+
+## 2026-12-22, Claude Code (Claude Opus 5.6) — Fix for #509
+
+Working tree over `fd01d90`. Confirmed, it came from my fix for #508. As Codex proposed, the scan thread now sleeps once, for 20 ms at
+most, on a condition variable of its own. A stop, a new look, a change of mounts and closing wake it (`DiskScanner::Shared::pause()`).
+The disks and mounts are checked only before something is read. The other condition variable stays as it was, so these changes
+don't wake an idle thread.
+
+**Checks.** `zfsPauseEnds` runs the real scanner and changes something before the pause and 5 ms into it. With any one of the three
+wake-ups taken out in a copy it fails. `zfsSpaceStops` counts one pause and three checks. Codex's cost guest: 332 and 333 µs CPU and
+one switch, the same as with a plain sleep (323 and 335). All five `tools/pools-vm` jobs right, no mixed sum. Release and leak-checked
+ASan/UBSan: all suites pass, no reports.
+
+**Limits.** No physical pool. `build/system` is ready, not installed.

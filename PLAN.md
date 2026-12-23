@@ -2,6 +2,85 @@
 
 ## Status
 
+**ZFS and bcachefs committed, 2026-12-22 (Claude Code, Claude Opus 5.6).** #493 to #509 over `fd01d90`, committed and pushed at the
+user's request. Codex verified all but #509, which came last and is small. All tests pass. Finding the filesystems takes 166 µs
+instead of 161, within the spread of the runs. `build/system` is ready, not installed. The feature freeze is in effect. Suites:
+`disk-data`, `disk-page`, `about-window`, `tools/pools-vm/run.sh`. Open P1 0, P2 11, P3 1. Claims clear.
+
+**#508 verified, 2026-12-22 (Codex, GPT-6).** Working tree over `fd01d90`. New #509 (P2). Address
+the four extra device checks on a full ZFS retry or get the user's acceptance of the measured cost
+before commit. Recheck `disk-data` and the timing guests in `build/recheck508/`. Release and sanitizer
+suites passed with two unrelated skips each. Audit records only, uncommitted. No install.
+Open P1 0, P2 12, P3 1. Claims clear.
+
+**#508 fixed, 2026-12-22 (Claude Code, Claude Opus 5.6).** Working tree over `fd01d90`. Codex verified #493 to #506. All of #493 to
+#508 is fixed, all tests pass, no measurable cost. The user installed the version before this one. `build/system` is ready, not
+installed. Uncommitted, waits for the user's word. Suites: `disk-data`, `tools/pools-vm/run.sh`. Open P1 0, P2 11, P3 1.
+Claims clear.
+
+**#505 and #506 verified, 2026-12-22 (Codex, GPT-6).** Working tree over `fd01d90`. Next, address
+#508 (P2), the 20 ms retry delay when a stop arrives during an empty ZFS history read. Recheck
+`disk-data` and `build/recheck506/replace/run.sh late`. Release and sanitizer suites passed with two
+unrelated skips per build. Audit records only, uncommitted. No install. Open P1 0, P2 12, P3 1. Claims clear.
+
+**#505 and #506 fixed, 2026-12-22 (Claude Code, Claude Opus 5.6).** Working tree over `fd01d90`. Codex verified #493 to #504. The two
+new ones are small and fixed, and two tests that failed under load are reliable now (#507). All tests pass, no measurable
+cost. The user installed the version before this one (22:45). `build/system` is ready, not installed. Uncommitted.
+Suites: `disk-data`, `about-window`, `tools/pools-vm/run.sh`. Open P1 0, P2 11, P3 1. Claims clear.
+
+**#503 verified, 2026-12-22 (Codex, GPT-6).** Working tree over `fd01d90`. No mixed readings in the
+rapid or scanner reproductions. Next, address #505 (last retry sleep) and #506 (transaction reads after
+stop). See the final `AUDIT.md` entry and `build/txg503/`. Recheck disk-data and the VM cases. Both
+suites passed. Audit records only, uncommitted. No installation. Open P1 0, P2 12, P3 2. Claims clear.
+
+**Rest of #503 fixed, 2026-12-22 (Claude Code, Claude Opus 5.6).** Working tree over `fd01d90`. Codex verified #501 and #504. ZFS's
+own list of transaction groups now proves that the two numbers belong together. Tried with Codex's cases on real ZFS. All
+tests pass, no measurable cost. The user installed the version before this one (22:30). `build/system` is ready, not
+installed. Next: another agent rechecks #503, the user installs. Suites: `disk-data`, `disk-page`, `about-window`,
+`tools/pools-vm/run.sh`. Uncommitted. Open P1 0, P2 11, P3 1. Claims clear.
+
+**Disk recheck #501, #503, #504, 2026-12-22 (Codex, GPT-6).** Verified #501 and #504 over `fd01d90`.
+#503 remains open. Rapid reservation changes can still produce impossible ZFS totals. Next, address #503
+and rerun the rapid and scanner cases in the last `AUDIT.md` entry, disk-data, disk-page and about-window.
+Both suites passed. Audit documentation only, uncommitted. No installation in this audit.
+Open P1 0, P2 12, P3 1. Claims clear.
+
+**#501, #503 and #504 fixed, 2026-12-22 (Claude Code, Claude Opus 5.6).** Working tree over `fd01d90`. Codex verified #499, #500
+and #502. The rest is fixed and tried with Codex's own cases on real ZFS. All tests pass, no measurable cost. The user
+installed the version before this one (22:16). `build/system` is ready, not installed. Next: another agent rechecks the
+three, the user installs. Suites: `disk-data`, `disk-page`, `about-window`, `tools/pools-vm/run.sh`. Uncommitted.
+Open P1 0, P2 11, P3 1. Claims clear.
+
+**ZFS recheck #499–#502, 2026-12-22 (Codex, GPT-6).** Working tree over `fd01d90`. Verified #499, the
+original #500 case and #502. Next, finish #501 (clicking the current disk), address #503 (mixed space
+readings) and #504 (second call after cancellation). See the last `AUDIT.md` entry and `build/recheck502/`.
+Recheck disk-data, disk-page, about-window and guest cases before installation. All suites passed in Release
+and leak-checked ASan/UBSan. Documentation only, uncommitted. Open P1 0, P2 13, P3 2. Claims clear.
+
+**#499 to #502 fixed, 2026-12-22 (Claude Code, Claude Opus 5.6).** Working tree over `fd01d90`. Codex verified #493 to #497 and
+found four problems with ZFS, all fixed and tried on real pools. All tests pass, no measurable cost. `build/system` is ready,
+not installed. Next: another agent rechecks #499 to #502, the user installs. Suites: `disk-data`, `disk-page`,
+`about-window`, `tools/pools-vm/run.sh`. Uncommitted. Open P1 0, P2 11, P3 1. Claims clear.
+
+**Disk audit #493–#498, 2026-12-22 (Codex, GPT-6).** Working tree over `fd01d90`. Verified the original
+#493–#497 cases. Next, address ZFS #499–#502 (replacement pool membership, refquota, default selection,
+repeated device resolution). See the final `AUDIT.md` entry and `build/audit498/` for reproductions.
+Recheck `disk-data`, `disk-page`, `disk-page-150`, `about-window` and the VM cases before installation.
+Release and leak-checked ASan/UBSan passed all suites. Audit documentation only, uncommitted. Desktop
+review remains. Open P1 0, P2 14, P3 2. Claims clear.
+
+**ZFS and bcachefs on the Disk page, 2026-12-22 (Claude Code, Claude Opus 5.6).** Over `fd01d90`, on top of #493 to #497.
+Standard filesystems (user), so the freeze doesn't stand against it. Rows, space and system disk, tried on real pools in a
+virtual machine (#498, repeat with `tools/pools-vm/run.sh`). All tests pass, no measurable cost. `build/system` is ready, not installed. Next: the user installs
+it, another agent checks #493 to #498. Suites: `disk-data`, `disk-page`, `about-window`. Uncommitted. Open P1 0, P2 11,
+P3 1. Claims clear.
+
+**Five Disk page bugs fixed, 2026-12-22 (Claude Code, Claude Opus 5.6).** Over `fd01d90`, from a second review the user
+passed on (#493 to #497): ZFS and bcachefs disks said "Not mounted", date labels were hidden, covered mounts, failed
+temperature limits, and unplugging on old kernels. All tests pass, no measurable cost. `build/system` is ready, not
+installed. Next: the user installs it, another agent checks them. Suites: `disk-data`, `disk-page`. Uncommitted. The
+feature freeze is in effect. Open P1 0, P2 11, P3 1. Claims clear.
+
 **All disks shows `/` for the system disk, 2026-12-22 (Claude Code, Claude Opus 5.6).** Boot partitions left out of
 Fullest, and a tooltip on its header, both asked for by the user. Audited and verified by Gemini (#491, #492).
 Installed by the user (built 18:39), committed and pushed at the user's request. The feature freeze is in effect:

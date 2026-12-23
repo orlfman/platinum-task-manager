@@ -156,8 +156,8 @@ Active time      Response time          Capacity      3.6 TB
     also in tooltips.
 - **Mount points** under `/run/media/<user>/` and `/media/<user>/` show only
   the last part, so the user name isn't in screenshots. That part can itself
-  be the filesystem's UUID. If it looks like one (hex digits and dashes, as
-  udisks names them), show "Removable volume" everywhere, tooltips and
+  be the filesystem's UUID. If it has the exact shape of one
+  (#494, a label like `2026-12-22` hasn't), show "Removable volume" everywhere, tooltips and
   accessible names included. Otherwise only a filesystem row's own tooltip
   has the whole path.
 - **Active time graph:** 0 to 100%, one filled line in the accent colour.
@@ -192,6 +192,10 @@ Active time      Response time          Capacity      3.6 TB
     space.
   - Nothing mounted: "Not mounted" in place of the list. Not known yet, or
     `mountinfo` unreadable: nothing there, never "Not mounted".
+    A disk without a row while a pool is mounted that can't be traced to all
+    its disks says
+    "Can't tell if it's mounted" (#493). Its boot partition isn't taken for
+    the only one either.
 - **Width and height:** fits `W_page` (584 px Platinum, 548 px floor) with
   long models, long mount points and translated strings. Two graphs and three
   rows must not raise the window's minimum height. If they do, show two rows
@@ -420,7 +424,8 @@ First match wins:
 - **One row per filesystem,** each once. Bind mounts and Btrfs subvolumes
   repeat the same filesystem. Its mount point is `/`, else `/home`, else the
   shortest, with alphabetical order for ties. The whole filesystem goes before a
-  bind mount of one of its folders, however short its path.
+  bind mount of one of its folders, however short its path. A place that's
+  covered by another mount comes after every one that can be reached (#495).
   - Used is `f_blocks − f_bfree` and free is `f_bavail`, both × `f_frsize`, as
     `df` does. The size shown is `f_blocks`, and the percentage is `df`'s:
     used ÷ (used + free), rounded up, so anything above 0 is at least 1%.
@@ -429,8 +434,50 @@ First match wins:
     because some space is reserved for the system.
   - **A filesystem spread over several disks** appears on each of them with
     its full numbers, and the tooltip says "Shared with Disk 3".
-  - ZFS and bcachefs: no rows in the first version unless the mapping above
-    already works. Record which, don't guess.
+  - **ZFS and bcachefs are filesystems like any other** (user, 2026-12-22): a
+    row on every disk they're on, with space, and the system disk is known.
+    That they were missing from the first version was a gap, not a feature
+    left out, so the freeze doesn't apply (#498).
+    - **bcachefs:** `/sys/fs/bcachefs/<name>/dev-*/block` lists the devices. The
+      mount has the first device's number up to Linux 6.17 and one of its own
+      in 1.40, then the source (`/dev/sda1:/dev/sdb1`) names them. A device
+      without `block` is missing. `bch2_statfs()` answers from memory.
+    - **ZFS:** nothing in `/sys` or `/proc` says which disks a pool is on.
+      `zpool list -HvPLp` does, asked by the scan thread at most every 30 s.
+      Spares don't count until used. All datasets of a pool are one row, and
+      its devices are looked up once for all of them (#502).
+    - An answer counts only while no mount and no disk has changed since before
+      the question, because another pool can take over the name and another
+      disk the path. After a change it's asked again before the row is shown.
+      No answer, no row (#499).
+    - **Space of a pool** comes from `zfs list` for its first dataset. `df`
+      knows only one dataset: 1% where the pool was at 16%. `zpool`'s own
+      numbers count RAID-Z parity. Available doesn't include what the first
+      dataset has reserved for itself, which is used already. When its
+      refquota cuts available off, a dataset below it without limits tells
+      instead. Without one there are no numbers (#500). The two numbers
+      count only if the pool has written nothing between them: ZFS changes
+      its space only in `spa_sync()`, and `/proc/spl/kstat/zfs/<pool>/txgs`
+      shows which transaction group was written last (C) and whether one is
+      being written (S). Comparing the first dataset isn't enough, it can
+      change and change back. Two tries, then the last value stays until it's
+      too old (#503). The same without that file (`zfs_txg_history` 0). Before every further question and every look at `txgs`: does
+      anybody still want it, are the mounts the same and the disks ready
+      (#504, #506)? While it's being written nothing is asked, only looked
+      at once more after 20 ms (#505), which end as soon as nobody wants it
+      any more (#508): one sleep that a stop, a new look or a change of mounts
+      wakes up, not a question every few ms (#509).
+    - With `/` on ZFS the pool is asked before the first list of disks, for 3 s
+      at most, because the system disk is selected first. If it's known only
+      later, it's selected then, unless the user has chosen. Picking the disk
+      that's already shown is a choice too (#501).
+    - The tools come from system folders only, with an empty environment, for
+      3 s at most. On a hard disk the first request waits until it's awake,
+      as for vfat. Disks without a motor (cache, log) don't have to be busy.
+    - Without the tools or without access to `/dev/zfs`: "Can't tell if it's
+      mounted". The same for disks without a row while a device is missing
+      from a ZFS, bcachefs or Btrfs filesystem, since it may be that disk.
+    - Not traced: which pool a mounted ZFS volume (`/dev/zd0`) is in.
 - **Only ask a filesystem that can answer from memory** (#444, #445).
   Network mounts can hang for minutes, FUSE asks another process, autofs
   mounts things, and some answers come from the disk itself.
@@ -604,7 +651,8 @@ Rules (#447):
 - **The temperature has its own 10 s,** from one request to the next, timed by
   the scan thread whatever else causes a look. It's shown before its limits are
   read (#469, #477). A limit counts as read only after the checks that follow
-  it, otherwise it's read again next time. A change of mounts doesn't discard it: it belongs to the
+  it, otherwise it's read again next time. One that fails is tried again with
+  the next two temperatures and doesn't hold back the other limit (#496). A change of mounts doesn't discard it: it belongs to the
   drive (user, 2026-12-22).
 - Values are stamped before the request, so they're never younger than they
   look.

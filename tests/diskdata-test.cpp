@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 orlfman
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+#include "disk/diskpools.h"
 #include "disk/diskscanner.h"
 
 #include <QDir>
@@ -14,7 +15,9 @@
 #include <mutex>
 #include <fcntl.h>
 #include <sys/stat.h>
+#include <sys/wait.h>
 #include <sys/statvfs.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 using namespace About;
@@ -363,12 +366,39 @@ private Q_SLOTS:
     void quietWork();
     void sameInstant();
     void selection();
+    void systemDiskLate();
     void storeSample();
     void mountInfo();
     void mountedPartitions();
     void stackedDevices();
     void btrfs();
     void bindMounts();
+    void coveredBindMount();
+    void unplacedPools_data();
+    void unplacedPools();
+    void poolNames();
+    void poolLists();
+    void zfsPools();
+    void zfsSystemDisk();
+    void zfsLooks();
+    void zfsReplaced_data();
+    void zfsReplaced();
+    void zfsPoolAge();
+    void zfsManyDatasets();
+    void zfsSpace_data();
+    void zfsSpace();
+    void zfsSpaceChanges();
+    void zfsState();
+    void zfsSpaceStops();
+    void zfsPauseEnds_data();
+    void zfsPauseEnds();
+    void zfsLooksWhenAwake();
+    void bcachefsMembers_data();
+    void bcachefsMembers();
+    void diskTools();
+    void unplugWithoutSequence();
+    void limitsFail();
+    void heatLimitFails();
     void neverAsked_data();
     void neverAsked();
     void hiddenMounts();
@@ -1301,6 +1331,38 @@ void DiskDataTest::selection()
     QCOMPARE(store.selected()->id, (DiskId{5, 5}));
 }
 
+// The first list may not know it yet. Then it's still the one to start with,
+// unless the user has chosen (#501).
+void DiskDataTest::systemDiskLate()
+{
+    const auto disk = [](quint64 n, std::optional<bool> system = {}) { Disk d; d.id = {n, n}; d.system = system; return d; };
+    const DiskInventory early{{disk(1), disk(2), disk(3)}, 0}, late{{disk(3, true), disk(1, false), disk(2, false)}, 0};
+    const auto after = [&](auto choose) {
+        DiskStore store;
+        store.setInventory(early);
+        choose(store);
+        store.setInventory(late);
+        return store.selected() ? store.selected()->id.node : 0;
+    };
+    QCOMPARE(after([](DiskStore &) {}), 3ULL);
+    QCOMPARE(after([](DiskStore &store) { store.select({2, 2}); }), 2ULL);
+    QCOMPARE(after([](DiskStore &store) { store.select({1, 1}); }), 1ULL); // Also the one that was there already.
+    QCOMPARE(after([](DiskStore &store) { store.selectAll(); }), 0ULL);
+    // Only the first time: later it follows its disk like any other.
+    DiskStore store;
+    store.setInventory(late);
+    store.setInventory({{disk(1, true), disk(3, false)}, 0});
+    QCOMPARE(store.selected()->id, (DiskId{3, 3}));
+    // The chosen one is gone, so the choice is as well.
+    DiskStore gone;
+    gone.setInventory(early);
+    gone.select({2, 2});
+    gone.setInventory({{disk(1), disk(3)}, 0});
+    QCOMPARE(gone.selected()->id, (DiskId{1, 1}));
+    gone.setInventory(late);
+    QCOMPARE(gone.selected()->id, (DiskId{3, 3}));
+}
+
 void DiskDataTest::storeSample()
 {
     DiskStore store;
@@ -1486,6 +1548,62 @@ void DiskDataTest::bindMounts()
     QCOMPARE(f.summary(), (QStringList{u"/home=sda"_s, u"/mnt/long=sda"_s}));
 }
 
+// The best place is hidden, another one of the same filesystem isn't.
+void DiskDataTest::coveredBindMount()
+{
+    MountFixture f;
+    f.sata(u"sda"_s, u"0000:01:00.0"_s);
+    f.root();
+    const int data = f.mount(u"sda"_s, "/data", "ext4");
+    const int longer = f.mount(u"sda"_s, "/mnt/longer", "ext4");
+    const auto only = [&] { return f.filesystems().front(); };
+    QCOMPARE(f.filesystems().size(), 1);
+    QVERIFY(only().reachable && only().mount.id == data);
+    f.mount(u"0:9"_s, "/data", "tmpfs", "t");
+    QVERIFY(only().reachable);
+    QCOMPARE(only().mount.id, longer);
+    QCOMPARE(only().way, (QList<int>{longer, 21})); // Nothing left of the first try.
+    QCOMPARE(diskSpaceRule(only(), f.list()), DiskSpaceRule::Always);
+    // All hidden: the best one again, and nobody asks it.
+    f.mount(u"0:9"_s, "/mnt", "tmpfs", "t");
+    QVERIFY(!only().reachable);
+    QCOMPARE(only().mount.id, data);
+    QCOMPARE(diskSpaceRule(only(), f.list()), DiskSpaceRule::Never);
+}
+
+void DiskDataTest::unplacedPools_data()
+{
+    QTest::addColumn<QByteArray>("type");
+    QTest::addColumn<QByteArray>("source");
+    QTest::addColumn<bool>("unplaced");
+    QTest::newRow("zfs") << QByteArray("zfs") << QByteArray("rpool/ROOT/default") << true;
+    QTest::newRow("bcachefs, two") << QByteArray("bcachefs") << QByteArray("/dev/sda1:/dev/sdb1") << true;
+    QTest::newRow("bcachefs, no sysfs") << QByteArray("bcachefs") << QByteArray("/dev/sda1") << true;
+    QTest::newRow("btrfs, gone") << QByteArray("btrfs") << QByteArray("/dev/sdz9") << true;
+    // None of these is on a local disk.
+    QTest::newRow("server") << QByteArray("nfs4") << QByteArray("server:/export") << false;
+    QTest::newRow("memory") << QByteArray("tmpfs") << QByteArray("tmpfs") << false;
+    QTest::newRow("portal") << QByteArray("fuse") << QByteArray("/dev/fuse") << false;
+    QTest::newRow("container") << QByteArray("overlay") << QByteArray("overlay") << false;
+}
+
+// Before Linux 5.15 the folder of a disk that has gone still looks the same.
+void DiskDataTest::unplugWithoutSequence()
+{
+    Fixture f;
+    f.disk(u"sda"_s, {u"pci0000:00"_s, u"pci@0000:01:00.0"_s});
+    QVERIFY(QFile::remove(f.path(u"sys/block/sda/diskseq"_s)));
+    DiskSources sources;
+    QCOMPARE(listDisks(f.paths, sources)->disks.size(), 1);
+    sources.model = [&](const QString &) {
+        QFile::remove(f.path(u"sys/block/sda/stat"_s)); // Unplugged while it's being read.
+        return u"Half"_s;
+    };
+    bool complete = false;
+    QCOMPARE(listDisks(f.paths, sources, nullptr, &complete)->disks.size(), 0);
+    QVERIFY(complete);
+}
+
 void DiskDataTest::neverAsked_data()
 {
     QTest::addColumn<QByteArray>("type");
@@ -1607,6 +1725,12 @@ void DiskDataTest::mountNames_data()
     QTest::newRow("fat id") << QByteArray("/run/media/someone/1A2B-3C4D") << QString();
     QTest::newRow("uuid") << QByteArray("/run/media/someone/01234567-89ab-cdef-0123-456789abcdef") << QString();
     QTest::newRow("ntfs id") << QByteArray("/media/someone/0123456789ABCDEF") << QString();
+    QTest::newRow("fat id again") << QByteArray("/run/media/someone/1A2B-3C4D1") << QString(); // The folder existed.
+    QTest::newRow("disc id") << QByteArray("/run/media/someone/2026-12-22-10-30-00-00") << QString();
+    QTest::newRow("date") << QByteArray("/run/media/someone/2026-12-22") << u"2026-12-22"_s;
+    QTest::newRow("plain date") << QByteArray("/run/media/someone/20261222") << u"20261222"_s;
+    QTest::newRow("hex word") << QByteArray("/run/media/someone/DEADBEEF") << u"DEADBEEF"_s;
+    QTest::newRow("almost an id") << QByteArray("/run/media/someone/1234567-ABCD") << u"1234567-ABCD"_s;
     QTest::newRow("short word") << QByteArray("/run/media/someone/CAFE") << u"CAFE"_s;
     QTest::newRow("no volume") << QByteArray("/media/disk") << u"/media/disk"_s;
     QTest::newRow("elsewhere") << QByteArray("/mnt/1A2B-3C4D") << u"/mnt/1A2B-3C4D"_s; // The user's own choice.
@@ -1618,7 +1742,7 @@ void DiskDataTest::mountNames()
     const auto name = diskMountName(path);
     QTEST(name.shown, "shown");
     // No tooltip gives an identifier away either.
-    const bool identifier = path.contains("1A2B-3C4D") || path.contains("012345");
+    const bool identifier = path.contains("1A2B-3C4D") || path.contains("012345") || path.contains("-10-30-");
     QCOMPARE(name.path.isEmpty(), identifier && !path.startsWith("/mnt"));
     if (!name.path.isEmpty())
         QCOMPARE(name.path, QString::fromUtf8(path));
@@ -1711,6 +1835,51 @@ void DiskDataTest::thermometer()
     // The open folder belongs to this drive, whatever comes to its place.
     f.remove(u"nvme0n1"_s);
     QVERIFY(!thermometer.open(disk, f.paths));
+}
+
+// One that fails is tried again with the next temperature, three times in all,
+// and doesn't hold back the other one.
+void DiskDataTest::limitsFail()
+{
+    Fixture f;
+    f.nvme(u"nvme0n1"_s, u"0000:01:00.0"_s, u"nvme0"_s);
+    const auto disk = listDisks(f.paths)->disks.front();
+    const auto sensor = u"sys/devices/pci0000:00/0000:01:00.0/nvme/nvme0/hwmon3/"_s;
+    f.write(sensor + u"name"_s, "nvme\n");
+    f.write(sensor + u"temp1_input"_s, "39000\n");
+    f.write(sensor + u"temp1_crit"_s, "94000\n");
+    QDir().mkpath(f.path(sensor + u"temp1_max"_s)); // Reading a folder fails, and it does exist.
+    DiskThermometer thermometer;
+    const auto round = [&] {
+        if (!thermometer.readCelsius())
+            return -1;
+        int asked = 0;
+        for (; thermometer.needsLimit(); ++asked)
+            thermometer.keep(thermometer.readNextLimit());
+        return asked;
+    };
+    QVERIFY(thermometer.open(disk, f.paths));
+    QCOMPARE(round(), 2);
+    QVERIFY(!thermometer.warning() && thermometer.critical() == 94);
+    QCOMPARE(round(), 1); // The other one is known.
+    QVERIFY(QDir(f.path(sensor + u"temp1_max"_s)).removeRecursively());
+    f.write(sensor + u"temp1_max"_s, "90000\n");
+    QCOMPARE(round(), 1);
+    QCOMPARE(thermometer.warning(), 90);
+    QCOMPARE(round(), 0);
+    // It never works.
+    QVERIFY(QFile::remove(f.path(sensor + u"temp1_max"_s)));
+    QDir().mkpath(f.path(sensor + u"temp1_max"_s));
+    QVERIFY(thermometer.open(disk, f.paths));
+    QCOMPARE(round(), 2);
+    QCOMPARE(round(), 1);
+    QCOMPARE(round(), 1);
+    QCOMPARE(round(), 0);
+    // Not having one isn't a failure.
+    QVERIFY(QDir(f.path(sensor + u"temp1_max"_s)).removeRecursively());
+    QVERIFY(thermometer.open(disk, f.paths));
+    QCOMPARE(round(), 2);
+    QCOMPARE(round(), 0);
 }
 
 void DiskDataTest::thermometerRules()
@@ -1832,6 +2001,11 @@ struct LookFixture : MountFixture {
     DiskFindings last;
     QByteArrayList asked;
     std::function<void()> wait;
+    std::function<void(const DiskFindings &)> check;
+    std::function<void()> published;
+    std::function<std::optional<quint64>(const QByteArray &)> poolState;
+    std::function<std::optional<quint64>(const QByteArray &)> deviceNumber;
+    std::function<std::optional<QByteArray>(const QByteArrayList &)> tool = [](const QByteArrayList &) { return std::nullopt; };
     std::optional<DiskSpace> space = DiskSpace{1000, 100, 800};
     std::atomic<quint64> identity = 1;
     bool real = false; // Asks the real mounts.
@@ -1843,6 +2017,9 @@ struct LookFixture : MountFixture {
     void start()
     {
         DiskSources sources;
+        sources.deviceNumber = deviceNumber;
+        sources.tool = tool;
+        sources.poolState = poolState;
         sources.mountIdentity = [this](const QByteArray &) { return identity.load(); };
         if (!real) sources.space = [this](const QByteArray &path) -> std::optional<DiskSpace> {
             {
@@ -1854,9 +2031,11 @@ struct LookFixture : MountFixture {
             const std::scoped_lock lock(mutex);
             return space;
         };
-        scanner = std::make_unique<DiskScanner>([](const DiskInventory &) {}, paths, sources);
+        scanner = std::make_unique<DiskScanner>([this](const DiskInventory &) { if (published) published(); }, paths, sources);
         scanner->setFound([this](const DiskFindings &findings) {
             const std::scoped_lock lock(mutex);
+            if (check)
+                check(findings);
             last = findings;
             lists << findings.list;
             ++results;
@@ -2048,6 +2227,697 @@ void DiskDataTest::scannerStops()
     QCOMPARE(count(), before + 4);
     const auto used = (end.tv_sec - start.tv_sec) * 1000 + (end.tv_nsec - start.tv_nsec) / 1000000;
     QVERIFY2(used < 200, qPrintable(QString::number(used)));
+}
+
+namespace
+{
+// zfs-utils 2.4.5: a mirror with a cache and a spare device.
+const QByteArray MirrorList =
+    "tank\t2080374784\t315129344\t1765245440\t-\t-\t2\t15\t1.00\tONLINE\t-\n"
+    "\tmirror-0\t2080374784\t315129344\t1765245440\t-\t-\t2\t15\t-\tONLINE\t-\n"
+    "\t/dev/sda1\t2146435072\t-\t-\t-\t-\t-\t-\t-\tONLINE\t-\n"
+    "\t/dev/sdb1\t2146435072\t-\t-\t-\t-\t-\t-\t-\tONLINE\t-\n"
+    "cache                        -          -           -        -         -      -      -      -         -        -\n"
+    "\t/dev/sdc1\t2146435072\t0\t2141715968\t-\t-\t0\t0\t-\tONLINE\t-\n"
+    "spare                        -          -           -        -         -      -      -      -         -        -\n"
+    "\t/dev/sdd1\t2146435072\t-\t-\t-\t-\t-\t-\t-\tAVAIL\t-\n";
+
+struct PoolFixture : LookFixture {
+    std::mutex toolMutex;
+    std::optional<QByteArray> list = MirrorList, space = "315055616\t1631101440\t0\t24576\t0\n";
+    QByteArrayList calls;
+
+    PoolFixture()
+    {
+        real = true;
+        for (int i = 0; i < 4; ++i) {
+            const auto name = u"sd"_s + QChar(u'a' + i);
+            sata(name, u"0000:0%1:00.0"_s.arg(i + 1));
+            partition(name, name + u'1');
+        }
+        deviceNumber = [this](const QByteArray &path) {
+            const auto number = numbers.value(QString::fromLatin1(path.sliced(5)));
+            return number ? std::optional<quint64>(8ULL << 8 | quint64(number)) : std::nullopt;
+        };
+        tool = [this](const QByteArrayList &arguments) {
+            const std::scoped_lock lock(toolMutex);
+            calls << arguments.join(' ');
+            return arguments[0] == "zpool" ? list : space;
+        };
+    }
+    int count(const char *name) const
+    {
+        return int(std::ranges::count_if(calls, [&](const QByteArray &call) { return call.startsWith(name); }));
+    }
+    DiskSources pools() const
+    {
+        DiskSources sources;
+        sources.deviceNumber = deviceNumber;
+        sources.pool = [this](const QByteArray &name) { return list ? parseDiskPool(*list, name) : std::nullopt; };
+        return sources;
+    }
+};
+}
+
+void DiskDataTest::poolNames()
+{
+    const auto name = [](const QByteArray &type, const QByteArray &source) { return diskPoolName({1, 1, 0, "/", "/x", type, source}); };
+    QCOMPARE(name("zfs", "tank"), "tank");
+    QCOMPARE(name("zfs", "rpool/ROOT/ubuntu"), "rpool");
+    QCOMPARE(name("zfs", "tank/home@one"), "tank");
+    QCOMPARE(name("zfs", "tank@one"), "tank");
+    QCOMPARE(name("zfs", "my pool-1.2:3_4/x"), "my pool-1.2:3_4");
+    QCOMPARE(name("ext4", "tank"), "");
+    // Never an option for the tool, and nothing a pool can't be called.
+    for (const auto *bad : {"", "/", "-v", "1tank", "ta\nnk", "tank;x", "/dev/sda1"})
+        QCOMPARE(name("zfs", bad), "");
+}
+
+void DiskDataTest::poolLists()
+{
+    using List = QByteArrayList;
+    auto pool = parseDiskPool(MirrorList, "tank");
+    QVERIFY(pool && pool->complete);
+    QCOMPARE(pool->devices, (List{"/dev/sda1", "/dev/sdb1", "/dev/sdc1"})); // Not the spare.
+    // The path of a device that is gone can be another disk's by now.
+    for (const auto *state : {"OFFLINE", "UNAVAIL", "FAULTED", "REMOVED"}) {
+        auto text = MirrorList;
+        const auto at = text.indexOf("ONLINE", text.indexOf("/dev/sdb1"));
+        pool = parseDiskPool(text.replace(at, 6, state), "tank");
+        QVERIFY(pool && !pool->complete);
+        QCOMPARE(pool->devices, (List{"/dev/sda1", "/dev/sdc1"}));
+    }
+    auto text = MirrorList;
+    pool = parseDiskPool(text.replace("/dev/sdb1", "16478203587352101021").replace("sda1\t2146435072\t-\t-\t-\t-\t-\t-\t-\tONLINE", "sda1\t2146435072\t-\t-\t-\t-\t-\t-\t-\tDEGRADED"), "tank");
+    QVERIFY(pool && !pool->complete);
+    QCOMPARE(pool->devices, (List{"/dev/sda1", "/dev/sdc1"}));
+    // One that took over is in its group as well.
+    text = MirrorList;
+    pool = parseDiskPool(text.replace("cache ", "\t/dev/sdd1\t1\t-\t-\t-\t-\t-\t-\t-\tONLINE\t-\ncache "), "tank");
+    QVERIFY(pool->devices.contains("/dev/sdd1"));
+    text = MirrorList;
+    pool = parseDiskPool(text.replace("cache ", "logs "), "tank");
+    QCOMPARE(pool->devices.size(), 3);
+    // Files are devices too, but nobody lists them.
+    pool = parseDiskPool("f\t1\t1\t1\t-\t-\t5\t0\t1.00\tONLINE\t-\n\t/tmp/f/v1\t1\t1\t1\t-\t-\t5\t0\t-\tONLINE\t-\n", "f");
+    QCOMPARE(pool->devices, List{"/tmp/f/v1"});
+    for (const auto *bad : {"", "\n", "tank", "other\t1\n\t/dev/sda1\tONLINE\n", "tank\t1\n", "tank\t1\n\t/dev/sda1\tONLIN\n"})
+        QVERIFY(!parseDiskPool(bad, "tank"));
+}
+
+void DiskDataTest::zfsPools()
+{
+    PoolFixture f;
+    f.root();
+    f.mount(u"0:50"_s, "/tank", "zfs", "tank");
+    f.mount(u"0:51"_s, "/home", "zfs", "tank/home");
+    f.mount(u"0:52"_s, "/tank/deep", "zfs", "tank/with\\040space");
+    QCOMPARE(f.summary(f.pools()), QStringList{u"/home=sda,sdb,sdc"_s}); // All its datasets are one.
+    const auto rule = [&] {
+        auto inventory = f.typed();
+        return diskSpaceRule(diskFilesystems(*readDiskMounts(f.paths), inventory, f.paths, f.pools()).front(), inventory);
+    };
+    QCOMPARE(rule(), DiskSpaceRule::Always);
+    // ZFS doesn't wait for a device that it knows is gone.
+    const auto online = *f.list;
+    f.list->replace(f.list->indexOf("ONLINE", f.list->indexOf("/dev/sdb1")), 6, "UNAVAIL");
+    QCOMPARE(f.summary(f.pools()), QStringList{u"/home=sda,sdc more"_s});
+    QCOMPARE(rule(), DiskSpaceRule::Always);
+    bool unplaced = false;
+    diskFilesystems(*readDiskMounts(f.paths), f.typed(), f.paths, f.pools(), &unplaced);
+    QVERIFY(unplaced); // That device may still be one of the disks.
+    // A file, or a disk that isn't listed: nobody knows what is behind that.
+    f.list = QByteArray(online).replace("/dev/sdb1", "/tmp/file");
+    QCOMPARE(f.summary(f.pools()), QStringList{u"/home=sda,sdc incomplete"_s});
+    QCOMPARE(rule(), DiskSpaceRule::Never);
+    f.list = online;
+    f.set(u"sda"_s, u"queue/rotational"_s, "1\n");
+    QCOMPARE(rule(), DiskSpaceRule::WhenAwake);
+    // Another pool is another filesystem.
+    f.list = QByteArray(online).replace("tank", "boot").replace("mirror-0", "mirror-1");
+    f.mount(u"0:53"_s, "/boot", "zfs", "boot/BOOT/x");
+    QCOMPARE(f.summary(f.pools()), QStringList{u"/boot=sda,sdb,sdc"_s});
+}
+
+void DiskDataTest::zfsSystemDisk()
+{
+    PoolFixture f;
+    f.mount(u"0:50"_s, "/", "zfs", "tank/ROOT/default");
+    f.list = "tank\t1\t1\t1\t-\t-\t2\t15\t1.00\tONLINE\t-\n\t/dev/sdb1\t1\t-\t-\t-\t-\t-\t-\t-\tONLINE\t-\n";
+    QList<DiskInventory> lists;
+    std::mutex mutex;
+    DiskSources sources;
+    sources.deviceNumber = f.deviceNumber;
+    sources.tool = f.tool;
+    DiskScanner scanner([&](const DiskInventory &list) { const std::scoped_lock lock(mutex); lists << list; }, f.paths, sources);
+    scanner.scan();
+    const auto last = [&] { const std::scoped_lock lock(mutex); return lists.isEmpty() ? DiskInventory() : lists.last(); };
+    QTRY_VERIFY(!last().disks.isEmpty() && last().disks.front().system == true);
+    QCOMPARE(last().disks.front().kernelName, "sdb"); // And first in the list.
+    QVERIFY(last().disks[1].system == false);
+    {
+        const std::scoped_lock lock(mutex);
+        QVERIFY(lists.front().disks.front().system == true); // From the start, because it's selected first.
+    }
+    QTest::qWait(60);
+    {
+        const std::scoped_lock lock(f.toolMutex);
+        QCOMPARE(f.calls, QByteArrayList{"zpool list -HvPLp tank"});
+        // A device goes missing: no other disk can be ruled out any more.
+        f.list->append("\t123456\t1\t-\t-\t-\t-\t-\t-\t-\tUNAVAIL\t-\n");
+    }
+    later = 31;
+    scanner.scan();
+    QTRY_VERIFY(!last().disks[1].system.has_value());
+    QVERIFY(last().disks.front().system == true);
+}
+
+void DiskDataTest::zfsLooks()
+{
+    PoolFixture f;
+    f.root();
+    // Any real place will do, the tool gives the numbers.
+    f.mount(u"0:50"_s, "/pool", "zfs", "tank");
+    f.real = false;
+    f.space = std::nullopt;
+    f.start();
+    const auto inventory = f.typed();
+    const auto id = [&](int i) { return inventory.disks[i].id; };
+    // No tool: only that something is there.
+    {
+        const std::scoped_lock lock(f.toolMutex);
+        f.list.reset();
+    }
+    f.look(1, inventory, {id(0)});
+    QTRY_COMPARE(f.found().visit, 1ULL);
+    QTRY_VERIFY([&] { const std::scoped_lock lock(f.toolMutex); return f.count("zpool") == 1; }());
+    QVERIFY(f.found().details.at(id(0)).unplaced && f.found().details.at(id(0)).volumes->isEmpty());
+    {
+        const std::scoped_lock lock(f.toolMutex);
+        f.list = MirrorList;
+    }
+    f.look(2, inventory, {id(0)}); // Too early to ask again.
+    QTRY_COMPARE(f.found().visit, 2ULL);
+    QTest::qWait(40);
+    QVERIFY(f.found().details.at(id(0)).unplaced);
+    later = 31;
+    f.look(3, inventory, {id(0)});
+    QTRY_VERIFY(f.found().visit == 3 && !f.found().details.at(id(0)).unplaced);
+    for (int i = 0; i < 3; ++i) {
+        const auto details = f.found().details.at(id(i));
+        QCOMPARE(details.volumes->size(), 1);
+        QCOMPARE(details.volumes->front().disks.size(), 3);
+        QCOMPARE(details.volumes->front().type, u"zfs"_s);
+    }
+    QVERIFY(f.found().details.at(id(3)).volumes->isEmpty()); // The spare.
+    const std::scoped_lock lock(f.toolMutex);
+    QCOMPARE(f.count("zpool"), 2);
+}
+
+// Another pool took over the name, or another disk the path (#499).
+void DiskDataTest::zfsReplaced_data()
+{
+    QTest::addColumn<bool>("disks");
+    QTest::addColumn<bool>("works");
+    QTest::newRow("mounts, asked") << false << true;
+    QTest::newRow("mounts, no answer") << false << false;
+    QTest::newRow("disks, asked") << true << true;
+    QTest::newRow("disks, no answer") << true << false;
+}
+
+void DiskDataTest::zfsReplaced()
+{
+    QFETCH(bool, disks);
+    QFETCH(bool, works);
+    const auto on = [](const char *device) {
+        return QByteArray("tank\t1\t1\t1\t-\t-\t2\t15\t1.00\tONLINE\t-\n\t") + device + "\t1\t-\t-\t-\t-\t-\t-\t-\tONLINE\t-\n";
+    };
+    PoolFixture f;
+    f.root();
+    f.mount(u"0:50"_s, "/pool", "zfs", "tank");
+    f.real = false;
+    f.list = on("/dev/sda1");
+    f.start();
+    auto inventory = f.typed();
+    const auto id = [&](int i) { return inventory.disks[i].id; };
+    f.look(1, inventory, {id(0)});
+    QTRY_VERIFY(f.measured(id(0)));
+    // Everything that comes from now on is about the new state.
+    const int before = [&] { const std::scoped_lock lock(f.mutex); return f.results; }();
+    std::atomic<bool> wrong = false;
+    f.check = [&, old = id(0)](const DiskFindings &findings) {
+        const auto found = findings.details.find(old);
+        if (findings.mounts == 1 && found != findings.details.end() && found->second.volumes && !found->second.volumes->isEmpty())
+            wrong = true;
+    };
+    {
+        const std::scoped_lock lock(f.toolMutex);
+        f.list = works ? std::optional(on("/dev/sdb1")) : std::nullopt;
+    }
+    if (disks) {
+        f.set(u"sdd"_s, u"diskseq"_s, "99\n");
+        inventory = f.typed();
+    } else {
+        const auto at = f.mountinfo.indexOf(" 0:50 ");
+        f.mountinfo.replace(at, 6, " 0:51 ");
+        f.write(u"proc/self/mountinfo"_s, f.mountinfo);
+    }
+    f.look(1, inventory, {id(0), id(1)}, {}, false, 1);
+    QTRY_VERIFY(f.found().mounts == 1 && f.results > before);
+    if (works)
+        QTRY_VERIFY(f.measured(id(1)));
+    QTest::qWait(40);
+    QVERIFY(!wrong); // Not even for a moment.
+    const auto details = f.found().details.at(id(0));
+    QVERIFY(details.volumes->isEmpty());
+    QCOMPARE(details.unplaced, !works);
+    QCOMPARE(f.measured(id(1)), works);
+}
+
+// Without any change it's asked twice a minute. No answer, no row.
+void DiskDataTest::zfsPoolAge()
+{
+    PoolFixture f;
+    f.root();
+    f.mount(u"0:50"_s, "/pool", "zfs", "tank");
+    f.real = false;
+    f.start();
+    const auto inventory = f.typed();
+    const auto id = inventory.disks.front().id;
+    const auto asked = [&] { const std::scoped_lock lock(f.toolMutex); return f.count("zpool"); };
+    f.look(1, inventory, {id});
+    QTRY_VERIFY(f.measured(id));
+    f.look(2, inventory, {id});
+    QTRY_COMPARE(f.found().visit, 2ULL);
+    QTest::qWait(40);
+    QCOMPARE(asked(), 1);
+    {
+        const std::scoped_lock lock(f.toolMutex);
+        f.list.reset();
+    }
+    later = 31;
+    f.look(3, inventory, {id});
+    QTRY_COMPARE(asked(), 2);
+    QTRY_VERIFY(f.found().visit == 3 && f.found().details.at(id).unplaced);
+    QVERIFY(f.found().details.at(id).volumes->isEmpty());
+}
+
+// The two numbers have to be from the same moment (#503). A made-up pool that
+// can change between any two steps, and back again.
+void DiskDataTest::zfsSpaceChanges()
+{
+    struct Pool {
+        quint64 group = 7;
+        bool writing = false, full = false, limited = true;
+        int looks = 0; // As long as it still writes, however often it's looked at.
+    } pool;
+    int calls = 0;
+    std::function<void(int call)> between = [](int) {};
+    DiskSources sources;
+    sources.poolState = [&](const QByteArray &) { return pool.writing || pool.looks-- > 0 ? std::nullopt : std::optional(pool.group); };
+    sources.tool = [&](const QByteArrayList &arguments) {
+        const quint64 free = pool.full ? 400 : 1600;
+        const auto text = arguments.contains("-d") ? QByteArray::number(free) + "\t0\t0\t0\t0\n"
+            : QByteArray::number(1900 - free) + '\t' + (pool.limited ? "40\t64\t24\t0\n" : QByteArray::number(free) + "\t0\t24\t0\n");
+        between(++calls);
+        return std::optional(text);
+    };
+    const auto change = [&](bool full) { pool.full = full; ++pool.group; };
+    const auto read = [&](std::function<void(int)> step) {
+        pool = {};
+        calls = 0;
+        between = std::move(step);
+        return readDiskPoolSpace("tank", sources);
+    };
+    const DiskSpace empty{1900, 300, 1600}, full{1900, 1500, 400};
+    QCOMPARE(read([](int) {}), empty);
+    QCOMPARE(calls, 3);
+    // Filled up after the first dataset answered: both numbers anew.
+    QCOMPARE(read([&](int call) { if (call == 2) change(true); }), full);
+    QCOMPARE(calls, 5);
+    // Changed and changed back, so that the first dataset looks as before.
+    QCOMPARE(read([&](int call) { if (call == 2) change(true); if (call == 3) change(false); }), empty);
+    QCOMPARE(calls, 5);
+    // Without rest there's no answer, never a mixed one.
+    QVERIFY(!read([&](int call) { change(call % 2 == 0); }));
+    QCOMPARE(calls, 5);
+    // It's writing at the start, or still at the end. Then it waits a moment,
+    // but not after the last attempt (#505).
+    QCOMPARE(read([&](int call) { if (call == 1) pool.looks = 1; }), empty);
+    QCOMPARE(calls, 3);
+    QVERIFY(!read([&](int call) { pool.writing = call != 2; }));
+    QElapsedTimer timer;
+    timer.start();
+    QVERIFY(!read([&](int) { pool.writing = true; }));
+    QVERIFY2(timer.elapsed() >= 19 && timer.elapsed() < 38, qPrintable(QString::number(timer.elapsed())));
+    QCOMPARE(calls, 1); // Nothing to ask as long as it writes.
+    // The limit is gone by then.
+    QCOMPARE(read([&](int call) { if (call == 1) pool.limited = false; }), empty);
+    QCOMPARE(calls, 2);
+    // It doesn't tell its state. Without a limit nobody needs that.
+    sources.poolState = [](const QByteArray &) { return std::nullopt; };
+    QVERIFY(!read([](int) {}));
+    QCOMPARE(calls, 1);
+    sources.tool = [](const QByteArrayList &) { return std::optional<QByteArray>("300\t1600\t0\t24\t0\n"); };
+    QCOMPARE(readDiskPoolSpace("tank", sources), empty);
+}
+
+void DiskDataTest::zfsState()
+{
+    Fixture f;
+    const QByteArray top = "20 0 0x01 100 12800 5023456789 73456789012\n"
+                           "txg      birth            state ndirty       nread        nwritten     reads    writes   otime        qtime        wtime        stime       \n";
+    const auto group = [](int number, const char *state) {
+        return QByteArray::number(number).leftJustified(8) + ' ' + QByteArray("5023456789").leftJustified(16) + ' ' + QByteArray(state).leftJustified(5)
+            + " 0            0            0            0        0        5119877456   1093         13120        0           \n";
+    };
+    const auto state = [&](const QByteArray &text) {
+        f.write(u"proc/spl/kstat/zfs/my tank/txgs"_s, text);
+        return readDiskPoolState("my tank", f.paths);
+    };
+    QVERIFY(!readDiskPoolState("my tank", f.paths));
+    QCOMPARE(state(top + group(41, "C") + group(42, "C") + group(43, "O")), 42ULL);
+    QCOMPARE(state(top + group(42, "C") + group(43, "W") + group(44, "O")), 42ULL); // Waits, not started.
+    QCOMPARE(state(top + group(42, "C") + group(43, "Q") + group(44, "O")), 42ULL);
+    QVERIFY(!state(top + group(42, "C") + group(43, "S") + group(44, "O")));
+    QVERIFY(!state(top + group(42, "C"))); // Nothing says that the next one hasn't started.
+    QVERIFY(!state(top + group(43, "O")));
+    QVERIFY(!state(top) && !state("") && !state("42\n43\n")); // The history is turned off.
+    QByteArray many = top;
+    for (int i = 0; i < 500; ++i)
+        many += group(i + 1, "C");
+    QCOMPARE(state(many + group(501, "O")), 500ULL);
+}
+
+// Nobody wants it any more: not another question (#504).
+void DiskDataTest::zfsSpaceStops()
+{
+    DiskMountWatch watch;
+    const auto mounts = readDiskMounts({}, &watch);
+    QVERIFY(mounts);
+    // A real place, so it can be opened. Only the pool is made up.
+    DiskFilesystem filesystem;
+    const auto root = std::ranges::find(mounts->crbegin(), mounts->crend(), QByteArray("/"), &DiskMount::path);
+    QVERIFY(root != mounts->crend());
+    filesystem.mount = *root;
+    filesystem.way = {root->id};
+    filesystem.pool = "tank";
+    // Not a look at its state either (#506). Every question counts: the first
+    // dataset, state, first dataset, dataset below, state.
+    for (int stop = 0; stop <= 5; ++stop) {
+        int calls = 0;
+        DiskSources sources;
+        sources.poolState = [&](const QByteArray &) { ++calls; return 7; };
+        sources.tool = [&](const QByteArrayList &arguments) {
+            ++calls;
+            return std::optional<QByteArray>(arguments.contains("-d") ? "1600\t0\t0\t0\t0\n" : "300\t40\t64\t24\t0\n");
+        };
+        const auto space = readDiskSpace(filesystem, watch, [&](quint64) { return calls < stop; }, sources);
+        QCOMPARE(calls, stop);
+        QCOMPARE(space.space.has_value(), stop == 5);
+    }
+    // While the pool writes it waits once, and the disks are only checked before
+    // something is read (#509).
+    int checks = 0, looks = 0;
+    std::vector<std::chrono::milliseconds> pauses;
+    DiskSources writing;
+    writing.poolState = [&](const QByteArray &) { ++looks; return std::nullopt; };
+    writing.pause = [&](std::chrono::milliseconds time) { pauses.push_back(time); };
+    writing.tool = [](const QByteArrayList &) { return std::optional<QByteArray>("300\t40\t64\t24\t0\n"); };
+    QVERIFY(!readDiskSpace(filesystem, watch, [&](quint64) { ++checks; return true; }, writing).space);
+    QCOMPARE(pauses, std::vector{20ms});
+    QCOMPARE(looks, 2);
+    QCOMPARE(checks, 3);
+    // Something is mounted while the tool runs: the name can be another pool's
+    // by now. A closed pipe stands for the event.
+    for (const bool limited : {false, true}) {
+        for (int at = 1; at <= (limited ? 3 : 1); ++at) {
+            int ends[2], calls = 0;
+            QCOMPARE(::pipe2(ends, O_CLOEXEC), 0);
+            DiskMountWatch mounted(ends[0]);
+            DiskSources sources;
+            sources.poolState = [](const QByteArray &) { return 7; };
+            sources.tool = [&](const QByteArrayList &arguments) {
+                if (++calls == at)
+                    ::close(ends[1]);
+                return std::optional<QByteArray>(arguments.contains("-d") ? "1600\t0\t0\t0\t0\n" : limited ? "300\t40\t64\t24\t0\n" : "300\t1600\t0\t24\t0\n");
+            };
+            const auto answer = readDiskSpace(filesystem, mounted, {}, sources);
+            QCOMPARE(calls, at);
+            QVERIFY(!answer.space && answer.replaced);
+        }
+    }
+}
+
+// The scan thread has other work as soon as nobody wants the answer, before the
+// pause or in the middle of it (#508).
+void DiskDataTest::zfsPauseEnds_data()
+{
+    QTest::addColumn<QString>("what");
+    QTest::addColumn<int>("after");
+    for (const auto *what : {"look", "stop", "mounts"}) {
+        QTest::addRow("%s, before", what) << QString::fromLatin1(what) << 0;
+        QTest::addRow("%s, during", what) << QString::fromLatin1(what) << 5;
+    }
+    QTest::newRow("nothing") << QString() << 0;
+}
+
+void DiskDataTest::zfsPauseEnds()
+{
+    QFETCH(QString, what);
+    QFETCH(int, after);
+    const auto real = readDiskMounts();
+    QVERIFY(real);
+    const auto root = std::ranges::find(real->crbegin(), real->crend(), QByteArray("/"), &DiskMount::path);
+    QVERIFY(root != real->crend());
+    PoolFixture f;
+    f.mountId = root->id - 1; // The real /, so it can be opened, with a made-up pool.
+    f.mount(u"0:50"_s, "/", "zfs", "tank");
+    f.space = "300\t40\t64\t24\t0\n";
+    QSemaphore looked, go, scanned;
+    std::atomic<bool> first = false;
+    f.poolState = [&](const QByteArray &) -> std::optional<quint64> {
+        if (first.exchange(false)) {
+            looked.release();
+            go.tryAcquire(1, 5000);
+        }
+        return {}; // It's being written.
+    };
+    f.published = [&] { scanned.release(); };
+    f.start();
+    const auto inventory = f.typed();
+    const auto id = inventory.disks.front().id;
+    qint64 best = 1000; // Of several, because the thread can be kept waiting.
+    for (quint64 n = 1; n <= 5; ++n) {
+        const auto change = [&] {
+            if (what == u"look")
+                f.look(2 * n + 1, inventory, {id});
+            else if (what == u"stop")
+                f.scanner->stopLooking();
+            else if (what == u"mounts")
+                f.scanner->mountsChanged(n);
+        };
+        first = true;
+        f.look(2 * n, inventory, {id});
+        QVERIFY(looked.tryAcquire(1, 5000));
+        // The next piece of work for the thread: a disk that has another size.
+        f.set(u"sdd"_s, u"size"_s, QByteArray::number(2000 + 8 * n) + '\n');
+        f.scanner->scan();
+        if (after == 0)
+            change();
+        QElapsedTimer timer;
+        timer.start();
+        go.release();
+        if (after) {
+            QThread::msleep(ulong(after));
+            change();
+        }
+        QVERIFY(scanned.tryAcquire(1, 5000));
+        best = std::min(best, timer.elapsed());
+        QTest::qWait(60); // Its reads of the disks, and the look that came last.
+        while (scanned.tryAcquire()) { }
+    }
+    QVERIFY2(what.isEmpty() ? best >= 19 : best < 17, qPrintable(QString::number(best)));
+}
+
+// Containers can have thousands (#502). One of them can still be the only one
+// that isn't covered (#495).
+void DiskDataTest::zfsManyDatasets()
+{
+    PoolFixture f;
+    f.root();
+    for (int i = 0; i < 50; ++i)
+        f.mount(u"0:%1"_s.arg(50 + i), "/pool/" + QByteArray::number(i), "zfs", "tank/" + QByteArray::number(i));
+    const int last = f.mount(u"0:101"_s, "/somewhere/else", "zfs", "tank/last");
+    f.mount(u"0:9"_s, "/pool", "tmpfs", "t");
+    auto sources = f.pools();
+    int resolved = 0, asked = 0;
+    sources.deviceNumber = [&](const QByteArray &path) { ++resolved; return f.deviceNumber(path); };
+    sources.pool = [&, pool = sources.pool](const QByteArray &name) { ++asked; return pool(name); };
+    const auto list = diskFilesystems(*readDiskMounts(f.paths), f.typed(), f.paths, sources);
+    QCOMPARE(list.size(), 1);
+    QVERIFY(list.front().reachable && list.front().mount.id == last);
+    QCOMPARE(resolved, 3);
+    QCOMPARE(asked, 1);
+}
+
+void DiskDataTest::zfsSpace_data()
+{
+    QTest::addColumn<QByteArray>("first"); // used, available, refquota, referenced, usedbyrefreservation
+    QTest::addColumn<QByteArray>("children"); // available, quota, refquota, reservation, refreservation
+    QTest::addColumn<bool>("known");
+    QTest::addColumn<quint64>("available");
+    QTest::addColumn<int>("calls");
+    const QByteArray none;
+    QTest::newRow("plain") << QByteArray("300\t1600\t0\t24\t0\n") << none << true << 1600ULL << 1;
+    QTest::newRow("old pool") << QByteArray("300\t1600\t0\t24\t-\n") << none << true << 1600ULL << 1;
+    QTest::newRow("its own reservation") << QByteArray("500\t1600\t0\t24\t200\n") << none << true << 1400ULL << 1;
+    QTest::newRow("refquota far away") << QByteArray("300\t1600\t5000\t24\t0\n") << none << true << 1600ULL << 1;
+    // Children with limits of their own, or a reservation on top, don't tell.
+    const QByteArray children = "40\t40\t0\t0\t0\n40\t0\t64\t0\t0\n1800\t0\t0\t200\t0\n1700\t0\t0\t0\t100\n";
+    QTest::newRow("refquota") << QByteArray("300\t40\t64\t24\t0\n") << "40\t0\t64\t24\t0\n" + children + "1600\t0\t0\t0\t0\n" << true << 1600ULL << 3;
+    QTest::newRow("over its refquota") << QByteArray("300\t0\t64\t70\t0\n") << QByteArray("1600\t0\t0\t0\t0\n") << true << 1600ULL << 3;
+    QTest::newRow("refquota, nobody else") << QByteArray("300\t40\t64\t24\t0\n") << "40\t0\t64\t24\t0\n" + children << false << 0ULL << 3;
+    QTest::newRow("refquota, no second answer") << QByteArray("300\t40\t64\t24\t0\n") << none << false << 0ULL << 3;
+    for (const auto *bad : {"", "\n", "1\t2", "x\t1\t0\t0\t0", "1\t2\t0\t0\t0\t5", "-1\t5\t0\t0\t0", "18446744073709551615\t1\t0\t0\t0", "1\t2\t0\t0\t0\n1\t2\t0\t0\t0\n"})
+        QTest::addRow("bad: %s", QByteArray(bad).toPercentEncoding().constData()) << QByteArray(bad) << none << false << 0ULL << 1;
+}
+
+void DiskDataTest::zfsSpace()
+{
+    QFETCH(QByteArray, first);
+    QFETCH(QByteArray, children);
+    QFETCH(bool, known);
+    QFETCH(quint64, available);
+    int calls = 0;
+    DiskSources sources;
+    sources.poolState = [](const QByteArray &) { return 7; };
+    sources.tool = [&](const QByteArrayList &arguments) {
+        ++calls;
+        if (arguments.last() != "tank" || arguments[0] != "zfs")
+            return std::optional<QByteArray>();
+        return std::optional(arguments.contains("-d") ? children : first);
+    };
+    const auto space = readDiskPoolSpace("tank", sources);
+    QCOMPARE(space.has_value(), known);
+    QTEST(calls, "calls");
+    if (known) {
+        const quint64 used = first.first(first.indexOf('\t')).toULongLong();
+        QCOMPARE(*space, (DiskSpace{used + available, used, available}));
+    }
+}
+
+// The log is on an SSD and idles. Only the disks with a motor have to be awake.
+void DiskDataTest::zfsLooksWhenAwake()
+{
+    PoolFixture f;
+    f.root();
+    f.mount(u"0:50"_s, "/pool", "zfs", "tank");
+    f.real = false;
+    f.set(u"sda"_s, u"queue/rotational"_s, "1\n");
+    f.set(u"sdb"_s, u"queue/rotational"_s, "1\n");
+    f.start();
+    const auto inventory = f.typed();
+    const auto id = [&](int i) { return inventory.disks[i].id; };
+    timespec time{};
+    ::clock_gettime(CLOCK_BOOTTIME, &time);
+    const qint64 now = qint64(time.tv_sec) * 1000 + time.tv_nsec / 1000000;
+    const auto measured = [&] {
+        const auto details = f.found().details;
+        const auto found = details.find(id(0));
+        return found != details.end() && found->second.volumes && !found->second.volumes->isEmpty() && found->second.volumes->front().space;
+    };
+    f.look(1, inventory, {id(0)}, {{id(0), now}});
+    QTRY_VERIFY(f.found().visit == 1 && !f.found().details.at(id(0)).unplaced);
+    QTest::qWait(40);
+    QVERIFY(!measured());
+    f.look(2, inventory, {id(0)}, {{id(0), now}, {id(1), now}});
+    QTRY_VERIFY(measured());
+}
+
+void DiskDataTest::bcachefsMembers_data()
+{
+    QTest::addColumn<QString>("device");
+    QTest::newRow("up to 6.17") << u"sda1"_s; // The number of its first device.
+    QTest::newRow("1.40") << u"0:50"_s; // Its own.
+}
+
+void DiskDataTest::bcachefsMembers()
+{
+    QFETCH(QString, device);
+    PoolFixture f;
+    f.root();
+    f.mount(device, "/pool", "bcachefs", "/dev/sda1:/dev/sdb1");
+    const auto folder = u"sys/fs/bcachefs/7c5a5a3e-0000-0000-0000-000000000000/"_s;
+    const auto member = [&](int number, const QString &part) {
+        QDir().mkpath(f.path(folder + u"dev-%1"_s.arg(number)));
+        QVERIFY(QFile::link(QFileInfo(f.path(u"sys/dev/block/8:%1"_s.arg(f.numbers.value(part)))).canonicalFilePath(),
+                            f.path(folder + u"dev-%1/block"_s.arg(number))));
+    };
+    QDir().mkpath(f.path(folder + u"internal"_s));
+    member(0, u"sda1"_s);
+    member(1, u"sdb1"_s);
+    QCOMPARE(f.summary(f.pools()), QStringList{u"/pool=sda,sdb"_s});
+    const auto rule = [&] {
+        const auto inventory = f.typed();
+        bool unplaced = false;
+        const auto list = diskFilesystems(*readDiskMounts(f.paths), inventory, f.paths, f.pools(), &unplaced);
+        return std::pair(diskSpaceRule(list.front(), inventory), unplaced);
+    };
+    QCOMPARE(rule(), std::pair(DiskSpaceRule::Always, false));
+    // One was pulled out: its folder stays.
+    QVERIFY(QFile::remove(f.path(folder + u"dev-1/block"_s)));
+    QCOMPARE(f.summary(f.pools()), QStringList{u"/pool=sda incomplete"_s});
+    QCOMPARE(rule(), std::pair(DiskSpaceRule::Never, true)); // It may be one of the other disks.
+    // Names with colons.
+    f.deviceNumber = [number = f.deviceNumber](const QByteArray &path) {
+        return path == "/dev/disk/by-path/pci-0000:02:00.0" ? number("/dev/sdb1") : path.contains(':') ? std::nullopt : number(path);
+    };
+    f.mount(u"0:51"_s, "/other", "bcachefs", "/dev/disk/by-path/pci-0000:02:00.0:/dev/sdd1");
+    QVERIFY(f.summary(f.pools()).contains(u"/other=sdb more"_s)); // Not in sysfs, so there may be others.
+}
+
+void DiskDataTest::diskTools()
+{
+    QCOMPARE(runDiskTool({"echo", "a b", "c"}), "a b c\n");
+    QCOMPARE(runDiskTool({"env"}), "LC_ALL=C\n");
+    QVERIFY(!runDiskTool({"false"}) && !runDiskTool({"no-such-tool"}) && !runDiskTool({}));
+    QVERIFY(!runDiskTool({"sh", "-c", "echo half; exit 3"}));
+    QVERIFY(!runDiskTool({"yes"})); // Without end.
+    QVERIFY(!runDiskTool({"sh", "-c", "exec >&-; exec sleep 20"})); // Closed its output and stays.
+    QElapsedTimer timer;
+    timer.start();
+    QVERIFY(!runDiskTool({"sleep", "20"}));
+    QVERIFY2(timer.elapsed() >= 2900 && timer.elapsed() < 4000, qPrintable(QString::number(timer.elapsed())));
+    QCOMPARE(runDiskTool({"echo"}), "\n"); // And it goes on.
+    QVERIFY(::waitpid(-1, nullptr, WNOHANG) < 0 && errno == ECHILD); // Nobody is left behind.
+}
+
+void DiskDataTest::unplacedPools()
+{
+    QFETCH(QByteArray, type);
+    QFETCH(QByteArray, source);
+    LookFixture f;
+    f.sata(u"sda"_s, u"0000:01:00.0"_s);
+    f.partition(u"sda"_s, u"sda1"_s);
+    DiskSources sources;
+    sources.deviceNumber = f.deviceNumber = [&](const QByteArray &path) {
+        return path == "/dev/sda1" && type != "x" && source == path ? std::optional<quint64>(8ULL << 8 | quint64(f.numbers.value(u"sda1"_s))) : std::nullopt;
+    };
+    f.root();
+    f.mount(u"0:50"_s, "/pool", type, source);
+    bool unplaced = false;
+    const auto filesystems = diskFilesystems(*readDiskMounts(f.paths), f.list(), f.paths, sources, &unplaced);
+    QTEST(unplaced, "unplaced");
+    QCOMPARE(filesystems.size(), source == "/dev/sda1" ? 1 : 0);
+    f.start();
+    const auto inventory = f.typed();
+    const auto id = inventory.disks.front().id;
+    f.look(1, inventory, {id});
+    QTRY_COMPARE(f.found().visit, 1ULL);
+    const auto details = f.found().details.at(id);
+    QVERIFY(details.volumes);
+    QTEST(details.unplaced, "unplaced");
 }
 
 void DiskDataTest::looks()
@@ -2662,6 +3532,23 @@ void DiskDataTest::heat()
     QTRY_COMPARE(f.found().visit, 4ULL);
     QTest::qWait(40);
     QVERIFY(!f.heat(id));
+}
+
+void DiskDataTest::heatLimitFails()
+{
+    HeatFixture f;
+    const auto max = f.path(f.sensor + u"temp1_max"_s);
+    QVERIFY(QFile::remove(max) && QDir().mkpath(max));
+    const auto inventory = f.typed();
+    const auto id = inventory.disks.front().id;
+    f.look(1, inventory, {id}, {}, true);
+    QTRY_VERIFY(f.heat(id) && f.heat(id)->critical);
+    QVERIFY(!f.heat(id)->warning);
+    QVERIFY(QDir(max).removeRecursively());
+    f.write(f.sensor + u"temp1_max"_s, "90000\n");
+    later = 11;
+    f.look(1, inventory, {id}, {}, true, 1);
+    QTRY_VERIFY(f.heat(id) && f.heat(id)->warning == 90);
 }
 
 // Ten seconds from one request to the next, whatever else happens.

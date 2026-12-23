@@ -4,6 +4,7 @@
 #include "tools/disk-preset.h"
 #include "tools/memory-preset.h"
 
+#include <QAbstractItemView>
 #include <QComboBox>
 #include <QHeaderView>
 #include <QLabel>
@@ -55,6 +56,8 @@ private Q_SLOTS:
     void volumes();
     void temperatures();
     void heading();
+    void firstChoice_data();
+    void firstChoice();
     void nextExpiry();
     void lateDetails();
     void mountPrivacy();
@@ -187,6 +190,13 @@ void DiskPageTest::volumes()
         QVERIFY(!details.fullestUncertain());
         details.volumes->removeFirst();
         QVERIFY(details.fullestUncertain());
+        // Not the only one when a pool may be there as well.
+        details.volumes = {on(boot, 90)};
+        details.unplaced = true;
+        QVERIFY(!details.fullest() && !details.fullestUncertain());
+        details.volumes->append(on(u"/"_s, 6));
+        QCOMPARE(details.fullest()->name, u"/"_s);
+        details.unplaced = false;
     }
     for (const auto &other : {u"/bootleg"_s, u"/mnt/boot"_s, u"/efi2"_s}) {
         details.volumes = {on(u"/"_s, 6), on(other, 90)};
@@ -258,6 +268,50 @@ void DiskPageTest::nextExpiry()
         QVERIFY(*f.store.nextExpiry() > *next);
         QVERIFY(!f.page.expireDetails(100000));
     }
+}
+
+// The system disk becomes known while the page is open. It's shown then, unless
+// the user has picked something in the list, even what was there already (#501).
+void DiskPageTest::firstChoice_data()
+{
+    QTest::addColumn<int>("row"); // In the switcher.
+    QTest::addColumn<bool>("keyboard");
+    QTest::addColumn<int>("expected"); // 0: all disks.
+    QTest::newRow("nothing") << -1 << false << 3;
+    QTest::newRow("the same one") << 1 << false << 1;
+    QTest::newRow("another") << 2 << false << 2;
+    QTest::newRow("all") << 0 << false << 0;
+    QTest::newRow("the same one, keyboard") << 1 << true << 1;
+    QTest::newRow("opened and closed") << -1 << true << 3;
+}
+
+void DiskPageTest::firstChoice()
+{
+    QFETCH(int, row);
+    QFETCH(bool, keyboard);
+    const auto disk = [](quint64 n, std::optional<bool> system = {}) { Disk d; d.id = {n, n}; d.system = system; return d; };
+    DiskStore store;
+    DiskPage page(store);
+    page.setInventory({{disk(1), disk(2), disk(3)}, 0});
+    page.resize(590, 590);
+    page.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&page));
+    auto *box = page.findChild<QComboBox *>(u"diskSwitcher"_s);
+    if (row >= 0 || keyboard) {
+        box->showPopup();
+        auto *list = box->view();
+        QTRY_VERIFY(list->isVisible());
+        const auto item = list->model()->index(std::max(row, 0), 0);
+        QTest::qWait(QApplication::doubleClickInterval() + 50); // A popup ignores the click that opened it.
+        if (keyboard)
+            QTest::keyClick(list, row < 0 ? Qt::Key_Escape : Qt::Key_Return);
+        else
+            QTest::mouseClick(list->viewport(), Qt::LeftButton, Qt::NoModifier, list->visualRect(item).center());
+        QTRY_VERIFY(!list->isVisible());
+    }
+    page.setInventory({{disk(3, true), disk(1, false), disk(2, false)}, 0});
+    QTEST(store.selected() ? int(store.selected()->id.node) : 0, "expected");
+    QCOMPARE(store.showsAll(), row == 0);
 }
 
 // Mounts and temperatures arrive later and often. The switcher's list may be open.
@@ -572,6 +626,18 @@ void DiskPageTest::filesystems()
     QVERIFY(f.find("diskNotMounted")->isVisible());
     f.page.setDetails({{f.id(5), DiskDetails()}});
     QVERIFY(!f.find("diskNotMounted")->isVisible()); // Not known isn't "not mounted".
+    // Nor is a pool that may be on it.
+    DiskDetails pool;
+    pool.volumes.emplace();
+    pool.unplaced = true;
+    f.page.setDetails({{f.id(5), pool}});
+    const auto *note = f.find<QLabel>("diskNotMounted");
+    QVERIFY(note->isVisible() && !note->toolTip().isEmpty());
+    QCOMPARE(note->text(), u"Can't tell if it's mounted"_s);
+    pool.unplaced = false;
+    f.page.setDetails({{f.id(5), pool}});
+    QVERIFY(note->isVisible() && note->toolTip().isEmpty());
+    QCOMPARE(note->text(), u"Not mounted"_s);
     f.page.select(f.id(6));
     QCOMPARE(f.text("diskVolumeText"), QString()); // The name only.
     QVERIFY(names[0]->isVisible());

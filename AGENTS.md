@@ -115,7 +115,7 @@ In the table, an unqualified stem denotes its .cpp and .h pair.
 | `src/gpu/` | `gpudata`, `gpuhistory` (window-owned cards and histories), `gpupage`, `gpuclients.cpp` and `gpuclients_p.h` (Intel DRM clients), `gpuhelper` (KDE helper) |
 | `src/memory/` | `memdata`, `mempage`, `memreaders_p.h` (shared memory readers) |
 | `src/network/` | `netdata`, `nethistory` (window-owned adapters and histories), `netpage`, `netlink_p.h` (netlink parsing) |
-| `src/disk/` | `diskdata` (local disks, counters and udev watcher), `diskmounts` (which mount is on which disk, what may be asked for space, temperature), `diskscanner` (the thread for everything that can wait for a disk), `diskhistory` (disks, graphs, details and selection for the window's life), `diskpage` |
+| `src/disk/` | `diskdata` (local disks, counters and udev watcher), `diskmounts` (which mount is on which disk, what may be asked for space, temperature), `diskpools` (ZFS pools, through `zpool` and `zfs`), `diskscanner` (the thread for everything that can wait for a disk), `diskhistory` (disks, graphs, details and selection for the window's life), `diskpage` |
 | `src/processes/` | `procdata`, `procpage`, `appcontrol` (target checks), `windowtasks` (on-demand LibTaskManager plugin) |
 | `src/preferences/` | `preferences`, `prefwidgets` (cards, status pills and switches), `interval.h` (shared rates), `clocksettings` (all saved app settings), `privaction`, `privlauncher`, `privlauncher_prod.cpp` (production app only) |
 | `src/helper/` | `helpermain.cpp`, `privhelper` (system changes), `privprotocol` (shared protocol) |
@@ -139,7 +139,8 @@ from `cpu/cpudata.h`. Folder names do not imply separate build targets.
   `tests/privlauncher_test.cpp` in place of the production launcher.
 - `tools/` holds sample, clock and resize benchmarks plus page mockups and
   presets (`PTM_BENCHMARKS=ON`), `idle-cpu.sh`, `precise-clocks-live.py`
-  and the nested KWin previews (`preview-plasma*.sh`).
+  and the nested KWin previews (`preview-plasma*.sh`). `tools/pools-vm/` runs the
+  Disk code on real ZFS and bcachefs in a virtual machine (its README).
 - `docs/` holds plans, handoffs and `PERFORMANCE.md`. `screenshots/` holds
   published screenshots. `tux/` holds the embedded artwork and credits.
 

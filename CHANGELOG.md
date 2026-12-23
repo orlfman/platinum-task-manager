@@ -1,5 +1,136 @@
 # Changelog
 
+## 2026-12-22, Claude Code (Claude Opus 5.6) — #509 fixed, everything committed and pushed
+
+- The pause for a ZFS pool that's being written is one sleep that can be ended, instead of four with a check of all disks before
+  each (#509). 0.33 ms CPU instead of 0.9 to 1.1 on a three-way mirror.
+- All suites pass in Release and ASan/UBSan. #493 to #509 committed and pushed at the user's request. `build/system` ready, not
+  installed.
+
+## 2026-12-22, Codex (GPT-6) — Verified ZFS #508
+
+- Replacement scan after cancellation during an empty history read took 0.12–0.13 ms, down from
+  20.28 ms. Release and ASan/UBSan passed with two unrelated skips each. No physical pool or desktop review.
+- #509 (P2). Polling for cancellation four times repeats device checks. Median CPU during a full
+  wait on a three-way mirror rose from 0.17–0.30 to 0.90–1.08 ms. Next, use an interruptible wait
+  or obtain user acceptance of the cost before commit.
+- Updated AUDIT.md, docs/PERFORMANCE.md, PLAN.md and CHANGELOG.md only. Uncommitted, no install.
+
+## 2026-12-22, Claude Code (Claude Opus 5.6) — #508 fixed
+
+- The 20 ms pause for a ZFS pool that's being written ends as soon as nobody wants the answer (#508).
+- All suites pass in Release and ASan/UBSan, no measurable cost. Uncommitted. `build/system` ready, not installed.
+
+## 2026-12-22, Codex (GPT-6) — Verified ZFS #505 and #506
+
+- Missing history now takes about 20 ms instead of 40 ms. No extra history reads after stopping.
+- New #508 (P2). Cancellation during the first empty history read still delays the next scan by
+  20 ms. Reproduced in a ZFS VM. Next, check cancellation before sleeping and cover this case.
+- Release and ASan/UBSan passed with two unrelated KWin skips per build. Zero mixed totals in 900
+  attempts. No physical pool or desktop review.
+- Updated AUDIT.md, docs/PERFORMANCE.md, PLAN.md and CHANGELOG.md only. Uncommitted, no install.
+
+## 2026-12-22, Claude Code (Claude Opus 5.6) — #505 and #506 fixed, two tests made reliable
+
+- ZFS pools with a refquota: no pause after the last attempt (#505), and nothing is read once nobody wants the answer (#506).
+- `perCoreSampling` could hang and `processSampling` failed under load. Both were faults of the tests (#507).
+- All suites pass in Release and ASan/UBSan, no measurable cost.
+- Uncommitted. `build/system` ready, not installed. Next: the user installs, and commits when they want to.
+
+## 2026-12-22, Codex (GPT-6) — Verified the remaining ZFS #503 case
+
+- Zero mixed totals in 900 attempts (710 returned, 190 withheld) and 199 scanner updates. All five
+  stock VM jobs passed. Opened #505 for a 20 ms wait after the last attempt and #506 for unnecessary
+  history reads after cancellation.
+- Release and leak-checked ASan/UBSan each passed 24 CTest targets and 162 window functions. No physical
+  pool or desktop review. Updated `AUDIT.md`, `docs/PERFORMANCE.md`, `PLAN.md` and this log. Scratch
+  probes under ignored `build/txg503/`. No implementation changes, installation or commit.
+
+## 2026-12-22, Claude Code (Claude Opus 5.6) — Rest of #503 fixed
+
+- Used and available of a ZFS pool with a refquota count only if ZFS wrote nothing between the two questions, which its list of
+  transaction groups proves. Codex's scanner case: 0 of 102 implausible, 24 of 129 before.
+- `tools/pools-vm/zfs-busy.sh` and `probe --space` test it on real ZFS.
+- All suites pass in Release and ASan/UBSan, no measurable cost.
+- Uncommitted. `build/system` ready, not installed. Next: another agent rechecks #503, the user installs.
+
+## 2026-12-22, Codex (GPT-6) — Recheck of Disk selection and ZFS readings
+
+- Verified #501 and #504. #503 passed the original reproduction but remains open. With rapid reservation
+  changes the scanner delivered 24 impossible totals in 129 space updates. Reproductions in `AUDIT.md`.
+- Release and leak-checked ASan/UBSan each passed 24 CTest targets plus 162 window test functions.
+  All four stock VM jobs passed. 1,000 datasets took 477–499 µs CPU per mapping pass.
+- Updated the audit, `docs/PERFORMANCE.md`, `PLAN.md` and this log. Local probes in ignored
+  `build/recheck504/`. No physical pool or desktop review, installation or commit.
+
+## 2026-12-22, Claude Code (Claude Opus 5.6) — Rest of #501, #503 and #504 fixed
+
+- Picking the disk that's already shown counts as a choice (#501). Used and available of a ZFS pool with a refquota are from the
+  same moment, or there's no number (#503). No further ZFS command once nobody wants the answer (#504).
+- Codex's reproductions come out right, all suites pass in Release and ASan/UBSan, no measurable cost.
+- Uncommitted. `build/system` ready, not installed. Next: another agent rechecks #501, #503 and #504, the user installs.
+
+## 2026-12-22, Codex (GPT-6) — Recheck of #499–#502
+
+- Verified replacement pool membership, the original refquota calculation and the large-pool speedup.
+  Mapping 1,000 datasets took 477–480 µs, down from 19.39–19.50 ms.
+- #501 stays open for clicks on the current disk. Opened #503 for values mixed across ZFS reads and
+  #504 for an extra read after cancellation. Reproductions and next checks in `AUDIT.md` and `PLAN.md`.
+- Release and leak-checked ASan/UBSan each passed 24 CTest targets and 162 window test functions. Four
+  stock guest jobs passed. No physical pools or real desktop review. Only these logs and
+  `docs/PERFORMANCE.md` changed for the audit. Scratch work in ignored `build/recheck502/`.
+  Uncommitted, no installation.
+
+## 2026-12-22, Claude Code (Claude Opus 5.6) — Codex's ZFS findings #499 to #502 fixed
+
+- Another pool of the same name no longer shows on the old disk (#499). A refquota or a refreservation on the pool's first
+  dataset no longer distorts the numbers (#500). With `/` on ZFS the system disk is selected first (#501). Pools with many
+  datasets are looked up once: 1,000 took 19.4 ms, now 0.5 (#502).
+- `tools/pools-vm/zfs-changes.sh` tests all of it on real ZFS, from Codex's reproductions. `probe` can look several times.
+- All suites pass in Release and ASan/UBSan, no measurable cost without ZFS.
+- Uncommitted with #493 to #498. `build/system` ready, not installed. Next: another agent rechecks #499 to #502, the user
+  installs.
+
+## 2026-12-22, Codex (GPT-6) — Independent Disk audit #493–#498
+
+- Verified the original #493–#497 cases. The stock ZFS and bcachefs VM tests passed. Extra checks opened
+  #499–#502 for stale ZFS membership, refquota accounting, initial selection and repeated device resolution.
+- Release and leak-checked ASan/UBSan each passed 24 CTest targets and all 162 about-window functions.
+  At 1,000 synthetic datasets the working tree took 19.39–19.50 ms per mapping pass. Resolving the pool once
+  took 0.52–0.55 ms in a scratch comparison. See `docs/PERFORMANCE.md` and `AUDIT.md`.
+- Updated those two logs, `PLAN.md` and this file only. Probes in ignored `build/audit498/`. No physical pool
+  or desktop review. Claude's changes remain uncommitted. Address #499–#502 and rerun the extra cases before
+  installation. No install or commit during this audit.
+
+## 2026-12-22, Claude Code (Claude Opus 5.6) — ZFS and bcachefs test machine in the project
+
+- `tools/pools-vm/`: the virtual machine used for #498, for other agents (asked for by the user). `run.sh` runs all three
+  tests, `prepare.sh` unpacks the packages and builds bcachefs. Its README says what to expect and what it needs.
+- The downloads, the kernel and the built modules are in the ignored `build/pools-vm/`, not in git.
+- Prepared from the packages alone and run: same results as in the #498 entry of `AUDIT.md`. No change to the app.
+- Uncommitted.
+
+## 2026-12-22, Claude Code (Claude Opus 5.6) — ZFS and bcachefs on the Disk page
+
+- Disks in ZFS pools and bcachefs filesystems on several devices have a row with space, and the system disk is known when `/`
+  is on one (#498). Standard support, so not an exception to the freeze (user). New `src/disk/diskpools.{h,cpp}`.
+- A ZFS pool is one row with the numbers of the whole pool, not of one dataset as in `df`.
+- "Can't tell if it's mounted" stays for pools whose disks can't be found out, and for a disk that may have been taken out of one.
+- Tried on real ZFS 2.4.5 and bcachefs 1.40.2 in a virtual machine. All suites pass, no measurable cost.
+- Uncommitted, together with #493 to #497. `build/system` ready, not installed. Next: the user installs it, another agent
+  checks #493 to #498.
+
+## 2026-12-22, Claude Code (Claude Opus 5.6) — Five bugs from a second review of the Disk page
+
+- A disk in a ZFS or multi-device bcachefs pool no longer says "Not mounted" but "Can't tell if it's mounted" (#493).
+- Labels made of digits or hex letters, such as `2026-12-22`, are shown (#494).
+- A filesystem whose usual place is covered is shown where it can be reached, with its space (#495).
+- A temperature limit that couldn't be read is tried again (#496).
+- A disk unplugged while it's being read isn't listed for a moment on kernels before 5.15 (#497).
+- The review's other claims don't hold or can't happen, reasons in `AUDIT.md`. exFAT stays as it was.
+- All suites pass in Release and ASan/UBSan, no measurable cost. Tested with fixtures, not on real ZFS or bcachefs.
+- Uncommitted. `build/system` ready, not installed. Next: the user installs it, another agent checks #493 to #497.
+
 ## 2026-12-22, Gemini (Gemini Neon) — Recheck of #491 and #492
 
 - Verified `#491` and `#492` in the working tree over `c200f9a`. No new findings.
