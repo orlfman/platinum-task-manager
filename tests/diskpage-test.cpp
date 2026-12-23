@@ -13,6 +13,7 @@
 #include <QStackedWidget>
 #include <QStyle>
 #include <QTest>
+#include <QToolTip>
 #include <QTreeView>
 
 #include <numeric>
@@ -167,6 +168,30 @@ void DiskPageTest::volumes()
     QCOMPARE(details.fullest()->name, u"/b"_s);
     details.volumes = {other, other};
     QCOMPARE(details.fullest(), &details.volumes->front());
+    // A boot partition doesn't stand for the disk, however full it is.
+    const auto on = [](const QString &path, double used) { return Mockup::DiskPreview::volume(path, "ext4", 100, used); };
+    for (const auto &boot : {u"/boot"_s, u"/boot/efi"_s, u"/efi"_s}) {
+        details.volumes = {on(u"/"_s, 6), on(boot, 90)};
+        QCOMPARE(details.fullest()->name, u"/"_s);
+        details.volumes = {on(boot, 90), on(u"/"_s, 6), on(u"/home"_s, 40)}; // Everything else as before.
+        QCOMPARE(details.fullest()->name, u"/home"_s);
+        details.volumes = {on(boot, 90)}; // All there is.
+        QCOMPARE(details.fullest()->name, boot);
+        details.volumes = {on(boot, 90), on(u"/"_s, 6)};
+        details.volumes->back().space.reset(); // Not known yet: no wrong one for a moment.
+        QVERIFY(!details.fullest() && details.fullestUncertain());
+        // A boot partition without a number is missing only where it counts.
+        details.volumes = {on(u"/"_s, 6), on(boot, 90)};
+        QVERIFY(!details.fullestUncertain());
+        details.volumes->back().space.reset();
+        QVERIFY(!details.fullestUncertain());
+        details.volumes->removeFirst();
+        QVERIFY(details.fullestUncertain());
+    }
+    for (const auto &other : {u"/bootleg"_s, u"/mnt/boot"_s, u"/efi2"_s}) {
+        details.volumes = {on(u"/"_s, 6), on(other, 90)};
+        QCOMPARE(details.fullest()->name, other);
+    }
 }
 
 void DiskPageTest::temperatures()
@@ -432,9 +457,36 @@ void DiskPageTest::overviewCells()
     QCOMPARE(f.table()->model()->rowCount(), 6);
     QCOMPARE(f.cell(1, 0), u"2"_s);
     QCOMPARE(f.cell(1, 1), u"WD Black SN850X 4TB"_s);
-    QCOMPARE(f.cell(0, 5), u"/boot"_s); // Fuller than /.
+    QCOMPARE(f.cell(0, 5), u"/"_s); // Not the fuller /boot.
+    // A boot partition that can't be checked isn't worth a remark (#491).
+    const auto original = f.store.details(f.id(1));
+    auto details = original;
+    QCOMPARE(details.volumes->back().name, u"/boot"_s);
+    details.volumes->back().space.reset();
+    f.page.setDetails({{f.id(1), details}});
+    QVERIFY(f.tip(0, 5).contains(u"ext4"_s) && !f.tip(0, 5).contains(u"couldn't be checked"_s));
+    details.volumes->front().space.reset();
+    f.page.setDetails({{f.id(1), details}});
+    QVERIFY(f.cell(0, 5) == u"—" && f.tip(0, 5).contains(u"couldn't be checked"_s));
+    f.page.setDetails({{f.id(1), original}});
+    // The header says what Fullest means, and pointing at it shows that.
+    f.page.show();
+    QCoreApplication::processEvents();
+    auto *header = f.table()->header();
+    const auto pointAt = [&](int column) {
+        QToolTip::hideText();
+        const QPoint place(header->sectionViewportPosition(column) + 10, header->height() / 2);
+        QHelpEvent help(QEvent::ToolTip, place, header->viewport()->mapToGlobal(place));
+        QCoreApplication::sendEvent(header->viewport(), &help);
+        return QToolTip::isVisible() ? QToolTip::text() : QString();
+    };
+    QVERIFY(pointAt(5).contains(u"The most used partition"_s));
+    QVERIFY(header->model()->headerData(5, Qt::Horizontal, Qt::AccessibleDescriptionRole).toString().contains(u"unless it's the only one"_s));
+    for (int column = 0; column < 5; ++column)
+        QVERIFY(header->model()->headerData(column, Qt::Horizontal, Qt::ToolTipRole).isNull());
+    QToolTip::hideText();
     QVERIFY(f.tip(0, 1).contains(u'/') && !f.tip(0, 1).contains(u"/boot"_s)); // The main mount.
-    QVERIFY(f.tip(0, 5).contains(u"/boot"_s) && f.tip(0, 5).contains(u"vfat"_s));
+    QVERIFY(!f.tip(0, 5).contains(u"/boot"_s) && f.tip(0, 5).contains(u"ext4"_s));
     QCOMPARE(f.cell(4, 5), QString()); // Nothing mounted.
     QCOMPARE(f.cell(5, 5), u"—"_s); // Mounted, but not measured.
     QVERIFY(f.tip(5, 5).contains(u"couldn't be checked"_s));

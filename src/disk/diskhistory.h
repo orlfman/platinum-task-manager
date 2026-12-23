@@ -31,6 +31,7 @@ struct DiskVolume {
     qint64 spaceTimeMs = 0;
     bool operator==(const DiskVolume &) const = default;
 
+    bool boot() const; // Holds only what starts the computer.
     std::optional<int> percent() const; // Rounded up, as df does.
     bool fullerThan(const DiskVolume &other) const; // Before rounding.
 };
@@ -55,7 +56,15 @@ struct DiskDetails {
     std::optional<QString> mainMount; // As shown. Empty like DiskVolume::name.
     bool operator==(const DiskDetails &) const = default;
 
+    // Without boot partitions, unless there is nothing else: they are so small
+    // that a kernel or two would hide how full the disk is (user, 2026-12-22).
     const DiskVolume *fullest() const;
+    // One that would count for it has no number.
+    bool fullestUncertain() const;
+
+private:
+    // Whether boot partitions count too.
+    bool onlyBoot() const { return volumes && std::ranges::all_of(*volumes, &DiskVolume::boot); }
 };
 
 class DiskSeries

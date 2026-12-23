@@ -1,5 +1,67 @@
 # Changelog
 
+## 2026-12-22, Gemini (Gemini Neon) — Recheck of #491 and #492
+
+- Verified `#491` and `#492` in the working tree over `c200f9a`. No new findings.
+- **#491 verified:** `DiskDetails::fullestUncertain()` shares `onlyBoot()` with `fullest()`; re-ran the offscreen
+  `DiskPage` probe confirming `/` (6%) + unmeasured `/boot/efi` no longer shows `"Some filesystems on this disk
+  couldn't be checked."`, while unmeasured non-boot mounts and boot-only disks still do.
+- **#492 verified:** Paired Release numbers for both changes are recorded in `docs/PERFORMANCE.md`, and
+  `docs/PLAN-DISK-PAGE.md:99` now shows `/      6%`.
+- Checks: zero `-Wall -Wextra` warnings (including standalone `disk/diskhistory.h`); `disk-data`, `disk-page`, and
+  `disk-page-150` passed 3/3 in Release and leak-checked ASan/UBSan; `ptm-resize-bench 200 3 disk-all` on P-core 2
+  (Release) measured `apply` `30.5` µs, through paint `105.1` µs, `folded-diagonal` `543.0` µs/step (no regression;
+  recorded in `docs/PERFORMANCE.md`); `build/system` up to date, `desktop-file-validate` and `git diff --check` clean.
+- Limits: offscreen tests and fixture trees only; `about-window-test` and live `bgpair2.py` not re-run; `build/system`
+  not yet installed. Documentation only (`AUDIT.md`, `docs/PERFORMANCE.md`, `CHANGELOG.md`, `PLAN.md`); no source, test,
+  or tool files edited; uncommitted.
+
+## 2026-12-22, Claude Code (Claude Opus 5.6) — #491 and #492 fixed
+
+- A boot partition that couldn't be checked no longer adds "Some filesystems on this disk couldn't be checked." to
+  the Fullest cell when it doesn't count there (#491, `DiskDetails::fullestUncertain()`). Missing numbers added to
+  `docs/PERFORMANCE.md`, the plan's sketch corrected (#492).
+- Uncommitted, `build/system` ready, not installed.
+
+## 2026-12-22, Gemini (Gemini Neon) — Audit of `c200f9a` and All disks Fullest boot exclusion
+
+- Audited commit `c200f9a` (`README.md` and 14 screenshots) and the uncommitted working tree over `c200f9a`
+  (`DiskVolume::boot()`, `DiskDetails::fullest()`, `Fullest` header tooltip and accessible description, tests,
+  `screenshots/disk-all.png`, docs).
+- Core logic, header tooltip, `QAccessible` column-header description (verified on Qt 6.12.1 via
+  `QAccessible::queryAccessibleInterface`), README links/style, zero PNG metadata, zero `-Wall -Wextra` warnings, and
+  performance all checked out.
+- Opened two minor P3 findings in `AUDIT.md`:
+  - **#491 (P3):** `DiskPage::showReadings()` (`src/disk/diskpage.cpp:1023`) checks `!v.percent()` across all
+    `details.volumes` including excluded boot partitions, so an unmeasured `/boot` or `/boot/efi` (e.g. idle `vfat` on
+    HDD/USB/SD/eMMC/virtual disk) appends `"Some filesystems on this disk couldn't be checked."` to the `Fullest` cell
+    even when every filesystem eligible for `Fullest` was checked.
+  - **#492 (P3):** Working-tree performance numbers were summarized in `CHANGELOG.md` but not recorded in
+    `docs/PERFORMANCE.md` (independent Release run recorded now); `docs/PLAN-DISK-PAGE.md:99` sketch still shows
+    `/boot 17%`.
+- Checks: `disk-data`, `disk-page`, `disk-page-150` (3/3) and all 40 Disk cases of `about-window-test` passed in both
+  Release and leak-checked ASan/UBSan; `ptm-resize-bench 200 3 disk-all` on P-core 2 (Release) measured `apply`
+  `30.6` µs, through paint `105.2` µs, `folded-diagonal` `534.0` µs/step (no regression; recorded in
+  `docs/PERFORMANCE.md`); `desktop-file-validate` and `git diff --check` clean.
+- Limits: offscreen tests and fixture trees only; non-Disk suites of `about-window-test`, live `bgpair2.py`, and real
+  screen-reader/compositor testing not run. Documentation only (`AUDIT.md`, `docs/PERFORMANCE.md`, `CHANGELOG.md`,
+  `PLAN.md`); no source, test, or tool files edited; uncommitted.
+
+## 2026-12-22, Claude Code (Claude Opus 5.6) — All disks shows / instead of /boot
+
+- Asked for by the user. `/boot`, everything below it and `/efi` only count for Fullest when a disk has nothing else
+  mounted. While another filesystem on the disk isn't measured yet, the cell shows "—", not the boot partition.
+  A disk's own page lists them as before (`DiskVolume::boot()`, `DiskDetails::fullest()`).
+- Consequence: a nearly full `/boot` no longer shows on All disks, only on the disk's own page.
+- The header of Fullest has a tooltip, worded with the user: "The most used partition on the disk. Excludes
+  the boot partition, unless it's the only one." Screen readers get it as a description. It costs
+  nothing until somebody points at it, so there is no measurement of its own.
+- `screenshots/disk-all.png` retaken.
+- Tests in `disk-page`. CTest in Release and leak-checked ASan/UBSan: everything passes. On this PC the system disk
+  shows `/`. `ptm-resize-bench 200 3 disk-all`, two alternating pairs: one reading of six disks applied in 31.2 µs
+  before and 30.7 after, through paint 105.9 and 105.3.
+- Uncommitted, `build/system` ready, not installed.
+
 ## 2026-12-22, Claude Code (Claude Opus 5.6) — New screenshots of every page, README with the Disk page
 
 - `screenshots/`: all eight pictures replaced and six added (`disk`, `disk-all`, `gpu`, `gpu-intel`, `preferences`,

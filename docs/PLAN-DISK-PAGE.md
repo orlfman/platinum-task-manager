@@ -96,7 +96,7 @@ Active time      Response time          Capacity      3.6 TB
   ```
   [ All disks                                                    v ]
   Disk                          Active      Read     Write  Fullest
-  1  Samsung 990 PRO 4TB           2%    0 KB/s   16 KB/s  /boot 17%
+  1  Samsung 990 PRO 4TB           2%    0 KB/s   16 KB/s  /      6%
   2  WD Black SN850X 4TB          12%  212 MB/s   18 MB/s  /home 17%
   ```
 
@@ -105,6 +105,10 @@ Active time      Response time          Capacity      3.6 TB
     by the list's order. Nothing mounted: empty. Mounted without a usable
     number: "—". Filesystems without a value don't take part, and the cell's
     tooltip then says "Some filesystems on this disk couldn't be checked."
+    Boot partitions (`/boot`, `/boot/…`, `/efi`) only count when a disk has nothing
+    else: they are small, so a kernel or two made the system disk show `/boot`
+    instead of `/` (user, 2026-12-22). The disk's own page lists them as before.
+    A tooltip on the column's header explains all this (user, 2026-12-22).
   - A disk without a reading shows "—" and keeps its row. Values never change
     the column widths.
   - **Everything is readable, and Fullest gets all the extra width** (user,

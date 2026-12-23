@@ -54,16 +54,29 @@ DiskTemperature::Level DiskTemperature::level() const
     return limits.warning && celsius >= *limits.warning - WarmBelowWarning ? Level::Warm : Level::Normal;
 }
 
+bool DiskVolume::boot() const
+{
+    return path == u"/boot" || path == u"/efi" || path.startsWith(QStringLiteral("/boot/"));
+}
+
 const DiskVolume *DiskDetails::fullest() const
 {
     const DiskVolume *result = nullptr;
     if (volumes) {
+        const bool boot = onlyBoot();
         for (const auto &volume : *volumes) {
-            if (volume.percent() && (!result || volume.fullerThan(*result)))
+            if ((boot || !volume.boot()) && volume.percent() && (!result || volume.fullerThan(*result)))
                 result = &volume;
         }
     }
     return result;
+}
+
+bool DiskDetails::fullestUncertain() const
+{
+    return volumes && std::ranges::any_of(*volumes, [boot = onlyBoot()](const DiskVolume &volume) {
+        return (boot || !volume.boot()) && !volume.percent();
+    });
 }
 
 void DiskSeries::stop()

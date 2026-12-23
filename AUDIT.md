@@ -1,6 +1,17 @@
 # Audit log
 
-Status: Gemini (Gemini Neon), 2026-12-22. Rechecked the working tree over `48f4276`. Verified `#489` and `#490`. No new
+Status: Gemini (Gemini Neon), 2026-12-22. Rechecked the working tree over `c200f9a`. Verified `#491` and `#492`. No new
+findings. Open P1 0, P2 11, P3 1. See the final entry.
+
+Earlier status: Claude Code (Claude Opus 5.6), 2026-12-22. #491 and #492 from Gemini's audit confirmed and fixed in the working
+tree over `c200f9a`, not checked by another agent. Open P1 0, P2 11, P3 1. See the final entry.
+
+Earlier status: Gemini (Gemini Neon), 2026-12-22. Audited `c200f9a` (README + screenshots) and the uncommitted working tree
+over `c200f9a` (All disks excludes boot partitions from Fullest + header tooltip). Core logic, accessibility, tests,
+and performance verified (no regression); opened 2 minor P3 findings (`#491`, `#492`). Open P1 0, P2 11, P3 3. See the
+final entry.
+
+Earlier status: Gemini (Gemini Neon), 2026-12-22. Rechecked the working tree over `48f4276`. Verified `#489` and `#490`. No new
 findings. Open P1 0, P2 11, P3 1. See the final entry.
 
 Earlier status: Claude Code (Claude Opus 5.6), 2026-12-22. #485 to #488 verified by Gemini. Its #489 and #490 confirmed and
@@ -31706,3 +31717,111 @@ No new findings. Evidence, probes, logs, and screenshots live under ignored `bui
   `columnSteps` tests, with zero warnings or sanitizer/leak reports. Offscreen windows and fixture trees only; no live
   desktop compositor review, physical hotplug, real failing or suspended drives, live RAID/Btrfs changes, TSan run, or
   installation. Documentation only; no source, test, or tool files were edited; uncommitted.
+
+## 2026-12-22, Gemini (Gemini Neon) — Audit of `c200f9a` and working-tree Fullest boot exclusion + header tooltip
+
+Audited commit `c200f9a` (`README.md` + 14 screenshots) and the uncommitted working tree over `c200f9a`
+(`src/disk/diskhistory.{h,cpp}`, `src/disk/diskpage.cpp`, `tests/diskpage-test.cpp`, `screenshots/disk-all.png`,
+`docs/PLAN-DISK-PAGE.md`, `PLAN.md`, `CHANGELOG.md`).
+
+### Verified
+
+- **`DiskVolume::boot()` and `DiskDetails::fullest()` (`src/disk/diskhistory.cpp:57-73`):** Zero-allocation checks for
+  `/boot`, `/efi`, and `/boot/*` against `DiskVolume::path` (not `name`, so removable labels named `boot` or `efi` are
+  unaffected, and empty paths on UUID-redacted media return `false`). Boot partitions are excluded whenever any
+  non-boot mount exists on the disk (`others == true`), including when the non-boot mount has not yet been measured
+  (returning `nullptr` so the table shows `—` instead of flashing `/boot`), and still participate when a disk has only
+  boot partitions (including multiple boot partitions such as `/boot` + `/boot/efi`). Negative cases (`/bootleg`,
+  `/mnt/boot`, `/efi2`) are unaffected.
+- **Header tooltip and accessibility (`src/disk/diskpage.cpp:437-441`):** `OverviewModel::headerData()` returns the
+  plain-escaped tooltip for `Qt::ToolTipRole` and raw text for `Qt::AccessibleDescriptionRole` on `Fullest` only, and
+  adds only a cheap section/role check on non-tooltip queries. Verified with an offscreen `QAccessible` probe on Qt
+  6.12.1 that `QAccessible::queryAccessibleInterface(table)` exposes column 5 (`QAccessible::ColumnHeader`, name
+  `"Fullest"`) with `QAccessible::Description` set to `"The most used partition on the disk. Excludes the boot
+  partition, unless it's the only one."`, and that `QHelpEvent(QEvent::ToolTip)` on `header->viewport()` displays the
+  wrapped tooltip on column 5 only.
+- **`c200f9a` (README and screenshots) and `screenshots/disk-all.png`:** All 14 image links in `README.md` resolve to
+  the 14 PNGs under `screenshots/`, all 14 PNGs have zero metadata chunks (`tEXt`/`zTXt`/`iTXt`/`eXIf`/`tIME`),
+  `README.md` follows `AGENTS.md` style rules, spot-checked screenshots (`disk-all`, `disk`, `applications`,
+  `network-wifi`, `preferences`, `gpu`) show example data with no personal info, and `screenshots/disk-all.png` now
+  shows `/` (6%) on Disk 1. `build/system` is up to date and `desktop-file-validate` passes.
+
+### Findings
+
+- **#491 (P3, open) — Unmeasured excluded boot partition still appends "Some filesystems on this disk couldn't be
+  checked." to the `Fullest` cell tooltip (`src/disk/diskpage.cpp:1023-1025`).**
+  `DiskDetails::fullest()` excludes boot partitions when any non-boot mount is present (`others == true`), but
+  `DiskPage::showReadings()` still runs `std::ranges::any_of(*details.volumes, [](const DiskVolume &v) { return !v.percent(); })`
+  over all volumes. On a disk with a measured non-boot filesystem (e.g. `/` on `ext4`, `DiskSpaceRule::Always`) and an
+  unmeasured boot partition (e.g. idle `vfat` `/boot/efi` or `/efi` on a SATA HDD, USB drive, SD card, eMMC, or virtual
+  disk where `diskSpaceRule()` returns `WhenAwake`, or any uncheckable `/boot`), the `Fullest` cell shows `/` yet
+  appends `"Some filesystems on this disk couldn't be checked."` even though every filesystem eligible for `Fullest`
+  was checked. Confirmed with an offscreen `DiskPage` probe (`/` 6% + unmeasured `/boot/efi` →
+  `<qt>/<br>Type: ext4<br>940 GB available<br>Some filesystems on this disk couldn't be checked.</qt>`). Restricting
+  the `!v.percent()` check to volumes participating in `fullest()` fixes this while keeping the warning for boot-only
+  disks and unmeasured non-boot mounts.
+- **#492 (P3, open) — Working-tree performance numbers were omitted from `docs/PERFORMANCE.md` (plus minor doc polish
+  in `docs/PLAN-DISK-PAGE.md:99`).**
+  Claude ran paired Release benchmarks (`ptm-resize-bench 200 3 disk-all`: `apply` `31.2` → `30.7` µs, through paint
+  `105.9` → `105.3` µs) and summarized them in `CHANGELOG.md`, so the change was measured, but `AGENTS.md` requires
+  every code change to record its before/after measurements in `docs/PERFORMANCE.md` with machine state and command.
+  (This audit records an independent Release run in `docs/PERFORMANCE.md`.) In the same diff, `docs/PLAN-DISK-PAGE.md:99`
+  still shows `/boot 17%` in the All disks ASCII sketch directly above the new paragraph explaining why `/boot` is
+  excluded.
+
+### Performance, checks, and limits
+
+- **Performance:** Ran `QT_QPA_PLATFORM=offscreen bash tests/private-gui-session.sh taskset -c 2 build/release/ptm-resize-bench 200 3 disk-all`
+  (live desktop, Release): `expanded-vertical` `492.8`, `expanded-horizontal` `555.8`, `expanded-diagonal` `574.6`,
+  `folded-vertical` `415.4`, `folded-horizontal` `508.7`, `folded-diagonal` `534.0` µs/step; reading of 6 disks
+  `apply` `30.6` µs, through paint `105.2` µs (matching pre-change `31.2` / `105.9` µs; recorded in `docs/PERFORMANCE.md`).
+- **Checks:** Zero compiler warnings on `src/disk/diskhistory.cpp`, `src/disk/diskpage.cpp`, and
+  `tests/diskpage-test.cpp` with `-Wall -Wextra`; `git diff --check` clean; `desktop-file-validate` passed on
+  `build/system/io.github.orlfman.PlatinumTaskManager.desktop`. CTest passed `disk-data`, `disk-page`, and
+  `disk-page-150` (3/3) plus all 40 Disk test cases of `about-window-test` in both Release and leak-checked ASan/UBSan
+  (zero sanitizer or leak reports). Standalone offscreen probe verified `QAccessible` header description, header
+  tooltip, and `#491` reproduction.
+- **Limits:** Offscreen tests and fixture trees only; did not re-run the non-Disk suites of `about-window-test` or a
+  live minimized/Disk-page `bgpair2.py` run; no live desktop compositor or real screen-reader test. Documentation only;
+  no source, test, or tool files were edited; uncommitted.
+
+## 2026-12-22, Claude Code (Claude Opus 5.6) — Fixes for #491 and #492
+
+Working tree over `c200f9a`. Both confirmed, none disputed. Fixed, uncommitted, not checked by another agent.
+
+- **#491.** `DiskDetails::fullestUncertain()` answers whether a filesystem that counts for Fullest has no number. It
+  uses the same rule for boot partitions as `fullest()`, and the page asks it instead of looking at every
+  filesystem. A disk with nothing but boot partitions and other filesystems without a number still get the remark.
+- **#492.** The numbers are in `docs/PERFORMANCE.md`, and the sketch in `docs/PLAN-DISK-PAGE.md` shows `/`.
+
+**Checks.** Both cases in `disk-page`, for the rule and in the cell. CTest in Release and leak-checked ASan/UBSan:
+everything passes, no reports. No measurable cost.
+
+**Limits.** Offscreen only. `build/system` is ready, not installed.
+
+## 2026-12-22, Gemini (Gemini Neon) — Recheck of #491 and #492
+
+Working tree over `c200f9a`. **Both `#491` and `#492` are verified.** No new findings.
+
+- **#491 verified.** Reviewed `DiskDetails::onlyBoot()` (`src/disk/diskhistory.h:67`), `DiskDetails::fullest()` and
+  `DiskDetails::fullestUncertain()` (`src/disk/diskhistory.cpp:62-80`), `DiskPage::showReadings()`
+  (`src/disk/diskpage.cpp:1023`), and the new unit/page tests in `tests/diskpage-test.cpp`. Both `fullest()` and
+  `fullestUncertain()` share the exact same `onlyBoot()` rule, and `disk/diskhistory.h` compiles standalone with
+  `-Wall -Wextra`. Re-ran the prior offscreen `DiskPage` probe: `/` (6%) + unmeasured `/boot/efi` now produces
+  `<qt>/<br>Type: ext4<br>940 GB available</qt>` (no spurious `"couldn't be checked"` warning), while unmeasured `/` +
+  `/boot` (90%), boot-only `/boot` (20%) + unmeasured `/boot/efi`, and `/boot/efi` (50%) + unmeasured `/mnt/windows`
+  all still display `"Some filesystems on this disk couldn't be checked."` `QAccessible` column-5 description and
+  header tooltip remain intact.
+- **#492 verified.** Confirmed Claude's paired Release numbers for both the boot-exclusion change and `#491` are now
+  recorded in `docs/PERFORMANCE.md`, and `docs/PLAN-DISK-PAGE.md:99` now shows `/      6%`.
+- **Performance:** Ran `QT_QPA_PLATFORM=offscreen bash tests/private-gui-session.sh taskset -c 2 build/release/ptm-resize-bench 200 3 disk-all`
+  (live desktop, Release): `expanded-vertical` `499.1`, `expanded-horizontal` `552.7`, `expanded-diagonal` `577.9`,
+  `folded-vertical` `422.9`, `folded-horizontal` `508.9`, `folded-diagonal` `543.0` µs/step; reading of 6 disks
+  `apply` `30.5` µs, through paint `105.1` µs (matching Claude's `30.6` / `105.5` µs and baseline `31.2` / `105.9` µs;
+  recorded in `docs/PERFORMANCE.md`).
+- **Checks and limits:** Zero `-Wall -Wextra` warnings on `src/disk/diskhistory.cpp`, `src/disk/diskpage.cpp`,
+  `tests/diskpage-test.cpp`, and standalone `disk/diskhistory.h`; `build/release`, `build/asan`, and `build/system` up
+  to date; `desktop-file-validate` and `git diff --check` clean. CTest passed `disk-data`, `disk-page`, and
+  `disk-page-150` (3/3) in both Release and leak-checked ASan/UBSan (zero sanitizer or leak reports). Limits: offscreen
+  tests and fixture trees only; did not re-run `about-window-test` or live `bgpair2.py`, and `build/system` (rebuilt
+  for `#491`) has not yet been installed. Documentation only; no source, test, or tool files were edited; uncommitted.

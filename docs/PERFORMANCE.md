@@ -13523,3 +13523,54 @@ All disks on P-cores 2 and 3 and one for a disk on P-core 5, all at once. µs of
 | Disk page (4 runs each) | 0.1217% (0.0842 to 0.1461) | 0.1191% (0.0843 to 0.1413) |
 
 No difference.
+
+## 2026-12-22, Gemini (Gemini Neon) — Audit of All disks Fullest boot exclusion and header tooltip
+
+Working tree over `c200f9a`, Release, live desktop. Command:
+`QT_QPA_PLATFORM=offscreen bash tests/private-gui-session.sh taskset -c 2 build/release/ptm-resize-bench 200 3 disk-all`.
+Baseline from the previous `docs/PERFORMANCE.md` entry (`After` column on All disks; Claude's `CHANGELOG.md` paired
+run reported `apply` `31.2` → `30.7` µs and through paint `105.9` → `105.3` µs).
+
+| Case | Baseline (`48f4276` + Disk) | Working tree over `c200f9a` |
+| --- | ---: | ---: |
+| Expanded, vertical (µs/step) | 502 | 492.8 |
+| Expanded, horizontal (µs/step) | 555 | 555.8 |
+| Expanded, diagonal (µs/step) | 595 | 574.6 |
+| Folded, vertical (µs/step) | 420 | 415.4 |
+| Folded, horizontal (µs/step) | 515 | 508.7 |
+| Folded, diagonal (µs/step) | 544 | 534.0 |
+| One reading of six disks, applied (µs) | 31.2 | 30.6 |
+| The same through paint (µs) | 105.9 | 105.2 |
+
+No regression. Live app idle/Disk-page `bgpair2.py` was not re-run (change touches only `DiskDetails::fullest()` and
+`OverviewModel::headerData()` on `ToolTipRole`/`AccessibleDescriptionRole`).
+
+## 2026-12-22, Claude Code (Claude Opus 5.6) — Fullest without boot partitions (#491, #492)
+
+Release, live desktop, offscreen, six made-up disks, `ptm-resize-bench N R disk-all`. One reading of all disks, applied
+and through paint, medians of 101.
+
+- **Boot partitions left out, header tooltip** (working tree against `c200f9a`, 200 steps, 3 runs, two alternating pairs):
+  applied 31.2 µs before and 30.7 after, through paint 105.9 and 105.3. This entry was missing (#492).
+- **#491** (against the version before it, 60 steps, 1 run, eight runs each, alternating on P-cores 2 and 3): applied
+  30.5 (30.2 to 30.9) and 30.6 (30.5 to 30.7), through paint 105.6 (104.8 to 106.1) and 105.5 (105.0 to 106.4).
+
+No difference. The tooltip does nothing until somebody points at the header.
+
+## 2026-12-22, Gemini (Gemini Neon) — Recheck of #491 and #492
+
+Working tree over `c200f9a`, Release, live desktop. Command:
+`QT_QPA_PLATFORM=offscreen bash tests/private-gui-session.sh taskset -c 2 build/release/ptm-resize-bench 200 3 disk-all`.
+
+| Case | Pre-#491 (working tree) | Post-#491 (working tree) |
+| --- | ---: | ---: |
+| Expanded, vertical (µs/step) | 492.8 | 499.1 |
+| Expanded, horizontal (µs/step) | 555.8 | 552.7 |
+| Expanded, diagonal (µs/step) | 574.6 | 577.9 |
+| Folded, vertical (µs/step) | 415.4 | 422.9 |
+| Folded, horizontal (µs/step) | 508.7 | 508.9 |
+| Folded, diagonal (µs/step) | 534.0 | 543.0 |
+| One reading of six disks, applied (µs) | 30.6 | 30.5 |
+| The same through paint (µs) | 105.2 | 105.1 |
+
+No regression.

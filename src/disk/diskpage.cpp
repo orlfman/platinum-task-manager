@@ -434,6 +434,11 @@ public:
             const bool number = section == ActiveColumn || section == ReadColumn || section == WriteColumn;
             return int((number ? Qt::AlignTrailing : Qt::AlignLeading) | Qt::AlignVCenter);
         }
+        if (section == Fullest && (role == Qt::ToolTipRole || role == Qt::AccessibleDescriptionRole)) {
+            const auto text = DiskPage::tr("The most used partition on the disk. Excludes the boot partition, "
+                                           "unless it's the only one.");
+            return role == Qt::ToolTipRole ? plainTooltip(text) : text;
+        }
         if (role != Qt::DisplayRole)
             return {};
         switch (section) {
@@ -1015,7 +1020,7 @@ void DiskPage::showReadings()
             } else if (details.volumes && !details.volumes->isEmpty()) {
                 row.text[Fullest] = dash();
             }
-            if (details.volumes && std::ranges::any_of(*details.volumes, [](const DiskVolume &v) { return !v.percent(); }))
+            if (details.fullestUncertain())
                 row.tip[Fullest] += (row.tip[Fullest].isEmpty() ? QString() : u"\n"_s)
                     + tr("Some filesystems on this disk couldn't be checked.");
         }

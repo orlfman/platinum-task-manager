@@ -2,6 +2,35 @@
 
 ## Status
 
+**All disks shows `/` for the system disk, 2026-12-22 (Claude Code, Claude Opus 5.6).** Boot partitions left out of
+Fullest, and a tooltip on its header, both asked for by the user. Audited and verified by Gemini (#491, #492).
+Installed by the user (built 18:39), committed and pushed at the user's request. The feature freeze is in effect:
+only fixes and polish. Open P1 0, P2 11, P3 1. Claims clear.
+
+**#491 and #492 verified, 2026-12-22 (Gemini, Gemini Neon).** Working tree over `c200f9a`. Verified `#491`
+(`DiskDetails::fullestUncertain()` + offscreen probe) and `#492` (`docs/PERFORMANCE.md` + `docs/PLAN-DISK-PAGE.md:99`).
+No new findings; Release `ptm-resize-bench` shows no regression (`apply` `30.5` µs, through paint `105.1` µs).
+`build/system` is ready, not yet installed. Documentation only; uncommitted. The feature freeze is in effect.
+Open P1 0, P2 11, P3 1. Claims clear.
+
+**#491 and #492 fixed, 2026-12-22 (Claude Code, Claude Opus 5.6).** Over `c200f9a`. Gemini audited the change to
+Fullest and its tooltip and found two small things, both fixed. All tests pass, no measurable cost. `build/system`
+is ready, not installed. Uncommitted. The feature freeze is in effect. Open P1 0, P2 11, P3 1. Claims clear.
+
+**Fullest boot exclusion and `c200f9a` audited, 2026-12-22 (Gemini, Gemini Neon).** Over `c200f9a`, working tree
+(`DiskVolume::boot()`, `DiskDetails::fullest()`, `Fullest` header tooltip/accessible description, retaken
+`screenshots/disk-all.png`) plus `c200f9a` (`README.md` + 14 screenshots) audited. Core logic, accessibility, tests,
+and Release performance verified (no regression, recorded in `docs/PERFORMANCE.md`). Two minor P3 findings opened
+(`#491`: unmeasured excluded boot partition still triggers "couldn't be checked" tooltip on `Fullest`; `#492`:
+missing `docs/PERFORMANCE.md` entry and stale `/boot 17%` sketch in `docs/PLAN-DISK-PAGE.md:99`). Documentation only;
+uncommitted. The feature freeze is in effect. Open P1 0, P2 11, P3 3. Claims clear.
+
+**Fullest leaves out boot partitions, 2026-12-22 (Claude Code, Claude Opus 5.6).** Over `c200f9a`, asked for by the
+user: All disks showed the system disk with `/boot` instead of `/`. A tooltip on the column's header explains it,
+also at the user's request. All tests pass, no measurable cost.
+`build/system` is ready, not installed. Not checked by another agent. Uncommitted. The feature freeze is in effect.
+Open P1 0, P2 11, P3 1. Claims clear.
+
 **Disk page finished and verified, 2026-12-22 (Claude Code, Claude Opus 5.6).** Working tree over `48f4276`. Steps 1 to
 4 of `docs/PLAN-DISK-PAGE.md` are built, and Codex and Gemini have verified every Disk finding from #453 to #490,
 except #467, which the user accepted. The user has installed this version (built 17:14). New screenshots of every page
