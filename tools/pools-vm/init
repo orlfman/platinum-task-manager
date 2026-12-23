@@ -1,0 +1,16 @@
+#!/bin/bash
+# SPDX-FileCopyrightText: 2026 orlfman
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+# The first program of the virtual machine.
+export LC_ALL=C.UTF-8 PATH=/usr/bin
+mount -t proc p /proc; mount -t sysfs s /sys; mount -t devtmpfs d /dev
+while read -r name; do insmod "/modules/$name.ko"; done < /modules/order
+# The boot image's own / is a type the app doesn't walk through.
+mkdir /new; mount -t tmpfs t /new; cp -a /bin /sbin /usr /lib /lib64 /etc /work /new/
+cd /new; mkdir -p proc sys dev tmp run mnt
+for name in proc sys dev; do mount --rbind /$name $name; done
+sleep 1
+chroot /new /bin/bash /work/job.sh 2>&1
+echo; echo VM-DONE # No sync: with a hung pool it would never return.
+echo o > /proc/sysrq-trigger; sleep 5
