@@ -10653,7 +10653,7 @@ private Q_SLOTS:
         QTRY_COMPARE(model->rowCount(), 3);
         QCOMPARE(tree->currentIndex(), QModelIndex(editor));
         QCOMPARE(model->index(editor.row(), 2).data().toString(), u"512.0 MB"_s);
-        QVERIFY(swap->text() != u"Off"_s);
+        QTRY_VERIFY(swap->text() != u"Off"_s); // Fitted by a later layout.
         QCOMPARE(cpu().data().toString(), u"—"_s);
         const auto cpuPageUsage = value(u"Usage"_s);
         stat(1500, 3500);
