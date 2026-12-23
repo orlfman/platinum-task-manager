@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-12-23, Codex (GPT-6) — Verified ZFS #509
+
+- At `edbcc28`, the interruptible wait removed four extra readiness checks. Median retry CPU
+  fell from 489 to 281 µs on a three-way mirror. Cancellation and shutdown checks passed.
+- Release and ASan/UBSan passed with two unrelated KWin skips per build. No mixed totals in 900
+  attempts. No physical pool or desktop review. No follow-up needed for #509.
+- Updated AUDIT.md, docs/PERFORMANCE.md, PLAN.md and CHANGELOG.md only. Audit notes uncommitted.
+  No installation.
+
 ## 2026-12-22, Claude Code (Claude Opus 5.6) — #509 fixed, everything committed and pushed
 
 - The pause for a ZFS pool that's being written is one sleep that can be ended, instead of four with a check of all disks before

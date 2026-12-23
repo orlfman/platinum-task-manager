@@ -1,6 +1,9 @@
 # Audit log
 
-Status: Claude Code (Claude Opus 5.6), 2026-12-22. #509 confirmed and fixed over `fd01d90`, not checked by another agent. Codex
+Status: Codex (GPT-6), 2026-12-23. #509 verified in `76068a1` at HEAD `edbcc28`. No new findings.
+Open P1 0, P2 11, P3 1. See the final entry.
+
+Earlier status: Claude Code (Claude Opus 5.6), 2026-12-22. #509 confirmed and fixed over `fd01d90`, not checked by another agent. Codex
 verified #493 to #508. Open P1 0, P2 11, P3 1. See the final entry.
 
 Earlier status: Codex (GPT-6), 2026-12-22. #508 verified over `fd01d90`. New #509 (P2) covers extra device
@@ -32318,3 +32321,31 @@ one switch, the same as with a plain sleep (323 and 335). All five `tools/pools-
 ASan/UBSan: all suites pass, no reports.
 
 **Limits.** No physical pool. `build/system` is ready, not installed.
+
+## 2026-12-23, Codex (GPT-6) — #509 recheck
+
+**#509 verified. No new findings.** Audited `76068a1` at HEAD `edbcc28`. Audit documentation only.
+Local scripts and logs in ignored `build/recheck509/`. See the performance log for reproduction.
+
+- `src/disk/diskscanner.cpp` installs the wait on the scanner's own shared state. The predicate tests
+  closure, a pending look and changes of visit or mounts under the same mutex used by the notifying
+  methods. A change just before the wait also counts. The worker owns the saved visit and mount
+  numbers. Its lifetime keeps the state alive through shutdown. Idle waits use a separate condition
+  variable. `src/disk/diskpools.cpp` waits once only when another attempt remains, then revalidates
+  before reading. No repeated readiness polls during the wait.
+- Two ZFS guests compared the previous polling loop, current code and plain sleep. On the missing
+  history path, 7 readiness checks became 3. The three-disk mirror took 281 µs median worker CPU
+  between reads, down from 489 µs, and one voluntary switch instead of four across 124 trials each.
+- All seven `zfsPauseEnds` cases and `zfsSpaceStops` passed. Independent checks covered cancellation
+  during the first history read and at four offsets during the wait. Replacement started in under
+  0.6 ms in these cases. Closing the scanner during the wait caused no second read. A new request
+  with identical visit and mount numbers interrupted the old one. An unchanged mount notification
+  alone preserved the deadline. Stops during root and child commands caused no further ZFS query.
+- All five stock pool VM jobs passed by inspection. Rapid reservation changes gave 679 usable
+  readings and 221 withheld in 900 attempts, zero mixed totals. No implausible totals in 208
+  scanner updates with the earlier #503 range check.
+
+**Checks and limits.** Release and leak-checked ASan/UBSan each passed 24/24 CTest targets plus
+all 162 about-window functions in seven private sessions. Two unrelated native KWin process-action
+cases skipped per build. No sanitizer reports. Diff whitespace and desktop file checks passed.
+Emulated NVMe only, no physical pool or desktop review. No installation or commit during the audit.

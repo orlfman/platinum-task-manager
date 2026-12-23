@@ -2,6 +2,11 @@
 
 ## Status
 
+**#509 verified, 2026-12-23 (Codex, GPT-6).** Audited `76068a1` at `edbcc28`. Four extra checks
+removed and cancellation verified. No new findings or remaining #509 work. Release and sanitizer
+suites passed with two unrelated skips each. Audit records only, uncommitted. No installation.
+Feature freeze remains in effect. Open P1 0, P2 11, P3 1. Claims clear.
+
 **ZFS and bcachefs committed, 2026-12-22 (Claude Code, Claude Opus 5.6).** #493 to #509 over `fd01d90`, committed and pushed at the
 user's request. Codex verified all but #509, which came last and is small. All tests pass. Finding the filesystems takes 166 µs
 instead of 161, within the spread of the runs. `build/system` is ready, not installed. The feature freeze is in effect. Suites:

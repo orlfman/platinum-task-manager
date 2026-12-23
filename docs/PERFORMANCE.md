@@ -13815,3 +13815,40 @@ thread between the two looks at the state, medians of 31, single sleep/current/c
 voluntary switch each. With four checks it was 904 to 1083 µs and four switches (Codex). `replace/run.sh late`: the next visit's
 first command 0.09 to 0.40 ms after a stop. `ptm-disk-sample-bench 101 5` against `fd01d90`, 24 runs each: finding the filesystems
 160.9 µs before (152 to 173) and 165.9 after (152 to 173).
+
+## 2026-12-23, Codex (GPT-6) — #509 interruptible ZFS wait
+
+Release at `edbcc28` (disk code in `76068a1`). Core Ultra 7 270K Plus, live desktop, other tests
+during the first comparison. Linux 7.3.9 KVM guests, ZFS 2.4.5, three-way NVMe mirror, limiting
+root refquota and history disabled. Local evidence in ignored `build/recheck509/`. Run the launchers
+from the project root, with all pool operations confined to the disposable guests.
+
+Ran `build/recheck509/costvm/run.sh late` and `build/recheck509/costvm/run.sh reverse`. Each guest
+ran the three readers twice in different orders, 31 visits per run. The two comparison copies
+change just the wait in diskpools.cpp. Measured the scanner thread from return of the first empty
+history read to entry to the second. Medians across 124 completed retries per reader, recorded in
+`costvm.log` and `reverse.log`, calculated with `python3 build/recheck509/results.py`.
+
+| Reader | Thread CPU (µs) | Elapsed (ms) | Voluntary switches per retry |
+| --- | ---: | ---: | ---: |
+| Plain sleep before #508, uninterruptible control | 161 | 20.226 | 1 |
+| Four checks from #508 | 489 | 20.762 | 4 |
+| #509 interruptible wait | 281 | 20.344 | 1 |
+
+The current run medians ranged from 183 to 336 µs, the four-check ones from 385 to 558 µs.
+The uninterruptible control was cheaper in this sample. VM timings vary, and the switch counts are
+a proxy for wakeups. These numbers cover the wait and revalidation of the disks on a retry, not
+whole-app CPU or a typical refresh.
+
+- `bash build/recheck509/cost.sh` pinned the host probe to CPU 2 with a real mount watch, awake
+  solid-state disks and injected ZFS replies. With no history, readiness checks fell from 7 to 3,
+  with a temporary gap from 10 to 6. Stable state stayed at 5, about 208–211 µs CPU on three disks.
+  This direct reader probe checks call counts. The VM runs exercise the scanner's condition variable.
+- `build/recheck506/replace/run.sh late` gave 277 and 570 µs to the next command after release of
+  a cancelled empty history reply. `build/recheck508/mid/run.sh late` gave 157–395 µs after stopping
+  at 1, 7, 12 and 17 ms in both orders (previously 3.28–4.23 ms). See `replace.log` and `mid.log`.
+- `build/recheck509/edges/run.sh late` tested closure, replacement with the same visit and a
+  notification with an unchanged mount generation, before waiting and 7 ms into it, four times
+  each. On closure the worker released its callback in 25–97 µs. Same-visit replacement reached the
+  next command in 111–188 µs. An unchanged mount generation left the original deadline intact.
+  No new idle CPU, memory or desktop latency run.
