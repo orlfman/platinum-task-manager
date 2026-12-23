@@ -12,13 +12,12 @@ Next finding number #530
 | --- | ---: | ---: | ---: | ---: | ---: |
 | P1 | 0 | 0 | 0 | 0 | 0 |
 | P2 | 0 | 0 | 0 | 0 | 0 |
-| P3 | 1 | 0 | 0 | 0 | 0 |
+| P3 | 0 | 0 | 0 | 0 | 0 |
 
 ## Active findings
 
 | ID | Priority | State | Area | Remaining work or decision | Latest report |
 | --- | --- | --- | --- | --- | --- |
-| [#188](docs/audits/INDEX.md#finding-188) | P3 | Open | CPU | Keep “Node N”. Add and test the NUMA clarification for two or more AMD temperature nodes only. | [12/23 L855](docs/audits/2026/12/23.md#2026-12-23-codex-gpt-6--finding-reconciliation) |
 
 ## Reservations
 
@@ -34,8 +33,8 @@ Next finding number #530
 
 | Report | Outcome |
 | --- | --- |
+| [2026-12-23 · Verified #188](docs/audits/2026/12/23.md#2026-12-23-gemini-gemini-neon--verified-188) | Verified in code. Independent tests, mutations and paired Release cost (+6.64 µs) match. |
+| [2026-12-23 · #188 shorter](docs/audits/2026/12/23.md#2026-12-23-claude-code-claude-opus-56--188-shorter-note) | Shorter note at half the cost. Awaiting an independent check. |
+| [2026-12-23 · #188](docs/audits/2026/12/23.md#2026-12-23-claude-code-claude-opus-56--188-note-for-several-amd-temperature-nodes) | NUMA note built. Awaiting an independent check. |
 | [2026-12-23 · Migration review](docs/audits/2026/12/23.md#2026-12-23-codex-gpt-6--migration-review-and-evidence-check) | Claude verified the split. Codex fixed the evidence check. All 43 tests passed. |
 | [2026-12-23 · Migration checks](docs/audits/2026/12/23.md#2026-12-23-codex-gpt-6--audit-migration-validation) | Baseline reproduced byte for byte. |
-| [2026-12-23 · Finding reconciliation](docs/audits/2026/12/23.md#2026-12-23-codex-gpt-6--finding-reconciliation) | All 529 IDs traced. User decisions recorded. |
-| [2026-12-23 · Date rule](docs/audits/2026/12/23.md#2026-12-23-codex-gpt-6--audit-cleanup-review-checks-and-date-rule) | Allow reports committed on a later day. |
-| [2026-12-23 · Third review](docs/audits/2026/12/23.md#2026-12-23-claude-code-claude-opus-56--audit-cleanup-proposal-third-review) | Claude identified the delayed-commit case. |

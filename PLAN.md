@@ -2,6 +2,23 @@
 
 ## Status
 
+**#188 committed, 2026-12-23 (Claude Code, Claude Opus 5.6).** [Current findings](AUDIT.md) · [Index](docs/audits/INDEX.md).
+Verified by Gemini, installed by the user, then committed and pushed at the user's request. The installed files match
+`build/system`. No open findings. The feature freeze continues. Claims clear.
+
+### Earlier status (historical)
+
+**#188 verified, 2026-12-23 (Gemini, Gemini Neon).** [Current findings](AUDIT.md) · [Index](docs/audits/INDEX.md).
+Independently verified Claude Code's working tree over `6c8c60c` (code, plans, tests, mutations, 8 extra edge cases, staged
+install/uninstall, and paired Release cost `+6.64 µs` on open two-node tooltip). No new findings; compiled #188 probe files in
+`build/node-note-188/` deleted. `build/system` is ready, not installed. Uncommitted; awaiting the user's word to commit and
+install. The feature freeze continues. Claims clear.
+
+**#188 fixed, 2026-12-23 (Claude Code, Claude Opus 5.6).** [Current findings](AUDIT.md) · [Index](docs/audits/INDEX.md).
+The Temperature tooltip says that AMD nodes aren't NUMA nodes when there are two or more. All tests pass. Next: another
+agent checks #188 (suite: `cpu-page`), then the user decides on a commit. The user chose the short note for its lower cost.
+`build/system` is ready, not installed. Uncommitted. The feature freeze continues. Claims clear.
+
 **Audit migration reviewed, 2026-12-23 (Codex, GPT-6).**
 [Current findings](AUDIT.md) · [Index](docs/audits/INDEX.md) · [Reconciliation](docs/FINDING-RECONCILIATION-2026-12-23.md).
 Claude independently reproduced the original log and approved the split
@@ -9,8 +26,6 @@ subject to an evidence check. Codex fixed it and all 43 checker tests passed.
 The user approved one local migration commit. Next, Claude checks the real
 commit before the user decides on a push. No app change or installation.
 The feature freeze continues.
-
-### Earlier status (historical)
 
 **Audit cleanup reviews recorded, 2026-12-23 (Codex, GPT-6).** [Third revision](docs/PLAN-AUDIT-CLEANUP.md)
 allows delayed commits. All three Claude reviews and Codex's checks are in the [unsplit log](AUDIT.md).

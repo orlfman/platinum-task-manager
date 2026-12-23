@@ -112,8 +112,7 @@ by design under heavy all-core load.
          `High 90 °C (derived) · critical 105 °C`, or
          `Limits not reported by this processor; using 80 °C and 95 °C`;
        - when entries differ, each line carries its limits instead;
-       - the limits line comes after #188's node note, when that's
-         built;
+       - the limits line comes after #188's node note;
        - "Unavailable (…)" has no limits line.
      - **Per-core tooltip:** one parenthetical, as in
        `Temperature: 88 °C (high; package 0, core 1)`. Normal values keep

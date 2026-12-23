@@ -1957,7 +1957,9 @@ private slots:
         page.setSampleView(&sample, {}, {}, 3000, true, false);
         QCOMPARE(temperature->text(), QString("57 °C"));
         tip(temperature, textCenter(temperature));
-        QCOMPARE(QToolTip::text(), QString("Node 0: 41 °C\nNode 3: 57 °C\nLimits not reported by this processor; using 80 °C and 95 °C"));
+        QCOMPARE(QToolTip::text(), QString("Node 0: 41 °C\nNode 3: 57 °C\n"
+                                           "These aren't NUMA nodes.\n"
+                                           "Limits not reported by this processor; using 80 °C and 95 °C"));
 
         sample.packageTemperatures.clear();
         sample.temperatureReason = CpuTemperatureReason::ReadFailed;

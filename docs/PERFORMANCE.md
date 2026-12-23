@@ -14310,3 +14310,98 @@ now reads IDs instead of compiling a different expression per finding.
 The checker also reads the parent index and checks evidence for changes.
 All 43 tests passed. The app suites were unchanged and were not repeated
 for this Python and documentation follow-up.
+
+## 2026-12-23, Claude Code (Claude Opus 5.6) — temperature note for several AMD nodes (#188)
+
+Working tree over `6c8c60c`. Core Ultra 7 270K Plus desktop, one-minute load
+1.8 to 2.0. Offscreen, Release flags, pinned to CPU 6, five pairs in
+alternating order, each the median of 15 batches (2,000 calls, 500 for
+“open”). GUI thread CPU in µs per call, median (min–max) of the five runs.
+“Closed” is a new temperature without the tooltip, “hover” one help event on
+the value, “open” a new temperature while the tooltip is visible.
+Reproduce with `build/node-note-188/build-probe.py before`, the same with
+`after`, then `build/node-note-188/paired.sh`.
+
+| Case | Path | Before | After |
+| --- | --- | ---: | ---: |
+| One node | closed | 1.154 (1.151–1.180) | 1.148 (1.141–1.230) |
+| One node | hover | 1.650 (1.620–1.698) | 1.641 (1.637–1.682) |
+| One node | open | 20.469 (20.448–20.690) | 20.488 (20.363–20.673) |
+| Two nodes | closed | 1.157 (1.146–1.181) | 1.171 (1.141–1.200) |
+| Two nodes | hover | 1.919 (1.905–1.958) | 2.052 (2.008–2.088) |
+| Two nodes | open | 25.634 (25.473–25.653) | 37.681 (37.615–38.002) |
+| Two Intel packages | closed | 1.156 (1.146–1.184) | 1.177 (1.148–1.192) |
+| Two Intel packages | hover | 1.939 (1.911–1.961) | 1.943 (1.903–1.972) |
+| Two Intel packages | open | 26.538 (26.493–26.604) | 26.597 (26.495–26.702) |
+
+Only two or more AMD nodes cost more: 0.13 µs per hover event and 12 µs per
+changed reading while the tooltip is visible. That is Qt laying out one more
+line of text. At the default 2 s it is 6 µs per second. Nothing runs with the
+tooltip closed. Idle CPU, memory and startup weren't measured, since no code
+runs there. The tooltip's own window on a real desktop is outside these times.
+
+**Where it goes** (the user asked to reduce it). A changed reading calls
+`QToolTip::showText` once. In 1,000 updates with two nodes gdb counted 1,000
+such calls and about four text measurements each, one for the label's own area
+and three inside Qt. `perf` shows Qt's text layout and shaping on top. So our
+code has no repeated work to remove, and only the text itself makes a
+difference. `build/node-note-188/lengths.cpp` changes an open tooltip with Qt
+alone, three runs on CPU 6, median in µs per change:
+
+| Note | Cost | Extra |
+| --- | ---: | ---: |
+| none | 22.0 | |
+| Nodes are the processor's temperature sensors, not NUMA nodes. | 33.9 | 11.9 |
+| Temperature sensors, not NUMA nodes. | 30.1 | 8.1 |
+| These aren't NUMA nodes. | 28.8 | 6.8 |
+| Not NUMA nodes. | 27.2 | 5.2 |
+
+## 2026-12-23, Claude Code (Claude Opus 5.6) — shorter note for several AMD nodes (#188)
+
+Working tree over `6c8c60c`, with the user's choice from the table above,
+“These aren't NUMA nodes.” Same probe, machine and method as the
+[first measurement](#2026-12-23-claude-code-claude-opus-56--temperature-note-for-several-amd-nodes-188), one-minute load 1.3 to 1.4. GUI thread CPU in
+µs per call, median (min–max) of five alternating pairs. “Before” has no note.
+
+| Case | Path | Before | After |
+| --- | --- | ---: | ---: |
+| One node | closed | 1.149 (1.143–1.192) | 1.143 (1.134–1.224) |
+| One node | hover | 1.670 (1.644–1.688) | 1.677 (1.637–1.701) |
+| One node | open | 20.681 (20.474–20.863) | 20.639 (20.520–20.818) |
+| Two nodes | closed | 1.173 (1.149–1.188) | 1.159 (1.144–1.238) |
+| Two nodes | hover | 1.963 (1.918–1.974) | 2.038 (1.976–2.053) |
+| Two nodes | open | 25.804 (25.525–25.988) | 32.339 (32.218–32.820) |
+| Two Intel packages | closed | 1.158 (1.147–1.185) | 1.155 (1.142–1.237) |
+| Two Intel packages | hover | 1.955 (1.925–1.965) | 1.959 (1.916–1.972) |
+| Two Intel packages | open | 26.492 (26.360–26.706) | 26.550 (26.445–26.687) |
+
+The note now costs 6.5 µs per changed reading while the tooltip is open with
+two nodes, down from 12. Everything else is within the spread of the runs.
+Idle CPU, memory and startup weren't measured, as before.
+
+## 2026-12-23, Gemini (Gemini Neon) — independent check of #188
+
+Working tree over `6c8c60c`. Core Ultra 7 270K Plus desktop, one-minute load
+1.10 to 1.32. Freshly built Release copies of `build/node-note-188/probe.cpp`
+in `/tmp` against `git show 6c8c60c:src/cpu/cpupage.cpp` (Before) and working
+`src/cpu/cpupage.cpp` (After), offscreen, pinned to CPU 6, five alternating
+pairs, each the median of 15 batches (2,000 calls, 500 for “open”). GUI thread
+CPU in µs per call, median (min–max).
+
+| Case | Path | Before | After | Delta |
+| --- | --- | ---: | ---: | ---: |
+| One node | closed | 1.142 (1.130–1.173) | 1.150 (1.145–1.195) | +0.008 |
+| One node | hover | 1.607 (1.601–1.633) | 1.638 (1.581–1.650) | +0.031 |
+| One node | open | 20.126 (20.112–20.371) | 20.243 (20.132–20.303) | +0.117 |
+| Two nodes | closed | 1.145 (1.132–1.179) | 1.189 (1.147–1.234) | +0.044 |
+| Two nodes | hover | 1.884 (1.873–1.915) | 1.987 (1.921–2.004) | +0.103 |
+| Two nodes | open | 25.070 (24.807–25.162) | 31.710 (31.563–31.852) | +6.640 |
+| Two Intel packages | closed | 1.148 (1.130–1.166) | 1.175 (1.142–1.202) | +0.027 |
+| Two Intel packages | hover | 1.899 (1.869–1.909) | 1.912 (1.870–1.927) | +0.013 |
+| Two Intel packages | open | 25.892 (25.762–25.940) | 26.044 (25.926–26.191) | +0.152 |
+
+Confirms Claude Code's measurement: `+6.64 µs` per changed reading while the
+tooltip is open with two AMD nodes (`+0.10 µs` on hover), with closed,
+single-node and two-Intel-package paths unchanged within run spread. The user
+chose “These aren't NUMA nodes.” knowing this cost. Idle CPU, memory and
+startup weren't measured (the change lives inside the lazy tooltip callback).

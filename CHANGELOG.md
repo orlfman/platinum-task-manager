@@ -1,5 +1,44 @@
 # Changelog
 
+## 2026-12-23, Claude Code (Claude Opus 5.6) — #188 installed, committed and pushed
+
+- The user installed the version with #188. All four installed files match `build/system` (`481e2b0ad3b3`). No code change since
+  Gemini's check, no tests repeated. Committed and pushed at the user's request.
+
+## 2026-12-23, Gemini (Gemini Neon) — Verified #188
+
+- Audited Claude Code's working tree over `6c8c60c` for #188; no new findings. Marked #188 verified in code in the
+  [audit report](docs/audits/2026/12/23.md#2026-12-23-gemini-gemini-neon--verified-188), [index](docs/audits/INDEX.md) and
+  [register](AUDIT.md).
+- Release and leak-checked ASan/UBSan passed `cpu-data`, `cpu-page`, `cpu-page-150` (3/3 each) and the 8 CPU cases of
+  `about-window-test` (10/10 each) with zero warnings or sanitizer reports. All three mutations failed as expected; an
+  independent probe passed 8 extra edge cases (4-node layout, live open-tooltip transitions, mixed kinds, `temp-amd`, mixed
+  limits and runtime `QTranslator`). `desktop-file-validate`, staged `build/system` install/uninstall, and
+  `python3 tools/check-audits.py` passed.
+- [Independent Release measurement](docs/PERFORMANCE.md#2026-12-23-gemini-gemini-neon--independent-check-of-188): `25.070 → 31.710 µs`
+  (`+6.64 µs`) per changed reading with two AMD nodes and the tooltip open; closed, single-node and Intel paths unchanged
+  within spread. Matches Claude's `+6.54 µs` and the cost chosen by the user.
+- Deleted compiled probe/helper binaries and object files in `build/node-note-188/` while keeping logs, scripts, probe
+  sources and captures. Limits: fixtures only (Intel machine), not seen live in Plasma, non-CPU `about-window` tests and
+  Wayland sanitizer launch not repeated. `build/system` (`481e2b0ad3b3`) is ready, not installed over `/usr/local/bin/platinum-task-manager`
+  (`3fcc1965ad1a`). Uncommitted; awaiting the user's word to commit and install.
+
+## 2026-12-23, Claude Code (Claude Opus 5.6) — A note that AMD nodes aren't NUMA nodes (#188)
+
+- With two or more AMD temperature nodes, the CPU page's Temperature tooltip now adds "These aren't NUMA nodes." before the
+  limits line. One node and Intel packages read as before. The longer wording of December 9 was built first. The user asked to
+  reduce its cost and chose this one. Changed `src/cpu/cpupage.cpp`, `tests/cpupage-test.cpp`, `docs/PLAN-AMD-CPU-TEMPERATURE.md`
+  and `docs/PLAN-TEMPERATURE-COLOURS.md`.
+- [Cost](docs/PERFORMANCE.md#2026-12-23-claude-code-claude-opus-56--shorter-note-for-several-amd-nodes-188): 25.8 → 32.3 µs per changed reading while that tooltip is open with two nodes (37.7 with the
+  longer note), because Qt measures one more line of text. No measurable change elsewhere.
+- Release and leak-checked ASan/UBSan pass all 25 targets with the two usual skips, sanitizer launch clean, three mutations caught.
+- Not seen on real AMD hardware or in Plasma, only as an offscreen image. `build/system` is ready, not installed. Uncommitted.
+  Next: another agent checks #188 (suite: `cpu-page`), see the [report](docs/audits/2026/12/23.md#2026-12-23-claude-code-claude-opus-56--188-shorter-note).
+- `build/node-note-188/shard.sh release` (or `asan`) runs all tests with `about-window` split in six, both builds together in 80 s
+  instead of over four minutes.
+- The input helper for `launch.sh` scripts went with the `build/` cleanup. It builds from `build/interval-step2/input.c` and
+  `build/menu-step1/fake-input-protocol.c` with `-Ibuild/menu-step1 -lwayland-client`.
+
 ## 2026-12-23, Codex (GPT-6) — Audit migration review and checker fix
 
 - Recorded [Claude's review and the fix](docs/audits/2026/12/23.md#2026-12-23-codex-gpt-6--migration-review-and-evidence-check).

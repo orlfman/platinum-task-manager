@@ -179,6 +179,11 @@ Pinned by Gemini's audit, 2026-12-09, with line numbers (`AUDIT.md`
      The tooltip lists `Node N: X °C`, including a single node
      (`Node 0: 41 °C`), matching Intel's one-package
      `Package 0: 41 °C`.
+   - **Two or more nodes get a note** (#188, user, 2026-12-09, shortened by the
+     user on 2026-12-23 for its cost): "These aren't NUMA nodes.", after the
+     node lines and before the limits line. EPYC's NPS setting can split one
+     socket into several NUMA nodes, so the numbers need not match. A single
+     node and Intel packages get no note.
    - **Data shape.** The temperature entry carries a kind, Package or
      Node, so the tooltip can say which. Intel keeps its per-package
      tooltip (#47).
@@ -284,7 +289,8 @@ Tests change on purpose and are never loosened.
     hottest shown, with `Node N` lines;
   - hwmon numbers out of node order → sorted by node;
   - a missing or invalid `device` → numbered after the valid ones;
-  - a single node → `Node 0: X °C`.
+  - a single node → `Node 0: X °C`, without the NUMA note;
+  - two nodes → the note once, before the limits line (#188).
 - **Values:**
   - a negative value (−5) → −5 °C;
   - a read error → `ReadFailed`.

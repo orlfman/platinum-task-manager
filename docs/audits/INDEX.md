@@ -208,7 +208,7 @@ Jump to [#1](#finding-1) · [#100](#finding-100) · [#200](#finding-200) · [#30
 | <a id="finding-185"></a>[#185](../FINDING-RECONCILIATION-2026-12-23.md#trace-185) | P2 | CPU | Multi-socket sensor discovery | Verified in code | [12/09 L2256](2026/12/09.md#2026-12-09-gemini-4-neon--audit-of-amd-cpu-temperature-plan-decision-31-182) | [12/09 L2601](2026/12/09.md#2026-12-09-claude-code-claude-opus-55--review-of-the-amd-cpu-temperature-build-and-closing-182187) |
 | <a id="finding-186"></a>[#186](../FINDING-RECONCILIATION-2026-12-23.md#trace-186) | P3 | CPU | Affected tests and tools | Verified in code | [12/09 L2308](2026/12/09.md#2026-12-09-gemini-4-neon--audit-of-amd-cpu-temperature-plan-decision-31-182) | [12/09 L2601](2026/12/09.md#2026-12-09-claude-code-claude-opus-55--review-of-the-amd-cpu-temperature-build-and-closing-182187) |
 | <a id="finding-187"></a>[#187](../FINDING-RECONCILIATION-2026-12-23.md#trace-187) | P3 | CPU | Kernel source references | Verified in code | [12/09 L2356](2026/12/09.md#2026-12-09-gemini-4-neon--audit-of-amd-cpu-temperature-plan-decision-31-182) | [12/09 L2601](2026/12/09.md#2026-12-09-claude-code-claude-opus-55--review-of-the-amd-cpu-temperature-build-and-closing-182187) |
-| <a id="finding-188"></a>[#188](../FINDING-RECONCILIATION-2026-12-23.md#trace-188) | P3 | CPU | Missing multi-node temperature note chosen December 9 | Open | [12/09 L2655](2026/12/09.md#2026-12-09-claude-code-claude-opus-55--188-node-n-can-be-mistaken-for-a-numa-node) | [12/23 L855](2026/12/23.md#2026-12-23-codex-gpt-6--finding-reconciliation) |
+| <a id="finding-188"></a>[#188](../FINDING-RECONCILIATION-2026-12-23.md#trace-188) | P3 | CPU | Multi-node temperature note chosen December 9 | Verified in code | [12/09 L2655](2026/12/09.md#2026-12-09-claude-code-claude-opus-55--188-node-n-can-be-mistaken-for-a-numa-node) | [12/23 L1011](2026/12/23.md#2026-12-23-gemini-gemini-neon--verified-188) |
 | <a id="finding-189"></a>[#189](../FINDING-RECONCILIATION-2026-12-23.md#trace-189) | P3 | CPU | Hexadecimal RAPL zone IDs | Verified in code | [12/09 L2748](2026/12/09.md#2026-12-09-claude-code-claude-opus-55--xeon-rapl-and-tpmi-check-and-189) | [12/15 L1369](2026/12/15.md#2026-12-15-codex-gpt-6--audit-of-parts-a-and-b-on-dacf61e) |
 | <a id="finding-190"></a>[#190](../FINDING-RECONCILIATION-2026-12-23.md#trace-190) | P2 | CPU | Temperature threshold interpretation | Verified in code | [12/10 L176](2026/12/10.md#2026-12-10-gemini-4-neon--audit-of-temperature-colour-plan-decision-32) | [12/10 L657](2026/12/10.md#2026-12-10-claude-code-claude-opus-55--review-of-the-temperature-colour-build-and-closing-190194) |
 | <a id="finding-191"></a>[#191](../FINDING-RECONCILIATION-2026-12-23.md#trace-191) | P2 | CPU | Colour palette roles | Verified in code | [12/10 L215](2026/12/10.md#2026-12-10-gemini-4-neon--audit-of-temperature-colour-plan-decision-32) | [12/10 L657](2026/12/10.md#2026-12-10-claude-code-claude-opus-55--review-of-the-temperature-colour-build-and-closing-190194) |
@@ -581,7 +581,7 @@ ranges. Its last row covers only the original prefix of December 23.
 | [2026-12-20](2026/12/20.md) | 8 |
 | [2026-12-21](2026/12/21.md) | 25 |
 | [2026-12-22](2026/12/22.md) | 43 |
-| [2026-12-23](2026/12/23.md) | 28 |
+| [2026-12-23](2026/12/23.md) | 31 |
 
 ### Reports without a Platinum ID in the original log
 

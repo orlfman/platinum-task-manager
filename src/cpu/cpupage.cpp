@@ -1404,6 +1404,10 @@ CpuPage::CpuPage(QWidget *parent, const CpuHistory *history)
                 const auto line = format.arg(loc.toString(pkg.package), number(pkg.celsius, 0, loc));
                 lines << temperatureLine(line, pkg.state, mixed ? temperatureLimitsText(pkg.limits, loc, true) : QString{});
             }
+            // On servers "node" usually means a NUMA node (#188). Kept short: Qt
+            // measures the whole text again for every new reading.
+            if (std::ranges::count(v.packages, CpuTemperatureKind::Node, &PackageTemperature::kind) > 1)
+                lines << tr("These aren't NUMA nodes.");
             if (!mixed)
                 lines << temperatureLimitsText(limits, loc);
         } else if (v.hottestCore) {
