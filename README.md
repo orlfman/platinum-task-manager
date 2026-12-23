@@ -16,6 +16,9 @@ What it does right now:
   Right click an app to close it, or end it if it's stuck.
 - A CPU page with a live graph, plus a view of every core.
 - A Memory page with a live graph that shows what's using your RAM and swap.
+- A Disk page for your SSDs, hard drives and USB sticks. See all of them in one
+  list, or pick one for live graphs of how busy it is and how fast it reads
+  and writes. It also shows how full it is, and the temperature of NVMe drives.
 - A Network page for your Ethernet and Wi-Fi, with a live graph, link speed,
   signal strength and your local addresses.
 - A GPU page with live graphs. AMD cards show usage, video and memory, plus
@@ -28,19 +31,24 @@ What it does right now:
   window.
 
 In Preferences → General, choose the default update interval for CPU,
-Memory, Network and GPU. Faster updates use more CPU. To change just one
+Memory, Disk, Network and GPU. Faster updates use more CPU. To change just one
 page, open its gear menu and choose Update Interval. A specific interval
 or Paused lasts until you choose Default or restart the app.
 
 The graphs keep the last two minutes, even while you use another page or
 minimize the window. This uses a little power. In Preferences → General,
 under Keep graphs going in the background, you can turn this off for CPU,
-Memory, Network or GPU. That graph then stops when you leave its page and
+Memory, Disk, Network or GPU. That graph then stops when you leave its page and
 shows a gap when you come back. Turn off When minimized or hidden to stop all
 of them while you can't see the window.
 
-You can also pause Network or GPU to stop recording that page. Pausing CPU or
-Memory freezes its display while the graph keeps recording.
+You can also pause Disk, Network or GPU to stop recording that page. Pausing
+CPU or Memory freezes its display while the graph keeps recording.
+
+Disk shows the disks inside or plugged into your computer, not network drives.
+Free space and temperature are only checked while you're on the page, and disks
+that are asleep are left alone. SATA SSDs only show a temperature if the
+`drivetemp` kernel module is loaded.
 
 Network records connected adapters that are awake. Each GPU records from
 launch if it can do so without keeping the card awake. For AMD cards that
@@ -60,6 +68,8 @@ time.
 
 ## Screenshots
 
+The apps, disks and networks in these pictures are examples.
+
 The Applications page with the sidebar open:
 
 ![The Applications page with the sidebar open](screenshots/applications-expanded.png)
@@ -78,11 +88,29 @@ The Memory page:
 
 ![The Memory page](screenshots/memory.png)
 
+The Disk page, with all disks or just one:
+
+![The Disk page listing all disks](screenshots/disk-all.png)
+
+![The Disk page showing one disk](screenshots/disk.png)
+
 The Network page, for Ethernet and Wi-Fi:
 
 ![The Network page showing Ethernet](screenshots/network-ethernet.png)
 
 ![The Network page showing Wi-Fi](screenshots/network-wifi.png)
+
+The GPU page, for AMD and Intel:
+
+![The GPU page showing an AMD card](screenshots/gpu.png)
+
+![The GPU page showing Intel graphics](screenshots/gpu-intel.png)
+
+Preferences:
+
+![The General tab in Preferences](screenshots/preferences.png)
+
+![The CPU tab in Preferences](screenshots/preferences-cpu.png)
 
 ## Installing
 
