@@ -1076,6 +1076,9 @@ private Q_SLOTS:
         QVERIFY(!window.m_samplingCadence);
         window.refresh();
         QCOMPARE(trace.freshRollups, 0);
+        // The platform's word that nothing is exposed has to come before the
+        // window is back, or everything is stopped and read a second time.
+        QCoreApplication::processEvents();
         window.show();
         QTRY_VERIFY(!window.m_refreshActive && window.m_samplingCadence);
         QCOMPARE(trace.freshRollups, 4);
@@ -1086,6 +1089,7 @@ private Q_SLOTS:
         trace.freshRollups = 0;
         window.showMinimized();
         QTRY_VERIFY(!window.m_samplingCadence);
+        QCoreApplication::processEvents();
         window.showNormal();
         QTRY_VERIFY(!window.m_refreshActive && window.m_samplingCadence);
         QCOMPARE(trace.freshRollups, 4);
@@ -1616,6 +1620,8 @@ private Q_SLOTS:
         auto *pool = QThreadPool::globalInstance();
         QSemaphore blocked, go;
         const int threads = pool->maxThreadCount();
+        // None may still be waking up when these are gone, or it waits for good.
+        const auto leave = qScopeGuard([&] { go.release(threads); pool->waitForDone(); });
         for (int i = 0; i < 8 && !w.m_diskHistoryActive; ++i) {
             w.m_watcher.waitForFinished();
             for (int n = 0; n < threads; ++n)
@@ -1672,6 +1678,8 @@ private Q_SLOTS:
         auto *pool = QThreadPool::globalInstance();
         QSemaphore blocked, go;
         const int threads = pool->maxThreadCount();
+        // None may still be waking up when these are gone, or it waits for good.
+        const auto leave = qScopeGuard([&] { go.release(threads); pool->waitForDone(); });
         for (int i = 0; i < 8 && !w.m_diskHistoryActive; ++i) {
             w.m_watcher.waitForFinished();
             for (int n = 0; n < threads; ++n)
@@ -1730,6 +1738,8 @@ private Q_SLOTS:
         auto *pool = QThreadPool::globalInstance();
         QSemaphore blocked, go;
         const int threads = pool->maxThreadCount();
+        // None may still be waking up when these are gone, or it waits for good.
+        const auto leave = qScopeGuard([&] { go.release(threads); pool->waitForDone(); });
         for (int n = 0; n < threads; ++n)
             pool->start([&] { blocked.release(); go.acquire(); });
         blocked.acquire(threads);
