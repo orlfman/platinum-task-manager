@@ -1,5 +1,456 @@
 # Changelog
 
+## 2026-12-22, Claude Code (Claude Opus 5.6) — New screenshots of every page, README with the Disk page
+
+- `screenshots/`: all eight pictures replaced and six added (`disk`, `disk-all`, `gpu`, `gpu-intel`, `preferences`,
+  `preferences-cpu`). Stock Plasma, Breeze Light, 900 × 640 window, title bar and shadow, no metadata.
+- The pages are the app's own window with example contents: no real processes, disks, addresses or network names. Only
+  the two Preferences pictures come from the installed app, and they show nothing but its settings.
+- Taken by a throwaway program in the ignored `build/shots/` on an invisible nested KWin. A dark set is there too.
+- README: the Disk page, Disk in the text about Preferences and the background graphs, all 14 pictures, and a line
+  that they show examples. Step 5 is done. Committed and pushed with the Disk page at the user's request.
+
+## 2026-12-22, Gemini (Gemini Neon) — Recheck of #489 and #490
+
+- Verified `#489` and `#490` in the working tree over `48f4276`. No new findings.
+- **#489 verified:** Re-ran the blocked `diskFilesystems()` initial-report probe, the queued-finding probe after `sdb`
+  leaves a shared `dm-0` (`/raid`), and a FIFO-blocked `readCelsius()` probe during a list change in Release and
+  leak-checked ASan/UBSan. Stale findings from an older list are rejected by both `DiskScanner::Shared::deliver()` and
+  `AboutWindow::applyDiskFindings()`, `DiskStore::setInventory()` drops space immediately when a backing disk is gone or
+  unavailable, and in-flight temperature readings survive unrelated list changes without re-reading the sensor.
+- **#490 verified:** Re-ran `edge1`–`edge5` (including poisoned `Fullest`, narrow `Model` + wide `Number`, 140 px tiny
+  viewport, 20 pt font, and user-shrunk `Write`) in Release and leak-checked ASan/UBSan. At 548 px, `edge1`/`edge2` yield
+  `(70, 144, 50, 75, 75, 132)`, `edge3a`/`edge3b` yield `(188, 26, 50, 75, 75, 132)`, 140 px keeps all columns `>= 26 px`,
+  and widening back to 1450 px restores exact chosen widths.
+- Checks: full CTest 25/25 passed in Release and leak-checked ASan/UBSan (zero warnings/reports); Release
+  `ptm-resize-bench 200 3 disk-all` on CPU 2 measured `537.2` µs/step folded-diagonal, apply `31.0` µs, through paint
+  `105.8` µs (no regression vs `539.3` / `31.0` / `106.1` µs before `#490`). Evidence in `build/recheck-489-490/`.
+- Documentation only (`AUDIT.md`, `CHANGELOG.md`); no source, test, or tool edits, no commit, not installed. Next:
+  user install/desktop review and step 5 (README and screenshots).
+
+## 2026-12-22, Claude Code (Claude Opus 5.6) — Gemini's Disk audit: #489 and #490 fixed
+
+- What was found for an old list of disks is never shown after the list has changed, and a size goes as soon as one
+  of its disks does (#489). The columns on All disks keep the user's widths while they fit, and in a narrow window
+  empty space always goes before text (#490).
+- `aboutwindow`, `diskscanner` (`list` in looks and findings), `diskhistory` (`setInventory()`), `diskpage`
+  (`fitColumns()`), `tools/disk-preset.h`.
+- No measurable cost. Checks and limits in `AUDIT.md`.
+- Uncommitted, `build/system` ready, not installed. Next: another agent verifies, then README and screenshots.
+
+## 2026-12-22, Gemini (Gemini Neon) — Audit of fixes for #485 to #488
+
+- Audited the uncommitted fixes for `#485`–`#488` over `48f4276` (`aboutwindow.cpp`, `diskhistory.cpp`, `diskpage.cpp`,
+  `tools/disk-preset.h`, `tools/disk-mockup.cpp`, `tools/resize-bench.cpp`). Verified all four original reproductions;
+  opened two P2 findings (`#489`, `#490`).
+- **#489 (P2, open):** Keeping the same `m_diskVisit` in `applyDiskLists()` lets stale `DiskFindings` from an older
+  inventory pass `DiskScanner::Shared::deliver()` (via `Looker::look()`'s initial `report()`, which ignores `next`) and
+  `AboutWindow::applyDiskFindings()` (which checks only `visit` and `mounts`), showing a stale 73% space bar and
+  `moreDisks=false` on an incomplete shared filesystem after its second disk disappears.
+- **#490 (P2, open):** In `DiskPage::Overview`, `columnDragged()` permanently lowers `m_leastFullest` to 26 px and never
+  restores it when `Fullest` widens again, and `fitColumns()` loop 2 omits `Number` while loop 1 only reclaims up to
+  `widths[Model] + m_leastFullest`. At the 548 px floor this crushes `Fullest` to 26 px (overlapping glyphs) while
+  `Number` holds 176 px, or cuts off `Write` to 26 px and `Read` to 64 px while `Number` holds 294 px; at tiny widths
+  `widths[Model]` also drops below `minimumColumn()` (12 px).
+- Checks: full CTest 25/25 passed in Release and leak-checked ASan/UBSan; probes for `#485`–`#490` ran in both builds;
+  `ptm-disk-mockup` and `ptm-resize-bench` verified in Release (folded-diagonal 426.5 / 539.3 µs/step, apply 6.6 / 31.0 µs,
+  through paint 107.4 / 106.1 µs, matching `docs/PERFORMANCE.md`) and under leak-checked ASan/UBSan. Evidence in
+  `build/audit-485-488/`.
+- Documentation only (`AUDIT.md`, `CHANGELOG.md`); no source, test, or tool edits, no commit, not installed. Next: fix
+  `#489` and `#490` and re-verify before step 5.
+
+## 2026-12-22, Claude Code (Claude Opus 5.6) — Final Disk page audit: #485 to #488 fixed
+
+- Other disks that come or go no longer make the shown one's temperature be read again (#485). Sizes and
+  temperatures older than 30 s disappear on their own, whatever keeps new ones waiting (#486). A column dragged
+  wide no longer pushes the others out of a narrower window (#487).
+- `ptm-disk-mockup` and `ptm-resize-bench` freeze the window and check that the made-up disks are all there
+  (#488). The earlier resize numbers for Disk were invalid, `docs/PERFORMANCE.md` has the first valid ones.
+- `aboutwindow` (`expireDiskDetails()`), `diskhistory` (`nextExpiry()`), `diskpage` (`fitColumns()`), `tools/`.
+- No measurable cost. Checks and limits in `AUDIT.md`.
+- Uncommitted, `build/system` ready, not installed. Next: another agent verifies, then README and screenshots.
+
+## 2026-12-22, Codex (GPT-6) — Final Disk page audit
+
+- Opened #485–#488 for excessive sensor reads on unrelated device
+  changes, expired details on return, All disks losing columns on
+  resize and the mockup and resize tool losing their sample data.
+  Next, fix and recheck all four before final screenshots.
+- All 25 targets passed in Release and leak-checked ASan/UBSan,
+  including the window tests in five parts. Two unrelated native
+  process cases skipped per build. All seven live disks recorded
+  and matched kernel totals within the sampling intervals. Spaced
+  counters and history took 34.42 and 3.70 µs CPU. The populated
+  single-disk resize control took 420.8 µs per folded diagonal step
+  versus 312.9 µs with missing state.
+- Updated `AUDIT.md`, `PLAN.md`, this log and `docs/PERFORMANCE.md`.
+  Tests and scratch evidence in `build/disk-final/`. Offscreen only,
+  no physical hotplug or actual drive failure. Uncommitted. No
+  project code edits or installation.
+
+## 2026-12-22, Codex (GPT-6) — Remaining #483 verified
+
+- Verified queued Disk page cancellation and stopped scans, including
+  rapid restart and disk replacement. No new findings. Release and
+  leak-checked ASan/UBSan passed 813 cases each across four suites.
+- Minimized CPU averaged 0.0544% of one core before and 0.0529%
+  after, with overlapping ranges. Used offscreen windows and simulated
+  device changes. No physical hotplug or desktop review.
+- Updated this log, `PLAN.md`, `AUDIT.md` and `docs/PERFORMANCE.md`.
+  Probes in `build/check483/`. No project source or test edits,
+  installation or commit. Desktop review and step 5 remain.
+
+## 2026-12-22, Claude Code (Claude Opus 5.6) — Disk step 3: rest of #483 fixed
+
+- A reading of the Disk page that is still queued when the window is hidden no longer reads the disks when their
+  switch is off. A scan that was stopped neither reports nor goes on, and a new one starts with a new list.
+- `aboutwindow` (`diskStop` and `diskTime` for every task that reads disks), `diskscanner` (counted stops).
+- No measurable cost: minimized 0.067% of one core before, 0.065% after. Checks and limits in `AUDIT.md`.
+- Uncommitted, `build/system` ready, not installed. Next: another agent verifies, then README and screenshots.
+
+## 2026-12-22, Codex (GPT-6) — Disk #482 to #484 recheck
+
+- Verified #482 and #484. Partly reopened #483. Next, cancel queued
+  Disk page reads on hide when its switch is off and prevent stopped
+  scans from publishing or continuing after a quick restart.
+- Release and leak-checked ASan/UBSan each passed 806 cases across
+  four suites, excluding setup and cleanup. Separate probes reproduced
+  both remaining cases in both builds. The empty hidden window had
+  zero timer ticks in 6.898 s. Minimized CPU averaged 0.0572% of one
+  core before and 0.0592% after, with overlapping ranges.
+- Updated this log, `AUDIT.md`, `PLAN.md` and `docs/PERFORMANCE.md`.
+  Probes in `build/check482/`. No physical hotplug or desktop review.
+  No project source or test changes, installation or commit.
+
+## 2026-12-22, Claude Code (Claude Opus 5.6) — Disk step 3: #482 to #484 fixed
+
+- A disk plugged in while recording starts is no longer missed (#482). Switching Disk off or pausing it also ends
+  a reading that hasn't started, a scan under way and its retries (#483). With Disk as the only graph and no
+  disk there is no timer, and the first disk starts it (#484).
+- `aboutwindow` (`watchDisks()`, `diskStop`), `diskscanner` (`stopScanning()`).
+- No measurable cost: minimized 0.064% of one core before, 0.066% after. Checks and limits in `AUDIT.md`.
+- Uncommitted, `build/system` ready, not installed. Next: another agent verifies, then README and screenshots.
+
+## 2026-12-22, Codex (GPT-6) — Disk background recording audit
+
+- Verified #468 and #480. Next, close the gap between the first scan
+  and the udev subscription (#482), stop queued disk reads and scan
+  retries when disabled (#483), and let the hidden timer sleep when
+  Disk alone is enabled with an empty inventory (#484).
+- Release and leak-checked ASan/UBSan each passed 802 cases across
+  four suites. Minimized CPU means with Disk off and on were 0.0549%
+  and 0.0538% of one core. Eight real disks recorded before the first
+  visit. Used fixtures for hotplug and suspension, private mounts for
+  the benchmark and offscreen windows for timing. No desktop review.
+- Updated this log, `AUDIT.md`, `PLAN.md` and `docs/PERFORMANCE.md`.
+  Evidence in `build/audit-disk3/`. No project code edits, installation
+  or commit.
+
+## 2026-12-22, Claude Code (Claude Opus 5.6) — Disk graphs in the background, rest of #468 and #480
+
+- Every disk records from launch, on every page and while the window is hidden. Preferences has a switch for it,
+  saved as `RecordDisk`. Disk and Network share one task when both are due (`aboutwindow`, `clocksettings`,
+  `preferences`, `prefwidgets`).
+- Coming back to the Disk page shows the sizes at once when nothing was mounted meanwhile, and otherwise waits
+  until they're confirmed (#468). The benchmark compares the disks under each mount and the mounts' unique
+  numbers between rounds (#480).
+- Minimized 0.060% of one core before, 0.062% after. No difference on Applications or Disk.
+- Checks, limits and a note for the next audit in `AUDIT.md`.
+- Uncommitted, `build/system` ready, not installed. Next: audit, then README and screenshots (step 5).
+
+## 2026-12-22, Codex (GPT-6) — Remaining Disk fixes rechecked
+
+- Verified #469 and #472. The scanner now revalidates space after
+  an unwatched interval, but the window shows its old copy while
+  that check waits (#468). The benchmark handles empty phases and
+  alternating exclusions but still accepts changed backing devices
+  and recycled mount IDs (#480). Next, address those two cases.
+- Release and leak-checked ASan/UBSan passed 149 data cases, 41 page
+  cases at each scale and all ten Disk window cases. Live Release
+  medians for mapping, eligibility and space were 104.65, 115.57 and
+  149.76 µs CPU. Used offscreen Qt, fixtures and private mounts.
+- Updated only this log, `PLAN.md`, `AUDIT.md` and `docs/PERFORMANCE.md`.
+  Evidence in `build/verify468c/`. No installation or commit.
+
+## 2026-12-22, Claude Code (Claude Opus 5.6) — Disk page: rest of #468, #469, #472 and #480 fixed
+
+- A stored size is checked against its mount on every visit, not only after a noticed change (#468). A
+  temperature limit that came at the wrong moment is read again instead of showing up later (#469). The mount
+  list is checked before every step into a folder (#472). The benchmark names phases that didn't run and
+  compares the mounts of each round (#480).
+- `DiskThermometer::readNextLimit()` only reads now, `keep()` stores.
+- No measurable cost: 0.138% of one core before, 0.140% after, in paired runs. Checks and limits in `AUDIT.md`.
+- Uncommitted, `build/system` ready, not installed. Next: another agent verifies the four, and step 3.
+
+## 2026-12-22, Codex (GPT-6) — Reopened Disk findings rechecked
+
+- Verified #470, #471, #477 and #481 over `48f4276`. Four P2 items
+  remain in this recheck. Next, revalidate space after gaps in mount
+  monitoring (#468), discard rejected limits before recovery (#469),
+  check replacement parents before descending (#472) and guard empty
+  timings and changed benchmark targets (#480). Mount events keep
+  temperatures as the user decided.
+- Release and leak-checked ASan/UBSan each passed 772 cases across
+  four suites. Live Release medians for mapping, eligibility and
+  space were 106.60, 116.28 and 146.88 µs CPU per eight filesystems.
+  Used fixtures, private mounts and offscreen Qt. No physical device
+  changes or desktop review.
+- Updated `AUDIT.md`, `docs/PERFORMANCE.md`, `PLAN.md` and this log.
+  Evidence in `build/verify468/`. Working tree remains uncommitted.
+  No code edits or installation.
+
+## 2026-12-22, Claude Code (Claude Opus 5.6) — Disk page: reopened parts of #468 to #481 fixed
+
+- The last question before every request to a disk, and before keeping its answer, is now whether anybody
+  still wants it. Identity, power state and age are checked right before it (#468 to #471).
+- Mounts are recognised by the kernel's unique number, and any change since the list was read starts the look
+  over (#468, #472). Btrfs with a missing device is never asked (#470).
+- The temperature keeps its own ten seconds (#477). Benchmark and mockup fail where they should (#480, #481).
+- A mount event doesn't discard a temperature. Codex saw that differently, the user decided to keep it.
+  Reasons, checks and limits in `AUDIT.md`.
+- Uncommitted, `build/system` ready, not installed. Next: another agent verifies, then step 3.
+
+## 2026-12-22, Codex (GPT-6) — Disk page fixes rechecked
+
+- Audited the uncommitted working tree over `48f4276`. Verified #473–#476
+  and #478–#479. Reopened #468–#472, #477, #480 and #481 in `AUDIT.md`.
+  Next, close the gaps around the final disk and power checks, mount
+  lifetime, missing Btrfs members and vfat eligibility. Then recheck the
+  sensor interval, benchmark refresh and live mockup capture.
+- Release and leak-checked ASan/UBSan passed 129 data cases, 41 page
+  cases at each scale and 550 window cases including all ten for Disk.
+  Paired mean CPU
+  for one disk was 0.1411 → 0.1374% of one core and All disks
+  0.1646 → 0.1629%. Measurements in `docs/PERFORMANCE.md`.
+- Updated only these audit records and `CHANGELOG.md`. No code, plan,
+  installation or commit changes. Used fixtures for stalled reads and
+  degraded storage, private mounts for replacement and offscreen Qt
+  for the window. No physical hotplug or desktop review.
+
+## 2026-12-22, Claude Code (Claude Opus 5.6) — Disk page: #468 to #481 fixed
+
+- All 14 findings of Codex's audit confirmed and fixed. The important ones: an old answer could appear on a
+  later visit or for another disk (#468), leaving or closing could still send a command to the drive (#469),
+  storage with an unknown part was asked for its space (#470, #472), a paused page could change (#473),
+  the Fullest tooltip gave away the user's name (#474), and exactly 7% showed as 8% (#476).
+- `DiskThermometer` reads in steps, `readDiskSpace()` takes the filesystem and walks its path, `DiskLook`
+  carries the number of mount changes and when each disk last finished something.
+- Checks, numbers and limits in `AUDIT.md` and `docs/PERFORMANCE.md`. No measurable cost: 0.133% of one core
+  before, 0.130% after, in paired runs.
+- #467 closed: the user accepted 0.3 µs per reading of eight disks.
+- Uncommitted, `build/system` ready, not installed. Next: another agent verifies the fixes, then step 3.
+
+## 2026-12-22, Codex (GPT-6) — Disk page audit, steps 2 and 4
+
+- Verified #454, #458, #462, #465 and #466 against the working tree over
+  `48f4276`. Added #468–#481 in `AUDIT.md`. Address stale space and
+  sensor results, reads after close, mount eligibility and privacy
+  before wiring background recording. The audit also covers Pause,
+  scrolling, rounding, tooltips and the tools.
+- Release and leak-checked ASan/UBSan passed 116 disk data cases,
+  38 Disk and 24 Network page cases at each scale, the small-screen
+  suite and six Disk window tests. Independent probes reproduced
+  the failures. No whole-suite rerun or real hanging hardware.
+- `docs/PERFORMANCE.md` records eight-disk measurements. At 2 s,
+  one disk and All used 0.0632% and 0.0640% of a core over 180 s.
+  Applications and Network showed no consistent regression against
+  `48f4276`. Full counter checks still cost about 0.34 µs more per
+  eight disks. #467 awaits the user's decision before commit.
+- Only audit, measurement and changelog entries changed. The page
+  remains uncommitted. No installation, source or plan edits.
+
+## 2026-12-22, Claude Code (Claude Opus 5.6) — Disk page: mounts, space, system disk and temperature
+
+- The user installed the connected page and asked where the mounts were, so step 4 came before step 3.
+- New `src/disk/diskmounts.{h,cpp}`: matches `/proc/self/mountinfo` with the disks through partitions,
+  LUKS, LVM, RAID and Btrfs, decides what may be asked for its space, and reads temperatures. New
+  `src/disk/diskscanner.{h,cpp}`: the scan thread, moved out of `diskdata`, also does these reads.
+- **Never asked for space:** network and FUSE filesystems, types nobody has checked, covered mounts, ones
+  behind a path that can hang, suspended disks, and anything partly on a disk that isn't listed. vfat on
+  a hard disk or stick waits until the disk has just done something.
+- The mount itself is opened and its ID compared, so a filesystem mounted over it in the meantime is
+  never shown as the old one. Nothing stays open inside a filesystem.
+- Only what's on screen is asked, every 10 s and after a change of mounts. Values disappear after 30 s
+  without an answer, their rows stay. Leaving, pausing or choosing another disk ends a look under way.
+- The system disk comes first and is the one that opens. Removable volumes lose the user's name, and a
+  name that is a UUID becomes "Removable volume".
+- Checks: 25/25 in Release and in leak-checked ASan/UBSan, `disk-data` now 116 cases. Broke 25 rules one
+  at a time: 22 caught, tests for the other three added. ThreadSanitizer: only the known reports about
+  Qt's own reference counts. Sizes equal `df` to the byte, temperatures equal the sensors.
+- **Installed by the user, 2026-12-22 12:28,** and tried on the desktop: unplugging, replugging and mounting
+  the USB stick, copying files from it, and the mounts all work. Totals differed from drivehealth (51.2
+  and 55.0 GB read). Same counter: this app divides by 1024³, drivehealth by 1000³.
+- Not verified on real hardware: hard disks, Btrfs, LUKS, LVM, RAID, network mounts and
+  suspended disks. Not checked by another agent. Uncommitted.
+
+## 2026-12-22, Claude Code (Claude Opus 5.6) — Disk page connected to the window
+
+- Disk row after Memory, `Ctrl+5`. Network moved to `Ctrl+6` and GPU to `Ctrl+7`. Own Update Interval, and
+  Preferences' interval hint names Disk.
+- The window owns the disks and their graphs, the scan thread and the udev watcher. Lists from the scan
+  thread are applied in order, a changed list goes to the worker with the next reading, and new disks
+  are read right away. A scan runs on every visit, after resume, after a failed reading and every 10 s.
+- Nothing runs before the first visit, and nothing after leaving, pausing or hiding. Each leaves one gap.
+  Closing never waits for a disk.
+- Before the first list the page is blank instead of saying "No disks found".
+- `ptm-disk-mockup --live` shows this computer's disks. The mockup uses the window's own page now.
+- Tests: `diskNavigation`, `diskSampling`, `diskScans` and `diskHangs` with fixture disks. Tests that
+  count or number the pages follow the new order. Five parts of the connection broken on purpose: all
+  caught, one only after adding a short pause to the test.
+- Checks: 25/25 in Release and in leak-checked ASan/UBSan. The last test change ran in both afterwards. All
+  eight real disks listed, including the USB stick, and a direct read showed in the graph. Staging
+  install and `desktop-file-validate` fine.
+- Not verified: the page on the user's desktop inside the installed app, suspend and resume on real
+  hardware. Not checked by another agent. Uncommitted, not installed.
+- Next: the user looks at it, then an audit, then step 3 (background recording and its switch).
+
+## 2026-12-22, Claude Code (Claude Opus 5.6) — Disk page widgets and mockup
+
+- Moved the two-line graph, its legend marks and the shortening label out of `netpage.cpp` into
+  `src/ui/linegraph_p.h` and `detaillabel_p.h`, for Network and Disk. Network renders the same pixels
+  at the same cost.
+- New `src/disk/diskpage.{h,cpp}`: switcher, All disks, both graphs, readouts and the filesystem list.
+  Filesystems, temperature and system disk come from `DiskDetails`, which step 4 will fill. New
+  `ptm-disk-mockup`, `tools/disk-preset.h`, `tests/diskpage-test.cpp` and two resize-bench cases.
+- Seen in Breeze Light, Breeze Dark and the user's theme. Fixed on the way: names cut off with the
+  user's font, bars without a visible track in the dark scheme, graphs moving when switching disks, and
+  a double table paint while resizing.
+- The user asked for draggable columns in All disks, then for nothing to be cut off and all extra
+  width to go to Fullest. Columns fit their texts, dragging one leaves the others alone, and a test
+  checks every text from 548 to 2000 px.
+- The user's first mockup window crashed: clicking GPU in its made-up sidebar asked the window for a page that
+  doesn't exist. Only the mockup tool was affected. Its other rows are disabled now.
+- Checks: 25/25 in Release and in leak-checked ASan/UBSan, then `disk-page` (38 cases) again in both,
+  also at 150%, after the column change. Numbers in `docs/PERFORMANCE.md`.
+- Not done: connecting the page, background recording, real filesystem and temperature values. Not
+  checked by another agent. Uncommitted.
+
+## 2026-12-22, Claude Code (Claude Opus 5.6) — Disk step 1: recheck findings fixed
+
+- #454, #458, #462, #465 and #466 confirmed and fixed. A disk that can't be read for a moment now shows a
+  gap instead of a joined line, news about one disk doesn't restart the waiting of another, and a
+  disk that hangs can't hide that it stopped counting.
+- `queue/rotational` is read once per disk and only where the type needs it. `readDiskQueue()` became
+  `readDiskCounting()` and `readDiskType()`, and `Disk` got `available` and lost `rotational`.
+- The user pulled the USB stick out during Codex's recheck, which showed that the benchmark missed a
+  disk that wasn't listed. It checks for a complete list now.
+- `disk-data` 72 cases, 23/23 in Release and leak-checked ASan/UBSan.
+- Performance, eight disks: `queue/` 27.8 µs per scan, below the 33.8 µs before all fixes. Counters
+  5.60 µs back to back, 5.30 before all fixes. Needs the user's OK before a commit (#467).
+- Uncommitted. Next: step 2, the mockup first.
+
+## 2026-12-22, Codex (GPT-6) — Verified Disk step 1 fixes
+
+- Reviewed the uncommitted `src/disk/` changes, disk tests and benchmark
+  over `48f4276`. Recorded nine verified fixes in `AUDIT.md`. #454, #458
+  and #462 remain partly open for lost retry delays, unreadable rows
+  and benchmark failures. New #465–#466 cover delayed accounting on
+  the same disk and metadata retries after shutdown.
+- `disk-data` passed 67/67 in Release, leak-checked ASan/UBSan and
+  fresh large-file Release without libudev. The user's USB replug
+  gave a new identity and graph. The other seven kept their order.
+- `docs/PERFORMANCE.md` records eight-disk Release medians before and
+  after the fixes. Tight counters rose from 5.356 to 5.667 µs CPU,
+  queue checks from 34.023 to 51.748 and history from 0.268 to 0.286.
+  The new path validates the line and identity, matches by ID and
+  checks the benchmark results. #467 needs a cost decision before commit.
+- Next, address the open cases and repeat the probes before integration.
+  No live kernel stall, multipath or removal during transfer. Only audit, changelog and measurement entries changed.
+  No installation or commit. The data layer is still separate
+  from the window.
+
+## 2026-12-22, Claude Code (Claude Opus 5.6) — Disk step 1: #453 to #464 fixed
+
+- All 12 findings of Codex's audit confirmed and fixed in `src/disk/`. The important ones: a disk that
+  failed once stayed blank for good (#454), a disk that couldn't be read for a moment lost its graph
+  (#458), one hanging disk held back news about the others (#456), a swapped card could go unnoticed
+  (#457), and InfiniBand SRP disks counted as local (#459).
+- Readings now carry their disk's identity, so `readCounters()` and `applySample()` changed. The
+  benchmark fails when a reading fails.
+- `disk-data` has 67 cases. Each code fix was broken on purpose to see its test fail
+  (#453 is wording, and #462 was checked by hand). 23/23 in Release and
+  in leak-checked ASan/UBSan. ThreadSanitizer finds nothing in our code.
+- The user unplugged and replugged a USB stick twice and copied files. Seen, listed and measured
+  correctly by the version before these fixes. The fixed version was checked with it plugged in.
+- Performance: 0.3 µs more per reading of eight disks, 19 µs more per scan. The app itself is unchanged.
+- Not verified: hanging disks, card swaps, network disks, multipath, hard disks, removal during a
+  transfer. Uncommitted, with the earlier plan, audit and step 1 files.
+- Next: another agent verifies the fixes, then the mockup of step 2 for the user.
+
+## 2026-12-22, Codex (GPT-6) — Independent Disk step 1 audit
+
+- Reviewed the working tree over `48f4276`. New #453–#464 in `AUDIT.md`.
+  Confirmed Linux v7.3 takes `limits_lock` for both queue attributes.
+  Settle #454–#460 before wiring the page, including failed-slot recovery,
+  shutdown, accounting, identity, remote disks and gaps.
+- `disk-data` 48/48 in Release, leak-checked ASan/UBSan and a fresh
+  large-file Release without libudev. Both ordinary suites repeated
+  25 times. Extra fixture probes found failures the suite missed.
+- Observed 8 → 7 → 8 disks on the live watcher. At 2 s the counters
+  cost 77.76 µs CPU for seven disks and 84.09 µs for eight including
+  USB, with no steady allocations. Full numbers in `docs/PERFORMANCE.md`.
+  Ignored evidence under `build/disk1-review/`.
+- Records only, uncommitted. Existing implementation and plans untouched.
+  No full app suites, desktop, physical card swap or real stalled device
+  test. Next, Claude Code fixes the findings and the changes get rechecked.
+
+## 2026-12-22, Claude Code (Claude Opus 5.6) — Disk plan audit answered, step 1 built
+
+- Checked Codex's #440 to #452 against Linux v7.3 and this source. All 13 confirmed and answered in
+  `docs/PLAN-DISK-PAGE.md`. According to the user that audit was GPT-6.3 Astra at high effort. It
+  signs "Codex (GPT-6)" because that's all it knows about itself.
+- Found while checking #442: reading anything in `queue/` can wait for a disk that doesn't answer,
+  and on the sampling worker that would freeze every page. The disk scan has its own thread now.
+- **Step 1:** new `src/disk/diskdata.{h,cpp}` (which disks, counters, scan thread, udev watcher) and
+  `src/disk/diskhistory.{h,cpp}` (graphs and selection), `tests/diskdata-test.cpp` and
+  `tools/disk-sample-bench.cpp`. `HistoryRing` got `removeLast()`. `CMakeLists.txt` and the layout in
+  `AGENTS.md` follow.
+- Checks: 23/23 in Release and in leak-checked ASan/UBSan. 17 rules broken on purpose, one missing
+  assertion found and added. During a 2 s direct read the counters gave 5,054.11 MB/s, the test
+  itself 5,054.14 MB/s.
+- Performance: 76 µs per reading of seven disks every 2 s, no allocations. Not connected to the
+  window, and the app builds to an identical file.
+- Not verified: real hotplug, card swaps, hanging disks, network disks, USB, hard disks and
+  multipath, only fixtures. Uncommitted, with the earlier plan and decision edits.
+- Next: another agent audits step 1, then step 2 starts with the mockup for the user.
+
+## 2026-12-22, Codex (GPT-6) — Disk plan audit
+
+- Reviewed the working tree over `48f4276` against the five pinned
+  monitors, drivehealth and Linux v7.3. Opened #440–#452 in `AUDIT.md`.
+  Claude Code should settle #440–#443 before the data layer. The rest
+  cover mount safety, power, slow results, limits, UI and integration.
+- Repeated all §3 reads. Seven sysfs counters took 28.28 µs CPU at
+  50 ms spacing. At 2 s, timed reads took 32.88 µs CPU and adding
+  accounting and identity reads took the total to 57.99 µs.
+  One NVMe temperature took up to 12.44 ms at 3 s spacing.
+  See `docs/PERFORMANCE.md` and ignored `build/disk-plan-audit/`.
+- Uncommitted records only. Both plans and all code untouched. No
+  implementation, desktop tests, live hotplug or power verification.
+  The earlier plan and decision edits remain uncommitted.
+
+## 2026-12-22, Claude Code (Claude Opus 5.6) — Disk page plan and feature freeze
+
+- The user decided on a feature freeze with a Disk page as the last major feature set before it
+  (decisions 44 and 45). New `docs/PLAN-DISK-PAGE.md`. The user chose the sidebar place, both
+  graphs, the disk names and the filesystem list with bars. The research was started by Claude
+  Opus 5.5 in the same session.
+- Added five ideas from the user's drivehealth at their request: an All disks view, the main
+  mount point rule, temperature colours from each drive's own limits, usage colours at 70, 85 and
+  95%, and short model names. SMART health and peak temperature stay out.
+- Compared Mission Center, btop, htop, ksystemstats and Resources, and read the kernel's
+  documentation and source at v7.0. This machine runs 7.3.9, so the audit should compare the
+  functions the plan names.
+- Tried on this machine, read-only: the disk rule lists the six NVMe drives and the SATA SSD and
+  skips `zram0`. During a 2 s `O_DIRECT` read the counters gave 4,939 MB/s, and the test itself
+  counted 4,944 MB/s. Counters of all seven disks take about 37 µs. An NVMe temperature takes up
+  to 12 ms, so it gets its own thread.
+- Records only, no code changed. Not verified: anything on hard disks, USB, Btrfs, LUKS, LVM or
+  RAID, which this machine doesn't have. Uncommitted: `PLAN.md`, `CHANGELOG.md` and the new plan.
+- After seeing sketches the user dropped the mount point after the model name, and kept "Data
+  read" and "Data written" with a tooltip that says "since boot".
+- Next: Codex audits the plan, then Claude Code builds it, starting with step 1 (user).
+
 ## 2026-12-21, Claude Code (Claude Opus 5.6) — #296 and #437 to #439 installed and committed
 
 - The user installed `build/system` and says Power on the CPU page and in Preferences both look

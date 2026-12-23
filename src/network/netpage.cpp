@@ -2,15 +2,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "netpage.h"
-#include "ui/graphcolors_p.h"
-#include "ui/graphhover_p.h"
+#include "ui/linegraph_p.h"
 #include "ui/memorysize_p.h"
 
 #include <QComboBox>
 #include <QGridLayout>
 #include <QLabel>
-#include <QPainter>
-#include <QResizeEvent>
 #include <QSignalBlocker>
 #include <QStyle>
 #include <QVBoxLayout>
@@ -87,13 +84,6 @@ QString wifiBand(WifiBand band, const QLocale &locale)
     Q_UNREACHABLE();
 }
 
-QString plainTooltip(const QString &text)
-{
-    if (text.isEmpty())
-        return {};
-    return u"<qt>"_s + text.toHtmlEscaped().replace(u'\n', u"<br>"_s) + u"</qt>"_s;
-}
-
 double graphCeiling(double peak)
 {
     for (double decade = 100000.; ; decade *= 10.) {
@@ -104,142 +94,7 @@ double graphCeiling(double peak)
     }
 }
 
-// Receive is the accent, Send the accent's second colour; Send's dash
-// still tells them apart where the two colours come out close. Read from
-// the Active group because callers cache them: a palette change can
-// arrive while the window is inactive, and no PaletteChange follows when
-// it is activated again (#344, the CPU page's #60).
-struct SeriesColors {
-    QColor receive, send;
-};
-
-SeriesColors seriesColors(const QPalette &palette)
-{
-    const auto accent = palette.color(QPalette::Active, QPalette::Highlight);
-    return {accent, secondaryGraphColor(accent)};
 }
-
-// Light enough that where both graph fills overlap, both still show.
-constexpr int FillAlpha = 40;
-
-// Made once per palette change, so painting copies it without allocating.
-QBrush translucent(QColor color)
-{
-    color.setAlpha(FillAlpha);
-    return QBrush(color);
-}
-
-// A sample of one graph series beside its readout, spanning the caption
-// and the value: the series' line on the leading edge (Send dashed, so the
-// two differ without colour) with a strip of its fill.
-class LegendMark final : public QWidget
-{
-public:
-    explicit LegendMark(bool send) : m_send(send)
-    {
-        setObjectName(send ? u"networkSendMark"_s : u"networkReceiveMark"_s);
-        setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Preferred);
-        updateStyle();
-    }
-
-    QSize sizeHint() const override { return {Width, 0}; }
-    QSize minimumSizeHint() const override { return {Width, 0}; }
-
-protected:
-    void changeEvent(QEvent *event) override
-    {
-        QWidget::changeEvent(event);
-        if (event->type() == QEvent::PaletteChange)
-            updateStyle();
-    }
-
-    void paintEvent(QPaintEvent *) override
-    {
-        QPainter painter(this);
-        const bool rtl = layoutDirection() == Qt::RightToLeft;
-        painter.fillRect(QRectF(rtl ? 0 : LineWidth, 0, Width - LineWidth, height()), m_fill);
-        painter.setPen(m_pen);
-        const qreal x = rtl ? Width - LineWidth / 2. : LineWidth / 2.;
-        painter.drawLine(QPointF(x, 0), QPointF(x, height()));
-    }
-
-private:
-    static constexpr int Width = 6, LineWidth = 2;
-
-    void updateStyle()
-    {
-        const auto colors = seriesColors(palette());
-        const auto color = m_send ? colors.send : colors.receive;
-        m_pen = QPen(color, LineWidth, m_send ? Qt::DashLine : Qt::SolidLine, Qt::FlatCap);
-        m_fill = translucent(color);
-        update();
-    }
-
-    bool m_send;
-    QPen m_pen;
-    QBrush m_fill;
-};
-}
-
-class NetworkPage::DetailLabel final : public QLabel
-{
-public:
-    explicit DetailLabel(Qt::Alignment align = Qt::AlignLeading | Qt::AlignVCenter)
-    {
-        setAlignment(align);
-        setTextFormat(Qt::PlainText);
-        setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
-    }
-
-    void sync(const QString &value, const QString &tip = {})
-    {
-        if (m_full == value && m_tip == tip)
-            return;
-        if (m_full != value) {
-            m_full = value;
-            m_fullWidth = -1;
-        }
-        m_tip = tip;
-        setAccessibleName(value);
-        fit();
-    }
-
-protected:
-    void resizeEvent(QResizeEvent *event) override
-    {
-        QLabel::resizeEvent(event);
-        fit();
-    }
-
-    void changeEvent(QEvent *event) override
-    {
-        QLabel::changeEvent(event);
-        if (event->type() == QEvent::FontChange || event->type() == QEvent::StyleChange) {
-            m_fullWidth = -1;
-            fit();
-        }
-    }
-
-private:
-    void fit()
-    {
-        const QFontMetrics metrics(font());
-        if (m_fullWidth < 0)
-            m_fullWidth = metrics.horizontalAdvance(m_full);
-        const int width = contentsRect().width();
-        const auto visible = width < m_fullWidth ? metrics.elidedText(m_full, Qt::ElideRight, width) : m_full;
-        if (text() != visible)
-            setText(visible);
-        const auto tooltip = !m_tip.isEmpty() ? m_tip : visible == m_full ? QString() : m_full;
-        if (m_tooltip != tooltip) {
-            m_tooltip = tooltip;
-            setToolTip(plainTooltip(tooltip));
-        }
-    }
-
-    QString m_full, m_tip, m_tooltip;
-    int m_fullWidth = -1;
-};
 
 class NetworkPage::SignalBars final : public QWidget
 {
@@ -298,168 +153,18 @@ private:
     int m_bars = 0;
 };
 
-class NetworkPage::Graph final : public QWidget
-{
-public:
-    explicit Graph(QLabel *scale) : m_scale(scale)
+struct NetworkPage::Throughput {
+    using Point = NetworkPoint;
+    static constexpr int Lines = 2; // Receive and Send.
+    static constexpr double MinimumScale = 100000.;
+    static double value(const Point &point, int line) { return line ? point.rates.sendBps : point.rates.receiveBps; }
+    static double ceiling(double peak) { return graphCeiling(peak); }
+    static QString scale(double ceiling, const QLocale &locale) { return rateText(ceiling, locale); }
+    static QString tip(const QString &age, const Point &point, const QLocale &locale)
     {
-        setObjectName(u"networkGraph"_s);
-        // Two spare points close a segment down to the bottom for its fill.
-        m_receive.reserve(NetworkHistory::Capacity + 2);
-        m_send.reserve(NetworkHistory::Capacity + 2);
-        updatePens();
+        return NetworkPage::tr("%1 s ago\nReceive: %2\nSend: %3")
+            .arg(age, rateText(point.rates.receiveBps, locale), rateText(point.rates.sendBps, locale));
     }
-
-    void sync(const NetworkHistory *history, qint64 end)
-    {
-        m_history = history;
-        m_end = end;
-        m_first = 0;
-        m_count = 0;
-        double peak = 0.;
-        if (history) {
-            while (m_first < history->size() && (*history)[m_first].timeMs <= end - NetworkHistory::SpanMs)
-                ++m_first;
-            for (int i = m_first; i < history->size() && (*history)[i].timeMs <= end; ++i) {
-                const auto &rates = (*history)[i].rates;
-                peak = std::max({peak, rates.receiveBps, rates.sendBps});
-                ++m_count;
-            }
-        }
-        const auto ceiling = graphCeiling(peak);
-        if (m_ceiling != ceiling) {
-            m_ceiling = ceiling;
-            refreshScale();
-        }
-        m_hover.refresh(this);
-        if (isVisible())
-            update();
-    }
-
-    void refreshText()
-    {
-        refreshScale();
-        m_hover.refresh(this);
-    }
-
-protected:
-    void paintEvent(QPaintEvent *) override
-    {
-        const int right = width() - 1, bottom = height() - 1;
-        QPainter painter(this);
-        // Fill inside the widget so the top stroke survives fractional scale.
-        const qreal border = 1 / devicePixelRatioF();
-        painter.fillRect(QRectF(0, 0, width(), border), m_grid);
-        painter.fillRect(QRectF(0, height() - border, width(), border), m_grid);
-        painter.fillRect(QRectF(0, 0, border, height()), m_grid);
-        painter.fillRect(QRectF(width() - border, 0, border, height()), m_grid);
-        painter.setPen(m_grid);
-        for (int quarter : {1, 2, 3}) {
-            const int y = qRound(bottom * (quarter / 4.));
-            painter.drawLine(0, y, right, y);
-        }
-        const auto fill = [&](QPolygonF &line, const QBrush &brush) {
-            if (line.size() < 2)
-                return;
-            line << QPointF(line.last().x(), bottom) << QPointF(line.first().x(), bottom);
-            painter.setBrush(brush);
-            painter.drawPolygon(line);
-            line.resize(line.size() - 2);
-        };
-        const auto draw = [&](const QPolygonF &line, const QPen &pen) {
-            painter.setPen(pen);
-            if (line.size() == 1)
-                painter.drawPoint(line.first());
-            else if (!line.isEmpty())
-                painter.drawPolyline(line);
-        };
-        // Both fills go under both lines, so neither direction hides the
-        // other's line whichever one carries more traffic.
-        const auto flush = [&] {
-            painter.setPen(Qt::NoPen);
-            fill(m_send, m_sendFill);
-            fill(m_receive, m_receiveFill);
-            painter.setBrush(Qt::NoBrush);
-            draw(m_send, m_sendPen);
-            draw(m_receive, m_receivePen);
-            m_receive.clear();
-            m_send.clear();
-        };
-        m_receive.clear();
-        m_send.clear();
-        for (int i = m_first; i < m_first + m_count; ++i) {
-            const auto &point = (*m_history)[i];
-            if (point.breakBefore)
-                flush();
-            const double x = (1. - double(m_end - point.timeMs) / NetworkHistory::SpanMs) * right;
-            m_receive.append(QPointF(x, bottom * (1. - point.rates.receiveBps / m_ceiling)));
-            m_send.append(QPointF(x, bottom * (1. - point.rates.sendBps / m_ceiling)));
-        }
-        flush();
-    }
-
-    bool event(QEvent *event) override
-    {
-        if (event->type() == QEvent::PaletteChange)
-            updatePens();
-        if (m_hover.handle(this, event, [this](QPoint pos) { return tooltip(pos); }))
-            return true;
-        return QWidget::event(event);
-    }
-
-    void resizeEvent(QResizeEvent *event) override
-    {
-        QWidget::resizeEvent(event);
-        m_hover.refresh(this);
-    }
-
-private:
-    void refreshScale()
-    {
-        const auto text = rateText(m_ceiling, locale());
-        if (m_scale->text() != text)
-            m_scale->setText(text);
-    }
-
-    QString tooltip(QPoint pos) const
-    {
-        if (!m_count || width() < 2 || pos.x() < 0 || pos.x() >= width())
-            return {};
-        constexpr auto span = NetworkHistory::SpanMs;
-        const auto time = m_end - span + qRound64(double(pos.x()) * span / (width() - 1));
-        const auto *point = nearestHistoryPoint<NetworkPoint>(m_count,
-            [this](qsizetype i) -> const NetworkPoint & { return (*m_history)[m_first + i]; },
-            [](const NetworkPoint &) { return true; }, m_end, time, span);
-        if (!point)
-            return {};
-        const auto loc = locale();
-        return plainTooltip(NetworkPage::tr("%1 s ago\nReceive: %2\nSend: %3")
-            .arg(historyPointAge(m_end, *point, loc), rateText(point->rates.receiveBps, loc),
-                 rateText(point->rates.sendBps, loc)));
-    }
-
-    void updatePens()
-    {
-        // Cached, so read the Active group (#344; see seriesColors()).
-        m_grid = palette().color(QPalette::Active, QPalette::Mid);
-        const auto colors = seriesColors(palette());
-        m_receivePen = QPen(colors.receive);
-        m_sendPen = QPen(colors.send, 1, Qt::DashLine);
-        m_receiveFill = translucent(colors.receive);
-        m_sendFill = translucent(colors.send);
-        update();
-    }
-
-    QLabel *m_scale;
-    const NetworkHistory *m_history = nullptr;
-    qint64 m_end = 0;
-    int m_first = 0, m_count = 0;
-    double m_ceiling = 100000.;
-    QPolygonF m_receive, m_send;
-    QColor m_grid;
-    QBrush m_receiveFill, m_sendFill;
-    QPen m_receivePen, m_sendPen;
-    Hover m_hover;
 };
 
 NetworkPage::NetworkPage(NetworkStore &store, QWidget *parent) : QWidget(parent), m_store(store)
@@ -505,7 +210,7 @@ NetworkPage::NetworkPage(NetworkStore &store, QWidget *parent) : QWidget(parent)
     m_scale->setObjectName(u"networkGraphScale"_s);
     m_scale->setAlignment(Qt::AlignTrailing | Qt::AlignVCenter);
     plot->addWidget(m_scale);
-    m_graph = new Graph(m_scale);
+    m_graph = new LineGraph<Throughput>(m_scale, u"networkGraph"_s);
     plot->addWidget(m_graph, 1);
     m_caption = new QLabel;
     plot->addWidget(m_caption);
@@ -526,7 +231,7 @@ NetworkPage::NetworkPage(NetworkStore &store, QWidget *parent) : QWidget(parent)
     left->setColumnStretch(1, 1);
     left->setColumnStretch(3, 1);
     for (const bool send : {false, true})
-        left->addWidget(new LegendMark(send), 0, 2 * int(send), 2, 1);
+        left->addWidget(new LegendMark(send, send ? u"networkSendMark"_s : u"networkReceiveMark"_s), 0, 2 * int(send), 2, 1);
     right->setColumnStretch(0, 2);
     right->setColumnStretch(1, 3);
 

@@ -32,7 +32,7 @@ Not in this version:
 | 2 | When to read | Full details for the selected card on the visible page. History for all eligible cards from launch, including while hidden (decision 42, section 11). |
 | 3 | Intel usage | On `i915`, use KDE's helper, which sees the whole card, and fall back to **App usage** (4.2) if it's missing or fails. The user can switch between the two in the Settings menu (3.1). On `xe`, start on App usage. Whole card is there to choose, marked as keeping the GPU awake (#198). |
 | 4 | NVIDIA | Postponed to a later date (user, 2026-12-14), was last. Name only until then. Live readings through NVIDIA's NVML library, loaded only if installed. There's no NVIDIA card here to test on. |
-| 5 | Place in the rail | Last, after Network, with `Ctrl+6`. No existing shortcut moves. |
+| 5 | Place in the rail | Last, after Network, with `Ctrl+6` (`Ctrl+7` since the Disk page, decision 45). No existing shortcut moves. |
 
 ## 3. Layout
 

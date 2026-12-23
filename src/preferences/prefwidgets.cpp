@@ -129,8 +129,8 @@ PreferenceIcons::PreferenceIcons()
       counterWarning(iconLabel(u"counterWarningIcon"_s, 16, 16)),
       powerWarning(iconLabel(u"powerWarningIcon"_s, 16, 16)), saveWarning(iconLabel(u"saveWarningIcon"_s, 16, 16)),
       graphs{iconLabel(u"recordCpuIcon"_s, 22, 22), iconLabel(u"recordMemoryIcon"_s, 22, 22),
-             iconLabel(u"recordNetworkIcon"_s, 22, 22), iconLabel(u"recordGpuIcon"_s, 22, 22),
-             iconLabel(u"recordHiddenIcon"_s, 22, 22)}
+             iconLabel(u"recordDiskIcon"_s, 22, 22), iconLabel(u"recordNetworkIcon"_s, 22, 22),
+             iconLabel(u"recordGpuIcon"_s, 22, 22), iconLabel(u"recordHiddenIcon"_s, 22, 22)}
 {
 }
 
@@ -179,9 +179,10 @@ void PreferenceIcons::refresh(const QWidget &dialog)
     graphs[0]->setPixmap(themed({u"show-gpu-effects"_s, u"cpu-symbolic"_s, u"cpu"_s, u"computer"_s},
                                 QStyle::SP_ComputerIcon));
     graphs[1]->setPixmap(themed({u"dialog-memory"_s, u"memory"_s, u"computer"_s}, QStyle::SP_ComputerIcon));
-    graphs[2]->setPixmap(themed({u"network-wired"_s, u"network-workgroup"_s}, QStyle::SP_DriveNetIcon));
-    graphs[3]->setPixmap(themed({u"monitor"_s, u"video-display"_s}, QStyle::SP_ComputerIcon));
-    graphs[4]->setPixmap(themed({u"view-hidden"_s, u"view-conceal-symbolic"_s, u"window-minimize"_s,
+    graphs[2]->setPixmap(themed({u"drive-harddisk"_s}, QStyle::SP_DriveHDIcon));
+    graphs[3]->setPixmap(themed({u"network-wired"_s, u"network-workgroup"_s}, QStyle::SP_DriveNetIcon));
+    graphs[4]->setPixmap(themed({u"monitor"_s, u"video-display"_s}, QStyle::SP_ComputerIcon));
+    graphs[5]->setPixmap(themed({u"view-hidden"_s, u"view-conceal-symbolic"_s, u"window-minimize"_s,
                                  u"window-minimize-symbolic"_s}, QStyle::SP_TitleBarMinButton));
 }
 

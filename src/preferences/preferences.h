@@ -104,8 +104,8 @@ private:
     QWidget *m_general, *m_cpu;
     QComboBox *m_interval;
     QLabel *m_intervalHint;
-    std::array<PreferenceSwitch *, 5> m_record;
-    std::array<QLabel *, 5> m_recordHints;
+    std::array<PreferenceSwitch *, 6> m_record;
+    std::array<QLabel *, 6> m_recordHints;
     QPushButton *m_retry;
     QMetaObject::Connection m_screenChange, m_windowChange, m_focusChange;
     bool m_stale = true;

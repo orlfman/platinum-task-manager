@@ -46,6 +46,10 @@ add_library(about-system-data STATIC
     src/memory/memdata.cpp
     src/network/netdata.cpp
     src/network/nethistory.cpp
+    src/disk/diskdata.cpp
+    src/disk/diskhistory.cpp
+    src/disk/diskmounts.cpp
+    src/disk/diskscanner.cpp
     src/processes/procdata.cpp)
 target_include_directories(about-system-data PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
 set(PTM_KDE_LIBEXECDIR "" CACHE PATH "Absolute directory containing KDE GPU helpers")
@@ -78,6 +82,7 @@ set(ptm_window_sources
     src/preferences/privaction.cpp
     src/cpu/cpupage.cpp
     src/memory/mempage.cpp
+    src/disk/diskpage.cpp
     src/network/netpage.cpp
     src/gpu/gpupage.cpp
     src/processes/procpage.cpp
@@ -171,6 +176,12 @@ if(BUILD_TESTING)
     target_link_libraries(network-data-test PRIVATE about-system-data Qt6::Test)
     add_test(NAME network-data COMMAND network-data-test)
 
+    add_executable(disk-data-test tests/diskdata-test.cpp)
+    target_link_libraries(disk-data-test PRIVATE about-system-data Qt6::Test)
+    # Lets the tests return ENODEV like the open file of an unplugged disk.
+    target_link_options(disk-data-test PRIVATE -Wl,--wrap=pread,--wrap=pread64,--wrap=read,--wrap=openat,--wrap=fstatvfs,--wrap=clock_gettime)
+    add_test(NAME disk-data COMMAND disk-data-test)
+
     add_executable(gpu-data-test tests/gpudata-test.cpp)
     target_link_libraries(gpu-data-test PRIVATE about-system-data Qt6::Test)
     add_test(NAME gpu-data COMMAND gpu-data-test)
@@ -222,6 +233,14 @@ if(BUILD_TESTING)
     add_test(NAME network-page-150 COMMAND ${ptm_gui_session} $<TARGET_FILE:network-page-test> -platform offscreen)
     set_tests_properties(network-page-150 PROPERTIES ENVIRONMENT_MODIFICATION "QT_SCALE_FACTOR=set:1.5")
 
+    add_executable(disk-page-test tests/diskpage-test.cpp tests/privlauncher_test.cpp ${ptm_window_sources})
+    target_include_directories(disk-page-test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+    target_link_libraries(disk-page-test PRIVATE about-system-data ptm-screenshot Qt6::Test Qt6::Widgets Qt6::Concurrent KF6::IconThemes KF6::ColorScheme)
+    qt_add_resources(disk-page-test tux PREFIX "/" FILES tux/sit3-shine.7.gif)
+    add_test(NAME disk-page COMMAND ${ptm_gui_session} $<TARGET_FILE:disk-page-test> -platform offscreen)
+    add_test(NAME disk-page-150 COMMAND ${ptm_gui_session} $<TARGET_FILE:disk-page-test> -platform offscreen)
+    set_tests_properties(disk-page-150 PROPERTIES ENVIRONMENT_MODIFICATION "QT_SCALE_FACTOR=set:1.5")
+
     add_executable(gpu-page-test tests/gpupage-test.cpp src/gpu/gpupage.cpp)
     target_include_directories(gpu-page-test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
     target_link_libraries(gpu-page-test PRIVATE about-system-data Qt6::Test Qt6::Widgets Qt6::Concurrent KF6::ColorScheme)
@@ -241,7 +260,7 @@ if(BUILD_TESTING)
         "${CMAKE_CURRENT_SOURCE_DIR}/tools/preview-plasma.sh")
     set_tests_properties(preview-plasma PROPERTIES TIMEOUT 10)
     # Leak checking stays on in sanitizer builds; see tests/lsan.supp.
-    set_tests_properties(about-system-data memory-data network-data process-data cpu-data gpu-data about-window about-window-cpu-150 about-window-small-screen memory-page process-page process-page-150 network-page network-page-150 gpu-page gpu-page-150 cpu-page cpu-page-150 PROPERTIES
+    set_tests_properties(about-system-data memory-data network-data disk-data process-data cpu-data gpu-data about-window about-window-cpu-150 about-window-small-screen memory-page process-page process-page-150 network-page network-page-150 disk-page disk-page-150 gpu-page gpu-page-150 cpu-page cpu-page-150 PROPERTIES
         ENVIRONMENT "LSAN_OPTIONS=suppressions=${CMAKE_CURRENT_SOURCE_DIR}/tests/lsan.supp:print_suppressions=1")
 endif()
 
@@ -252,6 +271,8 @@ if(PTM_BENCHMARKS)
     target_link_options(ptm-process-sample-bench PRIVATE "LINKER:--wrap=openat,--wrap=read,--wrap=close,--wrap=readdir,--wrap=readlinkat,--wrap=readlink")
     add_executable(ptm-network-sample-bench tools/network-sample-bench.cpp)
     target_link_libraries(ptm-network-sample-bench PRIVATE about-system-data)
+    add_executable(ptm-disk-sample-bench tools/disk-sample-bench.cpp)
+    target_link_libraries(ptm-disk-sample-bench PRIVATE about-system-data)
     add_executable(ptm-memory-sample-bench tools/memory-sample-bench.cpp)
     target_link_libraries(ptm-memory-sample-bench PRIVATE about-system-data)
     add_executable(ptm-gpu-sample-bench tools/gpu-sample-bench.cpp)
@@ -272,6 +293,10 @@ if(PTM_BENCHMARKS)
     target_link_libraries(ptm-network-mockup PRIVATE about-system-data ptm-screenshot
         Qt6::Concurrent Qt6::Widgets KF6::IconThemes KF6::ColorScheme KF6::WindowSystem)
     qt_add_resources(ptm-network-mockup tux PREFIX "/" FILES tux/sit3-shine.7.gif)
+    add_executable(ptm-disk-mockup tools/disk-mockup.cpp tests/privlauncher_test.cpp ${ptm_window_sources})
+    target_link_libraries(ptm-disk-mockup PRIVATE about-system-data ptm-screenshot
+        Qt6::Concurrent Qt6::Widgets KF6::IconThemes KF6::ColorScheme KF6::WindowSystem)
+    qt_add_resources(ptm-disk-mockup tux PREFIX "/" FILES tux/sit3-shine.7.gif)
     add_executable(ptm-gpu-mockup tools/gpu-mockup.cpp tests/privlauncher_test.cpp ${ptm_window_sources})
     target_link_libraries(ptm-gpu-mockup PRIVATE about-system-data ptm-screenshot
         Qt6::Concurrent Qt6::Widgets KF6::IconThemes KF6::ColorScheme)
@@ -292,8 +317,8 @@ target_link_libraries(platinum-task-manager PRIVATE ptm-priv)
 
 # All other window consumers link the inert test launcher and must never link
 # privlauncher_prod.cpp or define PTM_HELPER_PATH.
-foreach(target ptm-resize-bench ptm-processes-mockup ptm-network-mockup ptm-gpu-mockup
-        ptm-memory-mockup ptm-cpu-mockup about-window-test cpu-page-test privaction-quit-probe)
+foreach(target ptm-resize-bench ptm-processes-mockup ptm-network-mockup ptm-disk-mockup ptm-gpu-mockup
+        ptm-memory-mockup ptm-cpu-mockup about-window-test cpu-page-test disk-page-test privaction-quit-probe)
     if(TARGET ${target})
         target_link_libraries(${target} PRIVATE ptm-priv)
         get_target_property(_ptm_sources ${target} SOURCES)

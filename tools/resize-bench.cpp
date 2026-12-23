@@ -7,7 +7,7 @@
 //   QT_QPA_PLATFORM=offscreen build/release/ptm-resize-bench [steps] [runs] [case]
 //
 // case: expanded-{vertical,horizontal,diagonal}, folded-{vertical,horizontal,diagonal},
-// crossing, transitions, cpu, cpu-live, cpu-cores-live, memory, memory-dense, network, gpu, processes, or none (default: all), e.g. to run one
+// crossing, transitions, cpu, cpu-live, cpu-cores-live, memory, memory-dense, network, disk, disk-all, gpu, processes, or none (default: all), e.g. to run one
 // case under `perf record -e cycles:u --user-callchains --call-graph dwarf`.
 //
 // The window opens collapsed; expanded cases open the rail first.
@@ -22,6 +22,7 @@
 #include "cpu-presets.h"
 #include "memory-preset.h"
 #include "network-preset.h"
+#include "disk-preset.h"
 #include "gpu-preset.h"
 #include "processes-preset.h"
 #include "allocation-counter_p.h"
@@ -151,9 +152,10 @@ int main(int argc, char *argv[])
     const bool memory = only == "memory" || only == "memory-dense";
     const bool gpu = only == "gpu";
     const bool network = only == "network";
+    const bool disk = only == "disk" || only == "disk-all";
     const bool processes = only == "processes";
     std::optional<QTemporaryDir> fixture;
-    if (memory || gpu || network || processes)
+    if (memory || gpu || network || disk || processes)
         fixture.emplace();
     const auto paths = fixture ? About::Mockup::memoryFixturePaths(*fixture) : std::optional(About::systemPaths());
     if (!paths)
@@ -419,6 +421,65 @@ int main(int argc, char *argv[])
                     median(paint), median(hover), median(still), app.paintCount);
         QToolTip::hideText();
         app.video = app.vram = app.timedWidget = nullptr;
+    }
+    if (disk) {
+        using Preview = About::Mockup::DiskPreview;
+        auto &store = Preview::open(window);
+        auto *page = window.findChild<About::DiskPage *>();
+        for (int i = 0; i < 200 && !Preview::freeze(window); ++i)
+            settle(50);
+        Preview::populate(*page, store);
+        // Without its graphs, bars and temperature the numbers mean nothing.
+        const auto check = [&](const char *when) {
+            if (Preview::intact(store))
+                return;
+            std::fprintf(stderr, "The made-up disks were gone %s. Don't use these numbers.\n", when);
+            std::exit(1);
+        };
+        check("at the start");
+        if (only == "disk-all")
+            page->selectAll();
+        else
+            page->select(store.inventory().disks[1].id);
+        for (const bool folded : {false, true}) {
+            window.resize(folded ? floor : threshold + 17, 560);
+            flush();
+            if ((rail->width() == rail->minimumSizeHint().width()) != folded)
+                toggle->click();
+            flush();
+            for (const QByteArray axis : {"vertical", "horizontal", "diagonal"})
+                measure(only + (folded ? "-folded-" : "-expanded-") + axis, axis != "vertical", axis != "horizontal");
+        }
+        check("after resizing");
+        // One reading of every disk, from counters to finished paint.
+        std::vector<About::DiskReading> readings;
+        for (const auto &entry : store.inventory().disks)
+            readings.push_back({entry.id, store.series(entry.id)->counters});
+        std::vector<double> apply, delivery;
+        for (int i = 1; i <= 101; ++i) {
+            for (auto &reading : readings) {
+                reading.counters->sampledAt += std::chrono::milliseconds(500);
+                reading.counters->readSectors += 4096 * quint64(1 + i % 7);
+                reading.counters->reads += 30;
+                reading.counters->readMs += 12;
+                reading.counters->busyMs += quint32(20 + 10 * (i % 9));
+            }
+            const auto now = About::Mockup::DiskEndMs + i * 500;
+            if (i % 20 == 1) { // As every ten seconds, and not part of a reading.
+                Preview::renewDetails(*page, store, now);
+                flush();
+            }
+            const auto start = threadCpuUs();
+            page->applySample(readings, std::chrono::milliseconds(500), false, false, now);
+            apply.push_back(threadCpuUs() - start);
+            flush();
+            delivery.push_back(threadCpuUs() - start);
+            check("during the readings");
+        }
+        std::ranges::sort(apply);
+        std::ranges::sort(delivery);
+        std::printf("%s: reading of %zu disks, apply %.1f us, through paint %.1f us\n", only.constData(), readings.size(),
+                    apply[apply.size() / 2], delivery[delivery.size() / 2]);
     }
     if (network) {
         auto *page = About::Mockup::NetworkPreview::open(window);

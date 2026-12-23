@@ -6,6 +6,7 @@
 #include "cpu/cpupage.h"
 #include "ui/labeltips_p.h"
 #include "ui/memorysize_p.h"
+#include "disk/diskpage.h"
 #include "network/netpage.h"
 #include "gpu/gpupage.h"
 #include "gpu/gpuhelper.h"
@@ -66,9 +67,11 @@
 #include <QtConcurrentRun>
 
 #include <algorithm>
+#include <mutex>
 #include <cmath>
 #include <csignal>
 #include <limits>
+#include <fcntl.h>
 #include <numeric>
 #include <utility>
 #include <unistd.h>
@@ -90,8 +93,9 @@ constexpr auto ApplicationsPageShortcut = Qt::CTRL | Qt::Key_1;
 constexpr auto ProcessesPageShortcut = Qt::CTRL | Qt::Key_2;
 constexpr auto CpuPageShortcut = Qt::CTRL | Qt::Key_3;
 constexpr auto MemoryPageShortcut = Qt::CTRL | Qt::Key_4;
-constexpr auto GpuPageShortcut = Qt::CTRL | Qt::Key_6;
-constexpr auto NetworkPageShortcut = Qt::CTRL | Qt::Key_5;
+constexpr auto DiskPageShortcut = Qt::CTRL | Qt::Key_5;
+constexpr auto NetworkPageShortcut = Qt::CTRL | Qt::Key_6;
+constexpr auto GpuPageShortcut = Qt::CTRL | Qt::Key_7;
 enum Column { Application, Cpu, Memory, Share, ColumnCount };
 constexpr int ShareRole = Qt::UserRole;
 
@@ -829,7 +833,8 @@ public:
     {
         const auto page = m_window->m_page;
         using Page = AboutWindow::Page;
-        const bool hasInterval = page == Page::Cpu || page == Page::Memory || page == Page::Network || page == Page::Gpu;
+        const bool hasInterval = page == Page::Cpu || page == Page::Memory || page == Page::Disk
+            || page == Page::Network || page == Page::Gpu;
         m_window->m_toggleShareMetric->setVisible(page == Page::Applications);
         m_intervalMenu->menuAction()->setVisible(hasInterval);
         m_intervalSeparator->setVisible(hasInterval);
@@ -933,6 +938,8 @@ protected:
             m_window->selectPage(Page::Cpu);
         else if (key == MemoryPageShortcut)
             m_window->selectPage(Page::Memory);
+        else if (key == DiskPageShortcut)
+            m_window->selectPage(Page::Disk);
         else if (key == GpuPageShortcut)
             m_window->selectPage(Page::Gpu);
         else if (key == NetworkPageShortcut)
@@ -1182,7 +1189,7 @@ public:
         list->setIconSize(QSize(IconSize, IconSize));
         list->setAccessibleName(tr("Pages"));
         column->addWidget(list);
-        for (const auto &name : {tr("Applications"), tr("Processes"), tr("CPU"), tr("Memory"), tr("Network"), tr("GPU")}) {
+        for (const auto &name : {tr("Applications"), tr("Processes"), tr("CPU"), tr("Memory"), tr("Disk"), tr("Network"), tr("GPU")}) {
             auto *item = new QListWidgetItem(name, list);
             item->setData(Qt::AccessibleTextRole, name);
         }
@@ -1221,8 +1228,9 @@ public:
         list->item(2)->setIcon(railIcon({u"show-gpu-effects"_s, u"cpu-symbolic"_s, u"cpu"_s, u"computer"_s},
                                    QStyle::SP_ComputerIcon));
         list->item(3)->setIcon(railIcon({u"dialog-memory"_s, u"memory"_s, u"computer"_s}, QStyle::SP_ComputerIcon));
-        list->item(4)->setIcon(railIcon({u"network-wired"_s, u"network-workgroup"_s}, QStyle::SP_DriveNetIcon));
-        list->item(5)->setIcon(railIcon({u"monitor"_s, u"video-display"_s}, QStyle::SP_ComputerIcon));
+        list->item(4)->setIcon(railIcon({u"drive-harddisk"_s}, QStyle::SP_DriveHDIcon));
+        list->item(5)->setIcon(railIcon({u"network-wired"_s, u"network-workgroup"_s}, QStyle::SP_DriveNetIcon));
+        list->item(6)->setIcon(railIcon({u"monitor"_s, u"video-display"_s}, QStyle::SP_ComputerIcon));
         settings->setIcon(themed({u"configure"_s, u"settings-configure"_s}));
     }
 
@@ -1298,6 +1306,19 @@ public:
     int minHeight = 0;
     int foldedWidth = 0;
     int expandedWidth = 0;
+};
+
+struct AboutWindow::DiskCapture {
+    explicit DiskCapture(const SystemPaths &paths) : collector(paths) {}
+    DiskCollector collector;
+    std::vector<DiskReading> readings;
+    bool outdated = false;
+};
+
+struct AboutWindow::DiskLists {
+    std::mutex mutex;
+    QList<DiskInventory> waiting;
+    std::optional<DiskFindings> found;
 };
 
 struct AboutWindow::NetworkCapture {
@@ -1515,6 +1536,8 @@ void AboutWindow::selectPage(Page page)
         }
         if (m_page == Page::Network)
             m_networkPage->detachHistory();
+        if (m_page == Page::Disk)
+            m_diskPage->detachHistory();
         m_page = page;
         m_processKeepPending = false;
         m_memoryReopenPending = page == Page::Memory;
@@ -1578,6 +1601,19 @@ void AboutWindow::selectPage(Page page)
                 });
             }
             selected = m_gpuPage;
+            m_resetPowerOnNextSample = true;
+            updateSampling(true);
+            break;
+        case Page::Disk:
+            if (!m_diskPage) {
+                m_diskPage = new DiskPage(m_diskStore);
+                connect(m_diskPage, &DiskPage::selectionChanged, this, [this] {
+                    expireDiskDetails();
+                    lookAtDisks(true);
+                });
+                m_pages->addWidget(m_diskPage);
+            }
+            selected = m_diskPage;
             m_resetPowerOnNextSample = true;
             updateSampling(true);
             break;
@@ -1685,6 +1721,7 @@ void AboutWindow::createWindowActions()
     addAction(tr("Processes"), QKeySequence(ProcessesPageShortcut), this, [this] { selectPage(Page::Processes); });
     addAction(tr("CPU"), QKeySequence(CpuPageShortcut), this, [this] { selectPage(Page::Cpu); });
     addAction(tr("Memory"), QKeySequence(MemoryPageShortcut), this, [this] { selectPage(Page::Memory); });
+    addAction(tr("Disk"), QKeySequence(DiskPageShortcut), this, [this] { selectPage(Page::Disk); });
     addAction(tr("GPU"), QKeySequence(GpuPageShortcut), this, [this] { selectPage(Page::Gpu); });
     addAction(tr("Network"), QKeySequence(NetworkPageShortcut), this, [this] { selectPage(Page::Network); });
     m_preferencesAction = addAction(tr("Preferences…"), this, [this] {
@@ -2340,6 +2377,8 @@ AboutWindow::~AboutWindow()
         m_settingsMenu->hide();
     if (m_applicationMenu)
         m_applicationMenu->hide();
+    // Never waits, even for a disk that doesn't answer.
+    m_diskScanner.reset();
     m_stop.request_stop();
     m_watcher.waitForFinished();
     // The event loop may already have stopped, so the per-process kill
@@ -2353,6 +2392,7 @@ AboutWindow::~AboutWindow()
     // Destroy views before their stores, ahead of QWidget's child cleanup.
     delete m_gpuPage;
     delete m_networkPage;
+    delete m_diskPage;
     if (m_privAction) {
         if (m_privAction->isRunning()) {
             connect(m_privAction, &PrivAction::finished, m_privAction, &QObject::deleteLater);
@@ -2497,6 +2537,7 @@ AboutWindow::PageInterval AboutWindow::intervalChoice(Page page) const
     case Page::Processes: return PageInterval::TwoSeconds;
     case Page::Gpu: return m_gpuInterval;
     case Page::Network: return m_networkInterval;
+    case Page::Disk: return m_diskInterval;
     case Page::Cpu: return m_cpuInterval;
     case Page::Memory: return m_memoryInterval;
     }
@@ -2523,6 +2564,10 @@ void AboutWindow::setPageInterval(Page page, PageInterval interval)
         m_memoryInterval = interval;
         m_memoryReopenPending |= paused;
         break;
+    case Page::Disk:
+        m_diskInterval = interval;
+        m_diskPauseBreak |= paused;
+        break;
     case Page::Network:
         m_networkInterval = interval;
         m_networkPauseBreak |= paused;
@@ -2534,7 +2579,7 @@ void AboutWindow::setPageInterval(Page page, PageInterval interval)
 
 void AboutWindow::intervalChanged(Page page)
 {
-    if (m_page == page || page == Page::Gpu || page == Page::Network)
+    if (m_page == page || page == Page::Disk || page == Page::Gpu || page == Page::Network)
         updateSampling();
 }
 
@@ -2547,13 +2592,16 @@ bool AboutWindow::backgroundWanted(bool visible) const
     return switchedOn(&RecordGraphs::cpu) || switchedOn(&RecordGraphs::memory)
         || (visible && (m_page == Page::Cpu || m_page == Page::Memory))
         || device(&RecordGraphs::network, Page::Network)
+        // Without a disk the timer would tick for nothing. Watching for one
+        // goes on without it, see watchDisks().
+        || (device(&RecordGraphs::disk, Page::Disk) && (!m_firstResult || !m_diskStore.inventory().disks.isEmpty()))
         // The first result brings the cards. One that is only unavailable or
         // asleep for now still counts.
         || (device(&RecordGraphs::gpu, Page::Gpu) && (!m_firstResult || m_gpuStore.canRecordAny()));
 }
 
-// The first result can show that no card records, and an Intel card can lose
-// its helper. Without any other graph the timer would tick for nothing.
+// The first result can show that no card records, an Intel card can lose its
+// helper, and the last disk can go. Without any other graph the timer would tick for nothing.
 void AboutWindow::stopIfNothingRecords()
 {
     if (m_background && !backgroundWanted(m_visibleSampling))
@@ -2601,6 +2649,13 @@ void AboutWindow::updateSampling(bool pageChanged)
                 m_networkStore.expire(cpuHistoryTimeMs());
             }
             m_networkPage->showStore();
+        } else if (m_page == Page::Disk) {
+            if (interval != PageInterval::Paused) {
+                if (m_diskPauseBreak || (m_diskSampleTime && cpuSuspendedSince(*m_diskSampleTime)))
+                    m_diskStore.breakHistory();
+                m_diskStore.expire(cpuHistoryTimeMs());
+            }
+            m_diskPage->showStore();
         } else if (m_page == Page::Memory && (pageChanged || cadence) && !m_memoryHistory.isEmpty()) {
             // After a pause the last point is old, also if the graph is on
             // again but has no new point yet. End at the present, or it would
@@ -2630,12 +2685,14 @@ void AboutWindow::updateSampling(bool pageChanged)
         m_processKeepPending = false;
         if (wasPageSampling && m_page == Page::Network)
             m_networkPage->detachHistory();
+        if (wasPageSampling && m_page == Page::Disk)
+            m_diskPage->detachHistory();
         if (wasPageSampling && m_page == Page::Gpu && !m_gpuStore.canRecord(m_gpuStore.selected()))
             leaveCard(m_gpuStore.selected());
         serveCounterStop();
         return;
     }
-    m_gpuHistoryPending = m_networkHistoryPending = false;
+    m_gpuHistoryPending = m_networkHistoryPending = m_diskHistoryPending = false;
     if (!recording()) {
         m_timer->stop();
         m_regularSamplePending = false;
@@ -2648,6 +2705,8 @@ void AboutWindow::updateSampling(bool pageChanged)
                 m_gpuPage->stop();
             if (pageInterval(Page::Network) != PageInterval::Paused)
                 m_networkStore.stop(cpuHistoryTimeMs());
+            if (pageInterval(Page::Disk) != PageInterval::Paused)
+                m_diskStore.stop(cpuHistoryTimeMs());
             m_resetPowerOnNextSample = true;
             m_resetUsageOnNextSample = true;
         }
@@ -2658,6 +2717,8 @@ void AboutWindow::updateSampling(bool pageChanged)
         // First show already minimized or fully covered.
         if (m_page == Page::Network)
             m_networkPage->detachHistory();
+        if (m_page == Page::Disk)
+            m_diskPage->detachHistory();
     } else if (background) {
         if (m_page == Page::Gpu)
             m_gpuPage->stop();
@@ -2676,6 +2737,223 @@ void AboutWindow::updateSampling(bool pageChanged)
     if (!wasRecording)
         m_timer->start();
     restartSampling();
+}
+
+void AboutWindow::updateDiskWatcher(bool active)
+{
+    m_diskNotifier.reset();
+    m_diskWatcher.reset();
+    if (!active) {
+        if (m_diskScanner)
+            m_diskScanner->stopScanning();
+        return;
+    }
+    applyDiskLists();
+    // Listens before the first scan, or a disk that comes in between is missed.
+    auto watcher = m_makeDiskWatcher ? m_makeDiskWatcher() : std::make_unique<DiskWatcher>();
+    if (watcher && watcher->open()) { // Otherwise its page still finds new disks.
+        m_diskWatcher = std::move(watcher);
+        m_diskNotifier = std::make_unique<QSocketNotifier>(m_diskWatcher->descriptor(), QSocketNotifier::Read);
+        connect(m_diskNotifier.get(), &QSocketNotifier::activated, this, [this] {
+            if (m_diskWatcher->drain())
+                scanDisks();
+        });
+    }
+    if (!showsDisks())
+        scanDisks(); // Its page scans on every visit anyway.
+}
+
+// What only its page shows, and only while it's shown.
+void AboutWindow::updateDiskLooks(bool active)
+{
+    watchMounts(active);
+    expireDiskDetails();
+    if (!active) {
+        if (m_diskScanner)
+            m_diskScanner->stopLooking();
+        return;
+    }
+    DiskMountWatch watch(::open(QFile::encodeName(m_paths.path(u"proc/self/mountinfo"_s)).constData(), O_RDONLY | O_CLOEXEC));
+    const bool missed = m_mountWatch.changed();
+    m_mountWatch = std::move(watch);
+    if (missed) {
+        // The sizes shown last may be another mount's by now. The next look
+        // confirms them or brings new ones.
+        ++m_mountChanges;
+        if (m_diskScanner)
+            m_diskScanner->mountsChanged(m_mountChanges);
+        m_diskPage->withholdSpace();
+    }
+    scanDisks();
+    lookAtDisks(true);
+}
+
+void AboutWindow::scanDisks()
+{
+    if (!watchDisks())
+        return;
+    m_diskLastScan = cpuHistoryTimeMs();
+    if (!m_diskScanner) {
+        m_diskLists = std::make_shared<DiskLists>();
+        // Runs on the scan thread, which can't outlive this window's scanner.
+        const auto publish = [this, lists = m_diskLists](const DiskInventory &inventory) {
+            const std::scoped_lock lock(lists->mutex);
+            if (lists->waiting.isEmpty())
+                QMetaObject::invokeMethod(this, [this] { applyDiskLists(); }, Qt::QueuedConnection);
+            lists->waiting.append(inventory);
+        };
+        m_diskScanner = m_makeDiskScanner ? m_makeDiskScanner(publish) : std::make_unique<DiskScanner>(publish, m_paths);
+        if (m_diskScanner) {
+            m_diskScanner->setFound([this, lists = m_diskLists](const DiskFindings &findings) {
+                const std::scoped_lock lock(lists->mutex);
+                if (!lists->found)
+                    QMetaObject::invokeMethod(this, [this] { applyDiskFindings(); }, Qt::QueuedConnection);
+                lists->found = findings;
+            });
+        }
+    }
+    if (m_diskScanner)
+        m_diskScanner->scan();
+}
+
+void AboutWindow::applyDiskLists()
+{
+    // A paused page stays as it is. The lists wait for it, in order.
+    if (!m_diskLists || pageInterval(Page::Disk) == PageInterval::Paused)
+        return;
+    QList<DiskInventory> lists;
+    {
+        const std::scoped_lock lock(m_diskLists->mutex);
+        lists.swap(m_diskLists->waiting);
+    }
+    if (lists.isEmpty())
+        return;
+    const auto ids = [this] {
+        QList<DiskId> result;
+        for (const auto &disk : m_diskStore.inventory().disks)
+            result << disk.id;
+        return result;
+    };
+    const auto before = ids();
+    const auto known = m_diskStore.inventory();
+    const auto selection = [this] {
+        const auto *selected = m_diskStore.selected();
+        return selected ? std::optional(selected->id) : std::nullopt;
+    };
+    const auto chosen = selection();
+    // The graphs may be looking at a disk that is gone now.
+    const bool shown = m_page == Page::Disk && m_visibleSampling;
+    if (shown)
+        m_diskPage->detachHistory();
+    for (const auto &list : std::as_const(lists))
+        m_diskStore.setInventory(list);
+    m_disksPending = true;
+    if (shown)
+        m_diskPage->showStore();
+    // The first disk can start the timer and the last one stop it. Not from
+    // here, because updateSampling() itself can have led here.
+    if (known.disks.isEmpty() != m_diskStore.inventory().disks.isEmpty())
+        QMetaObject::invokeMethod(this, [this] { updateSampling(); }, Qt::QueuedConnection);
+    // A disk's type or state can decide what may be read from it. As long as
+    // the same one is shown it stays the same visit, or its temperature would
+    // be read again for every other disk that comes or goes.
+    // What was found for the old list doesn't count any more either way.
+    if (known != m_diskStore.inventory()) {
+        ++m_diskListChanges;
+        lookAtDisks(selection() != chosen);
+    }
+    // Read new disks now instead of a whole interval later. In the background
+    // the next reading is soon enough.
+    if (showsDisks() && ids() != before)
+        restartSampling(false);
+}
+
+// Filesystems, space and the temperature, for what's on the page right now.
+void AboutWindow::lookAtDisks(bool newVisit)
+{
+    if (!m_diskScanner || !showsDisks() || !m_diskStore.listed())
+        return;
+    if (newVisit || !m_diskVisit)
+        ++m_diskVisit;
+    m_diskLastLook = cpuHistoryTimeMs();
+    DiskLook look;
+    look.visit = m_diskVisit;
+    look.mounts = m_mountChanges;
+    look.list = m_diskListChanges;
+    look.finished = m_diskStore.finished();
+    look.inventory = m_diskStore.inventory();
+    const auto *selected = m_diskStore.selected();
+    look.temperature = selected;
+    for (const auto &disk : look.inventory.disks) {
+        if (!selected || disk.id == selected->id)
+            look.shown << disk.id;
+    }
+    m_diskScanner->look(look);
+}
+
+void AboutWindow::applyDiskFindings()
+{
+    std::optional<DiskFindings> found;
+    {
+        const std::scoped_lock lock(m_diskLists->mutex);
+        found.swap(m_diskLists->found);
+    }
+    // Another disk, another page, a pause or a change of mounts since then:
+    // not for this view.
+    if (found && found->visit == m_diskVisit && found->mounts == m_mountChanges && found->list == m_diskListChanges
+        && showsDisks())
+        m_diskPage->setDetails(found->details);
+    expireDiskDetails();
+}
+
+// Readings expire values as well. This is for when none arrives: a disk or the
+// worker can keep them waiting for as long as it likes.
+void AboutWindow::expireDiskDetails()
+{
+    if (!m_diskDetailsTimer) {
+        m_diskDetailsTimer = new QTimer(this);
+        m_diskDetailsTimer->setSingleShot(true);
+        m_diskDetailsTimer->setTimerType(Qt::PreciseTimer);
+        connect(m_diskDetailsTimer, &QTimer::timeout, this, &AboutWindow::expireDiskDetails);
+    }
+    m_diskDetailsTimer->stop();
+    if (!showsDisks())
+        return; // Paused keeps what it shows.
+    const auto now = cpuHistoryTimeMs();
+    if (const auto next = m_diskPage->expireDetails(now))
+        m_diskDetailsTimer->start(int(std::clamp<qint64>(*next - now, 1, DiskStore::DetailsLifetimeMs)));
+}
+
+void AboutWindow::watchMounts(bool active)
+{
+    m_mountNotifier.reset();
+    m_mounts.reset();
+    if (m_mountTimer)
+        m_mountTimer->stop();
+    if (!active)
+        return;
+    auto file = std::make_unique<QFile>(m_paths.path(u"proc/self/mountinfo"_s));
+    if (!file->open(QIODevice::ReadOnly | QIODevice::Unbuffered))
+        return;
+    m_mounts = std::move(file);
+    if (!m_mountTimer) {
+        // Containers mount and unmount in bursts.
+        m_mountTimer = new QTimer(this);
+        m_mountTimer->setSingleShot(true);
+        m_mountTimer->setInterval(200);
+        connect(m_mountTimer, &QTimer::timeout, this, [this] { lookAtDisks(); });
+    }
+    // The file is always readable. A change is an exception (mounts_poll).
+    m_mountNotifier = std::make_unique<QSocketNotifier>(m_mounts->handle(), QSocketNotifier::Exception);
+    connect(m_mountNotifier.get(), &QSocketNotifier::activated, this, [this] {
+        // Right away, so nothing found for the old mounts gets through. The
+        // new look can wait for the end of a burst.
+        ++m_mountChanges;
+        if (m_diskScanner)
+            m_diskScanner->mountsChanged(m_mountChanges);
+        if (!m_mountTimer->isActive())
+            m_mountTimer->start();
+    });
 }
 
 void AboutWindow::updateNetworkWatcher(bool visible)
@@ -2728,7 +3006,7 @@ void AboutWindow::applySettings(const UserSettings &settings)
     }
     // If loading finished second, complete the first result's deferred work.
     if (!loaded && devicesReady() && recording() && !m_refreshActive) {
-        if (m_samplingCadence && (m_page == Page::Network || m_page == Page::Gpu))
+        if (m_samplingCadence && (m_page == Page::Disk || m_page == Page::Network || m_page == Page::Gpu))
             restartSampling(false);
         else {
             queueHistories();
@@ -2795,7 +3073,7 @@ void AboutWindow::restartSampling(bool refreshPss)
 {
     m_immediateSamplePending = recording();
     m_regularSamplePending = false;
-    m_gpuHistoryPending = m_networkHistoryPending = false;
+    m_gpuHistoryPending = m_networkHistoryPending = m_diskHistoryPending = false;
     m_refreshPssOnNextSample |= refreshPss;
     m_stop.request_stop();
     if (m_immediateSamplePending) {
@@ -3138,7 +3416,7 @@ void AboutWindow::refresh()
     if (m_refreshActive) {
         // Keep the next nominal deadline when a sensor read delays this tick.
         if (!m_immediateSamplePending
-            && (m_coreReadActive || m_gpuHistoryActive || m_networkHistoryActive || (!m_background && m_page == Page::Gpu)))
+            && (m_coreReadActive || m_gpuHistoryActive || m_networkHistoryActive || m_diskHistoryActive || (!m_background && m_page == Page::Gpu)))
             m_regularSamplePending = true;
         return;
     }
@@ -3158,12 +3436,13 @@ void AboutWindow::refresh()
     }
     task.kind = seed ? SampleKind::Seed : SampleKind::Regular;
     task.background = m_background;
-    task.deferDevices = !devicesReady() && (m_page == Page::Gpu || m_page == Page::Network);
+    task.deferDevices = !devicesReady()
+        && (m_page == Page::Disk || m_page == Page::Gpu || m_page == Page::Network);
     task.cpuGraph = recordCpu();
     task.memoryGraph = recordMemory();
     if (task.background && m_firstResult && !task.cpuGraph && !task.memoryGraph) {
-        // Only Network or GPU is left, so there is no shared reading to wait
-        // for. A usage reset must not stay behind and fire in a later seed,
+        // Only Disk, Network or GPU is left, so there is no shared reading to
+        // wait for. A usage reset must not stay behind and fire in a later seed,
         // it would add a second gap (#418). The pending break marks the gap.
         if (seed)
             m_resetUsageOnNextSample = false;
@@ -3182,6 +3461,8 @@ void AboutWindow::refresh()
             task.resyncNetwork = std::exchange(m_networkResyncPending, false);
             task.networkIfindex = m_networkPage->selectedIfindex();
         }
+        if (task.page == Page::Disk && !task.deferDevices && std::exchange(m_disksPending, false))
+            task.disks = m_diskStore.inventory();
         if (task.page == Page::Applications && m_refreshPssOnNextSample)
             task.pssMode = MemoryCollector::PssMode::Refresh;
     }
@@ -3293,6 +3574,14 @@ void AboutWindow::dispatchSample(SampleTask task, bool readCores)
         task.started = std::chrono::duration_cast<std::chrono::milliseconds>(m_cpuCollector->now().boottime).count();
         task.due = due(task.started, m_networkLastStart, int(pageInterval(Page::Network)), regular, task.cadence.count());
     }
+    if (!task.background && !task.deferDevices && task.page == Page::Disk && task.kind != SampleKind::DiskHistory) {
+        task.started = std::chrono::duration_cast<std::chrono::milliseconds>(m_cpuCollector->now().boottime).count();
+        task.due = due(task.started, m_diskLastStart, int(pageInterval(Page::Disk)), regular, task.cadence.count());
+    }
+    if (task.diskCadence || (!task.background && !task.deferDevices && task.page == Page::Disk)) {
+        m_diskStop = std::stop_source();
+        task.diskStop = m_diskStop.get_token();
+    }
     const bool needMachine = !m_machine.has_value();
     const QString prettyName = task.page == Page::Applications && m_machine ? m_machine->prettyName : QString();
     m_watcher.setFuture(QtConcurrent::run([this, task, readCores, needMachine, prettyName] {
@@ -3314,7 +3603,13 @@ AboutWindow::Refresh AboutWindow::collect(SampleTask task, bool needMachine, boo
         return result;
     }
     const auto &stop = task.stop;
-    if (stop.stop_requested())
+    // The disks answer from memory, a network driver may not. So they come first
+    // with a time of their own, and each can be stopped without the other.
+    if (task.diskCadence && !task.diskStop.stop_requested()) {
+        result.diskTime = m_cpuCollector->now();
+        captureDisks(task);
+    }
+    if (task.kind == SampleKind::DiskHistory || stop.stop_requested())
         return result;
     if (task.kind == SampleKind::CoreTemperatures) {
         if (const auto *cpu = m_cpuCollector->sample(CpuSamplePart::CoreTemperatures, stop, task.cadence))
@@ -3443,6 +3738,18 @@ AboutWindow::Refresh AboutWindow::collect(SampleTask task, bool needMachine, boo
             return result;
         readMeminfo();
         finishUsage();
+    } else if (task.page == Page::Disk) {
+        if (!captureUsage())
+            return result;
+        // Hiding leaves this task to the other graphs.
+        if (!task.diskStop.stop_requested()) {
+            result.diskTime = m_cpuCollector->now();
+            captureDisks(task);
+        }
+        if (stop.stop_requested())
+            return result;
+        readMeminfo();
+        finishUsage();
     } else if (task.page == Page::Network) {
         if (!captureUsage())
             return result;
@@ -3490,6 +3797,39 @@ AboutWindow::Refresh AboutWindow::collect(SampleTask task, bool needMachine, boo
         }
     }
     return result;
+}
+
+void AboutWindow::captureDisks(const SampleTask &task)
+{
+    if (!m_diskCapture)
+        m_diskCapture = std::make_unique<DiskCapture>(m_paths);
+    if (task.disks)
+        m_diskCapture->collector.setDisks(*task.disks);
+    m_diskCapture->outdated = m_diskCapture->collector.readCounters(m_diskCapture->readings);
+}
+
+void AboutWindow::applyDisks(const SampleTask &task, const CpuSampleTime &time, bool foreground)
+{
+    constexpr qint64 ScanMs = 10000;
+    const auto &capture = *m_diskCapture;
+    const auto cadence = task.diskCadence.value_or(task.cadence);
+    const auto end = std::chrono::duration_cast<std::chrono::milliseconds>(time.boottime).count();
+    if (std::exchange(m_diskPauseBreak, false))
+        m_diskStore.stop(end);
+    const bool suspended = m_diskSampleTime && sampleCrossedSuspend(*m_diskSampleTime, time);
+    m_diskSampleTime = time;
+    if (task.due || suspended)
+        m_diskLastStart = task.started;
+    if (foreground)
+        m_diskPage->applySample(capture.readings, cadence, !task.due, suspended, end);
+    else
+        m_diskStore.applySample(capture.readings, cadence, !task.due, suspended, end);
+    // On its page also to check that the kernel still counts, which it
+    // announces to nobody. In the background the next visit finds out.
+    if (capture.outdated || suspended || (foreground && end - m_diskLastScan >= ScanMs))
+        scanDisks();
+    if (foreground && (suspended || end - m_diskLastLook >= ScanMs))
+        lookAtDisks();
 }
 
 void AboutWindow::captureNetworkCounters(const SampleTask &task)
@@ -3677,6 +4017,21 @@ void AboutWindow::appendMemoryPoint(const MemoryHistoryReading &reading, std::ch
     m_memoryHistoryTotal = reading.total;
 }
 
+bool AboutWindow::recordDisk() const
+{
+    return recording() && devicesReady() && pageInterval(Page::Disk) != PageInterval::Paused
+        && (switchedOn(&RecordGraphs::disk) || (m_samplingCadence && m_page == Page::Disk));
+}
+
+// Whether a disk would record if there was one. This needs no timer.
+bool AboutWindow::watchDisks() const
+{
+    const bool background = m_openForSampling && !m_quitAfterPrivAction
+        && (m_visibleSampling || switchedOn(&RecordGraphs::hidden));
+    return devicesReady() && pageInterval(Page::Disk) != PageInterval::Paused
+        && ((background && switchedOn(&RecordGraphs::disk)) || showsDisks());
+}
+
 bool AboutWindow::recordNetwork() const
 {
     return recording() && devicesReady() && pageInterval(Page::Network) != PageInterval::Paused
@@ -3697,7 +4052,7 @@ bool AboutWindow::backgroundGpu(int index) const
 
 AboutWindow::Graphs AboutWindow::graphs() const
 {
-    return {recordCpu(), recordMemory(), recordNetwork(), recordGpu(), recordOtherGpus()};
+    return {recordCpu(), recordMemory(), recordDisk(), recordNetwork(), recordGpu(), watchDisks(), showsDisks(), recordOtherGpus()};
 }
 
 void AboutWindow::syncGraphs()
@@ -3714,6 +4069,17 @@ void AboutWindow::syncGraphs()
         m_stoppedInTask.memory = true;
         m_memoryResumeBreak = true;
     }
+    if (m_graphs.disk && !next.disk) {
+        m_stoppedInTask.disk = true;
+        m_diskStop.request_stop();
+        m_diskHistoryPending = false;
+        m_diskLastStart.reset();
+        m_diskPauseBreak = true;
+    }
+    if (m_graphs.diskWatch != next.diskWatch)
+        updateDiskWatcher(next.diskWatch);
+    if (m_graphs.diskPage != next.diskPage)
+        updateDiskLooks(next.diskPage);
     if (m_graphs.network != next.network) {
         updateNetworkWatcher(next.network);
         if (!next.network) {
@@ -3743,6 +4109,8 @@ void AboutWindow::noteIntervals()
     const int cadence = recordingCadence().count();
     if (m_graphs.gpu)
         m_gpuStore.noteInterval(std::max(cadence, int(pageInterval(Page::Gpu))));
+    if (m_graphs.disk)
+        m_diskStore.noteInterval(std::max(cadence, int(pageInterval(Page::Disk))));
     if (m_graphs.network)
         m_networkStore.noteInterval(std::max(cadence, int(pageInterval(Page::Network))));
 }
@@ -3763,6 +4131,8 @@ void AboutWindow::queueHistories(const SampleTask *primary)
     m_networkHistoryPending = !(full && primary->page == Page::Network)
         && recordNetwork() && (m_page != Page::Network || !m_samplingCadence)
         && (m_networkResyncPending || !m_networkStore.inventory().adapters.isEmpty());
+    m_diskHistoryPending = !(full && primary->page == Page::Disk) && recordDisk() && !showsDisks()
+        && !m_diskStore.inventory().disks.isEmpty();
     m_gpuHistoryPending = recordOtherGpus() && m_gpuStore.count();
 }
 
@@ -3795,19 +4165,34 @@ void AboutWindow::startHistories()
             return;
         }
     }
-    if (std::exchange(m_networkHistoryPending, false) && recordNetwork()) {
-        SampleTask task;
-        task.kind = SampleKind::NetworkHistory;
-        task.page = Page::Network;
-        const int interval = int(pageInterval(Page::Network));
-        task.started = std::chrono::duration_cast<std::chrono::milliseconds>(m_cpuCollector->now().boottime).count();
-        if (!due(task.started, m_networkLastStart, interval, m_regularHistories, m_historyCadence.count()))
-            return;
+    // One task for both. A second one would cost more than reading the disks.
+    const bool network = std::exchange(m_networkHistoryPending, false) && recordNetwork();
+    const bool disks = std::exchange(m_diskHistoryPending, false) && recordDisk();
+    if (!network && !disks)
+        return;
+    SampleTask task;
+    task.started = std::chrono::duration_cast<std::chrono::milliseconds>(m_cpuCollector->now().boottime).count();
+    const auto isDue = [&](const std::optional<qint64> &last, Page page) {
+        return due(task.started, last, int(pageInterval(page)), m_regularHistories, m_historyCadence.count());
+    };
+    const auto cadence = [&](Page page) {
+        return std::max(m_historyCadence, std::chrono::milliseconds(int(pageInterval(page))));
+    };
+    m_networkHistoryActive = network && isDue(m_networkLastStart, Page::Network);
+    m_diskHistoryActive = disks && isDue(m_diskLastStart, Page::Disk);
+    if (!m_networkHistoryActive && !m_diskHistoryActive)
+        return;
+    task.kind = m_networkHistoryActive ? SampleKind::NetworkHistory : SampleKind::DiskHistory;
+    task.page = m_networkHistoryActive ? Page::Network : Page::Disk;
+    task.cadence = cadence(task.page);
+    if (m_networkHistoryActive)
         task.resyncNetwork = std::exchange(m_networkResyncPending, false);
-        task.cadence = std::max(m_historyCadence, std::chrono::milliseconds(interval));
-        m_networkHistoryActive = true;
-        dispatchSample(task);
+    if (m_diskHistoryActive) {
+        task.diskCadence = cadence(Page::Disk);
+        if (std::exchange(m_disksPending, false))
+            task.disks = m_diskStore.inventory();
     }
+    dispatchSample(task);
 }
 
 void AboutWindow::applyGpu(const GpuSnapshot &sample, quint64 visit, int cadence, bool foreground,
@@ -3871,7 +4256,7 @@ void AboutWindow::updateDisplay()
 {
     auto result = m_watcher.result();
     m_refreshActive = false;
-    m_gpuHistoryActive = m_networkHistoryActive = false;
+    m_gpuHistoryActive = m_networkHistoryActive = m_diskHistoryActive = false;
     applyResult(result);
     // A reading started before the interval grew, by hiding or a setting,
     // must not leave the shorter one as its graph's limit for a gap.
@@ -3895,7 +4280,12 @@ void AboutWindow::applyResult(Refresh &result)
         }
         return;
     }
-    if (task.kind == SampleKind::NetworkHistory) {
+    if (task.kind == SampleKind::DiskHistory || task.kind == SampleKind::NetworkHistory) {
+        if (result.diskTime && recordDisk() && !m_stoppedInTask.disk)
+            applyDisks(task, *result.diskTime, false);
+        m_disksPending |= !result.diskTime && task.disks; // Never reached the worker.
+        if (task.kind == SampleKind::DiskHistory)
+            return;
         if (task.stop.stop_requested() || !recordNetwork())
             m_networkResyncPending |= task.resyncNetwork;
         else
@@ -3927,6 +4317,7 @@ void AboutWindow::applyResult(Refresh &result)
     }
     if (stale || (task.page == Page::Network && !result.sampleTime))
         m_networkResyncPending |= task.resyncNetwork;
+    m_disksPending |= !result.diskTime && task.disks; // Never reached the worker.
     if (stale) {
         if (result.graphPoint && result.graphPoint->breakBefore)
             m_usageBreakPending = true;
@@ -3989,6 +4380,8 @@ void AboutWindow::applyResult(Refresh &result)
             if (task.page == Page::Network && !task.deferDevices && result.sampleTime && recordNetwork()
                 && !m_stoppedInTask.network)
                 applyNetwork(task, *result.sampleTime, false);
+            if (result.diskTime && recordDisk() && !m_stoppedInTask.disk)
+                applyDisks(task, *result.diskTime, false);
         } else if (devicesReady() && task.deferDevices && !task.background) {
             m_immediateSamplePending = true;
         }
@@ -4029,6 +4422,8 @@ void AboutWindow::applyResult(Refresh &result)
         applyGpu(*result.gpu, task.gpuVisit, task.cadence.count(), true, task.due, task.started);
     if (task.page == Page::Network && !task.deferDevices && result.sampleTime)
         applyNetwork(task, *result.sampleTime, true);
+    if (result.diskTime && !m_stoppedInTask.disk)
+        applyDisks(task, *result.diskTime, true);
     if (result.memoryPage) {
         if (task.reopenMemory)
             m_memoryReopenPending = false;

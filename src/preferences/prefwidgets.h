@@ -71,7 +71,7 @@ struct PreferenceIcons {
 
     QLabel *cpu, *power, *speed, *info, *counterWarning, *powerWarning, *saveWarning;
     // The background graph rows, in the order they are shown.
-    std::array<QLabel *, 5> graphs;
+    std::array<QLabel *, 6> graphs;
 
 private:
     bool m_cpuShown = false, m_cpuLoaded = false;

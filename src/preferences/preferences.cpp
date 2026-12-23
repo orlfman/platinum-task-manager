@@ -482,7 +482,7 @@ Preferences::Preferences(QWidget *parent, PrivAction *action)
     m_interval->setEnabled(false);
     row->addWidget(m_interval);
     content->addLayout(row);
-    m_intervalHint = preferenceText(tr("CPU, Memory, Network and GPU follow this setting unless you pause them "
+    m_intervalHint = preferenceText(tr("CPU, Memory, Disk, Network and GPU follow this setting unless you pause them "
                                       "or choose an interval for that page. Faster updates use more CPU."));
     content->addWidget(m_intervalHint);
     connect(m_interval, &QComboBox::activated, this, [this](int index) {
@@ -579,7 +579,7 @@ static constexpr int CardInset = 12;
 static constexpr int HeaderSpacing = 8;
 
 // In the order of the rows and of PreferenceIcons::graphs.
-static constexpr std::array RecordRows{&RecordGraphs::cpu, &RecordGraphs::memory, &RecordGraphs::network,
+static constexpr std::array RecordRows{&RecordGraphs::cpu, &RecordGraphs::memory, &RecordGraphs::disk, &RecordGraphs::network,
                                        &RecordGraphs::gpu, &RecordGraphs::hidden};
 
 void Preferences::buildRecordCard(QVBoxLayout *body)
@@ -600,6 +600,7 @@ void Preferences::buildRecordCard(QVBoxLayout *body)
     } rows[] = {
         {u"recordCpu"_s, tr("CPU"), tr("How busy your processor is.")},
         {u"recordMemory"_s, tr("Memory"), tr("How much of your memory is in use.")},
+        {u"recordDisk"_s, tr("Disk"), tr("How busy your disks are and how fast they read and write.")},
         {u"recordNetwork"_s, tr("Network"), tr("Download and upload speed for each of your connections.")},
         {u"recordGpu"_s, tr("GPU"), tr("How busy your graphics cards are. Cards that go to sleep to save power "
                                       "are left alone.")},

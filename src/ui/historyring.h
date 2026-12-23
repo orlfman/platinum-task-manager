@@ -29,6 +29,11 @@ public:
         m_points[(m_first + m_size) % Capacity] = point;
         ++m_size;
     }
+    void removeLast()
+    {
+        Q_ASSERT(m_size > 0);
+        --m_size;
+    }
 
 private:
     std::array<Point, Capacity> m_points{};

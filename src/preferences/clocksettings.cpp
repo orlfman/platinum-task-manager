@@ -21,9 +21,10 @@ namespace About
 {
 namespace
 {
-constexpr std::array<std::pair<QByteArrayView, bool RecordGraphs::*>, 5> RecordKeys{{
+constexpr std::array<std::pair<QByteArrayView, bool RecordGraphs::*>, 6> RecordKeys{{
     {"RecordCpu=", &RecordGraphs::cpu},
     {"RecordMemory=", &RecordGraphs::memory},
+    {"RecordDisk=", &RecordGraphs::disk},
     {"RecordGpu=", &RecordGraphs::gpu},
     {"RecordNetwork=", &RecordGraphs::network},
     {"RecordHidden=", &RecordGraphs::hidden},

@@ -55,7 +55,8 @@ lock anything here.
    warning** (section 5).
 4. **A flat, sortable list with a filter box.** No tree view.
 5. **Shortcuts follow the new rail order:** `Ctrl+1` Applications,
-   `Ctrl+2` Processes, `Ctrl+3` CPU, `Ctrl+4` Memory, `Ctrl+5` Network.
+   `Ctrl+2` Processes, `Ctrl+3` CPU, `Ctrl+4` Memory, `Ctrl+5` Network. (Since the Disk page, decision
+   45: `Ctrl+5` Disk, `Ctrl+6` Network, `Ctrl+7` GPU.)
 6. **Command lines are shown only on request** (after #153).
    - Hovering a process name shows only its program's file path.
    - Right-click → **Show Command Line** opens it in a small dialog:

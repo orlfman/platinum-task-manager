@@ -9,11 +9,13 @@
 #include "cpu/cpupage.h"
 #include "memory/memdata.h"
 #include "memory/mempage.h"
+#include "disk/diskscanner.h"
 #include "network/nethistory.h"
 #include "gpu/gpuhistory.h"
 #include "processes/procdata.h"
 
 #include <QDeadlineTimer>
+#include <QFile>
 #include <QFont>
 #include <QFutureWatcher>
 #include <QModelIndex>
@@ -46,11 +48,12 @@ class ApplicationsView;
 class NavigationRail;
 class Preferences;
 class PrivAction;
+class DiskPage;
 class GpuPage;
 class GpuHelper;
 class NetworkPage;
 class ProcessPage;
-namespace Mockup { struct GpuPreview; struct NetworkPreview; struct ProcessPreview; }
+namespace Mockup { struct DiskPreview; struct GpuPreview; struct NetworkPreview; struct ProcessPreview; }
 struct EndTargets;
 struct EndTaskSource;
 
@@ -81,13 +84,14 @@ private:
     friend class ApplicationsMenu;
     friend class SettingsMenu;
     friend class ApplicationsView;
+    friend struct Mockup::DiskPreview;
     friend struct Mockup::GpuPreview;
     friend struct Mockup::NetworkPreview;
     friend struct Mockup::ProcessPreview;
-    enum class Page { Applications, Processes, Cpu, Memory, Network, Gpu };
+    enum class Page { Applications, Processes, Cpu, Memory, Disk, Network, Gpu };
     using PageInterval = UpdateInterval;
     using CpuInterval = PageInterval;
-    enum class SampleKind { Regular, Seed, CoreTemperatures, ProcessKeep, GpuOnly, GpuHistory, NetworkHistory, StopCounters };
+    enum class SampleKind { Regular, Seed, CoreTemperatures, ProcessKeep, GpuOnly, GpuHistory, NetworkHistory, DiskHistory, StopCounters };
     struct SampleTask {
         Page page = Page::Applications;
         std::chrono::milliseconds cadence = MemoryCollector::SampleInterval;
@@ -110,6 +114,10 @@ private:
         quint64 gpuVisit = 0;
         bool gpuEntry = false;
         int networkIfindex = 0;
+        std::optional<DiskInventory> disks; // Only when the list has changed.
+        // A history task that reads the disks, before anything else.
+        std::optional<std::chrono::milliseconds> diskCadence;
+        std::stop_token diskStop; // Stopping the network leaves the disks alone.
         MemoryCollector::PssMode pssMode = MemoryCollector::PssMode::Scheduled;
         std::stop_token stop;
     };
@@ -120,6 +128,7 @@ private:
     struct Refresh {
         SampleTask task;
         std::optional<CpuSampleTime> sampleTime; // Only for a completed reading.
+        std::optional<CpuSampleTime> diskTime; // The same for the disks.
         bool seeded = false;
         bool usageRead = false;
         std::optional<MachineInfo> machine; // Populated on the first poll only (#12).
@@ -186,6 +195,16 @@ private:
     void captureNetworkCounters(const SampleTask &task);
     void captureNetworkWifi(const SampleTask &task);
     void applyNetwork(const SampleTask &task, const CpuSampleTime &time, bool foreground);
+    void updateDiskWatcher(bool active);
+    void updateDiskLooks(bool active);
+    void scanDisks();
+    void applyDiskLists();
+    void lookAtDisks(bool newVisit = false);
+    void watchMounts(bool active);
+    void applyDiskFindings();
+    void expireDiskDetails();
+    void captureDisks(const SampleTask &task);
+    void applyDisks(const SampleTask &task, const CpuSampleTime &time, bool foreground);
     void setPageInterval(Page page, PageInterval interval);
     void setCpuInterval(PageInterval interval) { setPageInterval(Page::Cpu, interval); }
     void setMemoryInterval(PageInterval interval) { setPageInterval(Page::Memory, interval); }
@@ -231,6 +250,10 @@ private:
     // The factory hooks are used only by transport fixtures.
     std::function<std::unique_ptr<NetworkCollector>()> m_makeNetworkCollector;
     std::function<std::unique_ptr<NetworkWatcher>()> m_makeNetworkWatcher;
+    struct DiskCapture;
+    std::unique_ptr<DiskCapture> m_diskCapture;
+    std::function<std::unique_ptr<DiskScanner>(DiskScanner::Publish)> m_makeDiskScanner;
+    std::function<std::unique_ptr<DiskWatcher>()> m_makeDiskWatcher;
     std::optional<MachineInfo> m_machine;
     bool m_machineUiPending = false;
     bool m_appHardwareApplied = false;
@@ -275,6 +298,7 @@ private:
     PageInterval m_memoryInterval = PageInterval::Inherit;
     PageInterval m_gpuInterval = PageInterval::Inherit;
     PageInterval m_networkInterval = PageInterval::Inherit;
+    PageInterval m_diskInterval = PageInterval::Inherit;
     bool m_layoutPending = false;
     bool m_metricsDirty = true;
     quint64 m_fontGeneration = 1;
@@ -301,7 +325,9 @@ private:
     void drainSamples();
     void applyResult(Refresh &result);
     struct Graphs {
-        bool cpu, memory, network, gpu;
+        bool cpu, memory, disk, network, gpu;
+        bool diskWatch; // Finding disks, also while there is none to record.
+        bool diskPage; // Mounts, space and temperature. Never in the background.
         bool otherGpus; // Every card except the one the GPU page is reading.
         bool operator==(const Graphs &) const = default;
     };
@@ -316,6 +342,9 @@ private:
     {
         return recording() && (switchedOn(&RecordGraphs::memory) || (m_visibleSampling && m_page == Page::Memory));
     }
+    bool recordDisk() const;
+    bool watchDisks() const;
+    bool showsDisks() const { return devicesReady() && m_samplingCadence && m_page == Page::Disk; }
     bool recordNetwork() const;
     bool recordGpu() const;
     bool recordOtherGpus() const { return recordGpu() && switchedOn(&RecordGraphs::gpu); }
@@ -327,7 +356,7 @@ private:
     Graphs m_graphs{};
     // Graphs that stopped since the running task started. Its result can't
     // count for them, even if they are back on when it arrives.
-    struct { bool cpu = false, memory = false, network = false; } m_stoppedInTask;
+    struct { bool cpu = false, memory = false, disk = false, network = false; } m_stoppedInTask;
     bool m_visibleSampling = false;
     bool m_firstResult = false;
     bool devicesReady() const { return m_firstResult && m_precise.has_value(); }
@@ -338,8 +367,8 @@ private:
     bool m_regularHistories = false;
     std::chrono::milliseconds m_historyCadence = MemoryCollector::SampleInterval;
     int m_sampledCard = -1;
-    bool m_gpuHistoryActive = false, m_networkHistoryActive = false;
-    bool m_gpuHistoryPending = false, m_networkHistoryPending = false;
+    bool m_gpuHistoryActive = false, m_networkHistoryActive = false, m_diskHistoryActive = false;
+    bool m_gpuHistoryPending = false, m_networkHistoryPending = false, m_diskHistoryPending = false;
     std::optional<qint64> m_networkLastStart;
     void chooseIntel(int index, IntelSource source, bool failed = false);
     void applyGpu(const GpuSnapshot &sample, quint64 visit, int cadence, bool foreground, bool point, qint64 start);
@@ -365,6 +394,27 @@ private:
     std::unique_ptr<GpuCollector> m_gpuCollector;
     GpuFiles *m_gpuFiles = nullptr;
     bool m_gpuPending = false;
+    // Lists from the scan thread, applied in order.
+    struct DiskLists;
+    std::shared_ptr<DiskLists> m_diskLists;
+    DiskStore m_diskStore;
+    DiskPage *m_diskPage = nullptr;
+    std::unique_ptr<DiskScanner> m_diskScanner;
+    std::unique_ptr<DiskWatcher> m_diskWatcher;
+    std::unique_ptr<QSocketNotifier> m_diskNotifier;
+    std::optional<CpuSampleTime> m_diskSampleTime;
+    std::optional<qint64> m_diskLastStart;
+    qint64 m_diskLastScan = 0, m_diskLastLook = 0;
+    quint64 m_diskVisit = 0, m_mountChanges = 0, m_diskListChanges = 0;
+    std::unique_ptr<QFile> m_mounts;
+    // Goes on while the page is closed, so the next visit knows whether
+    // anything was mounted meanwhile. Asked only then, it wakes nobody.
+    DiskMountWatch m_mountWatch;
+    std::unique_ptr<QSocketNotifier> m_mountNotifier;
+    QTimer *m_mountTimer = nullptr, *m_diskDetailsTimer = nullptr;
+    bool m_disksPending = false; // The worker doesn't have the current list.
+    std::stop_source m_diskStop;
+    bool m_diskPauseBreak = false;
     NetworkStore m_networkStore;
     NetworkPage *m_networkPage = nullptr;
     std::unique_ptr<NetworkWatcher> m_networkWatcher;

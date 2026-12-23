@@ -12,6 +12,7 @@
 #include "helper/privprotocol.h"
 #include "privlauncher_test.h"
 #include "processes/appcontrol.h"
+#include "disk/diskpage.h"
 #include "network/netpage.h"
 #include "gpu/gpupage.h"
 #include "gpu/gpuhelper.h"
@@ -67,6 +68,7 @@
 #include <QScopeGuard>
 #include <QSemaphore>
 #include <QShowEvent>
+#include <QSocketNotifier>
 #include <QTemporaryDir>
 #include <QTextDocument>
 #include <QThreadPool>
@@ -78,6 +80,9 @@
 #include <QtTest/qtestspontaneevent.h>
 
 #include <algorithm>
+#include <atomic>
+#include <condition_variable>
+#include <mutex>
 #include <atomic>
 #include <limits>
 #include <memory>
@@ -312,6 +317,44 @@ struct Fixture {
     void pss(int pid, int kib)
     {
         write(u"proc/%1/smaps_rollup"_s.arg(pid), "Pss: " + QByteArray::number(kib) + " kB\n");
+    }
+};
+
+// Local disks for the real scanner and collector.
+struct DiskFixture : Fixture {
+    int next = 1;
+
+    void disk(const QString &name)
+    {
+        const auto pci = u"sys/devices/pci0000:00/0000:%1:00.0"_s.arg(next, 2, 10, u'0');
+        const auto folder = pci + u"/block/"_s + name;
+        write(folder + u"/size"_s, "2000\n");
+        write(folder + u"/hidden"_s, "0\n");
+        write(folder + u"/removable"_s, "0\n");
+        write(folder + u"/events"_s, "\n");
+        write(folder + u"/diskseq"_s, QByteArray::number(next++) + '\n');
+        write(folder + u"/queue/iostats"_s, "1\n");
+        write(folder + u"/queue/rotational"_s, "0\n");
+        write(pci + u"/model"_s, "Disk " + name.toLatin1() + '\n');
+        counters(folder, 0);
+        QVERIFY(QDir().mkpath(paths.path(u"sys/bus/pci"_s)) && QDir().mkpath(paths.path(u"sys/block"_s)));
+        QVERIFY(QFile::link(paths.path(u"sys/bus/pci"_s), paths.path(pci + u"/subsystem"_s)));
+        QVERIFY(QFile::link(paths.path(pci), paths.path(folder + u"/device"_s)));
+        QVERIFY(QFile::link(paths.path(folder), paths.path(u"sys/block/"_s + name)));
+    }
+
+    void counters(const QString &folder, int n)
+    {
+        const auto value = QByteArray::number(n);
+        write(folder + u"/stat"_s, value + " 0 " + value + " 0 " + value + " 0 " + value + " 0 0 " + value + " 0\n");
+    }
+
+    void work(const QString &name, int n) { counters(u"sys/block/"_s + name, n); }
+
+    void remove(const QString &name)
+    {
+        const auto folder = QFileInfo(paths.path(u"sys/block/"_s + name)).canonicalFilePath();
+        QVERIFY(QFile::remove(paths.path(u"sys/block/"_s + name)) && QDir(folder).removeRecursively());
     }
 };
 
@@ -615,13 +658,14 @@ class AboutWindowTest : public QObject
     struct RecordFixture {
         using Page = Window::Page;
         using Kind = Window::SampleKind;
-        using Counts = QList<int>; // CPU, Memory, Network, GPU
-        static constexpr std::array Pages{Page::Cpu, Page::Memory, Page::Network, Page::Gpu};
+        using Counts = QList<int>; // CPU, Memory, Network, GPU, Disk
+        static constexpr std::array Pages{Page::Cpu, Page::Memory, Page::Network, Page::Gpu, Page::Disk};
         static constexpr std::array Switches{&About::RecordGraphs::cpu, &About::RecordGraphs::memory,
-                                             &About::RecordGraphs::network, &About::RecordGraphs::gpu};
+                                             &About::RecordGraphs::network, &About::RecordGraphs::gpu,
+                                             &About::RecordGraphs::disk};
         NetworkTestFixture::Fixture f;
         Window w;
-        int opens = 0, closes = 0, drains = 0;
+        int opens = 0, closes = 0, drains = 0, scans = 0, diskWatches = 0;
         QString gpu = u"sys/bus/pci/devices/0000:01:00.0/"_s;
         PauseTrace trace;
         QList<Kind> tasks;
@@ -646,6 +690,19 @@ class AboutWindowTest : public QObject
             w.m_cpuCollector = std::make_unique<About::CpuCollector>(f.paths, *w.m_machine, clock);
             w.m_gpuCollector = std::make_unique<About::GpuCollector>(f.paths, w.m_machine->gpus, clock);
             useNetworkFixture(w, f);
+            w.m_makeDiskWatcher = [this] {
+                ++diskWatches;
+                return std::unique_ptr<About::DiskWatcher>{};
+            };
+            // Lists the disks at once, without the thread.
+            w.m_makeDiskScanner = [this](About::DiskScanner::Publish publish) {
+                ++scans;
+                auto disks = *About::listDisks(f.paths);
+                for (auto &disk : disks.disks)
+                    About::readDiskCounting(disk, f.paths);
+                publish(disks);
+                return std::unique_ptr<About::DiskScanner>{};
+            };
             w.m_makeNetworkWatcher = [this] {
                 return std::make_unique<About::NetworkWatcher>(
                     std::make_unique<NetworkEventTransport>(opens, closes, drains));
@@ -662,6 +719,19 @@ class AboutWindowTest : public QObject
             f.device(u"eth2"_s, 2);
             f.now = std::chrono::milliseconds(About::cpuHistoryTimeMs() - behindMs);
             f.file(u"proc/meminfo"_s, "MemTotal: 1000 kB\nMemAvailable: 400 kB\n");
+            const auto pci = u"sys/devices/pci0000:00/0000:09:00.0"_s;
+            const auto disk = pci + u"/block/sda"_s;
+            for (const auto &[file, value] : {std::pair(u"/size"_s, "2000\n"), std::pair(u"/hidden"_s, "0\n"),
+                                              std::pair(u"/removable"_s, "0\n"), std::pair(u"/diskseq"_s, "1\n"),
+                                              std::pair(u"/queue/iostats"_s, "1\n"), std::pair(u"/queue/rotational"_s, "0\n")})
+                f.file(disk + file, value);
+            for (const auto &[target, link] : {std::pair(u"sys/bus/pci"_s, pci + u"/subsystem"_s), std::pair(pci, disk + u"/device"_s),
+                                               std::pair(disk, u"sys/block/sda"_s)}) {
+                const auto place = f.paths.path(link);
+                if (!QDir().mkpath(f.paths.path(target)) || !QDir().mkpath(QFileInfo(place).path())
+                    || !QFile::link(f.paths.path(target), place))
+                    qFatal("No fixture disk");
+            }
             stat(f);
             return f.paths;
         }
@@ -670,6 +740,7 @@ class AboutWindowTest : public QObject
             const auto n = QByteArray::number(f.now.count() / 1000000);
             const auto fields = n + " 0 0 " + n + "\n";
             f.file(u"proc/stat"_s, "cpu " + fields + "cpu0 " + fields);
+            f.file(u"sys/devices/pci0000:00/0000:09:00.0/block/sda/stat"_s, n + " 0 " + n + " 0 " + n + " 0 " + n + " 0 0 " + n + " 0\n");
         }
         void advance(int ms = 2000)
         {
@@ -680,6 +751,7 @@ class AboutWindowTest : public QObject
         void tick(int times = 1, int ms = 2000)
         {
             for (int i = 0; i < times; ++i) {
+                QCoreApplication::sendPostedEvents(&w, QEvent::MetaCall); // A new list of disks.
                 advance(ms);
                 w.refresh();
                 settleSamples(w);
@@ -729,6 +801,11 @@ class AboutWindowTest : public QObject
             }
             return {points, gaps};
         }
+        const About::DiskSeries *disk() const
+        {
+            const auto &disks = w.m_diskStore.inventory().disks;
+            return disks.isEmpty() ? nullptr : w.m_diskStore.series(disks.front().id);
+        }
         QList<std::pair<int, int>> rings() const
         {
             const auto any = [](const auto &) { return true; };
@@ -736,7 +813,8 @@ class AboutWindowTest : public QObject
             return {count(w.m_cpuHistory, [](const auto &p) { return p.p.has_value(); }),
                     count(w.m_memoryHistory, [](const auto &p) { return p.inUseKib.has_value(); }),
                     net ? count(net->history, any) : std::pair{0, 0},
-                    w.m_gpuStore.count() ? count(w.m_gpuStore.history(0), any) : std::pair{0, 0}};
+                    w.m_gpuStore.count() ? count(w.m_gpuStore.history(0), any) : std::pair{0, 0},
+                    disk() ? count(disk()->history, any) : std::pair{0, 0}};
         }
         Counts points() const
         {
@@ -760,7 +838,7 @@ class AboutWindowTest : public QObject
         }
         bool read(const QString &file) const { return trace.files.contains(file); }
     };
-    static constexpr About::RecordGraphs NothingRecords{false, false, false, false, true};
+    static constexpr About::RecordGraphs NothingRecords{false, false, false, false, false, true};
 
 private Q_SLOTS:
     void initTestCase()
@@ -798,7 +876,7 @@ private Q_SLOTS:
         QVERIFY(!window.m_processPage && !window.m_processCollector);
         const int floor = window.minimumWidth();
         auto *rail = window.findChild<QListWidget *>();
-        const QStringList names{u"Applications"_s, u"Processes"_s, u"CPU"_s, u"Memory"_s, u"Network"_s, u"GPU"_s};
+        const QStringList names{u"Applications"_s, u"Processes"_s, u"CPU"_s, u"Memory"_s, u"Disk"_s, u"Network"_s, u"GPU"_s};
         QCOMPARE(rail->count(), names.size());
         for (int i = 0; i < names.size(); ++i) {
             QCOMPARE(rail->item(i)->data(Qt::AccessibleTextRole).toString(), names[i]);
@@ -818,7 +896,7 @@ private Q_SLOTS:
             QCOMPARE(window.m_page, targetPage);
             window.openSettingsMenu();
             QVERIFY(window.m_settingsMenu->isVisible());
-            QCOMPARE(window.m_settingsMenu->actions().first()->isVisible(), target >= 2 && target <= 5);
+            QCOMPARE(window.m_settingsMenu->actions().first()->isVisible(), target >= 2 && target <= 6);
             QCOMPARE(window.m_toggleShareMetric->isVisible(), target == 0);
             QVERIFY(window.m_screenshotAction->isVisible());
             QTest::keyClick(window.m_settingsMenu, Qt::Key(Qt::Key_1 + int(other)), Qt::ControlModifier);
@@ -1040,15 +1118,15 @@ private Q_SLOTS:
         QTRY_VERIFY(window.m_machine && !window.m_refreshActive);
         QVERIFY(!window.m_networkPage && !window.m_networkWatcher);
         auto *rail = window.findChild<QListWidget *>();
-        QCOMPARE(rail->count(), 6);
-        auto *item = rail->item(4);
+        QCOMPARE(rail->count(), 7);
+        auto *item = rail->item(5);
         QCOMPARE(item->data(Qt::AccessibleTextRole).toString(), u"Network"_s);
         QVERIFY(!item->icon().isNull());
         const auto actions = window.actions();
-        const auto action = std::ranges::find(actions, QKeySequence("Ctrl+5"), &QAction::shortcut);
+        const auto action = std::ranges::find(actions, QKeySequence("Ctrl+6"), &QAction::shortcut);
         QVERIFY(action != actions.end());
 
-        rail->setCurrentRow(4);
+        rail->setCurrentRow(5);
         QCOMPARE(window.m_page, Page::Network);
         auto *page = window.m_networkPage;
         QVERIFY(page);
@@ -1067,25 +1145,1149 @@ private Q_SLOTS:
         QTest::keyClick(window.m_settingsMenu, Qt::Key_1, Qt::ControlModifier);
         QCOMPARE(window.m_page, Page::Applications);
         gear->click();
-        QTest::keyClick(window.m_settingsMenu, Qt::Key_5, Qt::ControlModifier);
+        QTest::keyClick(window.m_settingsMenu, Qt::Key_6, Qt::ControlModifier);
         QCOMPARE(window.m_page, Page::Network);
         QVERIFY(!window.m_settingsMenu->isVisible());
 
         window.selectPage(Page::Memory);
         rail->setFocus();
-        QTest::keyClick(rail, Qt::Key_5, Qt::ControlModifier);
+        QTest::keyClick(rail, Qt::Key_6, Qt::ControlModifier);
         QCOMPARE(window.m_page, Page::Network);
         QCOMPARE(window.m_networkPage, page);
-        QCOMPARE(rail->currentRow(), 4);
+        QCOMPARE(rail->currentRow(), 5);
         window.selectPage(Page::Cpu);
-        QTest::keyClick(&window, Qt::Key_5, Qt::ControlModifier);
+        QTest::keyClick(&window, Qt::Key_6, Qt::ControlModifier);
         QCOMPARE(window.m_page, Page::Network);
+    }
+
+    void diskNavigation()
+    {
+        using Page = Window::Page;
+        Fixture fixture;
+        Window window(fixture.paths);
+        window.m_makeDiskWatcher = [] { return std::unique_ptr<About::DiskWatcher>{}; };
+        window.show();
+        window.activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(&window));
+        QTRY_VERIFY(window.devicesReady() && !window.m_refreshActive);
+        // Its graphs record from here on, the page itself waits for a visit.
+        QVERIFY(!window.m_diskPage && window.m_diskScanner && !window.m_diskVisit && !window.m_mountNotifier);
+        QTest::keyClick(&window, Qt::Key_5, Qt::ControlModifier);
+        QCOMPARE(window.m_page, Page::Disk);
+        QVERIFY(window.m_diskPage && window.m_diskScanner);
+        QCOMPARE(window.findChild<QListWidget *>()->currentRow(), 4);
+        window.findChild<QToolButton *>(u"navigationSettings"_s)->click();
+        auto *interval = window.m_settingsMenu->actions().first();
+        QVERIFY(interval->menu() && interval->isVisible());
+        window.setPageInterval(Page::Disk, Window::PageInterval::FiveSeconds);
+        QCOMPARE(window.m_timer->interval(), 5000);
+        QCOMPARE(window.pageInterval(Page::Network), Window::PageInterval::TwoSeconds);
+        QTest::keyClick(window.m_settingsMenu, Qt::Key_4, Qt::ControlModifier);
+        QCOMPARE(window.m_page, Page::Memory);
+        QCOMPARE(window.m_timer->interval(), 2000);
+    }
+
+    void diskSampling()
+    {
+        using Page = Window::Page;
+        using Interval = Window::PageInterval;
+        DiskFixture f;
+        f.disk(u"sda"_s);
+        f.disk(u"sdb"_s);
+        Window w(f.paths);
+        w.m_makeDiskWatcher = [] { return std::unique_ptr<About::DiskWatcher>{}; };
+        w.m_clockSettings->loaded = {};
+        About::RecordGraphs record;
+        record.disk = false; // Only its own page.
+        w.applySettings({false, Interval::TwoSeconds, record});
+        w.show();
+        QTRY_VERIFY(w.devicesReady() && !w.m_refreshActive);
+        QVERIFY(!w.m_diskScanner);
+        w.setPageInterval(Page::Disk, Interval::HalfSecond);
+        w.selectPage(Page::Disk);
+        QVERIFY(!w.m_diskStore.listed());
+        QCOMPARE(w.m_diskPage->findChild<QLabel *>(u"diskEmpty"_s)->text(), QString());
+        QTRY_COMPARE(w.m_diskStore.inventory().disks.size(), 2);
+        const auto id = [&](int i) { return w.m_diskStore.inventory().disks[i].id; };
+        const auto *first = w.m_diskStore.series(id(0));
+        // The list brings its own reading, not one interval later.
+        QTRY_VERIFY_WITH_TIMEOUT(first->counters, 400);
+        f.work(u"sda"_s, 5000);
+        QTRY_VERIFY(first->rates && first->rates->readBytesPerSecond > 0);
+        QVERIFY(w.m_diskPage->findChild<QLabel *>(u"diskReadValue"_s)->accessibleName().endsWith(u"MB/s"_s));
+        QVERIFY(first->history.size() >= 1 && w.m_diskStore.series(id(1))->rates);
+
+        // A new disk, then one that goes. The other graph stays.
+        const auto points = first->history.size();
+        f.disk(u"sdc"_s);
+        w.scanDisks();
+        QTRY_COMPARE(w.m_diskStore.inventory().disks.size(), 3);
+        QTRY_VERIFY(w.m_diskStore.series(id(2))->counters);
+        w.m_diskPage->select(id(2));
+        f.remove(u"sdc"_s);
+        w.scanDisks();
+        QTRY_COMPARE(w.m_diskStore.inventory().disks.size(), 2);
+        QCOMPARE(w.m_diskStore.selected()->id, id(0));
+        first = w.m_diskStore.series(id(0));
+        QTRY_VERIFY(first->history.size() > points);
+        QVERIFY(!w.m_diskPage->grab().isNull());
+
+        // Leaving stops the readings. The next visit starts after a gap.
+        w.selectPage(Page::Applications);
+        QTRY_VERIFY(!w.m_refreshActive);
+        QVERIFY(!w.recordDisk() && !w.m_diskNotifier);
+        const auto left = first->history.size();
+        const auto last = first->history.last().timeMs;
+        QTest::qWait(700);
+        QCOMPARE(first->history.size(), left);
+        w.selectPage(Page::Disk);
+        QTRY_VERIFY(first->history.last().timeMs > last);
+        const auto gap = [&] {
+            for (int i = 0; i < first->history.size(); ++i)
+                if (first->history[i].timeMs > last)
+                    return first->history[i].breakBefore;
+            return false;
+        };
+        QVERIFY(gap());
+
+        // Paused keeps what is shown.
+        w.setPageInterval(Page::Disk, Interval::Paused);
+        QTRY_VERIFY(!w.m_refreshActive);
+        const auto paused = first->history.size();
+        QTest::qWait(700);
+        QCOMPARE(first->history.size(), paused);
+        w.setPageInterval(Page::Disk, Interval::HalfSecond);
+        QTRY_VERIFY(first->history.size() > paused);
+        // Also when it was too short for the time alone to show it.
+        const auto points2 = first->history.size();
+        w.setPageInterval(Page::Disk, Interval::Paused);
+        w.setPageInterval(Page::Disk, Interval::HalfSecond);
+        QTRY_COMPARE(first->history.size(), points2 + 1);
+        QVERIFY(first->history.last().breakBefore);
+        QTRY_COMPARE(first->history.size(), points2 + 2);
+        QVERIFY(!first->history.last().breakBefore);
+
+        // Hidden
+        w.hide();
+        QTRY_VERIFY(!w.recordDisk() && !w.m_refreshActive);
+        const auto hidden = first->history.size();
+        QTest::qWait(700);
+        QCOMPARE(first->history.size(), hidden);
+        w.show();
+        QTRY_VERIFY(first->history.size() > hidden);
+    }
+
+    // Mounts, how full they are and the temperature, for what's shown.
+    void diskMounts()
+    {
+        using Page = Window::Page;
+        using Interval = Window::PageInterval;
+        DiskFixture f;
+        f.disk(u"sda"_s);
+        f.disk(u"sdb"_s);
+        auto mount = [&, lines = QByteArray(), id = 20](const QString &name, const QByteArray &where) mutable {
+            const auto folder = QFileInfo(f.paths.path(u"sys/block/"_s + name)).canonicalFilePath();
+            const int minor = name.back().unicode();
+            QVERIFY(QDir().mkpath(f.paths.path(u"sys/dev/block"_s)));
+            const auto link = f.paths.path(u"sys/dev/block/8:%1"_s.arg(minor));
+            if (!QFileInfo::exists(link))
+                QVERIFY(QFile::link(folder, link));
+            ++id;
+            lines += QByteArray::number(id) + (id == 21 ? " 1 8:" : " 21 8:") + QByteArray::number(minor) + " / " + where + " rw - ext4 /dev/x rw\n";
+            f.write(u"proc/self/mountinfo"_s, lines);
+        };
+        mount(u"sdb"_s, "/");
+        std::mutex mutex;
+        QByteArrayList asked;
+        const auto questions = [&] { const std::scoped_lock lock(mutex); return asked; };
+        Window w(f.paths);
+        w.m_makeDiskWatcher = [] { return std::unique_ptr<About::DiskWatcher>{}; };
+        w.m_makeDiskScanner = [&](About::DiskScanner::Publish publish) {
+            About::DiskSources sources;
+            sources.space = [&](const QByteArray &path) {
+                const std::scoped_lock lock(mutex);
+                asked << path;
+                return std::optional(About::DiskSpace{4096, 1024, 3072});
+            };
+            return std::make_unique<About::DiskScanner>(publish, f.paths, sources);
+        };
+        w.show();
+        QTRY_VERIFY(w.devicesReady() && !w.m_refreshActive);
+        w.setPageInterval(Page::Disk, Interval::HalfSecond);
+        w.selectPage(Page::Disk);
+        // The system disk comes first and is the one that opens.
+        QTRY_VERIFY(w.m_diskStore.selected());
+        QCOMPARE(w.m_diskStore.selected()->kernelName, "sdb");
+        const auto text = [&](const char *name) {
+            const auto *label = w.m_diskPage->findChild<QLabel *>(QLatin1StringView(name));
+            return label ? label->accessibleName() : QString(); // Rows come with the first mounts.
+        };
+        QTRY_COMPARE(text("diskSystemValue"), u"Yes"_s);
+        QTRY_COMPARE(text("diskVolumeText"), u"1.0 KB of 4.0 KB (25%)"_s);
+        QCOMPARE(text("diskVolumeName"), u"/"_s);
+        QCOMPARE(questions(), QByteArrayList{"/"});
+
+        // Only the disk that's shown is asked, and a change is seen without waiting.
+        mount(u"sda"_s, "/data");
+        w.lookAtDisks();
+        QTRY_COMPARE(questions().size(), 2);
+        QCOMPARE(questions().last(), "/");
+        w.m_diskPage->selectAll();
+        QTRY_VERIFY(questions().contains("/data"));
+        const auto *table = w.m_diskPage->findChild<QTreeView *>(u"diskOverview"_s)->model();
+        QTRY_COMPARE(table->index(1, 5).data().toString(), u"/data"_s);
+
+        // Every ten seconds, not on every reading.
+        QTRY_VERIFY(!w.m_refreshActive);
+        QTest::qWait(700);
+        const auto before = questions().size();
+        QTest::qWait(700);
+        QCOMPARE(questions().size(), before);
+        w.m_diskLastLook -= 10000;
+        QTRY_COMPARE(questions().size(), before + 2);
+
+        // Away or paused: silence, also when something is mounted.
+        w.selectPage(Page::Applications);
+        QTRY_VERIFY(!w.m_refreshActive && !w.m_mountNotifier);
+        w.m_diskLastLook -= 20000;
+        w.lookAtDisks();
+        QTest::qWait(300);
+        QCOMPARE(questions().size(), before + 2);
+        w.selectPage(Page::Disk);
+        QTRY_VERIFY(questions().size() > before + 2);
+        QTRY_VERIFY(!w.m_refreshActive);
+        QTest::qWait(100);
+        w.setPageInterval(Page::Disk, Interval::Paused);
+        QTest::qWait(100);
+        const auto paused = questions().size();
+        w.lookAtDisks();
+        QTest::qWait(300);
+        QCOMPARE(questions().size(), paused);
+        QCOMPARE(table->index(1, 5).data().toString(), u"/data"_s); // Still shown.
+    }
+
+    // An answer that was asked for before a pause or on another visit.
+    void diskLateAnswers_data()
+    {
+        QTest::addColumn<int>("change");
+        QTest::newRow("pause") << 0;
+        QTest::newRow("another page") << 1;
+        QTest::newRow("all disks") << 2;
+    }
+
+    void diskLateAnswers()
+    {
+        QFETCH(int, change);
+        using Page = Window::Page;
+        using Interval = Window::PageInterval;
+        DiskFixture f;
+        f.disk(u"sda"_s);
+        f.disk(u"sdb"_s);
+        QVERIFY(QDir().mkpath(f.paths.path(u"sys/dev/block"_s)));
+        QVERIFY(QFile::link(QFileInfo(f.paths.path(u"sys/block/sda"_s)).canonicalFilePath(), f.paths.path(u"sys/dev/block/8:1"_s)));
+        f.write(u"proc/self/mountinfo"_s, "21 1 8:1 / / rw - ext4 /dev/x rw\n");
+        QSemaphore started, answer;
+        std::atomic<int> used = 73;
+        Window w(f.paths);
+        w.m_makeDiskWatcher = [] { return std::unique_ptr<About::DiskWatcher>{}; };
+        w.m_makeDiskScanner = [&](About::DiskScanner::Publish publish) {
+            About::DiskSources sources;
+            sources.space = [&](const QByteArray &) {
+                const auto now = quint64(used.load());
+                started.release();
+                answer.tryAcquire(1, 5000);
+                return std::optional(About::DiskSpace{100, now, 100 - now});
+            };
+            return std::make_unique<About::DiskScanner>(publish, f.paths, sources);
+        };
+        const auto release = qScopeGuard([&] { answer.release(100); });
+        w.show();
+        QTRY_VERIFY(w.devicesReady() && !w.m_refreshActive);
+        w.setPageInterval(Page::Disk, Interval::HalfSecond);
+        w.selectPage(Page::Disk);
+        const auto percent = [&]() -> std::optional<int> {
+            const auto &volumes = w.m_diskStore.details(w.m_diskStore.inventory().disks[0].id).volumes;
+            return volumes && !volumes->isEmpty() ? volumes->front().percent() : std::nullopt;
+        };
+        const auto asked = [&] { return QTest::qWaitFor([&] { return started.tryAcquire(); }, 3000); };
+        QVERIFY(asked());
+        used = 20; // From the next call on.
+        if (change == 0) {
+            w.setPageInterval(Page::Disk, Interval::Paused);
+            w.setPageInterval(Page::Disk, Interval::HalfSecond);
+        } else if (change == 1) {
+            w.selectPage(Page::Memory);
+            w.selectPage(Page::Disk);
+        } else {
+            w.m_diskPage->selectAll();
+            w.m_diskPage->select(w.m_diskStore.inventory().disks[0].id);
+        }
+        answer.release(); // The old call returns with 73.
+        QVERIFY(asked());
+        QTest::qWait(60);
+        QVERIFY(!percent());
+        answer.release();
+        QTRY_COMPARE(percent(), 20);
+    }
+
+    // A scan can end after the pause. The page stays as it was, and catches up.
+    void diskPausedLists()
+    {
+        using Page = Window::Page;
+        using Interval = Window::PageInterval;
+        DiskFixture f;
+        f.disk(u"sda"_s);
+        f.disk(u"sdb"_s);
+        QSemaphore started, go;
+        std::atomic<bool> hold = false;
+        Window w(f.paths);
+        w.m_makeDiskWatcher = [] { return std::unique_ptr<About::DiskWatcher>{}; };
+        w.m_makeDiskScanner = [&](About::DiskScanner::Publish publish) {
+            About::DiskSources sources;
+            sources.model = [&](const QString &) {
+                if (hold.exchange(false)) {
+                    started.release();
+                    go.tryAcquire(1, 5000);
+                }
+                return u"Disk"_s;
+            };
+            return std::make_unique<About::DiskScanner>(publish, f.paths, sources);
+        };
+        w.show();
+        QTRY_VERIFY(w.devicesReady() && !w.m_refreshActive);
+        w.setPageInterval(Page::Disk, Interval::HalfSecond);
+        w.selectPage(Page::Disk);
+        const auto span = [&] { return w.m_diskPage->findChild<QLabel *>(u"diskSpan"_s)->text(); };
+        QTRY_VERIFY(w.m_diskStore.selected() && w.m_diskStore.selected()->counting == true);
+        const auto normal = span();
+        hold = true;
+        w.scanDisks();
+        QVERIFY(QTest::qWaitFor([&] { return started.tryAcquire(); }, 3000));
+        f.write(u"sys/block/sda/queue/iostats"_s, "0\n");
+        f.remove(u"sdb"_s);
+        w.setPageInterval(Page::Disk, Interval::Paused);
+        go.release();
+        QTest::qWait(150);
+        QCOMPARE(span(), normal);
+        QCOMPARE(w.m_diskStore.inventory().disks.size(), 2);
+        w.setPageInterval(Page::Disk, Interval::HalfSecond);
+        QTRY_COMPARE(w.m_diskStore.inventory().disks.size(), 1);
+        QTRY_VERIFY(span() != normal);
+    }
+
+    // On other pages and hidden: every disk's graph, and nothing else.
+    void diskBackground()
+    {
+        using Page = Window::Page;
+        using Kind = Window::SampleKind;
+        RecordFixture r;
+        auto &w = r.w;
+        w.applySettings({});
+        r.open(Page::Applications);
+        r.tick(3);
+        QVERIFY(!w.m_diskPage && r.points()[4] == 2 && r.disk()->rates);
+        QCOMPARE(r.diskWatches, 1);
+        // Both in one task, for the disks alone without the network.
+        r.tasks.clear();
+        r.tick();
+        QCOMPARE(r.tasks, (QList<Kind>{Kind::Regular, Kind::GpuHistory, Kind::NetworkHistory}));
+        r.flip(&About::RecordGraphs::network, false);
+        settleSamples(w);
+        r.tasks.clear();
+        r.tick();
+        QCOMPARE(r.tasks, (QList<Kind>{Kind::Regular, Kind::GpuHistory, Kind::DiskHistory}));
+        // A tick that comes early counts too, as for the other graphs.
+        auto counts = r.points();
+        r.tick(3, 1500);
+        QCOMPARE(r.points(), RecordFixture::plus(counts, {3, 3, 0, 3, 3}));
+        // A slower one doesn't hold back the other, whichever it is.
+        r.flip(&About::RecordGraphs::network, true);
+        r.tick(2);
+        for (auto page : {Page::Network, Page::Disk}) {
+            w.setPageInterval(page, Window::PageInterval::FiveSeconds);
+            const int fast = page == Page::Network ? 4 : 2, slow = 6 - fast;
+            r.tick(3);
+            const auto points = r.points();
+            r.tick(6);
+            QCOMPARE(r.points()[fast], points[fast] + 6);
+            QCOMPARE(r.points()[slow], points[slow] + 2);
+            QCOMPARE(r.disk()->history.last().cadenceMs, page == Page::Disk ? 5000 : 2000);
+            QCOMPARE(w.m_networkStore.series(2)->history.last().cadenceMs, page == Page::Disk ? 2000 : 5000);
+            w.setPageInterval(page, Window::PageInterval::Inherit);
+            r.tick(2);
+        }
+        QCOMPARE(r.gaps(), QList({0, 0, 1, 0, 0})); // From its switch.
+        // Paused from here it stops at once, and leaves one gap.
+        w.setPageInterval(Page::Disk, Window::PageInterval::Paused);
+        QVERIFY(!w.m_graphs.disk && w.m_graphs.network);
+        counts = r.points();
+        r.tick(2);
+        QCOMPARE(r.points(), RecordFixture::plus(counts, {2, 2, 2, 2, 0}));
+        w.setPageInterval(Page::Disk, Window::PageInterval::Inherit);
+        QCOMPARE(r.diskWatches, 2);
+        r.tick(3);
+        QCOMPARE(r.gaps(), QList({0, 0, 1, 0, 1}));
+        // No page, no mounts, no sizes, and no scans by the clock.
+        const int scans = r.scans;
+        w.m_diskLastScan -= 60000;
+        w.m_diskLastLook -= 60000;
+        r.tick(3);
+        QCOMPARE(r.scans, scans);
+        QVERIFY(!w.m_mountNotifier && !w.m_diskVisit);
+        // A disk that fails is looked for, also here.
+        const auto stat = u"sys/devices/pci0000:00/0000:09:00.0/block/sda/stat"_s;
+        r.f.file(stat, "");
+        w.refresh();
+        settleSamples(w);
+        QVERIFY(r.scans > scans);
+        r.tick(3);
+        QCOMPARE(r.gaps()[4], 2);
+        // Straight to its page: the graph is there before any new reading.
+        const auto points = r.points()[4];
+        w.selectPage(Page::Disk);
+        QVERIFY(w.m_diskPage && r.points()[4] == points && w.m_diskNotifier == nullptr);
+        QVERIFY(w.m_diskPage->findChild<QLabel *>(u"diskReadValue"_s)->accessibleName() != u"—"_s);
+        settleSamples(w);
+        QCOMPARE(r.diskWatches, 2); // It went on.
+        // Off on its own page: goes on there, and stops with the page.
+        r.flip(&About::RecordGraphs::disk, false);
+        settleSamples(w);
+        const auto here = r.points()[4];
+        r.tick(2);
+        QCOMPARE(r.points()[4], here + 2);
+        QCOMPARE(r.gaps()[4], 2);
+        w.hide();
+        r.tick(2);
+        QCOMPARE(r.points()[4], here + 2);
+        QVERIFY(!w.recordDisk());
+    }
+
+    // A background reading that is overtaken by a switch.
+    void diskInFlight()
+    {
+        using Page = Window::Page;
+        RecordFixture r;
+        auto &w = r.w;
+        w.applySettings({});
+        r.open(Page::Applications);
+        r.tick(3);
+        const auto stat = u"sys/devices/pci0000:00/0000:09:00.0/block/sda/stat"_s;
+        const auto much = r.f.now.count() / 1000000 + 100000000; // Far beyond advance().
+        const auto work = [&] {
+            const auto v = QByteArray::number(much);
+            r.f.file(stat, v + " 0 " + v + " 0 " + v + " 0 " + v + " 0 0 " + v + " 0\n");
+        };
+        // Off and on again: what was read before must not become the baseline,
+        // or the pause would count.
+        const int points = r.points()[4];
+        r.advance();
+        w.refresh();
+        for (int i = 0; i < 8 && !w.m_diskHistoryActive; ++i) {
+            w.m_watcher.waitForFinished();
+            QCoreApplication::sendPostedEvents(&w.m_watcher);
+        }
+        QVERIFY(w.m_diskHistoryActive);
+        w.m_watcher.waitForFinished();
+        r.flip(&About::RecordGraphs::disk, false);
+        work();
+        r.flip(&About::RecordGraphs::disk, true);
+        settleSamples(w);
+        QCoreApplication::sendPostedEvents(&w, QEvent::MetaCall);
+        r.advance();
+        work();
+        w.refresh();
+        settleSamples(w);
+        QCOMPARE(r.points()[4], points); // Only the new baseline.
+        r.advance();
+        work();
+        w.refresh();
+        settleSamples(w);
+        QCOMPARE(r.points()[4], points + 1);
+        QCOMPARE(r.disk()->rates->readBytesPerSecond, 0.);
+
+        // The network is switched off before their common task even starts, one
+        // with a new list of disks. Neither the list nor the reading gets lost.
+        r.f.file(u"sys/devices/pci0000:00/0000:09:00.0/block/sda/diskseq"_s, "2\n");
+        w.scanDisks();
+        QCoreApplication::sendPostedEvents(&w, QEvent::MetaCall);
+        QVERIFY(w.m_disksPending && !r.disk()->counters);
+        r.advance();
+        w.refresh();
+        auto *pool = QThreadPool::globalInstance();
+        QSemaphore blocked, go;
+        const int threads = pool->maxThreadCount();
+        for (int i = 0; i < 8 && !w.m_diskHistoryActive; ++i) {
+            w.m_watcher.waitForFinished();
+            for (int n = 0; n < threads; ++n)
+                pool->start([&] { blocked.release(); go.acquire(); });
+            blocked.acquire(threads);
+            QCoreApplication::sendPostedEvents(&w.m_watcher);
+            if (w.m_diskHistoryActive) {
+                QVERIFY(w.m_networkHistoryActive && !w.m_disksPending);
+                r.flip(&About::RecordGraphs::network, false);
+            }
+            go.release(threads);
+        }
+        QVERIFY(w.m_stop.stop_requested());
+        settleSamples(w);
+        QVERIFY(r.disk()->counters);
+        r.tick(3);
+        QCOMPARE(r.points()[4], 3);
+    }
+
+    // Off or paused before the task has even started: the disks aren't read.
+    void diskStopped_data()
+    {
+        QTest::addColumn<bool>("pause");
+        QTest::addColumn<bool>("alone");
+        QTest::newRow("off") << false << false;
+        QTest::newRow("off, alone") << false << true;
+        QTest::newRow("paused") << true << false;
+        QTest::newRow("paused, alone") << true << true;
+    }
+
+    void diskStopped()
+    {
+        using Page = Window::Page;
+        QFETCH(bool, pause);
+        QFETCH(bool, alone);
+        RecordFixture r;
+        auto &w = r.w;
+        w.applySettings({});
+        r.set({true, true, true, !alone, true, true});
+        r.open(Page::Applications);
+        r.tick(3);
+        const auto folder = u"sys/devices/pci0000:00/0000:09:00.0/block/sda/"_s;
+        r.trace.files.clear();
+        r.tick();
+        QVERIFY(r.read(folder + u"stat"_s));
+        // With a list the worker hasn't seen yet.
+        r.f.file(folder + u"diskseq"_s, "2\n");
+        w.scanDisks();
+        QCoreApplication::sendPostedEvents(&w, QEvent::MetaCall);
+        QVERIFY(w.m_disksPending);
+        const auto points = r.points();
+        r.advance();
+        w.refresh();
+        auto *pool = QThreadPool::globalInstance();
+        QSemaphore blocked, go;
+        const int threads = pool->maxThreadCount();
+        for (int i = 0; i < 8 && !w.m_diskHistoryActive; ++i) {
+            w.m_watcher.waitForFinished();
+            for (int n = 0; n < threads; ++n)
+                pool->start([&] { blocked.release(); go.acquire(); });
+            blocked.acquire(threads);
+            QCoreApplication::sendPostedEvents(&w.m_watcher);
+            if (w.m_diskHistoryActive) {
+                QVERIFY(!w.m_disksPending);
+                r.trace.files.clear();
+                if (pause)
+                    w.setPageInterval(Page::Disk, Window::PageInterval::Paused);
+                else
+                    r.flip(&About::RecordGraphs::disk, false);
+            }
+            go.release(threads);
+        }
+        settleSamples(w);
+        QVERIFY(!r.read(folder + u"stat"_s) && !r.read(folder + u"diskseq"_s));
+        QVERIFY(w.m_disksPending); // Still to be handed over.
+        if (!alone) // The network goes on.
+            QCOMPARE(r.points()[2], points[2] + 1);
+        if (pause)
+            w.setPageInterval(Page::Disk, Window::PageInterval::Inherit);
+        else
+            r.flip(&About::RecordGraphs::disk, true);
+        r.tick(3);
+        QCOMPARE(r.points()[4], 2);
+    }
+
+    // The same for the page's own reading, which goes on for the other graphs
+    // after hiding.
+    void diskStoppedPage_data()
+    {
+        QTest::addColumn<int>("how");
+        QTest::newRow("only hidden") << 0;
+        QTest::newRow("off, then hidden") << 1;
+        QTest::newRow("hidden, then off") << 2;
+        QTest::newRow("paused, then hidden") << 3;
+    }
+
+    void diskStoppedPage()
+    {
+        using Page = Window::Page;
+        QFETCH(int, how);
+        RecordFixture r;
+        auto &w = r.w;
+        w.applySettings({});
+        r.open(Page::Disk);
+        r.tick(3);
+        if (how == 1)
+            r.flip(&About::RecordGraphs::disk, false);
+        const auto folder = u"sys/devices/pci0000:00/0000:09:00.0/block/sda/"_s;
+        w.m_disksPending = true;
+        const auto points = r.points();
+        r.advance();
+        auto *pool = QThreadPool::globalInstance();
+        QSemaphore blocked, go;
+        const int threads = pool->maxThreadCount();
+        for (int n = 0; n < threads; ++n)
+            pool->start([&] { blocked.release(); go.acquire(); });
+        blocked.acquire(threads);
+        r.trace.files.clear();
+        w.refresh();
+        QVERIFY(w.m_refreshActive && !w.m_disksPending);
+        if (how == 3)
+            w.setPageInterval(Page::Disk, Window::PageInterval::Paused);
+        w.hide();
+        if (how == 2)
+            r.flip(&About::RecordGraphs::disk, false);
+        QCOMPARE(w.recordDisk(), how == 0);
+        go.release(threads);
+        settleSamples(w);
+        QCOMPARE(r.read(folder + u"stat"_s), how == 0);
+        QCOMPARE(w.m_disksPending, how != 0);
+        QCOMPARE(r.points()[4], points[4] + (how == 0));
+        if (how != 3) // Paused cancels that reading, the background goes on.
+            QCOMPARE(r.points()[0], points[0] + 1);
+        // And it starts again as if nothing had happened.
+        if (how == 3)
+            w.setPageInterval(Page::Disk, Window::PageInterval::Inherit);
+        else
+            r.flip(&About::RecordGraphs::disk, true);
+        const int now = r.points()[4];
+        r.tick(4);
+        QVERIFY(r.points()[4] >= now + 3);
+    }
+
+    // Values that are too old go, also when neither a disk nor the worker
+    // answers. Paused shows what it had.
+    void diskExpiry_data()
+    {
+        QTest::addColumn<int>("how");
+        QTest::newRow("shown") << 0;
+        QTest::newRow("paused") << 1;
+        QTest::newRow("another page") << 2;
+        QTest::newRow("another disk") << 3;
+        QTest::newRow("hidden") << 4;
+    }
+
+    void diskExpiry()
+    {
+        using Page = Window::Page;
+        QFETCH(int, how);
+        RecordFixture r; // Its scanner never finds anything out.
+        auto &w = r.w;
+        w.applySettings({});
+        r.open(Page::Disk);
+        r.tick(2);
+        const auto id = w.m_diskStore.inventory().disks[0].id;
+        const auto set = [&](qint64 age) {
+            About::DiskDetails details;
+            About::DiskVolume volume;
+            volume.name = volume.path = u"/data"_s;
+            volume.space = About::DiskSpace{100, 73, 27};
+            volume.spaceTimeMs = About::cpuHistoryTimeMs() - age;
+            details.volumes = {volume};
+            details.temperature = About::DiskTemperature{85, {}, {}, volume.spaceTimeMs};
+            w.m_diskPage->setDetails({{id, details}});
+            w.expireDiskDetails(); // As after every finding.
+        };
+        const auto text = [&](const char *name) { return w.m_diskPage->findChild<QLabel *>(QLatin1StringView(name))->accessibleName(); };
+        const auto shown = [&] { return text("diskVolumeText").contains(u"73%"_s) && text("diskTemperatureValue").contains(u"85"_s); };
+        const auto gone = [&] { return !text("diskVolumeText").contains(u"73%"_s) && !text("diskTemperatureValue").contains(u"85"_s); };
+        QThreadPool::globalInstance()->waitForDone();
+        if (how == 0) {
+            set(29500);
+            QVERIFY(shown() && w.m_diskDetailsTimer->isActive());
+            QTest::qWait(300);
+            QVERIFY(shown());
+            QTRY_VERIFY_WITH_TIMEOUT(gone(), 600);
+            QVERIFY(!w.m_diskDetailsTimer->isActive());
+            QCOMPARE(text("diskVolumeName"), u"/data"_s);
+            return;
+        }
+        set(29900);
+        QVERIFY(shown());
+        if (how == 1)
+            w.setPageInterval(Page::Disk, Window::PageInterval::Paused);
+        else if (how == 2)
+            w.selectPage(Page::Memory);
+        else if (how == 3)
+            w.m_diskPage->selectAll(); // The only disk, so this does nothing.
+        else
+            w.hide();
+        settleSamples(w);
+        QVERIFY(how == 3 || !w.m_diskDetailsTimer->isActive());
+        if (how != 3) {
+            QTest::qWait(200);
+            QVERIFY(shown()); // Nobody touched it.
+        }
+        // Back, and before any reading or finding.
+        if (how == 1) {
+            w.setPageInterval(Page::Disk, Window::PageInterval::Inherit);
+        } else if (how == 2) {
+            w.selectPage(Page::Disk);
+        } else if (how == 3) {
+            w.m_diskDetailsTimer->stop();
+            QTest::qWait(200);
+            Q_EMIT w.m_diskPage->selectionChanged();
+        } else {
+            QTRY_VERIFY(!w.windowHandle()->isExposed());
+            w.show();
+            QTRY_VERIFY(w.m_visibleSampling);
+        }
+        QVERIFY(gone());
+        QCOMPARE(text("diskVolumeName"), u"/data"_s);
+        settleSamples(w);
+    }
+
+    // An answer for the old list of disks that waits behind the new list. A
+    // filesystem on two disks has just lost one of them.
+    void diskOldList()
+    {
+        using Page = Window::Page;
+        DiskFixture f;
+        f.disk(u"sda"_s);
+        f.disk(u"sdb"_s);
+        const auto stack = u"sys/devices/virtual/block/dm-0"_s;
+        QVERIFY(QDir().mkpath(f.paths.path(stack + u"/slaves"_s)) && QDir().mkpath(f.paths.path(u"sys/dev/block"_s)));
+        for (const auto &name : {u"sda"_s, u"sdb"_s})
+            QVERIFY(QFile::link(QFileInfo(f.paths.path(u"sys/block/"_s + name)).canonicalFilePath(), f.paths.path(stack + u"/slaves/"_s + name)));
+        QVERIFY(QFile::link(f.paths.path(stack), f.paths.path(u"sys/dev/block/253:0"_s)));
+        const QByteArray mounts("21 1 0:2 / / rw - tmpfs t rw\n22 21 253:0 / /raid rw - ext4 /dev/x rw\n");
+        const auto list = f.paths.path(u"proc/self/mountinfo"_s);
+        f.write(u"proc/self/mountinfo"_s, mounts);
+        std::atomic<int> used = 73, asked = 0;
+        Window w(f.paths);
+        w.m_makeDiskWatcher = [] { return std::unique_ptr<About::DiskWatcher>{}; };
+        w.m_makeDiskScanner = [&](About::DiskScanner::Publish publish) {
+            About::DiskSources sources;
+            sources.space = [&](const QByteArray &) {
+                ++asked;
+                return std::optional(About::DiskSpace{100, quint64(used), quint64(100 - used)});
+            };
+            return std::make_unique<About::DiskScanner>(publish, f.paths, sources);
+        };
+        w.show();
+        QTRY_VERIFY(w.devicesReady() && !w.m_refreshActive);
+        w.selectPage(Page::Disk);
+        const auto raid = [&]() -> std::optional<About::DiskVolume> {
+            const auto &disks = w.m_diskStore.inventory().disks;
+            const auto volumes = disks.isEmpty() ? std::nullopt : w.m_diskStore.details(disks[0].id).volumes;
+            return volumes && !volumes->isEmpty() ? std::optional(volumes->front()) : std::nullopt;
+        };
+        QTRY_VERIFY(raid() && raid()->percent() == 73);
+        settleSamples(w);
+        QTest::qWait(60);
+        // While the window is busy, a list arrives, then the answer of a look,
+        // then another list. It handles both lists first, and the answer is
+        // still for the disks from before.
+        const int before = asked;
+        const auto visit = w.m_diskVisit;
+        used = 55;
+        f.disk(u"sdc"_s);
+        w.scanDisks();
+        w.lookAtDisks();
+        for (int i = 0; i < 200 && asked == before; ++i)
+            QTest::qSleep(5);
+        QCOMPARE(asked.load(), before + 1);
+        QTest::qSleep(60);
+        f.remove(u"sdb"_s);
+        w.scanDisks();
+        QTest::qSleep(100);
+        const int then = asked;
+        // The look for the new list can't even read the mounts for now.
+        QVERIFY(QFile::remove(list));
+        QCOMPARE(::mkfifo(QFile::encodeName(list).constData(), 0600), 0);
+        int writer = -1;
+        const auto answer = [&](const QByteArray &text) {
+            if (writer < 0)
+                writer = ::open(QFile::encodeName(list).constData(), O_RDWR | O_NONBLOCK | O_CLOEXEC);
+            return ::write(writer, text.constData(), size_t(text.size())) == text.size();
+        };
+        const auto release = qScopeGuard([&] {
+            answer(mounts);
+            QTest::qSleep(30);
+            ::close(writer);
+        });
+        QTRY_VERIFY(w.m_diskStore.inventory().disks.size() == 2 && w.m_diskStore.inventory().disks[1].kernelName == "sdc");
+        QTest::qWait(150);
+        QCOMPARE(asked.load(), then);
+        QCOMPARE(w.m_diskVisit, visit);
+        QVERIFY(raid());
+        QVERIFY(!raid()->space);
+        QVERIFY(!w.m_diskPage->findChild<QLabel *>(u"diskVolumeText"_s)->accessibleName().contains(u'%'));
+    }
+
+    // Other disks come and go. The one that's shown isn't asked any sooner.
+    void diskOthers()
+    {
+        using Page = Window::Page;
+        DiskFixture f;
+        f.disk(u"sda"_s);
+        const auto sensor = u"sys/devices/pci0000:00/0000:01:00.0/hwmon/hwmon3/"_s; // The first one's place.
+        f.write(sensor + u"name"_s, "drivetemp\n");
+        f.write(sensor + u"temp1_input"_s, "33000\n");
+        Window w(f.paths);
+        w.m_makeDiskWatcher = [] { return std::unique_ptr<About::DiskWatcher>{}; };
+        w.show();
+        QTRY_VERIFY(w.devicesReady() && !w.m_refreshActive);
+        w.selectPage(Page::Disk);
+        QTRY_VERIFY(w.m_diskStore.selected());
+        const auto id = w.m_diskStore.selected()->id;
+        const auto heat = [&] { return w.m_diskStore.details(id).temperature; };
+        QTRY_VERIFY(heat());
+        QCOMPARE(heat()->celsius, 33);
+        const auto visit = w.m_diskVisit;
+        for (int round = 0; round < 3; ++round) {
+            f.write(sensor + u"temp1_input"_s, QByteArray::number(40000 + round * 1000) + '\n');
+            f.disk(u"sdb"_s);
+            w.scanDisks();
+            QTRY_COMPARE(w.m_diskStore.inventory().disks.size(), 2);
+            QTest::qWait(80);
+            QCOMPARE(heat()->celsius, 33);
+            f.remove(u"sdb"_s);
+            w.scanDisks();
+            QTRY_COMPARE(w.m_diskStore.inventory().disks.size(), 1);
+            QTest::qWait(80);
+            QCOMPARE(heat()->celsius, 33);
+        }
+        QCOMPARE(w.m_diskVisit, visit);
+        // Another one is shown because this one is gone: that is a new visit.
+        f.disk(u"sdb"_s);
+        w.scanDisks();
+        QTRY_COMPARE(w.m_diskStore.inventory().disks.size(), 2);
+        f.remove(u"sda"_s);
+        w.scanDisks();
+        QTRY_COMPARE(w.m_diskStore.inventory().disks.size(), 1);
+        QCOMPARE(w.m_diskVisit, visit + 1);
+    }
+
+    // Plugged in after the first scan would have ended, before anybody listens.
+    void diskHandoff()
+    {
+        DiskFixture f;
+        f.disk(u"sda"_s);
+        std::atomic<int> scans = 0;
+        Window w(f.paths);
+        w.m_makeDiskWatcher = [&] {
+            QTest::qSleep(150);
+            f.disk(u"sdb"_s);
+            return std::unique_ptr<About::DiskWatcher>{};
+        };
+        w.m_makeDiskScanner = [&](About::DiskScanner::Publish publish) {
+            About::DiskSources sources;
+            sources.model = [&](const QString &) { ++scans; return u"Disk"_s; };
+            return std::make_unique<About::DiskScanner>(publish, f.paths, sources);
+        };
+        w.show();
+        QTRY_VERIFY(w.devicesReady() && w.m_diskStore.listed());
+        QTRY_COMPARE(w.m_diskStore.inventory().disks.size(), 2);
+        QTest::qWait(60);
+        QCOMPARE(scans.load(), 2); // One scan of two disks.
+    }
+
+    // Trying again ends with the recording, whatever ended it.
+    void diskRetries_data()
+    {
+        QTest::addColumn<int>("how");
+        QTest::newRow("nothing") << 0;
+        QTest::newRow("off") << 1;
+        QTest::newRow("paused") << 2;
+        QTest::newRow("hidden") << 3;
+        QTest::newRow("closed") << 4;
+    }
+
+    void diskRetries()
+    {
+        using Page = Window::Page;
+        QFETCH(int, how);
+        DiskFixture f;
+        f.disk(u"sda"_s);
+        f.disk(u"sdb"_s);
+        f.write(u"sys/block/sdb/diskseq"_s, "?\n"); // Can't be identified for now.
+        std::atomic<int> reads = 0;
+        Window w(f.paths);
+        w.m_clockSettings->loaded = {};
+        w.m_makeDiskWatcher = [] { return std::unique_ptr<About::DiskWatcher>{}; };
+        w.m_makeDiskScanner = [&](About::DiskScanner::Publish publish) {
+            About::DiskSources sources;
+            sources.queue = [&](const QByteArray &, const char *) { ++reads; return std::optional<QByteArray>("1"); };
+            return std::make_unique<About::DiskScanner>(publish, f.paths, sources);
+        };
+        w.applySettings({});
+        w.show();
+        QTRY_VERIFY(w.devicesReady() && w.m_diskStore.inventory().disks.size() == 1);
+        QTRY_COMPARE(reads.load(), 2);
+        QTest::qWait(50);
+        auto settings = w.settings();
+        if (how == 1) {
+            settings.record.disk = false;
+            w.applySettings(settings);
+        } else if (how == 2) {
+            w.setPageInterval(Page::Disk, Window::PageInterval::Paused);
+        } else if (how == 3) {
+            settings.record.hidden = false;
+            w.applySettings(settings);
+            w.hide();
+        } else if (how == 4) {
+            w.close();
+        }
+        f.write(u"sys/block/sdb/diskseq"_s, "9\n");
+        QTest::qWait(1300);
+        QCOMPARE(reads.load() > 2, how == 0);
+        QCOMPARE(w.m_diskStore.inventory().disks.size(), how == 0 ? 2 : 1);
+        if (how == 0)
+            return;
+        // A new start looks again at once.
+        if (how == 1) {
+            settings.record.disk = true;
+            w.applySettings(settings);
+        } else if (how == 2) {
+            w.setPageInterval(Page::Disk, Window::PageInterval::Inherit);
+        } else {
+            w.show();
+        }
+        QTRY_COMPARE_WITH_TIMEOUT(w.m_diskStore.inventory().disks.size(), 2, 900);
+    }
+
+    // Disk is the only graph, and there is no disk: no timer, but somebody
+    // who notices the first one.
+    void diskNone()
+    {
+        using Page = Window::Page;
+        RecordFixture r;
+        auto &w = r.w;
+        auto record = NothingRecords;
+        record.disk = true;
+        w.applySettings({false, Window::PageInterval::TwoSeconds, record});
+        r.open(Page::Applications);
+        r.tick(3);
+        const auto events = [&] {
+            for (int i = 0; i < 3; ++i)
+                QCoreApplication::sendPostedEvents(&w, QEvent::MetaCall);
+            settleSamples(w);
+        };
+        w.hide();
+        r.tick(2);
+        QVERIFY(w.recording() && w.m_timer->isActive());
+        const auto link = r.f.paths.path(u"sys/block/sda"_s);
+        const auto target = QFileInfo(link).canonicalFilePath();
+        for (int round = 0; round < 2; ++round) {
+            QVERIFY(QFile::remove(link));
+            w.scanDisks();
+            events();
+            QVERIFY(w.m_diskStore.inventory().disks.isEmpty() && w.m_diskStore.listed());
+            QVERIFY(!w.recording() && !w.m_timer->isActive());
+            QVERIFY(w.watchDisks() && w.m_graphs.diskWatch);
+            QCOMPARE(r.diskWatches, 1);
+            r.tasks.clear();
+            r.tick(2);
+            QVERIFY(r.tasks.isEmpty());
+            QVERIFY(QFile::link(target, link));
+            w.scanDisks(); // As its event does.
+            events();
+            QVERIFY(w.recording() && w.m_timer->isActive());
+            r.tick(3);
+            QVERIFY(r.points()[4] >= 2);
+        }
+        // Another graph keeps the timer going without any disk.
+        QVERIFY(QFile::remove(link));
+        r.flip(&About::RecordGraphs::memory, true);
+        w.scanDisks();
+        events();
+        QVERIFY(w.recording() && w.m_timer->isActive());
+        r.flip(&About::RecordGraphs::memory, false);
+        QVERIFY(!w.recording());
+        r.flip(&About::RecordGraphs::disk, false);
+        QVERIFY(!w.watchDisks());
+        const int scans = r.scans;
+        w.scanDisks();
+        QCOMPARE(r.scans, scans);
+    }
+
+    // While the page is closed nobody checks whether a size is still right.
+    void diskReturn_data()
+    {
+        QTest::addColumn<bool>("pause");
+        QTest::addColumn<bool>("mounted");
+        QTest::newRow("page") << false << false;
+        QTest::newRow("page, mounted") << false << true;
+        QTest::newRow("pause") << true << false;
+        QTest::newRow("pause, mounted") << true << true;
+    }
+
+    void diskReturn()
+    {
+        using Page = Window::Page;
+        using Interval = Window::PageInterval;
+        QFETCH(bool, pause);
+        QFETCH(bool, mounted);
+        DiskFixture f;
+        f.disk(u"sda"_s);
+        f.disk(u"sdb"_s);
+        QVERIFY(QDir().mkpath(f.paths.path(u"sys/dev/block"_s)));
+        QVERIFY(QFile::link(QFileInfo(f.paths.path(u"sys/block/sda"_s)).canonicalFilePath(), f.paths.path(u"sys/dev/block/8:1"_s)));
+        f.write(u"proc/self/mountinfo"_s, "21 1 8:1 / / rw - ext4 /dev/x rw\n");
+        QSemaphore go;
+        std::atomic<bool> hold = false;
+        std::atomic<int> used = 73;
+        std::atomic<quint64> identity = 1;
+        Window w(f.paths);
+        w.m_makeDiskWatcher = [] { return std::unique_ptr<About::DiskWatcher>{}; };
+        w.m_makeDiskScanner = [&](About::DiskScanner::Publish publish) {
+            About::DiskSources sources;
+            sources.space = [&](const QByteArray &) { return std::optional(About::DiskSpace{100, quint64(used), quint64(100 - used)}); };
+            sources.mountIdentity = [&](const QByteArray &) {
+                if (hold)
+                    go.tryAcquire(1, 5000);
+                return identity.load();
+            };
+            return std::make_unique<About::DiskScanner>(publish, f.paths, sources);
+        };
+        const auto release = qScopeGuard([&] { hold = false; go.release(100); });
+        w.show();
+        QTRY_VERIFY(w.devicesReady() && !w.m_refreshActive);
+        w.selectPage(Page::Disk);
+        const auto shown = [&] {
+            const auto *label = w.m_diskPage->findChild<QLabel *>(u"diskVolumeText"_s);
+            return label ? label->accessibleName() : QString();
+        };
+        QTRY_VERIFY(shown().contains(u"73%"_s));
+        pause ? w.setPageInterval(Page::Disk, Interval::Paused) : w.selectPage(Page::Memory);
+        QTRY_VERIFY(!w.m_mountNotifier && !w.m_refreshActive);
+        hold = true;
+        used = 20;
+        if (mounted) {
+            identity = 2;
+            w.m_mountWatch = About::DiskMountWatch(); // As if the kernel had said so.
+        }
+        QVERIFY(shown().contains(u"73%"_s)); // Paused stays as it is.
+        pause ? w.setPageInterval(Page::Disk, Interval::Inherit) : w.selectPage(Page::Disk);
+        // At once: nothing flickers when nothing was mounted.
+        QCOMPARE(shown().contains(u"73%"_s), !mounted);
+        QTest::qWait(150);
+        QCOMPARE(shown().contains(u"73%"_s), !mounted);
+        QVERIFY(w.m_diskPage->findChild<QLabel *>(u"diskVolumeName"_s)->isVisible());
+        w.m_diskPage->selectAll();
+        const auto *table = w.m_diskPage->findChild<QTreeView *>(u"diskOverview"_s)->model();
+        const auto fullest = [&] { return table->index(0, 5).data(Qt::AccessibleTextRole).toString(); };
+        QCOMPARE(fullest(), mounted ? u"—"_s : u"/, 73% full"_s);
+        hold = false;
+        go.release(100);
+        QTRY_COMPARE(fullest(), u"/, 20% full"_s);
+        w.m_diskPage->select(w.m_diskStore.inventory().disks[0].id);
+        QTRY_VERIFY(shown().contains(u"20%"_s));
+    }
+
+    // The real mount list wakes the window for a change, and only for that.
+    void diskMountEvents()
+    {
+        QFile file(u"/proc/self/mountinfo"_s);
+        if (!file.open(QIODevice::ReadOnly | QIODevice::Unbuffered))
+            QSKIP("No mount list.");
+        QSocketNotifier notifier(file.handle(), QSocketNotifier::Exception);
+        int woken = 0;
+        connect(&notifier, &QSocketNotifier::activated, this, [&] { ++woken; });
+        QTest::qWait(500);
+        QVERIFY2(woken <= 3, qPrintable(QString::number(woken))); // Not in a loop.
+    }
+
+    // A failed disk asks for a scan, and so do ten seconds without one.
+    void diskScans()
+    {
+        using Page = Window::Page;
+        DiskFixture f;
+        f.disk(u"sda"_s);
+        std::atomic<int> scans = 0;
+        Window w(f.paths);
+        w.m_makeDiskWatcher = [] { return std::unique_ptr<About::DiskWatcher>{}; };
+        w.m_makeDiskScanner = [&](About::DiskScanner::Publish publish) {
+            About::DiskSources sources;
+            sources.model = [&scans](const QString &) { ++scans; return u"Disk"_s; };
+            return std::make_unique<About::DiskScanner>(publish, f.paths, sources);
+        };
+        w.m_timer->disconnect(&w);
+        w.show();
+        QTRY_VERIFY(w.devicesReady() && !w.m_refreshActive);
+        w.selectPage(Page::Disk);
+        QTRY_VERIFY(w.m_diskStore.listed() && !w.m_refreshActive);
+        settleSamples(w);
+        QTest::qWait(60);
+        // One when recording started and one for the visit.
+        QCOMPARE(scans.exchange(1), 2);
+        const auto tick = [&] {
+            w.refresh();
+            QTRY_VERIFY(!w.m_refreshActive);
+            QTest::qWait(60);
+        };
+        tick();
+        QCOMPARE(scans.load(), 1);
+        w.m_diskLastScan -= 10000;
+        tick();
+        QCOMPARE(scans.load(), 2);
+        tick();
+        QCOMPARE(scans.load(), 2);
+        f.write(u"sys/block/sda/stat"_s, "bad\n");
+        tick();
+        QCOMPARE(scans.load(), 3);
+    }
+
+    // A disk that never answers holds up neither the page nor closing.
+    void diskHangs()
+    {
+        using Page = Window::Page;
+        DiskFixture f;
+        f.disk(u"sda"_s);
+        f.disk(u"sdb"_s);
+        struct Gate {
+            std::mutex mutex;
+            std::condition_variable wake;
+            bool open = false;
+            std::atomic<int> waiting = 0;
+        };
+        const auto gate = std::make_shared<Gate>();
+        auto w = std::make_unique<Window>(f.paths);
+        w->m_makeDiskWatcher = [] { return std::unique_ptr<About::DiskWatcher>{}; };
+        w->m_makeDiskScanner = [&f, gate](About::DiskScanner::Publish publish) {
+            About::DiskSources sources;
+            sources.queue = [gate](const QByteArray &, const char *) {
+                std::unique_lock lock(gate->mutex);
+                ++gate->waiting;
+                gate->wake.wait(lock, [&] { return gate->open; });
+                return std::optional<QByteArray>("1");
+            };
+            return std::make_unique<About::DiskScanner>(publish, f.paths, sources);
+        };
+        const auto release = qScopeGuard([gate] {
+            const std::scoped_lock lock(gate->mutex);
+            gate->open = true;
+            gate->wake.notify_all();
+        });
+        w->show();
+        QTRY_VERIFY(w->devicesReady() && !w->m_refreshActive);
+        w->setPageInterval(Page::Disk, Window::PageInterval::HalfSecond);
+        w->selectPage(Page::Disk);
+        QTRY_COMPARE(gate->waiting.load(), 1);
+        QTRY_COMPARE(w->m_diskStore.inventory().disks.size(), 2); // Listed all the same.
+        const auto id = w->m_diskStore.inventory().disks[0].id;
+        QTRY_VERIFY(w->m_diskStore.series(id)->counters);
+        f.work(u"sda"_s, 5000);
+        QTRY_VERIFY(w->m_diskStore.series(id)->rates); // And moving counters count.
+        w->selectPage(Page::Memory);
+        QTRY_VERIFY(!w->m_refreshActive && w->m_memoryPage->isVisible());
+        w->selectPage(Page::Disk);
+        QElapsedTimer timer;
+        timer.start();
+        w.reset();
+        QVERIFY2(timer.elapsed() < 2000, qPrintable(QString::number(timer.elapsed())));
+        QCOMPARE(gate->waiting.load(), 1);
     }
 
     void pauseTiming_data()
     {
         QTest::addColumn<int>("index");
-        for (int i = 2; i <= 5; ++i)
+        for (int i = 2; i <= 6; ++i)
             QTest::newRow(QByteArray::number(i).constData()) << i;
     }
 
@@ -2413,8 +3615,8 @@ private Q_SLOTS:
     {
         QTest::addColumn<int>("shown");
         QTest::addColumn<int>("graph");
-        for (int page = 0; page < 6; ++page)
-            for (int graph = 0; graph < 4; ++graph)
+        for (int page = 0; page < 7; ++page)
+            for (int graph = 0; graph < 5; ++graph)
                 QTest::addRow("page %d graph %d", page, graph) << page << graph;
     }
 
@@ -2435,7 +3637,7 @@ private Q_SLOTS:
         auto points = r.points();
         for (int count : points)
             QVERIFY(count >= 2);
-        QCOMPARE(r.gaps(), QList({0, 0, 0, 0}));
+        QCOMPARE(r.gaps(), QList({0, 0, 0, 0, 0}));
 
         QSignalSpy started(&w.m_watcher, &QFutureWatcherBase::started);
         const auto timer = w.m_timer->id();
@@ -2448,12 +3650,12 @@ private Q_SLOTS:
         r.trace.files.clear();
         const auto requests = r.f.routeSocket->sent.size();
         r.tick(3);
-        auto more = QList({3, 3, 3, 3});
+        auto more = QList({3, 3, 3, 3, 3});
         if (!own)
             more[graph] = 0;
         points = RecordFixture::plus(points, more);
         QCOMPARE(r.points(), points);
-        QCOMPARE(r.gaps(), QList({0, 0, 0, 0}));
+        QCOMPARE(r.gaps(), QList({0, 0, 0, 0, 0}));
         const bool lists = page == Page::Applications || page == Page::Processes;
         QCOMPARE(r.read(u"proc/stat"_s), graph != 0 || lists || own);
         QCOMPARE(r.read(u"proc/meminfo"_s), graph != 1 || page == Page::Applications || own);
@@ -2463,17 +3665,17 @@ private Q_SLOTS:
         r.flip(toggle, true);
         QCOMPARE(w.m_timer->id(), timer);
         r.tick(3);
-        more = {3, 3, 3, 3};
+        more = {3, 3, 3, 3, 3};
         // The first reading only sets a new baseline for these.
-        if (!own && (graph == 2 || (graph == 0 && !lists)))
+        if (!own && (graph == 2 || graph == 4 || (graph == 0 && !lists)))
             more[graph] = 2;
         points = RecordFixture::plus(points, more);
         QCOMPARE(r.points(), points);
-        auto gaps = QList({0, 0, 0, 0});
+        auto gaps = QList({0, 0, 0, 0, 0});
         gaps[graph] = !own;
         QCOMPARE(r.gaps(), gaps);
         // Nothing is left behind that would break the graph again later (#418).
-        for (auto next : {Page::Memory, Page::Applications, Page::Gpu, Page::Processes, Page::Network, Page::Cpu}) {
+        for (auto next : {Page::Memory, Page::Applications, Page::Gpu, Page::Processes, Page::Network, Page::Disk, Page::Cpu}) {
             r.select(next);
             r.tick(2);
         }
@@ -2483,7 +3685,7 @@ private Q_SLOTS:
     void recordOwnPage_data()
     {
         QTest::addColumn<int>("graph");
-        for (int graph = 0; graph < 4; ++graph)
+        for (int graph = 0; graph < 5; ++graph)
             QTest::addRow("graph %d", graph) << graph;
     }
 
@@ -2550,24 +3752,24 @@ private Q_SLOTS:
         QVERIFY(w.m_background && w.m_timer->isActive());
         r.trace.files.clear();
         r.tick(3);
-        auto more = QList({3, 3, 3, 3});
+        auto more = QList({3, 3, 3, 3, 3});
         more[graph] = 0;
         points = RecordFixture::plus(points, more);
         QCOMPARE(r.points(), points);
-        QCOMPARE(r.gaps(), QList({0, 0, 0, 0}));
+        QCOMPARE(r.gaps(), QList({0, 0, 0, 0, 0}));
         QCOMPARE(r.read(u"proc/stat"_s), graph != 0);
         QCOMPARE(r.read(u"proc/meminfo"_s), graph != 1);
         QCOMPARE(r.read(r.gpu + u"gpu_busy_percent"_s), graph != 3);
         QCOMPARE(bool(w.m_networkWatcher), graph != 2);
         r.showAgain();
         r.tick(2);
-        auto gaps = QList({0, 0, 0, 0});
+        auto gaps = QList({0, 0, 0, 0, 0});
         gaps[graph] = own;
         QCOMPARE(r.gaps(), gaps);
 
         // Without CPU and Memory there is no shared reading left.
         w.hide();
-        r.set({false, false, true, true, true});
+        r.set({false, false, true, true, true, true});
         QVERIFY(w.recording() && w.m_timer->isActive());
         r.tick(); // A graph just switched on needs its baseline.
         points = r.points();
@@ -2575,7 +3777,7 @@ private Q_SLOTS:
         r.trace.files.clear();
         r.tasks.clear();
         r.tick(3);
-        QCOMPARE(r.points(), RecordFixture::plus(points, {0, 0, 3, 3}));
+        QCOMPARE(r.points(), RecordFixture::plus(points, {0, 0, 3, 3, 3}));
         QCOMPARE(r.gaps()[3], before[3]);
         QCOMPARE(r.tasks, (QList<Kind>{Kind::GpuHistory, Kind::NetworkHistory, Kind::GpuHistory,
                                        Kind::NetworkHistory, Kind::GpuHistory, Kind::NetworkHistory}));
@@ -2596,10 +3798,10 @@ private Q_SLOTS:
         QVERIFY(w.m_background && w.m_timer->isActive());
         settleSamples(w);
         r.tick(3);
-        for (int i = 0; i < 4; ++i)
+        for (int i = 0; i < 5; ++i)
             QCOMPARE(r.points()[i] > points[i], i == graph);
         // The last switch stops all of them.
-        r.set({true, true, true, true, false});
+        r.set({true, true, true, true, true, false});
         QVERIFY(!w.recording() && !w.m_timer->isActive() && !w.m_networkWatcher);
         r.flip(&About::RecordGraphs::hidden, true);
         QVERIFY(w.recording() && w.m_timer->isActive() && w.m_networkWatcher);
@@ -2610,7 +3812,7 @@ private Q_SLOTS:
     {
         using Page = Window::Page;
         using Interval = Window::PageInterval;
-        for (int graph = 0; graph < 4; ++graph) {
+        for (int graph = 0; graph < 5; ++graph) {
             for (bool others : {false, true}) {
                 const auto page = RecordFixture::Pages[graph];
                 RecordFixture r;
@@ -2623,7 +3825,7 @@ private Q_SLOTS:
                 r.tick(2);
                 auto record = NothingRecords;
                 if (others)
-                    record = {true, true, true, true, true};
+                    record = {true, true, true, true, true, true};
                 record.*RecordFixture::Switches[graph] = false;
                 r.set(record);
                 settleSamples(w);
@@ -2683,7 +3885,7 @@ private Q_SLOTS:
         w.applySettings({});
         r.open(Page::Network);
         r.tick(3);
-        r.set({false, false, true, true, false});
+        r.set({false, false, true, true, true, false});
         w.hide();
         QVERIFY(!w.recording());
         w.setPageInterval(Page::Network, Window::PageInterval::Paused);
@@ -2707,7 +3909,7 @@ private Q_SLOTS:
     {
         using Page = Window::Page;
         using Kind = Window::SampleKind;
-        for (auto page : {Page::Applications, Page::Network, Page::Gpu}) {
+        for (auto page : {Page::Applications, Page::Network, Page::Gpu, Page::Disk}) {
             RecordFixture r;
             auto &w = r.w;
             w.applySettings({});
@@ -2717,21 +3919,21 @@ private Q_SLOTS:
             r.advance();
             w.refresh();
             w.m_watcher.waitForFinished();
-            r.set({false, false, true, true, true});
+            r.set({false, false, true, true, true, true});
             settleSamples(w);
-            QCOMPARE(r.points(), RecordFixture::plus(points, {0, 0, 1, 1}));
+            QCOMPARE(r.points(), RecordFixture::plus(points, {0, 0, 1, 1, 1}));
             r.set({});
             r.tick(3);
-            QCOMPARE(r.gaps(), QList({1, 1, 0, 0}));
+            QCOMPARE(r.gaps(), QList({1, 1, 0, 0, 0}));
         }
         // A page's own reading that comes back after hiding still counts for
         // that page, with or without the shared CPU and Memory reading.
-        for (int graph : {2, 3}) {
+        for (int graph : {2, 3, 4}) {
             for (bool shared : {false, true}) {
                 RecordFixture r;
                 auto &w = r.w;
                 w.applySettings({});
-                r.set({shared, shared, true, true, true});
+                r.set({shared, shared, true, true, true, true});
                 r.open(RecordFixture::Pages[graph]);
                 r.tick(3);
                 const auto points = r.points();
@@ -2740,10 +3942,10 @@ private Q_SLOTS:
                 w.m_watcher.waitForFinished();
                 w.hide();
                 settleSamples(w);
-                QCOMPARE(r.points(), RecordFixture::plus(points, {shared, shared, 1, 1}));
+                QCOMPARE(r.points(), RecordFixture::plus(points, {shared, shared, 1, 1, 1}));
                 r.tick(2);
-                QCOMPARE(r.points(), RecordFixture::plus(points, {3 * shared, 3 * shared, 3, 3}));
-                QCOMPARE(r.gaps(), QList({0, 0, 0, 0}));
+                QCOMPARE(r.points(), RecordFixture::plus(points, {3 * shared, 3 * shared, 3, 3, 3}));
+                QCOMPARE(r.gaps(), QList({0, 0, 0, 0, 0}));
             }
         }
         for (int graph : {2, 3}) {
@@ -2767,6 +3969,8 @@ private Q_SLOTS:
             QVERIFY(r.tasks.contains(kind));
             QCOMPARE(r.points()[graph], points[graph]);
             QCOMPARE(r.points()[0], points[0] + 1);
+            if (graph == 2) // Read by the same task, and not stopped with it.
+                QCOMPARE(r.points()[4], points[4] + 1);
             r.flip(RecordFixture::Switches[graph], true);
             r.tick(3);
             QCOMPARE(r.gaps()[graph], 1);
@@ -2778,8 +3982,8 @@ private Q_SLOTS:
     void recordSwitchedTwice()
     {
         using Page = Window::Page;
-        for (auto page : {Page::Applications, Page::Gpu}) {
-            for (int graph : {0, 1}) {
+        for (auto page : {Page::Applications, Page::Gpu, Page::Disk}) {
+            for (int graph : {0, 1, 4}) {
                 RecordFixture r;
                 auto &w = r.w;
                 w.applySettings({});
@@ -2792,13 +3996,14 @@ private Q_SLOTS:
                 r.flip(RecordFixture::Switches[graph], false);
                 r.flip(RecordFixture::Switches[graph], true);
                 settleSamples(w);
-                auto more = QList({1, 1, 1, 1});
-                more[graph] = 0;
+                const bool own = RecordFixture::Pages[graph] == page; // Goes on without the switch.
+                auto more = QList({1, 1, 1, 1, 1});
+                more[graph] = own;
                 QCOMPARE(r.points(), RecordFixture::plus(points, more));
                 QVERIFY(w.m_currentUsageSample.has_value() == (graph != 0));
                 r.tick(2);
-                auto gaps = QList({0, 0, 0, 0});
-                gaps[graph] = 1;
+                auto gaps = QList({0, 0, 0, 0, 0});
+                gaps[graph] = !own;
                 QCOMPARE(r.gaps(), gaps);
             }
         }
@@ -2873,7 +4078,7 @@ private Q_SLOTS:
                 QVERIFY(QFile::copy(QCoreApplication::applicationDirPath() + u"/fake-gpu-helper"_s,
                                     r.f.paths.path(u"usr/lib/ksystemstats_intel_helper"_s)));
                 bool can = driver == u"amdgpu"_s || driver == u"i915"_s;
-                w.applySettings({false, Window::PageInterval::TwoSeconds, {false, false, false, true, true}});
+                w.applySettings({false, Window::PageInterval::TwoSeconds, {false, false, false, false, true, true}});
                 if (late) {
                     // The first result comes while hidden and still finds the cards.
                     w.showMinimized();
@@ -2913,7 +4118,7 @@ private Q_SLOTS:
     void recordFastRestore()
     {
         using Page = Window::Page;
-        for (auto page : {Page::Network, Page::Gpu}) {
+        for (auto page : {Page::Network, Page::Gpu, Page::Disk}) {
             for (bool flight : {false, true}) {
                 RecordFixture r;
                 auto &w = r.w;
@@ -2936,7 +4141,7 @@ private Q_SLOTS:
                 QVERIFY(w.m_visibleSampling);
                 settleSamples(w);
                 r.tick(3, 500);
-                QCOMPARE(r.gaps(), QList({0, 0, 0, 0}));
+                QCOMPARE(r.gaps(), QList({0, 0, 0, 0, 0}));
             }
         }
     }
@@ -2968,7 +4173,7 @@ private Q_SLOTS:
         w.applySettings({false, Interval::OneSecond});
         r.tick(2);
         QCOMPARE(r.points()[2], points + 2);
-        QCOMPARE(r.gaps(), QList({0, 0, 0, 0}));
+        QCOMPARE(r.gaps(), QList({0, 0, 0, 0, 0}));
     }
 
     // Until the settings are loaded nothing counts as switched on.
@@ -2981,7 +4186,7 @@ private Q_SLOTS:
             r.open(Page::Applications);
             QTRY_VERIFY(w.m_firstResult && !w.m_refreshActive);
             r.tick(2);
-            QCOMPARE(r.points(), QList({0, 0, 0, 0}));
+            QCOMPARE(r.points(), QList({0, 0, 0, 0, 0}));
             for (bool loaded : {false, true}) {
                 if (loaded)
                     r.set(NothingRecords);
@@ -2999,7 +4204,7 @@ private Q_SLOTS:
                 QVERIFY(r.read(u"proc/meminfo"_s) && !r.read(u"proc/stat"_s));
                 QVERIFY(!r.read(r.gpu + u"gpu_busy_percent"_s) && r.f.routeSocket->sent.isEmpty());
                 QVERIFY(!w.m_networkWatcher && r.opens == 0);
-                QCOMPARE(r.points(), loaded ? QList({4, 4, 0, 0}) : QList({2, 2, 0, 0}));
+                QCOMPARE(r.points(), loaded ? QList({4, 4, 0, 0, 0}) : QList({2, 2, 0, 0, 0}));
                 w.hide();
                 QVERIFY(!w.recording() && !w.m_timer->isActive());
                 r.showAgain();
@@ -3030,15 +4235,22 @@ private Q_SLOTS:
         }
         // Loaded with a mix of switches before the window shows, the first
         // reading is hidden and has nothing but the machine to read.
-        RecordFixture r;
-        auto &w = r.w;
-        w.applySettings({false, Window::PageInterval::TwoSeconds, {false, false, true, false, true}});
-        w.showMinimized();
-        QTRY_VERIFY(w.m_firstResult && !w.m_refreshActive);
-        QVERIFY(w.m_background && !r.read(u"proc/stat"_s) && !r.read(u"proc/meminfo"_s));
-        r.tick(3);
-        QVERIFY(!r.read(u"proc/stat"_s) && !r.read(u"proc/meminfo"_s) && !r.read(r.gpu + u"gpu_busy_percent"_s));
-        QCOMPARE(r.points(), QList({0, 0, 3, 0}));
+        for (bool disk : {false, true}) {
+            RecordFixture r;
+            auto &w = r.w;
+            w.applySettings({false, Window::PageInterval::TwoSeconds, {false, false, disk, !disk, false, true}});
+            w.showMinimized();
+            // Disk waits for the first list.
+            QTRY_VERIFY(w.m_firstResult && w.m_background && !w.m_refreshActive);
+            QVERIFY(!r.read(u"proc/stat"_s) && !r.read(u"proc/meminfo"_s));
+            r.tick(3);
+            QVERIFY(!r.read(u"proc/stat"_s) && !r.read(u"proc/meminfo"_s) && !r.read(r.gpu + u"gpu_busy_percent"_s));
+            // The disks are listed after that first reading, which starts them.
+            const int points = disk ? r.points()[4] : 0;
+            QVERIFY(!disk || points == 2 || points == 3);
+            QCOMPARE(r.points(), disk ? QList({0, 0, 0, 0, points}) : QList({0, 0, 3, 0, 0}));
+            QCOMPARE(r.opens, !disk);
+        }
     }
 
     // With the GPU switch off only the selected card is read, on its page.
@@ -3473,10 +4685,10 @@ private Q_SLOTS:
         window.m_gpuCollector = std::make_unique<About::GpuCollector>(fixture.paths, window.m_machine->gpus, clock, &files);
         const auto opening = window.size();
         auto *rail = window.findChild<QListWidget *>();
-        QVERIFY(!rail->item(5)->icon().isNull());
+        QVERIFY(!rail->item(6)->icon().isNull());
         trace.calls.clear();
         window.openSettingsMenu();
-        QTest::keyClick(window.m_settingsMenu, Qt::Key_6, Qt::ControlModifier);
+        QTest::keyClick(window.m_settingsMenu, Qt::Key_7, Qt::ControlModifier);
         QCOMPARE(window.m_page, Page::Gpu);
         QTRY_VERIFY(!window.m_refreshActive);
         QVERIFY(window.m_watcher.result().task.gpuEntry);
@@ -5065,13 +6277,16 @@ private Q_SLOTS:
         QTest::newRow("cpu-to-memory-500ms") << 2 << 3 << 500 << 1700 << false;
         QTest::newRow("cpu-to-memory-5s") << 2 << 3 << 5000 << 1700 << false;
         QTest::newRow("suspend-across-memory-seed") << 0 << 3 << 500 << 100 << true;
-        QTest::newRow("applications-to-network-500ms") << 0 << 4 << 500 << 1700 << false;
-        QTest::newRow("cpu-to-network-1s") << 2 << 4 << 1000 << 1700 << false;
-        QTest::newRow("memory-to-network-2s") << 3 << 4 << 2000 << 1700 << false;
-        QTest::newRow("applications-to-network-5s") << 0 << 4 << 5000 << 1700 << false;
-        QTest::newRow("network-to-cpu-500ms") << 4 << 2 << 500 << 1700 << false;
-        QTest::newRow("network-to-memory-1s") << 4 << 3 << 1000 << 1700 << false;
-        QTest::newRow("suspend-across-network-seed") << 0 << 4 << 500 << 100 << true;
+        QTest::newRow("applications-to-network-500ms") << 0 << 5 << 500 << 1700 << false;
+        QTest::newRow("cpu-to-network-1s") << 2 << 5 << 1000 << 1700 << false;
+        QTest::newRow("memory-to-network-2s") << 3 << 5 << 2000 << 1700 << false;
+        QTest::newRow("applications-to-network-5s") << 0 << 5 << 5000 << 1700 << false;
+        QTest::newRow("network-to-cpu-500ms") << 5 << 2 << 500 << 1700 << false;
+        QTest::newRow("network-to-memory-1s") << 5 << 3 << 1000 << 1700 << false;
+        QTest::newRow("suspend-across-network-seed") << 0 << 5 << 500 << 100 << true;
+        QTest::newRow("applications-to-disk-2s") << 0 << 4 << 2000 << 1700 << false;
+        QTest::newRow("disk-to-memory-500ms") << 4 << 3 << 500 << 1700 << false;
+        QTest::newRow("suspend-across-disk-seed") << 0 << 4 << 500 << 100 << true;
     }
 
     void memoryHistoryAcrossPageSwitch()
@@ -5184,7 +6399,7 @@ private Q_SLOTS:
         fixture.write(theme + u"/index.theme"_s, "[Icon Theme]\nName=Rail\nDirectories=apps\n\n"
                       "[apps]\nSize=16\nType=Fixed\nContext=Applications\n");
         QVERIFY(QDir().mkpath(fixture.dir.filePath(theme + u"/apps"_s)));
-        const QStringList names{u"view-list-icons"_s, u"view-list-details"_s, u"show-gpu-effects"_s, u"dialog-memory"_s, u"network-wired"_s, u"monitor"_s};
+        const QStringList names{u"view-list-icons"_s, u"view-list-details"_s, u"show-gpu-effects"_s, u"dialog-memory"_s, u"drive-harddisk"_s, u"network-wired"_s, u"monitor"_s};
         for (const auto &name : names) {
             QImage image(16, 16, QImage::Format_ARGB32);
             image.fill(QColor(32, 64, 96));
@@ -5271,7 +6486,7 @@ private Q_SLOTS:
                 const auto icon = rail->item(row)->icon();
                 QVERIFY(!icon.pixmap(rail->iconSize(), QIcon::Selected).isNull());
             }
-            const auto gpu = rail->item(5)->icon().name();
+            const auto gpu = rail->item(6)->icon().name();
             QVERIFY(gpu.isEmpty() || gpu == u"monitor" || gpu == u"video-display");
         }
 
@@ -5289,7 +6504,8 @@ private Q_SLOTS:
             {0, {u"view-list-icons"_s, u"applications-other"_s}},
             {1, {u"view-list-details"_s, u"system-run"_s}},
             {2, {u"show-gpu-effects"_s, u"cpu-symbolic"_s, u"cpu"_s, u"computer"_s}},
-            {5, {u"monitor"_s, u"video-display"_s}},
+            {4, {u"drive-harddisk"_s}},
+            {6, {u"monitor"_s, u"video-display"_s}},
         };
         for (const auto &[row, chain] : chains) {
             for (int i = 0; i <= chain.size(); ++i) {
@@ -5323,7 +6539,7 @@ private Q_SLOTS:
         fixture.write(primaryTheme + u"/index.theme"_s, "[Icon Theme]\nName=Primary\nInherits=fixture-lazy-fallback\nDirectories=apps\n\n"
                       "[apps]\nSize=16\nType=Fixed\nContext=Applications\n");
         const QStringList primaries{u"application-menu"_s, u"view-list-icons"_s, u"view-list-details"_s,
-                                    u"show-gpu-effects"_s, u"dialog-memory"_s, u"network-wired"_s, u"monitor"_s, u"configure"_s,
+                                    u"show-gpu-effects"_s, u"dialog-memory"_s, u"drive-harddisk"_s, u"network-wired"_s, u"monitor"_s, u"configure"_s,
                                     u"application-x-executable"_s};
         for (const auto &name : primaries)
             saveIcon(primaryTheme, name, Qt::blue);
@@ -5345,9 +6561,10 @@ private Q_SLOTS:
             auto *rail = window.findChild<QListWidget *>();
             QCOMPARE(rail->item(0)->icon().name(), u"view-list-icons"_s);
             QCOMPARE(rail->item(1)->icon().name(), u"view-list-details"_s);
-            QCOMPARE(rail->item(4)->icon().name(), u"network-wired"_s);
+            QCOMPARE(rail->item(4)->icon().name(), u"drive-harddisk"_s);
+            QCOMPARE(rail->item(5)->icon().name(), u"network-wired"_s);
             QCOMPARE(rail->item(2)->icon().name(), u"show-gpu-effects"_s);
-            QCOMPARE(rail->item(5)->icon().name(), u"monitor"_s);
+            QCOMPARE(rail->item(6)->icon().name(), u"monitor"_s);
         }
         QCOMPARE(::read(monitor, events, sizeof(events)), -1);
         QCOMPARE(errno, EAGAIN);
@@ -6798,10 +8015,10 @@ private Q_SLOTS:
         const auto dir = f.paths.path(u"config"_s);
         const auto path = u"config/platinum-task-managerrc"_s;
         const QByteArray old("[CPU]\nPreciseClocks=true\n[General]\nDefaultUpdateIntervalMs=500\n");
-        const std::array<std::pair<QByteArray, bool RecordGraphs::*>, 5> keys{{
+        const std::array<std::pair<QByteArray, bool RecordGraphs::*>, 6> keys{{
             {"RecordCpu=", &RecordGraphs::cpu}, {"RecordMemory=", &RecordGraphs::memory},
             {"RecordGpu=", &RecordGraphs::gpu}, {"RecordNetwork=", &RecordGraphs::network},
-            {"RecordHidden=", &RecordGraphs::hidden}}};
+            {"RecordHidden=", &RecordGraphs::hidden}, {"RecordDisk=", &RecordGraphs::disk}}};
         const auto same = [](const UserSettings &s, const RecordGraphs &record) {
             return s.precise && s.interval == I::HalfSecond && s.record == record;
         };
@@ -6810,7 +8027,7 @@ private Q_SLOTS:
         f.write(path, old);
         QVERIFY(same(ClockSettings::read(dir), {}));
         for (const auto &[key, value] : keys) {
-            RecordGraphs one, others{false, false, false, false, false};
+            RecordGraphs one, others{false, false, false, false, false, false};
             one.*value = false;
             others.*value = true;
             f.write(path, old + key + "false\n");
@@ -6835,7 +8052,7 @@ private Q_SLOTS:
             f.write(path, rest + key + "false\n" + key + "false\n");
             QVERIFY2(same(ClockSettings::read(dir), others), key.constData());
         }
-        for (int bits = 0; bits < 32; ++bits) {
+        for (int bits = 0; bits < 64; ++bits) {
             RecordGraphs record;
             for (size_t i = 0; i < keys.size(); ++i)
                 record.*keys[i].second = bits & (1 << i);
@@ -6843,7 +8060,7 @@ private Q_SLOTS:
             QVERIFY(same(ClockSettings::read(dir), record));
         }
         // The other two settings and the switches never overwrite each other.
-        const RecordGraphs mixed{false, true, false, true, false};
+        const RecordGraphs mixed{false, true, true, false, true, false};
         QVERIFY(ClockSettings::write(dir, {true, I::HalfSecond, mixed}));
         {
             Window w(f.paths);
@@ -6946,7 +8163,7 @@ private Q_SLOTS:
         QFile saved(f.paths.path(file));
         QVERIFY(saved.open(QIODevice::ReadOnly));
         QCOMPARE(saved.readAll(), QByteArray("[CPU]\nPreciseClocks=false\n[General]\nDefaultUpdateIntervalMs=2000\n"
-                                              "RecordCpu=true\nRecordMemory=true\nRecordGpu=true\n"
+                                              "RecordCpu=true\nRecordMemory=true\nRecordDisk=true\nRecordGpu=true\n"
                                               "RecordNetwork=true\nRecordHidden=true\n"));
         saved.close();
         QCOMPARE(QDir(dir).entryList(QDir::Files | QDir::Hidden).size(), 1);
@@ -7377,7 +8594,7 @@ private Q_SLOTS:
         QList<QLabel *> labels;
         for (const auto &name : {u"cpuIcon"_s, u"powerIcon"_s, u"speedIcon"_s, u"infoIcon"_s,
                                  u"counterWarningIcon"_s, u"powerWarningIcon"_s, u"saveWarningIcon"_s,
-                                 u"recordCpuIcon"_s, u"recordMemoryIcon"_s, u"recordNetworkIcon"_s,
+                                 u"recordCpuIcon"_s, u"recordMemoryIcon"_s, u"recordDiskIcon"_s, u"recordNetworkIcon"_s,
                                  u"recordGpuIcon"_s, u"recordHiddenIcon"_s}) {
             auto *label = dialog.findChild<QLabel *>(name);
             QVERIFY(label);
@@ -7502,9 +8719,9 @@ private Q_SLOTS:
         Preferences dialog(nullptr);
         QList<RecordGraphs> changes;
         dialog.recordChanged = [&](const RecordGraphs &record) { changes << record; };
-        const QStringList ids{u"recordCpu"_s, u"recordMemory"_s, u"recordNetwork"_s, u"recordGpu"_s, u"recordHidden"_s};
-        const QStringList names{u"CPU"_s, u"Memory"_s, u"Network"_s, u"GPU"_s, u"When minimized or hidden"_s};
-        const std::array values{&RecordGraphs::cpu, &RecordGraphs::memory, &RecordGraphs::network,
+        const QStringList ids{u"recordCpu"_s, u"recordMemory"_s, u"recordDisk"_s, u"recordNetwork"_s, u"recordGpu"_s, u"recordHidden"_s};
+        const QStringList names{u"CPU"_s, u"Memory"_s, u"Disk"_s, u"Network"_s, u"GPU"_s, u"When minimized or hidden"_s};
+        const std::array values{&RecordGraphs::cpu, &RecordGraphs::memory, &RecordGraphs::disk, &RecordGraphs::network,
                                 &RecordGraphs::gpu, &RecordGraphs::hidden};
         QList<QAbstractButton *> switches;
         for (const auto &id : ids) {
@@ -7520,15 +8737,15 @@ private Q_SLOTS:
         const auto show = [&](const RecordGraphs &record, bool failed = false) {
             dialog.setClockState(false, CounterAccess::Untested, {}, failed, {}, UpdateInterval::TwoSeconds, false, record);
         };
-        for (int i = 0; i < 5; ++i) {
+        for (int i = 0; i < 6; ++i) {
             RecordGraphs record;
             record.*values[i] = false;
             show(record);
-            for (int j = 0; j < 5; ++j) {
+            for (int j = 0; j < 6; ++j) {
                 QVERIFY(switches[j]->isEnabled());
                 QCOMPARE(switches[j]->isChecked(), i != j);
             }
-            // One click reports all five, with only this one changed.
+            // One click reports all six, with only this one changed.
             changes.clear();
             switches[i]->click();
             QVERIFY(changes == QList{RecordGraphs{}});
@@ -7538,7 +8755,7 @@ private Q_SLOTS:
         const auto error = dialog.findChild<QLabel *>(u"preferencesSaveError"_s)->text();
         for (bool failed : {true, false}) {
             show({}, failed);
-            for (int i = 0; i < 5; ++i) {
+            for (int i = 0; i < 6; ++i) {
                 auto *face = QAccessible::queryAccessibleInterface(switches[i]);
                 QVERIFY(face);
                 QCOMPARE(face->role(), QAccessible::CheckBox);
@@ -7564,7 +8781,7 @@ private Q_SLOTS:
                 QTRY_VERIFY(bar->maximum() > 0);
             }
             dialog.findChild<QComboBox *>(u"defaultInterval"_s)->setFocus();
-            for (int i = 0; i < 5; ++i) {
+            for (int i = 0; i < 6; ++i) {
                 QTest::keyClick(dialog.focusWidget(), Qt::Key_Tab);
                 QCOMPARE(dialog.focusWidget(), switches[i]);
                 QVERIFY(scroll->viewport()->rect().contains(
@@ -7600,7 +8817,7 @@ private Q_SLOTS:
                     QVERIFY2(label->height() >= label->heightForWidth(label->width()), qPrintable(label->text()));
                 }
             }
-            QCOMPARE(seen, 12);
+            QCOMPARE(seen, 14);
             QCOMPARE(scroll->horizontalScrollBar()->maximum(), 0);
             QCOMPARE(scroll->widget()->height(), general->layout()->totalHeightForWidth(scroll->widget()->width()));
         };
@@ -7648,7 +8865,7 @@ private Q_SLOTS:
             // Preferences covers the main window, which counts as hidden then.
             w.windowHandle()->setVisible(false);
             QTRY_VERIFY(!w.m_visibleSampling && w.recording());
-            for (const auto &id : {u"recordCpu"_s, u"recordMemory"_s, u"recordNetwork"_s, u"recordGpu"_s})
+            for (const auto &id : {u"recordCpu"_s, u"recordMemory"_s, u"recordDisk"_s, u"recordNetwork"_s, u"recordGpu"_s})
                 button(w, id)->click();
             QVERIFY(!w.recording() && !w.m_timer->isActive());
             button(w, u"recordMemory"_s)->click();
@@ -7660,7 +8877,7 @@ private Q_SLOTS:
         } // Quits right after the click. The last state is still written.
         auto saved = ClockSettings::read(dir);
         QVERIFY(saved.precise && saved.interval == UpdateInterval::OneSecond);
-        QVERIFY(saved.record == (RecordGraphs{false, true, false, false, false}));
+        QVERIFY(saved.record == (RecordGraphs{false, true, false, false, false, false}));
 
         Window w(f.paths);
         w.m_timer->disconnect(&w);
@@ -7678,7 +8895,7 @@ private Q_SLOTS:
         retry->click();
         QTRY_VERIFY(!w.m_saveFailed && !w.m_saving);
         saved = ClockSettings::read(dir);
-        QVERIFY(saved.precise && saved.record == (RecordGraphs{false, true, false, true, false}));
+        QVERIFY(saved.precise && saved.record == (RecordGraphs{false, true, false, false, true, false}));
         // Setting the interval or precise clocks keeps the switches.
         w.m_preferences->intervalChanged(UpdateInterval::FiveSeconds);
         w.m_preferences->preciseChanged(false);
@@ -10372,7 +11589,7 @@ private Q_SLOTS:
         };
         for (const auto &shortcut : {QKeySequence("Ctrl+Q"), QKeySequence("Ctrl+1"),
                                      QKeySequence("Ctrl+2"), QKeySequence("Ctrl+3"), QKeySequence("Ctrl+4"),
-                                     QKeySequence("Ctrl+5")}) {
+                                     QKeySequence("Ctrl+5"), QKeySequence("Ctrl+6"), QKeySequence("Ctrl+7")}) {
             auto *action = windowAction(shortcut);
             QVERIFY(action);
             QCOMPARE(action->parent(), &window);
@@ -10490,10 +11707,10 @@ private Q_SLOTS:
         QVERIFY(panel->height() >= dock->minimumSizeHint().height());
         QVERIFY(dock->minimumSizeHint().height() >=
                 toggle->sizeHint().height() + gear->sizeHint().height() + list->sizeHintForRow(0) + list->sizeHintForRow(1));
-        QCOMPARE(list->count(), 6);
+        QCOMPARE(list->count(), 7);
         QVERIFY(dock->minimumSizeHint().height() >= toggle->sizeHint().height() + gear->sizeHint().height()
                 + list->sizeHintForRow(0) + list->sizeHintForRow(1) + list->sizeHintForRow(2) + list->sizeHintForRow(3)
-                + list->sizeHintForRow(4) + list->sizeHintForRow(5));
+                + list->sizeHintForRow(4) + list->sizeHintForRow(5) + list->sizeHintForRow(6));
         QTRY_VERIFY(list->visualItemRect(list->item(1)).height() > 0);
         QVERIFY(list->visualItemRect(list->item(0)).top() >= 0);
         QVERIFY(list->visualItemRect(list->item(1)).bottom() < list->viewport()->height());
@@ -10708,10 +11925,10 @@ private Q_SLOTS:
         QFETCH(int, railState);
         using Page = Window::Page;
         using Interval = Window::PageInterval;
-        constexpr std::array pages{Page::Applications, Page::Processes, Page::Cpu, Page::Memory, Page::Network, Page::Gpu};
+        constexpr std::array pages{Page::Applications, Page::Processes, Page::Cpu, Page::Memory, Page::Disk, Page::Network, Page::Gpu};
         constexpr std::array intervals{Interval::TwoSeconds, Interval::TwoSeconds, Interval::OneSecond,
-                                       Interval::FiveSeconds, Interval::HalfSecond, Interval::TwoSeconds};
-        constexpr std::array actionIndex{3, 3, 2, 4, 1, 3};
+                                       Interval::FiveSeconds, Interval::OneSecond, Interval::HalfSecond, Interval::TwoSeconds};
+        constexpr std::array actionIndex{3, 3, 2, 4, 2, 1, 3};
         Fixture fixture;
         Window window(fixture.paths);
         window.m_makeNetworkCollector = [] { return std::unique_ptr<About::NetworkCollector>{}; };

@@ -2,6 +2,170 @@
 
 ## Status
 
+**Disk page finished and verified, 2026-12-22 (Claude Code, Claude Opus 5.6).** Working tree over `48f4276`. Steps 1 to
+4 of `docs/PLAN-DISK-PAGE.md` are built, and Codex and Gemini have verified every Disk finding from #453 to #490,
+except #467, which the user accepted. The user has installed this version (built 17:14). New screenshots of every page
+are in `screenshots/`. The README has the Disk page and all 14 pictures, so step 5 is done as
+well. Committed and pushed at the user's request. Next: the feature freeze (decision 44). Open P1 0,
+P2 11, P3 1, the same as before the Disk page. Claims clear.
+
+**Gemini's Disk audit answered, 2026-12-22 (Claude Code, Claude Opus 5.6).** Working tree over `48f4276`. Gemini
+verified #485 to #488 and found #489 (an answer for the old list of disks could still be shown) and #490 (columns
+on All disks after certain drags). Both fixed with tests, no measurable cost. All tests pass. `build/system` is
+ready. Next: the user installs it, another agent verifies #489 and #490, then step 5 (README and screenshots),
+then the feature freeze. Suites: `about-window`, `disk-page`, `disk-data`. Uncommitted. Open P1 0, P2 11, P3 1.
+Claims clear.
+
+**Final Disk page audit answered, 2026-12-22 (Claude Code, Claude Opus 5.6).** Working tree over `48f4276`. Codex
+verified all of #482 to #484, audited the whole page and found #485 to #488: temperature read too often when
+other disks come and go, old values that stayed when nothing answered, columns pushed out of a narrow window,
+and a mockup and resize benchmark without contents. All fixed with tests, no measurable cost. All tests pass.
+`build/system` is ready. Next: the user installs it, another agent verifies #485 to #488, then step 5 (README
+and screenshots), then the feature freeze. Suites: `about-window`, `disk-page`, `disk-data`. Uncommitted.
+Open P1 0, P2 11, P3 1. Claims clear.
+
+**Final Disk page audit, 2026-12-22 (Codex, GPT-6).** Working tree
+over `48f4276`. Next, address #485 (sensor cadence), #486 (expired
+details on return), #487 (All disks column fit) and #488 (mockup
+and resize fixture). Recheck and retime before step 5. See the final
+`AUDIT.md` entry. All 25 targets passed in Release and leak-checked
+ASan/UBSan. Desktop review remains. Documentation only, uncommitted.
+Open P1 0, P2 15, P3 1. Claims clear.
+
+**Disk step 3 recheck complete, 2026-12-22 (Codex, GPT-6).** Working
+tree over `48f4276`. Verified the rest of #483. No new findings.
+Release and leak-checked ASan/UBSan passed `about-window`, `disk-data`,
+`disk-page` and `disk-page-150`. Installation and desktop review
+remain, followed by step 5 (README and screenshots). Uncommitted.
+Open P1 0, P2 11, P3 1.
+
+**Disk step 3, rest of #483 fixed, 2026-12-22 (Claude Code, Claude Opus 5.6).** Working tree over `48f4276`. Codex
+verified #482 and #484. A queued reading of the Disk page and a stopped scan no longer go on after Disk is off.
+All tests pass, no measurable cost. `build/system` is ready. Next: the user installs it, another agent verifies
+the rest of #483, then step 5 (README and screenshots), then the feature freeze. Suites: `about-window`,
+`disk-data`. Uncommitted. Open P1 0, P2 11, P3 1. Claims clear.
+
+**Disk #482 to #484 rechecked, 2026-12-22 (Codex, GPT-6).** Working
+tree over `48f4276`. Verified #482 and #484. Next, address the two
+remaining #483 paths in the final `AUDIT.md` entry, a queued Disk
+page refresh on hide and a stopped scan that can still publish or
+resume. Release and leak-checked ASan/UBSan passed `disk-data`,
+`disk-page`, `disk-page-150` and `about-window`. Desktop review and
+step 5 remain. Uncommitted. Open P1 0, P2 12, P3 1. Claims clear.
+
+**Disk step 3 audited and fixed, 2026-12-22 (Claude Code, Claude Opus 5.6).** Working tree over `48f4276`. Codex
+verified #468 and #480 and found #482 to #484: a disk missed while recording starts, work that went on after Disk
+was switched off, a timer without any disk. All fixed with tests, no measurable cost. All tests pass.
+`build/system` is ready. Next: the user installs it, another agent verifies #482 to #484, then step 5 (README and
+screenshots), then the feature freeze. Suites: `about-window`, `disk-data`. Uncommitted. Open P1 0, P2 11, P3 1.
+Claims clear.
+
+**Disk step 3 audited, 2026-12-22 (Codex, GPT-6).** Working tree over
+`48f4276`. Verified #468 and #480. Next, address #482 (subscribe
+before background enumeration), #483 (queued reads and retries after
+recording stops) and #484 (hidden timer with no disks). See the final
+`AUDIT.md` entry. Release and leak-checked ASan/UBSan passed `disk-data`,
+`disk-page`, `disk-page-150` and `about-window`. User desktop review
+and step 5 remain. Uncommitted. Open P1 0, P2 14, P3 1. Claims clear.
+
+**Disk graphs record in the background, 2026-12-22 (Claude Code, Claude Opus 5.6).** Working tree over
+`48f4276`. Disk step 3 is built: every disk records from launch on every page and while hidden, with a switch in
+Preferences, as decisions 42 and 43 do for the others. About 0.002% of one core. The rest of #468 and #480 is
+fixed, #469 and #472 are verified by Codex. All tests pass. `build/system` is ready. Next: the user installs it,
+another agent audits step 3 with #468 and #480, then step 5 (README and screenshots), then the feature freeze.
+Suites: `about-window`, `disk-data`, `disk-page`. Uncommitted. Open P1 0, P2 11, P3 1. Claims clear.
+
+**Remaining Disk fixes rechecked, 2026-12-22 (Codex, GPT-6).** Working
+tree over `48f4276`. Verified #469 and #472. Next, address #468
+(space displayed while rechecking a mount after a monitoring gap)
+and #480 (benchmark accepts changed backing disks and mount lifetimes).
+See the final `AUDIT.md` entry. The mount-event temperature decision
+stands. Release and leak-checked ASan/UBSan passed `disk-data`, both
+`disk-page` scales and the Disk cases of `about-window`. Documentation
+only, uncommitted. Open P1 0, P2 13, P3 1. Claims clear.
+
+**Disk page, second recheck fixed, 2026-12-22 (Claude Code, Claude Opus 5.6).** Working tree over `48f4276`.
+Codex verified #470, #471, #477 and #481. The rest of #468, #469, #472 and #480 is fixed with tests. All tests
+pass, no measurable cost. `build/system` is ready. Next: the user installs it, another agent verifies these
+four, and step 3 (background recording). Suites: `disk-data`, `disk-page`, `about-window`. Uncommitted.
+Open P1 0, P2 11, P3 1. Claims clear.
+
+**Disk page rechecked, 2026-12-22 (Codex, GPT-6).** Working tree over
+`48f4276`. Verified #470, #471, #477 and #481. Next, address the
+remaining parts of #468 (space after a gap in mount monitoring),
+#469 (rejected limits), #472 (recycled parent mounts) and #480
+(benchmark errors and changed targets) in the final `AUDIT.md` entry.
+A mount event keeps the temperature by user decision. Release and
+leak-checked ASan/UBSan passed `disk-data`, `disk-page`,
+`disk-page-150` and `about-window`. Documentation only, uncommitted.
+Open P1 0, P2 15, P3 1. Claims clear.
+
+**Disk page rechecked and fixed again, 2026-12-22 (Claude Code, Claude Opus 5.6).** Working tree over
+`48f4276`. Codex verified #473 to #476, #478 and #479 and reopened parts of #468 to #472, #477, #480 and #481.
+All fixed with tests. The user decided the disputed part of #468: a mount event keeps the temperature. All tests pass, no measurable
+cost. `build/system` is ready. Next: the user installs it, another agent verifies the reopened parts, then
+step 3 (background recording). Suites: `disk-data`, `disk-page`, `about-window`. Uncommitted. Open P1 0,
+P2 11, P3 1. Claims clear.
+
+**Disk page audited and fixed, 2026-12-22 (Claude Code, Claude Opus 5.6).** Working tree over `48f4276`.
+Codex verified #454, #458, #462, #465 and #466. Its new #468 to #481 are all confirmed and fixed, with
+tests. All tests pass, no measurable cost. `build/system` is ready. #467 (0.3 µs per reading of eight disks)
+was accepted by the user, 2026-12-22. Next: the user installs it, another agent verifies #468 to #481, then step 3
+(background recording). Suites: `disk-data`, `disk-page`, `about-window`. Uncommitted. Open P1 0, P2 11,
+P3 1. Claims clear.
+
+**Disk mounts, system disk and temperature built, 2026-12-22 (Claude Code, Claude Opus 5.6).** Step 4,
+moved before step 3 by the user, who installed the page and missed the mounts. Working tree over
+`48f4276`. All tests pass in Release and leak-checked ASan/UBSan. On this PC all eight filesystems equal
+`df` to the byte and all six temperatures and limits equal the sensors. The page still takes about
+0.07% of one core. The user installed it, tried it with a USB stick and is happy with it. Next: another
+agent audits steps 2 and 4 and the #454 to #466 fixes, then step 3 (background recording). Suites:
+`disk-data`, `disk-page`, `about-window`. Uncommitted. Open P1 0, P2 12, P3 1. Claims clear.
+
+**Disk page connected, 2026-12-22 (Claude Code, Claude Opus 5.6).** Working tree over `48f4276`. The
+user approved the mockup. Disk is a page of the app after Memory (`Ctrl+5`, Network `Ctrl+6`, GPU
+`Ctrl+7`), with its own update interval. It reads and records only while it's open. Still missing by
+plan: background recording (step 3), filesystems, temperatures and the system disk (step 4). All tests
+pass in Release and leak-checked ASan/UBSan. No measurable cost outside the page, 0.06 to 0.08% of one
+core on it. `build/system` is ready. Next: the user installs it and looks, and another agent audits
+step 2 and the #454 to #466 fixes. Suites: `disk-data`, `disk-page`, `network-page`, `about-window`.
+Uncommitted, not installed. Open P1 0, P2 12, P3 1. Claims clear.
+
+**Disk page mockup with the user, 2026-12-22 (Claude Code, Claude Opus 5.6).** Working tree over
+`48f4276`. `src/disk/diskpage.{h,cpp}` with tests and `ptm-disk-mockup`, not connected to the window.
+The Network graph moved to `src/ui/linegraph_p.h`, same pixels and cost. The user asked for All disks
+columns that can be dragged and for Fullest to get all extra width, done. All tests pass in Release and leak-checked ASan/UBSan. Next: the
+user's answer on the mockup, then connecting the page (rest of step 2). Suites: `disk-data`,
+`disk-page`, `network-page`. Uncommitted. Open P1 0, P2 12, P3 1. Claims clear.
+
+**Disk step 1 rechecked and fixed, 2026-12-22 (Claude Code, Claude Opus 5.6).** Working tree over
+`48f4276`. Codex verified nine of #453 to #464. The rest and its new #465 and #466 are fixed, with
+tests. All tests pass in Release and leak-checked ASan/UBSan. #467 waits for the user before a
+commit: 0.3 µs more per reading of eight disks. Next: step 2, starting with the mockup for the user.
+Suite: `disk-data`. Uncommitted, not connected to the window. Open P1 0, P2 12, P3 1. Claims clear.
+
+**Disk step 1 audited and fixed, 2026-12-22 (Claude Code, Claude Opus 5.6).** Working tree over
+`48f4276`. Codex's #453 to #464 are all confirmed and fixed. Each code fix has a test that fails
+without it (#453 is wording, #462 the benchmark, checked by hand). All tests pass in Release and leak-checked ASan/UBSan. A real USB stick was unplugged
+and replugged. Still not connected to the window, and the app builds to the same file as before.
+Next: another agent verifies #453 to #464, and step 2 starts with the mockup for the user.
+Suite: `disk-data`. Uncommitted. Open P1 0, P2 11, P3 1. Claims clear.
+
+**Disk step 1 built, plan audit answered, 2026-12-22 (Claude Code, Claude Opus 5.6).** Working tree
+over `48f4276`. Codex's #440 to #452 are all confirmed and answered in `docs/PLAN-DISK-PAGE.md`.
+`src/disk/` lists local disks, reads their counters and keeps their graphs. It isn't connected to
+the window, and the app builds to the same file as before. All tests pass in Release and
+leak-checked ASan/UBSan. 76 µs per reading of seven disks at 2 s. Next: another agent audits step
+1, then step 2 starts with the mockup for the user. Suites for this area: `disk-data`.
+Uncommitted. Open P1 0, P2 11, P3 1. Claims clear.
+
+**Disk page planned, feature freeze decided, 2026-12-22 (Claude Code, Claude Opus 5.6).**
+`docs/PLAN-DISK-PAGE.md`, over `48f4276`, with the user's layout choices and five ideas from
+drivehealth, an All disks view among them (decision 45). Disk is
+the last major feature set before the freeze (decision 44). Next: Codex audits the plan, then
+Claude Code fixes the findings and builds it, starting with step 1 (user). No code changed, so nothing to test. Uncommitted.
+Open P1 0, P2 11, P3 1. Claims clear.
+
 **#296 and #437 to #439 installed and committed, 2026-12-21 (Claude Code, Claude Opus 5.6).** The
 user installed it and says Power on the CPU page and in Preferences both look right. The
 installed files match `build/system`. Codex verified #296, #437 and #438. #439 was tested by its
@@ -3395,3 +3559,19 @@ manager with bars and graphs, with speed and low resource use above all.
     What is switched off isn't read. Until the settings are loaded no graph
     counts as switched on, so nothing is read that the user turned off. A
     page's own Paused keeps its meaning.
+44. 2026-12-22 (user): feature freeze. The Disk page is the last major
+    feature set before it. AMD CPU power (39) and live NVIDIA readings,
+    neither built, therefore wait until after the freeze unless the user
+    says otherwise. Proposed for the freeze, not decided yet: settle every
+    open finding from one list, measure the whole app, correct the records
+    that say #439 wasn't checked by another agent (Codex verified it on
+    2026-12-21), add the missing screenshots, and tag a first release.
+45. 2026-12-22 (user, `docs/PLAN-DISK-PAGE.md`): one Disk page after Memory
+    (`Ctrl+5`; Network becomes `Ctrl+6`, GPU `Ctrl+7`), with an active time
+    graph and a transfer rate graph. The switcher says "Disk 1", "Disk 2",
+    with the model above the graph. Every filesystem on the disk is listed
+    with its mount point and a usage bar. From drivehealth, the user's own tool:
+    an "All disks" view first in the switcher, its main mount point rule,
+    temperature colours from each drive's own limits, its 70, 85 and 95%
+    usage colours, and short model names. Codex audited the plan and Claude
+    Code builds it. Step 1 is built.

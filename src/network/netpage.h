@@ -12,6 +12,9 @@ class QLabel;
 
 namespace About
 {
+class DetailLabel;
+template <class Series> class LineGraph;
+
 class NetworkPage final : public QWidget
 {
     Q_OBJECT
@@ -37,8 +40,7 @@ protected:
     void changeEvent(QEvent *event) override;
 
 private:
-    class Graph;
-    class DetailLabel;
+    struct Throughput;
     class SignalBars;
     enum Field { Receive, Send, Received, Sent, Link, Connection, IPv4, IPv6, Name, Signal, Band, Count };
     using AdapterView = NetworkStore::AdapterView;
@@ -58,7 +60,7 @@ private:
     QWidget *m_contents;
     QLabel *m_empty, *m_title, *m_caption, *m_scale;
     DetailLabel *m_model;
-    Graph *m_graph;
+    LineGraph<Throughput> *m_graph;
     SignalBars *m_signal;
     std::array<DetailLabel *, Count> m_captions, m_values;
 };
