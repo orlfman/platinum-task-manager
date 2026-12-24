@@ -2230,7 +2230,7 @@ void MemoryCollector::refreshDesktopEntry(const QString &id, const QByteArray &n
             entry.exe = program.path;
             entry.identifies = program.identifies;
             entry.plain = program.plain;
-            entry.target = startScriptTarget(entry.exe);
+            entry.target = entry.exe.isEmpty() ? QString() : startScriptTarget(entry.exe);
             entry.wrapperDir = wrapperDirectory(entry.exe, QFileInfo(m_paths.root).canonicalFilePath());
         }
         m_indexValid = false;

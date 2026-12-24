@@ -8,6 +8,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QTemporaryDir>
+#include <QRegularExpression>
 #include <QtTest>
 
 #include <algorithm>
@@ -156,6 +157,8 @@ class SystemDataTest : public QObject
     Q_OBJECT
 
 private Q_SLOTS:
+    // Entries without a found program must not lead to a file without a name.
+    void init() { QTest::failOnWarning(QRegularExpression(u"No file name specified"_s)); }
     void distro_data();
     void distro();
     void swaps_data();
