@@ -15943,6 +15943,43 @@ private Q_SLOTS:
         QVERIFY(window.m_apps->header()->fontMetrics().horizontalAdvance(at(0, 2)) + 24 <= width);
     }
 
+    void headingsWithLargeFonts_data()
+    {
+        QTest::addColumn<int>("points");
+        for (const int points : {10, 12, 14, 16})
+            QTest::addRow("%d", points) << points;
+    }
+
+    // Each heading needs room for the sort arrow. The share has none, because a
+    // click on it changes between RAM and CPU.
+    void headingsWithLargeFonts()
+    {
+        QFETCH(int, points);
+        const auto font = QApplication::font();
+        const auto restore = qScopeGuard([&] { QApplication::setFont(font); });
+        auto large = font;
+        large.setPointSize(points);
+        QApplication::setFont(large);
+        Fixture f;
+        Window window(f.paths);
+        publishCloseRows(window, {closeRow(u"editor"_s, {1})});
+        auto *header = window.m_apps->header();
+        QVERIFY(!header->highlightSections()); // Never bold.
+        const int margin = 2 * header->style()->pixelMetric(QStyle::PM_HeaderMargin, nullptr, header);
+        for (const bool narrow : {true, false}) {
+            window.resize(narrow ? window.minimumWidth() : 1600, 600);
+            for (int toggles = 0; toggles < 2; ++toggles) {
+                QCoreApplication::processEvents();
+                for (int col = 0; col < header->count(); ++col) {
+                    const auto text = header->model()->headerData(col, Qt::Horizontal).toString();
+                    const int needed = col == 3 ? header->fontMetrics().horizontalAdvance(text) + margin : header->sectionSizeHint(col);
+                    QVERIFY2(header->sectionSize(col) >= needed, qPrintable(u"%1: %2 of %3"_s.arg(text).arg(header->sectionSize(col)).arg(needed)));
+                }
+                window.toggleShareMetric();
+            }
+        }
+    }
+
     void shareBarToggle()
     {
         const QLocale previousLocale;

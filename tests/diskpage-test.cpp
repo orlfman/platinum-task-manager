@@ -4,6 +4,7 @@
 #include "tools/disk-preset.h"
 #include "tools/memory-preset.h"
 
+#include <QFontDatabase>
 #include <QAbstractItemView>
 #include <QComboBox>
 #include <QHeaderView>
@@ -74,6 +75,8 @@ private Q_SLOTS:
     void filesystems();
     void untrustedText();
     void namesFit();
+    void headingsWithLargeFonts_data();
+    void headingsWithLargeFonts();
     void nothingCutOff_data();
     void nothingCutOff();
     void fullestGrows();
@@ -694,6 +697,56 @@ void drag(QTreeView *table, int column, int by)
         QTest::mouseMove(header->viewport(), start + QPoint(step, 0));
     QTest::mouseRelease(header->viewport(), Qt::LeftButton, {}, start + QPoint(by, 0));
 }
+}
+
+void DiskPageTest::headingsWithLargeFonts_data()
+{
+    QTest::addColumn<QString>("family"); // Empty for the default font.
+    QTest::addColumn<int>("points");
+    QTest::addColumn<int>("floor"); // The page's smallest width with this font, without the window's margins.
+    // averageCharWidth() of SF Pro is about twice the width of its letters.
+    for (const auto &family : {QString(), u"SF Pro Text"_s, u"Noto Sans"_s}) {
+        if (!family.isEmpty() && !QFontDatabase::hasFamily(family))
+            continue;
+        for (const auto &[points, floor] : {std::pair{10, 516}, {12, 541}, {14, 598}, {16, 639}})
+            QTest::addRow("%s-%d", family.isEmpty() ? "default" : qPrintable(family), points) << family << points << floor;
+    }
+}
+
+// Names give way in a tight window, but no heading and no number.
+void DiskPageTest::headingsWithLargeFonts()
+{
+    QFETCH(QString, family);
+    QFETCH(int, points);
+    QFETCH(int, floor);
+    const auto font = QApplication::font();
+    const auto restore = qScopeGuard([&] { QApplication::setFont(font); });
+    auto large = family.isEmpty() ? font : QFont(family);
+    large.setPointSize(points);
+    QApplication::setFont(large);
+    Preview f;
+    f.page.resize(floor, 560);
+    f.page.selectAll();
+    f.page.show();
+    QCoreApplication::processEvents();
+    const auto *table = f.table();
+    const auto *header = table->header();
+    QVERIFY(!header->highlightSections()); // Never bold.
+    const int margin = 2 * header->style()->pixelMetric(QStyle::PM_HeaderMargin, nullptr, header);
+    for (int column = 0; column < 6; ++column) {
+        const auto text = table->model()->headerData(column, Qt::Horizontal).toString();
+        QVERIFY2(header->fontMetrics().horizontalAdvance(text) + margin <= table->columnWidth(column), qPrintable(text));
+    }
+    const int cell = 2 * (table->style()->pixelMetric(QStyle::PM_FocusFrameHMargin, nullptr, table) + 1);
+    for (int row = 0; row < table->model()->rowCount(); ++row) {
+        for (const int column : {0, 2, 3, 4})
+            QVERIFY2(table->fontMetrics().horizontalAdvance(f.cell(row, column)) + cell <= table->columnWidth(column), qPrintable(f.cell(row, column)));
+    }
+    // Room for any rate, also with a scroll bar.
+    f.page.resize(floor - table->style()->pixelMetric(QStyle::PM_ScrollBarExtent), 560);
+    QCoreApplication::processEvents();
+    for (const int column : {3, 4})
+        QVERIFY2(table->fontMetrics().horizontalAdvance(u"1023 MB/s"_s) + cell <= table->columnWidth(column), qPrintable(QString::number(table->columnWidth(column))));
 }
 
 void DiskPageTest::nothingCutOff_data()

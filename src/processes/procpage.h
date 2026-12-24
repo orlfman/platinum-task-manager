@@ -73,7 +73,9 @@ private:
     std::unique_ptr<ActionState> m_action;
     bool m_restoring = false;
     bool m_fitting = false;
-    std::array<int, 7> m_numericWidths{}, m_headerWidths{};
-    int m_headerPadding = 0, m_sortMarkWidth = 0;
+    std::array<int, 7> m_numericWidths{};
+    std::array<int, 7> m_headerWidths{}, m_sortedWidths{}; // Without and with the sort arrow.
+    std::array<int, 7> m_shortWidths{}; // With only a few letters and no arrow.
+    int m_cellPadding = 0, m_nameWidth = 0;
 };
 }

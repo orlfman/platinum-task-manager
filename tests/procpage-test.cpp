@@ -5,7 +5,9 @@
 
 #include <QContextMenuEvent>
 #include <QFile>
+#include <QFontDatabase>
 #include <QHeaderView>
+#include <QScrollBar>
 #include <QMenu>
 #include <QMessageBox>
 #include <QPlainTextEdit>
@@ -16,6 +18,8 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QSortFilterProxyModel>
+#include <QStyleFactory>
+#include <QStyleOptionHeader>
 #include <QTableView>
 #include <QTranslator>
 #include <QtTest>
@@ -95,6 +99,29 @@ struct View {
         return pids;
     }
 };
+
+// What a heading needs in bold, with or without the sort arrow.
+int headingWidth(const QHeaderView *header, int col, bool arrow)
+{
+    QStyleOptionHeader option;
+    option.initFrom(header);
+    option.state |= QStyle::State_Horizontal;
+    option.orientation = Qt::Horizontal;
+    option.section = col;
+    option.text = header->model()->headerData(col, Qt::Horizontal).toString();
+    auto font = header->font();
+    font.setBold(true);
+    option.fontMetrics = QFontMetrics(font);
+    option.sortIndicator = arrow ? QStyleOptionHeader::SortDown : QStyleOptionHeader::None;
+    return header->style()->sizeFromContents(QStyle::CT_HeaderSection, &option, {}, header).width();
+}
+
+// Ten letters of a process name beside its icon, as the delegate draws them.
+int nameWidth(const View &view)
+{
+    const int margin = view.table->style()->pixelMetric(QStyle::PM_FocusFrameHMargin, nullptr, view.table) + 1;
+    return view.page.fontMetrics().horizontalAdvance(QString(10, u'n')) + view.table->iconSize().width() + 4 * margin;
+}
 
 struct ActionFixture {
     QTemporaryDir root;
@@ -955,6 +982,310 @@ private Q_SLOTS:
         view.page.applySample(sample);
         view.filter->clear();
         QCOMPARE(selected(), 0u);
+    }
+
+    void headingsFit_data()
+    {
+        QTest::addColumn<QString>("style");
+        QTest::addColumn<int>("width");
+        for (const auto &style : QStyleFactory::keys()) {
+            if (style.compare(u"windows", Qt::CaseInsensitive) == 0)
+                continue;
+            for (const int width : {548, 700, 1100})
+                QTest::addRow("%s-%d", qPrintable(style), width) << style << width;
+        }
+    }
+
+    // A heading needs room for the sort arrow, and Qt draws it bold while a row
+    // is selected. Neither may cut it off or move the columns.
+    void headingsFit()
+    {
+        QFETCH(QString, style);
+        QFETCH(int, width);
+        const auto before = QApplication::style()->objectName();
+        const auto restore = qScopeGuard([&] { QApplication::setStyle(before); });
+        QApplication::setStyle(style);
+        View view;
+        view.page.resize(width, 350);
+        view.page.show();
+        view.page.applySample(rows());
+        auto *header = view.table->horizontalHeader();
+        const auto widths = [&] {
+            QList<int> result;
+            for (int col = 0; col < header->count(); ++col)
+                result << header->sectionSize(col);
+            return result;
+        };
+        view.table->selectRow(0);
+        const auto first = widths();
+        for (int sorted = 0; sorted < header->count(); ++sorted) {
+            view.table->sortByColumn(sorted, Qt::DescendingOrder);
+            QCOMPARE(widths(), first);
+            QCOMPARE(header->length(), view.table->viewport()->width());
+            for (int col = 0; col < header->count(); ++col) {
+                QStyleOptionHeader option;
+                option.initFrom(header);
+                option.state |= QStyle::State_Horizontal;
+                option.orientation = Qt::Horizontal;
+                option.section = col;
+                option.position = QStyleOptionHeader::Middle;
+                option.rect = QRect(0, 0, header->sectionSize(col), header->height());
+                option.text = header->model()->headerData(col, Qt::Horizontal).toString();
+                option.sortIndicator = col == sorted ? QStyleOptionHeader::SortDown : QStyleOptionHeader::None;
+                auto font = header->font();
+                font.setBold(true);
+                option.fontMetrics = QFontMetrics(font);
+                int room = option.rect.width();
+                int needed = header->style()->sizeFromContents(QStyle::CT_HeaderSection, &option, {}, header).width();
+                QVERIFY2(room >= needed, qPrintable(u"%1 sorted by %2: %3 of %4"_s.arg(option.text).arg(sorted).arg(room).arg(needed)));
+                // Union's label rectangle is only as large as the text.
+                if (style.compare(u"union", Qt::CaseInsensitive) == 0)
+                    continue;
+                room = header->style()->subElementRect(QStyle::SE_HeaderLabel, &option, header).width();
+                needed = option.fontMetrics.horizontalAdvance(option.text);
+                QVERIFY2(room >= needed, qPrintable(u"%1 sorted by %2: %3 of %4"_s.arg(option.text).arg(sorted).arg(room).arg(needed)));
+            }
+        }
+    }
+
+    void headingsWithLargeFonts_data()
+    {
+        QTest::addColumn<QString>("style");
+        QTest::addColumn<int>("points");
+        QTest::addColumn<int>("floor"); // The page's smallest width with this font, without the window's margins.
+        QTest::addColumn<QString>("family"); // Empty for the default font.
+        for (const auto &style : QStyleFactory::keys()) {
+            for (const auto &family : {QString(), u"SF Pro Text"_s}) {
+                if (!family.isEmpty() && !QFontDatabase::hasFamily(family))
+                    continue;
+                for (const auto &[points, floor] : {std::pair{10, 516}, {12, 541}, {14, 598}, {16, 639}})
+                    QTest::addRow("%s-%s%d", qPrintable(style), qPrintable(family), points) << style << points << floor << family;
+            }
+        }
+    }
+
+    // Many people need a larger font. A tight window gives the room for the
+    // arrow only to the sorted column. If that isn't enough, headings are
+    // shortened with an ellipsis, and never the numbers below them.
+    void headingsWithLargeFonts()
+    {
+        QFETCH(QString, style);
+        QFETCH(int, points);
+        QFETCH(int, floor);
+        QFETCH(QString, family);
+        const auto before = QApplication::style()->objectName();
+        const auto font = QApplication::font();
+        const auto restore = qScopeGuard([&] {
+            QApplication::setFont(font);
+            QApplication::setStyle(before);
+        });
+        QApplication::setStyle(style);
+        auto large = family.isEmpty() ? font : QFont(family);
+        large.setPointSize(points);
+        QApplication::setFont(large);
+        View view;
+        view.page.show();
+        // Enough rows for a scroll bar, with icons, as in a real window.
+        QList<ProcessRow> many;
+        for (int i = 0; i < 60; ++i)
+            many.append({{uint(54300 + i), quint64(i)}, u"plasma-systemmonitor"_s, {}, 'S', uint(1 + i % 48), i % 13 / 1.0,
+                         pss(quint64(9000 + 4500 * i)), u"plasma"_s, u"System Monitor"_s, u"utilities-system-monitor"_s});
+        view.page.applySample(many);
+        view.table->selectRow(0);
+        auto *header = view.table->horizontalHeader();
+        QCOMPARE(header->textElideMode(), Qt::ElideRight);
+        auto bold = header->font();
+        bold.setBold(true);
+        const QFontMetrics metrics(bold);
+        const QStringList titles{u"Name"_s, u"PID"_s, u"Status"_s, u"CPU"_s, u"Memory"_s, u"Threads"_s, u"Application"_s};
+        const auto wanted = [&](int col, bool arrow) { return headingWidth(header, col, arrow); };
+        const int margin = 2 * header->style()->pixelMetric(QStyle::PM_HeaderMargin, nullptr, header);
+        for (const int width : {floor, floor + 60, floor + 150, 1400}) {
+            view.page.resize(width, 350);
+            QCoreApplication::processEvents();
+            QVERIFY(view.table->verticalScrollBar()->maximum() > 0);
+            for (int sorted = 0; sorted < titles.size(); ++sorted) {
+                view.table->sortByColumn(sorted, Qt::DescendingOrder);
+                const int room = view.table->viewport()->width();
+                QCOMPARE(header->length(), room);
+                std::array<int, 7> values{}, needed{};
+                for (const int col : {1, 3, 4, 5}) {
+                    for (int row = 0; row < view.proxy->rowCount(); ++row)
+                        values[col] = std::max(values[col], view.table->fontMetrics().horizontalAdvance(view.proxy->index(row, col).data().toString()));
+                }
+                // A process name matters more than a whole heading.
+                const int names = nameWidth(view);
+                int sum = 0, texts = room;
+                for (int col = 0; col < titles.size(); ++col) {
+                    // The smallest widths keep columns in place while their numbers change.
+                    constexpr std::array smallest{0, 46, 0, 49, 74, 54, 0};
+                    needed[col] = std::max({wanted(col, col == sorted), smallest[col], values[col] ? values[col] + margin : col == 0 ? names : 0});
+                    sum += needed[col];
+                    texts -= values[col] ? header->sectionSize(col) : 0;
+                }
+                // Only the shortest headings beside them come first.
+                const auto least = [&](int col) {
+                    const auto text = titles[col];
+                    return wanted(col, col == sorted) - metrics.horizontalAdvance(text) + metrics.horizontalAdvance(text.left(2) + u'\u2026');
+                };
+                QVERIFY2(header->sectionSize(0) >= std::min(names, texts - least(2) - least(6)),
+                         qPrintable(u"names %1 of %2"_s.arg(header->sectionSize(0)).arg(names)));
+                // No heading gets more than it needs while the names are short of room.
+                if (header->sectionSize(0) < names) {
+                    for (const int col : {2, 6})
+                        QVERIFY(header->sectionSize(col) <= wanted(col, col == sorted));
+                }
+                const bool fits = sum <= room;
+                for (int col = 0; col < titles.size(); ++col) {
+                    const auto text = qPrintable(u"%1 sorted by %2 at %3: %4 of %5, room for all %6"_s.arg(titles[col], titles[sorted])
+                                                     .arg(width).arg(header->sectionSize(col)).arg(needed[col]).arg(fits));
+                    if (values[col])
+                        QVERIFY2(header->sectionSize(col) >= values[col] + margin, text);
+                    if (fits)
+                        QVERIFY2(header->sectionSize(col) >= needed[col], text);
+                    // The full title is in the tooltip exactly while it's shortened.
+                    const bool whole = header->sectionSize(col) >= wanted(col, col == sorted);
+                    QCOMPARE(view.proxy->headerData(col, Qt::Horizontal, Qt::ToolTipRole).toString(), whole ? QString() : titles[col]);
+                    // At least two letters and the arrow stay.
+                    const int least = wanted(col, col == sorted) - metrics.horizontalAdvance(titles[col])
+                        + metrics.horizontalAdvance(titles[col].left(2) + u'\u2026');
+                    QVERIFY2(header->sectionSize(col) >= std::min(least, wanted(col, col == sorted)), text);
+                }
+            }
+        }
+    }
+
+    void headingsUnderPressure_data()
+    {
+        QTest::addColumn<int>("points");
+        QTest::addColumn<int>("width");
+        QTest::addColumn<QString>("threads");
+        QTest::addColumn<QString>("application");
+        QTest::newRow("long-application") << 10 << 548 << u"Threads"_s << u"Anwendungsprogrammzuordnung des Systems"_s;
+        QTest::newRow("long-threads") << 14 << 600 << u"Ausführungsstränge"_s << u"Application"_s;
+        QTest::newRow("all-long") << 14 << 600 << u"Ausführungsstränge und mehr"_s << u"Anwendungsprogramm"_s;
+        // The long one is capped, so there is more room than the others need.
+        QTest::newRow("room-left") << 12 << 700 << u"Ausführungsstränge des ganzen Programms zusammen"_s << u"Application"_s;
+        QTest::newRow("huge-font") << 20 << 640 << u"Threads"_s << u"Application"_s;
+        QTest::newRow("no-room") << 20 << 500 << u"Threads"_s << u"Application"_s;
+    }
+
+    // Tighter than any usual setup: numbers stay whole, and names and headings
+    // keep a readable rest.
+    void headingsUnderPressure()
+    {
+        QFETCH(int, points);
+        QFETCH(int, width);
+        QFETCH(QString, threads);
+        QFETCH(QString, application);
+        class Translation final : public QTranslator {
+        public:
+            QString threads, application;
+            bool all = false;
+            QString translate(const char *context, const char *source, const char *, int) const override
+            {
+                const QByteArrayView page(context), label(source);
+                const bool number = label == "Threads" || (all && (label == "PID" || label == "CPU" || label == "Memory"));
+                return !page.endsWith("ProcessPage") ? QString() : number ? threads : label == "Application" ? application : QString();
+            }
+        } translation;
+        translation.threads = threads;
+        translation.application = application;
+        translation.all = qstrcmp(QTest::currentDataTag(), "all-long") == 0;
+        const auto font = QApplication::font();
+        QCoreApplication::installTranslator(&translation);
+        const auto restore = qScopeGuard([&] {
+            QCoreApplication::removeTranslator(&translation);
+            QApplication::setFont(font);
+        });
+        auto large = font;
+        large.setPointSize(points);
+        QApplication::setFont(large);
+        View view;
+        view.page.resize(width, 350);
+        view.page.show();
+        view.page.applySample(rows());
+        auto *header = view.table->horizontalHeader();
+        auto bold = header->font();
+        bold.setBold(true);
+        const QFontMetrics metrics(bold);
+        const int margin = 2 * header->style()->pixelMetric(QStyle::PM_HeaderMargin, nullptr, header);
+        for (int sorted = 0; sorted < header->count(); ++sorted) {
+            view.table->sortByColumn(sorted, Qt::DescendingOrder);
+            QCOMPARE(header->length(), view.table->viewport()->width());
+            int room = header->length();
+            for (const int col : {1, 3, 4, 5}) {
+                room -= header->sectionSize(col);
+                for (int row = 0; row < view.proxy->rowCount(); ++row) {
+                    const auto number = view.proxy->index(row, col).data().toString();
+                    QVERIFY2(view.table->fontMetrics().horizontalAdvance(number) + margin <= header->sectionSize(col), qPrintable(number));
+                }
+            }
+            const int names = nameWidth(view);
+            const auto least = [&](int col) {
+                const auto text = header->model()->headerData(col, Qt::Horizontal).toString();
+                return headingWidth(header, col, col == sorted) - metrics.horizontalAdvance(text) + metrics.horizontalAdvance(text.left(2) + u'\u2026');
+            };
+            const bool possible = room >= names + least(2) + least(6);
+            if (points < 20)
+                QVERIFY(possible);
+            QVERIFY2(3 * header->sectionSize(0) + 3 >= std::min(3 * names, room), qPrintable(QString::number(header->sectionSize(0))));
+            for (const int col : {2, 6}) {
+                // While a heading is shortened, no other one gets more than it needs.
+                if (header->sectionSize(5) < headingWidth(header, 5, sorted == 5))
+                    QVERIFY(header->sectionSize(col) <= headingWidth(header, col, col == sorted));
+                // Without room for that, both still get a fair part of it.
+                QVERIFY(4 * header->sectionSize(col) >= std::min(4 * least(col), room - header->sectionSize(0)));
+                if (possible)
+                    QVERIFY2(header->sectionSize(col) >= least(col), qPrintable(u"%1 sorted by %2: %3 of %4"_s.arg(col).arg(sorted).arg(header->sectionSize(col)).arg(least(col))));
+            }
+        }
+    }
+
+    // In a narrow window, as long as there is room for all headings, none of
+    // them is cut off for the share of another column.
+    void headingsInNarrowWindow()
+    {
+        class Translation final : public QTranslator {
+        public:
+            QString name = u"Name"_s, status = u"Status"_s, application = u"Application"_s;
+            QString translate(const char *context, const char *source, const char *, int) const override
+            {
+                const QByteArrayView page(context), label(source);
+                return !page.endsWith("ProcessPage") ? QString() : label == "Name" ? name : label == "Status" ? status
+                    : label == "Application" ? application : QString();
+            }
+        } translation;
+        QCoreApplication::installTranslator(&translation);
+        const auto restore = qScopeGuard([&] { QCoreApplication::removeTranslator(&translation); });
+        View view;
+        view.page.resize(548, 350);
+        view.page.show();
+        view.page.applySample(rows());
+        auto *header = view.table->horizontalHeader();
+        int longer = 0;
+        for (QString *const text : {&translation.name, &translation.status, &translation.application}) {
+            const auto original = *text;
+            for (int i = 0; i < 60; ++i) {
+                QEvent language(QEvent::LanguageChange);
+                QCoreApplication::sendEvent(&view.page, &language);
+                int room = header->length(), needed = 0;
+                for (const int col : {1, 3, 4, 5})
+                    room -= header->sectionSize(col);
+                for (const int col : {0, 2, 6})
+                    needed += headingWidth(header, col, col == header->sortIndicatorSection());
+                needed += std::max(0, nameWidth(view) - headingWidth(header, 0, true)); // Room for names.
+                QCOMPARE(header->length(), view.table->viewport()->width());
+                if (needed > room)
+                    break;
+                longer += headingWidth(header, 6, false) > room / 3 || headingWidth(header, 2, false) > room / 4;
+                for (const int col : {0, 2, 6})
+                    QVERIFY2(header->sectionSize(col) >= headingWidth(header, col, col == header->sortIndicatorSection()), qPrintable(u"%1 %2"_s.arg(col).arg(*text)));
+                *text += u'i';
+            }
+            *text = original;
+        }
+        QVERIFY(longer > 0);
     }
 
     void localeAndWidth_data()

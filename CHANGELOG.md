@@ -1,5 +1,27 @@
 # Changelog
 
+## 2026-12-24, Claude Code (Claude Opus 5.6) — Columns in a real small window (#563, #564)
+
+- Rates on the Disk tab are no longer cut off with fonts like SF Pro Text. Process names keep room beside their icons. Changed `src/disk/diskpage.cpp`, `src/processes/procpage.{cpp,h}`
+  and their tests, which now use the real smallest page with icons and a scroll bar.
+- Release and leak-checked ASan/UBSan pass, sanitizer launch clean, 19 mutations caught. [Cost](docs/PERFORMANCE.md#2026-12-24-claude-code-claude-opus-56--headings-on-the-processes-page): nothing measurable.
+- Installed (`a603dfa07c1f`) and verified by Gemini. The cost of resizing was measured afterwards. Committed with the two entries below. See the [report](docs/audits/2026/12/24.md#2026-12-24-claude-code-claude-opus-56--columns-in-a-real-small-window-563-564).
+
+## 2026-12-24, Claude Code (Claude Opus 5.6) — Headings with large fonts (#563)
+
+- Headings on the Processes page work with fonts up to 16 pt in the smallest window. They are shortened with an ellipsis and a tooltip where the room isn't enough, numbers are never
+  cut off, and process names keep their room. Changed `src/processes/procpage.{cpp,h}`. Tests for the headings of all three tables.
+- Release and leak-checked ASan/UBSan pass, sanitizer launch clean, 15 mutations caught. [Cost](docs/PERFORMANCE.md#2026-12-24-claude-code-claude-opus-56--headings-on-the-processes-page): nothing measurable.
+- `build/system` (`640a997b7ef0`) is ready, not installed. Uncommitted. Next: an independent check of #563, see the [report](docs/audits/2026/12/24.md#2026-12-24-claude-code-claude-opus-56--headings-with-large-fonts-563).
+
+## 2026-12-24, Claude Code (Claude Opus 5.6) — Headings on the Processes page (#563), log line (#562)
+
+- Headings are no longer cut off when the table is sorted by them or while a row is selected, and columns stay in place when the sorting changes. Changed
+  `src/processes/procpage.{cpp,h}` and its test.
+- Menu entries without a found program no longer lead to a log line at the start. Changed `src/data/systemdata.cpp` and its test.
+- Release and leak-checked ASan/UBSan pass, sanitizer launch clean, 6 mutations caught. [Cost](docs/PERFORMANCE.md#2026-12-24-claude-code-claude-opus-56--headings-on-the-processes-page): about 0.8 µs more per sample on that page.
+- `build/system` (`94d0c5da87b7`) is ready, not installed. Uncommitted. Next: an independent check of #562 and #563, see the [report](docs/audits/2026/12/24.md#2026-12-24-claude-code-claude-opus-56--headings-that-are-cut-off-563-needless-log-line-562).
+
 ## 2026-12-24, Claude Code (Claude Opus 5.6) — Memory of apps that hide themselves
 
 - Apps like KeePassXC and Bitwarden show an approximate figure on the Applications page, marked with ≈, instead of "Unavailable". It's the own memory

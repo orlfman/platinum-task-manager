@@ -103,6 +103,17 @@ lock anything here.
     minimum width (#48, #78).
   - Check it with long German and Russian strings and the sort
     indicator (#43).
+  - **Headings (#563):** fonts up to 16 pt have to work well, larger ones have to stay usable
+    (user, 2026-12-24). With enough room every heading fits in bold and with the
+    sort arrow, and columns stay in place. In a tight window only the sorted
+    column gets room for the arrow. If that isn't enough, headings are shortened
+    with an ellipsis and a tooltip. Numbers are never cut off, and names keep
+    room for ten letters.
+  - The smallest page grows with the font: 516 px at 10 pt, 541 at 12, 598 at 14
+    and 639 at 16, on a PC with few cores and without the window's margins. A
+    scroll bar takes about 21 px more, and names have an icon beside them.
+  - Don't use `averageCharWidth()`. SF Pro gives about twice the width of its
+    letters (#564).
 - **Default sort:** Name, ascending. The tie-breaker is always PID.
   - In Memory sorting, PSS and marked RSS sort together by value, and
     hidden values sort last.

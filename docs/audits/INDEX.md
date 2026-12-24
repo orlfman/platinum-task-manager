@@ -582,7 +582,9 @@ Jump to [#1](#finding-1) · [#100](#finding-100) · [#200](#finding-200) · [#30
 | <a id="finding-559"></a>#559 | P2 | Applications | Programs in terminal tabs and tmux panes count as System | Verified in code | [12/24 L97](2026/12/24.md#2026-12-24-claude-code-claude-opus-56--553-and-558-after-geminis-review-new-559) | [12/24 L127](2026/12/24.md#2026-12-24-gemini-gemini-neon--final-check-of-553-554-558-and-559-working-tree-over-4eb2498) |
 | <a id="finding-560"></a>#560 | P2 | Applications | Reused process number brings another process's memory into a row | Verified in code | [12/24 L149](2026/12/24.md#2026-12-24-claude-code-claude-opus-56--memory-of-hidden-apps-560-fixed) | [12/24 L187](2026/12/24.md#2026-12-24-gemini-gemini-neon--independent-check-of-hidden-app-memory-and-560-working-tree-over-6238099) |
 | <a id="finding-561"></a>#561 | P3 | Applications | Memory tooltips on the name and the share | Verified in code | [12/24 L214](2026/12/24.md#2026-12-24-claude-code-claude-opus-56--memory-tooltips-only-on-the-memory-column-561) | [12/24 L246](2026/12/24.md#2026-12-24-gemini-gemini-neon--independent-check-of-561-memory-tooltips-working-tree-over-6238099) |
-| <a id="finding-562"></a>#562 | P3 | Applications | Log line for menu entries without a found program | Open | [12/24 L218](2026/12/24.md#2026-12-24-claude-code-claude-opus-56--memory-tooltips-only-on-the-memory-column-561) | [12/24 L218](2026/12/24.md#2026-12-24-claude-code-claude-opus-56--memory-tooltips-only-on-the-memory-column-561) |
+| <a id="finding-562"></a>#562 | P3 | Applications | Log line for menu entries without a found program | Verified in code | [12/24 L218](2026/12/24.md#2026-12-24-claude-code-claude-opus-56--memory-tooltips-only-on-the-memory-column-561) | [12/24 L289](2026/12/24.md#2026-12-24-gemini-gemini-neon--independent-check-of-562-and-563-working-tree-over-6840f83) |
+| <a id="finding-563"></a>#563 | P3 | Processes | Headings cut off when sorted or while a row is selected | Verified in code | [12/24 L265](2026/12/24.md#2026-12-24-claude-code-claude-opus-56--headings-that-are-cut-off-563-needless-log-line-562) | [12/24 L380](2026/12/24.md#2026-12-24-gemini-gemini-neon--verification-of-563-and-564-working-tree-over-6840f83) |
+| <a id="finding-564"></a>#564 | P2 | Disk | Disk overview clips rate numbers and headings from 12 pt up in SF Pro Text | Verified in code | [12/24 L340](2026/12/24.md#2026-12-24-gemini-gemini-neon--re-check-of-563-with-large-fonts-working-tree-over-6840f83) | [12/24 L381](2026/12/24.md#2026-12-24-gemini-gemini-neon--verification-of-563-and-564-working-tree-over-6840f83) |
 
 ## Calendar
 
@@ -615,7 +617,7 @@ ranges. Its last row covers only the original prefix of December 23.
 | [2026-12-21](2026/12/21.md) | 25 |
 | [2026-12-22](2026/12/22.md) | 43 |
 | [2026-12-23](2026/12/23.md) | 54 |
-| [2026-12-24](2026/12/24.md) | 11 |
+| [2026-12-24](2026/12/24.md) | 18 |
 
 ### Reports without a Platinum ID in the original log
 

@@ -624,7 +624,7 @@ public:
         std::array<int, Columns> widths{};
         std::ranges::copy(m_widths, widths.begin());
         auto &model = widths[Model];
-        const int least = 8 * fontMetrics().averageCharWidth();
+        const int least = 8 * letterWidth();
         int room = viewport()->width() - widths[Number] - widths[ActiveColumn] - widths[ReadColumn] - widths[WriteColumn];
         // The names may have been dragged smaller than their texts. That holds as
         // long as everything fits. In a narrower window the space they need
@@ -703,7 +703,9 @@ protected:
     }
 
 private:
-    int minimumColumn() const { return 2 * CellMargin + 2 * fontMetrics().averageCharWidth(); }
+    // Not averageCharWidth(), which some fonts give about twice as large (#564).
+    int letterWidth() const { return fontMetrics().horizontalAdvance(u'n'); }
+    int minimumColumn() const { return 2 * CellMargin + 2 * letterWidth(); }
 
     // Dragging a divider changes the column before it. Fullest makes up for it,
     // so the others keep the widths they have.

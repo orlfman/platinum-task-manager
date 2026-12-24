@@ -14828,3 +14828,27 @@ Reads are pinned to CPU 2, alternating. Idle CPU is `tools/idle-cpu.sh`, 40 s, o
 | PSS of the app, offscreen | 24,241 and 24,275 kB | 24,537 and 24,598 kB |
 
 No measurable cost while running, 0.4 ms more at the start and 0.3 MB more memory. Logs: `build/memory-560/total.log` and `idle-*.log`.
+
+## 2026-12-24, Claude Code (Claude Opus 5.6) — headings on the Processes page
+
+Commit `6840f83` and the working tree. Core Ultra 7 270K Plus desktop, kernel 7.4.0. `ProcessPage` alone, offscreen, Breeze, 450 rows, 608 px wide. Release code pinned
+to CPU 2, alternating runs, median (min–max) of 6 runs with 140 calls each.
+
+| Work | Before | After |
+| --- | ---: | ---: |
+| Apply a sample | 50.8 µs (50.7–52.7) | 50.7 µs (50.6–53.4) |
+| Sort by another column | 33.1 µs (33.1–33.2) | 33.1 µs (33.1–33.2) |
+
+Nothing measurable. These are the figures of the final version with large fonts. Tool and log: `build/headings-563/page.cpp`, `page.log`.
+
+One step of resizing (layout and columns, no painting), SF Pro Text, 8 disks or 450 processes, median (min–max) of 6 runs with 1500 steps each:
+
+| Page | Before | After |
+| --- | ---: | ---: |
+| Disk, 516 px, 10 pt | 12.85 µs (12.81–12.99) | 12.88 µs (12.87–12.89) |
+| Disk, 639 px, 16 pt | 13.01 µs (12.87–13.09) | 12.89 µs (12.79–12.96) |
+| Disk, 1100 px, 10 pt | 12.86 µs (12.75–13.58) | 12.89 µs (12.74–13.22) |
+| Processes, 516 px, 10 pt | 17.04 µs (16.92–17.08) | 16.99 µs (16.91–17.16) |
+| Processes, 639 px, 16 pt | 16.98 µs (16.90–17.12) | 17.02 µs (16.99–17.14) |
+
+Nothing measurable either. Tool and log: `build/headings-563/resize.cpp`, `resize.log`.

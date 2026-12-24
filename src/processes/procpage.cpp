@@ -26,6 +26,7 @@
 #include <QShortcut>
 #include <QSortFilterProxyModel>
 #include <QStyledItemDelegate>
+#include <QStyleOptionHeader>
 #include <QTableView>
 #include <QTextDocument>
 #include <QVBoxLayout>
@@ -90,10 +91,15 @@ public:
 
     QVariant headerData(int section, Qt::Orientation orientation, int role) const override
     {
-        if (orientation == Qt::Horizontal && role == Qt::DisplayRole && section >= 0 && section < ColumnCount)
+        if (orientation != Qt::Horizontal || section < 0 || section >= ColumnCount)
+            return {};
+        if (role == Qt::DisplayRole || (role == Qt::ToolTipRole && m_shortened[section]))
             return m_headers[section];
         return {};
     }
+
+    // A heading that the view has to shorten keeps its full text in a tooltip.
+    void setShortened(int section, bool shortened) { m_shortened[section] = shortened; }
 
     QVariant data(const QModelIndex &index, int role) const override
     {
@@ -378,6 +384,7 @@ private:
     std::vector<Entry> m_rows;
     std::vector<const ProcessRow *> m_incoming;
     std::array<QString, ColumnCount> m_headers;
+    std::array<bool, ColumnCount> m_shortened{};
     std::array<QString, 256> m_status;
     std::array<QString, 6> m_reasons;
     QString m_dash, m_unavailable, m_approximateRss, m_oldKernelRss;
@@ -575,6 +582,7 @@ ProcessPage::ProcessPage(QWidget *parent) : QWidget(parent), m_model(new Process
     m_table->verticalHeader()->setSectionResizeMode(QHeaderView::Fixed);
     m_table->horizontalHeader()->setMinimumSectionSize(0);
     m_table->horizontalHeader()->setSectionResizeMode(QHeaderView::Fixed);
+    m_table->horizontalHeader()->setTextElideMode(Qt::ElideRight);
     m_table->horizontalHeader()->setSortIndicator(Name, Qt::AscendingOrder);
     m_table->setSortingEnabled(true);
     m_table->viewport()->installEventFilter(this);
@@ -601,6 +609,7 @@ ProcessPage::ProcessPage(QWidget *parent) : QWidget(parent), m_model(new Process
             m_selected.reset();
         validateActionTarget();
     });
+    // A tight window has room for the arrow only where it is.
     connect(m_table->horizontalHeader(), &QHeaderView::sortIndicatorChanged, this, [this] { fitColumns(); });
     m_table->verticalHeader()->setDefaultSectionSize(std::max(16, m_table->fontMetrics().height()) + 6);
     m_model->reformat(locale(), m_table->font());
@@ -936,11 +945,27 @@ void ProcessPage::restoreSelection()
 void ProcessPage::updateColumnMetrics()
 {
     auto *header = m_table->horizontalHeader();
-    const auto metrics = header->fontMetrics();
-    for (const int col : numericColumns)
-        m_headerWidths[col] = metrics.horizontalAdvance(m_model->headerData(col, Qt::Horizontal, Qt::DisplayRole).toString());
-    m_sortMarkWidth = header->style()->pixelMetric(QStyle::PM_HeaderMarkSize, nullptr, header);
-    m_headerPadding = 2 * header->style()->pixelMetric(QStyle::PM_HeaderMargin, nullptr, header);
+    QStyleOptionHeader option;
+    option.initFrom(header);
+    option.state |= QStyle::State_Horizontal;
+    option.orientation = Qt::Horizontal;
+    // Qt draws the headings bold while a row is selected.
+    auto font = header->font();
+    font.setBold(true);
+    option.fontMetrics = QFontMetrics(font);
+    for (int col = 0; col < ColumnCount; ++col) {
+        option.section = col;
+        option.text = m_model->headerData(col, Qt::Horizontal, Qt::DisplayRole).toString();
+        m_headerWidths[col] = header->style()->sizeFromContents(QStyle::CT_HeaderSection, &option, {}, header).width();
+        m_sortedWidths[col] = std::max(m_headerWidths[col], header->sectionSizeHint(col));
+        m_shortWidths[col] = m_headerWidths[col] - std::max(0, option.fontMetrics.horizontalAdvance(option.text)
+                                                                   - option.fontMetrics.horizontalAdvance(option.text.left(2) + u'…'));
+    }
+    m_cellPadding = 2 * header->style()->pixelMetric(QStyle::PM_HeaderMargin, nullptr, header);
+    // Not averageCharWidth(), which some fonts give far too large.
+    // The icon and the margins around both are the delegate's.
+    const int margin = m_table->style()->pixelMetric(QStyle::PM_FocusFrameHMargin, nullptr, m_table) + 1;
+    m_nameWidth = fontMetrics().horizontalAdvance(QString(10, u'n')) + m_table->iconSize().width() + 4 * margin;
     m_numericWidths = m_model->numericWidths();
 }
 
@@ -950,26 +975,70 @@ void ProcessPage::fitColumns(bool resizing)
         return;
     const QScopedValueRollback guard(m_fitting, true);
     auto *header = m_table->horizontalHeader();
-    auto widths = m_numericWidths;
     constexpr std::array minimum{0, 46, 0, 49, 74, 54, 0};
     const int available = m_table->viewport()->width();
+    // A number is never cut off, only a heading.
+    std::array<int, ColumnCount> contents{};
+    for (const int col : numericColumns)
+        contents[col] = std::max(minimum[col], m_numericWidths[col] + m_cellPadding);
+    const auto fits = [&](const std::array<int, ColumnCount> &headings) {
+        int sum = 0;
+        for (int col = 0; col < ColumnCount; ++col)
+            sum += std::max(headings[col], contents[col]);
+        return sum <= available;
+    };
+    // With room for an arrow in every heading, the columns stay in place when the
+    // sorting changes. In a tight window only the sorted one gets it. The names
+    // of the processes need some room as well, more than a whole heading.
+    contents[Name] = m_nameWidth;
+    auto headings = m_sortedWidths;
+    bool whole = fits(headings);
+    if (!whole) {
+        headings = m_headerWidths;
+        const int sorted = header->sortIndicatorSection();
+        if (sorted >= 0 && sorted < ColumnCount)
+            headings[sorted] = m_sortedWidths[sorted];
+        whole = fits(headings);
+    }
+    // The shortest that a heading gets, with its arrow.
+    const auto least = [&](int col) { return m_shortWidths[col] + headings[col] - m_headerWidths[col]; };
+    auto widths = contents;
     int remaining = available;
     for (const int col : numericColumns) {
-        // Reserve the arrow for the active sort. Cap translated headers so
-        // the long text can elide and the other columns keep their space.
-        const int cap = std::max(minimum[col], available / 6);
-        const int titleWidth = m_headerWidths[col] + (header->sortIndicatorSection() == col ? m_sortMarkWidth : 0);
-        widths[col] = std::min(cap, std::max(minimum[col], std::max(titleWidth, widths[col]) + m_headerPadding));
+        // Long translations may not push the other columns aside.
+        widths[col] = std::max(contents[col], whole ? headings[col] : std::min(headings[col], available / 6));
         remaining -= widths[col];
     }
-    remaining = std::max(0, remaining);
-    widths[Status] = remaining / 4;
-    widths[Application] = remaining / 3;
+    const int status = headings[Status], application = headings[Application];
+    if (whole) {
+        // In a narrow window a share can be too small for its heading.
+        const int name = std::max(headings[Name], contents[Name]);
+        widths[Status] = std::clamp(remaining / 4, status, remaining - name - application);
+        widths[Application] = std::clamp(remaining / 3, application, remaining - name - widths[Status]);
+    } else {
+        // Headings give way by what is missing, first the two next to the names.
+        for (const int col : numericColumns) {
+            const int missing = contents[Name] + least(Status) + least(Application) - remaining;
+            const int given = std::clamp(missing, 0, std::max(0, widths[col] - std::max(contents[col], least(col))));
+            widths[col] -= given;
+            remaining += given;
+        }
+        remaining = std::max(0, remaining);
+        const int shortest = least(Status) + least(Application);
+        // The names come right after the shortest headings, but never get less than
+        // a third, and also what the others don't need.
+        const int rest = std::min({remaining * 2 / 3, status + application, std::max(shortest, remaining - contents[Name])});
+        widths[Status] = rest < shortest ? rest * least(Status) / shortest
+                                         : std::clamp(rest * status / (status + application), least(Status), rest - least(Application));
+        widths[Application] = rest - widths[Status];
+    }
     widths[Name] = remaining - widths[Status] - widths[Application];
     QSignalBlocker blocker(header);
     if (!resizing)
         blocker.unblock();
     for (int col = 0; col < ColumnCount; ++col) {
+        const int needed = col == header->sortIndicatorSection() ? m_sortedWidths[col] : m_headerWidths[col];
+        m_model->setShortened(col, widths[col] < needed);
         if (header->sectionSize(col) != widths[col])
             header->resizeSection(col, widths[col]);
     }
