@@ -4,7 +4,7 @@
 
 **Columns in a real small window (#563, #564), 2026-12-24 (Claude Code, Claude Opus 5.6).** [Current findings](AUDIT.md) · [Index](docs/audits/INDEX.md).
 Gemini's two findings held up and are fixed. All tests pass, nothing measurable, also when resizing. Gemini verified both. `build/system` (`a603dfa07c1f`) is installed.
-The user asked for the commit and push after that check. They haven't reported on the Disk tab of this build yet. Nothing else is waiting. The feature freeze continues. Claims clear.
+The user asked for the commit and push after that check. They checked the Disk tab of this build on screen on 2026-12-24, and it works. Nothing else is waiting. The feature freeze continues. Claims clear.
 
 ### Earlier status (historical)
 
