@@ -99,6 +99,21 @@ and to targets.
   inside the sandbox, so they're never compared with host entries.
   Exempt `app-flatpak-*` and `snap.*` units, and any process whose
   mount namespace differs from the task manager's.
+- **A main process that moved out (#534, 2026-12-23).** Chromium and Electron
+  move their first process to a scope with its own PID in the name, often
+  `app-org.chromium.Chromium-<pid>.scope`. On a shared Electron it has no
+  launcher of its own either, as with Bitwarden from the Arch package. A child
+  inherits its parent's unit, so its children's unit shows where it was
+  started. It belongs to that unit's app if:
+  - the scope names no installed app and carries the process's own PID, and
+    neither the process nor its ancestors have a launcher;
+  - it has a direct child in a unit that names an app, isn't sandboxed and
+    isn't named after that child. Children in two apps' units prove nothing.
+
+  Before every action this is read again from the row's own processes.
+  Other processes in that scope follow it, except an app with its own
+  launcher and its children, such as a browser started from an editor's
+  terminal. Those keep their own row (#535).
 - **ChatGPT, with or without Chromium installed:** every process in the
   table lands in ChatGPT's row, main process, `codex` and `node`
   included. Chromium's row, if there is one, holds only Chromium's own
@@ -154,6 +169,26 @@ prepared, and again through its pidfd right before **every** signal,
     during preparation only. With more than one, skip it and report it.
     This applies to scoped and executable-verified processes alike.
   - This also fixes today's skip of Electron helpers.
+
+- **Processes that hide themselves (#530, 2026-12-23).** Password managers
+  such as KeePassXC and Bitwarden set `PR_SET_DUMPABLE` to 0, so `exe`,
+  `environ` and `ns/mnt` can't be read. Only a refusal (`EACCES` or `EPERM`)
+  gets these rules. Any other error still fails the check.
+  - **Identity:** `comm` and a hash of the first 4 KiB of the command line, as on
+    the Processes page, plus the real, effective and saved uid. The pidfd
+    keeps the PID. Hiding or showing the executable after preparation
+    counts as a change.
+  - **Session:** treated like an empty environment, so it needs exactly
+    one graphical session.
+  - **Membership:** its unit, as for other processes. `argv[0]` and `comm`
+    can be made up, so they never add a process to a row. If either names
+    another app's launcher, that process and its children are left alone.
+    An app started from a terminal is the example: ending the terminal
+    must not end the password manager. This holds in units that name no
+    installed app too (#533). A path in `/proc`, such as Chromium's
+    `/proc/self/exe`, says nothing and is ignored (#532).
+  - Without a unit it's never a target, because only the executable could
+    prove membership.
 
 Preparation runs on the worker when the user acts, never on the idle
 path. Any lookup it needs beyond `AppMemory` is built there or taken

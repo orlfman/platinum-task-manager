@@ -4,7 +4,7 @@
 
 Last updated 2026-12-23
 
-Next finding number #530
+Next finding number #536
 
 ## Current counts
 
@@ -33,8 +33,8 @@ Next finding number #530
 
 | Report | Outcome |
 | --- | --- |
-| [2026-12-23 · Verified #188](docs/audits/2026/12/23.md#2026-12-23-gemini-gemini-neon--verified-188) | Verified in code. Independent tests, mutations and paired Release cost (+6.64 µs) match. |
-| [2026-12-23 · #188 shorter](docs/audits/2026/12/23.md#2026-12-23-claude-code-claude-opus-56--188-shorter-note) | Shorter note at half the cost. Awaiting an independent check. |
-| [2026-12-23 · #188](docs/audits/2026/12/23.md#2026-12-23-claude-code-claude-opus-56--188-note-for-several-amd-temperature-nodes) | NUMA note built. Awaiting an independent check. |
-| [2026-12-23 · Migration review](docs/audits/2026/12/23.md#2026-12-23-codex-gpt-6--migration-review-and-evidence-check) | Claude verified the split. Codex fixed the evidence check. All 43 tests passed. |
-| [2026-12-23 · Migration checks](docs/audits/2026/12/23.md#2026-12-23-codex-gpt-6--audit-migration-validation) | Baseline reproduced byte for byte. |
+| [2026-12-23 · Verified #535](docs/audits/2026/12/23.md#2026-12-23-gemini-gemini-neon--verified-535) | Verified in code. `started-inside`, C1, 24 mutations, Release/ASan `about-system-data` and cost check pass. |
+| [2026-12-23 · #535](docs/audits/2026/12/23.md#2026-12-23-claude-code-claude-opus-56--535-apps-started-inside-a-moved-app) | Regression from #534 behind Gemini's note C1, fixed. Awaiting an independent check. |
+| [2026-12-23 · Verified #530–#534](docs/audits/2026/12/23.md#2026-12-23-gemini-gemini-neon--verified-530-to-534) | Verified in code. All 5 repro cases, 7 #534 edge cases, 23 mutations and paired Release cost match. |
+| [2026-12-23 · Final #534 tried](docs/audits/2026/12/23.md#2026-12-23-user-with-claude-code-claude-opus-56--retry-with-the-final-534) | Close and End Task worked on the real apps for the user. |
+| [2026-12-23 · #534 cheaper](docs/audits/2026/12/23.md#2026-12-23-claude-code-claude-opus-56--534-at-half-the-cost) | Same rules at half the cost. Awaiting an independent check. |

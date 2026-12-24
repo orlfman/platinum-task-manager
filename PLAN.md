@@ -2,11 +2,72 @@
 
 ## Status
 
+**#530 to #535 committed, 2026-12-23 (Claude Code, Claude Opus 5.6).** [Current findings](AUDIT.md) · [Index](docs/audits/INDEX.md).
+Close and End Task work on apps that hide themselves, such as KeePassXC and Bitwarden. Verified by Gemini, installed by the user, then
+committed and pushed at the user's request. The installed files match `build/system`. No open findings. The feature freeze
+continues. Claims clear.
+
+### Earlier status (historical)
+
+**#535 verified, 2026-12-23 (Gemini, Gemini Neon).** [Current findings](AUDIT.md) · [Index](docs/audits/INDEX.md).
+Independently verified Claude Code's #535 fix in the working tree over `b921272` (`8e9508fb40c1`): `started-inside.cpp` before/after,
+`repro-534.cpp` C1, all 24 mutations, Release and leak-checked ASan/UBSan `about-system-data`, staged install/uninstall, and isolated
+paired Release cost (`−0.4 µs` without / `+2.0 µs` with Bitwarden/Chromium) pass. No open findings (#530–#535 all verified in code).
+All 4 installed files under `/usr/local` match `build/system` (`8e9508fb40c1`). Uncommitted; awaiting the user's word to commit and push.
+The feature freeze continues. Claims clear.
+
+**#535 fixed, 2026-12-23 (Claude Code, Claude Opus 5.6).** [Current findings](AUDIT.md) · [Index](docs/audits/INDEX.md).
+Gemini verified #530 to #534. Its note C1 turned out to be a regression from #534, now fixed at no measurable cost. All tests pass. Next:
+another agent checks #535 (suite: `about-system-data`), then the user decides on a commit of #530 to #535. `build/system` (`8e9508fb40c1`) is ready,
+not installed. Uncommitted. The feature freeze continues. Claims clear.
+
+**#530 to #534 verified, 2026-12-23 (Gemini, Gemini Neon).** [Current findings](AUDIT.md) · [Index](docs/audits/INDEX.md).
+Independently verified Claude Code's final working tree over `b921272` (`3e55911fe31a`, installed and tried by the user on real KeePassXC
+and Bitwarden): all 5 #531–#533 repro cases, 7 #534 edge cases, 23 mutations, Release and leak-checked ASan/UBSan `about-system-data` and
+app-control `about-window` tests, staged install/uninstall, and paired Release cost (`+0.7 µs` without Bitwarden / `+3.0 µs` with Bitwarden
+on snapshot copies) match. No open findings. All 4 installed files match `build/system`. Uncommitted; awaiting the user's word to commit
+and push. The feature freeze continues. Claims clear.
+
+**#530 to #534 installed and tried in their final form, 2026-12-23 (Claude Code, Claude Opus 5.6).** [Current findings](AUDIT.md) · [Index](docs/audits/INDEX.md).
+Close and End Task worked for the user. The installed files match `build/system` (`3e55911fe31a`). Next: Gemini checks #530 to #534 (suites:
+`about-system-data`, `about-window`), then the user decides on a commit. Uncommitted. The feature freeze continues. Claims clear.
+
+**#534 made cheaper, 2026-12-23 (Claude Code, Claude Opus 5.6).** [Current findings](AUDIT.md) · [Index](docs/audits/INDEX.md).
+Same rules, 1 to 2.5 µs per sample instead of 3 to 5, chosen by the user. All tests pass. Next: another agent checks #530 to #534 (suites:
+`about-system-data`, `about-window`), then the user decides on a commit. `build/system` is ready, not installed. The installed build has the
+first version of #534, which the user tried. Uncommitted. The feature freeze continues. Claims clear.
+
+**#530 to #534 tried by the user, 2026-12-23 (Claude Code, Claude Opus 5.6).** [Current findings](AUDIT.md) · [Index](docs/audits/INDEX.md).
+Close and End Task worked on the real KeePassXC and Bitwarden. The installed files match `build/system`. Next: another agent checks #530 to
+#534 (suites: `about-system-data`, `about-window`), then the user decides on a commit and on the #534 cost (about 7 µs per sample with such
+an app open). Uncommitted. The feature freeze continues. Claims clear.
+
+**#534 found with the real apps and fixed, 2026-12-23 (Claude Code, Claude Opus 5.6).** [Current findings](AUDIT.md) · [Index](docs/audits/INDEX.md).
+KeePassXC was fine. Bitwarden's main process was missing from its row, which now has all of them. All tests pass, about 7 µs more per
+sample while such an app is open (the user's OK is needed before a commit). Next: the user installs `build/system` and tries Close and End Task on
+both, and another agent checks #530 to #534 (suites: `about-system-data`, `about-window`). The installed build lacks #534. Uncommitted.
+The feature freeze continues. Claims clear.
+
+**#531 to #533 fixed, 2026-12-23 (Claude Code, Claude Opus 5.6).** [Current findings](AUDIT.md) · [Index](docs/audits/INDEX.md).
+All three of Gemini's findings on #530 held up and are fixed. All tests pass, same cost. Next: another agent rechecks #530 to #533
+(suites: `about-system-data`, `about-window`), then the user tries it and decides on a commit. `build/system` is ready, not
+installed. Uncommitted. The feature freeze continues. Claims clear.
+
+**#530 audited, 2026-12-23 (Gemini, Gemini Neon).** [Current findings](AUDIT.md) · [Index](docs/audits/INDEX.md).
+Independently audited Claude Code's working tree over `b921272`. `src/processes/appcontrol.cpp` and performance checked out clean,
+but three bugs were reproduced in `src/data/systemdata.cpp` (**#531 P1**, **#532 P2**, **#533 P1**), returning **#530 (P2)** to Open.
+Next: fix #531–#533 in `src/data/systemdata.cpp` and `tests/systemdata-test.cpp`, re-run `about-system-data` and `about-window`
+(Release and leak-checked ASan/UBSan), rebuild `build/system`, and re-audit before installing or committing. Audit records only;
+no code edited; uncommitted. The feature freeze continues. Claims clear.
+
+**#530 fixed, 2026-12-23 (Claude Code, Claude Opus 5.6).** [Current findings](AUDIT.md) · [Index](docs/audits/INDEX.md).
+Close Application and End Task now work on apps that hide themselves, such as password managers. All tests pass, no measurable cost
+for ordinary apps. Next: another agent checks #530 (suites: `about-system-data`, `about-window`), then the user tries it and decides
+on a commit. `build/system` is ready, not installed. Uncommitted. The feature freeze continues. Claims clear.
+
 **#188 committed, 2026-12-23 (Claude Code, Claude Opus 5.6).** [Current findings](AUDIT.md) · [Index](docs/audits/INDEX.md).
 Verified by Gemini, installed by the user, then committed and pushed at the user's request. The installed files match
 `build/system`. No open findings. The feature freeze continues. Claims clear.
-
-### Earlier status (historical)
 
 **#188 verified, 2026-12-23 (Gemini, Gemini Neon).** [Current findings](AUDIT.md) · [Index](docs/audits/INDEX.md).
 Independently verified Claude Code's working tree over `6c8c60c` (code, plans, tests, mutations, 8 extra edge cases, staged

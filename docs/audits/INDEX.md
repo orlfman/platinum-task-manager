@@ -550,6 +550,12 @@ Jump to [#1](#finding-1) · [#100](#finding-100) · [#200](#finding-200) · [#30
 | <a id="finding-527"></a>[#527](../FINDING-RECONCILIATION-2026-12-23.md#trace-527) | P3 | Tests | Wait for swap label layout | Verified in code | [12/23 L623](2026/12/23.md#2026-12-23-claude-code-claude-opus-56--526-reduced-527) | [12/23 L692](2026/12/23.md#2026-12-23-codex-gpt-6--recheck-of-524527) |
 | <a id="finding-528"></a>[#528](../FINDING-RECONCILIATION-2026-12-23.md#trace-528) | P2 | Disk | Recheck activity after readiness | Verified in code | [12/23 L640](2026/12/23.md#2026-12-23-codex-gpt-6--recheck-of-524527) | [12/23 L722](2026/12/23.md#2026-12-23-gemini-gemini-neon--recheck-of-528-and-529) |
 | <a id="finding-529"></a>[#529](../FINDING-RECONCILIATION-2026-12-23.md#trace-529) | P2 | Disk | Remove duplicate benchmark power check | Verified in code | [12/23 L664](2026/12/23.md#2026-12-23-codex-gpt-6--recheck-of-524527) | [12/23 L722](2026/12/23.md#2026-12-23-gemini-gemini-neon--recheck-of-528-and-529) |
+| <a id="finding-530"></a>#530 | P2 | Control | Close and end apps that hide themselves | Verified in code | [12/23 L1022](2026/12/23.md#2026-12-23-claude-code-claude-opus-56--530-apps-that-hide-themselves-cant-be-closed-or-ended) | [12/23 L1153](2026/12/23.md#2026-12-23-gemini-gemini-neon--verified-530-to-534) |
+| <a id="finding-531"></a>#531 | P1 | Control | commandLauncher returns rowApp, adding locked processes from argv/comm alone | Verified in code | [12/23 L1054](2026/12/23.md#2026-12-23-gemini-gemini-neon--audit-of-530) | [12/23 L1154](2026/12/23.md#2026-12-23-gemini-gemini-neon--verified-530-to-534) |
+| <a id="finding-532"></a>#532 | P2 | Control | commandLauncher resolves /proc/self/exe to Platinum Task Manager | Verified in code | [12/23 L1055](2026/12/23.md#2026-12-23-gemini-gemini-neon--audit-of-530) | [12/23 L1155](2026/12/23.md#2026-12-23-gemini-gemini-neon--verified-530-to-534) |
+| <a id="finding-533"></a>#533 | P1 | Control | Unmatched units overwrite locked foreign launcher with ancestor launcher | Verified in code | [12/23 L1056](2026/12/23.md#2026-12-23-gemini-gemini-neon--audit-of-530) | [12/23 L1156](2026/12/23.md#2026-12-23-gemini-gemini-neon--verified-530-to-534) |
+| <a id="finding-534"></a>#534 | P1 | Control | Main process that moved to its own scope missing from its row | Verified in code | [12/23 L1091](2026/12/23.md#2026-12-23-claude-code-claude-opus-56--real-keepassxc-and-bitwarden-534) | [12/23 L1157](2026/12/23.md#2026-12-23-gemini-gemini-neon--verified-530-to-534) |
+| <a id="finding-535"></a>#535 | P2 | Control | App started inside a moved app loses its row | Verified in code | [12/23 L1166](2026/12/23.md#2026-12-23-claude-code-claude-opus-56--535-apps-started-inside-a-moved-app) | [12/23 L1185](2026/12/23.md#2026-12-23-gemini-gemini-neon--verified-535) |
 
 ## Calendar
 
@@ -581,7 +587,7 @@ ranges. Its last row covers only the original prefix of December 23.
 | [2026-12-20](2026/12/20.md) | 8 |
 | [2026-12-21](2026/12/21.md) | 25 |
 | [2026-12-22](2026/12/22.md) | 43 |
-| [2026-12-23](2026/12/23.md) | 31 |
+| [2026-12-23](2026/12/23.md) | 41 |
 
 ### Reports without a Platinum ID in the original log
 

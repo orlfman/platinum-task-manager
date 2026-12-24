@@ -92,22 +92,9 @@ struct ProcessHandle {
     int fd;
 };
 
-struct Executable {
-    QString path;
-    dev_t device;
-    ino_t inode;
-    bool operator==(const Executable &) const = default;
-};
-
-std::optional<Executable> processExecutable(const QDir &process)
+bool accessDenied(int error)
 {
-    const auto link = QFile::encodeName(process.filePath(u"exe"_s));
-    char target[PATH_MAX];
-    const auto size = readlink(link.constData(), target, sizeof(target));
-    struct stat info{};
-    if (size <= 0 || size == ssize_t(sizeof(target)) || stat(link.constData(), &info) != 0)
-        return {};
-    return Executable{QFile::decodeName(QByteArrayView(target, size).toByteArray()), info.st_dev, info.st_ino};
+    return error == EACCES || error == EPERM;
 }
 
 constexpr int ProcessDirectoryFlags = O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC;
@@ -249,7 +236,7 @@ std::optional<ExecutableFingerprint> processFingerprint(int directory, const QBy
             return {};
         return ExecutableFingerprint{QByteArray(path, size), info.st_dev, info.st_ino, {}, {}};
     }
-    if (errno != EACCES && errno != EPERM)
+    if (!accessDenied(errno))
         return {};
     if (auto digest = processCommandFingerprint(directory))
         return ExecutableFingerprint{{}, 0, 0, comm, std::move(*digest)};
@@ -277,6 +264,36 @@ bool matchingCredentials(int directory, uint pid, uint uid)
     return ids.size() == 4 && ids[0] == user && ids[1] == user && ids[2] == user;
 }
 
+// The caller's pidfd keeps the PID from being reused. A process that hides its
+// executable is identified by its command instead, which has an empty path.
+std::optional<ExecutableFingerprint> processExecutable(const QDir &process, uint pid, uint uid)
+{
+    const auto link = QFile::encodeName(process.filePath(u"exe"_s));
+    char target[PATH_MAX];
+    const auto size = readlink(link.constData(), target, sizeof(target));
+    if (size >= 0) {
+        struct stat info{};
+        if (size == 0 || size == ssize_t(sizeof(target)) || stat(link.constData(), &info) != 0)
+            return {};
+        return ExecutableFingerprint{QByteArray(target, size), info.st_dev, info.st_ino, {}, {}};
+    }
+    if (!accessDenied(errno))
+        return {};
+    const ProcessHandle directory(open(QFile::encodeName(process.path()).constData(), ProcessDirectoryFlags));
+    const auto before = readProcessControlStat(directory.fd);
+    if (!before || terminalProcess(before->state))
+        return {};
+    auto command = processFingerprint(directory.fd, before->comm);
+    // Read comm again so an exec can't mix two commands. The credentials
+    // come last, since that exec could also have been setuid.
+    const auto after = readProcessControlStat(directory.fd);
+    if (!command || !command->path.isEmpty() || !after || terminalProcess(after->state) || after->comm != before->comm
+        || !matchingCredentials(directory.fd, pid, uid)) {
+        return {};
+    }
+    return command;
+}
+
 struct Target {
     Target(const QDir &proc, const QString &text, int pid, int fd, QString unit)
         : process(proc.filePath(text)), handle(fd), scope(std::move(unit)), pid(pid)
@@ -289,7 +306,7 @@ struct Target {
             return false;
         if (!scope.isEmpty() && !processInScope(process, scope))
             return false;
-        const auto current = processExecutable(process);
+        const auto current = processExecutable(process, uint(pid), uid);
         return executable && current == executable && handle.alive();
     }
 
@@ -297,9 +314,11 @@ struct Target {
                         const std::function<int()> *readSessions = nullptr) const
     {
         const auto environment = readFile(process.filePath(u"environ"_s));
-        if (!environment)
+        if (!environment && !hidesEnvironment())
             return false;
-        const auto actual = graphicalDisplays(*environment);
+        // A hidden environment can't name a display, so like an empty one it
+        // needs the only graphical session.
+        const auto actual = environment ? graphicalDisplays(*environment) : GraphicalDisplays{};
         if (!actual.valid
             || (!actual.wayland.isNull() && (displays.wayland.isNull() || actual.wayland != displays.wayland))
             || (!actual.x11.isNull() && (displays.x11.isNull() || actual.x11 != displays.x11))) {
@@ -312,6 +331,16 @@ struct Target {
                 return false;
         }
         return true;
+    }
+
+    // Only for a process that also hides its executable.
+    bool hidesEnvironment() const
+    {
+        if (!executable || !executable->path.isEmpty())
+            return false;
+        const auto path = QFile::encodeName(process.filePath(u"environ"_s));
+        const ProcessHandle file(open(path.constData(), O_RDONLY | O_CLOEXEC));
+        return file.fd < 0 && accessDenied(errno);
     }
 
     int parentPid() const
@@ -330,7 +359,7 @@ struct Target {
     QDir process;
     ProcessHandle handle;
     QString scope;
-    std::optional<Executable> executable;
+    std::optional<ExecutableFingerprint> executable;
     int pid;
 };
 
@@ -611,7 +640,7 @@ std::shared_ptr<const EndTargets> prepareEndTask(const AppMemory &app, const Gra
         }
         auto target = std::make_unique<Target>(proc, text, pid, source.openPidfd(pid), app.scopes.value(text));
         if (target->handle.alive())
-            target->executable = processExecutable(target->process);
+            target->executable = processExecutable(target->process, uint(pid), source.uid);
         if (!target->executable) {
             ++result->skipped.identity;
             continue;
@@ -633,7 +662,7 @@ std::shared_ptr<const EndTargets> prepareEndTask(const AppMemory &app, const Gra
         const auto exe = app.controlExecutables.constFind(pid);
         const bool member = scope != candidateScopes.cend()
             ? (!source.attributedPids || scoped.contains(pid))
-            : (exe != app.controlExecutables.cend() && normalizedProcessExe(target->executable->path) == *exe);
+            : (exe != app.controlExecutables.cend() && normalizedProcessExe(QFile::decodeName(target->executable->path)) == *exe);
         if (!member || !target->matchesIdentity(source.uid)) {
             ++result->skipped.identity;
             continue;

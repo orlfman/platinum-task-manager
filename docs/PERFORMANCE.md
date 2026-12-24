@@ -14405,3 +14405,177 @@ tooltip is open with two AMD nodes (`+0.10 µs` on hover), with closed,
 single-node and two-Intel-package paths unchanged within run spread. The user
 chose “These aren't NUMA nodes.” knowing this cost. Idle CPU, memory and
 startup weren't measured (the change lives inside the lazy tooltip callback).
+
+## 2026-12-23, Claude Code (Claude Opus 5.6) — ending apps that hide themselves (#530)
+
+Working tree over `b921272`. Core Ultra 7 270K Plus desktop, one-minute load
+3.3. Release code pinned to CPU 2, four alternating runs per build (ABBA twice)
+on one test-owned app of 24 processes in its own unit. Each run is the median
+of 1,500 calls, 25 for a sample. Worker CPU, median (min–max) of the runs.
+“Recheck” is everything done before the signals, which were replaced by a stub.
+
+| Row | Work | Before | After |
+| --- | --- | ---: | ---: |
+| Ordinary | prepare | 364.2 (361.8–365.1) µs | 362.2 (361.3–363.4) µs |
+| Ordinary | recheck | 326.0 (324.1–326.7) µs | 324.9 (324.0–326.6) µs |
+| Ordinary | full Applications sample | 111.2 (107.5–120.3) ms | 111.6 (108.2–117.4) ms |
+| All 24 hidden | prepare | refused | 752.3 (749.8–754.6) µs |
+| All 24 hidden | recheck | refused | 575.0 (572.8–579.4) µs |
+
+No measurable change for ordinary apps. A hidden process costs about 16 µs
+more to prepare and 10 µs more to recheck, once per Close or End Task. The idle
+path does no new work. Idle CPU, memory and startup weren't measured.
+Scripts, sources and logs are in `build/locked-530/` (`build.sh`, `cost.sh`,
+`cost.log`). `cost.sh` made scopes in the user's systemd manager, which section 9
+of `docs/PLAN-APP-CONTROL.md` forbids. Repeat it only in an isolated session.
+
+## 2026-12-23, Gemini (Gemini Neon) — independent check of #530
+
+Working tree over `b921272`. Core Ultra 7 270K Plus desktop, one-minute load
+0.9. Release code pinned to CPU 2, four alternating runs per build (ABBA twice),
+1,000 calls per run, on a 24-process fixture unit in `/tmp` with real desktop
+entry directories (`m_launchers` at real desktop size) and stubbed signals
+(no `systemd-run`). Worker CPU, median (min–max) of the four runs.
+
+| Row | Work | Before | After |
+| --- | --- | ---: | ---: |
+| Ordinary (fixture) | prepare | 235.8 (235.3–236.8) µs | 233.2 (232.0–234.6) µs |
+| Ordinary (fixture) | recheck | 207.5 (207.2–209.0) µs | 205.1 (204.7–207.2) µs |
+| All 24 hidden (fixture) | prepare | refused | 452.5 (450.3–454.8) µs |
+| All 24 hidden (fixture) | recheck | refused | 371.5 (366.6–374.1) µs |
+
+Confirms no regression for ordinary apps (`−2.6 µs` prepare, `−2.4 µs` recheck
+on tmpfs, within run spread) and ~`+9.1 µs`/process prepare, ~`+6.9 µs`/process
+recheck for hidden processes on tmpfs (consistent with Claude's ~`+16 µs` /
+~`+10 µs` on real procfs). Idle CPU, memory, and startup weren't measured (no
+new work on the idle path). Source, script, and log are in `build/audit-530/`
+(`bench.cpp`, `bench.sh`, `bench.log`).
+
+## 2026-12-23, Claude Code (Claude Opus 5.6) — #530 after the fixes for #531 to #533
+
+Working tree over `b921272`, same machine, script and fixture as
+[Gemini's check](#2026-12-23-gemini-gemini-neon--independent-check-of-530)
+(`build/audit-530/bench.sh`). One-minute load 7.5 at the start, falling after
+the test runs. Worker CPU, median (min–max) of four runs.
+
+| Row | Work | Before (`b921272`) | After |
+| --- | --- | ---: | ---: |
+| Ordinary (fixture) | prepare | 235.8 (235.5–237.1) µs | 234.2 (233.7–235.7) µs |
+| Ordinary (fixture) | recheck | 207.6 (206.2–208.3) µs | 206.1 (205.4–207.4) µs |
+| All 24 hidden (fixture) | prepare | refused | 451.5 (450.6–452.2) µs |
+| All 24 hidden (fixture) | recheck | refused | 370.6 (367.0–383.6) µs |
+
+The same as before the three fixes (452.5 and 371.5 µs for hidden processes).
+Idle CPU, memory and startup weren't measured. Nothing on the idle path changed.
+Log: `build/locked-530/bench-531.log`.
+
+## 2026-12-23, Claude Code (Claude Opus 5.6) — finding a main process that moved (#534)
+
+Working tree over `b921272`, before and after the #534 change to
+`src/data/systemdata.cpp`. Core Ultra 7 270K Plus desktop, one-minute load about
+2. Release code pinned to CPU 2, eight alternating runs per build, each the
+median of 1,000 calls (500 for the check). Worker CPU in µs, median (min–max).
+“Without” reads a copy of the same desktop's process data with Bitwarden left out.
+
+| Work | When | Before | After |
+| --- | --- | ---: | ---: |
+| Row attribution, Bitwarden open | every sample | 667.3 (663.2–679.1) | 673.9 (667.8–680.2) |
+| Row attribution, without | every sample | 210.6 (209.8–212.0) | 211.9 (210.7–214.4) |
+| Check of Bitwarden's row | per Close or End Task | 117.9 (117.6–118.4) | 178.2 (177.1–179.0) |
+
+About 7 µs more per 2 s sample while such an app is open and 1 µs otherwise, both
+within the spread of the runs. The two attribution rows can't be compared with
+each other, since the copy isn't procfs. The first version cost 23 µs and was
+trimmed. A full sample (131 ms) didn't change measurably with that version.
+Idle CPU, memory and startup weren't measured. Sources and log are in
+`build/locked-530/` (`sample.cpp`, `snapshot.py`, `sample.log`, `systemdata-before-534.cpp`).
+
+## 2026-12-23, Claude Code (Claude Opus 5.6) — #534 made cheaper
+
+Corrects the [first measurement](#2026-12-23-claude-code-claude-opus-56--finding-a-main-process-that-moved-534), which called the cost
+without such an app 1 µs and within the spread. It was 3 to 5 µs there and real. The user asked whether the cost was
+inherent. Part of it wasn't: a second pass over all app processes and an early launcher check.
+
+Same machine and CPU 2, one-minute load 1.3 to 2.4, `QT_HASH_SEED=0`, eight alternating runs per build, each the median
+of 1,000 calls live and 1,500 on the copies (500 for the check). Worker CPU in µs, median (min–max). The copies are of
+this desktop's process data, with and without a Bitwarden-shaped app.
+
+| Work | Before #534 | First version | Final |
+| --- | ---: | ---: | ---: |
+| Attribution per sample, live, Bitwarden open | 671.2 (666.7–684.1) | 677.0 (672.5–689.5) | 671.7 (669.4–680.9) |
+| Attribution per sample, copy with | 242.8 (242.0–244.2) | 247.6 (246.5–250.0) | 245.1 (244.1–246.7) |
+| Attribution per sample, copy without | 215.7 (214.4–216.5) | 219.0 (218.1–220.1) | 216.7 (216.0–217.9) |
+| Check of Bitwarden's row, per action | 118.8 (117.8–123.4) | 178.1 (177.4–179.5) | 177.5 (176.9–178.4) |
+
+The final version costs 1 to 2.5 µs per 2 s sample on the copies, and less than the spread live. What remains is a look at the
+processes in units that name no app and one lookup per app process. Keeping the answer between samples didn't help,
+because another open app is always a candidate. The check per action reads the row's processes again on purpose. Idle CPU,
+memory and startup weren't measured. Log: `build/locked-530/sample-final.log`.
+
+## 2026-12-23, Gemini (Gemini Neon) — independent check of #530 to #534
+
+Working tree over `b921272` (`3e55911fe31a`). Core Ultra 7 270K Plus desktop,
+one-minute load 2.56, `QT_HASH_SEED=0`, Release code pinned to CPU 2. Eight
+alternating runs per build (ABBA × 4), 1,000 calls live, 1,500 on desktop
+snapshot copies (with and without Bitwarden/Chromium), 500 for Bitwarden's
+control verify (`build/audit-530/bench-534.sh`, `bench-534.log`), plus four
+alternating runs (1,000 calls each) on the 24-process fixture
+(`build/audit-530/bench.sh`, `bench-final.log`). Worker CPU in µs, median
+(min–max).
+
+| Work | Before (`b921272`) | After (final) | Delta |
+| --- | ---: | ---: | ---: |
+| Attribution per sample, live, Bitwarden open | 658.6 (657.0–660.3) | 662.1 (659.2–666.8) | +3.5 |
+| Attribution per sample, copy with Bitwarden | 231.4 (230.5–232.5) | 234.4 (233.6–235.5) | +3.0 |
+| Attribution per sample, copy without | 207.2 (206.3–208.8) | 208.0 (207.4–209.3) | +0.7 |
+| Verify Bitwarden row (8 hidden, 1 moved) | 54.1 (53.8–54.4) | 176.6 (174.9–180.0) | +122.5 |
+| Ordinary 24-proc fixture, prepare | 235.2 (234.4–235.9) | 234.2 (233.7–234.6) | −1.0 |
+| Ordinary 24-proc fixture, recheck | 206.5 (205.7–207.1) | 206.0 (205.6–206.4) | −0.5 |
+| All 24 hidden fixture, prepare | refused | 453.2 (452.6–455.1) | — |
+| All 24 hidden fixture, recheck | refused | 373.6 (368.7–382.2) | — |
+
+Confirms Claude Code's final measurements: `+0.7 µs` per 2 s sample without a
+moved-main-process app, `+3.0 µs` with Bitwarden open (`+3.5 µs` within live
+spread), `176.6 µs` per Close/End Task on Bitwarden's 8 hidden processes
+(vs. `54.1 µs` when `b921272` refused all 7 and missed the main process), and
+no regression on ordinary 24-process prepare/recheck. Idle CPU, memory, and
+startup weren't measured (no new idle-only work beyond the measured attribution
+pass).
+
+## 2026-12-23, Claude Code (Claude Opus 5.6) — rows of apps started inside a moved app (#535)
+
+Working tree over `b921272`. Same machine, CPU 2 and method as the [previous entry](#2026-12-23-claude-code-claude-opus-56--534-made-cheaper),
+one-minute load 2.6 at the start, eight alternating runs per build, each the median of 800 calls live and 1,500 on a copy of the
+desktop's process data. Bitwarden was open in both. Worker CPU of the row attribution per sample in µs, median (min–max).
+
+| Where | Before #534 | Before #535 | Final |
+| --- | ---: | ---: | ---: |
+| Live | 652.0 (646.8–652.7) | 654.3 (650.7–663.7) | 655.1 (650.7–658.1) |
+| Copy | 228.4 (227.3–229.5) | 229.2 (228.7–230.2) | 229.4 (228.7–230.8) |
+
+No measurable cost for #535. Idle CPU, memory and startup weren't measured. Log: `build/locked-530/sample-535.log`.
+
+## 2026-12-23, Gemini (Gemini Neon) — independent check of #535
+
+Working tree over `b921272` (`8e9508fb40c1`). Core Ultra 7 270K Plus desktop,
+one-minute load 2.25–3.47, `QT_HASH_SEED=0`, Release code pinned to CPU 2.
+Eight alternating runs per build (ABBA × 4), 1,500 calls per run on desktop
+snapshot copies (with and without Bitwarden/Chromium) isolating before-#535
+(`#534` final) vs. after-#535 (`build/audit-530/bench-535-iso.log`), plus full
+`b921272` vs. final (`build/audit-530/bench-535.log`, 1,000 live / 1,500 copy /
+500 verify; desktop had more open apps than in the earlier run). Worker CPU in
+µs, median (min–max).
+
+| Comparison | Where | Before | After | Delta |
+| --- | --- | ---: | ---: | ---: |
+| Isolated #535 (before → after #535) | copy without | 213.7 (212.4–214.0) | 213.3 (211.9–214.2) | −0.4 |
+| Isolated #535 (before → after #535) | copy with Bitwarden | 296.9 (296.0–297.4) | 298.9 (297.3–300.1) | +2.0 |
+| Full (`b921272` → final #530–#535) | live, Bitwarden open | 853.9 (852.4–858.5) | 860.8 (858.7–866.1) | +6.9 |
+| Full (`b921272` → final #530–#535) | copy with Bitwarden | 296.9 (295.3–300.2) | 301.4 (300.4–302.7) | +4.6 |
+| Full (`b921272` → final #530–#535) | copy without | 214.2 (213.9–216.3) | 217.1 (216.3–217.7) | +2.9 |
+| Full (`b921272` → final #530–#535) | verify Bitwarden row | 56.9 (56.5–57.1) | 182.4 (181.0–184.1) | +125.5 |
+
+Isolated #535 adds no measurable cost without moved-main-process apps (`−0.4 µs`)
+and `+2.0 µs` per 2 s sample on the copy with Bitwarden/Chromium open (extra
+`QString` field in `ProcessOwner` and `startedIn` lookup during unmatched
+resolution). Idle CPU, memory, and startup weren't measured.

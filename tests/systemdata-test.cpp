@@ -134,6 +134,15 @@ extern "C" ssize_t __wrap_readlink(const char *path, char *target, size_t size)
             ++attributionReads->namespaces;
         }
     }
+    // A locked process refuses both links, whatever else can be read.
+    const std::string_view file(path);
+    for (const auto link : {std::string_view("/exe"), std::string_view("/ns/mnt")}) {
+        if (file.ends_with(link)
+            && ::access((std::string(file.substr(0, file.size() - link.size())) + "/locked").c_str(), F_OK) == 0) {
+            errno = EACCES;
+            return -1;
+        }
+    }
     return __real_readlink(path, target, size);
 }
 
@@ -157,6 +166,9 @@ private Q_SLOTS:
     void singleExecutableScope_data();
     void singleExecutableScope();
     void scopedControlPids();
+    void scopedControlLocked();
+    void movedMainProcess_data();
+    void movedMainProcess();
     void terminalScope();
     void steamService();
     void sandboxedScopes();
@@ -716,6 +728,198 @@ void SystemDataTest::scopedControlPids()
     char buffer[4096];
     QCOMPARE(read(events, buffer, sizeof(buffer)), -1);
     QCOMPARE(errno, EAGAIN);
+}
+
+void SystemDataTest::scopedControlLocked()
+{
+    Fixture f;
+    f.mount(u"self"_s);
+    f.desktop(u"editor"_s, "Editor", "Exec=/fixture/editor\n");
+    f.desktop(u"terminal"_s, "Terminal", "Exec=/fixture/terminal\n");
+    f.desktop(u"rival"_s, "Rival", "Exec=/fixture/rival\n");
+    f.desktop(u"long"_s, "Long", "Exec=/fixture/a-very-long-name\n");
+    // Installed, the app doing the check has an entry too.
+    f.desktop(u"checker"_s, "Checker", "Exec=\"" + QCoreApplication::applicationFilePath().toUtf8() + "\"\n");
+    const auto prefix = u"/user.slice/user-%1.slice/user@%1.service/app.slice/"_s.arg(f.paths.uid);
+    QHash<QString, QByteArray> members;
+    const auto process = [&](int pid, int parent, const QString &exe, const QString &unit) {
+        f.appProcess(pid, parent, exe);
+        f.file(u"proc/%1/cgroup"_s.arg(pid), "0::" + (prefix + unit).toUtf8() + '\n');
+        members[unit] += QByteArray::number(pid) + '\n';
+        f.cgroup(unit, members[unit]);
+    };
+    const auto locked = [&](int pid, int parent, const QString &unit, const QByteArray &program, const QByteArray &comm) {
+        process(pid, parent, u"/fixture/hidden"_s, unit);
+        f.file(u"proc/%1/locked"_s.arg(pid), {});
+        f.file(u"proc/%1/cmdline"_s.arg(pid), program + '\0' + "--option" + '\0');
+        f.file(u"proc/%1/comm"_s.arg(pid), comm + '\n');
+    };
+
+    // The app's own locked process, and its readable and locked helpers.
+    const auto own = u"app-editor-50.scope"_s;
+    locked(50, 1, own, "/fixture/editor", "editor");
+    process(51, 50, u"/fixture/helper"_s, own);
+    locked(52, 50, own, "worker", "worker");
+    locked(53, 50, own, "editor", "renamed");
+    // Chromium's helpers. The path is theirs, not that of this process.
+    locked(54, 50, own, "/proc/self/exe", "editor");
+    locked(55, 54, own, "/proc/thread-self/exe", "ThreadPoolForeg");
+    process(56, 54, u"/fixture/helper"_s, own);
+    // Other apps started from a terminal. Their rows can't be told apart from
+    // the terminal's, so ending the terminal has to leave them alone.
+    const auto shared = u"app-terminal-60.scope"_s;
+    process(60, 1, u"/fixture/terminal"_s, shared);
+    locked(61, 60, shared, "/fixture/rival", "rival");
+    process(62, 61, u"/fixture/helper"_s, shared);
+    locked(63, 60, shared, "worker", "rival");
+    locked(64, 60, shared, "rival", "worker");
+    locked(65, 60, shared, "/fixture/rival", "terminal");
+    locked(66, 60, shared, "worker", "a-very-long-nam");
+    locked(67, 60, shared, "worker", "worker");
+    // No command to go by, and a link that is missing instead of refused.
+    locked(68, 60, shared, "worker", "worker");
+    QVERIFY(QFile::remove(f.dir.filePath(u"proc/68/comm"_s)));
+    process(69, 60, u"/fixture/helper"_s, shared);
+    QVERIFY(QFile::remove(f.dir.filePath(u"proc/69/exe"_s)));
+    f.file(u"proc/69/cmdline"_s, "worker\0"_ba);
+    f.file(u"proc/69/comm"_s, "worker\n");
+    // The unit names no installed app. Its first process does.
+    const auto unmatched = u"app-missing-70.scope"_s;
+    process(70, 1, u"/fixture/editor"_s, unmatched);
+    locked(71, 70, unmatched, "worker", "worker");
+    locked(72, 70, unmatched, "/fixture/rival", "rival");
+    process(73, 72, u"/fixture/helper"_s, unmatched);
+    // Here nothing readable names an app, so the hidden process can't either.
+    const auto unnamed = u"app-missing-80.scope"_s;
+    process(80, 1, u"/fixture/shell"_s, unnamed);
+    locked(81, 80, unnamed, "/fixture/rival", "rival");
+    process(82, 81, u"/fixture/helper"_s, unnamed);
+
+    MemoryCollector collector(f.paths);
+    const auto apps = collector.read(u"System"_s).apps;
+    const auto control = [&](const QString &id) {
+        const auto row = std::ranges::find(apps, id, &AppMemory::id);
+        return row == apps.end() ? QSet<QString>{u"no row"_s} : collector.scopedControlPids(id, row->scopes);
+    };
+    const auto terminal = std::ranges::find(apps, u"terminal"_s, &AppMemory::id);
+    QVERIFY(terminal != apps.end());
+    QCOMPARE(terminal->pids.size(), 10);
+    QCOMPARE(control(u"terminal"_s), (QSet<QString>{u"60"_s, u"67"_s}));
+    QCOMPARE(control(u"editor"_s), (QSet<QString>{u"50"_s, u"51"_s, u"52"_s, u"53"_s, u"54"_s, u"55"_s, u"56"_s, u"70"_s, u"71"_s}));
+    // A command alone never adds a process to another app's row.
+    QHash<QString, QString> named;
+    for (const int pid : {60, 61, 62, 63, 64, 65, 67})
+        named.insert(QString::number(pid), prefix + shared);
+    for (const int pid : {72, 73})
+        named.insert(QString::number(pid), prefix + unmatched);
+    for (const int pid : {80, 81, 82})
+        named.insert(QString::number(pid), prefix + unnamed);
+    QCOMPARE(collector.scopedControlPids(u"rival"_s, named), QSet<QString>{});
+}
+
+void SystemDataTest::movedMainProcess_data()
+{
+    QTest::addColumn<bool>("hidden");
+    QTest::newRow("readable") << false;
+    QTest::newRow("hidden") << true;
+}
+
+// Several apps can run on one shared Electron. Each main process moves to a
+// scope named for Chromium and its own PID, and its helpers stay behind.
+void SystemDataTest::movedMainProcess()
+{
+    QFETCH(bool, hidden);
+    Fixture f;
+    f.mount(u"self"_s);
+    f.desktop(u"vault"_s, "Vault", "Exec=/fixture/vault\n");
+    f.desktop(u"notes"_s, "Notes", "Exec=/fixture/notes\n");
+    f.desktop(u"rival"_s, "Rival", "Exec=/fixture/rival\n");
+    f.desktop(u"org.sandbox.App"_s, "Sandboxed", "Exec=/usr/bin/flatpak run org.sandbox.App\n");
+    const auto prefix = u"/user.slice/user-%1.slice/user@%1.service/app.slice/"_s.arg(f.paths.uid);
+    QHash<QString, QByteArray> members;
+    QList<MemoryCollector::OwnerProcess> capture;
+    const auto process = [&](int pid, int parent, const QString &unit, const QString &exe = u"/fixture/electron"_s) {
+        capture.append({uint(pid), uint(parent), 10, 0, hidden ? QString() : exe, false, hidden ? QByteArray() : "mnt:[1]"_ba});
+        f.appProcess(pid, parent, exe);
+        f.file(u"proc/%1/cgroup"_s.arg(pid), "0::" + (prefix + unit).toUtf8() + '\n');
+        f.file(u"proc/%1/cmdline"_s.arg(pid), exe.toUtf8() + '\0');
+        f.file(u"proc/%1/comm"_s.arg(pid), QFileInfo(exe).fileName().toUtf8() + '\n');
+        if (hidden)
+            f.file(u"proc/%1/locked"_s.arg(pid), {});
+        members[unit] += QByteArray::number(pid) + '\n';
+        f.cgroup(unit, members[unit]);
+    };
+    const auto chromium = [](int pid) { return u"app-org.chromium.Chromium-%1.scope"_s.arg(pid); };
+
+    const auto vault = u"app-vault@1.service"_s;
+    process(100, 1, chromium(100));
+    process(101, 100, vault);
+    process(102, 101, vault);
+    process(103, 100, chromium(100), u"/fixture/server"_s); // Started after the move.
+    // Another app started from that one keeps its row. Hidden, it can't be
+    // told apart for the row, but it's still left alone.
+    process(104, 103, chromium(100), u"/fixture/rival"_s);
+    process(105, 104, chromium(100), u"/fixture/worker"_s);
+    const auto notes = u"app-notes@1.service"_s;
+    process(200, 1, chromium(200));
+    process(201, 200, notes);
+    // Named after process 1300, so nothing says that this one moved.
+    process(300, 1, u"app-org.chromium.Chromium-1300.scope"_s);
+    process(301, 300, vault);
+    // This one only started the other app, which got a unit of its own.
+    process(400, 1, chromium(400));
+    process(401, 400, u"app-rival-401.scope"_s, u"/fixture/rival"_s);
+    // Children in two apps' units prove nothing.
+    process(500, 1, chromium(500));
+    process(501, 500, vault);
+    process(502, 500, notes);
+    // Nor does one in a sandbox.
+    process(600, 1, chromium(600));
+    process(601, 600, u"app-flatpak-org.sandbox.App-1.scope"_s);
+
+    MemoryCollector collector(f.paths);
+    const auto apps = collector.read(u"System"_s).apps;
+    const auto pids = [&](const QString &id) {
+        const auto row = std::ranges::find(apps, id, &AppMemory::id);
+        return row == apps.end() ? QSet<QString>{} : row->pids;
+    };
+    const auto control = [&](const QString &id) {
+        const auto row = std::ranges::find(apps, id, &AppMemory::id);
+        return row == apps.end() ? QSet<QString>{} : collector.scopedControlPids(id, row->scopes);
+    };
+    const QSet<QString> vaultPids{u"100"_s, u"101"_s, u"102"_s, u"103"_s, u"301"_s, u"501"_s};
+    const QSet<QString> started{u"104"_s, u"105"_s};
+    QCOMPARE(pids(u"vault"_s), hidden ? vaultPids | started : vaultPids);
+    QCOMPARE(control(u"vault"_s), vaultPids);
+    const QSet<QString> notesPids{u"200"_s, u"201"_s, u"502"_s};
+    QCOMPARE(pids(u"notes"_s), notesPids);
+    QCOMPARE(control(u"notes"_s), notesPids);
+    const auto rivalPids = hidden ? QSet<QString>{u"401"_s} : started | QSet<QString>{u"401"_s};
+    QCOMPARE(pids(u"rival"_s), rivalPids);
+    QCOMPARE(control(u"rival"_s), rivalPids);
+    QCOMPARE(pids(u"org.sandbox.App"_s), QSet<QString>{u"601"_s});
+    if (!hidden)
+        f.verifyProcessOwners(apps);
+    // The Processes page asks with what it has read itself.
+    QHash<uint, QString> owners;
+    for (const auto &app : apps) {
+        for (const auto &pid : app.pids)
+            owners.insert(pid.toUInt(), app.id);
+    }
+    const QByteArray hostMount = "mnt:[1]";
+    QCOMPARE(collector.readProcessOwners({}, &capture, &hostMount), owners);
+
+    // The proof is read again before an action. A row can't vouch for itself.
+    const QString moved = prefix + chromium(100);
+    QCOMPARE(collector.scopedControlPids(u"vault"_s, {{u"100"_s, moved}}), QSet<QString>{});
+    QCOMPARE(collector.scopedControlPids(u"notes"_s, {{u"100"_s, moved}, {u"201"_s, prefix + notes}}), QSet<QString>{u"201"_s});
+    QCOMPARE(collector.scopedControlPids(u"rival"_s, {{u"400"_s, prefix + chromium(400)}, {u"401"_s, prefix + u"app-rival-401.scope"_s}}),
+             QSet<QString>{u"401"_s});
+    QCOMPARE(collector.scopedControlPids(u"vault"_s, {{u"300"_s, prefix + u"app-org.chromium.Chromium-1300.scope"_s},
+                                                      {u"301"_s, prefix + vault}}), QSet<QString>{u"301"_s});
+    f.file(u"proc/101/cgroup"_s, "0::" + (prefix + notes).toUtf8() + '\n');
+    QCOMPARE(collector.scopedControlPids(u"vault"_s, {{u"100"_s, moved}, {u"101"_s, prefix + vault}, {u"102"_s, prefix + vault}}),
+             QSet<QString>{});
 }
 
 void SystemDataTest::terminalScope()

@@ -250,6 +250,7 @@ private:
     CachedProcessIdentity &processIdentity(const QString &pid, const QDir &process, quint64 startTime,
                                            size_t nameHash, const QString *currentExe = nullptr);
     const QString &identityLauncher(CachedProcessIdentity &identity);
+    bool commandNamesOtherApp(const QDir &process, const QString &unitApp, const QString &rowApp) const;
     std::optional<SystemCpuSample> readSystemCpu();
     std::optional<ScopeCpuTime> readScopeCpu(const QString &path);
 

@@ -1,5 +1,100 @@
 # Changelog
 
+## 2026-12-23, Claude Code (Claude Opus 5.6) — #530 to #535 installed, committed and pushed
+
+- The user installed the version with #535. All four installed files match `build/system` (`8e9508fb40c1`). No code change since Gemini's
+  check, no tests repeated. Committed and pushed at the user's request.
+
+## 2026-12-23, Gemini (Gemini Neon) — Verified #535
+
+- Independently verified Claude Code's fix for **#535 (P2)** in the working tree over `b921272` (`8e9508fb40c1`). Marked **#535** **Verified in code** with no new findings; see [audit report](docs/audits/2026/12/23.md#2026-12-23-gemini-gemini-neon--verified-535).
+- Verified `build/locked-530/started-inside.cpp` before vs. after (`code [100..104]` / end `[100..102]` → `browser [103,104]` / end `[103,104]` and `code [100..102]` / end `[100..102]`), re-ran `repro-534.cpp` (C1 now puts `103` in `rival`'s row; C2–C7 and `repro.cpp` unchanged), caught all 24/24 mutations in `build/locked-530/mutate.py`, and passed full `about-system-data` in Release and leak-checked ASan/UBSan with zero `-Wall -Wextra` warnings and clean staged `DESTDIR` install/uninstall. All 4 installed files under `/usr/local` match `build/system` (`8e9508fb40c1`).
+- [Performance](docs/PERFORMANCE.md#2026-12-23-gemini-gemini-neon--independent-check-of-535): isolated before-#535 vs. after-#535 paired Release ABBA measured `−0.4 µs` without moved-main-process apps and `+2.0 µs` per 2 s sample with Bitwarden/Chromium open.
+- Audit records and `build/audit-530/` evidence only; no source, test, or plan files edited; uncommitted. Next: awaits the user's word to commit and push #530–#535.
+
+## 2026-12-23, Claude Code (Claude Opus 5.6) — Apps started inside a moved app keep their row (#535)
+
+- Followed up on note C1 of Gemini's verification. Since #534, an app with its own launcher that was started inside a moved app, such as a browser
+  from an editor's terminal, was counted under that app and couldn't be ended. It has its own row again. Changed
+  `src/data/systemdata.cpp`, `tests/systemdata-test.cpp` and `docs/PLAN-APP-CONTROL.md` section 3.1.
+- Release and leak-checked ASan/UBSan pass, sanitizer launch clean, 24 mutations caught. [No measurable cost](docs/PERFORMANCE.md#2026-12-23-claude-code-claude-opus-56--rows-of-apps-started-inside-a-moved-app-535).
+  Idle CPU not measured.
+- `build/system` (`8e9508fb40c1`) is ready, not installed. Uncommitted. Next: another agent checks #535, see the
+  [report](docs/audits/2026/12/23.md#2026-12-23-claude-code-claude-opus-56--535-apps-started-inside-a-moved-app).
+
+## 2026-12-23, Gemini (Gemini Neon) — Verified #530 to #534
+
+- Independently verified Claude Code's final working tree over `b921272` (`3e55911fe31a`, installed and tried by the user on real KeePassXC and Bitwarden). Marked **#530 (P2)**, **#531 (P1)**, **#532 (P2)**, **#533 (P1)**, and **#534 (P1)** **Verified in code** with no new findings; see [audit report](docs/audits/2026/12/23.md#2026-12-23-gemini-gemini-neon--verified-530-to-534).
+- Re-ran `build/audit-530/repro.cpp` (all 5 cases now pass), added a 7-case #534 edge-case probe (`build/audit-530/repro-534.cpp`), caught all 23 mutations in `build/locked-530/mutate.py`, and passed full `about-system-data` plus all 23 app-control/close/endTask functions (`70/70` cases) of `about-window-test` in both Release and leak-checked ASan/UBSan (`tests/lsan.supp`, zero warnings under `-Wall -Wextra`, staged `DESTDIR` install/uninstall clean, all 4 `/usr/local` installed files match `build/system`).
+- [Performance](docs/PERFORMANCE.md#2026-12-23-gemini-gemini-neon--independent-check-of-530-to-534): independent paired Release ABBA (`build/audit-530/bench-534.{sh,log}`, `bench-final.log`, no `systemd-run`) confirmed `+0.7 µs` per 2 s attribution sample without Bitwarden, `+3.0 µs` with Bitwarden (`+3.5 µs` within live spread), `176.6 µs` per action on Bitwarden's 8 hidden processes, and no regression on ordinary 24-process prepare/recheck.
+- Audit records and `build/audit-530/` evidence only; no source, test, or plan files edited; zero compiled files left in `build/locked-530/` or `build/audit-530/`; uncommitted. Next: awaits the user's word to commit and push.
+
+## 2026-12-23, Claude Code (Claude Opus 5.6) — Final #530 to #534 installed and tried
+
+- The user installed `build/system` (`3e55911fe31a`). Close and End Task worked on the real apps. No code change, no tests repeated. See the
+  [report](docs/audits/2026/12/23.md#2026-12-23-user-with-claude-code-claude-opus-56--retry-with-the-final-534).
+- Uncommitted. Next: Gemini checks #530 to #534, then the user decides on a commit.
+
+## 2026-12-23, Claude Code (Claude Opus 5.6) — #534 at half the cost
+
+- The search for a moved main process no longer goes through all app processes a second time. Same rules, chosen by the user. Changed
+  `src/data/systemdata.cpp` and `tests/systemdata-test.cpp`.
+- [Cost](docs/PERFORMANCE.md#2026-12-23-claude-code-claude-opus-56--534-made-cheaper): 1 to 2.5 µs per sample instead of 3 to 5. The first entry understated it without such an app open.
+- Release and leak-checked ASan/UBSan pass, sanitizer launch clean, 23 mutations caught. Idle CPU not measured.
+- `build/system` (`3e55911fe31a`) is ready, not installed. Uncommitted. Next: another agent checks #530 to #534, see the
+  [report](docs/audits/2026/12/23.md#2026-12-23-claude-code-claude-opus-56--534-at-half-the-cost).
+
+## 2026-12-23, Claude Code (Claude Opus 5.6) — #530 to #534 installed and tried
+
+- The user installed `build/system` (`322a0b397b37`). Close and End Task worked on the real KeePassXC and Bitwarden, and nothing was left running.
+  See the [report](docs/audits/2026/12/23.md#2026-12-23-user-with-claude-code-claude-opus-56--close-and-end-task-on-the-real-apps). No code change, no tests repeated.
+- Uncommitted. Next: another agent checks #530 to #534, then the user decides on a commit.
+
+## 2026-12-23, Claude Code (Claude Opus 5.6) — Bitwarden's main process belongs to its row (#534)
+
+- Checked the real KeePassXC and Bitwarden without signalling them. KeePassXC works. Bitwarden's main process had moved to a scope named for
+  Chromium and was counted under System, so Close and End Task would have reached only its helpers. An app's moved main process now
+  goes to the row its helpers were started in. Changed `src/data/systemdata.cpp`, `tests/systemdata-test.cpp` and `docs/PLAN-APP-CONTROL.md`
+  section 3.1.
+- Release and leak-checked ASan/UBSan pass, sanitizer launch clean, 22 mutations caught. [Cost](docs/PERFORMANCE.md#2026-12-23-claude-code-claude-opus-56--finding-a-main-process-that-moved-534):
+  about 7 µs per sample while such an app is open, 1 µs otherwise, 60 µs per Close or End Task. Idle CPU not measured.
+- `build/system` is ready, not installed. The installed build has #530 to #533 only, so Bitwarden shouldn't be closed or ended with it.
+  Uncommitted. Next: the user tries both apps, and another agent checks #530 to #534, see the
+  [report](docs/audits/2026/12/23.md#2026-12-23-claude-code-claude-opus-56--real-keepassxc-and-bitwarden-534).
+
+## 2026-12-23, Claude Code (Claude Opus 5.6) — Fixes for Gemini's audit of #530 (#531 to #533)
+
+- What a hidden process calls itself can now only keep it out of a row, never put it in one (#531). Hidden apps are also left alone in
+  units that name no installed app (#533), and Chromium's `/proc/self/exe` no longer counts as this app (#532). Changed
+  `src/data/systemdata.{cpp,h}`, `tests/systemdata-test.cpp` and `docs/PLAN-APP-CONTROL.md` section 4.
+- Release and leak-checked ASan/UBSan pass, sanitizer launch clean, 14 mutations caught, Gemini's own reproduction passes.
+  [Cost](docs/PERFORMANCE.md#2026-12-23-claude-code-claude-opus-56--530-after-the-fixes-for-531-to-533) unchanged.
+- Not tried with a real password manager and not seen by the user. `build/system` is ready, not installed. Uncommitted. Next: another
+  agent rechecks #530 to #533, see the [report](docs/audits/2026/12/23.md#2026-12-23-claude-code-claude-opus-56--531-532-and-533-fixed).
+
+## 2026-12-23, Gemini (Gemini Neon) — Audit of #530 (#531–#533)
+
+- Audited Claude Code's working tree over `b921272` for #530 (Close Application / End Task on `PR_SET_DUMPABLE=0` apps). Returned **#530 (P2)** to Open and filed three findings in `src/data/systemdata.cpp` (see [audit report](docs/audits/2026/12/23.md#2026-12-23-gemini-gemini-neon--audit-of-530)):
+  - **#531 (P1):** `commandLauncher()` returns `rowApp`, allowing `argv[0]`/`comm` alone to add locked processes (and descendants) to another app's row in both matched (`app-terminal-60.scope` → `rival` returned `[61, 62, 63, 64, 65]`) and unmatched (`app-missing-70.scope` under `/bin/bash` → `editor` returned `[71, 72, 73]`) units; `scopedControlLocked` missed it by passing PID `67` instead of `61`–`65`.
+  - **#532 (P2):** `commandLauncher()` runs `QFileInfo(program).canonicalFilePath()` on `/proc/self/exe`, which resolves to `/usr/local/bin/platinum-task-manager` on an installed desktop and causes Electron/Chromium hidden child processes (e.g. Bitwarden's zygote and renderers) to be skipped (`[10]` instead of `[10, 11, 12, 13]`); it also reads the host filesystem on fixture roots.
+  - **#533 (P1):** In unmatched units (`*id == ""`), `scopedControlPids()` does not stop on a locked child's foreign launcher, letting an ancestor launcher overwrite `owner` (`[80, 81, 82]` instead of `[80]` for a locked `rival` under readable `terminal`).
+- `src/processes/appcontrol.cpp` changes and `endTaskLocked` / `endTaskLockedChild` checked out clean (plus extra `later-locked` case).
+- Checks: `about-system-data` and all 23 app-control/close/endTask functions (`70/70` cases) of `about-window-test` passed in Release and leak-checked ASan/UBSan; all 11 mutations in `build/locked-530/mutate.py` caught; zero `-Wall -Wextra` warnings; `desktop-file-validate` and staged `DESTDIR` install/uninstall clean; no leftover `systemd-run` units or processes; `python3 tools/check-audits.py` passed.
+- Performance: [independent paired Release ABBA check](docs/PERFORMANCE.md#2026-12-23-gemini-gemini-neon--independent-check-of-530) (`build/audit-530/bench.{cpp,sh,log}`, no `systemd-run`) confirmed no regression for ordinary apps (`235.8 → 233.2 µs` prepare, `207.5 → 205.1 µs` recheck on tmpfs) and ~`+9.1 µs`/proc prepare / ~`+6.9 µs`/proc recheck for hidden processes.
+- Audit records and `build/audit-530/` evidence only; no source, test, or plan files edited; uncommitted; no install. Next: fix #531–#533 in `src/data/systemdata.cpp` and `tests/systemdata-test.cpp`, rebuild `build/system`, and re-audit #530–#533.
+
+## 2026-12-23, Claude Code (Claude Opus 5.6) — Close and end apps that hide themselves (#530)
+
+- Close Application and End Task refused apps that set `PR_SET_DUMPABLE` to 0, such as KeePassXC and Bitwarden, because their executable,
+  environment and mount namespace can't be read. They now go by command, uids, unit and the only graphical session. A process that looks
+  like another app is still left alone. Changed `src/processes/appcontrol.cpp`, `src/data/systemdata.{cpp,h}`, their tests,
+  `CMakeLists.txt` (test link options) and `docs/PLAN-APP-CONTROL.md` section 4.
+- Release and leak-checked ASan/UBSan pass, sanitizer launch clean, eleven mutations caught. [Cost](docs/PERFORMANCE.md#2026-12-23-claude-code-claude-opus-56--ending-apps-that-hide-themselves-530):
+  nothing measurable for ordinary apps, about 16 µs per hidden process when closing or ending. Idle CPU not measured, no new work there.
+- My live and timing scripts used `systemd-run --user` against section 9 of that plan. Only their own scopes, none left.
+- Not tried with a real password manager and not seen by the user. `build/system` is ready, not installed. Uncommitted.
+  Next: another agent checks #530, see the [report](docs/audits/2026/12/23.md#2026-12-23-claude-code-claude-opus-56--530-apps-that-hide-themselves-cant-be-closed-or-ended) with its limits.
+
 ## 2026-12-23, Claude Code (Claude Opus 5.6) — #188 installed, committed and pushed
 
 - The user installed the version with #188. All four installed files match `build/system` (`481e2b0ad3b3`). No code change since

@@ -1575,11 +1575,14 @@ std::optional<ProcessStatSample> processStatSample(const QDir &process, QByteArr
     return ProcessStatSample{startTime, utime + stime, nameHash};
 }
 
-QString processExe(const QDir &process)
+QString processExe(const QDir &process, bool *denied = nullptr)
 {
     const auto path = QFile::encodeName(process.filePath(u"exe"_s));
     char target[PATH_MAX];
     const auto size = ::readlink(path.constData(), target, sizeof(target));
+    if (denied) {
+        *denied = size < 0 && (errno == EACCES || errno == EPERM);
+    }
     if (size <= 0 || size == ssize_t(sizeof(target))) {
         return {};
     }
@@ -1633,9 +1636,21 @@ QString launcherOwner(const QString &exe, const IdsByPath &launchers, const IdsB
     return id.isEmpty() ? uniqueId(wrapperDirs.value(file.path())) : id;
 }
 
+// Chromium and Electron move their first process from the unit it was started
+// in to a scope with its own PID in the name. Its helpers stay behind.
+bool scopeNamedAfter(const QString &scope, const QString &pid)
+{
+    auto name = QStringView(scope);
+    if (!name.endsWith(u".scope"))
+        return false;
+    name.chop(6);
+    return name.endsWith(pid) && name.chopped(pid.size()).endsWith(u'-');
+}
+
 struct ProcessOwner {
     QString parent;
     QString app;
+    QString startedIn{}; // Only counts if no launcher is found.
 };
 
 void attributeProcesses(const SystemPaths &paths, const auto &readOwner,
@@ -1663,7 +1678,7 @@ void attributeProcesses(const SystemPaths &paths, const auto &readOwner,
         return identity;
     };
     const auto resolve = [&](const QString &pid) {
-        QString id;
+        QString id, startedIn;
         QSet<QString> seen;
         for (auto ancestor = pid; !ancestor.isEmpty() && !seen.contains(ancestor);) {
             if (stop.stop_requested() || excluded.contains(ancestor)) {
@@ -1676,10 +1691,12 @@ void attributeProcesses(const SystemPaths &paths, const auto &readOwner,
             const auto identity = identityFor(ancestor);
             if (!identity.app.isEmpty()) {
                 id = identity.app;
+            } else if (!identity.startedIn.isEmpty()) {
+                startedIn = identity.startedIn;
             }
             ancestor = identity.parent;
         }
-        return id;
+        return id.isEmpty() ? startedIn : id;
     };
     auto candidates = unmatched;
     if (fallback) {
@@ -2224,6 +2241,45 @@ const QString &MemoryCollector::identityLauncher(CachedProcessIdentity &identity
     return *identity.launcher;
 }
 
+// Whether a process that hides its executable could belong to another app than
+// the unit's or the row's. It can choose argv[0] and comm itself, so they only
+// ever count against it, and one of them naming another launcher is enough.
+bool MemoryCollector::commandNamesOtherApp(const QDir &process, const QString &unitApp, const QString &rowApp) const
+{
+    const auto command = readFileCapped(process.filePath(u"cmdline"_s), 4096);
+    auto comm = readFile(process.filePath(u"comm"_s));
+    if (comm && comm->endsWith('\n'))
+        comm->chop(1);
+    if (!command || !comm || comm->isEmpty())
+        return true;
+    const auto end = command->indexOf('\0');
+    auto program = QFile::decodeName(end < 0 ? *command : command->first(end));
+    // Chromium starts its helpers as /proc/self/exe, which would be this app here.
+    if (program.startsWith(u"/proc/"_s))
+        program.clear();
+    const auto name = program.sliced(program.lastIndexOf(u'/') + 1);
+
+    QSet<QString> byProgram, byComm;
+    if (QDir::isAbsolutePath(program)) {
+        // Resolved like the launchers in desktopExecutable().
+        const auto resolved = QFileInfo(program).canonicalFilePath();
+        const auto owner = launcherOwner(resolved.isEmpty() ? program : resolved, m_launchers, m_wrapperDirs);
+        if (!owner.isEmpty())
+            byProgram.insert(owner);
+    }
+    for (auto launcher = m_launchers.cbegin(); launcher != m_launchers.cend(); ++launcher) {
+        const auto file = launcher.key().sliced(launcher.key().lastIndexOf(u'/') + 1);
+        if (file == name)
+            byProgram.unite(*launcher);
+        if (QFile::encodeName(file).left(15) == *comm) // As much as the kernel keeps.
+            byComm.unite(*launcher);
+    }
+    const auto other = [&](const QSet<QString> &apps) {
+        return !apps.isEmpty() && !apps.contains(unitApp) && !apps.contains(rowApp);
+    };
+    return other(byProgram) || other(byComm);
+}
+
 QSet<QString> MemoryCollector::scopedControlPids(const QString &app, const QHash<QString, QString> &targetScopes)
 {
     if (app.isEmpty() || targetScopes.isEmpty())
@@ -2246,6 +2302,32 @@ QSet<QString> MemoryCollector::scopedControlPids(const QString &app, const QHash
 
     QSet<QString> verified;
     QByteArray statBuffer;
+    // The parents of the row's processes in units that name the app, read once
+    // if needed. See startedIn in resolveAppAttribution().
+    std::optional<QSet<uint>> starters;
+    const auto startedApp = [&](const QString &pid, const QString &scope) {
+        if (!scopeNamedAfter(scope, pid))
+            return false;
+        if (!starters) {
+            starters.emplace();
+            for (auto unit = units.cbegin(); unit != units.cend(); ++unit) {
+                const auto name = unit.key().section(u'/', -1);
+                if (excludedUnit(name) || appId(name, m_files) != app || name.startsWith(u"app-flatpak-"_s)
+                    || name.startsWith(u"snap."_s)) {
+                    continue;
+                }
+                for (const auto &child : *unit) {
+                    const QDir process(proc.filePath(child));
+                    uint parent = 0;
+                    if (!scopeNamedAfter(name, child) && processInScope(process, unit.key())
+                        && processStatSample<true>(process, statBuffer, &parent)) {
+                        starters->insert(parent);
+                    }
+                }
+            }
+        }
+        return starters->contains(pid.toUInt());
+    };
     for (auto unit = units.cbegin(); unit != units.cend(); ++unit) {
         const auto &scope = unit.key();
         const auto unitName = scope.section(u'/', -1);
@@ -2278,9 +2360,15 @@ QSet<QString> MemoryCollector::scopedControlPids(const QString &app, const QHash
             if (processInScope(process, scope)
                 && (!id->isEmpty() || QFileInfo(process.path()).ownerId() == m_paths.uid)) {
                 const auto sample = processStatSample<true>(process, statBuffer, &parent);
-                const auto executable = processExe(process);
-                const auto nameSpace = mountNamespace(process);
-                if (sample && !executable.isEmpty() && !nameSpace.isEmpty() && !hostMount.isEmpty()) {
+                bool denied = false;
+                const auto executable = processExe(process, &denied);
+                const auto nameSpace = denied ? QByteArray() : mountNamespace(process);
+                if (sample && denied) {
+                    // Without an identity it and its children are left alone.
+                    // Its mount namespace is hidden too.
+                    if (!commandNamesOtherApp(process, *id, app))
+                        identity = Identity{parent, {}, true};
+                } else if (sample && !executable.isEmpty() && !nameSpace.isEmpty() && !hostMount.isEmpty()) {
                     auto &cached = processIdentity(pid, process, sample->startTime, sample->nameHash, &executable);
                     identity = Identity{parent, identityLauncher(cached), nameSpace == hostMount};
                 }
@@ -2311,6 +2399,7 @@ QSet<QString> MemoryCollector::scopedControlPids(const QString &app, const QHash
             // foreign launcher's ownership. Unmatched units use the highest
             // launcher found within the unit, as in ancestry attribution.
             QString owner = *id;
+            QString first;
             auto ancestor = pid;
             qsizetype remaining = members.size();
             while (members.contains(ancestor) && remaining-- > 0) {
@@ -2327,8 +2416,10 @@ QSet<QString> MemoryCollector::scopedControlPids(const QString &app, const QHash
                         break;
                     }
                 }
-                ancestor = QString::number(identity->parent);
+                first = std::exchange(ancestor, QString::number(identity->parent));
             }
+            if (owner.isEmpty() && !members.contains(ancestor) && startedApp(first, scope))
+                owner = app;
             if (owner == app && remaining >= 0
                 && (ancestor.isEmpty() || !processInScope(QDir(proc.filePath(ancestor)), scope)))
                 verified.insert(pid);
@@ -2439,6 +2530,19 @@ bool MemoryCollector::resolveAppAttribution(AppAttribution &data, std::stop_toke
         return !m_mountNamespace->isEmpty() && identity.mountNamespace == m_mountNamespace;
     };
 
+    // A process that moved has no launcher when several apps share its program,
+    // like a system-wide Electron. A child inherits its parent's unit, so
+    // children in a unit that isn't named after them show where it was started.
+    // Empty means unknown.
+    QHash<uint, QString> startedIn;
+    QSet<uint> ambiguous;
+    for (const auto &pid : std::as_const(unmatched)) {
+        const auto scope = scopes.constFind(pid);
+        if (scope != scopes.cend() && scopeNamedAfter(*scope, pid)) {
+            startedIn.insert(pid.toUInt(), {});
+        }
+    }
+
     if (!m_launchers.isEmpty()) {
         for (auto scope = appScopes.begin(); scope != appScopes.end(); ++scope) {
             if (scope->sandboxed || !groups.contains(scope->app)) {
@@ -2457,6 +2561,13 @@ bool MemoryCollector::resolveAppAttribution(AppAttribution &data, std::stop_toke
                 const auto &sample = sampleFor(pid, process);
                 if (!sample.cpu) {
                     continue;
+                }
+                if (const auto parent = startedIn.find(sample.parent);
+                    parent != startedIn.end() && !scopeNamedAfter(scope.key(), pid)) {
+                    if (!parent->isEmpty() && *parent != scope->app) {
+                        ambiguous.insert(sample.parent);
+                    }
+                    *parent = scope->app;
                 }
                 auto &identity = identityFor(pid, process, sample);
                 const auto &owner = identityLauncher(identity);
@@ -2502,6 +2613,9 @@ bool MemoryCollector::resolveAppAttribution(AppAttribution &data, std::stop_toke
             }
         }
     }
+    for (const auto pid : std::as_const(ambiguous)) {
+        startedIn.remove(pid);
+    }
     if (fallback || !unmatched.isEmpty()) {
         const auto readOwner = [&](const QString &pid) -> ProcessOwner {
             const QDir process(proc.filePath(pid));
@@ -2522,9 +2636,14 @@ bool MemoryCollector::resolveAppAttribution(AppAttribution &data, std::stop_toke
             if (sample.executable || !identity.ownedByUser) {
                 identity.ownedByUser = sample.executable || QFileInfo(process.path()).ownerId() == paths.uid;
             }
-            return *identity.ownedByUser
-                ? ProcessOwner{QString::number(sample.parent), sandboxed ? QString() : identityLauncher(identity)}
-                : ProcessOwner{};
+            if (!*identity.ownedByUser) {
+                return {};
+            }
+            if (sandboxed) {
+                return {QString::number(sample.parent), {}};
+            }
+            return {QString::number(sample.parent), identityLauncher(identity),
+                    startedIn.isEmpty() ? QString() : startedIn.value(pid.toUInt())};
         };
         if (fallback && data.captured) {
             for (auto process = attributionSamples.cbegin(); process != attributionSamples.cend(); ++process) {

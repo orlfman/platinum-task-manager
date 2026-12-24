@@ -249,6 +249,28 @@ extern "C" int __wrap_openat(int directory, const char *name, int flags, ...)
     return __real_openat(directory, name, flags);
 }
 
+// A fixture process with a "locked" file refuses to show its executable.
+extern "C" ssize_t __real_readlink(const char *path, char *target, size_t size);
+extern "C" ssize_t __wrap_readlink(const char *path, char *target, size_t size)
+{
+    const std::string_view file(path);
+    if (file.ends_with("/exe") && ::access((std::string(file.substr(0, file.size() - 3)) + "locked").c_str(), F_OK) == 0) {
+        errno = EACCES;
+        return -1;
+    }
+    return __real_readlink(path, target, size);
+}
+
+extern "C" ssize_t __real_readlinkat(int directory, const char *name, char *target, size_t size);
+extern "C" ssize_t __wrap_readlinkat(int directory, const char *name, char *target, size_t size)
+{
+    if (std::strcmp(name, "exe") == 0 && ::faccessat(directory, "locked", F_OK, 0) == 0) {
+        errno = EACCES;
+        return -1;
+    }
+    return __real_readlinkat(directory, name, target, size);
+}
+
 extern "C" ssize_t __real_read(int fd, void *buffer, size_t count);
 extern "C" ssize_t __wrap_read(int fd, void *buffer, size_t count)
 {
@@ -406,6 +428,33 @@ struct EndTaskFixture : Fixture {
         const auto link = dir.filePath(directory + u"exe"_s);
         QFile::remove(link);
         QVERIFY(QFile::link(executable, link));
+    }
+
+    void command(int pid, const QByteArray &comm, const QByteArray &cmdline, uint savedUid)
+    {
+        const auto directory = u"proc/%1/"_s.arg(pid);
+        const auto id = QByteArray::number(pid);
+        const auto uid = QByteArray::number(paths.uid);
+        write(directory + u"stat"_s, id + " (" + comm + ") S 1 1 1" + QByteArray(" 0").repeated(15) + " 77 0 0\n");
+        write(directory + u"status"_s, "Name:\t" + comm + "\nTgid:\t" + id + "\nPid:\t" + id + "\nUid:\t" + uid + '\t' + uid
+              + '\t' + QByteArray::number(savedUid) + '\t' + uid + '\n');
+        write(directory + u"cmdline"_s, cmdline);
+    }
+
+    // Like PR_SET_DUMPABLE 0: the command can be read, exe and environ can't.
+    void lock(int pid)
+    {
+        const auto directory = u"proc/%1/"_s.arg(pid);
+        command(pid, "vault", "vault", paths.uid);
+        write(directory + u"locked"_s, {});
+        QCOMPARE(::chmod(QFile::encodeName(dir.filePath(directory + u"environ"_s)).constData(), 0), 0);
+    }
+
+    void unlock(int pid)
+    {
+        const auto directory = u"proc/%1/"_s.arg(pid);
+        QVERIFY(QFile::remove(dir.filePath(directory + u"locked"_s)));
+        QCOMPARE(::chmod(QFile::encodeName(dir.filePath(directory + u"environ"_s)).constData(), 0600), 0);
     }
 };
 
@@ -14380,6 +14429,104 @@ private Q_SLOTS:
         QCOMPARE(otherScope.state(), QProcess::Running);
     }
 
+    void endTaskLocked_data()
+    {
+        QTest::addColumn<int>("sessions");
+        QTest::addColumn<QString>("change");
+        QTest::addColumn<int>("prepared");
+        QTest::addColumn<int>("ended");
+        QTest::newRow("one-session") << 1 << QString() << 1 << 1;
+        QTest::newRow("two-sessions") << 2 << QString() << 0 << 0;
+        QTest::newRow("unknown-sessions") << -1 << QString() << 0 << 0;
+        QTest::newRow("only-environment-hidden") << 1 << u"exe-shown"_s << 0 << 0;
+        QTest::newRow("no-unit") << 1 << u"unscoped"_s << 0 << 0;
+        QTest::newRow("setuid") << 1 << u"setuid"_s << 0 << 0;
+        QTest::newRow("no-command") << 1 << u"no-command"_s << 0 << 0;
+        // Changed while the confirmation was open.
+        QTest::newRow("new-command") << 1 << u"later-command"_s << 1 << 0;
+        QTest::newRow("new-name") << 1 << u"later-name"_s << 1 << 0;
+        QTest::newRow("setuid-exec") << 1 << u"later-setuid"_s << 1 << 0;
+        QTest::newRow("unlocked") << 1 << u"later-unlocked"_s << 1 << 0;
+        QTest::newRow("other-unit") << 1 << u"later-unit"_s << 1 << 0;
+    }
+
+    void endTaskLocked()
+    {
+        QFETCH(int, sessions);
+        QFETCH(QString, change);
+        QFETCH(int, prepared);
+        QFETCH(int, ended);
+        EndTaskFixture f;
+        f.sessions = sessions;
+        f.process(101, "/app-example.scope", "DISPLAY=:3");
+        f.lock(101);
+        About::AppMemory app;
+        app.id = u"example"_s;
+        app.pids = {u"101"_s};
+        if (change == u"unscoped")
+            app.controlExecutables.insert(u"101"_s, u"/usr/bin/sleep"_s);
+        else
+            app.scopes.insert(u"101"_s, u"/app-example.scope"_s);
+        if (change == u"exe-shown")
+            QVERIFY(QFile::remove(f.dir.filePath(u"proc/101/locked"_s)));
+        else if (change == u"setuid")
+            f.command(101, "vault", "vault", 0);
+        else if (change == u"no-command")
+            QVERIFY(QFile::remove(f.dir.filePath(u"proc/101/cmdline"_s)));
+
+        const auto targets = About::prepareEndTask(app, {{}, ":3"}, f.source);
+        QCOMPARE(About::endTargetCount(*targets), prepared);
+        if (change == u"later-command")
+            f.command(101, "vault", "other", f.paths.uid);
+        else if (change == u"later-name")
+            f.command(101, "other", "vault", f.paths.uid);
+        else if (change == u"later-setuid")
+            f.command(101, "vault", "vault", 0);
+        else if (change == u"later-unlocked")
+            f.unlock(101);
+        else if (change == u"later-unit")
+            f.write(u"proc/101/cgroup"_s, "0::/app-other.scope\n");
+        const auto result = About::endTask(*targets);
+        QCOMPARE(result.ended, ended);
+        QCOMPARE(result.failed, 0);
+        QCOMPARE(result.skipped.total(), 1 - ended);
+        QCOMPARE(f.sent.size(), ended);
+    }
+
+    void endTaskLockedChild()
+    {
+        QProcess child;
+        const auto cleanup = qScopeGuard([&] {
+            if (child.state() != QProcess::NotRunning) {
+                child.kill();
+                child.waitForFinished();
+            }
+        });
+        child.start(QCoreApplication::applicationFilePath(), {u"--locked-child"_s});
+        QVERIFY(child.waitForStarted() && child.waitForReadyRead());
+        const auto pid = QString::number(child.processId());
+        const auto root = u"/proc/"_s + pid;
+        QVERIFY(QFile::symLinkTarget(root + u"/exe"_s).isEmpty());
+        QVERIFY(!QFile(root + u"/environ"_s).open(QIODevice::ReadOnly));
+        QFile cgroup(root + u"/cgroup"_s);
+        QVERIFY(cgroup.open(QIODevice::ReadOnly));
+        const auto unit = cgroup.readAll().split('\n').constFirst();
+        if (!unit.startsWith("0::/") || unit == "0::/")
+            QSKIP("Requires a cgroup v2 unit");
+        About::AppMemory app;
+        app.id = u"test-owned-child"_s;
+        app.pids.insert(pid);
+        app.scopes.insert(pid, QString::fromUtf8(unit.sliced(3)));
+        auto source = About::systemEndTaskSource(About::systemPaths());
+        source.graphicalSessions = [] { return 1; };
+        source.attributedPids = {}; // The test runner's unit isn't an app's.
+        const auto targets = About::prepareEndTask(app, {{}, ":72"}, source);
+        QCOMPARE(About::endTargetCount(*targets), 1);
+        QCOMPARE(About::endTask(*targets).ended, 1);
+        QVERIFY(child.waitForFinished());
+        QCOMPARE(child.exitStatus(), QProcess::CrashExit);
+    }
+
     void endTaskPidReuse()
     {
         const auto executable = QStandardPaths::findExecutable(u"sleep"_s);
@@ -15562,6 +15709,12 @@ static bool enforceTestIsolation(int argc, char **argv)
 
 int main(int argc, char **argv)
 {
+    if (argc == 2 && std::strcmp(argv[1], "--locked-child") == 0) {
+        if (prctl(PR_SET_DUMPABLE, 0, 0, 0, 0) != 0 || write(STDOUT_FILENO, "ready\n", 6) != 6)
+            return 2;
+        for (;;)
+            pause();
+    }
     if (!enforceTestIsolation(argc, argv))
         return 1;
     QApplication app(argc, argv);
