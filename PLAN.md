@@ -2,10 +2,17 @@
 
 ## Status
 
-**Final check of #553, #554, #558 and #559 verified, 2026-12-24 (Gemini, Gemini Neon).** [Current findings](AUDIT.md) · [Report](docs/audits/2026/12/24.md#2026-12-24-gemini-gemini-neon--final-check-of-553-554-558-and-559-working-tree-over-4eb2498).
-**#553 (P1)**, **#554 (P1)**, **#558 (P1)**, and **#559 (P2)** are all **Verified in code** (no open findings). No regressions over `4eb2498` or `1dab20e6fae8` and no plausible wrong results with real apps; all 11 independent real-app fixture scenarios in `build/audit-553d/check.cpp` pass identically in Release and ASan. Release and leak-checked ASan/UBSan each pass `about-system-data` (167/167), `about-window` (673/673 across 169 functions), and all 24 other CTest targets; `build/fix-553d/sample.log` medians match `docs/PERFORMANCE.md`; `/usr/local/bin/platinum-task-manager` matches `build/system` (`4b920fa5aab7`). Committed in two parts and pushed at the user's request, who accepted `~4 µs` per sample and `0.3 ms` startup. Next: [next work](docs/NEXT-WORK.md), starting with a design review of the memory plan. The feature freeze continues. Claims clear.
+**A memory figure for apps that hide themselves, 2026-12-24 (Claude Code, Claude Opus 5.6).** [Plan](docs/PLAN-HIDDEN-APP-MEMORY.md) · [Current findings](AUDIT.md) · [Index](docs/audits/INDEX.md).
+Bitwarden and KeePassXC show "≈ 446.6 MB" and "≈ 117.2 MB" instead of "Unavailable". The user chose the ≈ for both, and only from 1 % estimated on. All tests pass, no measurable cost.
+The user has installed `a73283d22b21` and tested it, also Close and End Task on two entries of one mpv.
+Gemini checked it with #560, no findings. After that only tooltips changed (#561, reported by the user). The user has installed
+`a63941370ece` and had it committed and pushed. #561 still needs an independent check, together with the next work. After that: the "Threads" heading and #562 in [next work](docs/NEXT-WORK.md).
+The feature freeze continues. Claims clear.
 
 ### Earlier status (historical)
+
+**Final check of #553, #554, #558 and #559 verified, 2026-12-24 (Gemini, Gemini Neon).** [Current findings](AUDIT.md) · [Report](docs/audits/2026/12/24.md#2026-12-24-gemini-gemini-neon--final-check-of-553-554-558-and-559-working-tree-over-4eb2498).
+**#553 (P1)**, **#554 (P1)**, **#558 (P1)**, and **#559 (P2)** are all **Verified in code** (no open findings). No regressions over `4eb2498` or `1dab20e6fae8` and no plausible wrong results with real apps; all 11 independent real-app fixture scenarios in `build/audit-553d/check.cpp` pass identically in Release and ASan. Release and leak-checked ASan/UBSan each pass `about-system-data` (167/167), `about-window` (673/673 across 169 functions), and all 24 other CTest targets; `build/fix-553d/sample.log` medians match `docs/PERFORMANCE.md`; `/usr/local/bin/platinum-task-manager` matches `build/system` (`4b920fa5aab7`). Committed in two parts and pushed at the user's request, who accepted `~4 µs` per sample and `0.3 ms` startup. Next: [next work](docs/NEXT-WORK.md), starting with a design review of the memory plan. The feature freeze continues. Claims clear.
 
 **#553 and #558 closed with narrower rules, #559 (terminal tabs) fixed, 2026-12-24 (Claude Code, Claude Opus 5.6).** [Current findings](AUDIT.md) · [Index](docs/audits/INDEX.md).
 Gemini reviewed the design first this time. All tests pass, 240,000 random trees agree, about 4 µs more per sample. The user tried Close and End Task on

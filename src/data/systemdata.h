@@ -114,6 +114,11 @@ struct AppMemory {
     QSet<QString> pids;
     QHash<QString, QString> scopes;
     QHash<QString, QString> controlExecutables; // Verified executable by PID for unscoped processes.
+    // How much of kib is estimated, because processes refuse their exact memory.
+    // Small is less than 1 %. For the system, Part says that this holds for an app.
+    enum class Estimate { None, Small, Part, All };
+    Estimate estimate = Estimate::None;
+    bool approximate() const { return estimate >= Estimate::Part; }
 };
 
 struct MemorySnapshot {

@@ -676,7 +676,7 @@ class AboutWindowTest : public QObject
         return app;
     }
 
-    static void publishCloseRows(Window &window, QList<About::AppMemory> apps)
+    static void publishCloseRows(Window &window, QList<About::AppMemory> apps, std::optional<quint64> total = {})
     {
         window.m_timer->disconnect(&window);
         window.show();
@@ -684,6 +684,7 @@ class AboutWindowTest : public QObject
         Window::Refresh refresh{};
         refresh.task.page = Window::Page::Applications;
         refresh.memory.emplace().apps = std::move(apps);
+        refresh.memory->total = total;
         QSignalSpy applied(&window.m_watcher, &QFutureWatcherBase::finished);
         window.m_watcher.setFuture(QtFuture::makeReadyValueFuture(std::move(refresh)));
         QTRY_COMPARE(applied.size(), 1);
@@ -15814,6 +15815,132 @@ private Q_SLOTS:
         QCOMPARE(model->index(0, 1).data().toString(), u"12.5%"_s);
         QCOMPARE(model->index(1, 1).data().toString(), u"22.5%"_s);
         QVERIFY(changes.isEmpty());
+    }
+
+    // KeePassXC and Bitwarden refuse their exact memory.
+    void approximateMemory()
+    {
+        const QLocale previousLocale;
+        const auto restoreLocale = qScopeGuard([&] { QLocale::setDefault(previousLocale); });
+        QLocale::setDefault(QLocale::c());
+        Fixture f;
+        Window window(f.paths);
+        using enum About::AppMemory::Estimate;
+        const auto app = [](const QString &id, quint64 kib, About::AppMemory::Estimate estimate, int processes) {
+            About::AppMemory row;
+            row.id = id;
+            row.name = id.isEmpty() ? u"zz system"_s : id; // The last row.
+            row.kib = kib;
+            row.estimate = estimate;
+            for (int pid = 1; pid <= processes; ++pid)
+                row.pids.insert(id + QString::number(pid));
+            return row;
+        };
+        const auto show = [&](About::AppMemory::Estimate estimate, int processes, bool partial = false) {
+            auto vault = app(u"vault"_s, 466124, estimate, processes);
+            vault.partial = partial;
+            auto system = app({}, 900000, vault.approximate() ? Part : None, 0);
+            system.partial = partial;
+            publishCloseRows(window, {app(u"editor"_s, 300000, None, 1), vault, system}, 64000000);
+        };
+        show(None, 2);
+        auto *model = window.m_apps->model();
+        const auto at = [&](int row, int column, int role = Qt::DisplayRole) { return plainTooltip(model->index(row, column).data(role).toString()); };
+        const auto tip = [&](int row, int column = 2) { return at(row, column, Qt::ToolTipRole); };
+        QCOMPARE(at(1, 0), u"vault"_s);
+        QCOMPARE(at(1, 2), u"455.2 MB"_s);
+        QCOMPARE(tip(1), QString());
+        const auto system = tip(2);
+
+        QSignalSpy changes(model, &QAbstractItemModel::dataChanged);
+        const auto changed = [&](int row, int column) {
+            return std::ranges::any_of(changes, [&](const auto &change) {
+                const auto from = change[0].toModelIndex(), to = change[1].toModelIndex();
+                return from.row() <= row && row <= to.row() && from.column() <= column && column <= to.column();
+            });
+        };
+        show(All, 2); // The same figure.
+        QCOMPARE(at(1, 2), u"≈ 455.2 MB"_s);
+        QCOMPARE(at(1, 2, Qt::AccessibleTextRole), u"approximately 455.2 MB"_s);
+        QVERIFY(changed(1, 2) && changed(1, 3) && changed(2, 2));
+        QVERIFY(!changed(1, 0) && !changed(2, 0));
+        QVERIFY(!changed(0, 2));
+        QVERIFY(tip(1).startsWith(u"vault: approximate."_s));
+        QVERIFY(tip(1).contains(u"larger or smaller"_s));
+        // Only the memory column explains it.
+        QCOMPARE(tip(1, 0), u"vault"_s);
+        QCOMPARE(tip(1, 3), u"approximately 0.7% of RAM"_s);
+        QCOMPARE(at(1, 3, Qt::AccessibleTextRole), u"approximately 0.7% of RAM"_s);
+        QCOMPARE(tip(0, 3), u"0.5% of RAM"_s);
+        QCOMPARE(tip(2, 0), u"zz system"_s);
+        const auto heading = model->headerData(2, Qt::Horizontal, Qt::ToolTipRole).toString();
+        QVERIFY(heading.contains(u"≈"_s) && heading.contains(u"PSS"_s));
+        QCOMPARE(at(0, 2), u"293.0 MB"_s);
+        QCOMPARE(tip(0), QString());
+        // The system's row is always an estimate, so it gets no mark.
+        QCOMPARE(at(2, 2), u"878.9 MB"_s);
+        QVERIFY(tip(2) != system && tip(2).startsWith(u"Estimated system memory."_s));
+
+        changes.clear();
+        show(All, 2);
+        QVERIFY(changes.isEmpty());
+        show(All, 1); // Only what it says changes.
+        QVERIFY(changed(1, 2));
+        QVERIFY(tip(1).contains(u"probably smaller"_s));
+        QVERIFY(tip(1).contains(u"This application doesn't let others"_s));
+
+        // Only some of the processes hide, like a small helper.
+        changes.clear();
+        show(Part, 3);
+        QCOMPARE(at(1, 2), u"≈ 455.2 MB"_s);
+        QVERIFY(changed(1, 2));
+        QVERIFY(tip(1).startsWith(u"vault: approximate. Some of its processes don't let others"_s));
+        QVERIFY(!tip(1).contains(u"This application"_s));
+        changes.clear();
+        show(Small, 3);
+        QCOMPARE(at(1, 2), u"455.2 MB"_s);
+        QCOMPARE(at(1, 2, Qt::AccessibleTextRole), QString());
+        QVERIFY(changed(1, 2) && changed(2, 2));
+        QCOMPARE(tip(1), u"vault: a small part of the memory is estimated, because some processes don't let others read it exactly."_s);
+        QCOMPARE(tip(2), system);
+        show(Small, 3, true);
+        QVERIFY(tip(1).startsWith(u"vault: a small part"_s) && tip(1).endsWith(u"Some processes could not be measured."_s));
+
+        show(All, 2, true);
+        QVERIFY(tip(1).startsWith(u"vault: approximate."_s) && tip(1).endsWith(u"Some processes could not be measured."_s));
+        QVERIFY(tip(2).contains(u"could not be measured"_s));
+        QCOMPARE(tip(1, 0), u"vault"_s);
+        show(None, 2, true);
+        QCOMPARE(tip(1), u"vault: some processes could not be measured."_s);
+        QCOMPARE(tip(1, 0), u"vault"_s);
+        QCOMPARE(tip(1, 3), u"0.7% of RAM"_s);
+        QCOMPARE(tip(2, 0), u"zz system"_s);
+        show(All, 2, true);
+
+        QLocale::setDefault(QLocale(QLocale::German));
+        QEvent locale(QEvent::LocaleChange);
+        QCoreApplication::sendEvent(qApp, &locale);
+        QCOMPARE(at(1, 2), u"≈ 455,2 MB"_s);
+        QLocale::setDefault(QLocale::c());
+        QCoreApplication::sendEvent(qApp, &locale);
+        show(None, 2);
+        QCOMPARE(at(1, 2), u"455.2 MB"_s);
+        QCOMPARE(tip(1), QString());
+        QCOMPARE(tip(2), system);
+
+        // The longest one fits, also with the sort arrow.
+        window.m_apps->sortByColumn(2, Qt::DescendingOrder);
+        QStyleOptionViewItem option;
+        option.initFrom(window.m_apps);
+        option.font = window.m_apps->font();
+        option.fontMetrics = QFontMetrics(option.font);
+        auto longest = app(u"vault"_s, 1048473, All, 2);
+        publishCloseRows(window, {longest});
+        QCOMPARE(at(0, 2), u"≈ 1023.9 MB"_s);
+        const int width = window.m_apps->header()->sectionSize(2);
+        QVERIFY(window.m_apps->itemDelegate()->sizeHint(option, model->index(0, 2)).width() <= width);
+        // Styles need up to 24 pixels around it, as Breeze does with a large font.
+        QVERIFY(window.m_apps->header()->fontMetrics().horizontalAdvance(at(0, 2)) + 24 <= width);
     }
 
     void shareBarToggle()

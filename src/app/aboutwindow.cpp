@@ -369,6 +369,7 @@ public:
     }
 
     static QString unavailableText() { return tr("Unavailable"); }
+    static QString approximateText(quint64 kib) { return tr("≈ %1").arg(readableSize(kib)); }
     static QString cpuPlaceholder() { return tr("—"); }
 
     void setShareMetric(ShareMetric metric)
@@ -428,7 +429,8 @@ public:
             }
             if (section == Memory) {
                 return tr("App memory is proportional set size (PSS). It normally refreshes every %1 seconds "
-                          "and refreshes sooner when the app's processes change. The system estimate uses the latest app readings.")
+                          "and refreshes sooner when the app's processes change. A figure with ≈ is estimated, because the app doesn't "
+                          "let others read its exact memory. The system estimate uses the latest app readings.")
                     .arg(MemoryCollector::PssInterval.count());
             }
             if (section == Share) {
@@ -496,9 +498,14 @@ public:
                 return index.column() == Share && entry.cpuTenths
                     ? tr("%1 of CPU. %2").arg(entry.cpuText, estimate) : estimate;
             }
-            if (app.id.isEmpty() && index.column() != Share) {
+            if (index.column() == Application) {
+                return textTooltip(app.name);
+            }
+            if (app.id.isEmpty() && index.column() == Memory) {
                 return app.partial
                     ? tr("Estimated system memory. Some application processes could not be measured.")
+                    : app.approximate()
+                    ? tr("Estimated system memory. The memory of some applications is approximate, so this can be a little too low.")
                     : tr("Estimated system memory after subtracting application memory excluding file-backed pages.");
             }
             if (index.column() == Cpu) {
@@ -507,14 +514,29 @@ public:
                                       .arg(app.name, entry.cpuText, QString::number(MemoryCollector::SampleInterval.count())))
                     : textTooltip(tr("%1: CPU usage is measured across two samples.").arg(app.name));
             }
-            if (app.partial && !(index.column() == Share && m_shareMetric == ShareMetric::Cpu)) {
-                return textTooltip(tr("%1: some processes could not be measured.").arg(app.name));
+            using Estimate = AppMemory::Estimate;
+            if (index.column() == Memory && app.estimate != Estimate::None) {
+                auto text = app.estimate == Estimate::Small
+                    ? tr("%1: a small part of the memory is estimated, because some processes don't let others read it exactly.")
+                    : app.estimate == Estimate::Part
+                    ? tr("%1: approximate. Some of its processes don't let others read their exact memory. What they share is "
+                         "counted once, so the true figure can be larger or smaller.")
+                    : app.pids.size() == 1
+                    ? tr("%1: approximate. This application doesn't let others read its exact memory. The true figure is probably smaller.")
+                    : tr("%1: approximate. This application doesn't let others read its exact memory. What its processes share is "
+                         "counted once, so the true figure can be larger or smaller.");
+                if (app.partial)
+                    text += u' ' + tr("Some processes could not be measured.");
+                return textTooltip(text.arg(app.name));
             }
-            if (index.column() == Application) {
-                return textTooltip(app.name);
+            if (index.column() == Memory && app.partial) {
+                return textTooltip(tr("%1: some processes could not be measured.").arg(app.name));
             }
             [[fallthrough]];
         case Qt::AccessibleTextRole:
+            if (index.column() == Memory && role == Qt::AccessibleTextRole && marked(app)) {
+                return tr("approximately %1").arg(readableSize(*app.kib));
+            }
             if (index.column() == Cpu) {
                 return entry.cpuTenths ? tr("%1 CPU").arg(entry.cpuText) : unavailableText();
             }
@@ -523,7 +545,8 @@ public:
                     return entry.cpuTenths ? tr("%1 of CPU").arg(entry.cpuText) : unavailableText();
                 }
                 const auto share = shareValue(entry);
-                return share ? tr("%1% of RAM").arg(QLocale().toString(100 * *share, 'f', 1)) : unavailableText();
+                const auto percent = share ? QLocale().toString(100 * *share, 'f', 1) : QString();
+                return !share ? unavailableText() : marked(app) ? tr("approximately %1% of RAM").arg(percent) : tr("%1% of RAM").arg(percent);
             }
             break;
         case ShareRole:
@@ -601,7 +624,7 @@ public:
             const auto incomingCpuTenths = cpuDisplayTenths(incoming.cpuPercent);
             if (it == m_rows.cend()) {
                 const QString cpuText = formatCpuTenths(incomingCpuTenths);
-                const QString memoryText = formatMemory(incoming.kib);
+                const QString memoryText = formatMemory(incoming);
                 beginInsertRows({}, row, row);
                 m_rows.insert(row, {std::move(incoming), incomingCpuTenths, cpuText, memoryText});
                 endInsertRows();
@@ -618,16 +641,18 @@ public:
             const bool iconChanged = previous.icon != incoming.icon;
             const bool cpuChanged = entry.cpuTenths != incomingCpuTenths;
             const bool memoryChanged = previous.kib != incoming.kib;
-            const bool partialChanged = previous.partial != incoming.partial;
+            // What the tooltips say about the figure.
+            const bool partialChanged = previous.partial != incoming.partial || previous.estimate != incoming.estimate
+                || (incoming.estimate == AppMemory::Estimate::All && (previous.pids.size() == 1) != (incoming.pids.size() == 1));
             previous = std::move(incoming);
             if (cpuChanged) {
                 entry.cpuTenths = incomingCpuTenths;
                 entry.cpuText = formatCpuTenths(incomingCpuTenths);
             }
-            if (memoryChanged) {
-                entry.memoryText = formatMemory(entry.app.kib);
+            if (memoryChanged || partialChanged) {
+                entry.memoryText = formatMemory(entry.app);
             }
-            if (nameChanged || iconChanged || partialChanged) {
+            if (nameChanged || iconChanged) {
                 Q_EMIT dataChanged(index(row, Application), index(row, Application));
             }
             if (cpuChanged) {
@@ -656,12 +681,13 @@ protected:
                 m_collator = makeCollator();
                 for (auto &entry : m_rows) {
                     entry.cpuText = formatCpuTenths(entry.cpuTenths);
-                    entry.memoryText = formatMemory(entry.app.kib);
+                    entry.memoryText = formatMemory(entry.app);
                 }
                 if (!m_rows.isEmpty()) {
                     Q_EMIT dataChanged(index(0, Cpu), index(rowCount() - 1, Memory), {Qt::DisplayRole});
                     Q_EMIT dataChanged(index(0, Cpu), index(rowCount() - 1, Cpu),
                                        {Qt::ToolTipRole, Qt::AccessibleTextRole});
+                    Q_EMIT dataChanged(index(0, Memory), index(rowCount() - 1, Memory), {Qt::AccessibleTextRole});
                     Q_EMIT dataChanged(index(0, Share), index(rowCount() - 1, Share),
                                        {Qt::ToolTipRole, Qt::AccessibleTextRole});
                 }
@@ -756,9 +782,12 @@ private:
         return tenths ? QObject::tr("%1%").arg(QLocale().toString(*tenths / 10.0, 'f', 1)) : cpuPlaceholder();
     }
 
-    static QString formatMemory(const std::optional<quint64> &kib)
+    // The system's row is always an estimate and says so in its tooltip.
+    static bool marked(const AppMemory &app) { return app.approximate() && app.kib && !app.id.isEmpty(); }
+
+    static QString formatMemory(const AppMemory &app)
     {
-        return kib ? readableSize(*kib) : unavailableText();
+        return marked(app) ? approximateText(*app.kib) : app.kib ? readableSize(*app.kib) : unavailableText();
     }
 
     CachedIcon loadIcon(const QString &name) const
@@ -3265,6 +3294,8 @@ void AboutWindow::updateMetrics()
     const auto memoryHeading = m_model->headerData(Memory, Qt::Horizontal, Qt::DisplayRole).toString();
     header->resizeSection(Memory, std::max({metrics.horizontalAdvance(memoryHeading) + 24,
                                             metrics.horizontalAdvance(ApplicationMemoryModel::unavailableText()) + 24,
+                                            // The longest one, 1023.9 MB.
+                                            metrics.horizontalAdvance(ApplicationMemoryModel::approximateText(1048473)) + 24,
                                             header->sectionSizeHint(Memory)}));
     using Metric = ApplicationMemoryModel::ShareMetric;
     header->resizeSection(Share, std::max({164,

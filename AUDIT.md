@@ -4,7 +4,7 @@
 
 Last updated 2026-12-24
 
-Next finding number #560
+Next finding number #563
 
 ## Current counts
 
@@ -12,12 +12,13 @@ Next finding number #560
 | --- | ---: | ---: | ---: | ---: | ---: |
 | P1 | 0 | 0 | 0 | 0 | 0 |
 | P2 | 0 | 0 | 0 | 0 | 0 |
-| P3 | 0 | 0 | 0 | 0 | 0 |
+| P3 | 1 | 0 | 0 | 0 | 0 |
 
 ## Active findings
 
 | ID | Priority | State | Area | Remaining work or decision | Latest report |
 | --- | --- | --- | --- | --- | --- |
+| [#562](docs/audits/INDEX.md#finding-562) | P3 | Open | Applications | Don't open a file without a name | [12/24 L218](docs/audits/2026/12/24.md#2026-12-24-claude-code-claude-opus-56--memory-tooltips-only-on-the-memory-column-561) |
 
 ## Reservations
 
@@ -33,8 +34,8 @@ Next finding number #560
 
 | Report | Outcome |
 | --- | --- |
-| [2026-12-24 · Final check of #553, #554, #558 and #559](docs/audits/2026/12/24.md#2026-12-24-gemini-gemini-neon--final-check-of-553-554-558-and-559-working-tree-over-4eb2498) | All four verified in code; no regressions over `4eb2498`/`1dab20e6fae8` and no plausible real-app breaks. No open findings. |
-| [2026-12-24 · #553 and #558 after Gemini's review](docs/audits/2026/12/24.md#2026-12-24-claude-code-claude-opus-56--553-and-558-after-geminis-review-new-559) | Closed with narrower rules. New #559 (terminal tabs) fixed. Awaiting an independent check. |
-| [2026-12-24 · Adversarial review of #553–#558](docs/audits/2026/12/24.md#2026-12-24-gemini-gemini-neon--adversarial-review-of-553-to-558-working-tree-over-4eb2498) | #554, #555, #557 verified in code; #553 and #558 returned to Open (P1) with plausible profile breaks and 3 regressions over `4eb2498`. |
-| [2026-12-24 · #553–#558 after Codex's review](docs/audits/2026/12/24.md#2026-12-24-claude-code-claude-opus-56--553-to-558-after-codexs-review) | All five closed. Awaiting an independent check. |
-| [2026-12-24 · App control review](docs/audits/2026/12/24.md#2026-12-24-codex-gpt-6--app-control-review-of-4eb2498) | #553–#555, #557 and #558 open. Three wrong target sets, one missed cancellation and one stale row. |
+| [2026-12-24 · Independent check of #561](docs/audits/2026/12/24.md#2026-12-24-gemini-gemini-neon--independent-check-of-561-memory-tooltips-working-tree-over-6238099) | #561 verified in code; all columns, heading, and screen-reader roles clean. #562 remains Open. |
+| [2026-12-24 · Self-check of the memory figure](docs/audits/2026/12/24.md#2026-12-24-claude-code-claude-opus-56--self-check-of-the-memory-figure) | No new findings. All steps together cost nothing measurable while running. |
+| [2026-12-24 · Memory tooltips](docs/audits/2026/12/24.md#2026-12-24-claude-code-claude-opus-56--memory-tooltips-only-on-the-memory-column-561) | #561 fixed, awaiting an independent check. #562, a needless log line, is open. |
+| [2026-12-24 · Independent check of hidden app memory and #560](docs/audits/2026/12/24.md#2026-12-24-gemini-gemini-neon--independent-check-of-hidden-app-memory-and-560-working-tree-over-6238099) | #560 verified in code; no exact figures changed and no plausible real-app issues. No open findings. |
+| [2026-12-24 · The ≈ only where it matters](docs/audits/2026/12/24.md#2026-12-24-claude-code-claude-opus-56--the--only-where-it-matters) | Mark from 1 % estimated on, tooltips corrected. Awaiting an independent check. |

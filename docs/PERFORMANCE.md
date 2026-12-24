@@ -14800,3 +14800,31 @@ Antigravity and Claude open, one-minute load 1.3. Release code pinned to CPU 2, 
 About 4 µs more per sample (0.6 %). It's inherent: the unit and the program of a match are kept, and the slices above a unit are looked at. A first
 version took 7 µs more. File checks for known paths, a text search per unit and a double lookup are gone. The 0.3 ms at the start come from reading
 the start scripts of the menu entries, again only when an entry changes. Idle CPU and memory weren't measured. Logs: `build/fix-553d/sample.log`, `first.cpp`.
+
+## 2026-12-24, Claude Code (Claude Opus 5.6) — memory of hidden apps
+
+Commit `6238099` and the working tree. Core Ultra 7 270K Plus desktop, kernel 7.4.0, with Bitwarden (8 hidden processes), KeePassXC (1), ChatGPT, Antigravity,
+Claude, Firefox and Steam open, one-minute load 5.5, falling. Release code pinned to CPU 2, alternating runs, each the median of 15 whole
+`MemoryCollector::read()` calls with fresh PSS.
+
+| Work | Before | After |
+| --- | ---: | ---: |
+| Whole Applications read | 67.81 ms (67.68–68.17) | 67.62 ms (67.08–67.83) |
+
+Nothing measurable. Each hidden process adds three small reads every 2 s: why its PSS is refused, `statm`, and the start time. Before, it also cost
+a status read each time. Idle CPU, memory and startup weren't measured. Logs and tool: `build/memory-560/sample.log`, `rows.cpp`.
+
+## 2026-12-24, Claude Code (Claude Opus 5.6) — app control and memory of hidden apps, all steps together
+
+Every step from #530 to #561 was measured against the one before. This compares `b921272`, the commit before all of them, with the working tree over `6238099`.
+Core Ultra 7 270K Plus desktop, kernel 7.4.0, with Bitwarden, KeePassXC, ChatGPT, Antigravity, Claude, Firefox, Steam and Dolphin open, load 1.2 to 2.3.
+Reads are pinned to CPU 2, alternating. Idle CPU is `tools/idle-cpu.sh`, 40 s, offscreen, both builds at the same time on CPUs 2 and 3 and then swapped.
+
+| Work | Before all steps | Now |
+| --- | ---: | ---: |
+| Whole Applications read | 68.63 ms (68.02–69.00) | 68.63 ms (68.29–69.17) |
+| First attribution of a new collector | 4.52 ms (4.50–4.56) | 4.91 ms (4.88–4.94) |
+| Idle CPU, of one core | 2.27 % and 2.29 % | 2.29 % and 2.27 % |
+| PSS of the app, offscreen | 24,241 and 24,275 kB | 24,537 and 24,598 kB |
+
+No measurable cost while running, 0.4 ms more at the start and 0.3 MB more memory. Logs: `build/memory-560/total.log` and `idle-*.log`.

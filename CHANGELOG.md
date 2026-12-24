@@ -1,5 +1,20 @@
 # Changelog
 
+## 2026-12-24, Claude Code (Claude Opus 5.6) — Memory of apps that hide themselves
+
+- Apps like KeePassXC and Bitwarden show an approximate figure on the Applications page, marked with ≈, instead of "Unavailable". It's the own memory
+  of each hidden process from `statm`, plus what they share, counted once. Tooltips and screen readers say so. The memory column is a little
+  wider. Changed `src/data/systemdata.{cpp,h}`, `src/app/aboutwindow.cpp` and two tests. [Plan](docs/PLAN-HIDDEN-APP-MEMORY.md).
+- The ≈ needs an estimated part of at least 1 % (user, after seeing it on our own row because of KDE's helper for the Intel GPU). The tooltip says
+  whether the whole application hides, some of its processes, or only a small part.
+- Memory tooltips show only on the memory column (#561, reported by the user), also the older ones. The heading's tooltip explains the ≈.
+- Fixed #560: a reused process number could bring another process's memory into a row.
+- Release and leak-checked ASan/UBSan pass, sanitizer launch clean, 131 mutations caught. [Cost](docs/PERFORMANCE.md#2026-12-24-claude-code-claude-opus-56--memory-of-hidden-apps): nothing measurable. Idle CPU not
+  measured.
+- `a73283d22b21` is installed. The user tested the figures, our own row, and Close and End Task on two menu entries of the same mpv running side by side.
+  All of it works. Gemini checked it. `a63941370ece` with the new tooltips is installed. Committed at the user's request. See the
+  [report](docs/audits/2026/12/24.md#2026-12-24-claude-code-claude-opus-56--memory-of-hidden-apps-560-fixed).
+
 ## 2026-12-24, Gemini (Gemini Neon) — Final check of #553, #554, #558 and #559 (working tree over 4eb2498)
 
 - Independently verified **#553 (P1)**, **#554 (P1)**, **#558 (P1)**, and **#559 (P2)** in the uncommitted working tree over `4eb2498` (`build/system` `4b920fa5aab7`, matching installed `/usr/local/bin/platinum-task-manager`); all four marked **Verified in code** with zero open findings. See [audit report](docs/audits/2026/12/24.md#2026-12-24-gemini-gemini-neon--final-check-of-553-554-558-and-559-working-tree-over-4eb2498).

@@ -1074,6 +1074,7 @@ QList<GpuInfo> readGpus(const SystemPaths &paths, std::stop_token stop)
 struct PssReading {
     std::optional<quint64> pss;
     std::optional<quint64> pssFile;
+    std::optional<quint64> pssShmem;
 };
 
 PssReading parsePss(QByteArrayView bytes)
@@ -1086,9 +1087,50 @@ PssReading parsePss(QByteArrayView bytes)
         if (!reading.pssFile) {
             reading.pssFile = Detail::parseKibLine(line, "Pss_File");
         }
-        return !(reading.pss && reading.pssFile);
+        if (!reading.pssShmem) {
+            reading.pssShmem = Detail::parseKibLine(line, "Pss_Shmem");
+        }
+        return !(reading.pss && reading.pssFile && reading.pssShmem);
     });
     return reading;
+}
+
+// Resident memory of a process that refuses its PSS. Its own pages are anonymous,
+// the shared ones belong to files and shmem.
+struct ResidentKib {
+    quint64 own;
+    quint64 shared;
+};
+
+// /proc/<pid>/statm in pages: size, resident, shared, …
+std::optional<ResidentKib> parseStatm(QByteArrayView bytes)
+{
+    static const quint64 pageKib = quint64(std::max(0L, ::sysconf(_SC_PAGESIZE))) / 1024;
+    std::array<quint64, 3> pages{};
+    const char *at = bytes.data(), *const end = at + bytes.size();
+    for (auto &value : pages) {
+        const auto [next, error] = std::from_chars(at, end, value);
+        if (error != std::errc() || (next != end && *next != ' ' && *next != '\n')) {
+            return std::nullopt;
+        }
+        at = next == end ? end : next + 1;
+    }
+    const auto [size, resident, shared] = pages;
+    if (!pageKib || shared > resident || resident > std::numeric_limits<quint64>::max() / pageKib) {
+        return std::nullopt;
+    }
+    return ResidentKib{(resident - shared) * pageKib, shared * pageKib};
+}
+
+// Whether the kernel refuses a file, rather than not having it.
+bool refusesReading(const QString &path)
+{
+    const int fd = ::open(QFile::encodeName(path).constData(), O_RDONLY | O_CLOEXEC);
+    if (fd >= 0) {
+        ::close(fd);
+        return false;
+    }
+    return errno == EACCES || errno == EPERM;
 }
 
 bool checkedAdd(quint64 &sum, quint64 value)
@@ -3182,7 +3224,7 @@ MemorySnapshot MemoryCollector::read(const QString &prettyName, std::stop_token 
 
     QSet<QString> sampled;
     quint64 appNonFileTotal = 0;
-    bool partial = false;
+    bool partial = false, approximate = false;
     for (auto group = groups.cbegin(); group != groups.cend(); ++group) {
         // Use the same metadata that was used for attribution.
         const auto entry = m_entries.constFind(group.key());
@@ -3242,35 +3284,52 @@ MemorySnapshot MemoryCollector::read(const QString &prettyName, std::stop_token 
         }
 
         quint64 nonFileKib = 0;
+        // For an estimate, see below.
+        quint64 measuredShared = 0, hiddenShared = 0, estimated = 0;
+        bool measured = false, hides = false;
         bool cacheable = trackPss && completeIdentity;
         for (const auto &pid : row.pids) {
             if (stop.stop_requested()) {
                 return {};
             }
             const QDir process(paths.path(u"proc/"_s + pid));
-            const auto pss = readFileInto(process.filePath(u"smaps_rollup"_s), m_readBuffer)
-                ? parsePss(m_readBuffer) : PssReading{};
-            if (pss.pss) {
-                const auto start = startTimes.constFind(pid);
-                if (start != startTimes.cend()) {
-                    const auto now = processStatSample(process, m_readBuffer);
-                    if (now && now->startTime != *start) {
-                        // The PID now belongs to another process: drop the
-                        // reading, never cache it.
-                        cacheable = false;
-                        row.partial = true;
-                        continue;
-                    }
-                    if (!now) {
-                        // Exited or became a zombie right after the read. The
-                        // reading is still that process's (as before caching);
-                        // just don't cache it.
-                        cacheable = false;
-                    }
+            const auto path = process.filePath(u"smaps_rollup"_s);
+            const auto pss = readFileInto(path, m_readBuffer) ? parsePss(m_readBuffer) : PssReading{};
+            std::optional<ResidentKib> hidden;
+            if (!pss.pss && refusesReading(path) && readFileInto(process.filePath(u"statm"_s), m_readBuffer)) {
+                hidden = parseStatm(m_readBuffer);
+            }
+            if (pss.pss || hidden) {
+                // The number can belong to another process by now, also if the
+                // first one had ended before its CPU time was read.
+                const auto now = processStatSample(process, m_readBuffer);
+                const auto known = nextCpu.constFind(pid);
+                if (now && (known == nextCpu.cend() || now->startTime != known->startTime)) {
+                    cacheable = false;
+                    row.partial = true;
+                    continue;
                 }
+                if (!now) {
+                    // Exited or became a zombie right after the read. An exact
+                    // reading is still that process's (as before caching); just
+                    // don't cache it.
+                    cacheable = false;
+                    hidden.reset();
+                }
+            }
+            if (pss.pss) {
                 row.kib = row.kib.value_or(0) + *pss.pss;
                 const auto fileKib = pss.pssFile.value_or(0);
                 nonFileKib += *pss.pss - std::min(*pss.pss, fileKib);
+                measuredShared += fileKib + pss.pssShmem.value_or(0);
+                measured = true;
+            } else if (hidden) {
+                cacheable = false;
+                hides = true;
+                row.kib = row.kib.value_or(0) + hidden->own;
+                estimated += hidden->own;
+                nonFileKib += hidden->own;
+                hiddenShared = std::max(hiddenShared, hidden->shared);
             } else {
                 cacheable = false;
                 if (process.exists()) {
@@ -3281,6 +3340,17 @@ MemorySnapshot MemoryCollector::read(const QString &prettyName, std::stop_token 
                     }
                 }
             }
+        }
+        if (hides) {
+            // An app's processes mostly share the same files, so these count
+            // once. The PSS of the others has a part of them already.
+            const auto shared = hiddenShared - std::min(hiddenShared, measuredShared);
+            *row.kib += shared;
+            estimated += shared;
+            // A tiny helper that hides doesn't make the whole figure doubtful.
+            using enum AppMemory::Estimate;
+            row.estimate = !measured ? All : estimated >= *row.kib / 100.0 ? Part : Small;
+            approximate |= row.approximate();
         }
         appNonFileTotal += nonFileKib;
         if (cacheable && row.kib) {
@@ -3315,7 +3385,8 @@ MemorySnapshot MemoryCollector::read(const QString &prettyName, std::stop_token 
         }
         systemCpu = (busy - std::min(busy, attributed)) * percentPerTick;
     }
-    result.apps.append({{}, prettyName, {}, system, systemCpu, partial, {}, {}, {}});
+    result.apps.append({{}, prettyName, {}, system, systemCpu, partial, {}, {}, {},
+                        approximate ? AppMemory::Estimate::Part : AppMemory::Estimate::None});
     std::ranges::sort(result.apps, [](const auto &left, const auto &right) {
         const int order = QString::localeAwareCompare(left.name, right.name);
         return order == 0 ? left.id < right.id : order < 0;

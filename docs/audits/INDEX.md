@@ -580,6 +580,9 @@ Jump to [#1](#finding-1) · [#100](#finding-100) · [#200](#finding-200) · [#30
 | <a id="finding-557"></a>#557 | P2 | Applications | Hidden helper sampled before its command never counts | Verified in code | [12/23 L1684](2026/12/23.md#2026-12-23-claude-code-claude-opus-56--553-to-555-after-geminis-audit-new-557-and-558) | [12/24 L52](2026/12/24.md#2026-12-24-gemini-gemini-neon--adversarial-review-of-553-to-558-working-tree-over-4eb2498) |
 | <a id="finding-558"></a>#558 | P1 | Control | Joined command line hides another app's hidden helper | Verified in code | [12/23 L1687](2026/12/23.md#2026-12-23-claude-code-claude-opus-56--553-to-555-after-geminis-audit-new-557-and-558) | [12/24 L126](2026/12/24.md#2026-12-24-gemini-gemini-neon--final-check-of-553-554-558-and-559-working-tree-over-4eb2498) |
 | <a id="finding-559"></a>#559 | P2 | Applications | Programs in terminal tabs and tmux panes count as System | Verified in code | [12/24 L97](2026/12/24.md#2026-12-24-claude-code-claude-opus-56--553-and-558-after-geminis-review-new-559) | [12/24 L127](2026/12/24.md#2026-12-24-gemini-gemini-neon--final-check-of-553-554-558-and-559-working-tree-over-4eb2498) |
+| <a id="finding-560"></a>#560 | P2 | Applications | Reused process number brings another process's memory into a row | Verified in code | [12/24 L149](2026/12/24.md#2026-12-24-claude-code-claude-opus-56--memory-of-hidden-apps-560-fixed) | [12/24 L187](2026/12/24.md#2026-12-24-gemini-gemini-neon--independent-check-of-hidden-app-memory-and-560-working-tree-over-6238099) |
+| <a id="finding-561"></a>#561 | P3 | Applications | Memory tooltips on the name and the share | Verified in code | [12/24 L214](2026/12/24.md#2026-12-24-claude-code-claude-opus-56--memory-tooltips-only-on-the-memory-column-561) | [12/24 L246](2026/12/24.md#2026-12-24-gemini-gemini-neon--independent-check-of-561-memory-tooltips-working-tree-over-6238099) |
+| <a id="finding-562"></a>#562 | P3 | Applications | Log line for menu entries without a found program | Open | [12/24 L218](2026/12/24.md#2026-12-24-claude-code-claude-opus-56--memory-tooltips-only-on-the-memory-column-561) | [12/24 L218](2026/12/24.md#2026-12-24-claude-code-claude-opus-56--memory-tooltips-only-on-the-memory-column-561) |
 
 ## Calendar
 
@@ -612,7 +615,7 @@ ranges. Its last row covers only the original prefix of December 23.
 | [2026-12-21](2026/12/21.md) | 25 |
 | [2026-12-22](2026/12/22.md) | 43 |
 | [2026-12-23](2026/12/23.md) | 54 |
-| [2026-12-24](2026/12/24.md) | 5 |
+| [2026-12-24](2026/12/24.md) | 11 |
 
 ### Reports without a Platinum ID in the original log
 

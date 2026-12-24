@@ -214,6 +214,11 @@ private Q_SLOTS:
     void desktopLinkTargets();
     void cancelVersion();
     void unavailableMemory();
+    void hiddenMemory_data();
+    void hiddenMemory();
+    void hiddenMemoryChanges();
+    void memoryOfReusedPid_data();
+    void memoryOfReusedPid();
     void plasmaFallback();
     void cpuModel();
     void cpuTopology();
@@ -228,6 +233,195 @@ private Q_SLOTS:
     void appCpuSampleBeforePss_data();
     void appCpuSampleBeforePss();
 };
+
+namespace
+{
+// A process that refuses its exact memory. Other processes can still read statm.
+void hideMemory(Fixture &f, int pid, const QByteArray &statm)
+{
+    f.pss(pid, 1);
+    QVERIFY(QFile::setPermissions(f.dir.filePath(u"proc/%1/smaps_rollup"_s.arg(pid)), {}));
+    f.file(u"proc/%1/statm"_s.arg(pid), statm);
+}
+
+void memoryStat(Fixture &f, int pid, int start, char state = 'S')
+{
+    f.file(u"proc/%1/stat"_s.arg(pid), QByteArray::number(pid) + " (app) " + state + QByteArray(" 0").repeated(18) + ' '
+               + QByteArray::number(start) + " 0\n");
+}
+}
+
+void SystemDataTest::hiddenMemory_data()
+{
+    using Exact = QList<QList<int>>; // PSS, of it files and shmem, in kB with pages of 4 kB.
+    using enum AppMemory::Estimate;
+    QTest::addColumn<Exact>("readable");
+    QTest::addColumn<QByteArrayList>("hidden"); // statm
+    QTest::addColumn<int>("pages"); // Expected on top of the PSS.
+    QTest::addColumn<int>("less"); // Shared memory in the PSS that isn't counted again, in kB.
+    QTest::addColumn<int>("own"); // Pages that leave the system's row.
+    QTest::addColumn<AppMemory::Estimate>("estimate");
+    QTest::addColumn<bool>("partial");
+    using L = QByteArrayList;
+    const Exact none, one{{400, 100, 20}}, large{{4000, 900, 100}, {2000, 0, 0}};
+    QTest::newRow("exact") << one << L{} << 0 << 0 << 0 << None << false;
+    QTest::newRow("one-process") << none << L{"900 115 90 1 0 5 0\n"} << 115 << 0 << 25 << All << false;
+    QTest::newRow("shared-once") << none << L{"900 100 90", "900 80 60 1 0 5 0\n", "900 100 95 1 0 5 0\n"} << 130 << 0 << 35 << All << false;
+    QTest::newRow("mixed") << one << L{"900 510 500 1 0 5 0\n", "900 5 4 1 0 5 0\n"} << 511 << 120 << 11 << Part << false;
+    // The readable processes bring more shared memory than the hidden one has.
+    QTest::newRow("mixed-small") << large << L{"900 12 2 1 0 5 0\n"} << 10 << 0 << 10 << Small << false;
+    // From 1 % on it matters. Shared memory that is added counts as well.
+    QTest::newRow("one-percent") << Exact{{3960, 0, 0}} << L{"900 10 0 1 0 5 0\n"} << 10 << 0 << 10 << Part << false;
+    QTest::newRow("less") << Exact{{3964, 0, 0}} << L{"900 10 0 1 0 5 0\n"} << 10 << 0 << 10 << Small << false;
+    QTest::newRow("shared-matters") << Exact{{3960, 40, 0}} << L{"900 20 20 1 0 5 0\n"} << 20 << 40 << 0 << Part << false;
+    QTest::newRow("shared-elsewhere") << Exact{{3960, 80, 0}} << L{"900 20 20 1 0 5 0\n"} << 20 << 80 << 0 << Small << false;
+    QTest::newRow("no-memory") << none << L{"0 0 0 0 0 0 0\n", "900 7 3 1 0 5 0\n"} << 7 << 0 << 4 << All << false;
+    for (const char *bad : {"", "900 115", "900 115 x", "900 115 116 1 0 5 0", "900 -5 3 1", "900 115.5 90", "900 99999999999999999999 1", "900 9223372036854775807 1"}) {
+        QTest::addRow("bad-alone(%s)", bad) << none << L{bad} << 0 << 0 << 0 << None << true;
+        QTest::addRow("bad-with-other(%s)", bad) << none << L{bad, "900 115 90 1 0 5 0\n"} << 115 << 0 << 25 << All << true;
+    }
+}
+
+void SystemDataTest::hiddenMemory()
+{
+    QFETCH(QList<QList<int>>, readable);
+    QFETCH(QByteArrayList, hidden);
+    QFETCH(int, pages);
+    QFETCH(int, less);
+    QFETCH(int, own);
+    QFETCH(AppMemory::Estimate, estimate);
+    QFETCH(bool, partial);
+    const int page = int(::sysconf(_SC_PAGESIZE) / 1024);
+    Fixture f;
+    f.file(u"proc/meminfo"_s, "MemTotal: 9000000 kB\nMemAvailable: 4000000 kB\n");
+    f.desktop(u"vault"_s, "Vault");
+    QByteArray pids;
+    int pid = 40, exact = 0, exactOwn = 0;
+    for (const auto &process : readable) {
+        f.file(u"proc/%1/smaps_rollup"_s.arg(++pid), "Rss: 9000 kB\nPss: " + QByteArray::number(process[0] * page / 4) + " kB\nPss_Dirty: 5 kB\nPss_Anon: 7 kB\nPss_File: "
+                   + QByteArray::number(process[1] * page / 4) + " kB\nPss_Shmem: " + QByteArray::number(process[2] * page / 4) + " kB\n");
+        f.file(u"proc/%1/statm"_s.arg(pid), "900 800 1 1 0 5 0\n"); // Never needed.
+        exact += process[0] * page / 4;
+        exactOwn += (process[0] - process[1]) * page / 4;
+    }
+    const int first = pid;
+    for (const auto &statm : hidden)
+        hideMemory(f, ++pid, statm);
+    for (int id = 41; id <= pid; ++id) {
+        memoryStat(f, id, 100 + id);
+        pids += QByteArray::number(id) + '\n';
+    }
+    f.cgroup(u"app-vault-1.scope"_s, pids);
+    const auto rows = readMemory(f.paths, u"System"_s).apps;
+    QCOMPARE(rows.size(), 2);
+    const auto &app = rows[1], &system = rows[0];
+    QCOMPARE(app.id, u"vault"_s);
+    const quint64 expected = quint64(exact + pages * page - less * page / 4);
+    QCOMPARE(app.kib, expected || first > 40 ? std::optional(expected) : std::nullopt);
+    QCOMPARE(app.estimate, estimate);
+    QCOMPARE(app.partial, partial);
+    QCOMPARE(system.kib, std::optional<quint64>(5000000 - exactOwn - own * page));
+    QCOMPARE(system.estimate, app.approximate() ? AppMemory::Estimate::Part : AppMemory::Estimate::None);
+    QCOMPARE(system.partial, partial);
+}
+
+// An app can hide or show itself at any time, and an estimate is never reused.
+void SystemDataTest::hiddenMemoryChanges()
+{
+    using Mode = MemoryCollector::PssMode;
+    const quint64 page = quint64(::sysconf(_SC_PAGESIZE) / 1024);
+    Fixture f;
+    f.file(u"proc/meminfo"_s, "MemTotal: 9000000 kB\nMemAvailable: 4000000 kB\n");
+    f.desktop(u"vault"_s, "Vault");
+    f.cgroup(u"app-vault-1.scope"_s, "41\n");
+    memoryStat(f, 41, 100);
+    f.pss(41, 300);
+    MemoryCollector collector(f.paths);
+    const auto check = [&](Mode mode, std::optional<quint64> kib, bool approximate, bool partial) {
+        const auto rows = collector.read(u"System"_s, {}, mode).apps;
+        QCOMPARE(rows.size(), 2);
+        QCOMPARE(rows[1].kib, kib);
+        QCOMPARE(rows[1].approximate(), approximate);
+        QCOMPARE(rows[1].partial, partial);
+    };
+    check(Mode::Refresh, 300, false, false);
+    hideMemory(f, 41, "900 115 90 1 0 5 0\n");
+    check(Mode::Scheduled, 115 * page, true, false);
+    f.file(u"proc/41/statm"_s, "900 125 90 1 0 5 0\n");
+    check(Mode::Scheduled, 125 * page, true, false);
+    QVERIFY(QFile::remove(f.dir.filePath(u"proc/41/smaps_rollup"_s)));
+    f.pss(41, 305);
+    check(Mode::Scheduled, 305, false, false); // At once, not the last estimate.
+    hideMemory(f, 41, "900 125 90 1 0 5 0\n");
+    check(Mode::Scheduled, 125 * page, true, false);
+    QVERIFY(QFile::remove(f.dir.filePath(u"proc/41/statm"_s)));
+    check(Mode::Scheduled, std::nullopt, false, true);
+    f.file(u"proc/41/statm"_s, "900 125 90 1 0 5 0\n");
+    // Without the file nothing was refused, as on a kernel that doesn't have it.
+    QVERIFY(QFile::remove(f.dir.filePath(u"proc/41/smaps_rollup"_s)));
+    check(Mode::Scheduled, std::nullopt, false, true);
+    f.pss(41, 310);
+    check(Mode::Scheduled, 310, false, false);
+    // One that has ended is no part of the app any more.
+    hideMemory(f, 41, "900 125 90 1 0 5 0\n");
+    memoryStat(f, 41, 100, 'Z');
+    QCOMPARE(collector.read(u"System"_s, {}, Mode::Refresh).apps.size(), 1);
+}
+
+void SystemDataTest::memoryOfReusedPid_data()
+{
+    QTest::addColumn<bool>("hidden");
+    QTest::addColumn<bool>("known"); // Whether the first one still ran when the CPU was read.
+    QTest::newRow("exact") << false << true;
+    QTest::newRow("exact-ended") << false << false;
+    QTest::newRow("hidden") << true << true;
+    QTest::newRow("hidden-ended") << true << false;
+}
+
+// Another process can get the number just before its memory is read.
+void SystemDataTest::memoryOfReusedPid()
+{
+    QFETCH(bool, hidden);
+    QFETCH(bool, known);
+    Fixture f;
+    f.file(u"proc/meminfo"_s, "MemTotal: 9000000 kB\nMemAvailable: 4000000 kB\n");
+    f.desktop(u"vault"_s, "Vault");
+    f.cgroup(u"app-vault-1.scope"_s, "41\n");
+    memoryStat(f, 41, 100, known ? 'S' : 'Z');
+    const auto name = hidden ? u"proc/41/statm"_s : u"proc/41/smaps_rollup"_s;
+    if (hidden)
+        hideMemory(f, 41, "");
+    else
+        f.file(name, "");
+    // The read waits here until the new process is there.
+    const auto fifo = QFile::encodeName(f.dir.filePath(name));
+    QVERIFY(QFile::remove(QFile::decodeName(fifo)));
+    QCOMPARE(::mkfifo(fifo, 0600), 0);
+    const int watch = ::inotify_init1(IN_CLOEXEC);
+    QVERIFY(watch >= 0);
+    const auto closeWatch = qScopeGuard([watch] { ::close(watch); });
+    const int writer = ::open(fifo, O_RDWR | O_CLOEXEC);
+    QVERIFY(writer >= 0);
+    QVERIFY(::inotify_add_watch(watch, fifo, IN_OPEN) >= 0);
+    MemorySnapshot result;
+    MemoryCollector collector(f.paths);
+    std::jthread reader([&] { result = collector.read(u"System"_s); });
+    pollfd events{watch, POLLIN, 0};
+    const bool reached = ::poll(&events, 1, 3000) == 1;
+    memoryStat(f, 41, 200);
+    const QByteArray contents = hidden ? "900 115 90 1 0 5 0\n" : "Pss: 200 kB\nPss_File: 20 kB\nPss_Shmem: 0 kB\n";
+    const auto written = ::write(writer, contents.constData(), contents.size());
+    if (!reached)
+        ::unlink(fifo);
+    ::close(writer);
+    reader.join();
+    QVERIFY(reached);
+    QCOMPARE(written, contents.size());
+    QCOMPARE(result.apps.size(), 2);
+    QVERIFY(!result.apps[1].kib);
+    QVERIFY(result.apps[1].partial && !result.apps[1].approximate());
+    QCOMPARE(result.apps[0].kib, std::optional<quint64>(5000000));
+}
 
 void SystemDataTest::appPssCadence()
 {
