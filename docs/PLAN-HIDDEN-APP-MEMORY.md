@@ -1,7 +1,7 @@
 # Plan: a memory figure for apps that hide themselves
 
 Written 2026-12-23 by Claude Code (Claude Opus 5.6) at the user's request.
-**Next task, after everything up to #558 is checked and committed.** Not
+**Next task, after everything up to #559 is checked and committed.** Not
 started, not audited. It's a small addition during the feature freeze, wanted by the
 user. Keep it in a commit of its own.
 

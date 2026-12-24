@@ -527,11 +527,13 @@ struct TestWindowTasks final : About::WindowTasks {
     void closeWindow(QAbstractItemModel *, const QModelIndex &index) override
     {
         closed.append(index.data(pid).toString());
+        if (onClose)
+            onClose();
     }
 
     QPointer<QStandardItemModel> model;
     QStringList closed;
-    std::function<void()> onCreate;
+    std::function<void()> onCreate, onClose;
     int creations = 0;
 };
 }
@@ -14246,6 +14248,7 @@ private Q_SLOTS:
         QTest::newRow("both") << true << 0;
         // It goes a moment after the other one, as when the app quits.
         QTest::newRow("both-close") << true << 0;
+        QTest::newRow("both-close-at-once") << true << 0;
         // It can open and close again between two deadlines.
         QTest::newRow("brief-in-grace") << false << 650;
         QTest::newRow("brief-while-closing") << true << 650;
@@ -14279,6 +14282,9 @@ private Q_SLOTS:
                 opened = true;
             });
         };
+        const auto tag = QByteArrayView(QTest::currentDataTag());
+        if (tag == "both-close-at-once")
+            tasks.onClose = [&] { tasks.model->removeRow(0); };
         Window window(fixture.paths);
         window.m_taskPlugin = &tasks;
         window.m_endTaskSource = std::make_shared<About::EndTaskSource>(fixture.source);
@@ -14289,9 +14295,9 @@ private Q_SLOTS:
             QTRY_COMPARE(tasks.closed.size(), 1);
             if (opens)
                 QTRY_VERIFY(opened);
-            if (tasks.model)
+            if (tasks.model && !tasks.onClose)
                 tasks.model->removeRow(0);
-            if (qstrcmp(QTest::currentDataTag(), "both-close") == 0) {
+            if (tag.startsWith("both-close")) {
                 QTest::qWait(100);
                 QVERIFY(tasks.model && !window.m_closes.isEmpty());
                 tasks.model->removeRow(0);
@@ -14321,6 +14327,8 @@ private Q_SLOTS:
         QTest::newRow("sampled") << u"other"_s << true << 0 << false;
         QTest::newRow("sampled-later") << u"other"_s << true << 650 << false;
         QTest::newRow("sampled-brief") << u"other"_s << true << 650 << true;
+        // The sample comes while the window is open. Nothing else changes then.
+        QTest::newRow("sampled-between") << u"other"_s << true << 650 << true;
         // The window names the app, whatever its process is.
         QTest::newRow("named") << u"editor"_s << false << 0 << false;
         QTest::newRow("named-brief") << u"Editor"_s << false << 650 << true;
@@ -14352,6 +14360,16 @@ private Q_SLOTS:
         window.m_endTaskSource = std::make_shared<About::EndTaskSource>(fixture.source);
         bool opened = false;
         const auto open = [&] {
+            if (qstrcmp(QTest::currentDataTag(), "sampled-between") == 0) {
+                tasks.add(late, windowApp);
+                QTimer::singleShot(200, tasks.model, [&] {
+                    publishCloseRows(window, {both});
+                    if (tasks.model)
+                        tasks.model->removeRow(0);
+                    opened = true;
+                });
+                return;
+            }
             if (inRow || leaves)
                 publishCloseRows(window, {leaves ? app : both});
             if (opens < 0)
@@ -14669,6 +14687,8 @@ private Q_SLOTS:
         // What started it doesn't matter, as in the unit it came from.
         QTest::newRow("new-ancestor") << u"vault"_s << all << 3 << all;
         QTest::newRow("started-by-other-app") << u"vault"_s << all << 3 << all;
+        // A path in another mount namespace names no app for what is below it.
+        QTest::newRow("mount-above") << u"vault"_s << Pids{100, 101, 102} << 3 << Pids{100, 101, 102};
         QTest::newRow("started-by-dbus") << u"vault"_s << all << 3 << all;
         // Below a D-Bus service there are no rows, unless a unit proves better.
         QTest::newRow("dbus-proof-lost") << u"editor"_s << Pids{104} << 1 << Pids{};
@@ -14786,6 +14806,11 @@ private Q_SLOTS:
             add(100, 1, u"vault"_s, unit);
             add(101, 100, u"rival"_s, unit);
             add(102, 101, u"helper"_s, unit, true);
+        } else if (test == u"mount-above") {
+            add(100, 1, u"vault"_s, unit);
+            add(101, 100, u"rival"_s, unit);
+            add(102, 101, u"helper"_s, unit);
+            otherMount(101);
         } else if (test == u"mount-below-hidden") {
             add(100, 1, u"vault"_s, unit);
             add(101, 100, u"rival"_s, unit, true);

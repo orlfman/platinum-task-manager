@@ -88,7 +88,8 @@ Rule: a process belongs to the **nearest** app, starting with itself and
 going up through its ancestors in the same unit (#541). An app is
 recognised by an executable that **uniquely** belongs to a **listed** app.
 "Uniquely belongs" uses the same lookup as `attributeProcesses()`: exact
-launcher, then wrapper directory, with a unique ID each time. A launcher that
+launcher, then wrapper directory, with a unique ID each time. The directory
+only counts for a program that has no entry at all. A launcher that
 isn't found in `PATH` identifies nothing, because its bare name would match
 a program in any folder (#553). An entry whose `Exec` has an argument that isn't an option or a field code
 (`sh -c …`, `python3 script`, `flatpak run …`, `wine …`, `steam steam://…`) only
@@ -99,12 +100,37 @@ apps (`--app=`, `--app-id=`), an option with a path or an address in it
 as Python, Java, Node, Electron, Wine and `xdg-open` (`runtimeProgram()`),
 whatever their arguments, because an option or a file can name what runs
 (#553). The list can't be complete. A runtime that isn't on it and gets no such
-argument still counts. If none is found, the unit's app counts. The unit's own app can also be
-the nearest one again below another app. This applies to counting and to
-targets. Only without systemd units does the highest app count instead, so
-that everything belongs to what started it, on both pages (#549). There only
-the app's own program is a target, and only while a fresh look at the
-rows still puts it there (#548).
+argument still counts.
+
+If several entries start one program and exactly one of them is plain (no
+arguments except field codes), that one identifies it. The others are variants,
+like a browser's profile. With no plain entry, or with two, none does.
+
+A variant, or an entry that identifies nothing, still counts in its own unit. In
+the unit of a browser's profile, or with proof of it as below, the browser's
+program belongs to the profile's app (#553). This only holds where the program
+would name another app, so a runtime that a browser starts stays with the
+browser. The entry's own programs are the one in `Exec`, the one that its start
+script runs, and those next to that script that have no entry. A start script
+is a shell script. Its last `exec` line that leads to a file counts, also through
+another script. A path below a variable is looked for next to the script
+(`"$HERE/chrome"`). Nothing is run, and what is found never identifies an
+app elsewhere. With proof, only the unit that holds the proven process counts. The
+same program in a unit of its own is another instance and belongs to the plain
+entry.
+
+**Units of terminals (#559).** Terminals built on VTE can give every tab a
+`vte-spawn-<uuid>.scope`, and tmux every pane a `tmux-spawn-<uuid>.scope`.
+- In a slice with an app's name, like `app-org.gnome.Terminal.slice`, units without
+  an `app-` name belong to that app, for rows and for actions.
+- Otherwise a tab's unit names nobody. The nearest app above counts for the rows,
+  but gets no right to end what is in the tab. An app started there has its own
+  row and can be ended.
+- A tmux session can move to another terminal while its server stays in the old
+  one. So nothing above a pane counts. An app in it has its own row, the rest stays
+  with System.
+- D-Bus services (`dbus-*`, `app-dbus*`), unknown autostarted apps and all other
+  units stay with System.
 
 Whatever a D-Bus service started stays with System, unless it's in a unit that
 names an app, or has proof of such a unit as below.
@@ -120,7 +146,9 @@ names an app, or has proof of such a unit as below.
   without units (#543). On a kernel without mount namespaces all paths count.
   In a unit that names an app it stays with that app, but an action leaves
   it alone below a hidden process that names another app (#544). Its program is
-  also found in a command line that is one string with spaces (#558).
+  also found in a command line that is one string with spaces, with or without
+  zeros at the end. The shortest beginning that is a file counts, or the first
+  word if there is none (#555, #558).
 - **A hidden process has no path to compare,** so it goes to the nearest app
   above it, or to the unit's (#547).
 - **A main process that moved out (#534, 2026-12-23).** Chromium and Electron
@@ -146,7 +174,8 @@ names an app, or has proof of such a unit as below.
     terminal. Any other child proves nothing, not even on the same Electron,
     because its unit can have been made for it. Helpers of two apps prove
     nothing either. Until a helper runs its own command it looks like its main
-    process, so only a yes is remembered (#557).
+    process, so its command line is read for every sample, until one helper has
+    proven it (#557).
 
   This is as good as still being in that unit, so whatever is above it
   doesn't matter, not even a D-Bus service. That holds for a process with a
@@ -280,7 +309,8 @@ deadline, and a `QSocketNotifier` per pidfd is allowed if measured.
      close, a message says why. A new one that opens while Close waits
      cancels it, even if it closes again. One that was already open can still
      go along with the others until the deadline (#554). A window counts if its
-     process was in the row when Close started, is in the row now, or if its
+     process was in the row when Close started, is in the row now (checked again
+     with every sample), or if its
      app ID is the row's. The ID only holds a signal back. It never makes
      Close ask a window.
    - **A window is still open at the deadline** (the app is asking about

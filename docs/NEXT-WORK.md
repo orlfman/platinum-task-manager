@@ -1,6 +1,6 @@
 # Next work
 
-Wanted by the user, in this order, after everything up to #558 is checked and
+Wanted by the user, in this order, after everything up to #559 is checked and
 committed. Each gets its own commit. The feature freeze continues.
 
 1. **A memory figure for apps that hide themselves** (user, 2026-12-23).

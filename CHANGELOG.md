@@ -1,5 +1,44 @@
 # Changelog
 
+## 2026-12-24, Gemini (Gemini Neon) — Final check of #553, #554, #558 and #559 (working tree over 4eb2498)
+
+- Independently verified **#553 (P1)**, **#554 (P1)**, **#558 (P1)**, and **#559 (P2)** in the uncommitted working tree over `4eb2498` (`build/system` `4b920fa5aab7`, matching installed `/usr/local/bin/platinum-task-manager`); all four marked **Verified in code** with zero open findings. See [audit report](docs/audits/2026/12/24.md#2026-12-24-gemini-gemini-neon--final-check-of-553-554-558-and-559-working-tree-over-4eb2498).
+- Checked against `4eb2498` and `1dab20e6fae8` for regressions and plausible real-app breaks: independent fixture probe `build/audit-553d/check.cpp` (`check-release.log`, `check-asan.log`) passes all 11 scenarios (Chrome `exec -a "$0" "$HERE/chrome"` + `--profile-directory=Work` + hidden `--app-id=` + moved scope isolation; single-entry `kate -b`, `discord --url -- %u`, `mpv --player-operation-mode=pseudo-gui -- %U` from Konsole; LibreOffice Writer/Start Center; GNOME Terminal slice + `vte-spawn` + child Firefox + hidden KeePassXC + `dbus-*` + hidden `org.gnome.Shell.slice`; standalone `vte-spawn` + `tmux-spawn` with Konsole's `tmux: server` and child Firefox) identically in Release and ASan.
+- Release and leak-checked ASan/UBSan (`build/audit-553d/shard.sh`, logs in `build/audit-553d/shards/`) each passed `about-system-data` (167/167), `about-window` (673/673 across 169 functions, 0 failed, 0 skipped), and all 24 other CTest targets, with zero `-Wall -Wextra` warnings and zero sanitizer/leak reports. Recalculated `build/fix-553d/sample.log` medians against [docs/PERFORMANCE.md](docs/PERFORMANCE.md#2026-12-24-claude-code-claude-opus-56--variants-start-scripts-and-terminal-units-553-to-559). Fixtures only; no production or tracked test edits; uncommitted.
+
+## 2026-12-24, Claude Code (Claude Opus 5.6) — Variants, start scripts and terminal units (#553, #558, #559)
+
+- Narrowed the rules after Gemini's review. Of several menu entries for one program the plain one is the normal app. Start scripts are followed for an
+  app's own unit. A folder never beats an entry, and proof doesn't reach into other units. Paths with " - " are found again.
+- New #559: apps started in tabs of GNOME Terminal and other VTE terminals or in tmux get their own row and can be ended. GNOME Terminal has a row. Tabs count towards
+  their terminal, tmux panes stay with System.
+- Changed `src/data/systemdata.{cpp,h}`, `src/app/aboutwindow.cpp`, two tests and `docs/PLAN-APP-CONTROL.md` section 3.1.
+- Release and leak-checked ASan/UBSan pass, sanitizer launch clean, 107 mutations caught. [Cost](docs/PERFORMANCE.md#2026-12-24-claude-code-claude-opus-56--variants-start-scripts-and-terminal-units-553-to-559): about 4 µs more per sample and 0.3 ms
+  at the start. Idle CPU not measured.
+- `4b920fa5aab7` is installed. Committed in two parts after Gemini's final check, #559 on its own. See the [report](docs/audits/2026/12/24.md#2026-12-24-claude-code-claude-opus-56--553-and-558-after-geminis-review-new-559).
+
+## 2026-12-24, Gemini (Gemini Neon) — Adversarial review of #553 to #558 (working tree over 4eb2498)
+
+- Independently reviewed Claude Code's fixes for **#553**, **#554**, **#555**, **#557**, and **#558** in the uncommitted working tree over `4eb2498` (`build/system` `1dab20e6fae8`, matching `/usr/local/bin/platinum-task-manager`). Marked **#554 (P1)**, **#555 (P1)**, and **#557 (P2)** **Verified in code** and returned **#553 (P1)** and **#558 (P1)** to **Open**; see [audit report](docs/audits/2026/12/24.md#2026-12-24-gemini-gemini-neon--adversarial-review-of-553-to-558-working-tree-over-4eb2498).
+- Fixture reproducers in `build/audit-4eb/repro.cpp` (`repro-{4eb2498,release,asan}.log`) show: (**#553**, plausible) Arch/CachyOS `/usr/bin/firefox` shell wrapper vs `/usr/lib/firefox/firefox` lets `firefox` steal and signal `firefox-work` and blocks `firefox-work` from ending its own hidden process, and Chromium/Chrome/Brave/Vivaldi `--profile-directory=Work` (no `/`) keeps `identifies=true` and strips regular `chromium` of its unique launcher so a terminal swallows and kills `chromium`; (**#553**, uncommon regressions over `4eb2498`) `startsProgram()` steals a sibling app in the same `wrapperDir` (`/usr/lib/<pkg>/` or `/opt/<pkg>/`), and cross-scope ancestry via `resolve()` + `scopedControlPids()` line 2582 lets a moved profile steal and signal a separate browser in a different unmatched scope with zero proof; (**#553**, uncommon pre-existing) `known` at `resolve()` line 1778 lacks `startsProgram`, letting regular `browser` steal a profile's moved process before its helper starts; (**#558**, uncommon regression over `4eb2498`) `commandStart()` strips the single trailing `\0` of ordinary 1-argument `cmdline`s and skips `isFile()` at `" -"`, letting Vault signal hidden Rival in paths like `App - Pro/rival\0` or `My App - Pro/rival\0`. Separated constructed `dir --type=zygote sub/app\0` case and uncommon off-page/synchronous-close limits in the report.
+- Release and leak-checked ASan/UBSan (`build/audit-4eb/shard.sh`, logs in `build/audit-4eb/shards/`) each passed `about-system-data` (128/128), `about-window` (672/672 across 169 functions, 0 failed, 0 skipped), and all 24 other CTest targets, with zero `-Wall -Wextra` warnings and zero sanitizer/leak reports. Recalculated `build/fix-553c/sample.log` medians against [docs/PERFORMANCE.md](docs/PERFORMANCE.md#2026-12-24-claude-code-claude-opus-56--shared-programs-and-command-lines-553-to-558) (exact match). Fixtures only; no production or tracked test edits; uncommitted.
+
+## 2026-12-24, Claude Code (Claude Opus 5.6) — Shared programs and command lines (#553 to #558)
+
+- Closed the five gaps of Codex's review. A profile or web app of a browser keeps its processes in its own unit, also when Chromium moves its main
+  process out. A waiting Close checks its windows again with every new sample. Command lines in one string are taken apart in one place, with
+  files and trailing zeros. Nothing about a helper is remembered. Changed `src/data/systemdata.{cpp,h}`, `src/app/aboutwindow.cpp`, two tests and
+  `docs/PLAN-APP-CONTROL.md` sections 3.1 and 5.
+- Release and leak-checked ASan/UBSan pass, sanitizer launch clean, 92 mutations caught. [Cost](docs/PERFORMANCE.md#2026-12-24-claude-code-claude-opus-56--shared-programs-and-command-lines-553-to-558): nothing measurable. Idle CPU not
+  measured.
+- `build/system` (`1dab20e6fae8`) is ready, not installed. Not yet tried on Bitwarden. Uncommitted. See the [report](docs/audits/2026/12/24.md#2026-12-24-claude-code-claude-opus-56--553-to-558-after-codexs-review).
+
+## 2026-12-24, Codex (GPT-6) — App control review of 4eb2498
+
+Updated AUDIT.md, the audit index, [daily report](docs/audits/2026/12/24.md) and PLAN.md. Release about-system-data (113) and
+about-window (670) passed. Extra recording fixtures showed three wrong target sets, a missed Close cancellation and a stale row.
+Fix #553–#555, #557 and #558 before relying on exact app ownership. Uncommitted review records only. No live tests or installation.
+
 ## 2026-12-23, Claude Code (Claude Opus 5.6) — Exact helpers and all windows of an app (#553 to #555, #557, #558)
 
 - Closed the breaks of Gemini's audit. A launcher that isn't found, or an option with a path in it, identifies no program. A helper must have one of

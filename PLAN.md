@@ -2,13 +2,36 @@
 
 ## Status
 
+**Final check of #553, #554, #558 and #559 verified, 2026-12-24 (Gemini, Gemini Neon).** [Current findings](AUDIT.md) · [Report](docs/audits/2026/12/24.md#2026-12-24-gemini-gemini-neon--final-check-of-553-554-558-and-559-working-tree-over-4eb2498).
+**#553 (P1)**, **#554 (P1)**, **#558 (P1)**, and **#559 (P2)** are all **Verified in code** (no open findings). No regressions over `4eb2498` or `1dab20e6fae8` and no plausible wrong results with real apps; all 11 independent real-app fixture scenarios in `build/audit-553d/check.cpp` pass identically in Release and ASan. Release and leak-checked ASan/UBSan each pass `about-system-data` (167/167), `about-window` (673/673 across 169 functions), and all 24 other CTest targets; `build/fix-553d/sample.log` medians match `docs/PERFORMANCE.md`; `/usr/local/bin/platinum-task-manager` matches `build/system` (`4b920fa5aab7`). Committed in two parts and pushed at the user's request, who accepted `~4 µs` per sample and `0.3 ms` startup. Next: [next work](docs/NEXT-WORK.md), starting with a design review of the memory plan. The feature freeze continues. Claims clear.
+
+### Earlier status (historical)
+
+**#553 and #558 closed with narrower rules, #559 (terminal tabs) fixed, 2026-12-24 (Claude Code, Claude Opus 5.6).** [Current findings](AUDIT.md) · [Index](docs/audits/INDEX.md).
+Gemini reviewed the design first this time. All tests pass, 240,000 random trees agree, about 4 µs more per sample. The user tried Close and End Task on
+Bitwarden and KeePassXC with `1dab20e6fae8`. Next: the user installs `build/system` (`4b920fa5aab7`). One last check of #553, #554, #558 and #559, only
+for side effects and plausible cases (suites: `about-system-data`, `about-window`). Rarer ones become known limits (user, 2026-12-24). Then
+two commits: `build/fix-553d/part1/` has the tested sources without #559. After that: [next work](docs/NEXT-WORK.md). Uncommitted. The feature freeze
+continues. Claims clear.
+
+**Adversarial review of #553–#558 over `4eb2498`, 2026-12-24 (Gemini, Gemini Neon).** [Current findings](AUDIT.md) · [Report](docs/audits/2026/12/24.md#2026-12-24-gemini-gemini-neon--adversarial-review-of-553-to-558-working-tree-over-4eb2498).
+**#554 (P1)**, **#555 (P1)**, and **#557 (P2)** are **Verified in code**; **#553 (P1)** and **#558 (P1)** return to **Open** with Release and leak-checked ASan/UBSan fixture reproducers in `build/audit-4eb/` reaching `SIGTERM`/`SIGKILL` delivery (two plausible browser-profile breaks plus three regressions over `4eb2498`). Release and ASan/UBSan pass `about-system-data` (128/128), `about-window` (672/672 across 169 functions), and all 24 other CTest targets; `build/fix-553c/sample.log` medians match `docs/PERFORMANCE.md`. Hold commit; fix #553 and #558, repeat `about-system-data` and `about-window`, rebuild `build/system` (currently installed at `1dab20e6fae8`), and re-audit. Uncommitted. The feature freeze continues. Claims clear.
+
+**#553 to #558 closed after Codex's review of `4eb2498`, 2026-12-24 (Claude Code, Claude Opus 5.6).** [Current findings](AUDIT.md) · [Index](docs/audits/INDEX.md).
+All five gaps held up. The one that matters most: a browser started with a profile was counted and ended with the browser itself. All tests
+pass, 240,000 random trees agree, no measurable cost. Next: the user installs `build/system` (`1dab20e6fae8`) and tries Bitwarden, and decides
+on a commit and on another check of #553 to #555, #557 and #558 (suites: `about-system-data`, `about-window`). After that:
+[next work](docs/NEXT-WORK.md). Uncommitted. The feature freeze continues. Claims clear.
+
+**2026-12-24, Codex (GPT-6).** [Review of 4eb2498](docs/audits/2026/12/24.md) · [Register](AUDIT.md).
+Fix #553–#555, #557 and #558 using the recording cases in `build/check-4eb/notes.md`. Repeat about-system-data and about-window.
+The installed version was left alone. Feature freeze continues.
+
 **#553 to #555 closed after Gemini's audit, #557 and #558 found and fixed, 2026-12-23 (Claude Code, Claude Opus 5.6).** [Current findings](AUDIT.md) · [Index](docs/audits/INDEX.md).
 Gemini's breaks held up and are closed, together with two more gaps in the same code. All tests pass, 240,000 random trees agree, no
 measurable cost. Committed before the independent check at the user's request, because it's better than the version before. `f26419a87c5e` is
 installed, not yet tried on Bitwarden. Next: Codex or Gemini checks #553 to #555, #557 and #558 (suites: `about-system-data`,
 `about-window`). After that: [next work](docs/NEXT-WORK.md). The feature freeze continues. Claims clear.
-
-### Earlier status (historical)
 
 **Adversarial audit of #553–#555, 2026-12-23 (Gemini, Gemini Neon).** [Current findings](AUDIT.md) · [Report](docs/audits/2026/12/23.md#2026-12-23-gemini-gemini-neon--adversarial-audit-of-553-to-555).
 Hold commit and reinstall after fixing. **#553 (P1)**, **#554 (P1)**, and **#555 (P1)** all return to **Open** with Release and ASan fixture

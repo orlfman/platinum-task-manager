@@ -2190,7 +2190,8 @@ void AboutWindow::startClosingWindows(CloseRequest *request)
     if (request->ownRow) {
         cancelClose(request->id);
         quit();
-    } else if (request->stage == CloseRequest::Stage::Windows && applicationWindows(request->pids).isEmpty()) {
+    } else if (request->stage == CloseRequest::Stage::Windows && applicationWindows(request->pids).isEmpty()
+               && (!request->asked || unverifiedWindows(*request).isEmpty())) {
         advanceClose(request);
     }
 }
@@ -4582,6 +4583,7 @@ void AboutWindow::applyResult(Refresh &result)
     }
     if (m_tasks) {
         updateApplicationActions();
+        closeWindowsChanged(); // An open window can belong to a process that is new in a row.
     }
     if (textChanged) {
         scheduleLayout(false); // Changed text only; updateLayout() catches a grown layout minimum (#12).

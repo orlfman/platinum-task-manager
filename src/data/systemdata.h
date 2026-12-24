@@ -195,6 +195,9 @@ private:
         QString icon;
         QString exe;
         QString wrapperDir;
+        QString target{}; // What the start script in exe starts.
+        bool identifies = false; // The program alone can name this app.
+        bool plain = false; // It starts without options.
     };
 
     struct WatchedDir {
@@ -234,7 +237,6 @@ private:
         std::optional<QByteArray> mountNamespace;
         std::optional<bool> ownedByUser;
         std::optional<QByteArray> comm;
-        bool chromiumHelper = false;
     };
     using ProcessIdentities = QHash<QString, CachedProcessIdentity>;
 
@@ -254,6 +256,8 @@ private:
                                            size_t nameHash, const QString *currentExe = nullptr,
                                            ProcessIdentities *own = nullptr);
     const QString &identityLauncher(CachedProcessIdentity &identity);
+    bool startsProgram(const QString &app, const QString &executable) const;
+    QString launcherInUnit(CachedProcessIdentity &identity, const QString &unitApp);
     const QByteArray &selfMountNamespace();
     QString controlExecutable(const DesktopEntry &entry, const QString &executable, const QDir &process,
                               const std::optional<QByteArray> &nameSpace = {});

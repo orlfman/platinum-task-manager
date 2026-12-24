@@ -183,7 +183,16 @@ private Q_SLOTS:
     void helperOfOtherApp();
     void helperBeforeExec_data();
     void helperBeforeExec();
+    void joinedCommandOfOtherApp_data();
     void joinedCommandOfOtherApp();
+    void sharedProgram_data();
+    void sharedProgram();
+    void runtimeBelowOtherApp();
+    void startScripts_data();
+    void startScripts();
+    void severalEntries_data();
+    void severalEntries();
+    void sameFolder();
     void entryChangesDuringAction();
     void terminalScope();
     void steamService();
@@ -1111,6 +1120,10 @@ void SystemDataTest::unitMadeForChild_data()
     QTest::newRow("longer-kind") << electron << electron << 0 << "--type=zygote.pdf"_ba << made << host;
     QTest::newRow("later-option") << electron << electron << 0 << "--new-window\0--type=zygote"_ba << made << host;
     QTest::newRow("after-file") << electron << electron << 0 << "/srv/app.asar\0--type=zygote"_ba << made << host;
+    // In one string, a file can look like a part of the program's path.
+    QTest::newRow("joined-file") << electron << electron << 0 << " /srv/report --type=zygote"_ba << made << host;
+    QTest::newRow("joined-file-hidden") << electron << electron << -1 << " /srv/report --type=zygote"_ba << made << host;
+    QTest::newRow("joined-empty") << electron << electron << 0 << "  --type=zygote"_ba << made << host;
     // A helper never gets a unit of its own.
     QTest::newRow("own-unit") << electron << electron << 0 << zygote << u"app-browser-101.scope"_s << host;
     // The same path in a container is another program.
@@ -1137,8 +1150,8 @@ void SystemDataTest::unitMadeForChild()
         const auto root = u"proc/%1/"_s.arg(pid);
         f.file(root + u"cgroup"_s, "0::" + (prefix + (pid == 100 ? moved : unit)).toUtf8() + '\n');
         f.file(root + u"comm"_s, QFileInfo(exe).fileName().toUtf8() + '\n');
-        f.file(root + u"cmdline"_s, exe.toUtf8() + '\0' + argument + '\0');
-        if (pid == hidden)
+        f.file(root + u"cmdline"_s, exe.toUtf8() + (argument.startsWith(' ') ? ""_ba : "\0"_ba) + argument + '\0');
+        if (pid == hidden || hidden < 0) // All of them.
             f.file(root + u"locked"_s, {});
     };
     add(100, 1, launcher, "/opt/launcher.asar");
@@ -1198,7 +1211,8 @@ void SystemDataTest::helperBeforeExec_data()
     QTest::newRow("zygote") << "/fixture/electron\0--type=zygote\0--no-zygote-sandbox\0"_ba;
     QTest::newRow("gpu") << "/fixture/electron\0--type=gpu-process\0"_ba;
     QTest::newRow("renderer") << "/proc/self/exe --type=renderer\0"_ba;
-    QTest::newRow("utility") << "/srv/my app/electron --type=utility --lang=en\0\0\0"_ba;
+    QTest::newRow("utility") << "/proc/self/exe --type=utility --lang=en\0\0\0"_ba;
+    QTest::newRow("space-in-path") << "@/my app/electron --type=utility\0\0"_ba;
 }
 
 // A helper is a copy of its main process until it runs its own command. For a
@@ -1228,19 +1242,44 @@ void SystemDataTest::helperBeforeExec()
         return row == apps.end() ? QSet<QString>{} : row->pids;
     };
     QCOMPARE(pids(), QSet<QString>{u"101"_s});
-    f.file(u"proc/101/cmdline"_s, command);
+    f.file(u"my app/electron"_s, "binary");
+    f.file(u"proc/101/cmdline"_s, command.startsWith('@') ? f.dir.path().toUtf8() + command.sliced(1) : command);
     const QSet<QString> both{u"100"_s, u"101"_s};
     QCOMPARE(pids(), both);
+    // What it says now counts, not what it said once.
+    f.file(u"proc/101/cmdline"_s, "/fixture/electron\0/opt/other.asar\0"_ba);
+    QCOMPARE(pids(), QSet<QString>{u"101"_s});
+}
+
+void SystemDataTest::joinedCommandOfOtherApp_data()
+{
+    QTest::addColumn<QByteArray>("arguments");
+    QTest::addColumn<QString>("place");
+    for (const auto &[tag, place] : {std::pair{"dash", u"opt/App - Pro"_s}, {"space-and-dash", u"opt/My App - Pro"_s}, {"spaces", u"opt/a  b"_s}}) {
+        QTest::addRow("%s", tag) << QByteArray() << place;
+        QTest::addRow("%s-options", tag) << " --type=utility --flag\0"_ba << place;
+        QTest::addRow("%s-file", tag) << " /srv/data"_ba << place;
+    }
+    const auto space = u"opt/rival app"_s;
+    QTest::newRow("options") << " --type=utility --profile=/srv/data"_ba << space;
+    // The space that a longer command had stays behind as zeros.
+    QTest::newRow("padded") << " --type=utility --profile=/srv/data\0"_ba << space;
+    QTest::newRow("padded-more") << " --type=utility --profile=/srv/data"_ba + QByteArray(16, '\0') << space;
+    QTest::newRow("file") << " /srv/data"_ba << space;
+    QTest::newRow("file-and-option") << " /srv/data --verbose"_ba << space;
+    QTest::newRow("nothing") << "\0\0"_ba << space;
 }
 
 // A hidden helper of another app can have its whole command in one string. The
 // program in it still has to keep it out of an action.
 void SystemDataTest::joinedCommandOfOtherApp()
 {
+    QFETCH(QByteArray, arguments);
+    QFETCH(QString, place);
     Fixture f;
     f.mount(u"self"_s);
-    f.file(u"opt/rival app/worker"_s, "binary");
-    const auto folder = QFileInfo(f.dir.filePath(u"opt/rival app"_s)).canonicalFilePath();
+    f.file(place + u"/worker"_s, "binary");
+    const auto folder = QFileInfo(f.dir.filePath(place)).canonicalFilePath();
     f.desktop(u"vault"_s, "Vault", "Exec=/fixture/vault\n");
     f.desktop(u"rival"_s, "Rival", "Exec=\"" + folder.toUtf8() + "/worker\"\n");
     const auto prefix = u"/user.slice/user-%1.slice/user@%1.service/app.slice/"_s.arg(f.paths.uid);
@@ -1256,7 +1295,7 @@ void SystemDataTest::joinedCommandOfOtherApp()
             f.file(root + u"locked"_s, {});
     };
     add(100, 1, u"/fixture/vault"_s, "/fixture/vault", false);
-    add(101, 100, folder + u"/worker"_s, folder.toUtf8() + "/worker --type=utility --profile=/srv/data", true);
+    add(101, 100, folder + u"/worker"_s, folder.toUtf8() + "/worker" + arguments, true);
     // Its own helper can name anything in its options.
     add(102, 100, u"/fixture/vault"_s, "/fixture/vault --type=utility --log=/srv/worker", true);
     MemoryCollector collector(f.paths);
@@ -1265,6 +1304,250 @@ void SystemDataTest::joinedCommandOfOtherApp()
     QVERIFY(vault != apps.end());
     const QSet<QString> expected{u"100"_s, u"102"_s};
     QCOMPARE(collector.scopedControlPids(vault->id, vault->scopes), expected);
+}
+
+void SystemDataTest::sharedProgram_data()
+{
+    QTest::addColumn<QByteArray>("exec");
+    QTest::addColumn<bool>("moved");
+    QTest::addColumn<bool>("hidden");
+    const QByteArray profile = "/fixture/browser --profile=/srv/mail", webApp = "/fixture/browser --app-id=mail";
+    QTest::newRow("profile") << profile << false << false;
+    QTest::newRow("profile-hidden") << profile << false << true;
+    QTest::newRow("web-app") << webApp << false << false;
+    // Chromium's main process leaves the unit.
+    QTest::newRow("moved") << profile << true << false;
+    QTest::newRow("moved-hidden") << profile << true << true;
+}
+
+// An entry for a profile runs the same program as the browser's own one. It
+// identifies nothing elsewhere, but in its own unit the program is its own.
+void SystemDataTest::sharedProgram()
+{
+    QFETCH(QByteArray, exec);
+    QFETCH(bool, moved);
+    QFETCH(bool, hidden);
+    Fixture f;
+    f.mount(u"self"_s);
+    f.desktop(u"browser"_s, "Browser", "Exec=/fixture/browser %U\n");
+    f.desktop(u"mail"_s, "Mail", "Exec=" + exec + "\n");
+    f.desktop(u"rival"_s, "Rival", "Exec=/fixture/rival\n");
+    const auto prefix = u"/user.slice/user-%1.slice/user@%1.service/app.slice/"_s.arg(f.paths.uid);
+    const auto unit = u"app-mail@1.service"_s, other = u"app-browser@1.service"_s;
+    const auto main = moved ? u"app-org.chromium.Chromium-100.scope"_s : unit;
+    QHash<QString, QByteArray> members;
+    const auto add = [&](int pid, int parent, const QString &exe, const QString &in, const QByteArray &argument) {
+        const auto root = u"proc/%1/"_s.arg(pid);
+        f.appProcess(pid, parent, exe);
+        f.file(root + u"cgroup"_s, "0::" + (prefix + in).toUtf8() + '\n');
+        f.file(root + u"comm"_s, QFileInfo(exe).fileName().toUtf8() + '\n');
+        f.file(root + u"cmdline"_s, exe.toUtf8() + '\0' + argument + '\0');
+        if (hidden && (pid == 100 || pid == 101))
+            f.file(root + u"locked"_s, {});
+        members[in] += QByteArray::number(pid) + '\n';
+        f.cgroup(in, members[in]);
+    };
+    const auto browser = u"/fixture/browser"_s;
+    add(100, 1, browser, main, "--profile=/srv/mail");
+    add(101, 100, browser, unit, "--type=zygote");
+    add(102, 100, browser, main, "--type=utility");
+    add(103, 102, u"/fixture/worker"_s, main, "--work");
+    add(104, 103, u"/fixture/rival"_s, main, "--rival");
+    add(200, 1, browser, other, "--new-window");
+    add(201, 200, browser, other, "--type=zygote");
+    // One in a scope of its own is a browser of its own, whoever started it.
+    const auto separate = u"app-org.chromium.Chromium-300.scope"_s;
+    add(300, 103, browser, separate, "--new-window");
+    MemoryCollector collector(f.paths);
+    const auto apps = collector.read(u"System"_s).apps;
+    const std::array<std::pair<QString, QSet<QString>>, 3> expected{{
+        {u"mail"_s, {u"100"_s, u"101"_s, u"102"_s, u"103"_s}}, {u"browser"_s, {u"200"_s, u"201"_s, u"300"_s}}, {u"rival"_s, {u"104"_s}}}};
+    for (const auto &[id, pids] : expected) {
+        const auto row = std::ranges::find(apps, id, &AppMemory::id);
+        QVERIFY2(row != apps.end(), qPrintable(id));
+        QCOMPARE(row->pids, pids);
+        auto asked = row->scopes;
+        asked.insert(u"300"_s, prefix + separate);
+        QCOMPARE(collector.scopedControlPids(id, asked), pids);
+    }
+    if (!hidden)
+        f.verifyProcessOwners(apps);
+}
+
+// That holds only for programs that identify another app. A runtime that a
+// browser starts belongs to the browser, even in the unit of a script.
+void SystemDataTest::runtimeBelowOtherApp()
+{
+    Fixture f;
+    f.mount(u"self"_s);
+    f.desktop(u"tool"_s, "Tool", "Exec=/fixture/python3 /opt/tool.py\n");
+    f.desktop(u"browser"_s, "Browser", "Exec=/fixture/browser %U\n");
+    f.cgroup(u"app-tool@1.service"_s, "10\n11\n12\n");
+    f.appProcess(10, 1, u"/fixture/python3"_s);
+    f.appProcess(11, 10, u"/fixture/browser"_s);
+    f.appProcess(12, 11, u"/fixture/python3"_s);
+    for (const int pid : {10, 11, 12})
+        f.file(u"proc/%1/cgroup"_s.arg(pid), "0::/user.slice/user-%1.slice/user@%1.service/app.slice/app-tool@1.service\n"_ba
+                   .replace("%1", QByteArray::number(f.paths.uid)));
+    MemoryCollector collector(f.paths);
+    const auto apps = collector.read(u"System"_s).apps;
+    const auto browser = std::ranges::find(apps, u"browser"_s, &AppMemory::id);
+    QVERIFY(browser != apps.end());
+    const QSet<QString> expected{u"11"_s, u"12"_s};
+    QCOMPARE(browser->pids, expected);
+    QCOMPARE(collector.scopedControlPids(browser->id, browser->scopes), expected);
+}
+
+void SystemDataTest::startScripts_data()
+{
+    QTest::addColumn<QString>("place");
+    QTest::addColumn<QByteArray>("script");
+    QTest::addColumn<bool>("own");
+    // @ is the fixture's folder.
+    QTest::newRow("path") << u"bin/mail"_s << "exec @/lib/browser \"$@\"\n"_ba << true;
+    QTest::newRow("quoted-with-options") << u"bin/mail"_s << "  exec \"@/lib/browser\" --class=Mail \"$@\" # start\n"_ba << true;
+    QTest::newRow("own-folder") << u"lib/start"_s << "HERE=\"$(dirname \"$0\")\"\nexec < /dev/null\nexec -a \"$0\" \"$HERE/browser\" \"$@\"\n"_ba << true;
+    QTest::newRow("own-folder-braces") << u"lib/start"_s << "if x; then\n  exec \"${dir}/missing\"\nfi\nexec \"${dir}/browser\" \"$@\"\n"_ba << true;
+    QTest::newRow("name") << u"bin/mail"_s << "exec browser-link --class=Mail\n"_ba << true;
+    QTest::newRow("through-another") << u"bin/mail"_s << "exec @/bin/second \"$@\"\n"_ba << true;
+    QTest::newRow("loop") << u"bin/mail"_s << "exec @/bin/mail\n"_ba << false;
+    QTest::newRow("comment") << u"bin/mail"_s << "# exec @/lib/browser\nrun\n"_ba << false;
+    QTest::newRow("unknown") << u"bin/mail"_s << "exec $BROWSER \"$@\"\n"_ba << false;
+}
+
+// Many entries start a script that only starts the real program. In its own
+// unit the program belongs to the entry, even if it alone names another app.
+void SystemDataTest::startScripts()
+{
+    QFETCH(QString, place);
+    QFETCH(QByteArray, script);
+    QFETCH(bool, own);
+    for (const bool hidden : {false, true}) {
+        Fixture f;
+        f.mount(u"self"_s);
+        const auto root = QFileInfo(f.dir.path()).canonicalFilePath();
+        const auto program = [&](const QString &name, const QByteArray &content) {
+            f.file(name, content);
+            QVERIFY(QFile::setPermissions(f.dir.filePath(name), QFileDevice::ReadOwner | QFileDevice::ExeOwner));
+        };
+        program(u"lib/browser"_s, "\x7f" "ELF");
+        program(u"bin/second"_s, "#!/bin/sh\nexec " + root.toUtf8() + "/lib/browser \"$@\"\n");
+        QVERIFY(QFile::link(root + u"/lib/browser"_s, root + u"/bin/browser-link"_s));
+        program(place, "#!/bin/sh\n" + QByteArray(script).replace('@' + "/"_ba, root.toUtf8() + '/'));
+        const auto before = qgetenv("PATH");
+        const auto restore = qScopeGuard([&] { qputenv("PATH", before); });
+        qputenv("PATH", (root + u"/bin"_s).toUtf8());
+        f.desktop(u"browser"_s, "Browser", "Exec=" + root.toUtf8() + "/lib/browser %U\n");
+        f.desktop(u"mail"_s, "Mail", "Exec=" + (root + u'/' + place).toUtf8() + " --class=Mail %U\n");
+        const auto prefix = u"/user.slice/user-%1.slice/user@%1.service/app.slice/"_s.arg(f.paths.uid);
+        const auto unit = u"app-mail@1.service"_s;
+        f.cgroup(unit, "10\n11\n");
+        for (const auto &[pid, parent] : {std::pair{10, 1}, {11, 10}}) {
+            const auto process = u"proc/%1/"_s.arg(pid);
+            f.appProcess(pid, parent, root + u"/lib/browser"_s);
+            f.file(process + u"cgroup"_s, "0::" + (prefix + unit).toUtf8() + '\n');
+            f.file(process + u"comm"_s, "browser\n");
+            f.file(process + u"cmdline"_s, pid == 10 ? root.toUtf8() + "/lib/browser\0--class=Mail\0"_ba : "/proc/self/exe\0--type=utility\0"_ba);
+            if (hidden)
+                f.file(process + u"locked"_s, {});
+        }
+        MemoryCollector collector(f.paths);
+        const auto apps = collector.read(u"System"_s).apps;
+        const auto mail = std::ranges::find(apps, u"mail"_s, &AppMemory::id);
+        const QSet<QString> both{u"10"_s, u"11"_s};
+        QCOMPARE(mail != apps.end() && mail->pids == both, own || hidden);
+        // Hidden ones stay in the unit's row, but only a match makes them targets.
+        QCOMPARE(collector.scopedControlPids(u"mail"_s, {{u"10"_s, prefix + unit}, {u"11"_s, prefix + unit}}), own ? both : QSet<QString>{});
+    }
+}
+
+void SystemDataTest::severalEntries_data()
+{
+    QTest::addColumn<QByteArrayList>("options");
+    QTest::addColumn<QString>("owner");
+    using L = QByteArrayList;
+    QTest::newRow("one") << L{"%U"} << u"app0"_s;
+    QTest::newRow("one-with-option") << L{"-b %U"} << u"app0"_s;
+    QTest::newRow("one-runs-other") << L{"-e/usr/bin/htop"} << u"terminal"_s;
+    // The plain one is the program's own.
+    QTest::newRow("plain-and-profile") << L{"%U", "--profile-directory=Work"} << u"app0"_s;
+    QTest::newRow("plain-and-several") << L{"--writer %U", "--calc %U", "\"\" -- @@u %U @@"} << u"app2"_s;
+    QTest::newRow("two-plain") << L{"%U", ""} << u"terminal"_s;
+    QTest::newRow("no-plain") << L{"--ozone-platform=wayland %U", "--profile-directory=Work"} << u"terminal"_s;
+}
+
+void SystemDataTest::severalEntries()
+{
+    QFETCH(QByteArrayList, options);
+    QFETCH(QString, owner);
+    Fixture f;
+    f.mount(u"self"_s);
+    f.desktop(u"terminal"_s, "Terminal", "Exec=/fixture/terminal\n");
+    for (int i = 0; i < options.size(); ++i)
+        f.desktop(u"app%1"_s.arg(i), "App " + QByteArray::number(i), "Exec=/fixture/program " + options[i] + '\n');
+    const auto prefix = u"/user.slice/user-%1.slice/user@%1.service/app.slice/"_s.arg(f.paths.uid);
+    f.cgroup(u"app-terminal-10.scope"_s, "10\n11\n");
+    const auto last = u"app%1"_s.arg(options.size() - 1), unit = u"app-%1@1.service"_s.arg(last);
+    f.cgroup(unit, "20\n");
+    f.appProcess(10, 1, u"/fixture/terminal"_s);
+    f.appProcess(11, 10, u"/fixture/program"_s);
+    f.appProcess(20, 1, u"/fixture/program"_s);
+    for (const int pid : {10, 11, 20})
+        f.file(u"proc/%1/cgroup"_s.arg(pid), "0::" + (prefix + (pid == 20 ? unit : u"app-terminal-10.scope"_s)).toUtf8() + '\n');
+    MemoryCollector collector(f.paths);
+    const auto apps = collector.read(u"System"_s).apps;
+    const auto ownerOf = [&](const QString &pid) {
+        const auto row = std::ranges::find_if(apps, [&](const auto &app) { return app.pids.contains(pid); });
+        return row == apps.end() ? QString() : row->id;
+    };
+    QCOMPARE(ownerOf(u"11"_s), owner);
+    QCOMPARE(ownerOf(u"20"_s), last); // In its own unit each one counts.
+    const auto terminal = std::ranges::find(apps, u"terminal"_s, &AppMemory::id);
+    QVERIFY(terminal != apps.end());
+    QCOMPARE(collector.scopedControlPids(u"terminal"_s, {{u"10"_s, prefix + u"app-terminal-10.scope"_s}, {u"11"_s, prefix + u"app-terminal-10.scope"_s}}).contains(u"11"_s),
+             owner == u"terminal");
+}
+
+// A script in a package's own folder also stands for the programs next to it,
+// but never for one that has an entry itself.
+void SystemDataTest::sameFolder()
+{
+    Fixture f;
+    f.mount(u"self"_s);
+    const auto root = QFileInfo(f.dir.path()).canonicalFilePath(), folder = root + u"/usr/lib/suite/"_s;
+    f.file(u"usr/lib/suite/start"_s, "#!/bin/sh\nrun\n");
+    f.desktop(u"terminal"_s, "Terminal", "Exec=/fixture/terminal\n");
+    f.desktop(u"suite"_s, "Suite", "Exec=" + folder.toUtf8() + "start %U\n");
+    f.desktop(u"writer"_s, "Writer", "Exec=" + folder.toUtf8() + "start --writer %U\n");
+    f.desktop(u"tool"_s, "Tool", "Exec=" + folder.toUtf8() + "tool\n");
+    f.desktop(u"twin1"_s, "Twin 1", "Exec=" + folder.toUtf8() + "twin\n");
+    f.desktop(u"twin2"_s, "Twin 2", "Exec=" + folder.toUtf8() + "twin\n");
+    const auto prefix = u"/user.slice/user-%1.slice/user@%1.service/app.slice/"_s.arg(f.paths.uid);
+    QHash<QString, QByteArray> members;
+    const auto add = [&](int pid, int parent, const QString &exe, const QString &unit) {
+        f.appProcess(pid, parent, exe);
+        f.file(u"proc/%1/cgroup"_s.arg(pid), "0::" + (prefix + unit).toUtf8() + '\n');
+        members[unit] += QByteArray::number(pid) + '\n';
+        f.cgroup(unit, members[unit]);
+    };
+    const auto writer = u"app-writer@1.service"_s, shell = u"app-terminal-30.scope"_s;
+    add(10, 1, folder + u"program"_s, writer);
+    add(11, 10, folder + u"tool"_s, writer);
+    add(12, 10, u"/fixture/helper"_s, writer);
+    add(30, 1, u"/fixture/terminal"_s, shell);
+    add(31, 30, folder + u"program"_s, shell);
+    add(32, 30, folder + u"twin"_s, shell);
+    MemoryCollector collector(f.paths);
+    const auto apps = collector.read(u"System"_s).apps;
+    const std::array<std::pair<QString, QSet<QString>>, 4> expected{{
+        {u"writer"_s, {u"10"_s, u"12"_s}}, {u"tool"_s, {u"11"_s}}, {u"terminal"_s, {u"30"_s, u"32"_s}}, {u"suite"_s, {u"31"_s}}}};
+    for (const auto &[id, pids] : expected) {
+        const auto row = std::ranges::find(apps, id, &AppMemory::id);
+        QVERIFY2(row != apps.end(), qPrintable(id));
+        QCOMPARE(row->pids, pids);
+        QCOMPARE(collector.scopedControlPids(id, row->scopes), pids);
+    }
+    f.verifyProcessOwners(apps);
 }
 
 // An entry can change between two reads of one action. What the rows remember

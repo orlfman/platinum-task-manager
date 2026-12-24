@@ -14771,3 +14771,32 @@ alternating runs, each the median of 300 calls. Worker CPU in µs, median (min�
 Nothing measurable. A first version took 16 µs longer per action, because it always read the short names. They are only read now if the main
 process hides its program. During a Close, each change in Plasma's window list goes through the list once more, not measured. Idle CPU,
 memory and startup weren't measured. Log: `build/fix-553b/sample.log`.
+
+## 2026-12-24, Claude Code (Claude Opus 5.6) — shared programs and command lines (#553 to #558)
+
+Commit `4eb2498` and the working tree. Core Ultra 7 270K Plus desktop, kernel 7.4.0, with ChatGPT and Claude open, one-minute load 2.3 after the test
+runs. Release code pinned to CPU 2, `QT_HASH_SEED=0`, alternating runs, each the median of 300 calls. Worker CPU in µs, median (min–max).
+
+| Work | When | Before | After |
+| --- | --- | ---: | ---: |
+| Applications row attribution | every sample | 462.7 (460.3–476.9) | 463.1 (460.3–470.5) |
+| Check of Claude's row | per action stage | 137.9 (136.8–139.3) | 137.6 (136.9–137.9) |
+
+Nothing measurable. One helper's command line is now read for every main process that moved out of its unit. Bitwarden wasn't open, so that
+part wasn't measured with it. Idle CPU, memory and startup weren't measured. Log: `build/fix-553c/sample.log`.
+
+## 2026-12-24, Claude Code (Claude Opus 5.6) — variants, start scripts and terminal units (#553 to #559)
+
+The version Gemini reviewed (`1dab20e6fae8`) and the working tree. Core Ultra 7 270K Plus desktop, kernel 7.4.0, with Bitwarden, KeePassXC, ChatGPT,
+Antigravity and Claude open, one-minute load 1.3. Release code pinned to CPU 2, `QT_HASH_SEED=0`, alternating runs. Worker CPU, median (min–max).
+
+| Work | When | Before | After |
+| --- | --- | ---: | ---: |
+| Applications row attribution | every sample | 660.4 µs (657.7–666.3) | 664.2 µs (659.6–679.3) |
+| Check of Bitwarden's row | per action stage | 905.7 µs (901.7–918.1) | 911.3 µs (908.1–926.9) |
+| Check of ChatGPT's row | per action stage | 912.5 µs (911.4–920.6) | 920.5 µs (914.3–928.4) |
+| First attribution of a new collector | at the start | 4.29 ms (4.28–4.30) | 4.59 ms (4.55–4.63) |
+
+About 4 µs more per sample (0.6 %). It's inherent: the unit and the program of a match are kept, and the slices above a unit are looked at. A first
+version took 7 µs more. File checks for known paths, a text search per unit and a double lookup are gone. The 0.3 ms at the start come from reading
+the start scripts of the menu entries, again only when an entry changes. Idle CPU and memory weren't measured. Logs: `build/fix-553d/sample.log`, `first.cpp`.
