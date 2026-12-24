@@ -5,10 +5,12 @@
 
 #include <QFile>
 
+#include <algorithm>
 #include <cerrno>
 #include <charconv>
 #include <fcntl.h>
 #include <optional>
+#include <string_view>
 #include <type_traits>
 #include <unistd.h>
 #include <utility>
@@ -25,6 +27,23 @@ std::optional<T> number(QByteArrayView bytes)
     T value{};
     const auto [last, error] = std::from_chars(bytes.begin(), bytes.end(), value);
     return error == std::errc() && last == bytes.end() ? std::optional(value) : std::nullopt;
+}
+
+// Tells one program from the next in the same process. Field 28 of
+// /proc/<pid>/stat, startstack, moves with every exec and is 0 once the process
+// hides. rest starts right after an earlier field, ahead fields before it.
+inline size_t programHash(size_t nameHash, std::string_view rest, int ahead)
+{
+    size_t at = 0;
+    while (--ahead > 0) {
+        at = rest.find(' ', at + 1);
+        if (at == rest.npos) {
+            return nameHash;
+        }
+    }
+    const auto field = rest.substr(std::min(at + 1, rest.size()));
+    const auto stack = field.substr(0, field.find_first_of(" \n"));
+    return stack.empty() ? nameHash : qHash(QByteArrayView(stack.data(), qsizetype(stack.size())), nameHash);
 }
 
 struct Fd {

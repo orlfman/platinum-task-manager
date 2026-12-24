@@ -92,14 +92,15 @@ struct Fixture {
     }
 
     void stat(uint pid, char state = 'S', quint64 start = 10, int user = 4, int system = 2,
-              const QByteArray &comm = "fixture", quint64 flags = 0, quint64 rssPages = 16)
+              const QByteArray &comm = "fixture", quint64 flags = 0, quint64 rssPages = 16, quint64 stack = 0)
     {
         QHash<int, QByteArray> fields{{4, "1"}, {9, QByteArray::number(flags)},
                                     {14, QByteArray::number(user)}, {15, QByteArray::number(system)},
                                     {16, "4000"}, {17, "5000"}, {20, "3"},
-                                    {22, QByteArray::number(start)}, {24, QByteArray::number(rssPages)}};
+                                    {22, QByteArray::number(start)}, {24, QByteArray::number(rssPages)},
+                                    {28, QByteArray::number(stack)}};
         QByteArray line = QByteArray::number(pid) + " (" + comm + ") " + state;
-        for (int field = 4; field <= 24; ++field) {
+        for (int field = 4; field <= (stack ? 28 : 24); ++field) {
             line += ' ' + fields.value(field, "0");
         }
         write(u"%1/stat"_s.arg(pid), line + '\n');
@@ -1041,6 +1042,46 @@ private Q_SLOTS:
         rows = collector.sample({}, Sweep::Even, CpuUpdate::Regular, &apps);
         QCOMPARE(collector.ownershipReads(), 3u);
         QVERIFY(row(rows, 21).appName.isEmpty());
+    }
+
+    // An exec can keep PID, start time and name. Only the stack address moves.
+    void ownershipProgramChange()
+    {
+        Fixture f;
+        const auto root = f.dir.path();
+        const SystemPaths paths{root, {root + u"/data"_s}, {}, f.paths.uid, {}};
+        QVERIFY(QFile::link(root, f.dir.filePath(u"proc"_s)));
+        const auto slice = u"sys/fs/cgroup/user.slice/user-%1.slice/user@%1.service/app.slice"_s.arg(f.paths.uid);
+        f.paths.appSlice = f.dir.filePath(slice);
+        f.write(slice + u"/app-editor-123.scope/cgroup.procs"_s, "21\n");
+        for (const QByteArray id : {"editor", "viewer"})
+            f.write(u"data/applications/%1.desktop"_s.arg(QString::fromLatin1(id)),
+                    "[Desktop Entry]\nType=Application\nName=" + id + "\nExec=/fixture/" + id + "/client\n");
+        const auto mount = [&](const QString &path) {
+            QVERIFY(QDir().mkpath(f.dir.filePath(path + u"/ns"_s)));
+            QCOMPARE(::symlink("mnt:[1]", QFile::encodeName(f.dir.filePath(path + u"/ns/mnt"_s)).constData()), 0);
+        };
+        const auto program = [&](const char *path, quint64 stack, const QByteArray &comm = "client") {
+            f.stat(21, 'S', 10, 4, 2, comm, 0, 16, stack);
+            QFile::remove(f.dir.filePath(u"21/exe"_s));
+            f.exe(21, path);
+        };
+        f.process(21);
+        mount(u"self"_s);
+        mount(u"21"_s);
+        program("/fixture/editor/client", 1000);
+        MemoryCollector apps(paths);
+        ProcessCollector collector(f.paths);
+        QCOMPARE(row(collector.sample({}, Sweep::Full, CpuUpdate::Seed, &apps), 21).appName, u"editor"_s);
+        const auto reads = collector.ownershipReads();
+        program("/fixture/editor/client", 1000, "renamed");
+        QCOMPARE(row(collector.sample({}, Sweep::Even, CpuUpdate::Regular, &apps), 21).appName, u"editor"_s);
+        QCOMPARE(collector.ownershipReads(), reads);
+        program("/fixture/viewer/client", 2000, "renamed");
+        const auto changed = row(collector.sample({}, Sweep::Odd, CpuUpdate::Regular, &apps), 21);
+        QCOMPARE(changed.programPath, u"/fixture/viewer/client"_s);
+        QCOMPARE(changed.appName, u"viewer"_s);
+        QCOMPARE(collector.ownershipReads(), reads + 1);
     }
 
     void ownershipChurn()

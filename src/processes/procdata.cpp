@@ -141,6 +141,9 @@ std::optional<StatSample> readStat(int directory, ProcessControlStat *control = 
     sample.ticks = utime + stime;
     sample.rssPages = std::max<qint64>(0, rss);
     sample.nameHash = qHash(QByteArrayView(name.data(), name.size()));
+    if constexpr (!Control) {
+        sample.nameHash = Detail::programHash(sample.nameHash, line, 28 - (VerifyOnly ? 22 : 24));
+    }
     if constexpr (Control) {
         control->startTime = sample.startTime;
         control->state = sample.state;
@@ -594,6 +597,7 @@ std::optional<QList<ProcessRow>> ProcessCollector::sample(const ProcessCpuCaptur
     const auto total = update == CpuUpdate::Regular ? totalCpuDelta(m_previousCpu.system, cpu.system) : std::nullopt;
     const auto sampleNumber = ++m_sampleNumber;
     std::optional<bool> rollupUnavailable;
+    bool programChanged = false;
     QList<ProcessRow> rows;
     rows.reserve(scanned.size());
     for (auto &process : scanned) {
@@ -700,6 +704,8 @@ std::optional<QList<ProcessRow>> ProcessCollector::sample(const ProcessCpuCaptur
         }
         cache.memoryAttempted = true;
         if (refreshName) {
+            // The owner depends on the program, not on the name.
+            programChanged |= sameProcess && !isTerminal && !cache.terminal && cache.programPath != resolved.path;
             cache.nameHash = stat.nameHash;
             cache.terminal = isTerminal;
             cache.name = std::move(resolved.name);
@@ -744,7 +750,7 @@ std::optional<QList<ProcessRow>> ProcessCollector::sample(const ProcessCpuCaptur
             ownership.rebuildWatches = refreshOwners
                 || (now >= *ownership.lastWatchFailure && now - *ownership.lastWatchFailure >= 30s);
         }
-        ownership.dirty |= refreshOwners || desktopChanged || ownership.rebuildWatches || unhealthy
+        ownership.dirty |= programChanged || refreshOwners || desktopChanged || ownership.rebuildWatches || unhealthy
             || change != Ownership::CgroupChange::None
             || rows.size() != ownership.identities.size()
             || std::ranges::any_of(std::as_const(rows), [&](const ProcessRow &row) {

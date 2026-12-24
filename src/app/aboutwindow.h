@@ -172,6 +172,7 @@ private:
     const AppMemory *selectedApplication() const;
     struct CloseRequest;
     QModelIndexList applicationWindows(const QSet<int> &pids) const;
+    QModelIndexList unverifiedWindows(const CloseRequest &request) const;
     void closeSelectedApplication();
     bool createCloseWindowModel();
     void closeWindowsChanged(bool countMayHaveChanged = false);
@@ -182,6 +183,7 @@ private:
     PrivAction *ensurePrivAction();
     void deferQuitForPrivAction();
     void quit();
+    void showCloseRefused(const QString &name);
     void showNoVerifiedTargets(const QString &title, const QString &name, const EndTargets &targets);
     void endSelectedApplication();
     void confirmEndTask(const QString &name, std::shared_ptr<const EndTargets> targets);

@@ -537,6 +537,12 @@ public:
 
     const AppMemory &appAt(int row) const { return m_rows.at(row).app; }
 
+    QSet<QString> pidsOf(const QString &id) const
+    {
+        const auto row = std::ranges::find(m_rows, id, [](const auto &entry) { return entry.app.id; });
+        return row == m_rows.cend() ? QSet<QString>{} : row->app.pids;
+    }
+
     void setCpuMeasuring(bool measuring)
     {
         if (m_cpuMeasuring == measuring)
@@ -1972,11 +1978,14 @@ struct AboutWindow::CloseRequest : QObject {
 
     const QString id;
     const bool ownRow;
+    QString name;
+    bool asked = false; // A window was asked to close.
     Stage stage = Stage::Preparing;
     std::stop_source preparation;
     QTimer timer;
     std::shared_ptr<const EndTargets> targets;
     QSet<int> pids;
+    QSet<int> unverified; // The rest of the row when it started.
     QList<QPersistentModelIndex> windows;
     std::shared_ptr<SignalGuard> guard;
     QFutureWatcherBase *worker = nullptr;
@@ -1990,6 +1999,26 @@ QModelIndexList AboutWindow::applicationWindows(const QSet<int> &pids) const
     for (int row = 0; row < m_tasks->rowCount(); ++row) {
         const auto index = m_tasks->index(row, 0);
         if (pids.contains(index.data(m_taskPlugin->pid).toInt()))
+            windows.append(index);
+    }
+    return windows;
+}
+
+// Windows of the app that can't be asked to close. The app can open one from a
+// process that the row doesn't have yet, or that only its name connects to it.
+QModelIndexList AboutWindow::unverifiedWindows(const CloseRequest &request) const
+{
+    QModelIndexList windows;
+    if (!m_tasks || !m_tasks->rowCount())
+        return windows;
+    const auto row = m_model->pidsOf(request.id);
+    for (int i = 0; i < m_tasks->rowCount(); ++i) {
+        const auto index = m_tasks->index(i, 0);
+        const int pid = index.data(m_taskPlugin->pid).toInt();
+        if (pid == getpid() || request.pids.contains(pid))
+            continue;
+        if (request.unverified.contains(pid) || row.contains(QString::number(pid))
+            || !index.data(m_taskPlugin->appId).toString().compare(request.id, Qt::CaseInsensitive))
             windows.append(index);
     }
     return windows;
@@ -2032,7 +2061,7 @@ bool AboutWindow::createCloseWindowModel()
     connect(m_tasks, &QAbstractItemModel::layoutChanged, this, [this] { closeWindowsChanged(); });
     connect(m_tasks, &QAbstractItemModel::dataChanged, this,
             [this](const QModelIndex &, const QModelIndex &, const QList<int> &roles) {
-        if (roles.isEmpty() || roles.contains(m_taskPlugin->pid))
+        if (roles.isEmpty() || roles.contains(m_taskPlugin->pid) || roles.contains(m_taskPlugin->appId))
             closeWindowsChanged();
     });
 
@@ -2066,10 +2095,14 @@ void AboutWindow::closeWindowsChanged(bool countMayHaveChanged)
         auto *request = m_closes.value(id);
         if (!request || request->stage < Stage::Windows)
             continue;
-        const auto windows = applicationWindows(request->pids);
+        // Any new window of the app counts, even one that can't be asked and
+        // closes again before the next deadline.
+        const auto windows = applicationWindows(request->pids) + unverifiedWindows(*request);
         if (request->stage == Stage::Windows && windows.isEmpty()) {
             advanceClose(request);
-        } else if (std::ranges::any_of(windows, [request](const auto &index) {
+            continue;
+        }
+        if (std::ranges::any_of(windows, [request](const auto &index) {
             return request->stage != Stage::Windows || !request->windows.contains(QPersistentModelIndex(index));
         })) {
             cancelClose(id);
@@ -2095,7 +2128,7 @@ void AboutWindow::closeSelectedApplication()
     connect(&request->timer, &QTimer::timeout, request, [this, request] { advanceClose(request); });
     auto *watcher = new QFutureWatcher<std::shared_ptr<const EndTargets>>(request);
     request->worker = watcher;
-    connect(watcher, &QFutureWatcherBase::finished, request, [this, watcher, request, name = app->name] {
+    connect(watcher, &QFutureWatcherBase::finished, request, [this, watcher, request, name = app->name, row = app->pids] {
         auto targets = watcher->result();
         request->worker = nullptr;
         watcher->deleteLater();
@@ -2107,6 +2140,11 @@ void AboutWindow::closeSelectedApplication()
             return;
         }
         request->pids = otherTargetPids(*targets);
+        request->name = name;
+        for (const auto &pid : row) {
+            if (const int number = pid.toInt(); number != getpid() && !request->pids.contains(number))
+                request->unverified.insert(number);
+        }
         request->targets = std::move(targets);
         request->stage = CloseRequest::Stage::Settling;
         if (!m_tasks && !createCloseWindowModel()) {
@@ -2131,6 +2169,9 @@ void AboutWindow::startClosingWindows(CloseRequest *request)
     if (!request->ownRow) {
         request->stage = CloseRequest::Stage::Windows;
         request->windows = windows;
+        for (const auto &window : unverifiedWindows(*request))
+            request->windows.append(window); // It can go along with the others.
+        request->asked = !windows.isEmpty();
         if (!windows.isEmpty())
             request->timer.start(CloseWindowsMs);
     }
@@ -2160,6 +2201,16 @@ void AboutWindow::advanceClose(CloseRequest *request)
     // Re-read the model at both deadlines, even if no model signal fired.
     if (!applicationWindows(request->pids).isEmpty()) {
         cancelClose(request->id);
+        return;
+    }
+    // A window of the app that can't be asked to close is still open. It could be
+    // asking something there, so its other processes stay.
+    if (!unverifiedWindows(*request).isEmpty()) {
+        const bool asked = request->asked;
+        const auto name = request->name;
+        cancelClose(request->id);
+        if (!asked)
+            showCloseRefused(name);
         return;
     }
     if (request->stage == Stage::Windows) {
@@ -2284,6 +2335,15 @@ void AboutWindow::closeEvent(QCloseEvent *event)
     if (m_preferences)
         m_preferences->close();
     QWidget::closeEvent(event);
+}
+
+void AboutWindow::showCloseRefused(const QString &name)
+{
+    auto *message = new QMessageBox(QMessageBox::Information, tr("Close Application"), QString(), QMessageBox::Ok, this);
+    message->setTextFormat(Qt::PlainText);
+    message->setText(tr("%1 is still open. Its window belongs to a process that could not be verified in this session.").arg(name));
+    message->setAttribute(Qt::WA_DeleteOnClose);
+    message->open();
 }
 
 void AboutWindow::showNoVerifiedTargets(const QString &title, const QString &name, const EndTargets &targets)

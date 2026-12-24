@@ -233,7 +233,10 @@ private:
         std::optional<QString> launcher;
         std::optional<QByteArray> mountNamespace;
         std::optional<bool> ownedByUser;
+        std::optional<QByteArray> comm;
+        bool chromiumHelper = false;
     };
+    using ProcessIdentities = QHash<QString, CachedProcessIdentity>;
 
     struct ScopeCpuTime {
         quint64 device;
@@ -248,9 +251,13 @@ private:
     void refreshDesktopEntry(const QString &id, const QByteArray &nativePath);
     bool ensureProcessIndex(std::stop_token stop);
     CachedProcessIdentity &processIdentity(const QString &pid, const QDir &process, quint64 startTime,
-                                           size_t nameHash, const QString *currentExe = nullptr);
+                                           size_t nameHash, const QString *currentExe = nullptr,
+                                           ProcessIdentities *own = nullptr);
     const QString &identityLauncher(CachedProcessIdentity &identity);
-    bool commandNamesOtherApp(const QDir &process, const QString &unitApp, const QString &rowApp) const;
+    const QByteArray &selfMountNamespace();
+    QString controlExecutable(const DesktopEntry &entry, const QString &executable, const QDir &process,
+                              const std::optional<QByteArray> &nameSpace = {});
+    bool commandNamesOtherApp(const QDir &process, const QString &rowApp) const;
     std::optional<SystemCpuSample> readSystemCpu();
     std::optional<ScopeCpuTime> readScopeCpu(const QString &path);
 
@@ -262,6 +269,7 @@ private:
     QMap<QString, QByteArray> m_files;
     QHash<QString, DesktopEntry> m_entries;
     QHash<QString, QSet<QString>> m_launchers;
+    std::optional<QSet<QString>> m_loginShells;
     QHash<QString, QSet<QString>> m_wrapperDirs;
     QByteArray m_readBuffer;
     std::unique_ptr<MemoryReaders> m_memoryReaders;

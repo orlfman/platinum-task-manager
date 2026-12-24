@@ -249,14 +249,18 @@ extern "C" int __wrap_openat(int directory, const char *name, int flags, ...)
     return __real_openat(directory, name, flags);
 }
 
-// A fixture process with a "locked" file refuses to show its executable.
+// A fixture process with a "locked" file refuses to show its executable and
+// its mount namespace.
 extern "C" ssize_t __real_readlink(const char *path, char *target, size_t size);
 extern "C" ssize_t __wrap_readlink(const char *path, char *target, size_t size)
 {
     const std::string_view file(path);
-    if (file.ends_with("/exe") && ::access((std::string(file.substr(0, file.size() - 3)) + "locked").c_str(), F_OK) == 0) {
-        errno = EACCES;
-        return -1;
+    for (const auto link : {std::string_view("exe"), std::string_view("ns/mnt")}) {
+        if (file.ends_with(link) && file.substr(0, file.size() - link.size()).ends_with('/')
+            && ::access((std::string(file.substr(0, file.size() - link.size())) + "locked").c_str(), F_OK) == 0) {
+            errno = EACCES;
+            return -1;
+        }
     }
     return __real_readlink(path, target, size);
 }
@@ -430,12 +434,12 @@ struct EndTaskFixture : Fixture {
         QVERIFY(QFile::link(executable, link));
     }
 
-    void command(int pid, const QByteArray &comm, const QByteArray &cmdline, uint savedUid)
+    void command(int pid, const QByteArray &comm, const QByteArray &cmdline, uint savedUid, int parent = 1)
     {
         const auto directory = u"proc/%1/"_s.arg(pid);
         const auto id = QByteArray::number(pid);
         const auto uid = QByteArray::number(paths.uid);
-        write(directory + u"stat"_s, id + " (" + comm + ") S 1 1 1" + QByteArray(" 0").repeated(15) + " 77 0 0\n");
+        write(directory + u"stat"_s, id + " (" + comm + ") S " + QByteArray::number(parent) + " 1 1" + QByteArray(" 0").repeated(15) + " 77 0 0\n");
         write(directory + u"status"_s, "Name:\t" + comm + "\nTgid:\t" + id + "\nPid:\t" + id + "\nUid:\t" + uid + '\t' + uid
               + '\t' + QByteArray::number(savedUid) + '\t' + uid + '\n');
         write(directory + u"cmdline"_s, cmdline);
@@ -11599,8 +11603,9 @@ private Q_SLOTS:
         app.pids.insert(pid);
         app.controlExecutables.insert(pid, QFileInfo(executable).canonicalFilePath());
         app.id = u"test-child"_s;
-        const auto targets = About::prepareEndTask(app, {{}, ":74"},
-                                                  About::systemEndTaskSource(About::systemPaths()));
+        auto source = About::systemEndTaskSource(About::systemPaths());
+        source.attributedPids = {}; // This app has no row.
+        const auto targets = About::prepareEndTask(app, {{}, ":74"}, source);
         QCOMPARE(About::endTargetCount(*targets), 1);
         const int requests = window.steadyStateCounters().memoryReadRequests;
         const int points = window.m_cpuHistory.size();
@@ -12366,6 +12371,9 @@ private Q_SLOTS:
         About::AboutWindow window(fixture.paths);
         window.m_taskPlugin = &taskSource;
         window.m_timer->disconnect(&window);
+        auto source = About::systemEndTaskSource(About::systemPaths());
+        source.attributedPids = {}; // The apps below have no desktop entries.
+        window.m_endTaskSource = std::make_shared<About::EndTaskSource>(source);
         window.show();
         window.activateWindow();
         QTRY_VERIFY(window.m_timer->isActive() && !window.m_refreshActive && !window.m_immediateSamplePending);
@@ -13911,6 +13919,9 @@ private Q_SLOTS:
         About::AboutWindow window(About::systemPaths());
         window.m_taskPlugin = &noWindows;
         window.m_timer->disconnect(&window);
+        auto source = About::systemEndTaskSource(About::systemPaths());
+        source.attributedPids = {}; // The app below has no desktop entry.
+        window.m_endTaskSource = std::make_shared<About::EndTaskSource>(source);
         window.show();
         window.activateWindow();
         QVERIFY(QTest::qWaitForWindowExposed(&window));
@@ -13977,7 +13988,9 @@ private Q_SLOTS:
         fixture.write(u"proc/41002/stat"_s, "41002 (child) S 41003 0 0\n");
         TestWindowTasks tasks;
         tasks.onCreate = [&] {
-            tasks.add(outsider, app.id); // Same app ID, unrelated PID.
+            // Never asked to close, even with the app's ID. That one keeps the
+            // app from getting a signal, see closeWindowOfNewProcess().
+            tasks.add(outsider, scenario == 0 || scenario == 1 || scenario == 3 ? u"outsider"_s : app.id);
             if (scenario == 4) {
                 QTimer::singleShot(25, tasks.model, [&] { tasks.add(parent, u"other-id"_s); });
             } else if (scenario != 3) {
@@ -14223,6 +14236,147 @@ private Q_SLOTS:
         checkCloseReleased(window, tasks, fixture);
         QCOMPARE(tasks.creations, 0);
         QVERIFY(fixture.sent.isEmpty());
+    }
+
+    void closeUnverifiedWindow_data()
+    {
+        QTest::addColumn<bool>("helperWindow");
+        QTest::addColumn<int>("opens"); // Milliseconds after the start, 0 for already open.
+        QTest::newRow("only-unverified") << false << 0;
+        QTest::newRow("both") << true << 0;
+        // It goes a moment after the other one, as when the app quits.
+        QTest::newRow("both-close") << true << 0;
+        // It can open and close again between two deadlines.
+        QTest::newRow("brief-in-grace") << false << 650;
+        QTest::newRow("brief-while-closing") << true << 650;
+    }
+
+    // The process with the window can't be verified, but its helper can. Without
+    // asking the window first, nothing may get a signal.
+    void closeUnverifiedWindow()
+    {
+        QFETCH(bool, helperWindow);
+        QFETCH(int, opens);
+        constexpr int main = 41003, helper = 41002;
+        const auto app = closeRow(u"editor"_s, {main, helper});
+        EndTaskFixture fixture;
+        fixture.process(main, {}, QByteArrayLiteral("DISPLAY=:ptm-other-session\0"));
+        fixture.process(helper);
+        fixture.write(u"proc/41003/stat"_s, "41003 (editor) S 1 0 0\n");
+        fixture.write(u"proc/41002/stat"_s, "41002 (helper) S 41003 0 0\n");
+        TestWindowTasks tasks;
+        bool opened = false;
+        tasks.onCreate = [&] {
+            if (helperWindow)
+                tasks.add(helper, app.id);
+            if (!opens) {
+                tasks.add(main, app.id);
+                return;
+            }
+            QTimer::singleShot(opens, tasks.model, [&] {
+                tasks.add(main, app.id);
+                tasks.model->removeRow(tasks.model->rowCount() - 1);
+                opened = true;
+            });
+        };
+        Window window(fixture.paths);
+        window.m_taskPlugin = &tasks;
+        window.m_endTaskSource = std::make_shared<About::EndTaskSource>(fixture.source);
+        publishCloseRows(window, {app});
+        selectCloseRow(window, app.name);
+        window.m_closeApplication->trigger();
+        if (helperWindow) {
+            QTRY_COMPARE(tasks.closed.size(), 1);
+            if (opens)
+                QTRY_VERIFY(opened);
+            if (tasks.model)
+                tasks.model->removeRow(0);
+            if (qstrcmp(QTest::currentDataTag(), "both-close") == 0) {
+                QTest::qWait(100);
+                QVERIFY(tasks.model && !window.m_closes.isEmpty());
+                tasks.model->removeRow(0);
+                checkCloseReleased(window, tasks, fixture);
+                QCOMPARE(fixture.sent, (QList<std::pair<int, int>>{{helper, SIGTERM}}));
+                return;
+            }
+        } else if (opens) {
+            QTRY_VERIFY(opened);
+        }
+        checkCloseReleased(window, tasks, fixture);
+        QVERIFY(fixture.sent.isEmpty());
+        QCOMPARE(tasks.closed, helperWindow ? QStringList{QString::number(helper)} : QStringList{});
+        // Say why nothing seems to happen, but not if a window did something.
+        const auto *message = window.findChild<QMessageBox *>();
+        QCOMPARE(bool(message), !helperWindow && !opens);
+        if (message)
+            QVERIFY(message->text().startsWith(u"editor is still open."_s));
+    }
+
+    void closeWindowOfNewProcess_data()
+    {
+        QTest::addColumn<QString>("windowApp");
+        QTest::addColumn<bool>("inRow"); // The next sample puts the process into the row.
+        QTest::addColumn<int>("opens"); // Milliseconds after the start, 0 for already open.
+        QTest::addColumn<bool>("brief");
+        QTest::newRow("sampled") << u"other"_s << true << 0 << false;
+        QTest::newRow("sampled-later") << u"other"_s << true << 650 << false;
+        QTest::newRow("sampled-brief") << u"other"_s << true << 650 << true;
+        // The window names the app, whatever its process is.
+        QTest::newRow("named") << u"editor"_s << false << 0 << false;
+        QTest::newRow("named-brief") << u"Editor"_s << false << 650 << true;
+        // A window can get its name after it opened.
+        QTest::newRow("named-later") << u"editor"_s << false << -650 << false;
+        QTest::newRow("named-later-brief") << u"editor"_s << false << -650 << true;
+        // A process can leave the row while its window is open.
+        QTest::newRow("left-row") << u"other"_s << false << 0 << false;
+        QTest::newRow("unrelated") << u"other"_s << false << 0 << false;
+    }
+
+    // The app can open a window from a process that wasn't in the row when Close
+    // started. While it's open, nothing may get a signal.
+    void closeWindowOfNewProcess()
+    {
+        QFETCH(QString, windowApp);
+        QFETCH(bool, inRow);
+        QFETCH(int, opens);
+        QFETCH(bool, brief);
+        constexpr int helper = 41002, late = 41004;
+        const bool leaves = qstrcmp(QTest::currentDataTag(), "left-row") == 0;
+        const auto app = closeRow(u"editor"_s, {helper}), both = closeRow(u"editor"_s, {helper, late});
+        EndTaskFixture fixture;
+        fixture.process(helper);
+        fixture.write(u"proc/41002/stat"_s, "41002 (helper) S 1 0 0\n");
+        TestWindowTasks tasks;
+        Window window(fixture.paths);
+        window.m_taskPlugin = &tasks;
+        window.m_endTaskSource = std::make_shared<About::EndTaskSource>(fixture.source);
+        bool opened = false;
+        const auto open = [&] {
+            if (inRow || leaves)
+                publishCloseRows(window, {leaves ? app : both});
+            if (opens < 0)
+                tasks.model->item(0)->setData(windowApp, tasks.appId);
+            else
+                tasks.add(late, windowApp);
+            if (brief)
+                tasks.model->removeRow(0);
+            opened = true;
+        };
+        tasks.onCreate = [&] {
+            if (opens < 0)
+                tasks.add(late, {});
+            if (opens)
+                QTimer::singleShot(std::abs(opens), tasks.model, open);
+            else
+                open();
+        };
+        publishCloseRows(window, {leaves ? both : app});
+        selectCloseRow(window, app.name);
+        window.m_closeApplication->trigger();
+        QTRY_VERIFY(opened);
+        checkCloseReleased(window, tasks, fixture);
+        QCOMPARE(fixture.sent.isEmpty(), windowApp != u"other"_s || inRow || leaves);
+        QVERIFY(tasks.closed.isEmpty());
     }
 
     void closeOwnRow_data()
@@ -14493,6 +14647,426 @@ private Q_SLOTS:
         QCOMPARE(f.sent.size(), ended);
     }
 
+    // Rows and actions together: what the row counts, what is accepted after
+    // something changed, and what gets a signal.
+    void endTaskOwnership_data()
+    {
+        using Pids = QSet<int>;
+        QTest::addColumn<QString>("row");
+        QTest::addColumn<Pids>("counted");
+        QTest::addColumn<int>("prepared");
+        QTest::addColumn<Pids>("sent");
+        const Pids all{100, 101, 102};
+        QTest::newRow("unchanged") << u"vault"_s << all << 3 << all;
+        // The proof changes while the confirmation is open, or before it.
+        QTest::newRow("new-child") << u"vault"_s << all << 3 << Pids{101};
+        QTest::newRow("new-child-early") << u"vault"_s << all << 1 << Pids{101};
+        QTest::newRow("child-left") << u"vault"_s << all << 3 << Pids{};
+        QTest::newRow("entry-hidden") << u"vault"_s << all << 3 << Pids{};
+        QTest::newRow("new-entry") << u"vault"_s << all << 3 << Pids{100, 101};
+        // Later targets keep their proof when the first one ends.
+        QTest::newRow("main-ends-first") << u"vault"_s << all << 3 << all;
+        // What started it doesn't matter, as in the unit it came from.
+        QTest::newRow("new-ancestor") << u"vault"_s << all << 3 << all;
+        QTest::newRow("started-by-other-app") << u"vault"_s << all << 3 << all;
+        QTest::newRow("started-by-dbus") << u"vault"_s << all << 3 << all;
+        // Below a D-Bus service there are no rows, unless a unit proves better.
+        QTest::newRow("dbus-proof-lost") << u"editor"_s << Pids{104} << 1 << Pids{};
+        QTest::newRow("dbus-with-launcher") << u"rival"_s << all << 3 << all;
+        QTest::newRow("dbus-with-launcher-lost") << u"rival"_s << all << 3 << Pids{};
+        QTest::newRow("dbus-later") << u"editor"_s << Pids{104} << 1 << Pids{};
+        // A child that proves where it started, but isn't a target itself.
+        QTest::newRow("child-other-display") << u"vault"_s << all << 2 << Pids{100, 102};
+        // Bitwarden's own package hides only the main process.
+        QTest::newRow("main-hides-alone") << u"vault"_s << all << 3 << all;
+        // Only the same program proves anything. A unit can be made for a child.
+        QTest::newRow("child-is-other-app") << u"rival"_s << Pids{101} << 1 << Pids{101};
+        QTest::newRow("child-names-other-app") << u"vault"_s << Pids{101} << 0 << Pids{};
+        QTest::newRow("child-hidden-same-name") << u"vault"_s << all << 3 << all;
+        QTest::newRow("nested") << u"vault"_s << all << 3 << all;
+        QTest::newRow("nested-inner") << u"rival"_s << Pids{200, 201} << 2 << Pids{200, 201};
+        // The scope of any Electron app has Chromium's name, installed or not.
+        QTest::newRow("chromium-installed") << u"vault"_s << all << 3 << all;
+        QTest::newRow("chromium-invisible") << u"vault"_s << all << 3 << all;
+        QTest::newRow("chromium-running") << u"org.chromium.Chromium"_s << Pids{110} << 1 << Pids{110};
+        QTest::newRow("chromium-no-proof") << u"org.chromium.Chromium"_s << Pids{110} << 1 << Pids{110};
+        QTest::newRow("chromium-main-gone") << u"org.chromium.Chromium"_s << Pids{110} << 1 << Pids{110};
+        // The nearest app counts, in any unit.
+        QTest::newRow("apps-in-moved") << u"rival"_s << Pids{103} << 1 << Pids{103};
+        QTest::newRow("apps-in-moved-nearest") << u"editor"_s << Pids{104, 105} << 2 << Pids{104, 105};
+        QTest::newRow("apps-in-unit") << u"rival"_s << Pids{101} << 1 << Pids{101};
+        QTest::newRow("apps-in-unit-return") << u"vault"_s << Pids{100, 102, 103} << 3 << Pids{100, 102, 103};
+        QTest::newRow("app-in-unnamed") << u"editor"_s << Pids{104} << 1 << Pids{104};
+        // Counted with what started it, but nothing proves that it belongs there.
+        QTest::newRow("helper-in-unnamed") << u"rival"_s << Pids{60, 104} << 1 << Pids{60};
+        QTest::newRow("app-with-hidden-helper") << u"rival"_s << Pids{101, 102} << 2 << Pids{101, 102};
+        // Paths in another mount namespace say nothing.
+        QTest::newRow("mount-main") << u"vault"_s << all << 3 << all;
+        QTest::newRow("mount-helper") << u"vault"_s << all << 3 << all;
+        QTest::newRow("mount-below-hidden") << u"vault"_s << all << 1 << Pids{100};
+        // Hidden apps that name themselves, inside another app's unit.
+        QTest::newRow("same-file-name") << u"vault"_s << all << 1 << Pids{100};
+        QTest::newRow("between-other-app") << u"rival"_s << Pids{101, 102, 103} << 1 << Pids{101};
+    }
+
+    void endTaskOwnership()
+    {
+        using Pids = QSet<int>;
+        QFETCH(QString, row);
+        QFETCH(Pids, counted);
+        QFETCH(int, prepared);
+        QFETCH(Pids, sent);
+        const auto test = QString::fromLatin1(QTest::currentDataTag());
+        EndTaskFixture f;
+        const auto slice = u"/user.slice/user-%1.slice/user@%1.service/app.slice/"_s.arg(f.paths.uid);
+        QHash<QString, QByteArray> members;
+        QHash<int, QString> names;
+        const auto namespaceOf = [&](const QString &pid) {
+            QVERIFY(QDir().mkpath(f.dir.filePath(u"proc/%1/ns"_s.arg(pid))));
+            QCOMPARE(::symlink("mnt:[1]", QFile::encodeName(f.dir.filePath(u"proc/%1/ns/mnt"_s.arg(pid))).constData()), 0);
+        };
+        const auto program = [&](const QString &name) {
+            f.write(u"programs/"_s + name, "program");
+            return QFileInfo(f.dir.filePath(u"programs/"_s + name)).canonicalFilePath();
+        };
+        const auto add = [&](int pid, int parent, const QString &name, const QString &unit, bool hidden = false) {
+            f.process(pid, unit.isEmpty() ? QByteArray("/other.slice") : (slice + unit).toUtf8(), "DISPLAY=:3", program(name));
+            const auto root = u"proc/%1/"_s.arg(pid);
+            const auto comm = QFileInfo(name).fileName().toUtf8();
+            // Chromium's helpers run the same program and name their kind.
+            const bool helper = names.value(parent) == name;
+            names.insert(pid, name);
+            f.command(pid, comm, program(name).toUtf8() + '\0' + (helper ? "--type=zygote"_ba + '\0' : QByteArray()), f.paths.uid, parent);
+            f.write(root + u"comm"_s, comm + '\n');
+            if (!QFileInfo::exists(f.dir.filePath(root + u"ns"_s)))
+                namespaceOf(QString::number(pid));
+            if (hidden) {
+                f.write(root + u"locked"_s, {});
+                QCOMPARE(::chmod(QFile::encodeName(f.dir.filePath(root + u"environ"_s)).constData(), 0), 0);
+            }
+            if (!unit.isEmpty()) {
+                members[unit] += QByteArray::number(pid) + '\n';
+                f.write(u"sys/fs/cgroup"_s + slice + unit + u"/cgroup.procs"_s, members[unit]);
+            }
+        };
+        const auto entry = [&](const QString &id, const QString &name, const QByteArray &extra = {}) {
+            f.write(u"share/applications/%1.desktop"_s.arg(id), "[Desktop Entry]\nType=Application\nName=" + id.toUtf8()
+                    + "\nExec=" + program(name).toUtf8() + '\n' + extra);
+        };
+        f.paths.dataDirs = {f.dir.filePath(u"share"_s)};
+        namespaceOf(u"self"_s);
+        entry(u"vault"_s, u"vault"_s);
+        entry(u"rival"_s, u"rival"_s);
+
+        const auto unit = u"app-vault@1.service"_s;
+        const auto moved = u"app-org.chromium.Chromium-100.scope"_s;
+        const auto chromium = u"org.chromium.Chromium"_s;
+        const auto otherMount = [&](int pid) {
+            const auto link = f.dir.filePath(u"proc/%1/ns/mnt"_s.arg(pid));
+            QVERIFY(QFile::remove(link));
+            QCOMPARE(::symlink("mnt:[2]", QFile::encodeName(link).constData()), 0);
+        };
+        entry(u"editor"_s, u"editor"_s);
+        if (test == u"same-file-name") {
+            entry(u"rival"_s, u"other/vault"_s);
+            add(100, 1, u"vault"_s, unit);
+            add(101, 100, u"other/vault"_s, unit, true);
+            add(102, 101, u"helper"_s, unit);
+        } else if (test == u"between-other-app") {
+            add(100, 1, u"vault"_s, unit);
+            add(101, 100, u"rival"_s, unit);
+            add(102, 101, u"vault"_s, unit, true);
+            add(103, 102, u"helper"_s, unit);
+        } else if (test.startsWith(u"apps-in-unit")) {
+            add(100, 1, u"vault"_s, unit);
+            add(101, 100, u"rival"_s, unit);
+            add(102, 101, u"vault"_s, unit);
+            add(103, 102, u"helper"_s, unit);
+        } else if (test == u"app-with-hidden-helper") {
+            add(100, 1, u"vault"_s, unit);
+            add(101, 100, u"rival"_s, unit);
+            add(102, 101, u"helper"_s, unit, true);
+        } else if (test == u"mount-below-hidden") {
+            add(100, 1, u"vault"_s, unit);
+            add(101, 100, u"rival"_s, unit, true);
+            add(102, 101, u"helper"_s, unit);
+            otherMount(102);
+        } else {
+            if (test.startsWith(u"chromium")) {
+                const bool invisible = test == u"chromium-invisible";
+                entry(chromium, u"chromium"_s, invisible ? "NoDisplay=true\n" : "");
+                if (!invisible)
+                    add(110, 1, u"chromium"_s, u"app-org.chromium.Chromium-110.scope"_s);
+            }
+            const bool started = test == u"started-by-other-app";
+            if (test == u"new-ancestor")
+                add(50, 1, u"shell"_s, {});
+            else if (started)
+                add(50, 1, u"rival"_s, u"app-rival@2.service"_s);
+            const bool dbus = test == u"started-by-dbus" || test == u"dbus-proof-lost" || test.startsWith(u"dbus-with");
+            const bool launcher = test.startsWith(u"dbus-with");
+            if (dbus)
+                add(50, 1, u"shell"_s, u"app-dbus-example.slice/dbus-example.service"_s);
+            const bool gone = test == u"chromium-main-gone";
+            const bool mount = test == u"mount-main";
+            if (!gone) {
+                // Its path can look like another app's from out here.
+                const bool alone = test == u"main-hides-alone";
+                add(100, test == u"new-ancestor" || started || dbus ? 50 : 1,
+                    mount || launcher ? u"rival"_s : alone ? u"vault"_s : u"electron"_s, moved, !mount && !launcher);
+                if (mount)
+                    otherMount(100);
+            }
+            if (test != u"chromium-no-proof") {
+                const bool other = test == u"child-is-other-app" || test == u"child-names-other-app";
+                add(101, gone ? 1 : 100, other || launcher || mount ? u"rival"_s
+                    : test == u"main-hides-alone" ? u"vault"_s : u"electron"_s, unit,
+                    test == u"child-names-other-app" || test == u"child-hidden-same-name");
+                if (mount)
+                    otherMount(101);
+            }
+            if (test == u"child-other-display")
+                f.write(u"proc/101/environ"_s, "DISPLAY=:4");
+            add(102, gone ? 1 : 100, test == u"mount-helper" ? u"rival"_s : u"helper"_s, moved);
+            if (test == u"mount-helper")
+                otherMount(102);
+            if (test == u"app-in-unnamed" || test == u"helper-in-unnamed" || test == u"dbus-later") {
+                add(60, 1, u"rival"_s, u"app-rival@2.service"_s);
+                add(104, test == u"dbus-later" ? 1 : 60, test == u"helper-in-unnamed" ? u"helper"_s : u"editor"_s,
+                    u"app-missing-9.scope"_s);
+            } else if (test == u"dbus-proof-lost") {
+                add(104, 100, u"editor"_s, moved);
+            }
+            if (test.startsWith(u"nested")) {
+                add(200, 102, u"electron"_s, u"app-org.chromium.Chromium-200.scope"_s);
+                add(201, 200, u"electron"_s, u"app-rival@1.service"_s);
+            } else if (test.startsWith(u"apps-in-moved")) {
+                add(103, 102, u"rival"_s, moved);
+                add(104, 103, u"editor"_s, moved);
+                add(105, 104, u"helper"_s, moved);
+            }
+        }
+
+        About::MemoryCollector collector(f.paths);
+        f.source.attributedPids = [&](const QString &id, const auto &scopes) { return collector.scopedControlPids(id, scopes); };
+        const auto apps = collector.read(u"System"_s).apps;
+        auto found = std::ranges::find(apps, row, &About::AppMemory::id);
+        QVERIFY(found != apps.end());
+        Pids pids;
+        for (const auto &pid : found->pids)
+            pids.insert(pid.toInt());
+        QCOMPARE(pids, counted);
+
+        if (test == u"new-child-early")
+            add(103, 100, u"electron"_s, u"app-rival@1.service"_s);
+        const bool ends = test == u"main-ends-first";
+        if (ends) {
+            f.source.sendSignal = [&](int fd, int signal) {
+                const int pid = f.handles.value(fd);
+                f.sent.append({pid, signal});
+                if (pid == 100) {
+                    QFile::remove(f.dir.filePath(u"proc/100/stat"_s));
+                    f.command(101, "electron", program(u"electron"_s).toUtf8() + '\0', f.paths.uid);
+                    f.command(102, "helper", program(u"helper"_s).toUtf8() + '\0', f.paths.uid);
+                }
+                return 0;
+            };
+        }
+        const auto targets = About::prepareEndTask(*found, {{}, ":3"}, f.source);
+        QCOMPARE(About::endTargetCount(*targets), prepared);
+        if (test == u"new-child") {
+            add(103, 100, u"electron"_s, u"app-rival@1.service"_s);
+        } else if (test == u"new-ancestor") {
+            add(50, 1, u"rival"_s, {});
+        } else if (test == u"new-entry") {
+            // The helper's program gets a launcher of its own.
+            entry(u"rival"_s, u"helper"_s);
+        } else if (test == u"dbus-later") {
+            add(50, 1, u"shell"_s, u"app-dbus-example.slice/dbus-example.service"_s);
+            f.command(104, "editor", program(u"editor"_s).toUtf8() + '\0', f.paths.uid, 50);
+        } else if (test == u"child-left" || test == u"dbus-proof-lost" || test == u"dbus-with-launcher-lost") {
+            f.write(u"proc/101/cgroup"_s, "0::/other.slice\n");
+        } else if (test == u"entry-hidden") {
+            entry(u"vault"_s, u"vault"_s, "NoDisplay=true\n");
+        }
+        for (const int signal : {SIGTERM, SIGKILL}) {
+            f.sent.clear();
+            About::signalTargets(*targets, signal);
+            Pids got;
+            for (const auto &[pid, number] : f.sent) {
+                QCOMPARE(number, signal);
+                got.insert(pid);
+            }
+            QCOMPARE(got, sent);
+            if (ends)
+                break;
+        }
+    }
+
+    // Without systemd units the highest app counts, and only its own program is
+    // a target.
+    void endTaskWithoutUnits_data()
+    {
+        using Pids = QSet<int>;
+        QTest::addColumn<Pids>("counted");
+        QTest::addColumn<int>("prepared");
+        QTest::addColumn<Pids>("sent");
+        QTest::newRow("unchanged") << Pids{100, 101, 102} << 1 << Pids{100};
+        QTest::newRow("new-parent") << Pids{100, 101, 102} << 1 << Pids{};
+        QTest::newRow("new-parent-early") << Pids{100, 101, 102} << 0 << Pids{};
+        QTest::newRow("new-parent-same-name") << Pids{100, 101, 102} << 1 << Pids{};
+        QTest::newRow("entry-hidden") << Pids{100, 101, 102} << 1 << Pids{};
+        QTest::newRow("second-entry") << Pids{100, 101, 102} << 1 << Pids{};
+        QTest::newRow("other-mount-later") << Pids{100, 101, 102} << 1 << Pids{};
+        QTest::newRow("other-mount") << Pids{} << 0 << Pids{};
+        QTest::newRow("other-mount-inside") << Pids{100, 101, 102, 103} << 1 << Pids{100};
+        QTest::newRow("no-namespaces") << Pids{100, 101, 102} << 1 << Pids{100};
+    }
+
+    void endTaskWithoutUnits()
+    {
+        using Pids = QSet<int>;
+        QFETCH(Pids, counted);
+        QFETCH(int, prepared);
+        QFETCH(Pids, sent);
+        const auto test = QString::fromLatin1(QTest::currentDataTag());
+        EndTaskFixture f;
+        const auto program = [&](const QString &name) {
+            f.write(u"programs/"_s + name, "program");
+            return QFileInfo(f.dir.filePath(u"programs/"_s + name)).canonicalFilePath();
+        };
+        const auto mount = [&](const QString &pid, const char *ns) {
+            if (test == u"no-namespaces")
+                return;
+            QVERIFY(QDir().mkpath(f.dir.filePath(u"proc/%1/ns"_s.arg(pid))));
+            const auto link = f.dir.filePath(u"proc/%1/ns/mnt"_s.arg(pid));
+            QFile::remove(link);
+            QCOMPARE(::symlink(ns, QFile::encodeName(link).constData()), 0);
+        };
+        const auto add = [&](int pid, int parent, const QString &name, const char *ns = "mnt:[1]") {
+            f.process(pid, "/", "DISPLAY=:3", program(name));
+            f.command(pid, name.toUtf8(), program(name).toUtf8() + '\0', f.paths.uid, parent);
+            mount(QString::number(pid), ns);
+        };
+        const auto entry = [&](const QString &id, const QString &name, const QByteArray &extra = {}) {
+            f.write(u"share/applications/%1.desktop"_s.arg(id), "[Desktop Entry]\nType=Application\nName=" + id.toUtf8()
+                    + "\nExec=" + program(name).toUtf8() + '\n' + extra);
+        };
+        f.paths.dataDirs = {f.dir.filePath(u"share"_s)};
+        entry(u"vault"_s, u"vault"_s);
+        entry(u"rival"_s, u"rival"_s);
+        mount(u"self"_s, "mnt:[1]");
+        add(50, 1, u"shell"_s);
+        add(100, 50, u"vault"_s, test == u"other-mount" ? "mnt:[2]" : "mnt:[1]");
+        add(101, 100, u"rival"_s);
+        add(102, 101, u"helper"_s);
+        if (test == u"other-mount-inside")
+            add(103, 102, u"vault"_s, "mnt:[2]");
+
+        About::MemoryCollector collector(f.paths);
+        f.source.attributedPids = [&](const QString &id, const auto &scopes) { return collector.scopedControlPids(id, scopes); };
+        const auto apps = collector.read(u"System"_s).apps;
+        const auto row = std::ranges::find(apps, u"vault"_s, &About::AppMemory::id);
+        Pids pids;
+        if (row != apps.end()) {
+            for (const auto &pid : row->pids)
+                pids.insert(pid.toInt());
+        }
+        QCOMPARE(pids, counted);
+        if (row == apps.end())
+            return;
+        if (test == u"new-parent-early")
+            add(50, 1, u"rival"_s);
+        const auto targets = About::prepareEndTask(*row, {{}, ":3"}, f.source);
+        QCOMPARE(About::endTargetCount(*targets), prepared);
+        if (test == u"new-parent")
+            add(50, 1, u"rival"_s);
+        else if (test == u"new-parent-same-name") // Nothing remembered may count.
+            f.process(50, "/", "DISPLAY=:3", program(u"rival"_s));
+        else if (test == u"entry-hidden")
+            entry(u"vault"_s, u"vault"_s, "Hidden=true\n");
+        else if (test == u"second-entry")
+            entry(u"other"_s, u"vault"_s);
+        else if (test == u"other-mount-later")
+            mount(u"100"_s, "mnt:[2]");
+        for (const int signal : {SIGTERM, SIGKILL}) {
+            f.sent.clear();
+            About::signalTargets(*targets, signal);
+            Pids got;
+            for (const auto &[pid, number] : f.sent)
+                got.insert(pid);
+            QCOMPARE(got, sent);
+        }
+    }
+
+    // A program can change without a new PID, start time or name, and it can
+    // hide later. Real processes, since the kernel has to show it.
+    void rowsFollowChangedProgram_data()
+    {
+        QTest::addColumn<bool>("hides");
+        QTest::newRow("exec") << false;
+        QTest::newRow("hides") << true;
+    }
+
+    void rowsFollowChangedProgram()
+    {
+        QFETCH(bool, hides);
+        Fixture f;
+        QProcess child;
+        const auto cleanup = qScopeGuard([&] {
+            if (child.state() != QProcess::NotRunning) {
+                child.kill();
+                child.waitForFinished();
+            }
+        });
+        const auto copy = [&](const QString &name, const QString &source) {
+            const auto path = f.dir.filePath(name);
+            QVERIFY(QDir().mkpath(QFileInfo(path).path()));
+            QVERIFY(QFile::copy(source, path));
+        };
+        const auto first = hides ? QFileInfo(QCoreApplication::applicationFilePath()).canonicalFilePath() : f.dir.filePath(u"a/client"_s);
+        if (!hides) {
+            copy(u"a/client"_s, QStandardPaths::findExecutable(u"bash"_s));
+            copy(u"b/client"_s, QStandardPaths::findExecutable(u"sleep"_s));
+        }
+        const auto entry = [&](const QByteArray &id, const QString &path) {
+            f.write(u"share/applications/%1.desktop"_s.arg(QString::fromLatin1(id)),
+                    "[Desktop Entry]\nType=Application\nName=" + id + "\nExec=\"" + path.toUtf8() + "\"\n");
+        };
+        f.paths.dataDirs = {f.dir.filePath(u"share"_s)};
+        entry("a", first);
+        entry("b", f.dir.filePath(u"b/client"_s));
+        child.start(first, hides ? QStringList{u"--hide-later"_s}
+                                 : QStringList{u"-c"_s, u"echo ready; read x; exec \"$0\" 30"_s, f.dir.filePath(u"b/client"_s)});
+        QVERIFY(child.waitForStarted() && child.waitForReadyRead());
+        const auto pid = QString::number(child.processId());
+        QVERIFY(QDir().mkpath(f.dir.filePath(u"proc"_s)));
+        QVERIFY(QFile::link(u"/proc/"_s + pid, f.dir.filePath(u"proc/"_s + pid)));
+        QVERIFY(QFile::link(u"/proc/self"_s, f.dir.filePath(u"proc/self"_s)));
+        f.write(u"sys/fs/cgroup/user.slice/user-%1.slice/user@%1.service/app.slice/app-b@1.service/cgroup.procs"_s.arg(f.paths.uid),
+                pid.toLatin1() + '\n');
+        About::MemoryCollector collector(f.paths);
+        const auto owner = [&] {
+            for (const auto &app : collector.read(u"System"_s).apps) {
+                if (app.pids.contains(pid))
+                    return app.id;
+            }
+            return QString();
+        };
+        QCOMPARE(owner(), u"a"_s);
+        const auto name = [&] {
+            QFile file(u"/proc/%1/comm"_s.arg(pid));
+            return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+        };
+        const auto before = name();
+        const auto executable = [&] { return QFile::symLinkTarget(u"/proc/%1/exe"_s.arg(pid)); };
+        QCOMPARE(executable(), first);
+        child.write("go\n");
+        QTRY_VERIFY(executable() != first);
+        QCOMPARE(name(), before);
+        QCOMPARE(owner(), u"b"_s);
+    }
+
     void endTaskLockedChild()
     {
         QProcess child;
@@ -14572,7 +15146,9 @@ private Q_SLOTS:
         app.id = u"test-owned-child"_s;
         app.pids.insert(pid);
         app.controlExecutables.insert(pid, QFileInfo(executable).canonicalFilePath());
-        const auto prepared = About::prepareEndTask(app, {{}, ":72"}, About::systemEndTaskSource(About::systemPaths()));
+        auto source = About::systemEndTaskSource(About::systemPaths());
+        source.attributedPids = {}; // This app has no row.
+        const auto prepared = About::prepareEndTask(app, {{}, ":72"}, source);
         QCOMPARE(About::endTargetCount(*prepared), 1);
         child.kill();
         QVERIFY(child.waitForFinished());
@@ -15711,6 +16287,13 @@ int main(int argc, char **argv)
 {
     if (argc == 2 && std::strcmp(argv[1], "--locked-child") == 0) {
         if (prctl(PR_SET_DUMPABLE, 0, 0, 0, 0) != 0 || write(STDOUT_FILENO, "ready\n", 6) != 6)
+            return 2;
+        for (;;)
+            pause();
+    }
+    if (argc == 2 && std::strcmp(argv[1], "--hide-later") == 0) {
+        char byte;
+        if (write(STDOUT_FILENO, "ready\n", 6) != 6 || read(STDIN_FILENO, &byte, 1) != 1 || prctl(PR_SET_DUMPABLE, 0, 0, 0, 0) != 0)
             return 2;
         for (;;)
             pause();

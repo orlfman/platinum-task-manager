@@ -1422,6 +1422,14 @@ bool collectPids(const QString &path, QSet<QString> &pids)
     return true;
 }
 
+// Chromium's own name is also what Electron calls itself unless the app sets
+// another, so with a PID it doesn't say which app this is.
+bool genericChromiumScope(const QString &unit)
+{
+    static const QRegularExpression pattern(u"^app-org\\.chromium\\.Chromium-[0-9]+\\.scope$"_s);
+    return unit.startsWith(u"app-org.chromium"_s) && pattern.match(unit).hasMatch();
+}
+
 void cgroupApps(const QDir &slice, const DesktopFiles &files, ProcessGroups &groups,
                 QSet<QString> &unmatched, QSet<QString> &excluded,
                 QHash<QString, QString> &scopes, AppScopes &appScopes, const QString &cgroupRoot)
@@ -1433,7 +1441,10 @@ void cgroupApps(const QDir &slice, const DesktopFiles &files, ProcessGroups &gro
             cgroupApps(QDir(root), files, groups, unmatched, excluded, scopes, appScopes, cgroupRoot);
             continue;
         }
-        const auto id = ignored ? std::nullopt : appId(unit, files);
+        auto id = ignored ? std::nullopt : appId(unit, files);
+        if (id && genericChromiumScope(unit)) {
+            id->clear();
+        }
         QSet<QString> pids;
         collectPids(root, pids);
         QDirIterator children(root, QDir::Dirs | QDir::NoDotAndDotDot | QDir::NoSymLinks,
@@ -1464,7 +1475,21 @@ void cgroupApps(const QDir &slice, const DesktopFiles &files, ProcessGroups &gro
     }
 }
 
-QString desktopExecutable(const KDesktopFile &file)
+// Runs whatever its options or files name, often for many apps at once. An entry
+// can hide that in an option, as in python3 -mhttp.server or python3 %f.
+bool runtimeProgram(const QString &path)
+{
+    static const QRegularExpression runtime(
+        u"^(python|pypy|perl|ruby|node|nodejs|deno|bun|java|javaw|mono|mono-sgen|dotnet|php|lua|luajit|tclsh|wish|guile|"
+        "gjs|gjs-console|cjs|qml|qmlscene|electron|wine|wine64|wine-preloader|wine64-preloader|flatpak|"
+        "sh|bash|dash|ash|zsh|ksh|mksh|fish|busybox|toybox|"
+        "xdg-open|gio|gio-launch-desktop|gtk-launch|kde-open|kioclient|exo-open)"
+        // As in python3.14t, wine64-10.0 and qml-qt6.
+        "([-.]?[0-9][-.0-9a-z]*|-qt[0-9]+)?$"_s);
+    return runtime.match(path.sliced(path.lastIndexOf(u'/') + 1)).hasMatch();
+}
+
+QString desktopExecutable(const KDesktopFile &file, const QSet<QString> &shells)
 {
     const auto words = KShell::splitArgs(file.desktopGroup().readEntry("Exec"));
     qsizetype at = 0;
@@ -1485,13 +1510,62 @@ QString desktopExecutable(const KDesktopFile &file)
     if (at >= words.size()) {
         return {};
     }
+    // sh -c …, python3 script, flatpak run …, wine …, terminal -e …: with an
+    // argument that isn't an option or a field code, the program only runs
+    // something else. It would claim every other process that uses it. An option
+    // with a path or an address in it can do the same.
+    static const QRegularExpression fieldCode(u"^(%[a-zA-Z])+$"_s);
+    if (std::any_of(words.cbegin() + at + 1, words.cend(), [](const QString &word) {
+            if (word.startsWith(u'-'))
+                return word.contains(u'/') || word.startsWith(u"--app=") || word.startsWith(u"--app-id=");
+            return !word.isEmpty() && !word.startsWith(u"@@") && !fieldCode.match(word).hasMatch();
+        })) {
+        return {};
+    }
     const auto &exe = words[at];
     const auto absolute = QDir::isAbsolutePath(exe) ? exe : QStandardPaths::findExecutable(exe);
     if (absolute.isEmpty()) {
-        return exe;
+        return {}; // A bare name would match a program in any folder.
     }
     const auto canonical = QFileInfo(absolute).canonicalFilePath();
+    // A login shell starts everything in a terminal, whether or not it has an
+    // entry of its own. All snaps share one program.
+    if (shells.contains(canonical) || canonical == u"/usr/bin/snap"_s || runtimeProgram(canonical.isEmpty() ? absolute : canonical)) {
+        return {};
+    }
     return canonical.isEmpty() ? absolute : canonical;
+}
+
+// Chromium names the kind of every helper in the first option. Its command line
+// stays readable. No app's first process has one.
+bool chromiumHelperCommand(QByteArrayView command)
+{
+    while (command.endsWith('\0'))
+        command.chop(1);
+    // Helpers can rewrite it into one string with spaces. The path can have some.
+    const bool joined = !command.contains('\0');
+    const auto end = joined ? command.indexOf(" -") : command.indexOf('\0');
+    if (end < 0)
+        return false;
+    auto option = command.sliced(end + 1);
+    if (const auto next = option.indexOf(joined ? ' ' : '\0'); next >= 0)
+        option.truncate(next);
+    return option == "--type=zygote" || option == "--type=utility" || option == "--type=gpu-process" || option == "--type=renderer";
+}
+
+QSet<QString> loginShells(const QString &path)
+{
+    QSet<QString> shells;
+    if (const auto list = readFile(path)) {
+        for (const auto &line : list->split('\n')) {
+            if (line.startsWith('/')) {
+                if (const auto shell = QFileInfo(QFile::decodeName(line.trimmed())).canonicalFilePath(); !shell.isEmpty()) {
+                    shells.insert(shell);
+                }
+            }
+        }
+    }
+    return shells;
 }
 
 struct ProcessStatSample {
@@ -1506,6 +1580,7 @@ struct ProcessStatSample {
 //   field 14: utime (clock ticks in user mode)
 //   field 15: stime (clock ticks in kernel mode)
 //   field 22: starttime (clock ticks since boot; guards against PID reuse)
+//   field 28: startstack (moves with every exec, 0 once the process hides)
 // Zombies and dead states ('Z', 'X', 'x') return std::nullopt.
 template <bool IdentityOnly = false>
 std::optional<ProcessStatSample> processStatSample(const QDir &process, QByteArray &buffer,
@@ -1570,8 +1645,11 @@ std::optional<ProcessStatSample> processStatSample(const QDir &process, QByteArr
         return std::nullopt;
     }
     const auto startOfName = parent ? buffer.indexOf('(') : -1;
-    const auto nameHash = startOfName >= 0 && startOfName < endOfName
+    auto nameHash = startOfName >= 0 && startOfName < endOfName
         ? qHash(bytes.sliced(startOfName + 1, endOfName - startOfName - 1)) : 0;
+    if (parent) {
+        nameHash = Detail::programHash(nameHash, std::string_view(bytes.data() + pos, bytes.size() - pos), 28 - 22);
+    }
     return ProcessStatSample{startTime, utime + stime, nameHash};
 }
 
@@ -1627,13 +1705,8 @@ QString launcherOwner(const QString &exe, const IdsByPath &launchers, const IdsB
     if (exe.isEmpty()) {
         return {};
     }
-    auto id = uniqueId(launchers.value(exe));
-    if (!id.isEmpty()) {
-        return id;
-    }
-    const QFileInfo file(exe);
-    id = uniqueId(launchers.value(file.fileName()));
-    return id.isEmpty() ? uniqueId(wrapperDirs.value(file.path())) : id;
+    const auto id = uniqueId(launchers.value(exe));
+    return id.isEmpty() ? uniqueId(wrapperDirs.value(QFileInfo(exe).path())) : id;
 }
 
 // Chromium and Electron move their first process from the unit it was started
@@ -1650,14 +1723,14 @@ bool scopeNamedAfter(const QString &scope, const QString &pid)
 struct ProcessOwner {
     QString parent;
     QString app;
-    QString startedIn{}; // Only counts if no launcher is found.
+    QString startedIn{}; // The app of the unit it moved out of.
 };
 
 void attributeProcesses(const SystemPaths &paths, const auto &readOwner,
                         const QSet<QString> &unmatched, const QSet<QString> &excluded,
-                        bool fallback, ProcessGroups &groups, std::stop_token stop)
+                        bool fallback, bool scan, ProcessGroups &groups, std::stop_token stop)
 {
-    if (!fallback && unmatched.isEmpty()) {
+    if (!scan && unmatched.isEmpty()) {
         return;
     }
     const QDir proc(paths.path(u"proc"_s));
@@ -1678,28 +1751,32 @@ void attributeProcesses(const SystemPaths &paths, const auto &readOwner,
         return identity;
     };
     const auto resolve = [&](const QString &pid) {
-        QString id, startedIn;
+        QString id;
         QSet<QString> seen;
         for (auto ancestor = pid; !ancestor.isEmpty() && !seen.contains(ancestor);) {
             if (stop.stop_requested() || excluded.contains(ancestor)) {
                 return QString();
             }
             if (known.contains(ancestor)) {
-                return known.value(ancestor);
+                return id.isEmpty() || fallback ? known.value(ancestor) : id;
             }
             seen.insert(ancestor);
             const auto identity = identityFor(ancestor);
-            if (!identity.app.isEmpty()) {
+            // The nearest app counts. Without units it's the highest one, so
+            // that everything belongs to what started it.
+            if (!identity.app.isEmpty() && (id.isEmpty() || fallback)) {
                 id = identity.app;
-            } else if (!identity.startedIn.isEmpty()) {
-                startedIn = identity.startedIn;
+            }
+            // As in a unit that names the app, what is above doesn't matter.
+            if (!identity.startedIn.isEmpty()) {
+                return id.isEmpty() ? identity.startedIn : id;
             }
             ancestor = identity.parent;
         }
-        return id.isEmpty() ? startedIn : id;
+        return id;
     };
     auto candidates = unmatched;
-    if (fallback) {
+    if (scan) {
         for (const auto &pid : proc.entryList(QDir::Dirs | QDir::NoDotAndDotDot | QDir::NoSymLinks)) {
             bool ok = false;
             if (pid.toUInt(&ok) > 0 && ok) {
@@ -2000,7 +2077,10 @@ void MemoryCollector::refreshDesktopEntry(const QString &id, const QByteArray &n
         if (visibleApp(file, m_paths.desktops)) {
             entry.name = file.readName();
             entry.icon = file.readIcon();
-            entry.exe = desktopExecutable(file);
+            if (!m_loginShells) {
+                m_loginShells = loginShells(m_paths.path(u"etc/shells"_s));
+            }
+            entry.exe = desktopExecutable(file, *m_loginShells);
             entry.wrapperDir = wrapperDirectory(entry.exe);
         }
         m_indexValid = false;
@@ -2221,17 +2301,19 @@ std::optional<MemoryCollector::ScopeCpuTime> MemoryCollector::readScopeCpu(const
 }
 
 MemoryCollector::CachedProcessIdentity &MemoryCollector::processIdentity(
-    const QString &pid, const QDir &process, quint64 startTime, size_t nameHash, const QString *currentExe)
+    const QString &pid, const QDir &process, quint64 startTime, size_t nameHash, const QString *currentExe,
+    ProcessIdentities *own)
 {
-    auto found = m_processIdentities.find(pid);
+    auto &identities = own ? *own : m_processIdentities;
+    auto found = identities.find(pid);
     // exec normally changes comm. Action verification also checks the link
     // even when two different executables happen to have the same comm.
-    if (found != m_processIdentities.end() && found->startTime == startTime && found->nameHash == nameHash
+    if (found != identities.end() && found->startTime == startTime && found->nameHash == nameHash
         && (!currentExe || found->executable == *currentExe)) {
         return *found;
     }
-    return *m_processIdentities.insert(pid, {startTime, nameHash, currentExe ? *currentExe : processExe(process),
-                                            {}, {}, {}});
+    return *identities.insert(pid, {startTime, nameHash, currentExe ? *currentExe : processExe(process),
+                                    {}, {}, {}, {}, {}});
 }
 
 const QString &MemoryCollector::identityLauncher(CachedProcessIdentity &identity)
@@ -2241,10 +2323,33 @@ const QString &MemoryCollector::identityLauncher(CachedProcessIdentity &identity
     return *identity.launcher;
 }
 
-// Whether a process that hides its executable could belong to another app than
-// the unit's or the row's. It can choose argv[0] and comm itself, so they only
-// ever count against it, and one of them naming another launcher is enough.
-bool MemoryCollector::commandNamesOtherApp(const QDir &process, const QString &unitApp, const QString &rowApp) const
+// The two attribution phases bracket the existing Applications CPU capture.
+struct MemoryCollector::AppAttribution {
+    struct Sample {
+        std::optional<ProcessStatSample> cpu;
+        uint parent = 0;
+        const QString *executable = nullptr;
+        const QByteArray *mountNamespace = nullptr;
+    };
+    ProcessGroups groups;
+    QSet<QString> unmatched, excluded;
+    QHash<QString, QString> scopes;
+    AppScopes appScopes;
+    QString cgroupRoot;
+    bool fallback = false;
+    bool needsProcessIndex = false;
+    bool captured = false;
+    std::optional<ProcessIdentities> fresh; // For an action, which trusts nothing remembered.
+    const QByteArray *hostMount = nullptr;
+    QHash<QString, Sample> samples;
+    // A process that moved to a scope of its own, and the app it was started in.
+    QHash<uint, QString> startedIn;
+};
+
+// Whether a process that hides its executable could be another app than the
+// row's. It can choose argv[0] and comm itself, so they only ever count against
+// it, and one of them naming only other launchers is enough.
+bool MemoryCollector::commandNamesOtherApp(const QDir &process, const QString &rowApp) const
 {
     const auto command = readFileCapped(process.filePath(u"cmdline"_s), 4096);
     auto comm = readFile(process.filePath(u"comm"_s));
@@ -2254,30 +2359,60 @@ bool MemoryCollector::commandNamesOtherApp(const QDir &process, const QString &u
         return true;
     const auto end = command->indexOf('\0');
     auto program = QFile::decodeName(end < 0 ? *command : command->first(end));
+    // Chromium's helpers can have all of it in one string.
+    if (const auto option = program.indexOf(u" -"); option > 0 && (end < 0 || end == command->size() - 1) && !QFileInfo::exists(program))
+        program.truncate(option);
     // Chromium starts its helpers as /proc/self/exe, which would be this app here.
     if (program.startsWith(u"/proc/"_s))
         program.clear();
-    const auto name = program.sliced(program.lastIndexOf(u'/') + 1);
 
+    // A full path that is a launcher decides. Its file name could match others.
     QSet<QString> byProgram, byComm;
     if (QDir::isAbsolutePath(program)) {
         // Resolved like the launchers in desktopExecutable().
-        const auto resolved = QFileInfo(program).canonicalFilePath();
-        const auto owner = launcherOwner(resolved.isEmpty() ? program : resolved, m_launchers, m_wrapperDirs);
-        if (!owner.isEmpty())
-            byProgram.insert(owner);
+        if (const auto resolved = QFileInfo(program).canonicalFilePath(); !resolved.isEmpty())
+            program = resolved;
+        byProgram = m_launchers.value(program);
+        if (byProgram.isEmpty()) {
+            if (const auto owner = launcherOwner(program, m_launchers, m_wrapperDirs); !owner.isEmpty())
+                byProgram.insert(owner);
+        }
     }
+    const bool exact = !byProgram.isEmpty();
+    const auto name = program.sliced(program.lastIndexOf(u'/') + 1);
     for (auto launcher = m_launchers.cbegin(); launcher != m_launchers.cend(); ++launcher) {
         const auto file = launcher.key().sliced(launcher.key().lastIndexOf(u'/') + 1);
-        if (file == name)
+        if (!exact && file == name)
             byProgram.unite(*launcher);
         if (QFile::encodeName(file).left(15) == *comm) // As much as the kernel keeps.
             byComm.unite(*launcher);
     }
-    const auto other = [&](const QSet<QString> &apps) {
-        return !apps.isEmpty() && !apps.contains(unitApp) && !apps.contains(rowApp);
-    };
+    const auto other = [&](const QSet<QString> &apps) { return !apps.isEmpty() && !apps.contains(rowApp); };
     return other(byProgram) || other(byComm);
+}
+
+const QByteArray &MemoryCollector::selfMountNamespace()
+{
+    if (!m_mountNamespace) {
+        m_mountNamespace = mountNamespace(QDir(m_paths.path(u"proc/self"_s)));
+    }
+    return *m_mountNamespace;
+}
+
+// Without a unit, only the app's own launcher makes a process a target.
+QString MemoryCollector::controlExecutable(const DesktopEntry &entry, const QString &executable, const QDir &process,
+                                           const std::optional<QByteArray> &nameSpace)
+{
+    if (executable.isEmpty() || !QDir::isAbsolutePath(entry.exe) || m_launchers.value(entry.exe).size() != 1) {
+        return {};
+    }
+    const bool alternative = !entry.wrapperDir.isEmpty() && m_wrapperDirs.value(entry.wrapperDir).size() == 1
+        && QFileInfo(executable).absolutePath() == entry.wrapperDir;
+    if (executable != entry.exe && !alternative) {
+        return {};
+    }
+    const auto &host = selfMountNamespace();
+    return host.isEmpty() || (nameSpace ? *nameSpace : mountNamespace(process)) == host ? executable : QString();
 }
 
 QSet<QString> MemoryCollector::scopedControlPids(const QString &app, const QHash<QString, QString> &targetScopes)
@@ -2302,36 +2437,36 @@ QSet<QString> MemoryCollector::scopedControlPids(const QString &app, const QHash
 
     QSet<QString> verified;
     QByteArray statBuffer;
-    // The parents of the row's processes in units that name the app, read once
-    // if needed. See startedIn in resolveAppAttribution().
-    std::optional<QSet<uint>> starters;
-    const auto startedApp = [&](const QString &pid, const QString &scope) {
-        if (!scopeNamedAfter(scope, pid))
-            return false;
-        if (!starters) {
-            starters.emplace();
-            for (auto unit = units.cbegin(); unit != units.cend(); ++unit) {
-                const auto name = unit.key().section(u'/', -1);
-                if (excludedUnit(name) || appId(name, m_files) != app || name.startsWith(u"app-flatpak-"_s)
-                    || name.startsWith(u"snap."_s)) {
-                    continue;
-                }
-                for (const auto &child : *unit) {
-                    const QDir process(proc.filePath(child));
-                    uint parent = 0;
-                    if (!scopeNamedAfter(name, child) && processInScope(process, unit.key())
-                        && processStatSample<true>(process, statBuffer, &parent)) {
-                        starters->insert(parent);
-                    }
-                }
-            }
+    // In a unit that names an app, the unit has the whole answer. Otherwise it
+    // depends on other processes, units and entries, so the rows are built
+    // again without anything remembered. The process still has to be there.
+    std::optional<AppAttribution> current;
+    const auto rows = [&]() -> const AppAttribution & {
+        if (!current) {
+            current.emplace();
+            current->fresh.emplace();
+            if (!readAppInventory(*current, {}) || !resolveAppAttribution(*current, {}))
+                current.emplace();
         }
-        return starters->contains(pid.toUInt());
+        return *current;
     };
+    for (auto target = targetScopes.cbegin(); target != targetScopes.cend(); ++target) {
+        if (!target->isEmpty())
+            continue;
+        const QDir process(proc.filePath(target.key()));
+        const auto entry = m_entries.constFind(app);
+        if (entry != m_entries.cend() && !controlExecutable(*entry, processExe(process), process).isEmpty()
+            && rows().scopes.value(target.key()).isEmpty() && !rows().excluded.contains(target.key())
+            && rows().groups.value(app).contains(target.key())) {
+            verified.insert(target.key());
+        }
+    }
     for (auto unit = units.cbegin(); unit != units.cend(); ++unit) {
         const auto &scope = unit.key();
         const auto unitName = scope.section(u'/', -1);
-        const auto id = appId(unitName, m_files);
+        auto id = appId(unitName, m_files);
+        if (id && genericChromiumScope(unitName))
+            id->clear();
         if (!id || excludedUnit(unitName) || (!id->isEmpty() && m_entries.value(*id).name.isEmpty()))
             continue;
         const bool sandboxed = unitName.startsWith(u"app-flatpak-"_s) || unitName.startsWith(u"snap."_s);
@@ -2366,7 +2501,7 @@ QSet<QString> MemoryCollector::scopedControlPids(const QString &app, const QHash
                 if (sample && denied) {
                     // Without an identity it and its children are left alone.
                     // Its mount namespace is hidden too.
-                    if (!commandNamesOtherApp(process, *id, app))
+                    if (!commandNamesOtherApp(process, app))
                         identity = Identity{parent, {}, true};
                 } else if (sample && !executable.isEmpty() && !nameSpace.isEmpty() && !hostMount.isEmpty()) {
                     auto &cached = processIdentity(pid, process, sample->startTime, sample->nameHash, &executable);
@@ -2376,7 +2511,6 @@ QSet<QString> MemoryCollector::scopedControlPids(const QString &app, const QHash
             observed.insert(pid, identity);
             return identity;
         };
-
         for (const auto &pid : *unit) {
             if (!members.contains(pid))
                 continue;
@@ -2389,64 +2523,36 @@ QSet<QString> MemoryCollector::scopedControlPids(const QString &app, const QHash
             const auto candidate = identityFor(pid);
             if (!candidate)
                 continue;
-            if (!candidate->sameMount) {
-                if (*id == app)
-                    verified.insert(pid);
-                continue;
-            }
 
-            // Matched units start with their launcher and inherit the nearest
-            // foreign launcher's ownership. Unmatched units use the highest
-            // launcher found within the unit, as in ancestry attribution.
-            QString owner = *id;
-            QString first;
+            // The nearest launcher decides, then the unit. Programs in another
+            // mount namespace have none and stay with a unit that has an app,
+            // but not below a process that can't be identified.
+            const bool unitOnly = !candidate->sameMount && !id->isEmpty();
+            QString owner, first;
             auto ancestor = pid;
-            qsizetype remaining = members.size();
-            while (members.contains(ancestor) && remaining-- > 0) {
+            bool identified = true;
+            for (auto remaining = members.size(); owner.isEmpty() && members.contains(ancestor); --remaining) {
                 const auto identity = identityFor(ancestor);
-                if (!identity) {
-                    owner.clear();
+                identified = identity && remaining > 0;
+                if (!identified)
                     break;
-                }
-                if (identity->sameMount && !identity->launcher.isEmpty()
-                    && (id->isEmpty() || identity->launcher != *id)) {
+                if (!unitOnly && identity->sameMount)
                     owner = identity->launcher;
-                    if (!id->isEmpty()) {
-                        ancestor.clear();
-                        break;
-                    }
-                }
                 first = std::exchange(ancestor, QString::number(identity->parent));
             }
-            if (owner.isEmpty() && !members.contains(ancestor) && startedApp(first, scope))
-                owner = app;
-            if (owner == app && remaining >= 0
-                && (ancestor.isEmpty() || !processInScope(QDir(proc.filePath(ancestor)), scope)))
+            if (!identified)
+                continue;
+            if (owner.isEmpty()) {
+                if (processInScope(QDir(proc.filePath(ancestor)), scope))
+                    continue;
+                owner = !id->isEmpty() ? *id : rows().startedIn.value(first.toUInt());
+            }
+            if (owner == app && (!id->isEmpty() || rows().groups.value(app).contains(pid)))
                 verified.insert(pid);
         }
     }
     return verified;
 }
-
-// The two attribution phases bracket the existing Applications CPU capture.
-struct MemoryCollector::AppAttribution {
-    struct Sample {
-        std::optional<ProcessStatSample> cpu;
-        uint parent = 0;
-        const QString *executable = nullptr;
-        const QByteArray *mountNamespace = nullptr;
-    };
-    ProcessGroups groups;
-    QSet<QString> unmatched, excluded;
-    QHash<QString, QString> scopes;
-    AppScopes appScopes;
-    QString cgroupRoot;
-    bool fallback = false;
-    bool needsProcessIndex = false;
-    bool captured = false;
-    const QByteArray *hostMount = nullptr;
-    QHash<QString, Sample> samples;
-};
 
 bool MemoryCollector::readAppInventory(AppAttribution &data, std::stop_token stop)
 {
@@ -2513,16 +2619,25 @@ bool MemoryCollector::resolveAppAttribution(AppAttribution &data, std::stop_toke
     };
     const auto identityFor = [&](const QString &pid, const QDir &process, const AppAttribution::Sample &sample)
         -> CachedProcessIdentity & {
-        return processIdentity(pid, process, sample.cpu->startTime, sample.cpu->nameHash, sample.executable);
+        return processIdentity(pid, process, sample.cpu->startTime, sample.cpu->nameHash, sample.executable,
+                               data.fresh ? &*data.fresh : nullptr);
     };
+    const auto hostMount = [&]() -> const QByteArray & {
+        if (data.captured && data.hostMount) {
+            return *data.hostMount;
+        }
+        return selfMountNamespace();
+    };
+    // A kernel can be built without mount namespaces. Then all paths are the
+    // host's.
+    const auto noNamespaces = [&] { return hostMount().isEmpty(); };
+    const auto hostPaths = [&](const QByteArray &nameSpace) { return noNamespaces() || nameSpace == hostMount(); };
     const auto sameMount = [&](CachedProcessIdentity &identity, const QDir &process,
                                const AppAttribution::Sample &sample) {
         if (data.captured) {
             return data.hostMount && !data.hostMount->isEmpty() && sample.mountNamespace && *sample.mountNamespace == *data.hostMount;
         }
-        if (!m_mountNamespace) {
-            m_mountNamespace = mountNamespace(QDir(proc.filePath(u"self"_s)));
-        }
+        selfMountNamespace();
         if (!identity.mountNamespace) {
             identity.mountNamespace = mountNamespace(process);
         }
@@ -2530,11 +2645,68 @@ bool MemoryCollector::resolveAppAttribution(AppAttribution &data, std::stop_toke
         return !m_mountNamespace->isEmpty() && identity.mountNamespace == m_mountNamespace;
     };
 
+    const auto identityOf = [&](const QString &pid, const QDir &process) -> CachedProcessIdentity * {
+        const auto &sample = sampleFor(pid, process);
+        return sample.cpu ? &identityFor(pid, process, sample) : nullptr;
+    };
+    const auto programOf = [&](const QString &pid) {
+        const auto *identity = identityOf(pid, QDir(proc.filePath(pid)));
+        return identity ? identity->executable : QString();
+    };
+    const auto commOf = [&](const QString &pid) {
+        const QDir process(proc.filePath(pid));
+        auto *identity = identityOf(pid, process);
+        if (identity && !identity->comm) {
+            identity->comm = readFile(process.filePath(u"comm"_s)).value_or(QByteArray());
+        }
+        return identity ? *identity->comm : QByteArray();
+    };
+    const auto nameSpaceOf = [&](const QString &pid) {
+        const QDir process(proc.filePath(pid));
+        if (data.captured) {
+            const auto *nameSpace = sampleFor(pid, process).mountNamespace;
+            return nameSpace ? *nameSpace : QByteArray();
+        }
+        auto *identity = identityOf(pid, process);
+        if (identity && !identity->mountNamespace) {
+            identity->mountNamespace = mountNamespace(process);
+        }
+        return identity ? *identity->mountNamespace : QByteArray();
+    };
+
+    // Whether a helper runs the program of the process that started it.
+    const auto sameProgram = [&](const QString &helper, const QString &starter) {
+        if (const auto program = programOf(starter); !program.isEmpty()) {
+            // Only a main process hides on its own, never just its helper. The
+            // same path in another mount namespace is another file.
+            if (programOf(helper) != program) {
+                return false;
+            }
+            const auto nameSpace = noNamespaces() ? QByteArray() : nameSpaceOf(starter);
+            return noNamespaces() || (!nameSpace.isEmpty() && nameSpaceOf(helper) == nameSpace);
+        }
+        const auto comm = commOf(starter);
+        return !comm.isEmpty() && commOf(helper) == comm;
+    };
+
+    const auto chromiumHelper = [&](const QString &pid) {
+        const QDir process(proc.filePath(pid));
+        auto *identity = identityOf(pid, process);
+        // Until it runs its own command, a helper looks like its main process, and
+        // a hidden one shows no other change. So only a yes is remembered.
+        if (identity && !identity->chromiumHelper) {
+            identity->chromiumHelper
+                = chromiumHelperCommand(readFileCapped(process.filePath(u"cmdline"_s), 4096).value_or(QByteArray()));
+        }
+        return identity && identity->chromiumHelper;
+    };
+
     // A process that moved has no launcher when several apps share its program,
-    // like a system-wide Electron. A child inherits its parent's unit, so
-    // children in a unit that isn't named after them show where it was started.
-    // Empty means unknown.
-    QHash<uint, QString> startedIn;
+    // like a system-wide Electron. A child inherits its parent's unit, so its
+    // helpers show where it was started. Other children don't. A unit can also be
+    // made for another app that it starts, even on the same Electron. The main
+    // process belongs to the app of its helper. Empty means unknown.
+    auto &startedIn = data.startedIn;
     QSet<uint> ambiguous;
     for (const auto &pid : std::as_const(unmatched)) {
         const auto scope = scopes.constFind(pid);
@@ -2543,7 +2715,7 @@ bool MemoryCollector::resolveAppAttribution(AppAttribution &data, std::stop_toke
         }
     }
 
-    if (!m_launchers.isEmpty()) {
+    if (!m_launchers.isEmpty() || !startedIn.isEmpty()) {
         for (auto scope = appScopes.begin(); scope != appScopes.end(); ++scope) {
             if (scope->sandboxed || !groups.contains(scope->app)) {
                 continue;
@@ -2562,17 +2734,22 @@ bool MemoryCollector::resolveAppAttribution(AppAttribution &data, std::stop_toke
                 if (!sample.cpu) {
                     continue;
                 }
-                if (const auto parent = startedIn.find(sample.parent);
-                    parent != startedIn.end() && !scopeNamedAfter(scope.key(), pid)) {
-                    if (!parent->isEmpty() && *parent != scope->app) {
-                        ambiguous.insert(sample.parent);
-                    }
-                    *parent = scope->app;
-                }
+                const auto starter = sample.parent;
                 auto &identity = identityFor(pid, process, sample);
                 const auto &owner = identityLauncher(identity);
                 if (!owner.isEmpty() && owner != scope->app && sameMount(identity, process, sample)) {
                     foreign.insert(pid, owner);
+                }
+                // Last, because it can add samples and identities.
+                if (const auto parent = startedIn.find(starter);
+                    parent != startedIn.end() && !scopeNamedAfter(scope.key(), pid)
+                    && (!data.fresh || processInScope(process, scope.key()))
+                    && sameProgram(pid, QString::number(starter)) && chromiumHelper(pid)) {
+                    const auto app = foreign.value(pid, scope->app);
+                    if (!parent->isEmpty() && *parent != app) {
+                        ambiguous.insert(starter);
+                    }
+                    *parent = app;
                 }
             }
             if (foreign.isEmpty()) {
@@ -2590,6 +2767,10 @@ bool MemoryCollector::resolveAppAttribution(AppAttribution &data, std::stop_toke
                     continue;
                 }
                 QString owner = foreign.value(pid);
+                const QDir process(proc.filePath(pid));
+                if (owner.isEmpty() && identityLauncher(identityFor(pid, process, *sample)) == scope->app) {
+                    continue;
+                }
                 uint parent = sample->parent;
                 // Parentage only propagates within this unit. The bound also
                 // protects against a cycle in a changing proc snapshot.
@@ -2599,13 +2780,25 @@ bool MemoryCollector::resolveAppAttribution(AppAttribution &data, std::stop_toke
                         break;
                     }
                     owner = foreign.value(ancestor);
-                    parent = attributionSamples.value(ancestor).parent;
+                    const auto above = attributionSamples.constFind(ancestor);
+                    if (above == attributionSamples.cend()) {
+                        break;
+                    }
+                    // The unit's own app can be the nearest one again.
+                    if (const QDir directory(proc.filePath(ancestor)); owner.isEmpty() && above->cpu) {
+                        auto &identity = identityFor(ancestor, directory, *above);
+                        if (identityLauncher(identity) == scope->app && sameMount(identity, directory, *above)) {
+                            break;
+                        }
+                    }
+                    parent = above->parent;
                 }
                 if (owner.isEmpty()) {
                     continue;
                 }
-                const QDir process(proc.filePath(pid));
-                if (sameMount(identityFor(pid, process, *sample), process, *sample)) {
+                // A hidden process has no path to compare, only its ancestors.
+                auto &identity = identityFor(pid, process, *sample);
+                if (identity.executable.isEmpty() || sameMount(identity, process, *sample)) {
                     groups[owner].insert(pid);
                     groups[scope->app].remove(pid);
                     scope->reassigned = true;
@@ -2629,8 +2822,11 @@ bool MemoryCollector::resolveAppAttribution(AppAttribution &data, std::stop_toke
                 if (QFileInfo(process.path()).ownerId() != paths.uid) {
                     return {};
                 }
-                return {QString::number(sample.parent), sandboxed ? QString()
-                    : launcherOwner(processExe(process), m_launchers, m_wrapperDirs)};
+                auto app = sandboxed ? QString() : launcherOwner(processExe(process), m_launchers, m_wrapperDirs);
+                if (!app.isEmpty() && !hostPaths(mountNamespace(process))) {
+                    app.clear();
+                }
+                return {QString::number(sample.parent), app};
             }
             auto &identity = identityFor(pid, process, sample);
             if (sample.executable || !identity.ownedByUser) {
@@ -2639,18 +2835,19 @@ bool MemoryCollector::resolveAppAttribution(AppAttribution &data, std::stop_toke
             if (!*identity.ownedByUser) {
                 return {};
             }
-            if (sandboxed) {
-                return {QString::number(sample.parent), {}};
+            // A path in another mount namespace isn't a launcher here.
+            auto app = sandboxed ? QString() : identityLauncher(identity);
+            if (!app.isEmpty() && !sameMount(identity, process, sample) && !noNamespaces()) {
+                app.clear();
             }
-            return {QString::number(sample.parent), identityLauncher(identity),
-                    startedIn.isEmpty() ? QString() : startedIn.value(pid.toUInt())};
+            return {QString::number(sample.parent), app, sandboxed ? QString() : startedIn.value(pid.toUInt())};
         };
         if (fallback && data.captured) {
             for (auto process = attributionSamples.cbegin(); process != attributionSamples.cend(); ++process) {
                 unmatched.insert(process.key());
             }
         }
-        attributeProcesses(paths, readOwner, unmatched, excluded, fallback && !data.captured, groups, stop);
+        attributeProcesses(paths, readOwner, unmatched, excluded, fallback, fallback && !data.captured, groups, stop);
     }
 
     return !stop.stop_requested();
@@ -2846,10 +3043,6 @@ MemorySnapshot MemoryCollector::read(const QString &prettyName, std::stop_token 
             continue;
         }
         AppMemory row{group.key(), entry->name, entry->icon, std::nullopt, std::nullopt, false, {}, {}, {}};
-        const bool uniqueLauncher = needsProcessIndex && QDir::isAbsolutePath(entry->exe)
-            && m_launchers.value(entry->exe).size() == 1;
-        const bool uniqueDirectory = uniqueLauncher && !entry->wrapperDir.isEmpty()
-            && m_wrapperDirs.value(entry->wrapperDir).size() == 1;
         QHash<QString, quint64> startTimes;
         for (const auto &pid : *group) {
             if (stop.stop_requested()) {
@@ -2864,14 +3057,15 @@ MemorySnapshot MemoryCollector::read(const QString &prettyName, std::stop_token 
             const auto scope = scopes.value(pid);
             if (!scope.isEmpty()) {
                 row.scopes.insert(pid, scope);
-            } else if (uniqueLauncher) {
+            } else if (needsProcessIndex) {
                 const auto stat = nextCpu.constFind(pid);
                 const auto cached = m_processIdentities.constFind(pid);
-                const auto executable = stat != nextCpu.cend() && cached != m_processIdentities.cend()
-                    && cached->startTime == stat->startTime ? cached->executable : processExe(process);
-                if (executable == entry->exe || (uniqueDirectory && !executable.isEmpty()
-                    && QFileInfo(executable).absolutePath() == entry->wrapperDir)) {
-                    row.controlExecutables.insert(pid, executable);
+                const bool known = stat != nextCpu.cend() && cached != m_processIdentities.cend()
+                    && cached->startTime == stat->startTime;
+                const auto control = controlExecutable(*entry, known ? cached->executable : processExe(process), process,
+                                                       known ? cached->mountNamespace : std::nullopt);
+                if (!control.isEmpty()) {
+                    row.controlExecutables.insert(pid, control);
                 }
             }
             if (trackPss) {

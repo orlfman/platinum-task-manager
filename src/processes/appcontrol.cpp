@@ -645,24 +645,23 @@ std::shared_ptr<const EndTargets> prepareEndTask(const AppMemory &app, const Gra
             ++result->skipped.identity;
             continue;
         }
-        if (!target->scope.isEmpty())
-            candidateScopes.insert(text, target->scope);
+        candidateScopes.insert(text, target->scope);
         candidates.push_back(std::move(target));
     }
     // Bind the PIDs before checking attribution. The executable must remain
     // the same through verification, including any ownership changes within a unit.
-    const auto scoped = !candidateScopes.isEmpty() && source.attributedPids
+    const auto attributed = !candidateScopes.isEmpty() && source.attributedPids
         ? source.attributedPids(app.id, candidateScopes) : QSet<QString>();
     const auto self = QString::number(getpid());
     for (auto &target : candidates) {
         if (stop.stop_requested())
             return {};
         const auto pid = target->process.dirName();
-        const auto scope = candidateScopes.constFind(pid);
         const auto exe = app.controlExecutables.constFind(pid);
-        const bool member = scope != candidateScopes.cend()
-            ? (!source.attributedPids || scoped.contains(pid))
-            : (exe != app.controlExecutables.cend() && normalizedProcessExe(QFile::decodeName(target->executable->path)) == *exe);
+        const bool member = (!source.attributedPids || attributed.contains(pid))
+            && (!target->scope.isEmpty()
+                || (exe != app.controlExecutables.cend()
+                    && normalizedProcessExe(QFile::decodeName(target->executable->path)) == *exe));
         if (!member || !target->matchesIdentity(source.uid)) {
             ++result->skipped.identity;
             continue;
@@ -671,8 +670,7 @@ std::shared_ptr<const EndTargets> prepareEndTask(const AppMemory &app, const Gra
             ++result->skipped.session;
             continue;
         }
-        if (scope != candidateScopes.cend())
-            result->scopes.insert(pid, *scope);
+        result->scopes.insert(pid, target->scope);
         if (pid == self) {
             Q_ASSERT(app.id == TaskManagerId);
             result->self = std::move(target);
@@ -729,14 +727,14 @@ EndResult signalTargets(const EndTargets &targets, int number, SignalGuard *guar
 {
     EndResult result;
     result.skipped = targets.skipped;
-    std::optional<QSet<QString>> scopedPids;
+    std::optional<QSet<QString>> attributed;
     auto sessionCount = targets.sessionCount;
     const auto signal = [&](const Target &target) {
         if ((guard && guard->cancelled()) || !target.handle.alive())
             return;
-        if (!target.scope.isEmpty() && targets.attributedPids && !scopedPids)
-            scopedPids = targets.attributedPids(targets.appId, targets.scopes);
-        if (scopedPids && !target.scope.isEmpty() && !scopedPids->contains(target.process.dirName())) {
+        if (targets.attributedPids && !attributed)
+            attributed = targets.attributedPids(targets.appId, targets.scopes);
+        if (attributed && !attributed->contains(target.process.dirName())) {
             ++result.skipped.identity;
         } else if (!target.matchesSession(targets.displays, sessionCount)) {
             ++result.skipped.session;

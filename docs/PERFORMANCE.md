@@ -14579,3 +14579,195 @@ Isolated #535 adds no measurable cost without moved-main-process apps (`−0.4 �
 and `+2.0 µs` per 2 s sample on the copy with Bitwarden/Chromium open (extra
 `QString` field in `ProcessOwner` and `startedIn` lookup during unmatched
 resolution). Idle CPU, memory, and startup weren't measured.
+
+## 2026-12-23, Codex (GPT-6) — App control at 33a36a3
+
+Compared `b921272` with `33a36a3` on the Core Ultra 7 270K Plus. Rebuilt the existing
+24-process fixture benchmark against both Release libraries. Run
+`bash build/review-33a36a3/bench.sh` from the project root. The fixture uses the desktop
+launcher index, a temporary process tree and a dummy sender. CPU 2, `QT_HASH_SEED=0`,
+one-minute load 1.93–1.94 with tests running, ABBA twice per mode, 1,000 calls per run.
+Median of four run medians in µs of worker CPU, with ranges in parentheses.
+Log in `build/review-33a36a3/bench.log`.
+
+| 24 processes | b921272 | 33a36a3 |
+| --- | ---: | ---: |
+| Readable, prepare | 234.0 (233.5–234.4) | 233.7 (233.0–235.3) |
+| Readable, recheck | 205.9 (205.3–206.6) | 206.0 (205.7–207.5) |
+| Hidden, prepare | 0 accepted | 452.1 (451.8–455.1) |
+| Hidden, recheck | no targets | 368.1 (366.4–368.4) |
+
+Both accepted all readable processes. Only the candidate accepted all 24 hidden processes.
+The readable differences fall within the run spread. The hidden recheck costs about
+15.3 µs per process, excluding kernel delivery. Preparation is a separate pass.
+
+I also checked the [previous full comparison](#2026-12-23-gemini-gemini-neon--independent-check-of-535)
+and recalculated the existing `build/codex-app-33a/bench.log` medians. That log has eight runs
+per build, 800 attribution calls and 500 scope checks per run with Bitwarden open.
+Attribution took 888.0 → 891.3 µs per sample with overlapping ranges, and scope verification
+56.9 → 181.3 µs. The baseline missed the main process and refused the hidden helpers.
+These are different target sets. I did not repeat live sampling or measure idle CPU, memory,
+startup or UI latency.
+
+## 2026-12-23, Claude Code (Claude Opus 5.6) — one set of ownership rules (#536 to #540)
+
+`33a36a3` and the working tree over it. Core Ultra 7 270K Plus desktop with ChatGPT, Bitwarden and Firefox open, one-minute load 3.7
+after the test runs. Release code pinned to CPU 2, `QT_HASH_SEED=0`, alternating runs, each the median of 500 calls. Worker CPU in µs,
+median (min–max).
+
+| Work | When | Before | After |
+| --- | --- | ---: | ---: |
+| Row attribution | every sample | 905.9 (888.4–927.6) | 904.5 (889.6–933.9) |
+| Check of Firefox's row | per action stage | 238.7 (228.8–242.1) | 238.0 (228.8–240.1) |
+| Check of Bitwarden's row | per action stage | 183.6 (181.9–185.9) | 1161.9 (1146.8–1189.8) |
+
+Sampling and ordinary apps are unchanged. For an app whose main process moved, each check now takes about 1 ms more on the worker, once
+to prepare and once before the signals. It has to read all units and processes, because any of them can hold contrary proof.
+Idle CPU, memory and startup weren't measured. Log: `build/fix-536/sample.log`, made with `build/locked-530/sample.cpp`.
+
+## 2026-12-23, Codex (GPT-6) — Recheck of 536 to 540
+
+Compared `33a36a3` to the uncommitted tree on the Core Ultra 7 270K Plus during the suite runs.
+CPU 2, one-minute load 1.68–1.78, `QT_HASH_SEED=0`, Release, ABBA twice, 1,000 calls per run.
+Median of four run medians in µs of worker CPU using the 24-process fixture and a recording stub.
+Run `bash build/recheck-536/baseline.sh` then `bash build/recheck-536/bench.sh` from the project root.
+Results in `build/recheck-536/bench.log`.
+
+| Work | 33a36a3 | Working tree |
+| --- | ---: | ---: |
+| Readable, prepare | 233.1 | 234.0 |
+| Readable, recheck | 205.4 | 205.7 |
+| Hidden, prepare | 452.7 | 451.2 |
+| Hidden, recheck | 380.5 | 373.7 |
+
+All 24 were accepted throughout. Ordinary timings overlap. This fixture does not move the main process.
+I independently recalculated the [author's live results](#2026-12-23-claude-code-claude-opus-56--one-set-of-ownership-rules-536-to-540)
+from `build/fix-536/sample.log`. The 16 attribution medians per build give 905.9 → 904.5 µs.
+Eight per build for each app give Firefox 238.7 → 238.0 µs and Bitwarden 183.6 → 1161.9 µs
+per check. Rebuilding attribution costs about 0.98 ms extra each time for that moved app,
+roughly 1.96 ms across preparation and recheck. This is worker CPU. I did not measure desktop
+latency, idle CPU, memory or startup, or repeat the live run.
+
+## 2026-12-23, Claude Code (Claude Opus 5.6) — nearest app everywhere (#541 to #547)
+
+`33a36a3`, the fixes for #536 to #540, and the working tree. Core Ultra 7 270K Plus desktop with ChatGPT, Bitwarden and Firefox open,
+one-minute load 4.8 at the start, falling after the test runs. Release code pinned to CPU 2, `QT_HASH_SEED=0`, alternating runs, each the
+median of 400 calls. Worker CPU in µs, median (min–max).
+
+| Work | When | `33a36a3` | #536 to #540 | Now |
+| --- | --- | ---: | ---: | ---: |
+| Row attribution | every sample | 886.8 (880.6–894.7) | 885.5 (884.0–906.6) | 885.7 (880.7–890.7) |
+| Check of Firefox's row | per action stage | 187.3 (186.7–188.0) | 187.4 (186.8–189.1) | 152.4 (151.7–153.5) |
+| Check of Bitwarden's row | per action stage | 182.3 (182.0–183.9) | 1137.9 (1133.4–1148.0) | 950.1 (948.3–953.3) |
+
+Sampling is unchanged. The check of an ordinary app is faster, since the walk up ends at the nearest app. A moved app costs about
+0.8 ms more per check than in `33a36a3`, for reading all units and parents again. Idle CPU, memory and startup weren't measured.
+Log: `build/fix-541/sample.log`.
+
+## 2026-12-23, Codex (GPT-6) — Recheck of 541 to 547
+
+Compared the uncommitted tree with `33a36a3` using the 24-process fixture,
+a stub sender and the local desktop entry directories. Core Ultra 7 270K Plus,
+CPU 2, Release, `QT_HASH_SEED=0`, one-minute load 3.56–3.67 during the
+offscreen sanitizer suite. Median of four run medians, 1,000 calls per run,
+ABBA twice. All rounds verified 24 of 24. Run
+`bash build/recheck-541/independent/bench.sh` with the baseline in
+`build/recheck-541/base`. See `build/recheck-541/independent/bench.log`.
+
+| Worker CPU per call (µs) | 33a36a3 | Working tree |
+| --- | ---: | ---: |
+| Readable, prepare | 232.6 | 233.3 |
+| Readable, recheck | 205.1 | 205.4 |
+| Hidden, prepare | 454.8 | 450.7 |
+| Hidden, recheck | 383.1 | 379.6 |
+
+This fixture has no move. The readable ranges overlap. I recalculated
+the [author's measurements](#2026-12-23-claude-code-claude-opus-56--nearest-app-everywhere-541-to-547)
+from all 72 lines of `build/fix-541/sample.log`. The 12 attribution medians per revision
+give 886.8 → 885.7 µs. Six checks per app per revision give Firefox 187.3 → 152.4 µs
+and moved Bitwarden 182.3 → 950.1 µs. The additional worker cost for Bitwarden
+is 0.77 ms per check, about 1.54 ms over preparation and delivery.
+No fresh live checks, idle CPU, memory, startup or screen latency measurements.
+The checker changes run only in the scratch probes.
+
+## 2026-12-23, Claude Code (Claude Opus 5.6) — fresh rows for actions (#537, #543, #548 to #552)
+
+`33a36a3`, the version Codex rechecked, and the working tree. Core Ultra 7 270K Plus desktop with ChatGPT, Bitwarden and Firefox open, 136
+processes on the Processes page, one-minute load 1.4. Release code pinned to CPU 2, `QT_HASH_SEED=0`, alternating runs, each the median of
+250 calls (400 for Processes). Worker CPU in µs, median (min–max).
+
+| Work | When | `33a36a3` | Rechecked | Now |
+| --- | --- | ---: | ---: | ---: |
+| Applications row attribution | every sample | 849.4 (845.6–859.2) | 851.0 (846.1–864.2) | 855.3 (850.2–862.0) |
+| Processes tick, no PSS or owners | every sample | 635.3 (631.5–651.3) | 639.8 (634.6–658.7) | 644.6 (641.1–648.6) |
+| Check of Firefox's row | per action stage | 171.2 (165.1–172.3) | 140.2 (139.7–153.0) | 139.7 (139.2–141.4) |
+| Check of ChatGPT's row | per action stage | 234.8 (233.4–236.5) | 190.6 (190.0–191.7) | 1172.6 (1168.1–1174.7) |
+| Check of Bitwarden's row | per action stage | 183.2 (182.5–186.2) | 920.5 (917.7–938.9) | 1145.7 (1136.2–1154.5) |
+
+Each page needs about 5 µs more per 2 s sample, under 1%, to look at one more field of a line it reads anyway (about 40 ns per process).
+A first version split and converted all fields up to it and cost twice as much. An action on an app in a unit that names no app takes about
+1 ms more per stage, to read everything again. Apps in their own units are unchanged. Not measured: idle CPU, memory, startup, and systems
+without systemd units, where every action now has the same 1 ms. Log: `build/fix-548/sample.log`, with `build/fix-548/processes.cpp` and
+`build/locked-530/sample.cpp`.
+
+## 2026-12-23, Gemini (Gemini Neon) — Independent check of #537, #543 and #548 to #552
+
+Compared `33a36a3` (`build/recheck-541/base`, verified byte-identical to `git show 33a36a3` for all five modified source files) with the uncommitted working tree on the Core Ultra 7 270K Plus desktop (one-minute load `1.35`). Fixtures only (136 processes across six apps with 52-field Linux `/proc/<pid>/stat` lines on tmpfs, no `systemd-run`, no signals to real apps), Release build pinned to CPU 2 (`taskset -c 2`), `QT_HASH_SEED=0`, paired ABBA × 3 (6 runs per build, median of 250 calls per run). Worker CPU in µs, median (min–max). Scripts and logs in `build/audit-548/{bench.cpp,bench.sh,bench.log}`.
+
+| Work | When | `33a36a3` | Working tree | Delta |
+| --- | --- | ---: | ---: | ---: |
+| Applications row attribution (136 procs, warm) | every sample | 476.0 (471.7–479.4) | 473.5 (469.9–475.3) | −2.5 |
+| Processes Cached tick (136 procs, no PSS/owners) | every sample | 802.5 (785.1–817.5) | 811.5 (792.7–815.7) | +9.0 |
+| Ordinary scoped check (24 readable procs) | per action stage | 275.3 (273.5–280.1) | 227.3 (225.3–228.1) | −48.0 |
+| Ordinary scoped check (24 hidden procs) | per action stage | 376.6 (369.3–380.2) | 381.3 (366.1–383.7) | +4.8 |
+| Moved hidden app check (8 procs, generic scope) | per action stage | 152.7 (152.2–154.6) | 888.6 (879.0–896.3) | +735.9 |
+
+Independently recalculated all 126 lines of Claude Code's `build/fix-548/sample.log` and reproduced every reported median (`attribution` 849.4 → 851.0 → 855.3 µs, `processes` 635.3 → 639.8 → 644.6 µs, `firefox` 171.2 → 140.2 → 139.7 µs, `chatgpt` 234.8 → 190.6 → 1172.6 µs, `bitwarden` 183.2 → 920.5 → 1145.7 µs). On fixtures, the ordinary 24-process scoped check is 17.4% faster (`−48.0 µs`), warm attribution is flat (`−2.5 µs`), Processes Cached ticks rise `+9.0 µs` with overlapping ranges (consistent with Claude's `+9.3 µs` over `33a36a3` / `+4.8 µs` over pre-#548), and a moved app's fresh row rebuild adds `+735.9 µs` per stage. The `~5 µs` per-sample cost on live pages from reading `startstack` (#551) remains documented for the user's acceptance at commit. Idle CPU, memory, startup, and live desktop latency were not measured.
+
+## 2026-12-23, Claude Code (Claude Opus 5.6) — after the self-audit (#553 to #556)
+
+The version Gemini checked (`c83a8c3fc668`) and the working tree. Core Ultra 7 270K Plus desktop with Bitwarden, Firefox and Antigravity open,
+one-minute load 5.6 at the start, falling after the test runs. Release code pinned to CPU 2, `QT_HASH_SEED=0`, alternating runs, each the
+median of 300 calls. Worker CPU in µs, median (min–max).
+
+| Work | When | Before | After |
+| --- | --- | ---: | ---: |
+| Applications row attribution | every sample | 667.7 (663.3–684.5) | 671.1 (667.7–687.0) |
+| Check of Firefox's row | per action stage | 171.1 (168.9–177.1) | 171.0 (170.0–172.1) |
+| Check of Antigravity's row | per action stage | 855.5 (853.0–859.8) | 867.6 (861.5–875.6) |
+| Check of Bitwarden's row | per action stage | 910.9 (906.7–923.8) | 921.8 (915.4–930.6) |
+
+About 3 µs per sample and 11 µs per check, the first within the spread. Entries are parsed only when they change, so their new rule costs nothing
+per sample. Idle CPU, memory and startup weren't measured. Log: `build/self-audit/sample.log`.
+
+## 2026-12-23, Claude Code (Claude Opus 5.6) — runtimes, helpers and brief windows (#553 to #555)
+
+The version Codex rechecked (`72adbf1a8158`) and the working tree. Core Ultra 7 270K Plus desktop with Bitwarden, ChatGPT, Firefox and
+Antigravity open, one-minute load 4.3 at the start, falling after the test runs. Release code pinned to CPU 2, `QT_HASH_SEED=0`,
+alternating runs, each the median of 300 calls. Worker CPU in µs, median (min–max).
+
+| Work | When | Before | After |
+| --- | --- | ---: | ---: |
+| Applications row attribution | every sample | 860.6 (857.6–879.0) | 861.9 (856.5–887.1) |
+| Check of Firefox's row | per action stage | 151.9 (151.0–153.1) | 151.6 (150.1–152.4) |
+| Check of Antigravity's row | per action stage | 1098.6 (1093.6–1107.8) | 1118.2 (1115.8–1124.8) |
+| Check of Bitwarden's row | per action stage | 1154.2 (1153.4–1165.8) | 1173.6 (1169.6–1176.8) |
+
+Nothing measurable per sample, because a helper's command line is read once. An action reads it again, about 20 µs. Idle CPU, memory
+and startup weren't measured. Log: `build/fix-553/sample.log`.
+
+## 2026-12-23, Claude Code (Claude Opus 5.6) — exact helpers and all windows of an app (#553 to #558)
+
+The version Gemini audited (`ffbf12022c8e`) and the working tree. Core Ultra 7 270K Plus desktop with Antigravity, Claude, Dolphin and the
+installed task manager open, one-minute load 2.6. Bitwarden and Firefox weren't running. Release code pinned to CPU 2, `QT_HASH_SEED=0`,
+alternating runs, each the median of 300 calls. Worker CPU in µs, median (min–max).
+
+| Work | When | Before | After |
+| --- | --- | ---: | ---: |
+| Applications row attribution | every sample | 467.9 (464.5–479.3) | 469.1 (466.7–475.6) |
+| Check of Antigravity's row | per action stage | 636.2 (634.2–639.5) | 634.6 (633.0–636.9) |
+| Check of Dolphin's row | per action stage | 549.5 (547.3–556.3) | 549.2 (547.1–556.3) |
+
+Nothing measurable. A first version took 16 µs longer per action, because it always read the short names. They are only read now if the main
+process hides its program. During a Close, each change in Plasma's window list goes through the list once more, not measured. Idle CPU,
+memory and startup weren't measured. Log: `build/fix-553b/sample.log`.

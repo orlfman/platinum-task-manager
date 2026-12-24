@@ -84,12 +84,30 @@ A unit can hold processes of more than one app:
 - ChatGPT's main process sits in a scope named for Chromium.
 - An app started from a terminal can land in the terminal's scope.
 
-Rule: inside a unit, a process whose executable **uniquely** belongs to
-a different **listed** app moves to that app's row, together with its
-descendants in the same unit. "Uniquely belongs" uses the same lookup
-as `attributeProcesses()`: exact launcher, launcher file name, then
-wrapper directory, with a unique ID each time. This applies to counting
-and to targets.
+Rule: a process belongs to the **nearest** app, starting with itself and
+going up through its ancestors in the same unit (#541). An app is
+recognised by an executable that **uniquely** belongs to a **listed** app.
+"Uniquely belongs" uses the same lookup as `attributeProcesses()`: exact
+launcher, then wrapper directory, with a unique ID each time. A launcher that
+isn't found in `PATH` identifies nothing, because its bare name would match
+a program in any folder (#553). An entry whose `Exec` has an argument that isn't an option or a field code
+(`sh -c …`, `python3 script`, `flatpak run …`, `wine …`, `steam steam://…`) only
+runs something else, so its program identifies nothing. The same goes for web
+apps (`--app=`, `--app-id=`), an option with a path or an address in it
+(`-e/usr/bin/htop`, `--profile=/srv/mail`), the login shells in `/etc/shells`,
+`/usr/bin/snap`, which all snaps share, and a list of runtimes and openers such
+as Python, Java, Node, Electron, Wine and `xdg-open` (`runtimeProgram()`),
+whatever their arguments, because an option or a file can name what runs
+(#553). The list can't be complete. A runtime that isn't on it and gets no such
+argument still counts. If none is found, the unit's app counts. The unit's own app can also be
+the nearest one again below another app. This applies to counting and to
+targets. Only without systemd units does the highest app count instead, so
+that everything belongs to what started it, on both pages (#549). There only
+the app's own program is a target, and only while a fresh look at the
+rows still puts it there (#548).
+
+Whatever a D-Bus service started stays with System, unless it's in a unit that
+names an app, or has proof of such a unit as below.
 
 - **Children with no app entry of their own stay with the unit's app.**
   A game started through Steam (`steam://`) has no launcher entry of its
@@ -97,23 +115,60 @@ and to targets.
   confirmation already warns about unsaved work.
 - **Flatpak and Snap units are exempt.** Their executables are paths
   inside the sandbox, so they're never compared with host entries.
-  Exempt `app-flatpak-*` and `snap.*` units, and any process whose
-  mount namespace differs from the task manager's.
+  Exempt `app-flatpak-*` and `snap.*` units. A process whose mount
+  namespace differs from the task manager's has no launcher anywhere, with or
+  without units (#543). On a kernel without mount namespaces all paths count.
+  In a unit that names an app it stays with that app, but an action leaves
+  it alone below a hidden process that names another app (#544). Its program is
+  also found in a command line that is one string with spaces (#558).
+- **A hidden process has no path to compare,** so it goes to the nearest app
+  above it, or to the unit's (#547).
 - **A main process that moved out (#534, 2026-12-23).** Chromium and Electron
   move their first process to a scope with its own PID in the name, often
   `app-org.chromium.Chromium-<pid>.scope`. On a shared Electron it has no
   launcher of its own either, as with Bitwarden from the Arch package. A child
   inherits its parent's unit, so its children's unit shows where it was
   started. It belongs to that unit's app if:
-  - the scope names no installed app and carries the process's own PID, and
-    neither the process nor its ancestors have a launcher;
-  - it has a direct child in a unit that names an app, isn't sandboxed and
-    isn't named after that child. Children in two apps' units prove nothing.
+  - the scope names no installed app and carries the process's own PID;
+  - it has a direct child in a unit that names an app and isn't sandboxed, and
+    that child is **one of Chromium's helpers** (#555):
+    - the first option on its command line is `--type=` with `zygote`,
+      `utility`, `gpu-process` or `renderer`. The command line stays readable,
+      as separate words or as one string with spaces. No app's first process has
+      that. A later option, another kind or a file name doesn't count;
+    - it runs the same program in the same mount namespace. If the main process
+      hides its program, their names in `comm` have to match. A helper that hides
+      while its main process doesn't proves nothing;
+    - the unit isn't named after the helper itself.
 
-  Before every action this is read again from the row's own processes.
-  Other processes in that scope follow it, except an app with its own
-  launcher and its children, such as a browser started from an editor's
-  terminal. Those keep their own row (#535).
+    The main process belongs to the app of that helper. That's the unit's app,
+    or the helper's own if it has a launcher, as with an app started from a
+    terminal. Any other child proves nothing, not even on the same Electron,
+    because its unit can have been made for it. Helpers of two apps prove
+    nothing either. Until a helper runs its own command it looks like its main
+    process, so only a yes is remembered (#557).
+
+  This is as good as still being in that unit, so whatever is above it
+  doesn't matter, not even a D-Bus service. That holds for a process with a
+  launcher of its own too: it keeps its own app, as it would inside the unit,
+  and the proof only ends the search above it (#552). Without the child it's
+  under the D-Bus service again. With one moved process inside another, the
+  nearest proof counts (#540). Proof doesn't need any launchers (#550).
+
+  `app-org.chromium.Chromium-<pid>.scope` never names an app, because Electron
+  uses that name by default. It doesn't matter if Chromium is installed,
+  hidden or running, or if the first process is still there (#536, #542, #546).
+
+  Other processes in that scope follow the nearest app, so a browser started
+  from an editor's terminal keeps its own row (#535).
+
+  Before every action, a process in a unit that names no app has to be in the
+  row that is built again from nothing remembered: units, programs, mount
+  namespaces, ancestors and desktop entries (#537). Units that name an app
+  answer by themselves. The processes of the row are only the upper limit on what
+  can get a signal. This happens once per batch of signals. Between two signals
+  it would be wrong, because ending the first process removes the proof for
+  the others (#545).
 - **ChatGPT, with or without Chromium installed:** every process in the
   table lands in ChatGPT's row, main process, `codex` and `node`
   included. Chromium's row, if there is one, holds only Chromium's own
@@ -125,8 +180,10 @@ and to targets.
   limited the check to units holding more than one executable, which let
   a mislabelled unit holding only one app's processes stay in the wrong
   row.
-- Cache each process's executable and owner by PID and start time,
-  alongside the existing CPU cache, so a steady tick reads nothing new.
+- Cache each process's executable and owner by PID, start time, name and
+  the stack address in `/proc/<pid>/stat` (field 28, `startstack`), alongside
+  the existing CPU cache, so a steady tick reads nothing new. The address moves
+  with every `exec` and is 0 once a process hides (#551).
 - Build the launcher index when desktop files change, through the
   existing `desktopFilesChanged()` watch, not on every tick.
 - Measure Applications idle, wakeups and worker time per tick against
@@ -182,7 +239,9 @@ prepared, and again through its pidfd right before **every** signal,
     one graphical session.
   - **Membership:** its unit, as for other processes. `argv[0]` and `comm`
     can be made up, so they never add a process to a row. If either names
-    another app's launcher, that process and its children are left alone.
+    only other apps' launchers than the row's, that process and its children
+    are left alone, also when it names the app of the unit (#539). A full path
+    that is a launcher decides over an equal file name (#538).
     An app started from a terminal is the example: ending the terminal
     must not end the password manager. This holds in units that name no
     installed app too (#533). A path in `/proc`, such as Chromium's
@@ -216,6 +275,14 @@ deadline, and a `QSocketNotifier` per pidfd is allowed if measured.
    asked to close (#130).
 3. **App with windows.** Ask each window to close (`requestClose`), then
    wait for them to go, bounded at about 3 s.
+   - **A window of the app that can't be verified:** it can't be asked, so
+     nothing gets a signal while it's open. If no other window was asked to
+     close, a message says why. A new one that opens while Close waits
+     cancels it, even if it closes again. One that was already open can still
+     go along with the others until the deadline (#554). A window counts if its
+     process was in the row when Close started, is in the row now, or if its
+     app ID is the row's. The ID only holds a signal back. It never makes
+     Close ask a window.
    - **A window is still open at the deadline** (the app is asking about
      unsaved work, for example): stop. Release the pidfds. Nothing more
      happens, and the user can answer the app or act again.

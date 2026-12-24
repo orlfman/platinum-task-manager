@@ -2,12 +2,86 @@
 
 ## Status
 
+**#553 to #555 closed after Gemini's audit, #557 and #558 found and fixed, 2026-12-23 (Claude Code, Claude Opus 5.6).** [Current findings](AUDIT.md) · [Index](docs/audits/INDEX.md).
+Gemini's breaks held up and are closed, together with two more gaps in the same code. All tests pass, 240,000 random trees agree, no
+measurable cost. Committed before the independent check at the user's request, because it's better than the version before. `f26419a87c5e` is
+installed, not yet tried on Bitwarden. Next: Codex or Gemini checks #553 to #555, #557 and #558 (suites: `about-system-data`,
+`about-window`). After that: [next work](docs/NEXT-WORK.md). The feature freeze continues. Claims clear.
+
+### Earlier status (historical)
+
+**Adversarial audit of #553–#555, 2026-12-23 (Gemini, Gemini Neon).** [Current findings](AUDIT.md) · [Report](docs/audits/2026/12/23.md#2026-12-23-gemini-gemini-neon--adversarial-audit-of-553-to-555).
+Hold commit and reinstall after fixing. **#553 (P1)**, **#554 (P1)**, and **#555 (P1)** all return to **Open** with Release and ASan fixture
+reproducers in `build/audit-553/` reaching signal delivery (`SIGTERM`/`SIGKILL`) to wrong processes or beside an open app window. Release and
+leak-checked ASan/UBSan pass `about-system-data` (92/92) and all 168 `about-window` functions; `build/fix-553/sample.log` medians match.
+Next: fix #553–#555 in code and plan §§3.1 and 5, re-run `about-system-data` and `about-window`, rebuild `build/system`, and re-audit.
+Uncommitted. The feature freeze continues. Claims clear.
+
+**#553 to #555 fixed again, 2026-12-23 (Claude Code, Claude Opus 5.6).** [Current findings](AUDIT.md) · [Index](docs/audits/INDEX.md).
+Codex's three gaps held up and are closed. Only Chromium's own helpers now show where a moved app was started. All tests pass, 240,000 random trees
+agree, no cost per sample. Next: another agent checks #553 to #555 (suites: `about-system-data`, `about-window`), then the user decides on a
+commit of everything since `33a36a3`. `build/system` (`ffbf12022c8e`) is ready, not installed. After that: [next work](docs/NEXT-WORK.md).
+Uncommitted. The feature freeze continues. Claims clear.
+
+**2026-12-23, Codex (GPT-6).** Hold installation and commit of the app control work over `33a36a3`. [Register](AUDIT.md) · [Recheck](docs/audits/2026/12/23.md#2026-12-23-codex-gpt-6--app-control-recheck-553-to-556).
+Fix #553–#555 using `build/check-553/notes.md`, then repeat about-system-data and about-window. #556 verified. Feature freeze continues.
+
+**Self-audit of app control, #553 to #556 fixed, 2026-12-23 (Claude Code, Claude Opus 5.6).** [Current findings](AUDIT.md) · [Index](docs/audits/INDEX.md).
+Four findings that every audit had missed, two of them older than today: menu entries that start through a general tool claimed other apps'
+processes, and Close could signal an app without asking its open window. All tests pass, 240,000 random trees agree. Next: another agent
+checks #553 to #556 (suites: `about-system-data`, `about-window`), then the user decides on a commit of everything since `33a36a3`. `build/system`
+(`72adbf1a8158`) is ready, not installed. After that: [next work](docs/NEXT-WORK.md). Uncommitted. The feature freeze continues. Claims clear.
+
+**#537, #543, and #548–#552 verified, 2026-12-23 (Gemini, Gemini Neon).** [Current findings](AUDIT.md) · [Index](docs/audits/INDEX.md).
+Independently verified Claude Code's working tree over `33a36a3` (`c83a8c3fc668`), with #545 accepted by the user. Release and leak-checked
+ASan/UBSan pass `about-system-data` (70/70), `process-data` (85/85), and all 167 `about-window` functions; `build/fix-548/random.cpp` gives
+`0/4,000` static and `0/4,000` `--changes` diffs (`34/37` `--extended` families exact; remaining 3 warm-row families lack field 28 in
+fixtures); Codex's 74 recording fixtures, 26 independent edge-case checks, and all 49/49 mutations pass; staged install/uninstall passes and
+all 4 installed files under `/usr/local` match `build/system`. No open findings. Next: the user decides on a commit (which also accepts the
+`~5 µs` per-sample cost for #551). Uncommitted. The feature freeze continues. Claims clear.
+
+**#545 accepted by the user, 2026-12-23 (Claude Code, Claude Opus 5.6).** [Current findings](AUDIT.md) · [Index](docs/audits/INDEX.md).
+Ownership stays checked once for each batch of signals. Next: another agent checks #537, #543 and #548 to #552 (suites: `about-system-data`,
+`process-data`, `about-window`), then the user decides on a commit, which also accepts the cost of about 5 µs per sample. `build/system`
+(`c83a8c3fc668`) is ready. Uncommitted. The feature freeze continues. Claims clear.
+
+**#537, #543 and #548 to #552 fixed, 2026-12-23 (Claude Code, Claude Opus 5.6).** [Current findings](AUDIT.md) · [Index](docs/audits/INDEX.md).
+All findings of Codex's recheck held up. Actions outside an app's own unit now need the process in freshly built rows. 240,000 random trees agree, half
+of them changed midway. All tests pass, about 5 µs more per sample (the user's OK is needed before a commit). Next: the user decides on #545,
+another agent checks the rest (suites: `about-system-data`, `process-data`, `about-window`), then the user decides on a commit. `build/system`
+(`c83a8c3fc668`) is ready, not installed. Uncommitted. The feature freeze continues. Claims clear.
+
+**App ownership recheck, 2026-12-23 (Codex, GPT-6).** [Current findings](AUDIT.md) · [Report](docs/audits/2026/12/23.md#2026-12-23-codex-gpt-6--recheck-of-541-to-547).
+Hold installation and commit. Resolve the remaining wrong-target cases, decide on #545 and recheck the
+non-systemd, D-Bus, empty-index and cached ownership cases in the report. Repeat `about-system-data` and
+`about-window` plus the extended checker and recording probes. The working tree over `33a36a3` remains
+uncommitted and uninstalled. The feature freeze continues. Claims clear.
+
+**#541 to #547 fixed except #545, 2026-12-23 (Claude Code, Claude Opus 5.6).** [Current findings](AUDIT.md) · [Index](docs/audits/INDEX.md).
+The nearest app now counts everywhere, which replaces the special cases of the last rounds. 240,000 random process trees match a second version of
+the rules. All tests pass, sampling costs the same. Next: the user decides on #545 (keep it as it is, see the report), another agent checks
+the rest (suites: `about-system-data`, `about-window`), then the user decides on a commit. `build/system` (`d32fa4404111`) is ready, not installed. The
+installed build and `33a36a3` have the bugs. Uncommitted. The feature freeze continues. Claims clear.
+
+**App ownership recheck, 2026-12-23 (Codex, GPT-6).** [Current findings](AUDIT.md) · [Report](docs/audits/2026/12/23.md#2026-12-23-codex-gpt-6--recheck-of-536-to-540).
+Original #536–#540 cases verified on the working tree over `33a36a3`. Fix #541–#546 before installing or committing,
+then repeat `about-system-data` and `about-window` and the new fixture cases. The implementation remains uncommitted
+and uninstalled. The feature freeze continues. Claims clear.
+
+**#536 to #540 fixed, 2026-12-23 (Claude Code, Claude Opus 5.6).** [Current findings](AUDIT.md) · [Index](docs/audits/INDEX.md).
+All five of Codex's findings on `33a36a3` held up. Rows and actions now use the same ownership rules. All tests pass, sampling costs the
+same. Next: another agent checks #536 to #540 (suites: `about-system-data`, `about-window`), then the user decides on a commit. `build/system`
+(`f5a7f75eea6a`) is ready, not installed. The installed build and `33a36a3` have the bugs. Uncommitted. The feature freeze continues. Claims clear.
+
+**App control audit of `33a36a3`, 2026-12-23 (Codex, GPT-6).** [Current findings](AUDIT.md) · [Report](docs/audits/2026/12/23.md#2026-12-23-codex-gpt-6--app-control-at-33a36a3).
+Fix the wrong-target cases before relying on Close Application or End Task for hidden or moved apps. Align row and
+action checks for moved apps, then repeat `about-system-data` and `about-window` with the report's regression cases.
+Audit records only, uncommitted. The feature freeze continues. Claims clear.
+
 **#530 to #535 committed, 2026-12-23 (Claude Code, Claude Opus 5.6).** [Current findings](AUDIT.md) · [Index](docs/audits/INDEX.md).
 Close and End Task work on apps that hide themselves, such as KeePassXC and Bitwarden. Verified by Gemini, installed by the user, then
 committed and pushed at the user's request. The installed files match `build/system`. No open findings. The feature freeze
 continues. Claims clear.
-
-### Earlier status (historical)
 
 **#535 verified, 2026-12-23 (Gemini, Gemini Neon).** [Current findings](AUDIT.md) · [Index](docs/audits/INDEX.md).
 Independently verified Claude Code's #535 fix in the working tree over `b921272` (`8e9508fb40c1`): `started-inside.cpp` before/after,
