@@ -193,6 +193,8 @@ private Q_SLOTS:
     void severalEntries_data();
     void severalEntries();
     void sameFolder();
+    void terminalTabs_data();
+    void terminalTabs();
     void entryChangesDuringAction();
     void terminalScope();
     void steamService();
@@ -1547,6 +1549,81 @@ void SystemDataTest::sameFolder()
         QCOMPARE(row->pids, pids);
         QCOMPARE(collector.scopedControlPids(id, row->scopes), pids);
     }
+    f.verifyProcessOwners(apps);
+}
+
+void SystemDataTest::terminalTabs_data()
+{
+    QTest::addColumn<QString>("server");
+    QTest::addColumn<QString>("tab");
+    QTest::addColumn<QByteArray>("extra"); // For the terminal's entry.
+    QTest::addColumn<QStringList>("terminal"); // Its row.
+    QTest::addColumn<QStringList>("targets"); // What of it an action may reach.
+    QTest::addColumn<bool>("browser"); // Whether the app in the tab has its own row.
+    using L = QStringList;
+    const auto id = u"0f0e0d0c-1111-2222-3333-444455556666.scope"_s, vte = u"vte-spawn-"_s + id, tmux = u"tmux-spawn-"_s + id;
+    const auto unit = u"app-term@1.service"_s, slice = u"app-term.slice/"_s;
+    QTest::newRow("same-unit") << unit << unit << ""_ba << L{u"10"_s, u"11"_s} << L{u"10"_s, u"11"_s} << true;
+    // GNOME Terminal has a slice with its name for everything.
+    QTest::newRow("slice") << slice + u"gnome-terminal-server.service"_s << slice + vte << ""_ba << L{u"10"_s, u"11"_s} << L{u"10"_s, u"11"_s} << true;
+    QTest::newRow("slice-instance") << u"app-gnome-term@5.slice/a.service"_s << u"app-gnome-term@5.slice/inner.slice/"_s + vte << ""_ba
+                                    << L{u"10"_s, u"11"_s} << L{u"10"_s, u"11"_s} << true;
+    QTest::newRow("slice-hidden-entry") << slice + u"a.service"_s << slice + vte << "NoDisplay=true\n"_ba << L{} << L{} << false;
+    // In other terminals the tab's unit names nobody. What started it is above,
+    // but that isn't enough to end it.
+    QTest::newRow("tab") << unit << vte << ""_ba << L{u"10"_s, u"11"_s} << L{u"10"_s} << true;
+    QTest::newRow("tab-in-unknown-slice") << unit << u"app-other.slice/"_s + vte << ""_ba << L{u"10"_s, u"11"_s} << L{u"10"_s} << true;
+    // A tmux session can move to another terminal. Its server doesn't.
+    QTest::newRow("tmux") << unit << tmux << ""_ba << L{u"10"_s} << L{u"10"_s} << true;
+    QTest::newRow("tmux-in-slice") << slice + u"a.service"_s << slice + tmux << ""_ba << L{u"10"_s} << L{u"10"_s} << true;
+    // Services stay with the system.
+    QTest::newRow("dbus") << unit << slice + u"dbus-:1.2-org.example.Helper@0.service"_s << ""_ba << L{u"10"_s} << L{u"10"_s} << false;
+    QTest::newRow("dbus-slice") << unit << u"app-dbus\\x2d:1.2\\x2dorg.example.slice/"_s + vte << ""_ba << L{u"10"_s} << L{u"10"_s} << false;
+    QTest::newRow("autostart") << unit << slice + u"app-helper@autostart.service"_s << ""_ba << L{u"10"_s} << L{u"10"_s} << false;
+    QTest::newRow("other-service") << unit << u"other.service"_s << ""_ba << L{u"10"_s} << L{u"10"_s} << false;
+    QTest::newRow("no-uuid") << unit << u"vte-spawn-1.scope"_s << ""_ba << L{u"10"_s} << L{u"10"_s} << false;
+}
+
+// Terminals can give every tab a unit of its own. An app started there is still
+// that app, and the rest belongs to the terminal.
+void SystemDataTest::terminalTabs()
+{
+    QFETCH(QString, server);
+    QFETCH(QString, tab);
+    QFETCH(QByteArray, extra);
+    QFETCH(QStringList, terminal);
+    QFETCH(QStringList, targets);
+    QFETCH(bool, browser);
+    Fixture f;
+    f.mount(u"self"_s);
+    f.desktop(u"term"_s, "Terminal", "Exec=/fixture/term\n" + extra);
+    f.desktop(u"browser"_s, "Browser", "Exec=/fixture/browser %U\n");
+    const auto prefix = u"/user.slice/user-%1.slice/user@%1.service/app.slice/"_s.arg(f.paths.uid);
+    QHash<QString, QByteArray> members;
+    const auto add = [&](int pid, int parent, const QString &exe, const QString &unit) {
+        f.appProcess(pid, parent, exe);
+        f.file(u"proc/%1/cgroup"_s.arg(pid), "0::" + (prefix + unit).toUtf8() + '\n');
+        members[unit] += QByteArray::number(pid) + '\n';
+        f.cgroup(unit, members[unit]);
+    };
+    // GNOME Terminal's own program isn't the one in its entry.
+    add(10, 1, u"/fixture/term-server"_s, server);
+    add(11, 10, u"/fixture/bash"_s, tab);
+    add(12, 11, u"/fixture/browser"_s, tab);
+    add(13, 12, u"/fixture/helper"_s, tab);
+    MemoryCollector collector(f.paths);
+    const auto apps = collector.read(u"System"_s).apps;
+    const auto check = [&](const QString &id, const QStringList &pids, const QStringList &control) {
+        const auto row = std::ranges::find(apps, id, &AppMemory::id);
+        QCOMPARE(row == apps.end() ? QSet<QString>{} : row->pids, QSet(pids.cbegin(), pids.cend()));
+        QHash<QString, QString> every;
+        for (const int pid : {10, 11, 12, 13})
+            every.insert(QString::number(pid), prefix + (pid == 10 ? server : tab));
+        QCOMPARE(collector.scopedControlPids(id, every), QSet(control.cbegin(), control.cend()));
+    };
+    check(u"term"_s, terminal, targets);
+    const auto own = browser ? QStringList{u"12"_s, u"13"_s} : QStringList{};
+    check(u"browser"_s, own, own);
     f.verifyProcessOwners(apps);
 }
 
