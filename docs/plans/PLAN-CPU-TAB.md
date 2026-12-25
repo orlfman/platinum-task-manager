@@ -446,7 +446,7 @@ Not planned: per-core power, C-state residency, cache sizes.
 
 - One sampling timer for the window. Applications uses 2 s with PSS at
   4 s. CPU uses 0.5, 1, 2 or 5 s, or Paused, with a per-window 2 s
-  default. See `docs/PLAN-UPDATE-INTERVAL.md` for the rate and pause
+  default. See `docs/plans/PLAN-UPDATE-INTERVAL.md` for the rate and pause
   transitions.
 - **Only regular ticks produce usage numbers and graph points.** An
   immediate sample after a page switch would be 50–200 ms after the last

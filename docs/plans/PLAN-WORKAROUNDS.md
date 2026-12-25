@@ -1,10 +1,10 @@
 # Plan: a record of workarounds and assumptions
 
 **Third version, 2026-12-24**, by Claude Code (Claude Opus 5.6), over `cbe11d6`, after
-[Codex's review](audits/2026/12/24.md#2026-12-24-codex-gpt-6--workarounds-plan-review) (#565, #566) and
-[second check](audits/2026/12/24.md#2026-12-24-codex-gpt-6--revised-workarounds-plan-recheck) (#565, #567). Section 8 says what changed. **Step 1 is done:** the
-user started the survey on 2026-12-24, and [the record](WORKAROUNDS.md) is written. The user
-has skimmed it (step 2), Codex has reviewed it, and the rule is in [`AGENTS.md`](../AGENTS.md#workarounds-and-assumptions) (step 3). **All three steps are done.**
+[Codex's review](../audits/2026/12/24.md#2026-12-24-codex-gpt-6--workarounds-plan-review) (#565, #566) and
+[second check](../audits/2026/12/24.md#2026-12-24-codex-gpt-6--revised-workarounds-plan-recheck) (#565, #567). Section 8 says what changed. **Step 1 is done:** the
+user started the survey on 2026-12-24, and [the record](../WORKAROUNDS.md) is written. The user
+has skimmed it (step 2), Codex has reviewed it, and the rule is in [`AGENTS.md`](../../AGENTS.md#workarounds-and-assumptions) (step 3). **All three steps are done.**
 This document authorizes no source change or commit.
 
 ## 1. Why

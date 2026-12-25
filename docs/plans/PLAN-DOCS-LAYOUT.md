@@ -1,10 +1,9 @@
 # Plan: organize `docs/`
 
-Status: **proposed, 2026-12-24.** Written by Claude Code (Claude Opus 5.6) over
-`f686f14` at the user's request. Revised the same day: the plans get a folder
-too (user), then #577 to #579 from Codex's audit (`docs/audits/2026/12/24.md`).
-Codex verified #577 and #578 in its recheck. Its last point on #579 is in, and
-not checked again. Nothing has been moved.
+Status: **step 1 done, 2026-12-24.** Written by Claude Code (Claude Opus 5.6) over
+`f686f14` at the user's request and audited by Codex (#577 to #579,
+`docs/audits/2026/12/24.md`). The user said to go ahead on 2026-12-24. The
+plans and handoffs are in their folders. The README and the openings are next.
 
 ## 1. Today
 

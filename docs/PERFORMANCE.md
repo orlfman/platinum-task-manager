@@ -11045,7 +11045,7 @@ This run cannot resolve small idle changes. No new timer or background work.
 
 Documentation only. No runtime measurements. #386 adds private config
 roots and matched four-page rates before and after opening GPU to the
-[verification plan](PLAN-DEFAULT-UPDATE-INTERVAL.md#verification-before-shipping).
+[verification plan](plans/PLAN-DEFAULT-UPDATE-INTERVAL.md#verification-before-shipping).
 Capture the Release baseline before implementation.
 
 ## 2026-12-19, Codex (GPT-6) — tab layout plan follow-up

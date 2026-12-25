@@ -14,7 +14,7 @@ source of PSS. This is older than #530. Their memory isn't lost. It stays in the
 system's row, because `MemoryCollector::read()` can't subtract it.
 
 The Processes page already shows RSS for such a process, with a mark and a tooltip
-(user, 2026-12-08, decision 29, choice 2 in `docs/PLAN-PROCESSES-PAGE.md`).
+(user, 2026-12-08, decision 29, choice 2 in `docs/plans/PLAN-PROCESSES-PAGE.md`).
 
 **Mission Center 1.2.0** shows 118 MiB for KeePassXC and 635 MiB for Bitwarden
 (user's screenshots, 2026-12-23). Its backend (gng `a5272b3c`,

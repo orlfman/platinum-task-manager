@@ -30,8 +30,8 @@ launcher (#329), uninstall from four configured paths with parent
 checks and no manifest (#330), install prefix check and the migration
 sequence (#328), `renameat2`/`unlinkat` outcomes by re-inspection
 (#288), both buttons gated on the helper check; for Gemini's check, then
-building (`docs/HANDOFF-PREFS-STEP4-HELPER.md` for Codex,
-`docs/HANDOFF-PREFS-STEP4-APP.md` for Gemini). **Tenth revision 2026-12-17 by Claude Code:** §4.1 rewritten for the
+building (`docs/handoffs/HANDOFF-PREFS-STEP4-HELPER.md` for Codex,
+`docs/handoffs/HANDOFF-PREFS-STEP4-APP.md` for Gemini). **Tenth revision 2026-12-17 by Claude Code:** §4.1 rewritten for the
 hardware-counters switch, live until restart (user). Audited by Gemini
 and Codex (#289, #311 fixed in plan; #292, #350, #351, #354, #355).
 **Eleventh revision 2026-12-17 by Claude Code:** unreadable live value
@@ -1046,7 +1046,7 @@ only at `open` ([read_write.c](https://github.com/torvalds/linux/blob/v7.3/fs/re
   found without leaving the page. Each zone's label and files are opened
   through one held directory, so the energy can't come from another zone
   with a reused name (#296, #437, built 2026-12-21;
-  `docs/PLAN-AMD-CPU-POWER.md` §3).
+  `docs/plans/PLAN-AMD-CPU-POWER.md` §3).
   `readRaplAccess()`, which fills the Preferences row, does the same for the
   permissions and starts over once if zones change meanwhile (#439).
 - **Cost:** one open, two `fstat` and one close per package per minute
@@ -1090,7 +1090,7 @@ show Power at all.
 
 ### 4.6 CPU power without RAPL
 
-AMD sources are planned in `docs/PLAN-AMD-CPU-POWER.md` (decision 39); Arm
+AMD sources are planned in `docs/plans/PLAN-AMD-CPU-POWER.md` (decision 39); Arm
 stays later. Survey, 2026-12-14 (Linux v7.3, MangoHud v0.8.4, htop-gpu):
 
 | CPUs | Source | Root needed | Notes |
@@ -1298,27 +1298,27 @@ After the CPU clocks plan's step 1 (fixes):
 **First version (user, 2026-12-15): only the CPU power row.**
 
 0. The #307 fix in today's `discoverRapl()` (hex zone IDs, package
-   coverage; `docs/PLAN-AMD-CPU-POWER.md` 10), which the power row's grant
+   coverage; `docs/plans/PLAN-AMD-CPU-POWER.md` 10), which the power row's grant
    set depends on.
 1. **Power hidden on the CPU page (4.5), with its presence state**, built
    now together with the CPU clocks plan's P/E row (user, 2026-12-15;
-   `docs/HANDOFF-PE-ROW-AND-POWER-HIDING.md`). RAPL is the only source
+   `docs/handoffs/HANDOFF-PE-ROW-AND-POWER-HIDING.md`). RAPL is the only source
    until the AMD plan adds more.
 2. The privileges-changed request and the minute recheck for other
    sessions, RAPL only (4.4, 4.4b; third revision 2026-12-16,
-   `docs/HANDOFF-PREFS-STEP2.md`). Doesn't depend on the open P1s, which
+   `docs/handoffs/HANDOFF-PREFS-STEP2.md`). Doesn't depend on the open P1s, which
    are all about the root script and its tests (steps 4 and later).
 3. The Preferences window and menu item with the CPU power row, read-only
    states first (section 3, §3a; fourth revision 2026-12-16,
-   `docs/HANDOFF-PREFS-STEP3.md`): mockups for the user first, then the
+   `docs/handoffs/HANDOFF-PREFS-STEP3.md`): mockups for the user first, then the
    build.
 4. The CPU power switch (4.2, with 4.0 and 4.3) and the isolated tests
    (section 7); the user's real try. **Fifth revision 2026-12-16**: Turn Off
    after restart (user); ninth revision with a root-owned pure C++20
    helper and a system-wide install (user). Gemini checks the ninth
    revision and both hand-offs, then Codex builds the helper
-   (`docs/HANDOFF-PREFS-STEP4-HELPER.md`) and Gemini the app side
-   (`docs/HANDOFF-PREFS-STEP4-APP.md`), in that order (user, 2026-12-16).
+   (`docs/handoffs/HANDOFF-PREFS-STEP4-HELPER.md`) and Gemini the app side
+   (`docs/handoffs/HANDOFF-PREFS-STEP4-APP.md`), in that order (user, 2026-12-16).
 
 **Now, together with precise clocks** (user, 2026-12-17; CPU clocks plan
 step 3): the config file and its worker (5), the Precise clocks checkbox,

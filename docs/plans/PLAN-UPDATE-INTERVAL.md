@@ -59,7 +59,7 @@ section 5 were decided by the user on 2026-12-04 (decision 25). Sections
 - **Changed 2026-12-14 (decision 36, #273):** Paused only freezes its own page.
   CPU and Memory history and the GPU recording go on every 2 s, the frozen graph
   has its own copy of the history, and resuming CPU or Memory adds no break. See
-  `docs/HANDOFF-PAUSE.md`. The rest of this list describes the state before that.
+  `docs/handoffs/HANDOFF-PAUSE.md`. The rest of this list describes the state before that.
 - **Paused (#93):** cancels any outstanding work, including a deferred
   tick or a Per core sensor read, and leaves the last published view as it
   was: values, tooltips and the graph's end time don't move (the CPU page
@@ -129,7 +129,7 @@ section 5 were decided by the user on 2026-12-04 (decision 25). Sections
 - **Texts (#102):** the Speed tooltip says Speed is the busy-weighted
   average of recent clock readings over the measured interval (no "2 s"
   there today); Power keeps "over the measured interval". The CPU plan's
-  2 s notes (`docs/PLAN-CPU-TAB.md`) are updated when this is built.
+  2 s notes (`docs/plans/PLAN-CPU-TAB.md`) are updated when this is built.
 
 ### Static texts and repeated GUI work
 

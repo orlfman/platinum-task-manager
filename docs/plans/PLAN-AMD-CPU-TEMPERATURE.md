@@ -243,7 +243,7 @@ Pinned by Gemini's audit, 2026-12-09, with line numbers (`AUDIT.md`
   flags on every preset. The `amd-32` preset loses its fake per-core
   temperatures.
 - **`tools/cpu-sample-bench.cpp`:** a `--root` option for fixture trees.
-- **`docs/PLAN-CPU-TAB.md` §6:** update the known limits.
+- **`docs/plans/PLAN-CPU-TAB.md` §6:** update the known limits.
 - No other page and no other collector changes.
 
 ## 5. Tests (fixtures only)

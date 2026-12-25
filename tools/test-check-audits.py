@@ -14,6 +14,7 @@ spec = importlib.util.spec_from_file_location("audits", Path(__file__).with_name
 audit = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(audit)
 
+SNAPSHOT = audit.snapshot
 DAY = audit.ARCHIVE + "2026/12/23.md"
 NEXT = audit.ARCHIVE + "2026/12/24.md"
 TODAY = date(2026, 12, 23)
@@ -153,7 +154,8 @@ class RegisterTest(unittest.TestCase):
         # Use the migration as a fixed fixture even after live statuses change.
         migration = audit.git("log", "-1", "--diff-filter=A", "--format=%H",
                               "HEAD", "--", audit.INDEX).decode().strip()
-        cls.files = audit.snapshot(migration or None)
+        cls.migration = migration or None
+        cls.files = audit.snapshot(cls.migration)
         cls.catalog = audit.reports(cls.files)
         cls.today = datetime.now(audit.ZONE).date()
         cls.register = cls.files[audit.REGISTER].decode()
@@ -358,6 +360,110 @@ class RegisterTest(unittest.TestCase):
         edited[path] = edited[path][:-2] + b"!\n"
         with self.assertRaisesRegex(ValueError, "committed bytes"):
             audit.validate(edited, files, self.today, self.parts)
+
+
+class MovedPlansTest(unittest.TestCase):
+    """Old links to the six plans that moved to docs/plans/ on 2026-12-24."""
+    CONTROL = "docs/PLAN-APP-CONTROL.md"
+    COLOURS = "docs/PLAN-TEMPERATURE-COLOURS.md"
+    LINK = b"[plan](../../../PLAN-APP-CONTROL.md#example)"
+
+    @classmethod
+    def setUpClass(cls):
+        RegisterTest.setUpClass()
+        cls.parts = RegisterTest.parts
+        cls.before = {path: b"## Example\n" + b"text\n" * 300 for path in audit.MOVED}
+        cls.after = {audit.MOVED[path]: blob for path, blob in cls.before.items()}
+
+    def setUp(self):
+        self.files = RegisterTest.files.copy()
+        self.files[NEXT] = report(24)
+
+    def put(self, path, line, link):
+        """Write a link on the given line of the whole file."""
+        rows = self.files[path].split(b"\n")
+        rows += [b""] * (line - len(rows))
+        rows[line-1] = link
+        self.files[path] = b"\n".join(rows) + b"\n"
+
+    def check(self, plans, rev=None):
+        views = plans if isinstance(plans, dict) and rev in plans else {rev: plans}
+
+        def snapshot(view, names):
+            # Everything but the plans comes from the migration.
+            others = {name for name in names if not re.match(r"docs/(plans/)?PLAN-", name)}
+            found = SNAPSHOT(RegisterTest.migration, others) if others else {}
+            return {**found, **{name: blob for name, blob in views[view].items() if name in names}}
+        with patch.object(audit, "snapshot", side_effect=snapshot):
+            audit.check_links(self.files, audit.reports(self.files), self.parts, rev)
+
+    def fails(self, why, plans, rev=None):
+        with self.assertRaisesRegex(ValueError, why):
+            self.check(plans, rev)
+
+    def test_before_and_after(self):
+        self.put(NEXT, 756, self.LINK)
+        self.check(self.before)
+        self.check(self.after)
+
+    def test_later_link_on_the_same_day(self):
+        self.put(NEXT, 756, self.LINK)
+        self.put(NEXT, 757, self.LINK)
+        self.check(self.before)
+        self.fails("missing target", self.after)
+
+    def test_lines_count_the_imported_part(self):
+        self.assertGreater(self.parts[DAY].count(b"\n"), 800)
+        self.put(DAY, 1659, self.LINK)
+        self.check(self.after)
+        self.put(DAY, 1660, self.LINK)
+        self.fails("missing target", self.after)
+
+    def test_index_and_register(self):
+        for path, link in ((audit.INDEX, b"[plan](../PLAN-APP-CONTROL.md)"),
+                           (audit.REGISTER, b"[plan](docs/PLAN-APP-CONTROL.md)")):
+            with self.subTest(path=path):
+                self.setUp()
+                self.files[path] += link + b"\n"
+                self.check(self.before)
+                self.fails("missing target", self.after)
+
+    def test_other_day(self):
+        path = NEXT.replace("24.md", "25.md")
+        self.files[path] = report(25) + self.LINK + b"\n"
+        self.fails("missing target", self.after)
+        self.files[path] = report(25) + self.LINK.replace(b"PLAN-", b"plans/PLAN-") + b"\n"
+        self.check(self.after)
+
+    def test_plan_that_is_not_listed(self):
+        self.put(NEXT, 700, b"[plan](../../../PLAN-MENU.md)")
+        self.fails("missing target", {**self.after, "docs/plans/PLAN-MENU.md": b"## Menu\n"})
+
+    def test_missing_in_both_places(self):
+        self.put(NEXT, 700, self.LINK)
+        del (after := self.after.copy())[audit.MOVED[self.CONTROL]]
+        self.fails("missing target", after)
+
+    def test_heading_and_line_in_the_moved_file(self):
+        self.put(NEXT, 700, self.LINK)
+        self.fails("missing heading", {**self.after, audit.MOVED[self.CONTROL]: b"## Other\n"})
+        # The trace links to line 115 of this one.
+        self.fails("invalid line", {**self.after, audit.MOVED[self.COLOURS]: b"text\n" * 114})
+
+    def test_old_place_comes_first(self):
+        self.put(NEXT, 700, self.LINK)
+        self.fails("missing heading", {**self.after, self.CONTROL: b"## Other\n"})
+
+    def test_each_view_on_its_own(self):
+        self.put(NEXT, 700, self.LINK)
+        for staged, work in ((self.before, self.after), (self.after, self.before)):
+            views = {":": staged, None: work}
+            self.check(views, ":")
+            self.check(views, None)
+        del (staged := self.after.copy())[audit.MOVED[self.CONTROL]]
+        views = {":": staged, None: self.after}
+        self.check(views, None)
+        self.fails("missing target", views, ":")
 
 
 if __name__ == "__main__":

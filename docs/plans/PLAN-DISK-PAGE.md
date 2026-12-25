@@ -606,7 +606,7 @@ First match wins:
 ## 5. Sampling
 
 **Graph readings.** The same rules as Network in
-`docs/PLAN-BACKGROUND-GRAPHS.md` §3.1, including when a reading is due, seeds,
+`docs/plans/PLAN-BACKGROUND-GRAPHS.md` §3.1, including when a reading is due, seeds,
 gaps and hidden windows.
 - **Every listed disk records from launch,** on every page, so switching
   disks shows a full graph. Reading `stat` doesn't touch the disk.
@@ -758,7 +758,7 @@ its tooltip.
 **Already settled by earlier decisions:** one page with a switcher (28), an
 Update Interval of its own, recording in the background with a switch (42,
 43), temperature every 10 s on its own page only (26), binary units (26), and
-no per-process disk column (`docs/PLAN-PROCESSES-PAGE.md` section 10).
+no per-process disk column (`docs/plans/PLAN-PROCESSES-PAGE.md` section 10).
 
 ## 7. Cost
 

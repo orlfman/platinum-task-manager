@@ -2,7 +2,7 @@
 
 What our code in `src/` relies on in other people's software, beyond what they promise.
 It's here so that a new Qt, a new kernel or a new Plasma doesn't break something nobody
-remembered. It isn't a list of mistakes. Why and how: [plan](PLAN-WORKAROUNDS.md).
+remembered. It isn't a list of mistakes. Why and how: [plan](plans/PLAN-WORKAROUNDS.md).
 
 - **W, workaround:** special handling to get around something other software does. It can go one day.
 - **A, assumption:** ordinary code that is only right as long as other software keeps behaving like this.
@@ -437,7 +437,7 @@ The kernel documents such reports for `cgroup.events` only, and that stays the s
 #### The reference clock is the one from CPUID — A, silent
 APERF and MPERF give a speed only if MPERF counts at the base clock of CPUID leaf 0x16, the same on all CPUs.
 - **Here:** `ClockSession::verifyReference()`, `evaluate()`, `Perf::discover()` (`cpu/clockcounters.cpp`).
-- **Checked:** live, Core Ultra 7 270K Plus: 3700 MHz, equal to `turbostat`. The reference: our check on every CPU, and the formula of `turbostat` 7.3 (`docs/PLAN-CPU-CLOCKS.md`). That the counters can be read: source 7.3 (`msr.c`). **Only this processor.** Test: `counterReplay`.
+- **Checked:** live, Core Ultra 7 270K Plus: 3700 MHz, equal to `turbostat`. The reference: our check on every CPU, and the formula of `turbostat` 7.3 (`docs/plans/PLAN-CPU-CLOCKS.md`). That the counters can be read: source 7.3 (`msr.c`). **Only this processor.** Test: `counterReplay`.
 - **If it changes:** more than 101 % of the expected count switches precise clocks off. That only shows on a CPU that's busy nearly all the time. **A faster one can go unnoticed on a CPU that's partly idle, a slower one always**, and all speeds would be off.
 - **Check again:** compare with `turbostat` under full load.
 
@@ -481,7 +481,7 @@ Reading most amdgpu files, and `fdinfo` on xe, wakes a card or restarts the time
 - **The pause, on xe:** seen live on the same Intel graphics, booted once with the `xe` driver (user, 2026-11-19), but with **htop-gpu**, where this rule comes from. Two tests, with a pause of different length. Delay plus 50 ms, at a 0.5 s refresh: awake 24.5 % of the time, 96.1 % without a pause, 23 % with nothing running. The extra quarter, at 0.1 s: 21 to 37 % with it, 54 to 77 % without, 23 to 30 % with nothing running. Source 7.3.4 (`runtime.c`) says why: the timer may end up to a quarter late.
 - **This app, on xe:** live on 7.4.0, 2026-12-24 (user), [measured](PERFORMANCE.md#2026-12-24-claude-code-claude-opus-56--first-live-run-on-intels-xe-driver). Awake 26 % of the time with the GPU page on Apps only, 22 % without the app, 100 % on Whole card as announced, 24 % after switching back.
 - **No live run found:** the pause on AMD. The card here never sleeps (`runpm=0`).
-- **Check again:** the same four steps. Right: without the app and on Apps only nearly the same, close to 100 % on Whole card, and back afterwards. **With the usual delay of one second this can't show whether the pause works,** the ordinary limit hides it. Tests for that: `intelWindows`, `intelInterruptedXe`. Also `docs/PLAN-GPU-PAGE.md`, section on tests.
+- **Check again:** the same four steps. Right: without the app and on Apps only nearly the same, close to 100 % on Whole card, and back afterwards. **With the usual delay of one second this can't show whether the pause works,** the ordinary limit hides it. Tests for that: `intelWindows`, `intelInterruptedXe`. Also `docs/plans/PLAN-GPU-PAGE.md`, section on tests.
 - **If it changes:** a card that never sleeps, or gaps nobody needs. **Can go when:** reading no longer counts as use.
 
 #### Video usage of older Radeon cards — W, silent

@@ -2,17 +2,21 @@
 
 ## Status
 
+**Docs layout, step 1 done, 2026-12-24 (Claude Code, Claude Opus 5.6).** [Plan](docs/plans/PLAN-DOCS-LAYOUT.md) · [Current findings](AUDIT.md).
+24 plans are in `docs/plans/` and 54 handoffs in `docs/handoffs/`. Older notes below name them directly in `docs/`. Next: `docs/README.md` and the openings that are out of date (steps 2 and 3).
+Another agent can check the move and `tools/check-audits.py` together with #579. The app's code is unchanged, no suites to run. The feature freeze continues. Claims clear.
+
+### Earlier status (historical)
+
 **Documentation layout plan ready, 2026-12-24 (Claude Code, Claude Opus 5.6).** [Report](docs/audits/2026/12/24.md#2026-12-24-claude-code-claude-opus-56--documentation-layout-last-point-of-579) · [Current findings](AUDIT.md).
 Codex verified #577 and #578. Its last point on #579 is in the plan and can be checked with the move. Nothing has been moved. Next: the user decides whether to go ahead. Step 0 is committing the plan and its audit records.
 No code changed, no suites to run. Uncommitted. The feature freeze continues. Claims clear.
-
-### Earlier status (historical)
 
 **Documentation layout plan rechecked, 2026-12-24 (Codex, GPT-6).** [Report](docs/audits/2026/12/24.md#2026-12-24-codex-gpt-6--documentation-layout-sections-3-to-5-recheck) · [Current findings](AUDIT.md).
 Allow the planned opening edits in the step 3 content check before moving documents. The user decides whether to proceed.
 Audit only. No moves or code changes. Uncommitted. The feature freeze continues. Claims clear.
 
-**Documentation layout plan corrected after Codex's audit, 2026-12-24 (Claude Code, Claude Opus 5.6).** [Plan](docs/PLAN-DOCS-LAYOUT.md) · [Report](docs/audits/2026/12/24.md#2026-12-24-claude-code-claude-opus-56--documentation-layout-plan-corrected-577-to-579) · [Current findings](AUDIT.md).
+**Documentation layout plan corrected after Codex's audit, 2026-12-24 (Claude Code, Claude Opus 5.6).** [Plan](docs/plans/PLAN-DOCS-LAYOUT.md) · [Report](docs/audits/2026/12/24.md#2026-12-24-claude-code-claude-opus-56--documentation-layout-plan-corrected-577-to-579) · [Current findings](AUDIT.md).
 #577 to #579 hold up and are corrected in the plan, not checked again. Nothing has been moved. Next: the user decides whether another check is wanted and whether to go ahead. Step 0 is committing the plan.
 No code changed, no suites to run. Uncommitted. The feature freeze continues. Claims clear.
 
@@ -20,11 +24,11 @@ No code changed, no suites to run. Uncommitted. The feature freeze continues. Cl
 Revise the link exceptions, Git baseline and migration checks before moving documents. The user decides whether to proceed.
 Audit only. No moves or code changes. Uncommitted. The feature freeze continues. Claims clear.
 
-**Plan to organize `docs/` written, 2026-12-24 (Claude Code, Claude Opus 5.6).** [Plan](docs/PLAN-DOCS-LAYOUT.md) · [Current findings](AUDIT.md).
+**Plan to organize `docs/` written, 2026-12-24 (Claude Code, Claude Opus 5.6).** [Plan](docs/plans/PLAN-DOCS-LAYOUT.md) · [Current findings](AUDIT.md).
 The 24 plans would go to `docs/plans/` (user), the 54 handoffs to `docs/handoffs/`, and a new `docs/README.md` would list the plans with their state. Nothing has been moved. Next: the user decides whether to go ahead.
 No code changed, no suites to run. Uncommitted. The feature freeze continues. Claims clear.
 
-**Workarounds record and its rule done, 2026-12-24 (Claude Code, Claude Opus 5.6).** [Record](docs/WORKAROUNDS.md) · [Rule](AGENTS.md#workarounds-and-assumptions) · [Plan](docs/PLAN-WORKAROUNDS.md) · [Current findings](AUDIT.md).
+**Workarounds record and its rule done, 2026-12-24 (Claude Code, Claude Opus 5.6).** [Record](docs/WORKAROUNDS.md) · [Rule](AGENTS.md#workarounds-and-assumptions) · [Plan](docs/plans/PLAN-WORKAROUNDS.md) · [Current findings](AUDIT.md).
 All three steps of the plan are done. The last wording of #570 and #572 isn't checked by another agent. Committed and pushed at the user's request.
 Possible later, not decided: ask Qt for the size of the Wi-Fi name buffer instead of a fixed 34 (`sanitizeNetworkName()`).
 No code changed, no suites to run. The feature freeze continues. Claims clear.
@@ -69,12 +73,12 @@ No code changed, no suites to run. Uncommitted. The feature freeze continues. Cl
 The plan corrections are verified. Correct the record and qualify the xe evidence before relying on the upgrade checklist. The maintenance rule is still pending.
 Review only, no suites due. Uncommitted. The feature freeze continues. Claims clear.
 
-**Record of workarounds and assumptions written, 2026-12-24 (Claude Code, Claude Opus 5.6).** [Record](docs/WORKAROUNDS.md) · [Plan](docs/PLAN-WORKAROUNDS.md) · [Current findings](AUDIT.md).
+**Record of workarounds and assumptions written, 2026-12-24 (Claude Code, Claude Opus 5.6).** [Record](docs/WORKAROUNDS.md) · [Plan](docs/plans/PLAN-WORKAROUNDS.md) · [Current findings](AUDIT.md).
 All 83 files of `src/` were read: 95 entries, eight of them marked to look at first. No code changed. The user has skimmed it, and corrected it where it said that a sleeping
 card and xe were never seen live. The first live run on xe is [measured](docs/PERFORMANCE.md#2026-12-24-claude-code-claude-opus-56--first-live-run-on-intels-xe-driver). Next: Codex reviews the record together with #565 and #567,
 then the rule for `AGENTS.md` (step 3 of the plan). No suites to run. Uncommitted. The feature freeze continues. Claims clear.
 
-**Workarounds plan corrected after the second check, 2026-12-24 (Claude Code, Claude Opus 5.6).** [Plan](docs/PLAN-WORKAROUNDS.md) · [Current findings](AUDIT.md) · [Index](docs/audits/INDEX.md).
+**Workarounds plan corrected after the second check, 2026-12-24 (Claude Code, Claude Opus 5.6).** [Plan](docs/plans/PLAN-WORKAROUNDS.md) · [Current findings](AUDIT.md) · [Index](docs/audits/INDEX.md).
 Codex's two open points held up and are fixed: the menu example, and the rule for keeping the record true. #566 is verified. Next: the user decides whether the
 survey starts. #565 and #567 can be checked together with its result. No suites to run, no code changed. Uncommitted. The feature freeze continues. Claims clear.
 
@@ -82,7 +86,7 @@ survey starts. #565 and #567 can be checked together with its result. No suites 
 Correct the menu example before the survey and cover changes in place in the proposed maintenance rule. The user decides on the survey.
 Focused menu test passed. No suites due. Uncommitted. The feature freeze continues. Claims clear.
 
-**Workarounds plan revised, 2026-12-24 (Claude Code, Claude Opus 5.6).** [Plan](docs/PLAN-WORKAROUNDS.md) · [Current findings](AUDIT.md) · [Index](docs/audits/INDEX.md).
+**Workarounds plan revised, 2026-12-24 (Claude Code, Claude Opus 5.6).** [Plan](docs/plans/PLAN-WORKAROUNDS.md) · [Current findings](AUDIT.md) · [Index](docs/audits/INDEX.md).
 Codex's two findings held up and are fixed in the plan, which is also simpler now: no tags, numbers or script. Next: the user decides whether the survey starts, and
 another agent can check #565 and #566 again. No suites to run, no code changed. Uncommitted. The feature freeze continues. Claims clear.
 
@@ -90,7 +94,7 @@ another agent can check #565 and #566 again. No suites to run, no code changed. 
 Revise the examples, classification and version evidence before the user decides on the survey. Plan untouched, survey unstarted. Documentation only, no suites due.
 Uncommitted. The feature freeze continues. Claims clear.
 
-**Plan for a record of workarounds and assumptions, 2026-12-24 (Claude Code, Claude Opus 5.6).** [Plan](docs/PLAN-WORKAROUNDS.md) · [Current findings](AUDIT.md) · [Index](docs/audits/INDEX.md).
+**Plan for a record of workarounds and assumptions, 2026-12-24 (Claude Code, Claude Opus 5.6).** [Plan](docs/plans/PLAN-WORKAROUNDS.md) · [Current findings](AUDIT.md) · [Index](docs/audits/INDEX.md).
 The user wants to know which code relies on how Qt, the kernel and other software happen to behave. Only the plan is written. Next: Codex reviews it
 (questions in section 7), then the user decides whether the survey starts. No suites to run, no code changed. Uncommitted. The feature freeze continues. Claims clear.
 
@@ -108,7 +112,7 @@ All tests pass, about 0.8 µs more per sample on that page. Next: the user insta
 #562 and #563 (suites: `process-page`, `about-system-data`), then the user decides on the commit. Nothing else is waiting. Uncommitted. The feature
 freeze continues. Claims clear.
 
-**A memory figure for apps that hide themselves, 2026-12-24 (Claude Code, Claude Opus 5.6).** [Plan](docs/PLAN-HIDDEN-APP-MEMORY.md) · [Current findings](AUDIT.md) · [Index](docs/audits/INDEX.md).
+**A memory figure for apps that hide themselves, 2026-12-24 (Claude Code, Claude Opus 5.6).** [Plan](docs/plans/PLAN-HIDDEN-APP-MEMORY.md) · [Current findings](AUDIT.md) · [Index](docs/audits/INDEX.md).
 Bitwarden and KeePassXC show "≈ 446.6 MB" and "≈ 117.2 MB" instead of "Unavailable". The user chose the ≈ for both, and only from 1 % estimated on. All tests pass, no measurable cost.
 The user has installed `a73283d22b21` and tested it, also Close and End Task on two entries of one mpv.
 Gemini checked it with #560, no findings. After that only tooltips changed (#561, reported by the user). The user has installed
@@ -296,12 +300,12 @@ The user approved one local migration commit. Next, Claude checks the real
 commit before the user decides on a push. No app change or installation.
 The feature freeze continues.
 
-**Audit cleanup reviews recorded, 2026-12-23 (Codex, GPT-6).** [Third revision](docs/PLAN-AUDIT-CLEANUP.md)
+**Audit cleanup reviews recorded, 2026-12-23 (Codex, GPT-6).** [Third revision](docs/plans/PLAN-AUDIT-CLEANUP.md)
 allows delayed commits. All three Claude reviews and Codex's checks are in the [unsplit log](AUDIT.md).
 Next, user approval for the documentation baseline only. Then trace every ID and independently review the
 result before replacing the log. No finding status changed. No app change. Uncommitted. Claims clear.
 
-**Audit cleanup proposed, 2026-12-23 (Codex, GPT-6).** [Plan for Claude to review](docs/PLAN-AUDIT-CLEANUP.md).
+**Audit cleanup proposed, 2026-12-23 (Codex, GPT-6).** [Plan for Claude to review](docs/plans/PLAN-AUDIT-CLEANUP.md).
 No records moved. Next, review the proposal and reconcile the reported open counts before migration.
 No app change. Uncommitted. Reported open P1 0, P2 11, P3 1. Claims clear.
 
@@ -1180,7 +1184,7 @@ uninstalled. Open P1 0, P2 13, P3 1. Claims clear.
 **Preferences #397–#401 fixed, 2026-12-19 (Codex, GPT-6).**
 Release and leak-checked ASan/UBSan 21/21 each. System build staged
 only. Uncommitted. Next independent recheck, desktop review and #396
-cost decision. [Handoff](docs/HANDOFF-DEFAULT-UPDATE-INTERVAL.md).
+cost decision. [Handoff](docs/handoffs/HANDOFF-DEFAULT-UPDATE-INTERVAL.md).
 Open P1 0, P2 13, P3 1. Claims clear.
 
 **Default interval implementation audited, 2026-12-19 (Gemini, Gemini
@@ -1196,28 +1200,28 @@ Open P1 0, P2 16, P3 3. Claims clear.
 **Tabbed Preferences and saved interval implemented, 2026-12-19
 (Codex, GPT-6).** Release and leak-checked ASan/UBSan 21/21 each.
 System build staged only. Uncommitted. Next independent code review,
-desktop review and cost decision (#396). [Handoff](docs/HANDOFF-DEFAULT-UPDATE-INTERVAL.md).
+desktop review and cost decision (#396). [Handoff](docs/handoffs/HANDOFF-DEFAULT-UPDATE-INTERVAL.md).
 Open P1 0, P2 13, P3 1. Claims clear.
 
 **Default interval plan re-audited, 2026-12-19 (Gemini, Gemini Neon).**
-#391–#395 verified in [the revised plan](docs/PLAN-DEFAULT-UPDATE-INTERVAL.md).
+#391–#395 verified in [the revised plan](docs/plans/PLAN-DEFAULT-UPDATE-INTERVAL.md).
 No new findings. Next: user review of proposed behavior. Documentation
 only, uncommitted. Open P1 0, P2 12, P3 1. Claims clear.
 
 **Default interval plan revised after Gemini review, 2026-12-19
-(Codex, GPT-6).** [Revised plan](docs/PLAN-DEFAULT-UPDATE-INTERVAL.md)
+(Codex, GPT-6).** [Revised plan](docs/plans/PLAN-DEFAULT-UPDATE-INTERVAL.md)
 addresses #391–#395. Next user review. Documentation only, uncommitted.
 Open P1 0, P2 12, P3 1. Claims clear.
 
 **Default interval plan audited, 2026-12-19 (Gemini, Gemini Neon).**
-Verified #388 and #390 in [the proposed plan](docs/PLAN-DEFAULT-UPDATE-INTERVAL.md).
+Verified #388 and #390 in [the proposed plan](docs/plans/PLAN-DEFAULT-UPDATE-INTERVAL.md).
 Settle #391 (P2: `minimumHeight` pinned to full Details / screen height
 defeats scrolling and can fight Wayland clamps) and #392–#395 (P3) before
 building. Next: revise plan, then user review. Documents only, uncommitted.
 Open P1 0, P2 13, P3 5. Claims clear.
 
 **Tabbed Preferences plan revised, 2026-12-19 (Codex, GPT-6).**
-Claude verified #382–#387. [Step 1](docs/PLAN-DEFAULT-UPDATE-INTERVAL.md#implementation-order)
+Claude verified #382–#387. [Step 1](docs/plans/PLAN-DEFAULT-UPDATE-INTERVAL.md#implementation-order)
 now addresses #388–#390. Next user review of proposed behavior.
 Documents only, uncommitted. Open P1 0, P2 12, P3 1. Claims clear.
 
@@ -1227,7 +1231,7 @@ small additions to step 1. Next: add them, then the user's review of the
 behavior. Documents only, uncommitted. Open P1 0, P2 12, P3 4. Claims clear.
 
 **Default interval plan revised, 2026-12-19 (Codex, GPT-6).**
-[Tabbed Preferences and interval plan](docs/PLAN-DEFAULT-UPDATE-INTERVAL.md)
+[Tabbed Preferences and interval plan](docs/plans/PLAN-DEFAULT-UPDATE-INTERVAL.md)
 addresses #382–#387. Next independent review and user review of behavior.
 Documentation only, uncommitted. Open P1 0, P2 12, P3 1. Claims clear.
 
@@ -1239,7 +1243,7 @@ P3. Next: revise the plan. Documents only, uncommitted.
 Open P1 0, P2 14, P3 5. Claims clear.
 
 **Default update interval proposed, 2026-12-19 (Codex, GPT-6).**
-[Preferences plan](docs/PLAN-DEFAULT-UPDATE-INTERVAL.md) ready for review.
+[Preferences plan](docs/plans/PLAN-DEFAULT-UPDATE-INTERVAL.md) ready for review.
 Proposes General and CPU tabs, with one saved default for four pages
 and temporary overrides. No code changes.
 Open P1 0, P2 12, P3 1. Claims clear.
@@ -1317,7 +1321,7 @@ P2 13, P3 3. Claims clear.
 #370–#374 verified in the plan before building. Release and leak-checked
 ASan/UBSan passed 21/21 each. Uncommitted on 5c43ef9, no install.
 See `build/prefs-new-look/index.html` and docs/HANDOFF-PREFS-NEW-LOOK.md.
-Next is [Gemini’s independent audit](docs/HANDOFF-PREFS-NEW-LOOK-AUDIT.md).
+Next is [Gemini’s independent audit](docs/handoffs/HANDOFF-PREFS-NEW-LOOK-AUDIT.md).
 #375 needs user review before commit (first paint
 +2.23 ms, width resize +79 µs CPU, open PSS +346 KiB). Real privileged
 actions, physical hotplug and user desktop review still pending.
@@ -1359,31 +1363,31 @@ move (`b3b751a`) in a separate commit. Preferences remains the next feature.
 Open P1 0, P2 12, P3 1. Claims clear.
 
 **Source layout implemented, 2026-12-18 (Codex, GPT-6).** All 62 files
-moved per [the plan](docs/PLAN-SOURCE-LAYOUT.md). Release and leak-checked
+moved per [the plan](docs/plans/PLAN-SOURCE-LAYOUT.md). Release and leak-checked
 ASan/UBSan 21/21 each. Four staged files byte-identical (decision 41).
 No system install. Desktop review pending. Preferences remains the next
 feature. A pre-existing isolated test failure is tracked separately.
 Open P1 0, P2 12, P3 2. Claims clear.
 
 **Source layout review addressed, 2026-12-18 (Codex, GPT-6).**
-[Plan](docs/PLAN-SOURCE-LAYOUT.md) revised for Claude’s #366–#368.
+[Plan](docs/plans/PLAN-SOURCE-LAYOUT.md) revised for Claude’s #366–#368.
 Decision 41 applies only to a verified byte-identical move. No migration
 yet. Preferences remains the next feature. Open P1 0, P2 12, P3 1.
 
 **Source layout plan trialled, 2026-12-18 (Claude Code, Claude Opus
-5.5).** Ran [the source layout plan](docs/PLAN-SOURCE-LAYOUT.md) on a
+5.5).** Ran [the source layout plan](docs/plans/PLAN-SOURCE-LAYOUT.md) on a
 scratch copy of `41e2413`: 0 warnings, 21/21 tests, installed files
 byte-identical. No P1/P2; #366–#368 (P3) on verification and docs wait
 for the plan's author or the user. Preferences remains the next feature.
 Open P1 0, P2 12, P3 4. Claims clear.
 
 **Source layout plan #365 verified, 2026-12-18 (Gemini, Gemini 4 Neon).**
-Re-audited [the source layout plan](docs/PLAN-SOURCE-LAYOUT.md) on `41e2413`:
+Re-audited [the source layout plan](docs/plans/PLAN-SOURCE-LAYOUT.md) on `41e2413`:
 `#365` verified fixed, no new findings, cleared for execution when scheduled.
 Preferences remains the next feature. Open P1 0, P2 12, P3 1. Claims clear.
 
 **Source layout #365 corrected, 2026-12-18 (Codex, GPT-6).** The
-[plan](docs/PLAN-SOURCE-LAYOUT.md) now checks the four installed files
+[plan](docs/plans/PLAN-SOURCE-LAYOUT.md) now checks the four installed files
 and incorporates Gemini’s migration notes. No files moved. Preferences
 remains the next feature. Open P1 0, P2 12, P3 1.
 
@@ -1394,7 +1398,7 @@ checklist names a nonexistent installed "icon") plus non-blocking notes in
 `AUDIT.md`. Open P1 0, P2 12, P3 2. Claims clear.
 
 **Source layout proposed, 2026-12-18 (Codex, GPT-6).** See
-[the source layout plan](docs/PLAN-SOURCE-LAYOUT.md) for all 62 root C++
+[the source layout plan](docs/plans/PLAN-SOURCE-LAYOUT.md) for all 62 root C++
 files. No moves yet. Preferences remains the next feature.
 
 **Preferences new look planned, 2026-12-18 (Claude Code, Claude Opus
@@ -3767,7 +3771,7 @@ manager with bars and graphs, with speed and low resource use above all.
 1. Performance baseline of the current app (`docs/PERFORMANCE.md`).
 2. CPU: model, topology (P and E cores), total and per-core usage, frequency,
    temperature, package power. First step: CPU model and GPUs in a renamed
-   "System Information" box, `docs/PLAN-SYSTEM-INFORMATION.md` (all
+   "System Information" box, `docs/plans/PLAN-SYSTEM-INFORMATION.md` (all
    decisions made, ready to build).
 3. GPU: model, usage, VRAM, clock, temperature, power, for amdgpu, i915, and
    xe; idle devices are never woken.
@@ -3817,7 +3821,7 @@ manager with bars and graphs, with speed and low resource use above all.
     (user).
 12. 2026-12-02: pages are chosen from a collapsible icon rail on the left
     (icons with names, a button folds it to icons only), not tabs across
-    the top (user; `docs/PLAN-CPU-TAB.md` 1.1). Nothing about it is
+    the top (user; `docs/plans/PLAN-CPU-TAB.md` 1.1). Nothing about it is
     remembered: every launch opens expanded on Applications, no state
     file (user). The rail folds on its own when the window gets too
     narrow for the expanded rail and unfolds when it's wide again; a
@@ -3825,33 +3829,33 @@ manager with bars and graphs, with speed and low resource use above all.
 13. 2026-12-02: the CPU page is "graph first" (like Windows 11): a big
     total usage graph, a Total / Per core switch under it (Total at every
     launch, not remembered), then live values (usage, speed, temperature,
-    power) and CPU facts in two columns (user; `docs/PLAN-CPU-TAB.md`
+    power) and CPU facts in two columns (user; `docs/plans/PLAN-CPU-TAB.md`
     1.3).
 14. 2026-12-02: Per core shows one vertical usage column per CPU (P and E
     groups side by side, favored dot) with two number rows under it,
     clock in GHz (one decimal) and temperature in °C; tooltips give full
     precision, e.g. "4,327 MHz", locale-formatted. Number rows hide on
-    narrow windows instead of clipping (user; `docs/PLAN-CPU-TAB.md` 1.4).
+    narrow windows instead of clipping (user; `docs/plans/PLAN-CPU-TAB.md` 1.4).
 15. 2026-12-02: the Total graph covers 2 minutes and is stacked by core
     type: P-cores at the bottom, E-cores on top, a dashed line where the
     P-cores are full; plain total on CPUs that aren't hybrid (user;
-    `docs/PLAN-CPU-TAB.md` 1.3.1).
+    `docs/plans/PLAN-CPU-TAB.md` 1.3.1).
 16. 2026-12-02: while the CPU page is shown, the Applications page's
     sampling pauses (process walk, PSS, meminfo, swaps). Switching back
     samples at once; the CPU column shows "—" until the second sample
-    2 s later (user; `docs/PLAN-CPU-TAB.md` 3).
+    2 s later (user; `docs/plans/PLAN-CPU-TAB.md` 3).
 17. 2026-12-02: the CPU page's Speed value is the usage-weighted average
     clock (each CPU's clock weighted by its busy time over the last
     interval); busiest, fastest and plain average in the tooltip. First
     chosen as the busiest CPU's clock, switched the same day (user;
-    `docs/PLAN-CPU-TAB.md` 1.3).
+    `docs/plans/PLAN-CPU-TAB.md` 1.3).
 18. 2026-12-03: unfolding the rail by hand while the window is too
     narrow for it opens the rail as an overlay panel over the page (closed
     by choosing a page, clicking outside or Esc); the window doesn't
-    resize (user, #45; `docs/PLAN-CPU-TAB.md` 1.1).
+    resize (user, #45; `docs/plans/PLAN-CPU-TAB.md` 1.1).
 19. 2026-12-03: the Per core number rows (%, GHz, °C) use the desktop's
     small font, and the opening width grows by what they need (user, #48;
-    `docs/PLAN-CPU-TAB.md` 1.4).
+    `docs/plans/PLAN-CPU-TAB.md` 1.4).
 20. 2026-12-03: the rail's resize cost (#50: +14–17% per Wayland resize
     step expanded, +9% folded, idle unchanged) is accepted; most of it is
     the wider window, the rail's own painting is about 5% of a step (user).
@@ -3859,19 +3863,19 @@ manager with bars and graphs, with speed and low resource use above all.
     hand, and the window opens at its minimum width (the Applications
     table keeps the width it had before the rail); ≡ opens it docked when
     there's room, as the overlay otherwise. Replaces "opens expanded" from
-    decision 12 / plan 5.1a (user; `docs/PLAN-CPU-TAB.md` 1.1, 1.6).
+    decision 12 / plan 5.1a (user; `docs/plans/PLAN-CPU-TAB.md` 1.1, 1.6).
 22. 2026-12-03: the window's minimum width includes room for the Per core
     view's small-font number rows (about 50 px on this machine, measured in
     CPU step 2), so the window still opens at its minimum and the numbers
     fit there; number rows hide only as a fallback (many CPUs). Applications
-    gets the same minimum (user; `docs/PLAN-CPU-TAB.md` 1.4, 1.6).
+    gets the same minimum (user; `docs/plans/PLAN-CPU-TAB.md` 1.4, 1.6).
 23. 2026-12-03: Per core usage moves into the bars (mockup A, picked
     from A "inside the fill" and B "top of the track"): each CPU's usage
     number sits inside its fill at the fill's top edge, in a text color
     that contrasts with the fill; when the fill is too short to hold it,
     the number sits just above the fill in normal text color. The "%"
     row goes away and the bars get its height; GHz and °C rows stay
-    (user; `docs/PLAN-CPU-TAB.md` 1.4). Built in the working tree.
+    (user; `docs/plans/PLAN-CPU-TAB.md` 1.4). Built in the working tree.
 24. 2026-12-03: the menu bar goes away; a gear "Settings" row at the
     bottom of the rail opens the app menu (picked from a "More" row, a gear
     row and a small ⋮ button); Close Application and End Task move to a
@@ -3879,15 +3883,15 @@ manager with bars and graphs, with speed and low resource use above all.
     with both items greyed out; F10 opens the gear menu; Delete runs End
     Task with its confirmation; "Close Application" replaces "Close
     Selected Application"; the Preferences placeholder is dropped; nothing
-    is exported to a Global Menu applet (user; `docs/PLAN-MENU.md`).
+    is exported to a Global Menu applet (user; `docs/plans/PLAN-MENU.md`).
     Planned, not built.
 25. 2026-12-04: the CPU page gets an Update Interval submenu in the
     Settings menu, shown only on the CPU page: 0.5 s, 1 s, 2 s (default),
     5 s and Paused, labelled as times; the graph keeps a 2-minute span at
     every speed. Originally reset to 2 s at launch. As of 2026-12-19
     it inherits the saved General default. Per core follows it.
-    The Applications page stays at 2 s (user; `docs/PLAN-UPDATE-INTERVAL.md`).
-    See [saved default revision](docs/PLAN-DEFAULT-UPDATE-INTERVAL.md).
+    The Applications page stays at 2 s (user; `docs/plans/PLAN-UPDATE-INTERVAL.md`).
+    See [saved default revision](docs/plans/PLAN-DEFAULT-UPDATE-INTERVAL.md).
 26. 2026-12-05: a Memory page modeled on Windows 11's (look only): an In
     use graph over 2 minutes (Windows uses 60 s), a composition bar (In
     use, Modified, Standby, Free), Linux names where Windows' mean
@@ -3896,7 +3900,7 @@ manager with bars and graphs, with speed and low resource use above all.
     temperature and a per-slot tooltip; it gets the Update Interval
     submenu with its own preference, originally 2 s at every launch.
     As of 2026-12-19 it inherits the saved General default. The GPU page
-    waits until after it (user; `docs/PLAN-MEMORY-PAGE.md`). After
+    waits until after it (user; `docs/plans/PLAN-MEMORY-PAGE.md`). After
     Gemini's audit (#107–#114): sizes stay "GB"/"MB" app-wide with one
     decimal, and DIMM temperature is read every 10 s on the Memory page
     only (user). Planned, not built.
@@ -3905,7 +3909,7 @@ manager with bars and graphs, with speed and low resource use above all.
     and on the task manager's own row; only the System row stays greyed
     out. Close asks the app to quit (its windows first, then `SIGTERM`)
     and never escalates; End Task forces it (`SIGKILL`) after the
-    confirmation (user; `docs/PLAN-APP-CONTROL.md`). After Gemini's audit
+    confirmation (user; `docs/plans/PLAN-APP-CONTROL.md`). After Gemini's audit
     (#128–#134): apps started at login get their own rows when their
     desktop entry is shown in the app menu; hidden desktop parts stay in
     System (user). Planned, not built.
@@ -3917,7 +3921,7 @@ manager with bars and graphs, with speed and low resource use above all.
     only physical adapters are listed (no VPNs, container bridges or
     loopback); its own Update Interval preference; the GPU page comes
     after it; global and MAC-derived (EUI-64) IPv6 addresses are hidden
-    as public or MAC-revealing (user; `docs/PLAN-NETWORK-PAGE.md`).
+    as public or MAC-revealing (user; `docs/plans/PLAN-NETWORK-PAGE.md`).
     After Gemini's audit (#136–#142): network counters are read only on
     the Network page, so its graph doesn't fill on other pages (an
     Ethernet read costs about 93 µs on this machine's `igc` NIC) (user).
@@ -3931,7 +3935,7 @@ manager with bars and graphs, with speed and low resource use above all.
     with a strong warning; a flat sortable list with a filter box, no
     tree view; shortcuts follow the new rail order (Ctrl+1 Applications,
     Ctrl+2 Processes, Ctrl+3 CPU, Ctrl+4 Memory, Ctrl+5 Network) (user;
-    `docs/PLAN-PROCESSES-PAGE.md`). After Gemini's audit (#148–#154):
+    `docs/plans/PLAN-PROCESSES-PAGE.md`). After Gemini's audit (#148–#154):
     command lines are shown only on request, through right-click > Show
     Command Line (bounded and sanitized); hovering a name shows only the
     program's file path (user). PSS is read in two staggered halves,
@@ -3944,7 +3948,7 @@ manager with bars and graphs, with speed and low resource use above all.
     contents-only grab on other desktops or on any failure; it runs
     only when the user takes a screenshot, and captures only this
     app's own window, verified before saving (user;
-    `docs/PLAN-SCREENSHOT-DECORATION.md`). After Gemini's audit
+    `docs/plans/PLAN-SCREENSHOT-DECORATION.md`). After Gemini's audit
     (#161–#167): the window is verified through KWin's getWindowInfo
     (our PID, desktop file, not a dialog) before any pixels are read,
     failing closed to the contents-only grab; Plasma 6.8 no longer
@@ -3955,7 +3959,7 @@ manager with bars and graphs, with speed and low resource use above all.
     sending the capture request.
 31. 2026-12-09: AMD CPU temperatures, modelled on established monitors
     because there's no AMD hardware here (user;
-    `docs/PLAN-AMD-CPU-TEMPERATURE.md`, `AUDIT.md` #182). The plan is
+    `docs/plans/PLAN-AMD-CPU-TEMPERATURE.md`, `AUDIT.md` #182). The plan is
     recommended and not yet confirmed: `k10temp` and `zenpower` beside
     `coretemp`; the package value is `Tdie` if present, else `Tctl`,
     matched by label (as KDE and btop do, and the kernel describes); no
@@ -3978,7 +3982,7 @@ manager with bars and graphs, with speed and low resource use above all.
 
     Accepted by the user, 2026-12-09.
 32. 2026-12-09: CPU temperature colours, in steps, not a gradient (user;
-    `docs/PLAN-TEMPERATURE-COLOURS.md`). Normal text below the high
+    `docs/plans/PLAN-TEMPERATURE-COLOURS.md`). Normal text below the high
     limit, the colour scheme's orange (NeutralText) at or above it, and
     its red (NegativeText) at or above the critical limit. They apply to
     the Details Temperature value and each per-core °C number; the bars
@@ -4002,7 +4006,7 @@ manager with bars and graphs, with speed and low resource use above all.
 
     Accepted by the user, 2026-12-10. Built in the working tree.
 33. 2026-12-11: a GPU page with a switcher for the cards, built like the
-    Network page (user; `docs/PLAN-GPU-PAGE.md`):
+    Network page (user; `docs/plans/PLAN-GPU-PAGE.md`):
     - three graphs over 2 minutes: usage and video engine in separate
       boxes side by side, memory below, with linked hover across them;
     - readings only while the page is shown, and only for the selected
@@ -4024,15 +4028,15 @@ manager with bars and graphs, with speed and low resource use above all.
     calls `show-gpu-effects`, then `cpu-symbolic`, `cpu` and `computer`.
 
 35. 2026-12-14: the GPU graphs keep recording on other pages once the GPU page
-    was opened (user; `docs/PLAN-GPU-PAGE.md` section 11). Only the selected
+    was opened (user; `docs/plans/PLAN-GPU-PAGE.md` section 11). Only the selected
     card, and only where it doesn't keep a card awake or need the search
     through all apps. Replaces "only while the page is shown" in 33.
 36. 2026-12-14: Paused only freezes the page it was set on (user, #273;
-    `docs/HANDOFF-PAUSE.md`). CPU and Memory keep recording every 2 s behind any
+    `docs/handoffs/HANDOFF-PAUSE.md`). CPU and Memory keep recording every 2 s behind any
     paused page, also their own, and so does the GPU unless its page is Paused.
     The user accepted that Paused no longer brings the app to almost no CPU
     use. Hiding the window still stops everything.
-37. 2026-12-14: CPU clocks (user; `docs/PLAN-CPU-CLOCKS.md`). An optional
+37. 2026-12-14: CPU clocks (user; `docs/plans/PLAN-CPU-CLOCKS.md`). An optional
     precise mode reads APERF/MPERF through the `msr` perf PMU and falls back
     to the sysfs clocks on its own when access is refused or anything fails.
     The Speed weighting formula stays. Hybrid systems show P and E speeds
@@ -4044,7 +4048,7 @@ manager with bars and graphs, with speed and low resource use above all.
     2026-12-17 (user): step 3, precise clocks, starts now, together with
     the hardware-counters switch, which lasts until restart (no sysctl.d
     file); plans revised (clocks third, Preferences tenth revision).
-38. 2026-12-14: a Preferences window (user; `docs/PLAN-PREFERENCES.md`). Its
+38. 2026-12-14: a Preferences window (user; `docs/plans/PLAN-PREFERENCES.md`). Its
     first two options are the only exceptions to "no root, no setuid
     helpers, no polkit" and "commands that need root go to the user":
     `perf_event_paranoid` 0 and back, and read access to the RAPL energy
@@ -4068,10 +4072,10 @@ manager with bars and graphs, with speed and low resource use above all.
     system-wide, `/usr/local` for local builds and `/usr` for packages,
     with the helper as part of the normal install; the `~/.local` install
     is retired (user, 2026-12-16; eighth revision; six-step migration from
-    `~/.local` to `/usr/local` in `docs/PLAN-PREFERENCES.md` §4.0 and
+    `~/.local` to `/usr/local` in `docs/plans/PLAN-PREFERENCES.md` §4.0 and
     `README.md`). Status of the plan:
     see its header and `AUDIT.md`.
-39. 2026-12-14: AMD CPU power beyond RAPL (user; `docs/PLAN-AMD-CPU-POWER.md`).
+39. 2026-12-14: AMD CPU power beyond RAPL (user; `docs/plans/PLAN-AMD-CPU-POWER.md`).
     RAPL stays first; when it can't be read, zenergy socket energy, then the
     AMD APU's `gpu_metrics` (CPU only: direct fields, then MangoHud's "chip
     minus graphics" as a labeled estimate). zenpower and `fam15h_power` are
@@ -4079,7 +4083,7 @@ manager with bars and graphs, with speed and low resource use above all.
     AMD source stays labeled untested in the README until an AMD owner
     confirms it (plan section 12). Nothing tested yet; fixtures only, once
     built. Status of the plan: see its header and `AUDIT.md`.
-40. 2026-12-18: Preferences gets a new look (user; `docs/PLAN-PREFERENCES.md`
+40. 2026-12-18: Preferences gets a new look (user; `docs/plans/PLAN-PREFERENCES.md`
     §3b): cards with icons, status pills, switches and soft warning notes
     (sketch B, Breeze mockups in `build/prefs-mockups/`). Hardware counters
     moves to the CPU section with Precise clocks nested under it. Precise
@@ -4091,8 +4095,8 @@ manager with bars and graphs, with speed and low resource use above all.
     performance measurements (#366). Compare the actual move with its
     immediate baseline using identical settings. If the comparison is
     incomplete or differs, investigate and measure as usual. Full tests
-    and sanitizer checks still apply. See `docs/PLAN-SOURCE-LAYOUT.md`.
-42. 2026-12-20 (user, `docs/PLAN-BACKGROUND-GRAPHS.md`). Record CPU,
+    and sanitizer checks still apply. See `docs/plans/PLAN-SOURCE-LAYOUT.md`.
+42. 2026-12-20 (user, `docs/plans/PLAN-BACKGROUND-GRAPHS.md`). Record CPU,
     Memory, connected awake network adapters and every eligible GPU from
     launch, across page switches and while hidden or minimized. This
     supersedes the Network page restriction in decision 28 and the first
@@ -4102,7 +4106,7 @@ manager with bars and graphs, with speed and low resource use above all.
     GPU stops its helpers. Pausing Network stops the watcher. CPU and Memory
     Pause freeze their views and leave shared histories running. Part 1 adds
     no settings. User controls are separate work for part 2.
-43. 2026-12-20, built 2026-12-21 (user, `docs/PLAN-BACKGROUND-GRAPHS.md`
+43. 2026-12-20, built 2026-12-21 (user, `docs/plans/PLAN-BACKGROUND-GRAPHS.md`
     section 2). Preferences > General has five switches, all on by default and
     saved: CPU, Memory, Network, GPU, and When minimized or hidden. The first
     four decide whether a graph records away from its own page, the last
@@ -4117,7 +4121,7 @@ manager with bars and graphs, with speed and low resource use above all.
     open finding from one list, measure the whole app, correct the records
     that say #439 wasn't checked by another agent (Codex verified it on
     2026-12-21), add the missing screenshots, and tag a first release.
-45. 2026-12-22 (user, `docs/PLAN-DISK-PAGE.md`): one Disk page after Memory
+45. 2026-12-22 (user, `docs/plans/PLAN-DISK-PAGE.md`): one Disk page after Memory
     (`Ctrl+5`; Network becomes `Ctrl+6`, GPU `Ctrl+7`), with an active time
     graph and a transfer rate graph. The switcher says "Disk 1", "Disk 2",
     with the model above the graph. Every filesystem on the disk is listed

@@ -35,7 +35,7 @@ temperatures (6.2).
 
 ## 2. Layout
 
-Same structure as the CPU page (`docs/PLAN-CPU-TAB.md` 1.3): heading,
+Same structure as the CPU page (`docs/plans/PLAN-CPU-TAB.md` 1.3): heading,
 graph taking the spare height, then the details in two columns, caption
 over a larger number on the left, label and value rows on the right.
 
@@ -71,7 +71,7 @@ over a larger number on the left, label and value rows on the right.
    same 2-minute span as the CPU graph. The top-right label is
    `MemTotal`. Hover shows the point's time and value, same rules as the
    CPU graph (per-point cadence, snapping, breaks;
-   `docs/PLAN-UPDATE-INTERVAL.md` 3).
+   `docs/plans/PLAN-UPDATE-INTERVAL.md` 3).
 3. **Composition bar** (4.2): one row, four segments summing exactly to
    `MemTotal`, each with its own tooltip (amount, and one line on what it
    means on Linux). Segments too narrow to see keep their tooltip area at
@@ -346,8 +346,8 @@ Drawn in Windows' order (In use, Modified, Standby, Free).
 
 ## 5. Sampling (#113)
 
-Builds on the CPU page's sampling (`docs/PLAN-CPU-TAB.md` 3,
-`docs/PLAN-UPDATE-INTERVAL.md`).
+Builds on the CPU page's sampling (`docs/plans/PLAN-CPU-TAB.md` 3,
+`docs/plans/PLAN-UPDATE-INTERVAL.md`).
 
 - **Results are page-tagged** as today; a Memory page sample carries a
   Memory part only, and never touches Applications or CPU labels.

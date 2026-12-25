@@ -2,8 +2,8 @@
 
 Implemented on 2026-12-18 against `41e2413` after
 reviews #365–#368. All four staged Release files matched byte for byte
-([comparison and reproduction steps](PERFORMANCE.md#source-layout-comparison)).
-See [the project guide](../AGENTS.md#layout) for ongoing work.
+([comparison and reproduction steps](../PERFORMANCE.md#source-layout-comparison)).
+See [the project guide](../../AGENTS.md#layout) for ongoing work.
 
 The 28 production translation units and 34 headers are grouped by feature
 under `src/`. For example, the GPU collector, helpers and page share a
@@ -58,7 +58,7 @@ These steps record the original procedure. The move itself is complete.
 
 1. Coordinate a quiet point between feature changes, especially the planned
    Preferences work. If the move lands first, update source references in
-   `docs/HANDOFF-PREFS-NEW-LOOK.md` in the same change. If Preferences
+   `docs/handoffs/HANDOFF-PREFS-NEW-LOOK.md` in the same change. If Preferences
    lands first, include any new files in the inventory.
    Check the working tree and reserve all affected claims.
    Refresh the file list and capture a passing baseline on the chosen revision.

@@ -37,6 +37,13 @@ EXCEPTIONS = {
     13880: "docs/PERFORMANCE.md",
     14582: "docs/PERFORMANCE.md",
 }
+# These plans moved to docs/plans/ on 2026-12-24. Reports and the trace can't be
+# edited, so their 28 older links are looked up there. The numbers are the last
+# line with such a link. Links after it have to use the new path.
+MOVED = {f"docs/PLAN-{name}.md": f"docs/plans/PLAN-{name}.md" for name in (
+    "AMD-CPU-POWER", "APP-CONTROL", "HIDDEN-APP-MEMORY", "PREFERENCES",
+    "TEMPERATURE-COLOURS", "WORKAROUNDS")}
+MOVED_UNTIL = {TRACE: 164, ARCHIVE + "2026/12/23.md": 1659, ARCHIVE + "2026/12/24.md": 756}
 
 
 def require(ok, why):
@@ -372,22 +379,28 @@ def check_links(files, catalog, parts, rev=None):
     alternatives = Counter()
     extra = set()
     for path in (INDEX, REGISTER, TRACE, *days(files)):
-        text = files[path][len(parts.get(path, b"")):].decode()
-        for _, url in LINK.findall(text):
-            if url.startswith(("http://", "https://")):
-                continue
-            key = target(path, url)
-            if key not in anchors and key not in files:
-                name = key.split("#")[0]
-                require(name and name not in files and not name.startswith(("/", "../", ".git/")),
-                        f"broken link in {path}: {url}")
-                extra.add(key)
-            if path == INDEX:
-                alternatives[key] += 1
+        imported = parts.get(path, b"")
+        text = files[path][len(imported):].decode()
+        for n, line in enumerate(text.split("\n"), imported.count(b"\n") + 1):
+            for _, url in LINK.findall(line):
+                if url.startswith(("http://", "https://")):
+                    continue
+                key = target(path, url)
+                if key not in anchors and key not in files:
+                    name = key.split("#")[0]
+                    require(name and name not in files and not name.startswith(("/", "../", ".git/")),
+                            f"broken link in {path}: {url}")
+                    # Decide here. The set no longer knows where a link came from.
+                    extra.add((key, name in MOVED and n <= MOVED_UNTIL.get(path, 0)))
+                if path == INDEX:
+                    alternatives[key] += 1
     if extra:
-        linked = snapshot(rev, {k.partition("#")[0] for k in extra})
-        for key in extra:
+        names = {key.partition("#")[0] for key, _ in extra}
+        linked = snapshot(rev, names | {MOVED[name] for name in names & MOVED.keys()})
+        for key, older in sorted(extra):
             name, _, anchor = key.partition("#")
+            if older and name not in linked:
+                name = MOVED[name]
             require(name in linked, f"missing target {key}")
             if anchor:
                 lines = linked[name].decode().splitlines()

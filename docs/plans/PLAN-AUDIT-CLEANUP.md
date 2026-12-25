@@ -2,10 +2,10 @@
 
 **Migration reviewed, 2026-12-23.** Claude Code (Claude Opus 5.6)
 independently reproduced the baseline `6946097` and reviewed the
-[trace](FINDING-RECONCILIATION-2026-12-23.md) and migration. Codex applied the
-corrections and user decisions. See the [register](../AUDIT.md),
-[index](audits/INDEX.md), [manifest](audits/MANIFEST.tsv) and
-[review and fix](audits/2026/12/23.md#2026-12-23-codex-gpt-6--migration-review-and-evidence-check).
+[trace](../FINDING-RECONCILIATION-2026-12-23.md) and migration. Codex applied the
+corrections and user decisions. See the [register](../../AUDIT.md),
+[index](../audits/INDEX.md), [manifest](../audits/MANIFEST.tsv) and
+[review and fix](../audits/2026/12/23.md#2026-12-23-codex-gpt-6--migration-review-and-evidence-check).
 The user approved a local migration commit after the checker tests passed.
 A push requires a separate decision.
 
@@ -307,7 +307,7 @@ No claim is needed to read the evidence, conduct a review or draft a report.
    the supplied reviews from checks run locally. Include dates, reviewers,
    revisions, results and limits. Coordinate a pause in writes and capture
    the resulting bytes. Commit the unsplit log with the related pending
-   documentation, including `docs/PLAN-BUILD-CLEANUP.md` cited by its latest
+   documentation, including `docs/plans/PLAN-BUILD-CLEANUP.md` cited by its latest
    cleanup audit, this plan, and the related `AGENTS.md`, `PLAN.md` and
    `CHANGELOG.md` changes and the review note in `docs/PERFORMANCE.md`.
    Verify the cited project documents exist in the

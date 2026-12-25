@@ -5,8 +5,8 @@ for an independent review and the user (see `PLAN.md` status).
 
 2026-12-20, Claude Code (Claude Opus 5.5), against `762ab59`. **Handed
 off for building in two parts** (user), no code changed yet:
-`docs/HANDOFF-BACKGROUND-GRAPHS-PART1.md`, everything records by default, then
-`docs/HANDOFF-BACKGROUND-GRAPHS-PART2.md`, the switches. The user finds it annoying that some graphs pause
+`docs/handoffs/HANDOFF-BACKGROUND-GRAPHS-PART1.md`, everything records by default, then
+`docs/handoffs/HANDOFF-BACKGROUND-GRAPHS-PART2.md`, the switches. The user finds it annoying that some graphs pause
 while another page is shown and asked for a list of what pauses and a plan.
 The goal is a choice in Preferences: **one switch per graph page, all on by
 default** (user, 2026-12-20). On keeps the graph recording on other pages, off
@@ -17,10 +17,10 @@ every connected, awake network adapter (user, same day). **A fifth switch lets
 recording go on while the window is minimized or hidden,** also on by default
 (user, same day).
 
-This replaces choice 7 of `docs/PLAN-NETWORK-PAGE.md` and the
+This replaces choice 7 of `docs/plans/PLAN-NETWORK-PAGE.md` and the
 matching part of `PLAN.md` decision 28 (network counters read only on the
 Network page), and "once the GPU page was opened" and "only the selected card" in
-decision 35 and `docs/PLAN-GPU-PAGE.md` section 11.
+decision 35 and `docs/plans/PLAN-GPU-PAGE.md` section 11.
 
 Revised the same day after Gemini's audit and recheck (`AUDIT.md` #409–#418). All
 ten findings were right.
@@ -34,7 +34,7 @@ Read from `src/app/aboutwindow.cpp` (`updateSampling()`, `refresh()`,
 | --- | --- | --- |
 | CPU | Keeps recording | Clocks, temperatures, power, load, process and thread counts and the Per core view aren't read. They have no history. |
 | Memory | Keeps recording | The details under the graph aren't read. They have no history. |
-| GPU | Keeps recording after the first visit, selected card only. Not for `amdgpu` cards that could sleep, `xe`, or Intel on Apps only (`docs/PLAN-GPU-PAGE.md` section 11). | Clocks, temperatures, power and fan aren't read. |
+| GPU | Keeps recording after the first visit, selected card only. Not for `amdgpu` cards that could sleep, `xe`, or Intel on Apps only (`docs/plans/PLAN-GPU-PAGE.md` section 11). | Clocks, temperatures, power and fan aren't read. |
 | **Network** | **Stops. Gap on return, empty after 2 minutes away.** | Rates, totals, link, addresses and Wi-Fi aren't read. The change watcher is closed. |
 
 Also:

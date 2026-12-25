@@ -79,7 +79,7 @@ matters and comes later; virtual machines (passthrough GPUs, guest
 hardware) are not a goal. Don't build Arm- or VM-specific handling yet, but
 don't break those systems either: fall back to something honest ("Unknown
 processor", plain counts) and write the gap down in the plan's known limits
-(see `docs/PLAN-SYSTEM-INFORMATION.md`).
+(see `docs/plans/PLAN-SYSTEM-INFORMATION.md`).
 
 Order and scope of each step are in `PLAN.md`. The user decides what comes next
 and anything that changes how the app looks or behaves.
@@ -151,7 +151,9 @@ from `cpu/cpudata.h`. Folder names do not imply separate build targets.
   append-only daily reports (`YYYY/MM/DD.md`), `legacy-status.md` and
   `MANIFEST.tsv`. The [migration trace](docs/FINDING-RECONCILIATION-2026-12-23.md)
   explains the initial rows. `tools/check-audits.py` validates the archive.
-- `docs/` holds plans, handoffs, `PERFORMANCE.md` and `WORKAROUNDS.md`. `screenshots/` holds
+- `docs/` holds `PERFORMANCE.md` and `WORKAROUNDS.md`. New plans go in `docs/plans/`
+  (`PLAN-*.md`), new handoffs in `docs/handoffs/` (`HANDOFF-*.md`). Until 2026-12-24 both
+  were directly in `docs/`, so older reports and notes name them there. `screenshots/` holds
   published screenshots. `tux/` holds the embedded artwork and credits.
 
 Update this section in the same session as any source reorganization.
@@ -243,7 +245,7 @@ mirrors and forks can be years out of date.
 How to use them:
 
 - Read their source at a pinned tag or commit, and link it from `PLAN.md`,
-  a `docs/PLAN-*.md` or a dated report next to the decision it supports. Their
+  a `docs/plans/PLAN-*.md` or a dated report next to the decision it supports. Their
   handling of other hardware and kernels (quirks, fixed bugs, issue reports)
   is our best evidence for systems we can't test.
 - Compare at least two of them where they cover the same value. When they
@@ -367,7 +369,7 @@ and any required user review. Verified in plan covers an independently
 verified plan-only correction. Accepted and Deferred require explicit user
 decisions. Record the reason and revisit condition for deferrals. Not an issue
 requires a documented dismissal. Keep closed IDs in the index and reopen them
-under their original number. See [counting rules](docs/PLAN-AUDIT-CLEANUP.md#counting-rules).
+under their original number. See [counting rules](docs/plans/PLAN-AUDIT-CLEANUP.md#counting-rules).
 
 ### Evidence
 
@@ -411,7 +413,7 @@ These are requirements, not suggestions. They serve the primary goal.
   `perf stat`, `/proc/self/stat` and `smaps_rollup`, or a benchmark in
   `tools/`. Release builds only for numbers, with the machine state noted.
 - **Source move only (user, PLAN decision 41).** For the one migration
-  in `docs/PLAN-SOURCE-LAYOUT.md`, a recorded byte-for-byte match of all
+  in `docs/plans/PLAN-SOURCE-LAYOUT.md`, a recorded byte-for-byte match of all
   four staged Release files against the immediate baseline satisfies the
   performance rule. Otherwise measure as usual. All other checks remain.
 - **Unmeasured is not done.** A change without numbers can't be called done,
@@ -455,7 +457,7 @@ These are requirements, not suggestions. They serve the primary goal.
   always reversible, with the security warning shown. Reading data still
   never needs privileges, and the app never changes system settings on its
   own. Design in
-  `docs/PLAN-PREFERENCES.md`. Any further exception needs the user's OK.
+  `docs/plans/PLAN-PREFERENCES.md`. Any further exception needs the user's OK.
 - **Graphs.** History lives in fixed-size ring buffers allocated once. Paint
   with `QPainter` on a plain widget, repaint only what changed, no animation
   timers when nothing changed. Don't add QtCharts, QML, or a web view for
@@ -548,7 +550,7 @@ other phrase.
 - Never install into `~/.local`, `/usr` or `/usr/local`, register launchers,
   or change the user's desktop configuration without the user's OK.
   **The app is installed system-wide since 2026-12-16** (user's decision;
-  `docs/PLAN-PREFERENCES.md` §4.0): built in `build/system` (Release,
+  `docs/plans/PLAN-PREFERENCES.md` §4.0): built in `build/system` (Release,
   `CMAKE_INSTALL_PREFIX=/usr/local`, a fresh folder, never `build/release`),
   installed by the user with
   `sudo cmake --install ~/Files/Archive/projects/platinum-task-manager/platinum-tm/build/system`:

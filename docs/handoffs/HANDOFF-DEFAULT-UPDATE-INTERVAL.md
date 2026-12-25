@@ -1,8 +1,8 @@
 # Tabbed Preferences and default update interval
 
 2026-12-19, Codex (GPT-6), working tree over 0aef02d. Uncommitted.
-[Plan](PLAN-DEFAULT-UPDATE-INTERVAL.md), [costs](PERFORMANCE.md),
-[review log](../AUDIT.md) #382–#401. No install or real privileged action.
+[Plan](../plans/PLAN-DEFAULT-UPDATE-INTERVAL.md), [costs](../PERFORMANCE.md),
+[review log](../../AUDIT.md) #382–#401. No install or real privileged action.
 
 - `src/preferences/interval.h` shares the rates. In AboutWindow,
   `intervalChoice()` is the raw choice and `pageInterval()` resolves

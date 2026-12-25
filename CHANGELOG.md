@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-24, Claude Code (Claude Opus 5.6) — plans and handoffs in their own folders
+
+- The user said to go ahead with [the plan](docs/plans/PLAN-DOCS-LAYOUT.md). Step 1: 24 plans moved to `docs/plans/`, 54 handoffs to `docs/handoffs/`, names unchanged. 54 links fixed, and the paths named in `AGENTS.md`,
+  `docs/WORKAROUNDS.md`, the plans and the lasting parts of `PLAN.md`. Older entries here, status notes, audits and handoffs still name the old places.
+- `tools/check-audits.py`: 28 older links in the trace and the reports of December 23 and 24 are looked up in `docs/plans/`. Any later link to an old place fails. 10 new tests, 53 pass. Each of 8 mistakes put into the checker on purpose fails at least one.
+- `build/docs-layout/compare.py` compares every file, link, heading and the two cited lines with `68b891e`, staged and in the working tree: no difference apart from the planned ones.
+- The app's code is unchanged. Not checked by another agent.
+
 ## 2026-12-24, Claude Code (Claude Opus 5.6) — docs layout plan, last point of #579
 
 - `docs/PLAN-DOCS-LAYOUT.md`: the comparison after step 3 allows the opening sentences listed beforehand. Also how the checker has to count lines, and four more openings to look at.
@@ -26,7 +34,7 @@
 
 ## 2026-12-24, Claude Code (Claude Opus 5.6) — plan to organize `docs/`
 
-- New [plan](docs/PLAN-DOCS-LAYOUT.md), asked for by the user: move the 24 plans to `docs/plans/` (user) and the 54 handoffs to `docs/handoffs/`, add `docs/README.md` with the state of every plan, and correct plans that say they aren't built.
+- New [plan](docs/plans/PLAN-DOCS-LAYOUT.md), asked for by the user: move the 24 plans to `docs/plans/` (user) and the 54 handoffs to `docs/handoffs/`, add `docs/README.md` with the state of every plan, and correct plans that say they aren't built.
   Audit reports and the trace must not be edited, and 28 links in them lead to six of the plans. `tools/check-audits.py` would learn where those are.
 - Nothing moved yet, no code changed. The user decides whether to go ahead. Uncommitted.
 
@@ -122,7 +130,7 @@
 
 ## 2026-12-24, Claude Code (Claude Opus 5.6) — Workarounds plan after the second check (#565, #567)
 
-- Checked Codex's second check against the code and Qt 6.12.1's source, and corrected [the plan](docs/PLAN-WORKAROUNDS.md): the menu example, and a rule that also covers changes to code already in the
+- Checked Codex's second check against the code and Qt 6.12.1's source, and corrected [the plan](docs/plans/PLAN-WORKAROUNDS.md): the menu example, and a rule that also covers changes to code already in the
   record. See the [report](docs/audits/2026/12/24.md#2026-12-24-claude-code-claude-opus-56--workarounds-plan-after-the-second-check-565-567).
 - `applicationMenuDispatch` passes on the existing Release build. No code changed, nothing built or measured. The survey hasn't started.
 - Uncommitted. Next: the user decides on the survey. #565 and #567 await an independent check.
@@ -135,7 +143,7 @@
 
 ## 2026-12-24, Claude Code (Claude Opus 5.6) — Workarounds plan revised (#565, #566)
 
-- Checked Codex's review against the code and rewrote [the plan](docs/PLAN-WORKAROUNDS.md). Both findings held up. Clearer rule for what goes in, corrected examples, exact versions
+- Checked Codex's review against the code and rewrote [the plan](docs/plans/PLAN-WORKAROUNDS.md). Both findings held up. Clearer rule for what goes in, corrected examples, exact versions
   instead of ranges, and no tags, numbers or script at the start. See the [report](docs/audits/2026/12/24.md#2026-12-24-claude-code-claude-opus-56--workarounds-plan-revised-565-566).
 - No code changed, so nothing was built, tested or measured. The survey hasn't started.
 - Uncommitted. Next: the user decides on the survey. #565 and #566 await an independent check.
@@ -148,7 +156,7 @@
 
 ## 2026-12-24, Claude Code (Claude Opus 5.6) — Plan for a record of workarounds and assumptions
 
-- Wrote [the plan](docs/PLAN-WORKAROUNDS.md) at the user's request and updated the status in `PLAN.md`. It's for knowing which code relies on how other software
+- Wrote [the plan](docs/plans/PLAN-WORKAROUNDS.md) at the user's request and updated the status in `PLAN.md`. It's for knowing which code relies on how other software
   behaves, before Qt 7 or a new kernel breaks it. The user wants assumptions in it too, marked separately.
 - No code changed, so nothing was built, tested or measured. The survey hasn't started. The examples in the plan are from a first look.
 - Uncommitted. Next: Codex reviews the plan, then the user decides.
@@ -179,7 +187,7 @@
 
 - Apps like KeePassXC and Bitwarden show an approximate figure on the Applications page, marked with ≈, instead of "Unavailable". It's the own memory
   of each hidden process from `statm`, plus what they share, counted once. Tooltips and screen readers say so. The memory column is a little
-  wider. Changed `src/data/systemdata.{cpp,h}`, `src/app/aboutwindow.cpp` and two tests. [Plan](docs/PLAN-HIDDEN-APP-MEMORY.md).
+  wider. Changed `src/data/systemdata.{cpp,h}`, `src/app/aboutwindow.cpp` and two tests. [Plan](docs/plans/PLAN-HIDDEN-APP-MEMORY.md).
 - The ≈ needs an estimated part of at least 1 % (user, after seeing it on our own row because of KDE's helper for the Intel GPU). The tooltip says
   whether the whole application hides, some of its processes, or only a small part.
 - Memory tooltips show only on the memory column (#561, reported by the user), also the older ones. The heading's tooltip explains the ≈.
@@ -272,7 +280,7 @@ installing. #556 verified. No product changes, live trials, sanitizer runs, inst
   window it couldn't ask is open, and says so. Only a child running the same program proves where a moved app was started. An action no
   longer touches what the rows remember. Changed `src/data/systemdata.{cpp,h}`, `src/app/aboutwindow.{cpp,h}`, two tests and
   `docs/PLAN-APP-CONTROL.md` sections 3.1 and 5.
-- Added [next work](docs/NEXT-WORK.md) and the [plan for memory of hidden apps](docs/PLAN-HIDDEN-APP-MEMORY.md), both wanted by the user. Not started.
+- Added [next work](docs/NEXT-WORK.md) and the [plan for memory of hidden apps](docs/plans/PLAN-HIDDEN-APP-MEMORY.md), both wanted by the user. Not started.
 - Release and leak-checked ASan/UBSan pass, sanitizer launch clean, 57 mutations caught. [Cost](docs/PERFORMANCE.md#2026-12-23-claude-code-claude-opus-56--after-the-self-audit-553-to-556): within the spread
   per sample. Idle CPU not measured.
 - `build/system` (`72adbf1a8158`) is ready, not installed. Uncommitted. Next: another agent checks this, see the [report](docs/audits/2026/12/23.md#2026-12-23-claude-code-claude-opus-56--self-audit-of-app-control).
@@ -510,7 +518,7 @@ installing. #556 verified. No product changes, live trials, sanitizer runs, inst
   Added the [index](docs/audits/INDEX.md), opening history, 22 daily files
   and manifest under `docs/audits/`. All 2,394,069 original bytes matched
   `6946097`. Added two December 23 reports after the preserved prefix.
-  Updated `AGENTS.md`, `PLAN.md` and the [review checklist](docs/PLAN-AUDIT-CLEANUP.md#migration-review-checklist).
+  Updated `AGENTS.md`, `PLAN.md` and the [review checklist](docs/plans/PLAN-AUDIT-CLEANUP.md#migration-review-checklist).
 - Added `tools/check-audits.py` and `tools/test-check-audits.py`. All 35
   checker tests passed. Checker median 139 ms. See the [validation log](docs/PERFORMANCE.md#2026-12-23-codex-gpt-6--audit-migration-validation).
   Release and leak-checked ASan/UBSan passed 25/25 targets each, with
@@ -519,7 +527,7 @@ installing. #556 verified. No product changes, live trials, sanitizer runs, inst
 
 ## 2026-12-23, Codex (GPT-6) — Audit cleanup reviews and delayed commits
 
-- Updated [the plan](docs/PLAN-AUDIT-CLEANUP.md) and recorded all three Claude reviews and Codex's checks
+- Updated [the plan](docs/plans/PLAN-AUDIT-CLEANUP.md) and recorded all three Claude reviews and Codex's checks
   in `AUDIT.md`. The rule allows 27 earlier-day reports across eight of 104 commits. Seven date cases passed.
 - Verified the pre-review snapshot by SHA-256. The unsplit log now has 541 reports over 22 days and rejoined
   byte for byte in memory. No findings closed. Documentation only, no application tests or performance runs.
@@ -527,7 +535,7 @@ installing. #556 verified. No product changes, live trials, sanitizer runs, inst
 
 ## 2026-12-23, Codex (GPT-6) — Audit cleanup proposal for Claude
 
-- Saved [the proposal and review questions](docs/PLAN-AUDIT-CLEANUP.md) and linked them from `PLAN.md`.
+- Saved [the proposal and review questions](docs/plans/PLAN-AUDIT-CLEANUP.md) and linked them from `PLAN.md`.
   The in-memory split of 537 reports into 22 days plus the opening section reproduced all 2,388,395 bytes.
 - No audit records moved. Finding reconciliation and link checks remain for review and migration.
   Documentation only, no app tests run. Uncommitted.

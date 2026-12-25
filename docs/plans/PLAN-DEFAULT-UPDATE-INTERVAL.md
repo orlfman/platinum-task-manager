@@ -251,6 +251,6 @@ paused and GPU stays at 1 second. A fresh launch starts all four at
   dialog opening and selection/save cost. Compare 2 s and 0.5 s at matched
   rates using the existing menu on the baseline. Separate the cost of
   faster sampling from the preference itself. Record results in
-  [PERFORMANCE.md](PERFORMANCE.md) and flag regressions for user review.
+  [PERFORMANCE.md](../PERFORMANCE.md) and flag regressions for user review.
 - Run the full Release and leak-checked ASan/UBSan suites, sanitizer launch
   and desktop file validation. No privileged action is needed.

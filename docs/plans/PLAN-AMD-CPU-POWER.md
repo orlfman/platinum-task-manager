@@ -17,7 +17,7 @@ until an AMD owner confirms it (section 12).
 
 Add CPU power for AMD CPUs that the app can't read today, so the CPU page's
 Power works on more AMD systems. Power is hidden only when no source can be
-read (`docs/PLAN-PREFERENCES.md` 4.5). APU power is CPU only, like MangoHud,
+read (`docs/plans/PLAN-PREFERENCES.md` 4.5). APU power is CPU only, like MangoHud,
 with MangoHud's "chip minus graphics" estimates kept as a labeled last
 resort (2026-12-15). zenpower and `fam15h_power` are left out. Untested
 until confirmed.

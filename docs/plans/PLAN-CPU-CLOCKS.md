@@ -157,7 +157,7 @@ elapsed time.
    is unavailable with "reference clock unknown". A TSC-based reference
    would need evidence that the TSC is constant and runs at MPERF's rate on
    every package, which can't be shown without AMD hardware; it comes back
-   only with an AMD owner's validation (`docs/PLAN-AMD-CPU-POWER.md` 12).
+   only with an AMD owner's validation (`docs/plans/PLAN-AMD-CPU-POWER.md` 12).
 3. No privileged MSR fallback; where turbostat would suppress Bzy_MHz
    ([L10534](https://github.com/torvalds/linux/blob/v7.3/tools/power/x86/turbostat/turbostat.c#L10534-L10541)),
    precise mode is unavailable.
@@ -433,7 +433,7 @@ MHz.
   (an `ENODEV` during the first open uses that one retry, 3.4 row 6), so a
   denied open doesn't repeat every interval. Separate from the per-CPU
   strikes and from the minute recheck above.
-- After a Preferences change, the request in `docs/PLAN-PREFERENCES.md` 4.4
+- After a Preferences change, the request in `docs/plans/PLAN-PREFERENCES.md` 4.4
   closes everything first and rechecks access with fresh descriptors.
 - Tests: rapid leave and return, Pause on and off, hide with no next task,
   a stale completion after hide, permission granted and withdrawn while
@@ -457,7 +457,7 @@ MHz.
 ### 3.8 Turning it on
 
 The remembered Precise clocks checkbox in Preferences
-(`docs/PLAN-PREFERENCES.md` section 5), added together with this step. Its
+(`docs/plans/PLAN-PREFERENCES.md` section 5), added together with this step. Its
 note carries the cost ("Uses a bit more CPU") and the current reason from
 3.4.
 
@@ -545,7 +545,7 @@ Temperature    Power
 - **One core type without a reading:** both cells stay, that one shows
   "Unavailable" (or "—" per the §2 states), so the row never shifts.
 - **Temperature and Power hiding** works on the bottom row as today and as
-  `docs/PLAN-PREFERENCES.md` §4.5 plans: if only one of them is shown it
+  `docs/plans/PLAN-PREFERENCES.md` §4.5 plans: if only one of them is shown it
   takes the left cell; if neither, the bottom row is gone.
 - Each P/E value has its own tooltip with the same §2 wording for that
   group. Busiest and Highest in the Speed tooltip get the core type
@@ -580,10 +580,10 @@ or uses APERF/MPERF; turbostat stays the only reference for that.
 3. **Step 2, P and E speeds:** mockups done, layout chosen (§4.2). Built
    together with the Power row hiding (Preferences §4.5), so the Details
    grid changes once (user, 2026-12-15;
-   `docs/HANDOFF-PE-ROW-AND-POWER-HIDING.md`).
+   `docs/handoffs/HANDOFF-PE-ROW-AND-POWER-HIDING.md`).
 4. **Step 3, precise mode: now (user, 2026-12-17).** Together with the
    Preferences config file (§5), the Precise clocks checkbox and the
-   hardware-counters switch (`docs/PLAN-PREFERENCES.md` §4.1, tenth
+   hardware-counters switch (`docs/plans/PLAN-PREFERENCES.md` §4.1, tenth
    revision: until restart; now the twelfth). Order after the final check:
    the data layer behind
    `ClockCounters` with fixtures and the offline replay, the lifetime and

@@ -656,9 +656,9 @@ Each step is audited and measured before the next.
    user's theme at 100% and 150%.
 3. **Update Interval** for the page.
 4. **Intel,** in two parts. **4a:** the `fdinfo` reader on i915 and xe, shown
-   on the page as App usage (`docs/HANDOFF-GPU-STEP4A.md`). **4b:** KDE's
+   on the page as App usage (`docs/handoffs/HANDOFF-GPU-STEP4A.md`). **4b:** KDE's
    helpers, the Intel Usage switch (3.1) and the clock fix (#259)
-   (`docs/HANDOFF-GPU-STEP4B.md`).
+   (`docs/handoffs/HANDOFF-GPU-STEP4B.md`).
 5. **NVIDIA through NVML:** postponed to a later date (user, 2026-12-14).
    Steps 1 to 4 are done. Don't start this one until the user asks.
 
@@ -719,7 +719,7 @@ live readings aren't supported yet.
   missing names, `Frequency` over 100, several lines at once, and the
   right folder with two Intel cards.
 - **Live on xe: done 2026-12-24** (user, kernel 7.4.0-3,
-  [measured](PERFORMANCE.md#2026-12-24-claude-code-claude-opus-56--first-live-run-on-intels-xe-driver)).
+  [measured](../PERFORMANCE.md#2026-12-24-claude-code-claude-opus-56--first-live-run-on-intels-xe-driver)).
   One boot of the test machine on the `xe` driver, as htop-gpu did on
   2026-11-19. Both sources work. Apps only lets the GPU sleep, Whole card
   keeps it awake as its menu entry says, and it sleeps again after the
