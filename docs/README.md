@@ -11,7 +11,7 @@ use the app is in the [project README](../README.md).
 | [Status and decisions](../PLAN.md) | Where things stand, who works on what, and the user's decisions |
 | [Changelog](../CHANGELOG.md) | What each session did, newest first |
 | [Audit register](../AUDIT.md) | Findings that are still open. All of them are in the [index](audits/INDEX.md). |
-| [Performance](PERFORMANCE.md) | Every measurement, and how to repeat it |
+| [Performance](PERFORMANCE.md) | How to measure and current baselines. Daily logs are in [performance/](performance/). |
 | [Workarounds and assumptions](WORKAROUNDS.md) | What the code relies on in other software. Look here before changing code, and after updates of Qt, Plasma or the kernel. |
 | [Next work](NEXT-WORK.md) | What waits to be done |
 
@@ -64,7 +64,7 @@ A plan says why something works the way it does. The states are from
 | [Audit history](plans/PLAN-AUDIT-CLEANUP.md) | The daily audit reports and the index | Done, still the guide for counting findings |
 | [Record of workarounds](plans/PLAN-WORKAROUNDS.md) | How the record of workarounds came about | Done |
 | [Docs layout](plans/PLAN-DOCS-LAYOUT.md) | This folder | Done |
-| [Performance layout](plans/PLAN-PERFORMANCE-LAYOUT.md) | Daily files for `docs/PERFORMANCE.md` and the current baselines table | Planned |
+| [Performance layout](plans/PLAN-PERFORMANCE-LAYOUT.md) | Daily files for `docs/PERFORMANCE.md` and the current baselines table | Split done, baselines pending |
 
 ## History
 
@@ -72,6 +72,9 @@ A plan says why something works the way it does. The states are from
   done. They show what was asked for, not how the app works today.
 - [Audit reports](audits/) are sorted by day. The [index](audits/INDEX.md) finds
   a finding by its number.
+- [Performance logs](performance/) are sorted by day (`YYYY/MM/DD.md`),
+  append-only once committed. [Performance](PERFORMANCE.md) holds the measurement
+  guide and current baselines.
 - The [migration trace](FINDING-RECONCILIATION-2026-12-23.md) shows where the
   first 529 findings in the index come from.
 

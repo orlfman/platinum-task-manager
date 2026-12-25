@@ -2,7 +2,7 @@
 
 Implemented on 2026-12-18 against `41e2413` after
 reviews #365–#368. All four staged Release files matched byte for byte
-([comparison and reproduction steps](../PERFORMANCE.md#source-layout-comparison)).
+([comparison and reproduction steps](../performance/2026/12/18.md#source-layout-comparison)).
 See [the project guide](../../AGENTS.md#layout) for ongoing work.
 
 The 28 production translation units and 34 headers are grouped by feature

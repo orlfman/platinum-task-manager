@@ -129,7 +129,8 @@ class ArchiveTest(unittest.TestCase):
         # 03:00 UTC on Dec 24 is still the 23rd in Phoenix. Simulate Git
         # metadata without creating a commit or modifying the user's index.
         stamp = datetime(2026, 12, 24, 3, tzinfo=timezone.utc)
-        responses = [self.original, b"revision", str(int(stamp.timestamp())).encode()]
+        perf_orig = audit.git("show", audit.PERF_BASE + ":" + audit.PERF_FRONT)
+        responses = [self.original, perf_orig, b"revision", str(int(stamp.timestamp())).encode()]
         with (patch("sys.argv", ["check-audits.py", "--commit", "HEAD"]),
               patch.object(audit, "git", side_effect=responses),
               patch.object(audit, "snapshot", side_effect=lambda rev: rev),
@@ -464,6 +465,309 @@ class MovedPlansTest(unittest.TestCase):
         views = {":": staged, None: self.after}
         self.check(views, None)
         self.fails("missing target", views, ":")
+
+
+def perf_entry(day=24, title="Checker timings", body="Pinned median 180 ms."):
+    return f"## 2026-12-{day:02d}, Test (fixture) — {title}\n\n{body}\n".encode()
+
+
+class PerformanceArchiveTest(unittest.TestCase):
+    """Performance split preservation, append-only rules, redactions and cutoff links."""
+    PDAY = audit.PERF_ARCHIVE + "2026/12/24.md"
+    PNEXT = audit.PERF_ARCHIVE + "2026/12/25.md"
+    POLD = audit.PERF_ARCHIVE + "2026/12/10.md"
+    FRONT = (
+        b"# Performance\n\n"
+        b"Daily logs live in [docs/performance/](performance/).\n"
+        b"See [the layout guide](../AGENTS.md#layout).\n\n"
+        b"## How to measure\n\nRelease builds only.\n"
+    )
+    OLD_INDEX_LINK = b"[docs/PERFORMANCE.md](../../docs/PERFORMANCE.md#2026-12-09-codex-gpt-6--processes-cgroup-ownership-watches-168172)"
+    NEW_INDEX_LINK = b"[docs/performance/2026/12/09.md](../performance/2026/12/09.md#2026-12-09-codex-gpt-6--processes-cgroup-ownership-watches-168172)"
+
+    @classmethod
+    def setUpClass(cls):
+        cls.parts = audit.split(audit.git("show", audit.BASE + ":AUDIT.md"))
+        cls.perf_orig = audit.git("show", audit.PERF_BASE + ":" + audit.PERF_FRONT)
+        cls.perf_parts = audit.split_performance(cls.perf_orig)
+        cls.pre_split = SNAPSHOT(audit.PERF_BASE)
+        cls.pre_parent = SNAPSHOT(audit.PERF_BASE + "^")
+        cls.split = {
+            **cls.pre_split,
+            **cls.perf_parts,
+            audit.PERF_FRONT: cls.FRONT,
+            audit.INDEX: cls.pre_split[audit.INDEX].replace(cls.OLD_INDEX_LINK, cls.NEW_INDEX_LINK, 1),
+        }
+        cls.split["AGENTS.md"] = cls.split["AGENTS.md"].replace(
+            b"(docs/PERFORMANCE.md#2026-12-24-claude-code-claude-opus-56--first-live-run-on-intels-xe-driver)",
+            b"(docs/performance/2026/12/24.md#2026-12-24-claude-code-claude-opus-56--first-live-run-on-intels-xe-driver)",
+            1,
+        )
+
+    def validate(self, files, previous, day=TOMORROW, rev=None):
+        def fake_snap(view, names):
+            return SNAPSHOT(audit.PERF_BASE, names)
+        with patch.object(audit, "snapshot", side_effect=fake_snap):
+            return audit.validate(files, previous, day, self.parts, rev, self.perf_parts)
+
+    def test_pre_split_commit_passes(self):
+        out = self.validate(self.pre_split, self.pre_parent, TOMORROW, audit.PERF_BASE)
+        self.assertNotIn("perf ", out)
+
+    def test_split_commit_and_appended_timing(self):
+        out = self.validate(self.split, self.pre_split)
+        self.assertIn("perf 294 entries, 23 days", out)
+        # Split commit may already carry a complete appended entry on the newest or a later day.
+        with_same = {**self.split, self.PDAY: self.split[self.PDAY] + b"\n" + perf_entry(24)}
+        self.assertIn("perf 295 entries, 23 days", self.validate(with_same, self.pre_split))
+        with_next = {**self.split, self.PNEXT: perf_entry(25)}
+        self.assertIn("perf 295 entries, 24 days", self.validate(with_next, self.pre_split, date(2026, 12, 25)))
+
+    def test_split_wrong_parent_or_bad_replacement_fails(self):
+        bad_parent = {**self.pre_split, audit.PERF_FRONT: self.perf_orig + b"\n"}
+        with self.assertRaisesRegex(ValueError, "unsplit parent"):
+            self.validate(self.split, bad_parent)
+        # Missing link fix on Dec 5.
+        d5 = audit.PERF_ARCHIVE + "2026/12/05.md"
+        old_l, new_l = audit.PERF_LINK_FIXES[d5]
+        bad_link = {**self.split, d5: self.split[d5].replace(new_l, old_l, 1)}
+        with self.assertRaisesRegex(ValueError, "imported performance bytes"):
+            self.validate(bad_link, self.pre_split)
+        # Unmasked /home/ path on Dec 7 (wrong home replacement).
+        d7 = audit.PERF_ARCHIVE + "2026/12/07.md"
+        unmasked = {**self.split, d7: self.split[d7].replace(b"~/", b"/home/user/", 1)}
+        with self.assertRaisesRegex(ValueError, "imported performance bytes"):
+            self.validate(unmasked, self.pre_split)
+        # Wrong expected home count in split_performance fails.
+        with patch.dict(audit.PERF_HOME_COUNTS, {d7: 3}):
+            with self.assertRaisesRegex(ValueError, "unexpected home path count"):
+                audit.split_performance(self.perf_orig)
+
+    def test_later_appends_and_delayed_midnight(self):
+        same = {**self.split, self.PDAY: self.split[self.PDAY] + b"\n" + perf_entry(24)}
+        self.validate(same, self.split, TOMORROW)
+        # Written Dec 24, committed Dec 25.
+        self.validate(same, self.split, date(2026, 12, 25))
+        # New day Dec 25 committed Dec 26.
+        nxt = {**self.split, self.PNEXT: perf_entry(25)}
+        self.validate(nxt, self.split, date(2026, 12, 26))
+        # Multi-day append.
+        both = {**same, self.PNEXT: perf_entry(25)}
+        self.validate(both, self.split, date(2026, 12, 25))
+
+    def test_changed_or_truncated_old_entry_fails(self):
+        # Imported baseline byte edited.
+        edited_base = {**self.split, self.POLD: b"!" + self.split[self.POLD][1:]}
+        with self.assertRaisesRegex(ValueError, "imported performance bytes"):
+            self.validate(edited_base, self.split)
+        # Imported baseline truncated.
+        trunc_base = {**self.split, self.POLD: self.split[self.POLD][:-1]}
+        with self.assertRaisesRegex(ValueError, "imported performance bytes"):
+            self.validate(trunc_base, self.split)
+        # Post-split committed entry edited.
+        committed = {**self.split, self.PDAY: self.split[self.PDAY] + b"\n" + perf_entry(24, "UniquePostSplitEntry")}
+        edited_new = {**committed, self.PDAY: committed[self.PDAY].replace(b"UniquePostSplitEntry", b"ChangedEntry")}
+        with self.assertRaisesRegex(ValueError, "committed bytes lost"):
+            self.validate(edited_new, committed)
+
+    def test_deleted_folder_file_or_unexpected_file_fails(self):
+        # Deleting entire docs/performance/ folder must fail (never silently skipped).
+        no_perf = {k: v for k, v in self.split.items() if not k.startswith(audit.PERF_ARCHIVE)}
+        with self.assertRaisesRegex(ValueError, "performance archive deleted"):
+            self.validate(no_perf, self.split)
+        # Deleting a single daily file fails.
+        missing_one = {k: v for k, v in self.split.items() if k != self.POLD}
+        with self.assertRaisesRegex(ValueError, "missing imported performance files"):
+            self.validate(missing_one, self.split)
+        # Deleting or renaming a post-split daily file fails.
+        with_next = {**self.split, self.PNEXT: perf_entry(25)}
+        with self.assertRaisesRegex(ValueError, "committed bytes lost"):
+            self.validate(self.split, with_next, date(2026, 12, 25))
+        renamed = {**self.split, audit.PERF_ARCHIVE + "2026/12/26.md": perf_entry(26)}
+        with self.assertRaisesRegex(ValueError, "committed bytes lost"):
+            self.validate(renamed, with_next, date(2026, 12, 26))
+        # Unexpected non-daily file under docs/performance/.
+        extra = {**self.split, audit.PERF_ARCHIVE + "INDEX.md": b"# Index\n"}
+        with self.assertRaisesRegex(ValueError, "unexpected performance archive"):
+            self.validate(extra, self.split)
+
+    def test_front_page_dated_entry_rejected(self):
+        bad_front = {**self.split, audit.PERF_FRONT: self.FRONT + b"\n" + perf_entry(24)}
+        with self.assertRaisesRegex(ValueError, "dated entry added to docs/PERFORMANCE.md"):
+            self.validate(bad_front, self.split)
+
+    def test_home_path_in_new_entry_rejected(self):
+        bad = {**self.split, self.PDAY: self.split[self.PDAY] + b"\n" + perf_entry(24, "Bad", "cd /home/alice/repo")}
+        with self.assertRaisesRegex(ValueError, "home path"):
+            self.validate(bad, self.split)
+
+    def test_dates_headings_and_duplicates(self):
+        # Backdated edit to older day.
+        older = {**self.split, self.POLD: self.split[self.POLD] + b"\n" + perf_entry(10)}
+        with self.assertRaisesRegex(ValueError, "older day changed"):
+            self.validate(older, self.split)
+        # Backdated creation before floor.
+        back = {**self.split, audit.PERF_ARCHIVE + "2026/12/01.md": perf_entry(1)}
+        with self.assertRaisesRegex(ValueError, "backdated entry"):
+            self.validate(back, self.split)
+        # Future date.
+        future = {**self.split, self.PNEXT: perf_entry(25)}
+        with self.assertRaisesRegex(ValueError, "future entry"):
+            self.validate(future, self.split, TOMORROW)
+        # Heading date / file mismatch.
+        mismatch = {**self.split, self.PNEXT: perf_entry(24)}
+        with self.assertRaisesRegex(ValueError, "invalid or out-of-order entry"):
+            self.validate(mismatch, self.split, date(2026, 12, 25))
+        # Malformed new heading (missing em-dash title).
+        malformed = {**self.split, self.PDAY: self.split[self.PDAY] + b"\n## 2026-12-24, Test (fixture)\n\nBody.\n"}
+        with self.assertRaisesRegex(ValueError, "invalid or out-of-order entry"):
+            self.validate(malformed, self.split)
+        # Duplicate level-two heading within a day.
+        dup = {**self.split, self.PDAY: self.split[self.PDAY] + b"\n" + perf_entry(24, "Same") + b"\n" + perf_entry(24, "Same")}
+        with self.assertRaisesRegex(ValueError, "duplicate heading"):
+            self.validate(dup, self.split)
+
+    def test_post_split_redaction_and_pre_redaction_commits(self):
+        rule = (re.compile(rb"private-host-42"), b"<host>", 1)
+        with patch.dict(audit.PERF_REDACTIONS, {self.PNEXT: (rule,)}, clear=True):
+            # Commit C1 (before redaction): entry with private token added on Dec 25.
+            c1 = {**self.split, self.PNEXT: perf_entry(25, "Run one", "Host private-host-42 load 0.5.")}
+            self.validate(c1, self.split, date(2026, 12, 25))
+            # Commit C2 (still before redaction): later day Dec 26 advances floor past Dec 25.
+            p26 = audit.PERF_ARCHIVE + "2026/12/26.md"
+            c2 = {**c1, p26: perf_entry(26, "Run two")}
+            self.validate(c2, c1, date(2026, 12, 26))
+            # Commit R: user-approved redaction applied to older day Dec 25 (< floor).
+            r = {**c2, self.PNEXT: c2[self.PNEXT].replace(b"private-host-42", b"<host>", 1)}
+            self.validate(r, c2, date(2026, 12, 26))
+            # Commit C3 (after redaction): normal append on Dec 26 still passes.
+            c3 = {**r, p26: r[p26] + b"\n" + perf_entry(26, "Run three")}
+            self.validate(c3, r, date(2026, 12, 26))
+            # Un-redacting back to private-host-42 fails.
+            unredact = {**r, self.PNEXT: c2[self.PNEXT]}
+            with self.assertRaisesRegex(ValueError, "committed bytes lost"):
+                self.validate(unredact, r, date(2026, 12, 26))
+            # Changing an unrelated byte alongside the redaction fails.
+            extra_edit = {**r, self.PNEXT: r[self.PNEXT].replace(b"load 0.5", b"load 0.6")}
+            with self.assertRaisesRegex(ValueError, "committed bytes lost"):
+                self.validate(extra_edit, c2, date(2026, 12, 26))
+            # Piggybacking a backdated append onto an older-day redaction fails.
+            piggyback = {**r, self.PNEXT: r[self.PNEXT] + b"\n" + perf_entry(25, "Sneaky")}
+            with self.assertRaisesRegex(ValueError, "older day changed"):
+                self.validate(piggyback, c2, date(2026, 12, 26))
+            # Wrong count in redaction rule fails.
+            with patch.dict(audit.PERF_REDACTIONS, {self.PNEXT: ((re.compile(rb"private-host-42"), b"<host>", 2),)}, clear=True):
+                with self.assertRaisesRegex(ValueError, "redaction count mismatch"):
+                    self.validate(r, c2, date(2026, 12, 26))
+
+    def test_baseline_day_redaction_and_pre_redaction_commits(self):
+        # Redacting an imported baseline day must still allow --commit on earlier commits before the redaction.
+        target_tok = b"2026-12-10"
+        count = self.split[self.POLD].count(target_tok)
+        self.assertGreater(count, 0)
+        # Pick a unique non-heading token inside Dec 10 body.
+        marker = b"discovery allocation counting"
+        self.assertEqual(self.split[self.POLD].count(marker), 1)
+        rule = (re.compile(re.escape(marker)), b"redacted-phrase", 1)
+        with patch.dict(audit.PERF_REDACTIONS, {self.POLD: (rule,)}, clear=True):
+            # Earlier commit (the split itself) before redaction still passes!
+            self.validate(self.split, self.pre_split, TOMORROW)
+            # Another commit before redaction still passes!
+            c1 = {**self.split, self.PDAY: self.split[self.PDAY] + b"\n" + perf_entry(24, "Before redaction")}
+            self.validate(c1, self.split, TOMORROW)
+            # Redaction commit on older baseline day passes!
+            r = {**c1, self.POLD: c1[self.POLD].replace(marker, b"redacted-phrase", 1)}
+            self.validate(r, c1, TOMORROW)
+            # Commit after redaction passes!
+            c2 = {**r, self.PDAY: r[self.PDAY] + b"\n" + perf_entry(24, "After redaction")}
+            self.validate(c2, r, TOMORROW)
+            # Reverting the redaction on a later commit fails!
+            reverted = {**r, self.POLD: c1[self.POLD]}
+            with self.assertRaisesRegex(ValueError, "redaction reverted"):
+                self.validate(reverted, r, TOMORROW)
+
+    def test_same_day_redaction_across_imported_and_later_entries(self):
+        # Private text appearing once in the imported part and once in a later
+        # appended entry of 2026/12/24.md must pass with count=2 before, at,
+        # and after the redaction commit, and reject partial/wrong redactions.
+        marker = b"warm desktop cache"
+        self.assertEqual(self.split[self.PDAY].count(marker), 1)
+        rule = (re.compile(re.escape(marker)), b"redacted-cache", 2)
+        with patch.dict(audit.PERF_REDACTIONS, {self.PDAY: (rule,)}, clear=True):
+            # Split commit before the second occurrence exists still passes.
+            self.validate(self.split, self.pre_split, TOMORROW)
+            # Commit C1 appends a second occurrence on 2026/12/24.md before redaction.
+            c1 = {**self.split, self.PDAY: self.split[self.PDAY] + b"\n" + perf_entry(24, "Second run", "With warm desktop cache.")}
+            self.validate(c1, self.split, TOMORROW)
+            # Commit C2 advances floor to Dec 25 before redaction.
+            c2 = {**c1, self.PNEXT: perf_entry(25, "Next day")}
+            self.validate(c2, c1, date(2026, 12, 25))
+            # Redaction commit replaces both occurrences (imported + later) on older day Dec 24.
+            r = {**c2, self.PDAY: c2[self.PDAY].replace(marker, b"redacted-cache")}
+            self.validate(r, c2, date(2026, 12, 25))
+            # Commit after redaction passes.
+            c3 = {**r, self.PNEXT: r[self.PNEXT] + b"\n" + perf_entry(25, "Follow-up")}
+            self.validate(c3, r, date(2026, 12, 25))
+            # Partial redaction (only imported occurrence replaced) fails.
+            only_imported = {**c2, self.PDAY: c2[self.PDAY].replace(marker, b"redacted-cache", 1)}
+            with self.assertRaisesRegex(ValueError, "committed bytes lost"):
+                self.validate(only_imported, c2, date(2026, 12, 25))
+            # Partial redaction (only later occurrence replaced) fails.
+            head, tail = c2[self.PDAY][:len(self.split[self.PDAY])], c2[self.PDAY][len(self.split[self.PDAY]):]
+            only_later = {**c2, self.PDAY: head + tail.replace(marker, b"redacted-cache", 1)}
+            with self.assertRaisesRegex(ValueError, "committed bytes lost"):
+                self.validate(only_later, c2, date(2026, 12, 25))
+            # Wrong count (count=1 when whole file has 2) fails on redaction commit.
+            with patch.dict(audit.PERF_REDACTIONS, {self.PDAY: ((re.compile(re.escape(marker)), b"redacted-cache", 1),)}, clear=True):
+                with self.assertRaisesRegex(ValueError, "redaction count mismatch"):
+                    self.validate(r, c2, date(2026, 12, 25))
+            # Reverting the redaction fails.
+            with self.assertRaisesRegex(ValueError, "redaction reverted"):
+                self.validate(c2, r, date(2026, 12, 25))
+
+    def test_old_audit_links_before_and_after_cutoff(self):
+        good_old = b"[xe](../../../PERFORMANCE.md#2026-12-24-claude-code-claude-opus-56--first-live-run-on-intels-xe-driver)"
+        missing_old = b"[bad](../../../PERFORMANCE.md#2026-12-24-does-not-exist)"
+        # Existing 2026/12/24.md has L909 at cutoff and passes in self.split.
+        self.validate(self.split, self.pre_split)
+        # Missing heading at cutoff fails.
+        rows = self.split[NEXT].split(b"\n")
+        rows[908] = missing_old
+        bad_at_cutoff = {**self.split, NEXT: b"\n".join(rows)}
+        with self.assertRaisesRegex(ValueError, "missing moved performance heading"):
+            audit.check_links(bad_at_cutoff, audit.reports(bad_at_cutoff), self.parts, perf_active=True)
+        # One line after cutoff on Dec 23 (proves imported 834 lines are counted).
+        after_dec23 = {**self.split, DAY: self.split[DAY] + b"\n" + report(23, "After Dec 23 cutoff") + good_old + b"\n"}
+        with self.assertRaisesRegex(ValueError, "broken link"):
+            audit.check_links(after_dec23, audit.reports(after_dec23), self.parts, perf_active=True)
+        # One line after cutoff (appended to 2026/12/24.md) fails.
+        after_cutoff = {**self.split, NEXT: self.split[NEXT] + b"\n" + report(24, "After cutoff") + good_old + b"\n"}
+        with self.assertRaisesRegex(ValueError, "broken link"):
+            audit.check_links(after_cutoff, audit.reports(after_cutoff), self.parts, perf_active=True)
+        # Same old-style link on a later day fails.
+        p25 = audit.ARCHIVE + "2026/12/25.md"
+        later_day = {**self.split, p25: report(25, "Later") + good_old + b"\n"}
+        with self.assertRaisesRegex(ValueError, "broken link"):
+            audit.check_links(later_day, audit.reports(later_day), self.parts, perf_active=True)
+        # Old-style link in INDEX.md or AUDIT.md fails.
+        bad_idx = {**self.split, audit.INDEX: self.split[audit.INDEX] + b"\n[xe](../PERFORMANCE.md#2026-12-24-claude-code-claude-opus-56--first-live-run-on-intels-xe-driver)\n"}
+        with self.assertRaisesRegex(ValueError, "broken link"):
+            audit.check_links(bad_idx, audit.reports(bad_idx), self.parts, perf_active=True)
+        bad_reg = {**self.split, audit.REGISTER: self.split[audit.REGISTER] + b"\n[xe](docs/PERFORMANCE.md#2026-12-24-claude-code-claude-opus-56--first-live-run-on-intels-xe-driver)\n"}
+        with self.assertRaisesRegex(ValueError, "broken link"):
+            audit.check_links(bad_reg, audit.reports(bad_reg), self.parts, perf_active=True)
+        # INDEX.md row for baseline line 10941 still pointing to old PERFORMANCE.md#... fails.
+        old_idx = {**self.split, audit.INDEX: self.pre_split[audit.INDEX]}
+        with self.assertRaisesRegex(ValueError, "broken link"):
+            audit.check_links(old_idx, audit.reports(old_idx), self.parts, perf_active=True)
+
+    def test_broken_links_in_front_page_and_daily_files(self):
+        bad_front = {**self.split, audit.PERF_FRONT: self.FRONT + b"\n[nope](performance/2026/12/24.md#missing)\n"}
+        with self.assertRaisesRegex(ValueError, "broken link"):
+            audit.check_links(bad_front, audit.reports(bad_front), self.parts, perf_active=True)
+        bad_daily = {**self.split, self.PDAY: self.split[self.PDAY] + b"\n" + perf_entry(24, "Bad link", "See [x](23.md#missing).")}
+        with self.assertRaisesRegex(ValueError, "broken link"):
+            audit.check_links(bad_daily, audit.reports(bad_daily), self.parts, perf_active=True)
 
 
 if __name__ == "__main__":

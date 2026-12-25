@@ -93,13 +93,15 @@ and anything that changes how the app looks or behaves.
 3. [Audit register](AUDIT.md) for active findings and reservations.
    [Finding index](docs/audits/INDEX.md) for current dispositions and evidence.
 4. `docs/PERFORMANCE.md` before changing anything on the sampling or painting
-   path: the current measured numbers and how to measure them.
+   path: how to measure and the current baselines table. Daily logs live in
+   `docs/performance/YYYY/MM/DD.md`.
 5. [`docs/WORKAROUNDS.md`](docs/WORKAROUNDS.md): the introduction and "Look at these first". Consult
    the relevant entries before changing code (rule: [Workarounds and assumptions](#workarounds-and-assumptions)).
 
 `PLAN.md`, `CHANGELOG.md`, and `AUDIT.md` were started on 2026-12-02 with
 the move out of the theme. Record sampling and painting baselines in
-`docs/PERFORMANCE.md` before changing code. Earlier history is in the theme
+`docs/performance/YYYY/MM/DD.md` (and link current ones from
+`docs/PERFORMANCE.md`) before changing code. Earlier history is in the theme
 repo: `docs/ABOUT-THIS-COMPUTER-PLAN.md` and
 `docs/ABOUT-THIS-COMPUTER-MENU-PLAN.md` (data sources and design decisions),
 `AUDIT.md` findings #382–#414, and `CHANGELOG.md`. Read them there; don't copy
@@ -150,8 +152,11 @@ from `cpu/cpudata.h`. Folder names do not imply separate build targets.
 - `AUDIT.md` is the short register. `docs/audits/` holds `INDEX.md`,
   append-only daily reports (`YYYY/MM/DD.md`), `legacy-status.md` and
   `MANIFEST.tsv`. The [migration trace](docs/FINDING-RECONCILIATION-2026-12-23.md)
-  explains the initial rows. `tools/check-audits.py` validates the archive.
-- `docs/` holds `PERFORMANCE.md` and `WORKAROUNDS.md`. [`docs/README.md`](docs/README.md) lists every
+  explains the initial rows. `tools/check-audits.py` validates both the audit
+  archive and the performance archive.
+- `docs/` holds `PERFORMANCE.md` (measurement guide, replay note, historical
+  lookup commits, and current baselines), `docs/performance/` (append-only
+  daily measurement logs `YYYY/MM/DD.md`), and `WORKAROUNDS.md`. [`docs/README.md`](docs/README.md) lists every
   plan with its state. A new plan, or one whose state changes, gets its line there
   in the same change. New plans go in `docs/plans/`
   (`PLAN-*.md`), new handoffs in `docs/handoffs/` (`HANDOFF-*.md`). Until 2026-12-24 both
@@ -288,10 +293,11 @@ and `audit` for the register, index and daily reports.
 - Only edit files inside your claimed area. A problem found elsewhere becomes
   a finding in the audit workflow below.
 - `shared` covers `AGENTS.md`, `PLAN.md` outside the status block,
-  `CMakeLists.txt`, `docs/PERFORMANCE.md` outside its measurement log, `tools/`,
-  and `.gitignore`. The checker and its tests are under `shared`.
-  Any agent may add its CHANGELOG entry, edit its Claims row or append
-  a measurement.
+  `CMakeLists.txt`, `docs/PERFORMANCE.md` outside its Current baselines table,
+  `tools/`, and `.gitignore`. The checker and its tests are under `shared`.
+  Any agent may add its CHANGELOG entry, edit its Claims row, append a
+  measurement to today's `docs/performance/YYYY/MM/DD.md`, or update the
+  Current baselines row in `docs/PERFORMANCE.md` that its measurement replaces.
 - `audit` is independent of `shared`. Hold it only for the short register,
   index and report edits described below. Reading, reviewing and drafting
   need no claim. Release it between reservation and publication.
@@ -308,7 +314,7 @@ When finishing or stopping, even partway:
 2. Update `PLAN.md`'s status block. Link to the [register](AUDIT.md)
    instead of repeating totals. Clear your Claims row (`nobody`).
 3. Publish audits, re-tests and measurements as below, including a link
-   to the measured entry in `docs/PERFORMANCE.md`.
+   to the measured entry in `docs/performance/YYYY/MM/DD.md`.
 4. Describe uncommitted or half-done work in the CHANGELOG entry: which files,
    what state, what's next. The next agent must be able to continue without
    asking you.
@@ -390,7 +396,8 @@ under their original number. See [counting rules](docs/plans/PLAN-AUDIT-CLEANUP.
 - A performance finding gives the numbers, the machine state, and the command
   that reproduces it.
 - Every audit checks performance of what it audits, not only correctness:
-  measure it, or check the author's numbers in `docs/PERFORMANCE.md`. A change
+  measure it, or check the author's numbers in `docs/performance/YYYY/MM/DD.md`
+  (and `docs/PERFORMANCE.md` for baselines and how to measure). A change
   with no numbers is a P2 finding. If the audit itself couldn't measure, it
   says so as a limit of the test.
 - When another agent reports a finding against your work and you verify it, fix
@@ -405,15 +412,27 @@ under their original number. See [counting rules](docs/plans/PLAN-AUDIT-CLEANUP.
 These are requirements, not suggestions. They serve the primary goal.
 
 - **Measure, don't assume.** Every code change records before and after
-  numbers in `docs/PERFORMANCE.md`, however small: sampling, parsing, models,
-  painting, layout, event handling (resize, scroll, mouse, timers), startup,
-  and anything else that runs while the app is open. Measure what the change
-  touches, at least: CPU time per sample or per event, the app's own average
-  CPU % idle and at the default interval, RSS and PSS after a few minutes,
-  sample-to-screen latency, and, for interactive paths, the cost during the
-  interaction (e.g. CPU % and frame time while dragging the window edge). Use
-  `perf stat`, `/proc/self/stat` and `smaps_rollup`, or a benchmark in
-  `tools/`. Release builds only for numbers, with the machine state noted.
+  numbers in today's America/Phoenix file `docs/performance/YYYY/MM/DD.md` with
+  a unique `## YYYY-MM-DD, <Agent> (<model>) — <title>` heading, however small:
+  sampling, parsing, models, painting, layout, event handling (resize, scroll,
+  mouse, timers), startup, and anything else that runs while the app is open.
+  Measure what the change touches, at least: CPU time per sample or per event,
+  the app's own average CPU % idle and at the default interval, RSS and PSS
+  after a few minutes, sample-to-screen latency, and, for interactive paths,
+  the cost during the interaction (e.g. CPU % and frame time while dragging
+  the window edge). Use `perf stat`, `/proc/self/stat` and `smaps_rollup`, or
+  a benchmark in `tools/`. Release builds only for numbers, with the machine
+  state noted. Write home paths as `~/` rather than paths under `/home/`.
+  Committed daily performance files are append-only: put corrections in today's
+  file and link the original entry; removing private material from a committed
+  entry requires the user's OK and an explicit listed redaction in
+  `tools/check-audits.py`. Whoever measures an area that has a row in
+  `docs/PERFORMANCE.md`'s Current baselines table must update that row (giving
+  the base commit, marking working-tree runs explicitly) or state in the
+  measurement entry why the previous baseline stays. Link entries directly as
+  `docs/performance/YYYY/MM/DD.md#…` from audits, `CHANGELOG.md`, and session
+  summaries, and run `python3 tools/check-audits.py` after adding or updating
+  performance records.
 - **Source move only (user, PLAN decision 41).** For the one migration
   in `docs/plans/PLAN-SOURCE-LAYOUT.md`, a recorded byte-for-byte match of all
   four staged Release files against the immediate baseline satisfies the
@@ -594,8 +613,11 @@ ctest --test-dir build/release --output-on-failure
 ```
 
 - Builds with no warnings (also with `-Wall -Wextra`), and the tests pass.
-- Performance measured and recorded in `docs/PERFORMANCE.md` (Performance
-  rules), or the CHANGELOG and `PLAN.md` say plainly that it wasn't.
+- Performance measured and recorded in today's `docs/performance/YYYY/MM/DD.md`
+  (Performance rules), with any matching Current baselines row in
+  `docs/PERFORMANCE.md` updated (or the reason it stays noted in the entry) and
+  `python3 tools/check-audits.py` passing, or the CHANGELOG and `PLAN.md` say
+  plainly that it wasn't.
 - Run the tests and one launch under ASan/UBSan
   (`-DCMAKE_CXX_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer"`
   in `build/asan`) **with leak checking on**: plain
@@ -636,7 +658,7 @@ Use these facts to know what can be tested live and what can't. Checked
   between boots), checked 2026-12-24.
 - iGPU (PCI 0000:00:02.0): i915 by default. The user booted it on xe on
   2026-12-24 with `i915.force_probe=!7d67 xe.force_probe=7d67` for the
-  [live run](docs/PERFORMANCE.md#2026-12-24-claude-code-claude-opus-56--first-live-run-on-intels-xe-driver).
+  [live run](docs/performance/2026/12/24.md#2026-12-24-claude-code-claude-opus-56--first-live-run-on-intels-xe-driver).
   Check which one is bound before a live test.
 - Sensors with hwmon drivers: `coretemp`, `amdgpu`, `nvme` (×6), `asus`,
   `acpitz`. `spd5118` (DIMMs) worked on 2026-12-05 but was missing on

@@ -719,7 +719,7 @@ live readings aren't supported yet.
   missing names, `Frequency` over 100, several lines at once, and the
   right folder with two Intel cards.
 - **Live on xe: done 2026-12-24** (user, kernel 7.4.0-3,
-  [measured](../PERFORMANCE.md#2026-12-24-claude-code-claude-opus-56--first-live-run-on-intels-xe-driver)).
+  [measured](../performance/2026/12/24.md#2026-12-24-claude-code-claude-opus-56--first-live-run-on-intels-xe-driver)).
   One boot of the test machine on the `xe` driver, as htop-gpu did on
   2026-11-19. Both sources work. Apps only lets the GPU sleep, Whole card
   keeps it awake as its menu entry says, and it sleeps again after the

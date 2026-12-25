@@ -1,9 +1,40 @@
 # Changelog
 
+## 2026-12-24, Claude Code (Claude Opus 5.6) — Performance log split rechecked
+
+- [Recheck](docs/audits/2026/12/24.md#2026-12-24-claude-code-claude-opus-56--performance-log-split-590-to-593-rechecked): #590 to #593 are verified, with no new findings. No findings are open.
+- Audit records, `PLAN.md` status and this entry only. No app code changed, nothing to measure. Committed with Gemini's split at the user's request (step 1). Next: step 2, the Current baselines table.
+
+## 2026-12-24, Antigravity (Gemini Neon) — Performance log split, #590 to #593 fixed
+
+- Fixed all four findings from Claude Code's [split audit](docs/audits/2026/12/24.md#2026-12-24-claude-code-claude-opus-56--performance-log-split-audit) in the working tree over `c181e01` and recorded [the fixes](docs/audits/2026/12/24.md#2026-12-24-antigravity-gemini-neon--performance-log-split-590-to-593-fixed) (`#590`–`#592` → `Plan recheck`, `#593` → `Code recheck`):
+  - `#590`: updated `docs/PERFORMANCE.md` so the December 6 audit-report line references point to `docs/performance/2026/12/05.md` and the list states explicitly that those dates are audit-report dates.
+  - `#591`: updated `tests/fixtures/clock-replay/README.md` to link directly to `docs/performance/2026/12/14.md#2026-12-14-codex-gpt-6--whole-machine-aperfmperf-follow-up-to-278` (and updated `build/performance-layout/verify-split.py`).
+  - `#592`: updated the opening status of `docs/plans/PLAN-PERFORMANCE-LAYOUT.md` to reflect step 1 done in working tree over `c181e01` (step 2 pending), and updated the `c181e01` entries in `PLAN.md` and `CHANGELOG.md` to show it was pushed to `origin/main`.
+  - `#593`: updated `redaction_chain()` in `tools/check-audits.py` (`prefix_only=True` for baseline prefix checks, `found == count` on full-file checks) so a single listed redaction can span both imported and appended text on `2026/12/24.md`; also split the missing-front-page error message; added `test_same_day_redaction_across_imported_and_later_entries` in `tools/test-check-audits.py` (67/67 passed).
+- [Re-timed checker](docs/performance/2026/12/24.md#2026-12-24-antigravity-gemini-neon--performance-layout-split-checker-after-593) (`taskset -c 2`, `build/performance-layout/paired-timing-593.log`): `133.01 ms` (`+4.82 ms` over `128.19 ms`) on `--commit c181e01`, `197.60 ms` on worktree + index (unchanged from `197.71 ms`), `3,391.62 ms` for 67 tests.
+- All section 7 checks (`verify-split.py` on worktree + scratch staged index, `check-audits.py`, `test-check-audits.py`, `--commit` on `6c8c60c`, `4c3bac9`, `c181e01`) passed. Uncommitted for Claude's recheck before step 1 commit; step 2 left for later.
+
+## 2026-12-24, Claude Code (Claude Opus 5.6) — Performance log split audited
+
+- [Audit](docs/audits/2026/12/24.md#2026-12-24-claude-code-claude-opus-56--performance-log-split-audit) of Gemini's split over `c181e01`: all 294 old entries are preserved, no link is lost, and the checker rejects every tried violation of the rules. #590 to #593 (P3) are open: a wrong file name on the front page, a link in a test README, outdated status texts, and a gap in the redaction rule.
+- Audit records, `PLAN.md` status and this entry only. No app code changed, nothing to measure. Uncommitted, with the split. Next: correct the four findings, recheck, then commit step 1.
+
+## 2026-12-24, Antigravity (Gemini Neon) — Performance layout step 1 (split)
+
+- Executed step 1 of [docs/plans/PLAN-PERFORMANCE-LAYOUT.md](docs/plans/PLAN-PERFORMANCE-LAYOUT.md) over `c181e01` (`PERF_BASE = c181e01e1a51fe8074e63a6cd05157433b219bad`, `PERF_DIGEST = c490d7c2569e39b6f984ef44a418f28636cba54dc8200f36347ff849fe298538`, 827,274 bytes, 14,900 lines):
+  - Split the 294 dated entries across 23 days into append-only `docs/performance/YYYY/MM/DD.md` files, applying the 3 internal link fixes (`2026/12/05.md`, `12/19.md`, `12/23.md`) and masking the 17 unquoted home paths to `~/` (`2026/12/07.md` ×4, `08.md` ×6, `13.md` ×2, `21.md` ×4, `22.md` ×1).
+  - Replaced `docs/PERFORMANCE.md` with the short front page (rewritten intro, `grep -n '^## 20' docs/performance/*/*/*.md`, old-link landing hint, historical line-lookup note naming `41e2413` and `c181e01` plus text lookup for December 6, replay note, empty `Current baselines` table for step 2, and `How to measure`).
+  - Updated all 40 editable anchored links (`CHANGELOG.md` ×34, `AGENTS.md`, `PLAN.md`, `docs/WORKAROUNDS.md`, `docs/plans/PLAN-GPU-PAGE.md`, `docs/plans/PLAN-SOURCE-LAYOUT.md`, and the `docs/audits/INDEX.md` row for baseline line 10941), masked the 1 home path in `CHANGELOG.md` to `~/`, updated all 9 `PERFORMANCE.md` references in `AGENTS.md` (including lines 101–102 and 597, Current baselines upkeep duty, append-only / redaction / `~/` rules, and claim-free appends + baseline row updates), and updated `docs/README.md` (`Split done, baselines pending`). Left immutable audit reports (58 anchored links, 7 home paths) and `src/app/aboutwindow.cpp:1492` untouched.
+  - Extended `tools/check-audits.py` (shared append-only `check_daily_appends()`, permanent baseline prefix verification against `PERF_BASE`, non-bypassable deletion check, no `## 20…` on front page, `/home/` rejection, `PERF_REDACTIONS` with pre-redaction `--commit` support, `PERF_MOVED_UNTIL` cutoffs L1702/L909, and updated `INDEX.md` baseline line 10941 live replacement) and `tools/test-check-audits.py` (53 → 66 tests).
+- [Checker timings](docs/performance/2026/12/24.md#2026-12-24-antigravity-gemini-neon--performance-layout-split-checker) pinned to P-core 2 (`build/performance-layout/paired-timing.log`): `--commit c181e01` went 127.51 → 132.33 ms (+4.82 ms), worktree + index went 183.32 → 197.71 ms (+14.39 ms), and `test-check-audits.py` went 1,548.86 ms (53 tests) → 3,022.85 ms (66 tests).
+- Checks: `build/performance-layout/verify-split.py` passed (23 baseline days reconstructed byte-for-byte + 1 appended entry on `2026/12/24.md`, 0 `/home/` in `docs/performance/`, all 3,465 prior live links preserved, 5 known dead links unchanged, `src/` untouched); `python3 tools/check-audits.py` passed; `python3 tools/test-check-audits.py` passed (66/66); `--commit` passed for `6c8c60c`, `4c3bac9`, and `c181e01`.
+- Uncommitted for Claude's audit before step 1 commit. No app code changed; step 2 (Current baselines) waits for later.
+
 ## 2026-12-24, Claude Code (Claude Opus 5.6) — Performance layout plan rechecked
 
 - [Recheck](docs/audits/2026/12/24.md#2026-12-24-claude-code-claude-opus-56--performance-layout-plan-586-to-589-rechecked): #586 to #589 are verified in the plan, with no new findings and two notes for step 1. No findings are open.
-- Audit records, `PLAN.md` status and this entry only. No code changed, nothing to measure. Committed with Gemini's plan at the user's request (step 0), not pushed. Next: step 1, the split.
+- Audit records, `PLAN.md` status and this entry only. No code changed, nothing to measure. Committed and pushed to `origin/main` with Gemini's plan at the user's request (step 0). Next: step 1, the split.
 
 ## 2026-12-24, Antigravity (Gemini Neon) — Performance layout plan, #586 to #589 corrected
 
@@ -44,7 +75,7 @@
 ## 2026-12-24, Gemini (Gemini Neon) — Workarounds sentences recheck (#570, #572)
 
 - [Verified #570 and #572](docs/audits/2026/12/24.md#2026-12-24-gemini-gemini-neon--workarounds-sentences-recheck-570-572) at `05ccdb9`. Compared `docs/WORKAROUNDS.md` L333 and L477 against `movedMainProcess` (`tests/systemdata-test.cpp`), `src/gpu/gpudata.cpp`, and `intelWindows` (plus `wholeXe`, `wholeMemory`, `intelInterruptedXe` in `tests/gpudata-test.cpp`). No new findings; no wording or code changed.
-- `python3 tools/check-audits.py` passed. No app code changed, so no app tests or new performance measurements; existing [xe live measurement](docs/PERFORMANCE.md#2026-12-24-claude-code-claude-opus-56--first-live-run-on-intels-xe-driver) still applies.
+- `python3 tools/check-audits.py` passed. No app code changed, so no app tests or new performance measurements; existing [xe live measurement](docs/performance/2026/12/24.md#2026-12-24-claude-code-claude-opus-56--first-live-run-on-intels-xe-driver) still applies.
 - Updated `AUDIT.md`, `docs/audits/INDEX.md`, `docs/audits/2026/12/24.md`, and `PLAN.md` status. Committed and pushed at the user's request.
 
 ## 2026-12-24, Claude Code (Claude Opus 5.6) — outdated states in the decisions
@@ -67,7 +98,7 @@
 ## 2026-12-24, Codex (GPT-6) — Documentation move audit
 
 - [Reviewed the three commits](docs/audits/2026/12/24.md#2026-12-24-codex-gpt-6--documentation-move-audit) through `35f2c71`. #579 verified in plan. All 78 files accounted for, all 28 later copies rejected in memory, 53 tests and 17 archive revisions passed.
-- [Checker timings](docs/PERFORMANCE.md#2026-12-24-codex-gpt-6--documentation-move-checker) on the same baseline were 151.48 ms before and 149.45 ms after. No app changes or desktop tests.
+- [Checker timings](docs/performance/2026/12/24.md#2026-12-24-codex-gpt-6--documentation-move-checker) on the same baseline were 151.48 ms before and 149.45 ms after. No app changes or desktop tests.
 - Updated AUDIT.md, index, daily report, performance log and PLAN.md status. Uncommitted. #580–#582 remain for the README and AMD power opening. No fixes made.
 
 ## 2026-12-24, Claude Code (Claude Opus 5.6) — plans and handoffs in their own folders
@@ -115,7 +146,7 @@
 
 - `AGENTS.md`: the target is x86_64, not the user's machine (user). "Machine facts" is now "Test machine facts": it's there because it's the only machine to test on.
   Updated for kernel 7.4 and Plasma 6.8.4. The `spd5118` memory sensors are missing on 7.4.0-3, cause not known.
-- `docs/PLAN-GPU-PAGE.md`: the live test on xe is marked done, with what it didn't cover. [Measurements](docs/PERFORMANCE.md#2026-12-24-claude-code-claude-opus-56--first-live-run-on-intels-xe-driver).
+- `docs/PLAN-GPU-PAGE.md`: the live test on xe is marked done, with what it didn't cover. [Measurements](docs/performance/2026/12/24.md#2026-12-24-claude-code-claude-opus-56--first-live-run-on-intels-xe-driver).
 - No code changed. Committed and pushed at the user's request.
 
 ## 2026-12-24, Claude Code (Claude Opus 5.6) — rule for workarounds in `AGENTS.md`
@@ -186,7 +217,7 @@
 ## 2026-12-24, Claude Code (Claude Opus 5.6) — first live run on Intel's xe driver
 
 - The user booted once with xe on 7.4.0 and ran the installed app. The GPU page works there: Apps only lets the graphics sleep, KDE's xe helper runs and keeps them awake as announced,
-  and they sleep again after switching back. Video decoding works. [Measurements](docs/PERFORMANCE.md#2026-12-24-claude-code-claude-opus-56--first-live-run-on-intels-xe-driver).
+  and they sleep again after switching back. Video decoding works. [Measurements](docs/performance/2026/12/24.md#2026-12-24-claude-code-claude-opus-56--first-live-run-on-intels-xe-driver).
 - `docs/WORKAROUNDS.md` corrected and updated: it had said that xe and a sleeping card were never seen live. Both had been, on i915 here and on xe with htop-gpu (user).
 - App usage and Video engine on the page match the kernel's counters during a film (user).
 - Whole card showed about 26% during the film (user). The kernel's counters say 26.4 to 26.7% without compute, which KDE's helper leaves out.
@@ -238,14 +269,14 @@
 
 - Rates on the Disk tab are no longer cut off with fonts like SF Pro Text. Process names keep room beside their icons. Changed `src/disk/diskpage.cpp`, `src/processes/procpage.{cpp,h}`
   and their tests, which now use the real smallest page with icons and a scroll bar.
-- Release and leak-checked ASan/UBSan pass, sanitizer launch clean, 19 mutations caught. [Cost](docs/PERFORMANCE.md#2026-12-24-claude-code-claude-opus-56--headings-on-the-processes-page): nothing measurable.
+- Release and leak-checked ASan/UBSan pass, sanitizer launch clean, 19 mutations caught. [Cost](docs/performance/2026/12/24.md#2026-12-24-claude-code-claude-opus-56--headings-on-the-processes-page): nothing measurable.
 - Installed (`a603dfa07c1f`) and verified by Gemini. The cost of resizing was measured afterwards. Committed with the two entries below. See the [report](docs/audits/2026/12/24.md#2026-12-24-claude-code-claude-opus-56--columns-in-a-real-small-window-563-564).
 
 ## 2026-12-24, Claude Code (Claude Opus 5.6) — Headings with large fonts (#563)
 
 - Headings on the Processes page work with fonts up to 16 pt in the smallest window. They are shortened with an ellipsis and a tooltip where the room isn't enough, numbers are never
   cut off, and process names keep their room. Changed `src/processes/procpage.{cpp,h}`. Tests for the headings of all three tables.
-- Release and leak-checked ASan/UBSan pass, sanitizer launch clean, 15 mutations caught. [Cost](docs/PERFORMANCE.md#2026-12-24-claude-code-claude-opus-56--headings-on-the-processes-page): nothing measurable.
+- Release and leak-checked ASan/UBSan pass, sanitizer launch clean, 15 mutations caught. [Cost](docs/performance/2026/12/24.md#2026-12-24-claude-code-claude-opus-56--headings-on-the-processes-page): nothing measurable.
 - `build/system` (`640a997b7ef0`) is ready, not installed. Uncommitted. Next: an independent check of #563, see the [report](docs/audits/2026/12/24.md#2026-12-24-claude-code-claude-opus-56--headings-with-large-fonts-563).
 
 ## 2026-12-24, Claude Code (Claude Opus 5.6) — Headings on the Processes page (#563), log line (#562)
@@ -253,7 +284,7 @@
 - Headings are no longer cut off when the table is sorted by them or while a row is selected, and columns stay in place when the sorting changes. Changed
   `src/processes/procpage.{cpp,h}` and its test.
 - Menu entries without a found program no longer lead to a log line at the start. Changed `src/data/systemdata.cpp` and its test.
-- Release and leak-checked ASan/UBSan pass, sanitizer launch clean, 6 mutations caught. [Cost](docs/PERFORMANCE.md#2026-12-24-claude-code-claude-opus-56--headings-on-the-processes-page): about 0.8 µs more per sample on that page.
+- Release and leak-checked ASan/UBSan pass, sanitizer launch clean, 6 mutations caught. [Cost](docs/performance/2026/12/24.md#2026-12-24-claude-code-claude-opus-56--headings-on-the-processes-page): about 0.8 µs more per sample on that page.
 - `build/system` (`94d0c5da87b7`) is ready, not installed. Uncommitted. Next: an independent check of #562 and #563, see the [report](docs/audits/2026/12/24.md#2026-12-24-claude-code-claude-opus-56--headings-that-are-cut-off-563-needless-log-line-562).
 
 ## 2026-12-24, Claude Code (Claude Opus 5.6) — Memory of apps that hide themselves
@@ -265,7 +296,7 @@
   whether the whole application hides, some of its processes, or only a small part.
 - Memory tooltips show only on the memory column (#561, reported by the user), also the older ones. The heading's tooltip explains the ≈.
 - Fixed #560: a reused process number could bring another process's memory into a row.
-- Release and leak-checked ASan/UBSan pass, sanitizer launch clean, 131 mutations caught. [Cost](docs/PERFORMANCE.md#2026-12-24-claude-code-claude-opus-56--memory-of-hidden-apps): nothing measurable. Idle CPU not
+- Release and leak-checked ASan/UBSan pass, sanitizer launch clean, 131 mutations caught. [Cost](docs/performance/2026/12/24.md#2026-12-24-claude-code-claude-opus-56--memory-of-hidden-apps): nothing measurable. Idle CPU not
   measured.
 - `a73283d22b21` is installed. The user tested the figures, our own row, and Close and End Task on two menu entries of the same mpv running side by side.
   All of it works. Gemini checked it. `a63941370ece` with the new tooltips is installed. Committed at the user's request. See the
@@ -275,7 +306,7 @@
 
 - Independently verified **#553 (P1)**, **#554 (P1)**, **#558 (P1)**, and **#559 (P2)** in the uncommitted working tree over `4eb2498` (`build/system` `4b920fa5aab7`, matching installed `/usr/local/bin/platinum-task-manager`); all four marked **Verified in code** with zero open findings. See [audit report](docs/audits/2026/12/24.md#2026-12-24-gemini-gemini-neon--final-check-of-553-554-558-and-559-working-tree-over-4eb2498).
 - Checked against `4eb2498` and `1dab20e6fae8` for regressions and plausible real-app breaks: independent fixture probe `build/audit-553d/check.cpp` (`check-release.log`, `check-asan.log`) passes all 11 scenarios (Chrome `exec -a "$0" "$HERE/chrome"` + `--profile-directory=Work` + hidden `--app-id=` + moved scope isolation; single-entry `kate -b`, `discord --url -- %u`, `mpv --player-operation-mode=pseudo-gui -- %U` from Konsole; LibreOffice Writer/Start Center; GNOME Terminal slice + `vte-spawn` + child Firefox + hidden KeePassXC + `dbus-*` + hidden `org.gnome.Shell.slice`; standalone `vte-spawn` + `tmux-spawn` with Konsole's `tmux: server` and child Firefox) identically in Release and ASan.
-- Release and leak-checked ASan/UBSan (`build/audit-553d/shard.sh`, logs in `build/audit-553d/shards/`) each passed `about-system-data` (167/167), `about-window` (673/673 across 169 functions, 0 failed, 0 skipped), and all 24 other CTest targets, with zero `-Wall -Wextra` warnings and zero sanitizer/leak reports. Recalculated `build/fix-553d/sample.log` medians against [docs/PERFORMANCE.md](docs/PERFORMANCE.md#2026-12-24-claude-code-claude-opus-56--variants-start-scripts-and-terminal-units-553-to-559). Fixtures only; no production or tracked test edits; uncommitted.
+- Release and leak-checked ASan/UBSan (`build/audit-553d/shard.sh`, logs in `build/audit-553d/shards/`) each passed `about-system-data` (167/167), `about-window` (673/673 across 169 functions, 0 failed, 0 skipped), and all 24 other CTest targets, with zero `-Wall -Wextra` warnings and zero sanitizer/leak reports. Recalculated `build/fix-553d/sample.log` medians against [docs/PERFORMANCE.md](docs/performance/2026/12/24.md#2026-12-24-claude-code-claude-opus-56--variants-start-scripts-and-terminal-units-553-to-559). Fixtures only; no production or tracked test edits; uncommitted.
 
 ## 2026-12-24, Claude Code (Claude Opus 5.6) — Variants, start scripts and terminal units (#553, #558, #559)
 
@@ -284,7 +315,7 @@
 - New #559: apps started in tabs of GNOME Terminal and other VTE terminals or in tmux get their own row and can be ended. GNOME Terminal has a row. Tabs count towards
   their terminal, tmux panes stay with System.
 - Changed `src/data/systemdata.{cpp,h}`, `src/app/aboutwindow.cpp`, two tests and `docs/PLAN-APP-CONTROL.md` section 3.1.
-- Release and leak-checked ASan/UBSan pass, sanitizer launch clean, 107 mutations caught. [Cost](docs/PERFORMANCE.md#2026-12-24-claude-code-claude-opus-56--variants-start-scripts-and-terminal-units-553-to-559): about 4 µs more per sample and 0.3 ms
+- Release and leak-checked ASan/UBSan pass, sanitizer launch clean, 107 mutations caught. [Cost](docs/performance/2026/12/24.md#2026-12-24-claude-code-claude-opus-56--variants-start-scripts-and-terminal-units-553-to-559): about 4 µs more per sample and 0.3 ms
   at the start. Idle CPU not measured.
 - `4b920fa5aab7` is installed. Committed in two parts after Gemini's final check, #559 on its own. See the [report](docs/audits/2026/12/24.md#2026-12-24-claude-code-claude-opus-56--553-and-558-after-geminis-review-new-559).
 
@@ -292,7 +323,7 @@
 
 - Independently reviewed Claude Code's fixes for **#553**, **#554**, **#555**, **#557**, and **#558** in the uncommitted working tree over `4eb2498` (`build/system` `1dab20e6fae8`, matching `/usr/local/bin/platinum-task-manager`). Marked **#554 (P1)**, **#555 (P1)**, and **#557 (P2)** **Verified in code** and returned **#553 (P1)** and **#558 (P1)** to **Open**; see [audit report](docs/audits/2026/12/24.md#2026-12-24-gemini-gemini-neon--adversarial-review-of-553-to-558-working-tree-over-4eb2498).
 - Fixture reproducers in `build/audit-4eb/repro.cpp` (`repro-{4eb2498,release,asan}.log`) show: (**#553**, plausible) Arch/CachyOS `/usr/bin/firefox` shell wrapper vs `/usr/lib/firefox/firefox` lets `firefox` steal and signal `firefox-work` and blocks `firefox-work` from ending its own hidden process, and Chromium/Chrome/Brave/Vivaldi `--profile-directory=Work` (no `/`) keeps `identifies=true` and strips regular `chromium` of its unique launcher so a terminal swallows and kills `chromium`; (**#553**, uncommon regressions over `4eb2498`) `startsProgram()` steals a sibling app in the same `wrapperDir` (`/usr/lib/<pkg>/` or `/opt/<pkg>/`), and cross-scope ancestry via `resolve()` + `scopedControlPids()` line 2582 lets a moved profile steal and signal a separate browser in a different unmatched scope with zero proof; (**#553**, uncommon pre-existing) `known` at `resolve()` line 1778 lacks `startsProgram`, letting regular `browser` steal a profile's moved process before its helper starts; (**#558**, uncommon regression over `4eb2498`) `commandStart()` strips the single trailing `\0` of ordinary 1-argument `cmdline`s and skips `isFile()` at `" -"`, letting Vault signal hidden Rival in paths like `App - Pro/rival\0` or `My App - Pro/rival\0`. Separated constructed `dir --type=zygote sub/app\0` case and uncommon off-page/synchronous-close limits in the report.
-- Release and leak-checked ASan/UBSan (`build/audit-4eb/shard.sh`, logs in `build/audit-4eb/shards/`) each passed `about-system-data` (128/128), `about-window` (672/672 across 169 functions, 0 failed, 0 skipped), and all 24 other CTest targets, with zero `-Wall -Wextra` warnings and zero sanitizer/leak reports. Recalculated `build/fix-553c/sample.log` medians against [docs/PERFORMANCE.md](docs/PERFORMANCE.md#2026-12-24-claude-code-claude-opus-56--shared-programs-and-command-lines-553-to-558) (exact match). Fixtures only; no production or tracked test edits; uncommitted.
+- Release and leak-checked ASan/UBSan (`build/audit-4eb/shard.sh`, logs in `build/audit-4eb/shards/`) each passed `about-system-data` (128/128), `about-window` (672/672 across 169 functions, 0 failed, 0 skipped), and all 24 other CTest targets, with zero `-Wall -Wextra` warnings and zero sanitizer/leak reports. Recalculated `build/fix-553c/sample.log` medians against [docs/PERFORMANCE.md](docs/performance/2026/12/24.md#2026-12-24-claude-code-claude-opus-56--shared-programs-and-command-lines-553-to-558) (exact match). Fixtures only; no production or tracked test edits; uncommitted.
 
 ## 2026-12-24, Claude Code (Claude Opus 5.6) — Shared programs and command lines (#553 to #558)
 
@@ -300,7 +331,7 @@
   process out. A waiting Close checks its windows again with every new sample. Command lines in one string are taken apart in one place, with
   files and trailing zeros. Nothing about a helper is remembered. Changed `src/data/systemdata.{cpp,h}`, `src/app/aboutwindow.cpp`, two tests and
   `docs/PLAN-APP-CONTROL.md` sections 3.1 and 5.
-- Release and leak-checked ASan/UBSan pass, sanitizer launch clean, 92 mutations caught. [Cost](docs/PERFORMANCE.md#2026-12-24-claude-code-claude-opus-56--shared-programs-and-command-lines-553-to-558): nothing measurable. Idle CPU not
+- Release and leak-checked ASan/UBSan pass, sanitizer launch clean, 92 mutations caught. [Cost](docs/performance/2026/12/24.md#2026-12-24-claude-code-claude-opus-56--shared-programs-and-command-lines-553-to-558): nothing measurable. Idle CPU not
   measured.
 - `build/system` (`1dab20e6fae8`) is ready, not installed. Not yet tried on Bitwarden. Uncommitted. See the [report](docs/audits/2026/12/24.md#2026-12-24-claude-code-claude-opus-56--553-to-558-after-codexs-review).
 
@@ -318,7 +349,7 @@ Fix #553–#555, #557 and #558 before relying on exact app ownership. Uncommitte
 - Found and fixed two more: a hidden helper sampled too early never counted (#557), and a command line in one string hid another app's
   helper from the last check before a signal (#558). Changed `src/data/systemdata.{cpp,h}`, `src/app/aboutwindow.{cpp,h}`, two tests and
   `docs/PLAN-APP-CONTROL.md` sections 3.1 and 5.
-- Release and leak-checked ASan/UBSan pass, sanitizer launch clean, 84 mutations caught. [Cost](docs/PERFORMANCE.md#2026-12-23-claude-code-claude-opus-56--exact-helpers-and-all-windows-of-an-app-553-to-558): nothing measurable. Idle CPU
+- Release and leak-checked ASan/UBSan pass, sanitizer launch clean, 84 mutations caught. [Cost](docs/performance/2026/12/23.md#2026-12-23-claude-code-claude-opus-56--exact-helpers-and-all-windows-of-an-app-553-to-558): nothing measurable. Idle CPU
   not measured.
 - The user tested the build before this one: Close and End Task on Bitwarden and KeePassXC, greyed out actions on zombies, and Ask to Quit on
   their parent all work.
@@ -336,7 +367,7 @@ Fix #553–#555, #557 and #558 before relying on exact app ownership. Uncommitte
 - Closed the three gaps of Codex's recheck. A list of runtimes never identifies an app, whatever the entry's arguments. Any new window cancels
   Close, even a brief one that can't be verified. Only Chromium's own helpers, recognised by `--type=`, show where a moved app was
   started. Changed `src/data/systemdata.{cpp,h}`, `src/app/aboutwindow.cpp`, two tests and `docs/PLAN-APP-CONTROL.md` sections 3.1 and 5.
-- Release and leak-checked ASan/UBSan pass, sanitizer launch clean, 64 mutations caught. [Cost](docs/PERFORMANCE.md#2026-12-23-claude-code-claude-opus-56--runtimes-helpers-and-brief-windows-553-to-555): nothing measurable
+- Release and leak-checked ASan/UBSan pass, sanitizer launch clean, 64 mutations caught. [Cost](docs/performance/2026/12/23.md#2026-12-23-claude-code-claude-opus-56--runtimes-helpers-and-brief-windows-553-to-555): nothing measurable
   per sample. Idle CPU not measured.
 - `build/system` (`ffbf12022c8e`) is ready, not installed. Uncommitted. Next: another agent checks this, see the [report](docs/audits/2026/12/23.md#2026-12-23-claude-code-claude-opus-56--553-to-555-fixed-again).
 
@@ -354,7 +385,7 @@ installing. #556 verified. No product changes, live trials, sanitizer runs, inst
   longer touches what the rows remember. Changed `src/data/systemdata.{cpp,h}`, `src/app/aboutwindow.{cpp,h}`, two tests and
   `docs/PLAN-APP-CONTROL.md` sections 3.1 and 5.
 - Added [next work](docs/NEXT-WORK.md) and the [plan for memory of hidden apps](docs/plans/PLAN-HIDDEN-APP-MEMORY.md), both wanted by the user. Not started.
-- Release and leak-checked ASan/UBSan pass, sanitizer launch clean, 57 mutations caught. [Cost](docs/PERFORMANCE.md#2026-12-23-claude-code-claude-opus-56--after-the-self-audit-553-to-556): within the spread
+- Release and leak-checked ASan/UBSan pass, sanitizer launch clean, 57 mutations caught. [Cost](docs/performance/2026/12/23.md#2026-12-23-claude-code-claude-opus-56--after-the-self-audit-553-to-556): within the spread
   per sample. Idle CPU not measured.
 - `build/system` (`72adbf1a8158`) is ready, not installed. Uncommitted. Next: another agent checks this, see the [report](docs/audits/2026/12/23.md#2026-12-23-claude-code-claude-opus-56--self-audit-of-app-control).
 
@@ -362,7 +393,7 @@ installing. #556 verified. No product changes, live trials, sanitizer runs, inst
 
 - Independently verified Claude Code's fixes for **#537 (P1)**, **#543 (P1)**, **#548 (P1)**, **#549 (P2)**, **#550 (P2)**, **#551 (P2)**, and **#552 (P1)** in the uncommitted working tree over `33a36a3` (`c83a8c3fc668`), with **#545 (P1)** remaining **Accepted** by the user. Marked all seven **Verified in code** with no new findings; see [audit report](docs/audits/2026/12/23.md#2026-12-23-gemini-gemini-neon--verified-537-543-and-548-to-552).
 - Fixtures only (no `systemd-run`, no signals to user apps). Release and leak-checked ASan/UBSan each passed `about-system-data` (70/70), `process-data` (85/85), and all 167 `about-window` functions with zero warnings under `-Wall -Wextra` and zero sanitizer/leak reports. `build/fix-548/random.cpp` passed `0/4,000` static and `0/4,000` `--changes` diffs (`34/37` `--extended` families exact; the 3 warm-row families lack field 28 in `random-extra.h`, with zero capture/scoped/unscoped diffs). Codex's 74 recording fixtures (`check`, `more`, `delivery`), 26 independent edge-case checks (`build/audit-548/probe.cpp`), and all 49/49 mutations in `build/fix-548/mutate.py` passed. Staged `DESTDIR` install/uninstall of `build/system` passed, and all 4 installed files under `/usr/local` match `build/system` (`c83a8c3fc668`).
-- [Performance](docs/PERFORMANCE.md#2026-12-23-gemini-gemini-neon--independent-check-of-537-543-and-548-to-552): recalculated Claude's `build/fix-548/sample.log` medians exactly and ran an independent paired Release ABBA 136-process fixture benchmark (`33a36a3` vs working tree: warm attribution `476.0 → 473.5 µs`, Processes Cached tick `802.5 → 811.5 µs`, 24-proc readable check `275.3 → 227.3 µs` / −17.4%, 24-proc hidden check `376.6 → 381.3 µs`, moved 8-proc check `152.7 → 888.6 µs`). The `~5 µs` per-sample live cost for #551 awaits the user's acceptance at commit.
+- [Performance](docs/performance/2026/12/23.md#2026-12-23-gemini-gemini-neon--independent-check-of-537-543-and-548-to-552): recalculated Claude's `build/fix-548/sample.log` medians exactly and ran an independent paired Release ABBA 136-process fixture benchmark (`33a36a3` vs working tree: warm attribution `476.0 → 473.5 µs`, Processes Cached tick `802.5 → 811.5 µs`, 24-proc readable check `275.3 → 227.3 µs` / −17.4%, 24-proc hidden check `376.6 → 381.3 µs`, moved 8-proc check `152.7 → 888.6 µs`). The `~5 µs` per-sample live cost for #551 awaits the user's acceptance at commit.
 - Audit records and `build/audit-548/` evidence only; no production or tracked test files edited; uncommitted. Next: awaits the user's decision to commit and push.
 
 ## 2026-12-23, Claude Code (Claude Opus 5.6) — #545 accepted
@@ -377,7 +408,7 @@ installing. #556 verified. No product changes, live trials, sanitizer runs, inst
   remembered, also without systemd units. Mount namespaces count everywhere, both pages use the highest app without units, and a program that
   changes or hides under the same name is noticed on both pages. #545 is unchanged, the user decides. Changed `src/data/systemdata.{cpp,h}`,
   `src/data/samplefile_p.h`, `src/processes/procdata.cpp`, `src/processes/appcontrol.cpp`, three tests and `docs/PLAN-APP-CONTROL.md` section 3.1.
-- Release and leak-checked ASan/UBSan pass, sanitizer launch clean, 49 mutations caught. [Cost](docs/PERFORMANCE.md#2026-12-23-claude-code-claude-opus-56--fresh-rows-for-actions-537-543-548-to-552): about 5 µs
+- Release and leak-checked ASan/UBSan pass, sanitizer launch clean, 49 mutations caught. [Cost](docs/performance/2026/12/23.md#2026-12-23-claude-code-claude-opus-56--fresh-rows-for-actions-537-543-548-to-552): about 5 µs
   per sample on each page, 1 ms per check for apps outside their own unit. Idle CPU not measured.
 - `build/system` (`c83a8c3fc668`) is ready, not installed. Uncommitted. Next: another agent checks this, see the [report](docs/audits/2026/12/23.md#2026-12-23-claude-code-claude-opus-56--537-543-and-548-to-552-fixed).
 
@@ -390,7 +421,7 @@ installing. #556 verified. No product changes, live trials, sanitizer runs, inst
 - Extended the ignored `build/fix-541/random.cpp` and `random-extra.h`. Added probes in
   `build/recheck-541/independent/`. Release and leak-checked ASan/UBSan agree on 7,940 trees and 74
   recording fixtures. All 68 data and 637 window cases pass in each. No real app actions or desktop review.
-- [Worker CPU](docs/PERFORMANCE.md#2026-12-23-codex-gpt-6--recheck-of-541-to-547) for ordinary 24-process
+- [Worker CPU](docs/performance/2026/12/23.md#2026-12-23-codex-gpt-6--recheck-of-541-to-547) for ordinary 24-process
   preparation was 232.6 → 233.3 µs. The moved Bitwarden measurement adds 0.77 ms per check over the commit.
   Tracked edits from this recheck cover only the register, index, daily report, status, performance log and changelog.
 
@@ -400,7 +431,7 @@ installing. #556 verified. No product changes, live trials, sanitizer runs, inst
   belongs to the nearest app, Chromium's generic scope name never counts, and a path in another mount namespace is no launcher. #545 isn't
   changed because it would leave helpers running, the user decides. Changed `src/data/systemdata.cpp`, `tests/aboutwindow-test.cpp`,
   `tests/systemdata-test.cpp` and `docs/PLAN-APP-CONTROL.md` section 3.1.
-- Release and leak-checked ASan/UBSan pass, sanitizer launch clean, 37 mutations caught. [Cost](docs/PERFORMANCE.md#2026-12-23-claude-code-claude-opus-56--nearest-app-everywhere-541-to-547): sampling
+- Release and leak-checked ASan/UBSan pass, sanitizer launch clean, 37 mutations caught. [Cost](docs/performance/2026/12/23.md#2026-12-23-claude-code-claude-opus-56--nearest-app-everywhere-541-to-547): sampling
   unchanged, ordinary apps are checked 19% faster, moved ones take about 1 ms. Idle CPU not measured.
 - `build/system` (`d32fa4404111`) is ready, not installed. Uncommitted. Next: another agent checks this, see the [report](docs/audits/2026/12/23.md#2026-12-23-claude-code-claude-opus-56--541-to-547-nearest-app-everywhere).
 
@@ -410,7 +441,7 @@ installing. #556 verified. No product changes, live trials, sanitizer runs, inst
   #546 hides a moved main process. Fix these and add regression cases before installing or committing.
 - Release and leak-checked ASan/UBSan passed `about-system-data` (68) and `about-window` (626) each.
   Compared 21 original and 31 additional cases with recorded signals. No actions on real apps or desktop review.
-- [Performance](docs/PERFORMANCE.md#2026-12-23-codex-gpt-6--recheck-of-536-to-540) for ordinary 24-process preparation was 233.1 → 234.0 µs.
+- [Performance](docs/performance/2026/12/23.md#2026-12-23-codex-gpt-6--recheck-of-536-to-540) for ordinary 24-process preparation was 233.1 → 234.0 µs.
   The author's measured extra cost for a moved Bitwarden is 0.98 ms per check.
 - Recheck edits cover the audit register, index, daily report, performance log, status and changelog only.
   The implementation and its tests remain uncommitted and uninstalled.
@@ -422,7 +453,7 @@ installing. #556 verified. No product changes, live trials, sanitizer runs, inst
   to fit the row's app. Changed `src/data/systemdata.{cpp,h}`, `tests/aboutwindow-test.cpp`, `tests/systemdata-test.cpp` and
   `docs/PLAN-APP-CONTROL.md` sections 3.1 and 4.
 - Release and leak-checked ASan/UBSan pass, sanitizer launch clean, 31 mutations caught, Codex's and Gemini's cases pass.
-  [Cost](docs/PERFORMANCE.md#2026-12-23-claude-code-claude-opus-56--one-set-of-ownership-rules-536-to-540): sampling unchanged, about 1 ms more per check for such an app. Idle CPU not measured.
+  [Cost](docs/performance/2026/12/23.md#2026-12-23-claude-code-claude-opus-56--one-set-of-ownership-rules-536-to-540): sampling unchanged, about 1 ms more per check for such an app. Idle CPU not measured.
 - `build/system` (`f5a7f75eea6a`) is ready, not installed. Uncommitted. Next: another agent checks #536 to #540, see the
   [report](docs/audits/2026/12/23.md#2026-12-23-claude-code-claude-opus-56--536-to-540-one-set-of-ownership-rules).
 
@@ -432,7 +463,7 @@ installing. #556 verified. No product changes, live trials, sanitizer runs, inst
   Fix the ownership checks and add regression tests. The original #530–#535 cases still pass.
 - Release and leak-checked ASan/UBSan passed `about-system-data` (68) and `about-window` (606). The 21-case probe
   recorded intended signals without delivering them. No live app actions or desktop review.
-- [Release measurements](docs/PERFORMANCE.md#2026-12-23-codex-gpt-6--app-control-at-33a36a3) for 24 readable processes were 234.0 → 233.7 µs
+- [Release measurements](docs/performance/2026/12/23.md#2026-12-23-codex-gpt-6--app-control-at-33a36a3) for 24 readable processes were 234.0 → 233.7 µs
   to prepare and 205.9 → 206.0 µs to recheck. All 24 hidden processes now qualify in the single-app fixture.
 - Updated the audit register, index, daily report, performance log, status and changelog only. No install or commit.
 
@@ -445,7 +476,7 @@ installing. #556 verified. No product changes, live trials, sanitizer runs, inst
 
 - Independently verified Claude Code's fix for **#535 (P2)** in the working tree over `b921272` (`8e9508fb40c1`). Marked **#535** **Verified in code** with no new findings; see [audit report](docs/audits/2026/12/23.md#2026-12-23-gemini-gemini-neon--verified-535).
 - Verified `build/locked-530/started-inside.cpp` before vs. after (`code [100..104]` / end `[100..102]` → `browser [103,104]` / end `[103,104]` and `code [100..102]` / end `[100..102]`), re-ran `repro-534.cpp` (C1 now puts `103` in `rival`'s row; C2–C7 and `repro.cpp` unchanged), caught all 24/24 mutations in `build/locked-530/mutate.py`, and passed full `about-system-data` in Release and leak-checked ASan/UBSan with zero `-Wall -Wextra` warnings and clean staged `DESTDIR` install/uninstall. All 4 installed files under `/usr/local` match `build/system` (`8e9508fb40c1`).
-- [Performance](docs/PERFORMANCE.md#2026-12-23-gemini-gemini-neon--independent-check-of-535): isolated before-#535 vs. after-#535 paired Release ABBA measured `−0.4 µs` without moved-main-process apps and `+2.0 µs` per 2 s sample with Bitwarden/Chromium open.
+- [Performance](docs/performance/2026/12/23.md#2026-12-23-gemini-gemini-neon--independent-check-of-535): isolated before-#535 vs. after-#535 paired Release ABBA measured `−0.4 µs` without moved-main-process apps and `+2.0 µs` per 2 s sample with Bitwarden/Chromium open.
 - Audit records and `build/audit-530/` evidence only; no source, test, or plan files edited; uncommitted. Next: awaits the user's word to commit and push #530–#535.
 
 ## 2026-12-23, Claude Code (Claude Opus 5.6) — Apps started inside a moved app keep their row (#535)
@@ -453,7 +484,7 @@ installing. #556 verified. No product changes, live trials, sanitizer runs, inst
 - Followed up on note C1 of Gemini's verification. Since #534, an app with its own launcher that was started inside a moved app, such as a browser
   from an editor's terminal, was counted under that app and couldn't be ended. It has its own row again. Changed
   `src/data/systemdata.cpp`, `tests/systemdata-test.cpp` and `docs/PLAN-APP-CONTROL.md` section 3.1.
-- Release and leak-checked ASan/UBSan pass, sanitizer launch clean, 24 mutations caught. [No measurable cost](docs/PERFORMANCE.md#2026-12-23-claude-code-claude-opus-56--rows-of-apps-started-inside-a-moved-app-535).
+- Release and leak-checked ASan/UBSan pass, sanitizer launch clean, 24 mutations caught. [No measurable cost](docs/performance/2026/12/23.md#2026-12-23-claude-code-claude-opus-56--rows-of-apps-started-inside-a-moved-app-535).
   Idle CPU not measured.
 - `build/system` (`8e9508fb40c1`) is ready, not installed. Uncommitted. Next: another agent checks #535, see the
   [report](docs/audits/2026/12/23.md#2026-12-23-claude-code-claude-opus-56--535-apps-started-inside-a-moved-app).
@@ -462,7 +493,7 @@ installing. #556 verified. No product changes, live trials, sanitizer runs, inst
 
 - Independently verified Claude Code's final working tree over `b921272` (`3e55911fe31a`, installed and tried by the user on real KeePassXC and Bitwarden). Marked **#530 (P2)**, **#531 (P1)**, **#532 (P2)**, **#533 (P1)**, and **#534 (P1)** **Verified in code** with no new findings; see [audit report](docs/audits/2026/12/23.md#2026-12-23-gemini-gemini-neon--verified-530-to-534).
 - Re-ran `build/audit-530/repro.cpp` (all 5 cases now pass), added a 7-case #534 edge-case probe (`build/audit-530/repro-534.cpp`), caught all 23 mutations in `build/locked-530/mutate.py`, and passed full `about-system-data` plus all 23 app-control/close/endTask functions (`70/70` cases) of `about-window-test` in both Release and leak-checked ASan/UBSan (`tests/lsan.supp`, zero warnings under `-Wall -Wextra`, staged `DESTDIR` install/uninstall clean, all 4 `/usr/local` installed files match `build/system`).
-- [Performance](docs/PERFORMANCE.md#2026-12-23-gemini-gemini-neon--independent-check-of-530-to-534): independent paired Release ABBA (`build/audit-530/bench-534.{sh,log}`, `bench-final.log`, no `systemd-run`) confirmed `+0.7 µs` per 2 s attribution sample without Bitwarden, `+3.0 µs` with Bitwarden (`+3.5 µs` within live spread), `176.6 µs` per action on Bitwarden's 8 hidden processes, and no regression on ordinary 24-process prepare/recheck.
+- [Performance](docs/performance/2026/12/23.md#2026-12-23-gemini-gemini-neon--independent-check-of-530-to-534): independent paired Release ABBA (`build/audit-530/bench-534.{sh,log}`, `bench-final.log`, no `systemd-run`) confirmed `+0.7 µs` per 2 s attribution sample without Bitwarden, `+3.0 µs` with Bitwarden (`+3.5 µs` within live spread), `176.6 µs` per action on Bitwarden's 8 hidden processes, and no regression on ordinary 24-process prepare/recheck.
 - Audit records and `build/audit-530/` evidence only; no source, test, or plan files edited; zero compiled files left in `build/locked-530/` or `build/audit-530/`; uncommitted. Next: awaits the user's word to commit and push.
 
 ## 2026-12-23, Claude Code (Claude Opus 5.6) — Final #530 to #534 installed and tried
@@ -475,7 +506,7 @@ installing. #556 verified. No product changes, live trials, sanitizer runs, inst
 
 - The search for a moved main process no longer goes through all app processes a second time. Same rules, chosen by the user. Changed
   `src/data/systemdata.cpp` and `tests/systemdata-test.cpp`.
-- [Cost](docs/PERFORMANCE.md#2026-12-23-claude-code-claude-opus-56--534-made-cheaper): 1 to 2.5 µs per sample instead of 3 to 5. The first entry understated it without such an app open.
+- [Cost](docs/performance/2026/12/23.md#2026-12-23-claude-code-claude-opus-56--534-made-cheaper): 1 to 2.5 µs per sample instead of 3 to 5. The first entry understated it without such an app open.
 - Release and leak-checked ASan/UBSan pass, sanitizer launch clean, 23 mutations caught. Idle CPU not measured.
 - `build/system` (`3e55911fe31a`) is ready, not installed. Uncommitted. Next: another agent checks #530 to #534, see the
   [report](docs/audits/2026/12/23.md#2026-12-23-claude-code-claude-opus-56--534-at-half-the-cost).
@@ -492,7 +523,7 @@ installing. #556 verified. No product changes, live trials, sanitizer runs, inst
   Chromium and was counted under System, so Close and End Task would have reached only its helpers. An app's moved main process now
   goes to the row its helpers were started in. Changed `src/data/systemdata.cpp`, `tests/systemdata-test.cpp` and `docs/PLAN-APP-CONTROL.md`
   section 3.1.
-- Release and leak-checked ASan/UBSan pass, sanitizer launch clean, 22 mutations caught. [Cost](docs/PERFORMANCE.md#2026-12-23-claude-code-claude-opus-56--finding-a-main-process-that-moved-534):
+- Release and leak-checked ASan/UBSan pass, sanitizer launch clean, 22 mutations caught. [Cost](docs/performance/2026/12/23.md#2026-12-23-claude-code-claude-opus-56--finding-a-main-process-that-moved-534):
   about 7 µs per sample while such an app is open, 1 µs otherwise, 60 µs per Close or End Task. Idle CPU not measured.
 - `build/system` is ready, not installed. The installed build has #530 to #533 only, so Bitwarden shouldn't be closed or ended with it.
   Uncommitted. Next: the user tries both apps, and another agent checks #530 to #534, see the
@@ -504,7 +535,7 @@ installing. #556 verified. No product changes, live trials, sanitizer runs, inst
   units that name no installed app (#533), and Chromium's `/proc/self/exe` no longer counts as this app (#532). Changed
   `src/data/systemdata.{cpp,h}`, `tests/systemdata-test.cpp` and `docs/PLAN-APP-CONTROL.md` section 4.
 - Release and leak-checked ASan/UBSan pass, sanitizer launch clean, 14 mutations caught, Gemini's own reproduction passes.
-  [Cost](docs/PERFORMANCE.md#2026-12-23-claude-code-claude-opus-56--530-after-the-fixes-for-531-to-533) unchanged.
+  [Cost](docs/performance/2026/12/23.md#2026-12-23-claude-code-claude-opus-56--530-after-the-fixes-for-531-to-533) unchanged.
 - Not tried with a real password manager and not seen by the user. `build/system` is ready, not installed. Uncommitted. Next: another
   agent rechecks #530 to #533, see the [report](docs/audits/2026/12/23.md#2026-12-23-claude-code-claude-opus-56--531-532-and-533-fixed).
 
@@ -516,7 +547,7 @@ installing. #556 verified. No product changes, live trials, sanitizer runs, inst
   - **#533 (P1):** In unmatched units (`*id == ""`), `scopedControlPids()` does not stop on a locked child's foreign launcher, letting an ancestor launcher overwrite `owner` (`[80, 81, 82]` instead of `[80]` for a locked `rival` under readable `terminal`).
 - `src/processes/appcontrol.cpp` changes and `endTaskLocked` / `endTaskLockedChild` checked out clean (plus extra `later-locked` case).
 - Checks: `about-system-data` and all 23 app-control/close/endTask functions (`70/70` cases) of `about-window-test` passed in Release and leak-checked ASan/UBSan; all 11 mutations in `build/locked-530/mutate.py` caught; zero `-Wall -Wextra` warnings; `desktop-file-validate` and staged `DESTDIR` install/uninstall clean; no leftover `systemd-run` units or processes; `python3 tools/check-audits.py` passed.
-- Performance: [independent paired Release ABBA check](docs/PERFORMANCE.md#2026-12-23-gemini-gemini-neon--independent-check-of-530) (`build/audit-530/bench.{cpp,sh,log}`, no `systemd-run`) confirmed no regression for ordinary apps (`235.8 → 233.2 µs` prepare, `207.5 → 205.1 µs` recheck on tmpfs) and ~`+9.1 µs`/proc prepare / ~`+6.9 µs`/proc recheck for hidden processes.
+- Performance: [independent paired Release ABBA check](docs/performance/2026/12/23.md#2026-12-23-gemini-gemini-neon--independent-check-of-530) (`build/audit-530/bench.{cpp,sh,log}`, no `systemd-run`) confirmed no regression for ordinary apps (`235.8 → 233.2 µs` prepare, `207.5 → 205.1 µs` recheck on tmpfs) and ~`+9.1 µs`/proc prepare / ~`+6.9 µs`/proc recheck for hidden processes.
 - Audit records and `build/audit-530/` evidence only; no source, test, or plan files edited; uncommitted; no install. Next: fix #531–#533 in `src/data/systemdata.cpp` and `tests/systemdata-test.cpp`, rebuild `build/system`, and re-audit #530–#533.
 
 ## 2026-12-23, Claude Code (Claude Opus 5.6) — Close and end apps that hide themselves (#530)
@@ -525,7 +556,7 @@ installing. #556 verified. No product changes, live trials, sanitizer runs, inst
   environment and mount namespace can't be read. They now go by command, uids, unit and the only graphical session. A process that looks
   like another app is still left alone. Changed `src/processes/appcontrol.cpp`, `src/data/systemdata.{cpp,h}`, their tests,
   `CMakeLists.txt` (test link options) and `docs/PLAN-APP-CONTROL.md` section 4.
-- Release and leak-checked ASan/UBSan pass, sanitizer launch clean, eleven mutations caught. [Cost](docs/PERFORMANCE.md#2026-12-23-claude-code-claude-opus-56--ending-apps-that-hide-themselves-530):
+- Release and leak-checked ASan/UBSan pass, sanitizer launch clean, eleven mutations caught. [Cost](docs/performance/2026/12/23.md#2026-12-23-claude-code-claude-opus-56--ending-apps-that-hide-themselves-530):
   nothing measurable for ordinary apps, about 16 µs per hidden process when closing or ending. Idle CPU not measured, no new work there.
 - My live and timing scripts used `systemd-run --user` against section 9 of that plan. Only their own scopes, none left.
 - Not tried with a real password manager and not seen by the user. `build/system` is ready, not installed. Uncommitted.
@@ -546,7 +577,7 @@ installing. #556 verified. No product changes, live trials, sanitizer runs, inst
   independent probe passed 8 extra edge cases (4-node layout, live open-tooltip transitions, mixed kinds, `temp-amd`, mixed
   limits and runtime `QTranslator`). `desktop-file-validate`, staged `build/system` install/uninstall, and
   `python3 tools/check-audits.py` passed.
-- [Independent Release measurement](docs/PERFORMANCE.md#2026-12-23-gemini-gemini-neon--independent-check-of-188): `25.070 → 31.710 µs`
+- [Independent Release measurement](docs/performance/2026/12/23.md#2026-12-23-gemini-gemini-neon--independent-check-of-188): `25.070 → 31.710 µs`
   (`+6.64 µs`) per changed reading with two AMD nodes and the tooltip open; closed, single-node and Intel paths unchanged
   within spread. Matches Claude's `+6.54 µs` and the cost chosen by the user.
 - Deleted compiled probe/helper binaries and object files in `build/node-note-188/` while keeping logs, scripts, probe
@@ -560,7 +591,7 @@ installing. #556 verified. No product changes, live trials, sanitizer runs, inst
   limits line. One node and Intel packages read as before. The longer wording of December 9 was built first. The user asked to
   reduce its cost and chose this one. Changed `src/cpu/cpupage.cpp`, `tests/cpupage-test.cpp`, `docs/PLAN-AMD-CPU-TEMPERATURE.md`
   and `docs/PLAN-TEMPERATURE-COLOURS.md`.
-- [Cost](docs/PERFORMANCE.md#2026-12-23-claude-code-claude-opus-56--shorter-note-for-several-amd-nodes-188): 25.8 → 32.3 µs per changed reading while that tooltip is open with two nodes (37.7 with the
+- [Cost](docs/performance/2026/12/23.md#2026-12-23-claude-code-claude-opus-56--shorter-note-for-several-amd-nodes-188): 25.8 → 32.3 µs per changed reading while that tooltip is open with two nodes (37.7 with the
   longer note), because Qt measures one more line of text. No measurable change elsewhere.
 - Release and leak-checked ASan/UBSan pass all 25 targets with the two usual skips, sanitizer launch clean, three mutations caught.
 - Not seen on real AMD hardware or in Plasma, only as an offscreen image. `build/system` is ready, not installed. Uncommitted.
@@ -575,7 +606,7 @@ installing. #556 verified. No product changes, live trials, sanitizer runs, inst
 - Recorded [Claude's review and the fix](docs/audits/2026/12/23.md#2026-12-23-codex-gpt-6--migration-review-and-evidence-check).
   The migration must match all 529 reviewed dispositions. Later changes to
   state or priority require a new report line naming the ID.
-- All 43 checker tests passed. [Validation time](docs/PERFORMANCE.md#2026-12-23-codex-gpt-6--audit-evidence-check)
+- All 43 checker tests passed. [Validation time](docs/performance/2026/12/23.md#2026-12-23-codex-gpt-6--audit-evidence-check)
   went from 55.37 to 51.98 ms in memory. The reconstruction command passed
   in Bash and zsh. No application changes or additional app runs.
 - The user approved one local migration commit. Next, Claude checks the
@@ -593,7 +624,7 @@ installing. #556 verified. No product changes, live trials, sanitizer runs, inst
   `6946097`. Added two December 23 reports after the preserved prefix.
   Updated `AGENTS.md`, `PLAN.md` and the [review checklist](docs/plans/PLAN-AUDIT-CLEANUP.md#migration-review-checklist).
 - Added `tools/check-audits.py` and `tools/test-check-audits.py`. All 35
-  checker tests passed. Checker median 139 ms. See the [validation log](docs/PERFORMANCE.md#2026-12-23-codex-gpt-6--audit-migration-validation).
+  checker tests passed. Checker median 139 ms. See the [validation log](docs/performance/2026/12/23.md#2026-12-23-codex-gpt-6--audit-migration-validation).
   Release and leak-checked ASan/UBSan passed 25/25 targets each, with
   two native process-action skips per build. No app change, install or push.
   Uncommitted. Next, independent migration review before commit approval.
@@ -3120,7 +3151,7 @@ run this as the desktop user with the Release benchmark built. Repeat
 under load with a different output filename. The script changes no policy.
 
 ```bash
-cd /home/pieman/Files/Archive/projects/platinum-task-manager/platinum-tm
+cd ~/Files/Archive/projects/platinum-task-manager/platinum-tm
 python3 tools/precise-clocks-live.py > build/precise-clocks-live.jsonl
 ```
 

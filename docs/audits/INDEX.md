@@ -610,6 +610,10 @@ Jump to [#1](#finding-1) · [#100](#finding-100) · [#200](#finding-200) · [#30
 | <a id="finding-587"></a>#587 | P3 | Docs layout | Correct the front page text and the listing command | Verified in plan | [12/24 L944](2026/12/24.md#2026-12-24-claude-code-claude-opus-56--performance-layout-plan-recheck-and-second-audit) | [12/24 L978](2026/12/24.md#2026-12-24-claude-code-claude-opus-56--performance-layout-plan-586-to-589-rechecked) |
 | <a id="finding-588"></a>#588 | P3 | Docs layout | Require upkeep of the baselines table and define its Commit column | Verified in plan | [12/24 L946](2026/12/24.md#2026-12-24-claude-code-claude-opus-56--performance-layout-plan-recheck-and-second-audit) | [12/24 L980](2026/12/24.md#2026-12-24-claude-code-claude-opus-56--performance-layout-plan-586-to-589-rechecked) |
 | <a id="finding-589"></a>#589 | P3 | Docs layout | Allow listed redactions and reject new home paths | Verified in plan | [12/24 L948](2026/12/24.md#2026-12-24-claude-code-claude-opus-56--performance-layout-plan-recheck-and-second-audit) | [12/24 L982](2026/12/24.md#2026-12-24-claude-code-claude-opus-56--performance-layout-plan-586-to-589-rechecked) |
+| <a id="finding-590"></a>#590 | P3 | Docs layout | Name the right daily file for the December 6 line references | Verified in plan | [12/24 L1001](2026/12/24.md#2026-12-24-claude-code-claude-opus-56--performance-log-split-audit) | [12/24 L1042](2026/12/24.md#2026-12-24-claude-code-claude-opus-56--performance-log-split-590-to-593-rechecked) |
+| <a id="finding-591"></a>#591 | P3 | Docs layout | Link the clock replay README to its measurement | Verified in plan | [12/24 L1003](2026/12/24.md#2026-12-24-claude-code-claude-opus-56--performance-log-split-audit) | [12/24 L1044](2026/12/24.md#2026-12-24-claude-code-claude-opus-56--performance-log-split-590-to-593-rechecked) |
+| <a id="finding-592"></a>#592 | P3 | Docs layout | Update the plan opening and the push status | Verified in plan | [12/24 L1005](2026/12/24.md#2026-12-24-claude-code-claude-opus-56--performance-log-split-audit) | [12/24 L1046](2026/12/24.md#2026-12-24-claude-code-claude-opus-56--performance-log-split-590-to-593-rechecked) |
+| <a id="finding-593"></a>#593 | P3 | Checker | Let one redaction cover imported and later text of the same day | Verified in code | [12/24 L1007](2026/12/24.md#2026-12-24-claude-code-claude-opus-56--performance-log-split-audit) | [12/24 L1048](2026/12/24.md#2026-12-24-claude-code-claude-opus-56--performance-log-split-590-to-593-rechecked) |
 
 ## Calendar
 
@@ -642,7 +646,7 @@ ranges. Its last row covers only the original prefix of December 23.
 | [2026-12-21](2026/12/21.md) | 25 |
 | [2026-12-22](2026/12/22.md) | 43 |
 | [2026-12-23](2026/12/23.md) | 54 |
-| [2026-12-24](2026/12/24.md) | 45 |
+| [2026-12-24](2026/12/24.md) | 48 |
 
 ### Reports without a Platinum ID in the original log
 
@@ -668,7 +672,7 @@ Use their replacements here. The imported text is byte-identical to `6946097`.
 | Baseline line | Archived file and line | Replacement |
 | ---: | --- | --- |
 | 576 | `legacy-status.md:576` | [AGENTS.md](../../AGENTS.md#layout) |
-| 10941 | `2026/12/09.md:980` | [docs/PERFORMANCE.md](../../docs/PERFORMANCE.md#2026-12-09-codex-gpt-6--processes-cgroup-ownership-watches-168172) |
+| 10941 | `2026/12/09.md:980` | [docs/performance/2026/12/09.md](../performance/2026/12/09.md#2026-12-09-codex-gpt-6--processes-cgroup-ownership-watches-168172) |
 | 13880 | `2026/12/11.md:8` | [docs/PERFORMANCE.md](../../docs/PERFORMANCE.md) |
 | 14582 | `2026/12/11.md:710` | [docs/PERFORMANCE.md](../../docs/PERFORMANCE.md) |
 
