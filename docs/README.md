@@ -8,12 +8,11 @@ use the app is in the [project README](../README.md).
 | Document | What it's for |
 | --- | --- |
 | [Project guide](../AGENTS.md) | The rules for working on this project. Read it first. |
-| [Status and decisions](../PLAN.md) | Where things stand, who works on what, and the user's decisions |
+| [Status and decisions](../PLAN.md) | Where things stand, who works on what, what waits to be done, and the user's decisions |
 | [Changelog](../CHANGELOG.md) | Unfinished work, the newest sessions and what happened on each day. The entries are in [changelog/](changelog/). |
 | [Audit register](../AUDIT.md) | Findings that are still open. All of them are in the [index](audits/INDEX.md). |
 | [Performance](PERFORMANCE.md) | How to measure and current baselines. Daily logs are in [performance/](performance/). |
 | [Workarounds and assumptions](WORKAROUNDS.md) | What the code relies on in other software. Look here before changing code, and after updates of Qt, Plasma or the kernel. |
-| [Next work](NEXT-WORK.md) | What waits to be done |
 
 ## Plans
 
@@ -74,6 +73,8 @@ A plan says why something works the way it does. The states are from
   a finding by its number.
 - [Changelog entries](changelog/) are sorted by day (`YYYY/MM/DD.md`), oldest
   first and append-only once committed.
+- [Earlier status notes](STATUS-HISTORY.md) are what stood in
+  [Status and decisions](../PLAN.md) until 2026-12-25. Nothing is added there.
 - [Performance logs](performance/) are sorted by day (`YYYY/MM/DD.md`),
   append-only once committed. [Performance](PERFORMANCE.md) holds the measurement
   guide and current baselines.

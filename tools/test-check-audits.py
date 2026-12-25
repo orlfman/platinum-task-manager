@@ -879,5 +879,83 @@ class ChangelogTest(unittest.TestCase):
                 links({**base, path: base[path] + b"\n[x](" + link + b")\n"})
 
 
+class PlanTest(unittest.TestCase):
+    """One status note in PLAN.md and an archive of the earlier ones that stays as it is."""
+    ARCHIVE = b"# Earlier status notes\n\n**Old, 2026-12-02 (Test).** Done.\n"
+    TOP = "# Plan\n\n## Status\n\n"
+    NOTE = "**Now, 2026-12-25 (Test).** [Findings](AUDIT.md).\nNothing waits.\n"
+    REST = "\n### Claims\n\n| Area | Claimed by |\n| --- | --- |\n\n## Decisions\n\n1. One.\n\n**Bold.**\n"
+
+    def setUp(self):
+        digest = patch.object(audit, "STATUS_DIGEST", audit.sha256(self.ARCHIVE).hexdigest())
+        digest.start()
+        self.addCleanup(digest.stop)
+
+    def files(self, note=NOTE, **changes):
+        return {audit.STATUS: self.ARCHIVE, audit.PLAN: (self.TOP + note + self.REST).encode(), **changes}
+
+    def fails(self, why, files):
+        with self.assertRaisesRegex(ValueError, why):
+            audit.check_plan(files)
+
+    def test_one_note(self):
+        audit.check_plan(self.files())
+        audit.check_plan(self.files(self.NOTE + "\nA second paragraph.\n"))
+        # Bold text at the start of a later line isn't another note.
+        audit.check_plan(self.files(self.NOTE + "**#1** is fixed.\n\n**The user agreed on 2026-12-25,** too.\n"))
+        audit.check_plan(self.files("**A title that\nwraps, 2026-12-25 (Test,\nModel).** Text.\n"))
+
+    def test_every_archived_note_is_recognized(self):
+        notes = SNAPSHOT(None, [audit.STATUS])[audit.STATUS].decode().split("\n---\n\n", 1)[1]
+        self.assertEqual(len(audit.NOTE.findall(notes)), 506)
+
+    def test_notes_that_pile_up(self):
+        why = "needs one status note"
+        self.fails(why, self.files(self.NOTE + "\n" + self.NOTE))
+        self.fails(why, self.files(self.NOTE + "\n### Earlier status (historical)\n"))
+        self.fails(why, self.files(self.NOTE + "line\n" * audit.STATUS_LINES))
+        self.fails(why, self.files(""))
+        self.fails(why, self.files("No heading.\n"))
+        # Also after the Claims table and in other sections.
+        plan = self.files()[audit.PLAN]
+        for place in (b"## Decisions\n", b"**Bold.**\n"):
+            old = plan.replace(place, b"**Old, 2026-12-24 (Test).** Done.\n\n" + place)
+            self.fails(why, self.files(**{audit.PLAN: old}))
+        for text in (b"### Earlier status (historical)\n\n", b"Some older text.\n\n"):
+            self.fails("only the Claims table",
+                       self.files(**{audit.PLAN: plan.replace(b"## Decisions\n", text + b"## Decisions\n")}))
+
+    def test_sections(self):
+        self.fails("Status section", self.files(**{audit.PLAN: b"# Plan\n"}))
+        self.fails("Claims", self.files(**{audit.PLAN: (self.TOP + self.NOTE).encode()}))
+        self.fails("home path", self.files(self.NOTE + "/home/alice/x\n"))
+
+    def test_archive(self):
+        self.fails("changed", self.files(**{audit.STATUS: self.ARCHIVE + b"\n**New.**\n"}))
+        self.fails("missing docs/STATUS", {audit.PLAN: self.files()[audit.PLAN]})
+        self.fails("missing PLAN", {audit.STATUS: self.ARCHIVE})
+
+    def test_deleted_archive_is_not_skipped(self):
+        with (patch.object(audit, "check_history"), patch.object(audit, "has_perf", return_value=False),
+              patch.object(audit, "has_log", return_value=False)):
+            with self.assertRaisesRegex(ValueError, "missing docs/STATUS"):
+                audit.validate({audit.PLAN: b""}, self.files(), date(2026, 12, 25), {})
+
+    def test_links(self):
+        parts = audit.split(audit.git("show", audit.BASE + ":AUDIT.md"))
+        base = {**SNAPSHOT(audit.PERF_BASE), **self.files()}
+        catalog = audit.reports(base)
+
+        def links(files):
+            with patch.object(audit, "snapshot", side_effect=lambda view, names: SNAPSHOT(audit.PERF_BASE, names)):
+                audit.check_links(files, catalog, parts, plan_active=True)
+        links(base)
+        links({**base, audit.STATUS: self.ARCHIVE + b"[x](../build/gone.html)\n"})
+        for path, link in ((audit.PLAN, b"NOPE.md"), (audit.PLAN, b"#nope"), (audit.PLAN, b"build/gone.html"),
+                           (audit.STATUS, b"NOPE.md")):
+            with self.assertRaisesRegex(ValueError, "broken link|missing target"):
+                links({**base, path: base[path] + b"\n[x](" + link + b")\n"})
+
+
 if __name__ == "__main__":
     unittest.main()

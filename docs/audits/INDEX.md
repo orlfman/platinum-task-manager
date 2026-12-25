@@ -620,6 +620,9 @@ Jump to [#1](#finding-1) · [#100](#finding-100) · [#200](#finding-200) · [#30
 | <a id="finding-597"></a>#597 | P3 | Checker | Compare titles and refuse home paths on the changelog page | Verified in code | [12/25 L7](2026/12/25.md#2026-12-25-claude-code-claude-opus-56--changelog-split-audited-by-its-author) | [12/25 L31](2026/12/25.md#2026-12-25-antigravity-gemini-neon--independent-audit-of-changelog-split-and-596-to-599) |
 | <a id="finding-598"></a>#598 | P3 | Changelog layout | Correct the unfinished work when committing | Verified in plan | [12/25 L9](2026/12/25.md#2026-12-25-claude-code-claude-opus-56--changelog-split-audited-by-its-author) | [12/25 L33](2026/12/25.md#2026-12-25-antigravity-gemini-neon--independent-audit-of-changelog-split-and-596-to-599) |
 | <a id="finding-599"></a>#599 | P3 | Performance log | Give the checker's cost after the commit | Verified in plan | [12/25 L11](2026/12/25.md#2026-12-25-claude-code-claude-opus-56--changelog-split-audited-by-its-author) | [12/25 L35](2026/12/25.md#2026-12-25-antigravity-gemini-neon--independent-audit-of-changelog-split-and-596-to-599) |
+| <a id="finding-600"></a>#600 | P3 | Plan layout | Add three unsettled items from status history to Next work | Verified in plan | [12/25 L49](2026/12/25.md#2026-12-25-antigravity-gemini-neon--planmd-cleanup-audit) | [12/25 L82](2026/12/25.md#2026-12-25-antigravity-gemini-neon--planmd-cleanup-recheck-600-to-602-and-full-audit) |
+| <a id="finding-601"></a>#601 | P3 | Checker | Fix check_plan() bold-line false positive and post-Claims bypass | Verified in code | [12/25 L51](2026/12/25.md#2026-12-25-antigravity-gemini-neon--planmd-cleanup-audit) | [12/25 L84](2026/12/25.md#2026-12-25-antigravity-gemini-neon--planmd-cleanup-recheck-600-to-602-and-full-audit) |
+| <a id="finding-602"></a>#602 | P3 | Plan layout | Fix AGENTS.md date/Claims scope, Order of work scope, and line counts | Verified in plan | [12/25 L53](2026/12/25.md#2026-12-25-antigravity-gemini-neon--planmd-cleanup-audit) | [12/25 L86](2026/12/25.md#2026-12-25-antigravity-gemini-neon--planmd-cleanup-recheck-600-to-602-and-full-audit) |
 
 ## Calendar
 
@@ -653,7 +656,7 @@ ranges. Its last row covers only the original prefix of December 23.
 | [2026-12-22](2026/12/22.md) | 43 |
 | [2026-12-23](2026/12/23.md) | 54 |
 | [2026-12-24](2026/12/24.md) | 51 |
-| [2026-12-25](2026/12/25.md) | 2 |
+| [2026-12-25](2026/12/25.md) | 5 |
 
 ### Reports without a Platinum ID in the original log
 

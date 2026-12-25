@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-FileCopyrightText: 2026 orlfman
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Check Platinum's audit, performance and changelog archives. Requires the local Git history."""
+"""Check Platinum's audit, performance, changelog and status archives. Requires the local Git history."""
 
 import argparse
 from collections import Counter
@@ -27,13 +27,22 @@ PERF_ARCHIVE = "docs/performance/"
 PERF_FRONT = "docs/PERFORMANCE.md"
 LOG_ARCHIVE = "docs/changelog/"
 LOG_FRONT = "CHANGELOG.md"
+PLAN = "PLAN.md"
+# The status notes PLAN.md had until 2026-12-25. Nothing is added to them.
+# Removing private material needs the user's OK and a new digest.
+STATUS = "docs/STATUS-HISTORY.md"
+STATUS_DIGEST = "b075a07ec00ac9e66b9094f7f4b080aa4ec46e916e6481f9630d9537c43b31cd"
+# PLAN.md holds one status note, which is replaced. This keeps it short. A note
+# starts a line with "**Title, YYYY-MM-DD (Agent, Model).**", which may wrap.
+STATUS_LINES = 20
+NOTE = re.compile(r"^\*\*(?:(?:(?!\*\*)[\s\S])*?,\s)?\d{4}-\d{2}-\d{2}\s?[(;.,:]", re.M)
 INDEX = ARCHIVE + "INDEX.md"
 MANIFEST = ARCHIVE + "MANIFEST.tsv"
 LEGACY = ARCHIVE + "legacy-status.md"
 TRACE = "docs/FINDING-RECONCILIATION-2026-12-23.md"
 REGISTER = "AUDIT.md"
 FILES = [REGISTER, ARCHIVE, PERF_ARCHIVE, TRACE, "AGENTS.md", PERF_FRONT,
-         LOG_ARCHIVE, LOG_FRONT]
+         LOG_ARCHIVE, LOG_FRONT, PLAN, STATUS]
 ACTIVE = ("Open", "Plan recheck", "Code recheck", "User decision", "Needs reconciliation")
 CLOSED = ("Verified in code", "Verified in plan", "Accepted", "Deferred", "Not an issue")
 PRIORITIES = ("P1", "P2", "P3")
@@ -405,6 +414,26 @@ def check_changelog(files, previous, today, log_parts):
     return len(catalog)
 
 
+def check_plan(files):
+    """Keep the old status notes as they are and PLAN.md free of new old ones."""
+    require(STATUS in files, f"missing {STATUS}")
+    require(sha256(files[STATUS]).hexdigest() == STATUS_DIGEST, f"{STATUS} changed")
+    require(PLAN in files, f"missing {PLAN}")
+    text = files[PLAN].decode()
+    require(not HOME_PATH_ANY.search(files[PLAN]), f"home path in {PLAN}")
+    parts = re.split(r"(?m)^## Status\n", text)
+    require(len(parts) == 2, f"missing or duplicate Status section in {PLAN}")
+    section = re.split(r"(?m)^## ", parts[1])[0]
+    require(section.count("### Claims\n") == 1, f"missing or duplicate Claims in {PLAN}")
+    note, claims = section.split("### Claims\n")
+    note = note.strip("\n")
+    require(NOTE.match(note) and len(NOTE.findall(text)) == 1 and "\n#" not in note
+            and note.count("\n") < STATUS_LINES,
+            f"{PLAN} needs one status note of at most {STATUS_LINES} lines, replace the old one")
+    require(all(line.startswith("|") for line in claims.split("\n") if line),
+            f"only the Claims table may follow the status note in {PLAN}")
+
+
 def reports(files, pattern=DAY, require_unique_h2=False):
     """Map each rendered report heading to its inclusive line range."""
     result = {}
@@ -599,13 +628,16 @@ def check_tables(files, catalog, today, parts, previous=None):
     return len(allocated)
 
 
-def check_links(files, catalog, parts, rev=None, perf_active=False, log_active=False):
+def check_links(files, catalog, parts, rev=None, perf_active=False, log_active=False,
+                plan_active=False):
     anchors = set(catalog)
     indexed = [INDEX, REGISTER, TRACE, "AGENTS.md", PERF_FRONT]
     if perf_active:
         indexed.extend(sorted(days(files, PERF_DAY)))
     if log_active:
         indexed.extend([LOG_FRONT, *sorted(days(files, LOG_DAY))])
+    if plan_active:
+        indexed.extend([PLAN, STATUS])
     for path in indexed:
         text = files[path].decode()
         anchors.update(path + "#" + anchor for _, anchor in headings(text.splitlines()))
@@ -624,6 +656,8 @@ def check_links(files, catalog, parts, rev=None, perf_active=False, log_active=F
         sources.extend([PERF_FRONT, *sorted(days(files, PERF_DAY))])
     if log_active:
         sources.extend([LOG_FRONT, *sorted(days(files, LOG_DAY))])
+    if plan_active:
+        sources.extend([PLAN, STATUS])
     for path in sources:
         imported = parts.get(path, b"")
         text = files[path][len(imported):].decode()
@@ -632,6 +666,8 @@ def check_links(files, catalog, parts, rev=None, perf_active=False, log_active=F
                 if url.startswith(("http://", "https://")):
                     continue
                 key = target(path, url)
+                if path == STATUS and key.startswith("build/"):
+                    continue  # One old note links to a local mockup outside Git.
                 if key not in anchors and key not in files:
                     name, _, anchor = key.partition("#")
                     if not anchor and name.rstrip("/") in dirs:
@@ -691,6 +727,9 @@ def validate(files, previous, today, parts, rev=None, perf_parts=None, log_parts
     if log_active:
         require(log_parts is not None, "missing changelog baseline")
         log_entries = check_changelog(files, previous, today, log_parts)
+    plan_active = STATUS in files or STATUS in previous
+    if plan_active:
+        check_plan(files)
     catalog = reports(files)
     count = check_tables(files, catalog, today, parts, previous)
     if INDEX in previous:
@@ -700,7 +739,8 @@ def validate(files, previous, today, parts, rev=None, perf_parts=None, log_parts
         abandoned = table(previous[REGISTER].decode(), "Abandoned reservations", 4)
         current = table(files[REGISTER].decode(), "Abandoned reservations", 4)
         require(all(row in current for row in abandoned), "abandoned ID reused")
-    check_links(files, catalog, parts, rev, perf_active=perf_active, log_active=log_active)
+    check_links(files, catalog, parts, rev, perf_active=perf_active, log_active=log_active,
+                plan_active=plan_active)
     summary = f"{count} IDs, {len(catalog)} reports, {len(days(files))} days, baseline SHA-256 {DIGEST}"
     if perf_active:
         summary += f"; perf {len(perf_entries)} entries, {len(days(files, PERF_DAY))} days"

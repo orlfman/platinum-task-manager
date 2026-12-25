@@ -86,8 +86,8 @@ and anything that changes how the app looks or behaves.
 
 ## Read first
 
-1. `PLAN.md`, its **status block** first: where things stand, what waits on
-   the user, the next work, the suites to run, and the Claims table.
+1. `PLAN.md`: where things stand, the suites to run, the Claims table, the next
+   work and what waits on the user, and the user's decisions.
 2. [Changelog](CHANGELOG.md): unfinished work and the newest sessions. Open the
    newest entries it links to for what was done and what's next.
 3. [Audit register](AUDIT.md) for active findings and reservations.
@@ -153,11 +153,14 @@ from `cpu/cpudata.h`. Folder names do not imply separate build targets.
   append-only daily reports (`YYYY/MM/DD.md`), `legacy-status.md` and
   `MANIFEST.tsv`. The [migration trace](docs/FINDING-RECONCILIATION-2026-12-23.md)
   explains the initial rows. `tools/check-audits.py` validates the audit,
-  performance and changelog archives.
+  performance and changelog archives and `PLAN.md`'s status.
 - `CHANGELOG.md` is the short page with unfinished work, the newest sessions and
   one line per day. The entries are in `docs/changelog/` (append-only daily
   files `YYYY/MM/DD.md`, oldest first). Until 2026-12-25 all of them were in
   `CHANGELOG.md`, newest first.
+- `PLAN.md` holds only what is current. `docs/STATUS-HISTORY.md` has the status
+  notes up to 2026-12-25, when the file was shortened, and never changes. `docs/NEXT-WORK.md` only leads
+  older links to `PLAN.md`.
 - `docs/` holds `PERFORMANCE.md` (measurement guide, replay note, historical
   lookup commits, and current baselines), `docs/performance/` (append-only
   daily measurement logs `YYYY/MM/DD.md`), and `WORKAROUNDS.md`. [`docs/README.md`](docs/README.md) lists every
@@ -296,11 +299,12 @@ and `audit` for the register, index and daily reports.
   `<agent> (<model>), <session or short task>, <date>`.
 - Only edit files inside your claimed area. A problem found elsewhere becomes
   a finding in the audit workflow below.
-- `shared` covers `AGENTS.md`, `PLAN.md` outside the status block,
+- `shared` covers `AGENTS.md`, `PLAN.md` outside the status block and Next work,
   `CMakeLists.txt`, `docs/PERFORMANCE.md` outside its Current baselines table,
   `tools/`, and `.gitignore`. The checker and its tests are under `shared`.
   Any agent may append its entry to today's `docs/changelog/YYYY/MM/DD.md` and
-  update `CHANGELOG.md` for it, edit its Claims row, append a
+  update `CHANGELOG.md` for it, edit its Claims row, replace the status note and
+  update Next work in `PLAN.md`, append a
   measurement to today's `docs/performance/YYYY/MM/DD.md`, or update the
   Current baselines row in `docs/PERFORMANCE.md` that its measurement replaces.
 - `audit` is independent of `shared`. Hold it only for the short register,
@@ -317,8 +321,12 @@ When finishing or stopping, even partway:
 
 1. Append a dated entry to the end of today's `docs/changelog/YYYY/MM/DD.md`
    and update `CHANGELOG.md` (see below).
-2. Update `PLAN.md`'s status block. Link to the [register](AUDIT.md)
-   instead of repeating totals. Clear your Claims row (`nobody`).
+2. Replace the note in `PLAN.md`'s status block, at most 20 lines, starting with
+   `**<Title>, YYYY-MM-DD (<Agent>, <model>).**`. Don't keep
+   the old one: before replacing it, make sure that your or an earlier changelog
+   entry has what it says, and move anything still open to Next work. Link to the
+   [register](AUDIT.md) instead of repeating totals. Update Next work: add what
+   came up, remove what is done or dropped. Clear your Claims row (`nobody`).
 3. Publish audits, re-tests and measurements as below, including a link
    to the measured entry in `docs/performance/YYYY/MM/DD.md`.
 4. Describe uncommitted or half-done work in the changelog entry: which files,
@@ -659,6 +667,9 @@ ctest --test-dir build/release --output-on-failure
 - Visual changes: check them in stock Plasma light and dark
   (`tools/preview-plasma-light.sh`, `tools/preview-plasma-dark.sh`, with
   `--screenshot FILE`), not only in the user's own theme (Platinum).
+- When the user says that they tried or saw something, write it down in the
+  same session, in the changelog entry: what they tried, the result in their words,
+  and the date. Remove it from Next work. Otherwise later agents ask again.
 - A change isn't "done" until the user has seen it on screen. Offscreen and
   nested-KWin tests don't count; say plainly when they haven't.
 
