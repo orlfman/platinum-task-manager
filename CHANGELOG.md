@@ -31,6 +31,7 @@ work is finished or dropped. What is planned for later is in
 
 | Entry | Outcome |
 | --- | --- |
+| [2026-12-25 · Applications tab review audited (#603 to #609)](docs/changelog/2026/12/25.md#2026-12-25-antigravity-gemini-neon--applications-tab-review-audited-603-to-609) | Opened #603–#609 covering Applications reliability, idle PSS cost, and non-KDE/LXQt compatibility. |
 | [2026-12-25 · PLAN.md cleanup rechecked (#600 to #602 verified)](docs/changelog/2026/12/25.md#2026-12-25-antigravity-gemini-neon--planmd-cleanup-rechecked-600-to-602-verified) | #600 to #602 verified, full audit clean, ready to commit. |
 | [2026-12-25 · PLAN.md cleanup, #600 to #602 corrected](docs/changelog/2026/12/25.md#2026-12-25-claude-code-claude-opus-56--planmd-cleanup-600-to-602-corrected) | The user's tries of Preferences and Take Screenshot recorded, an idea added to Next work, the status check made stricter. |
 | [2026-12-25 · PLAN.md cleanup audited (#600 to #602)](docs/changelog/2026/12/25.md#2026-12-25-antigravity-gemini-neon--planmd-cleanup-audited-600-to-602) | Archive and timings hold up; #600 to #602 opened. |
@@ -40,13 +41,12 @@ work is finished or dropped. What is planned for later is in
 | [2026-12-25 · Changelog in daily files](docs/changelog/2026/12/25.md#2026-12-25-claude-code-claude-opus-56--changelog-in-daily-files) | 560 entries moved to daily files, this page and the checker follow them. |
 | [2026-12-24 · Current baselines table rechecked](docs/changelog/2026/12/24.md#2026-12-24-claude-code-claude-opus-56--current-baselines-table-rechecked) | #594 and #595 verified, performance layout finished. |
 | [2026-12-24 · Current baselines table, #594 and #595 corrected](docs/changelog/2026/12/24.md#2026-12-24-antigravity-gemini-neon--current-baselines-table-594-and-595-corrected) | Both findings corrected in the baselines table. |
-| [2026-12-24 · Current baselines table audited](docs/changelog/2026/12/24.md#2026-12-24-claude-code-claude-opus-56--current-baselines-table-audited) | Table sound, #594 and #595 opened. |
 
 ## Days
 
 | Day | Entries | What happened |
 | --- | ---: | --- |
-| [2026-12-25](docs/changelog/2026/12/25.md) | 7 | Changelog split into daily files. `PLAN.md` shortened to what is current, audited and rechecked. |
+| [2026-12-25](docs/changelog/2026/12/25.md) | 8 | Changelog split into daily files. `PLAN.md` shortened to what is current, audited and rechecked. Applications tab reviewed (#603 to #609). |
 | [2026-12-24](docs/changelog/2026/12/24.md) | 53 | Memory figure for apps that hide themselves, Processes headings with large fonts, app control for start scripts and terminal units. Record of workarounds, first live run on Intel's xe driver, `docs/` and the performance log organized. |
 | [2026-12-23](docs/changelog/2026/12/23.md) | 57 | Close and end apps that hide themselves, one set of ownership rules for rows and actions. Space on NTFS disks and FAT sticks. Audit log split into daily reports with a register. |
 | [2026-12-22](docs/changelog/2026/12/22.md) | 48 | Disk page, planned and built, with ZFS and bcachefs. Feature freeze decided. |

@@ -623,6 +623,13 @@ Jump to [#1](#finding-1) · [#100](#finding-100) · [#200](#finding-200) · [#30
 | <a id="finding-600"></a>#600 | P3 | Plan layout | Add three unsettled items from status history to Next work | Verified in plan | [12/25 L49](2026/12/25.md#2026-12-25-antigravity-gemini-neon--planmd-cleanup-audit) | [12/25 L82](2026/12/25.md#2026-12-25-antigravity-gemini-neon--planmd-cleanup-recheck-600-to-602-and-full-audit) |
 | <a id="finding-601"></a>#601 | P3 | Checker | Fix check_plan() bold-line false positive and post-Claims bypass | Verified in code | [12/25 L51](2026/12/25.md#2026-12-25-antigravity-gemini-neon--planmd-cleanup-audit) | [12/25 L84](2026/12/25.md#2026-12-25-antigravity-gemini-neon--planmd-cleanup-recheck-600-to-602-and-full-audit) |
 | <a id="finding-602"></a>#602 | P3 | Plan layout | Fix AGENTS.md date/Claims scope, Order of work scope, and line counts | Verified in plan | [12/25 L53](2026/12/25.md#2026-12-25-antigravity-gemini-neon--planmd-cleanup-audit) | [12/25 L86](2026/12/25.md#2026-12-25-antigravity-gemini-neon--planmd-cleanup-recheck-600-to-602-and-full-audit) |
+| <a id="finding-603"></a>#603 | P2 | App control | Silent failure when LibTaskManager plugin fails to load | Open | [12/25 L100](2026/12/25.md#2026-12-25-antigravity-gemini-neon--applications-tab-production-readiness-and-non-kde-review-603-to-609) | [12/25 L100](2026/12/25.md#2026-12-25-antigravity-gemini-neon--applications-tab-production-readiness-and-non-kde-review-603-to-609) |
+| <a id="finding-604"></a>#604 | P2 | App control | Blocking nested modal QMessageBox calls in confirmEndTask() | Open | [12/25 L102](2026/12/25.md#2026-12-25-antigravity-gemini-neon--applications-tab-production-readiness-and-non-kde-review-603-to-609) | [12/25 L102](2026/12/25.md#2026-12-25-antigravity-gemini-neon--applications-tab-production-readiness-and-non-kde-review-603-to-609) |
+| <a id="finding-605"></a>#605 | P2 | Apps | High idle CPU and synchronous PSS scan bursts on Applications | Open | [12/25 L104](2026/12/25.md#2026-12-25-antigravity-gemini-neon--applications-tab-production-readiness-and-non-kde-review-603-to-609) | [12/25 L104](2026/12/25.md#2026-12-25-antigravity-gemini-neon--applications-tab-production-readiness-and-non-kde-review-603-to-609) |
+| <a id="finding-606"></a>#606 | P2 | Apps | Applications tab empty on non-app.slice systemd desktops and omits unregistered GUI apps | Open | [12/25 L106](2026/12/25.md#2026-12-25-antigravity-gemini-neon--applications-tab-production-readiness-and-non-kde-review-603-to-609) | [12/25 L106](2026/12/25.md#2026-12-25-antigravity-gemini-neon--applications-tab-production-readiness-and-non-kde-review-603-to-609) |
+| <a id="finding-607"></a>#607 | P2 | App control | Close Application misses non-KWin windows and hard-requires LibTaskManager | Open | [12/25 L108](2026/12/25.md#2026-12-25-antigravity-gemini-neon--applications-tab-production-readiness-and-non-kde-review-603-to-609) | [12/25 L108](2026/12/25.md#2026-12-25-antigravity-gemini-neon--applications-tab-production-readiness-and-non-kde-review-603-to-609) |
+| <a id="finding-608"></a>#608 | P3 | System | Header banner falsely reports KDE Plasma version in non-KDE sessions | Open | [12/25 L110](2026/12/25.md#2026-12-25-antigravity-gemini-neon--applications-tab-production-readiness-and-non-kde-review-603-to-609) | [12/25 L110](2026/12/25.md#2026-12-25-antigravity-gemini-neon--applications-tab-production-readiness-and-non-kde-review-603-to-609) |
+| <a id="finding-609"></a>#609 | P3 | App control | Logind session count parses private /run/systemd files instead of libsystemd | Open | [12/25 L112](2026/12/25.md#2026-12-25-antigravity-gemini-neon--applications-tab-production-readiness-and-non-kde-review-603-to-609) | [12/25 L112](2026/12/25.md#2026-12-25-antigravity-gemini-neon--applications-tab-production-readiness-and-non-kde-review-603-to-609) |
 
 ## Calendar
 
@@ -656,7 +663,7 @@ ranges. Its last row covers only the original prefix of December 23.
 | [2026-12-22](2026/12/22.md) | 43 |
 | [2026-12-23](2026/12/23.md) | 54 |
 | [2026-12-24](2026/12/24.md) | 51 |
-| [2026-12-25](2026/12/25.md) | 5 |
+| [2026-12-25](2026/12/25.md) | 6 |
 
 ### Reports without a Platinum ID in the original log
 

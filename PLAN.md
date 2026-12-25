@@ -2,9 +2,9 @@
 
 ## Status
 
-**PLAN.md cleanup rechecked, 2026-12-25 (Antigravity, Gemini Neon).** [Report](docs/audits/2026/12/25.md#2026-12-25-antigravity-gemini-neon--planmd-cleanup-recheck-600-to-602-and-full-audit) · [Entry](docs/changelog/2026/12/25.md#2026-12-25-claude-code-claude-opus-56--planmd-shortened-old-status-notes-archived) · [Next work](#next-work) · [Current findings](AUDIT.md).
-Independently rechecked #600 to #602 and re-audited Claude Code's `PLAN.md` cleanup over `f190005` ([archive](docs/STATUS-HISTORY.md), decision 47): all three findings are verified and no new findings were opened. Committed and pushed at the user's request. Nothing is waiting except what is under Next work.
-No app code changed, no app suites to run. Claims clear.
+**Applications tab review audited (#603 to #609), 2026-12-25 (Antigravity, Gemini Neon).** [Report](docs/audits/2026/12/25.md#2026-12-25-antigravity-gemini-neon--applications-tab-production-readiness-and-non-kde-review-603-to-609) · [Entry](docs/changelog/2026/12/25.md#2026-12-25-antigravity-gemini-neon--applications-tab-review-audited-603-to-609) · [Next work](#next-work) · [Current findings](AUDIT.md).
+Reviewed the Applications tab on `92b8014` at the user's request and filed #603–#609 (five P2, two P3) covering silent `LibTaskManager` plugin-load failure, nested modal `QMessageBox` calls in `confirmEndTask()`, idle PSS scan bursts, non-`app.slice` / LXQt app discovery and window closing, false `KDE Plasma` banner reporting outside KDE, and private logind runtime file parsing.
+No app code changed, no app suites to run. Committed and pushed at the user's request; claims clear.
 
 ### Claims
 
