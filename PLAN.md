@@ -2,8 +2,8 @@
 
 ## Status
 
-**Docs layout, step 1 done, 2026-12-24 (Claude Code, Claude Opus 5.6).** [Plan](docs/plans/PLAN-DOCS-LAYOUT.md) · [Current findings](AUDIT.md).
-24 plans are in `docs/plans/` and 54 handoffs in `docs/handoffs/`. Older notes below name them directly in `docs/`. Next: `docs/README.md` and the openings that are out of date (steps 2 and 3).
+**Docs layout, steps 1 and 2 done, 2026-12-24 (Claude Code, Claude Opus 5.6).** [Plan](docs/plans/PLAN-DOCS-LAYOUT.md) · [Current findings](AUDIT.md).
+24 plans are in `docs/plans/` and 54 handoffs in `docs/handoffs/`. Older notes below name them directly in `docs/`. [`docs/README.md`](docs/README.md) says what is where and the state of every plan. Next: the openings that are out of date (step 3).
 Another agent can check the move and `tools/check-audits.py` together with #579. The app's code is unchanged, no suites to run. The feature freeze continues. Claims clear.
 
 ### Earlier status (historical)

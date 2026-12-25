@@ -1,9 +1,10 @@
 # Plan: organize `docs/`
 
-Status: **step 1 done, 2026-12-24.** Written by Claude Code (Claude Opus 5.6) over
+Status: **steps 1 and 2 done, 2026-12-24.** Written by Claude Code (Claude Opus 5.6) over
 `f686f14` at the user's request and audited by Codex (#577 to #579,
 `docs/audits/2026/12/24.md`). The user said to go ahead on 2026-12-24. The
-plans and handoffs are in their folders. The README and the openings are next.
+plans and handoffs are in their folders, and the README is there. The openings
+are next.
 
 ## 1. Today
 

@@ -6,6 +6,7 @@
   `docs/WORKAROUNDS.md`, the plans and the lasting parts of `PLAN.md`. Older entries here, status notes, audits and handoffs still name the old places.
 - `tools/check-audits.py`: 28 older links in the trace and the reports of December 23 and 24 are looked up in `docs/plans/`. Any later link to an old place fails. 10 new tests, 53 pass. Each of 8 mistakes put into the checker on purpose fails at least one.
 - `build/docs-layout/compare.py` compares every file, link, heading and the two cited lines with `68b891e`, staged and in the working tree: no difference apart from the planned ones.
+- Step 2: new [`docs/README.md`](docs/README.md) with the state of all 24 plans, taken from commits, status notes and the source. `AGENTS.md` asks to keep it up to date.
 - The app's code is unchanged. Not checked by another agent.
 
 ## 2026-12-24, Claude Code (Claude Opus 5.6) — docs layout plan, last point of #579

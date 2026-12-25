@@ -151,7 +151,9 @@ from `cpu/cpudata.h`. Folder names do not imply separate build targets.
   append-only daily reports (`YYYY/MM/DD.md`), `legacy-status.md` and
   `MANIFEST.tsv`. The [migration trace](docs/FINDING-RECONCILIATION-2026-12-23.md)
   explains the initial rows. `tools/check-audits.py` validates the archive.
-- `docs/` holds `PERFORMANCE.md` and `WORKAROUNDS.md`. New plans go in `docs/plans/`
+- `docs/` holds `PERFORMANCE.md` and `WORKAROUNDS.md`. [`docs/README.md`](docs/README.md) lists every
+  plan with its state. A new plan, or one whose state changes, gets its line there
+  in the same change. New plans go in `docs/plans/`
   (`PLAN-*.md`), new handoffs in `docs/handoffs/` (`HANDOFF-*.md`). Until 2026-12-24 both
   were directly in `docs/`, so older reports and notes name them there. `screenshots/` holds
   published screenshots. `tux/` holds the embedded artwork and credits.

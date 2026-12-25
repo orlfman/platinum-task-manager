@@ -1,0 +1,79 @@
+# Documentation
+
+For the people and agents who work on Platinum Task Manager. How to install and
+use the app is in the [project README](../README.md).
+
+## Used all the time
+
+| Document | What it's for |
+| --- | --- |
+| [Project guide](../AGENTS.md) | The rules for working on this project. Read it first. |
+| [Status and decisions](../PLAN.md) | Where things stand, who works on what, and the user's decisions |
+| [Changelog](../CHANGELOG.md) | What each session did, newest first |
+| [Audit register](../AUDIT.md) | Findings that are still open. All of them are in the [index](audits/INDEX.md). |
+| [Performance](PERFORMANCE.md) | Every measurement, and how to repeat it |
+| [Workarounds and assumptions](WORKAROUNDS.md) | What the code relies on in other software. Look here before changing code, and after updates of Qt, Plasma or the kernel. |
+| [Next work](NEXT-WORK.md) | What waits to be done |
+
+## Plans
+
+A plan says why something works the way it does. The states are from
+2026-12-24. What was built later or differently is in
+[Status and decisions](../PLAN.md).
+
+### Pages
+
+| Plan | What it covers | State |
+| --- | --- | --- |
+| [System Information](plans/PLAN-SYSTEM-INFORMATION.md) | Processor and graphics cards in the box on the Applications page | Built |
+| [Menu](plans/PLAN-MENU.md) | Settings row in the sidebar, right-click menu on applications | Built |
+| [Processes](plans/PLAN-PROCESSES-PAGE.md) | The list of single processes, with filter and actions | Built |
+| [CPU](plans/PLAN-CPU-TAB.md) | The sidebar, the CPU graph, details and the view of every core | Built |
+| [Memory](plans/PLAN-MEMORY-PAGE.md) | Graph, details and the composition bar | Built |
+| [Disk](plans/PLAN-DISK-PAGE.md) | Disks, activity, free space and temperatures | Built |
+| [Network](plans/PLAN-NETWORK-PAGE.md) | Ethernet and Wi-Fi. For recording on other pages, the background graphs plan applies. | Built |
+| [GPU](plans/PLAN-GPU-PAGE.md) | AMD, Intel and NVIDIA graphics cards | AMD and Intel built, NVIDIA postponed |
+
+### Readings and hardware
+
+| Plan | What it covers | State |
+| --- | --- | --- |
+| [Update interval](plans/PLAN-UPDATE-INTERVAL.md) | How often the CPU page updates. The next plan replaces parts of it. | Built |
+| [Default update interval](plans/PLAN-DEFAULT-UPDATE-INTERVAL.md) | The saved default for all pages | Built |
+| [Background graphs](plans/PLAN-BACKGROUND-GRAPHS.md) | Graphs that keep recording on other pages | Built |
+| [CPU clocks](plans/PLAN-CPU-CLOCKS.md) | P-core and E-core speeds, Precise clocks | Built |
+| [Temperature colours](plans/PLAN-TEMPERATURE-COLOURS.md) | Colours at the high and critical limits | Built |
+| [AMD CPU temperature](plans/PLAN-AMD-CPU-TEMPERATURE.md) | `k10temp` and `zenpower` | Built, not tried on AMD hardware |
+| [AMD CPU power](plans/PLAN-AMD-CPU-POWER.md) | Power on AMD processors, with and without RAPL | RAPL built, the AMD sources wait until after the feature freeze |
+
+### App control and settings
+
+| Plan | What it covers | State |
+| --- | --- | --- |
+| [App control](plans/PLAN-APP-CONTROL.md) | Close Application and End Task for every app | Built |
+| [Memory of hidden apps](plans/PLAN-HIDDEN-APP-MEMORY.md) | An approximate figure for apps that hide themselves | Built |
+| [Preferences](plans/PLAN-PREFERENCES.md) | The Preferences window, CPU power and hardware counters | Built |
+| [Screenshots](plans/PLAN-SCREENSHOT-DECORATION.md) | Take Screenshot with title bar and shadow | Built |
+
+### Project upkeep
+
+| Plan | What it covers | State |
+| --- | --- | --- |
+| [Source layout](plans/PLAN-SOURCE-LAYOUT.md) | The folders in `src/` | Done |
+| [Build cleanup](plans/PLAN-BUILD-CLEANUP.md) | Old compiled files in `build/` | Done |
+| [Audit history](plans/PLAN-AUDIT-CLEANUP.md) | The daily audit reports and the index | Done, still the guide for counting findings |
+| [Record of workarounds](plans/PLAN-WORKAROUNDS.md) | How the record of workarounds came about | Done |
+| [Docs layout](plans/PLAN-DOCS-LAYOUT.md) | This folder | In progress |
+
+## History
+
+- [Handoffs](handoffs/) are instructions for one step of a plan. All of them are
+  done. They show what was asked for, not how the app works today.
+- [Audit reports](audits/) are sorted by day. The [index](audits/INDEX.md) finds
+  a finding by its number.
+- The [migration trace](FINDING-RECONCILIATION-2026-12-23.md) shows where the
+  first 529 findings in the index come from.
+
+**Old links:** until 2026-12-24 the plans and handoffs were directly in `docs/`.
+Audit reports aren't changed afterwards, so 28 links in them lead to the old
+place. The file names are the same, and the tables above have the new links.
