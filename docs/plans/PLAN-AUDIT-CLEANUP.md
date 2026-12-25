@@ -7,7 +7,7 @@ corrections and user decisions. See the [register](../../AUDIT.md),
 [index](../audits/INDEX.md), [manifest](../audits/MANIFEST.tsv) and
 [review and fix](../audits/2026/12/23.md#2026-12-23-codex-gpt-6--migration-review-and-evidence-check).
 The user approved a local migration commit after the checker tests passed.
-A push requires a separate decision.
+It has been pushed since.
 
 ## Migration review checklist
 

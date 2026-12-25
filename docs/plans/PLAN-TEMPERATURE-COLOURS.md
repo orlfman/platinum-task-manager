@@ -3,7 +3,7 @@
 Started 2026-12-09 by Claude Code (Claude Opus 5.5) at the user's
 request. Decision 32. Revised 2026-12-10 after Gemini's audit
 (`AUDIT.md` #190–#194). Gemini's re-audit the same day found no new
-problems, and its four notes are applied. Not built yet.
+problems, and its four notes are applied. Built in `5a7b507`.
 
 The user's request: colour CPU temperatures by how close they are to
 the processor's limits, as btop does. It covers every CPU (Intel, AMD

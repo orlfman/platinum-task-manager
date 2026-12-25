@@ -63,7 +63,7 @@ A plan says why something works the way it does. The states are from
 | [Build cleanup](plans/PLAN-BUILD-CLEANUP.md) | Old compiled files in `build/` | Done |
 | [Audit history](plans/PLAN-AUDIT-CLEANUP.md) | The daily audit reports and the index | Done, still the guide for counting findings |
 | [Record of workarounds](plans/PLAN-WORKAROUNDS.md) | How the record of workarounds came about | Done |
-| [Docs layout](plans/PLAN-DOCS-LAYOUT.md) | This folder | In progress |
+| [Docs layout](plans/PLAN-DOCS-LAYOUT.md) | This folder | Done, not checked by another agent |
 
 ## History
 

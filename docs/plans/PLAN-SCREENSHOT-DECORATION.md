@@ -2,7 +2,7 @@
 
 Started 2026-12-09 by Claude Code (Claude Opus 5.5) at the user's
 request. Decision 30. Revised the same day after Gemini's audit
-(`AUDIT.md` #161–#167). Built in the working tree on `4f8743e`.
+(`AUDIT.md` #161–#167). Built in `64211a9`.
 
 ## 1. Today
 

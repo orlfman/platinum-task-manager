@@ -2,8 +2,8 @@
 
 Started 2026-12-07 by Claude Code (Claude Opus 5.5) at the user's
 request. Decision 27. Revised the same day after Gemini's audit
-(`AUDIT.md` #128–#134), with the user's call on autostarted apps. Not
-built.
+(`AUDIT.md` #128–#134), with the user's call on autostarted apps.
+Built in `f8a7aab`, `b625e57` and `d3ca6bd`.
 
 ## 1. Today
 

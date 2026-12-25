@@ -1,7 +1,7 @@
 # Plan: graphs that keep recording on other pages
 
-**Both parts are built, 2026-12-21.** Part 1 is committed in `9b79bad`. Part 2 waits
-for an independent review and the user (see `PLAN.md` status).
+**Both parts are built, 2026-12-21.** Part 1 is committed in `9b79bad`, part 2
+in `2842bf4`. Codex reviewed part 2, and the user tried it.
 
 2026-12-20, Claude Code (Claude Opus 5.5), against `762ab59`. **Handed
 off for building in two parts** (user), no code changed yet:

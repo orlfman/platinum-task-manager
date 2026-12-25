@@ -4,7 +4,7 @@ Started 2026-12-08 by Claude Code (Claude Opus 5.5) at the user's
 request: a Network page modeled on Windows 11's Performance > Ethernet
 and Wi-Fi pages (look only, `AGENTS.md` Legal). Decision 28. Revised the
 same day after Gemini's audit (`AUDIT.md` #136–#142), with the user's
-call on sampling (choice 7). Step 1 is built in the working tree.
+call on sampling (choice 7). All three steps are built.
 The GPU page comes after Network.
 
 ## 1. What Windows 11 shows, and what we show

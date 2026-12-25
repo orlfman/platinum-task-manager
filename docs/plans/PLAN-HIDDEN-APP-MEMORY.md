@@ -1,7 +1,7 @@
 # Plan: a memory figure for apps that hide themselves
 
 Written 2026-12-23 by Claude Code (Claude Opus 5.6) at the user's request.
-**Built on 2026-12-24**, not yet checked independently. The user settled the
+**Built on 2026-12-24** and checked by Gemini. The user settled the
 choices in section 5 on 2026-12-24. Gemini reviewed the design the same day
 (`build/design-memory/gemini.md`), section 6 says what changed. It's a small addition during the feature freeze, wanted by the
 user. Keep it in a commit of its own.

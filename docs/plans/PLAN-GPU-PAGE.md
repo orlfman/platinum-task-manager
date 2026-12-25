@@ -4,8 +4,8 @@ Started 2026-12-11 by Claude Code (Claude Opus 5.5) at the user's
 request. Decision 33: the user settled every choice in section 2 the same
 day. It includes a comparison with seven other monitors' GPU code
 (section 4.4). Revised after Codex's audit and re-check (`AUDIT.md`
-#198–#218) and the handoff review (#219–#227). Step 1 is built in
-the working tree as of 2026-12-12. No UI or application caller yet.
+#198–#218) and the handoff review (#219–#227). Built for AMD
+and Intel (steps 1 to 4). NVIDIA is postponed (section 6).
 
 ## 1. What it shows
 

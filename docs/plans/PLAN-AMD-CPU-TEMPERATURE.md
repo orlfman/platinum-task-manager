@@ -2,8 +2,8 @@
 
 Started 2026-12-09 by Claude Code (Claude Opus 5.5) at the user's
 request. Decision 31, from `AUDIT.md` #182. Revised the same day after
-Gemini's audit (#183–#187). Built in the working tree on `6efde55`.
-Regular desktop review is pending.
+Gemini's audit (#183–#187). Built in `5c88a17`.
+Not tried on AMD hardware.
 
 There is no AMD hardware here, so every rule below comes from how
 established monitors already read AMD temperatures, with the kernel
