@@ -1,5 +1,17 @@
 # Changelog
 
+## 2026-12-24, Claude Code (Claude Opus 5.6) — docs move, #580 to #582 corrected
+
+- `docs/README.md`: which pages follow the saved update interval, and where the 28 old links are (24 in reports, four in the trace). `docs/plans/PLAN-AMD-CPU-POWER.md`: section 3 was verified by Codex on 2026-12-21.
+  [Report](docs/audits/2026/12/24.md#2026-12-24-claude-code-claude-opus-56--documentation-move-580-to-582-corrected). Not checked again.
+- No code changed. Committed and pushed at the user's request, together with Codex's audit records and the four commits of the move.
+
+## 2026-12-24, Codex (GPT-6) — Documentation move audit
+
+- [Reviewed the three commits](docs/audits/2026/12/24.md#2026-12-24-codex-gpt-6--documentation-move-audit) through `35f2c71`. #579 verified in plan. All 78 files accounted for, all 28 later copies rejected in memory, 53 tests and 17 archive revisions passed.
+- [Checker timings](docs/PERFORMANCE.md#2026-12-24-codex-gpt-6--documentation-move-checker) on the same baseline were 151.48 ms before and 149.45 ms after. No app changes or desktop tests.
+- Updated AUDIT.md, index, daily report, performance log and PLAN.md status. Uncommitted. #580–#582 remain for the README and AMD power opening. No fixes made.
+
 ## 2026-12-24, Claude Code (Claude Opus 5.6) — plans and handoffs in their own folders
 
 - The user said to go ahead with [the plan](docs/plans/PLAN-DOCS-LAYOUT.md). Step 1: 24 plans moved to `docs/plans/`, 54 handoffs to `docs/handoffs/`, names unchanged. 54 links fixed, and the paths named in `AGENTS.md`,

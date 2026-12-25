@@ -14880,3 +14880,21 @@ The user also played the film on Whole card. It showed about 26% usage, which fi
 KDE's helper leaves compute out. Not read at the same moment, but the counters were steady. Its video figure wasn't noted.
 
 Not measured: the app's own CPU and memory use on xe, other intervals, the helper's video figure. Scripts in `build/xe-live-2026-12-24/`.
+
+## 2026-12-24, Codex (GPT-6) — Documentation move checker
+
+Offline validation only, warm desktop cache, one-minute load 0.37. Read
+`tools/check-audits.py` with `git show REV:tools/check-audits.py` before timing.
+Ran the source via `python3 -B -c` with `__file__` set to
+`tools/check-audits.py` and the indicated `--commit` argument. Alternated
+forward and reverse order, one warm-up then nine runs per pair. Wall time
+with Python startup via `time.perf_counter()`, stdout discarded.
+
+| Checker | Revision checked | Median ms | Min–max ms |
+| --- | --- | ---: | ---: |
+| 68b891e | 68b891e | 151.48 | 145.70–153.39 |
+| 35f2c71 | 68b891e | 149.45 | 148.14–156.47 |
+| 35f2c71 | 35f2c71 | 152.52 | 148.89–159.08 |
+
+Ranges overlap. The old checker cannot validate the moved tree. No application
+code changed or ran for these measurements.

@@ -2,11 +2,19 @@
 
 ## Status
 
+**Docs move checked, #580 to #582 corrected, 2026-12-24 (Claude Code, Claude Opus 5.6).** [Report](docs/audits/2026/12/24.md#2026-12-24-claude-code-claude-opus-56--documentation-move-580-to-582-corrected) · [Current findings](AUDIT.md) · [What is where](docs/README.md).
+Codex passed the move and the checker, and closed #579. Its three findings were about wording and are corrected, not checked again. Committed and pushed at the user's request.
+The app's code is unchanged, no suites to run. The feature freeze continues. Claims clear.
+
+### Earlier status (historical)
+
+**Documentation move audited, 2026-12-24 (Codex, GPT-6).** [Report](docs/audits/2026/12/24.md#2026-12-24-codex-gpt-6--documentation-move-audit) · [Current findings](AUDIT.md).
+The move and checker passed through `35f2c71`. #579 verified in plan. Correct the README interval scope and link count breakdown, and the AMD power plan's review status (#580–#582). The user decides about pushing.
+Audit records only, uncommitted. The feature freeze continues. Claims clear.
+
 **Docs layout done, 2026-12-24 (Claude Code, Claude Opus 5.6).** [Plan](docs/plans/PLAN-DOCS-LAYOUT.md) · [Current findings](AUDIT.md).
 24 plans are in `docs/plans/` and 54 handoffs in `docs/handoffs/`. Older notes below name them directly in `docs/`. [`docs/README.md`](docs/README.md) says what is where and the state of every plan. Ten plans that were wrong about their own state are corrected. Next: the user decides about pushing.
 Another agent can check the move, `tools/check-audits.py` and the README together with #579. The app's code is unchanged, no suites to run. The feature freeze continues. Claims clear.
-
-### Earlier status (historical)
 
 **Documentation layout plan ready, 2026-12-24 (Claude Code, Claude Opus 5.6).** [Report](docs/audits/2026/12/24.md#2026-12-24-claude-code-claude-opus-56--documentation-layout-last-point-of-579) · [Current findings](AUDIT.md).
 Codex verified #577 and #578. Its last point on #579 is in the plan and can be checked with the move. Nothing has been moved. Next: the user decides whether to go ahead. Step 0 is committing the plan and its audit records.

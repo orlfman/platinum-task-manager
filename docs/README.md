@@ -39,7 +39,7 @@ A plan says why something works the way it does. The states are from
 | Plan | What it covers | State |
 | --- | --- | --- |
 | [Update interval](plans/PLAN-UPDATE-INTERVAL.md) | How often the CPU page updates. The next plan replaces parts of it. | Built |
-| [Default update interval](plans/PLAN-DEFAULT-UPDATE-INTERVAL.md) | The saved default for all pages | Built |
+| [Default update interval](plans/PLAN-DEFAULT-UPDATE-INTERVAL.md) | The saved default for CPU, Memory, Disk, Network and GPU. Applications and Processes don't follow it. | Built |
 | [Background graphs](plans/PLAN-BACKGROUND-GRAPHS.md) | Graphs that keep recording on other pages | Built |
 | [CPU clocks](plans/PLAN-CPU-CLOCKS.md) | P-core and E-core speeds, Precise clocks | Built |
 | [Temperature colours](plans/PLAN-TEMPERATURE-COLOURS.md) | Colours at the high and critical limits | Built |
@@ -63,7 +63,7 @@ A plan says why something works the way it does. The states are from
 | [Build cleanup](plans/PLAN-BUILD-CLEANUP.md) | Old compiled files in `build/` | Done |
 | [Audit history](plans/PLAN-AUDIT-CLEANUP.md) | The daily audit reports and the index | Done, still the guide for counting findings |
 | [Record of workarounds](plans/PLAN-WORKAROUNDS.md) | How the record of workarounds came about | Done |
-| [Docs layout](plans/PLAN-DOCS-LAYOUT.md) | This folder | Done, not checked by another agent |
+| [Docs layout](plans/PLAN-DOCS-LAYOUT.md) | This folder | Done |
 
 ## History
 
@@ -75,5 +75,6 @@ A plan says why something works the way it does. The states are from
   first 529 findings in the index come from.
 
 **Old links:** until 2026-12-24 the plans and handoffs were directly in `docs/`.
-Audit reports aren't changed afterwards, so 28 links in them lead to the old
-place. The file names are the same, and the tables above have the new links.
+Audit reports and the migration trace aren't changed afterwards, so 24 links in
+reports and four in the trace lead to the old place. The file names are the
+same, and the tables above have the new links.

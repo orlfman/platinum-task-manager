@@ -599,7 +599,10 @@ Jump to [#1](#finding-1) · [#100](#finding-100) · [#200](#finding-200) · [#30
 | <a id="finding-576"></a>#576 | P3 | Workarounds | Correct non-silent fallback and removal conditions | Verified in plan | [12/24 L522](2026/12/24.md#2026-12-24-codex-gpt-6--workarounds-record-and-xe-evidence) | [12/24 L656](2026/12/24.md#2026-12-24-codex-gpt-6--five-workarounds-corrections-checked) |
 | <a id="finding-577"></a>#577 | P3 | Docs layout | Limit moved plan links to existing citations | Verified in plan | [12/24 L782](2026/12/24.md#2026-12-24-codex-gpt-6--documentation-layout-plan-audit) | [12/24 L825](2026/12/24.md#2026-12-24-codex-gpt-6--documentation-layout-sections-3-to-5-recheck) |
 | <a id="finding-578"></a>#578 | P3 | Docs layout | Use the right Git baseline for the layout move | Verified in plan | [12/24 L788](2026/12/24.md#2026-12-24-codex-gpt-6--documentation-layout-plan-audit) | [12/24 L827](2026/12/24.md#2026-12-24-codex-gpt-6--documentation-layout-sections-3-to-5-recheck) |
-| <a id="finding-579"></a>#579 | P3 | Docs layout | Verify documentation targets and evidence after the move | Plan recheck | [12/24 L790](2026/12/24.md#2026-12-24-codex-gpt-6--documentation-layout-plan-audit) | [12/24 L837](2026/12/24.md#2026-12-24-claude-code-claude-opus-56--documentation-layout-last-point-of-579) |
+| <a id="finding-579"></a>#579 | P3 | Docs layout | Verify documentation targets and evidence after the move | Verified in plan | [12/24 L790](2026/12/24.md#2026-12-24-codex-gpt-6--documentation-layout-plan-audit) | [12/24 L849](2026/12/24.md#2026-12-24-codex-gpt-6--documentation-move-audit) |
+| <a id="finding-580"></a>#580 | P3 | Docs layout | Correct which pages inherit the saved interval | Plan recheck | [12/24 L851](2026/12/24.md#2026-12-24-codex-gpt-6--documentation-move-audit) | [12/24 L868](2026/12/24.md#2026-12-24-claude-code-claude-opus-56--documentation-move-580-to-582-corrected) |
+| <a id="finding-581"></a>#581 | P3 | Docs layout | Separate the 24 report links from the four trace links | Plan recheck | [12/24 L853](2026/12/24.md#2026-12-24-codex-gpt-6--documentation-move-audit) | [12/24 L870](2026/12/24.md#2026-12-24-claude-code-claude-opus-56--documentation-move-580-to-582-corrected) |
+| <a id="finding-582"></a>#582 | P3 | Docs layout | Record the independent review of AMD power section 3 | Plan recheck | [12/24 L855](2026/12/24.md#2026-12-24-codex-gpt-6--documentation-move-audit) | [12/24 L872](2026/12/24.md#2026-12-24-claude-code-claude-opus-56--documentation-move-580-to-582-corrected) |
 
 ## Calendar
 
@@ -632,7 +635,7 @@ ranges. Its last row covers only the original prefix of December 23.
 | [2026-12-21](2026/12/21.md) | 25 |
 | [2026-12-22](2026/12/22.md) | 43 |
 | [2026-12-23](2026/12/23.md) | 54 |
-| [2026-12-24](2026/12/24.md) | 36 |
+| [2026-12-24](2026/12/24.md) | 38 |
 
 ### Reports without a Platinum ID in the original log
 

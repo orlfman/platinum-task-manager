@@ -4,8 +4,8 @@ Written 2026-12-14 by Claude Code (Claude Opus 5.5) at the user's request
 ("add amd cpu power"). Audited by Codex twice on 2026-12-15 (`AUDIT.md`
 #296–#304, #306–#310). **Second revision 2026-12-15 by Claude Code for the
 re-audit (verified).** Section 3's selection and rediscovery rules were
-settled on 2026-12-21 by Claude Code (Claude Opus 5.6) for #296, not checked
-by another agent. Only #307 and the RAPL part of section 3 are built, no AMD
+settled on 2026-12-21 by Claude Code (Claude Opus 5.6) for #296 and verified
+by Codex the same day. Only #307 and the RAPL part of section 3 are built, no AMD
 source is. All open questions answered
 2026-12-15 (section 9).
 
