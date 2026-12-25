@@ -130,7 +130,8 @@ class ArchiveTest(unittest.TestCase):
         # metadata without creating a commit or modifying the user's index.
         stamp = datetime(2026, 12, 24, 3, tzinfo=timezone.utc)
         perf_orig = audit.git("show", audit.PERF_BASE + ":" + audit.PERF_FRONT)
-        responses = [self.original, perf_orig, b"revision", str(int(stamp.timestamp())).encode()]
+        log_orig = audit.git("show", audit.LOG_BASE + ":" + audit.LOG_FRONT)
+        responses = [self.original, perf_orig, log_orig, b"revision", str(int(stamp.timestamp())).encode()]
         with (patch("sys.argv", ["check-audits.py", "--commit", "HEAD"]),
               patch.object(audit, "git", side_effect=responses),
               patch.object(audit, "snapshot", side_effect=lambda rev: rev),
@@ -768,6 +769,114 @@ class PerformanceArchiveTest(unittest.TestCase):
         bad_daily = {**self.split, self.PDAY: self.split[self.PDAY] + b"\n" + perf_entry(24, "Bad link", "See [x](23.md#missing).")}
         with self.assertRaisesRegex(ValueError, "broken link"):
             audit.check_links(bad_daily, audit.reports(bad_daily), self.parts, perf_active=True)
+
+
+class ChangelogTest(unittest.TestCase):
+    """Changelog split, append-only rules and the CHANGELOG.md register."""
+    LDAY = audit.LOG_ARCHIVE + "2026/12/24.md"
+    LNEXT = audit.LOG_ARCHIVE + "2026/12/25.md"
+    LOLD = audit.LOG_ARCHIVE + "2026/12/10.md"
+    XMAS = date(2026, 12, 25)
+
+    @classmethod
+    def setUpClass(cls):
+        cls.orig = audit.git("show", audit.LOG_BASE + ":" + audit.LOG_FRONT)
+        cls.parts = audit.split_changelog(cls.orig)
+        cls.parent = {audit.LOG_FRONT: cls.orig}
+        cls.split = cls.register(cls.parts)
+
+    @staticmethod
+    def register(daily, day="2026-12-24", unfinished=""):
+        """Daily files with a register that fits them."""
+        catalog = audit.reports(daily, audit.LOG_DAY)
+        counts = audit.Counter(key.split("#")[0] for key in catalog)
+        titles = {key: audit.HEADING.fullmatch(lines[n-1]) for key, (n, _, lines) in catalog.items()}
+        recent = "".join(f"| [{titles[key][1]} · {titles[key][3]}]({key}) | Done. |\n"
+                         for key in list(reversed(catalog))[:audit.LOG_RECENT])
+        calendar = "".join(f"| [{p[-13:-3].replace('/', '-')}]({p}) | {counts[p]} | Work. |\n"
+                           for p in reversed(counts))
+        text = (f"# Changelog\n\nLast updated {day}\n\n"
+                f"## Unfinished work\n\n| Entry | What's left |\n| --- | --- |\n{unfinished}\n"
+                f"## Recent sessions\n\n| Entry | Outcome |\n| --- | --- |\n{recent}\n"
+                f"## Days\n\n| Day | Entries | What happened |\n| --- | ---: | --- |\n{calendar}")
+        return {**daily, audit.LOG_FRONT: text.encode()}
+
+    def check(self, files, previous=None, day=XMAS):
+        return audit.check_changelog(files, previous or self.split, day, self.parts)
+
+    def fails(self, why, files, previous=None, day=XMAS):
+        with self.assertRaisesRegex(ValueError, why):
+            self.check(files, previous, day)
+
+    def edit(self, old, new):
+        self.assertIn(old, self.split[audit.LOG_FRONT])
+        return {**self.split, audit.LOG_FRONT: self.split[audit.LOG_FRONT].replace(old, new, 1)}
+
+    def test_split_keeps_every_entry(self):
+        entries = self.orig.decode().split("\n## ")[1:]
+        moved = [entry for path in sorted(self.parts, reverse=True)
+                 for entry in reversed(("\n" + self.parts[path].decode()).split("\n## ")[1:])]
+        self.assertEqual(len(moved), 560)
+        self.assertEqual([entry.rstrip("\n") for entry in entries],
+                         [entry.rstrip("\n").replace("](../../../../", "](") for entry in moved])
+
+    def test_split_commit(self):
+        self.assertEqual(self.check(self.split, self.parent), 560)
+        self.fails("unsplit parent", self.split, {audit.LOG_FRONT: self.orig + b"\n"})
+        self.fails("changelog archive deleted", {audit.LOG_FRONT: self.orig})
+
+    def test_appends(self):
+        same = {**self.parts, self.LDAY: self.parts[self.LDAY] + b"\n" + perf_entry(24)}
+        self.assertEqual(self.check(self.register(same)), 561)
+        later = {**self.parts, self.LNEXT: perf_entry(25)}
+        self.assertEqual(self.check(self.register(later, "2026-12-25")), 561)
+        self.fails("future entry", self.register(later), day=TOMORROW)
+
+    def test_old_entries_are_protected(self):
+        changed = {**self.parts, self.LOLD: b"!" + self.parts[self.LOLD][1:]}
+        self.fails("imported changelog bytes", {**self.split, **changed})
+        older = {**self.split, self.LOLD: self.parts[self.LOLD] + b"\n" + perf_entry(10)}
+        self.fails("older day changed", older)
+        # Prepending, as in the old single file, is refused.
+        top = {**self.split, self.LDAY: perf_entry(24) + b"\n" + self.parts[self.LDAY]}
+        self.fails("imported changelog bytes", top)
+        committed = self.register({**self.parts, self.LNEXT: perf_entry(25)}, "2026-12-25")
+        self.fails("committed bytes lost", {**committed, self.LNEXT: perf_entry(25, "Other")}, committed)
+
+    def test_entry_on_the_front_page(self):
+        front = self.split[audit.LOG_FRONT] + b"\n" + perf_entry(24)
+        self.fails("dated entry added to CHANGELOG.md", {**self.split, audit.LOG_FRONT: front})
+
+    def test_register_follows_the_entries(self):
+        later = {**self.parts, self.LNEXT: perf_entry(25)}
+        self.fails("wrong changelog date", {**self.split, **later})
+        dated = self.edit(b"updated 2026-12-24", b"updated 2026-12-25")
+        self.fails("stale recent session", {**dated, **later})
+        self.fails("wrong changelog date", self.edit(b"updated 2026-12-24", b"updated 2026-12-26"))
+        self.fails("stale changelog days", self.edit(b"| 53 |", b"| 52 |"))
+        self.fails("stale recent session", self.edit("· Performance log split audited".encode(), "· Other".encode()))
+        self.fails("home path in CHANGELOG.md", self.edit(b"| Done. |", b"| See /home/alice/x. |"))
+        self.fails("day without a summary", self.edit(b"| 53 | Work. |", b"| 53 |  |"))
+
+    def test_unfinished_work(self):
+        key = next(reversed(audit.reports(self.parts, audit.LOG_DAY)))
+        self.check(self.register(self.parts, unfinished=f"| [Entry]({key}) | Commit it. |\n"))
+        self.fails("bad unfinished", self.register(self.parts, unfinished=f"| [Entry]({key}) |  |\n"))
+        self.fails("bad unfinished", self.register(self.parts, unfinished=f"| [Entry]({key}x) | Commit it. |\n"))
+
+    def test_links(self):
+        parts = audit.split(audit.git("show", audit.BASE + ":AUDIT.md"))
+        base = {**SNAPSHOT(audit.LOG_BASE), **self.split}
+        catalog = audit.reports(base)
+
+        def links(files):
+            with patch.object(audit, "snapshot", side_effect=lambda view, names: SNAPSHOT(audit.LOG_BASE, names)):
+                audit.check_links(files, catalog, parts, perf_active=True, log_active=True)
+        links(base)
+        for path, link in ((audit.LOG_FRONT, b"docs/changelog/2026/12/24.md#missing"),
+                           (self.LDAY, b"23.md#missing"), (self.LDAY, b"AUDIT.md")):
+            with self.assertRaisesRegex(ValueError, "broken link|missing target"):
+                links({**base, path: base[path] + b"\n[x](" + link + b")\n"})
 
 
 if __name__ == "__main__":

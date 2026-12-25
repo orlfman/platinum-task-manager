@@ -2,11 +2,15 @@
 
 ## Status
 
+**Changelog in daily files, 2026-12-25 (Claude Code, Claude Opus 5.6).** [Changelog](CHANGELOG.md) · [Entry](docs/changelog/2026/12/25.md#2026-12-25-claude-code-claude-opus-56--changelog-in-daily-files) · [Current findings](AUDIT.md).
+The 560 entries of `CHANGELOG.md` are in `docs/changelog/`, one file per day, and the page itself shows unfinished work, the newest sessions and a line per day (decision 46). The checker protects the entries and keeps the page in step with them. [Audited by its author](docs/audits/2026/12/25.md#2026-12-25-claude-code-claude-opus-56--changelog-split-audited-by-its-author) (#596 to #599 corrected) and [independently audited](docs/audits/2026/12/25.md#2026-12-25-antigravity-gemini-neon--independent-audit-of-changelog-split-and-596-to-599) by Gemini Neon: the split holds up, #596 to #599 are verified, and no findings are open. Committed and pushed at the user's request, directly on top of `ae3e583`.
+No app code changed, no app suites to run. The feature freeze continues. Claims clear.
+
+### Earlier status (historical)
+
 **Current baselines table, #594 and #595 corrected, 2026-12-24 (Antigravity, Gemini Neon).** [Performance](docs/PERFORMANCE.md#current-baselines) · [Report](docs/audits/2026/12/24.md#2026-12-24-antigravity-gemini-neon--current-baselines-table-594-and-595-corrected) · [Plan](docs/plans/PLAN-PERFORMANCE-LAYOUT.md) · [Current findings](AUDIT.md).
 Corrected both findings from Claude Code's audit in the working tree over `7e59ddd` and moved #594 and #595 to Plan recheck: updated `Applications (window resize)` to cite 2026-12-08 (`Processes page step 2`, keeping `No current baseline`); kept the December 21 whole-app rows for Processes, CPU (`sysfs clocks`), and Network while adding separate rows for their four newer code measurements (`Processes (collector)`, `Processes (headings & layout)`, `CPU (RAPL power & access)`, and `Network (shared graph drawing)`, now 22 rows: 18 linked baselines and 4 explicit no-baseline rows); and noted above the table that a whole-app row can be older than the newest change as long as that change was measured on its own. `python3 tools/check-audits.py` and `python3 tools/test-check-audits.py` (67/67) pass. [Rechecked](docs/audits/2026/12/24.md#2026-12-24-claude-code-claude-opus-56--current-baselines-table-594-and-595-rechecked) by Claude Code: both are verified and no findings are open. Step 2 committed at the user's request, which finishes the plan.
 No app or checker code changed, no app suites to run. The feature freeze continues. Claims clear.
-
-### Earlier status (historical)
 
 **Performance layout step 2 (Current baselines table) done in working tree, 2026-12-24 (Antigravity, Gemini Neon).** [Performance](docs/PERFORMANCE.md#current-baselines) · [Plan](docs/plans/PLAN-PERFORMANCE-LAYOUT.md) · [Current findings](AUDIT.md).
 Populated the 18-row `Current baselines` table in `docs/PERFORMANCE.md` over `7e59ddd` (no copied numbers; 14 linked baselines and 4 areas explicitly marked as having no current baseline: Startup, Applications window resize, GPU Intel xe, and Preferences window). Updated `docs/plans/PLAN-PERFORMANCE-LAYOUT.md` status, `docs/README.md` (`Done`), and `7e59ddd`'s push status below. `python3 tools/check-audits.py` (including `--commit 7e59ddd`) and `python3 tools/test-check-audits.py` (67/67) pass. [Audited](docs/audits/2026/12/24.md#2026-12-24-claude-code-claude-opus-56--current-baselines-table-audit) by Claude Code: the table is sound, #594 and #595 are open. Uncommitted. Next: correct them and recheck before the step 2 commit.
@@ -4179,3 +4183,6 @@ manager with bars and graphs, with speed and low resource use above all.
     temperature colours from each drive's own limits, its 70, 85 and 95%
     usage colours, and short model names. Codex audited the plan and Claude
     Code builds it. All five steps are done.
+46. 2026-12-25 (user): the changelog is organized like the audit and
+    performance logs. `CHANGELOG.md` is a short page that is kept up to date,
+    the entries are in append-only daily files in `docs/changelog/`.

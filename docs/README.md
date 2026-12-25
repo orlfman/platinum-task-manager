@@ -9,7 +9,7 @@ use the app is in the [project README](../README.md).
 | --- | --- |
 | [Project guide](../AGENTS.md) | The rules for working on this project. Read it first. |
 | [Status and decisions](../PLAN.md) | Where things stand, who works on what, and the user's decisions |
-| [Changelog](../CHANGELOG.md) | What each session did, newest first |
+| [Changelog](../CHANGELOG.md) | Unfinished work, the newest sessions and what happened on each day. The entries are in [changelog/](changelog/). |
 | [Audit register](../AUDIT.md) | Findings that are still open. All of them are in the [index](audits/INDEX.md). |
 | [Performance](PERFORMANCE.md) | How to measure and current baselines. Daily logs are in [performance/](performance/). |
 | [Workarounds and assumptions](WORKAROUNDS.md) | What the code relies on in other software. Look here before changing code, and after updates of Qt, Plasma or the kernel. |
@@ -72,6 +72,8 @@ A plan says why something works the way it does. The states are from
   done. They show what was asked for, not how the app works today.
 - [Audit reports](audits/) are sorted by day. The [index](audits/INDEX.md) finds
   a finding by its number.
+- [Changelog entries](changelog/) are sorted by day (`YYYY/MM/DD.md`), oldest
+  first and append-only once committed.
 - [Performance logs](performance/) are sorted by day (`YYYY/MM/DD.md`),
   append-only once committed. [Performance](PERFORMANCE.md) holds the measurement
   guide and current baselines.

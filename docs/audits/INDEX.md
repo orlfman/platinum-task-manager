@@ -616,6 +616,10 @@ Jump to [#1](#finding-1) · [#100](#finding-100) · [#200](#finding-200) · [#30
 | <a id="finding-593"></a>#593 | P3 | Checker | Let one redaction cover imported and later text of the same day | Verified in code | [12/24 L1007](2026/12/24.md#2026-12-24-claude-code-claude-opus-56--performance-log-split-audit) | [12/24 L1048](2026/12/24.md#2026-12-24-claude-code-claude-opus-56--performance-log-split-590-to-593-rechecked) |
 | <a id="finding-594"></a>#594 | P3 | Docs layout | Correct when Applications resizing was last measured | Verified in plan | [12/24 L1061](2026/12/24.md#2026-12-24-claude-code-claude-opus-56--current-baselines-table-audit) | [12/24 L1102](2026/12/24.md#2026-12-24-claude-code-claude-opus-56--current-baselines-table-594-and-595-rechecked) |
 | <a id="finding-595"></a>#595 | P3 | Docs layout | Add the newer Processes, CPU and Network measurements | Verified in plan | [12/24 L1063](2026/12/24.md#2026-12-24-claude-code-claude-opus-56--current-baselines-table-audit) | [12/24 L1104](2026/12/24.md#2026-12-24-claude-code-claude-opus-56--current-baselines-table-594-and-595-rechecked) |
+| <a id="finding-596"></a>#596 | P3 | Changelog layout | Say that a search for a finding misses ranges | Verified in plan | [12/25 L5](2026/12/25.md#2026-12-25-claude-code-claude-opus-56--changelog-split-audited-by-its-author) | [12/25 L29](2026/12/25.md#2026-12-25-antigravity-gemini-neon--independent-audit-of-changelog-split-and-596-to-599) |
+| <a id="finding-597"></a>#597 | P3 | Checker | Compare titles and refuse home paths on the changelog page | Verified in code | [12/25 L7](2026/12/25.md#2026-12-25-claude-code-claude-opus-56--changelog-split-audited-by-its-author) | [12/25 L31](2026/12/25.md#2026-12-25-antigravity-gemini-neon--independent-audit-of-changelog-split-and-596-to-599) |
+| <a id="finding-598"></a>#598 | P3 | Changelog layout | Correct the unfinished work when committing | Verified in plan | [12/25 L9](2026/12/25.md#2026-12-25-claude-code-claude-opus-56--changelog-split-audited-by-its-author) | [12/25 L33](2026/12/25.md#2026-12-25-antigravity-gemini-neon--independent-audit-of-changelog-split-and-596-to-599) |
+| <a id="finding-599"></a>#599 | P3 | Performance log | Give the checker's cost after the commit | Verified in plan | [12/25 L11](2026/12/25.md#2026-12-25-claude-code-claude-opus-56--changelog-split-audited-by-its-author) | [12/25 L35](2026/12/25.md#2026-12-25-antigravity-gemini-neon--independent-audit-of-changelog-split-and-596-to-599) |
 
 ## Calendar
 
@@ -649,6 +653,7 @@ ranges. Its last row covers only the original prefix of December 23.
 | [2026-12-22](2026/12/22.md) | 43 |
 | [2026-12-23](2026/12/23.md) | 54 |
 | [2026-12-24](2026/12/24.md) | 51 |
+| [2026-12-25](2026/12/25.md) | 2 |
 
 ### Reports without a Platinum ID in the original log
 

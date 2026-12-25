@@ -62,7 +62,7 @@ with no clear baseline for the current code say so plainly.
 | Preferences window | — | — | No current baseline (last measured on 2026-12-21 before Disk page `e15c588` added the Disk switch and icon) |
 | Root helper | 2026-12-17 | `b54afc6` (working tree) | [#364 `openat2` retry in the helper](performance/2026/12/17.md#2026-12-17-claude-code-claude-opus-55--364-openat2-retry-in-the-helper) |
 | Screenshots | 2026-12-09 | `9ea62f4` (working tree) | [screenshot decoration against `9ea62f4`](performance/2026/12/09.md#2026-12-09-codex-gpt-6--screenshot-decoration-against-9ea62f4) |
-| Audit & performance checker | 2026-12-24 | `c181e01` (working tree) | [Performance layout split checker after #593](performance/2026/12/24.md#2026-12-24-antigravity-gemini-neon--performance-layout-split-checker-after-593) |
+| Audit, performance & changelog checker | 2026-12-25 | `ae3e583` (working tree) | [Changelog split checker](performance/2026/12/25.md#2026-12-25-claude-code-claude-opus-56--changelog-split-checker) |
 
 ## How to measure
 

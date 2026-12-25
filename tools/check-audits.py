@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-FileCopyrightText: 2026 orlfman
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Check Platinum's audit and performance archives. Requires the local Git history."""
+"""Check Platinum's audit, performance and changelog archives. Requires the local Git history."""
 
 import argparse
 from collections import Counter
@@ -19,21 +19,27 @@ BASE = "6946097330beccecf6654d69b63796436f9b9a7d"
 DIGEST = "27d4fd2eb5b8b831a8ab37fcd18bb9ef8b66d4bb596adc454b2929f01fd57f04"
 PERF_BASE = "c181e01e1a51fe8074e63a6cd05157433b219bad"
 PERF_DIGEST = "c490d7c2569e39b6f984ef44a418f28636cba54dc8200f36347ff849fe298538"
+LOG_BASE = "ae3e583bc0ad3a02b2092b92b991e54af8d012ad"
+LOG_DIGEST = "88b49468d060988dac569b779df84a9e683f67052e56bec0f84d2ba742a1d55b"
 ZONE = ZoneInfo("America/Phoenix")
 ARCHIVE = "docs/audits/"
 PERF_ARCHIVE = "docs/performance/"
 PERF_FRONT = "docs/PERFORMANCE.md"
+LOG_ARCHIVE = "docs/changelog/"
+LOG_FRONT = "CHANGELOG.md"
 INDEX = ARCHIVE + "INDEX.md"
 MANIFEST = ARCHIVE + "MANIFEST.tsv"
 LEGACY = ARCHIVE + "legacy-status.md"
 TRACE = "docs/FINDING-RECONCILIATION-2026-12-23.md"
 REGISTER = "AUDIT.md"
-FILES = [REGISTER, ARCHIVE, PERF_ARCHIVE, TRACE, "AGENTS.md", PERF_FRONT]
+FILES = [REGISTER, ARCHIVE, PERF_ARCHIVE, TRACE, "AGENTS.md", PERF_FRONT,
+         LOG_ARCHIVE, LOG_FRONT]
 ACTIVE = ("Open", "Plan recheck", "Code recheck", "User decision", "Needs reconciliation")
 CLOSED = ("Verified in code", "Verified in plan", "Accepted", "Deferred", "Not an issue")
 PRIORITIES = ("P1", "P2", "P3")
 DAY = re.compile(r"docs/audits/(\d{4}/\d{2}/\d{2})\.md")
 PERF_DAY = re.compile(r"docs/performance/(\d{4}/\d{2}/\d{2})\.md")
+LOG_DAY = re.compile(r"docs/changelog/(\d{4}/\d{2}/\d{2})\.md")
 HEADING = re.compile(r"## (\d{4}-\d{2}-\d{2}), (.+) — (.+)")
 LINK = re.compile(r"\[([^\]\n]+)\]\(([^)\s]+)\)")
 HOME_PATH_SUB = re.compile(rb"/home/[^/\s`\"'<>)]+/")
@@ -78,6 +84,10 @@ PERF_HOME_COUNTS = {
 # User-approved redactions for committed performance entries, added in order per
 # daily file as (compiled_bytes_regex, replacement_bytes, exact_count).
 PERF_REDACTIONS = {}
+# The same for committed changelog entries.
+LOG_REDACTIONS = {}
+# Newest sessions listed in CHANGELOG.md.
+LOG_RECENT = 10
 # Last line in each immutable daily audit file with a pre-split anchored link to
 # docs/PERFORMANCE.md#YYYY-MM-DD-... (counted from line 1 of the full file).
 PERF_MOVED_UNTIL = {
@@ -212,12 +222,38 @@ def split_performance(original):
     return result
 
 
+def split_changelog(original):
+    """Derive the daily files from the unsplit changelog.
+
+    It was newest first. Daily files are oldest first, like the other archives,
+    so that new entries can only be appended. Relative links get the path from
+    the daily folder. Nothing else changes.
+    """
+    require(sha256(original).hexdigest() == LOG_DIGEST, "incorrect changelog Git baseline")
+    opening, *entries = re.split(r"(?m)^(?=## 20)", original.decode())
+    require(opening == "# Changelog\n\n", "unexpected changelog opening")
+    parts, newest = {}, None
+    for entry in entries:
+        stamp = date.fromisoformat(entry[3:13])
+        require(newest is None or stamp <= newest, "changelog baseline dates reversed")
+        newest = stamp
+        entry = LINK.sub(
+            lambda m: m[0] if m[2].startswith(("http://", "https://")) else f"[{m[1]}](../../../../{m[2]})",
+            entry)
+        parts.setdefault(LOG_ARCHIVE + stamp.strftime("%Y/%m/%d.md"), []).append(entry.rstrip("\n") + "\n")
+    return {path: "\n".join(reversed(day)).encode() for path, day in sorted(parts.items())}
+
+
 def days(files, pattern=DAY):
     return {path: blob for path, blob in files.items() if pattern.fullmatch(path)}
 
 
 def has_perf(files):
     return any(path.startswith(PERF_ARCHIVE) for path in files)
+
+
+def has_log(files):
+    return any(path.startswith(LOG_ARCHIVE) for path in files)
 
 
 def redaction_chain(blob, rules, prefix_only=False):
@@ -304,33 +340,69 @@ def check_history(files, previous, today, parts):
     check_daily_appends(days(files), old, today, DAY, "report")
 
 
-def check_performance_history(files, previous, today, perf_parts):
-    unknown = [p for p in files if p.startswith(PERF_ARCHIVE) and not PERF_DAY.fullmatch(p)]
-    require(not unknown, f"unexpected performance archive files {unknown}")
-    current = days(files, PERF_DAY)
-    old = days(previous, PERF_DAY)
-    require(bool(current), "performance archive deleted")
-    require(perf_parts.keys() <= current.keys(),
-            f"missing imported performance files {perf_parts.keys() - current.keys()}")
-    for path, base_part in perf_parts.items():
-        chain = redaction_chain(base_part, PERF_REDACTIONS.get(path, ()), prefix_only=True)
+def check_log_history(files, previous, today, parts, archive, pattern, front, digest, redactions, name):
+    """Protect the imported and committed entries of the performance log or the changelog."""
+    unknown = [p for p in files if p.startswith(archive) and not pattern.fullmatch(p)]
+    require(not unknown, f"unexpected {name} archive files {unknown}")
+    current = days(files, pattern)
+    old = days(previous, pattern)
+    require(bool(current), f"{name} archive deleted")
+    require(parts.keys() <= current.keys(),
+            f"missing imported {name} files {parts.keys() - current.keys()}")
+    for path, base_part in parts.items():
+        chain = redaction_chain(base_part, redactions.get(path, ()), prefix_only=True)
         actual_matches = [idx for idx, pref in enumerate(chain) if current[path].startswith(pref)]
-        require(actual_matches, f"imported performance bytes changed or truncated in {path}")
+        require(actual_matches, f"imported {name} bytes changed or truncated in {path}")
         if path in old:
             prev_matches = [idx for idx, pref in enumerate(chain) if old[path].startswith(pref)]
             if prev_matches:
                 require(max(actual_matches) >= max(prev_matches),
                         f"redaction reverted in {path}")
     if not old:
-        require(PERF_FRONT in previous and sha256(previous[PERF_FRONT]).hexdigest() == PERF_DIGEST,
-                "missing parent performance log or incorrect unsplit parent")
-        old = perf_parts
-    check_daily_appends(current, old, today, PERF_DAY, "entry", PERF_REDACTIONS)
-    require(PERF_FRONT in files, f"missing {PERF_FRONT}")
-    require(not re.search(rb"(?m)^## 20", files[PERF_FRONT]),
-            "dated entry added to docs/PERFORMANCE.md")
+        require(front in previous and sha256(previous[front]).hexdigest() == digest,
+                f"missing parent {name} log or incorrect unsplit parent")
+        old = parts
+    check_daily_appends(current, old, today, pattern, "entry", redactions)
+    require(front in files, f"missing {front}")
+    require(not re.search(rb"(?m)^## 20", files[front]), f"dated entry added to {front}")
     for path, blob in sorted(current.items()):
         require(not HOME_PATH_ANY.search(blob), f"home path in {path}")
+
+
+def check_performance_history(files, previous, today, perf_parts):
+    check_log_history(files, previous, today, perf_parts, PERF_ARCHIVE, PERF_DAY,
+                      PERF_FRONT, PERF_DIGEST, PERF_REDACTIONS, "performance")
+
+
+def check_changelog(files, previous, today, log_parts):
+    """Check the changelog's daily files and that CHANGELOG.md is up to date with them."""
+    check_log_history(files, previous, today, log_parts, LOG_ARCHIVE, LOG_DAY,
+                      LOG_FRONT, LOG_DIGEST, LOG_REDACTIONS, "changelog")
+    catalog = reports(files, LOG_DAY, require_unique_h2=True)
+    require(not HOME_PATH_ANY.search(files[LOG_FRONT]), f"home path in {LOG_FRONT}")
+    register = files[LOG_FRONT].decode()
+    newest = next(reversed(catalog))
+    tick = re.findall(r"^Last updated (\S+)$", register, re.M)
+    require(len(tick) == 1 and date.fromisoformat(tick[0]) <= today
+            and tick[0] >= newest.split("#")[0][-13:-3].replace("/", "-"), "wrong changelog date")
+    for cell, left in table(register, "Unfinished work", 2):
+        link = LINK.fullmatch(cell)
+        require(link and link[2] in catalog and left, f"bad unfinished work row {cell}")
+    recent = table(register, "Recent sessions", 2)
+    expected = list(reversed(catalog))[:LOG_RECENT]
+    require(len(recent) == len(expected), f"expected {len(expected)} recent sessions")
+    for (cell, outcome), dest in zip(recent, expected):
+        link = LINK.fullmatch(cell)
+        heading, _, lines = catalog[dest]
+        title = HEADING.fullmatch(lines[heading-1])
+        require(link and outcome and link[2] == dest and link[1] == f"{title[1]} · {title[3]}",
+                f"stale recent session, expected {dest}")
+    calendar = table(register, "Days", 3)
+    require(all(row[2] for row in calendar), "day without a summary")
+    counts = Counter(key.split("#")[0] for key in catalog)
+    expected = [[f"[{p[-13:-3].replace('/', '-')}]({p})", str(counts[p])] for p in reversed(counts)]
+    require([row[:2] for row in calendar] == expected, "stale changelog days")
+    return len(catalog)
 
 
 def reports(files, pattern=DAY, require_unique_h2=False):
@@ -527,11 +599,13 @@ def check_tables(files, catalog, today, parts, previous=None):
     return len(allocated)
 
 
-def check_links(files, catalog, parts, rev=None, perf_active=False):
+def check_links(files, catalog, parts, rev=None, perf_active=False, log_active=False):
     anchors = set(catalog)
     indexed = [INDEX, REGISTER, TRACE, "AGENTS.md", PERF_FRONT]
     if perf_active:
         indexed.extend(sorted(days(files, PERF_DAY)))
+    if log_active:
+        indexed.extend([LOG_FRONT, *sorted(days(files, LOG_DAY))])
     for path in indexed:
         text = files[path].decode()
         anchors.update(path + "#" + anchor for _, anchor in headings(text.splitlines()))
@@ -548,6 +622,8 @@ def check_links(files, catalog, parts, rev=None, perf_active=False):
     sources = [INDEX, REGISTER, TRACE, *days(files)]
     if perf_active:
         sources.extend([PERF_FRONT, *sorted(days(files, PERF_DAY))])
+    if log_active:
+        sources.extend([LOG_FRONT, *sorted(days(files, LOG_DAY))])
     for path in sources:
         imported = parts.get(path, b"")
         text = files[path][len(imported):].decode()
@@ -604,13 +680,17 @@ def check_links(files, catalog, parts, rev=None, perf_active=False):
     require(found == EXCEPTIONS, f"unexpected legacy links {found}")
 
 
-def validate(files, previous, today, parts, rev=None, perf_parts=None):
+def validate(files, previous, today, parts, rev=None, perf_parts=None, log_parts=None):
     check_history(files, previous, today, parts)
     perf_active = has_perf(files) or has_perf(previous)
     if perf_active:
         require(perf_parts is not None, "missing performance baseline")
         check_performance_history(files, previous, today, perf_parts)
         perf_entries = reports(files, PERF_DAY, require_unique_h2=True)
+    log_active = has_log(files) or has_log(previous)
+    if log_active:
+        require(log_parts is not None, "missing changelog baseline")
+        log_entries = check_changelog(files, previous, today, log_parts)
     catalog = reports(files)
     count = check_tables(files, catalog, today, parts, previous)
     if INDEX in previous:
@@ -620,10 +700,12 @@ def validate(files, previous, today, parts, rev=None, perf_parts=None):
         abandoned = table(previous[REGISTER].decode(), "Abandoned reservations", 4)
         current = table(files[REGISTER].decode(), "Abandoned reservations", 4)
         require(all(row in current for row in abandoned), "abandoned ID reused")
-    check_links(files, catalog, parts, rev, perf_active=perf_active)
+    check_links(files, catalog, parts, rev, perf_active=perf_active, log_active=log_active)
     summary = f"{count} IDs, {len(catalog)} reports, {len(days(files))} days, baseline SHA-256 {DIGEST}"
     if perf_active:
         summary += f"; perf {len(perf_entries)} entries, {len(days(files, PERF_DAY))} days"
+    if log_active:
+        summary += f"; changelog {log_entries} entries, {len(days(files, LOG_DAY))} days"
     return summary
 
 
@@ -639,11 +721,15 @@ def main():
         perf_parts = split_performance(git("show", PERF_BASE + ":" + PERF_FRONT))
     except subprocess.CalledProcessError:
         sys.exit(f"Audit check incomplete. Git history must include {PERF_BASE}.")
+    try:
+        log_parts = split_changelog(git("show", LOG_BASE + ":" + LOG_FRONT))
+    except subprocess.CalledProcessError:
+        sys.exit(f"Audit check incomplete. Git history must include {LOG_BASE}.")
     if args.commit:
         rev = git("rev-parse", "--verify", "--end-of-options", args.commit + "^{commit}").decode().strip()
         stamp = int(git("show", "-s", "--format=%ct", rev))
         day = datetime.fromtimestamp(stamp, ZONE).date()
-        print(rev, validate(snapshot(rev), snapshot(rev + "^"), day, parts, rev, perf_parts))
+        print(rev, validate(snapshot(rev), snapshot(rev + "^"), day, parts, rev, perf_parts, log_parts))
     else:
         previous = snapshot("HEAD")
         today = datetime.now(ZONE).date()
@@ -651,8 +737,8 @@ def main():
         if staged == previous and MANIFEST not in previous:
             print("Index still at unsplit baseline.")
         else:
-            print("Index:", validate(staged, previous, today, parts, ":", perf_parts))
-        print("Working tree:", validate(snapshot(None), previous, today, parts, None, perf_parts))
+            print("Index:", validate(staged, previous, today, parts, ":", perf_parts, log_parts))
+        print("Working tree:", validate(snapshot(None), previous, today, parts, None, perf_parts, log_parts))
 
 
 if __name__ == "__main__":

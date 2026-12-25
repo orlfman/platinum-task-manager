@@ -88,8 +88,8 @@ and anything that changes how the app looks or behaves.
 
 1. `PLAN.md`, its **status block** first: where things stand, what waits on
    the user, the next work, the suites to run, and the Claims table.
-2. The newest entries in `CHANGELOG.md`: what the last session did and what's
-   next.
+2. [Changelog](CHANGELOG.md): unfinished work and the newest sessions. Open the
+   newest entries it links to for what was done and what's next.
 3. [Audit register](AUDIT.md) for active findings and reservations.
    [Finding index](docs/audits/INDEX.md) for current dispositions and evidence.
 4. `docs/PERFORMANCE.md` before changing anything on the sampling or painting
@@ -152,8 +152,12 @@ from `cpu/cpudata.h`. Folder names do not imply separate build targets.
 - `AUDIT.md` is the short register. `docs/audits/` holds `INDEX.md`,
   append-only daily reports (`YYYY/MM/DD.md`), `legacy-status.md` and
   `MANIFEST.tsv`. The [migration trace](docs/FINDING-RECONCILIATION-2026-12-23.md)
-  explains the initial rows. `tools/check-audits.py` validates both the audit
-  archive and the performance archive.
+  explains the initial rows. `tools/check-audits.py` validates the audit,
+  performance and changelog archives.
+- `CHANGELOG.md` is the short page with unfinished work, the newest sessions and
+  one line per day. The entries are in `docs/changelog/` (append-only daily
+  files `YYYY/MM/DD.md`, oldest first). Until 2026-12-25 all of them were in
+  `CHANGELOG.md`, newest first.
 - `docs/` holds `PERFORMANCE.md` (measurement guide, replay note, historical
   lookup commits, and current baselines), `docs/performance/` (append-only
   daily measurement logs `YYYY/MM/DD.md`), and `WORKAROUNDS.md`. [`docs/README.md`](docs/README.md) lists every
@@ -295,7 +299,8 @@ and `audit` for the register, index and daily reports.
 - `shared` covers `AGENTS.md`, `PLAN.md` outside the status block,
   `CMakeLists.txt`, `docs/PERFORMANCE.md` outside its Current baselines table,
   `tools/`, and `.gitignore`. The checker and its tests are under `shared`.
-  Any agent may add its CHANGELOG entry, edit its Claims row, append a
+  Any agent may append its entry to today's `docs/changelog/YYYY/MM/DD.md` and
+  update `CHANGELOG.md` for it, edit its Claims row, append a
   measurement to today's `docs/performance/YYYY/MM/DD.md`, or update the
   Current baselines row in `docs/PERFORMANCE.md` that its measurement replaces.
 - `audit` is independent of `shared`. Hold it only for the short register,
@@ -304,28 +309,50 @@ and `audit` for the register, index and daily reports.
 - Default is **one agent at a time**. Parallel work only when the user started
   it, and only on areas with disjoint files.
 - Subagents work under their parent's claim and report back to the parent.
-  They don't edit `PLAN.md`, `CHANGELOG.md`, or `AUDIT.md`.
+  They don't edit `PLAN.md`, `CHANGELOG.md`, `docs/changelog/`, or `AUDIT.md`.
 
 ### Finishing a session
 
 When finishing or stopping, even partway:
 
-1. Add a dated entry at the top of `CHANGELOG.md`.
+1. Append a dated entry to the end of today's `docs/changelog/YYYY/MM/DD.md`
+   and update `CHANGELOG.md` (see below).
 2. Update `PLAN.md`'s status block. Link to the [register](AUDIT.md)
    instead of repeating totals. Clear your Claims row (`nobody`).
 3. Publish audits, re-tests and measurements as below, including a link
    to the measured entry in `docs/performance/YYYY/MM/DD.md`.
-4. Describe uncommitted or half-done work in the CHANGELOG entry: which files,
-   what state, what's next. The next agent must be able to continue without
+4. Describe uncommitted or half-done work in the changelog entry: which files,
+   what state, what's next. Give it a row under Unfinished work in
+   `CHANGELOG.md`. The next agent must be able to continue without
    asking you.
 
-### CHANGELOG entries
+### Changelog entries
 
-Newest first. Heading: `## YYYY-MM-DD, <Agent> (<model>) — <short title>`
+Heading: `## YYYY-MM-DD, <Agent> (<model>) — <short title>`, different from the
+other headings of the day. Newest last, at the end of the daily file. Links
+start from that file, e.g. `../../../../AUDIT.md`.
 
 Body: what changed (files and why), check results with numbers, performance
 before and after when the hot path changed, what wasn't verified, what's left.
 No marketing tone. Dates and times in America/Phoenix.
+
+Committed entries stay as they are: put corrections in a new entry and link the
+original. Removing private material needs the user's OK and a listed redaction
+in `tools/check-audits.py`, as for performance entries.
+
+With every entry, update `CHANGELOG.md` in the same change:
+
+- **Unfinished work:** add a row if the session leaves something uncommitted or
+  half done. Remove or correct the rows that this session finished or changed.
+  A commit that contains the work also takes "not committed" out of its row, or
+  removes the row if nothing else is left.
+- **Recent sessions:** put the entry first with its outcome in one sentence, and
+  drop the last row so that ten remain.
+- **Days:** correct the count of the day, and its summary if the day brought
+  something new. A new day gets its row at the top.
+- **Last updated:** today's date.
+
+Never put entries on that page. Then run `python3 tools/check-audits.py`.
 
 ## Audits
 
@@ -430,7 +457,7 @@ These are requirements, not suggestions. They serve the primary goal.
   `docs/PERFORMANCE.md`'s Current baselines table must update that row (giving
   the base commit, marking working-tree runs explicitly) or state in the
   measurement entry why the previous baseline stays. Link entries directly as
-  `docs/performance/YYYY/MM/DD.md#…` from audits, `CHANGELOG.md`, and session
+  `docs/performance/YYYY/MM/DD.md#…` from audits, changelog entries, and session
   summaries, and run `python3 tools/check-audits.py` after adding or updating
   performance records.
 - **Source move only (user, PLAN decision 41).** For the one migration
@@ -439,10 +466,10 @@ These are requirements, not suggestions. They serve the primary goal.
   performance rule. Otherwise measure as usual. All other checks remain.
 - **Unmeasured is not done.** A change without numbers can't be called done,
   finished, or fixed, even with tests passing. If it can't be measured in the
-  session, the CHANGELOG entry and `PLAN.md` status say "performance not
+  session, the changelog entry and `PLAN.md` status say "performance not
   measured" plainly and it stays open as next work. Never present untested
   performance as fine.
-- **Regressions.** Any measurable regression needs a reason in the CHANGELOG
+- **Regressions.** Any measurable regression needs a reason in the changelog
   and the user's OK before commit. Prefer the design that does no new work
   over one that does cheap new work.
 - **Cheap per-event work.** Handlers for frequent events (paint, resize,
@@ -616,7 +643,7 @@ ctest --test-dir build/release --output-on-failure
 - Performance measured and recorded in today's `docs/performance/YYYY/MM/DD.md`
   (Performance rules), with any matching Current baselines row in
   `docs/PERFORMANCE.md` updated (or the reason it stays noted in the entry) and
-  `python3 tools/check-audits.py` passing, or the CHANGELOG and `PLAN.md` say
+  `python3 tools/check-audits.py` passing, or the changelog and `PLAN.md` say
   plainly that it wasn't.
 - Run the tests and one launch under ASan/UBSan
   (`-DCMAKE_CXX_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer"`
