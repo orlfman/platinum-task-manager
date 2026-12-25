@@ -2,11 +2,23 @@
 
 ## Status
 
+**Performance layout plan corrected after second audit (#586–#589), 2026-12-24 (Antigravity, Gemini Neon).** [Plan](docs/plans/PLAN-PERFORMANCE-LAYOUT.md) · [Report](docs/audits/2026/12/24.md#2026-12-24-antigravity-gemini-neon--performance-layout-plan-586-to-589-corrected) · [Current findings](AUDIT.md).
+Checked Claude Code's [second audit](docs/audits/2026/12/24.md#2026-12-24-claude-code-claude-opus-56--performance-layout-plan-recheck-and-second-audit) (#583–#585 verified; #586–#589 raised) and recorded the user's 2026-12-24 decision on #589 (mask the 17 home paths in `docs/PERFORMANCE.md` and the one in `CHANGELOG.md` to `~/` during step 1, leave the seven in immutable audit reports untouched, and do not edit `docs/PERFORMANCE.md` before the split). All four findings (#586–#589) hold up, are corrected in `docs/plans/PLAN-PERFORMANCE-LAYOUT.md`, and are moved to Plan recheck. Nothing moved or split yet. [Rechecked](docs/audits/2026/12/24.md#2026-12-24-claude-code-claude-opus-56--performance-layout-plan-586-to-589-rechecked) by Claude Code: all four are verified and no findings are open. Next: step 1, the split.
+Plan and audit records committed at the user's request (step 0), not pushed. No code changed, no suites to run. The feature freeze continues. Claims clear.
+
+### Earlier status (historical)
+
+**Performance layout plan corrected after audit (#583–#585), 2026-12-24 (Antigravity, Gemini Neon).** [Plan](docs/plans/PLAN-PERFORMANCE-LAYOUT.md) · [Report](docs/audits/2026/12/24.md#2026-12-24-antigravity-gemini-neon--performance-layout-plan-583-to-585-corrected) · [Current findings](AUDIT.md).
+Checked Claude Code's [plan audit](docs/audits/2026/12/24.md#2026-12-24-claude-code-claude-opus-56--performance-layout-plan-audit); all three findings (#583–#585) hold up, are corrected in `docs/plans/PLAN-PERFORMANCE-LAYOUT.md`, and are moved to Plan recheck. Also updated `docs/audits/INDEX.md` references to use baseline lines 10941, 13880, and 14582 instead of drifting line numbers. Nothing moved, split, or committed yet. [Rechecked](docs/audits/2026/12/24.md#2026-12-24-claude-code-claude-opus-56--performance-layout-plan-recheck-and-second-audit) by Claude Code: #583 to #585 are verified, #586 to #589 are open for the plan. Next: correct them and recheck, then user go-ahead for the step 0 commit and step 1.
+Uncommitted (the plan, `docs/README.md`, `PLAN.md`, `CHANGELOG.md`, and the audit records). No code changed, no suites to run. The feature freeze continues. Claims clear.
+
+**Plan to organize `docs/PERFORMANCE.md` written, 2026-12-24 (Antigravity, Gemini Neon).** [Plan](docs/plans/PLAN-PERFORMANCE-LAYOUT.md) · [Current findings](AUDIT.md).
+Splits the 294 dated entries into append-only daily files under `docs/performance/YYYY/MM/DD.md`, keeps `docs/PERFORMANCE.md` as a short front page with How to measure and a Current baselines table (filled in step 2), fixes the three internal links that cross files, updates editable incoming links, and extends `tools/check-audits.py`. Nothing moved or split yet. [Audited](docs/audits/2026/12/24.md#2026-12-24-claude-code-claude-opus-56--performance-layout-plan-audit) by Claude Code: the design holds up, #583 to #585 are open for the plan. Next: correct them and recheck before the step 0 commit.
+Uncommitted (the plan, `docs/README.md`, `PLAN.md`, `CHANGELOG.md` and the audit records). No code changed, no suites to run. The feature freeze continues. Claims clear.
+
 **Workarounds sentences rechecked (#570, #572 verified), 2026-12-24 (Gemini, Gemini Neon).** [Report](docs/audits/2026/12/24.md#2026-12-24-gemini-gemini-neon--workarounds-sentences-recheck-570-572) · [Current findings](AUDIT.md).
 Verified `docs/WORKAROUNDS.md` L333 and L477 at `05ccdb9` against `movedMainProcess` (`tests/systemdata-test.cpp`), `src/gpu/gpudata.cpp`, and `intelWindows` (`tests/gpudata-test.cpp`). No wording or code changed; no new findings.
 Audit records only (`tools/check-audits.py` passed). Committed and pushed at the user's request. No findings are open. No suites to run. The feature freeze continues. Claims clear.
-
-### Earlier status (historical)
 
 **Outdated states in the decisions corrected, 2026-12-24 (Claude Code, Claude Opus 5.6).** [What is where](docs/README.md) · [Current findings](AUDIT.md).
 Ten decisions and one line of the order of work said that something was planned or partly built, though it is done. The decisions themselves are unchanged. Codex verified #580 to #582, so the docs move is finished.

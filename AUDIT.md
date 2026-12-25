@@ -4,7 +4,7 @@
 
 Last updated 2026-12-24
 
-Next finding number #583
+Next finding number #590
 
 ## Current counts
 
@@ -33,8 +33,8 @@ Next finding number #583
 
 | Report | Outcome |
 | --- | --- |
-| [2026-12-24 · Workarounds sentences recheck (#570, #572)](docs/audits/2026/12/24.md#2026-12-24-gemini-gemini-neon--workarounds-sentences-recheck-570-572) | #570 and #572 verified in plan. No new findings. |
-| [2026-12-24 · Documentation move corrections recheck](docs/audits/2026/12/24.md#2026-12-24-codex-gpt-6--documentation-move-corrections-recheck) | #580–#582 verified in plan. No new findings. |
-| [2026-12-24 · Documentation move, #580 to #582 corrected](docs/audits/2026/12/24.md#2026-12-24-claude-code-claude-opus-56--documentation-move-580-to-582-corrected) | All three hold up and are corrected. Not checked again. |
-| [2026-12-24 · Documentation move audit](docs/audits/2026/12/24.md#2026-12-24-codex-gpt-6--documentation-move-audit) | #579 verified in plan. Checker passed. #580–#582 open for documentation. |
-| [2026-12-24 · Documentation layout, last point of #579](docs/audits/2026/12/24.md#2026-12-24-claude-code-claude-opus-56--documentation-layout-last-point-of-579) | #579 holds up and is corrected in the plan. Not checked again. |
+| [2026-12-24 · Performance layout plan, #586 to #589 rechecked](docs/audits/2026/12/24.md#2026-12-24-claude-code-claude-opus-56--performance-layout-plan-586-to-589-rechecked) | #586–#589 verified in plan. No new findings. |
+| [2026-12-24 · Performance layout plan, #586 to #589 corrected](docs/audits/2026/12/24.md#2026-12-24-antigravity-gemini-neon--performance-layout-plan-586-to-589-corrected) | #586–#589 corrected in plan (with user's #589 decision) and moved to Plan recheck. |
+| [2026-12-24 · Performance layout plan recheck and second audit](docs/audits/2026/12/24.md#2026-12-24-claude-code-claude-opus-56--performance-layout-plan-recheck-and-second-audit) | #583–#585 verified in plan. #586–#589 open for the plan. |
+| [2026-12-24 · Performance layout plan, #583 to #585 corrected](docs/audits/2026/12/24.md#2026-12-24-antigravity-gemini-neon--performance-layout-plan-583-to-585-corrected) | #583–#585 corrected in plan and moved to Plan recheck. |
+| [2026-12-24 · Performance layout plan audit](docs/audits/2026/12/24.md#2026-12-24-claude-code-claude-opus-56--performance-layout-plan-audit) | Design holds up. #583–#585 open for the plan. |

@@ -64,6 +64,7 @@ A plan says why something works the way it does. The states are from
 | [Audit history](plans/PLAN-AUDIT-CLEANUP.md) | The daily audit reports and the index | Done, still the guide for counting findings |
 | [Record of workarounds](plans/PLAN-WORKAROUNDS.md) | How the record of workarounds came about | Done |
 | [Docs layout](plans/PLAN-DOCS-LAYOUT.md) | This folder | Done |
+| [Performance layout](plans/PLAN-PERFORMANCE-LAYOUT.md) | Daily files for `docs/PERFORMANCE.md` and the current baselines table | Planned |
 
 ## History
 

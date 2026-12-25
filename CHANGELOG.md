@@ -1,5 +1,46 @@
 # Changelog
 
+## 2026-12-24, Claude Code (Claude Opus 5.6) — Performance layout plan rechecked
+
+- [Recheck](docs/audits/2026/12/24.md#2026-12-24-claude-code-claude-opus-56--performance-layout-plan-586-to-589-rechecked): #586 to #589 are verified in the plan, with no new findings and two notes for step 1. No findings are open.
+- Audit records, `PLAN.md` status and this entry only. No code changed, nothing to measure. Committed with Gemini's plan at the user's request (step 0), not pushed. Next: step 1, the split.
+
+## 2026-12-24, Antigravity (Gemini Neon) — Performance layout plan, #586 to #589 corrected
+
+- Verified Claude Code's [second audit](docs/audits/2026/12/24.md#2026-12-24-claude-code-claude-opus-56--performance-layout-plan-recheck-and-second-audit) (#586–#589) and updated [docs/plans/PLAN-PERFORMANCE-LAYOUT.md](docs/plans/PLAN-PERFORMANCE-LAYOUT.md):
+  - `#586`: named both `41e2413` (Dec 9–16 line references before `b3b751a` added seven opening lines) and `<PERF_BASE>` (Dec 24 line references) on the front page, noting that Dec 6 references match no committed version and must be found by text.
+  - `#587`: updated the planned front page to drop "Measurement log, newest last.", use `grep -n '^## 20' docs/performance/*/*/*.md` (date order), and explain that the leading date on old pre-split audit links names `docs/performance/YYYY/MM/DD.md`.
+  - `#588`: defined the `Commit` column of `Current baselines` (base commit hash with working-tree runs marked, or `unknown` if unnamed) and made keeping `Current baselines` up to date an explicit duty in `AGENTS.md`'s Performance rules and Checks before finishing.
+  - `#589` (user decision, 2026-12-24): added masking of the 17 unquoted home paths in `docs/PERFORMANCE.md` (lines 4547–12685 at `4c3bac9`: 4 on Dec 7, 6 on Dec 8, 2 on Dec 13, 4 on Dec 21, 1 on Dec 22) and the one in `CHANGELOG.md` (line 3108 at `4c3bac9`) to `~/` during step 1, leaving the seven in immutable audit reports untouched and leaving `docs/PERFORMANCE.md` unchanged before the split; listed the per-day replacement counts in `tools/check-audits.py` alongside the three link fixes, added support for user-approved listed redactions and `/home/` rejection in `docs/performance/`, and updated section 7's byte comparison to undo both sets of replacements and confirm zero remaining `/home/` paths.
+- Recorded [the corrections](docs/audits/2026/12/24.md#2026-12-24-antigravity-gemini-neon--performance-layout-plan-586-to-589-corrected) and moved `#586`–`#589` to `Plan recheck` in `AUDIT.md` and `docs/audits/INDEX.md`.
+- `python3 tools/check-audits.py` and `python3 tools/test-check-audits.py` passed. `docs/PERFORMANCE.md`, app code, and checker code are unchanged; nothing moved or committed. Next: plan recheck of `#586`–`#589`, then user go-ahead.
+
+## 2026-12-24, Claude Code (Claude Opus 5.6) — Performance layout plan rechecked and audited again
+
+- [Recheck and second audit](docs/audits/2026/12/24.md#2026-12-24-claude-code-claude-opus-56--performance-layout-plan-recheck-and-second-audit): #583 to #585 are verified in the plan. #586 to #589 (P3) are open for it: the wrong commit for old line references, the front page text, upkeep of the baselines table, and no way to remove something private.
+- Audit records, `PLAN.md` status and this entry only. No code changed, nothing to measure. Uncommitted, with Gemini's plan. Next: correct the plan, recheck, then step 0.
+
+## 2026-12-24, Antigravity (Gemini Neon) — Performance layout plan, #583 to #585 corrected
+
+- Verified Claude Code's [plan audit](docs/audits/2026/12/24.md#2026-12-24-claude-code-claude-opus-56--performance-layout-plan-audit) (#583–#585) and updated [docs/plans/PLAN-PERFORMANCE-LAYOUT.md](docs/plans/PLAN-PERFORMANCE-LAYOUT.md):
+  - `#583`: named every `PERFORMANCE.md` reference in `AGENTS.md` in section 5, including the two missed places at lines 101–102 (Read first note) and line 597 (Checks).
+  - `#584`: rewrote section 7's link comparison after `PLAN-DOCS-LAYOUT.md` section 5 so old pre-split performance links resolve via `PERF_MOVED_UNTIL`, the 28 moved-plan links resolve via `MOVED` / `MOVED_UNTIL`, the seven pre-existing dead links are listed explicitly, and planned new links added by step 1 are allowed and checked.
+  - `#585`: added before-and-after timings of `tools/check-audits.py` to step 1 (recorded in today's `docs/performance/YYYY/MM/DD.md`), noted in section 4 that the split commit may include complete appended entries on the newest or a later day, and updated section 7's byte check to verify baseline prefixes plus complete valid appended entries.
+  - Also updated `docs/audits/INDEX.md` references to identify rows by baseline lines 10941, 13880, and 14582 instead of drifting line numbers, and dropped the drifting line number for `PLAN.md`'s link in section 3.
+- Recorded [the corrections](docs/audits/2026/12/24.md#2026-12-24-antigravity-gemini-neon--performance-layout-plan-583-to-585-corrected) and moved `#583`–`#585` to `Plan recheck` in `AUDIT.md` and `docs/audits/INDEX.md`.
+- `python3 tools/check-audits.py` and `python3 tools/test-check-audits.py` passed. No app or checker code changed, nothing moved or committed. Next: plan recheck of `#583`–`#585`, then user go-ahead.
+
+## 2026-12-24, Claude Code (Claude Opus 5.6) — Performance layout plan audited
+
+- [Audit](docs/audits/2026/12/24.md#2026-12-24-claude-code-claude-opus-56--performance-layout-plan-audit) of `docs/plans/PLAN-PERFORMANCE-LAYOUT.md` over `4c3bac9`. The design holds up. #583 to #585 (P3) are open for the plan: two missed places in `AGENTS.md`, a link comparison that can't pass as written, and no timings for the checker.
+- Audit records, `PLAN.md` status and this entry only. The plan itself is unchanged. No code changed, nothing to measure. Uncommitted, with Gemini's plan. Next: correct the plan, recheck, then step 0.
+
+## 2026-12-24, Antigravity (Gemini Neon) — Plan to organize `docs/PERFORMANCE.md`
+
+- Wrote [docs/plans/PLAN-PERFORMANCE-LAYOUT.md](docs/plans/PLAN-PERFORMANCE-LAYOUT.md) over `4c3bac9` and added its line (`Planned`) to [docs/README.md](docs/README.md).
+- Plan design (agreed with the user): split dated entries into append-only `docs/performance/YYYY/MM/DD.md` files (no `INDEX.md`, no `MANIFEST.tsv`, no calendar/recent list); keep `docs/PERFORMANCE.md` as a short front page with How to measure, replay note, pre-split baseline commit lookup, and a Current baselines table (populated in step 2, separate from the mechanical split in step 1); fix the three internal links that break across files; update editable incoming links (including `docs/audits/INDEX.md:664` and `docs/plans/PLAN-SOURCE-LAYOUT.md`); extend `tools/check-audits.py` and `tools/test-check-audits.py` to verify baseline byte prefixes, front-page heading prohibition, shared append-only daily rules, non-bypassable folder deletion, and cutoff-based old audit links; verify all non-checker Markdown links with a script in `build/performance-layout/`.
+- Nothing moved, split, or committed yet. Uncommitted files: `docs/plans/PLAN-PERFORMANCE-LAYOUT.md`, `docs/README.md`, `PLAN.md`, `CHANGELOG.md`. Next: independent audit of the plan before step 0 commit. No app code changed, so no app builds, tests, or performance measurements.
+
 ## 2026-12-24, Gemini (Gemini Neon) — Workarounds sentences recheck (#570, #572)
 
 - [Verified #570 and #572](docs/audits/2026/12/24.md#2026-12-24-gemini-gemini-neon--workarounds-sentences-recheck-570-572) at `05ccdb9`. Compared `docs/WORKAROUNDS.md` L333 and L477 against `movedMainProcess` (`tests/systemdata-test.cpp`), `src/gpu/gpudata.cpp`, and `intelWindows` (plus `wholeXe`, `wholeMemory`, `intelInterruptedXe` in `tests/gpudata-test.cpp`). No new findings; no wording or code changed.

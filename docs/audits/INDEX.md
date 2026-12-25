@@ -603,6 +603,13 @@ Jump to [#1](#finding-1) · [#100](#finding-100) · [#200](#finding-200) · [#30
 | <a id="finding-580"></a>#580 | P3 | Docs layout | Correct which pages inherit the saved interval | Verified in plan | [12/24 L851](2026/12/24.md#2026-12-24-codex-gpt-6--documentation-move-audit) | [12/24 L883](2026/12/24.md#2026-12-24-codex-gpt-6--documentation-move-corrections-recheck) |
 | <a id="finding-581"></a>#581 | P3 | Docs layout | Separate the 24 report links from the four trace links | Verified in plan | [12/24 L853](2026/12/24.md#2026-12-24-codex-gpt-6--documentation-move-audit) | [12/24 L885](2026/12/24.md#2026-12-24-codex-gpt-6--documentation-move-corrections-recheck) |
 | <a id="finding-582"></a>#582 | P3 | Docs layout | Record the independent review of AMD power section 3 | Verified in plan | [12/24 L855](2026/12/24.md#2026-12-24-codex-gpt-6--documentation-move-audit) | [12/24 L887](2026/12/24.md#2026-12-24-codex-gpt-6--documentation-move-corrections-recheck) |
+| <a id="finding-583"></a>#583 | P3 | Docs layout | Name both missed AGENTS.md places that send measurements to the front page | Verified in plan | [12/24 L905](2026/12/24.md#2026-12-24-claude-code-claude-opus-56--performance-layout-plan-audit) | [12/24 L936](2026/12/24.md#2026-12-24-claude-code-claude-opus-56--performance-layout-plan-recheck-and-second-audit) |
+| <a id="finding-584"></a>#584 | P3 | Docs layout | Allow old, dead and planned links in the link comparison | Verified in plan | [12/24 L907](2026/12/24.md#2026-12-24-claude-code-claude-opus-56--performance-layout-plan-audit) | [12/24 L938](2026/12/24.md#2026-12-24-claude-code-claude-opus-56--performance-layout-plan-recheck-and-second-audit) |
+| <a id="finding-585"></a>#585 | P3 | Docs layout | Measure the checker and allow its entry in the split commit | Verified in plan | [12/24 L909](2026/12/24.md#2026-12-24-claude-code-claude-opus-56--performance-layout-plan-audit) | [12/24 L940](2026/12/24.md#2026-12-24-claude-code-claude-opus-56--performance-layout-plan-recheck-and-second-audit) |
+| <a id="finding-586"></a>#586 | P3 | Docs layout | Name the right commits for old line references | Verified in plan | [12/24 L942](2026/12/24.md#2026-12-24-claude-code-claude-opus-56--performance-layout-plan-recheck-and-second-audit) | [12/24 L976](2026/12/24.md#2026-12-24-claude-code-claude-opus-56--performance-layout-plan-586-to-589-rechecked) |
+| <a id="finding-587"></a>#587 | P3 | Docs layout | Correct the front page text and the listing command | Verified in plan | [12/24 L944](2026/12/24.md#2026-12-24-claude-code-claude-opus-56--performance-layout-plan-recheck-and-second-audit) | [12/24 L978](2026/12/24.md#2026-12-24-claude-code-claude-opus-56--performance-layout-plan-586-to-589-rechecked) |
+| <a id="finding-588"></a>#588 | P3 | Docs layout | Require upkeep of the baselines table and define its Commit column | Verified in plan | [12/24 L946](2026/12/24.md#2026-12-24-claude-code-claude-opus-56--performance-layout-plan-recheck-and-second-audit) | [12/24 L980](2026/12/24.md#2026-12-24-claude-code-claude-opus-56--performance-layout-plan-586-to-589-rechecked) |
+| <a id="finding-589"></a>#589 | P3 | Docs layout | Allow listed redactions and reject new home paths | Verified in plan | [12/24 L948](2026/12/24.md#2026-12-24-claude-code-claude-opus-56--performance-layout-plan-recheck-and-second-audit) | [12/24 L982](2026/12/24.md#2026-12-24-claude-code-claude-opus-56--performance-layout-plan-586-to-589-rechecked) |
 
 ## Calendar
 
@@ -635,7 +642,7 @@ ranges. Its last row covers only the original prefix of December 23.
 | [2026-12-21](2026/12/21.md) | 25 |
 | [2026-12-22](2026/12/22.md) | 43 |
 | [2026-12-23](2026/12/23.md) | 54 |
-| [2026-12-24](2026/12/24.md) | 40 |
+| [2026-12-24](2026/12/24.md) | 45 |
 
 ### Reports without a Platinum ID in the original log
 
