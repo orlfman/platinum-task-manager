@@ -614,6 +614,8 @@ Jump to [#1](#finding-1) · [#100](#finding-100) · [#200](#finding-200) · [#30
 | <a id="finding-591"></a>#591 | P3 | Docs layout | Link the clock replay README to its measurement | Verified in plan | [12/24 L1003](2026/12/24.md#2026-12-24-claude-code-claude-opus-56--performance-log-split-audit) | [12/24 L1044](2026/12/24.md#2026-12-24-claude-code-claude-opus-56--performance-log-split-590-to-593-rechecked) |
 | <a id="finding-592"></a>#592 | P3 | Docs layout | Update the plan opening and the push status | Verified in plan | [12/24 L1005](2026/12/24.md#2026-12-24-claude-code-claude-opus-56--performance-log-split-audit) | [12/24 L1046](2026/12/24.md#2026-12-24-claude-code-claude-opus-56--performance-log-split-590-to-593-rechecked) |
 | <a id="finding-593"></a>#593 | P3 | Checker | Let one redaction cover imported and later text of the same day | Verified in code | [12/24 L1007](2026/12/24.md#2026-12-24-claude-code-claude-opus-56--performance-log-split-audit) | [12/24 L1048](2026/12/24.md#2026-12-24-claude-code-claude-opus-56--performance-log-split-590-to-593-rechecked) |
+| <a id="finding-594"></a>#594 | P3 | Docs layout | Correct when Applications resizing was last measured | Verified in plan | [12/24 L1061](2026/12/24.md#2026-12-24-claude-code-claude-opus-56--current-baselines-table-audit) | [12/24 L1102](2026/12/24.md#2026-12-24-claude-code-claude-opus-56--current-baselines-table-594-and-595-rechecked) |
+| <a id="finding-595"></a>#595 | P3 | Docs layout | Add the newer Processes, CPU and Network measurements | Verified in plan | [12/24 L1063](2026/12/24.md#2026-12-24-claude-code-claude-opus-56--current-baselines-table-audit) | [12/24 L1104](2026/12/24.md#2026-12-24-claude-code-claude-opus-56--current-baselines-table-594-and-595-rechecked) |
 
 ## Calendar
 
@@ -646,7 +648,7 @@ ranges. Its last row covers only the original prefix of December 23.
 | [2026-12-21](2026/12/21.md) | 25 |
 | [2026-12-22](2026/12/22.md) | 43 |
 | [2026-12-23](2026/12/23.md) | 54 |
-| [2026-12-24](2026/12/24.md) | 48 |
+| [2026-12-24](2026/12/24.md) | 51 |
 
 ### Reports without a Platinum ID in the original log
 

@@ -1,12 +1,13 @@
 # Plan: organize `docs/PERFORMANCE.md`
 
-Status: **step 1 done, 2026-12-24 (step 2 pending).** Written
+Status: **done, 2026-12-24.** Written
 by Antigravity (Gemini Neon) over `4c3bac9` after discussion with the user,
 audited by Claude Code (Claude Opus 5.6) in `docs/audits/2026/12/24.md` (#583
 to #589 verified, with the user's decision on #589 included), and committed and
-pushed to `origin/main` as `c181e01` (step 0). Step 1 (the split over `c181e01`)
-is done, with #590 to #593 verified. Step 2 (Current baselines) is still to
-do.
+pushed to `origin/main` as `c181e01` (step 0). Step 1 (the split over `c181e01`,
+with #590 to #593 verified) is committed and pushed to `origin/main` as
+`7e59ddd`. Step 2 (the Current baselines table in `docs/PERFORMANCE.md`) is
+done, with #594 and #595 verified.
 
 ## 1. Today
 

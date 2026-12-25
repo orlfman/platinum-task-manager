@@ -34,11 +34,35 @@ See [the layout guide](../AGENTS.md#layout).
 
 Each row points to the latest valid baseline entry for that area without
 copying numbers here. `Commit` names the base commit (with working-tree runs
-marked explicitly, or `unknown` when an older entry names no commit). To be
-populated in step 2 of [the performance layout plan](plans/PLAN-PERFORMANCE-LAYOUT.md).
+marked explicitly, or `unknown` when an entry names no commit in Git history).
+A row for the whole app can be older than the newest change to that area, as
+long as that change was measured on its own and listed in its own row. Areas
+with no clear baseline for the current code say so plainly.
 
 | Area | Date | Commit | Entry |
 | --- | --- | --- | --- |
+| Startup | — | — | No current baseline (last measured on 2026-12-21 before Disk page `e15c588` and app control `6840f83`) |
+| Applications (idle & sampling) | 2026-12-24 | `6238099` (working tree) | [app control and memory of hidden apps, all steps together](performance/2026/12/24.md#2026-12-24-claude-code-claude-opus-56--app-control-and-memory-of-hidden-apps-all-steps-together) |
+| Applications (window resize) | — | — | No current baseline (last measured on 2026-12-08 in Processes page step 2, before the later pages and menu changes) |
+| App control (action checks) | 2026-12-24 | unknown (working tree) | [variants, start scripts and terminal units (#553 to #559)](performance/2026/12/24.md#2026-12-24-claude-code-claude-opus-56--variants-start-scripts-and-terminal-units-553-to-559) |
+| Processes (whole app) | 2026-12-21 | `8a746b7` (working tree) | [Background graphs part 2, the switches](performance/2026/12/21.md#2026-12-21-claude-code-claude-opus-56--background-graphs-part-2-the-switches) |
+| Processes (collector) | 2026-12-23 | `33a36a3` (working tree) | [fresh rows for actions (#537, #543, #548 to #552)](performance/2026/12/23.md#2026-12-23-claude-code-claude-opus-56--fresh-rows-for-actions-537-543-548-to-552) |
+| Processes (headings & layout) | 2026-12-24 | `6840f83` (working tree) | [headings on the Processes page](performance/2026/12/24.md#2026-12-24-claude-code-claude-opus-56--headings-on-the-processes-page) |
+| CPU (sysfs clocks, whole app) | 2026-12-21 | `8a746b7` (working tree) | [Background graphs part 2, the switches](performance/2026/12/21.md#2026-12-21-claude-code-claude-opus-56--background-graphs-part-2-the-switches) |
+| CPU (RAPL power & access) | 2026-12-21 | `5a669d5` (working tree) | [Preferences access check (#439)](performance/2026/12/21.md#2026-12-21-claude-code-claude-opus-56--preferences-access-check-439) |
+| CPU (Precise clocks) | 2026-12-18 | unknown | [live precise clocks run](performance/2026/12/18.md#2026-12-18-user-with-claude-code-claude-opus-55--live-precise-clocks-run) |
+| Memory | 2026-12-21 | `8a746b7` (working tree) | [Background graphs part 2, the switches](performance/2026/12/21.md#2026-12-21-claude-code-claude-opus-56--background-graphs-part-2-the-switches) |
+| Disk (page & resize) | 2026-12-22 | `48f4276` (working tree) | [Disk page after #489 and #490](performance/2026/12/22.md#2026-12-22-claude-code-claude-opus-56--disk-page-after-489-and-490) |
+| Disk (scanner & mounts) | 2026-12-23 | `7499795` (working tree) | [Independent recheck of #528 and #529](performance/2026/12/23.md#2026-12-23-gemini-gemini-neon--independent-recheck-of-528-and-529) |
+| Network (whole app) | 2026-12-21 | `8a746b7` (working tree) | [Background graphs part 2, the switches](performance/2026/12/21.md#2026-12-21-claude-code-claude-opus-56--background-graphs-part-2-the-switches) |
+| Network (shared graph drawing) | 2026-12-22 | `48f4276` (working tree) | [Shared graph code and the Disk page mockup](performance/2026/12/22.md#2026-12-22-claude-code-claude-opus-56--shared-graph-code-and-the-disk-page-mockup) |
+| GPU (AMD & Intel i915) | 2026-12-21 | `8a746b7` (working tree) | [Background graphs part 2, the switches](performance/2026/12/21.md#2026-12-21-claude-code-claude-opus-56--background-graphs-part-2-the-switches) |
+| GPU (Intel xe) | — | — | No current baseline (live run on `cbe11d6` checked runtime sleep and accuracy only, not app CPU or memory) |
+| Background graphs (hidden) | 2026-12-22 | `48f4276` (working tree) | [Disk page after #489 and #490](performance/2026/12/22.md#2026-12-22-claude-code-claude-opus-56--disk-page-after-489-and-490) |
+| Preferences window | — | — | No current baseline (last measured on 2026-12-21 before Disk page `e15c588` added the Disk switch and icon) |
+| Root helper | 2026-12-17 | `b54afc6` (working tree) | [#364 `openat2` retry in the helper](performance/2026/12/17.md#2026-12-17-claude-code-claude-opus-55--364-openat2-retry-in-the-helper) |
+| Screenshots | 2026-12-09 | `9ea62f4` (working tree) | [screenshot decoration against `9ea62f4`](performance/2026/12/09.md#2026-12-09-codex-gpt-6--screenshot-decoration-against-9ea62f4) |
+| Audit & performance checker | 2026-12-24 | `c181e01` (working tree) | [Performance layout split checker after #593](performance/2026/12/24.md#2026-12-24-antigravity-gemini-neon--performance-layout-split-checker-after-593) |
 
 ## How to measure
 

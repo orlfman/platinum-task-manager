@@ -1,5 +1,28 @@
 # Changelog
 
+## 2026-12-24, Claude Code (Claude Opus 5.6) — Current baselines table rechecked
+
+- [Recheck](docs/audits/2026/12/24.md#2026-12-24-claude-code-claude-opus-56--current-baselines-table-594-and-595-rechecked): #594 and #595 are verified, with no new findings. No findings are open.
+- Audit records, `PLAN.md` status and this entry only. No code changed, nothing to measure. Committed with Gemini's table at the user's request (step 2). This finishes the performance layout plan.
+
+## 2026-12-24, Antigravity (Gemini Neon) — Current baselines table, #594 and #595 corrected
+
+- Corrected both findings from Claude Code's [Current baselines table audit](docs/audits/2026/12/24.md#2026-12-24-claude-code-claude-opus-56--current-baselines-table-audit) in [docs/PERFORMANCE.md](docs/PERFORMANCE.md#current-baselines) over `7e59ddd` and recorded [the corrections](docs/audits/2026/12/24.md#2026-12-24-antigravity-gemini-neon--current-baselines-table-594-and-595-corrected) (`#594` and `#595` → `Plan recheck`):
+  - `#594`: updated `Applications (window resize)` to say last measured on `2026-12-08` in `Processes page step 2` (keeping `No current baseline`).
+  - `#595`: kept the `2026-12-21` whole-app rows for Processes, CPU (`sysfs clocks`), and Network, added separate rows for `Processes (collector)` (`2026-12-23`, `33a36a3` working tree), `Processes (headings & layout)` (`2026-12-24`, `6840f83` working tree), `CPU (RAPL power & access)` (`2026-12-21`, `5a669d5` working tree), and `Network (shared graph drawing)` (`2026-12-22`, `48f4276` working tree), and added a sentence above the table stating that a whole-app row can be older than the newest change to that area as long as that change was measured on its own and listed in its own row.
+- `python3 tools/check-audits.py` and `python3 tools/test-check-audits.py` (67/67) passed. No app or checker code changed, so nothing to build or measure. Uncommitted for Claude Code's recheck before the step 2 commit.
+
+## 2026-12-24, Claude Code (Claude Opus 5.6) — Current baselines table audited
+
+- [Audit](docs/audits/2026/12/24.md#2026-12-24-claude-code-claude-opus-56--current-baselines-table-audit) of Gemini's Current baselines table over `7e59ddd`: no row links a wrong or withdrawn measurement. #594 and #595 (P3) are open: a wrong date, and newer measurements for Processes, CPU and Network that the table leaves out.
+- Audit records, `PLAN.md` status and this entry only. No code changed, nothing to measure. Uncommitted, with the table. Next: correct both, recheck, then commit step 2.
+
+## 2026-12-24, Antigravity (Gemini Neon) — Performance layout step 2 (Current baselines table)
+
+- Populated the `Current baselines` table in [docs/PERFORMANCE.md](docs/PERFORMANCE.md#current-baselines) over `7e59ddd` (step 2 of [docs/plans/PLAN-PERFORMANCE-LAYOUT.md](docs/plans/PLAN-PERFORMANCE-LAYOUT.md)): 18 area rows with dates, base commits (marking working-tree runs and `unknown` where unnamed), and direct links to the newest valid baseline entries (no copied numbers). Explicitly marked four areas as having no current baseline for the current code: Startup, Applications window resize, GPU (Intel xe), and Preferences window.
+- Updated `docs/plans/PLAN-PERFORMANCE-LAYOUT.md` opening status, marked the plan `Done` in `docs/README.md`, and corrected `PLAN.md` to record that `7e59ddd` is pushed to `origin/main`.
+- `python3 tools/check-audits.py` (including `--commit 7e59ddd`) and `python3 tools/test-check-audits.py` (67/67) passed. No app or checker code changed, so nothing to build or measure. Uncommitted for Claude Code's review before commit.
+
 ## 2026-12-24, Claude Code (Claude Opus 5.6) — Performance log split rechecked
 
 - [Recheck](docs/audits/2026/12/24.md#2026-12-24-claude-code-claude-opus-56--performance-log-split-590-to-593-rechecked): #590 to #593 are verified, with no new findings. No findings are open.
