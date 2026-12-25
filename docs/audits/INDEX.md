@@ -597,6 +597,9 @@ Jump to [#1](#finding-1) · [#100](#finding-100) · [#200](#finding-200) · [#30
 | <a id="finding-574"></a>#574 | P3 | Workarounds | Distinguish decoder capacity from actual output | Verified in plan | [12/24 L518](2026/12/24.md#2026-12-24-codex-gpt-6--workarounds-record-and-xe-evidence) | [12/24 L614](2026/12/24.md#2026-12-24-codex-gpt-6--workarounds-corrections-recheck) |
 | <a id="finding-575"></a>#575 | P3 | Workarounds | Supply usable upgrade checks and source locations | Verified in plan | [12/24 L520](2026/12/24.md#2026-12-24-codex-gpt-6--workarounds-record-and-xe-evidence) | [12/24 L764](2026/12/24.md#2026-12-24-codex-gpt-6--workarounds-rule-readiness) |
 | <a id="finding-576"></a>#576 | P3 | Workarounds | Correct non-silent fallback and removal conditions | Verified in plan | [12/24 L522](2026/12/24.md#2026-12-24-codex-gpt-6--workarounds-record-and-xe-evidence) | [12/24 L656](2026/12/24.md#2026-12-24-codex-gpt-6--five-workarounds-corrections-checked) |
+| <a id="finding-577"></a>#577 | P3 | Docs layout | Limit moved plan links to existing citations | Verified in plan | [12/24 L782](2026/12/24.md#2026-12-24-codex-gpt-6--documentation-layout-plan-audit) | [12/24 L825](2026/12/24.md#2026-12-24-codex-gpt-6--documentation-layout-sections-3-to-5-recheck) |
+| <a id="finding-578"></a>#578 | P3 | Docs layout | Use the right Git baseline for the layout move | Verified in plan | [12/24 L788](2026/12/24.md#2026-12-24-codex-gpt-6--documentation-layout-plan-audit) | [12/24 L827](2026/12/24.md#2026-12-24-codex-gpt-6--documentation-layout-sections-3-to-5-recheck) |
+| <a id="finding-579"></a>#579 | P3 | Docs layout | Verify documentation targets and evidence after the move | Plan recheck | [12/24 L790](2026/12/24.md#2026-12-24-codex-gpt-6--documentation-layout-plan-audit) | [12/24 L837](2026/12/24.md#2026-12-24-claude-code-claude-opus-56--documentation-layout-last-point-of-579) |
 
 ## Calendar
 
@@ -629,7 +632,7 @@ ranges. Its last row covers only the original prefix of December 23.
 | [2026-12-21](2026/12/21.md) | 25 |
 | [2026-12-22](2026/12/22.md) | 43 |
 | [2026-12-23](2026/12/23.md) | 54 |
-| [2026-12-24](2026/12/24.md) | 32 |
+| [2026-12-24](2026/12/24.md) | 36 |
 
 ### Reports without a Platinum ID in the original log
 

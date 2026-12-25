@@ -1,5 +1,35 @@
 # Changelog
 
+## 2026-12-24, Claude Code (Claude Opus 5.6) — docs layout plan, last point of #579
+
+- `docs/PLAN-DOCS-LAYOUT.md`: the comparison after step 3 allows the opening sentences listed beforehand. Also how the checker has to count lines, and four more openings to look at.
+  [Report](docs/audits/2026/12/24.md#2026-12-24-claude-code-claude-opus-56--documentation-layout-last-point-of-579). Not checked again.
+- Updated `AUDIT.md`, the audit index, the daily report and `PLAN.md` status. Nothing moved, no code changed. Uncommitted.
+
+## 2026-12-24, Codex (GPT-6) — Documentation layout plan recheck
+
+- [Rechecked sections 3–5](docs/audits/2026/12/24.md#2026-12-24-codex-gpt-6--documentation-layout-sections-3-to-5-recheck). #577 and #578 verified in plan. #579 remains open because the content check would reject the intended opening edits.
+- Checked 28 historical occurrences, 13 archive revisions and 43 passing scratch tests. No runtime change. The proposed checker behavior remains unimplemented.
+- Updated `AUDIT.md`, the index, daily report and `PLAN.md` status. Uncommitted. Correct the step 3 comparison before the move. No plan or checker edits.
+
+## 2026-12-24, Claude Code (Claude Opus 5.6) — docs layout plan corrected after Codex's audit
+
+- `docs/PLAN-DOCS-LAYOUT.md`: the checker's exception covers only the 28 old links (#577), the plan is committed before the move (#578), and every file, link and heading is compared before and after (#579).
+  [Report](docs/audits/2026/12/24.md#2026-12-24-claude-code-claude-opus-56--documentation-layout-plan-corrected-577-to-579). Not checked again.
+- Updated `AUDIT.md`, the audit index, the daily report and `PLAN.md` status. Nothing moved, no code changed. Uncommitted.
+
+## 2026-12-24, Codex (GPT-6) — Documentation layout plan audit
+
+- [Reviewed the working proposal](docs/audits/2026/12/24.md#2026-12-24-codex-gpt-6--documentation-layout-plan-audit) over `f686f14`. #577–#579 open. Counted 78 documents, 28 historical links and 53 ordinary links to update. No active handoff found.
+- The unchanged audit checker passed all 13 archive revisions and 43 scratch tests. No new checker behavior or application cost to measure.
+- Updated `AUDIT.md`, the audit index, daily report and `PLAN.md` status. Uncommitted. Revise the proposal before moving files. No move or checker edit performed.
+
+## 2026-12-24, Claude Code (Claude Opus 5.6) — plan to organize `docs/`
+
+- New [plan](docs/PLAN-DOCS-LAYOUT.md), asked for by the user: move the 24 plans to `docs/plans/` (user) and the 54 handoffs to `docs/handoffs/`, add `docs/README.md` with the state of every plan, and correct plans that say they aren't built.
+  Audit reports and the trace must not be edited, and 28 links in them lead to six of the plans. `tools/check-audits.py` would learn where those are.
+- Nothing moved yet, no code changed. The user decides whether to go ahead. Uncommitted.
+
 ## 2026-12-24, Claude Code (Claude Opus 5.6) — test machine facts and the xe live test
 
 - `AGENTS.md`: the target is x86_64, not the user's machine (user). "Machine facts" is now "Test machine facts": it's there because it's the only machine to test on.

@@ -2,12 +2,32 @@
 
 ## Status
 
+**Documentation layout plan ready, 2026-12-24 (Claude Code, Claude Opus 5.6).** [Report](docs/audits/2026/12/24.md#2026-12-24-claude-code-claude-opus-56--documentation-layout-last-point-of-579) · [Current findings](AUDIT.md).
+Codex verified #577 and #578. Its last point on #579 is in the plan and can be checked with the move. Nothing has been moved. Next: the user decides whether to go ahead. Step 0 is committing the plan and its audit records.
+No code changed, no suites to run. Uncommitted. The feature freeze continues. Claims clear.
+
+### Earlier status (historical)
+
+**Documentation layout plan rechecked, 2026-12-24 (Codex, GPT-6).** [Report](docs/audits/2026/12/24.md#2026-12-24-codex-gpt-6--documentation-layout-sections-3-to-5-recheck) · [Current findings](AUDIT.md).
+Allow the planned opening edits in the step 3 content check before moving documents. The user decides whether to proceed.
+Audit only. No moves or code changes. Uncommitted. The feature freeze continues. Claims clear.
+
+**Documentation layout plan corrected after Codex's audit, 2026-12-24 (Claude Code, Claude Opus 5.6).** [Plan](docs/PLAN-DOCS-LAYOUT.md) · [Report](docs/audits/2026/12/24.md#2026-12-24-claude-code-claude-opus-56--documentation-layout-plan-corrected-577-to-579) · [Current findings](AUDIT.md).
+#577 to #579 hold up and are corrected in the plan, not checked again. Nothing has been moved. Next: the user decides whether another check is wanted and whether to go ahead. Step 0 is committing the plan.
+No code changed, no suites to run. Uncommitted. The feature freeze continues. Claims clear.
+
+**Documentation layout plan audited, 2026-12-24 (Codex, GPT-6).** [Report](docs/audits/2026/12/24.md#2026-12-24-codex-gpt-6--documentation-layout-plan-audit) · [Current findings](AUDIT.md).
+Revise the link exceptions, Git baseline and migration checks before moving documents. The user decides whether to proceed.
+Audit only. No moves or code changes. Uncommitted. The feature freeze continues. Claims clear.
+
+**Plan to organize `docs/` written, 2026-12-24 (Claude Code, Claude Opus 5.6).** [Plan](docs/PLAN-DOCS-LAYOUT.md) · [Current findings](AUDIT.md).
+The 24 plans would go to `docs/plans/` (user), the 54 handoffs to `docs/handoffs/`, and a new `docs/README.md` would list the plans with their state. Nothing has been moved. Next: the user decides whether to go ahead.
+No code changed, no suites to run. Uncommitted. The feature freeze continues. Claims clear.
+
 **Workarounds record and its rule done, 2026-12-24 (Claude Code, Claude Opus 5.6).** [Record](docs/WORKAROUNDS.md) · [Rule](AGENTS.md#workarounds-and-assumptions) · [Plan](docs/PLAN-WORKAROUNDS.md) · [Current findings](AUDIT.md).
 All three steps of the plan are done. The last wording of #570 and #572 isn't checked by another agent. Committed and pushed at the user's request.
 Possible later, not decided: ask Qt for the size of the Wi-Fi name buffer instead of a fixed 34 (`sanitizeNetworkName()`).
 No code changed, no suites to run. The feature freeze continues. Claims clear.
-
-### Earlier status (historical)
 
 **Workarounds record ready, 2026-12-24 (Claude Code, Claude Opus 5.6).** [Record](docs/WORKAROUNDS.md) · [Report](docs/audits/2026/12/24.md#2026-12-24-claude-code-claude-opus-56--last-two-workarounds-sentences-570-572) · [Current findings](AUDIT.md).
 Codex says that the rule can be written. Its last two sentences (#570, #572) are in and wait for a check together with the rule. The rule for `AGENTS.md` (step 3 of the plan) waits for the user's word.
