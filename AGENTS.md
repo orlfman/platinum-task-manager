@@ -74,7 +74,7 @@ and memory usage optimization. In practice:
 
 ### Target
 
-User's decision, 2026-12-02: **x86_64 on the local machine** first. Arm
+User's decision, 2026-12-02: **x86_64** first. Arm
 matters and comes later; virtual machines (passthrough GPUs, guest
 hardware) are not a goal. Don't build Arm- or VM-specific handling yet, but
 don't break those systems either: fall back to something honest ("Unknown
@@ -199,7 +199,7 @@ Update this section in the same session as any source reorganization.
 
 ## Reference projects
 
-The user's only hardware is the machine in Machine facts. Every other CPU,
+The user's only hardware is the machine in Test machine facts. Every other CPU,
 GPU, kernel, distro and desktop is only as right as our reading of how it
 behaves. Other system monitors have already been tried and fixed on far more
 hardware, so study them heavily, the same way htop-gpu does (its `AGENTS.md`,
@@ -609,13 +609,16 @@ ctest --test-dir build/release --output-on-failure
 - A change isn't "done" until the user has seen it on screen. Offscreen and
   nested-KWin tests don't count; say plainly when they haven't.
 
-## Machine facts
+## Test machine facts
 
-The user's machine (checked 2026-12-02 unless noted); the app must still work
-on other hardware and distros.
+This is the user's machine, listed here because it is the only one available
+for testing. It is not the target: the app is built for x86_64 Linux systems
+in general, and no hardware or distro matters more because it is the one here.
+Use these facts to know what can be tested live and what can't. Checked
+2026-12-02 unless noted.
 
-- CachyOS, kernel 7.3.x (linux-cachyos), KDE Plasma 6.8.3 on Wayland, Qt 6.12,
-  KF6. fish is the login shell.
+- CachyOS, kernel 7.4.x (linux-cachyos), KDE Plasma 6.8.4 on Wayland, Qt 6.12,
+  KF6 (checked 2026-12-24). fish is the login shell.
 - CPU: Intel Core Ultra 7 270K Plus, hybrid: P-cores = CPUs 0–7 (favored 1 and
   4), E-cores = CPUs 8–23. A CPU view should show P and E cores apart.
 - GPUs: AMD Radeon RX 9070 XT 16 GB (RDNA 4, amdgpu, PCI 0000:04:00.0) drives
@@ -625,10 +628,15 @@ on other hardware and distros.
   machine, but other machines do.
 - 64 GB DDR5 (2 × 32 GB G.Skill DDR5-6000 in 2 of 4 slots, `spd5118`
   sensors on SMBus). Swap: zram (`/dev/zram0`, about 62 GB, priority 100)
-  plus a disk partition (`/dev/nvme2n1p2`, 16 GB, priority 10), checked
-  2026-12-05.
-- iGPU driver is i915 (PCI 0000:00:02.0). Sensors with hwmon drivers:
-  `coretemp`, `amdgpu`, `nvme` (×6), `spd5118` (DIMMs), `asus`, `acpitz`.
+  plus a 16 GB NVMe partition (priority 10; its `nvmeN` number changes
+  between boots), checked 2026-12-24.
+- iGPU (PCI 0000:00:02.0): i915 by default. The user booted it on xe on
+  2026-12-24 with `i915.force_probe=!7d67 xe.force_probe=7d67` for the
+  [live run](docs/PERFORMANCE.md#2026-12-24-claude-code-claude-opus-56--first-live-run-on-intels-xe-driver).
+  Check which one is bound before a live test.
+- Sensors with hwmon drivers: `coretemp`, `amdgpu`, `nvme` (×6), `asus`,
+  `acpitz`. `spd5118` (DIMMs) worked on 2026-12-05 but was missing on
+  2026-12-24 with kernel 7.4.0-3; cause not known.
 - Two 3840×2160 displays at 120 Hz, scale 1 (the 32" is sometimes scaled up).
   Graphs must stay sharp and cheap at 4K and at fractional scales.
 - Board sensors (Nuvoton NCT6701D, ASUS EC) have no working kernel driver yet;

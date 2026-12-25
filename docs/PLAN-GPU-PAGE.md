@@ -718,9 +718,15 @@ live readings aren't supported yet.
   fed to the i915 parser and the other way round, an empty first line,
   missing names, `Frequency` over 100, several lines at once, and the
   right folder with two Intel cards.
-- **Live on xe:** one boot of this machine on the `xe` driver, as htop-gpu
-  did on 2026-11-19, started by the user. Check both sources, that the GPU
-  sleeps again after the helper stops, and that Apps only lets it sleep.
+- **Live on xe: done 2026-12-24** (user, kernel 7.4.0-3,
+  [measured](PERFORMANCE.md#2026-12-24-claude-code-claude-opus-56--first-live-run-on-intels-xe-driver)).
+  One boot of the test machine on the `xe` driver, as htop-gpu did on
+  2026-11-19. Both sources work. Apps only lets the GPU sleep, Whole card
+  keeps it awake as its menu entry says, and it sleeps again after the
+  helper stops. During a film, App usage and Video engine matched the
+  kernel's counters, and Whole card's usage fit its render counter. One
+  short run each. Not covered: Whole card's video figure, clock and memory
+  on the page, other intervals, and the app's own cost on xe.
 - **Live, side by side:** amdgpu_top 0.11.5, nvtop 3.4.0, MangoHud 0.8.4,
   Mission Center 1.2.0 and KDE System Monitor 6.8.4, idle and during a GPU
   and a video load. For Intel, also compare with KDE's helper to see how

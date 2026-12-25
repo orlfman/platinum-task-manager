@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-24, Claude Code (Claude Opus 5.6) — test machine facts and the xe live test
+
+- `AGENTS.md`: the target is x86_64, not the user's machine (user). "Machine facts" is now "Test machine facts": it's there because it's the only machine to test on.
+  Updated for kernel 7.4 and Plasma 6.8.4. The `spd5118` memory sensors are missing on 7.4.0-3, cause not known.
+- `docs/PLAN-GPU-PAGE.md`: the live test on xe is marked done, with what it didn't cover. [Measurements](docs/PERFORMANCE.md#2026-12-24-claude-code-claude-opus-56--first-live-run-on-intels-xe-driver).
+- No code changed. Committed and pushed at the user's request.
+
 ## 2026-12-24, Claude Code (Claude Opus 5.6) — rule for workarounds in `AGENTS.md`
 
 - New section [Workarounds and assumptions](AGENTS.md#workarounds-and-assumptions), approved by the user: search `docs/WORKAROUNDS.md` for the function and its file before
