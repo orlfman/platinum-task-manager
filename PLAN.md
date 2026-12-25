@@ -2,11 +2,18 @@
 
 ## Status
 
+**Outdated states in the decisions corrected, 2026-12-24 (Claude Code, Claude Opus 5.6).** [What is where](docs/README.md) · [Current findings](AUDIT.md).
+Ten decisions and one line of the order of work said that something was planned or partly built, though it is done. The decisions themselves are unchanged. Codex verified #580 to #582, so the docs move is finished.
+No code changed, no suites to run. Committed and pushed at the user's request, with Codex's audit records. The feature freeze continues. Claims clear.
+
+### Earlier status (historical)
+
+**Docs move corrections verified, 2026-12-24 (Codex, GPT-6).** [Report](docs/audits/2026/12/24.md#2026-12-24-codex-gpt-6--documentation-move-corrections-recheck) · [Current findings](AUDIT.md).
+#580–#582 verified at `ec52657`. No further docs move work outstanding. Audit records uncommitted. The feature freeze continues. Claims clear.
+
 **Docs move checked, #580 to #582 corrected, 2026-12-24 (Claude Code, Claude Opus 5.6).** [Report](docs/audits/2026/12/24.md#2026-12-24-claude-code-claude-opus-56--documentation-move-580-to-582-corrected) · [Current findings](AUDIT.md) · [What is where](docs/README.md).
 Codex passed the move and the checker, and closed #579. Its three findings were about wording and are corrected, not checked again. Committed and pushed at the user's request.
 The app's code is unchanged, no suites to run. The feature freeze continues. Claims clear.
-
-### Earlier status (historical)
 
 **Documentation move audited, 2026-12-24 (Codex, GPT-6).** [Report](docs/audits/2026/12/24.md#2026-12-24-codex-gpt-6--documentation-move-audit) · [Current findings](AUDIT.md).
 The move and checker passed through `35f2c71`. #579 verified in plan. Correct the README interval scope and link count breakdown, and the AMD power plan's review status (#580–#582). The user decides about pushing.
@@ -3779,8 +3786,8 @@ manager with bars and graphs, with speed and low resource use above all.
 1. Performance baseline of the current app (`docs/PERFORMANCE.md`).
 2. CPU: model, topology (P and E cores), total and per-core usage, frequency,
    temperature, package power. First step: CPU model and GPUs in a renamed
-   "System Information" box, `docs/plans/PLAN-SYSTEM-INFORMATION.md` (all
-   decisions made, ready to build).
+   "System Information" box, `docs/plans/PLAN-SYSTEM-INFORMATION.md` (built
+   in `608e4c5`).
 3. GPU: model, usage, VRAM, clock, temperature, power, for amdgpu, i915, and
    xe; idle devices are never woken.
 4. History graphs for CPU, GPU, and memory.
@@ -3883,7 +3890,7 @@ manager with bars and graphs, with speed and low resource use above all.
     that contrasts with the fill; when the fill is too short to hold it,
     the number sits just above the fill in normal text color. The "%"
     row goes away and the bars get its height; GHz and °C rows stay
-    (user; `docs/plans/PLAN-CPU-TAB.md` 1.4). Built in the working tree.
+    (user; `docs/plans/PLAN-CPU-TAB.md` 1.4). Built in `ca59d5f`.
 24. 2026-12-03: the menu bar goes away; a gear "Settings" row at the
     bottom of the rail opens the app menu (picked from a "More" row, a gear
     row and a small ⋮ button); Close Application and End Task move to a
@@ -3892,7 +3899,7 @@ manager with bars and graphs, with speed and low resource use above all.
     Task with its confirmation; "Close Application" replaces "Close
     Selected Application"; the Preferences placeholder is dropped; nothing
     is exported to a Global Menu applet (user; `docs/plans/PLAN-MENU.md`).
-    Planned, not built.
+    Built in `5cf7363` and `98da1f0`.
 25. 2026-12-04: the CPU page gets an Update Interval submenu in the
     Settings menu, shown only on the CPU page: 0.5 s, 1 s, 2 s (default),
     5 s and Paused, labelled as times; the graph keeps a 2-minute span at
@@ -3911,7 +3918,8 @@ manager with bars and graphs, with speed and low resource use above all.
     waits until after it (user; `docs/plans/PLAN-MEMORY-PAGE.md`). After
     Gemini's audit (#107–#114): sizes stay "GB"/"MB" app-wide with one
     decimal, and DIMM temperature is read every 10 s on the Memory page
-    only (user). Planned, not built.
+    only (user). Built in `f9b2ba2`,
+    `3d97b0f`, `9e1ea2b` and `0c4c9c3`.
 27. 2026-12-07: Close Application and End Task work on every app row,
     with or without a window (tray-only and background apps included),
     and on the task manager's own row; only the System row stays greyed
@@ -3920,7 +3928,7 @@ manager with bars and graphs, with speed and low resource use above all.
     confirmation (user; `docs/plans/PLAN-APP-CONTROL.md`). After Gemini's audit
     (#128–#134): apps started at login get their own rows when their
     desktop entry is shown in the app menu; hidden desktop parts stay in
-    System (user). Planned, not built.
+    System (user). Built in `f8a7aab`, `b625e57` and `d3ca6bd`.
 28. 2026-12-08: a Network page modeled on Windows 11's Ethernet and
     Wi-Fi pages (look only): one sidebar row with an adapter switcher,
     a receive/send graph over 2 minutes, link speed, totals, local IPv4
@@ -3933,7 +3941,7 @@ manager with bars and graphs, with speed and low resource use above all.
     After Gemini's audit (#136–#142): network counters are read only on
     the Network page, so its graph doesn't fill on other pages (an
     Ethernet read costs about 93 µs on this machine's `igc` NIC) (user).
-    Planned, not built.
+    Built in `de72b8a`, `660f986` and `dfa9bee`.
 29. 2026-12-08: a Processes page directly under Applications, before
     the GPU page, modeled on Windows 11's Details tab (look only): only
     the user's own processes (no system, other users' or kernel
@@ -3949,7 +3957,7 @@ manager with bars and graphs, with speed and low resource use above all.
     program's file path (user). PSS is read in two staggered halves,
     one per 2 s update, so each process stays fresh every 4 s without a
     single burst (user, from Gemini's htop and KDE System Monitor
-    notes). Planned, not built.
+    notes). Built in `9c3e7f2`, `c67e406` and `b7ea5a0`.
 30. 2026-12-09: Take Screenshot includes the window's title bar, border
     and shadow through KWin's `org.kde.KWin.ScreenShot2` service when
     allowed (desktop-file permission key), and falls back to today's
@@ -3961,7 +3969,7 @@ manager with bars and graphs, with speed and low resource use above all.
     (our PID, desktop file, not a dialog) before any pixels are read,
     failing closed to the contents-only grab; Plasma 6.8 no longer
     checks the desktop-file key, which stays for 6.7 and earlier.
-    Built in the working tree on `4f8743e`. Close Settings and the
+    Built in `64211a9`. Close Settings and the
     floating rail before grabbing the fallback, as approved by the user.
     The Wayland frame fence uses the connection's display sync before
     sending the capture request.
@@ -4012,7 +4020,7 @@ manager with bars and graphs, with speed and low resource use above all.
     - a bounded contrast guard against each widget's own background;
     - full tooltip, accessibility and reset rules.
 
-    Accepted by the user, 2026-12-10. Built in the working tree.
+    Accepted by the user, 2026-12-10. Built in `5a7b507`.
 33. 2026-12-11: a GPU page with a switcher for the cards, built like the
     Network page (user; `docs/plans/PLAN-GPU-PAGE.md`):
     - three graphs over 2 minutes: usage and video engine in separate
@@ -4030,7 +4038,8 @@ manager with bars and graphs, with speed and low resource use above all.
     helper can be chosen there, marked as keeping that GPU awake (user);
     App usage scans every app each time,
     at most every 2 s; the video engine is the average over the card's
-    video engines. Steps 1 and 2 are built.
+    video engines. Built for AMD and Intel (steps 1 to 4).
+    NVIDIA is postponed (user, 2026-12-14).
 34. 2026-12-12: all rail icons are plain (user). GPU uses the plain monitor
     (`monitor`, then `video-display`). CPU uses the plain chip, which Breeze
     calls `show-gpu-effects`, then `cpu-symbolic`, `cpu` and `computer`.
@@ -4137,4 +4146,4 @@ manager with bars and graphs, with speed and low resource use above all.
     an "All disks" view first in the switcher, its main mount point rule,
     temperature colours from each drive's own limits, its 70, 85 and 95%
     usage colours, and short model names. Codex audited the plan and Claude
-    Code builds it. Step 1 is built.
+    Code builds it. All five steps are done.

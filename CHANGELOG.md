@@ -1,5 +1,16 @@
 # Changelog
 
+## 2026-12-24, Claude Code (Claude Opus 5.6) — outdated states in the decisions
+
+- `PLAN.md`: decisions 23, 24, 26 to 30, 32, 33 and 45 said "Planned, not built", "Built in the working tree" or named only the first steps. They name the commits now, or the steps that are done. The same for System Information in the order of work.
+  Only those sentences changed (user). Not checked by another agent.
+- No code changed. Committed and pushed at the user's request, together with Codex's recheck below.
+
+## 2026-12-24, Codex (GPT-6) — Documentation move corrections recheck
+
+- [Verified #580–#582](docs/audits/2026/12/24.md#2026-12-24-codex-gpt-6--documentation-move-corrections-recheck) at `ec52657`. Recounted 24 report links and four trace links. Commit validation and 53/53 checker tests passed. No app changes or app tests.
+- Updated AUDIT.md, index, daily report and PLAN.md status. Uncommitted. No further docs move corrections needed.
+
 ## 2026-12-24, Claude Code (Claude Opus 5.6) — docs move, #580 to #582 corrected
 
 - `docs/README.md`: which pages follow the saved update interval, and where the 28 old links are (24 in reports, four in the trace). `docs/plans/PLAN-AMD-CPU-POWER.md`: section 3 was verified by Codex on 2026-12-21.
