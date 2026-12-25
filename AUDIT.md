@@ -4,7 +4,7 @@
 
 Last updated 2026-12-24
 
-Next finding number #565
+Next finding number #577
 
 ## Current counts
 
@@ -12,12 +12,14 @@ Next finding number #565
 | --- | ---: | ---: | ---: | ---: | ---: |
 | P1 | 0 | 0 | 0 | 0 | 0 |
 | P2 | 0 | 0 | 0 | 0 | 0 |
-| P3 | 0 | 0 | 0 | 0 | 0 |
+| P3 | 0 | 2 | 0 | 0 | 0 |
 
 ## Active findings
 
 | ID | Priority | State | Area | Remaining work or decision | Latest report |
 | --- | --- | --- | --- | --- | --- |
+| [#570](docs/audits/INDEX.md#finding-570) | P3 | Plan recheck | Workarounds | Sentence replaced, check with the rule | [12/24 L772](docs/audits/2026/12/24.md#2026-12-24-claude-code-claude-opus-56--last-two-workarounds-sentences-570-572) |
+| [#572](docs/audits/INDEX.md#finding-572) | P3 | Plan recheck | Workarounds | Sentence replaced, check with the rule | [12/24 L774](docs/audits/2026/12/24.md#2026-12-24-claude-code-claude-opus-56--last-two-workarounds-sentences-570-572) |
 
 ## Reservations
 
@@ -33,8 +35,8 @@ Next finding number #565
 
 | Report | Outcome |
 | --- | --- |
-| [2026-12-24 · Cost of resizing](docs/audits/2026/12/24.md#2026-12-24-claude-code-claude-opus-56--cost-of-resizing-for-563-and-564) | No findings. The missing measurement for #564: nothing measurable. |
-| [2026-12-24 · Verification of #563 and #564](docs/audits/2026/12/24.md#2026-12-24-gemini-gemini-neon--verification-of-563-and-564-working-tree-over-6840f83) | #563 and #564 verified in code; no clipped numbers, readable names across 10–16 pt in the real smallest window, no regressions over `6840f83`. No open findings. |
-| [2026-12-24 · Columns in a real small window](docs/audits/2026/12/24.md#2026-12-24-claude-code-claude-opus-56--columns-in-a-real-small-window-563-564) | #563 and #564 fixed. Awaiting an independent check. |
-| [2026-12-24 · Re-check of #563 with large fonts](docs/audits/2026/12/24.md#2026-12-24-gemini-gemini-neon--re-check-of-563-with-large-fonts-working-tree-over-6840f83) | Reopened #563 (Processes icon/else-branch/real-width gaps) and opened #564 (Disk clips rates and headings in SF Pro Text from 12 pt up). Applications clean. |
-| [2026-12-24 · Headings with large fonts](docs/audits/2026/12/24.md#2026-12-24-claude-code-claude-opus-56--headings-with-large-fonts-563) | #563 extended to fonts up to 16 pt. Applications and Disk are fine. Awaiting an independent check. |
+| [2026-12-24 · Last two workarounds sentences](docs/audits/2026/12/24.md#2026-12-24-claude-code-claude-opus-56--last-two-workarounds-sentences-570-572) | #570 and #572 hold up and are corrected. Not checked again. |
+| [2026-12-24 · Workarounds rule readiness](docs/audits/2026/12/24.md#2026-12-24-codex-gpt-6--workarounds-rule-readiness) | Rule ready to write. #571 and #575 verified in plan. #570 and #572 open. |
+| [2026-12-24 · Workarounds sentences replaced](docs/audits/2026/12/24.md#2026-12-24-claude-code-claude-opus-56--workarounds-sentences-replaced-570-to-572-575) | #570–#572 and #575 hold up, the suggested sentences are in. Not checked again. |
+| [2026-12-24 · All thirty workaround checks](docs/audits/2026/12/24.md#2026-12-24-codex-gpt-6--all-thirty-workaround-checks) | #570–#572 and #575 open with exact corrections. Optional details separate. |
+| [2026-12-24 · Workarounds checks with their right results](docs/audits/2026/12/24.md#2026-12-24-claude-code-claude-opus-56--workarounds-checks-with-their-right-results-570-to-572-575) | #570–#572 and #575 hold up and are corrected. Not checked again. |

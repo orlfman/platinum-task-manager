@@ -94,6 +94,8 @@ and anything that changes how the app looks or behaves.
    [Finding index](docs/audits/INDEX.md) for current dispositions and evidence.
 4. `docs/PERFORMANCE.md` before changing anything on the sampling or painting
    path: the current measured numbers and how to measure them.
+5. [`docs/WORKAROUNDS.md`](docs/WORKAROUNDS.md): the introduction and "Look at these first". Consult
+   the relevant entries before changing code (rule: [Workarounds and assumptions](#workarounds-and-assumptions)).
 
 `PLAN.md`, `CHANGELOG.md`, and `AUDIT.md` were started on 2026-12-02 with
 the move out of the theme. Record sampling and painting baselines in
@@ -149,7 +151,7 @@ from `cpu/cpudata.h`. Folder names do not imply separate build targets.
   append-only daily reports (`YYYY/MM/DD.md`), `legacy-status.md` and
   `MANIFEST.tsv`. The [migration trace](docs/FINDING-RECONCILIATION-2026-12-23.md)
   explains the initial rows. `tools/check-audits.py` validates the archive.
-- `docs/` holds plans, handoffs and `PERFORMANCE.md`. `screenshots/` holds
+- `docs/` holds plans, handoffs, `PERFORMANCE.md` and `WORKAROUNDS.md`. `screenshots/` holds
   published screenshots. `tux/` holds the embedded artwork and credits.
 
 Update this section in the same session as any source reorganization.
@@ -486,6 +488,22 @@ These are requirements, not suggestions. They serve the primary goal.
 - Test new parsers against fixture trees under `tests/` (the data layer takes a
   root directory for this), including missing files, odd values, and
   non-systemd and non-KDE systems.
+
+## Workarounds and assumptions
+
+`docs/WORKAROUNDS.md` lists what the code relies on in other people's software
+(user, 2026-12-24). Before changing a function, search the record for its name
+and the file it belongs to. The same change then updates the record:
+
+- **Add** an entry for a new workaround or assumption. For a workaround, also
+  say why a proper fix isn't possible.
+- **Correct** the entry if its conditions, numbers, fallback, check or places
+  change, or if another place now relies on the same thing. A function that
+  keeps its name is no sign that its entry is still right.
+- **Remove** the entry when the code no longer relies on it.
+
+This is for knowing about them. A new workaround doesn't need extra permission
+because of this rule.
 
 ## Legal
 

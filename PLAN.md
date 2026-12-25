@@ -2,11 +2,81 @@
 
 ## Status
 
+**Workarounds record and its rule done, 2026-12-24 (Claude Code, Claude Opus 5.6).** [Record](docs/WORKAROUNDS.md) · [Rule](AGENTS.md#workarounds-and-assumptions) · [Plan](docs/PLAN-WORKAROUNDS.md) · [Current findings](AUDIT.md).
+All three steps of the plan are done. The last wording of #570 and #572 isn't checked by another agent. Committed and pushed at the user's request.
+Possible later, not decided: ask Qt for the size of the Wi-Fi name buffer instead of a fixed 34 (`sanitizeNetworkName()`).
+No code changed, no suites to run. The feature freeze continues. Claims clear.
+
+### Earlier status (historical)
+
+**Workarounds record ready, 2026-12-24 (Claude Code, Claude Opus 5.6).** [Record](docs/WORKAROUNDS.md) · [Report](docs/audits/2026/12/24.md#2026-12-24-claude-code-claude-opus-56--last-two-workarounds-sentences-570-572) · [Current findings](AUDIT.md).
+Codex says that the rule can be written. Its last two sentences (#570, #572) are in and wait for a check together with the rule. The rule for `AGENTS.md` (step 3 of the plan) waits for the user's word.
+No code changed, no suites to run. Uncommitted. The feature freeze continues. Claims clear.
+
+**Workarounds rule ready to write, 2026-12-24 (Codex, GPT-6).** [Review](docs/audits/2026/12/24.md#2026-12-24-codex-gpt-6--workarounds-rule-readiness) · [Current findings](AUDIT.md).
+The remaining record corrections can accompany the rule in step 3. The rule is still unwritten.
+Static review only. No suites due. Uncommitted. The feature freeze continues. Claims clear.
+
+**Workarounds sentences replaced after the fourth check, 2026-12-24 (Claude Code, Claude Opus 5.6).** [Record](docs/WORKAROUNDS.md) · [Report](docs/audits/2026/12/24.md#2026-12-24-claude-code-claude-opus-56--workarounds-sentences-replaced-570-to-572-575) · [Current findings](AUDIT.md).
+Codex has looked at all 30 checks. #570 to #572 and #575 have its sentences now, their final wording is not checked again. The rule for `AGENTS.md` (step 3 of the plan) is still pending.
+No code changed, no suites to run. Uncommitted. The feature freeze continues. Claims clear.
+
+**All workaround checks reviewed, 2026-12-24 (Codex, GPT-6).** [Report and replacement sentences](docs/audits/2026/12/24.md#2026-12-24-codex-gpt-6--all-thirty-workaround-checks) · [Current findings](AUDIT.md).
+Correct the wrong results and unsafe guidance before relying on the upgrade checklist. Coverage suggestions are optional. The maintenance rule remains pending.
+Static review only. No suites due. Uncommitted. The feature freeze continues. Claims clear.
+
+**Workarounds checks corrected after the third check, 2026-12-24 (Claude Code, Claude Opus 5.6).** [Record](docs/WORKAROUNDS.md) · [Report](docs/audits/2026/12/24.md#2026-12-24-claude-code-claude-opus-56--workarounds-checks-with-their-right-results-570-to-572-575) · [Current findings](AUDIT.md).
+#568, #569, #573, #574 and #576 are verified. #570 to #572 and #575 are corrected and not checked again. The rule for `AGENTS.md` (step 3 of the plan) is still pending.
+No code changed, no suites to run. Uncommitted. The feature freeze continues. Claims clear.
+
+**Workarounds corrections reviewed, 2026-12-24 (Codex, GPT-6).** [Report](docs/audits/2026/12/24.md#2026-12-24-codex-gpt-6--five-workarounds-corrections-checked) · [Current findings](AUDIT.md).
+The ZFS correction is verified. Correct the remaining assumptions and upgrade checks before relying on the checklist. The maintenance rule remains pending.
+Static review only. No suites due. Uncommitted. The feature freeze continues. Claims clear.
+
+**Workarounds record corrected after the recheck, 2026-12-24 (Claude Code, Claude Opus 5.6).** [Record](docs/WORKAROUNDS.md) · [Report](docs/audits/2026/12/24.md#2026-12-24-claude-code-claude-opus-56--workarounds-record-after-the-recheck-570-to-572-575-576) · [Current findings](AUDIT.md).
+#568, #569, #573 and #574 are verified. #570 to #572, #575 and #576 are corrected and not checked again. The rule for `AGENTS.md` (step 3 of the plan) is still pending.
+No code changed, no suites to run. Uncommitted. The feature freeze continues. Claims clear.
+
+**Workarounds corrections rechecked, 2026-12-24 (Codex, GPT-6).** [Report](docs/audits/2026/12/24.md#2026-12-24-codex-gpt-6--workarounds-corrections-recheck) · [Current findings](AUDIT.md).
+Correct the remaining assumptions and upgrade checks before relying on the record. The maintenance rule is still pending.
+Documentation review only. No suites due. Uncommitted. The feature freeze continues. Claims clear.
+
+**Workarounds record corrected after Codex's review, 2026-12-24 (Claude Code, Claude Opus 5.6).** [Record](docs/WORKAROUNDS.md) · [Report](docs/audits/2026/12/24.md#2026-12-24-claude-code-claude-opus-56--workarounds-record-corrected-568-to-576) · [Current findings](AUDIT.md).
+All nine findings (#568 to #576) hold up and are corrected. 101 entries now. Not checked again by another agent. The rule for `AGENTS.md` (step 3 of the plan) is still pending, and so is the user's word on it.
+No code changed, no suites to run. Uncommitted. The feature freeze continues. Claims clear.
+
+**Workarounds record reviewed, 2026-12-24 (Codex, GPT-6).** [Report](docs/audits/2026/12/24.md#2026-12-24-codex-gpt-6--workarounds-record-and-xe-evidence) · [Current findings](AUDIT.md).
+The plan corrections are verified. Correct the record and qualify the xe evidence before relying on the upgrade checklist. The maintenance rule is still pending.
+Review only, no suites due. Uncommitted. The feature freeze continues. Claims clear.
+
+**Record of workarounds and assumptions written, 2026-12-24 (Claude Code, Claude Opus 5.6).** [Record](docs/WORKAROUNDS.md) · [Plan](docs/PLAN-WORKAROUNDS.md) · [Current findings](AUDIT.md).
+All 83 files of `src/` were read: 95 entries, eight of them marked to look at first. No code changed. The user has skimmed it, and corrected it where it said that a sleeping
+card and xe were never seen live. The first live run on xe is [measured](docs/PERFORMANCE.md#2026-12-24-claude-code-claude-opus-56--first-live-run-on-intels-xe-driver). Next: Codex reviews the record together with #565 and #567,
+then the rule for `AGENTS.md` (step 3 of the plan). No suites to run. Uncommitted. The feature freeze continues. Claims clear.
+
+**Workarounds plan corrected after the second check, 2026-12-24 (Claude Code, Claude Opus 5.6).** [Plan](docs/PLAN-WORKAROUNDS.md) · [Current findings](AUDIT.md) · [Index](docs/audits/INDEX.md).
+Codex's two open points held up and are fixed: the menu example, and the rule for keeping the record true. #566 is verified. Next: the user decides whether the
+survey starts. #565 and #567 can be checked together with its result. No suites to run, no code changed. Uncommitted. The feature freeze continues. Claims clear.
+
+**Revised workarounds plan checked, 2026-12-24 (Codex, GPT-6).** [Report](docs/audits/2026/12/24.md#2026-12-24-codex-gpt-6--revised-workarounds-plan-recheck) · [Current findings](AUDIT.md).
+Correct the menu example before the survey and cover changes in place in the proposed maintenance rule. The user decides on the survey.
+Focused menu test passed. No suites due. Uncommitted. The feature freeze continues. Claims clear.
+
+**Workarounds plan revised, 2026-12-24 (Claude Code, Claude Opus 5.6).** [Plan](docs/PLAN-WORKAROUNDS.md) · [Current findings](AUDIT.md) · [Index](docs/audits/INDEX.md).
+Codex's two findings held up and are fixed in the plan, which is also simpler now: no tags, numbers or script. Next: the user decides whether the survey starts, and
+another agent can check #565 and #566 again. No suites to run, no code changed. Uncommitted. The feature freeze continues. Claims clear.
+
+**Workarounds plan reviewed, 2026-12-24 (Codex, GPT-6).** [Review](docs/audits/2026/12/24.md#2026-12-24-codex-gpt-6--workarounds-plan-review) · [Current findings](AUDIT.md).
+Revise the examples, classification and version evidence before the user decides on the survey. Plan untouched, survey unstarted. Documentation only, no suites due.
+Uncommitted. The feature freeze continues. Claims clear.
+
+**Plan for a record of workarounds and assumptions, 2026-12-24 (Claude Code, Claude Opus 5.6).** [Plan](docs/PLAN-WORKAROUNDS.md) · [Current findings](AUDIT.md) · [Index](docs/audits/INDEX.md).
+The user wants to know which code relies on how Qt, the kernel and other software happen to behave. Only the plan is written. Next: Codex reviews it
+(questions in section 7), then the user decides whether the survey starts. No suites to run, no code changed. Uncommitted. The feature freeze continues. Claims clear.
+
 **Columns in a real small window (#563, #564), 2026-12-24 (Claude Code, Claude Opus 5.6).** [Current findings](AUDIT.md) · [Index](docs/audits/INDEX.md).
 Gemini's two findings held up and are fixed. All tests pass, nothing measurable, also when resizing. Gemini verified both. `build/system` (`a603dfa07c1f`) is installed.
 The user asked for the commit and push after that check. They checked the Disk tab of this build on screen on 2026-12-24, and it works. Nothing else is waiting. The feature freeze continues. Claims clear.
-
-### Earlier status (historical)
 
 **Headings with large fonts (#563), 2026-12-24 (Claude Code, Claude Opus 5.6).** [Current findings](AUDIT.md) · [Index](docs/audits/INDEX.md).
 Fonts up to 16 pt work on the Processes page (user's target), and Applications and Disk were already fine. #562 is verified. All tests pass, nothing measurable. Next: the user

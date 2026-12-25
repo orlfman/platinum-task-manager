@@ -14852,3 +14852,31 @@ One step of resizing (layout and columns, no painting), SF Pro Text, 8 disks or 
 | Processes, 639 px, 16 pt | 16.98 µs (16.90–17.12) | 17.02 µs (16.99–17.14) |
 
 Nothing measurable either. Tool and log: `build/headings-563/resize.cpp`, `resize.log`.
+
+## 2026-12-24, Claude Code (Claude Opus 5.6) — first live run on Intel's xe driver
+
+The user booted this machine once with `i915.force_probe=!7d67 xe.force_probe=7d67`. Kernel 7.4.0-3-cachyos, Core Ultra 7 270K Plus,
+Intel graphics `0000:00:02.0`, `control` auto, 1,000 ms autosuspend, no display on it, ksystemstats 6.8.4-1.1, Mesa 26.3.3, Steam closed.
+Installed build `a603dfa07c1f` (`cbe11d6`), GPU page on the Intel card at its default interval, operated by the user. One run each,
+from the device's `runtime_active_time` and `runtime_suspended_time`. Reading those doesn't wake it.
+
+| State | Time | Awake (halves) | Wakes | KDE's xe helper |
+| --- | ---: | ---: | ---: | --- |
+| Page open, Apps only | 102 s | 26.8%, 25.5% | 10 | not running |
+| App closed | 61 s | 22.3%, 21.6% | 6 | not running |
+| Page open, Whole card | 61 s | 100%, 100% | 0 | running |
+| Page open, back on Apps only | 61 s | 22.9%, 25.9% | 6 | gone |
+
+Apps only lets it sleep. The wakes came at the same rate with and without the app, about six a minute. The status was read every 0.2 s, so
+shorter ones could be missed, and one run each can't say what caused which. Whole card keeps it awake, as its menu entry says,
+and it sleeps again after switching back. The differences between 22 and 26% are within what single short runs can show.
+
+A film in mpv, decoded on this card with Apps only (user), 40 s in steps of 4 s from `fdinfo` of the user's processes. Render 26.4 to 26.7% and compute
+8.9 to 9.3% of the time, video 2.8 to 3.2% summed over two engines. Clock 550 MHz or 0 between frames. Requested 550, from one
+separate look at `cur_freq` some minutes later. Memory 295 MiB.
+By our rules the page should show about 36% App usage, 1 or 2% Video engine, 550 MHz and 295 MB. The user looked at the page during the film and confirmed
+that App usage and Video engine match. They were asked about those two. Clock and memory weren't confirmed one by one.
+The user also played the film on Whole card. It showed about 26% usage, which fits the 26.4 to 26.7% of render time above:
+KDE's helper leaves compute out. Not read at the same moment, but the counters were steady. Its video figure wasn't noted.
+
+Not measured: the app's own CPU and memory use on xe, other intervals, the helper's video figure. Scripts in `build/xe-live-2026-12-24/`.

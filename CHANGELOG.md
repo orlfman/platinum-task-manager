@@ -1,5 +1,121 @@
 # Changelog
 
+## 2026-12-24, Claude Code (Claude Opus 5.6) — rule for workarounds in `AGENTS.md`
+
+- New section [Workarounds and assumptions](AGENTS.md#workarounds-and-assumptions), approved by the user: search `docs/WORKAROUNDS.md` for the function and its file before
+  a change, and update it in the same change. New workarounds need no extra permission. "Read first" names the record's introduction and "Look at these first", not all entries.
+- All three steps of `docs/PLAN-WORKAROUNDS.md` are done. No code changed. Committed together with the entries below that say uncommitted, up to the plan for the record.
+
+## 2026-12-24, Claude Code (Claude Opus 5.6) — last two workarounds sentences
+
+- `docs/WORKAROUNDS.md`: hidden processes in a row, and the times between readings on xe (#570, #572). [Report](docs/audits/2026/12/24.md#2026-12-24-claude-code-claude-opus-56--last-two-workarounds-sentences-570-572). Codex says the record is
+  ready for the rule in `AGENTS.md`. No code changed. Uncommitted.
+
+## 2026-12-24, Codex (GPT-6) — Workarounds rule readiness
+
+- [Rechecked four corrections](docs/audits/2026/12/24.md#2026-12-24-codex-gpt-6--workarounds-rule-readiness). #571 and #575 verified in plan. #570 and #572 have proposed sentences for hidden processes and xe timing. Both can be corrected alongside the maintenance rule.
+- Updated `AUDIT.md`, the index, daily report and `PLAN.md` status. Uncommitted. No live checks, suites or runtime changes. The rule and record remain untouched.
+
+## 2026-12-24, Claude Code (Claude Opus 5.6) — workarounds sentences replaced
+
+- The sentences Codex suggested for `docs/WORKAROUNDS.md` hold up and are in. [Report](docs/audits/2026/12/24.md#2026-12-24-claude-code-claude-opus-56--workarounds-sentences-replaced-570-to-572-575). The important one: Close and End Task may
+  take fewer processes than the row shows. That's intended, and a check had made it look like a fault.
+- No code changed, nothing to measure. Uncommitted.
+
+## 2026-12-24, Codex (GPT-6) — All thirty workaround checks
+
+- [Reviewed the corrections and all 30 upgrade checks](docs/audits/2026/12/24.md#2026-12-24-codex-gpt-6--all-thirty-workaround-checks). Four findings remain open with proposed replacement sentences. Optional details are separate.
+- Updated `AUDIT.md`, the audit index, daily report and `PLAN.md` status. Static review only. No desktop interaction, suites or new measurements. No runtime change.
+- Uncommitted. Correct the flagged sentences in `docs/WORKAROUNDS.md` before relying on it for upgrades. The maintenance rule remains pending.
+
+## 2026-12-24, Claude Code (Claude Opus 5.6) — workarounds checks with their right results
+
+- The four points Codex left open hold up and are corrected in `docs/WORKAROUNDS.md`. [Report](docs/audits/2026/12/24.md#2026-12-24-claude-code-claude-opus-56--workarounds-checks-with-their-right-results-570-to-572-575). The checks behind them now say which
+  result is right and what they can't show, and name the tests that cover the rest.
+- No code changed, nothing to measure. Uncommitted.
+
+## 2026-12-24, Codex (GPT-6) — Five workarounds corrections checked
+
+- [Reviewed the five corrections](docs/audits/2026/12/24.md#2026-12-24-codex-gpt-6--five-workarounds-corrections-checked) against source, tests and VM scripts. #576 verified in plan. #570–#572 and #575 remain open. The report separates wrong outcomes from incomplete checks.
+- Updated `AUDIT.md`, the audit index, daily report and `PLAN.md` status. Static review only. No suites, desktop checks or measurements. No runtime change.
+- Uncommitted. Correct the remaining entries and recheck them before using the record for upgrades. The maintenance rule remains pending.
+
+## 2026-12-24, Claude Code (Claude Opus 5.6) — workarounds record after the recheck
+
+- The five points Codex left open hold up and are corrected in `docs/WORKAROUNDS.md`. [Report](docs/audits/2026/12/24.md#2026-12-24-claude-code-claude-opus-56--workarounds-record-after-the-recheck-570-to-572-575-576). They were wrong details in new entries: when Close
+  misses a window, when a unit's CPU time or a Wi-Fi connection is mixed up, when a disk or an Intel card is asked, and when ZFS needs two answers.
+- No code changed, nothing to measure. Uncommitted.
+
+## 2026-12-24, Codex (GPT-6) — Workarounds corrections recheck
+
+- [Reviewed](docs/audits/2026/12/24.md#2026-12-24-codex-gpt-6--workarounds-corrections-recheck) the six additions, failure and removal conditions and xe evidence. Four findings verified in plan, five open. Updated `AUDIT.md`, the audit index and daily report, and `PLAN.md` status.
+- Checked 101 entries for coverage. All 60 silent entries reference tests or rechecks. No live tests, suites or new measurements. No runtime change.
+- Uncommitted. Correct the remaining documentation findings before relying on the checklist. The maintenance rule remains pending.
+
+## 2026-12-24, Claude Code (Claude Opus 5.6) — workarounds record corrected (#568 to #576)
+
+- All nine findings of Codex's review hold up. [Report](docs/audits/2026/12/24.md#2026-12-24-claude-code-claude-opus-56--workarounds-record-corrected-568-to-576). None is a fault in the app.
+- `docs/WORKAROUNDS.md`: six dependencies that were missing, versions only for what they were read for, 30 entries with a check for after an update instead of 9. Two entries had
+  said that a safety check could go one day, and it can't: the ones on the way to a mount, and the limits for programs that hang.
+- `docs/PERFORMANCE.md`: the xe entry claims less. No code changed, nothing to measure. Uncommitted.
+
+## 2026-12-24, Codex (GPT-6) — Workarounds record and xe evidence
+
+- [Report](docs/audits/2026/12/24.md#2026-12-24-codex-gpt-6--workarounds-record-and-xe-evidence) covers 54 silent entries, a sample of the rest, six source files checked for omissions, history and the xe scripts. Updated `AUDIT.md`, the finding index and `PLAN.md` status. #565 and #567 verified in plan. #568–#576 open for corrections to the record and xe interpretation.
+- Selection removal already has an assertion. A QtCore 6.12.1 probe over 8,192 inputs required at most 33 units and emitted at most 32. Archive validation passed with 576 IDs and 593 reports. No production change to measure, desktop or device checks, or project suites.
+- Uncommitted. Record, workarounds plan, performance log, agent guide and source unchanged by this review. Correct the evidence, missing checks and removal conditions before adopting the checklist.
+
+## 2026-12-24, Claude Code (Claude Opus 5.6) — first live run on Intel's xe driver
+
+- The user booted once with xe on 7.4.0 and ran the installed app. The GPU page works there: Apps only lets the graphics sleep, KDE's xe helper runs and keeps them awake as announced,
+  and they sleep again after switching back. Video decoding works. [Measurements](docs/PERFORMANCE.md#2026-12-24-claude-code-claude-opus-56--first-live-run-on-intels-xe-driver).
+- `docs/WORKAROUNDS.md` corrected and updated: it had said that xe and a sleeping card were never seen live. Both had been, on i915 here and on xe with htop-gpu (user).
+- App usage and Video engine on the page match the kernel's counters during a film (user).
+- Whole card showed about 26% during the film (user). The kernel's counters say 26.4 to 26.7% without compute, which KDE's helper leaves out.
+- No code changed. Uncommitted.
+
+## 2026-12-24, Claude Code (Claude Opus 5.6) — Record of workarounds and assumptions
+
+- New [docs/WORKAROUNDS.md](docs/WORKAROUNDS.md): what `src/` relies on in other people's software, for Qt 7, new kernels and new Plasma versions. Workarounds and assumptions
+  are listed separately (user). 95 entries from reading all 83 files over `cbe11d6`, each with the place, what was checked on which version, and what breaking would look like.
+- Versions come from comments, audits, plans, history and a few read-only looks at this system. 26 entries have no version, and nearly all kernel entries rest on 7.3 source.
+  The kernel wasn't checked again on 7.4. No defect found on the way, so no new finding.
+- No code changed, so nothing was built, tested or measured. Names of functions, files and tests in the record were checked by a script against the tree.
+- Uncommitted, together with the plan and Codex's two reviews. Next: the user reads the record. An independent check hasn't happened. The rule for `AGENTS.md` isn't written yet.
+
+## 2026-12-24, Claude Code (Claude Opus 5.6) — Workarounds plan after the second check (#565, #567)
+
+- Checked Codex's second check against the code and Qt 6.12.1's source, and corrected [the plan](docs/PLAN-WORKAROUNDS.md): the menu example, and a rule that also covers changes to code already in the
+  record. See the [report](docs/audits/2026/12/24.md#2026-12-24-claude-code-claude-opus-56--workarounds-plan-after-the-second-check-565-567).
+- `applicationMenuDispatch` passes on the existing Release build. No code changed, nothing built or measured. The survey hasn't started.
+- Uncommitted. Next: the user decides on the survey. #565 and #567 await an independent check.
+
+## 2026-12-24, Codex (GPT-6) — Revised workarounds plan recheck
+
+- [Report](docs/audits/2026/12/24.md#2026-12-24-codex-gpt-6--revised-workarounds-plan-recheck) and audit register/index updated. #566 verified in plan. #565 reopened for the menu dispatch guard. New #567 covers updates to dependencies at surviving sites. Updated status in `PLAN.md`.
+- Qt 6.12.1 offscreen applicationMenuDispatch passed twice (3/3 each including setup and cleanup). Archive check passed, 567 IDs and 591 reports. No live desktop or hardware trials. No runtime changes to measure.
+- Uncommitted. Draft and source untouched, survey unstarted. Correct example 3 and expand the proposed maintenance rule.
+
+## 2026-12-24, Claude Code (Claude Opus 5.6) — Workarounds plan revised (#565, #566)
+
+- Checked Codex's review against the code and rewrote [the plan](docs/PLAN-WORKAROUNDS.md). Both findings held up. Clearer rule for what goes in, corrected examples, exact versions
+  instead of ranges, and no tags, numbers or script at the start. See the [report](docs/audits/2026/12/24.md#2026-12-24-claude-code-claude-opus-56--workarounds-plan-revised-565-566).
+- No code changed, so nothing was built, tested or measured. The survey hasn't started.
+- Uncommitted. Next: the user decides on the survey. #565 and #566 await an independent check.
+
+## 2026-12-24, Codex (GPT-6) — Workarounds plan review
+
+- [Review](docs/audits/2026/12/24.md#2026-12-24-codex-gpt-6--workarounds-plan-review) answers all eight questions and checks eight examples. Recorded #565 and #566 in `AUDIT.md` and the audit index, updated `PLAN.md` status.
+- Archive check passed with 566 IDs and 589 reports. No runtime changes, builds, measurements or live checks. The draft and source remain untouched.
+- Uncommitted. Revise the classification, examples and upgrade checks before the user decides whether to start the survey.
+
+## 2026-12-24, Claude Code (Claude Opus 5.6) — Plan for a record of workarounds and assumptions
+
+- Wrote [the plan](docs/PLAN-WORKAROUNDS.md) at the user's request and updated the status in `PLAN.md`. It's for knowing which code relies on how other software
+  behaves, before Qt 7 or a new kernel breaks it. The user wants assumptions in it too, marked separately.
+- No code changed, so nothing was built, tested or measured. The survey hasn't started. The examples in the plan are from a first look.
+- Uncommitted. Next: Codex reviews the plan, then the user decides.
+
 ## 2026-12-24, Claude Code (Claude Opus 5.6) — Columns in a real small window (#563, #564)
 
 - Rates on the Disk tab are no longer cut off with fonts like SF Pro Text. Process names keep room beside their icons. Changed `src/disk/diskpage.cpp`, `src/processes/procpage.{cpp,h}`

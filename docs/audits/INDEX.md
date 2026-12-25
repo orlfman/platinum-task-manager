@@ -585,6 +585,18 @@ Jump to [#1](#finding-1) · [#100](#finding-100) · [#200](#finding-200) · [#30
 | <a id="finding-562"></a>#562 | P3 | Applications | Log line for menu entries without a found program | Verified in code | [12/24 L218](2026/12/24.md#2026-12-24-claude-code-claude-opus-56--memory-tooltips-only-on-the-memory-column-561) | [12/24 L289](2026/12/24.md#2026-12-24-gemini-gemini-neon--independent-check-of-562-and-563-working-tree-over-6840f83) |
 | <a id="finding-563"></a>#563 | P3 | Processes | Headings cut off when sorted or while a row is selected | Verified in code | [12/24 L265](2026/12/24.md#2026-12-24-claude-code-claude-opus-56--headings-that-are-cut-off-563-needless-log-line-562) | [12/24 L380](2026/12/24.md#2026-12-24-gemini-gemini-neon--verification-of-563-and-564-working-tree-over-6840f83) |
 | <a id="finding-564"></a>#564 | P2 | Disk | Disk overview clips rate numbers and headings from 12 pt up in SF Pro Text | Verified in code | [12/24 L340](2026/12/24.md#2026-12-24-gemini-gemini-neon--re-check-of-563-with-large-fonts-working-tree-over-6840f83) | [12/24 L381](2026/12/24.md#2026-12-24-gemini-gemini-neon--verification-of-563-and-564-working-tree-over-6840f83) |
+| <a id="finding-565"></a>#565 | P3 | Workarounds | Clarify classification and correct the examples | Verified in plan | [12/24 L412](2026/12/24.md#2026-12-24-codex-gpt-6--workarounds-plan-review) | [12/24 L502](2026/12/24.md#2026-12-24-codex-gpt-6--workarounds-record-and-xe-evidence) |
+| <a id="finding-566"></a>#566 | P3 | Workarounds | Scope version evidence and upgrade checks | Verified in plan | [12/24 L414](2026/12/24.md#2026-12-24-codex-gpt-6--workarounds-plan-review) | [12/24 L469](2026/12/24.md#2026-12-24-codex-gpt-6--revised-workarounds-plan-recheck) |
+| <a id="finding-567"></a>#567 | P3 | Workarounds | Require updates when dependencies change in place | Verified in plan | [12/24 L471](2026/12/24.md#2026-12-24-codex-gpt-6--revised-workarounds-plan-recheck) | [12/24 L504](2026/12/24.md#2026-12-24-codex-gpt-6--workarounds-record-and-xe-evidence) |
+| <a id="finding-568"></a>#568 | P3 | Workarounds | Restore missing test and historical evidence | Verified in plan | [12/24 L506](2026/12/24.md#2026-12-24-codex-gpt-6--workarounds-record-and-xe-evidence) | [12/24 L597](2026/12/24.md#2026-12-24-codex-gpt-6--workarounds-corrections-recheck) |
+| <a id="finding-569"></a>#569 | P3 | Workarounds | Scope upstream versions to the behaviour checked | Verified in plan | [12/24 L508](2026/12/24.md#2026-12-24-codex-gpt-6--workarounds-record-and-xe-evidence) | [12/24 L599](2026/12/24.md#2026-12-24-codex-gpt-6--workarounds-corrections-recheck) |
+| <a id="finding-570"></a>#570 | P3 | Workarounds | Record Close and process attribution dependencies | Plan recheck | [12/24 L510](2026/12/24.md#2026-12-24-codex-gpt-6--workarounds-record-and-xe-evidence) | [12/24 L772](2026/12/24.md#2026-12-24-claude-code-claude-opus-56--last-two-workarounds-sentences-570-572) |
+| <a id="finding-571"></a>#571 | P3 | Workarounds | Correct disk sleep and mount identity rules | Verified in plan | [12/24 L512](2026/12/24.md#2026-12-24-codex-gpt-6--workarounds-record-and-xe-evidence) | [12/24 L760](2026/12/24.md#2026-12-24-codex-gpt-6--workarounds-rule-readiness) |
+| <a id="finding-572"></a>#572 | P3 | Workarounds | Separate GPU policies and helper failure conditions | Plan recheck | [12/24 L514](2026/12/24.md#2026-12-24-codex-gpt-6--workarounds-record-and-xe-evidence) | [12/24 L774](2026/12/24.md#2026-12-24-claude-code-claude-opus-56--last-two-workarounds-sentences-570-572) |
+| <a id="finding-573"></a>#573 | P3 | Performance | Qualify xe measurement conclusions | Verified in plan | [12/24 L516](2026/12/24.md#2026-12-24-codex-gpt-6--workarounds-record-and-xe-evidence) | [12/24 L612](2026/12/24.md#2026-12-24-codex-gpt-6--workarounds-corrections-recheck) |
+| <a id="finding-574"></a>#574 | P3 | Workarounds | Distinguish decoder capacity from actual output | Verified in plan | [12/24 L518](2026/12/24.md#2026-12-24-codex-gpt-6--workarounds-record-and-xe-evidence) | [12/24 L614](2026/12/24.md#2026-12-24-codex-gpt-6--workarounds-corrections-recheck) |
+| <a id="finding-575"></a>#575 | P3 | Workarounds | Supply usable upgrade checks and source locations | Verified in plan | [12/24 L520](2026/12/24.md#2026-12-24-codex-gpt-6--workarounds-record-and-xe-evidence) | [12/24 L764](2026/12/24.md#2026-12-24-codex-gpt-6--workarounds-rule-readiness) |
+| <a id="finding-576"></a>#576 | P3 | Workarounds | Correct non-silent fallback and removal conditions | Verified in plan | [12/24 L522](2026/12/24.md#2026-12-24-codex-gpt-6--workarounds-record-and-xe-evidence) | [12/24 L656](2026/12/24.md#2026-12-24-codex-gpt-6--five-workarounds-corrections-checked) |
 
 ## Calendar
 
@@ -617,7 +629,7 @@ ranges. Its last row covers only the original prefix of December 23.
 | [2026-12-21](2026/12/21.md) | 25 |
 | [2026-12-22](2026/12/22.md) | 43 |
 | [2026-12-23](2026/12/23.md) | 54 |
-| [2026-12-24](2026/12/24.md) | 18 |
+| [2026-12-24](2026/12/24.md) | 32 |
 
 ### Reports without a Platinum ID in the original log
 
