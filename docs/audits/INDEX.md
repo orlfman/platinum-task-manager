@@ -590,9 +590,9 @@ Jump to [#1](#finding-1) · [#100](#finding-100) · [#200](#finding-200) · [#30
 | <a id="finding-567"></a>#567 | P3 | Workarounds | Require updates when dependencies change in place | Verified in plan | [12/24 L471](2026/12/24.md#2026-12-24-codex-gpt-6--revised-workarounds-plan-recheck) | [12/24 L504](2026/12/24.md#2026-12-24-codex-gpt-6--workarounds-record-and-xe-evidence) |
 | <a id="finding-568"></a>#568 | P3 | Workarounds | Restore missing test and historical evidence | Verified in plan | [12/24 L506](2026/12/24.md#2026-12-24-codex-gpt-6--workarounds-record-and-xe-evidence) | [12/24 L597](2026/12/24.md#2026-12-24-codex-gpt-6--workarounds-corrections-recheck) |
 | <a id="finding-569"></a>#569 | P3 | Workarounds | Scope upstream versions to the behaviour checked | Verified in plan | [12/24 L508](2026/12/24.md#2026-12-24-codex-gpt-6--workarounds-record-and-xe-evidence) | [12/24 L599](2026/12/24.md#2026-12-24-codex-gpt-6--workarounds-corrections-recheck) |
-| <a id="finding-570"></a>#570 | P3 | Workarounds | Record Close and process attribution dependencies | Plan recheck | [12/24 L510](2026/12/24.md#2026-12-24-codex-gpt-6--workarounds-record-and-xe-evidence) | [12/24 L772](2026/12/24.md#2026-12-24-claude-code-claude-opus-56--last-two-workarounds-sentences-570-572) |
+| <a id="finding-570"></a>#570 | P3 | Workarounds | Record Close and process attribution dependencies | Verified in plan | [12/24 L510](2026/12/24.md#2026-12-24-codex-gpt-6--workarounds-record-and-xe-evidence) | [12/24 L895](2026/12/24.md#2026-12-24-gemini-gemini-neon--workarounds-sentences-recheck-570-572) |
 | <a id="finding-571"></a>#571 | P3 | Workarounds | Correct disk sleep and mount identity rules | Verified in plan | [12/24 L512](2026/12/24.md#2026-12-24-codex-gpt-6--workarounds-record-and-xe-evidence) | [12/24 L760](2026/12/24.md#2026-12-24-codex-gpt-6--workarounds-rule-readiness) |
-| <a id="finding-572"></a>#572 | P3 | Workarounds | Separate GPU policies and helper failure conditions | Plan recheck | [12/24 L514](2026/12/24.md#2026-12-24-codex-gpt-6--workarounds-record-and-xe-evidence) | [12/24 L774](2026/12/24.md#2026-12-24-claude-code-claude-opus-56--last-two-workarounds-sentences-570-572) |
+| <a id="finding-572"></a>#572 | P3 | Workarounds | Separate GPU policies and helper failure conditions | Verified in plan | [12/24 L514](2026/12/24.md#2026-12-24-codex-gpt-6--workarounds-record-and-xe-evidence) | [12/24 L897](2026/12/24.md#2026-12-24-gemini-gemini-neon--workarounds-sentences-recheck-570-572) |
 | <a id="finding-573"></a>#573 | P3 | Performance | Qualify xe measurement conclusions | Verified in plan | [12/24 L516](2026/12/24.md#2026-12-24-codex-gpt-6--workarounds-record-and-xe-evidence) | [12/24 L612](2026/12/24.md#2026-12-24-codex-gpt-6--workarounds-corrections-recheck) |
 | <a id="finding-574"></a>#574 | P3 | Workarounds | Distinguish decoder capacity from actual output | Verified in plan | [12/24 L518](2026/12/24.md#2026-12-24-codex-gpt-6--workarounds-record-and-xe-evidence) | [12/24 L614](2026/12/24.md#2026-12-24-codex-gpt-6--workarounds-corrections-recheck) |
 | <a id="finding-575"></a>#575 | P3 | Workarounds | Supply usable upgrade checks and source locations | Verified in plan | [12/24 L520](2026/12/24.md#2026-12-24-codex-gpt-6--workarounds-record-and-xe-evidence) | [12/24 L764](2026/12/24.md#2026-12-24-codex-gpt-6--workarounds-rule-readiness) |
@@ -635,7 +635,7 @@ ranges. Its last row covers only the original prefix of December 23.
 | [2026-12-21](2026/12/21.md) | 25 |
 | [2026-12-22](2026/12/22.md) | 43 |
 | [2026-12-23](2026/12/23.md) | 54 |
-| [2026-12-24](2026/12/24.md) | 39 |
+| [2026-12-24](2026/12/24.md) | 40 |
 
 ### Reports without a Platinum ID in the original log
 

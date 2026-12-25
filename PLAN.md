@@ -2,11 +2,15 @@
 
 ## Status
 
+**Workarounds sentences rechecked (#570, #572 verified), 2026-12-24 (Gemini, Gemini Neon).** [Report](docs/audits/2026/12/24.md#2026-12-24-gemini-gemini-neon--workarounds-sentences-recheck-570-572) · [Current findings](AUDIT.md).
+Verified `docs/WORKAROUNDS.md` L333 and L477 at `05ccdb9` against `movedMainProcess` (`tests/systemdata-test.cpp`), `src/gpu/gpudata.cpp`, and `intelWindows` (`tests/gpudata-test.cpp`). No wording or code changed; no new findings.
+Audit records only (`tools/check-audits.py` passed). Committed and pushed at the user's request. No findings are open. No suites to run. The feature freeze continues. Claims clear.
+
+### Earlier status (historical)
+
 **Outdated states in the decisions corrected, 2026-12-24 (Claude Code, Claude Opus 5.6).** [What is where](docs/README.md) · [Current findings](AUDIT.md).
 Ten decisions and one line of the order of work said that something was planned or partly built, though it is done. The decisions themselves are unchanged. Codex verified #580 to #582, so the docs move is finished.
 No code changed, no suites to run. Committed and pushed at the user's request, with Codex's audit records. The feature freeze continues. Claims clear.
-
-### Earlier status (historical)
 
 **Docs move corrections verified, 2026-12-24 (Codex, GPT-6).** [Report](docs/audits/2026/12/24.md#2026-12-24-codex-gpt-6--documentation-move-corrections-recheck) · [Current findings](AUDIT.md).
 #580–#582 verified at `ec52657`. No further docs move work outstanding. Audit records uncommitted. The feature freeze continues. Claims clear.

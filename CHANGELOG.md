@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-24, Gemini (Gemini Neon) — Workarounds sentences recheck (#570, #572)
+
+- [Verified #570 and #572](docs/audits/2026/12/24.md#2026-12-24-gemini-gemini-neon--workarounds-sentences-recheck-570-572) at `05ccdb9`. Compared `docs/WORKAROUNDS.md` L333 and L477 against `movedMainProcess` (`tests/systemdata-test.cpp`), `src/gpu/gpudata.cpp`, and `intelWindows` (plus `wholeXe`, `wholeMemory`, `intelInterruptedXe` in `tests/gpudata-test.cpp`). No new findings; no wording or code changed.
+- `python3 tools/check-audits.py` passed. No app code changed, so no app tests or new performance measurements; existing [xe live measurement](docs/PERFORMANCE.md#2026-12-24-claude-code-claude-opus-56--first-live-run-on-intels-xe-driver) still applies.
+- Updated `AUDIT.md`, `docs/audits/INDEX.md`, `docs/audits/2026/12/24.md`, and `PLAN.md` status. Committed and pushed at the user's request.
+
 ## 2026-12-24, Claude Code (Claude Opus 5.6) — outdated states in the decisions
 
 - `PLAN.md`: decisions 23, 24, 26 to 30, 32, 33 and 45 said "Planned, not built", "Built in the working tree" or named only the first steps. They name the commits now, or the steps that are done. The same for System Information in the order of work.
