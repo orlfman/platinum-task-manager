@@ -2,9 +2,8 @@
 
 ## Status
 
-**Close and the Processes question tried by the user, 2026-12-25 (Claude Code, Claude Opus 5.6).** [Report](docs/audits/2026/12/25.md#2026-12-25-claude-code-claude-opus-56--close-and-the-processes-question-tried-by-the-user-603-607-and-625-verified) · [Entry](docs/changelog/2026/12/25.md#2026-12-25-claude-code-claude-opus-56--close-and-the-processes-question-tried-by-the-user-603-607-and-625-verified) · [Next work](#next-work) · [Current findings](AUDIT.md).
-Close says so when it can't see windows (#603, #607), and on Plasma Return means Cancel in every question that ends something (#624, #625). The user tried it in the installed app: "all good".
-Committed and pushed at the user's request. Claims clear.
+**First test on a real LXQt desktop, 2026-12-25 (Claude Code, Claude Opus 5.6).** [Report](docs/audits/2026/12/25.md#2026-12-25-claude-code-claude-opus-56--first-test-on-a-real-lxqt-desktop-604-and-608-verified-606-confirmed) · [Entry](docs/changelog/2026/12/25.md#2026-12-25-claude-code-claude-opus-56--first-test-on-a-real-lxqt-desktop-604-and-608-verified-606-confirmed) · [Next work](#next-work) · [Current findings](AUDIT.md).
+The user tried labwc and KWin. #604 and #608 are verified. #606 is confirmed and is the only open finding. Committed and pushed at the user's request. Claims clear.
 
 ### Claims
 
@@ -22,6 +21,8 @@ Committed and pushed at the user's request. Claims clear.
 
 The feature freeze continues (decision 44). See the [register](AUDIT.md) for open findings and rechecks.
 
+- **Plan #606** from what LXQt really does ([report](docs/audits/2026/12/25.md#2026-12-25-claude-code-claude-opus-56--first-test-on-a-real-lxqt-desktop-604-and-608-verified-606-confirmed)).
+
 ### For the user to decide
 
 The first two are left over from the proposals for the freeze in decision 44. The
@@ -32,8 +33,6 @@ findings from then are settled, #439 is verified in the index, and the screensho
   Preferences window and Intel's xe driver have no
   [current baseline](docs/PERFORMANCE.md#current-baselines).
 - **Tag a first release.**
-- **When to fix #604, #606 and #608.** Suggested: #608 and #604 together, then a plan for
-  #606 that also removes the code for systems without systemd (decision 48).
 
 ### Later
 

@@ -23,7 +23,7 @@ Project folder: `~/Files/Archive/projects/platinum-task-manager/platinum-tm`.
 What it does today:
 
 - Banner with Tux and the distribution's name, `PRETTY_NAME`, kernel release,
-  and Plasma version.
+  and the session's desktop with its version, KDE Plasma or LXQt. Nothing for others.
 - System Information shows the processor, core and thread counts, GPU
   names, total and available memory, and swap (devices, files, zram).
 - Running applications grouped by systemd app cgroup (or process ancestry on

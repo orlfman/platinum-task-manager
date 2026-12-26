@@ -4,7 +4,7 @@
 
 Last updated 2026-12-25
 
-Next finding number #627
+Next finding number #630
 
 ## Current counts
 
@@ -12,15 +12,13 @@ Next finding number #627
 | --- | ---: | ---: | ---: | ---: | ---: |
 | P1 | 0 | 0 | 0 | 0 | 0 |
 | P2 | 1 | 0 | 0 | 0 | 0 |
-| P3 | 2 | 0 | 0 | 0 | 0 |
+| P3 | 0 | 0 | 0 | 0 | 0 |
 
 ## Active findings
 
 | ID | Priority | State | Area | Remaining work or decision | Latest report |
 | --- | --- | --- | --- | --- | --- |
-| [#604](docs/audits/INDEX.md#finding-604) | P3 | Open | App control | Replace the static `QMessageBox` calls after End Task and in `openSettingsMenu()` with `open()` | [12/25 L126](docs/audits/2026/12/25.md#2026-12-25-claude-code-claude-opus-56--review-of-603-to-609-with-the-supported-desktops) |
-| [#606](docs/audits/INDEX.md#finding-606) | P2 | Open | Apps | Plan first: also take apps from the login session's scope, and remove the code for systems without systemd with it | [12/25 L130](docs/audits/2026/12/25.md#2026-12-25-claude-code-claude-opus-56--review-of-603-to-609-with-the-supported-desktops) |
-| [#608](docs/audits/INDEX.md#finding-608) | P3 | Open | System | Show a Plasma version only when `XDG_CURRENT_DESKTOP` has `KDE` | [12/25 L134](docs/audits/2026/12/25.md#2026-12-25-claude-code-claude-opus-56--review-of-603-to-609-with-the-supported-desktops) |
+| [#606](docs/audits/INDEX.md#finding-606) | P2 | Open | Apps | Plan first: also take apps from the login session's scope, keep an app split over both places in one row, and remove the code for systems without systemd | [12/25 L624](docs/audits/2026/12/25.md#2026-12-25-claude-code-claude-opus-56--first-test-on-a-real-lxqt-desktop-604-and-608-verified-606-confirmed) |
 
 ## Reservations
 
@@ -36,8 +34,8 @@ Next finding number #627
 
 | Report | Outcome |
 | --- | --- |
-| [2026-12-25 · Close and the Processes question tried by the user](docs/audits/2026/12/25.md#2026-12-25-claude-code-claude-opus-56--close-and-the-processes-question-tried-by-the-user-603-607-and-625-verified) | #603, #607 and #625 are verified. |
-| [2026-12-25 · Final recheck of Processes and Close (#625 and #626)](docs/audits/2026/12/25.md#2026-12-25-codex-gpt-6--final-recheck-of-processes-and-close-625-and-626) | No new findings. #625 awaits the user trial and #626 stays verified. |
-| [2026-12-25 · Cancel by default on the Processes page, smaller program (#625 and #626)](docs/audits/2026/12/25.md#2026-12-25-claude-code-claude-opus-56--cancel-by-default-on-the-processes-page-smaller-program-625-and-626) | Both fixed and reviewed by Codex, waiting for the user's trial. |
-| [2026-12-25 · Independent review of the Processes default and Close connections (#625 and #626)](docs/audits/2026/12/25.md#2026-12-25-codex-gpt-6--independent-review-of-the-processes-default-and-close-connections-625-and-626) | #626 verified. #625 passed the code checks, author follow-up pending. |
-| [2026-12-25 · Third check of Close without a window list](docs/audits/2026/12/25.md#2026-12-25-claude-code-claude-opus-56--third-check-of-close-without-a-window-list-622-and-624-verified-625-and-626) | Close holds up. #625: Return ends the process on the Processes page. #626: avoidable program size. |
+| [2026-12-25 · First test on a real LXQt desktop](docs/audits/2026/12/25.md#2026-12-25-claude-code-claude-opus-56--first-test-on-a-real-lxqt-desktop-604-and-608-verified-606-confirmed) | #604 and #608 are verified. #606 is confirmed, with details for its plan. |
+| [2026-12-25 · Independent recheck of #627 to #629](docs/audits/2026/12/25.md#2026-12-25-antigravity-gemini-neon--independent-recheck-of-627-to-629) | #627 to #629 verified in code, no new findings; #604 and #608 wait for the user's look. |
+| [2026-12-25 · Stale LXQt links and stricter tests (#627 to #629)](docs/audits/2026/12/25.md#2026-12-25-claude-code-claude-opus-56--stale-lxqt-links-and-stricter-tests-627-to-629) | All three hold up and are fixed, waiting for a recheck. |
+| [2026-12-25 · Recheck of desktop detection and nonblocking messages (#604 and #608)](docs/audits/2026/12/25.md#2026-12-25-codex-gpt-6--recheck-of-desktop-detection-and-nonblocking-messages-604-and-608) | #627 stale LXQt version, #628 and #629 test gaps. |
+| [2026-12-25 · Desktop of the session in the header, messages that don't block (#608 and #604)](docs/audits/2026/12/25.md#2026-12-25-claude-code-claude-opus-56--desktop-of-the-session-in-the-header-messages-that-dont-block-608-and-604) | Both fixed, waiting for a recheck. |
