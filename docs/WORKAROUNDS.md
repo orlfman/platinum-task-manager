@@ -286,9 +286,9 @@ systemd documents how desktops *should* name units. The rest is habit.
 - **Check again:** start an app from the menu, from a terminal and at login. Each time compare `/proc/PID/cgroup` and `systemd-cgls --user-unit app.slice` with the row that has the PID.
 
 #### Which desktop an app is on — A, silent
-- **Here:** `currentGraphicalDisplays()`, `Target::matchesSession()`, `prepareEndTask()`, `signalTargets()` (`processes/appcontrol.cpp`): `WAYLAND_DISPLAY` and `DISPLAY` in the app's environment. An app that names none is only touched if this is the user's only graphical session. That count is made once, and used again when the signal is sent.
-- **Checked:** live, 2026-12-09, one session. Tests: `endTaskSessions`, `endTaskLogindState`.
-- **If it changes:** a display named in another way isn't seen, and the app counts as one that names none. With two sessions it can't be ended. If logind's files stay readable but mean something else, the count is wrong and nothing says so.
+- **Here:** `currentGraphicalDisplays()`, `Target::matchesSession()`, `prepareEndTask()`, `signalTargets()` (`processes/appcontrol.cpp`): `WAYLAND_DISPLAY` and `DISPLAY` in the app's environment. An app that names none is only touched if this is the user's only graphical session. When needed, `graphicalSessionCount()` asks `systemLoginSessions()` (`processes/loginsessions.cpp`) for all sessions, including closing ones. Only `wayland` and `x11` count. A failed lookup, another owner, an unknown type or a changed list blocks that target. The count is reused when the signal is sent.
+- **Checked:** live, 2026-12-09, one session. On 2026-12-25, one graphical session on systemd 263. Tests include `endTaskSessions`, `endTaskLogindState` and `systemLoginSessions`. The separate `login-sessions-test` checks the count with a closing graphical session.
+- **If it changes:** a display named in another way isn't seen, and the app counts as one that names none. With two sessions it can't be ended. A second graphical session that starts after preparation won't be seen by this action.
 - **Check again:** two graphical sessions of one user, an app without a display in each. Right: neither is ended, and it says so.
 
 #### The DIMM list — A, silent
@@ -297,15 +297,9 @@ udev reads it from the firmware (`MEMORY_DEVICE_…`). Nothing promises the name
 - **Checked:** source, systemd 262.2, and live, 2026-12-05 (#111). **Not checked on 263**, which is installed now. Tests: `modules`, `placeholders`.
 - **If it changes:** speed, slots or installed memory missing or wrong.
 
-#### logind's own files — A
-`/run/systemd/users` and `sessions` are private. systemd wants programs to use its library.
-- **Here:** `graphicalSessionCount()`, `logindSession()` (`processes/appcontrol.cpp`).
-- **Checked:** live, 2026-12-09, version not noted. The files are still there on 263. Tests: `endTaskLogindState`, `criticalCategories`.
-- **If it changes:** if the files are gone or can't be understood it's safe: apps that name no display can't be ended, and it says so. If they can still be read but mean something else, see [the entry above](#which-desktop-an-app-is-on--a-silent). The warning for a login session's own processes would be missing.
-
 #### Parts of the desktop — A
-- **Here:** `desktopCritical()`: `session.slice`, `init.scope`, `plasma-*` services in `background.slice`, `dbus.service` and `dbus-broker.service`. Otherwise who holds the display's socket.
-- **Checked:** live with Plasma, 2026-12-09. Test: `criticalCategories`.
+- **Here:** `desktopCritical()` checks `session-ID.scope` against the session owner and graphical type from libsystemd. It also checks `session.slice`, `init.scope`, `plasma-*` services in `background.slice`, `dbus.service` and `dbus-broker.service`. Otherwise who holds the display's socket.
+- **Checked:** live with Plasma, 2026-12-09, and the login session's scope on 2026-12-25 with systemd 263. Test: `criticalCategories`.
 - **If it changes:** the stronger warning before ending a part of the desktop is missing. The ordinary one still comes for End Process.
 
 #### udev's database — A

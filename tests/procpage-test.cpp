@@ -137,7 +137,6 @@ struct ActionFixture {
     {
         source.procRoot = root.filePath(u"proc"_s);
         source.uid = getuid();
-        source.desktop.logindRoot = root.filePath(u"logind"_s);
         source.desktop.cgroupRoot = root.filePath(u"cgroup"_s);
         source.openPidfd = [this](int pid) {
             ++opens;
@@ -384,6 +383,7 @@ private Q_SLOTS:
         QTest::newRow("x11-scope") << QByteArray("/session-b.scope") << DesktopCritical::SessionScope;
         QTest::newRow("tty-scope") << QByteArray("/session-c.scope") << DesktopCritical::None;
         QTest::newRow("other-uid") << QByteArray("/session-d.scope") << DesktopCritical::None;
+        QTest::newRow("missing-session") << QByteArray("/session-e.scope") << DesktopCritical::None;
         QTest::newRow("polkit") << QByteArray("background.slice/plasma-polkit-agent.service") << DesktopCritical::BackgroundService;
         QTest::newRow("background") << QByteArray("background.slice/plasma-power.service") << DesktopCritical::BackgroundService;
         QTest::newRow("session-bus") << QByteArray("session.slice/dbus-broker.service") << DesktopCritical::SessionBus;
@@ -402,16 +402,24 @@ private Q_SLOTS:
         ActionFixture fixture;
         fixture.process({22, 40});
         const auto uid = QByteArray::number(fixture.source.uid);
-        fixture.write(u"logind/sessions/a"_s, "UID=" + uid + "\nTYPE=wayland\n");
-        fixture.write(u"logind/sessions/b"_s, "UID=" + uid + "\nTYPE=x11\n");
-        fixture.write(u"logind/sessions/c"_s, "UID=" + uid + "\nTYPE=tty\n");
-        fixture.write(u"logind/sessions/d"_s, "UID=" + QByteArray::number(fixture.source.uid + 1) + "\nTYPE=wayland\n");
+        fixture.source.desktop.session = [owner = fixture.source.uid](QByteArrayView id) -> std::optional<LoginSession> {
+            if (id == "a")
+                return LoginSession{owner, "wayland"};
+            if (id == "b")
+                return LoginSession{owner, "x11"};
+            if (id == "c")
+                return LoginSession{owner, "tty"};
+            if (id == "d")
+                return LoginSession{owner + 1, "wayland"};
+            return {};
+        };
+        const bool hasSlash = unit.contains('/');
         if (unit.startsWith('/'))
             fixture.proc(22, u"cgroup"_s, "0::/user.slice/user-" + uid + ".slice" + unit + '\n');
-        else if (unit.contains('/') || unit == "init.scope")
+        else if (hasSlash || unit == "init.scope")
             fixture.proc(22, u"cgroup"_s, fixture.unit(unit));
         else
-            fixture.source.desktop.logindRoot.clear();
+            fixture.source.desktop.session = {};
         if (unit == "parent")
             fixture.statLine({23, 50}, "fake server", 22, 20);
         fixture.source.desktop.peers = [&](bool windowing) {
@@ -429,6 +437,10 @@ private Q_SLOTS:
             return peers;
         };
         QCOMPARE(desktopCritical(22, fixture.source), expected);
+        if (expected == DesktopCritical::SessionScope) {
+            fixture.source.desktop.session = {};
+            QCOMPARE(desktopCritical(22, fixture.source), DesktopCritical::None);
+        }
     }
 
     void processMenuAndConfirm()

@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include "loginsessions.h"
 #include "procdata.h"
 #include "data/systemdata.h"
 
@@ -30,7 +31,7 @@ struct DesktopPeers {
 };
 
 struct DesktopCriticalSource {
-    QString logindRoot;
+    LoginSessions::Lookup session;
     QString cgroupRoot;
     // With a session.slice, only resolve the bus. Otherwise also resolve displays and the leader.
     std::function<DesktopPeers(bool includeWindowing)> peers;
@@ -88,7 +89,7 @@ private:
 
 GraphicalDisplays graphicalDisplays(const QByteArray &environment);
 GraphicalDisplays currentGraphicalDisplays();
-int graphicalSessionCount(const QString &logindRoot, uint uid);
+int graphicalSessionCount(const LoginSessions &sessions, uint uid);
 EndTaskSource systemEndTaskSource(const SystemPaths &paths, std::shared_ptr<MemoryCollector> collector = {});
 
 std::shared_ptr<const EndTargets> prepareEndTask(const AppMemory &app, const GraphicalDisplays &displays,

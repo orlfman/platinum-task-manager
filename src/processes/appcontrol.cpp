@@ -104,16 +104,6 @@ bool graphicalSessionType(QByteArrayView type)
     return type == "wayland" || type == "x11";
 }
 
-std::optional<QByteArray> logindSession(const QDir &root, QByteArrayView id, const QByteArray &uid)
-{
-    if (id.isEmpty() || id.contains('/') || id == "." || id == "..")
-        return {};
-    auto state = readFile(root.filePath(u"sessions/"_s + QString::fromLatin1(id)));
-    if (!state || field(*state, "UID=") != uid)
-        return {};
-    return state;
-}
-
 int unixSocketPeer(const QByteArray &address, bool abstract = false)
 {
     sockaddr_un endpoint{};
@@ -407,36 +397,27 @@ GraphicalDisplays currentGraphicalDisplays()
     return {resolveWayland(qgetenv("WAYLAND_DISPLAY"), qgetenv("XDG_RUNTIME_DIR")), qgetenv("DISPLAY")};
 }
 
-int graphicalSessionCount(const QString &logindRoot, uint uid)
+int graphicalSessionCount(const LoginSessions &sessions, uint uid)
 {
-    // Read logind's runtime state without a bus round trip. Missing or
-    // inconsistent records cannot establish that this is the only session.
-    const QDir logind(logindRoot);
-    const QByteArray user = QByteArray::number(uid);
-    const auto userPath = logind.filePath(u"users/"_s + QString::fromLatin1(user));
-    const auto userState = readFile(userPath);
-    if (!userState)
+    if (!sessions.ids || !sessions.session)
         return -1;
-    auto sessions = field(*userState, "SESSIONS=");
-    if (sessions.isNull())
+    const auto ids = sessions.ids(uid);
+    if (!ids)
         return -1;
 
     int count = 0;
-    while (!sessions.isEmpty()) {
-        const auto id = takeToken(sessions, ' ');
-        if (id.isEmpty())
-            continue;
-        const auto state = logindSession(logind, id, user);
-        if (!state)
+    for (const auto &id : *ids) {
+        const auto session = sessions.session(id);
+        if (!session || session->uid != uid)
             return -1;
-        const auto type = field(*state, "TYPE=");
+        const auto &type = session->type;
         if (graphicalSessionType(type))
             ++count;
         else if (type != "tty" && type != "unspecified" && type != "web")
             return -1;
     }
-    const auto current = readFile(userPath);
-    return current && field(*current, "SESSIONS=") == field(*userState, "SESSIONS=") ? count : -1;
+    // Even an empty list must be stable across the check.
+    return sessions.ids(uid) == ids ? count : -1;
 }
 
 EndTaskSource systemEndTaskSource(const SystemPaths &paths, std::shared_ptr<MemoryCollector> collector)
@@ -447,13 +428,13 @@ EndTaskSource systemEndTaskSource(const SystemPaths &paths, std::shared_ptr<Memo
         collector = std::make_shared<MemoryCollector>(paths);
     return {
         u"/proc"_s, getuid(),
-        [] { return graphicalSessionCount(u"/run/systemd"_s, getuid()); },
+        [] { return graphicalSessionCount(systemLoginSessions(), getuid()); },
         [](int pid) { return int(syscall(SYS_pidfd_open, pid, 0)); },
         [](int fd, int signal) { return int(syscall(SYS_pidfd_send_signal, fd, signal, nullptr, 0)); },
         [collector = std::move(collector)](const QString &id, const QHash<QString, QString> &scopes) {
             return collector->scopedControlPids(id, scopes);
         },
-        {u"/run/systemd"_s, u"/sys/fs/cgroup"_s, currentDesktopPeers}
+        {systemLoginSessions().session, u"/sys/fs/cgroup"_s, currentDesktopPeers}
     };
 }
 
@@ -494,13 +475,13 @@ DesktopCritical desktopCritical(int pid, const EndTaskSource &source)
                 if (unit == "dbus.service" || unit == "dbus-broker.service")
                     return DesktopCritical::SessionBus;
             }
-            if (!source.desktop.logindRoot.isEmpty()) {
+            if (source.desktop.session) {
                 for (const auto &part : parts) {
                     if (!part.startsWith("session-") || !part.endsWith(".scope"))
                         continue;
                     const auto id = QByteArrayView(part).sliced(8, part.size() - 14);
-                    const auto state = logindSession(QDir(source.desktop.logindRoot), id, uid);
-                    if (state && graphicalSessionType(field(*state, "TYPE=")))
+                    const auto session = source.desktop.session(id);
+                    if (session && session->uid == source.uid && graphicalSessionType(session->type))
                         return DesktopCritical::SessionScope;
                 }
             }

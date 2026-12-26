@@ -16,10 +16,9 @@ find_package(KF6CoreAddons REQUIRED)
 find_package(KF6IconThemes REQUIRED)
 find_package(KF6WindowSystem REQUIRED)
 find_package(LibTaskManager REQUIRED)
-find_package(PkgConfig QUIET)
-if(PkgConfig_FOUND)
-    pkg_check_modules(UDEV QUIET IMPORTED_TARGET libudev)
-endif()
+find_package(PkgConfig REQUIRED)
+pkg_check_modules(SYSTEMD REQUIRED IMPORTED_TARGET libsystemd)
+pkg_check_modules(UDEV QUIET IMPORTED_TARGET libudev)
 
 include(GNUInstallDirs)
 set(PTM_ID io.github.orlfman.PlatinumTaskManager)
@@ -51,6 +50,7 @@ add_library(about-system-data STATIC
     src/disk/diskmounts.cpp
     src/disk/diskpools.cpp
     src/disk/diskscanner.cpp
+    src/processes/loginsessions.cpp
     src/processes/procdata.cpp)
 target_include_directories(about-system-data PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
 set(PTM_KDE_LIBEXECDIR "" CACHE PATH "Absolute directory containing KDE GPU helpers")
@@ -58,7 +58,7 @@ target_sources(about-system-data PRIVATE src/gpu/gpuhelper.cpp)
 target_compile_definitions(about-system-data PRIVATE
     PTM_KDE_LIBEXECDIR="${PTM_KDE_LIBEXECDIR}"
     PTM_LIBRARY_ARCH="${CMAKE_LIBRARY_ARCHITECTURE}")
-target_link_libraries(about-system-data PUBLIC Qt6::Core PRIVATE ptm-rapl ptm-priv KF6::ConfigCore KF6::CoreAddons)
+target_link_libraries(about-system-data PUBLIC Qt6::Core PRIVATE ptm-rapl ptm-priv KF6::ConfigCore KF6::CoreAddons PkgConfig::SYSTEMD)
 if(TARGET PkgConfig::UDEV)
     target_link_libraries(about-system-data PRIVATE PkgConfig::UDEV)
     target_compile_definitions(about-system-data PRIVATE PTM_HAVE_LIBUDEV)
@@ -173,6 +173,12 @@ if(BUILD_TESTING)
     target_link_options(process-data-test PRIVATE "LINKER:--wrap=openat,--wrap=fstatat,--wrap=fstat,--wrap=close,--wrap=read,--wrap=readlinkat,--wrap=readlink")
     add_test(NAME process-data COMMAND process-data-test)
 
+    add_executable(login-sessions-test tests/loginsessions-test.cpp src/processes/appcontrol.cpp)
+    target_link_libraries(login-sessions-test PRIVATE about-system-data Qt6::Test)
+    target_link_options(login-sessions-test PRIVATE
+        "LINKER:--wrap=sd_uid_get_sessions,--wrap=sd_session_get_uid,--wrap=sd_session_get_type")
+    add_test(NAME login-sessions COMMAND login-sessions-test)
+
     add_executable(network-data-test tests/netdata-test.cpp)
     target_link_libraries(network-data-test PRIVATE about-system-data Qt6::Test)
     add_test(NAME network-data COMMAND network-data-test)
@@ -261,7 +267,7 @@ if(BUILD_TESTING)
         "${CMAKE_CURRENT_SOURCE_DIR}/tools/preview-plasma.sh")
     set_tests_properties(preview-plasma PROPERTIES TIMEOUT 10)
     # Leak checking stays on in sanitizer builds; see tests/lsan.supp.
-    set_tests_properties(about-system-data memory-data network-data disk-data process-data cpu-data gpu-data about-window about-window-cpu-150 about-window-small-screen memory-page process-page process-page-150 network-page network-page-150 disk-page disk-page-150 gpu-page gpu-page-150 cpu-page cpu-page-150 PROPERTIES
+    set_tests_properties(about-system-data memory-data network-data disk-data process-data login-sessions cpu-data gpu-data about-window about-window-cpu-150 about-window-small-screen memory-page process-page process-page-150 network-page network-page-150 disk-page disk-page-150 gpu-page gpu-page-150 cpu-page cpu-page-150 PROPERTIES
         ENVIRONMENT "LSAN_OPTIONS=suppressions=${CMAKE_CURRENT_SOURCE_DIR}/tests/lsan.supp:print_suppressions=1")
 endif()
 

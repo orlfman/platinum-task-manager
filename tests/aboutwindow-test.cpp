@@ -13713,27 +13713,95 @@ private Q_SLOTS:
 
     void endTaskLogindState()
     {
-        Fixture f;
-        const auto state = f.dir.filePath(u"run/systemd"_s);
-        const auto user = u"run/systemd/users/%1"_s.arg(f.paths.uid);
-        const auto uid = "UID=" + QByteArray::number(f.paths.uid) + '\n';
-        const auto count = [&] { return About::graphicalSessionCount(state, f.paths.uid); };
-        QCOMPARE(count(), -1);
-        f.write(user, "SESSIONS=one two\n");
-        f.write(u"run/systemd/sessions/one"_s, uid + "TYPE=wayland\n");
-        QCOMPARE(count(), -1);
-        f.write(u"run/systemd/sessions/two"_s, uid + "TYPE=tty\n");
+        constexpr uint uid = 1000;
+        const QByteArrayList both{"one", "two"};
+        std::optional<QByteArrayList> first, second;
+        QHash<QByteArray, About::LoginSession> records;
+        int reads = 0;
+        About::LoginSessions sessions{
+            [&](uint user) -> std::optional<QByteArrayList> {
+                if (user != uid)
+                    return {};
+                return ++reads == 1 ? first : second;
+            },
+            [&](QByteArrayView id) -> std::optional<About::LoginSession> {
+                const auto it = records.constFind(id.toByteArray());
+                if (it == records.cend())
+                    return {};
+                return it.value();
+            }
+        };
+        const auto count = [&] {
+            reads = 0;
+            return About::graphicalSessionCount(sessions, uid);
+        };
+
+        QCOMPARE(count(), -1); // First list failed.
+        QCOMPARE(reads, 1);
+        first = second = QByteArrayList{};
+        QCOMPARE(count(), 0);
+        QCOMPARE(reads, 2);
+        second = both;
+        QCOMPARE(count(), -1); // A session appeared after an empty list.
+        first = both;
+        records.insert("one", {uid, "wayland"});
+        QCOMPARE(count(), -1); // Missing session or unreadable owner or type.
+        records.insert("two", {uid, "tty"});
         QCOMPARE(count(), 1);
-        f.write(u"run/systemd/sessions/two"_s, uid + "TYPE=x11\n");
+        QCOMPARE(reads, 2);
+        records["two"].type = "unspecified";
+        QCOMPARE(count(), 1);
+        records["two"].type = "web";
+        QCOMPARE(count(), 1);
+        records["two"].type = "x11";
         QCOMPARE(count(), 2);
-        f.write(u"run/systemd/sessions/two"_s, "UID=garbage\nTYPE=x11\n");
+        records["two"].uid = uid + 1;
         QCOMPARE(count(), -1);
-        f.write(u"run/systemd/sessions/two"_s, uid);
+        records.insert("two", {uid, {}});
         QCOMPARE(count(), -1);
-        f.write(u"run/systemd/sessions/two"_s, uid + "TYPE=unknown\n");
+        records["two"].type = "unknown";
         QCOMPARE(count(), -1);
-        f.write(user, "SESSIONS=../one\n");
+        first = second = QByteArrayList{"../one"};
         QCOMPARE(count(), -1);
+
+        first = both;
+        records["two"].type = "tty";
+        second.reset();
+        QCOMPARE(count(), -1); // Second list failed.
+        second = QByteArrayList{"one"};
+        QCOMPARE(count(), -1); // The count would still be one, but the list changed.
+        second = first;
+        QCOMPARE(About::graphicalSessionCount({{}, sessions.session}, uid), -1);
+        QCOMPARE(About::graphicalSessionCount({sessions.ids, {}}, uid), -1);
+    }
+
+    void systemLoginSessions()
+    {
+        const auto sessions = About::systemLoginSessions();
+        QVERIFY(!sessions.session("../2"));
+        QVERIFY(!sessions.session({}));
+        QVERIFY(!sessions.session("ptmNoSuchSession999999"));
+        QVERIFY(!sessions.ids(0xFFFF));
+        QVERIFY(!sessions.ids(std::numeric_limits<uint>::max()));
+
+        uint unused = 100000;
+        while (QFileInfo::exists(u"/run/systemd/users/%1"_s.arg(unused)))
+            ++unused;
+        const auto ids = sessions.ids(unused);
+        QVERIFY(ids);
+        QVERIFY(ids->isEmpty());
+
+        const auto uid = getuid();
+        const auto ownIds = sessions.ids(uid);
+        QVERIFY(ownIds);
+        // A build container may have no login sessions.
+        for (const auto &id : *ownIds) {
+            const auto session = sessions.session(id);
+            QVERIFY(session);
+            QCOMPARE(session->uid, uid);
+            QVERIFY(!session->type.isEmpty());
+            QVERIFY(!sessions.session(id + QByteArray("\0x", 2)));
+        }
     }
 
     void endTaskRejectsStaleRow()

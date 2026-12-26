@@ -81,11 +81,11 @@ takes a minute.
 First, install the dependencies. On Arch or CachyOS:
 
 ```bash
-sudo pacman -S --needed git cmake ninja qt6-base kcolorscheme kconfig kcoreaddons kiconthemes kwindowsystem plasma-workspace
+sudo pacman -S --needed git cmake ninja pkgconf qt6-base kcolorscheme kconfig kcoreaddons kiconthemes kwindowsystem plasma-workspace
 ```
 
-*(On other distros, install `git`, `cmake`, `ninja`, and the development
-packages for Qt 6, KDE Frameworks 6, and Plasma Workspace.)*
+*(On other distros, install `git`, `cmake`, `ninja`, `pkg-config`, and the development
+packages for Qt 6, KDE Frameworks 6, Plasma Workspace, and systemd.)*
 
 Then download, build, and install it:
 
