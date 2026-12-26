@@ -81,6 +81,16 @@ don't break those systems either: fall back to something honest ("Unknown
 processor", plain counts) and write the gap down in the plan's known limits
 (see `docs/plans/PLAN-SYSTEM-INFORMATION.md`).
 
+Desktops, user's decision, 2026-12-25 (PLAN decision 48):
+
+- **KDE Plasma is the primary target. LXQt is the secondary target.** All others
+  are not supported.
+- **This is a Wayland application.** XWayland is the only X11 support. Full support
+  for X11 sessions is never planned. Don't build it or file its absence as a
+  finding. `DISPLAY` still matters, because XWayland apps name it.
+- **systemd is required.** Systems without it are no longer supported and the
+  code for them may be removed. Don't add to it.
+
 Order and scope of each step are in `PLAN.md`. The user decides what comes next
 and anything that changes how the app looks or behaves.
 
@@ -121,7 +131,7 @@ In the table, an unqualified stem denotes its .cpp and .h pair.
 | `src/memory/` | `memdata`, `mempage`, `memreaders_p.h` (shared memory readers) |
 | `src/network/` | `netdata`, `nethistory` (window-owned adapters and histories), `netpage`, `netlink_p.h` (netlink parsing) |
 | `src/disk/` | `diskdata` (local disks, counters and udev watcher), `diskmounts` (which mount is on which disk, what may be asked for space, temperature), `diskpools` (ZFS pools, through `zpool` and `zfs`), `diskscanner` (the thread for everything that can wait for a disk), `diskhistory` (disks, graphs, details and selection for the window's life), `diskpage` |
-| `src/processes/` | `procdata`, `procpage`, `appcontrol` (target checks), `windowtasks` (on-demand LibTaskManager plugin) |
+| `src/processes/` | `procdata`, `procpage`, `appcontrol` (target checks), `loginsessions` (logind lookups), `windowtasks` (on-demand LibTaskManager plugin) |
 | `src/preferences/` | `preferences`, `prefwidgets` (cards, status pills and switches), `interval.h` (shared rates), `clocksettings` (all saved app settings), `privaction`, `privlauncher`, `privlauncher_prod.cpp` (production app only) |
 | `src/helper/` | `helpermain.cpp`, `privhelper` (system changes), `privprotocol` (shared protocol) |
 | `src/data/` | `systemdata` (system information, Applications and PSS), `samplefile_p.h` (shared reader) |
@@ -545,7 +555,8 @@ These are requirements, not suggestions. They serve the primary goal.
   every signal. Signalling the wrong process is a P1.
 - Test new parsers against fixture trees under `tests/` (the data layer takes a
   root directory for this), including missing files, odd values, and
-  non-systemd and non-KDE systems.
+  LXQt, the only supported desktop besides KDE Plasma. The tests for systems
+  without systemd stay as long as that code does (PLAN decision 48).
 
 ## Workarounds and assumptions
 

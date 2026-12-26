@@ -2,9 +2,9 @@
 
 ## Status
 
-**Applications tab review audited (#603 to #609), 2026-12-25 (Antigravity, Gemini Neon).** [Report](docs/audits/2026/12/25.md#2026-12-25-antigravity-gemini-neon--applications-tab-production-readiness-and-non-kde-review-603-to-609) · [Entry](docs/changelog/2026/12/25.md#2026-12-25-antigravity-gemini-neon--applications-tab-review-audited-603-to-609) · [Next work](#next-work) · [Current findings](AUDIT.md).
-Reviewed the Applications tab on `92b8014` at the user's request and filed #603–#609 (five P2, two P3) covering silent `LibTaskManager` plugin-load failure, nested modal `QMessageBox` calls in `confirmEndTask()`, idle PSS scan bursts, non-`app.slice` / LXQt app discovery and window closing, false `KDE Plasma` banner reporting outside KDE, and private logind runtime file parsing.
-No app code changed, no app suites to run. Committed and pushed at the user's request; claims clear.
+**Deterministic session checks rechecked, 2026-12-25 (Claude Code, Claude Opus 5.6).** [Report](docs/audits/2026/12/25.md#2026-12-25-claude-code-claude-opus-56--deterministic-session-checks-rechecked-616-verified) · [Entry](docs/changelog/2026/12/25.md#2026-12-25-claude-code-claude-opus-56--deterministic-session-checks-rechecked-616-verified) · [Next work](#next-work) · [Current findings](AUDIT.md).
+The switch to `libsystemd` is finished: #609 and #614 to #616 are verified, and the user tried End Task in the installed app.
+Committed and pushed at the user's request. Claims clear.
 
 ### Claims
 
@@ -20,19 +20,21 @@ No app code changed, no app suites to run. Committed and pushed at the user's re
 
 ## Next work
 
-Nothing is in progress. Open findings are in the [register](AUDIT.md). The feature
-freeze continues (decision 44).
+The feature freeze continues (decision 44). See the [register](AUDIT.md) for open findings and rechecks.
 
 ### For the user to decide
 
-Left over from the proposals for the freeze in decision 44. The findings from
-then are settled, #439 is verified in the index, and the screenshots were added on
+The first two are left over from the proposals for the freeze in decision 44. The
+findings from then are settled, #439 is verified in the index, and the screenshots were added on
 2026-12-22.
 
-- **Measure the whole app again.** Startup, resizing the Applications window, the
+- **Measure the whole app again.** Resizing the Applications window, the
   Preferences window and Intel's xe driver have no
   [current baseline](docs/PERFORMANCE.md#current-baselines).
 - **Tag a first release.**
+- **When to fix #603, #604 and #606 to #608.** Suggested: #603, #604, #608 and the guard of #607
+  first, then a plan for #606 that also removes the code for systems without
+  systemd (decision 48).
 
 ### Later
 
@@ -43,9 +45,6 @@ then are settled, #439 is verified in the index, and the screenshots were added 
   on 2026-12-14. Don't start or offer it, or write its handoff, until the user asks.
 - **AMD processors:** temperature and power were never tried on real AMD
   hardware. There is none here.
-- **Idea, not decided:** look at the Applications page's use of about 2.3% of one
-  core while idle, mostly from reading every process's memory
-  ([measured](docs/performance/2026/12/24.md#2026-12-24-claude-code-claude-opus-56--app-control-and-memory-of-hidden-apps-all-steps-together)).
 - **Idea, not decided:** ask Qt for the size of the Wi-Fi name buffer instead of
   using a fixed 34 ([record](docs/WORKAROUNDS.md#the-utf-8-decoder-needs-at-most-34-characters-for-32-bytes--a-silent)).
 
@@ -55,6 +54,12 @@ See `AGENTS.md` → Goals. In short: CPU and GPU first, then grow into a task
 manager with bars and graphs, with speed and low resource use above all.
 
 ## Dependencies
+
+- **libsystemd (required, decision 48)** gives Close and End Task the user's
+  session IDs, owners and types through the supported logind API. It also
+  identifies graphical session scopes for process warnings. This removes two
+  private file parsers. Qt already loads the library on this machine.
+  The build uses pkg-config. See the [session plan](docs/plans/PLAN-LIBSYSTEMD.md).
 
 - **KF6 ColorScheme (decision 32):** gives the colour scheme's
   own warning colours (NeutralText, NegativeText) for every scheme,
@@ -442,3 +447,9 @@ in [Next work](#next-work). The state of every plan is in the
 47. 2026-12-25 (user): `PLAN.md` holds only what is current. The status note is
     replaced each time, the changelog keeps the history, and the notes from
     before are in `docs/STATUS-HISTORY.md`, which stays as it is.
+48. 2026-12-25 (user): which desktops the app is for. KDE Plasma is the
+    primary target and LXQt the secondary one. All others are not supported.
+    This is a Wayland application. XWayland is the only X11 support, and full
+    support for X11 sessions is never planned.
+    systemd is the supported base. What is there for systems without it can be
+    removed.

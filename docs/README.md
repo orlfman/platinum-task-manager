@@ -50,6 +50,7 @@ A plan says why something works the way it does. The states are from
 | Plan | What it covers | State |
 | --- | --- | --- |
 | [App control](plans/PLAN-APP-CONTROL.md) | Close Application and End Task for every app | Built |
+| [libsystemd](plans/PLAN-LIBSYSTEMD.md) | Session counts and login scope warnings through libsystemd (#609) | Built |
 | [Memory of hidden apps](plans/PLAN-HIDDEN-APP-MEMORY.md) | An approximate figure for apps that hide themselves | Built |
 | [Preferences](plans/PLAN-PREFERENCES.md) | The Preferences window, CPU power and hardware counters | Built |
 | [Screenshots](plans/PLAN-SCREENSHOT-DECORATION.md) | Take Screenshot with title bar and shadow | Built |
@@ -67,8 +68,8 @@ A plan says why something works the way it does. The states are from
 
 ## History
 
-- [Handoffs](handoffs/) are instructions for one step of a plan. All of them are
-  done. They show what was asked for, not how the app works today.
+- [Handoffs](handoffs/) describe one step of a plan. The [independent audit of #609](handoffs/HANDOFF-LIBSYSTEMD-AUDIT.md)
+  is complete. See the [audit register](../AUDIT.md) for current findings.
 - [Audit reports](audits/) are sorted by day. The [index](audits/INDEX.md) finds
   a finding by its number.
 - [Changelog entries](changelog/) are sorted by day (`YYYY/MM/DD.md`), oldest

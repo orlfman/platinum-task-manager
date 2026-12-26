@@ -31,22 +31,22 @@ work is finished or dropped. What is planned for later is in
 
 | Entry | Outcome |
 | --- | --- |
-| [2026-12-25 · Applications tab review audited (#603 to #609)](docs/changelog/2026/12/25.md#2026-12-25-antigravity-gemini-neon--applications-tab-review-audited-603-to-609) | Opened #603–#609 covering Applications reliability, idle PSS cost, and non-KDE/LXQt compatibility. |
-| [2026-12-25 · PLAN.md cleanup rechecked (#600 to #602 verified)](docs/changelog/2026/12/25.md#2026-12-25-antigravity-gemini-neon--planmd-cleanup-rechecked-600-to-602-verified) | #600 to #602 verified, full audit clean, ready to commit. |
-| [2026-12-25 · PLAN.md cleanup, #600 to #602 corrected](docs/changelog/2026/12/25.md#2026-12-25-claude-code-claude-opus-56--planmd-cleanup-600-to-602-corrected) | The user's tries of Preferences and Take Screenshot recorded, an idea added to Next work, the status check made stricter. |
-| [2026-12-25 · PLAN.md cleanup audited (#600 to #602)](docs/changelog/2026/12/25.md#2026-12-25-antigravity-gemini-neon--planmd-cleanup-audited-600-to-602) | Archive and timings hold up; #600 to #602 opened. |
-| [2026-12-25 · PLAN.md shortened, old status notes archived](docs/changelog/2026/12/25.md#2026-12-25-claude-code-claude-opus-56--planmd-shortened-old-status-notes-archived) | `PLAN.md` holds only what is current, about 450 lines instead of 4,188. |
-| [2026-12-25 · Changelog split audited and #596 to #599 verified](docs/changelog/2026/12/25.md#2026-12-25-antigravity-gemini-neon--changelog-split-audited-and-596-to-599-verified) | Split holds up; #596 to #599 verified, no new findings. |
-| [2026-12-25 · Changelog split audited and corrected](docs/changelog/2026/12/25.md#2026-12-25-claude-code-claude-opus-56--changelog-split-audited-and-corrected) | Four small findings, all corrected. |
-| [2026-12-25 · Changelog in daily files](docs/changelog/2026/12/25.md#2026-12-25-claude-code-claude-opus-56--changelog-in-daily-files) | 560 entries moved to daily files, this page and the checker follow them. |
-| [2026-12-24 · Current baselines table rechecked](docs/changelog/2026/12/24.md#2026-12-24-claude-code-claude-opus-56--current-baselines-table-rechecked) | #594 and #595 verified, performance layout finished. |
-| [2026-12-24 · Current baselines table, #594 and #595 corrected](docs/changelog/2026/12/24.md#2026-12-24-antigravity-gemini-neon--current-baselines-table-594-and-595-corrected) | Both findings corrected in the baselines table. |
+| [2026-12-25 · Deterministic session checks rechecked (#616 verified)](docs/changelog/2026/12/25.md#2026-12-25-claude-code-claude-opus-56--deterministic-session-checks-rechecked-616-verified) | Codex's last test gap is closed, nothing is left open for `libsystemd`. |
+| [2026-12-25 · Deterministic session checks (#616)](docs/changelog/2026/12/25.md#2026-12-25-codex-gpt-6--deterministic-session-checks-616) | All three broken readers failed the new test and both suites passed 26/26. |
+| [2026-12-25 · Final self-audit of libsystemd session checks (#616)](docs/changelog/2026/12/25.md#2026-12-25-codex-gpt-6--final-self-audit-of-libsystemd-session-checks-616) | Correct production count, missing regression coverage for closing sessions. |
+| [2026-12-25 · #609, #614 and #615 verified, End Task tried by the user](docs/changelog/2026/12/25.md#2026-12-25-claude-code-claude-opus-56--609-614-and-615-verified-end-task-tried-by-the-user) | Close and End Task work with `libsystemd` in the installed app. |
+| [2026-12-25 · Real login session coverage (#614 and #615)](docs/changelog/2026/12/25.md#2026-12-25-codex-gpt-6--real-login-session-coverage-614-and-615) | Both deliberate failures caught and the installed End Task trial added to Next work. |
+| [2026-12-25 · Second audit of libsystemd session checks (#614 and #615)](docs/changelog/2026/12/25.md#2026-12-25-claude-code-claude-opus-56--second-audit-of-libsystemd-session-checks-614-and-615) | App code holds up, #614 (tests) and #615 (records) opened. |
+| [2026-12-25 · Independent audit of #609 passed (awaiting user trial)](docs/changelog/2026/12/25.md#2026-12-25-antigravity-gemini-neon--independent-audit-of-609-passed-awaiting-user-trial) | Code, 25/25 Release + ASan tests, probes, staging, and paired timings pass; awaits user's installed End Task trial. |
+| [2026-12-25 · Gemini handoff for the independent audit of #609](docs/changelog/2026/12/25.md#2026-12-25-codex-gpt-6--gemini-handoff-for-the-independent-audit-of-609) | Prepared the independent review with the accepted timings and remaining checks. |
+| [2026-12-25 · libsystemd session checks built (#609)](docs/changelog/2026/12/25.md#2026-12-25-codex-gpt-6--libsystemd-session-checks-built-609) | Both suites passed 25/25 and the user accepted the session check cost. |
+| [2026-12-25 · Session checks with libsystemd paused (#609)](docs/changelog/2026/12/25.md#2026-12-25-codex-gpt-6--session-checks-with-libsystemd-paused-609) | Builds compiled, stopped when the planned removal broke an audit link. |
 
 ## Days
 
 | Day | Entries | What happened |
 | --- | ---: | --- |
-| [2026-12-25](docs/changelog/2026/12/25.md) | 8 | Changelog split into daily files. `PLAN.md` shortened to what is current, audited and rechecked. Applications tab reviewed (#603 to #609). |
+| [2026-12-25](docs/changelog/2026/12/25.md) | 23 | Changelog split into daily files. `PLAN.md` shortened to what is current, audited and rechecked. Applications tab reviewed (#603 to #609). Supported desktops decided; `PLAN-LIBSYSTEMD.md` drafted, audited, rechecked (#610 to #613 verified), built (#609), and independently audited. User trial passed. #614 and #615 verified. Self-audit found #616, now fixed for recheck. |
 | [2026-12-24](docs/changelog/2026/12/24.md) | 53 | Memory figure for apps that hide themselves, Processes headings with large fonts, app control for start scripts and terminal units. Record of workarounds, first live run on Intel's xe driver, `docs/` and the performance log organized. |
 | [2026-12-23](docs/changelog/2026/12/23.md) | 57 | Close and end apps that hide themselves, one set of ownership rules for rows and actions. Space on NTFS disks and FAT sticks. Audit log split into daily reports with a register. |
 | [2026-12-22](docs/changelog/2026/12/22.md) | 48 | Disk page, planned and built, with ZFS and bcachefs. Feature freeze decided. |

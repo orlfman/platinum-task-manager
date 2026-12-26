@@ -41,10 +41,11 @@ with no clear baseline for the current code say so plainly.
 
 | Area | Date | Commit | Entry |
 | --- | --- | --- | --- |
-| Startup | — | — | No current baseline (last measured on 2026-12-21 before Disk page `e15c588` and app control `6840f83`) |
+| Startup | 2026-12-25 | `463e8d6` (working tree) | [Offscreen first paint and filled Applications page](performance/2026/12/25.md#2026-12-25-codex-gpt-6--libsystemd-session-checks-built-609) |
 | Applications (idle & sampling) | 2026-12-24 | `6238099` (working tree) | [app control and memory of hidden apps, all steps together](performance/2026/12/24.md#2026-12-24-claude-code-claude-opus-56--app-control-and-memory-of-hidden-apps-all-steps-together) |
 | Applications (window resize) | — | — | No current baseline (last measured on 2026-12-08 in Processes page step 2, before the later pages and menu changes) |
 | App control (action checks) | 2026-12-24 | unknown (working tree) | [variants, start scripts and terminal units (#553 to #559)](performance/2026/12/24.md#2026-12-24-claude-code-claude-opus-56--variants-start-scripts-and-terminal-units-553-to-559) |
+| App control (session checks) | 2026-12-25 | `463e8d6` (working tree) | [Graphical count and login scope check](performance/2026/12/25.md#2026-12-25-codex-gpt-6--libsystemd-session-checks-built-609) |
 | Processes (whole app) | 2026-12-21 | `8a746b7` (working tree) | [Background graphs part 2, the switches](performance/2026/12/21.md#2026-12-21-claude-code-claude-opus-56--background-graphs-part-2-the-switches) |
 | Processes (collector) | 2026-12-23 | `33a36a3` (working tree) | [fresh rows for actions (#537, #543, #548 to #552)](performance/2026/12/23.md#2026-12-23-claude-code-claude-opus-56--fresh-rows-for-actions-537-543-548-to-552) |
 | Processes (headings & layout) | 2026-12-24 | `6840f83` (working tree) | [headings on the Processes page](performance/2026/12/24.md#2026-12-24-claude-code-claude-opus-56--headings-on-the-processes-page) |
