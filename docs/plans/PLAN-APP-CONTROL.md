@@ -297,13 +297,14 @@ deadline, and a `QSocketNotifier` per pidfd is allowed if measured.
    their pidfds. If none verify, show the same message End Task gives,
    "No running processes for %1 could be verified in this session.", and
    stop (#132).
-2. **Settle the window list.** Create `m_tasks` if needed. Plasma's
-   window model fills asynchronously, so don't decide "no windows" until
-   it has settled. Use a bounded wait, measured, at most about 1 s. That
-   stops a windowed app from getting `SIGTERM` before its windows were
-   asked to close (#130).
-3. **App with windows.** Ask each window to close (`requestClose`), then
-   wait for them to go, bounded at about 3 s.
+2. **Settle the window list.** Load the plugin on demand and create
+   `m_tasks` if needed. Wait for our own PID and 100 ms of quiet after
+   creation, a row count change or the first sight of our PID, up to 1 s
+   in total. A missing plugin or a list still missing our PID stops Close
+   ([window list plan](PLAN-CLOSE-WINDOW-LIST.md), #603 and #607).
+3. **App with windows.** Check our own PID again before starting and
+   before each `requestClose`. Ask each verified, closable window to close
+   and wait up to about 3 s for the windows to go.
    - **A window of the app that can't be verified:** it can't be asked, so
      nothing gets a signal while it's open. If no other window was asked to
      close, a message says why. A new one that opens while Close waits
@@ -317,9 +318,11 @@ deadline, and a `QSocketNotifier` per pidfd is allowed if measured.
      unsaved work, for example): stop. Release the pidfds. Nothing more
      happens, and the user can answer the app or act again.
    - **All windows are gone:** go to step 5.
-4. **App with no windows** (tray-only or background): go to step 5.
+4. **App with no windows** (tray-only or background) goes to step 5
+   only with a working list.
 5. **Grace, then the polite quit.** Wait up to about 2 s for the
-   targets to exit on their own. Send `SIGTERM` to those still alive,
+   targets to exit on their own. Check our PID before advancing at either
+   deadline, even without a model change. Send `SIGTERM` to those still alive,
    re-checking each one. Signal parents before children so Electron's
    main and Steam's client hear first. Then the Close is done.
 6. **Never escalate.** No automatic `SIGKILL`. If the app ignores it, it
@@ -331,9 +334,24 @@ A pending Close is **cancelled** without sending a signal when:
 - Close is pressed again on the same app (it restarts from step 1);
 - the window is torn down (`~AboutWindow()`, #57).
 
-Selection changes, page switches, hiding and minimizing **don't
-cancel** it. `m_tasks` stays alive while any Close is pending, and is
-torn down when none remains and no menu needs it.
+Selection changes, page switches and minimizing keep Close running.
+Hiding our window on Wayland removes its row and stops a pending Close.
+Quitting cancels the requests first, without a message.
+
+After settling, check our own row first on every change. A single loss
+stops all requests using the list, including any signals the worker can
+still cancel. Release the list and timer immediately. Requests still in
+preparation get a fresh list and wait. Otherwise the last request
+releases the list.
+
+One message covers the stopped requests. It distinguishes a failure
+before asking any windows, a stop after asking windows, and a stop where
+a signal may already have been sent. The last case takes precedence.
+Only a single app with no End Task underway gets End Task and Cancel
+(default and Escape). Otherwise show OK. End Task looks up the original
+ID on the current list of apps, even on another page, and verifies the
+current processes before asking its usual question. If that app is gone
+the button does nothing.
 
 ## 6. End Task (force)
 
@@ -350,12 +368,13 @@ torn down when none remains and no menu needs it.
 
 ## 7. The task manager's own row
 
-- **Which row:** the row whose `pids` contain `getpid()`, not the app ID
-  alone (#134). Other instances of the task manager in the same row are
-  normal targets and are signalled first. Remove the own-ID exclusion
-  from `selectedApplication()`, and keep the empty-ID exclusion.
+- **Which row** is decided by the task manager's app ID and the presence
+  of `getpid()` in its `pids` (#134). Other instances in the same row
+  are signalled first by End Task. Rows with an empty ID stay excluded.
 - **Close Application:** quit normally, like Settings → Quit. The
-  normal `close()` teardown runs (#57).
+  normal `close()` teardown runs (#57). With one process, quit immediately.
+  With several, ask the other verified windows first if the list works.
+  If it fails, quit silently. Close never signals these other processes.
 - **End Task:** the same confirmation. After the dialog closes, end any
   other verified instances in the row, then `SIGKILL` its own PID. This
   skips `~AboutWindow()` and any in-flight worker task, such as a
@@ -434,8 +453,10 @@ Report any regression with numbers and a reason. It needs the user's OK.
   - A window reappears in the grace, which cancels it.
   - End Task during a pending Close, a second Close, and teardown during
     a pending Close: no signal after teardown.
-  - A selection change, page switch or hide during a pending Close
-    doesn't cancel it.
+  - A selection change, page switch or minimize leaves Close running.
+    Hiding the window on Wayland removes our row and stops it.
+  - [Window list tests](PLAN-CLOSE-WINDOW-LIST.md#4-tests) cover missing
+    and lost lists, concurrent requests and the End Task button.
   - Zero verified targets shows the message.
 - Own row (7):
   - Close quits.

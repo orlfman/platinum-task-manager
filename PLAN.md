@@ -2,8 +2,8 @@
 
 ## Status
 
-**Deterministic session checks rechecked, 2026-12-25 (Claude Code, Claude Opus 5.6).** [Report](docs/audits/2026/12/25.md#2026-12-25-claude-code-claude-opus-56--deterministic-session-checks-rechecked-616-verified) · [Entry](docs/changelog/2026/12/25.md#2026-12-25-claude-code-claude-opus-56--deterministic-session-checks-rechecked-616-verified) · [Next work](#next-work) · [Current findings](AUDIT.md).
-The switch to `libsystemd` is finished: #609 and #614 to #616 are verified, and the user tried End Task in the installed app.
+**Close and the Processes question tried by the user, 2026-12-25 (Claude Code, Claude Opus 5.6).** [Report](docs/audits/2026/12/25.md#2026-12-25-claude-code-claude-opus-56--close-and-the-processes-question-tried-by-the-user-603-607-and-625-verified) · [Entry](docs/changelog/2026/12/25.md#2026-12-25-claude-code-claude-opus-56--close-and-the-processes-question-tried-by-the-user-603-607-and-625-verified) · [Next work](#next-work) · [Current findings](AUDIT.md).
+Close says so when it can't see windows (#603, #607), and on Plasma Return means Cancel in every question that ends something (#624, #625). The user tried it in the installed app: "all good".
 Committed and pushed at the user's request. Claims clear.
 
 ### Claims
@@ -32,9 +32,8 @@ findings from then are settled, #439 is verified in the index, and the screensho
   Preferences window and Intel's xe driver have no
   [current baseline](docs/PERFORMANCE.md#current-baselines).
 - **Tag a first release.**
-- **When to fix #603, #604 and #606 to #608.** Suggested: #603, #604, #608 and the guard of #607
-  first, then a plan for #606 that also removes the code for systems without
-  systemd (decision 48).
+- **When to fix #604, #606 and #608.** Suggested: #608 and #604 together, then a plan for
+  #606 that also removes the code for systems without systemd (decision 48).
 
 ### Later
 

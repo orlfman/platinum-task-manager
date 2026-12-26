@@ -50,6 +50,7 @@ A plan says why something works the way it does. The states are from
 | Plan | What it covers | State |
 | --- | --- | --- |
 | [App control](plans/PLAN-APP-CONTROL.md) | Close Application and End Task for every app | Built |
+| [Close without a window list](plans/PLAN-CLOSE-WINDOW-LIST.md) | Close when it can't see any windows (#603, #607) | Built |
 | [libsystemd](plans/PLAN-LIBSYSTEMD.md) | Session counts and login scope warnings through libsystemd (#609) | Built |
 | [Memory of hidden apps](plans/PLAN-HIDDEN-APP-MEMORY.md) | An approximate figure for apps that hide themselves | Built |
 | [Preferences](plans/PLAN-PREFERENCES.md) | The Preferences window, CPU power and hardware counters | Built |
