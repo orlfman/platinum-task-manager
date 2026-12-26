@@ -4,21 +4,22 @@
 
 Last updated 2026-12-25
 
-Next finding number #630
+Next finding number #640
 
 ## Current counts
 
 | Priority | Open | Plan recheck | Code recheck | User decision | Needs reconciliation |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | P1 | 0 | 0 | 0 | 0 | 0 |
-| P2 | 1 | 0 | 0 | 0 | 0 |
+| P2 | 0 | 0 | 2 | 0 | 0 |
 | P3 | 0 | 0 | 0 | 0 | 0 |
 
 ## Active findings
 
 | ID | Priority | State | Area | Remaining work or decision | Latest report |
 | --- | --- | --- | --- | --- | --- |
-| [#606](docs/audits/INDEX.md#finding-606) | P2 | Open | Apps | Plan first: also take apps from the login session's scope, keep an app split over both places in one row, and remove the code for systems without systemd | [12/25 L624](docs/audits/2026/12/25.md#2026-12-25-claude-code-claude-opus-56--first-test-on-a-real-lxqt-desktop-604-and-608-verified-606-confirmed) |
+| [#606](docs/audits/INDEX.md#finding-606) | P2 | Code recheck | Apps | Code audited, cost accepted; awaits real LXQt and Plasma trial | [12/25 L779](docs/audits/2026/12/25.md#2026-12-25-claude-code-claude-opus-56--full-audit-of-apps-on-lxqt-606-630-637) |
+| [#630](docs/audits/INDEX.md#finding-630) | P2 | Code recheck | Processes | Code audited, cost accepted; awaits real LXQt desktop trial | [12/25 L781](docs/audits/2026/12/25.md#2026-12-25-claude-code-claude-opus-56--full-audit-of-apps-on-lxqt-606-630-637) |
 
 ## Reservations
 
@@ -34,8 +35,8 @@ Next finding number #630
 
 | Report | Outcome |
 | --- | --- |
-| [2026-12-25 · First test on a real LXQt desktop](docs/audits/2026/12/25.md#2026-12-25-claude-code-claude-opus-56--first-test-on-a-real-lxqt-desktop-604-and-608-verified-606-confirmed) | #604 and #608 are verified. #606 is confirmed, with details for its plan. |
-| [2026-12-25 · Independent recheck of #627 to #629](docs/audits/2026/12/25.md#2026-12-25-antigravity-gemini-neon--independent-recheck-of-627-to-629) | #627 to #629 verified in code, no new findings; #604 and #608 wait for the user's look. |
-| [2026-12-25 · Stale LXQt links and stricter tests (#627 to #629)](docs/audits/2026/12/25.md#2026-12-25-claude-code-claude-opus-56--stale-lxqt-links-and-stricter-tests-627-to-629) | All three hold up and are fixed, waiting for a recheck. |
-| [2026-12-25 · Recheck of desktop detection and nonblocking messages (#604 and #608)](docs/audits/2026/12/25.md#2026-12-25-codex-gpt-6--recheck-of-desktop-detection-and-nonblocking-messages-604-and-608) | #627 stale LXQt version, #628 and #629 test gaps. |
-| [2026-12-25 · Desktop of the session in the header, messages that don't block (#608 and #604)](docs/audits/2026/12/25.md#2026-12-25-claude-code-claude-opus-56--desktop-of-the-session-in-the-header-messages-that-dont-block-608-and-604) | Both fixed, waiting for a recheck. |
+| [2026-12-25 · Independent audit of #638 and #639](docs/audits/2026/12/25.md#2026-12-25-antigravity-gemini-neon--independent-audit-of-638-and-639) | Both verified in code with no new findings; 9,080 bytes saved confirmed, #606 and #630 await cost review and desktop trial. |
+| [2026-12-25 · Independent check of #638 and #639](docs/audits/2026/12/25.md#2026-12-25-codex-gpt-6--independent-check-of-638-and-639) | Both verified in code, same eligible processes and 9,080 bytes saved. |
+| [2026-12-25 · Two missing tests and the smaller container (#638, #639)](docs/audits/2026/12/25.md#2026-12-25-claude-code-claude-opus-56--two-missing-tests-and-the-smaller-container-638-639) | Both fixed, Codex audits. |
+| [2026-12-25 · Full audit of apps on LXQt (#606, #630, #637)](docs/audits/2026/12/25.md#2026-12-25-claude-code-claude-opus-56--full-audit-of-apps-on-lxqt-606-630-637) | Nothing that could end a wrong process. Two tests missing (#638), part of the growth avoidable (#639). |
+| [2026-12-25 · Independent audit of LXQt apps and duplicate PIDs (#606, #630, #637)](docs/audits/2026/12/25.md#2026-12-25-antigravity-gemini-neon--independent-audit-of-lxqt-apps-and-duplicate-pids-606-630-637) | #637 verified in code, no new findings; #606 and #630 await user cost review and LXQt/Plasma trial. |

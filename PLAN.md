@@ -2,8 +2,8 @@
 
 ## Status
 
-**First test on a real LXQt desktop, 2026-12-25 (Claude Code, Claude Opus 5.6).** [Report](docs/audits/2026/12/25.md#2026-12-25-claude-code-claude-opus-56--first-test-on-a-real-lxqt-desktop-604-and-608-verified-606-confirmed) · [Entry](docs/changelog/2026/12/25.md#2026-12-25-claude-code-claude-opus-56--first-test-on-a-real-lxqt-desktop-604-and-608-verified-606-confirmed) · [Next work](#next-work) · [Current findings](AUDIT.md).
-The user tried labwc and KWin. #604 and #608 are verified. #606 is confirmed and is the only open finding. Committed and pushed at the user's request. Claims clear.
+**Apps on LXQt installed and committed, 2026-12-25 (Claude Code, Claude Opus 5.6).** [Entry](docs/changelog/2026/12/25.md#2026-12-25-claude-code-claude-opus-56--apps-on-lxqt-installed-and-committed) · [Last audit](docs/audits/2026/12/25.md#2026-12-25-antigravity-gemini-neon--independent-audit-of-638-and-639) · [Measurements](docs/performance/2026/12/25.md#2026-12-25-claude-code-claude-opus-56--action-check-with-the-smaller-container-639) · [Next work](#next-work) · [Current findings](AUDIT.md)
+The code is `6d266b3`, audited, with the cost accepted. It's installed. The user's trial on LXQt and Plasma is still to come.
 
 ### Claims
 
@@ -21,7 +21,9 @@ The user tried labwc and KWin. #604 and #608 are verified. #606 is confirmed and
 
 The feature freeze continues (decision 44). See the [register](AUDIT.md) for open findings and rechecks.
 
-- **Plan #606** from what LXQt really does ([report](docs/audits/2026/12/25.md#2026-12-25-claude-code-claude-opus-56--first-test-on-a-real-lxqt-desktop-604-and-608-verified-606-confirmed)).
+- **#606 and #630** passed two code audits (#637 verified in code); the user accepted the cost on 2026-12-25. Committed as `6d266b3` and installed. Left: the user's desktop trial.
+  On LXQt with labwc and with KWin, check app rows, Close and End Task on KCalc, Konsole and Kwi, and Close on PCManFM-Qt with and without file windows. Cancel the labwc offer of End Task when there is no window list.
+  Inspect End Process for KCalc and `lxqt-panel`, cancelling both. Only the panel should have the desktop warning. Check Plasma for changes.
 
 ### For the user to decide
 

@@ -41,14 +41,14 @@ with no clear baseline for the current code say so plainly.
 
 | Area | Date | Commit | Entry |
 | --- | --- | --- | --- |
-| Startup | 2026-12-25 | `463e8d6` (working tree) | [Offscreen first paint and filled Applications page](performance/2026/12/25.md#2026-12-25-codex-gpt-6--libsystemd-session-checks-built-609) |
-| Applications (idle & sampling) | 2026-12-24 | `6238099` (working tree) | [app control and memory of hidden apps, all steps together](performance/2026/12/24.md#2026-12-24-claude-code-claude-opus-56--app-control-and-memory-of-hidden-apps-all-steps-together) |
+| Startup | 2026-12-25 | `6ca53ce` (working tree) | [First and filled paints on Plasma](performance/2026/12/25.md#2026-12-25-codex-gpt-6--apps-on-lxqt-and-duplicate-pids) |
+| Applications (idle & sampling) | 2026-12-25 | `6ca53ce` (working tree) | [Plasma idle, attribution, PSS and latency](performance/2026/12/25.md#2026-12-25-codex-gpt-6--apps-on-lxqt-and-duplicate-pids) |
 | Applications (window resize) | — | — | No current baseline (last measured on 2026-12-08 in Processes page step 2, before the later pages and menu changes) |
-| App control (action checks) | 2026-12-24 | unknown (working tree) | [variants, start scripts and terminal units (#553 to #559)](performance/2026/12/24.md#2026-12-24-claude-code-claude-opus-56--variants-start-scripts-and-terminal-units-553-to-559) |
+| App control (action checks) | 2026-12-25 | `6ca53ce` (working tree) | [Scope checks and fresh login warnings](performance/2026/12/25.md#2026-12-25-codex-gpt-6--apps-on-lxqt-and-duplicate-pids) |
 | App control (Close) | 2026-12-25 | `3f5e502` (working tree) | [Window request and missing list](performance/2026/12/25.md#2026-12-25-codex-gpt-6--close-without-a-usable-window-list), [Plasma dialogs](performance/2026/12/25.md#2026-12-25-codex-gpt-6--cancel-by-default-on-plasma-624) |
 | App control (session checks) | 2026-12-25 | `463e8d6` (working tree) | [Graphical count and login scope check](performance/2026/12/25.md#2026-12-25-codex-gpt-6--libsystemd-session-checks-built-609) |
-| Processes (whole app) | 2026-12-21 | `8a746b7` (working tree) | [Background graphs part 2, the switches](performance/2026/12/21.md#2026-12-21-claude-code-claude-opus-56--background-graphs-part-2-the-switches) |
-| Processes (collector) | 2026-12-23 | `33a36a3` (working tree) | [fresh rows for actions (#537, #543, #548 to #552)](performance/2026/12/23.md#2026-12-23-claude-code-claude-opus-56--fresh-rows-for-actions-537-543-548-to-552) |
+| Processes (whole app) | 2026-12-25 | `6ca53ce` (working tree) | [Plasma idle with swapped cores](performance/2026/12/25.md#2026-12-25-codex-gpt-6--apps-on-lxqt-and-duplicate-pids) |
+| Processes (collector) | 2026-12-25 | `6ca53ce` (working tree) | [Cached and refreshed half samples](performance/2026/12/25.md#2026-12-25-codex-gpt-6--apps-on-lxqt-and-duplicate-pids) |
 | Processes (headings & layout) | 2026-12-24 | `6840f83` (working tree) | [headings on the Processes page](performance/2026/12/24.md#2026-12-24-claude-code-claude-opus-56--headings-on-the-processes-page) |
 | CPU (sysfs clocks, whole app) | 2026-12-21 | `8a746b7` (working tree) | [Background graphs part 2, the switches](performance/2026/12/21.md#2026-12-21-claude-code-claude-opus-56--background-graphs-part-2-the-switches) |
 | CPU (RAPL power & access) | 2026-12-21 | `5a669d5` (working tree) | [Preferences access check (#439)](performance/2026/12/21.md#2026-12-21-claude-code-claude-opus-56--preferences-access-check-439) |

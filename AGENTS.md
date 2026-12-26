@@ -26,8 +26,8 @@ What it does today:
   and the session's desktop with its version, KDE Plasma or LXQt. Nothing for others.
 - System Information shows the processor, core and thread counts, GPU
   names, total and available memory, and swap (devices, files, zram).
-- Running applications grouped by systemd app cgroup (or process ancestry on
-  non-systemd systems), each with icon, name, PSS memory, and a memory bar,
+- Running applications grouped by systemd unit and the nearest visible app,
+  each with icon, name, PSS memory, and a memory bar,
   plus one row for the system itself. The CPU column shows each row's
   percentage of total machine CPU capacity.
 - Menus (File, Edit, View, Help), PNG screenshot of the window, Ctrl+M to hide
@@ -88,8 +88,8 @@ Desktops, user's decision, 2026-12-25 (PLAN decision 48):
 - **This is a Wayland application.** XWayland is the only X11 support. Full support
   for X11 sessions is never planned. Don't build it or file its absence as a
   finding. `DISPLAY` still matters, because XWayland apps name it.
-- **systemd is required.** Systems without it are no longer supported and the
-  code for them may be removed. Don't add to it.
+- **systemd is required.** Without a user manager, show only the system row
+  (decision 48).
 
 Order and scope of each step are in `PLAN.md`. The user decides what comes next
 and anything that changes how the app looks or behaves.
@@ -547,7 +547,10 @@ These are requirements, not suggestions. They serve the primary goal.
   going offline, counter rollback, cgroup recreation, and PID reuse.
 - End Task and future process controls act only on the selected
   application's own processes, owned by the current user and verified by
-  unit or, for unscoped processes, by executable. Check both display
+  unit. Include only the login scope of the same user’s Wayland display
+  owner. A PID seen in two units is excluded for that sample. An outside
+  parent must pass the unit and owner checks itself. On LXQt, Close on
+  PCManFM-Qt asks only file windows and sends no signal. Check both display
   variables against the current session. If neither has a display, require
   exactly one graphical session from logind during preparation. The task
   manager's PID may be targeted only from its own row. Keep the prepared
@@ -555,8 +558,7 @@ These are requirements, not suggestions. They serve the primary goal.
   every signal. Signalling the wrong process is a P1.
 - Test new parsers against fixture trees under `tests/` (the data layer takes a
   root directory for this), including missing files, odd values, and
-  LXQt, the only supported desktop besides KDE Plasma. The tests for systems
-  without systemd stay as long as that code does (PLAN decision 48).
+  LXQt, the only supported desktop besides KDE Plasma.
 
 ## Workarounds and assumptions
 

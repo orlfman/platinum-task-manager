@@ -34,6 +34,7 @@ They're silent, and the result would be more than a wrong pixel.
 | [A menu's action runs while the row is pinned](#a-menus-action-runs-while-the-row-is-pinned--a-silent) | Qt | Close goes to another app |
 | [Cancel must stay the default](#cancel-must-stay-the-default--w-silent) | Plasma and Qt | Pressing Return can end an app or a process and lose unsaved work |
 | [Nothing says that the window list is complete](#nothing-says-that-the-window-list-is-complete--w-silent), [our own window](#our-own-window-in-the-list--a-silent) and [which app a window belongs to](#which-app-a-window-belongs-to--a-silent) | Plasma | Close asks an app to end although its window is still open |
+| [How LXQt starts apps](#how-lxqt-starts-apps--a-silent) and [the file manager's desktop](#the-file-manager-draws-the-lxqt-desktop--w-silent) | LXQt, KWin and labwc | An app is missing, Close reaches the wrong process or the background disappears |
 | [Names of app units](#names-of-app-units--a-silent), and [which desktop an app is on](#which-desktop-an-app-is-on--a-silent) | systemd and others | A process is counted, closed or ended with the wrong app |
 | [Chromium and Electron processes](#the-first-process-moves-to-a-scope-with-its-pid--a-silent), and [their helpers](#helpers-name-their-kind-first--a-silent) | Chromium | The same |
 | [The view selects the next row when an app exits](#the-view-selects-the-next-row-when-an-app-exits--w-silent) | Qt | Close or End Task is aimed at another app |
@@ -226,6 +227,14 @@ Plasma's window list fills up after it's created, and no signal tells when it's 
 - **If it changes:** Close waits two more seconds after this, and a new window that matches the app stops it. An open window is missed if it's still not in the list by then, or [matches neither by process nor by name](#which-app-a-window-belongs-to--a-silent). Close may then ask its processes to end (SIGTERM), and the app may not get to ask about unsaved work.
 - **Check again:** time the list on a loaded desktop with many windows. **Can go when:** the library reports the end.
 
+#### The file manager draws the LXQt desktop — W, silent
+PCManFM-Qt shares one process between its windows and the background. It can take over the desktop after starting. The command line cannot tell us whether it is safe to end just the file manager. There is no separate process to signal.
+- **Here** — `SystemPaths::drawsDesktop()` and `AboutWindow::advanceClose()` use the LXQt desktop and the `pcmanfm-qt` row ID. Close asks verified windows and never signals the row. With a usable list, after checking unverified windows, it explains an empty list only if it asked no window. With no list it offers End Task. End Task is still a separate force action.
+- **Checked** — [Isolated LXQt trial and decision](plans/PLAN-LXQT-APPS.md#45-close-must-not-take-the-desktop-along), 2026-12-25. KWin listed file windows only. SIGTERM lost the background, SIGKILL led to a restart. Tests include `closeDesktopFiles` and the message in isolated LXQt. The real login trial is pending.
+- **If it changes** — A different row ID or desktop name could let Close end the desktop. A background listed as a window could get a close request. Repeated crashes can exhaust the session's restart allowance.
+- **Check again** — On LXQt with KWin close the row with file windows and again without. The background should stay both times. With labwc check the missing-list offer and cancel. On Plasma the same app follows ordinary Close.
+- **Can go when** — LXQt uses a separate process for its desktop or guarantees that closing the file manager leaves the desktop running.
+
 #### An old window size arrives late — W
 - **Here:** `AboutWindow::updateLayout()` widens the window again if it's narrower than its minimum, on every platform.
 - **Checked:** live, 2026-12-03, two of three tries with Breeze (#58). **If it changes:** needless is cheap. If it no longer helps, contents are cut off.
@@ -253,7 +262,7 @@ On a working list, our visible or minimized window should have the PID that `get
 - **Check again** after KWin or LibTaskManager changes. In a nested session only, watch the real plugin through a compositor restart with several test windows. Check the order of removals and resets. Run `closeListLost`, `closeFreshList`, `closeTeardown` and `closeCancellation` for our side.
 
 #### Which app a window belongs to — A, silent
-Plasma gives each window a process and an app name. Close trusts that at least one of them is there in time and means what it does today.
+The KWin list on Plasma and LXQt gives each window a process and an app name. For the [LXQt file manager](#the-file-manager-draws-the-lxqt-desktop--w-silent), Close stops after the window checks. Close trusts that at least one of them is there in time and means what it does today.
 - **Here:** `processes/windowtasks.cpp` (`AppPid`, `AppId`, `IsClosable`), `AboutWindow::applicationWindows()`, `unverifiedWindows()`, `closeWindowsChanged()`, `startClosingWindows()`, `advanceClose()` (`app/aboutwindow.cpp`).
 - **One match is enough** to count a window as the app's: a process that Close checked, one it couldn't check, one that's in the row now, or the app's name in upper or lower case, even if the process is 0. While such a window is open, nothing gets a signal. A new one during the last two seconds stops Close.
 - **Checked:** live with Plasma 6.8, 2026-12-08. Tests: `closeWindowOfNewProcess`, also with a name that comes late.
@@ -301,8 +310,15 @@ The version of LXQt is that of its library `liblxqt`, and the library's file has
 
 ### Assumptions
 
+#### How LXQt starts apps — A, silent
+LXQt starts many apps in the login scope, even with an active `app.slice`. The Wayland socket's owner must be in that scope or a subgroup for Platinum to include it.
+- **Here** — `currentGraphicalDisplays()`, `unixSocketPeer()`, `MemoryCollector::resolveSession()` and `readAppInventory()` use the socket peer's UID and unified cgroup once on the worker. The user's systemd manager must exist. Neither our process nor the manager's environment identifies this login. `scopedControlPids()` checks an outside parent in its own enclosing unit, including its owner, before trusting it for a session child.
+- **Checked** — [Saved sessions](plans/PLAN-LXQT-APPS.md#41-the-login-session-is-one-more-unit), 2026-12-25. labwc and the KWin wrapper were in the LXQt scope. Plasma's wrapper was in the user manager. Tests include `displayScope`, `sessionInventory` and `sessionTargets`. Concurrent logins were fixtures only.
+- **If it changes** — A socket provided by the manager or a different wrapper can hide apps. An unreadable or foreign peer leaves out the scope. Scripts and shared runtimes can still lack an identifiable launcher.
+- **Check again** — Compare the socket owner's `/proc/PID/cgroup` to a menu app and to Konsole's shell. Both pages should agree and an unrelated login must stay out. Check another login by fixture.
+
 #### Names of app units — A, silent
-systemd documents how desktops *should* name units. The rest is habit.
+systemd documents how desktops *should* name units. The rest is habit. Without the user manager there is only the system row. In `collectUnit()` the first non-slice below `app.slice` includes its subgroups. A PID in two units is excluded for that inventory, including a move to or from the [login scope](#how-lxqt-starts-apps--a-silent). See `duplicateUnits` and `sessionTargets`.
 - **Here:** `appId()`, `unitApp()`, `excludedUnit()`, `readAppInventory()` (`data/systemdata.cpp`): `app.slice` in `user@UID.service`, prefixes of launchers, `app-dbus`, `app-flatpak-`, `snap.`, `@autostart`, a tab's `vte-spawn-` and `tmux-spawn-` scope, GNOME Terminal's slice.
 - **Checked:** live with Plasma up to 2026-12-24 on Linux 7.4.0. GNOME Terminal, other VTE terminals and tmux from their source, versions not noted (#559). Snap, Flatpak and other desktops: prepared data only. Tests: `systemdApps`, `terminalTabs`, `launcherPrefixes`, `sandboxedScopes`.
 - **If it changes:** processes in the wrong row, and Close and End Task use the same answer.
@@ -321,8 +337,8 @@ udev reads it from the firmware (`MEMORY_DEVICE_…`). Nothing promises the name
 - **If it changes:** speed, slots or installed memory missing or wrong.
 
 #### Parts of the desktop — A
-- **Here:** `desktopCritical()` checks `session-ID.scope` against the session owner and graphical type from libsystemd. It also checks `session.slice`, `init.scope`, `plasma-*` services in `background.slice`, `dbus.service` and `dbus-broker.service`. Otherwise who holds the display's socket.
-- **Checked:** live with Plasma, 2026-12-09, and the login session's scope on 2026-12-25 with systemd 263. Test: `criticalCategories`.
+- **Here:** `desktopCritical()` checks `session-ID.scope` against the session owner and graphical type from libsystemd. It also checks `session.slice`, `init.scope`, `plasma-*` services in `background.slice`, `dbus.service` and `dbus-broker.service`. For graphical login scopes it always checks display owners and `windowingProcess()`, even with a session slice. `ordinarySessionApp()` builds a fresh inventory for this check alone. Uncertain ownership, a compositor, or the LXQt file manager keeps the warning. Outside these scopes the existing socket check still works without a session slice.
+- **Checked:** live with Plasma, 2026-12-09, and the login session's scope on 2026-12-25 with systemd 263. Tests include `criticalCategories` and `graphicalSessionWarning`. Check again with KCalc and the panel on LXQt, cancelling both actions. Only the panel should have the desktop warning.
 - **If it changes:** the stronger warning before ending a part of the desktop is missing. The ordinary one still comes for End Process.
 
 #### udev's database — A
@@ -343,7 +359,7 @@ udev reads it from the firmware (`MEMORY_DEVICE_…`). Nothing promises the name
 ### Assumptions
 
 #### The first process moves to a scope with its PID — A, silent
-Chromium and Electron move their main process out of the unit it was started in. Its helpers stay behind.
+Chromium and Electron move their main process out of the unit it was started in. Its helpers stay behind. Only app units may identify a PID this way. A session number can match an unrelated PID (`sessionNumber`).
 - **Here:** `scopeProcess()`, `scopeNamedAfter()`, `resolveAppAttribution()`, `scopedControlPids()` (`data/systemdata.cpp`).
 - **Checked:** live with ChatGPT, Bitwarden and others, 2026-12-07 to 2026-12-24 (#534 to #558). **Versions of Chromium and Electron were never noted.** Tests: `movedMainProcess`, `movedWithoutLaunchers`, `unitMadeForChild`.
 - **If it changes:** the main process is missing from its row, or is ended with another app.
@@ -423,7 +439,7 @@ Field 28 of `stat` normally changes with an `exec`, and is 0 once a process hide
 
 #### A move between units is reported on `cgroup.procs` — A, silent
 The kernel documents such reports for `cgroup.events` only, and that stays the same when both units stay occupied. The file of the unit a process moves to reports the write.
-- **Here:** `Ownership::watchGroups()` (`processes/procdata.cpp`).
+- **Here:** `Ownership::watchCgroups()` and `watchGroups()` (`processes/procdata.cpp`) cover `app.slice` and the selected login scope with subgroups. The destination alone may report a move. On ordinary Plasma there is no extra watch. Test `sessionMoves` checks both directions.
 - **Checked:** source, 2026-12-09, version not noted (#168). Tests: `ownershipOccupiedMove`. **If it changes:** a process keeps its old app until the next change.
 
 #### Reading a little of `/proc/cpuinfo` is cheap — A, silent

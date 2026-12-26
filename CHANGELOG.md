@@ -26,27 +26,28 @@ work is finished or dropped. What is planned for later is in
 
 | Entry | What's left |
 | --- | --- |
+| [2026-12-25 · Apps on LXQt and duplicate PIDs](docs/changelog/2026/12/25.md#2026-12-25-codex-gpt-6--apps-on-lxqt-and-duplicate-pids) | Committed as `6d266b3` and installed. The user's trial on LXQt and Plasma is pending. |
 
 ## Recent sessions
 
 | Entry | Outcome |
 | --- | --- |
-| [2026-12-25 · First test on a real LXQt desktop (#604 and #608 verified, #606 confirmed)](docs/changelog/2026/12/25.md#2026-12-25-claude-code-claude-opus-56--first-test-on-a-real-lxqt-desktop-604-and-608-verified-606-confirmed) | Header and Close work on LXQt, most apps are missing from the list (#606). |
-| [2026-12-25 · Independent recheck of #627 to #629](docs/changelog/2026/12/25.md#2026-12-25-antigravity-gemini-neon--independent-recheck-of-627-to-629) | #627 to #629 verified in code, no new findings; #604 and #608 await only the user's look. |
-| [2026-12-25 · Stale LXQt links and stricter tests (#627 to #629)](docs/changelog/2026/12/25.md#2026-12-25-claude-code-claude-opus-56--stale-lxqt-links-and-stricter-tests-627-to-629) | Codex's three findings are fixed. |
-| [2026-12-25 · Recheck of desktop detection and nonblocking messages (#604 and #608)](docs/changelog/2026/12/25.md#2026-12-25-codex-gpt-6--recheck-of-desktop-detection-and-nonblocking-messages-604-and-608) | Stale LXQt version and two test gaps found. |
-| [2026-12-25 · Desktop of the session in the header, messages that don't block (#608 and #604)](docs/changelog/2026/12/25.md#2026-12-25-claude-code-claude-opus-56--desktop-of-the-session-in-the-header-messages-that-dont-block-608-and-604) | The header names Plasma or LXQt with its version, and no message blocks the app. |
-| [2026-12-25 · Close and the Processes question tried by the user (#603, #607 and #625 verified)](docs/changelog/2026/12/25.md#2026-12-25-claude-code-claude-opus-56--close-and-the-processes-question-tried-by-the-user-603-607-and-625-verified) | The user tried both in the installed app, all good. |
-| [2026-12-25 · Final recheck of Processes and Close (#625 and #626)](docs/changelog/2026/12/25.md#2026-12-25-codex-gpt-6--final-recheck-of-processes-and-close-625-and-626) | No new findings after Claude finished the records. |
-| [2026-12-25 · Cancel by default on the Processes page, smaller program (#625 and #626)](docs/changelog/2026/12/25.md#2026-12-25-claude-code-claude-opus-56--cancel-by-default-on-the-processes-page-smaller-program-625-and-626) | Return no longer ends a process on Plasma, and the program is 26 kB smaller. |
-| [2026-12-25 · Independent review of the Processes default and Close connections (#625 and #626)](docs/changelog/2026/12/25.md#2026-12-25-codex-gpt-6--independent-review-of-the-processes-default-and-close-connections-625-and-626) | #626 verified. Return cancelled all three Processes questions in virtual KWin. |
-| [2026-12-25 · Third check of Close without a window list (#622 and #624 verified, #625 and #626)](docs/changelog/2026/12/25.md#2026-12-25-claude-code-claude-opus-56--third-check-of-close-without-a-window-list-622-and-624-verified-625-and-626) | Close holds up, #625 (Processes page) and #626 (program size) opened. |
+| [2026-12-25 · Apps on LXQt installed and committed](docs/changelog/2026/12/25.md#2026-12-25-claude-code-claude-opus-56--apps-on-lxqt-installed-and-committed) | `6d266b3`, the trial is still to come. |
+| [2026-12-25 · Cost of apps on LXQt accepted (#606 and #630)](docs/changelog/2026/12/25.md#2026-12-25-claude-code-claude-opus-56--cost-of-apps-on-lxqt-accepted-606-and-630) | The user accepts 13,512 bytes and the small added work on LXQt. |
+| [2026-12-25 · Independent audit of #638 and #639](docs/changelog/2026/12/25.md#2026-12-25-antigravity-gemini-neon--independent-audit-of-638-and-639) | Both verified in code with no new findings; 9,080 bytes saved confirmed, #606 and #630 await cost review and desktop trial. |
+| [2026-12-25 · Independent check of #638 and #639](docs/changelog/2026/12/25.md#2026-12-25-codex-gpt-6--independent-check-of-638-and-639) | Both verified in code, same eligible processes and 9,080 bytes saved. |
+| [2026-12-25 · Two missing tests and the smaller container (#638, #639)](docs/changelog/2026/12/25.md#2026-12-25-claude-code-claude-opus-56--two-missing-tests-and-the-smaller-container-638-639) | Both rules tested, 9,080 bytes saved. Codex audits. |
+| [2026-12-25 · Full audit of apps on LXQt (#606, #630, #637)](docs/changelog/2026/12/25.md#2026-12-25-claude-code-claude-opus-56--full-audit-of-apps-on-lxqt-606-630-637) | Safe as far as tests can show. Two tests missing and 9,080 avoidable bytes. |
+| [2026-12-25 · Independent audit of LXQt apps and duplicate PIDs (#606, #630, #637)](docs/changelog/2026/12/25.md#2026-12-25-antigravity-gemini-neon--independent-audit-of-lxqt-apps-and-duplicate-pids-606-630-637) | #637 verified in code, no new findings; #606 and #630 await user cost review and LXQt/Plasma trial. |
+| [2026-12-25 · Apps on LXQt and duplicate PIDs](docs/changelog/2026/12/25.md#2026-12-25-codex-gpt-6--apps-on-lxqt-and-duplicate-pids) | #606, #630 and #637 built, both suites passed, desktop trial pending. |
+| [2026-12-25 · PLAN-LXQT-APPS.md corrected after Codex's stop (#637)](docs/changelog/2026/12/25.md#2026-12-25-claude-code-claude-opus-56--plan-lxqt-appsmd-corrected-after-codexs-stop-637) | A process in two units belongs to no app for that moment. Codex can go on. |
+| [2026-12-25 · LXQt build stopped on duplicate PIDs](docs/changelog/2026/12/25.md#2026-12-25-codex-gpt-6--lxqt-build-stopped-on-duplicate-pids) | A duplicate PID can still become an End Task target. Implementation paused before step 1. |
 
 ## Days
 
 | Day | Entries | What happened |
 | --- | ---: | --- |
-| [2026-12-25](docs/changelog/2026/12/25.md) | 43 | Changelog split into daily files, `PLAN.md` shortened. Supported desktops decided: Plasma, then LXQt, Wayland and systemd only. Login sessions through `libsystemd`. Close says so when it can't see windows. Cancel is the real default on Plasma in every question that ends something. Desktop header and nonblocking messages built; #627–#629 fixed and verified. |
+| [2026-12-25](docs/changelog/2026/12/25.md) | 58 | Changelog split into daily files, `PLAN.md` shortened. Supported desktops decided: Plasma, then LXQt, Wayland and systemd only. Login sessions through `libsystemd`. Close says so when it can't see windows. Cancel is the real default on Plasma in every question that ends something. Desktop header and nonblocking messages built; #627–#629 fixed and verified. LXQt apps planned (#606, #630), audited (#631–#636), rechecked, built with #637, and independently audited (#637 verified). #638 and #639 verified twice. |
 | [2026-12-24](docs/changelog/2026/12/24.md) | 53 | Memory figure for apps that hide themselves, Processes headings with large fonts, app control for start scripts and terminal units. Record of workarounds, first live run on Intel's xe driver, `docs/` and the performance log organized. |
 | [2026-12-23](docs/changelog/2026/12/23.md) | 57 | Close and end apps that hide themselves, one set of ownership rules for rows and actions. Space on NTFS disks and FAT sticks. Audit log split into daily reports with a register. |
 | [2026-12-22](docs/changelog/2026/12/22.md) | 48 | Disk page, planned and built, with ZFS and bcachefs. Feature freeze decided. |

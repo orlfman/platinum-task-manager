@@ -74,9 +74,8 @@ menu and Delete work on it.
 
 ## 3. Which processes belong to which row
 
-What a row counts and what its actions touch must be the same set.
-Fixing attribution here keeps the memory and CPU figures honest as
-well (#128).
+A row sets the upper limit for an action. Memory and CPU can include
+processes whose identity cannot be proved well enough to signal them.
 
 ### 3.1 Another app's processes inside a unit
 
@@ -227,6 +226,20 @@ type, a name, not `Hidden`, not `NoDisplay`, and the right
 for the other units. Everything else under `@autostart.service` stays
 excluded (System), as today. `app-dbus*` units stay excluded.
 
+### 3.3 The display's login scope (#606, #637)
+
+With a systemd user manager, also consider the login scope of the Wayland
+socket's owner when its UID and cgroup path match the current user. Resolve
+it once on the worker. A wrapper under the manager on standard Plasma
+selects no login scope. Ignore other logins and the session number in the
+environment. Without a manager only the system row remains.
+
+Treat the scope and its subgroups as one unnamed unit. Its number never
+identifies an app process. Kwi and Konsole can each span that scope and an
+app unit. Both pages group by app ID and Processes watches both trees.
+A PID seen in two units goes into `excluded` for that inventory, even when
+the units name the same app. The next inventory starts afresh.
+
 ## 4. Which processes an action may touch
 
 Signalling the wrong process is still a P1 (`AGENTS.md`, Accuracy
@@ -240,10 +253,16 @@ prepared, and again through its pidfd right before **every** signal,
   The task manager's own process is a target only from its own row
   (section 7).
 - It's owned by the current user.
-- Its membership is backed by:
-  - its unit (`scopes`, after section 3.1), or
-  - for unscoped processes, its executable (`controlExecutables`), as
-    today.
+- Its unit still contains it. For a login scope, rebuild attribution and
+  verify the nearest app again. Where the first outside parent supplies
+  the answer, check its owner, executable, namespace, hidden-app and
+  terminal rules in its own unit, the first non-slice below `app.slice`.
+  Reject the dependent process if any check fails. The parent needs its
+  own selection to become a target. Discard any PID excluded in the fresh
+  inventory, including targets checked before that inventory was needed.
+- Real app rows now supply a unit for every PID. The executable-only
+  path (`controlExecutables`, empty scope, `matchesIdentity()`) remains
+  for constructed rows in tests. It can go after those tests are adapted.
 - **Session (#129):**
   - Read **both** `WAYLAND_DISPLAY` (resolved against `XDG_RUNTIME_DIR`
     as today) and `DISPLAY` from its environment. If either is present
@@ -277,6 +296,17 @@ prepared, and again through its pidfd right before **every** signal,
     `/proc/self/exe`, says nothing and is ignored (#532).
   - Without a unit it's never a target, because only the executable could
     prove membership.
+
+**LXQt file manager.** Close on `pcmanfm-qt` asks file windows to close
+and never signals the row. Preserve the unverified-window refusal. With a
+usable list and no window to ask, explain immediately why the process
+stays. Without a list, offer End Task as usual. End Task still requires its
+own confirmation and checks. See [the LXQt plan](PLAN-LXQT-APPS.md).
+
+**Processes warning (#630).** In graphical login scopes keep the desktop
+warning for display servers and their ancestry, PCManFM-Qt on LXQt, and
+any uncertain result. Only a fresh attribution to an ordinary app removes
+it. This check grants no permission to signal an app row.
 
 Preparation runs on the worker when the user acts, never on the idle
 path. Any lookup it needs beyond `AppMemory` is built there or taken
