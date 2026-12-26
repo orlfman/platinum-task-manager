@@ -77,7 +77,7 @@ struct MachineInfo {
     QString bannerName;
     QString prettyName;
     QString kernelRelease;
-    QString plasmaVersion;
+    QString desktop; // Name and version of KDE Plasma or LXQt, empty for others.
     QString cpuModel;
     QString cpuRawModel;
     std::optional<int> cpuCores;

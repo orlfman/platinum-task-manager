@@ -10,7 +10,7 @@ heavy or cluttered, so I made my own. It should barely show up in its own list.
 
 ## What it does
 
-- **System info:** Shows your distro, kernel, Plasma version, CPU, and graphics
+- **System info:** Shows your distro, kernel, Plasma or LXQt version, CPU, and graphics
   card.
 - **Applications:** Lists your open apps with their CPU and memory use.
   Right-click an app to close it, or end it if it's stuck.

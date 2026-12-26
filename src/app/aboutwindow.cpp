@@ -82,6 +82,16 @@ namespace About
 {
 namespace
 {
+// A message with only OK. It doesn't run an event loop of its own.
+void openMessage(QWidget *parent, QMessageBox::Icon icon, const QString &title, const QString &text)
+{
+    auto *message = new QMessageBox(icon, title, QString(), QMessageBox::Ok, parent);
+    message->setTextFormat(Qt::PlainText);
+    message->setText(text);
+    message->setAttribute(Qt::WA_DeleteOnClose);
+    message->open();
+}
+
 constexpr int IconSize = 16;
 // Cold Wayland enumeration on the desktop ended within 2.3 ms in ten
 // runs. Leave room for slower dispatch and cap a continuously changing list.
@@ -1832,7 +1842,7 @@ void AboutWindow::openSettingsMenu()
         menu->addAction(tr("GitHub Repository"), this, [this] {
             const auto address = u"https://github.com/orlfman/platinum-task-manager"_s;
             if (!QDesktopServices::openUrl(QUrl(address))) {
-                QMessageBox::information(this, tr("GitHub Repository"), address);
+                openMessage(this, QMessageBox::Information, tr("GitHub Repository"), address);
             }
         });
         menu->addSeparator();
@@ -1940,13 +1950,9 @@ void AboutWindow::saveScreenshot(QImage image, const QString &prefix)
         watcher->deleteLater();
         m_screenshotCapture.reset();
         m_screenshotInFlight = false;
-        auto *message = new QMessageBox(error.isEmpty() ? QMessageBox::Information : QMessageBox::Warning,
-            tr("Take Screenshot"), QString(), QMessageBox::Ok, this);
-        message->setTextFormat(Qt::PlainText);
-        message->setText(error.isEmpty() ? tr("Saved screenshot to %1").arg(path)
-                                        : tr("Could not save a screenshot in %1.\n%2").arg(directory, error));
-        message->setAttribute(Qt::WA_DeleteOnClose);
-        message->open();
+        openMessage(this, error.isEmpty() ? QMessageBox::Information : QMessageBox::Warning, tr("Take Screenshot"),
+                    error.isEmpty() ? tr("Saved screenshot to %1").arg(path)
+                                    : tr("Could not save a screenshot in %1.\n%2").arg(directory, error));
     });
     watcher->setFuture(QtConcurrent::run([image = std::move(image), directory, prefix]() mutable -> SaveResult {
         // Release the PNG source as soon as encoding ends, even if Qt keeps
@@ -2491,24 +2497,17 @@ void AboutWindow::closeEvent(QCloseEvent *event)
 
 void AboutWindow::showCloseRefused(const QString &name)
 {
-    auto *message = new QMessageBox(QMessageBox::Information, tr("Close Application"), QString(), QMessageBox::Ok, this);
-    message->setTextFormat(Qt::PlainText);
-    message->setText(tr("%1 is still open. Its window belongs to a process that could not be verified in this session.").arg(name));
-    message->setAttribute(Qt::WA_DeleteOnClose);
-    message->open();
+    openMessage(this, QMessageBox::Information, tr("Close Application"),
+                tr("%1 is still open. Its window belongs to a process that could not be verified in this session.").arg(name));
 }
 
 void AboutWindow::showNoVerifiedTargets(const QString &title, const QString &name, const EndTargets &targets)
 {
-    auto *message = new QMessageBox(QMessageBox::Information, title, QString(), QMessageBox::Ok, this);
-    message->setTextFormat(Qt::PlainText);
     auto text = tr("No running processes for %1 could be verified in this session.").arg(name);
     const auto skipped = endTargetSkips(targets);
     if (skipped.total())
         text += u'\n' + tr("%1 skipped for identity, %2 for session.").arg(skipped.identity).arg(skipped.session);
-    message->setText(text);
-    message->setAttribute(Qt::WA_DeleteOnClose);
-    message->open();
+    openMessage(this, QMessageBox::Information, title, text);
 }
 
 void AboutWindow::endSelectedApplication()
@@ -2565,6 +2564,10 @@ void AboutWindow::confirmEndTask(const QString &name, std::shared_ptr<const EndT
         connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher] {
             const auto result = watcher->result();
             watcher->deleteLater();
+            m_endingTask = false;
+            updateApplicationActions();
+            if (m_page == Page::Applications)
+                restartSampling(/*refreshPss=*/false);
             if (result.failed || result.skipped.total()) {
                 auto text = result.failed
                     ? tr("Termination requested for %1 processes. Could not end %2 processes.").arg(result.ended).arg(result.failed)
@@ -2573,14 +2576,11 @@ void AboutWindow::confirmEndTask(const QString &name, std::shared_ptr<const EndT
                     text += u'\n' + tr("%1 skipped for identity, %2 for session.")
                         .arg(result.skipped.identity).arg(result.skipped.session);
                 }
-                QMessageBox::warning(this, tr("End Task"), text);
+                openMessage(this, QMessageBox::Warning, tr("End Task"), text);
             } else if (!result.ended) {
-                QMessageBox::information(this, tr("End Task"), tr("The verified processes have already exited."));
+                openMessage(this, QMessageBox::Information, tr("End Task"),
+                            tr("The verified processes have already exited."));
             }
-            m_endingTask = false;
-            updateApplicationActions();
-            if (m_page == Page::Applications)
-                restartSampling(/*refreshPss=*/false);
         });
         watcher->setFuture(QtConcurrent::run([targets] { return endTask(*targets); }));
     });
@@ -4621,8 +4621,8 @@ void AboutWindow::applyResult(Refresh &result)
             m_gpuPage->showCards();
         const auto kernel = m_machine->kernelRelease.isEmpty() ? tr("Linux")
                                                                : tr("Linux %1").arg(m_machine->kernelRelease);
-        m_systemText = m_machine->plasmaVersion.isEmpty() ? kernel
-            : tr("%1   •   KDE Plasma %2").arg(kernel, m_machine->plasmaVersion);
+        m_systemText = m_machine->desktop.isEmpty() ? kernel
+            : tr("%1   •   %2").arg(kernel, m_machine->desktop);
         m_banner->setToolTip(textTooltip(m_machine->bannerName));
         m_system->setToolTip(textTooltip(m_systemText));
         m_bannerDirty = true;

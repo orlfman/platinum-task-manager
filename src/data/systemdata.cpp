@@ -21,6 +21,7 @@
 #include <QRegularExpression>
 #include <QSet>
 #include <QStandardPaths>
+#include <QVersionNumber>
 
 #include <algorithm>
 #include <cerrno>
@@ -1980,6 +1981,41 @@ QString plasmaVersion(const SystemPaths &paths, std::stop_token stop)
     const auto prefix = u"plasmashell "_s;
     return output.startsWith(prefix) ? output.mid(prefix.size()) : QString();
 }
+
+// The official LXQt version is that of liblxqt. The link that programs load
+// leads to a file with the full version in its name. lxqt-session can print it
+// too, but first it asks D-Bus for the name of the session manager.
+QString lxqtVersion(const SystemPaths &paths)
+{
+    const auto prefix = u"liblxqt.so."_s;
+    for (const auto &directory : {u"usr/lib/x86_64-linux-gnu/"_s, u"usr/lib/aarch64-linux-gnu/"_s, u"usr/lib64/"_s,
+                                  u"usr/lib/"_s, u"usr/local/lib64/"_s, u"usr/local/lib/"_s}) {
+        const QFileInfo target(QFile::symLinkTarget(paths.path(directory + prefix + u'2')));
+        const auto file = target.fileName();
+        // A link can be left behind without its library (#627).
+        if (file.startsWith(prefix) && target.isFile()) {
+            const auto text = QStringView(file).sliced(prefix.size());
+            qsizetype end = 0;
+            const auto version = QVersionNumber::fromString(text, &end);
+            if (version.segmentCount() > 1 && end == text.size())
+                return version.toString();
+        }
+    }
+    return {};
+}
+
+// The desktop of this session, whatever else is installed. LXQt on KWin calls
+// itself LXQt:kwin_wayland.
+QString desktopName(const SystemPaths &paths, std::stop_token stop)
+{
+    for (const auto &desktop : paths.desktops) {
+        if (desktop == u"KDE")
+            return (u"KDE Plasma "_s + plasmaVersion(paths, stop)).trimmed();
+        if (desktop == u"LXQt")
+            return (u"LXQt "_s + lxqtVersion(paths)).trimmed();
+    }
+    return {};
+}
 }
 
 bool processInScope(const QDir &process, const QString &scope)
@@ -2058,7 +2094,7 @@ MachineInfo readMachineInfo(const SystemPaths &paths, std::stop_token stop)
     }
     result.kernelRelease = QString::fromLatin1(readFile(paths.path(u"proc/sys/kernel/osrelease"_s))
                                                   .value_or(QByteArray()).trimmed());
-    result.plasmaVersion = plasmaVersion(paths, stop);
+    result.desktop = desktopName(paths, stop);
     readCpu(paths, result, stop);
     result.gpus = readGpus(paths, stop);
     return result;

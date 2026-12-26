@@ -15823,6 +15823,7 @@ private Q_SLOTS:
     {
         QLocale::setDefault(QLocale::c());
         Fixture fixture;
+        fixture.paths.desktops.clear(); // Only the kernel's name in the header.
         fixture.write(u"etc/os-release"_s, "NAME=\"Example \\\"Edition\\\" with a long distribution name meant to exercise text fitting\"\n");
         const QByteArray release = "kernel-with-&-and-a-version-number-long-enough-to-need-a-tooltip-" + QByteArray(100, '1');
         fixture.write(u"proc/sys/kernel/osrelease"_s, release + '\n');
@@ -15965,6 +15966,100 @@ private Q_SLOTS:
         checkRailIcons(Qt::blue);
         QCOMPARE(color(1), QColor(Qt::green));
         QCOMPARE(decoration(2).cacheKey(), fileKey);
+    }
+
+    void headerNamesDesktop_data()
+    {
+        QTest::addColumn<QStringList>("desktops");
+        QTest::addColumn<QString>("expected");
+        QTest::newRow("plasma") << QStringList{u"KDE"_s} << u"Linux 7.0.1-test   •   KDE Plasma 6.8.3"_s;
+        QTest::newRow("lxqt") << QStringList{u"LXQt"_s, u"kwin_wayland"_s} << u"Linux 7.0.1-test   •   LXQt 2.5.1"_s;
+        QTest::newRow("other") << QStringList{u"sway"_s} << u"Linux 7.0.1-test"_s;
+    }
+
+    void headerNamesDesktop()
+    {
+        QFETCH(QStringList, desktops);
+        QFETCH(QString, expected);
+        Fixture fixture;
+        fixture.paths.desktops = desktops;
+        fixture.write(u"proc/sys/kernel/osrelease"_s, "7.0.1-test\n");
+        fixture.write(u"usr/share/wayland-sessions/plasma.desktop"_s,
+                      "[Desktop Entry]\nName=Plasma\nX-KDE-PluginInfo-Version=6.8.3\n");
+        fixture.write(u"usr/lib/liblxqt.so.2.5.1"_s, {});
+        QVERIFY(QFile::link(u"liblxqt.so.2.5.1"_s, fixture.dir.filePath(u"usr/lib/liblxqt.so.2"_s)));
+        About::AboutWindow window(fixture.paths);
+        window.show();
+        QTRY_COMPARE(window.m_systemText, expected);
+    }
+
+    void endTaskResultDoesNotBlock_data()
+    {
+        QTest::addColumn<int>("error");
+        QTest::addColumn<QString>("expected");
+        QTest::newRow("exited") << ESRCH << u"The verified processes have already exited."_s;
+        QTest::newRow("failed") << EPERM << u"Termination requested for 0 processes. Could not end 1 processes."_s;
+    }
+
+    void endTaskResultDoesNotBlock()
+    {
+        QFETCH(int, error);
+        QFETCH(QString, expected);
+        const auto app = closeRow(u"editor"_s, {41001});
+        EndTaskFixture fixture;
+        fixture.process(41001);
+        fixture.source.sendSignal = [&](int, int) {
+            errno = error;
+            return -1;
+        };
+        Window window(fixture.paths);
+        window.m_endTaskSource = std::make_shared<About::EndTaskSource>(fixture.source);
+        publishCloseRows(window, {app});
+        selectCloseRow(window, app.name);
+        window.m_endTask->trigger();
+        QTRY_VERIFY(window.findChild<QMessageBox *>());
+        const auto result = [&]() -> QMessageBox * {
+            for (auto *box : window.findChildren<QMessageBox *>()) {
+                if (box->isVisible() && box->text() == expected)
+                    return box;
+            }
+            return nullptr;
+        };
+        // Everything after End Task has to be done while the message is open, and
+        // the message must not run an event loop of its own (#628).
+        bool enabledAgain = false, ended = false, sampledAgain = false;
+        connect(window.m_endTask, &QAction::enabledChanged, &window, [&](bool enabled) { enabledAgain |= enabled; });
+        const auto sampling = window.m_stop.get_token();
+        std::optional<int> before, during;
+        Qt::WindowModality modality = Qt::NonModal;
+        QTimer check;
+        connect(&check, &QTimer::timeout, &window, [&] {
+            const int level = QThread::currentThread()->loopLevel();
+            auto *box = result();
+            if (!box) {
+                before = level;
+                return;
+            }
+            check.stop();
+            during = level;
+            ended = !window.m_endingTask && enabledAgain;
+            sampledAgain = sampling.stop_requested();
+            modality = box->windowModality();
+            box->accept();
+        });
+        check.start(1);
+        QTRY_VERIFY(before);
+        QVERIFY(!sampling.stop_requested());
+        for (auto *button : window.findChild<QMessageBox *>()->buttons()) {
+            if (button->text() == u"End Task"_s)
+                button->click();
+        }
+        QTRY_VERIFY(during);
+        QCOMPARE(*during, *before);
+        QVERIFY(ended);
+        QVERIFY(sampledAgain);
+        QCOMPARE(modality, Qt::WindowModal);
+        QTRY_VERIFY(!window.findChild<QMessageBox *>());
     }
 
     void closesDuringVersionProbe()

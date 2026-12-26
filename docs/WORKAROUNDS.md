@@ -287,8 +287,15 @@ Its headers are public, but its interface isn't promised, and `CMakeLists.txt` a
 - **If it changes:** old contents or the menu in the picture.
 
 #### Plasma's version — A
-- **Here:** `plasmaVersion()` (`data/systemdata.cpp`): a key in the session's `.desktop` file, else the words of `plasmashell --version`.
-- **Checked:** no version recorded. Test: `distro`. **If it changes:** the version is missing in the header.
+- **Here:** `plasmaVersion()` (`data/systemdata.cpp`), only in a Plasma session: a key in the session's `.desktop` file, else the words of `plasmashell --version`.
+- **Checked:** no version recorded. Test: `distro`. **If it changes:** the header says KDE Plasma without a version.
+
+#### LXQt's version — A
+The version of LXQt is that of its library `liblxqt`, and the library's file has it in its name.
+- **Here:** `lxqtVersion()` (`data/systemdata.cpp`): where the link `liblxqt.so.2` leads, in six folders. The library has to exist, since a link can be left behind (#627). `desktopName()` looks for `LXQt` in `XDG_CURRENT_DESKTOP`, on KWin it's `LXQt:kwin_wayland`.
+- **Checked:** source of `liblxqt` and `lxqt-wayland-session`, 2026-12-25, and the file lists of Arch, Debian and Fedora. Live on LXQt 2.5.1 with labwc and KWin, 2026-12-25. Test: `desktopOfSession`.
+- **If it changes:** the header says LXQt without a version. That also happens with LXQt 3, whose library will be `liblxqt.so.3`, or when a distro keeps it in another folder.
+- **Not used:** `lxqt-session --version`. It asks D-Bus for the name of the session manager before it prints anything.
 
 ## systemd, udev, polkit and udisks
 

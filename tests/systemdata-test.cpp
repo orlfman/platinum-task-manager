@@ -161,6 +161,8 @@ private Q_SLOTS:
     void init() { QTest::failOnWarning(QRegularExpression(u"No file name specified"_s)); }
     void distro_data();
     void distro();
+    void desktopOfSession_data();
+    void desktopOfSession();
     void swaps_data();
     void swaps();
     void systemdApps();
@@ -523,7 +525,7 @@ void SystemDataTest::distro()
     QCOMPARE(result.bannerName, expectedBanner);
     QCOMPARE(result.prettyName, expectedPretty);
     QCOMPARE(result.kernelRelease, u"7.0.1-test"_s);
-    QCOMPARE(result.plasmaVersion, u"6.8.3"_s);
+    QCOMPARE(result.desktop, u"KDE Plasma 6.8.3"_s);
     fixture.file(u"etc/os-release"_s, "NAME=Local\nPRETTY_NAME=Local\n");
     QCOMPARE(readMachineInfo(fixture.paths).bannerName, u"Local"_s);
 }
@@ -2323,6 +2325,55 @@ void SystemDataTest::desktopLinkTargets()
     verifyUnavailable();
 }
 
+void SystemDataTest::desktopOfSession_data()
+{
+    QTest::addColumn<QString>("session"); // XDG_CURRENT_DESKTOP
+    QTest::addColumn<QStringList>("links"); // "link target", and "stale" if the target is missing.
+    QTest::addColumn<QString>("expected");
+    const QStringList none, arch{u"usr/lib/liblxqt.so.2 liblxqt.so.2.5.1"_s};
+    // Plasma is installed in every row.
+    QTest::newRow("plasma") << u"KDE"_s << none << u"KDE Plasma 6.8.3"_s;
+    QTest::newRow("plasma, LXQt installed") << u"KDE"_s << arch << u"KDE Plasma 6.8.3"_s;
+    QTest::newRow("plasma after another name") << u"wlroots:KDE"_s << arch << u"KDE Plasma 6.8.3"_s;
+    QTest::newRow("LXQt") << u"LXQt"_s << arch << u"LXQt 2.5.1"_s;
+    QTest::newRow("LXQt on labwc") << u"LXQt:labwc:wlroots"_s << arch << u"LXQt 2.5.1"_s;
+    QTest::newRow("LXQt on KWin") << u"LXQt:kwin_wayland"_s << arch << u"LXQt 2.5.1"_s;
+    QTest::newRow("LXQt after another name") << u"wlroots:LXQt"_s << arch << u"LXQt 2.5.1"_s;
+    QTest::newRow("Debian") << u"LXQt"_s << QStringList{u"usr/lib/x86_64-linux-gnu/liblxqt.so.2 liblxqt.so.2.1.0"_s} << u"LXQt 2.1.0"_s;
+    QTest::newRow("Fedora") << u"LXQt"_s << QStringList{u"usr/lib64/liblxqt.so.2 liblxqt.so.2.5.0"_s} << u"LXQt 2.5.0"_s;
+    QTest::newRow("no library") << u"LXQt"_s << none << u"LXQt"_s;
+    QTest::newRow("stale link") << u"LXQt"_s << QStringList{u"usr/lib/liblxqt.so.2 liblxqt.so.2.1.0 stale"_s} << u"LXQt"_s;
+    QTest::newRow("stale link before the library") << u"LXQt"_s
+        << QStringList{u"usr/lib64/liblxqt.so.2 liblxqt.so.2.1.0 stale"_s, arch.first()} << u"LXQt 2.5.1"_s;
+    QTest::newRow("only the major version") << u"LXQt"_s << QStringList{u"usr/lib/liblxqt.so.2 real/liblxqt.so.2"_s} << u"LXQt"_s;
+    QTest::newRow("no version") << u"LXQt"_s << QStringList{u"usr/lib/liblxqt.so.2 liblxqt.so.old"_s} << u"LXQt"_s;
+    QTest::newRow("half a version") << u"LXQt"_s << QStringList{u"usr/lib/liblxqt.so.2 liblxqt.so.2.9.old"_s} << u"LXQt"_s;
+    QTest::newRow("another library") << u"LXQt"_s << QStringList{u"usr/lib/liblxqt.so.2 other.so.7.7.7"_s} << u"LXQt"_s;
+    QTest::newRow("another desktop") << u"sway:wlroots"_s << arch << QString();
+    QTest::newRow("similar names") << u"KDE4:NotLXQt:lxqt:kde"_s << arch << QString();
+    QTest::newRow("no session") << QString() << arch << QString();
+}
+
+void SystemDataTest::desktopOfSession()
+{
+    QFETCH(QString, session);
+    QFETCH(QStringList, links);
+    QFETCH(QString, expected);
+    Fixture fixture;
+    fixture.paths.desktops = session.split(u':', Qt::SkipEmptyParts);
+    fixture.file(u"usr/share/wayland-sessions/plasma.desktop"_s,
+                 "[Desktop Entry]\nName=Plasma\nX-KDE-PluginInfo-Version=6.8.3\n");
+    for (const auto &entry : links) {
+        const auto parts = entry.split(u' ');
+        const auto directory = QFileInfo(parts[0]).path() + u'/';
+        if (parts.size() == 2)
+            fixture.file(directory + parts[1], {});
+        QVERIFY(QDir().mkpath(fixture.dir.filePath(directory)));
+        QVERIFY(QFile::link(parts[1], fixture.dir.filePath(parts[0])));
+    }
+    QCOMPARE(readMachineInfo(fixture.paths).desktop, expected);
+}
+
 void SystemDataTest::cancelVersion()
 {
     Fixture fixture;
@@ -2338,7 +2389,7 @@ void SystemDataTest::cancelVersion()
         if (cancel) {
             cancelThread = std::jthread([&] { std::this_thread::sleep_for(80ms); stop.request_stop(); });
         }
-        QVERIFY(readMachineInfo(fixture.paths, stop.get_token()).plasmaVersion.isEmpty());
+        QCOMPARE(readMachineInfo(fixture.paths, stop.get_token()).desktop, u"KDE Plasma"_s);
         QVERIFY(elapsed.elapsed() < (cancel ? 800 : 1000));
     }
 }
@@ -2362,7 +2413,7 @@ void SystemDataTest::plasmaFallback()
     fixture.file(path, "#!/bin/sh\n[ \"$1\" = --version ] && printf 'plasmashell 6.8.3\\n'\n");
     fixture.paths.plasmaShell = fixture.dir.filePath(path);
     QVERIFY(QFile::setPermissions(fixture.paths.plasmaShell, QFileDevice::ReadOwner | QFileDevice::ExeOwner));
-    QCOMPARE(readMachineInfo(fixture.paths).plasmaVersion, u"6.8.3"_s);
+    QCOMPARE(readMachineInfo(fixture.paths).desktop, u"KDE Plasma 6.8.3"_s);
 }
 
 void SystemDataTest::cpuModel()
