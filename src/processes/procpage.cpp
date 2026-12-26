@@ -775,6 +775,8 @@ void ProcessPage::confirmAction(const ProcessPreparation &prepared, const QStrin
 {
     auto *confirm = new QMessageBox(QMessageBox::Warning, title, QString(), QMessageBox::Cancel, this);
     confirm->setObjectName(u"processConfirmation"_s);
+    // KDE's native dialog loses the Cancel default and focuses the other button (#625).
+    confirm->setOption(QMessageBox::Option::DontUseNativeDialog);
     confirm->setAttribute(Qt::WA_DeleteOnClose);
     confirm->setTextFormat(Qt::PlainText);
     const auto question = m_action->action == Action::AskToQuit ? tr("Ask %1 (PID %2) to quit?")

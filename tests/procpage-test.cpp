@@ -484,8 +484,14 @@ private Q_SLOTS:
             QVERIFY(confirm->text().contains(u"Alpha (PID 22)"));
             QVERIFY(confirm->informativeText().contains(u"end or break your desktop session"));
             QVERIFY(confirm->informativeText().contains(u"Unsaved work in every app"));
-            QCOMPARE(confirm->defaultButton(), confirm->button(QMessageBox::Cancel));
-            QTest::keyClick(confirm, Qt::Key_Return);
+            auto *cancel = confirm->button(QMessageBox::Cancel);
+            QCOMPARE(confirm->defaultButton(), cancel);
+            // KDE's native helper can show a second box with a different
+            // default, so check what really gets the key (#625).
+            QVERIFY(confirm->testOption(QMessageBox::Option::DontUseNativeDialog));
+            QTRY_COMPARE(QApplication::activeWindow(), confirm);
+            QTRY_COMPARE(QApplication::focusWidget(), cancel);
+            QTest::keyClick(QApplication::focusWidget(), Qt::Key_Return);
             QTRY_VERIFY(!visibleMessage(view.page));
             QCOMPARE(fixture.signalsSent.size(), 1);
         }
