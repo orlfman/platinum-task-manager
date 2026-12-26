@@ -505,6 +505,8 @@ struct TestWindowTasks final : About::WindowTasks {
     {
         ++creations;
         model = new QStandardItemModel(parent);
+        if (includeOwnWindow)
+            add(getpid(), QString(About::TaskManagerId));
         if (onCreate)
             onCreate();
         return model;
@@ -519,6 +521,22 @@ struct TestWindowTasks final : About::WindowTasks {
         model->appendRow(item);
     }
 
+    QStandardItem *find(int windowPid) const
+    {
+        for (int i = 0; i < model->rowCount(); ++i) {
+            if (model->item(i)->data(pid).toInt() == windowPid)
+                return model->item(i);
+        }
+        return nullptr;
+    }
+
+    void remove(int windowPid)
+    {
+        auto *item = find(windowPid);
+        QVERIFY(item);
+        QVERIFY(model->removeRow(item->row()));
+    }
+
     void add(const About::AppMemory &app)
     {
         add(app.pids.values().front().toInt(), app.id);
@@ -531,6 +549,7 @@ struct TestWindowTasks final : About::WindowTasks {
             onClose();
     }
 
+    bool includeOwnWindow = true;
     QPointer<QStandardItemModel> model;
     QStringList closed;
     std::function<void()> onCreate, onClose;
@@ -14035,6 +14054,403 @@ private Q_SLOTS:
         QTRY_VERIFY(!window.m_endingTask);
     }
 
+    void closeMissingList_data()
+    {
+        QTest::addColumn<bool>("otherRows");
+        QTest::newRow("empty") << false;
+        QTest::newRow("target-but-not-us") << true;
+    }
+
+    void closeMissingList()
+    {
+        QFETCH(bool, otherRows);
+        const auto app = closeRow(u"editor"_s, {41001});
+        EndTaskFixture fixture;
+        fixture.process(41001);
+        TestWindowTasks tasks;
+        tasks.includeOwnWindow = false;
+        QElapsedTimer elapsed;
+        tasks.onCreate = [&] {
+            if (otherRows)
+                tasks.add(app);
+            elapsed.start();
+        };
+        Window window(fixture.paths);
+        window.m_taskPlugin = &tasks;
+        window.m_endTaskSource = std::make_shared<About::EndTaskSource>(fixture.source);
+        publishCloseRows(window, {app});
+        selectCloseRow(window, app.name);
+        window.m_closeApplication->trigger();
+        QTRY_VERIFY_WITH_TIMEOUT(window.findChild<QMessageBox *>(), 1600);
+        QVERIFY(elapsed.elapsed() >= 1000);
+        auto *message = window.findChild<QMessageBox *>();
+        QCOMPARE(message->text(), u"Close Application can't see which windows are open, so nothing was closed.\n"
+                                  "Save your work in the app and close it there, or use End Task."_s);
+        QCOMPARE(message->defaultButton(), message->button(QMessageBox::Cancel));
+        QCOMPARE(message->escapeButton(), message->button(QMessageBox::Cancel));
+        checkCloseReleased(window, tasks, fixture);
+        QVERIFY(tasks.closed.isEmpty() && fixture.sent.isEmpty());
+    }
+
+    void closeLateList_data()
+    {
+        QTest::addColumn<int>("arrival");
+        QTest::newRow("inserted") << 0;
+        QTest::newRow("late-pid") << 1;
+        QTest::newRow("seen-by-sample") << 2;
+        QTest::newRow("already-listed") << 3;
+    }
+
+    void closeLateList()
+    {
+        QFETCH(int, arrival);
+        const auto app = closeRow(u"editor"_s, {41001});
+        EndTaskFixture fixture;
+        fixture.process(41001);
+        TestWindowTasks tasks;
+        tasks.includeOwnWindow = arrival == 3;
+        Window window(fixture.paths);
+        window.m_taskPlugin = &tasks;
+        window.m_endTaskSource = std::make_shared<About::EndTaskSource>(fixture.source);
+        publishCloseRows(window, {app});
+        QElapsedTimer elapsed;
+        tasks.onCreate = [&] {
+            elapsed.start();
+            if (arrival == 3) {
+                tasks.add(app);
+                return;
+            }
+            if (arrival)
+                tasks.add(0, QString(About::TaskManagerId));
+            QTimer::singleShot(150, Qt::PreciseTimer, tasks.model, [&] {
+                if (!arrival) {
+                    tasks.add(getpid(), QString(About::TaskManagerId));
+                } else {
+                    const QSignalBlocker block(arrival == 2 ? tasks.model.data() : nullptr);
+                    tasks.find(0)->setData(getpid(), tasks.pid);
+                }
+                if (arrival != 2) {
+                    QVERIFY(window.m_closeSettleTimer);
+                    QVERIFY(window.m_closeSettleTimer->remainingTime() <= 100);
+                }
+                QTimer::singleShot(50, Qt::PreciseTimer, tasks.model, [&] { tasks.add(app); });
+            });
+        };
+        selectCloseRow(window, app.name);
+        window.m_closeApplication->trigger();
+        QTRY_VERIFY(tasks.model);
+        // Send repeated real sample results while settling. A timer restarted
+        // on each sample would wait for the one-second cap.
+        while (tasks.closed.isEmpty() && elapsed.elapsed() < 650) {
+            publishCloseRows(window, {app});
+            QTest::qWait(10);
+        }
+        QCOMPARE(tasks.closed, QStringList{u"41001"_s});
+        QVERIFY(elapsed.elapsed() >= (arrival == 3 ? 100 : 300));
+        window.cancelClose(app.id);
+        checkCloseReleased(window, tasks, fixture);
+        QVERIFY(fixture.sent.isEmpty());
+    }
+
+    void closeListLost_data()
+    {
+        QTest::addColumn<int>("when");
+        QTest::newRow("target-then-us-then-back") << 0;
+        QTest::newRow("windows") << 1;
+        QTest::newRow("grace") << 2;
+        QTest::newRow("during-close-window") << 3;
+        QTest::newRow("silent-between-windows") << 4;
+        QTest::newRow("silent-before-deadline") << 5;
+        QTest::newRow("reset") << 6;
+    }
+
+    void closeListLost()
+    {
+        QFETCH(int, when);
+        const auto app = closeRow(u"editor"_s, {41001});
+        EndTaskFixture fixture;
+        fixture.process(41001);
+        TestWindowTasks tasks;
+        const bool withWindow = when != 2 && when != 5;
+        tasks.onCreate = [&] {
+            if (withWindow)
+                tasks.add(app);
+            if (when == 3 || when == 4)
+                tasks.add(app);
+        };
+        if (when == 3 || when == 4) {
+            tasks.onClose = [&] {
+                const QSignalBlocker block(when == 4 ? tasks.model.data() : nullptr);
+                tasks.remove(getpid());
+            };
+        }
+        Window window(fixture.paths);
+        window.m_taskPlugin = &tasks;
+        window.m_endTaskSource = std::make_shared<About::EndTaskSource>(fixture.source);
+        publishCloseRows(window, {app});
+        selectCloseRow(window, app.name);
+        window.m_closeApplication->trigger();
+        if (withWindow)
+            QTRY_COMPARE(tasks.closed, QStringList{u"41001"_s});
+        else
+            QTRY_VERIFY(window.m_tasks && !window.m_closeSettleTimer);
+        if (when == 0) {
+            tasks.remove(41001);
+            QVERIFY(!window.m_closes.isEmpty());
+            tasks.remove(getpid());
+            tasks.add(getpid(), QString(About::TaskManagerId));
+        } else if (when == 1 || when == 2) {
+            tasks.remove(getpid());
+        } else if (when == 5) {
+            {
+                const QSignalBlocker block(tasks.model);
+                tasks.remove(getpid());
+            }
+            QTRY_VERIFY(window.m_closes.isEmpty());
+        } else if (when == 6) {
+            tasks.model->clear();
+        }
+        QVERIFY(window.m_closes.isEmpty());
+        const auto messages = window.findChildren<QMessageBox *>();
+        QCOMPARE(messages.size(), 1);
+        QVERIFY(messages.first()->text().contains(withWindow ? u"no process was ended"_s : u"nothing was closed"_s));
+        checkCloseReleased(window, tasks, fixture);
+        QVERIFY(fixture.sent.isEmpty());
+        QCOMPARE(tasks.closed.size(), int(withWindow));
+    }
+
+    void closeFreshList_data()
+    {
+        QTest::addColumn<bool>("works");
+        QTest::newRow("fresh-working") << true;
+        QTest::newRow("fresh-missing") << false;
+    }
+
+    void closeFreshList()
+    {
+        QFETCH(bool, works);
+        const auto a = closeRow(u"first"_s, {41001});
+        const auto b = closeRow(u"second"_s, {41002});
+        EndTaskFixture fixture;
+        fixture.process(41001);
+        fixture.process(41002);
+        QSemaphore preparing, resume;
+        fixture.source.attributedPids = [&](const QString &id, const auto &) {
+            if (id == a.id) {
+                preparing.release();
+                resume.acquire();
+                return a.pids;
+            }
+            return b.pids;
+        };
+        const auto join = qScopeGuard([&] {
+            resume.release();
+            QThreadPool::globalInstance()->waitForDone();
+        });
+        TestWindowTasks tasks;
+        tasks.includeOwnWindow = false;
+        QElapsedTimer elapsed;
+        tasks.onCreate = [&] {
+            if (tasks.creations == 2) {
+                elapsed.start();
+                if (works)
+                    tasks.add(getpid(), QString(About::TaskManagerId));
+                tasks.add(a);
+            }
+        };
+        Window window(fixture.paths);
+        window.m_taskPlugin = &tasks;
+        window.m_endTaskSource = std::make_shared<About::EndTaskSource>(fixture.source);
+        publishCloseRows(window, {a, b});
+        selectCloseRow(window, a.name);
+        window.m_closeApplication->trigger();
+        QTRY_COMPARE(preparing.available(), 1);
+        selectCloseRow(window, b.name);
+        window.m_closeApplication->trigger();
+        QTRY_VERIFY(window.findChild<QMessageBox *>());
+        QCOMPARE(window.m_closes.keys(), QStringList{a.id});
+        QVERIFY(!window.m_tasks && !window.m_closeSettleTimer);
+        QTRY_VERIFY(!tasks.model);
+        window.findChild<QMessageBox *>()->reject();
+        QTRY_VERIFY(!window.findChild<QMessageBox *>());
+        resume.release();
+        QTRY_COMPARE(tasks.creations, 2);
+        if (works) {
+            QTRY_COMPARE(tasks.closed, QStringList{u"41001"_s});
+            QVERIFY(elapsed.elapsed() >= 100 && elapsed.elapsed() < 800);
+            window.cancelClose(a.id);
+        } else {
+            QTRY_VERIFY(window.findChild<QMessageBox *>());
+            QVERIFY(elapsed.elapsed() >= 1000);
+            QVERIFY(tasks.closed.isEmpty());
+        }
+        checkCloseReleased(window, tasks, fixture);
+        QVERIFY(fixture.sent.isEmpty());
+    }
+
+    void closePluginRetry()
+    {
+        const auto app = closeRow(u"editor"_s, {41001});
+        EndTaskFixture fixture;
+        fixture.process(41001);
+        Window window(fixture.paths);
+        window.m_taskPluginPathForTest = fixture.dir.filePath(u"absent.so"_s);
+        window.m_endTaskSource = std::make_shared<About::EndTaskSource>(fixture.source);
+        publishCloseRows(window, {app});
+        selectCloseRow(window, app.name);
+        window.m_closeApplication->trigger();
+        QTRY_VERIFY(window.findChild<QMessageBox *>());
+        auto *box = window.findChild<QMessageBox *>();
+        QVERIFY(box->text().contains(u"A part of Platinum Task Manager couldn't be loaded."_s));
+        QVERIFY(!window.m_taskPlugin && !window.m_tasks && !window.m_closeSettleTimer && window.m_closes.isEmpty());
+        box->reject();
+        QTRY_VERIFY(!window.findChild<QMessageBox *>());
+        window.m_taskPluginPathForTest.clear();
+        window.m_closeApplication->trigger();
+        QTRY_VERIFY(window.m_taskPlugin && window.m_tasks && window.m_closeSettleTimer);
+        // The real plugin loads offscreen, where there are no windows.
+        QTRY_VERIFY(window.findChild<QMessageBox *>());
+        QVERIFY(!window.findChild<QMessageBox *>()->text().contains(u"couldn't be loaded"_s));
+        QVERIFY(!window.m_tasks && !window.m_closeSettleTimer && window.m_closes.isEmpty());
+        QVERIFY(fixture.sent.isEmpty());
+    }
+
+    void closeListButtons_data()
+    {
+        QTest::addColumn<QString>("action");
+        for (const char *action : {"cancel", "return", "escape", "close", "cancel-confirm", "return-confirm", "confirm", "gone",
+                                   "selection", "page", "ending", "multiple", "wrong-root", "busy-on-click"})
+            QTest::newRow(action) << QString::fromLatin1(action);
+    }
+
+    void closeListButtons()
+    {
+        QFETCH(QString, action);
+        const auto app = closeRow(u"editor"_s, {41001});
+        const auto other = closeRow(u"neighbor"_s, {41002});
+        EndTaskFixture fixture;
+        fixture.process(41001);
+        fixture.process(41002);
+        TestWindowTasks tasks;
+        Window window(fixture.paths);
+        window.m_taskPlugin = &tasks;
+        window.m_endTaskSource = std::make_shared<About::EndTaskSource>(fixture.source);
+        publishCloseRows(window, {app, other});
+        selectCloseRow(window, app.name);
+        window.m_closeApplication->trigger();
+        QTRY_VERIFY(window.m_tasks && !window.m_closeSettleTimer);
+        const auto findBox = [&](const QString &title) -> QMessageBox * {
+            for (auto *box : window.findChildren<QMessageBox *>()) {
+                if (box->windowTitle() == title && box->isVisible())
+                    return box;
+            }
+            return nullptr;
+        };
+        const auto destructive = [](QMessageBox *box) -> QAbstractButton * {
+            for (auto *button : box->buttons()) {
+                if (box->buttonRole(button) == QMessageBox::DestructiveRole)
+                    return button;
+            }
+            return nullptr;
+        };
+        const auto pressReturn = [](QMessageBox *box) {
+            // The KDE native helper can show a second box with a different
+            // default. Check the actual key recipient as well as the option.
+            QVERIFY(box->testOption(QMessageBox::Option::DontUseNativeDialog));
+            QTRY_COMPARE(QApplication::activeWindow(), box);
+            auto *cancel = box->button(QMessageBox::Cancel);
+            QVERIFY(cancel);
+            QCOMPARE(box->defaultButton(), cancel);
+            QTRY_COMPARE(QApplication::focusWidget(), cancel);
+            QTest::keyClick(QApplication::focusWidget(), Qt::Key_Return);
+        };
+        if (action == u"ending"_s || action == u"multiple"_s) {
+            selectCloseRow(window, other.name);
+            if (action == u"ending"_s) {
+                window.m_endTask->trigger();
+                QTRY_VERIFY(findBox(u"End Task"_s));
+            } else {
+                window.m_closeApplication->trigger();
+                QThreadPool::globalInstance()->waitForDone();
+                QCoreApplication::sendPostedEvents(nullptr, QEvent::FutureCallOut);
+                QCOMPARE(window.m_closes.size(), 2);
+            }
+        }
+        tasks.remove(getpid());
+        auto *box = findBox(u"Close Application"_s);
+        QVERIFY(box);
+        QCOMPARE(window.findChildren<QMessageBox *>().size(), action == u"ending"_s ? 2 : 1);
+        QVERIFY(window.m_closes.isEmpty() && !window.m_tasks && !window.m_closeSettleTimer);
+        QVERIFY(fixture.sent.isEmpty() && tasks.closed.isEmpty());
+        if (action == u"multiple"_s || action == u"ending"_s) {
+            QCOMPARE(box->standardButtons(), QMessageBox::Ok);
+            QCOMPARE(box->buttons().size(), 1);
+            box->accept();
+            if (action == u"ending"_s) {
+                QVERIFY(window.m_endingTask);
+                findBox(u"End Task"_s)->reject();
+            }
+        } else if (action == u"cancel"_s) {
+            box->button(QMessageBox::Cancel)->click();
+        } else if (action == u"return"_s) {
+            pressReturn(box);
+        } else if (action == u"escape"_s) {
+            QTest::keyClick(box, Qt::Key_Escape);
+        } else if (action == u"close"_s) {
+            box->close();
+        } else {
+            QVERIFY(destructive(box));
+            QCOMPARE(destructive(box)->text(), u"End Task"_s);
+            if (action == u"gone"_s) {
+                publishCloseRows(window, {other});
+                selectCloseRow(window, other.name);
+            } else if (action == u"selection"_s) {
+                // The ID survives but the process and display name change.
+                fixture.process(41003);
+                auto current = closeRow(app.id, {41003});
+                current.name = u"New editor"_s;
+                publishCloseRows(window, {other, current});
+                selectCloseRow(window, other.name);
+            } else if (action == u"page"_s) {
+                window.selectPage(Window::Page::Cpu);
+            } else if (action == u"wrong-root"_s) {
+                auto wrong = std::make_shared<About::EndTaskSource>(fixture.source);
+                wrong->procRoot.clear();
+                window.m_endTaskSource = wrong;
+            } else if (action == u"busy-on-click"_s) {
+                window.m_endingTask = true;
+            }
+            destructive(box)->click();
+            if (action == u"busy-on-click"_s) {
+                QVERIFY(window.m_endingTask);
+                window.m_endingTask = false;
+            } else if (action != u"gone"_s && action != u"wrong-root"_s) {
+                QTRY_VERIFY(findBox(u"End Task"_s));
+                auto *confirm = findBox(u"End Task"_s);
+                const auto name = action == u"selection"_s ? u"New editor"_s : app.name;
+                QVERIFY(confirm->text().startsWith(u"End %1?"_s.arg(name)));
+                QVERIFY(confirm->text().contains(u"Unsaved work may be lost."_s));
+                QVERIFY(fixture.sent.isEmpty());
+                if (action == u"confirm"_s || action == u"selection"_s) {
+                    QVERIFY(destructive(confirm));
+                    destructive(confirm)->click();
+                    QTRY_VERIFY(!window.m_endingTask);
+                } else if (action == u"return-confirm"_s) {
+                    pressReturn(confirm);
+                } else {
+                    confirm->button(QMessageBox::Cancel)->click();
+                }
+            }
+        }
+        QVERIFY(!window.m_endingTask);
+        QTRY_VERIFY(!window.findChild<QMessageBox *>());
+        checkCloseReleased(window, tasks, fixture);
+        const int killed = action == u"confirm"_s ? 41001 : action == u"selection"_s ? 41003 : 0;
+        QCOMPARE(fixture.sent, (killed ? QList<std::pair<int, int>>{{killed, SIGKILL}}
+                                      : QList<std::pair<int, int>>{}));
+        QVERIFY(tasks.closed.isEmpty());
+    }
+
     void closeSequence_data()
     {
         QTest::addColumn<int>("scenario");
@@ -14087,7 +14503,9 @@ private Q_SLOTS:
             QVERIFY(fixture.sent.isEmpty());
         }
         if (scenario == 0 || scenario == 1) {
-            tasks.model->removeRows(1, tasks.model->rowCount() - 1);
+            tasks.remove(parent);
+            if (scenario == 0)
+                tasks.remove(child);
             elapsed.restart();
             if (scenario == 1) {
                 // Make the fake pidfds readable just like exited processes.
@@ -14121,10 +14539,10 @@ private Q_SLOTS:
         QTimer churn;
         churn.setInterval(25);
         connect(&churn, &QTimer::timeout, &churn, [&] {
-            if (tasks.model->rowCount() == 1)
+            if (!tasks.find(41002))
                 tasks.add(41002, u"unrelated"_s);
             else
-                tasks.model->removeRow(1);
+                tasks.remove(41002);
         });
         tasks.onCreate = [&] {
             tasks.add(app);
@@ -14153,6 +14571,7 @@ private Q_SLOTS:
         QTest::newRow("restart-same-app") << 2;
         QTest::newRow("row-page-hide-minimize") << 3;
         QTest::newRow("two-apps-share-model") << 4;
+        QTest::newRow("minimized") << 5;
     }
 
     void closeCancellation()
@@ -14200,7 +14619,14 @@ private Q_SLOTS:
         case 3:
             selectCloseRow(window, other.name);
             window.selectPage(Window::Page::Cpu);
+            window.showMinimized();
+            QCOMPARE(window.m_closes.size(), 1);
             window.hide();
+            tasks.remove(getpid()); // Wayland unmaps a hidden window.
+            QVERIFY(window.m_closes.isEmpty());
+            QVERIFY(window.findChild<QMessageBox *>());
+            break;
+        case 5:
             window.showMinimized();
             QCOMPARE(window.m_closes.size(), 1);
             break;
@@ -14215,9 +14641,43 @@ private Q_SLOTS:
             break;
         }
         checkCloseReleased(window, tasks, fixture);
-        const int expected = scenario == 2 || scenario == 3 ? pid : scenario == 4 ? neighbor : 0;
+        const int expected = scenario == 2 || scenario == 5 ? pid : scenario == 4 ? neighbor : 0;
         QCOMPARE(fixture.sent, (expected ? QList<std::pair<int, int>>{{expected, SIGTERM}}
                                          : QList<std::pair<int, int>>{}));
+    }
+
+    void closeQuitWhileWaiting_data()
+    {
+        QTest::addColumn<bool>("duringCreation");
+        QTest::newRow("creating") << true;
+        QTest::newRow("waiting") << false;
+    }
+
+    void closeQuitWhileWaiting()
+    {
+        QFETCH(bool, duringCreation);
+        const auto app = closeRow(u"editor"_s, {41001});
+        EndTaskFixture fixture;
+        fixture.process(41001);
+        TestWindowTasks tasks;
+        Window window(fixture.paths);
+        window.m_taskPlugin = &tasks;
+        window.m_endTaskSource = std::make_shared<About::EndTaskSource>(fixture.source);
+        if (duringCreation)
+            tasks.onCreate = [&] { window.quit(); };
+        publishCloseRows(window, {app});
+        selectCloseRow(window, app.name);
+        window.m_closeApplication->trigger();
+        if (!duringCreation) {
+            QTRY_VERIFY(window.m_tasks && !window.m_closeSettleTimer);
+            window.quit();
+            tasks.remove(getpid());
+        }
+        QTRY_VERIFY(window.isHidden());
+        QVERIFY(window.m_closes.isEmpty() && !window.m_tasks && !window.m_closeSettleTimer);
+        checkCloseReleased(window, tasks, fixture);
+        QVERIFY(!window.findChild<QMessageBox *>());
+        QVERIFY(tasks.closed.isEmpty() && fixture.sent.isEmpty());
     }
 
     void closeTeardown_data()
@@ -14229,6 +14689,8 @@ private Q_SLOTS:
         QTest::newRow("grace") << 3;
         QTest::newRow("worker-recheck") << 4;
         QTest::newRow("window-during-worker-recheck") << 5;
+        QTest::newRow("list-lost-during-worker-recheck") << 6;
+        QTest::newRow("list-lost-during-worker-and-windows") << 7;
     }
 
     void closeTeardown()
@@ -14242,7 +14704,9 @@ private Q_SLOTS:
         fixture.process(pid, "/test.scope");
         QSemaphore entered, proceed;
         int checks = 0;
-        fixture.source.attributedPids = [&](const QString &, const auto &) {
+        fixture.source.attributedPids = [&](const QString &id, const auto &) {
+            if (id == u"neighbor"_s)
+                return QSet<QString>{u"41002"_s};
             if (++checks == (stage == 0 ? 1 : stage >= 4 ? 2 : 0)) {
                 entered.release();
                 proceed.acquire();
@@ -14271,7 +14735,28 @@ private Q_SLOTS:
             QTRY_COMPARE(tasks.closed.size(), 1);
         else
             QTRY_VERIFY(window->m_tasks && !window->m_closeSettleTimer);
-        if (stage == 5) {
+        if (stage >= 6) {
+            if (stage == 7) {
+                const auto other = closeRow(u"neighbor"_s, {41002});
+                fixture.process(41002);
+                tasks.add(other);
+                publishCloseRows(*window, {app, other});
+                selectCloseRow(*window, other.name);
+                window->m_closeApplication->trigger();
+                QTRY_COMPARE(tasks.closed, QStringList{u"41002"_s});
+            }
+            tasks.remove(getpid());
+            QVERIFY(window->m_closes.isEmpty());
+            QVERIFY(!window->m_tasks && !window->m_closeSignals && !window->m_closeSettleTimer);
+            const auto messages = window->findChildren<QMessageBox *>();
+            QCOMPARE(messages.size(), 1);
+            QCOMPARE(messages.first()->text(),
+                     u"Close Application stopped because it can no longer see which windows are open."_s);
+            if (stage == 7)
+                QCOMPARE(messages.first()->standardButtons(), QMessageBox::Ok);
+            else
+                QVERIFY(tasks.closed.isEmpty());
+        } else if (stage == 5) {
             tasks.add(app);
             QVERIFY(window->m_closes.isEmpty());
         } else {
@@ -14347,13 +14832,13 @@ private Q_SLOTS:
             }
             QTimer::singleShot(opens, tasks.model, [&] {
                 tasks.add(main, app.id);
-                tasks.model->removeRow(tasks.model->rowCount() - 1);
+                tasks.remove(main);
                 opened = true;
             });
         };
         const auto tag = QByteArrayView(QTest::currentDataTag());
         if (tag == "both-close-at-once")
-            tasks.onClose = [&] { tasks.model->removeRow(0); };
+            tasks.onClose = [&] { tasks.remove(helper); };
         Window window(fixture.paths);
         window.m_taskPlugin = &tasks;
         window.m_endTaskSource = std::make_shared<About::EndTaskSource>(fixture.source);
@@ -14365,11 +14850,11 @@ private Q_SLOTS:
             if (opens)
                 QTRY_VERIFY(opened);
             if (tasks.model && !tasks.onClose)
-                tasks.model->removeRow(0);
+                tasks.remove(helper);
             if (tag.startsWith("both-close")) {
                 QTest::qWait(100);
                 QVERIFY(tasks.model && !window.m_closes.isEmpty());
-                tasks.model->removeRow(0);
+                tasks.remove(main);
                 checkCloseReleased(window, tasks, fixture);
                 QCOMPARE(fixture.sent, (QList<std::pair<int, int>>{{helper, SIGTERM}}));
                 return;
@@ -14434,7 +14919,7 @@ private Q_SLOTS:
                 QTimer::singleShot(200, tasks.model, [&] {
                     publishCloseRows(window, {both});
                     if (tasks.model)
-                        tasks.model->removeRow(0);
+                        tasks.remove(late);
                     opened = true;
                 });
                 return;
@@ -14442,11 +14927,11 @@ private Q_SLOTS:
             if (inRow || leaves)
                 publishCloseRows(window, {leaves ? app : both});
             if (opens < 0)
-                tasks.model->item(0)->setData(windowApp, tasks.appId);
+                tasks.find(late)->setData(windowApp, tasks.appId);
             else
                 tasks.add(late, windowApp);
             if (brief)
-                tasks.model->removeRow(0);
+                tasks.remove(late);
             opened = true;
         };
         tasks.onCreate = [&] {
@@ -14469,13 +14954,16 @@ private Q_SLOTS:
     void closeOwnRow_data()
     {
         QTest::addColumn<bool>("sibling");
-        QTest::newRow("self-only") << false;
-        QTest::newRow("sibling-window") << true;
+        QTest::addColumn<bool>("listed");
+        QTest::newRow("self-only") << false << false;
+        QTest::newRow("sibling-window") << true << true;
+        QTest::newRow("sibling-no-list") << true << false;
     }
 
     void closeOwnRow()
     {
         QFETCH(bool, sibling);
+        QFETCH(bool, listed);
         constexpr int other = 41001;
         const int self = getpid();
         auto app = sibling ? closeRow(QString(About::TaskManagerId), {self, other})
@@ -14484,8 +14972,8 @@ private Q_SLOTS:
         fixture.process(self);
         fixture.process(other);
         TestWindowTasks tasks;
+        tasks.includeOwnWindow = listed;
         tasks.onCreate = [&] {
-            tasks.add(self, app.id);
             tasks.add(other, u"sibling-id"_s);
         };
         Window window(fixture.paths);
@@ -14494,7 +14982,7 @@ private Q_SLOTS:
         int quit = 0;
         window.m_quitForTest = [&] {
             ++quit;
-            QCOMPARE(tasks.closed, sibling ? QStringList{QString::number(other)} : QStringList{});
+            QCOMPARE(tasks.closed, sibling && listed ? QStringList{QString::number(other)} : QStringList{});
             window.close();
         };
         publishCloseRows(window, {app});
@@ -14503,6 +14991,7 @@ private Q_SLOTS:
         QCOMPARE(quit, sibling ? 0 : 1);
         QTRY_COMPARE(quit, 1);
         QCOMPARE(tasks.creations, sibling ? 1 : 0);
+        QVERIFY(!window.findChild<QMessageBox *>());
         checkCloseReleased(window, tasks, fixture);
         QVERIFY(fixture.sent.isEmpty());
         QVERIFY(window.isHidden());
@@ -14525,7 +15014,6 @@ private Q_SLOTS:
         fixture.process(pid);
         fixture.process(getpid());
         TestWindowTasks tasks;
-        tasks.onCreate = [&] { tasks.add(getpid(), app.id); };
         Window window(fixture.paths);
         window.m_taskPlugin = &tasks;
         window.m_endTaskSource = std::make_shared<About::EndTaskSource>(fixture.source);

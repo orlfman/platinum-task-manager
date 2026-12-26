@@ -14,6 +14,8 @@ heavy or cluttered, so I made my own. It should barely show up in its own list.
   card.
 - **Applications:** Lists your open apps with their CPU and memory use.
   Right-click an app to close it, or end it if it's stuck.
+  If Platinum can't see which windows are open, Close Application stops
+  and tells you. Save your work before using End Task.
 - **Processes:** Shows all of your running processes with a search filter.
   Right-click one to quit it, end it, or see its command line.
 - **CPU:** Live usage graph, plus a view of every core.

@@ -169,13 +169,17 @@ private:
     void takeScreenshot();
     void saveScreenshot(QImage image, const QString &prefix);
     void updateApplicationActions();
+    bool canControlApplication(const QString &id) const;
     const AppMemory *selectedApplication() const;
     struct CloseRequest;
     QModelIndexList applicationWindows(const QSet<int> &pids) const;
     QModelIndexList unverifiedWindows(const CloseRequest &request) const;
     void closeSelectedApplication();
-    bool createCloseWindowModel();
-    void closeWindowsChanged(bool countMayHaveChanged = false);
+    void createCloseWindowModel();
+    void releaseCloseWindowModel();
+    bool ownWindowListed() const;
+    void windowListLost(bool pluginFailure = false);
+    void closeWindowsChanged();
     void startClosingWindows(CloseRequest *request);
     void advanceClose(CloseRequest *request);
     void cancelClose(const QString &id);
@@ -186,6 +190,7 @@ private:
     void showCloseRefused(const QString &name);
     void showNoVerifiedTargets(const QString &title, const QString &name, const EndTargets &targets);
     void endSelectedApplication();
+    void endApplication(const QString &id);
     void confirmEndTask(const QString &name, std::shared_ptr<const EndTargets> targets);
     void refresh();
     void refreshCoreTemperatures();
@@ -454,12 +459,14 @@ private:
     bool m_screenshotInFlight = false;
     const Screenshot::Source *m_screenshotSource = nullptr; // Private-bus fixtures only.
     std::unique_ptr<QObject> m_screenshotCapture;
+    QString m_taskPluginPathForTest;
     WindowTasks *m_taskPlugin = nullptr;
     QAbstractItemModel *m_tasks = nullptr;
     QHash<QString, CloseRequest *> m_closes;
     QTimer *m_closeSettleTimer = nullptr;
     QDeadlineTimer m_closeSettleCap;
     int m_closeWindowCount = 0;
+    bool m_ownWindowSeen = false;
     std::optional<std::stop_source> m_closeSignals;
     std::function<void()> m_quitForTest;
     bool m_endingTask = false;

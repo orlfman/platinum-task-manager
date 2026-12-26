@@ -32,7 +32,8 @@ They're silent, and the result would be more than a wrong pixel.
 | Entry | Software | What could happen |
 | --- | --- | --- |
 | [A menu's action runs while the row is pinned](#a-menus-action-runs-while-the-row-is-pinned--a-silent) | Qt | Close goes to another app |
-| [Nothing says that the window list is complete](#nothing-says-that-the-window-list-is-complete--w-silent), and [which app a window belongs to](#which-app-a-window-belongs-to--a-silent) | Plasma | Close asks an app to end although its window is still open |
+| [Cancel must stay the default](#cancel-must-stay-the-default--w-silent) | Plasma and Qt | Pressing Return can end an app or a process and lose unsaved work |
+| [Nothing says that the window list is complete](#nothing-says-that-the-window-list-is-complete--w-silent), [our own window](#our-own-window-in-the-list--a-silent) and [which app a window belongs to](#which-app-a-window-belongs-to--a-silent) | Plasma | Close asks an app to end although its window is still open |
 | [Names of app units](#names-of-app-units--a-silent), and [which desktop an app is on](#which-desktop-an-app-is-on--a-silent) | systemd and others | A process is counted, closed or ended with the wrong app |
 | [Chromium and Electron processes](#the-first-process-moves-to-a-scope-with-its-pid--a-silent), and [their helpers](#helpers-name-their-kind-first--a-silent) | Chromium | The same |
 | [The view selects the next row when an app exits](#the-view-selects-the-next-row-when-an-app-exits--w-silent) | Qt | Close or End Task is aimed at another app |
@@ -211,10 +212,17 @@ Places where our code repeats Qt's own rules, because Qt has no function for it.
 
 ### Workarounds
 
+#### Cancel must stay the default — W, silent
+KDE's native message helper can show a second box. Qt's native dialog options do not pass the default button to that box, so requesting Cancel on the first one still leaves End Task focused on screen.
+- **Here** — `AboutWindow::windowListLost()`, `confirmEndTask()` and `ProcessPage::confirmAction()` (`processes/procpage.cpp`) set `QMessageBox::Option::DontUseNativeDialog` so Qt shows the widget with the default we chose. They still open asynchronously. Every new question with a button that ends something needs it too.
+- **Checked** — On Plasma 6.8.4 with Qt 6.12.1 in nested KWin, two Returns forced a disposable app to quit before this change (#624). With the option set, Return cancels either dialog. See `closeListButtons:return` and `closeListButtons:return-confirm`. On the Processes page Delete and Return ended the selected process (#625), see `processMenuAndConfirm`.
+- **Check again** — Use a disposable child and private nested KWin with `QT_QPA_PLATFORMTHEME=kde`. Check the focused button of the visible `QApplication::activeWindow()`. A child search on the main window can find the unused wrapper. Send Return to the focused button on each dialog and check the child survives.
+- **Can go when** — All three dialogs reliably preserve Cancel through the native helper on supported desktops.
+
 #### Nothing says that the window list is complete — W, silent
 Plasma's window list fills up after it's created, and no signal tells when it's done.
-- **Here:** `AboutWindow::createCloseWindowModel()` and `closeWindowsChanged()` wait until the number of windows hasn't changed for 100 ms, one second at most (`CloseQuietMs`, `CloseSettleCapMs`).
-- **Checked:** live, 2026-12-08: ten runs, done after at most 2.3 ms. Plasma version not noted. Test: `closeSettleCap`.
+- **Here:** `AboutWindow::createCloseWindowModel()` and `closeWindowsChanged()` wait 100 ms from creation, a change in the number of windows or the first sight of [our window](#our-own-window-in-the-list--a-silent), whichever came last. The limit is one second from creation (`CloseQuietMs`, `CloseSettleCapMs`). If our window is still missing after the quiet period, wait for the rest of that second. Only the first sight restarts the quiet period for a late PID, even if a sample spots it.
+- **Checked:** live, 2026-12-08: ten runs, done after at most 2.3 ms. Plasma version not noted. Tests include `closeSettleCap`, `closeLateList` and `closeMissingList`.
 - **If it changes:** Close waits two more seconds after this, and a new window that matches the app stops it. An open window is missed if it's still not in the list by then, or [matches neither by process nor by name](#which-app-a-window-belongs-to--a-silent). Close may then ask its processes to end (SIGTERM), and the app may not get to ask about unsaved work.
 - **Check again:** time the list on a loaded desktop with many windows. **Can go when:** the library reports the end.
 
@@ -237,12 +245,19 @@ The first show comes before the window is on screen, and after a restore the old
 
 ### Assumptions
 
+#### Our own window in the list — A, silent
+On a working list, our visible or minimized window should have the PID that `getpid()` gives us. Losing the list should remove that row too. Seeing it alone cannot prove that every other window has arrived.
+- **Here** in `app/aboutwindow.cpp`, `AboutWindow::ownWindowListed()` checks the list during settling, on every subsequent change, before asking windows and at both deadlines. `windowListLost()` stops requests using that list, releases it even if another request is preparing and tells the user. A signal already sent cannot be recalled.
+- **Checked** on Plasma 6.8.4, 2026-12-25. The [probe](plans/PLAN-CLOSE-WINDOW-LIST.md#2-how-to-tell-no-windows-from-cant-see-windows) saw a minimized window and lost a hidden one. During a nested KWin restart the real plugin reset all three rows together, including ours. They returned about 263 ms later. Hiding the protocol from a test copy produced the message and left its child running.
+- **If it changes**, missing our own PID (for instance in a different PID namespace) stops Close even on a working desktop. A stale own row while other rows disappear would silently let Close mistake a windowed app for a tray app.
+- **Check again** after KWin or LibTaskManager changes. In a nested session only, watch the real plugin through a compositor restart with several test windows. Check the order of removals and resets. Run `closeListLost`, `closeFreshList`, `closeTeardown` and `closeCancellation` for our side.
+
 #### Which app a window belongs to — A, silent
 Plasma gives each window a process and an app name. Close trusts that at least one of them is there in time and means what it does today.
 - **Here:** `processes/windowtasks.cpp` (`AppPid`, `AppId`, `IsClosable`), `AboutWindow::applicationWindows()`, `unverifiedWindows()`, `closeWindowsChanged()`, `startClosingWindows()`, `advanceClose()` (`app/aboutwindow.cpp`).
 - **One match is enough** to count a window as the app's: a process that Close checked, one it couldn't check, one that's in the row now, or the app's name in upper or lower case, even if the process is 0. While such a window is open, nothing gets a signal. A new one during the last two seconds stops Close.
 - **Checked:** live with Plasma 6.8, 2026-12-08. Tests: `closeWindowOfNewProcess`, also with a name that comes late.
-- **If it changes:** only a window that misses **all** of these until the last look isn't seen, even if the list itself came at once. Close then asks the processes to end although it's open. The wait above looks only at the **number** of windows.
+- **If it changes:** only a window that misses **all** of these until the last look isn't seen, even if the list itself came at once. Close then asks the processes to end although it's open. The quiet period restarts for a row count change or the first sight of our own PID. A late PID or app name on another existing row triggers a new check without extending the wait.
 - **Check again:** `closeSequence`, `closeUnverifiedWindow` and `closeWindowOfNewProcess` for prepared cases. On the desktop, Wayland and X11, log process, name and row of each window until the last look.
   - Right: a window that matches and is still open means no signal, and a new one that matches during the last two seconds stops Close, even if it's gone again at once.
   - Right: a window that matches nothing leaves Close alone. If a window of another app does match, look into it.
@@ -259,7 +274,8 @@ Plasma gives each window a process and an app name. Close trusts that at least o
 #### LibTaskManager — A
 Its headers are public, but its interface isn't promised, and `CMakeLists.txt` asks for no version.
 - **Here:** `processes/windowtasks.cpp`, in a plugin of its own, so only Close needs it.
-- **Checked:** builds and runs with Plasma 6.8. **If it changes:** the plugin doesn't load after an update until it's built again. Close then reports it only in the log and does nothing. This is only about building. What the values mean is [the entry above](#which-app-a-window-belongs-to--a-silent).
+- **Checked:** builds and runs with Plasma 6.8. **If it changes:** the plugin doesn't load after an update until it's built again. Close logs the loader error, shows the reason it stopped and offers End Task with its own confirmation for a single app. A loaded plugin without a usable list also stops Close. The button is omitted if End Task is busy.
+- **Check again** with `closePluginRetry` and a real Close on a test child after a Plasma update. What the values mean is in [the entry above](#which-app-a-window-belongs-to--a-silent).
 
 #### KWin's screenshot service — A
 - **Here:** `imageInfo()`, `verifyWindow()`, `Capture::requestCapture()` (`app/screenshot.cpp`): names and exact types of the fields of `org.kde.KWin.ScreenShot2` and `getWindowInfo`, and the permission line in our `.desktop` file, which only Plasma 6.7 and older look at. Both questions go to the same owner of the service on D-Bus.
