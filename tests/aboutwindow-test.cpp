@@ -249,6 +249,17 @@ extern "C" int __wrap_openat(int directory, const char *name, int flags, ...)
     return __real_openat(directory, name, flags);
 }
 
+// Simulate another owner's proc directory without changing any real UID.
+static thread_local QByteArray otherOwner;
+extern "C" int __real_stat(const char *, struct stat *);
+extern "C" int __wrap_stat(const char *path, struct stat *info)
+{
+    const int result = __real_stat(path, info);
+    if (!result && !otherOwner.isEmpty() && otherOwner == path)
+        ++info->st_uid;
+    return result;
+}
+
 // A fixture process with a "locked" file refuses to show its executable and
 // its mount namespace.
 extern "C" ssize_t __real_readlink(const char *path, char *target, size_t size);
@@ -14451,6 +14462,179 @@ private Q_SLOTS:
         QVERIFY(tasks.closed.isEmpty());
     }
 
+    void closeDesktopFiles_data()
+    {
+        QTest::addColumn<QString>("scenario");
+        for (const auto *name : {"files", "empty", "updated", "hidden", "other-command", "unverified", "plasma"})
+            QTest::newRow(name) << QString::fromLatin1(name);
+    }
+
+    void closeDesktopFiles()
+    {
+        QFETCH(QString, scenario);
+        EndTaskFixture f;
+        f.paths.desktops = scenario == u"plasma" ? QStringList{"KDE"} : QStringList{"LXQt", "kwin_wayland"};
+        const auto scope = u"/user.slice/user-%1.slice/session-7.scope"_s.arg(f.paths.uid);
+        auto app = closeRow(u"pcmanfm-qt"_s, {41001, 41002});
+        app.controlExecutables.clear();
+        for (const int pid : {41001, 41002}) {
+            app.scopes.insert(QString::number(pid), scope);
+            const auto program = scenario == u"updated" ? u"pcmanfm-qt (deleted)"_s : u"pcmanfm-qt"_s;
+            f.write(program, "fixture");
+            f.process(pid, scope.toUtf8(), {}, f.dir.filePath(program));
+            f.command(pid, "pcmanfm-qt", scenario == u"other-command" ? QByteArray(5000, 'x') : "pcmanfm-qt /tmp", f.paths.uid);
+        }
+        if (scenario == u"hidden") {
+            f.lock(41001);
+            f.command(41001, "pcmanfm-qt", "pcmanfm-qt", f.paths.uid);
+        }
+        TestWindowTasks tasks;
+        tasks.onCreate = [&] {
+            if (scenario == u"files")
+                tasks.add(41001, app.id);
+            if (scenario == u"unverified")
+                tasks.add(41999, app.id);
+        };
+        Window window(f.paths);
+        window.m_taskPlugin = &tasks;
+        window.m_endTaskSource = std::make_shared<About::EndTaskSource>(f.source);
+        publishCloseRows(window, {app});
+        selectCloseRow(window, app.name);
+        window.m_closeApplication->trigger();
+        if (scenario == u"files") {
+            QTRY_COMPARE(tasks.closed, QStringList{"41001"});
+            tasks.remove(41001);
+        }
+        if (scenario != u"plasma")
+            QTRY_VERIFY_WITH_TIMEOUT(window.m_closes.isEmpty(), 1400);
+        checkCloseReleased(window, tasks, f);
+        auto *message = window.findChild<QMessageBox *>();
+        if (scenario == u"plasma") {
+            QVERIFY(!message);
+            QCOMPARE(f.sent.size(), 2);
+            for (const auto &sent : f.sent)
+                QCOMPARE(sent.second, SIGTERM);
+            return;
+        }
+        QVERIFY(f.sent.isEmpty());
+        if (scenario == u"files") {
+            QVERIFY(!message);
+        } else {
+            QVERIFY(tasks.closed.isEmpty());
+            QVERIFY(message);
+            QCOMPARE(message->standardButtons(), QMessageBox::Ok);
+            if (scenario == u"unverified")
+                QVERIFY(message->text().contains(u"could not be verified"));
+            else
+                QCOMPARE(message->text(), u"PCManFM-Qt has no open windows. It keeps running because it also draws the desktop."_s);
+        }
+        const auto targets = About::prepareEndTask(app, {}, f.source);
+        QCOMPARE(About::endTask(*targets).ended, 2);
+        for (const auto &sent : f.sent)
+            QCOMPARE(sent.second, SIGKILL);
+    }
+
+    void sessionTargets_data()
+    {
+        QTest::addColumn<QString>("scenario");
+        for (const auto *name : {"konsole", "kwi", "foreign", "hidden-other", "tab", "gone", "no-mount",
+                                 "changed-unit", "lost-parent", "moved", "duplicate", "duplicate-apps"})
+            QTest::newRow(name) << QString::fromLatin1(name);
+    }
+
+    void sessionTargets()
+    {
+        QFETCH(QString, scenario);
+        EndTaskFixture f;
+        const auto base = u"/user.slice/user-%1.slice/"_s.arg(f.paths.uid);
+        const auto slice = base + u"user@%1.service/app.slice/"_s.arg(f.paths.uid);
+        const auto session = base + u"session-7.scope"_s;
+        f.paths.sessionScope = session;
+        const auto app = scenario == u"kwi" ? u"kwi"_s : u"konsole"_s;
+        const auto unit = slice + u"app-"_s + app + u"-100.scope"_s;
+        const auto tab = slice + u"vte-spawn-01234567-1234-1234-1234-123456789abc.scope"_s;
+        const auto program = [&](const QString &name) {
+            f.write(u"bin/"_s + name, "program");
+            return f.dir.filePath(u"bin/"_s + name);
+        };
+        for (const auto &name : {app, u"vault"_s})
+            f.write(u"usr/share/applications/"_s + name + u".desktop"_s, "[Desktop Entry]\nType=Application\nName="
+                    + name.toUtf8() + "\nExec=" + program(name).toUtf8() + '\n');
+        const auto mount = [&](const QString &pid) {
+            const auto dir = f.dir.filePath(u"proc/%1/ns"_s.arg(pid));
+            QVERIFY(QDir().mkpath(dir));
+            QCOMPARE(::symlink("mnt:[1]", QFile::encodeName(dir + u"/mnt"_s).constData()), 0);
+        };
+        mount(u"self"_s);
+        const auto members = [&](const QString &scope, const QByteArray &ids) {
+            f.write(u"sys/fs/cgroup"_s + scope + u"/cgroup.procs"_s, ids);
+        };
+        const auto add = [&](int pid, int parent, const QString &name, const QString &where) {
+            const auto path = program(name);
+            f.process(pid, where.toUtf8(), {}, path);
+            f.command(pid, name.toUtf8(), path.toUtf8() + '\0', f.paths.uid, parent);
+            mount(QString::number(pid));
+            members(where, QByteArray::number(pid) + '\n');
+        };
+        members(unit, {});
+        add(100, 1, app, app == u"kwi" ? session : unit + u"/main.scope"_s);
+        int parent = 100;
+        if (scenario == u"tab") {
+            add(99, 100, u"bash"_s, tab);
+            parent = 99;
+        }
+        add(101, parent, u"fish"_s, app == u"kwi" ? unit : session);
+        if (scenario.startsWith(u"duplicate"))
+            members(scenario == u"duplicate" ? session : slice + u"app-unknown-1.scope"_s, "100\n101\n");
+        About::MemoryCollector collector(f.paths);
+        f.source.attributedPids = [&](const auto &id, const auto &scopes) { return collector.scopedControlPids(id, scopes); };
+        const auto apps = collector.read(u"System"_s).apps;
+        const auto row = std::ranges::find(apps, app, &About::AppMemory::id);
+        if (scenario.startsWith(u"duplicate")) {
+            for (const auto &entry : apps) {
+                QVERIFY(!entry.pids.contains(u"100"_s));
+                QCOMPARE(About::endTargetCount(*About::prepareEndTask(entry, {}, f.source)), 0);
+            }
+            return;
+        }
+        QVERIFY(row != apps.end());
+        QVERIFY(row->pids.contains(u"101"_s));
+        const auto reset = qScopeGuard([] { otherOwner.clear(); });
+        if (scenario == u"foreign")
+            otherOwner = QFile::encodeName(f.dir.filePath(u"proc/100"_s));
+        if (scenario == u"hidden-other") {
+            f.lock(100);
+            f.write(u"proc/100/comm"_s, "vault\n");
+        }
+        if (scenario == u"gone")
+            QVERIFY(QFile::remove(f.dir.filePath(u"proc/100/stat"_s)));
+        if (scenario == u"no-mount")
+            QVERIFY(QFile::remove(f.dir.filePath(u"proc/100/ns/mnt"_s)));
+        if (scenario == u"changed-unit")
+            f.write(u"proc/100/cgroup"_s, "0::/other\n");
+        auto selection = *row;
+        const bool split = scenario == u"konsole" || scenario == u"kwi";
+        if (!split)
+            selection.pids = {u"101"_s}; // The outside process isn't itself a target.
+        const auto targets = About::prepareEndTask(selection, {}, f.source);
+        const bool later = scenario == u"lost-parent" || scenario == u"moved";
+        QCOMPARE(About::endTargetCount(*targets), split ? 2 : int(later));
+        if (scenario == u"lost-parent")
+            f.command(101, "fish", "fish", f.paths.uid, 1);
+        if (scenario == u"moved")
+            f.write(u"proc/101/cgroup"_s, "0::" + base.toUtf8() + "session-8.scope\n");
+        for (const int signal : {SIGTERM, SIGKILL}) {
+            f.sent.clear();
+            QCOMPARE(About::signalTargets(*targets, signal).ended, split ? 2 : 0);
+            QSet<int> actual;
+            for (const auto &[pid, number] : f.sent) {
+                QCOMPARE(number, signal);
+                actual.insert(pid);
+            }
+            QCOMPARE(actual, (split ? QSet<int>{100, 101} : QSet<int>{}));
+        }
+    }
+
     void closeSequence_data()
     {
         QTest::addColumn<int>("scenario");
@@ -15482,102 +15666,6 @@ private Q_SLOTS:
             QCOMPARE(got, sent);
             if (ends)
                 break;
-        }
-    }
-
-    // Without systemd units the highest app counts, and only its own program is
-    // a target.
-    void endTaskWithoutUnits_data()
-    {
-        using Pids = QSet<int>;
-        QTest::addColumn<Pids>("counted");
-        QTest::addColumn<int>("prepared");
-        QTest::addColumn<Pids>("sent");
-        QTest::newRow("unchanged") << Pids{100, 101, 102} << 1 << Pids{100};
-        QTest::newRow("new-parent") << Pids{100, 101, 102} << 1 << Pids{};
-        QTest::newRow("new-parent-early") << Pids{100, 101, 102} << 0 << Pids{};
-        QTest::newRow("new-parent-same-name") << Pids{100, 101, 102} << 1 << Pids{};
-        QTest::newRow("entry-hidden") << Pids{100, 101, 102} << 1 << Pids{};
-        QTest::newRow("second-entry") << Pids{100, 101, 102} << 1 << Pids{};
-        QTest::newRow("other-mount-later") << Pids{100, 101, 102} << 1 << Pids{};
-        QTest::newRow("other-mount") << Pids{} << 0 << Pids{};
-        QTest::newRow("other-mount-inside") << Pids{100, 101, 102, 103} << 1 << Pids{100};
-        QTest::newRow("no-namespaces") << Pids{100, 101, 102} << 1 << Pids{100};
-    }
-
-    void endTaskWithoutUnits()
-    {
-        using Pids = QSet<int>;
-        QFETCH(Pids, counted);
-        QFETCH(int, prepared);
-        QFETCH(Pids, sent);
-        const auto test = QString::fromLatin1(QTest::currentDataTag());
-        EndTaskFixture f;
-        const auto program = [&](const QString &name) {
-            f.write(u"programs/"_s + name, "program");
-            return QFileInfo(f.dir.filePath(u"programs/"_s + name)).canonicalFilePath();
-        };
-        const auto mount = [&](const QString &pid, const char *ns) {
-            if (test == u"no-namespaces")
-                return;
-            QVERIFY(QDir().mkpath(f.dir.filePath(u"proc/%1/ns"_s.arg(pid))));
-            const auto link = f.dir.filePath(u"proc/%1/ns/mnt"_s.arg(pid));
-            QFile::remove(link);
-            QCOMPARE(::symlink(ns, QFile::encodeName(link).constData()), 0);
-        };
-        const auto add = [&](int pid, int parent, const QString &name, const char *ns = "mnt:[1]") {
-            f.process(pid, "/", "DISPLAY=:3", program(name));
-            f.command(pid, name.toUtf8(), program(name).toUtf8() + '\0', f.paths.uid, parent);
-            mount(QString::number(pid), ns);
-        };
-        const auto entry = [&](const QString &id, const QString &name, const QByteArray &extra = {}) {
-            f.write(u"share/applications/%1.desktop"_s.arg(id), "[Desktop Entry]\nType=Application\nName=" + id.toUtf8()
-                    + "\nExec=" + program(name).toUtf8() + '\n' + extra);
-        };
-        f.paths.dataDirs = {f.dir.filePath(u"share"_s)};
-        entry(u"vault"_s, u"vault"_s);
-        entry(u"rival"_s, u"rival"_s);
-        mount(u"self"_s, "mnt:[1]");
-        add(50, 1, u"shell"_s);
-        add(100, 50, u"vault"_s, test == u"other-mount" ? "mnt:[2]" : "mnt:[1]");
-        add(101, 100, u"rival"_s);
-        add(102, 101, u"helper"_s);
-        if (test == u"other-mount-inside")
-            add(103, 102, u"vault"_s, "mnt:[2]");
-
-        About::MemoryCollector collector(f.paths);
-        f.source.attributedPids = [&](const QString &id, const auto &scopes) { return collector.scopedControlPids(id, scopes); };
-        const auto apps = collector.read(u"System"_s).apps;
-        const auto row = std::ranges::find(apps, u"vault"_s, &About::AppMemory::id);
-        Pids pids;
-        if (row != apps.end()) {
-            for (const auto &pid : row->pids)
-                pids.insert(pid.toInt());
-        }
-        QCOMPARE(pids, counted);
-        if (row == apps.end())
-            return;
-        if (test == u"new-parent-early")
-            add(50, 1, u"rival"_s);
-        const auto targets = About::prepareEndTask(*row, {{}, ":3"}, f.source);
-        QCOMPARE(About::endTargetCount(*targets), prepared);
-        if (test == u"new-parent")
-            add(50, 1, u"rival"_s);
-        else if (test == u"new-parent-same-name") // Nothing remembered may count.
-            f.process(50, "/", "DISPLAY=:3", program(u"rival"_s));
-        else if (test == u"entry-hidden")
-            entry(u"vault"_s, u"vault"_s, "Hidden=true\n");
-        else if (test == u"second-entry")
-            entry(u"other"_s, u"vault"_s);
-        else if (test == u"other-mount-later")
-            mount(u"100"_s, "mnt:[2]");
-        for (const int signal : {SIGTERM, SIGKILL}) {
-            f.sent.clear();
-            About::signalTargets(*targets, signal);
-            Pids got;
-            for (const auto &[pid, number] : f.sent)
-                got.insert(pid);
-            QCOMPARE(got, sent);
         }
     }
 

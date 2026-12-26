@@ -28,8 +28,15 @@ struct SystemPaths {
     QStringList desktops;
     uint uid = 0;
     QString plasmaShell;
+    QByteArray waylandSocket{}; // Supplied by the application, consumed once on the worker.
+    QString sessionScope{}; // Absolute cgroup path of the display owner, empty on standard Plasma.
 
     QString path(const QString &relative) const;
+    // LXQt shares one file manager process between the desktop and file windows.
+    bool drawsDesktop(const QString &app) const
+    {
+        return app == u"pcmanfm-qt" && desktops.contains(QStringLiteral("LXQt"));
+    }
 };
 
 struct GpuInfo {
@@ -130,6 +137,7 @@ struct MemorySnapshot {
     std::optional<quint64> free; // MemFree, for the Memory history fallback.
 };
 
+int unixSocketPeer(const QByteArray &address, bool abstract = false, std::optional<uint> uid = {});
 QString normalizedProcessExe(QString target);
 bool processInScope(const QDir &process, const QString &scope);
 SystemPaths systemPaths();
@@ -169,6 +177,8 @@ public:
     };
     // Consume pending desktop changes without losing the inventory invalidation.
     bool refreshProcessDesktopFiles();
+    QString sessionDirectory();
+    bool ordinarySessionApp(int pid);
     // Applications attribution without memory, swap or CPU sampling. A capture
     // limits ownership to its verified processes and supplies their stat and exe.
     QHash<uint, QString> readProcessOwners(std::stop_token stop = {}, const QList<OwnerProcess> *capture = nullptr,
@@ -177,6 +187,7 @@ public:
     QSet<QString> scopedControlPids(const QString &app, const QHash<QString, QString> &targetScopes);
 
 private:
+    void resolveSession();
     struct AppAttribution;
     bool readAppInventory(AppAttribution &data, std::stop_token stop);
     bool resolveAppAttribution(AppAttribution &data, std::stop_token stop);

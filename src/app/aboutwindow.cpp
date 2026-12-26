@@ -2376,6 +2376,14 @@ void AboutWindow::advanceClose(CloseRequest *request)
             showCloseRefused(name);
         return;
     }
+    if (m_paths.drawsDesktop(request->id)) {
+        const bool asked = request->asked;
+        cancelClose(request->id);
+        if (!asked)
+            openMessage(this, QMessageBox::Information, tr("Close Application"),
+                        tr("PCManFM-Qt has no open windows. It keeps running because it also draws the desktop."));
+        return;
+    }
     if (request->stage == Stage::Windows) {
         request->windows.clear();
         request->stage = Stage::Grace;
@@ -3908,6 +3916,7 @@ AboutWindow::Refresh AboutWindow::collect(SampleTask task, bool needMachine, boo
             ProcessPaths paths;
             paths.root = QFile::encodeName(m_paths.path(u"proc"_s));
             paths.uid = m_paths.uid;
+            paths.sessionScope = m_collector->sessionDirectory();
             paths.appSlice = m_paths.path(u"sys/fs/cgroup/user.slice/user-%1.slice/user@%1.service/app.slice"_s.arg(paths.uid));
             m_processCollector = std::make_unique<ProcessCollector>(std::move(paths));
         }

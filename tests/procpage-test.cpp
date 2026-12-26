@@ -443,6 +443,105 @@ private Q_SLOTS:
         }
     }
 
+    void graphicalSessionWarning()
+    {
+        ActionFixture f;
+        const auto uid = f.source.uid;
+        const auto base = u"/user.slice/user-%1.slice/"_s.arg(uid);
+        const auto scope = base + u"session-7.scope"_s;
+        SystemPaths paths{f.root.path(), {f.root.filePath(u"data"_s)}, {"LXQt", "kwin_wayland"}, uid, {}};
+        paths.sessionScope = scope;
+        f.source.desktop.cgroupRoot = paths.path(u"sys/fs/cgroup"_s);
+        QVERIFY(QDir().mkpath(f.source.desktop.cgroupRoot + base + u"user@%1.service/session.slice"_s.arg(uid)));
+        f.source.desktop.session = [uid](QByteArrayView id) -> std::optional<LoginSession> {
+            if (id == "7")
+                return LoginSession{uid, "wayland"};
+            return {};
+        };
+        int compositor = 23;
+        f.source.desktop.peers = [&](bool includeWindowing) {
+            DesktopPeers peers;
+            if (includeWindowing && compositor)
+                peers.windowServers.insert(compositor);
+            return peers;
+        };
+        for (const auto &id : {u"kcalc"_s, u"pcmanfm-qt"_s}) {
+            f.write(id, "program");
+            f.write(u"data/applications/"_s + id + u".desktop"_s, "[Desktop Entry]\nType=Application\nName="
+                    + id.toUtf8() + "\nExec=" + f.root.filePath(id).toUtf8() + '\n');
+        }
+        const auto mount = [&](const QString &pid) {
+            const auto dir = f.root.filePath(u"proc/%1/ns"_s.arg(pid));
+            QVERIFY(QDir().mkpath(dir));
+            QCOMPARE(::symlink("mnt:[1]", QFile::encodeName(dir + u"/mnt"_s).constData()), 0);
+        };
+        mount(u"self"_s);
+        QByteArray members;
+        const auto add = [&](uint pid, int parent, const QByteArray &name) {
+            f.process({pid, 40});
+            f.statLine({pid, 40}, name, parent, 20);
+            f.proc(pid, u"cgroup"_s, "0::" + scope.toUtf8() + '\n');
+            mount(QString::number(pid));
+            members += QByteArray::number(pid) + '\n';
+        };
+        add(20, 1, "lxqt-session");
+        add(21, 20, "lxqt-panel");
+        add(22, 20, "same-name");
+        add(23, 20, "kwin_wayland_wrapper");
+        add(24, 23, "kwin_wayland");
+        add(25, 20, "unknown");
+        add(26, 20, "lxqt-runner");
+        add(27, 22, "restarted-panel");
+        add(28, 22, "labwc");
+        f.write(u"sys/fs/cgroup"_s + scope + u"/cgroup.procs"_s, members);
+        f.image(22, u"kcalc"_s);
+        auto &apps = f.source.desktop.apps;
+        apps = std::make_shared<MemoryCollector>(paths);
+        QCOMPARE(apps->readProcessOwners().value(22), u"kcalc"_s);
+        QCOMPARE(desktopCritical(22, f.source), DesktopCritical::None);
+        for (int pid : {20, 21, 23, 24, 25, 26})
+            QVERIFY(desktopCritical(pid, f.source) != DesktopCritical::None);
+        QCOMPARE(desktopCritical(27, f.source), DesktopCritical::None);
+        // A group with the slice's name inside the login is still the login.
+        f.proc(25, u"cgroup"_s, "0::" + scope.toUtf8() + "/app.slice\n");
+        QVERIFY(desktopCritical(25, f.source) != DesktopCritical::None);
+        f.proc(25, u"cgroup"_s, "0::" + scope.toUtf8() + '\n');
+        compositor = 28; // A compositor below an app still needs the warning.
+        QVERIFY(desktopCritical(28, f.source) != DesktopCritical::None);
+        QVERIFY(desktopCritical(22, f.source) != DesktopCritical::None);
+        compositor = 0;
+        QVERIFY(desktopCritical(22, f.source) != DesktopCritical::None);
+        compositor = 23;
+        f.image(22, u"image2"_s);
+        QVERIFY(desktopCritical(22, f.source) != DesktopCritical::None);
+        f.image(22, u"pcmanfm-qt"_s);
+        QVERIFY(desktopCritical(22, f.source) != DesktopCritical::None);
+        QVERIFY(desktopCritical(27, f.source) != DesktopCritical::None);
+        paths.desktops = {"KDE"};
+        apps = std::make_shared<MemoryCollector>(paths);
+        QCOMPARE(desktopCritical(22, f.source), DesktopCritical::None);
+        paths.desktops = {"LXQt"};
+        apps = std::make_shared<MemoryCollector>(paths);
+        View view;
+        view.page.setActions([&] { return f.source; }, {});
+        view.page.resize(600, 320);
+        auto sample = rows();
+        sample[0].name = u"pcmanfm-qt"_s;
+        view.page.applySample(sample);
+        view.page.show();
+        rightClick(view.table, view.pids().indexOf(22));
+        QTRY_VERIFY(visibleMenu(view.page));
+        auto *menu = visibleMenu(view.page);
+        menu->setActiveAction(menu->actions()[0]);
+        QTest::keyClick(menu, Qt::Key_Return);
+        QTRY_VERIFY(visibleMessage(view.page));
+        auto *confirm = visibleMessage(view.page);
+        QCOMPARE(confirm->windowTitle(), u"Ask to Quit"_s);
+        QVERIFY(confirm->informativeText().contains(u"end or break your desktop session"));
+        confirm->button(QMessageBox::Cancel)->click();
+        QVERIFY(f.signalsSent.isEmpty());
+    }
+
     void processMenuAndConfirm()
     {
         ActionFixture fixture;

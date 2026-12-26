@@ -18,7 +18,9 @@
 #include <poll.h>
 #include <string_view>
 #include <sys/inotify.h>
+#include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/un.h>
 #include <thread>
 #include <unistd.h>
 
@@ -166,8 +168,12 @@ private Q_SLOTS:
     void swaps_data();
     void swaps();
     void systemdApps();
-    void processFallback();
     void systemdAppInventory();
+    void displayScope();
+    void sessionInventory_data();
+    void sessionInventory();
+    void duplicateUnits();
+    void sessionNumber();
     void launcherPrefixes_data();
     void launcherPrefixes();
     void splitApplication();
@@ -213,7 +219,6 @@ private Q_SLOTS:
     void excludesDbusSubtree();
     void zombieAndCache();
     void directoryCacheAndParser();
-    void launcherMetadataChanges_data();
     void launcherMetadataChanges();
     void desktopLinkTargets_data();
     void desktopLinkTargets();
@@ -609,10 +614,11 @@ void SystemDataTest::systemdApps()
     QCOMPARE(memory.apps[0].kib, 500);
     QCOMPARE(memory.apps[1].id, u"my-browser"_s);
     QCOMPARE(memory.apps[1].icon, u"test-app"_s);
-    QCOMPARE(memory.apps[1].kib, 600);
+    QVERIFY(!memory.apps[1].pids.contains(u"101"_s)); // Listed by both units.
+    QCOMPARE(memory.apps[1].kib, 500);
     QVERIFY(!memory.apps[1].partial);
     QCOMPARE(memory.apps[2].name, u"Linux"_s);
-    QCOMPARE(memory.apps[2].kib, 3890);
+    QCOMPARE(memory.apps[2].kib, 3900);
     QVERIFY(memory.apps[2].partial);
     QCOMPARE(memory.apps[3].id, u"org.example.Paint"_s);
     QCOMPARE(memory.apps[3].kib, 400);
@@ -627,46 +633,6 @@ void SystemDataTest::systemdApps()
     QCOMPARE(readMemory(fixture.paths, u"Linux"_s).apps[2].kib, 0);
 }
 
-void SystemDataTest::processFallback()
-{
-    Fixture fixture;
-    fixture.desktop(u"terminal"_s, "Terminal", "Exec=env -u OLD_NAME TEST=1 \"/fixture/terminal window\" %U\n");
-    fixture.desktop(u"editor"_s, "Editor", "Exec=/fixture/editor %F\n");
-    fixture.desktop(u"helper"_s, "Helper", "Exec=/fixture/helper\nNotShowIn=KDE;\n");
-    fixture.proc(301, 1, u"/fixture/terminal window"_s, "terminal ) window");
-    fixture.proc(302, 301, u"/fixture/editor"_s);
-    fixture.proc(303, 302, u"/fixture/worker"_s);
-    fixture.proc(304, 1, u"/fixture/editor (deleted)"_s);
-    fixture.proc(305, 1, u"/fixture/helper"_s);
-    fixture.pss(301, 100);
-    fixture.pss(302, 200);
-    fixture.pss(303, 300);
-    fixture.pss(304, 400);
-    fixture.pss(305, 500);
-    const auto apps = readMemory(fixture.paths, u"Linux"_s).apps;
-    fixture.verifyProcessOwners(apps);
-    // The Processes page brings its own list, but the rule is the same.
-    const QByteArray noNamespaces;
-    QList<MemoryCollector::OwnerProcess> capture;
-    const auto captured = [&](uint pid, uint parent, const QString &exe) {
-        capture.append({pid, parent, 10, 0, exe, false, {}});
-    };
-    captured(301, 1, u"/fixture/terminal window"_s);
-    captured(302, 301, u"/fixture/editor"_s);
-    captured(303, 302, u"/fixture/worker"_s);
-    captured(304, 1, u"/fixture/editor"_s);
-    MemoryCollector processes(fixture.paths);
-    const QHash<uint, QString> owners{{301, u"terminal"_s}, {302, u"terminal"_s}, {303, u"terminal"_s}, {304, u"editor"_s}};
-    QCOMPARE(processes.readProcessOwners({}, &capture, &noNamespaces), owners);
-    QCOMPARE(apps.size(), 3);
-    QCOMPARE(apps[0].id, u"editor"_s);
-    QCOMPARE(apps[0].kib, 400);
-    QCOMPARE(apps[2].id, u"terminal"_s);
-    QCOMPARE(apps[2].kib, 600);
-    QCOMPARE(apps[0].controlExecutables.value(u"304"_s), u"/fixture/editor"_s);
-    QCOMPARE(apps[2].controlExecutables.keys(), QStringList{u"301"_s});
-}
-
 void SystemDataTest::systemdAppInventory()
 {
     Fixture fixture;
@@ -678,7 +644,6 @@ void SystemDataTest::systemdAppInventory()
     fixture.pss(101, 1200);
 
     const auto manager = fixture.paths.path(u"sys/fs/cgroup/user.slice/user-%1.slice/user@%1.service"_s.arg(fixture.paths.uid));
-    QVERIFY(QDir().mkpath(manager));
     const auto slice = QDir(manager).filePath(u"app.slice"_s);
     MemoryCollector collector(fixture.paths);
     const auto ids = [&] {
@@ -693,6 +658,8 @@ void SystemDataTest::systemdAppInventory()
     const QStringList systemOnly{QString()};
     const QStringList withEditor{u"editor"_s, QString()};
     QCOMPARE(ids(), systemOnly);
+    QVERIFY(QDir().mkpath(manager));
+    QCOMPARE(ids(), systemOnly);
     QVERIFY(QDir().mkpath(slice));
     QCOMPARE(ids(), systemOnly);
     fixture.cgroup(u"app-editor-101.scope"_s, {});
@@ -704,6 +671,222 @@ void SystemDataTest::systemdAppInventory()
     QCOMPARE(ids(), withEditor);
     fixture.cgroup(u"app-editor-101.scope"_s, {});
     QCOMPARE(ids(), systemOnly);
+}
+
+void SystemDataTest::displayScope()
+{
+    Fixture f;
+    const auto uid = f.paths.uid;
+    const auto base = u"/user.slice/user-%1.slice/"_s.arg(uid);
+    const auto scope = base + u"session-c7.scope"_s;
+    const auto path = u"proc/%1/cgroup"_s.arg(getpid());
+    const auto root = f.paths.path(u"sys/fs/cgroup"_s);
+    f.cgroup(u"app-editor-1.scope"_s, {});
+    const auto socket = ::socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+    QVERIFY(socket >= 0);
+    const auto cleanup = qScopeGuard([&] { ::close(socket); });
+    sockaddr_un addr{};
+    addr.sun_family = AF_UNIX;
+    const auto name = QFile::encodeName(f.dir.filePath(u"display"_s));
+    QVERIFY(name.size() < qsizetype(sizeof(addr.sun_path)));
+    std::memcpy(addr.sun_path, name.constData(), name.size());
+    QVERIFY(::bind(socket, reinterpret_cast<sockaddr *>(&addr), sizeof(addr)) == 0);
+    f.file(path, "0::" + scope.toUtf8() + '\n');
+    QVERIFY(MemoryCollector(f.paths).sessionDirectory().isEmpty()); // No display.
+    f.paths.waylandSocket = name;
+    QVERIFY(MemoryCollector(f.paths).sessionDirectory().isEmpty()); // No listener.
+    QVERIFY(::listen(socket, 16) == 0);
+    QCOMPARE(unixSocketPeer(name, false, uid + 1), 0);
+    MemoryCollector collector(f.paths);
+    QCOMPARE(collector.sessionDirectory(), root + scope);
+    f.file(path, "0::" + base.toUtf8() + "user@" + QByteArray::number(uid) + ".service/session.slice/kwin.service\n");
+    QCOMPARE(collector.sessionDirectory(), root + scope); // Read once.
+    QVERIFY(MemoryCollector(f.paths).sessionDirectory().isEmpty());
+    f.file(path, "1:name=systemd:/other\n0::" + scope.toUtf8() + "/child/main.scope\n");
+    QCOMPARE(MemoryCollector(f.paths).sessionDirectory(), root + scope);
+    f.paths.uid++;
+    QVERIFY(MemoryCollector(f.paths).sessionDirectory().isEmpty());
+    // Even in that user's own login, the display has to be that user's.
+    f.file(path, "0::/user.slice/user-" + QByteArray::number(f.paths.uid) + ".slice/session-3.scope\n");
+    QVERIFY(MemoryCollector(f.paths).sessionDirectory().isEmpty());
+    f.paths.uid = uid;
+    for (const auto &bad : {"session-.scope", "session-3.scope.old", "session-3.scope/../other",
+                            "user@1.service/session-3.scope", "session-3.scope\n0::/other"}) {
+        f.file(path, "0::" + base.toUtf8() + bad + '\n');
+        QVERIFY(MemoryCollector(f.paths).sessionDirectory().isEmpty());
+    }
+    f.file(path, "0::/user.slice/user-999999.slice/session-5.scope\n");
+    QVERIFY(MemoryCollector(f.paths).sessionDirectory().isEmpty());
+    QVERIFY(QFile::remove(f.dir.filePath(path)));
+    QVERIFY(MemoryCollector(f.paths).sessionDirectory().isEmpty());
+}
+
+void SystemDataTest::sessionInventory_data()
+{
+    QTest::addColumn<QStringList>("desktop");
+    QTest::addColumn<bool>("session");
+    QTest::addColumn<bool>("manager");
+    QTest::newRow("labwc") << QStringList{"LXQt", "labwc"} << true << true;
+    QTest::newRow("kwin") << QStringList{"LXQt", "kwin_wayland"} << true << true;
+    QTest::newRow("plasma") << QStringList{"KDE"} << false << true;
+    QTest::newRow("plasma-session") << QStringList{"KDE"} << true << true;
+    QTest::newRow("no-manager") << QStringList{"LXQt"} << true << false;
+}
+
+void SystemDataTest::sessionInventory()
+{
+    QFETCH(QStringList, desktop);
+    QFETCH(bool, session);
+    QFETCH(bool, manager);
+    Fixture f;
+    f.paths.desktops = desktop;
+    const auto base = u"/user.slice/user-%1.slice/"_s.arg(f.paths.uid);
+    const auto scope = base + u"session-7.scope"_s;
+    const auto slice = base + u"user@%1.service/app.slice/"_s.arg(f.paths.uid);
+    if (session)
+        f.paths.sessionScope = scope;
+    f.mount(u"self"_s);
+    const bool labwc = desktop.contains(u"labwc"_s);
+    const auto old = qgetenv("XDG_SESSION_ID");
+    const auto restore = qScopeGuard([&] {
+        if (old.isNull())
+            qunsetenv("XDG_SESSION_ID");
+        else
+            qputenv("XDG_SESSION_ID", old);
+    });
+    qputenv("XDG_SESSION_ID", "9");
+    f.file(u"proc/self/cgroup"_s, "0::" + base.toUtf8() + "session-8.scope\n");
+    QHash<QString, QByteArray> members;
+    QHash<uint, QString> expected;
+    const auto add = [&](int pid, int parent, const QString &name, const QString &unit, const QString &owner = {}) {
+        f.appProcess(pid, parent, u"/fixture/"_s + name, name == u"bwrap" ? "mnt:[2]" : "mnt:[1]");
+        f.file(u"proc/%1/cgroup"_s.arg(pid), "0::" + unit.toUtf8() + '\n');
+        members[unit] += QByteArray::number(pid) + '\n';
+        if (!owner.isEmpty() && manager && (session || unit.startsWith(slice)))
+            expected.insert(pid, owner);
+    };
+    for (const QByteArray name : {"firefox", "kcalc", "konsole", "kwi", "kwrite", "pcmanfm-qt",
+                                  "dolphin", "ladybird", "platinum", "htop"})
+        f.desktop(QString::fromLatin1(name), name, "Exec=/fixture/" + name + '\n');
+    add(20, 1, u"lxqt-session"_s, scope);
+    add(21, 20, u"lxqt-panel"_s, scope);
+    add(22, 20, u"lxqt-runner"_s, scope);
+    add(23, 20, labwc ? u"labwc"_s : u"kwin_wayland_wrapper"_s, scope);
+    if (!labwc)
+        add(24, 23, u"kwin_wayland"_s, scope);
+    add(25, 20, u"orphan"_s, scope);
+    add(30, 20, u"kcalc"_s, scope, u"kcalc"_s);
+    add(31, 20, u"kwrite"_s, scope + u"/child"_s, u"kwrite"_s);
+    add(32, 20, u"pcmanfm-qt"_s, scope, u"pcmanfm-qt"_s);
+    add(33, 20, u"platinum"_s, scope, u"platinum"_s);
+    if (manager) {
+        add(40, 20, u"konsole"_s, slice + u"app-konsole-40.scope/main.scope"_s, u"konsole"_s);
+        add(41, 40, u"bash"_s, scope, u"konsole"_s);
+        add(42, 20, u"kwi"_s, scope, u"kwi"_s);
+        add(43, 42, u"fish"_s, slice + u"app-kwi-42.scope"_s, u"kwi"_s);
+        f.cgroup(u"app-konsole-40.scope"_s, {});
+    }
+    add(50, 20, u"firefox"_s, scope, u"firefox"_s);
+    for (int i = 1; i < (labwc ? 10 : 15); ++i)
+        add(50 + i, 50, i == 1 ? u"bwrap"_s : u"content"_s, scope, u"firefox"_s);
+    if (labwc) {
+        add(70, 20, u"dolphin"_s, scope, u"dolphin"_s);
+        add(71, 20, u"ladybird"_s, scope, u"ladybird"_s);
+        for (int i = 72; i <= 76; ++i)
+            add(i, 71, u"helper"_s, scope, u"ladybird"_s);
+    }
+    for (int i : {8, 9, 10}) // SSH, second desktop and text login.
+        add(80 + i, 1, u"htop"_s, base + u"session-%1.scope"_s.arg(i));
+    const int fd = inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
+    QVERIFY(fd >= 0);
+    const auto closeFd = qScopeGuard([&] { ::close(fd); });
+    for (auto it = members.cbegin(); it != members.cend(); ++it) {
+        const auto dir = u"sys/fs/cgroup"_s + it.key();
+        f.file(dir + u"/cgroup.procs"_s, it.value());
+        if (!it.key().startsWith(slice) && !(session && manager && it.key().startsWith(scope)))
+            QVERIFY(inotify_add_watch(fd, QFile::encodeName(f.dir.filePath(dir)).constData(), IN_OPEN) >= 0);
+    }
+    MemoryCollector collector(f.paths);
+    const auto apps = collector.read(u"System"_s).apps;
+    f.verifyProcessOwners(collector, apps);
+    QCOMPARE(collector.readProcessOwners(), expected);
+    for (int i : {8, 9, 10}) {
+        const auto other = base + u"session-%1.scope"_s.arg(i);
+        QVERIFY(collector.scopedControlPids(u"htop"_s, {{QString::number(80 + i), other}}).isEmpty());
+    }
+    for (const auto &row : apps) {
+        if (!row.id.isEmpty())
+            QCOMPARE(collector.scopedControlPids(row.id, row.scopes), row.pids);
+        QCOMPARE(row.pids.size(), row.scopes.size());
+        for (const auto &pid : row.pids)
+            QCOMPARE(expected.take(pid.toUInt()), row.id);
+    }
+    QVERIFY(expected.isEmpty());
+    char events[4096];
+    QCOMPARE(::read(fd, events, sizeof(events)), -1);
+    QCOMPARE(errno, EAGAIN);
+    QFile control(f.paths.path(u"sys/fs/cgroup"_s + base + u"session-8.scope/cgroup.procs"_s));
+    QVERIFY(control.open(QIODevice::ReadOnly));
+    QVERIFY(::read(fd, events, sizeof(events)) > 0);
+}
+
+void SystemDataTest::duplicateUnits()
+{
+    Fixture f;
+    f.mount(u"self"_s);
+    f.desktop(u"editor"_s, "Editor", "Exec=/fixture/editor\n");
+    f.appProcess(42, 1, u"/fixture/editor"_s);
+    f.appProcess(43, 42, u"/fixture/helper"_s);
+    const auto base = u"/user.slice/user-%1.slice/"_s.arg(f.paths.uid);
+    const auto slice = base + u"user@%1.service/app.slice/"_s.arg(f.paths.uid);
+    const auto named = slice + u"app-editor-42.scope"_s;
+    f.paths.sessionScope = base + u"session-8.scope"_s;
+    const auto write = [&](const QString &unit, const QByteArray &pids) {
+        f.file(u"sys/fs/cgroup"_s + unit + u"/cgroup.procs"_s, pids);
+    };
+    MemoryCollector collector(f.paths);
+    for (const auto &other : {slice + u"app-aaa-1.scope"_s, slice + u"app-zzz-1.scope"_s,
+                              slice + u"app-editor-2.scope"_s, f.paths.sessionScope}) {
+        for (const bool reverse : {false, true}) {
+            const auto first = reverse ? other : named, second = reverse ? named : other;
+            write(first, "42\n43\n");
+            write(second, "42\n");
+            for (const auto &actual : {first, second, u"/elsewhere"_s}) {
+                f.file(u"proc/42/cgroup"_s, "0::" + actual.toUtf8() + '\n');
+                const auto apps = collector.read(u"System"_s).apps;
+                for (const auto &row : apps)
+                    QVERIFY(!row.pids.contains(u"42"_s));
+                QVERIFY(!collector.readProcessOwners().contains(42));
+                QVERIFY(collector.scopedControlPids(u"editor"_s, {{u"42"_s, {}}}).isEmpty());
+                // A previous selection can still name an unnamed unit. The
+                // fresh inventory used for that action sees the move too.
+                if (!other.contains(u"app-editor"))
+                    QVERIFY(collector.scopedControlPids(u"editor"_s, {{u"42"_s, other}}).isEmpty());
+            }
+            write(second, {});
+            const QHash<uint, QString> both{{42, u"editor"_s}, {43, u"editor"_s}};
+            QCOMPARE(collector.readProcessOwners(), both);
+            f.verifyProcessOwners(collector, collector.read(u"System"_s).apps);
+            write(first, {});
+        }
+    }
+}
+
+void SystemDataTest::sessionNumber()
+{
+    Fixture f;
+    f.mount(u"self"_s);
+    f.paths.sessionScope = u"/user.slice/user-%1.slice/session-100.scope"_s.arg(f.paths.uid);
+    f.desktop(u"vault"_s, "Vault", "Exec=/fixture/vault\n");
+    f.appProcess(100, 1, u"/fixture/electron"_s);
+    f.appProcess(101, 100, u"/fixture/electron"_s);
+    f.file(u"proc/101/cmdline"_s, "/fixture/electron\0--type=zygote\0"_ba);
+    f.cgroup(u"app-vault@1.service"_s, "101\n");
+    f.file(u"sys/fs/cgroup"_s + f.paths.sessionScope + u"/cgroup.procs"_s, "100\n");
+    MemoryCollector collector(f.paths);
+    const QHash<uint, QString> helperOnly{{101, u"vault"_s}};
+    QCOMPARE(collector.readProcessOwners(), helperOnly);
+    f.verifyProcessOwners(collector, collector.read(u"System"_s).apps);
 }
 
 void SystemDataTest::launcherPrefixes_data()
@@ -2232,22 +2415,12 @@ void SystemDataTest::directoryCacheAndParser()
     QCOMPARE(afterRemove.apps[1].id, u"sub-tool"_s);
 }
 
-void SystemDataTest::launcherMetadataChanges_data()
-{
-    QTest::addColumn<bool>("systemd");
-    QTest::newRow("unmatched-scope") << true;
-    QTest::newRow("process-fallback") << false;
-}
-
 void SystemDataTest::launcherMetadataChanges()
 {
-    QFETCH(bool, systemd);
     Fixture fixture;
     fixture.file(u"proc/meminfo"_s, "MemTotal: 10000 kB\nMemAvailable: 5000 kB\n");
     fixture.desktop(u"editor"_s, "Editor", "Exec=/fixture/editor-old\n");
-    if (systemd) {
-        fixture.cgroup(u"app-unknown-100.scope"_s, "100\n");
-    }
+    fixture.cgroup(u"app-unknown-100.scope"_s, "100\n");
     fixture.proc(100, 1, u"/fixture/editor-old"_s);
     fixture.pss(100, 400);
 
@@ -3291,7 +3464,7 @@ void SystemDataTest::appCpuEdgeCases()
 
     fixture.file(u"proc/meminfo"_s, "MemTotal: 10000 kB\nMemAvailable: 5000 kB\n");
     fixture.desktop(u"editor"_s, "Editor", "Exec=/fixture/editor\n");
-    // No systemd user@uid.service: exercise process-fallback path too.
+    fixture.cgroup(u"app-unknown-42.scope"_s, "42\n");
     fixture.proc(42, 1, u"/fixture/editor"_s);
     fixture.pss(42, 300);
 
@@ -3358,6 +3531,7 @@ void SystemDataTest::appCpuEdgeCases()
     // 6. A proven newborn app gets its lifetime ticks. An older PID newly
     //    discovered during this interval does not get lifetime ticks.
     fixture.desktop(u"music"_s, "Music", "Exec=/fixture/music\n");
+    fixture.cgroup(u"app-unknown-42.scope"_s, "42\n43\n44\n");
     fixture.proc(43, 1, u"/fixture/music"_s);
     fixture.pss(43, 200);
     fixture.desktop(u"old"_s, "Old App", "Exec=/fixture/old\n");

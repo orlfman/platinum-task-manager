@@ -15,9 +15,7 @@
 #include <cstring>
 #include <fcntl.h>
 #include <poll.h>
-#include <sys/socket.h>
 #include <sys/stat.h>
-#include <sys/un.h>
 #include <sys/syscall.h>
 #include <unistd.h>
 #include <utility>
@@ -102,25 +100,6 @@ constexpr int ProcessDirectoryFlags = O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CL
 bool graphicalSessionType(QByteArrayView type)
 {
     return type == "wayland" || type == "x11";
-}
-
-int unixSocketPeer(const QByteArray &address, bool abstract = false)
-{
-    sockaddr_un endpoint{};
-    if (address.isEmpty() || address.contains('\0') || address.size() >= qsizetype(sizeof(endpoint.sun_path)))
-        return 0;
-    endpoint.sun_family = AF_UNIX;
-    std::memcpy(endpoint.sun_path + int(abstract), address.constData(), address.size());
-    const ProcessHandle socketFd(socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0));
-    // The abstract namespace includes only the bytes explicitly passed.
-    const auto size = offsetof(sockaddr_un, sun_path) + address.size() + 1;
-    if (socketFd.fd < 0 || connect(socketFd.fd, reinterpret_cast<sockaddr *>(&endpoint), size) != 0)
-        return 0;
-    ucred credentials{};
-    socklen_t length = sizeof(credentials);
-    if (getsockopt(socketFd.fd, SOL_SOCKET, SO_PEERCRED, &credentials, &length) != 0 || length != sizeof(credentials))
-        return 0;
-    return credentials.pid;
 }
 
 int sessionBusPeer(QByteArrayView addresses)
@@ -431,10 +410,10 @@ EndTaskSource systemEndTaskSource(const SystemPaths &paths, std::shared_ptr<Memo
         [] { return graphicalSessionCount(systemLoginSessions(), getuid()); },
         [](int pid) { return int(syscall(SYS_pidfd_open, pid, 0)); },
         [](int fd, int signal) { return int(syscall(SYS_pidfd_send_signal, fd, signal, nullptr, 0)); },
-        [collector = std::move(collector)](const QString &id, const QHash<QString, QString> &scopes) {
+        [collector](const QString &id, const QHash<QString, QString> &scopes) {
             return collector->scopedControlPids(id, scopes);
         },
-        {systemLoginSessions().session, u"/sys/fs/cgroup"_s, currentDesktopPeers}
+        {systemLoginSessions().session, u"/sys/fs/cgroup"_s, currentDesktopPeers, std::move(collector)}
     };
 }
 
@@ -455,7 +434,8 @@ DesktopCritical desktopCritical(int pid, const EndTaskSource &source)
             if (!(hierarchy == "0" && controllers.isEmpty()) && controllers != "name=systemd")
                 continue;
             const auto parts = row.toByteArray().split('/');
-            if (parts.contains("app.slice"))
+            // A subgroup named app.slice inside a login is still part of it.
+            if (parts.contains("app.slice") && !(parts.size() > 3 && parts[3].startsWith("session-")))
                 return DesktopCritical::None;
             const auto userService = parts.indexOf(manager);
             if (userService >= 0 && userService + 1 < parts.size()) {
@@ -481,8 +461,17 @@ DesktopCritical desktopCritical(int pid, const EndTaskSource &source)
                         continue;
                     const auto id = QByteArrayView(part).sliced(8, part.size() - 14);
                     const auto session = source.desktop.session(id);
-                    if (session && session->uid == source.uid && graphicalSessionType(session->type))
+                    if (session && session->uid == source.uid && graphicalSessionType(session->type)) {
+                        // LXQt has a session.slice too, but its display server
+                        // lives in the login scope alongside ordinary apps.
+                        const auto peers = source.desktop.peers ? source.desktop.peers(true) : DesktopPeers{};
+                        if (peers.windowServers.isEmpty()
+                            || windowingProcess(pid, QFile::encodeName(source.procRoot), source.uid, peers))
+                            return DesktopCritical::SessionScope;
+                        if (source.desktop.apps && source.desktop.apps->ordinarySessionApp(pid))
+                            return DesktopCritical::None;
                         return DesktopCritical::SessionScope;
+                    }
                 }
             }
         }

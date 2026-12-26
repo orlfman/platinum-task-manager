@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "aboutwindow.h"
+#include "processes/appcontrol.h"
 
 #include <KWindowSystem>
 
@@ -103,7 +104,9 @@ int main(int argc, char *argv[])
         }
     }
 
-    About::AboutWindow window(About::systemPaths());
+    auto paths = About::systemPaths();
+    paths.waylandSocket = About::currentGraphicalDisplays().wayland;
+    About::AboutWindow window(std::move(paths));
     QObject::connect(&app, &QCoreApplication::aboutToQuit, &activation, [&] {
         if (bus.isConnected()) {
             bus.unregisterService(service);

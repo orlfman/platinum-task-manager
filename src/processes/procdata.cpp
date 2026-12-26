@@ -396,12 +396,15 @@ struct ProcessCollector::Ownership {
         if (parentError)
             return parentError == ENOENT; // No systemd user manager.
 
-        auto root = QFile::encodeName(slice.absoluteFilePath());
-        const int rootError = add(root, directoryEvents);
-        if (rootError && rootError != ENOENT)
-            return false;
+        const auto watchTree = [&](const QString &path) {
+            auto root = QFile::encodeName(path);
+            const int error = add(root, directoryEvents);
+            if (error)
+                return error == ENOENT;
+            return watchGroups(ops, std::move(root), add, directoryEvents);
+        };
         // A missing app.slice can come back under the watched parent.
-        if (!rootError && !watchGroups(ops, std::move(root), add, directoryEvents))
+        if (!watchTree(slice.absoluteFilePath()) || (!paths.sessionScope.isEmpty() && !watchTree(paths.sessionScope)))
             return false;
         watch = std::move(next);
         return true;

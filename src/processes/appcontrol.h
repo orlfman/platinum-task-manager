@@ -33,8 +33,9 @@ struct DesktopPeers {
 struct DesktopCriticalSource {
     LoginSessions::Lookup session;
     QString cgroupRoot;
-    // With a session.slice, only resolve the bus. Otherwise also resolve displays and the leader.
+    // Graphical login scopes always need the display peers, even with session.slice.
     std::function<DesktopPeers(bool includeWindowing)> peers;
+    std::shared_ptr<MemoryCollector> apps{};
 };
 
 enum class DesktopCritical { None, Manager, SessionSlice, SessionScope, BackgroundService, SessionBus, Windowing };

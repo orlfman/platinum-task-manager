@@ -19,6 +19,7 @@
 #include <QMap>
 #include <QProcess>
 #include <QRegularExpression>
+#include <QScopeGuard>
 #include <QSet>
 #include <QStandardPaths>
 #include <QVersionNumber>
@@ -31,7 +32,9 @@
 #include <limits>
 #include <linux/limits.h>
 #include <sys/inotify.h>
+#include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/un.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -1515,6 +1518,40 @@ UnitApp unitApp(const QString &path, const DesktopFiles &files)
     return match.hasMatch() ? UnitApp{QString()} : UnitApp{};
 }
 
+void collectUnit(const QString &root, const QString &scope, const UnitApp &app, ProcessGroups &groups,
+                 QSet<QString> &unmatched, QSet<QString> &excluded, QHash<QString, QString> &scopes,
+                 AppScopes &appScopes)
+{
+    const auto &id = app.id;
+    QSet<QString> pids;
+    collectPids(root, pids);
+    QDirIterator children(root, QDir::Dirs | QDir::NoDotAndDotDot | QDir::NoSymLinks,
+                          QDirIterator::Subdirectories);
+    while (children.hasNext()) {
+        collectPids(children.next(), pids);
+    }
+    if (!id) {
+        excluded.unite(pids);
+        return;
+    }
+    for (const auto &pid : pids) {
+        auto existing = scopes.find(pid);
+        if (existing == scopes.end()) {
+            scopes.insert(pid, scope);
+        } else {
+            // A move during the walk makes both observations unreliable.
+            // An empty scope alone would still permit executable-only control.
+            excluded.insert(pid);
+        }
+    }
+    if (id->isEmpty()) {
+        unmatched.unite(pids);
+    } else {
+        groups[*id].unite(pids);
+    }
+    appScopes.insert(scope, {*id, std::move(pids), app.sandboxed, app.closed});
+}
+
 void cgroupApps(const QDir &slice, const DesktopFiles &files, ProcessGroups &groups,
                 QSet<QString> &unmatched, QSet<QString> &excluded,
                 QHash<QString, QString> &scopes, AppScopes &appScopes, const QString &cgroupRoot,
@@ -1528,32 +1565,7 @@ void cgroupApps(const QDir &slice, const DesktopFiles &files, ProcessGroups &gro
         }
         const auto scope = root.mid(cgroupRoot.size());
         const auto app = unitApp(above.isEmpty() ? unit : above + unit, files);
-        const auto &id = app.id;
-        QSet<QString> pids;
-        collectPids(root, pids);
-        QDirIterator children(root, QDir::Dirs | QDir::NoDotAndDotDot | QDir::NoSymLinks,
-                              QDirIterator::Subdirectories);
-        while (children.hasNext()) {
-            collectPids(children.next(), pids);
-        }
-        if (!id) {
-            excluded.unite(pids);
-            continue;
-        }
-        for (const auto &pid : pids) {
-            auto existing = scopes.find(pid);
-            if (existing == scopes.end()) {
-                scopes.insert(pid, scope);
-            } else {
-                existing->clear();
-            }
-        }
-        if (id->isEmpty()) {
-            unmatched.unite(pids);
-        } else {
-            groups[*id].unite(pids);
-        }
-        appScopes.insert(scope, {*id, std::move(pids), app.sandboxed, app.closed});
+        collectUnit(root, scope, app, groups, unmatched, excluded, scopes, appScopes);
     }
 }
 
@@ -1868,14 +1880,10 @@ struct ProcessOwner {
     QString scope{};
 };
 
-void attributeProcesses(const SystemPaths &paths, const auto &readOwner, const auto &startsProgram,
+void attributeProcesses(const auto &readOwner, const auto &startsProgram,
                         const QSet<QString> &unmatched, const QSet<QString> &excluded,
-                        bool fallback, bool scan, ProcessGroups &groups, std::stop_token stop)
+                        ProcessGroups &groups, std::stop_token stop)
 {
-    if (!scan && unmatched.isEmpty()) {
-        return;
-    }
-    const QDir proc(paths.path(u"proc"_s));
     QHash<QString, QString> known;
     for (auto group = groups.cbegin(); group != groups.cend(); ++group) {
         for (const auto &pid : *group) {
@@ -1900,13 +1908,11 @@ void attributeProcesses(const SystemPaths &paths, const auto &readOwner, const a
                 return QString();
             }
             if (known.contains(ancestor)) {
-                return id.isEmpty() || fallback ? known.value(ancestor) : id;
+                return id.isEmpty() ? known.value(ancestor) : id;
             }
             seen.insert(ancestor);
             const auto identity = identityFor(ancestor);
-            // The nearest app counts. Without units it's the highest one, so
-            // that everything belongs to what started it.
-            if (!identity.app.isEmpty() && (id.isEmpty() || fallback)) {
+            if (!identity.app.isEmpty() && id.isEmpty()) {
                 id = identity.app;
                 program = identity.program;
                 scope = identity.scope;
@@ -1922,16 +1928,7 @@ void attributeProcesses(const SystemPaths &paths, const auto &readOwner, const a
         }
         return id;
     };
-    auto candidates = unmatched;
-    if (scan) {
-        for (const auto &pid : proc.entryList(QDir::Dirs | QDir::NoDotAndDotDot | QDir::NoSymLinks)) {
-            bool ok = false;
-            if (pid.toUInt(&ok) > 0 && ok) {
-                candidates.insert(pid);
-            }
-        }
-    }
-    for (const auto &pid : candidates) {
+    for (const auto &pid : unmatched) {
         if (stop.stop_requested()) {
             return;
         }
@@ -2016,6 +2013,28 @@ QString desktopName(const SystemPaths &paths, std::stop_token stop)
     }
     return {};
 }
+}
+
+int unixSocketPeer(const QByteArray &address, bool abstract, std::optional<uint> uid)
+{
+    sockaddr_un endpoint{};
+    if (address.isEmpty() || address.contains('\0') || address.size() >= qsizetype(sizeof(endpoint.sun_path)))
+        return 0;
+    endpoint.sun_family = AF_UNIX;
+    std::memcpy(endpoint.sun_path + int(abstract), address.constData(), address.size());
+    const int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0);
+    if (fd < 0)
+        return 0;
+    const auto cleanup = qScopeGuard([fd] { close(fd); });
+    // The abstract namespace includes only the bytes explicitly passed.
+    const auto size = offsetof(sockaddr_un, sun_path) + address.size() + 1;
+    if (connect(fd, reinterpret_cast<sockaddr *>(&endpoint), size) != 0)
+        return 0;
+    ucred credentials{};
+    socklen_t length = sizeof(credentials);
+    if (getsockopt(fd, SOL_SOCKET, SO_PEERCRED, &credentials, &length) != 0 || length != sizeof(credentials))
+        return 0;
+    return !uid || credentials.uid == *uid ? credentials.pid : 0;
 }
 
 bool processInScope(const QDir &process, const QString &scope)
@@ -2533,7 +2552,6 @@ struct MemoryCollector::AppAttribution {
     QHash<QString, QString> scopes;
     AppScopes appScopes;
     QString cgroupRoot;
-    bool fallback = false;
     bool needsProcessIndex = false;
     bool captured = false;
     std::optional<ProcessIdentities> fresh; // For an action, which trusts nothing remembered.
@@ -2649,13 +2667,19 @@ QSet<QString> MemoryCollector::scopedControlPids(const QString &app, const QHash
     if (!ensureProcessIndex({}))
         return {};
 
+    if (!m_paths.waylandSocket.isEmpty())
+        resolveSession();
+    const auto &session = m_paths.sessionScope;
     const auto slice = u"/user.slice/user-%1.slice/user@%1.service/app.slice/"_s.arg(m_paths.uid);
     const auto cgroupRoot = m_paths.path(u"sys/fs/cgroup"_s);
     const QDir proc(m_paths.path(u"proc"_s));
     const auto hostMount = mountNamespace(QDir(proc.filePath(u"self"_s)));
     QHash<QString, QSet<QString>> units;
+    QSet<QString> inSession;
     for (auto target = targetScopes.cbegin(); target != targetScopes.cend(); ++target) {
-        if (target->startsWith(slice) && QDir::cleanPath(*target) == *target)
+        if (!session.isEmpty() && *target == session)
+            inSession.insert(target.key());
+        else if (target->startsWith(slice) && QDir::cleanPath(*target) == *target)
             units[*target].insert(target.key());
     }
 
@@ -2685,12 +2709,15 @@ QSet<QString> MemoryCollector::scopedControlPids(const QString &app, const QHash
             verified.insert(target.key());
         }
     }
-    for (auto unit = units.cbegin(); unit != units.cend(); ++unit) {
-        const auto &scope = unit.key();
-        const auto unitName = scope.section(u'/', -1);
-        const auto [id, sandboxed, closed] = unitApp(scope.sliced(slice.size()), m_files);
+    // Check the login scope first. If a shell needs an outside parent,
+    // queue that parent for the same unit check as a direct target. Never
+    // return the parent itself unless it was also independently selected.
+    QHash<QString, QString> needsParent; // Session PID -> its outside parent.
+    QSet<QString> provedParents;
+    const auto checkUnit = [&](const QString &scope, const QSet<QString> &pids, bool login) {
+        const auto [id, sandboxed, closed] = login ? UnitApp{QString()} : unitApp(scope.sliced(slice.size()), m_files);
         if (!id || (!id->isEmpty() && m_entries.value(*id).name.isEmpty()))
-            continue;
+            return;
         const auto path = cgroupRoot + scope;
         QSet<QString> members;
         bool complete = collectPids(path, members);
@@ -2699,7 +2726,7 @@ QSet<QString> MemoryCollector::scopedControlPids(const QString &app, const QHash
         while (complete && children.hasNext())
             complete = collectPids(children.next(), members);
         if (!complete)
-            continue;
+            return;
 
         struct Identity {
             uint parent;
@@ -2714,7 +2741,8 @@ QSet<QString> MemoryCollector::scopedControlPids(const QString &app, const QHash
             std::optional<Identity> identity;
             const QDir process(proc.filePath(pid));
             uint parent = 0;
-            if (processInScope(process, scope)
+            if ((!login || (!rows().excluded.contains(pid) && rows().scopes.value(pid) == scope))
+                && processInScope(process, scope)
                 && (!id->isEmpty() || QFileInfo(process.path()).ownerId() == m_paths.uid)) {
                 const auto sample = processStatSample<true>(process, statBuffer, &parent);
                 bool denied = false;
@@ -2733,12 +2761,27 @@ QSet<QString> MemoryCollector::scopedControlPids(const QString &app, const QHash
             observed.insert(pid, identity);
             return identity;
         };
-        for (const auto &pid : *unit) {
-            if (!members.contains(pid))
+        for (const auto &pid : pids) {
+            if (!members.contains(pid) || (current && current->excluded.contains(pid)))
                 continue;
+            const bool parent = !login && std::ranges::find(needsParent, pid) != needsParent.cend();
+            const auto accept = [&] {
+                if (parent)
+                    provedParents.insert(pid);
+                if (targetScopes.value(pid) == scope)
+                    verified.insert(pid);
+            };
+            if (parent) {
+                // No later Target::matchesIdentity() checks a supporting PID.
+                const QDir process(proc.filePath(pid));
+                struct stat info{};
+                if (::stat(QFile::encodeName(process.path()).constData(), &info) != 0 || info.st_uid != m_paths.uid
+                    || !identityFor(pid))
+                    continue;
+            }
             if (sandboxed) {
                 if (*id == app)
-                    verified.insert(pid);
+                    accept();
                 continue;
             }
 
@@ -2761,8 +2804,8 @@ QSet<QString> MemoryCollector::scopedControlPids(const QString &app, const QHash
                 if (!unitOnly && identity->sameMount)
                     owner = identity->launcher;
                 // Proof for the main process counts like an app in the unit's name.
-                if (!owner.isEmpty() && owner != app && id->isEmpty() && startsProgram(app, identity->program)
-                    && rows().startedIn.value(scopeProcess(unitName)) == app)
+                if (!login && !owner.isEmpty() && owner != app && id->isEmpty() && startsProgram(app, identity->program)
+                    && rows().startedIn.value(scopeProcess(scope.section(u'/', -1))) == app)
                     owner = app;
                 first = std::exchange(ancestor, QString::number(identity->parent));
             }
@@ -2771,13 +2814,105 @@ QSet<QString> MemoryCollector::scopedControlPids(const QString &app, const QHash
             if (owner.isEmpty()) {
                 if (processInScope(QDir(proc.filePath(ancestor)), scope))
                     continue;
+                if (login) {
+                    // Inventory supplies the enclosing unit (e.g. Konsole's
+                    // main.scope is below it), never proof of ownership.
+                    const auto &fresh = rows();
+                    const auto outside = fresh.scopes.value(ancestor);
+                    if (!fresh.excluded.contains(ancestor) && outside.startsWith(slice)
+                        && fresh.groups.value(app).contains(pid)) {
+                        units[outside].insert(ancestor);
+                        needsParent.insert(pid, ancestor);
+                    }
+                    continue;
+                }
                 owner = !id->isEmpty() ? *id : rows().startedIn.value(first.toUInt());
             }
             if (owner == app && (!id->isEmpty() || rows().groups.value(app).contains(pid)))
-                verified.insert(pid);
+                accept();
         }
+    };
+    if (!inSession.isEmpty())
+        checkUnit(session, inSession, true);
+    for (auto unit = units.cbegin(); unit != units.cend(); ++unit)
+        checkUnit(unit.key(), *unit, false);
+    for (auto it = needsParent.cbegin(); it != needsParent.cend(); ++it) {
+        if (provedParents.contains(*it))
+            verified.insert(it.key());
     }
+    // An unnamed unit can trigger the inventory after another unit was
+    // already checked. A duplicate disqualifies the PID in either order.
+    if (current)
+        verified.subtract(current->excluded);
     return verified;
+}
+
+// Called under m_collectionMutex. Never infer the display's login from our
+// own cgroup or the user manager's environment. A failed lookup stays empty.
+void MemoryCollector::resolveSession()
+{
+    const auto socket = std::exchange(m_paths.waylandSocket, {});
+    if (!socket.startsWith('/'))
+        return;
+    const int pid = unixSocketPeer(socket, false, m_paths.uid);
+    if (pid <= 1)
+        return;
+    const auto file = readFile(m_paths.path(u"proc/%1/cgroup"_s.arg(pid)));
+    if (!file)
+        return;
+    const auto prefix = "/user.slice/user-" + QByteArray::number(m_paths.uid) + ".slice/";
+    QString scope;
+    for (const auto &line : file->split('\n')) {
+        if (!line.startsWith("0::"))
+            continue;
+        if (!scope.isEmpty() || !line.startsWith("0::" + prefix) || line.contains('\0'))
+            return;
+        const auto path = QString::fromUtf8(line.sliced(3));
+        if (QDir::cleanPath(path) != path)
+            return;
+        const auto unit = path.sliced(prefix.size()).section(u'/', 0, 0);
+        static const QRegularExpression login(uR"(\Asession-[A-Za-z0-9]+\.scope\z)"_s);
+        if (!login.match(unit).hasMatch())
+            return;
+        scope = QString::fromLatin1(prefix) + unit;
+    }
+    m_paths.sessionScope = scope;
+}
+
+QString MemoryCollector::sessionDirectory()
+{
+    const std::lock_guard lock(m_collectionMutex);
+    if (!m_paths.waylandSocket.isEmpty())
+        resolveSession();
+    return m_paths.sessionScope.isEmpty() ? QString() : m_paths.path(u"sys/fs/cgroup"_s) + m_paths.sessionScope;
+}
+
+bool MemoryCollector::ordinarySessionApp(int pid)
+{
+    SystemPaths paths;
+    {
+        const std::lock_guard lock(m_collectionMutex);
+        if (!m_paths.waylandSocket.isEmpty())
+            resolveSession();
+        if (m_paths.sessionScope.isEmpty())
+            return false;
+        paths = m_paths;
+    }
+    // A warning must neither trust the pages' process identities nor consume
+    // their desktop-file notifications. This lookup runs only on demand.
+    MemoryCollector check(paths);
+    AppAttribution data;
+    data.fresh.emplace();
+    const auto key = QString::number(pid);
+    if (!check.readAppInventory(data, {}) || data.excluded.contains(key)
+        || data.scopes.value(key) != paths.sessionScope || !check.resolveAppAttribution(data, {})
+        || !processInScope(QDir(paths.path(u"proc/"_s + key)), paths.sessionScope))
+        return false;
+    for (auto group = data.groups.cbegin(); group != data.groups.cend(); ++group) {
+        if (group->contains(key))
+            return !paths.drawsDesktop(group.key());
+    }
+    return false;
 }
 
 bool MemoryCollector::readAppInventory(AppAttribution &data, std::stop_token stop)
@@ -2788,21 +2923,25 @@ bool MemoryCollector::readAppInventory(AppAttribution &data, std::stop_token sto
 
     const auto &paths = m_paths;
     const QDir userManager(paths.path(u"sys/fs/cgroup/user.slice/user-%1.slice/user@%1.service"_s.arg(paths.uid)));
-    // systemd can have no app units or release its app slice when idle.
-    // Keep its app inventory scoped to the slice for the life of the manager.
-    data.fallback = !userManager.exists();
+    if (!userManager.exists())
+        return true;
     auto &groups = data.groups;
     auto &unmatched = data.unmatched;
     auto &excluded = data.excluded;
     auto &scopes = data.scopes;
     auto &appScopes = data.appScopes;
-    auto &fallback = data.fallback;
     auto &needsProcessIndex = data.needsProcessIndex;
     auto &cgroupRoot = data.cgroupRoot;
     cgroupRoot = paths.path(u"sys/fs/cgroup"_s);
     cgroupApps(QDir(userManager.filePath(u"app.slice"_s)), m_files, groups, unmatched, excluded,
                scopes, appScopes, cgroupRoot);
-    needsProcessIndex = fallback || !unmatched.isEmpty()
+    if (!paths.waylandSocket.isEmpty())
+        resolveSession();
+    if (!paths.sessionScope.isEmpty()) {
+        collectUnit(cgroupRoot + paths.sessionScope, paths.sessionScope, UnitApp{QString()}, groups,
+                    unmatched, excluded, scopes, appScopes);
+    }
+    needsProcessIndex = !unmatched.isEmpty()
         || std::ranges::any_of(appScopes, [](const AppScope &scope) { return !scope.app.isEmpty(); });
     if (needsProcessIndex && !ensureProcessIndex(stop)) {
         return false;
@@ -2828,7 +2967,6 @@ bool MemoryCollector::resolveAppAttribution(AppAttribution &data, std::stop_toke
     const auto &excluded = data.excluded;
     const auto &scopes = data.scopes;
     auto &appScopes = data.appScopes;
-    const bool fallback = data.fallback;
     auto &attributionSamples = data.samples;
     const AppAttribution::Sample missing;
     const auto sampleFor = [&](const QString &pid, const QDir &process) -> const AppAttribution::Sample & {
@@ -2930,7 +3068,7 @@ bool MemoryCollector::resolveAppAttribution(AppAttribution &data, std::stop_toke
     QSet<uint> ambiguous;
     for (const auto &pid : std::as_const(unmatched)) {
         const auto scope = scopes.constFind(pid);
-        if (scope != scopes.cend() && scopeNamedAfter(*scope, pid)) {
+        if (scope != scopes.cend() && *scope != paths.sessionScope && !excluded.contains(pid) && scopeNamedAfter(*scope, pid)) {
             startedIn.insert(pid.toUInt(), {});
         }
     }
@@ -3029,7 +3167,7 @@ bool MemoryCollector::resolveAppAttribution(AppAttribution &data, std::stop_toke
     for (const auto pid : std::as_const(ambiguous)) {
         startedIn.remove(pid);
     }
-    if (fallback || !unmatched.isEmpty()) {
+    if (!unmatched.isEmpty()) {
         const auto readOwner = [&](const QString &pid) -> ProcessOwner {
             const QDir process(proc.filePath(pid));
             const auto &sample = sampleFor(pid, process);
@@ -3066,13 +3204,8 @@ bool MemoryCollector::resolveAppAttribution(AppAttribution &data, std::stop_toke
             return {parent, app, sandboxed ? QString() : startedIn.value(pid.toUInt()), identity.executable,
                     scope == appScopes.cend() ? QString() : scope.key()};
         };
-        if (fallback && data.captured) {
-            for (auto process = attributionSamples.cbegin(); process != attributionSamples.cend(); ++process) {
-                unmatched.insert(process.key());
-            }
-        }
         const auto starts = [this](const QString &app, const QString &program) { return startsProgram(app, program); };
-        attributeProcesses(paths, readOwner, starts, unmatched, excluded, fallback, fallback && !data.captured, groups, stop);
+        attributeProcesses(readOwner, starts, unmatched, excluded, groups, stop);
     }
 
     return !stop.stop_requested();

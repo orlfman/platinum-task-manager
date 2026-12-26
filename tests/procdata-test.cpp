@@ -957,6 +957,8 @@ private Q_SLOTS:
         f.process(2, 'S', "editor");
         f.exe(2, "/fixture/editor");
         f.process(3);
+        f.write(u"sys/fs/cgroup/user.slice/user-%1.slice/user@%1.service/app.slice/app-unknown-2.scope/cgroup.procs"_s
+                    .arg(f.paths.uid), "2\n3\n");
         MemoryCollector apps(appPaths);
         ProcessCollector collector(f.paths);
         auto rows = collector.sample({}, Sweep::Full, CpuUpdate::Seed, &apps);
@@ -1009,6 +1011,55 @@ private Q_SLOTS:
         QFile control(f.dir.filePath(u"21/stat"_s));
         QVERIFY(control.open(QIODevice::ReadOnly));
         QVERIFY(::read(monitor, events, sizeof(events)) > 0);
+    }
+
+    void sessionMoves()
+    {
+        CgroupFixture f;
+        auto paths = f.system();
+        paths.sessionScope = u"/user.slice/user-%1.slice/session-7.scope"_s.arg(paths.uid);
+        const auto session = u"sys/fs/cgroup"_s + paths.sessionScope;
+        QVERIFY(QFile::link(f.dir.path(), f.dir.filePath(u"proc"_s)));
+        f.group(f.slice, "");
+        f.group(f.viewer, "22\n");
+        f.group(session, "23\n");
+        f.group(session + u"/child"_s, "");
+        f.process(22);
+        f.process(23);
+        MemoryCollector apps(paths);
+        f.paths.sessionScope = apps.sessionDirectory();
+        ProcessCollector collector(f.paths);
+        const auto tick = [&] { return collector.sample({}, Sweep::Cached, CpuUpdate::Keep, &apps); };
+        QVERIFY(tick());
+        f.process(21);
+        f.exe(21, "/fixture/worker");
+        f.group(f.viewer, "21\n22\n");
+        f.process(24);
+        f.exe(24, "/fixture/editor");
+        f.group(session, "23\n24\n");
+        QCOMPARE(row(tick(), 24).appId, u"editor"_s);
+        QCOMPARE(apps.readProcessOwners().value(24), u"editor"_s);
+        const auto check = [&](const QString &expected) {
+            QCOMPARE(row(tick(), 21).appId, expected);
+            QCOMPARE(apps.readProcessOwners().value(21), expected);
+        };
+        check(u"viewer"_s);
+        // Model a kernel move: only the destination produces an event. Change
+        // the source via a shared mapping, which generates no IN_MODIFY.
+        const auto move = [&](const QString &from, const QString &to) {
+            QFile file(f.dir.filePath(from + u"/cgroup.procs"_s));
+            QVERIFY(file.open(QIODevice::ReadWrite));
+            auto *data = file.map(0, file.size());
+            QVERIFY(data);
+            data[0] = data[1] = ' ';
+            QVERIFY(file.unmap(data));
+            f.write(to + u"/cgroup.procs"_s, to == f.viewer ? "21\n22\n" : "21\n");
+            const auto reads = collector.ownershipReads();
+            check(to == f.viewer ? u"viewer"_s : QString());
+            QCOMPARE(collector.ownershipReads(), reads + 1);
+        };
+        move(f.viewer, session + u"/child"_s);
+        move(session + u"/child"_s, f.viewer);
     }
 
     void ownershipInvalidation()
@@ -1476,7 +1527,6 @@ private Q_SLOTS:
         QTest::addColumn<bool>("enabled");
         QTest::addColumn<bool>("systemd");
         QTest::newRow("disabled") << false << false;
-        QTest::newRow("non-systemd") << true << false;
         QTest::newRow("idle-systemd") << true << true;
     }
 
@@ -1502,7 +1552,7 @@ private Q_SLOTS:
         ProcessCollector collector(f.paths);
         const auto tick = [&] { return collector.sample({}, Sweep::Cached, CpuUpdate::Keep, &apps); };
         for (int i = 0; i < 4; ++i) {
-            QCOMPARE(row(tick(), 21).appId, systemd ? QString() : u"editor"_s);
+            QCOMPARE(row(tick(), 21).appId, QString());
             QCOMPARE(collector.ownershipReads(), 1u);
             QCOMPARE(collector.watchRebuilds(), quint64(enabled));
             QCOMPARE(inotifyCounts(), expected);

@@ -71,6 +71,7 @@ struct ProcessPaths {
     // CLOCK_BOOTTIME in USER_HZ ticks. Fixtures can supply a clock with the same units.
     std::function<std::optional<quint64>()> bootTicks;
     std::function<std::chrono::steady_clock::time_point()> rollupClock;
+    QString sessionScope; // Optional directory of the display owner's login scope.
     QString appSlice; // Optional cgroup directory used for attribution invalidation.
     std::function<std::chrono::steady_clock::time_point()> watchClock;
     struct CgroupWatchOps {
