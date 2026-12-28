@@ -2,9 +2,9 @@
 
 [Find any finding by number and current status](docs/audits/INDEX.md)
 
-Last updated 2026-12-27
+Last updated 2026-12-28
 
-Next finding number #682
+Next finding number #687
 
 ## Current counts
 
@@ -12,13 +12,15 @@ Next finding number #682
 | --- | ---: | ---: | ---: | ---: | ---: |
 | P1 | 0 | 0 | 0 | 0 | 0 |
 | P2 | 1 | 0 | 0 | 0 | 0 |
-| P3 | 0 | 0 | 0 | 0 | 0 |
+| P3 | 0 | 0 | 0 | 2 | 0 |
 
 ## Active findings
 
 | ID | Priority | State | Area | Remaining work or decision | Latest report |
 | --- | --- | --- | --- | --- | --- |
 | [#654](docs/audits/INDEX.md#finding-654) | P2 | Open | Apps | Existing on every desktop, to be planned later | [12/26 L331](docs/audits/2026/12/26.md#2026-12-26-claude-code-claude-opus-56--old-script-reads-stay-in-the-lxqt-gaps-plan-653) |
+| [#683](docs/audits/INDEX.md#finding-683) | P3 | User decision | Processes | Show everything that was read, up to 4 KiB? | [12/28 L7](docs/audits/2026/12/28.md#2026-12-28-claude-code-claude-opus-56--cpu-order-on-processes-command-line-length-and-filter-682-to-684) |
+| [#684](docs/audits/INDEX.md#finding-684) | P3 | User decision | Processes | Match the application name too? | [12/28 L9](docs/audits/2026/12/28.md#2026-12-28-claude-code-claude-opus-56--cpu-order-on-processes-command-line-length-and-filter-682-to-684) |
 
 ## Reservations
 
@@ -34,8 +36,8 @@ Next finding number #682
 
 | Report | Outcome |
 | --- | --- |
-| [2026-12-27 · Desktop warning on LXQt tried by the user (#630)](docs/audits/2026/12/27.md#2026-12-27-claude-code-claude-opus-56--desktop-warning-on-lxqt-tried-by-the-user-630) | #630 closed. Only #654 is left, for later. |
-| [2026-12-27 · Trial of LXQt and Steam games by the user (#606, #640, #641, #668 to #670)](docs/audits/2026/12/27.md#2026-12-27-claude-code-claude-opus-56--trial-of-lxqt-and-steam-games-by-the-user-606-640-641-668-to-670) | Worked on Plasma and both LXQt sessions, six findings closed. #630 needs one last look. Not committed. |
-| [2026-12-27 · The user accepts the cost of LXQt and Steam (#657, #679)](docs/audits/2026/12/27.md#2026-12-27-claude-code-claude-opus-56--the-user-accepts-the-cost-of-lxqt-and-steam-657-679) | Cost accepted, #657 and #679 closed. Installation and trials remain. |
-| [2026-12-27 · Recheck of Steam under KWin and game labels (#668, #680, #681)](docs/audits/2026/12/27.md#2026-12-27-claude-code-claude-opus-56--recheck-of-steam-under-kwin-and-game-labels-668-680-681) | #680 and #681 verified, no new findings. Steam complete on live Plasma. Cost decision and trials remain. |
-| [2026-12-27 · Steam under KWin and game label refresh](docs/audits/2026/12/27.md#2026-12-27-codex-gpt-6--steam-under-kwin-and-game-label-refresh) | Confirmed and fixed #680 and #681. Both and #668 await independent recheck. |
+| [2026-12-28 · The user accepts the cost of #686](docs/audits/2026/12/28.md#2026-12-28-claude-code-claude-opus-56--the-user-accepts-the-cost-of-686) | #686 closed. |
+| [2026-12-28 · Tracing the unchanged Processes update (#686)](docs/audits/2026/12/28.md#2026-12-28-codex-gpt-6--tracing-the-unchanged-processes-update-686) | Confirmed six extra instructions per unchanged row in this build. Cost decision pending. |
+| [2026-12-28 · Independent recheck of repeated rounding (#686)](docs/audits/2026/12/28.md#2026-12-28-codex-gpt-6--independent-recheck-of-repeated-rounding-686) | #686 passed the code check. The user decides on the small remaining cost. |
+| [2026-12-28 · Screen check of the Processes order (#682, #685)](docs/audits/2026/12/28.md#2026-12-28-claude-code-claude-opus-56--screen-check-of-the-processes-order-682-685) | Both closed after the user recorded the page. |
+| [2026-12-28 · Repeated rounding on Processes (#686)](docs/audits/2026/12/28.md#2026-12-28-claude-code-claude-opus-56--repeated-rounding-on-processes-686) | Confirmed and fixed. Awaits an independent check. |

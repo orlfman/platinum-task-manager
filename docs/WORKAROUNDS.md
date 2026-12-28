@@ -204,6 +204,12 @@ Places where our code repeats Qt's own rules, because Qt has no function for it.
 - **Here:** `ShareDelegate::paint()` (`app/aboutwindow.cpp`) asks the style for one inside a table.
 - **Checked:** no version recorded. **If it changes:** the Share column looks wrong in that style.
 
+#### A changed row moves, whichever column changed — A, silent
+`QSortFilterProxyModel` places new and changed rows in a list that it takes to be sorted. In our trace it also did that when only another column had reported a change.
+- **Here:** `ProcessModel::apply()` (`processes/procpage.cpp`) reports the sort column first, then the others, and adds rows last.
+- **Checked:** live trace with Qt 6.12.1, 2026-12-28, not in the source. #685. Tests: `orderMatchesFullSort`, `orderAfterMixedSamples`.
+- **If it changes:** rows on the Processes page are out of order until the next full sort. The values stay right.
+
 ### Unresolved
 
 #### Column widths on the Processes page — unresolved

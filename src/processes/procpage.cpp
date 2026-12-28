@@ -140,7 +140,9 @@ public:
         return {};
     }
 
-    void apply(const QList<ProcessRow> &rows)
+    // The proxy places single rows in a list that it takes to be sorted, also when
+    // only another column changed. So report the sort column first and add rows last (#685).
+    void apply(const QList<ProcessRow> &rows, int sortColumn)
     {
         m_incoming.clear();
         m_incoming.reserve(size_t(rows.size()));
@@ -154,6 +156,7 @@ public:
         m_rows.reserve(m_incoming.size());
         auto next = m_incoming.begin();
         int pos = 0;
+        bool added = false;
         while (next != m_incoming.end() || pos < rowCount()) {
             if (pos < rowCount() && (next == m_incoming.end()
                 || identityLess(m_rows[pos].row.identity, (*next)->identity))) {
@@ -161,13 +164,8 @@ public:
                 m_rows.erase(m_rows.begin() + pos);
                 endRemoveRows();
             } else if (pos == rowCount() || identityLess((*next)->identity, m_rows[pos].row.identity)) {
-                const auto &row = **next++;
-                beginInsertRows({}, pos, pos);
-                auto entry = m_rows.insert(m_rows.begin() + pos, Entry{});
-                entry->row = row;
-                format(*entry);
-                endInsertRows();
-                ++pos;
+                added = true;
+                ++next;
             } else {
                 const uint columns = update(m_rows[pos], **next);
                 for (int col = 0; col < ColumnCount; ++col) {
@@ -180,18 +178,30 @@ public:
                 ++pos;
             }
         }
-        m_incoming.clear();
         // A numeric tick should not re-sort a Name or Application view.
         // Combine adjacent columns when they have the same changed rows.
-        for (int col = 0; col < ColumnCount;) {
-            const auto [first, last] = changes[col];
-            int end = col;
-            while (end + 1 < ColumnCount && changes[end + 1] == changes[col])
-                ++end;
-            if (last >= first)
-                Q_EMIT dataChanged(index(first, col), index(last, end));
-            col = end + 1;
+        for (const bool sorted : {true, false}) {
+            for (int col = 0; col < ColumnCount;) {
+                const auto [first, last] = changes[col];
+                int end = col;
+                while (end + 1 < ColumnCount && changes[end + 1] == changes[col])
+                    ++end;
+                if (last >= first && sorted == (col <= sortColumn && sortColumn <= end))
+                    Q_EMIT dataChanged(index(first, col), index(last, end));
+                col = end + 1;
+            }
         }
+        for (pos = 0; added && pos < int(m_incoming.size()); ++pos) {
+            const auto &row = *m_incoming[pos];
+            if (pos < rowCount() && m_rows[pos].row.identity == row.identity)
+                continue;
+            beginInsertRows({}, pos, pos);
+            auto entry = m_rows.insert(m_rows.begin() + pos, Entry{});
+            entry->row = row;
+            format(*entry);
+            endInsertRows();
+        }
+        m_incoming.clear();
     }
 
     void clearCpu()
@@ -364,9 +374,9 @@ private:
             numeric(entry, Threads, m_locale.toString(row.threads));
             changed |= 1u << Threads;
         }
-        if (cpu) {
-            if (entry.cpuTenths != cpuTenths(row))
-                formatCpu(entry);
+        // A reading that shows the same number is kept but not reported.
+        if (cpu && entry.cpuTenths != cpuTenths(row)) {
+            formatCpu(entry);
             changed |= 1u << Cpu;
         }
         if (memory) {
@@ -442,9 +452,10 @@ private:
         case Pid: order = compare(a.row.identity.pid, b.row.identity.pid); break;
         case Threads: order = compare(a.row.threads, b.row.threads); break;
         case Cpu:
-            aMissing = !a.row.cpuPercent;
-            bMissing = !b.row.cpuPercent;
-            order = compare(a.row.cpuPercent, b.row.cpuPercent);
+            // By the displayed tenth, so rows only move when the number on screen changes.
+            aMissing = a.cpuTenths < 0;
+            bMissing = b.cpuTenths < 0;
+            order = compare(a.cpuTenths, b.cpuTenths);
             break;
         case Memory:
             aMissing = a.row.memory.source == ProcessMemorySource::Hidden;
@@ -896,7 +907,7 @@ void ProcessPage::hideEvent(QHideEvent *event)
 void ProcessPage::applySample(const QList<ProcessRow> &rows)
 {
     const QScopedValueRollback guard(m_restoring, true);
-    m_model->apply(rows);
+    m_model->apply(rows, m_proxy->sortColumn());
     restoreSelection();
     if (m_action)
         validateActionTarget();

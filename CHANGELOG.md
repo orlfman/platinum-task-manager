@@ -16,7 +16,7 @@ shows what is unfinished, the newest sessions and what happened on each day.
   daily file. For line numbers use the revision of the note, or
   `git show ae3e583:CHANGELOG.md`, the last one before the split.
 
-Last updated 2026-12-27
+Last updated 2026-12-28
 
 ## Unfinished work
 
@@ -26,26 +26,28 @@ work is finished or dropped. What is planned for later is in
 
 | Entry | What's left |
 | --- | --- |
+| [2026-12-28 · The user accepts the cost of #686](docs/changelog/2026/12/28.md#2026-12-28-claude-code-claude-opus-56--the-user-accepts-the-cost-of-686) | Fixes for #682, #685 and #686 finished, not installed yet. #683 and #684 wait for the user. |
 
 ## Recent sessions
 
 | Entry | Outcome |
 | --- | --- |
-| [2026-12-27 · How the other monitors read memory](docs/changelog/2026/12/27.md#2026-12-27-claude-code-claude-opus-56--how-the-other-monitors-read-memory) | KDE reads PSS about every 11 s per process, Mission Center never, we every 4 s. |
-| [2026-12-27 · Comparison repeated with Steam and Firefox closed](docs/changelog/2026/12/27.md#2026-12-27-claude-code-claude-opus-56--comparison-repeated-with-steam-and-firefox-closed) | Least CPU on every page, memory and launch as before. |
-| [2026-12-27 · Profile of the Applications page](docs/changelog/2026/12/27.md#2026-12-27-claude-code-claude-opus-56--profile-of-the-applications-page) | No regression. PSS reads dominate and grow with Steam and Firefox open. |
-| [2026-12-27 · Comparison with KDE System Monitor and Mission Center](docs/changelog/2026/12/27.md#2026-12-27-claude-code-claude-opus-56--comparison-with-kde-system-monitor-and-mission-center) | Least memory and fastest launch. KDE now uses less CPU on Applications and Processes. |
-| [2026-12-27 · README for LXQt and Steam games](docs/changelog/2026/12/27.md#2026-12-27-claude-code-claude-opus-56--readme-for-lxqt-and-steam-games) | README covers LXQt, supported desktops and Steam games. |
-| [2026-12-27 · Desktop warning on LXQt tried by the user (#630)](docs/changelog/2026/12/27.md#2026-12-27-claude-code-claude-opus-56--desktop-warning-on-lxqt-tried-by-the-user-630) | #630 closed. LXQt and Steam work committed and pushed. |
-| [2026-12-27 · Trial of LXQt and Steam games by the user (#606, #640, #641, #668 to #670)](docs/changelog/2026/12/27.md#2026-12-27-claude-code-claude-opus-56--trial-of-lxqt-and-steam-games-by-the-user-606-640-641-668-to-670) | Worked on Plasma and both LXQt sessions, six findings closed. #630 needs one last look. Not committed. |
-| [2026-12-27 · The user accepts the cost of LXQt and Steam (#657, #679)](docs/changelog/2026/12/27.md#2026-12-27-claude-code-claude-opus-56--the-user-accepts-the-cost-of-lxqt-and-steam-657-679) | Cost accepted, #657 and #679 closed. Installation and trials remain. |
-| [2026-12-27 · Recheck of Steam under KWin and game labels (#668, #680, #681)](docs/changelog/2026/12/27.md#2026-12-27-claude-code-claude-opus-56--recheck-of-steam-under-kwin-and-game-labels-668-680-681) | #680 and #681 verified, no new findings. Steam complete on live Plasma. Cost decision and trials remain. |
-| [2026-12-27 · Steam under KWin and game label refresh](docs/changelog/2026/12/27.md#2026-12-27-codex-gpt-6--steam-under-kwin-and-game-label-refresh) | Confirmed and fixed #680 and #681. Both and #668 await independent recheck. |
+| [2026-12-28 · The user accepts the cost of #686](docs/changelog/2026/12/28.md#2026-12-28-claude-code-claude-opus-56--the-user-accepts-the-cost-of-686) | #686 closed. Nothing is left before the commit. |
+| [2026-12-28 · Tracing the unchanged Processes update (#686)](docs/changelog/2026/12/28.md#2026-12-28-codex-gpt-6--tracing-the-unchanged-processes-update-686) | Confirmed six extra instructions per unchanged row in this build. Cost decision pending. |
+| [2026-12-28 · Where the remaining cost of #686 comes from](docs/changelog/2026/12/28.md#2026-12-28-claude-code-claude-opus-56--where-the-remaining-cost-of-686-comes-from) | Six instructions per row for the right order, the rest is code placement. |
+| [2026-12-28 · Independent recheck of repeated rounding (#686)](docs/changelog/2026/12/28.md#2026-12-28-codex-gpt-6--independent-recheck-of-repeated-rounding-686) | #686 passed the code check. The user decides on the small remaining cost. |
+| [2026-12-28 · Screen check of the Processes order (#682, #685)](docs/changelog/2026/12/28.md#2026-12-28-claude-code-claude-opus-56--screen-check-of-the-processes-order-682-685) | The order is right on screen, #682 and #685 closed. |
+| [2026-12-28 · Repeated rounding on Processes (#686)](docs/changelog/2026/12/28.md#2026-12-28-claude-code-claude-opus-56--repeated-rounding-on-processes-686) | Invisible CPU changes no longer cost anything afterwards. |
+| [2026-12-28 · Independent recheck of Processes order (#682, #685, #686)](docs/changelog/2026/12/28.md#2026-12-28-codex-gpt-6--independent-recheck-of-processes-order-682-685-686) | #682 and #685 passed code checks and await the user. #686 remains open after a hidden change. |
+| [2026-12-28 · Order on Processes after mixed updates (#682, #685, #686)](docs/changelog/2026/12/28.md#2026-12-28-claude-code-claude-opus-56--order-on-processes-after-mixed-updates-682-685-686) | Codex's findings confirmed and fixed. The order is right on every column. |
+| [2026-12-28 · Processes CPU sort recheck (#682)](docs/changelog/2026/12/28.md#2026-12-28-codex-gpt-6--processes-cpu-sort-recheck-682) | #682 reopened after a mixed update reversed ties. Wrong CPU order and a small cost on unchanged samples recorded. |
+| [2026-12-28 · CPU order on Processes, command line length and filter (#682 to #684)](docs/changelog/2026/12/28.md#2026-12-28-claude-code-claude-opus-56--cpu-order-on-processes-command-line-length-and-filter-682-to-684) | Rows with the same CPU number no longer swap places. Two choices for the user. |
 
 ## Days
 
 | Day | Entries | What happened |
 | --- | ---: | --- |
+| [2026-12-28](docs/changelog/2026/12/28.md) | 10 | Processes order fixed, verified and seen on screen (#682, #685). Repeated rounding fixed, remaining cost traced and accepted (#686). |
 | [2026-12-27](docs/changelog/2026/12/27.md) | 31 | LXQt fixes through #667 rechecked. Built the starts plan and Steam game rows (#668–#675) and fixed six self-audit findings. Gemini's independent audit verified #671–#678, moved #679 to User decision, opened #680–#681 and reopened #668. Both new issues fixed and rechecked. Cost accepted, installed and tried on Plasma and LXQt. |
 | [2026-12-26](docs/changelog/2026/12/26.md) | 14 | LXQt trial, gaps plan and approval. Part A stopped on #653. Part B pending. |
 | [2026-12-25](docs/changelog/2026/12/25.md) | 58 | Changelog split into daily files, `PLAN.md` shortened. Supported desktops decided: Plasma, then LXQt, Wayland and systemd only. Login sessions through `libsystemd`. Close says so when it can't see windows. Cancel is the real default on Plasma in every question that ends something. Desktop header and nonblocking messages built; #627–#629 fixed and verified. LXQt apps planned (#606, #630), audited (#631–#636), rechecked, built with #637, and independently audited (#637 verified). #638 and #639 verified twice. |

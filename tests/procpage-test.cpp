@@ -1020,6 +1020,150 @@ private Q_SLOTS:
         }
     }
 
+    // CPU sorts by the displayed tenth, so rows that show the same number stay
+    // in PID order and a change that can't be seen reports nothing (#682).
+    void cpuSortsByDisplayedTenth()
+    {
+        View view;
+        auto sample = rows();
+        sample[0].cpuPercent = 0.02;
+        sample[1].cpuPercent.reset();
+        sample[2].cpuPercent = 0.0;
+        sample[3].cpuPercent = 0.04;
+        view.page.applySample(sample);
+        const QList<uint> tied{22, 33, 44, 11}; // PID order both ways, no reading last
+        view.table->sortByColumn(3, Qt::AscendingOrder);
+        QCOMPARE(view.pids(), tied);
+        view.table->sortByColumn(3, Qt::DescendingOrder);
+        QCOMPARE(view.pids(), tied);
+
+        QSignalSpy changed(view.proxy->sourceModel(), &QAbstractItemModel::dataChanged);
+        QSignalSpy moved(view.proxy, &QAbstractItemModel::layoutChanged);
+        sample[0].cpuPercent = 0.04;
+        sample[2].cpuPercent = 0.03;
+        sample[3].cpuPercent = 0.0;
+        view.page.applySample(sample);
+        QCOMPARE(view.pids(), tied);
+        QCOMPARE(changed.size(), 0);
+        QCOMPARE(moved.size(), 0);
+
+        // Another column changing with it doesn't bring the raw value back.
+        sample[0].threads = 12;
+        view.page.applySample(sample);
+        QCOMPARE(view.pids(), tied);
+
+        sample[3].cpuPercent = 0.06;
+        view.page.applySample(sample);
+        QCOMPARE(view.pids(), (QList<uint>{44, 22, 33, 11}));
+        sample[3].cpuPercent = 0.01;
+        view.page.applySample(sample);
+        QCOMPARE(view.pids(), tied);
+
+        // A measured zero and no reading are still different.
+        sample[3].cpuPercent.reset();
+        view.page.applySample(sample);
+        QCOMPARE(view.pids(), (QList<uint>{22, 33, 11, 44}));
+        view.page.clearCpu();
+        QCOMPARE(view.proxy->index(0, 3).data().toString(), u"\u2014"_s);
+        view.page.applySample(sample);
+        QCOMPARE(view.pids(), (QList<uint>{22, 33, 11, 44}));
+    }
+
+    // New rows go into a sorted list, so the values that changed in the same
+    // sample have to be in place before (#685).
+    void orderAfterMixedSamples()
+    {
+        const auto row = [](uint pid, std::optional<double> cpu, quint64 start = 1) {
+            ProcessRow row;
+            row.identity = {pid, start};
+            row.name = u"Alpha"_s;
+            row.state = 'S';
+            row.cpuPercent = cpu;
+            return row;
+        };
+        const auto order = [](Qt::SortOrder direction, const QList<ProcessRow> &before, const QList<ProcessRow> &after) {
+            View view;
+            view.table->sortByColumn(3, direction);
+            view.page.applySample(before);
+            view.page.applySample(after);
+            return view.pids();
+        };
+        const auto up = Qt::AscendingOrder, down = Qt::DescendingOrder;
+        QCOMPARE(order(up, {row(10, 1), row(11, 0)}, {row(10, 1.02), row(11, 3), row(12, 1.04)}),
+                 (QList<uint>{10, 12, 11}));
+        QCOMPARE(order(down, {row(10, 2), row(11, 3)}, {row(10, 2.02), row(11, 0), row(12, 1)}),
+                 (QList<uint>{10, 12, 11}));
+        QCOMPARE(order(up, {row(10, 0), row(12, 0)}, {row(10, 3), row(11, 2), row(12, 0)}),
+                 (QList<uint>{12, 11, 10}));
+        QCOMPARE(order(up, {row(10, {}), row(11, {}), row(12, {})}, {row(10, {}), row(11, 0), row(12, {}), row(13, 1)}),
+                 (QList<uint>{11, 13, 10, 12}));
+        QCOMPARE(order(up, {row(10, 1), row(11, 0), row(12, 1)}, {row(10, 3), row(11, 2, 2), row(12, 1.02)}),
+                 (QList<uint>{12, 11, 10}));
+    }
+
+    // Every column, both ways, with and without a filter: processes start, end,
+    // are renamed or reuse a number, and the order is the one of a full sort.
+    void orderMatchesFullSort_data()
+    {
+        QTest::addColumn<int>("column");
+        QTest::addColumn<bool>("filtered");
+        for (int column = 0; column < 7; ++column) {
+            QTest::addRow("%d", column) << column << false;
+            QTest::addRow("%d-filter", column) << column << true;
+        }
+    }
+
+    void orderMatchesFullSort()
+    {
+        QFETCH(int, column);
+        QFETCH(bool, filtered);
+        for (const auto direction : {Qt::AscendingOrder, Qt::DescendingOrder}) {
+            View view;
+            view.table->sortByColumn(column, direction);
+            if (filtered)
+                view.filter->setText(u"beta"_s);
+            quint32 seed = 685;
+            const auto pick = [&seed](quint32 count) {
+                seed = seed * 1664525u + 1013904223u;
+                return (seed >> 16) % count;
+            };
+            QList<ProcessRow> all;
+            for (uint pid = 10; pid < 22; ++pid) {
+                ProcessRow row;
+                row.identity = {pid, 1};
+                row.name = u"Alpha"_s;
+                row.state = 'S';
+                all.append(row);
+            }
+            const std::array<std::optional<double>, 7> cpu{std::nullopt, 0.0, 0.02, 0.04, 1.0, 1.02, 3.0};
+            for (int step = 0; step < 400; ++step) {
+                QList<ProcessRow> sample;
+                for (auto &row : all) {
+                    if (pick(12) == 0)
+                        ++row.identity.startTime;
+                    if (pick(3) == 0)
+                        row.cpuPercent = cpu[pick(cpu.size())];
+                    if (pick(5) == 0)
+                        row.name = pick(2) ? u"Alpha"_s : u"Beta"_s;
+                    if (pick(5) == 0)
+                        row.appName = pick(2) ? QString() : u"App %1"_s.arg(pick(3));
+                    if (pick(4) == 0)
+                        row.memory = pick(4) ? pss(pick(3) * 1000) : ProcessMemory{};
+                    if (pick(5) == 0)
+                        row.threads = 1 + pick(3);
+                    if (pick(6) == 0)
+                        row.state = "RSD"[pick(3)];
+                    if (pick(5))
+                        sample.append(row);
+                }
+                view.page.applySample(sample);
+                const auto shown = view.pids();
+                view.proxy->invalidate();
+                QVERIFY2(shown == view.pids(), qPrintable(u"step %1"_s.arg(step)));
+            }
+        }
+    }
+
     void values()
     {
         View view;

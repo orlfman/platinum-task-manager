@@ -2,10 +2,9 @@
 
 ## Status
 
-**Steam under KWin and game label refresh, 2026-12-27 (Codex, GPT-6).** [Audit](docs/audits/2026/12/27.md#2026-12-27-codex-gpt-6--steam-under-kwin-and-game-label-refresh) · [Measurements](docs/performance/2026/12/27.md#2026-12-27-codex-gpt-6--steam-under-kwin-and-game-label-refresh) · [Entry](docs/changelog/2026/12/27.md#2026-12-27-codex-gpt-6--steam-under-kwin-and-game-label-refresh) · [Current findings](AUDIT.md)
-Confirmed and fixed both Gemini findings. The user approved the limited KWin exception.
-Release and sanitizer suites passed 26/26 each. Built over `bf558aa`.
-Release `build/system` prepared. Reviewed, cost accepted, installed and tried by the user on Plasma and LXQt.
+**Order on Processes finished, 2026-12-28 (Claude Code, Claude Opus 5.6).** [Decision](docs/audits/2026/12/28.md#2026-12-28-claude-code-claude-opus-56--the-user-accepts-the-cost-of-686) · [Entry](docs/changelog/2026/12/28.md#2026-12-28-claude-code-claude-opus-56--the-user-accepts-the-cost-of-686) · [Current findings](AUDIT.md)
+Both order fixes (#682, #685) are verified and seen on screen. #686 is fixed, and the user accepted its small remaining cost.
+Not installed yet.
 
 ### Claims
 
@@ -35,6 +34,8 @@ findings from then are settled, #439 is verified in the index, and the screensho
   Preferences window and Intel's xe driver have no
   [current baseline](docs/PERFORMANCE.md#current-baselines).
 - **Tag a first release.**
+- **Command line dialog (#683):** show everything that was read (up to 4 KiB) instead of 512 characters?
+- **Processes filter (#684):** match the application name too?
 
 ### Later
 

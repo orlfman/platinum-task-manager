@@ -702,6 +702,11 @@ Jump to [#1](#finding-1) · [#100](#finding-100) · [#200](#finding-200) · [#30
 | <a id="finding-679"></a>#679 | P2 | App control | Steam rechecks repeat all ancestry walks for every signal | Accepted | [12/27 L423](2026/12/27.md#2026-12-27-codex-gpt-6--steam-action-audit) | [12/27 L532](2026/12/27.md#2026-12-27-claude-code-claude-opus-56--the-user-accepts-the-cost-of-lxqt-and-steam-657-679) |
 | <a id="finding-680"></a>#680 | P2 | Apps | Steam disappears on real LXQt + KWin because `kwin_wayland` hides its executable | Verified in code | [12/27 L459](2026/12/27.md#2026-12-27-antigravity-gemini-neon--independent-audit-of-lxqt-starts-and-steam-games-668-to-681) | [12/27 L518](2026/12/27.md#2026-12-27-claude-code-claude-opus-56--recheck-of-steam-under-kwin-and-game-labels-668-680-681) |
 | <a id="finding-681"></a>#681 | P3 | Apps | Steam game display name cache ignores in-place desktop edits when inotify watches are unavailable | Verified in code | [12/27 L461](2026/12/27.md#2026-12-27-antigravity-gemini-neon--independent-audit-of-lxqt-starts-and-steam-games-668-to-681) | [12/27 L522](2026/12/27.md#2026-12-27-claude-code-claude-opus-56--recheck-of-steam-under-kwin-and-game-labels-668-680-681) |
+| <a id="finding-682"></a>#682 | P3 | Processes | CPU sort moves rows that show the same number | Verified in code | [12/28 L5](2026/12/28.md#2026-12-28-claude-code-claude-opus-56--cpu-order-on-processes-command-line-length-and-filter-682-to-684) | [12/28 L109](2026/12/28.md#2026-12-28-codex-gpt-6--independent-recheck-of-repeated-rounding-686) |
+| <a id="finding-683"></a>#683 | P3 | Processes | Command line dialog stops at 512 characters | User decision | [12/28 L7](2026/12/28.md#2026-12-28-claude-code-claude-opus-56--cpu-order-on-processes-command-line-length-and-filter-682-to-684) | [12/28 L7](2026/12/28.md#2026-12-28-claude-code-claude-opus-56--cpu-order-on-processes-command-line-length-and-filter-682-to-684) |
+| <a id="finding-684"></a>#684 | P3 | Processes | Filter ignores the Application column | User decision | [12/28 L9](2026/12/28.md#2026-12-28-claude-code-claude-opus-56--cpu-order-on-processes-command-line-length-and-filter-682-to-684) | [12/28 L9](2026/12/28.md#2026-12-28-claude-code-claude-opus-56--cpu-order-on-processes-command-line-length-and-filter-682-to-684) |
+| <a id="finding-685"></a>#685 | P2 | Processes | Order breaks when a process starts or reuses a PID during value changes | Verified in code | [12/28 L19](2026/12/28.md#2026-12-28-codex-gpt-6--processes-cpu-sort-recheck-682) | [12/28 L111](2026/12/28.md#2026-12-28-codex-gpt-6--independent-recheck-of-repeated-rounding-686) |
+| <a id="finding-686"></a>#686 | P2 | Processes | Repeated identical CPU readings cost more to apply | Accepted | [12/28 L21](2026/12/28.md#2026-12-28-codex-gpt-6--processes-cpu-sort-recheck-682) | [12/28 L129](2026/12/28.md#2026-12-28-claude-code-claude-opus-56--the-user-accepts-the-cost-of-686) |
 
 ## Calendar
 
@@ -738,6 +743,7 @@ ranges. Its last row covers only the original prefix of December 23.
 | [2026-12-25](2026/12/25.md) | 49 |
 | [2026-12-26](2026/12/26.md) | 14 |
 | [2026-12-27](2026/12/27.md) | 26 |
+| [2026-12-28](2026/12/28.md) | 9 |
 
 ### Reports without a Platinum ID in the original log
 
