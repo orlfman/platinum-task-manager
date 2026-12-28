@@ -31,6 +31,7 @@ work is finished or dropped. What is planned for later is in
 
 | Entry | Outcome |
 | --- | --- |
+| [2026-12-27 · How the other monitors read memory](docs/changelog/2026/12/27.md#2026-12-27-claude-code-claude-opus-56--how-the-other-monitors-read-memory) | KDE reads PSS about every 11 s per process, Mission Center never, we every 4 s. |
 | [2026-12-27 · Comparison repeated with Steam and Firefox closed](docs/changelog/2026/12/27.md#2026-12-27-claude-code-claude-opus-56--comparison-repeated-with-steam-and-firefox-closed) | Least CPU on every page, memory and launch as before. |
 | [2026-12-27 · Profile of the Applications page](docs/changelog/2026/12/27.md#2026-12-27-claude-code-claude-opus-56--profile-of-the-applications-page) | No regression. PSS reads dominate and grow with Steam and Firefox open. |
 | [2026-12-27 · Comparison with KDE System Monitor and Mission Center](docs/changelog/2026/12/27.md#2026-12-27-claude-code-claude-opus-56--comparison-with-kde-system-monitor-and-mission-center) | Least memory and fastest launch. KDE now uses less CPU on Applications and Processes. |
@@ -40,13 +41,12 @@ work is finished or dropped. What is planned for later is in
 | [2026-12-27 · The user accepts the cost of LXQt and Steam (#657, #679)](docs/changelog/2026/12/27.md#2026-12-27-claude-code-claude-opus-56--the-user-accepts-the-cost-of-lxqt-and-steam-657-679) | Cost accepted, #657 and #679 closed. Installation and trials remain. |
 | [2026-12-27 · Recheck of Steam under KWin and game labels (#668, #680, #681)](docs/changelog/2026/12/27.md#2026-12-27-claude-code-claude-opus-56--recheck-of-steam-under-kwin-and-game-labels-668-680-681) | #680 and #681 verified, no new findings. Steam complete on live Plasma. Cost decision and trials remain. |
 | [2026-12-27 · Steam under KWin and game label refresh](docs/changelog/2026/12/27.md#2026-12-27-codex-gpt-6--steam-under-kwin-and-game-label-refresh) | Confirmed and fixed #680 and #681. Both and #668 await independent recheck. |
-| [2026-12-27 · Independent audit of LXQt starts and Steam games (#668 to #681)](docs/changelog/2026/12/27.md#2026-12-27-antigravity-gemini-neon--independent-audit-of-lxqt-starts-and-steam-games-668-to-681) | Verified #671–#678 in code; #679 to User decision; opened P2 #680 (LXQt + KWin Steam disappears on `kwin_wayland` `EACCES`) and P3 #681; reopened #668. Hold installation. |
 
 ## Days
 
 | Day | Entries | What happened |
 | --- | ---: | --- |
-| [2026-12-27](docs/changelog/2026/12/27.md) | 30 | LXQt fixes through #667 rechecked. Built the starts plan and Steam game rows (#668–#675) and fixed six self-audit findings. Gemini's independent audit verified #671–#678, moved #679 to User decision, opened #680–#681 and reopened #668. Both new issues fixed and rechecked. Cost accepted, installed and tried on Plasma and LXQt. |
+| [2026-12-27](docs/changelog/2026/12/27.md) | 31 | LXQt fixes through #667 rechecked. Built the starts plan and Steam game rows (#668–#675) and fixed six self-audit findings. Gemini's independent audit verified #671–#678, moved #679 to User decision, opened #680–#681 and reopened #668. Both new issues fixed and rechecked. Cost accepted, installed and tried on Plasma and LXQt. |
 | [2026-12-26](docs/changelog/2026/12/26.md) | 14 | LXQt trial, gaps plan and approval. Part A stopped on #653. Part B pending. |
 | [2026-12-25](docs/changelog/2026/12/25.md) | 58 | Changelog split into daily files, `PLAN.md` shortened. Supported desktops decided: Plasma, then LXQt, Wayland and systemd only. Login sessions through `libsystemd`. Close says so when it can't see windows. Cancel is the real default on Plasma in every question that ends something. Desktop header and nonblocking messages built; #627–#629 fixed and verified. LXQt apps planned (#606, #630), audited (#631–#636), rechecked, built with #637, and independently audited (#637 verified). #638 and #639 verified twice. |
 | [2026-12-24](docs/changelog/2026/12/24.md) | 53 | Memory figure for apps that hide themselves, Processes headings with large fonts, app control for start scripts and terminal units. Record of workarounds, first live run on Intel's xe driver, `docs/` and the performance log organized. |
