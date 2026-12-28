@@ -2,9 +2,9 @@
 
 ## Status
 
-**Full command line and filter by application finished, 2026-12-28 (Claude Code, Claude Opus 5.6).** [Decision](docs/audits/2026/12/28.md#2026-12-28-claude-code-claude-opus-56--the-user-accepts-the-cost-of-the-filter-684) · [Entry](docs/changelog/2026/12/28.md#2026-12-28-claude-code-claude-opus-56--the-user-accepts-the-cost-of-the-filter-684) · [Current findings](AUDIT.md)
-Verified, seen on screen and accepted by the user (#683, #684, #687, decision 50).
-Committed as `5716959` and [installed by the user](docs/changelog/2026/12/28.md#2026-12-28-claude-code-claude-opus-56--full-command-line-and-filter-installed-683-684-687).
+**Old claims and parents, 2026-12-28 (Claude Code, Claude Opus 5.6).** [Audit](docs/audits/2026/12/28.md#2026-12-28-claude-code-claude-opus-56--old-claims-no-longer-hand-a-process-to-its-parent-705) · [Measurements](docs/performance/2026/12/28.md#2026-12-28-claude-code-claude-opus-56--old-claims-no-longer-hand-a-process-to-its-parent-705) · [Entry](docs/changelog/2026/12/28.md#2026-12-28-claude-code-claude-opus-56--old-claims-no-longer-hand-a-process-to-its-parent-705) · [Current findings](AUDIT.md)
+Fixed Codex's finding #705. #704 is verified by Gemini and Codex. Release and sanitizer tests pass.
+The user [accepted the cost](docs/changelog/2026/12/28.md#2026-12-28-claude-code-claude-opus-56--the-user-accepts-the-check-before-actions-699). Not installed yet, #705 needs an independent check. Then rewrite the [drive plan](docs/plans/PLAN-NETWORK-DRIVES.md) (#654). The version installed is `5716959`.
 
 ### Claims
 
@@ -22,7 +22,8 @@ Committed as `5716959` and [installed by the user](docs/changelog/2026/12/28.md#
 
 The feature freeze continues (decision 44). See the [register](AUDIT.md) for open findings and rechecks.
 
-- **#654** (later): an entry on a network drive that doesn't answer can hold up readings, on every desktop.
+- **Changed start scripts (#651, #699, #705):** installation, and an independent check of #705.
+- **Drives that don't answer (#654):** rewrite the [plan](docs/plans/PLAN-NETWORK-DRIVES.md) after that.
 
 ### For the user to decide
 
@@ -34,6 +35,7 @@ findings from then are settled, #439 is verified in the index, and the screensho
   Preferences window and Intel's xe driver have no
   [current baseline](docs/PERFORMANCE.md#current-baselines).
 - **Tag a first release.**
+- **Drives that don't answer (#654):** refuse actions while the owner of a process can't be checked? Codex recommends it, too.
 
 ### Later
 

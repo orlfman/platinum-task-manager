@@ -4,13 +4,13 @@
 
 Last updated 2026-12-28
 
-Next finding number #688
+Next finding number #706
 
 ## Current counts
 
 | Priority | Open | Plan recheck | Code recheck | User decision | Needs reconciliation |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| P1 | 0 | 0 | 0 | 0 | 0 |
+| P1 | 8 | 0 | 3 | 0 | 0 |
 | P2 | 1 | 0 | 0 | 0 | 0 |
 | P3 | 0 | 0 | 0 | 0 | 0 |
 
@@ -18,7 +18,18 @@ Next finding number #688
 
 | ID | Priority | State | Area | Remaining work or decision | Latest report |
 | --- | --- | --- | --- | --- | --- |
-| [#654](docs/audits/INDEX.md#finding-654) | P2 | Open | Apps | Existing on every desktop, to be planned later | [12/26 L331](docs/audits/2026/12/26.md#2026-12-26-claude-code-claude-opus-56--old-script-reads-stay-in-the-lxqt-gaps-plan-653) |
+| [#651](docs/audits/INDEX.md#finding-651) | P1 | Code recheck | Apps | Independent check of #705 | [12/28 L590](docs/audits/2026/12/28.md#2026-12-28-claude-code-claude-opus-56--old-claims-no-longer-hand-a-process-to-its-parent-705) |
+| [#654](docs/audits/INDEX.md#finding-654) | P1 | Open | Apps | Rewrite the [plan](docs/plans/PLAN-NETWORK-DRIVES.md) after its audit | [12/28 L215](docs/audits/2026/12/28.md#2026-12-28-codex-gpt-6--independent-drive-plan-audit-654) |
+| [#688](docs/audits/INDEX.md#finding-688) | P1 | Open | Startup | Part of the new plan | [12/28 L219](docs/audits/2026/12/28.md#2026-12-28-codex-gpt-6--independent-drive-plan-audit-654) |
+| [#689](docs/audits/INDEX.md#finding-689) | P1 | Open | UI | Part of the new plan | [12/28 L221](docs/audits/2026/12/28.md#2026-12-28-codex-gpt-6--independent-drive-plan-audit-654) |
+| [#690](docs/audits/INDEX.md#finding-690) | P1 | Open | App control | Part of the new plan | [12/28 L223](docs/audits/2026/12/28.md#2026-12-28-codex-gpt-6--independent-drive-plan-audit-654) |
+| [#691](docs/audits/INDEX.md#finding-691) | P1 | Open | Apps | Part of the new plan | [12/28 L227](docs/audits/2026/12/28.md#2026-12-28-codex-gpt-6--independent-drive-plan-audit-654) |
+| [#692](docs/audits/INDEX.md#finding-692) | P2 | Open | Apps | Part of the new plan | [12/28 L231](docs/audits/2026/12/28.md#2026-12-28-codex-gpt-6--independent-drive-plan-audit-654) |
+| [#693](docs/audits/INDEX.md#finding-693) | P1 | Open | Apps | Part of the new plan | [12/28 L233](docs/audits/2026/12/28.md#2026-12-28-codex-gpt-6--independent-drive-plan-audit-654) |
+| [#694](docs/audits/INDEX.md#finding-694) | P1 | Open | App control | Check before each signal, or accept the short gap | [12/28 L248](docs/audits/2026/12/28.md#2026-12-28-codex-gpt-6--independent-drive-plan-audit-654) |
+| [#696](docs/audits/INDEX.md#finding-696) | P1 | Open | Apps | Part of the new plan | [12/28 L267](docs/audits/2026/12/28.md#2026-12-28-codex-gpt-6--independent-drive-plan-audit-654) |
+| [#699](docs/audits/INDEX.md#finding-699) | P1 | Code recheck | App control | Independent check of #705. The user accepted the cost | [12/28 L592](docs/audits/2026/12/28.md#2026-12-28-claude-code-claude-opus-56--old-claims-no-longer-hand-a-process-to-its-parent-705) |
+| [#705](docs/audits/INDEX.md#finding-705) | P1 | Code recheck | App control | Independent check of #705 | [12/28 L586](docs/audits/2026/12/28.md#2026-12-28-claude-code-claude-opus-56--old-claims-no-longer-hand-a-process-to-its-parent-705) |
 
 ## Reservations
 
@@ -34,8 +45,8 @@ Next finding number #688
 
 | Report | Outcome |
 | --- | --- |
-| [2026-12-28 · The user accepts the cost of the filter (#684)](docs/audits/2026/12/28.md#2026-12-28-claude-code-claude-opus-56--the-user-accepts-the-cost-of-the-filter-684) | #684 closed. Only #654 is left, for later. |
-| [2026-12-28 · Screen check of the command line and the filter (#683, #684)](docs/audits/2026/12/28.md#2026-12-28-claude-code-claude-opus-56--screen-check-of-the-command-line-and-the-filter-683-684) | Both work on screen, #683 closed. The cost of #684 awaits the user. |
-| [2026-12-28 · Independent command line boundary recheck (#683, #687)](docs/audits/2026/12/28.md#2026-12-28-codex-gpt-6--independent-command-line-boundary-recheck-683-687) | #687 verified, the dialog and filter await user review. |
-| [2026-12-28 · Broken characters at the command line limit (#683, #687)](docs/audits/2026/12/28.md#2026-12-28-claude-code-claude-opus-56--broken-characters-at-the-command-line-limit-683-687) | #687 confirmed and fixed, awaits an independent check. |
-| [2026-12-28 · Independent Processes dialog and filter check (#683, #684, #687)](docs/audits/2026/12/28.md#2026-12-28-codex-gpt-6--independent-processes-dialog-and-filter-check-683-684-687) | Application filtering passed, malformed command text at the limit needs a fix (#687). |
+| [2026-12-28 · Old claims no longer hand a process to its parent (#705)](docs/audits/2026/12/28.md#2026-12-28-claude-code-claude-opus-56--old-claims-no-longer-hand-a-process-to-its-parent-705) | Fixed. It was also in the installed version. Awaits an independent check. |
+| [2026-12-28 · Login rivals and parent ownership](docs/audits/2026/12/28.md#2026-12-28-codex-gpt-6--login-rivals-and-parent-ownership) | #704 verified. A retained rival lets a parent claim a login child (#705). |
+| [2026-12-28 · Independent recheck of #704, #651 and #699](docs/audits/2026/12/28.md#2026-12-28-antigravity-gemini-neon--independent-recheck-of-704-651-and-699) | #704 and #651 verified in code; #699 awaits only the user's OK on ~5–6 ms per action check. |
+| [2026-12-28 · Command lines are read fresh before actions, too (#704)](docs/audits/2026/12/28.md#2026-12-28-claude-code-claude-opus-56--command-lines-are-read-fresh-before-actions-too-704) | Fixed. An action trusts nothing from before but vetoes. Awaits an independent check. |
+| [2026-12-28 · Login command paths after the reset fixes](docs/audits/2026/12/28.md#2026-12-28-codex-gpt-6--login-command-paths-after-the-reset-fixes) | Verified #702 and #703. A broken command path can still authorize a login PID (#704). |

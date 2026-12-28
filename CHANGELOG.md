@@ -26,27 +26,28 @@ work is finished or dropped. What is planned for later is in
 
 | Entry | What's left |
 | --- | --- |
+| [2026-12-28 · The user accepts the check before actions (#699)](docs/changelog/2026/12/28.md#2026-12-28-claude-code-claude-opus-56--the-user-accepts-the-check-before-actions-699) | Fixes for #651, #695 and #697 to #705 not installed yet. Independent check of #705. The drive plan has to be rewritten. |
 
 ## Recent sessions
 
 | Entry | Outcome |
 | --- | --- |
-| [2026-12-28 · Full command line and filter installed (#683, #684, #687)](docs/changelog/2026/12/28.md#2026-12-28-claude-code-claude-opus-56--full-command-line-and-filter-installed-683-684-687) | The user installed `5716959`, the files match the build. |
-| [2026-12-28 · The user accepts the cost of the filter (#684)](docs/changelog/2026/12/28.md#2026-12-28-claude-code-claude-opus-56--the-user-accepts-the-cost-of-the-filter-684) | #684 closed. Full command line and filter finished. |
-| [2026-12-28 · Screen check of the command line and the filter (#683, #684)](docs/changelog/2026/12/28.md#2026-12-28-claude-code-claude-opus-56--screen-check-of-the-command-line-and-the-filter-683-684) | The user confirmed both on screen, #683 closed. |
-| [2026-12-28 · The user records the filter and the command line dialog (#683, #684)](docs/changelog/2026/12/28.md#2026-12-28-claude-code-claude-opus-56--the-user-records-the-filter-and-the-command-line-dialog-683-684) | The filter works on screen. A command line over 512 characters is still to be seen. |
-| [2026-12-28 · Independent command line boundary recheck (#683, #687)](docs/changelog/2026/12/28.md#2026-12-28-codex-gpt-6--independent-command-line-boundary-recheck-683-687) | #687 verified, the dialog and filter await user review. |
-| [2026-12-28 · Broken characters at the command line limit (#683, #687)](docs/changelog/2026/12/28.md#2026-12-28-claude-code-claude-opus-56--broken-characters-at-the-command-line-limit-683-687) | Broken characters at the limit show again, only cut ones are dropped. |
-| [2026-12-28 · Independent Processes dialog and filter check (#683, #684, #687)](docs/changelog/2026/12/28.md#2026-12-28-codex-gpt-6--independent-processes-dialog-and-filter-check-683-684-687) | Application filtering passed, malformed command text at the limit needs a fix (#687). |
-| [2026-12-28 · Full command line and filter by application (#683, #684)](docs/changelog/2026/12/28.md#2026-12-28-claude-code-claude-opus-56--full-command-line-and-filter-by-application-683-684) | Command lines are shown up to 4 KiB, the filter finds application names. |
-| [2026-12-28 · Processes command line and filter review (#683, #684)](docs/changelog/2026/12/28.md#2026-12-28-codex-gpt-6--processes-command-line-and-filter-review-683-684) | Both proposals reviewed and awaiting the user. |
-| [2026-12-28 · Processes fixes installed (#682, #685, #686)](docs/changelog/2026/12/28.md#2026-12-28-claude-code-claude-opus-56--processes-fixes-installed-682-685-686) | The user installed `2605498`, the files match the build. |
+| [2026-12-28 · The user accepts the check before actions (#699)](docs/changelog/2026/12/28.md#2026-12-28-claude-code-claude-opus-56--the-user-accepts-the-check-before-actions-699) | Cost accepted, commit before the check of #705. |
+| [2026-12-28 · Old claims no longer hand a process to its parent (#705)](docs/changelog/2026/12/28.md#2026-12-28-claude-code-claude-opus-56--old-claims-no-longer-hand-a-process-to-its-parent-705) | #705 fixed, which is also in the installed version. |
+| [2026-12-28 · Login rivals and parent ownership](docs/changelog/2026/12/28.md#2026-12-28-codex-gpt-6--login-rivals-and-parent-ownership) | #704 verified. A retained rival lets a parent claim a login child (#705). |
+| [2026-12-28 · Independent recheck of #704, #651 and #699](docs/changelog/2026/12/28.md#2026-12-28-antigravity-gemini-neon--independent-recheck-of-704-651-and-699) | #704 and #651 verified in code; #699 waits only for user OK on ~5–6 ms per action check. |
+| [2026-12-28 · Command lines are read fresh before actions, too (#704)](docs/changelog/2026/12/28.md#2026-12-28-claude-code-claude-opus-56--command-lines-are-read-fresh-before-actions-too-704) | #704 fixed. The random test finds it by itself. |
+| [2026-12-28 · Login command paths after the reset fixes](docs/changelog/2026/12/28.md#2026-12-28-codex-gpt-6--login-command-paths-after-the-reset-fixes) | Verified #702 and #703. A broken command path can still authorize a login PID (#704). |
+| [2026-12-28 · Actions after a reset or cancellation (#702, #703)](docs/changelog/2026/12/28.md#2026-12-28-claude-code-claude-opus-56--actions-after-a-reset-or-cancellation-702-703) | Codex's two findings fixed, and a random test for actions. |
+| [2026-12-28 · Action checks after a reset or cancellation](docs/changelog/2026/12/28.md#2026-12-28-codex-gpt-6--action-checks-after-a-reset-or-cancellation) | Two stale PID eligibility results reproduced (#702 and #703). |
+| [2026-12-28 · Codex's review of the file watch (#651)](docs/changelog/2026/12/28.md#2026-12-28-claude-code-claude-opus-56--codexs-review-of-the-file-watch-651) | Four of Codex's six points fixed, two stay as known limits. |
+| [2026-12-28 · Independent recheck of fresh action reads and #697 to #701 (#651, #695, #697 to #701)](docs/changelog/2026/12/28.md#2026-12-28-antigravity-gemini-neon--independent-recheck-of-fresh-action-reads-and-697-to-701-651-695-697-to-701) | #695, #697, #698, #700, #701 verified in code; #651 and #699 await user OK on the ~6 ms action check. |
 
 ## Days
 
 | Day | Entries | What happened |
 | --- | ---: | --- |
-| [2026-12-28](docs/changelog/2026/12/28.md) | 20 | Processes order fixed, verified and seen on screen (#682, #685). Repeated rounding fixed, remaining cost traced and accepted (#686). Installed. Full command line and filter by application built, audited, seen on screen and accepted (#683, #684, #687). Installed. |
+| [2026-12-28](docs/changelog/2026/12/28.md) | 38 | Processes order fixed, verified and seen on screen (#682, #685). Repeated rounding fixed, remaining cost traced and accepted (#686). Installed. Full command line and filter by application built, audited, seen on screen and accepted (#683, #684, #687). Installed. #654 reproduced, its plan audited and to be rewritten. Changed start scripts noticed and entries read fresh before actions (#651, #695, #697 to #705), check of #705 pending. |
 | [2026-12-27](docs/changelog/2026/12/27.md) | 31 | LXQt fixes through #667 rechecked. Built the starts plan and Steam game rows (#668–#675) and fixed six self-audit findings. Gemini's independent audit verified #671–#678, moved #679 to User decision, opened #680–#681 and reopened #668. Both new issues fixed and rechecked. Cost accepted, installed and tried on Plasma and LXQt. |
 | [2026-12-26](docs/changelog/2026/12/26.md) | 14 | LXQt trial, gaps plan and approval. Part A stopped on #653. Part B pending. |
 | [2026-12-25](docs/changelog/2026/12/25.md) | 58 | Changelog split into daily files, `PLAN.md` shortened. Supported desktops decided: Plasma, then LXQt, Wayland and systemd only. Login sessions through `libsystemd`. Close says so when it can't see windows. Cancel is the real default on Plasma in every question that ends something. Desktop header and nonblocking messages built; #627–#629 fixed and verified. LXQt apps planned (#606, #630), audited (#631–#636), rechecked, built with #637, and independently audited (#637 verified). #638 and #639 verified twice. |
