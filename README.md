@@ -14,8 +14,13 @@ heavy or cluttered, so I made my own. It should barely show up in its own list.
   card.
 - **Applications:** Lists your open apps with their CPU and memory use.
   Right-click an app to close it, or end it if it's stuck.
+  On labwc, check the list of windows before you choose Close Selected.
+  If the app keeps running, save your work before choosing Ask to Quit.
   If Platinum can't see which windows are open, Close Application stops
   and tells you. Save your work before using End Task.
+  When a Steam game has its own row, Close Application only asks its
+  windows to close. Save your progress before quitting Steam. Some games
+  stop working without it.
 - **Processes:** Shows all of your running processes with a search filter.
   Right-click one to quit it, end it, or see its command line.
 - **CPU:** Live usage graph, plus a view of every core.
@@ -83,11 +88,12 @@ takes a minute.
 First, install the dependencies. On Arch or CachyOS:
 
 ```bash
-sudo pacman -S --needed git cmake ninja pkgconf qt6-base kcolorscheme kconfig kcoreaddons kiconthemes kwindowsystem plasma-workspace
+sudo pacman -S --needed git cmake ninja pkgconf qt6-base wayland kcolorscheme kconfig kcoreaddons kiconthemes kwindowsystem plasma-workspace
 ```
 
 *(On other distros, install `git`, `cmake`, `ninja`, `pkg-config`, and the development
-packages for Qt 6, KDE Frameworks 6, Plasma Workspace, and systemd.)*
+packages for Qt 6 including Wayland Client, Wayland (with `wayland-scanner`),
+KDE Frameworks 6, Plasma Workspace, and systemd.)*
 
 Then download, build, and install it:
 

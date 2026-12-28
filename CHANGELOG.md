@@ -16,7 +16,7 @@ shows what is unfinished, the newest sessions and what happened on each day.
   daily file. For line numbers use the revision of the note, or
   `git show ae3e583:CHANGELOG.md`, the last one before the split.
 
-Last updated 2026-12-25
+Last updated 2026-12-27
 
 ## Unfinished work
 
@@ -26,27 +26,28 @@ work is finished or dropped. What is planned for later is in
 
 | Entry | What's left |
 | --- | --- |
-| [2026-12-25 · Apps on LXQt and duplicate PIDs](docs/changelog/2026/12/25.md#2026-12-25-codex-gpt-6--apps-on-lxqt-and-duplicate-pids) | Committed as `6d266b3` and installed. The user's trial on LXQt and Plasma is pending. |
 
 ## Recent sessions
 
 | Entry | Outcome |
 | --- | --- |
-| [2026-12-25 · Apps on LXQt installed and committed](docs/changelog/2026/12/25.md#2026-12-25-claude-code-claude-opus-56--apps-on-lxqt-installed-and-committed) | `6d266b3`, the trial is still to come. |
-| [2026-12-25 · Cost of apps on LXQt accepted (#606 and #630)](docs/changelog/2026/12/25.md#2026-12-25-claude-code-claude-opus-56--cost-of-apps-on-lxqt-accepted-606-and-630) | The user accepts 13,512 bytes and the small added work on LXQt. |
-| [2026-12-25 · Independent audit of #638 and #639](docs/changelog/2026/12/25.md#2026-12-25-antigravity-gemini-neon--independent-audit-of-638-and-639) | Both verified in code with no new findings; 9,080 bytes saved confirmed, #606 and #630 await cost review and desktop trial. |
-| [2026-12-25 · Independent check of #638 and #639](docs/changelog/2026/12/25.md#2026-12-25-codex-gpt-6--independent-check-of-638-and-639) | Both verified in code, same eligible processes and 9,080 bytes saved. |
-| [2026-12-25 · Two missing tests and the smaller container (#638, #639)](docs/changelog/2026/12/25.md#2026-12-25-claude-code-claude-opus-56--two-missing-tests-and-the-smaller-container-638-639) | Both rules tested, 9,080 bytes saved. Codex audits. |
-| [2026-12-25 · Full audit of apps on LXQt (#606, #630, #637)](docs/changelog/2026/12/25.md#2026-12-25-claude-code-claude-opus-56--full-audit-of-apps-on-lxqt-606-630-637) | Safe as far as tests can show. Two tests missing and 9,080 avoidable bytes. |
-| [2026-12-25 · Independent audit of LXQt apps and duplicate PIDs (#606, #630, #637)](docs/changelog/2026/12/25.md#2026-12-25-antigravity-gemini-neon--independent-audit-of-lxqt-apps-and-duplicate-pids-606-630-637) | #637 verified in code, no new findings; #606 and #630 await user cost review and LXQt/Plasma trial. |
-| [2026-12-25 · Apps on LXQt and duplicate PIDs](docs/changelog/2026/12/25.md#2026-12-25-codex-gpt-6--apps-on-lxqt-and-duplicate-pids) | #606, #630 and #637 built, both suites passed, desktop trial pending. |
-| [2026-12-25 · PLAN-LXQT-APPS.md corrected after Codex's stop (#637)](docs/changelog/2026/12/25.md#2026-12-25-claude-code-claude-opus-56--plan-lxqt-appsmd-corrected-after-codexs-stop-637) | A process in two units belongs to no app for that moment. Codex can go on. |
-| [2026-12-25 · LXQt build stopped on duplicate PIDs](docs/changelog/2026/12/25.md#2026-12-25-codex-gpt-6--lxqt-build-stopped-on-duplicate-pids) | A duplicate PID can still become an End Task target. Implementation paused before step 1. |
+| [2026-12-27 · Desktop warning on LXQt tried by the user (#630)](docs/changelog/2026/12/27.md#2026-12-27-claude-code-claude-opus-56--desktop-warning-on-lxqt-tried-by-the-user-630) | #630 closed. LXQt and Steam work committed and pushed. |
+| [2026-12-27 · Trial of LXQt and Steam games by the user (#606, #640, #641, #668 to #670)](docs/changelog/2026/12/27.md#2026-12-27-claude-code-claude-opus-56--trial-of-lxqt-and-steam-games-by-the-user-606-640-641-668-to-670) | Worked on Plasma and both LXQt sessions, six findings closed. #630 needs one last look. Not committed. |
+| [2026-12-27 · The user accepts the cost of LXQt and Steam (#657, #679)](docs/changelog/2026/12/27.md#2026-12-27-claude-code-claude-opus-56--the-user-accepts-the-cost-of-lxqt-and-steam-657-679) | Cost accepted, #657 and #679 closed. Installation and trials remain. |
+| [2026-12-27 · Recheck of Steam under KWin and game labels (#668, #680, #681)](docs/changelog/2026/12/27.md#2026-12-27-claude-code-claude-opus-56--recheck-of-steam-under-kwin-and-game-labels-668-680-681) | #680 and #681 verified, no new findings. Steam complete on live Plasma. Cost decision and trials remain. |
+| [2026-12-27 · Steam under KWin and game label refresh](docs/changelog/2026/12/27.md#2026-12-27-codex-gpt-6--steam-under-kwin-and-game-label-refresh) | Confirmed and fixed #680 and #681. Both and #668 await independent recheck. |
+| [2026-12-27 · Independent audit of LXQt starts and Steam games (#668 to #681)](docs/changelog/2026/12/27.md#2026-12-27-antigravity-gemini-neon--independent-audit-of-lxqt-starts-and-steam-games-668-to-681) | Verified #671–#678 in code; #679 to User decision; opened P2 #680 (LXQt + KWin Steam disappears on `kwin_wayland` `EACCES`) and P3 #681; reopened #668. Hold installation. |
+| [2026-12-27 · Steam action fixes](docs/changelog/2026/12/27.md#2026-12-27-codex-gpt-6--steam-action-fixes) | Fixed #671, #674 and #676 to #679 in the working tree and repeated measurements. Independent review pending. |
+| [2026-12-27 · Steam action audit](docs/changelog/2026/12/27.md#2026-12-27-codex-gpt-6--steam-action-audit) | Simulated Steam and shell actions reached wrong targets. Hold installation. |
+| [2026-12-27 · LXQt starts and Steam games](docs/changelog/2026/12/27.md#2026-12-27-codex-gpt-6--lxqt-starts-and-steam-games) | Built #668 to #675, narrowed Steam action checks and prepared `build/system` for review. |
+| [2026-12-27 · Fourth version of the LXQt starts plan (#668 to #675)](docs/changelog/2026/12/27.md#2026-12-27-claude-code-claude-opus-56--fourth-version-of-the-lxqt-starts-plan-668-to-675) | Plan revised for #671 to #675. Nothing built yet. |
 
 ## Days
 
 | Day | Entries | What happened |
 | --- | ---: | --- |
+| [2026-12-27](docs/changelog/2026/12/27.md) | 26 | LXQt fixes through #667 rechecked. Built the starts plan and Steam game rows (#668–#675) and fixed six self-audit findings. Gemini's independent audit verified #671–#678, moved #679 to User decision, opened #680–#681 and reopened #668. Both new issues fixed and rechecked. Cost accepted, installed and tried on Plasma and LXQt. |
+| [2026-12-26](docs/changelog/2026/12/26.md) | 14 | LXQt trial, gaps plan and approval. Part A stopped on #653. Part B pending. |
 | [2026-12-25](docs/changelog/2026/12/25.md) | 58 | Changelog split into daily files, `PLAN.md` shortened. Supported desktops decided: Plasma, then LXQt, Wayland and systemd only. Login sessions through `libsystemd`. Close says so when it can't see windows. Cancel is the real default on Plasma in every question that ends something. Desktop header and nonblocking messages built; #627–#629 fixed and verified. LXQt apps planned (#606, #630), audited (#631–#636), rechecked, built with #637, and independently audited (#637 verified). #638 and #639 verified twice. |
 | [2026-12-24](docs/changelog/2026/12/24.md) | 53 | Memory figure for apps that hide themselves, Processes headings with large fonts, app control for start scripts and terminal units. Record of workarounds, first live run on Intel's xe driver, `docs/` and the performance log organized. |
 | [2026-12-23](docs/changelog/2026/12/23.md) | 57 | Close and end apps that hide themselves, one set of ownership rules for rows and actions. Space on NTFS disks and FAT sticks. Audit log split into daily reports with a register. |

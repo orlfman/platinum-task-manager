@@ -2,24 +2,23 @@
 
 [Find any finding by number and current status](docs/audits/INDEX.md)
 
-Last updated 2026-12-25
+Last updated 2026-12-27
 
-Next finding number #640
+Next finding number #682
 
 ## Current counts
 
 | Priority | Open | Plan recheck | Code recheck | User decision | Needs reconciliation |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | P1 | 0 | 0 | 0 | 0 | 0 |
-| P2 | 0 | 0 | 2 | 0 | 0 |
+| P2 | 1 | 0 | 0 | 0 | 0 |
 | P3 | 0 | 0 | 0 | 0 | 0 |
 
 ## Active findings
 
 | ID | Priority | State | Area | Remaining work or decision | Latest report |
 | --- | --- | --- | --- | --- | --- |
-| [#606](docs/audits/INDEX.md#finding-606) | P2 | Code recheck | Apps | Code audited, cost accepted; awaits real LXQt and Plasma trial | [12/25 L779](docs/audits/2026/12/25.md#2026-12-25-claude-code-claude-opus-56--full-audit-of-apps-on-lxqt-606-630-637) |
-| [#630](docs/audits/INDEX.md#finding-630) | P2 | Code recheck | Processes | Code audited, cost accepted; awaits real LXQt desktop trial | [12/25 L781](docs/audits/2026/12/25.md#2026-12-25-claude-code-claude-opus-56--full-audit-of-apps-on-lxqt-606-630-637) |
+| [#654](docs/audits/INDEX.md#finding-654) | P2 | Open | Apps | Existing on every desktop, to be planned later | [12/26 L331](docs/audits/2026/12/26.md#2026-12-26-claude-code-claude-opus-56--old-script-reads-stay-in-the-lxqt-gaps-plan-653) |
 
 ## Reservations
 
@@ -35,8 +34,8 @@ Next finding number #640
 
 | Report | Outcome |
 | --- | --- |
-| [2026-12-25 · Independent audit of #638 and #639](docs/audits/2026/12/25.md#2026-12-25-antigravity-gemini-neon--independent-audit-of-638-and-639) | Both verified in code with no new findings; 9,080 bytes saved confirmed, #606 and #630 await cost review and desktop trial. |
-| [2026-12-25 · Independent check of #638 and #639](docs/audits/2026/12/25.md#2026-12-25-codex-gpt-6--independent-check-of-638-and-639) | Both verified in code, same eligible processes and 9,080 bytes saved. |
-| [2026-12-25 · Two missing tests and the smaller container (#638, #639)](docs/audits/2026/12/25.md#2026-12-25-claude-code-claude-opus-56--two-missing-tests-and-the-smaller-container-638-639) | Both fixed, Codex audits. |
-| [2026-12-25 · Full audit of apps on LXQt (#606, #630, #637)](docs/audits/2026/12/25.md#2026-12-25-claude-code-claude-opus-56--full-audit-of-apps-on-lxqt-606-630-637) | Nothing that could end a wrong process. Two tests missing (#638), part of the growth avoidable (#639). |
-| [2026-12-25 · Independent audit of LXQt apps and duplicate PIDs (#606, #630, #637)](docs/audits/2026/12/25.md#2026-12-25-antigravity-gemini-neon--independent-audit-of-lxqt-apps-and-duplicate-pids-606-630-637) | #637 verified in code, no new findings; #606 and #630 await user cost review and LXQt/Plasma trial. |
+| [2026-12-27 · Desktop warning on LXQt tried by the user (#630)](docs/audits/2026/12/27.md#2026-12-27-claude-code-claude-opus-56--desktop-warning-on-lxqt-tried-by-the-user-630) | #630 closed. Only #654 is left, for later. |
+| [2026-12-27 · Trial of LXQt and Steam games by the user (#606, #640, #641, #668 to #670)](docs/audits/2026/12/27.md#2026-12-27-claude-code-claude-opus-56--trial-of-lxqt-and-steam-games-by-the-user-606-640-641-668-to-670) | Worked on Plasma and both LXQt sessions, six findings closed. #630 needs one last look. Not committed. |
+| [2026-12-27 · The user accepts the cost of LXQt and Steam (#657, #679)](docs/audits/2026/12/27.md#2026-12-27-claude-code-claude-opus-56--the-user-accepts-the-cost-of-lxqt-and-steam-657-679) | Cost accepted, #657 and #679 closed. Installation and trials remain. |
+| [2026-12-27 · Recheck of Steam under KWin and game labels (#668, #680, #681)](docs/audits/2026/12/27.md#2026-12-27-claude-code-claude-opus-56--recheck-of-steam-under-kwin-and-game-labels-668-680-681) | #680 and #681 verified, no new findings. Steam complete on live Plasma. Cost decision and trials remain. |
+| [2026-12-27 · Steam under KWin and game label refresh](docs/audits/2026/12/27.md#2026-12-27-codex-gpt-6--steam-under-kwin-and-game-label-refresh) | Confirmed and fixed #680 and #681. Both and #668 await independent recheck. |

@@ -31,8 +31,9 @@ What it does today:
   plus one row for the system itself. The CPU column shows each row's
   percentage of total machine CPU capacity.
 - Menus (File, Edit, View, Help), PNG screenshot of the window, Ctrl+M to hide
-  the menu bar, Close Application and End Task through an on-demand
-  LibTaskManager plugin (`windowtasks.*`, loaded only when needed).
+  the menu bar, End Task, and Close Application through an on-demand
+  window list (`windowtasks.*`, loaded only for Close). KWin uses
+  LibTaskManager. On labwc the user chooses the windows to close.
 - One window per graphical session (session-scoped D-Bus name; a second launch
   raises the first window).
 - Sampling on a worker thread every 2 s, with exact PSS normally refreshed
@@ -125,16 +126,16 @@ In the table, an unqualified stem denotes its .cpp and .h pair.
 
 | Folder | Contents |
 | --- | --- |
-| `src/app/` | `main.cpp` (single-instance activation), `aboutwindow` (window and sampling), `screenshot` (KWin capture) |
+| `src/app/` | `main.cpp` (single-instance activation), `aboutwindow` (window and sampling), `foreignclose` (window picker), `screenshot` (KWin capture) |
 | `src/cpu/` | `cpudata`, `cpupage`, `clockcounters.cpp` and `clockcounters_p.h` (interval clocks), `raplselect` (Qt-free RAPL selection shared with the helper) |
 | `src/gpu/` | `gpudata`, `gpuhistory` (window-owned cards and histories), `gpupage`, `gpuclients.cpp` and `gpuclients_p.h` (Intel DRM clients), `gpuhelper` (KDE helper) |
 | `src/memory/` | `memdata`, `mempage`, `memreaders_p.h` (shared memory readers) |
 | `src/network/` | `netdata`, `nethistory` (window-owned adapters and histories), `netpage`, `netlink_p.h` (netlink parsing) |
 | `src/disk/` | `diskdata` (local disks, counters and udev watcher), `diskmounts` (which mount is on which disk, what may be asked for space, temperature), `diskpools` (ZFS pools, through `zpool` and `zfs`), `diskscanner` (the thread for everything that can wait for a disk), `diskhistory` (disks, graphs, details and selection for the window's life), `diskpage` |
-| `src/processes/` | `procdata`, `procpage`, `appcontrol` (target checks), `loginsessions` (logind lookups), `windowtasks` (on-demand LibTaskManager plugin) |
+| `src/processes/` | `procdata`, `procpage`, `appcontrol` (target checks), `loginsessions` (logind lookups), `windowtasks` (KWin and wlr lists, see PROTOCOL.md) |
 | `src/preferences/` | `preferences`, `prefwidgets` (cards, status pills and switches), `interval.h` (shared rates), `clocksettings` (all saved app settings), `privaction`, `privlauncher`, `privlauncher_prod.cpp` (production app only) |
 | `src/helper/` | `helpermain.cpp`, `privhelper` (system changes), `privprotocol` (shared protocol) |
-| `src/data/` | `systemdata` (system information, Applications and PSS), `samplefile_p.h` (shared reader) |
+| `src/data/` | `systemdata` (system information, Applications and PSS), `commandapps` (login scope and Chromium commands), `samplefile_p.h` (shared reader) |
 | `src/ui/` | `detaillabel_p.h` (shortening label), `graphcolors_p.h`, `graphhover_p.h`, `historyring.h`, `labeltips_p.h`, `linegraph_p.h` (Network and Disk graphs), `memorysize_p.h`, `temperaturecolors_p.h` |
 
 Keep the meminfo and swap readers declared in `memory/memreaders_p.h`
@@ -200,7 +201,7 @@ Update this section in the same session as any source reorganization.
   | D-Bus object path | `/io/github/orlfman/PlatinumTaskManager` | `/AboutThisComputer` |
   | Executable | `platinum-task-manager` | `about-this-computer`, installed as `platinum-about` |
   | Window-task plugin | `libplatinum-task-manager-tasks.so` | `libplatinum-about-tasks.so` |
-  | Plugin interface ID | `io.github.orlfman.PlatinumTaskManager.WindowTasks/1` | `org.platinum.About.WindowTasks/1` |
+  | Plugin interface ID | `io.github.orlfman.PlatinumTaskManager.WindowTasks/2` | `org.platinum.About.WindowTasks/1` |
   | Qt application name (config and cache dirs) | `platinum-task-manager` | `about-this-computer` |
   | Screenshot file prefix | `Platinum Task Manager` | `About This Computer` |
 
@@ -556,6 +557,27 @@ These are requirements, not suggestions. They serve the primary goal.
   manager's PID may be targeted only from its own row. Keep the prepared
   pidfds and re-check owner, row membership, executable and session before
   every signal. Signalling the wrong process is a P1.
+- Keep Steam game units separate on both pages and in actions. Exclude
+  reaper and its descendants from Steam even across mount namespaces.
+  Follow ancestors outside the inventory too. Share their results within
+  one inventory only. Check Steam ancestry before each signal and verify
+  each pending Steam or game window again on KWin. Apply these vetoes
+  to existing packaged Steam rows too. Close on a game can only
+  ask windows to close. Never offer Ask to Quit or send SIGTERM for that
+  row. See [the Steam rules](docs/plans/PLAN-LXQT-STARTS.md).
+- With a display login scope, only new command and script lookups have a
+  mount guard. Keep the earlier named-unit proof intact (#653). Recheck
+  command-dependent ownership on the worker for both signals and KWin.
+  Shell script evidence requires the host root and mount namespace.
+  A hidden interpreter cannot use its script as direct executable proof.
+- If KWin offers its list, stay with it even on failure. On labwc a name
+  can suggest a tick, never authorize Close. Ask only confirmed handles.
+  A later dialog, a changed window or a reset must never inherit a tick.
+  Keep the wlr handles until the manager sends finished. A quit signal
+  requires a separate Cancel-focused question and the original verified
+  processes. Cancel stops everything. None of These can lead to that
+  question, except for the LXQt desktop and Steam game rows. See
+  [the rules and two decision tables](docs/plans/PLAN-LXQT-GAPS.md#43-the-rule-the-user-picks-the-windows).
 - Test new parsers against fixture trees under `tests/` (the data layer takes a
   root directory for this), including missing files, odd values, and
   LXQt, the only supported desktop besides KDE Plasma.

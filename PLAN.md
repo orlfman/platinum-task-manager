@@ -2,8 +2,10 @@
 
 ## Status
 
-**Apps on LXQt installed and committed, 2026-12-25 (Claude Code, Claude Opus 5.6).** [Entry](docs/changelog/2026/12/25.md#2026-12-25-claude-code-claude-opus-56--apps-on-lxqt-installed-and-committed) · [Last audit](docs/audits/2026/12/25.md#2026-12-25-antigravity-gemini-neon--independent-audit-of-638-and-639) · [Measurements](docs/performance/2026/12/25.md#2026-12-25-claude-code-claude-opus-56--action-check-with-the-smaller-container-639) · [Next work](#next-work) · [Current findings](AUDIT.md)
-The code is `6d266b3`, audited, with the cost accepted. It's installed. The user's trial on LXQt and Plasma is still to come.
+**Steam under KWin and game label refresh, 2026-12-27 (Codex, GPT-6).** [Audit](docs/audits/2026/12/27.md#2026-12-27-codex-gpt-6--steam-under-kwin-and-game-label-refresh) · [Measurements](docs/performance/2026/12/27.md#2026-12-27-codex-gpt-6--steam-under-kwin-and-game-label-refresh) · [Entry](docs/changelog/2026/12/27.md#2026-12-27-codex-gpt-6--steam-under-kwin-and-game-label-refresh) · [Current findings](AUDIT.md)
+Confirmed and fixed both Gemini findings. The user approved the limited KWin exception.
+Release and sanitizer suites passed 26/26 each. Built over `bf558aa`.
+Release `build/system` prepared. Reviewed, cost accepted, installed and tried by the user on Plasma and LXQt.
 
 ### Claims
 
@@ -21,9 +23,7 @@ The code is `6d266b3`, audited, with the cost accepted. It's installed. The user
 
 The feature freeze continues (decision 44). See the [register](AUDIT.md) for open findings and rechecks.
 
-- **#606 and #630** passed two code audits (#637 verified in code); the user accepted the cost on 2026-12-25. Committed as `6d266b3` and installed. Left: the user's desktop trial.
-  On LXQt with labwc and with KWin, check app rows, Close and End Task on KCalc, Konsole and Kwi, and Close on PCManFM-Qt with and without file windows. Cancel the labwc offer of End Task when there is no window list.
-  Inspect End Process for KCalc and `lxqt-panel`, cancelling both. Only the panel should have the desktop warning. Check Plasma for changes.
+- **#654** (later): an entry on a network drive that doesn't answer can hold up readings, on every desktop.
 
 ### For the user to decide
 
@@ -453,3 +453,6 @@ in [Next work](#next-work). The state of every plan is in the
     support for X11 sessions is never planned.
     systemd is the supported base. What is there for systems without it can be
     removed.
+49. 2026-12-27 (user) approved [the fourth LXQt starts plan](docs/plans/PLAN-LXQT-STARTS.md),
+    including Steam game rows during the feature freeze. Close on a game row
+    only asks windows to close and never sends SIGTERM. End Task stays separate.
