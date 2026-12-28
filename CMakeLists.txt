@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 cmake_minimum_required(VERSION 3.22)
-project(PlatinumTaskManager LANGUAGES CXX)
+project(PlatinumTaskManager LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -37,6 +37,7 @@ set(PTM_HELPER_PATH "${CMAKE_INSTALL_FULL_LIBEXECDIR}/platinum-task-manager-help
 
 add_library(about-system-data STATIC
     src/data/systemdata.cpp
+    src/data/commandapps.cpp
     src/cpu/cpudata.cpp
     src/cpu/clockcounters.cpp
     src/gpu/gpudata.cpp
@@ -64,18 +65,29 @@ if(TARGET PkgConfig::UDEV)
     target_compile_definitions(about-system-data PRIVATE PTM_HAVE_LIBUDEV)
 endif()
 
-add_library(platinum-task-manager-tasks MODULE src/processes/windowtasks.cpp)
-target_link_libraries(platinum-task-manager-tasks PRIVATE PW::LibTaskManager)
+find_package(Qt6 REQUIRED COMPONENTS WaylandClient)
+find_program(WAYLAND_SCANNER wayland-scanner REQUIRED)
+set(toplevel_xml "${CMAKE_CURRENT_SOURCE_DIR}/src/processes/wlr-foreign-toplevel-management-unstable-v1.xml")
+add_custom_command(OUTPUT toplevel-client.h toplevel.c
+    COMMAND "${WAYLAND_SCANNER}" client-header "${toplevel_xml}" toplevel-client.h
+    COMMAND "${WAYLAND_SCANNER}" private-code "${toplevel_xml}" toplevel.c
+    DEPENDS "${toplevel_xml}" VERBATIM)
+add_library(platinum-task-manager-tasks MODULE src/processes/windowtasks.cpp toplevel-client.h toplevel.c)
+target_include_directories(platinum-task-manager-tasks PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
+target_link_libraries(platinum-task-manager-tasks PRIVATE PW::LibTaskManager Qt6::WaylandClient)
 
 # The Qt Wayland raster window uses this connection for the post-repaint fence.
 find_path(PTM_WAYLAND_INCLUDE_DIR wayland-client.h REQUIRED)
 find_library(PTM_WAYLAND_CLIENT wayland-client REQUIRED)
+target_include_directories(platinum-task-manager-tasks PRIVATE "${PTM_WAYLAND_INCLUDE_DIR}")
+target_link_libraries(platinum-task-manager-tasks PRIVATE "${PTM_WAYLAND_CLIENT}")
 add_library(ptm-screenshot STATIC src/app/screenshot.cpp)
 target_include_directories(ptm-screenshot PRIVATE "${PTM_WAYLAND_INCLUDE_DIR}")
 target_link_libraries(ptm-screenshot PUBLIC Qt6::DBus PRIVATE Qt6::Concurrent Qt6::Widgets "${PTM_WAYLAND_CLIENT}")
 
 set(ptm_window_sources
     src/app/aboutwindow.cpp
+    src/app/foreignclose.cpp
     src/preferences/clocksettings.cpp
     src/preferences/preferences.cpp
     src/preferences/prefwidgets.cpp
@@ -157,9 +169,9 @@ if(BUILD_TESTING)
     target_link_libraries(gpu-helper-test PRIVATE about-system-data Qt6::Test)
     add_dependencies(gpu-helper-test fake-gpu-helper)
     add_test(NAME gpu-helper COMMAND gpu-helper-test)
-    add_executable(about-system-data-test tests/systemdata-test.cpp)
+    add_executable(about-system-data-test tests/systemdata-test.cpp src/processes/appcontrol.cpp)
     target_link_libraries(about-system-data-test PRIVATE about-system-data Qt6::Test)
-    target_link_options(about-system-data-test PRIVATE "LINKER:--wrap=readlink")
+    target_link_options(about-system-data-test PRIVATE "LINKER:--wrap=readlink,--wrap=inotify_init1")
     add_test(NAME about-system-data COMMAND about-system-data-test)
 
     add_executable(memory-data-test tests/memdata-test.cpp)

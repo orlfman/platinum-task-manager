@@ -117,6 +117,7 @@ private:
         quint64 startTime = 0;
         size_t nameHash = 0;
         bool terminal = false;
+        bool denied = false;
         QString name;
         QString programPath;
         bool memoryAttempted = false;

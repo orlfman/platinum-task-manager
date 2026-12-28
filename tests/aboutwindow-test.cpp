@@ -23,6 +23,8 @@
 #include "network-fixture.h"
 #include "screenshot-fixture.h"
 #include "processes/windowtasks.h"
+#include "app/foreignclose_p.h"
+#include <QDialogButtonBox>
 
 #include <KIconLoader>
 
@@ -558,6 +560,20 @@ struct TestWindowTasks final : About::WindowTasks {
         closed.append(index.data(pid).toString());
         if (onClose)
             onClose();
+    }
+
+    Kind list = KWin;
+    Kind kind(QAbstractItemModel *) const override { return list; }
+
+    void foreign(int handle, const QString &name, int parent = 0, const QString &title = {})
+    {
+        auto *item = new QStandardItem(title);
+        item->setData(name, appId);
+        item->setData(handle, Handle);
+        item->setData(parent, ParentHandle);
+        item->setData(handle, pid); // For the recording sender only.
+        item->setData(true, closable);
+        model->appendRow(item);
     }
 
     bool includeOwnWindow = true;
@@ -11642,7 +11658,7 @@ private Q_SLOTS:
         QCOMPARE(About::endTargetCount(*targets), 1);
         const int requests = window.steadyStateCounters().memoryReadRequests;
         const int points = window.m_cpuHistory.size();
-        window.confirmEndTask(u"test child"_s, targets);
+        window.confirmEndTask(u"test child"_s, targets, {});
         auto *box = window.findChild<QMessageBox *>();
         QVERIFY(box);
         for (auto *button : box->buttons())
@@ -14063,6 +14079,612 @@ private Q_SLOTS:
         QCOMPARE(selected.exitCode(), SIGKILL);
         QCOMPARE(sibling.state(), QProcess::Running);
         QTRY_VERIFY(!window.m_endingTask);
+    }
+
+    void steamNames()
+    {
+        Fixture f;
+        f.app(u"steam"_s, 1, "Client", "Exec=/bin/steam\n");
+        f.app(u"shortcut"_s, 2, "Game", "Exec=steam steam://rungameid/42\nStartupWMClass=steam_app_42\n");
+        f.app(u"steam_app_42"_s, 3, "Other", "Exec=/bin/other\n");
+        About::MemoryCollector collector(f.paths);
+        About::ForeignClose picker;
+        TestWindowTasks tasks;
+        QObject owner;
+        tasks.create(&owner);
+        picker.appRole = tasks.appId;
+        tasks.foreign(1, u"steam"_s);
+        tasks.foreign(2, u"steam_app_42"_s);
+        tasks.foreign(3, u"steam_app_43"_s, 1);
+        tasks.foreign(4, {}, 2);
+        using Match = About::ForeignClose;
+        const auto match = [&](int i) { return picker.match(tasks.find(i)->index()); };
+        for (const auto &id : {u"steam"_s, u"steam/42"_s, u"steam_app_42"_s}) {
+            picker.names = collector.windowNames(id);
+            QCOMPARE(match(1), id == u"steam" ? Match::Selected : Match::Other);
+            QCOMPARE(match(2), id == u"steam/42" ? Match::Selected : Match::Other);
+            QCOMPARE(match(3), Match::Other);
+            QCOMPARE(match(4), match(2));
+        }
+    }
+
+    void steamWindowConflict_data()
+    {
+        QTest::addColumn<QString>("row");
+        QTest::addColumn<QString>("name");
+        QTest::newRow("game") << u"steam"_s << u"steam_app_42"_s;
+        QTest::newRow("suffix") << u"steam"_s << u"steam_app_42.desktop"_s;
+        QTest::newRow("other") << u"steam"_s << u"other"_s;
+        QTest::newRow("flatpak") << u"com.valvesoftware.Steam"_s << u"steam_app_42"_s;
+        QTest::newRow("reverse") << u"steam/42"_s << u"com.valvesoftware.Steam"_s;
+    }
+
+    void steamWindowConflict()
+    {
+        QFETCH(QString, row);
+        QFETCH(QString, name);
+        EndTaskFixture f;
+        const auto app = closeRow(row, {41001});
+        f.process(41001);
+        TestWindowTasks tasks;
+        tasks.onCreate = [&] { tasks.add(41001, name); };
+        Window window(f.paths);
+        window.m_taskPlugin = &tasks;
+        window.m_endTaskSource = std::make_shared<About::EndTaskSource>(f.source);
+        publishCloseRows(window, {app});
+        selectCloseRow(window, app.name);
+        window.m_closeApplication->trigger();
+        QTRY_VERIFY(tasks.creations == 1);
+        QTRY_VERIFY(window.m_closes.isEmpty());
+        QVERIFY(tasks.closed.isEmpty());
+        QVERIFY(f.sent.isEmpty());
+    }
+
+    void steamWindowBatch_data()
+    {
+        QTest::addColumn<QByteArray>("change");
+        for (const auto *kind : {"exe", "name", "stable"})
+            QTest::newRow(kind) << QByteArray(kind);
+    }
+
+    void steamWindowBatch()
+    {
+        QFETCH(QByteArray, change);
+        EndTaskFixture f;
+        const auto app = closeRow(u"steam"_s, {41001, 41002});
+        f.process(41001);
+        f.process(41002);
+        f.source.attributedPids = [pids = app.pids](const QString &, const auto &) { return pids; };
+        TestWindowTasks tasks;
+        tasks.onCreate = [&] {
+            tasks.add(41001, app.id);
+            tasks.add(41002, app.id);
+        };
+        tasks.onClose = [&] {
+            if (tasks.closed.size() != 1)
+                return;
+            if (change == "exe")
+                f.process(41002, "/app-steam-app42-41002.scope", {}, u"/usr/bin/true"_s);
+            if (change == "name")
+                tasks.find(41002)->setData(u"nativegame"_s, tasks.appId);
+        };
+        Window window(f.paths);
+        window.m_taskPlugin = &tasks;
+        window.m_endTaskSource = std::make_shared<About::EndTaskSource>(f.source);
+        publishCloseRows(window, {app});
+        selectCloseRow(window, app.name);
+        window.m_closeApplication->trigger();
+        QTRY_VERIFY(tasks.creations == 1);
+        QTRY_VERIFY(window.m_closes.isEmpty());
+        QCOMPARE(tasks.closed.size(), change == "stable" ? 2 : 1);
+        QCOMPARE(tasks.closed.first(), u"41001"_s);
+        QVERIFY(f.sent.isEmpty());
+    }
+
+    void gameClose_data()
+    {
+        QTest::addColumn<QString>("mode");
+        for (const auto *mode : {"kwin","kwin-empty","labwc","labwc-empty","labwc-unknown"})
+            QTest::newRow(mode) << QString::fromLatin1(mode);
+    }
+
+    void gameClose()
+    {
+        QFETCH(QString, mode);
+        EndTaskFixture f;
+        const auto game = closeRow(u"steam/42"_s, {41001});
+        f.process(41001);
+        const bool foreign = mode.startsWith(u"labwc");
+        const bool empty = mode.endsWith(u"empty");
+        TestWindowTasks tasks;
+        tasks.list = foreign ? TestWindowTasks::Foreign : TestWindowTasks::KWin;
+        tasks.onCreate = [&] {
+            if (empty) return;
+            if (foreign) tasks.foreign(1, mode.endsWith(u"unknown") ? QString() : u"steam_app_42"_s);
+            else tasks.add(game);
+        };
+        Window window(f.paths);
+        window.m_taskPlugin = &tasks;
+        window.m_endTaskSource = std::make_shared<About::EndTaskSource>(f.source);
+        publishCloseRows(window, {game});
+        selectCloseRow(window, game.name);
+        window.m_closeApplication->trigger();
+        if (empty) {
+            QTRY_VERIFY(window.findChild<QMessageBox *>());
+            auto *box = window.findChild<QMessageBox *>();
+            QCOMPARE(box->standardButtons(), QMessageBox::Ok);
+            QVERIFY(box->text().contains(u"no open windows") && box->text().contains(u"End Task"));
+            box->accept();
+        } else {
+            if (foreign) {
+                QTRY_VERIFY(window.findChild<QListWidget *>(u"closeChoices"_s));
+                auto *list = window.findChild<QListWidget *>(u"closeChoices"_s);
+                auto *dialog = list->window();
+                if (mode.endsWith(u"unknown")) {
+                    QCOMPARE(list->item(0)->checkState(), Qt::Unchecked);
+                    QVERIFY(!dialog->findChild<QPushButton *>(u"noneOfThese"_s)->isVisible());
+                    list->item(0)->setCheckState(Qt::Checked);
+                }
+                QCOMPARE(list->item(0)->checkState(), Qt::Checked);
+                dialog->findChild<QPushButton *>(u"closeSelected"_s)->click();
+            }
+            QTRY_COMPARE(tasks.closed.size(), 1);
+            if (tasks.model) tasks.remove(foreign ? 1 : 41001);
+            QVERIFY(window.m_closes.isEmpty());
+            QVERIFY(!window.findChild<QMessageBox *>());
+        }
+        checkCloseReleased(window, tasks, f);
+        QVERIFY(f.sent.isEmpty());
+    }
+
+    void steamQuestions_data()
+    {
+        QTest::addColumn<int>("asked");
+        QTest::addColumn<int>("games");
+        for (int i = 0; i <= 2; ++i) {
+            QTest::newRow(qPrintable(QString("end-%1").arg(i))) << -1 << i;
+            QTest::newRow(qPrintable(QString("tray-%1").arg(i))) << i << 1;
+        }
+        QTest::newRow("other") << -1 << -1;
+        QTest::newRow("flatpak") << -2 << 1;
+    }
+
+    void steamQuestions()
+    {
+        QFETCH(int, asked);
+        QFETCH(int, games);
+        EndTaskFixture f;
+        auto client = closeRow(asked == -2 ? u"com.valvesoftware.Steam"_s : games < 0 ? u"other"_s : u"steam"_s, {41001});
+        client.name = games < 0 ? u"Steam"_s : u"Client"_s;
+        f.process(41001);
+        f.app(client.id, 41001, "Client", "Exec=/opt/steam\n");
+        TestWindowTasks tasks;
+        tasks.list = TestWindowTasks::Foreign;
+        tasks.onCreate = [&] {
+            tasks.foreign(1, client.id);
+            tasks.foreign(2, client.id);
+        };
+        Window window(f.paths);
+        window.m_taskPlugin = &tasks;
+        window.m_endTaskSource = std::make_shared<About::EndTaskSource>(f.source);
+        QList<About::AppMemory> rows{client};
+        if (games) {
+            auto game = closeRow(u"steam/42"_s, {41002});
+            game.name = u"Example"_s;
+            rows.append(game);
+        }
+        if (games > 1) rows.append(closeRow(u"steam/43"_s, {41003}));
+        publishCloseRows(window, rows);
+        if (asked < 0) {
+            window.endApplication(client.id);
+        } else {
+            selectCloseRow(window, client.name);
+            window.m_closeApplication->trigger();
+            QTRY_VERIFY(window.findChild<QListWidget *>(u"closeChoices"_s));
+            auto *dialog = window.findChild<QListWidget *>(u"closeChoices"_s)->window();
+            for (int n = 2; n > asked; --n) tasks.remove(n);
+            dialog->findChild<QPushButton *>(u"closeSelected"_s)->click();
+            QCOMPARE(tasks.closed.size(), asked);
+            for (int n = asked; n; --n) tasks.remove(n);
+            if (auto *request = window.m_closes.value(client.id)) window.advanceClose(request);
+        }
+        QTRY_VERIFY(window.findChild<QMessageBox *>());
+        auto *box = window.findChild<QMessageBox *>();
+        QCOMPARE(box->defaultButton(), box->button(QMessageBox::Cancel));
+        QCOMPARE(box->text().contains(u"Save your progress"), games > 0);
+        QCOMPARE(box->text().contains(u"Example won't"), games == 1);
+        QCOMPARE(box->text().contains(u"Running games won't"), games == 2);
+        if (asked >= 0) {
+            QVERIFY(box->text().contains(u"system tray"));
+            QCOMPARE(box->text().contains(u"window closed"), asked == 1);
+            QCOMPARE(box->text().contains(u"windows closed"), asked == 2);
+            QCOMPARE(box->text().contains(u"can't see"), asked == 0);
+        }
+        box->reject();
+        QVERIFY(f.sent.isEmpty());
+    }
+
+    void foreignNames()
+    {
+        Fixture f;
+        f.paths.desktops = {u"LXQt"_s};
+        f.write(u"bin/paint"_s, "program");
+        const auto bin = QFile::encodeName(f.dir.filePath(u"bin/"_s));
+        QVERIFY(QFile::link(u"paint"_s, f.dir.filePath(u"bin/brush"_s)));
+        f.app(u"org.test.Draw"_s, 1, "Draw", "Exec=" + bin + "brush\nStartupWMClass=Painter\n");
+        f.app(u"second"_s, 2, "Second", "Exec=" + bin + "paint\nStartupWMClass=Common\n");
+        f.app(u"editor"_s, 3, "Editor", "Exec=/bin/edit\nStartupWMClass=Common\n");
+        f.app(u"flat1"_s, 4, "Flat 1", "Exec=/bin/flatpak run one\n");
+        f.app(u"flat2"_s, 5, "Flat 2", "Exec=/bin/flatpak run two\n");
+        f.app(u"hidden"_s, 6, "Hidden", "Exec=/bin/edit\nStartupWMClass=Painter\nNoDisplay=true\n");
+        f.app(u"browser"_s, 7, "Browser", "Exec=/bin/web %U\nStartupWMClass=BrowserMain\n");
+        f.app(u"mail"_s, 8, "Mail", "Exec=/bin/web --app-id=mail\nStartupWMClass=crx_mail\n");
+        f.app(u"jailed-a"_s, 9, "A", "Exec=/bin/runner a\nStartupWMClass=AppA\n");
+        f.app(u"jailed-b"_s, 10, "B", "Exec=/bin/runner b\nStartupWMClass=AppB\n");
+        About::MemoryCollector collector(f.paths);
+        About::ForeignClose picker;
+        TestWindowTasks tasks;
+        QObject tasksHolder;
+        tasks.create(&tasksHolder);
+        picker.appRole = tasks.appId;
+        picker.names = collector.windowNames(u"org.test.Draw"_s);
+        using Match = About::ForeignClose;
+        const auto add = [&](int n, const QString &name, int parent = 0) {
+            tasks.foreign(n, name, parent);
+            return picker.match(tasks.find(n)->index());
+        };
+        QCOMPARE(add(1, u"ORG.TEST.Draw"_s), Match::Selected);
+        QCOMPARE(add(2, u"brush"_s), Match::Selected);
+        QCOMPARE(add(3, u"pAint"_s), Match::Selected);
+        QCOMPARE(add(4, u"Draw"_s), Match::Selected);
+        QCOMPARE(add(5, u"Painter"_s), Match::Selected);
+        QCOMPARE(add(6, u"Common"_s), Match::Ambiguous);
+        QCOMPARE(add(7, u"second"_s), Match::Selected);
+        QCOMPARE(add(8, {}, 1), Match::Selected);
+        QCOMPARE(add(9, u"editor"_s), Match::Other);
+        QCOMPARE(add(10, u"Draw"_s, 9), Match::Conflict);
+        QCOMPARE(add(11, {}, 9), Match::Other);
+        QCOMPARE(add(12, {}), Match::Unknown);
+        QCOMPARE(add(13, u"missing"_s, 8), Match::Selected);
+        picker.names = collector.windowNames(u"flat1"_s);
+        QCOMPARE(add(14, u"flatpak"_s), Match::Ambiguous);
+        QCOMPARE(add(15, u"flat2"_s), Match::Other);
+        QCOMPARE(add(16, u"flat1"_s), Match::Selected);
+        picker.names = collector.windowNames(u"browser"_s);
+        QCOMPARE(add(17, u"crx_mail"_s), Match::Other);
+        QCOMPARE(add(18, u"web"_s), Match::Ambiguous);
+        picker.names = collector.windowNames(u"mail"_s);
+        QCOMPARE(add(19, u"BrowserMain"_s), Match::Other);
+        QCOMPARE(add(20, u"crx_mail"_s), Match::Selected);
+        picker.names = collector.windowNames(u"jailed-a"_s);
+        QCOMPARE(add(21, u"AppB"_s), Match::Other);
+        QCOMPARE(add(22, u"runner"_s), Match::Ambiguous);
+        QCOMPARE(add(23, u"AppA"_s), Match::Selected);
+    }
+
+    void endDuringClosePreparation_data()
+    {
+        QTest::addColumn<bool>("foreign");
+        QTest::newRow("labwc") << true;
+        QTest::newRow("kwin") << false;
+    }
+
+    void endDuringClosePreparation()
+    {
+        QFETCH(bool, foreign);
+        EndTaskFixture f;
+        const auto app = closeRow(u"editor"_s, {41001});
+        const auto other = closeRow(u"other"_s, {41003});
+        f.process(41001);
+        f.process(41003);
+        TestWindowTasks tasks;
+        tasks.list = foreign ? TestWindowTasks::Foreign : TestWindowTasks::KWin;
+        tasks.onCreate = [&] {
+            if (foreign)
+                tasks.foreign(1, app.id);
+            else
+                tasks.add(app);
+        };
+        Window window(f.paths);
+        window.m_taskPlugin = &tasks;
+        window.m_endTaskSource = std::make_shared<About::EndTaskSource>(f.source);
+        publishCloseRows(window, {app, other});
+        selectCloseRow(window, app.name);
+        window.m_closeApplication->trigger();
+        // Finish the worker without delivering its queued result. End Task
+        // starts before the plugin has identified the window list.
+        QVERIFY(QThreadPool::globalInstance()->waitForDone(5000));
+        QVERIFY(window.m_closes.contains(app.id) && !window.m_tasks);
+        window.endApplication(other.id);
+        QTRY_VERIFY(window.findChild<QMessageBox *>());
+        auto *box = window.findChild<QMessageBox *>();
+        QCOMPARE(box->windowTitle(), u"End Task"_s);
+        if (foreign) {
+            QTRY_VERIFY(window.m_closes.isEmpty());
+            QVERIFY(!window.findChild<QListWidget *>(u"closeChoices"_s));
+            QVERIFY(tasks.closed.isEmpty());
+        } else {
+            // KWin still handles an unrelated row independently.
+            QTRY_COMPARE(tasks.closed, QStringList{u"41001"_s});
+            window.cancelClose(app.id);
+        }
+        box->reject();
+        QTRY_VERIFY(!window.m_endingTask && !window.findChild<QMessageBox *>());
+        checkCloseReleased(window, tasks, f);
+        QVERIFY(f.sent.isEmpty());
+    }
+
+    void foreignActions_data()
+    {
+        QTest::addColumn<QString>("action");
+        for (const auto *name : {"escape", "cancel", "dismiss", "clear", "none", "quit", "return", "skipped",
+                                 "skipped-gone", "changed", "restarted", "row-gone", "end-task", "again", "late",
+                                 "left", "still-open", "all-closed", "all-ended", "name", "parent", "lost", "reset",
+                                 "desktop", "desktop-empty", "desktop-unknown", "missing", "incomplete", "old", "ambiguous"})
+            QTest::newRow(name) << QString::fromLatin1(name);
+    }
+
+    void foreignActions()
+    {
+        QFETCH(QString, action);
+        EndTaskFixture f;
+        f.paths.desktops = {u"LXQt"_s};
+        const bool desktop = action.startsWith(u"desktop");
+        const auto id = desktop ? u"pcmanfm-qt"_s : u"editor"_s;
+        auto app = closeRow(id, {41001});
+        const auto other = closeRow(u"other"_s, {41003});
+        f.process(41001);
+        f.process(41003);
+        f.app(id, 41001, "Test", "Exec=/usr/bin/test-program\nStartupWMClass=Shared\n");
+        f.app(other.id, 41003, "Other", "Exec=/usr/bin/other\nStartupWMClass=Shared\n");
+        if (action.startsWith(u"skipped")) {
+            app.pids.insert(u"41002"_s);
+            if (action == u"skipped")
+                f.process(41002);
+        }
+        const bool empty = QStringList{"quit","return","skipped","skipped-gone","changed","restarted","desktop-empty"}.contains(action);
+        TestWindowTasks tasks;
+        tasks.list = action == u"old" ? TestWindowTasks::Unavailable : TestWindowTasks::Foreign;
+        tasks.includeOwnWindow = action != u"missing";
+        tasks.onCreate = [&] {
+            tasks.foreign(99, other.id);
+            if (empty)
+                return;
+            const bool unknown = action == u"cancel" || action == u"none" || action == u"desktop-unknown";
+            tasks.foreign(1, unknown ? QString() : action == u"ambiguous" ? u"Shared"_s : id);
+            if (action == u"incomplete")
+                tasks.find(1)->setData(true, TestWindowTasks::Incomplete);
+            if (action == u"left")
+                tasks.foreign(2, {});
+        };
+        Window window(f.paths);
+        window.m_taskPlugin = &tasks;
+        window.m_endTaskSource = std::make_shared<About::EndTaskSource>(f.source);
+        publishCloseRows(window, {app, other});
+        selectCloseRow(window, app.name);
+        window.m_closeApplication->trigger();
+        const auto choices = [&] { return window.findChild<QListWidget *>(u"closeChoices"_s); };
+        const auto box = [&] { return window.findChild<QMessageBox *>(); };
+        const auto untouched = [&] {
+            checkCloseReleased(window, tasks, f);
+            QVERIFY(f.sent.isEmpty());
+        };
+        if (action == u"missing" || action == u"incomplete" || action == u"old" || action == u"desktop-empty") {
+            QTRY_VERIFY(box());
+            QVERIFY(box()->text().contains(action == u"desktop-empty" ? u"desktop"_s : u"can't see"_s));
+            QVERIFY(tasks.closed.isEmpty());
+            untouched();
+            return;
+        }
+        if (!empty) {
+            QTRY_VERIFY(choices());
+            QVERIFY(tasks.closed.isEmpty() && f.sent.isEmpty());
+            auto *dialog = choices()->window();
+            auto *confirm = dialog->findChild<QPushButton *>(u"closeSelected"_s);
+            auto *none = dialog->findChild<QPushButton *>(u"noneOfThese"_s);
+            auto *cancel = dialog->findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Cancel);
+            QVERIFY(none && confirm && cancel);
+            if (action == u"clear")
+                choices()->item(0)->setCheckState(Qt::Unchecked);
+            if (action == u"none" || action == u"cancel" || action == u"clear" || action == u"ambiguous"
+                || action == u"desktop-unknown") {
+                QVERIFY(!confirm->isEnabled());
+                QCOMPARE(none->isVisible(), !desktop);
+                QTRY_COMPARE(QApplication::focusWidget(), cancel);
+                if (action == u"none" || action == u"clear")
+                    none->click();
+                else {
+                    cancel->click();
+                    untouched();
+                    QVERIFY(!box() && tasks.closed.isEmpty());
+                    return;
+                }
+            } else if (action == u"escape" || action == u"dismiss" || action == u"lost" || action == u"reset"
+                       || action == u"row-gone" || action == u"end-task" || action == u"again") {
+                if (action == u"escape")
+                    QTest::keyClick(dialog, Qt::Key_Escape);
+                else if (action == u"dismiss")
+                    dialog->close();
+                else if (action == u"lost")
+                    tasks.remove(getpid());
+                else if (action == u"reset")
+                    tasks.model->clear();
+                else if (action == u"row-gone")
+                    publishCloseRows(window, {other});
+                else if (action == u"end-task") {
+                    window.endApplication(other.id);
+                    // The second action holds its own descriptor until the
+                    // confirmation is dismissed. Let that worker finish too.
+                    QTRY_VERIFY(box());
+                    QCOMPARE(box()->windowTitle(), u"End Task"_s);
+                    QVERIFY(!choices() || !choices()->isVisible());
+                    box()->reject();
+                    QTRY_VERIFY(!window.m_endingTask && !box());
+                } else {
+                    window.closeSelectedApplication();
+                    QTRY_COMPARE(tasks.creations, 2);
+                    QTRY_VERIFY(choices());
+                    choices()->window()->close();
+                }
+                untouched();
+                QVERIFY(tasks.closed.isEmpty());
+                return;
+            } else {
+                if (action == u"name") {
+                    tasks.find(1)->setData(other.id, tasks.appId);
+                    tasks.find(1)->setData(id, tasks.appId);
+                }
+                if (action == u"parent")
+                    tasks.find(1)->setData(99, TestWindowTasks::ParentHandle);
+                confirm->click();
+                const bool unchanged = action != u"name" && action != u"parent";
+                QCOMPARE(tasks.closed.size(), int(unchanged));
+                if (action != u"still-open" && unchanged)
+                    tasks.remove(1);
+                if (action == u"late")
+                    tasks.foreign(5, {}, 0, u"Save?"_s);
+                if (action == u"all-ended")
+                    QCOMPARE(eventfd_write(f.handles.key(41001), 1), 0);
+                if (auto *request = window.m_closes.value(id))
+                    window.advanceClose(request);
+                if (action != u"all-closed") {
+                    untouched();
+                    QVERIFY(!box());
+                    return;
+                }
+            }
+        }
+        QTRY_VERIFY(box());
+        auto *cancel = box()->button(QMessageBox::Cancel);
+        QVERIFY(box()->testOption(QMessageBox::Option::DontUseNativeDialog));
+        QCOMPARE(box()->defaultButton(), cancel);
+        QTRY_COMPARE(QApplication::focusWidget(), cancel);
+        QPushButton *accept = nullptr;
+        for (auto *button : box()->buttons()) {
+            if (box()->buttonRole(button) == QMessageBox::DestructiveRole)
+                accept = qobject_cast<QPushButton *>(button);
+        }
+        QVERIFY(accept && accept != cancel);
+        QCOMPARE(accept->text(), action == u"skipped" ? u"End Task"_s : u"Ask to Quit"_s);
+        if (action == u"none" || action == u"quit")
+            QVERIFY(box()->text().contains(u"system tray") && box()->text().contains(u"can't see"));
+        if (action == u"changed")
+            f.process(41001, {}, {}, u"/usr/bin/true"_s);
+        if (action == u"restarted") {
+            QCOMPARE(eventfd_write(f.handles.key(41001), 1), 0);
+            f.process(41004);
+            publishCloseRows(window, {closeRow(id, {41004})});
+        }
+        if (action == u"quit" || action == u"changed" || action == u"restarted")
+            accept->click();
+        else
+            QTest::keyClick(cancel, action == u"none" ? Qt::Key_Escape : Qt::Key_Return);
+        checkCloseReleased(window, tasks, f);
+        if (action == u"quit") {
+            QCOMPARE(f.sent.size(), 1);
+            QCOMPARE(f.sent.first(), std::make_pair(41001, int(SIGTERM)));
+        } else {
+            QVERIFY(f.sent.isEmpty());
+        }
+    }
+
+    void foreignClose()
+    {
+        EndTaskFixture f;
+        f.process(41001);
+        const auto app = closeRow(u"org.test.Editor"_s, {41001});
+        f.app(app.id, 41001, "Editor", "Exec=/usr/bin/editor\nStartupWMClass=Edit\n");
+        TestWindowTasks tasks;
+        tasks.list = TestWindowTasks::Foreign;
+        tasks.onCreate = [&] {
+            tasks.foreign(1, u"EDIT"_s, 0, u"Tom & \"Jerry\" <b>Notes</b>"_s);
+            tasks.foreign(2, {}, 1);
+            tasks.foreign(3, u"unknown"_s, 0, u"A & B \"draft\""_s);
+        };
+        Window window(f.paths);
+        window.m_taskPlugin = &tasks;
+        window.m_endTaskSource = std::make_shared<About::EndTaskSource>(f.source);
+        publishCloseRows(window, {app});
+        selectCloseRow(window, app.name);
+        window.m_closeApplication->trigger();
+        QTRY_VERIFY_WITH_TIMEOUT(window.findChild<QListWidget *>(u"closeChoices"_s), 1800);
+        auto *choices = window.findChild<QListWidget *>(u"closeChoices"_s);
+        QCOMPARE(choices->count(), 3);
+        // #665: HTML-escaped tooltips must be wrapped in <qt> so Qt decodes & and quotes.
+        for (int i = 0; i < choices->count(); ++i) {
+            const auto tip = choices->item(i)->toolTip();
+            QVERIFY(Qt::mightBeRichText(tip));
+            QTextDocument doc;
+            doc.setHtml(tip);
+            const auto expected = i == 0 ? u"Tom & \"Jerry\" <b>Notes</b>"_s
+                                : i == 1 ? u"Untitled window"_s
+                                         : u"A & B \"draft\" (unknown app)"_s;
+            QCOMPARE(doc.toPlainText(), expected);
+        }
+        QCOMPARE(choices->item(0)->checkState(), Qt::Checked);
+        QCOMPARE(choices->item(1)->checkState(), Qt::Checked);
+        QCOMPARE(choices->item(2)->checkState(), Qt::Unchecked);
+        QVERIFY(tasks.closed.isEmpty() && f.sent.isEmpty());
+        auto *button = window.findChild<QPushButton *>(u"closeSelected"_s);
+        QVERIFY(button && button->isDefault());
+        button->click();
+        QCOMPARE(tasks.closed, QStringList{u"2"_s});
+        tasks.remove(1);
+        tasks.foreign(4, u"EDIT"_s, 0, u"<b>Notes</b>"_s);
+        checkCloseReleased(window, tasks, f);
+        QCOMPARE(tasks.closed, QStringList{u"2"_s});
+        QVERIFY(f.sent.isEmpty());
+    }
+
+    void commandCloseRecheck()
+    {
+        EndTaskFixture f;
+        f.paths.sessionScope = u"/user.slice/user-%1.slice/session-7.scope"_s.arg(f.paths.uid);
+        auto app = closeRow(u"terminal"_s, {41001});
+        app.scopes.insert(u"41001"_s, f.paths.sessionScope);
+        f.process(41001, f.paths.sessionScope.toUtf8());
+        f.source.desktop.apps = std::make_shared<About::MemoryCollector>(f.paths);
+        std::atomic_bool moved = false;
+        f.source.attributedPids = [&](const QString &, const auto &) {
+            return moved.load() ? QSet<QString>{} : app.pids;
+        };
+        TestWindowTasks tasks;
+        tasks.onCreate = [&] {
+            tasks.add(app);
+            moved = true; // The worker must recheck even after a negative command match.
+        };
+        Window window(f.paths);
+        window.m_taskPlugin = &tasks;
+        window.m_endTaskSource = std::make_shared<About::EndTaskSource>(f.source);
+        publishCloseRows(window, {app});
+        selectCloseRow(window, app.name);
+        window.m_closeApplication->trigger();
+        QTRY_VERIFY(moved.load());
+        QTRY_VERIFY_WITH_TIMEOUT(window.m_closes.isEmpty() || !tasks.closed.isEmpty(), 1500);
+        QVERIFY(tasks.closed.isEmpty() && f.sent.isEmpty());
+    }
+
+    void commandBeforeSignal()
+    {
+        EndTaskFixture f;
+        f.paths.sessionScope = u"/user.slice/user-%1.slice/session-7.scope"_s.arg(f.paths.uid);
+        auto app = closeRow(u"script"_s, {41001});
+        app.scopes.insert(u"41001"_s, f.paths.sessionScope);
+        const auto exe = f.dir.filePath(u"python3.14"_s);
+        f.write(u"python3.14"_s, "binary");
+        f.process(41001, f.paths.sessionScope.toUtf8(), {}, exe);
+        f.command(41001, "python3.14", "python3\0/opt/first\0"_ba, f.paths.uid);
+        f.source.desktop.apps = std::make_shared<About::MemoryCollector>(f.paths);
+        int checks = 0;
+        f.source.attributedPids = [&](const QString &, const auto &) {
+            if (++checks == 2)
+                f.write(u"proc/41001/cmdline"_s, "python3\0/opt/second\0"_ba);
+            return app.pids;
+        };
+        const auto targets = About::prepareEndTask(app, {}, f.source);
+        QCOMPARE(About::endTargetCount(*targets), 1);
+        QCOMPARE(About::endTask(*targets).ended, 0);
+        QVERIFY(f.sent.isEmpty());
     }
 
     void closeMissingList_data()

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "data/systemdata.h"
+#include "processes/appcontrol.h"
 #include "cpu/cpudata.h"
 
 #include <QDir>
@@ -12,11 +13,13 @@
 #include <QtTest>
 
 #include <algorithm>
+#include <csignal>
 #include <cstring>
 #include <fcntl.h>
 #include <functional>
 #include <poll.h>
 #include <string_view>
+#include <sys/eventfd.h>
 #include <sys/inotify.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
@@ -128,6 +131,17 @@ struct Fixture {
 const QByteArray SwapHeader = "Filename\tType\tSize\tUsed\tPriority\n";
 }
 
+static bool exhaustWatches = false;
+extern "C" int __real_inotify_init1(int);
+extern "C" int __wrap_inotify_init1(int flags)
+{
+    if (exhaustWatches) {
+        errno = EMFILE;
+        return -1;
+    }
+    return __real_inotify_init1(flags);
+}
+
 std::function<void(std::string_view)> onReadlink;
 extern "C" ssize_t __real_readlink(const char *, char *, size_t);
 extern "C" ssize_t __wrap_readlink(const char *path, char *target, size_t size)
@@ -173,6 +187,36 @@ private Q_SLOTS:
     void sessionInventory_data();
     void sessionInventory();
     void duplicateUnits();
+    void shellStarts_data();
+    void shellStarts();
+    void steamPartialTree();
+    void steamBoundaries_data();
+    void steamBoundaries();
+    void steamCpu();
+    void steamStarts_data();
+    void steamStarts();
+    void steamShortcutWithoutWatches();
+    void steamGame_data();
+    void steamGame();
+    void commandRecheck_data();
+    void commandRecheck();
+    void hiddenPath();
+    void largeScript();
+    void unreadableScript();
+    void changedLauncher_data();
+    void changedLauncher();
+    void scriptInterpreter();
+    void commandLimits();
+    void commandScopeMoves();
+    void commandMountGuard();
+    void scriptOnOverlay_data();
+    void scriptOnOverlay();
+    void commandOwners();
+    void commandRules_data();
+    void commandRules();
+    void scriptChanges();
+    void scriptInPath();
+    void windowNameCache();
     void sessionNumber();
     void launcherPrefixes_data();
     void launcherPrefixes();
@@ -719,6 +763,1105 @@ void SystemDataTest::displayScope()
     QVERIFY(MemoryCollector(f.paths).sessionDirectory().isEmpty());
     QVERIFY(QFile::remove(f.dir.filePath(path)));
     QVERIFY(MemoryCollector(f.paths).sessionDirectory().isEmpty());
+}
+
+namespace
+{
+struct CommandFixture : Fixture {
+    const QString session = u"/user.slice/user-%1.slice/session-7.scope"_s.arg(paths.uid);
+    const QString slice = u"/user.slice/user-%1.slice/user@%1.service/app.slice/"_s.arg(paths.uid);
+    const QString chromium = slice + u"app-org.chromium.Chromium-30.scope"_s;
+    const QByteArray bin = QFile::encodeName(dir.filePath(u"bin/"_s));
+    const QByteArray bundle = bin + "bundle.asar";
+    const QByteArray start = "#!/bin/sh\nexec electron39 " + bundle + " \"$@\"\n";
+    QMap<QString, QByteArray> members;
+    CommandFixture()
+    {
+        paths.sessionScope = session;
+        mount(u"self"_s);
+        cgroup(u"other.service"_s, {});
+        file(u"proc/self/mountinfo"_s, "11 1 0:1 / / rw - ext4 /dev/a rw\n");
+        file(u"bin/tool"_s, "#!/usr/bin/env python3\n");
+        file(u"bin/vault"_s, "binary");
+        file(u"bin/electron"_s, "binary");
+        file(u"bin/python3.14"_s, "binary");
+        file(u"bin/bundle.asar"_s, "data");
+        file(u"bin/run"_s, start);
+        desktop(u"safe"_s, "Safe", "Exec=" + bin + "vault %f\n");
+        desktop(u"script"_s, "Script", "Exec=" + bin + "tool %U\n");
+        desktop(u"bundle"_s, "Bundle", "Exec=" + bin + "run %u\n");
+    }
+
+    std::shared_ptr<const EndTargets> prepare(const AppMemory &row, const std::shared_ptr<MemoryCollector> &apps, int &sent,
+                                              std::function<void()> onSend = {})
+    {
+        for (const auto &pid : row.pids)
+            file(u"proc/"_s + pid + u"/environ"_s, {});
+        EndTaskSource source;
+        source.procRoot = dir.filePath(u"proc"_s);
+        source.uid = paths.uid;
+        source.desktop.apps = apps;
+        source.graphicalSessions = [] { return 1; };
+        source.openPidfd = [](int) { return eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK); };
+        source.sendSignal = [&sent, onSend](int, int) {
+            ++sent;
+            if (onSend)
+                onSend();
+            return 0;
+        };
+        source.attributedPids = [apps](const auto &id, const auto &scopes) { return apps->scopedControlPids(id, scopes); };
+        return prepareEndTask(row, {}, source);
+    }
+
+    void add(int pid, const QByteArray &exe, const QByteArray &command, bool hidden = false,
+             int parent = 1, QString scope = {})
+    {
+        if (scope.isEmpty())
+            scope = session;
+        const auto prefix = u"proc/%1/"_s.arg(pid);
+        const auto name = exe.mid(exe.lastIndexOf('/') + 1).left(15);
+        appProcess(pid, parent, QFile::decodeName(exe));
+        stat(pid, parent, 0, 10, name);
+        file(prefix + u"comm"_s, name + '\n');
+        file(prefix + u"cmdline"_s, command);
+        if (hidden)
+            file(prefix + u"locked"_s, {});
+        file(prefix + u"cgroup"_s, "0::" + scope.toUtf8() + '\n');
+        members[scope] += QByteArray::number(pid) + '\n';
+        file(u"sys/fs/cgroup"_s + scope + u"/cgroup.procs"_s, members.value(scope));
+    }
+};
+}
+
+void SystemDataTest::shellStarts_data()
+{
+    QTest::addColumn<QByteArray>("kind");
+    for (const auto *kind : {"sh","bash","env","login","hidden","chromium","large","option","relative","late",
+                             "command","busybox","shared","rival","python","wrong","tab","mount","blocked","flag",
+                             "hidden-direct","other-root","no-root","root-change"})
+        QTest::newRow(kind) << QByteArray(kind);
+}
+
+void SystemDataTest::shellStarts()
+{
+    QFETCH(QByteArray, kind);
+    CommandFixture f;
+    const auto path = f.bin + "paint";
+    auto script = "#!/bin/bash\n"_ba;
+    if (kind == "sh") script = "#!/bin/sh\n";
+    if (kind == "env") script = "#!/usr/bin/env bash\n";
+    if (kind == "large") script += QByteArray(16385, ' ');
+    if (kind == "flag") script = "#!/bin/sh -e\n";
+    if (kind == "python") script = "#!/usr/bin/python3\n";
+    f.file(u"bin/paint"_s, script);
+    f.desktop(u"paint"_s, "Paint", "Exec=" + path + (kind == "shared" ? " other\n" : "\n"));
+    if (kind == "rival") f.desktop(u"rival"_s, "Rival", "Exec=" + path + '\n');
+    if (kind == "blocked")
+        f.file(u"proc/self/mountinfo"_s, "11 1 0:1 / / rw - ext4 /dev/a rw\n12 11 0:4 / " + f.bin.chopped(1) + " rw - nfs server rw\n");
+    const auto exe = f.bin + (kind == "wrong" ? "python3" : kind == "busybox" ? "busybox" : "bash");
+    f.file(u"bin/bash"_s, "shell");
+    auto cmd = "bash\0"_ba;
+    if (kind == "login") cmd.prepend('-');
+    if (kind == "late") cmd += "file\0"_ba;
+    if (kind == "option") cmd += "-e\0"_ba;
+    if (kind == "command") cmd += "-c\0"_ba;
+    if (kind == "busybox") cmd = "busybox\0sh\0"_ba;
+    cmd += (kind == "relative" ? "paint"_ba : path) + '\0';
+    const auto scope = kind == "chromium" ? f.chromium : kind == "tab"
+        ? f.slice + u"vte-spawn-01234567-1234-1234-1234-123456789abc.scope"_s : f.session;
+    const bool disguised = kind == "hidden-direct";
+    f.add(20, exe, disguised ? path + '\0' : cmd, disguised || kind == "hidden", 1, scope);
+    if (disguised)
+        f.file(u"proc/20/comm"_s, "paint\n");
+    const auto root = f.dir.filePath(u"proc/20/root"_s);
+    f.file(u"other"_s + QFile::decodeName(path), "#!/bin/bash\n# unrelated\n");
+    if (kind != "no-root")
+        QVERIFY(QFile::link(kind == "other-root" ? f.dir.filePath(u"other"_s) : u"/"_s, root));
+    if (kind == "mount") {
+        QVERIFY(QFile::remove(f.dir.filePath(u"proc/20/ns/mnt"_s)));
+        f.mount(u"20"_s, "mnt:[2]");
+    }
+    f.add(21, f.bin + "wine-preloader", "wine\0"_ba, false, 20, scope);
+    f.add(22, "/bin/wineserver", "server\0"_ba);
+    f.add(23, f.bin + "vault", "vault\0"_ba, false, 20, scope);
+    auto apps = std::make_shared<MemoryCollector>(f.paths);
+    const auto rows = apps->read(u"System"_s).apps;
+    f.verifyProcessOwners(*apps, rows);
+    const bool valid = kind == "bash" || kind == "env" || kind == "sh" || kind == "root-change";
+    const auto owner = apps->readProcessOwners();
+    QCOMPARE(owner.value(20), valid ? u"paint"_s : QString());
+    QCOMPARE(owner.value(21), owner.value(20));
+    QVERIFY(!owner.contains(22));
+    QCOMPARE(owner.value(23), u"safe"_s);
+    const QSet<QString> expected{u"20"_s, u"21"_s};
+    QCOMPARE(apps->scopedControlPids(u"paint"_s, {{u"20"_s, scope},{u"21"_s, scope},{u"23"_s, scope}}),
+             valid ? expected : QSet<QString>());
+    if (!valid) return;
+    const auto row = std::ranges::find(rows, u"paint"_s, &AppMemory::id);
+    QVERIFY(row != rows.end());
+    f.file(u"bin/wine-preloader"_s, "wine");
+    int sent = 0;
+    const auto targets = f.prepare(*row, apps, sent);
+    QCOMPARE(endTargetCount(*targets), 2);
+    QVERIFY(needsWindowRecheck(*targets));
+    if (kind == "root-change") {
+        QVERIFY(QFile::remove(root));
+        QVERIFY(QFile::link(f.dir.filePath(u"other"_s), root));
+        QVERIFY(recheckWindowPids(*targets).isEmpty());
+        signalTargets(*targets, SIGTERM);
+        endTask(*targets);
+        QCOMPARE(sent, 0);
+        return;
+    }
+    f.file(u"proc/20/cmdline"_s, cmd + "other\0"_ba);
+    QVERIFY(!recheckWindowPids(*targets).contains(20));
+    f.file(u"proc/20/cmdline"_s, "bash\0-c\0other\0"_ba);
+    QVERIFY(recheckWindowPids(*targets).isEmpty());
+    endTask(*targets);
+    QCOMPARE(sent, 0);
+}
+
+void SystemDataTest::steamBoundaries_data()
+{
+    QTest::addColumn<QByteArray>("kind");
+    for (const auto *kind : {"outside", "hidden", "gap", "cycle", "alias", "flatpak", "deep", "manager", "lookalike"})
+        QTest::newRow(kind) << QByteArray(kind);
+}
+
+void SystemDataTest::steamBoundaries()
+{
+    QFETCH(QByteArray, kind);
+    CommandFixture f;
+    f.paths.sessionScope.clear();
+    const auto app = kind == "flatpak" ? u"com.valvesoftware.Steam"_s : kind == "alias" ? u"Steam"_s : u"steam"_s;
+    const auto scope = f.slice + (kind == "flatpak" ? u"app-flatpak-com.valvesoftware.Steam-12.scope"_s
+                                                   : u"app-"_s + app + u"@1.service"_s);
+    const auto outside = f.slice.chopped(10) + u"background.slice/helper.service"_s;
+    f.desktop(app, "Client", "Exec=" + f.bin + "client\n");
+    f.file(u"bin/client"_s, "binary");
+    if (kind == "manager" || kind == "lookalike")
+        f.add(19, "/usr/lib/systemd/systemd", {}, true, 1, kind == "manager" ? f.slice.chopped(10) + u"init.scope"_s : outside);
+    if (kind == "deep")
+        f.add(19, "/usr/lib/systemd/systemd", {}, false, 1, outside);
+    f.add(20, f.bin + "client", {}, false, kind == "deep" || kind == "manager" || kind == "lookalike" ? 19 : 1, scope);
+    const bool external = kind == "outside" || kind == "hidden" || kind == "gap" || kind == "cycle";
+    if (kind != "gap")
+        f.add(30, kind == "cycle" ? "/bin/helper" : "/opt/steamrt64/reaper", {}, kind == "hidden",
+              kind == "cycle" ? 31 : 20, kind == "hidden" ? outside : scope);
+    f.add(31, "/bin/helper", {}, false, 30, external ? outside : scope);
+    f.add(32, f.bin + "vault", {}, false, 31, scope);
+    QVERIFY(QFile::remove(f.dir.filePath(u"proc/32/ns/mnt"_s)));
+    f.mount(u"32"_s, "mnt:[2]");
+    QSet<QString> expected{u"20"_s};
+    if (kind == "deep") {
+        for (int i = 40; i < 140; ++i) {
+            f.add(i, f.bin + "client", {}, false, i == 40 ? 20 : i - 1, scope);
+            expected.insert(QString::number(i));
+        }
+    }
+    auto apps = std::make_shared<MemoryCollector>(f.paths);
+    int visits = 0;
+    onReadlink = [&](std::string_view path) {
+        if (path.ends_with("/19/exe"))
+            ++visits;
+    };
+    const auto clear = qScopeGuard([] { onReadlink = {}; });
+    const auto rows = apps->read(u"System"_s).apps;
+    const auto row = std::ranges::find(rows, app, &AppMemory::id);
+    if (kind == "lookalike") {
+        QVERIFY(row == rows.end());
+        QVERIFY(apps->scopedControlPids(app, {{u"20"_s, scope}}).isEmpty());
+        return;
+    }
+    QVERIFY(row != rows.end());
+    if (kind == "deep") {
+        // One outside ancestor shared by the whole chain. No missing
+        // check and no second walk within a single inventory.
+        QCOMPARE(visits, 1);
+        visits = 0;
+        QCOMPARE(apps->scopedControlPids(app, row->scopes), expected);
+        QCOMPARE(visits, 1);
+    }
+    // Even a stale row must lose the game before preparation.
+    auto stale = *row;
+    stale.pids.insert(u"32"_s);
+    stale.scopes.insert(u"32"_s, scope);
+    int sent = 0;
+    const auto targets = f.prepare(stale, apps, sent);
+    QCOMPARE(endTargetCount(*targets), expected.size());
+    QVERIFY(needsWindowRecheck(*targets));
+    QVERIFY(!recheckWindowPids(*targets).contains(32));
+    signalTargets(*targets, SIGTERM);
+    endTask(*targets);
+    QCOMPARE(sent, 2 * expected.size());
+    QCOMPARE(row->pids, expected);
+    f.verifyProcessOwners(*apps, rows);
+}
+
+void SystemDataTest::steamPartialTree()
+{
+    CommandFixture f;
+    f.paths.sessionScope.clear();
+    const auto scope = f.slice + u"app-steam@1.service"_s;
+    f.desktop(u"steam"_s, "Steam", "Exec=" + f.bin + "client\n");
+    f.file(u"bin/client"_s, "program");
+    f.add(20, f.bin + "client", {}, false, 1, scope);
+    f.add(21, f.bin + "client", {}, false, 20, scope);
+    auto apps = std::make_shared<MemoryCollector>(f.paths);
+    const auto rows = apps->read(u"System"_s).apps;
+    const auto row = std::ranges::find(rows, u"steam"_s, &AppMemory::id);
+    QVERIFY(row != rows.end());
+    int sent = 0;
+    auto targets = f.prepare(*row, apps, sent);
+    QCOMPARE(endTargetCount(*targets), 2);
+    // A launcher is now below reaper but cgroup.procs missed its parent.
+    f.add(30, "/opt/steamrt64/reaper", {}, false, 20, scope);
+    f.stat(21, 30);
+    f.file(u"sys/fs/cgroup"_s + scope + u"/cgroup.procs"_s, "20\n21\n");
+    const auto windows = recheckWindowPids(*targets);
+    endTask(*targets);
+    QCOMPARE(sent, 1);
+    QCOMPARE(windows, QSet<int>{20});
+    // The first send changes the second target's tree. The pidfd, unit
+    // and executable stay the same. Recheck ancestry for the second send.
+    f.stat(21, 20);
+    f.stat(30, 1);
+    f.file(u"sys/fs/cgroup"_s + scope + u"/cgroup.procs"_s, "20\n21\n30\n");
+    sent = 0;
+    targets = f.prepare(*row, apps, sent, [&] {
+        f.stat(20, 30);
+        f.stat(21, 30);
+    });
+    QCOMPARE(endTargetCount(*targets), 2);
+    signalTargets(*targets, SIGTERM);
+    QCOMPARE(sent, 1);
+}
+
+void SystemDataTest::steamCpu()
+{
+    CommandFixture f;
+    f.paths.sessionScope.clear();
+    const auto unit = f.slice + u"app-steam@1.service"_s;
+    f.desktop(u"steam"_s, "Client", "Exec=/opt/steam\n");
+    f.add(20, "/opt/steam", {}, false, 1, unit);
+    f.add(21, "/opt/steamrt64/reaper", {}, false, 20, unit);
+    f.add(22, "/opt/game", {}, false, 21, unit);
+    const auto cpu = u"sys/fs/cgroup"_s + unit + u"/cpu.stat"_s;
+    f.file(cpu, "usage_usec 10000000\n");
+    f.file(u"proc/stat"_s, "cpu 1000 0 0 9000 0 0 0 0\n");
+    MemoryCollector collector(f.paths);
+    collector.read(u"System"_s, {}, MemoryCollector::PssMode::Refresh);
+    f.file(cpu, "usage_usec 11000000\n");
+    f.file(u"proc/stat"_s, "cpu 1200 0 0 9800 0 0 0 0\n");
+    f.stat(20, 1, 30);
+    f.stat(22, 21, 70);
+    const auto rows = collector.read(u"System"_s, {}, MemoryCollector::PssMode::Scheduled).apps;
+    const auto client = std::ranges::find(rows, u"steam"_s, &AppMemory::id);
+    QVERIFY(client != rows.end());
+    QCOMPARE(client->cpuPercent, 3.0);
+    QCOMPARE(client->kib, 100);
+}
+
+void SystemDataTest::steamStarts_data()
+{
+    QTest::addColumn<QByteArray>("kind");
+    for (const auto *kind : {"login","plasma","old","overlay","deleted","hidden","missing","shared","mount","other",
+                             "prefix","suffix","rival","orphan","reparent","container","changed","below","unreadable",
+                             "kwin","kwin-readable","kwin-other","kwin-wrapper","kwin-peer","kwin-parent",
+                             "kwin-scope","kwin-missing","kwin-moved","kwin-change"})
+        QTest::newRow(kind) << QByteArray(kind);
+}
+
+void SystemDataTest::steamStarts()
+{
+    QFETCH(QByteArray, kind);
+    CommandFixture f;
+    const auto unit = f.slice + u"app-steam@1.service"_s;
+    const bool named = kind == "plasma" || kind == "reparent" || kind == "container" || kind == "changed"
+        || kind == "below" || kind == "unreadable";
+    if (named) f.paths.sessionScope.clear();
+    const auto scope = named ? unit : kind == "other" ? f.chromium : f.session;
+    if (kind == "overlay") f.file(u"proc/self/mountinfo"_s, "11 1 0:1 / / rw - overlay overlay rw\n");
+    if (kind != "missing")
+        f.desktop(u"steam"_s, "Client", "Exec=/opt/steam" + (kind == "hidden" ? "\nHidden=true\n"_ba :
+                  kind == "shared" ? " other\n"_ba : "\n"_ba));
+    const auto folder = f.bin + (kind == "old" ? "ubuntu12_32/" : kind == "prefix" ? "mysteamrt64/" : "steamrt64/");
+    const auto suffix = kind == "deleted" ? " (deleted)"_ba : QByteArray();
+    const auto client = folder + (kind == "suffix" ? "steam2" : "steam") + suffix;
+    if (kind == "rival") f.desktop(u"rival"_s, "Other", "Exec=" + client + '\n');
+    f.file(u"bin/"_s + QFile::decodeName(client.sliced(f.bin.size())), "client");
+    f.file(u"bin/helper"_s, "helper");
+    if (kind == "login") {
+        f.add(10, "/usr/bin/labwc", {}, true);
+        f.paths.sessionPeer = u"10"_s;
+    }
+    if (kind.startsWith("kwin")) {
+        f.add(10, kind == "kwin-wrapper" ? "/other/kwin_wayland_wrapper" : "/usr/bin/kwin_wayland_wrapper", {}, false);
+        f.paths.sessionPeer = kind == "kwin-peer" ? u"13"_s : u"10"_s;
+        f.add(11, kind == "kwin-other" ? "/bin/helper" : "/usr/bin/kwin_wayland", {},
+              kind != "kwin-readable" && kind != "kwin-missing", kind == "kwin-parent" ? 13 : 10,
+              kind == "kwin-scope" ? f.chromium : f.session);
+        if (kind == "kwin-parent")
+            f.add(13, "/bin/helper", {}, false, 10);
+        if (kind == "kwin-missing")
+            QVERIFY(QFile::remove(f.dir.filePath(u"proc/11/exe"_s)));
+        if (kind == "kwin-moved")
+            f.file(u"proc/11/cgroup"_s, "0::/other\n");
+        f.add(12, "/usr/bin/lxqt-session", {}, false, 11);
+    }
+    f.add(20, client, {}, false, kind == "login" ? 10 : kind.startsWith("kwin") ? 12 : 1, scope);
+    f.add(21, f.bin + "helper", {}, false, 20, scope);
+    const auto isolate = [&](int pid) {
+        QVERIFY(QFile::remove(f.dir.filePath(u"proc/%1/ns/mnt"_s.arg(pid))));
+        f.mount(QString::number(pid), "mnt:[2]");
+    };
+    if (kind == "mount") isolate(20);
+    isolate(21);
+    f.add(30, folder + "reaper" + suffix, {}, false, kind == "reparent" || kind == "orphan" ? 1 : 21, scope);
+    f.add(31, kind == "below" ? "/opt/steam"_ba : "game"_ba, {}, false, 30, scope);
+    f.add(32, "/bin/game", {}, false, 31, scope);
+    isolate(32);
+    if (kind == "container" || kind == "login") isolate(30);
+    if (kind == "unreadable") QVERIFY(QFile::remove(f.dir.filePath(u"proc/30/exe"_s)));
+    f.add(33, f.bin + "vault", {}, false, 31, scope);
+    auto apps = std::make_shared<MemoryCollector>(f.paths);
+    const auto rows = apps->read(u"System"_s).apps;
+    f.verifyProcessOwners(*apps, rows);
+    const auto owners = apps->readProcessOwners();
+    const bool valid = named || kind == "kwin" || kind == "kwin-readable" || kind == "kwin-change"
+        || kind == "login" || kind == "old" || kind == "overlay" || kind == "deleted" || kind == "orphan";
+    QCOMPARE(owners.value(20) == u"steam", valid);
+    if (kind == "rival") QCOMPARE(owners.value(20), u"rival"_s);
+    QHash<QString, QString> targets;
+    for (int pid : {20,21,30,31,32,33}) targets.insert(QString::number(pid), scope);
+    if (kind.startsWith("kwin")) {
+        for (int pid : {10,11,12})
+            targets.insert(QString::number(pid), scope);
+    }
+    const QSet<QString> expected{u"20"_s, u"21"_s};
+    QCOMPARE(apps->scopedControlPids(u"steam"_s, targets), valid ? expected : QSet<QString>());
+    if (!valid) return;
+    QCOMPARE(owners.value(33), u"safe"_s);
+    const auto row = std::ranges::find(rows, u"steam"_s, &AppMemory::id);
+    QVERIFY(row != rows.end());
+    QCOMPARE(row->pids, expected);
+    int sent = 0;
+    const auto prepared = f.prepare(*row, apps, sent);
+    QCOMPARE(endTargetCount(*prepared), 2);
+    QVERIFY(needsWindowRecheck(*prepared));
+    if (kind == "kwin-change") {
+        QCOMPARE(recheckWindowPids(*prepared), (QSet<int>{20,21}));
+        f.file(u"proc/11/comm"_s, "helper\n");
+        QVERIFY(recheckWindowPids(*prepared).isEmpty());
+        endTask(*prepared);
+        signalTargets(*prepared, SIGTERM);
+        QCOMPARE(sent, 0);
+        return;
+    }
+    if (kind == "changed") {
+        f.stat(21, 30);
+        f.stat(30, 20);
+        QCOMPARE(recheckWindowPids(*prepared), QSet<int>{20});
+    }
+    endTask(*prepared);
+    QCOMPARE(sent, kind == "changed" ? 1 : 2);
+    sent = 0;
+    signalTargets(*prepared, SIGTERM);
+    QCOMPARE(sent, kind == "changed" ? 1 : 2);
+}
+
+void SystemDataTest::steamShortcutWithoutWatches()
+{
+    CommandFixture f;
+    f.paths.sessionScope.clear();
+    const auto unit = f.slice + u"app-app42.slice/app-steam-app42-30.scope"_s;
+    f.add(30, "/bin/game", {}, false, 1, unit);
+    const auto shortcut = "Exec=steam steam://rungameid/42\n"_ba;
+    f.desktop(u"game"_s, "First", shortcut);
+    exhaustWatches = true;
+    const auto restore = qScopeGuard([] { exhaustWatches = false; });
+    MemoryCollector apps(f.paths);
+    const auto id = u"steam/42"_s;
+    const auto name = [&] {
+        const auto rows = apps.read(u"System"_s).apps;
+        const auto row = std::ranges::find(rows, id, &AppMemory::id);
+        return row == rows.end() ? QString() : row->name;
+    };
+    QCOMPARE(name(), u"First"_s);
+    QVERIFY(!apps.refreshProcessDesktopFiles());
+    f.desktop(u"game"_s, "Edited", shortcut);
+    QCOMPARE(name(), u"Edited"_s);
+    QVERIFY(apps.refreshProcessDesktopFiles());
+    QVERIFY(!apps.refreshProcessDesktopFiles());
+    f.desktop(u"game"_s, "Other", "Exec=steam steam://rungameid/43\n");
+    QVERIFY(apps.refreshProcessDesktopFiles());
+    QHash<QString, MemoryCollector::ProcessApplication> labels;
+    QCOMPARE(apps.readProcessOwners({}, nullptr, nullptr, &labels).value(30), id);
+    QCOMPARE(labels.value(id).name, u"Steam game 42"_s);
+    QCOMPARE(name(), u"Steam game 42"_s);
+}
+
+void SystemDataTest::steamGame_data()
+{
+    QTest::addColumn<QByteArray>("kind");
+    for (const auto *kind : {"plasma","login","shortcut","option","long","wrong-pid","wrong-exe","extra","letters","no-pid","slice","no-client"})
+        QTest::newRow(kind) << QByteArray(kind);
+}
+
+void SystemDataTest::steamGame()
+{
+    QFETCH(QByteArray, kind);
+    CommandFixture f;
+    const auto id = u"steam/42"_s;
+    const auto steam = u"steam"_s;
+    const auto client = kind == "login" ? f.session : f.slice + u"app-steam@1.service"_s;
+    if (kind != "login") f.paths.sessionScope.clear();
+    f.desktop(steam, "Client", "Exec=/opt/steam\n");
+    f.desktop(u"steam_app_42"_s, "Other", "Exec=/opt/other\n");
+    if (kind == "shortcut" || kind == "extra") {
+        f.desktop(u"zz"_s, "Later", "Exec=steam steam://rungameid/42 %U\n");
+        f.desktop(u"aa"_s, "First", kind == "extra" ? "Exec=steam steam://rungameid/42 extra\n" : "Exec=steam steam://rungameid/42\n");
+        if (kind == "shortcut") f.desktop(u"ab"_s, "Second", "Exec=steam steam://rungameid/42\n");
+    }
+    auto unit = f.slice + u"app-app42.slice/app-steam-app42-30.scope"_s;
+    if (kind == "wrong-pid") unit.replace(u"-30."_s, u"-20."_s);
+    if (kind == "letters") unit.replace(u"42-30"_s, u"4a-30"_s);
+    if (kind == "no-pid") unit.replace(u"-30."_s, u"."_s);
+    if (kind == "slice") unit.replace(u"/app.slice/"_s, u"/session.slice/"_s);
+    f.file(u"bin/steamrt64/steam"_s, "client");
+    f.file(u"bin/steamrt64/reaper"_s, "wrapper");
+    f.add(20, f.bin + "steamrt64/steam", {}, false, 1, client);
+    const auto folder = kind == "long" ? QByteArray(101, 'a') : "F\x01o\xe2\x80\xaeo"_ba;
+    auto command = "reaper\0/lib/steamapps/common/Runtime/a\0/games/steamapps/common/"_ba + folder + "/start\0"_ba;
+    if (kind == "option") command = "reaper\0--opt=/lib/steamapps/common/Wrong/a\0"_ba;
+    f.add(30, f.bin + (kind == "wrong-exe" ? "vault" : "steamrt64/reaper"), command, false, 20, unit);
+    f.add(31, f.bin + "vault", {}, false, 30, unit);
+    QVERIFY(QFile::remove(f.dir.filePath(u"proc/31/ns/mnt"_s)));
+    f.mount(u"31"_s, "mnt:[2]");
+    if (kind == "no-client") {
+        f.file(u"sys/fs/cgroup"_s + client + u"/cgroup.procs"_s, {});
+        f.stat(30, 1);
+    }
+    const int watch = inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
+    QVERIFY(watch >= 0);
+    const auto cleanup = qScopeGuard([watch]{ ::close(watch); });
+    QVERIFY(inotify_add_watch(watch, QFile::encodeName(f.dir.filePath(u"proc/30/cmdline"_s)), IN_OPEN) >= 0);
+    auto apps = std::make_shared<MemoryCollector>(f.paths);
+    const auto rows = apps->read(u"System"_s).apps;
+    const auto row = std::ranges::find(rows, id, &AppMemory::id);
+    if (kind == "letters" || kind == "no-pid" || kind == "slice") {
+        QVERIFY(row == rows.end());
+        QVERIFY(apps->scopedControlPids(id, {{u"30"_s, unit}}).isEmpty());
+        return;
+    }
+    QVERIFY(row != rows.end());
+    const bool fallback = kind == "long" || kind == "option" || kind.startsWith("wrong");
+    QCOMPARE(row->name, kind == "shortcut" ? u"First"_s : fallback ? u"Steam game 42"_s : u"Foo"_s);
+    char buffer[4096];
+    const auto reads = ::read(watch, buffer, sizeof(buffer));
+    QCOMPARE(reads > 0, !kind.startsWith("wrong") && kind != "shortcut");
+    f.verifyProcessOwners(*apps, rows);
+    QHash<QString, MemoryCollector::ProcessApplication> labels;
+    QCOMPARE(apps->readProcessOwners({}, nullptr, nullptr, &labels).value(31), id);
+    QCOMPARE(labels.value(id).name, row->name);
+    const QSet<QString> game{u"30"_s, u"31"_s};
+    QCOMPARE(row->pids, game);
+    const QHash<QString, QString> scopes{{u"20"_s, client}, {u"30"_s, unit}, {u"31"_s, unit}};
+    const QSet<QString> clientPids = kind == "no-client" ? QSet<QString>() : QSet<QString>{u"20"_s};
+    QCOMPARE(apps->scopedControlPids(steam, scopes), clientPids);
+    EndTaskSource source;
+    source.uid = f.paths.uid;
+    source.procRoot = f.dir.filePath(u"proc"_s);
+    source.desktop.apps = apps;
+    QCOMPARE(desktopCritical(31, source), DesktopCritical::None);
+    QCOMPARE(apps->scopedControlPids(id, scopes), game);
+    QCOMPARE(::read(watch, buffer, sizeof(buffer)), -1);
+    int sent = 0;
+    const auto prepared = f.prepare(*row, apps, sent);
+    QCOMPARE(recheckWindowPids(*prepared), (QSet<int>{30,31}));
+    QVERIFY(needsWindowRecheck(*prepared));
+    signalTargets(*prepared, SIGTERM);
+    QCOMPARE(sent, 0);
+    endTask(*prepared);
+    QCOMPARE(sent, 2);
+    f.file(u"sys/fs/cgroup"_s + client + u"/cgroup.procs"_s, {});
+    f.stat(30, 1);
+    QCOMPARE(apps->readProcessOwners().value(31), id);
+    QCOMPARE(apps->scopedControlPids(id, scopes), game);
+    QCOMPARE(::read(watch, buffer, sizeof(buffer)), -1);
+}
+
+void SystemDataTest::commandRecheck_data()
+{
+    QTest::addColumn<QByteArray>("change");
+    for (const auto *change : {"blocked", "blocked-link", "blocked-late", "here-doc", "conditional",
+                               "redirect", "continuation", "vertical-tab", "joined", "joined-path",
+                               "joined-option", "joined-change", "separate-path",
+                               "binary", "oversize", "empty", "unreadable", "valid"})
+        QTest::newRow(change) << QByteArray(change);
+}
+
+void SystemDataTest::commandRecheck()
+{
+    QFETCH(QByteArray, change);
+    CommandFixture f;
+    const auto path = qgetenv("PATH");
+    const auto restore = qScopeGuard([&] { qputenv("PATH", path); });
+    const auto early = QFile::encodeName(f.dir.filePath(u"early"_s));
+    const auto mount = "11 1 0:1 / / rw - ext4 /dev/a rw\n12 11 0:4 / "_ba + early + " rw - nfs server rw\n";
+    if (change.startsWith("blocked")) {
+        f.file(u"early/run"_s, "#!/bin/sh\nexec other\n");
+        QCOMPARE(::chmod((early + "/run").constData(), 0755), 0);
+        QCOMPARE(::chmod((f.bin + "run").constData(), 0755), 0);
+        auto first = early;
+        if (change == "blocked-link") {
+            first += "-link";
+            QVERIFY(QFile::link(QFile::decodeName(early), QFile::decodeName(first)));
+        }
+        qputenv("PATH", first + ':' + f.bin.chopped(1));
+        f.desktop(u"bundle"_s, "Bundle", "Exec=run %u\n");
+        if (change == "blocked-late")
+            QVERIFY(QFile::remove(QFile::decodeName(early + "/run")));
+        else
+            f.file(u"proc/self/mountinfo"_s, mount);
+    } else if (change == "vertical-tab") {
+        f.file(u"bin/run"_s, "#!/bin/sh\n\vexec electron39 " + f.bundle + "\n");
+    } else if (change == "here-doc") {
+        f.file(u"bin/run"_s, "#!/bin/sh\ncat <<EOF\nexec electron39 " + f.bundle + "\nEOF\n");
+    } else if (change == "conditional") {
+        f.file(u"bin/run"_s, f.start + "if true; then exec electron39 \"$file\"; fi\n");
+    } else if (change == "redirect") {
+        f.file(u"bin/run"_s, f.start + "exec</dev/null electron39 $file\n");
+    } else if (change == "continuation") {
+        f.file(u"bin/run"_s, "#!/bin/sh\necho \\\nexec electron39 " + f.bundle + "\n");
+    } else {
+        // Shape of the packaged wrapper, including the prelude and trailing arguments.
+        f.file(u"bin/run"_s, "#!/bin/sh\nexport DEV=0\n\n# comment\nulimit -c 0\n"
+               "export LIB=/usr/lib/example.so\ncd /usr/lib/app\nexec electron39 " + f.bundle + " $@\n");
+        f.desktop(u"rival"_s, "Rival", "Exec=" + f.bin + "other\n");
+        QByteArray contents = "binary";
+        if (change == "oversize")
+            contents = "#!/bin/sh\n" + QByteArray(17000, ' ');
+        else if (change == "empty")
+            contents.clear();
+        f.file(u"bin/other"_s, contents);
+        if (change == "unreadable")
+            QCOMPARE(::chmod((f.bin + "other").constData(), 0), 0);
+    }
+
+    f.file(u"bin/electron39"_s, "binary");
+    const auto exe = f.bin + "electron39";
+    auto cmd = exe + '\0' + f.bundle + '\0';
+    const auto second = f.bundle + " 2/other.asar";
+    if (change.startsWith("joined") || change == "separate-path") {
+        // Both the short prefix and the full spaced path are registered.
+        f.file(u"bin/bundle.asar 2/other.asar"_s, "data");
+        f.file(u"bin/two"_s, "#!/bin/sh\nexec electron39 \"" + second + "\" \"$@\"\n");
+        f.desktop(u"second"_s, "Second", "Exec=" + f.bin + "two\n");
+        cmd = exe + ' ' + f.bundle + '\0';
+        if (change == "joined-path")
+            cmd = exe + ' ' + second + '\0';
+        else if (change == "joined-option")
+            cmd = exe + " --user-data-dir=/tmp/a " + f.bundle + ' ' + second + '\0';
+        else if (change == "separate-path")
+            cmd = exe + '\0' + second + '\0';
+    }
+    f.add(20, exe, cmd);
+    f.file(u"proc/20/environ"_s, {});
+    auto apps = std::make_shared<MemoryCollector>(f.paths);
+    EndTaskSource source;
+    source.procRoot = f.dir.filePath(u"proc"_s);
+    source.uid = f.paths.uid;
+    source.desktop.apps = apps;
+    source.graphicalSessions = [] { return 1; };
+    source.openPidfd = [](int) { return eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK); };
+    int sent = 0;
+    source.sendSignal = [&](int, int) { ++sent; return 0; };
+    source.attributedPids = [&](const auto &id, const auto &scopes) { return apps->scopedControlPids(id, scopes); };
+    AppMemory row;
+    row.id = u"bundle"_s;
+    row.pids.insert(u"20"_s);
+    row.scopes.insert(u"20"_s, f.session);
+    const auto targets = prepareEndTask(row, {}, source);
+    const bool rival = change == "binary" || change == "oversize" || change == "empty" || change == "unreadable";
+    if (change == "joined-change") {
+        QCOMPARE(endTargetCount(*targets), 1);
+        f.file(u"proc/20/cmdline"_s, exe + ' ' + second + '\0');
+    } else if (change == "blocked-late") {
+        QCOMPARE(endTargetCount(*targets), 1);
+        f.file(u"proc/self/mountinfo"_s, mount);
+    } else if (rival) {
+        QCOMPARE(endTargetCount(*targets), 1);
+        QCOMPARE(apps->readProcessOwners().value(20), row.id);
+        if (change == "unreadable")
+            QCOMPARE(::chmod((f.bin + "other").constData(), 0755), 0);
+        f.file(u"bin/other"_s, f.start);
+    }
+    const auto windows = recheckWindowPids(*targets);
+    endTask(*targets);
+    const bool valid = change == "valid" || change == "joined";
+    QCOMPARE(sent, int(valid));
+    QCOMPARE(windows.contains(20), valid);
+    QCOMPARE(apps->readProcessOwners().value(20) == row.id, valid);
+    const auto fresh = MemoryCollector(f.paths).readProcessOwners().value(20);
+    QCOMPARE(fresh == row.id, valid);
+    if (change == "separate-path") {
+        QCOMPARE(fresh, u"second"_s);
+        QVERIFY(apps->scopedControlPids(fresh, row.scopes).contains(u"20"_s));
+    } else if (change.startsWith("joined") && !valid) {
+        QVERIFY(fresh.isEmpty());
+        QVERIFY(apps->scopedControlPids(u"second"_s, row.scopes).isEmpty());
+    }
+    f.verifyProcessOwners(*apps, apps->read(u"System"_s).apps);
+}
+
+void SystemDataTest::hiddenPath()
+{
+    CommandFixture f;
+    const auto path = qgetenv("PATH");
+    const auto restore = qScopeGuard([&] { qputenv("PATH", path); });
+    const auto first = QFile::encodeName(f.dir.filePath(u"first"_s));
+    qputenv("PATH", first + ':' + f.bin.chopped(1));
+    QCOMPARE(::chmod((f.bin + "vault").constData(), 0755), 0);
+    f.add(20, f.bin + "vault", "vault\0"_ba, true);
+    MemoryCollector apps(f.paths);
+    QCOMPARE(apps.readProcessOwners().value(20), u"safe"_s);
+    f.file(u"proc/self/mountinfo"_s, "11 1 0:1 / / rw - ext4 /dev/a rw\n12 11 0:4 / "_ba
+           + first + " rw - overlay overlay rw\n");
+    QVERIFY(!apps.readProcessOwners().contains(20));
+    QVERIFY(apps.scopedControlPids(u"safe"_s, {{u"20"_s, f.session}}).isEmpty());
+}
+
+void SystemDataTest::largeScript()
+{
+    CommandFixture f;
+    f.add(20, "/bin/python3", "python3\0"_ba + f.bin + "tool\0"_ba);
+    f.add(21, "/lib/electron", "electron\0"_ba + f.bundle + '\0');
+    f.file(u"bin/tool"_s, "#!/usr/bin/python3\n" + QByteArray(17000, ' '));
+    // A prefix of a large wrapper must never count as the last exec.
+    f.file(u"bin/run"_s, f.start + QByteArray(17000, ' ') + "exec other\n");
+    MemoryCollector apps(f.paths);
+    QCOMPARE(apps.readProcessOwners(), (QHash<uint, QString>{{20, u"script"_s}}));
+    QVERIFY(apps.scopedControlPids(u"script"_s, {{u"20"_s, f.session}}).contains(u"20"_s));
+    QVERIFY(apps.scopedControlPids(u"bundle"_s, {{u"21"_s, f.session}}).isEmpty());
+    f.file(u"bin/tool"_s, "#!/usr/bin/python3" + QByteArray(17000, ' ') + '\n');
+    QVERIFY(apps.readProcessOwners().isEmpty());
+}
+
+void SystemDataTest::unreadableScript()
+{
+    CommandFixture f;
+    f.add(20, "/bin/python3", "python3\0"_ba + f.bin + "tool\0"_ba);
+    MemoryCollector apps(f.paths);
+    QCOMPARE(apps.readProcessOwners().value(20), u"script"_s);
+    apps.refreshProcessDesktopFiles();
+    for (const auto mode : {0000, 0111}) {
+        QCOMPARE(::chmod((f.bin + "tool").constData(), mode), 0);
+        QVERIFY(apps.refreshProcessDesktopFiles());
+        QVERIFY(apps.readProcessOwners().isEmpty());
+        QVERIFY(apps.scopedControlPids(u"script"_s, {{u"20"_s, f.session}}).isEmpty());
+        QVERIFY(!apps.refreshProcessDesktopFiles());
+        QVERIFY(!apps.refreshProcessDesktopFiles());
+    }
+    QCOMPARE(::chmod((f.bin + "tool").constData(), 0755), 0);
+    QVERIFY(apps.refreshProcessDesktopFiles());
+    QCOMPARE(apps.readProcessOwners().value(20), u"script"_s);
+    QVERIFY(!apps.refreshProcessDesktopFiles());
+}
+
+void SystemDataTest::changedLauncher_data()
+{
+    QTest::addColumn<bool>("electron");
+    QTest::newRow("direct") << false;
+    QTest::newRow("bundle") << true;
+}
+
+void SystemDataTest::changedLauncher()
+{
+    QFETCH(bool, electron);
+    CommandFixture f;
+    const auto id = electron ? u"bundle"_s : u"script"_s;
+    if (electron) {
+        f.add(20, "/lib/electron", "electron\0"_ba + f.bundle + '\0');
+        f.file(u"bin/second"_s, f.start);
+    } else {
+        f.add(20, "/bin/python3", "python3\0"_ba + f.bin + "tool\0"_ba);
+        QVERIFY(QFile::link(u"tool"_s, f.dir.filePath(u"bin/second"_s)));
+    }
+    f.desktop(u"rival"_s, "Rival", "Exec=" + f.bin + "second\n");
+    MemoryCollector apps(f.paths);
+    QVERIFY(apps.readProcessOwners().isEmpty());
+    // Losing access to the same program must keep its veto.
+    QVERIFY(QFile::remove(f.dir.filePath(u"bin/second"_s)));
+    QVERIFY(apps.readProcessOwners().isEmpty());
+    QVERIFY(apps.scopedControlPids(id, {{u"20"_s, f.session}}).isEmpty());
+    // Changing the program in the entry retires that veto.
+    f.desktop(u"rival"_s, "Rival", "Exec=" + f.bin + "missing\n");
+    QCOMPARE(apps.readProcessOwners().value(20), id);
+    QCOMPARE(apps.readProcessOwners(), MemoryCollector(f.paths).readProcessOwners());
+    QVERIFY(apps.scopedControlPids(id, {{u"20"_s, f.session}}).contains(u"20"_s));
+}
+
+void SystemDataTest::scriptInterpreter()
+{
+    CommandFixture f;
+    f.add(20, "/bin/python3", "python3\0"_ba + f.bin + "tool\0"_ba);
+    MemoryCollector apps(f.paths);
+    for (auto line : {"#! /usr/bin/python3", "#!\t/usr/bin/python3 -u", "#!  /usr/bin/env python3", "#!/bin/sh python3"}) {
+        f.file(u"bin/tool"_s, QByteArray(line) + '\n');
+        const bool expected = !QByteArrayView(line).contains("/bin/sh");
+        QCOMPARE(apps.readProcessOwners().value(20) == u"script", expected);
+        QCOMPARE(apps.scopedControlPids(u"script"_s, {{u"20"_s, f.session}}).contains(u"20"_s), expected);
+    }
+}
+
+void SystemDataTest::commandLimits()
+{
+    CommandFixture f;
+    const auto path = qgetenv("PATH");
+    const auto restore = qScopeGuard([&] { qputenv("PATH", path); });
+    qputenv("PATH", f.bin.chopped(1));
+    QCOMPARE(::chmod((f.bin + "vault").constData(), 0755), 0);
+    f.add(10, f.bin + "vault", "vault\0"_ba, true);
+    f.add(11, f.bin + "vault", "vault\0"_ba);
+    QVERIFY(QFile::remove(f.dir.filePath(u"proc/11/exe"_s)));
+    f.add(12, f.bin + "near", f.bin + "near\0"_ba, true);
+    f.file(u"bin/near"_s, "program");
+    const auto longName = u"abcdefghijklmnéditor"_s;
+    f.file(u"bin/"_s + longName, "binary");
+    const auto exe = f.bin + longName.toUtf8();
+    f.desktop(u"editor"_s, "Editor", "Exec=" + exe + '\n');
+    f.add(13, exe, exe + '\0', true);
+    f.add(20, "/bin/python3", "python3\0"_ba + f.bin + "tool\0"_ba);
+    MemoryCollector collector(f.paths);
+    QCOMPARE(collector.readProcessOwners(), (QHash<uint, QString>{{10, u"safe"_s}, {13, u"editor"_s}, {20, u"script"_s}}));
+    QVERIFY(collector.scopedControlPids(u"safe"_s, {{u"10"_s, f.session}}).contains(u"10"_s));
+    f.desktop(u"safe"_s, "Profile", "Exec=" + f.bin + "vault --app-id=mail\n");
+    f.desktop(u"editor"_s, "Editor", "Exec=" + exe + "\nNoDisplay=true\n");
+    f.desktop(u"another"_s, "Another", "Exec=" + f.bin + "tool\n");
+    QVERIFY(collector.readProcessOwners().isEmpty());
+    QVERIFY(collector.scopedControlPids(u"safe"_s, {{u"10"_s, f.session}}).isEmpty());
+    f.desktop(u"another"_s, "Another", "Exec=" + f.bin + "tool\nNoDisplay=true\n");
+    QCOMPARE(collector.readProcessOwners().value(20), u"script"_s);
+    f.file(u"proc/20/cmdline"_s, "python3\0"_ba + f.bin + "tool");
+    QVERIFY(collector.scopedControlPids(u"script"_s, {{u"20"_s, f.session}}).isEmpty());
+}
+
+void SystemDataTest::commandScopeMoves()
+{
+    CommandFixture f;
+    const auto command = "python3\0"_ba + f.bin + "tool\0"_ba;
+    const auto tab = u"-spawn-01234567-1234-1234-1234-123456789abc.scope"_s;
+    const auto named = f.slice + u"app-safe-41.scope"_s;
+    f.add(40, "/bin/python3", command, false, 1, f.chromium);
+    f.add(41, "/bin/python3", command, false, 1, named);
+    f.add(42, "/bin/python3", command, false, 1, f.slice + u"vte"_s + tab);
+    f.add(43, "/bin/python3", command, false, 1, f.slice + u"tmux"_s + tab);
+    f.add(44, "/bin/python3", command, false, 1, f.session + u"-other"_s);
+    f.add(45, "/bin/python3", command);
+    f.add(46, "/bin/python3", command, false, 1, f.chromium);
+    f.file(u"sys/fs/cgroup"_s + f.session + u"/cgroup.procs"_s, "45\n46\n");
+    // Ordinary Plasma must not read any new scripts, mount info or commands.
+    auto normal = f.paths;
+    normal.sessionScope.clear();
+    {
+        const int fd = inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
+        QVERIFY(fd >= 0);
+        const auto done = qScopeGuard([fd] { ::close(fd); });
+        for (const auto &path : {u"proc/40/cmdline"_s, u"proc/self/mountinfo"_s, u"bin/bundle.asar"_s})
+            QVERIFY(inotify_add_watch(fd, QFile::encodeName(f.dir.filePath(path)).constData(), IN_OPEN) >= 0);
+        MemoryCollector collector(normal);
+        QVERIFY(!collector.readProcessOwners().contains(40));
+        QVERIFY(collector.scopedControlPids(u"script"_s, {{u"40"_s, f.chromium}}).isEmpty());
+        pollfd watch{fd, POLLIN, 0};
+        QCOMPARE(::poll(&watch, 1, 0), 0);
+    }
+    MemoryCollector collector(f.paths);
+    QCOMPARE(collector.readProcessOwners(), (QHash<uint, QString>{{40, u"script"_s}, {41, u"safe"_s}, {45, u"script"_s}}));
+    f.file(u"sys/fs/cgroup"_s + f.session + u"/cgroup.procs"_s, {});
+    f.file(u"sys/fs/cgroup"_s + named + u"/cgroup.procs"_s, "41\n45\n");
+    f.file(u"proc/45/cgroup"_s, "0::" + named.toUtf8() + '\n');
+    QCOMPARE(collector.readProcessOwners().value(45), u"safe"_s);
+    QVERIFY(collector.scopedControlPids(u"script"_s, {{u"45"_s, f.session}}).isEmpty());
+}
+
+void SystemDataTest::scriptOnOverlay_data()
+{
+    QTest::addColumn<bool>("overlay");
+    QTest::addColumn<bool>("launchesBrowser");
+    QTest::newRow("ext4-browser") << false << true;
+    QTest::newRow("overlay-browser") << true << true;
+    QTest::newRow("ext4-other") << false << false;
+    QTest::newRow("overlay-other") << true << false;
+}
+
+void SystemDataTest::scriptOnOverlay()
+{
+    QFETCH(bool, overlay);
+    QFETCH(bool, launchesBrowser);
+    CommandFixture f;
+    const auto unit = f.slice + u"app-mail@1.service"_s;
+    const auto usr = QFile::encodeName(f.dir.filePath(u"usr"_s));
+    const auto browser = usr + "/lib/browser";
+    f.file(u"usr/lib/browser"_s, "binary");
+    f.file(u"usr/lib/other"_s, "binary");
+    f.file(u"usr/bin/mail"_s, "#!/bin/sh\nexec " + (launchesBrowser ? browser : usr + "/lib/other") + " \"$@\"\n");
+    f.desktop(u"mail"_s, "Mail", "Exec=" + usr + "/bin/mail --class=Mail %U\n");
+    f.desktop(u"browser"_s, "Browser", "Exec=" + browser + " %U\n");
+    f.file(u"proc/self/mountinfo"_s, "11 1 0:1 / / rw - ext4 /dev/a rw\n12 11 0:4 / "_ba
+           + usr + " rw - " + (overlay ? "overlay overlay" : "ext4 /dev/b") + " rw\n");
+    f.add(10, browser, browser + "\0--class=Mail\0"_ba, false, 1, unit);
+    MemoryCollector collector(f.paths);
+    const auto expected = launchesBrowser ? u"mail"_s : u"browser"_s;
+    QCOMPARE(collector.readProcessOwners().value(10), expected);
+    QStringList owners;
+    for (const auto &row : collector.read(u"System"_s).apps) {
+        if (row.pids.contains(u"10"_s))
+            owners.append(row.id);
+    }
+    QCOMPARE(owners, QStringList{expected});
+    const auto check = [&] {
+        for (const auto &id : {u"mail"_s, u"browser"_s})
+            QCOMPARE(collector.scopedControlPids(id, {{u"10"_s, unit}}).contains(u"10"_s), id == expected);
+    };
+    check();
+    // A script update during confirmation cannot change a named unit's proof.
+    f.file(u"bin/tool"_s, "#!/usr/bin/python3\n");
+    check();
+}
+
+void SystemDataTest::commandMountGuard()
+{
+    CommandFixture f;
+    f.add(20, "/lib/electron", "electron\0"_ba + f.bundle + '\0');
+    f.file(u"share/start"_s, f.start);
+    QVERIFY(QFile::remove(f.dir.filePath(u"bin/run"_s)));
+    QVERIFY(QFile::link(u"../share/start"_s, f.dir.filePath(u"bin/run"_s)));
+    const int fd = inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
+    QVERIFY(fd >= 0);
+    const auto done = qScopeGuard([fd] { ::close(fd); });
+    QVERIFY(inotify_add_watch(fd, QFile::encodeName(f.dir.filePath(u"share/start"_s)).constData(), IN_OPEN | IN_CLOSE_NOWRITE) >= 0);
+    // Count the legacy script reads on a desktop without command lookup.
+    auto normal = f.paths;
+    normal.sessionScope.clear();
+    MemoryCollector(normal).scopedControlPids(u"bundle"_s, {{u"20"_s, f.session}});
+    char events[4096];
+    const auto baseline = ::read(fd, events, sizeof(events));
+    QVERIFY(baseline >= ssize_t(2 * sizeof(inotify_event)));
+    for (auto type : {"nfs", "fuse.sshfs", "autofs", "overlay"}) {
+        f.file(u"proc/self/mountinfo"_s, "11 1 0:1 / / rw - ext4 /dev/a rw\n12 11 0:4 / "_ba
+               + QFile::encodeName(f.dir.filePath(u"share"_s)) + " rw - " + type + " server rw\n");
+        MemoryCollector collector(f.paths);
+        QVERIFY(collector.readProcessOwners().isEmpty());
+        QCOMPARE(::read(fd, events, sizeof(events)), baseline);
+        f.file(u"bin/tool"_s, "#!/usr/bin/python3\n");
+        QVERIFY(collector.readProcessOwners().isEmpty());
+        QVERIFY(collector.scopedControlPids(u"bundle"_s, {{u"20"_s, f.session}}).isEmpty());
+        pollfd watch{fd, POLLIN, 0};
+        QCOMPARE(::poll(&watch, 1, 0), 0);
+    }
+}
+
+void SystemDataTest::commandOwners()
+{
+    CommandFixture f;
+    f.add(10, f.bin + "vault", f.bin + "vault\0"_ba, true);
+    f.add(20, "/usr/bin/python3.14", "python3\0"_ba + f.bin + "tool\0"_ba);
+    f.add(30, f.bin + "electron", f.bin + "electron\0"_ba + f.bundle + '\0', true, 1, f.chromium);
+    f.add(31, "/lib/chrome-sandbox", "chrome-sandbox\0"_ba, false, 30);
+    f.add(32, "/lib/electron", "/lib/electron\0--type=zygote\0"_ba, true, 31);
+    f.add(33, "/lib/electron", "/lib/electron\0--type=renderer\0"_ba, false, 30);
+    MemoryCollector collector(f.paths);
+    QHash<uint, QString> expected{{10, u"safe"_s}, {20, u"script"_s}};
+    for (uint pid = 30; pid <= 33; ++pid)
+        expected.insert(pid, u"bundle"_s);
+    QCOMPARE(collector.readProcessOwners(), expected);
+    const auto apps = collector.read(u"System"_s).apps;
+    f.verifyProcessOwners(collector, apps);
+    for (const auto &row : apps) {
+        if (!row.id.isEmpty())
+            QCOMPARE(collector.scopedControlPids(row.id, row.scopes), row.pids);
+    }
+    for (int pid : {10, 20, 31})
+        QVERIFY(collector.ordinarySessionApp(pid));
+    f.file(u"proc/20/cmdline"_s, "python3\0other.py\0"_ba);
+    QVERIFY(collector.scopedControlPids(u"script"_s, {{u"20"_s, f.session}}).isEmpty());
+    f.file(u"proc/30/cmdline"_s, "/lib/electron\0/other.asar\0"_ba);
+    QVERIFY(collector.scopedControlPids(u"bundle"_s, {{u"32"_s, f.session}}).isEmpty());
+}
+
+void SystemDataTest::commandRules_data()
+{
+    QTest::addColumn<QByteArray>("exe");
+    QTest::addColumn<QByteArray>("words");
+    QTest::addColumn<bool>("hidden");
+    QTest::addColumn<QString>("owner");
+    QTest::addColumn<bool>("rival");
+    const auto python = "/bin/python3.14"_ba, electron = "/lib/electron39"_ba, electron43 = "/lib/electron43"_ba;
+    const auto no = QString();
+    QTest::newRow("hidden-runtime") << python << "@python3.14\0@tool\0"_ba << true << u"script"_s << false;
+    QTest::newRow("second-script") << python << "python\0other.py\0@tool\0"_ba << false << no << false;
+    QTest::newRow("module") << python << "python\0-m\0x\0@tool\0"_ba << false << no << false;
+    QTest::newRow("node") << "/bin/node"_ba << "node\0--require\0@tool\0job\0"_ba << false << no << false;
+    QTest::newRow("relative") << python << "python\0tool\0"_ba << false << no << false;
+    QTest::newRow("wrong-runtime") << "/bin/perl"_ba << "perl\0@tool\0"_ba << false << no << false;
+    QTest::newRow("flat") << python << "python @tool\0"_ba << false << no << false;
+    QTest::newRow("cut") << python << ("python\0"_ba + QByteArray(4096, '/') + "@tool\0"_ba) << false << no << false;
+    QTest::newRow("safe-options") << electron << "electron39\0--ozone-platform=wayland\0--no-sandbox\0@bundle.asar\0"_ba << false << u"bundle"_s << false;
+    for (auto option : {"-r", "--require", "--type=utility", "--unknown"})
+        QTest::newRow(option) << electron << ("electron39\0"_ba + option + "\0@bundle.asar\0"_ba) << false << no << false;
+    QTest::newRow("later-helper") << electron << "electron39\0@bundle.asar\0--type=renderer\0"_ba << false << no << false;
+    QTest::newRow("comm") << "/bin/other"_ba << "@vault\0"_ba << true << no << false;
+    QTest::newRow("own-exe") << "/bin/exe"_ba << "/proc/self/exe\0"_ba << true << no << false;
+    QTest::newRow("empty") << "/bin/vault"_ba << QByteArray() << true << no << false;
+    // #666: Electron's space-joined single-string command for the main process.
+    QTest::newRow("joined-electron") << electron43 << "/lib/electron43 @bundle.asar\0"_ba << false << u"bundle"_s << false;
+    QTest::newRow("joined-electron-padded") << electron43 << "/lib/electron43 @bundle.asar\0\0\0"_ba << false << u"bundle"_s << false;
+    QTest::newRow("joined-electron-options") << electron43 << "/lib/electron43 --ozone-platform=wayland --no-sandbox @bundle.asar\0"_ba << false << no << false;
+    QTest::newRow("joined-trailing-arg") << electron43 << "/lib/electron43 @bundle.asar document\0"_ba << false << no << false;
+    QTest::newRow("joined-electron-exe-space") << "/lib/my app/electron43"_ba << "/lib/my app/electron43 @bundle.asar\0"_ba << false << u"bundle"_s << false;
+    QTest::newRow("joined-electron-helper-before") << electron43 << "/lib/electron43 --type=utility @bundle.asar\0"_ba << false << no << false;
+    QTest::newRow("joined-electron-helper-after") << electron43 << "/lib/electron43 @bundle.asar --type=renderer\0"_ba << false << no << false;
+    QTest::newRow("joined-electron-hidden") << "@electron"_ba << "@electron @bundle.asar\0"_ba << true << no << false;
+    QTest::newRow("joined-electron-different-start") << electron43 << "/usr/bin/electron43 @bundle.asar\0"_ba << false << no << false;
+    QTest::newRow("joined-electron-bare-start") << electron43 << "electron43 @bundle.asar\0"_ba << false << no << false;
+    QTest::newRow("joined-electron-prefix-no-space") << "/lib/electron"_ba << "/lib/electron43 @bundle.asar\0"_ba << false << no << false;
+    QTest::newRow("joined-electron-r") << electron43 << "/lib/electron43 -r /opt/init.js @bundle.asar\0"_ba << false << no << false;
+    QTest::newRow("joined-electron-require") << electron43 << "/lib/electron43 --require=/opt/init.js @bundle.asar\0"_ba << false << no << false;
+    QTest::newRow("joined-electron-unknown") << electron43 << "/lib/electron43 --unknown @bundle.asar\0"_ba << false << no << false;
+    QTest::newRow("joined-electron-space-option") << electron43 << "/lib/electron43 --user-data-dir=/tmp/my dir @bundle.asar\0"_ba << false << no << false;
+    QTest::newRow("joined-electron-space-bundle") << electron43 << "/lib/electron43 @my app/bundle.asar\0"_ba << false << no << false;
+    QTest::newRow("joined-electron-rival") << electron43 << "/lib/electron43 @bundle.asar\0"_ba << false << no << true;
+    QTest::newRow("joined-python") << python << "/bin/python3.14 @tool\0"_ba << false << no << false;
+}
+
+void SystemDataTest::commandRules()
+{
+    QFETCH(QByteArray, exe);
+    QFETCH(QByteArray, words);
+    QFETCH(bool, hidden);
+    QFETCH(QString, owner);
+    QFETCH(bool, rival);
+    CommandFixture f;
+    if (rival) {
+        f.file(u"bin/run2"_s, f.start);
+        f.desktop(u"bundle2"_s, "Bundle 2", "Exec=" + f.bin + "run2 %u\n");
+    }
+    if (words.contains("my app/bundle.asar")) {
+        const auto spaced = f.bin + "my app/bundle.asar";
+        f.file(u"bin/my app/bundle.asar"_s, "data");
+        f.file(u"bin/run-spaced"_s, "#!/bin/sh\nexec electron43 \"" + spaced + "\" \"$@\"\n");
+        f.desktop(u"spaced"_s, "Spaced", "Exec=" + f.bin + "run-spaced %u\n");
+    }
+    f.add(20, exe.replace("@", f.bin), words.replace("@", f.bin), hidden);
+    MemoryCollector collector(f.paths);
+    const auto apps = collector.read(u"System"_s).apps;
+    f.verifyProcessOwners(collector, apps);
+    QCOMPARE(collector.readProcessOwners().value(20), owner);
+    QCOMPARE(collector.scopedControlPids(u"script"_s, {{u"20"_s, f.session}}).contains(u"20"_s), owner == u"script");
+    QCOMPARE(collector.scopedControlPids(u"bundle"_s, {{u"20"_s, f.session}}).contains(u"20"_s), owner == u"bundle");
+}
+
+void SystemDataTest::scriptInPath()
+{
+    CommandFixture f;
+    const auto path = qgetenv("PATH");
+    const auto restore = qScopeGuard([&] { qputenv("PATH", path); });
+    const auto local = QFile::encodeName(f.dir.filePath(u"local"_s));
+    qputenv("PATH", local + ':' + f.bin.chopped(1));
+    f.desktop(u"script"_s, "Script", "Exec=tool %U\n");
+    f.desktop(u"pending"_s, "Pending", "Exec=pending %U\n");
+    QCOMPARE(::chmod((f.bin + "tool").constData(), 0755), 0);
+    f.add(20, "/lib/python3", "python3\0"_ba + f.bin + "tool\0"_ba);
+    MemoryCollector collector(f.paths);
+    const auto eligible = [&] { return collector.scopedControlPids(u"script"_s, {{u"20"_s, f.session}}).contains(u"20"_s); };
+    const auto pending = [&] { return collector.scopedControlPids(u"pending"_s, {{u"21"_s, f.session}}).contains(u"21"_s); };
+    f.add(21, "/lib/python3", "python3\0"_ba + f.bin + "pending\0"_ba);
+    QVERIFY(!pending());
+    f.file(u"bin/pending"_s, "#!/usr/bin/python3\n");
+    QCOMPARE(::chmod((f.bin + "pending").constData(), 0755), 0);
+    QVERIFY(pending());
+    QCOMPARE(collector.readProcessOwners().value(21), u"pending"_s);
+    QVERIFY(eligible());
+    QCOMPARE(collector.readProcessOwners().value(20), u"script"_s);
+    f.file(u"local/tool"_s, "#!/usr/bin/python3\n");
+    QCOMPARE(::chmod((local + "/tool").constData(), 0755), 0);
+    QVERIFY(!eligible());
+    QVERIFY(!collector.readProcessOwners().contains(20));
+    QVERIFY(QFile::remove(f.dir.filePath(u"local/tool"_s)));
+    QVERIFY(eligible());
+    // Repairing a dangling link changes neither the PATH directory nor
+    // the previously selected script. Recheck even during confirmation.
+    QVERIFY(QFile::link(u"../extra/tool"_s, f.dir.filePath(u"local/tool"_s)));
+    QVERIFY(eligible());
+    f.file(u"extra/tool"_s, "#!/usr/bin/python3\n");
+    QCOMPARE(::chmod(QFile::encodeName(f.dir.filePath(u"extra/tool"_s)).constData(), 0755), 0);
+    QVERIFY(!eligible());
+    QVERIFY(QFile::remove(f.dir.filePath(u"local/tool"_s)));
+    QVERIFY(eligible());
+    QCOMPARE(::chmod((f.bin + "tool").constData(), 0), 0);
+    QVERIFY(!eligible());
+}
+
+void SystemDataTest::scriptChanges()
+{
+    CommandFixture f;
+    f.add(20, "/lib/electron", "electron\0"_ba + f.bundle + '\0');
+    MemoryCollector collector(f.paths);
+    const auto check = [&](bool match) {
+        QCOMPARE(!collector.scopedControlPids(u"bundle"_s, {{u"20"_s, f.session}}).isEmpty(), match);
+        QCOMPARE(collector.readProcessOwners().value(20) == u"bundle", match);
+    };
+    check(true);
+    for (const auto &text : {f.start + "exec electron39 $file\n", "#!/bin/sh\n# exec electron39 " + f.bundle,
+                             "#!/bin/sh\nexec electron39 --unknown " + f.bundle}) {
+        f.file(u"bin/run"_s, text);
+        check(false);
+        f.file(u"bin/run"_s, f.start);
+        check(true);
+    }
+    f.file(u"bin/other"_s, "#!/bin/sh\n");
+    f.desktop(u"rival"_s, "Other", "Exec=" + f.bin + "other\n");
+    check(true);
+    f.file(u"bin/other"_s, f.start);
+    check(false);
+    f.file(u"bin/other"_s, "#!/bin/sh\n");
+    check(true);
+    QVERIFY(QFile::remove(f.dir.filePath(u"bin/run"_s)));
+    check(false);
+    QVERIFY(QFile::link(u"other"_s, f.dir.filePath(u"bin/run"_s)));
+    check(false);
+    f.file(u"bin/copy"_s, f.start);
+    QVERIFY(QFile::remove(f.dir.filePath(u"bin/run"_s)));
+    QVERIFY(QFile::link(u"copy"_s, f.dir.filePath(u"bin/run"_s)));
+    check(true);
+    for (auto type : {"overlay", "fuse", "nfs", "autofs"}) {
+        f.file(u"proc/self/mountinfo"_s, "11 1 0:1 / / rw - ext4 /dev/a rw\n12 11 0:4 / "_ba
+               + f.bin + "copy rw - " + type + " server rw\n");
+        check(false);
+    }
+}
+
+void SystemDataTest::windowNameCache()
+{
+    Fixture f;
+    f.desktop(u"script"_s, "Script", "Exec=/opt/tool\nStartupWMClass=EarlyName\n");
+    MemoryCollector apps(f.paths);
+    QVERIFY(!apps.windowNames(u"script"_s).value(u"earlyname"_s).isEmpty());
+    const int fd = ::inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
+    QVERIFY(fd >= 0);
+    const auto done = qScopeGuard([fd] { ::close(fd); });
+    const auto file = QFile::encodeName(f.dir.filePath(u"usr/share/applications/script.desktop"_s));
+    QVERIFY(::inotify_add_watch(fd, file.constData(), IN_OPEN) >= 0);
+    const auto names = apps.windowNames(u"script"_s);
+    QVERIFY(!names.value(u"earlyname"_s).isEmpty());
+    QCOMPARE(names.value(u"tool"_s), names.value(u"earlyname"_s));
+    pollfd watch{fd, POLLIN, 0};
+    QCOMPARE(::poll(&watch, 1, 0), 0);
+    f.desktop(u"script"_s, "Script", "Exec=/opt/tool\nStartupWMClass=Renamed\n");
+    const auto changed = apps.windowNames(u"script"_s);
+    QVERIFY(!changed.contains(u"earlyname"_s));
+    QCOMPARE(changed.value(u"renamed"_s), names.value(u"earlyname"_s));
 }
 
 void SystemDataTest::sessionInventory_data()

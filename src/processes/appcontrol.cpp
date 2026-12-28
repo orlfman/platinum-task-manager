@@ -235,7 +235,7 @@ bool matchingCredentials(int directory, uint pid, uint uid)
 
 // The caller's pidfd keeps the PID from being reused. A process that hides its
 // executable is identified by its command instead, which has an empty path.
-std::optional<ExecutableFingerprint> processExecutable(const QDir &process, uint pid, uint uid)
+std::optional<ExecutableFingerprint> processExecutable(const QDir &process, uint pid, uint uid, bool commands)
 {
     const auto link = QFile::encodeName(process.filePath(u"exe"_s));
     char target[PATH_MAX];
@@ -244,7 +244,15 @@ std::optional<ExecutableFingerprint> processExecutable(const QDir &process, uint
         struct stat info{};
         if (size == 0 || size == ssize_t(sizeof(target)) || stat(link.constData(), &info) != 0)
             return {};
-        return ExecutableFingerprint{QByteArray(target, size), info.st_dev, info.st_ino, {}, {}};
+        ExecutableFingerprint result{QByteArray(target, size), info.st_dev, info.st_ino, {}, {}};
+        if (commands && commandRuntime(normalizedProcessExe(QFile::decodeName(result.path)))) {
+            const ProcessHandle directory(open(QFile::encodeName(process.path()).constData(), ProcessDirectoryFlags));
+            const auto command = processCommandFingerprint(directory.fd);
+            if (!command)
+                return {};
+            result.command = *command;
+        }
+        return result;
     }
     if (!accessDenied(errno))
         return {};
@@ -275,7 +283,7 @@ struct Target {
             return false;
         if (!scope.isEmpty() && !processInScope(process, scope))
             return false;
-        const auto current = processExecutable(process, uint(pid), uid);
+        const auto current = processExecutable(process, uint(pid), uid, commands);
         return executable && current == executable && handle.alive();
     }
 
@@ -330,6 +338,7 @@ struct Target {
     QString scope;
     std::optional<ExecutableFingerprint> executable;
     int pid;
+    bool commands = false;
 };
 
 }
@@ -342,6 +351,7 @@ struct EndTargets {
     std::function<int(int, int)> sendSignal;
     decltype(EndTaskSource::attributedPids) attributedPids;
     QHash<QString, QString> scopes;
+    bool recheck = false;
     QString appId;
     std::vector<std::unique_ptr<Target>> processes;
     std::unique_ptr<Target> self;
@@ -594,11 +604,13 @@ std::shared_ptr<const EndTargets> prepareEndTask(const AppMemory &app, const Gra
     result->displays = displays;
     result->uid = source.uid;
     result->appId = app.id;
+    result->recheck = steamClientId(app.id) || steamGame(app.id);
     result->sendSignal = source.sendSignal;
     result->attributedPids = source.attributedPids;
     const QDir proc(source.procRoot);
     std::vector<std::unique_ptr<Target>> candidates;
     QHash<QString, QString> candidateScopes;
+    const auto session = source.desktop.apps ? source.desktop.apps->sessionScope() : QString();
     for (const auto &text : app.pids) {
         if (stop.stop_requested())
             return {};
@@ -609,8 +621,13 @@ std::shared_ptr<const EndTargets> prepareEndTask(const AppMemory &app, const Gra
             continue;
         }
         auto target = std::make_unique<Target>(proc, text, pid, source.openPidfd(pid), app.scopes.value(text));
+        // A session child can depend on a process above it. Even a previous
+        // non-match can become a new launcher before KWin receives the request.
+        target->commands = !session.isEmpty() && (commandScope(target->scope, session)
+            || target->scope.section(u'/', -1).startsWith(u"vte-spawn-"));
+        result->recheck |= target->commands;
         if (target->handle.alive())
-            target->executable = processExecutable(target->process, uint(pid), source.uid);
+            target->executable = processExecutable(target->process, uint(pid), source.uid, target->commands);
         if (!target->executable) {
             ++result->skipped.identity;
             continue;
@@ -670,6 +687,26 @@ QSet<int> otherTargetPids(const EndTargets &targets)
     return pids;
 }
 
+bool needsWindowRecheck(const EndTargets &targets)
+{
+    return targets.recheck && bool(targets.attributedPids);
+}
+
+QSet<int> recheckWindowPids(const EndTargets &targets)
+{
+    const auto members = targets.attributedPids ? targets.attributedPids(targets.appId, targets.scopes)
+                                                : QSet<QString>();
+    auto sessions = targets.sessionCount;
+    QSet<int> result;
+    for (const auto &target : targets.processes) {
+        if ((!targets.attributedPids || members.contains(target->process.dirName()))
+            && target->matchesSession(targets.displays, sessions)
+            && target->matchesIdentity(targets.uid))
+            result.insert(target->pid);
+    }
+    return result;
+}
+
 bool isLiveTarget(const EndTargets &targets, int pid)
 {
     return std::ranges::any_of(targets.processes, [pid](const auto &target) {
@@ -697,13 +734,20 @@ EndResult signalTargets(const EndTargets &targets, int number, SignalGuard *guar
 {
     EndResult result;
     result.skipped = targets.skipped;
+    // Games can still be saving once the last window has gone.
+    if (number == SIGTERM && steamGame(targets.appId))
+        return result;
     std::optional<QSet<QString>> attributed;
     auto sessionCount = targets.sessionCount;
     const auto signal = [&](const Target &target) {
         if ((guard && guard->cancelled()) || !target.handle.alive())
             return;
-        if (targets.attributedPids && !attributed)
+        if (targets.attributedPids && steamClientId(targets.appId)) {
+            // A process can move below reaper even between two sends.
+            attributed = targets.attributedPids(targets.appId, {{target.process.dirName(), target.scope}});
+        } else if (targets.attributedPids && !attributed) {
             attributed = targets.attributedPids(targets.appId, targets.scopes);
+        }
         if (attributed && !attributed->contains(target.process.dirName())) {
             ++result.skipped.identity;
         } else if (!target.matchesSession(targets.displays, sessionCount)) {

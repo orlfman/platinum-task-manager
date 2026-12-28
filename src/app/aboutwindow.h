@@ -181,7 +181,15 @@ private:
     void windowListLost(bool pluginFailure = false);
     void closeWindowsChanged();
     void startClosingWindows(CloseRequest *request);
+    void checkSteamWindow(CloseRequest *request);
     void advanceClose(CloseRequest *request);
+    void preparePicker(CloseRequest *request);
+    void showPicker(CloseRequest *request);
+    void askSelected(CloseRequest *request, bool dialogs);
+    void offerQuit(CloseRequest *request);
+    void signalClose(CloseRequest *request);
+    void noGameWindows(CloseRequest *request);
+    QString gameWarning(const QString &id) const;
     void cancelClose(const QString &id);
     void cancelAllCloses();
     PrivAction *ensurePrivAction();
@@ -191,7 +199,7 @@ private:
     void showNoVerifiedTargets(const QString &title, const QString &name, const EndTargets &targets);
     void endSelectedApplication();
     void endApplication(const QString &id);
-    void confirmEndTask(const QString &name, std::shared_ptr<const EndTargets> targets);
+    void confirmEndTask(const QString &name, std::shared_ptr<const EndTargets> targets, const QString &id);
     void refresh();
     void refreshCoreTemperatures();
     void refreshProcessesAfterAction();
@@ -463,6 +471,7 @@ private:
     WindowTasks *m_taskPlugin = nullptr;
     QAbstractItemModel *m_tasks = nullptr;
     QHash<QString, CloseRequest *> m_closes;
+    quint64 m_closeSerial = 0;
     QTimer *m_closeSettleTimer = nullptr;
     QDeadlineTimer m_closeSettleCap;
     int m_closeWindowCount = 0;

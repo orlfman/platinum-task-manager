@@ -17,6 +17,7 @@
 #include <mutex>
 #include <optional>
 #include <stop_token>
+#include <vector>
 
 class QDir;
 
@@ -29,6 +30,7 @@ struct SystemPaths {
     uint uid = 0;
     QString plasmaShell;
     QByteArray waylandSocket{}; // Supplied by the application, consumed once on the worker.
+    QString sessionPeer{}; // Wayland socket owner at session discovery.
     QString sessionScope{}; // Absolute cgroup path of the display owner, empty on standard Plasma.
 
     QString path(const QString &relative) const;
@@ -146,6 +148,12 @@ MachineInfo readMachineInfo(const SystemPaths &paths, std::stop_token stop = {})
 MemorySnapshot readMemory(const SystemPaths &paths, const QString &prettyName, std::stop_token stop = {});
 
 class MemoryReaders;
+class CommandApps;
+inline bool steamGame(QStringView id) { return id.startsWith(u"steam/"); }
+bool steamClientId(QStringView id);
+QString steamWindow(QStringView name);
+bool commandRuntime(const QString &path);
+bool commandScope(const QString &scope, const QString &session);
 
 class MemoryCollector
 {
@@ -171,6 +179,7 @@ public:
         QString executable;
         bool terminal;
         QByteArray mountNamespace{};
+        bool denied = false;
     };
     struct ProcessApplication {
         QString name, icon;
@@ -178,12 +187,14 @@ public:
     // Consume pending desktop changes without losing the inventory invalidation.
     bool refreshProcessDesktopFiles();
     QString sessionDirectory();
+    QString sessionScope();
     bool ordinarySessionApp(int pid);
     // Applications attribution without memory, swap or CPU sampling. A capture
     // limits ownership to its verified processes and supplies their stat and exe.
     QHash<uint, QString> readProcessOwners(std::stop_token stop = {}, const QList<OwnerProcess> *capture = nullptr,
                                           const QByteArray *hostMount = nullptr,
                                           QHash<QString, ProcessApplication> *applications = nullptr);
+    QHash<QString, QString> windowNames(const QString &row);
     QSet<QString> scopedControlPids(const QString &app, const QHash<QString, QString> &targetScopes);
 
 private:
@@ -211,9 +222,13 @@ private:
         QString icon;
         QString exe;
         QString wrapperDir;
+        QString word{}; // Exec before searching PATH or following links.
+        QString startupClass{};
+        QString shortcut{};
         QString target{}; // What the start script in exe starts.
         bool identifies = false; // The program alone can name this app.
         bool plain = false; // It starts without options.
+        bool commandCandidate = false; // Recheck the program itself after a link or PATH change.
     };
 
     struct WatchedDir {
@@ -253,6 +268,9 @@ private:
         std::optional<QByteArray> mountNamespace;
         std::optional<bool> ownedByUser;
         std::optional<QByteArray> comm;
+        bool denied = false;
+        std::optional<QString> byCommand{};
+        bool loginCommand = false;
     };
     using ProcessIdentities = QHash<QString, CachedProcessIdentity>;
 
@@ -264,13 +282,16 @@ private:
     };
 
     static std::optional<FileStamp> desktopFileStamp(const QByteArray &nativePath);
-    bool desktopFilesChanged() const;
+    bool desktopFilesChanged();
     void refreshDesktopFiles();
     void refreshDesktopEntry(const QString &id, const QByteArray &nativePath);
     bool ensureProcessIndex(std::stop_token stop);
     CachedProcessIdentity &processIdentity(const QString &pid, const QDir &process, quint64 startTime,
                                            size_t nameHash, const QString *currentExe = nullptr,
-                                           ProcessIdentities *own = nullptr);
+                                           ProcessIdentities *own = nullptr, bool denied = false);
+    QString commandOwner(CachedProcessIdentity &identity, const QDir &process, bool login);
+    const DesktopEntry *displayEntry(const QString &id, const AppAttribution &data);
+    bool steamClient(const QString &exe) const;
     const QString &identityLauncher(CachedProcessIdentity &identity);
     bool startsProgram(const QString &app, const QString &executable) const;
     QString launcherInUnit(CachedProcessIdentity &identity, const QString &unitApp);
@@ -288,6 +309,12 @@ private:
     QSet<int> m_desktopWatchIds;
     QMap<QString, QByteArray> m_files;
     QHash<QString, DesktopEntry> m_entries;
+    struct Game {
+        QString id, unit;
+        quint64 start;
+        DesktopEntry entry;
+    };
+    std::vector<Game> m_games;
     QHash<QString, QSet<QString>> m_launchers;
     std::optional<QSet<QString>> m_loginShells;
     QHash<QString, QSet<QString>> m_wrapperDirs;
@@ -303,6 +330,8 @@ private:
     std::optional<QByteArray> m_mountNamespace;
     QHash<QString, ScopeCpuTime> m_previousScopeCpu;
     std::chrono::steady_clock::time_point m_previousSample;
+    std::unique_ptr<CommandApps> m_commands;
+    bool m_pendingDesktopChange = false;
     bool m_filesLoaded = false;
     bool m_desktopWatchesComplete = false;
     bool m_indexValid = false;

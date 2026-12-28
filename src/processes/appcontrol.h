@@ -102,6 +102,8 @@ ProcessActionResult actOnProcess(const PreparedProcess &process, int number, Sig
 int endTargetCount(const EndTargets &targets);
 EndSkips endTargetSkips(const EndTargets &targets);
 QSet<int> otherTargetPids(const EndTargets &targets);
+bool needsWindowRecheck(const EndTargets &targets);
+QSet<int> recheckWindowPids(const EndTargets &targets);
 bool isLiveTarget(const EndTargets &targets, int pid);
 EndResult signalTargets(const EndTargets &targets, int signal, SignalGuard *guard = nullptr);
 EndResult endTask(const EndTargets &targets);

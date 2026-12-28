@@ -187,6 +187,7 @@ std::string_view basename(std::string_view path)
 struct ProcessName {
     QString name;
     QString path;
+    bool denied = false;
 };
 
 ProcessName readName(int directory, const StatSample &stat)
@@ -199,6 +200,7 @@ ProcessName readName(int directory, const StatSample &stat)
 
     char target[PATH_MAX];
     const auto size = ::readlinkat(directory, "exe", target, sizeof(target));
+    const bool denied = size < 0 && (errno == EACCES || errno == EPERM);
     std::string_view exe;
     if (size > 0 && size < ssize_t(sizeof(target))) {
         exe = {target, size_t(size)};
@@ -211,7 +213,7 @@ ProcessName readName(int directory, const StatSample &stat)
     char args[CommandLineLimit];
     const auto length = readCommandBytes(directory, args);
     if (length == 0 || (length > 0 && args[0] == '\0')) {
-        return {commText, std::move(programPath)};
+        return {commText, std::move(programPath), denied};
     }
 
     const auto exeName = basename(exe);
@@ -233,13 +235,13 @@ ProcessName readName(int directory, const StatSample &stat)
             const auto name = basename(arg0);
             const bool complete = arg0.size() < size_t(length) || size_t(length) < CommandLineLimit;
             if (complete && name.starts_with(comm) && name.size() > comm.size()) {
-                return {QString::fromUtf8(name.data(), name.size()), std::move(programPath)};
+                return {QString::fromUtf8(name.data(), name.size()), std::move(programPath), denied};
             }
         }
     }
     // An unrelated comm may come from PR_SET_NAME or from the kernel for a script.
     const auto name = exeName.starts_with(comm) ? QString::fromUtf8(exeName.data(), exeName.size()) : commText;
-    return {name, std::move(programPath)};
+    return {name, std::move(programPath), denied};
 }
 
 std::optional<quint64> pssKib(int fd, int &error)
@@ -709,6 +711,9 @@ std::optional<QList<ProcessRow>> ProcessCollector::sample(const ProcessCpuCaptur
         if (refreshName) {
             // The owner depends on the program, not on the name.
             programChanged |= sameProcess && !isTerminal && !cache.terminal && cache.programPath != resolved.path;
+            if (!m_paths.sessionScope.isEmpty())
+                programChanged |= sameProcess && (cache.nameHash != stat.nameHash || cache.denied != resolved.denied);
+            cache.denied = resolved.denied;
             cache.nameHash = stat.nameHash;
             cache.terminal = isTerminal;
             cache.name = std::move(resolved.name);
@@ -797,7 +802,8 @@ std::optional<QList<ProcessRow>> ProcessCollector::sample(const ProcessCpuCaptur
                     }
                 }
                 attribution.append(MemoryCollector::OwnerProcess{source->pid, source->stat.parent,
-                    source->stat.startTime, source->stat.nameHash, row.programPath, terminalProcess(row.state), nameSpace});
+                    source->stat.startTime, source->stat.nameHash, row.programPath, terminalProcess(row.state), nameSpace,
+                    m_cache.constFind(source->pid)->denied});
             }
             const auto hostMount = mountNamespaceAt(fd, "self/ns/mnt");
             QHash<QString, MemoryCollector::ProcessApplication> applications;

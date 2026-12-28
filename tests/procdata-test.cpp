@@ -1013,6 +1013,60 @@ private Q_SLOTS:
         QVERIFY(::read(monitor, events, sizeof(events)) > 0);
     }
 
+    void commandApps()
+    {
+        CgroupFixture f;
+        auto paths = f.system();
+        paths.sessionScope = u"/user.slice/user-%1.slice/session-7.scope"_s.arg(paths.uid);
+        QVERIFY(QFile::link(f.dir.path(), f.dir.filePath(u"proc"_s)));
+        f.group(f.slice, "");
+        f.group(u"sys/fs/cgroup"_s + paths.sessionScope, "21\n22\n23\n24\n25\n");
+        f.write(u"self/mountinfo"_s, "11 1 0:1 / / rw - ext4 /dev/a rw\n");
+        const auto tool = QFile::encodeName(f.dir.filePath(u"tool"_s));
+        const auto bundle = QFile::encodeName(f.dir.filePath(u"heroic.asar"_s));
+        for (auto app : {"vault", "tool", "heroic"}) {
+            const auto id = QString::fromLatin1(app);
+            f.write(u"data/applications/"_s + id + u".desktop"_s, "[Desktop Entry]\nType=Application\nName=App\nExec="
+                    + QFile::encodeName(f.dir.filePath(id)) + '\n');
+        }
+        f.write(u"vault"_s, "program");
+        f.write(u"tool"_s, "#!/bin/python3\n");
+        f.write(u"heroic.asar"_s, "data");
+        f.write(u"heroic"_s, "#!/bin/sh\nexec electron43 " + bundle + " \"$@\"\n");
+        for (int pid : {21, 22}) {
+            f.process(pid, 'S', "vault");
+            f.command(pid, QFile::encodeName(f.dir.filePath(u"vault"_s)) + '\0');
+            f.write(u"%1/comm"_s.arg(pid), "vault\n");
+        }
+        f.access.failures["21/exe"] = EACCES;
+        f.process(23);
+        f.exe(23, "/bin/python3");
+        f.command(23, "python3\0"_ba + tool + '\0');
+        f.process(24);
+        f.exe(24, "/usr/lib/electron43/electron");
+        f.command(24, "/usr/lib/electron43/electron "_ba + bundle + '\0');
+        f.process(25);
+        f.exe(25, "/usr/lib/electron43/electron");
+        f.command(25, "/usr/lib/electron43/electron --type=renderer "_ba + bundle + '\0');
+        MemoryCollector apps(paths);
+        f.paths.sessionScope = apps.sessionDirectory();
+        ProcessCollector collector(f.paths);
+        const auto tick = [&] { return collector.sample({}, Sweep::Cached, CpuUpdate::Keep, &apps); };
+        const auto initial = tick();
+        QCOMPARE(row(initial, 21).appId, u"vault"_s);
+        QVERIFY(row(initial, 22).appId.isEmpty());
+        QCOMPARE(row(initial, 23).appId, u"tool"_s);
+        QCOMPARE(row(initial, 24).appId, u"heroic"_s);
+        QVERIFY(row(initial, 25).appId.isEmpty());
+        f.write(u"tool"_s, "#!/bin/perl\n");
+        QVERIFY(row(tick(), 23).appId.isEmpty());
+        f.write(u"tool"_s, "#!/bin/python3\n");
+        QCOMPARE(row(tick(), 23).appId, u"tool"_s);
+        f.stat(23, 'S', 10, 4, 2, "fixture", 0, 16, 12345);
+        f.command(23, "python3\0/other\0"_ba);
+        QVERIFY(row(tick(), 23).appId.isEmpty());
+    }
+
     void sessionMoves()
     {
         CgroupFixture f;

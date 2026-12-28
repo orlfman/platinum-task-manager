@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "aboutwindow.h"
+#include "foreignclose_p.h"
+#include <sys/stat.h>
 #include "processes/appcontrol.h"
 #include "cpu/cpupage.h"
 #include "ui/labeltips_p.h"
@@ -2004,7 +2006,9 @@ const AppMemory *AboutWindow::selectedApplication() const
 }
 
 struct AboutWindow::CloseRequest : QObject {
-    enum class Stage { Preparing, Settling, Windows, Grace, Signalling };
+    enum class Stage { Preparing, Settling, Checking, Picking, Dialogs, Waiting, Offering, Windows, Grace, Signalling };
+    std::unique_ptr<ForeignClose> foreign;
+    quint64 serial = 0;
 
     CloseRequest(AboutWindow *owner, const QString &appId, bool ownRow)
         : QObject(owner), id(appId), ownRow(ownRow)
@@ -2016,7 +2020,7 @@ struct AboutWindow::CloseRequest : QObject {
     const QString id;
     const bool ownRow;
     QString name;
-    bool asked = false; // A window was asked to close.
+    int asked = 0; // Only requests actually sent to the compositor.
     Stage stage = Stage::Preparing;
     std::stop_source preparation;
     QTimer timer;
@@ -2024,6 +2028,12 @@ struct AboutWindow::CloseRequest : QObject {
     QSet<int> pids;
     QSet<int> unverified; // The rest of the row when it started.
     QList<QPersistentModelIndex> windows;
+    struct PendingWindow {
+        QPersistentModelIndex index;
+        int pid;
+        QString name;
+    };
+    std::vector<PendingWindow> pending;
     std::shared_ptr<SignalGuard> guard;
     QFutureWatcherBase *worker = nullptr;
 };
@@ -2054,8 +2064,10 @@ QModelIndexList AboutWindow::unverifiedWindows(const CloseRequest &request) cons
         const int pid = index.data(m_taskPlugin->pid).toInt();
         if (pid == getpid() || request.pids.contains(pid))
             continue;
+        const auto app = index.data(m_taskPlugin->appId).toString();
         if (request.unverified.contains(pid) || (row && row->pids.contains(QString::number(pid)))
-            || !index.data(m_taskPlugin->appId).toString().compare(request.id, Qt::CaseInsensitive))
+            || !app.compare(request.id, Qt::CaseInsensitive)
+            || (steamGame(request.id) && steamWindow(app.toCaseFolded()) == request.id))
             windows.append(index);
     }
     return windows;
@@ -2095,7 +2107,7 @@ void AboutWindow::createCloseWindowModel()
             return request->stage == CloseRequest::Stage::Settling;
         })) {
         if (model)
-            model->deleteLater();
+            m_taskPlugin->release(model);
         return;
     }
     if (!model) {
@@ -2109,7 +2121,12 @@ void AboutWindow::createCloseWindowModel()
     const auto changed = [this] { closeWindowsChanged(); };
     connect(m_tasks, &QAbstractItemModel::rowsInserted, this, changed);
     connect(m_tasks, &QAbstractItemModel::rowsRemoved, this, changed);
-    connect(m_tasks, &QAbstractItemModel::modelReset, this, changed);
+    connect(m_tasks, &QAbstractItemModel::modelReset, this, [this] {
+        if (!m_closeSettleTimer && m_taskPlugin->kind(m_tasks) == WindowTasks::Foreign)
+            windowListLost();
+        else
+            closeWindowsChanged();
+    });
     connect(m_tasks, &QAbstractItemModel::layoutChanged, this, changed);
     connect(m_tasks, &QAbstractItemModel::dataChanged, this, changed);
 
@@ -2129,7 +2146,7 @@ void AboutWindow::releaseCloseWindowModel()
         timer->stop();
     if (auto *model = std::exchange(m_tasks, nullptr)) {
         model->disconnect(this);
-        model->deleteLater(); // May be inside its own signal or closeWindow().
+        m_taskPlugin->release(model); // May be inside its own signal or closeWindow().
     }
 }
 
@@ -2137,6 +2154,19 @@ bool AboutWindow::ownWindowListed() const
 {
     if (!m_tasks)
         return false;
+    if (m_taskPlugin->kind(m_tasks) == WindowTasks::Foreign) {
+        bool own = false;
+        for (int row = 0; row < m_tasks->rowCount(); ++row) {
+            const auto index = m_tasks->index(row, 0);
+            if (index.data(WindowTasks::Incomplete).toBool()) {
+                if (m_closeSettleTimer)
+                    return false;
+                continue;
+            }
+            own |= index.data(m_taskPlugin->appId).toString().compare(TaskManagerId, Qt::CaseInsensitive) == 0;
+        }
+        return own;
+    }
     const int self = getpid();
     for (int row = 0; row < m_tasks->rowCount(); ++row) {
         if (m_tasks->index(row, 0).data(m_taskPlugin->pid).toInt() == self)
@@ -2159,10 +2189,14 @@ void AboutWindow::windowListLost(bool pluginFailure)
         const auto *request = m_closes.value(id);
         if (request->stage == Stage::Preparing)
             continue;
+        if (request->foreign && request->stage != Stage::Checking) {
+            cancelClose(id);
+            continue;
+        }
         ++stopped;
         appId = id;
         ownRow |= request->ownRow;
-        asked |= request->asked;
+        asked |= request->asked != 0;
         signalling |= request->stage == Stage::Signalling;
         cancelClose(id);
     }
@@ -2207,6 +2241,10 @@ void AboutWindow::windowListLost(bool pluginFailure)
 
 void AboutWindow::closeWindowsChanged()
 {
+    if (m_taskPlugin->kind(m_tasks) == WindowTasks::Unavailable) {
+        windowListLost();
+        return;
+    }
     const bool listed = ownWindowListed();
     if (m_closeSettleTimer) {
         // A late PID can be the first evidence of a working list. Neither
@@ -2245,6 +2283,18 @@ void AboutWindow::closeWindowsChanged()
     using Stage = CloseRequest::Stage;
     for (const auto &id : m_closes.keys()) {
         auto *request = m_closes.value(id);
+        if (request && request->foreign) {
+            if (!m_model->appById(id)) {
+                cancelClose(id);
+                continue;
+            }
+            if (request->stage != Stage::Checking) {
+                request->foreign->update(m_tasks);
+                if (request->foreign->later && request->stage >= Stage::Waiting)
+                    cancelClose(id);
+            }
+            continue;
+        }
         if (!request || request->stage < Stage::Windows)
             continue;
         // Any new window of the app counts, even one that can't be asked and
@@ -2269,13 +2319,17 @@ void AboutWindow::closeSelectedApplication()
         return;
 
     const bool ownRow = app->id == TaskManagerId && app->pids.contains(QString::number(getpid()));
-    cancelClose(app->id);
+    if (m_tasks && m_taskPlugin->kind(m_tasks) == WindowTasks::Foreign)
+        cancelAllCloses();
+    else
+        cancelClose(app->id);
     if (ownRow && app->pids.size() == 1) {
         quit();
         return;
     }
 
     auto *request = new CloseRequest(this, app->id, ownRow);
+    request->serial = ++m_closeSerial;
     m_closes.insert(request->id, request);
     connect(&request->timer, &QTimer::timeout, request, [this, request] { advanceClose(request); });
     auto *watcher = new QFutureWatcher<std::shared_ptr<const EndTargets>>(request);
@@ -2311,6 +2365,30 @@ void AboutWindow::closeSelectedApplication()
 
 void AboutWindow::startClosingWindows(CloseRequest *request)
 {
+    using Stage = CloseRequest::Stage;
+    if (m_taskPlugin->kind(m_tasks) == WindowTasks::Foreign) {
+        preparePicker(request);
+        return;
+    }
+    if (request->stage == Stage::Settling && needsWindowRecheck(*request->targets)) {
+        request->stage = Stage::Checking;
+        auto *watcher = new QFutureWatcher<QSet<int>>(request);
+        request->worker = watcher;
+        connect(watcher, &QFutureWatcherBase::finished, request, [this, request, watcher] {
+            const auto kept = watcher->result();
+            request->worker = nullptr;
+            watcher->deleteLater();
+            request->unverified.unite(request->pids - kept);
+            request->pids = kept;
+            if (kept.isEmpty() && !request->ownRow) {
+                cancelClose(request->id);
+                return;
+            }
+            startClosingWindows(request);
+        });
+        watcher->setFuture(QtConcurrent::run([targets = request->targets] { return recheckWindowPids(*targets); }));
+        return;
+    }
     if (!ownWindowListed()) {
         windowListLost();
         return;
@@ -2325,9 +2403,19 @@ void AboutWindow::startClosingWindows(CloseRequest *request)
         request->windows = windows;
         for (const auto &window : unverifiedWindows(*request))
             request->windows.append(window); // It can go along with the others.
-        request->asked = !windows.isEmpty();
         if (!windows.isEmpty())
             request->timer.start(CloseWindowsMs);
+    }
+    if (!windows.isEmpty() && (steamClientId(id) || steamGame(id))) {
+        // Snapshot the whole list before the first request can change it.
+        request->pending.reserve(windows.size());
+        for (auto it = windows.crbegin(); it != windows.crend(); ++it) {
+            if (it->data(m_taskPlugin->closable).toBool())
+                request->pending.push_back({*it, it->data(m_taskPlugin->pid).toInt(),
+                                            it->data(m_taskPlugin->appId).toString()});
+        }
+        checkSteamWindow(request);
+        return;
     }
     for (const auto &window : windows) {
         // The model may change in response to a request. A dead pidfd
@@ -2339,7 +2427,9 @@ void AboutWindow::startClosingWindows(CloseRequest *request)
             return;
         }
         if (window.isValid() && window.data(m_taskPlugin->closable).toBool()
+            && request->pids.contains(window.data(m_taskPlugin->pid).toInt())
             && isLiveTarget(*targets, window.data(m_taskPlugin->pid).toInt())) {
+            ++request->asked;
             m_taskPlugin->closeWindow(m_tasks, window);
         }
     }
@@ -2354,12 +2444,267 @@ void AboutWindow::startClosingWindows(CloseRequest *request)
     }
 }
 
+void AboutWindow::checkSteamWindow(CloseRequest *request)
+{
+    if (request->pending.empty() || request->stage != CloseRequest::Stage::Windows)
+        return;
+    const auto next = std::move(request->pending.back());
+    request->pending.pop_back();
+    const auto id = request->id;
+    auto name = next.name.toCaseFolded();
+    if (name.endsWith(u".desktop"))
+        name.chop(8);
+    const auto game = steamWindow(name);
+    // A PID alone cannot resolve conflicting client and game window IDs.
+    // Native games need not have a numeric window name.
+    if ((steamClientId(id) && name != id.toCaseFolded())
+        || (steamGame(id) && (steamClientId(name) || (!game.isEmpty() && game != id)))) {
+        cancelClose(id);
+        return;
+    }
+    auto *watcher = new QFutureWatcher<QSet<int>>(request);
+    request->worker = watcher;
+    connect(watcher, &QFutureWatcherBase::finished, request, [this, watcher, request, next, id] {
+        const bool verified = watcher->result().contains(next.pid);
+        request->worker = nullptr;
+        watcher->deleteLater();
+        const auto &window = next.index;
+        if (request->stage != CloseRequest::Stage::Windows)
+            return;
+        if (!verified || !ownWindowListed() || !window.isValid()
+            || window.data(m_taskPlugin->pid).toInt() != next.pid
+            || window.data(m_taskPlugin->appId).toString() != next.name
+            || !window.data(m_taskPlugin->closable).toBool() || !isLiveTarget(*request->targets, next.pid)) {
+            cancelClose(id);
+            return;
+        }
+        ++request->asked;
+        m_taskPlugin->closeWindow(m_tasks, window);
+        if (m_closes.value(id) == request)
+            checkSteamWindow(request);
+    });
+    watcher->setFuture(QtConcurrent::run([targets = request->targets] {
+        return recheckWindowPids(*targets);
+    }));
+}
+
+void AboutWindow::preparePicker(CloseRequest *request)
+{
+    if (request->serial != m_closeSerial || !m_model->appById(request->id)) {
+        cancelClose(request->id);
+        return;
+    }
+    if (request->ownRow) {
+        cancelClose(request->id);
+        quit();
+        return;
+    }
+    request->stage = CloseRequest::Stage::Checking;
+    request->foreign = std::make_unique<ForeignClose>();
+    request->foreign->appRole = m_taskPlugin->appId;
+    auto *watcher = new QFutureWatcher<QHash<QString, QString>>(request);
+    request->worker = watcher;
+    connect(watcher, &QFutureWatcherBase::finished, request, [this, request, watcher] {
+        request->worker = nullptr;
+        watcher->deleteLater();
+        request->foreign->names = watcher->result();
+        showPicker(request);
+    });
+    watcher->setFuture(QtConcurrent::run([collector = m_collector, id = request->id] {
+        return collector->windowNames(id);
+    }));
+}
+
+void AboutWindow::noGameWindows(CloseRequest *request)
+{
+    const auto name = request->name;
+    cancelClose(request->id);
+    openMessage(this, QMessageBox::Information, tr("Close Application"),
+                tr("%1 has no open windows. If it stays running, you can use End Task.").arg(name));
+}
+
+void AboutWindow::showPicker(CloseRequest *request)
+{
+    if (std::ranges::none_of(request->pids, [&](int pid) { return isLiveTarget(*request->targets, pid); })) {
+        cancelClose(request->id);
+        return;
+    }
+    auto &picker = *request->foreign;
+    for (int row = 0; row < m_tasks->rowCount(); ++row) {
+        if (m_tasks->index(row, 0).data(WindowTasks::Incomplete).toBool()) {
+            windowListLost();
+            return;
+        }
+    }
+    picker.snapshot(m_tasks);
+    const bool desktop = m_paths.drawsDesktop(request->id);
+    const bool game = steamGame(request->id);
+    if (picker.choices.isEmpty()) {
+        if (game) {
+            noGameWindows(request);
+        } else if (desktop) {
+            cancelClose(request->id);
+            openMessage(this, QMessageBox::Information, tr("Close Application"),
+                        tr("PCManFM-Qt has no open windows. It keeps running because it also draws the desktop."));
+        } else {
+            offerQuit(request);
+        }
+        return;
+    }
+    request->stage = CloseRequest::Stage::Picking;
+    auto *dialog = picker.picker(this, request->name, desktop || game);
+    connect(dialog, &QDialog::finished, request, [this, request, desktop, game](int result) {
+        request->foreign->question.clear();
+        auto &picker = *request->foreign;
+        bool selected = false;
+        for (int i = 0; i < picker.ticks->count(); ++i) {
+            picker.choices[i].chosen = picker.ticks->item(i)->checkState() == Qt::Checked;
+            selected |= picker.choices[i].chosen;
+        }
+        if (result == QDialog::Accepted && selected)
+            askSelected(request, true);
+        else if (result == ForeignClose::NoneOfThese && !selected && !desktop && !game && !picker.later)
+            offerQuit(request);
+        else
+            cancelClose(request->id);
+    });
+    dialog->open();
+}
+
+void AboutWindow::askSelected(CloseRequest *request, bool dialogs)
+{
+    using Stage = CloseRequest::Stage;
+    auto &picker = *request->foreign;
+    const auto id = request->id;
+    request->stage = Stage::Dialogs;
+    picker.update(m_tasks);
+    for (const auto &choice : std::as_const(picker.choices)) {
+        if (m_closes.value(id) != request)
+            return;
+        if (!choice.chosen || bool(choice.parent) != dialogs)
+            continue;
+        if (!ownWindowListed() || !choice.index.isValid() || choice.changed
+            || choice.index.data(WindowTasks::Incomplete).toBool())
+            continue;
+        ++request->asked;
+        picker.delayed |= dialogs;
+        m_taskPlugin->closeWindow(m_tasks, choice.index);
+    }
+    if (m_closes.value(id) != request)
+        return;
+    if (dialogs && picker.delayed) {
+        request->timer.start(600);
+    } else if (dialogs) {
+        askSelected(request, false);
+    } else if (steamGame(id)) {
+        cancelClose(id);
+    } else {
+        request->stage = Stage::Waiting;
+        request->timer.start(picker.delayed ? 3400 : 4000);
+    }
+}
+
+void AboutWindow::offerQuit(CloseRequest *request)
+{
+    if (steamGame(request->id)) {
+        cancelClose(request->id);
+        return;
+    }
+    // An omitted PID is not covered by a pidfd. Only definite absence lets
+    // us offer a signal to the checked subset instead of a separate End Task.
+    request->stage = CloseRequest::Stage::Offering;
+    const auto root = m_endTaskSource ? m_endTaskSource->procRoot : m_paths.path(u"proc"_s);
+    auto *watcher = new QFutureWatcher<bool>(request);
+    request->worker = watcher;
+    connect(watcher, &QFutureWatcherBase::finished, request, [this, request, watcher] {
+        request->worker = nullptr;
+        watcher->deleteLater();
+        const auto id = request->id;
+        if (!m_model->appById(id) || m_paths.drawsDesktop(id)
+            || std::ranges::none_of(request->pids, [&](int pid) { return isLiveTarget(*request->targets, pid); })) {
+            cancelClose(id);
+            return;
+        }
+        for (int row = 0; row < m_tasks->rowCount(); ++row) {
+            if (m_tasks->index(row, 0).data(WindowTasks::Incomplete).toBool()) {
+                cancelClose(id);
+                return;
+            }
+        }
+        const bool skipped = watcher->result();
+        auto *message = new QMessageBox(QMessageBox::Warning, tr("Close Application"), QString(),
+                                        QMessageBox::NoButton, this);
+        request->foreign->question = message;
+        message->setOption(QMessageBox::Option::DontUseNativeDialog);
+        message->setAttribute(Qt::WA_DeleteOnClose);
+        message->setTextFormat(Qt::PlainText);
+        if (skipped) {
+            message->setText(tr("Some processes of %1 could not be verified. End Task checks again before forcing the app to end. Unsaved work may be lost.").arg(request->name));
+        } else {
+            const auto text = request->asked == 0
+                ? tr("%1 is still running, perhaps in the system tray. Platinum Task Manager can't see whether it has another window open.")
+                : request->asked == 1
+                ? tr("The window closed, but %1 is still running, perhaps in the system tray.")
+                : tr("The windows closed, but %1 is still running, perhaps in the system tray.");
+            message->setText(text.arg(request->name) + u'\n' + tr("Ask it to quit? Unsaved work may be lost.") + gameWarning(id));
+        }
+        auto *action = message->addButton(skipped ? tr("End Task") : tr("Ask to Quit"), QMessageBox::DestructiveRole);
+        auto *cancel = message->addButton(QMessageBox::Cancel);
+        message->setDefaultButton(cancel);
+        message->setEscapeButton(cancel);
+        connect(message, &QDialog::finished, request, [this, request, message, action, skipped, id] {
+            request->foreign->question.clear();
+            if (message->clickedButton() != action || !m_model->appById(id) || !ownWindowListed()
+                || request->foreign->later) {
+                cancelClose(id);
+            } else if (skipped) {
+                cancelClose(id);
+                endApplication(id);
+            } else {
+                signalClose(request);
+            }
+        });
+        message->open();
+        cancel->setFocus();
+    });
+    watcher->setFuture(QtConcurrent::run([root, skipped = request->unverified] {
+        for (int pid : skipped) {
+            const auto path = QFile::encodeName(QDir(root).filePath(QString::number(pid)));
+            struct stat st{};
+            if (::stat(path.constData(), &st) == 0 || (errno != ENOENT && errno != ESRCH))
+                return true;
+        }
+        return false;
+    }));
+}
+
 void AboutWindow::advanceClose(CloseRequest *request)
 {
     using Stage = CloseRequest::Stage;
+    // Disappearance while a pending window is being checked is not
+    // permission to advance to a signal.
+    if (request->stage == Stage::Windows && (request->worker || !request->pending.empty())) {
+        cancelClose(request->id);
+        return;
+    }
     // Re-read the model at both deadlines, even if no model signal fired.
     if (!ownWindowListed()) {
         windowListLost();
+        return;
+    }
+    if (request->foreign) {
+        if (request->stage == Stage::Dialogs) {
+            askSelected(request, false);
+            return;
+        }
+        auto &picker = *request->foreign;
+        picker.update(m_tasks);
+        if (picker.later || m_paths.drawsDesktop(request->id)
+            || std::ranges::any_of(picker.choices, [](const auto &item) { return item.index.isValid(); })) {
+            cancelClose(request->id);
+            return;
+        }
+        offerQuit(request);
         return;
     }
     if (!applicationWindows(request->pids).isEmpty()) {
@@ -2374,6 +2719,13 @@ void AboutWindow::advanceClose(CloseRequest *request)
         cancelClose(request->id);
         if (!asked)
             showCloseRefused(name);
+        return;
+    }
+    if (steamGame(request->id)) {
+        if (request->asked)
+            cancelClose(request->id);
+        else
+            noGameWindows(request);
         return;
     }
     if (m_paths.drawsDesktop(request->id)) {
@@ -2392,7 +2744,21 @@ void AboutWindow::advanceClose(CloseRequest *request)
     }
 
     Q_ASSERT(request->stage == Stage::Grace);
-    request->stage = Stage::Signalling;
+    // Never reintroduce a target dropped by the pre-window recheck.
+    if (request->pids.size() != endTargetCount(*request->targets)) {
+        cancelClose(request->id);
+        return;
+    }
+    signalClose(request);
+}
+
+void AboutWindow::signalClose(CloseRequest *request)
+{
+    if (steamGame(request->id)) {
+        cancelClose(request->id);
+        return;
+    }
+    request->stage = CloseRequest::Stage::Signalling;
     if (!m_closeSignals)
         m_closeSignals.emplace();
     request->guard = std::make_shared<SignalGuard>(m_closeSignals->get_token());
@@ -2411,6 +2777,8 @@ void AboutWindow::cancelClose(const QString &id)
         return;
     if (request->guard)
         request->guard->cancel();
+    if (request->foreign)
+        request->foreign->dismiss();
     request->preparation.request_stop();
     request->timer.stop();
     request->targets.reset();
@@ -2531,17 +2899,23 @@ void AboutWindow::endApplication(const QString &id)
     const auto *app = m_model->appById(id);
     if (!app)
         return;
-    cancelClose(id);
+    // A pending Close may not know the protocol yet. Invalidate its
+    // picker even if End Task finishes before preparePicker() runs.
+    ++m_closeSerial;
+    if (m_tasks && m_taskPlugin->kind(m_tasks) == WindowTasks::Foreign)
+        cancelAllCloses();
+    else
+        cancelClose(id);
     const auto displays = currentGraphicalDisplays();
     const auto source = m_endTaskSource ? *m_endTaskSource : systemEndTaskSource(m_paths, m_collector);
     m_endingTask = true;
     updateApplicationActions();
     auto *watcher = new QFutureWatcher<std::shared_ptr<const EndTargets>>(this);
-    connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher, name = app->name] {
+    connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher, name = app->name, id] {
         const auto targets = watcher->result();
         watcher->deleteLater();
         if (endTargetCount(*targets)) {
-            confirmEndTask(name, targets);
+            confirmEndTask(name, targets, id);
             return;
         }
         showNoVerifiedTargets(tr("End Task"), name, *targets);
@@ -2551,7 +2925,24 @@ void AboutWindow::endApplication(const QString &id)
     watcher->setFuture(QtConcurrent::run(prepareEndTask, *app, displays, source, std::stop_token{}));
 }
 
-void AboutWindow::confirmEndTask(const QString &name, std::shared_ptr<const EndTargets> targets)
+QString AboutWindow::gameWarning(const QString &id) const
+{
+    if (!steamClientId(id))
+        return {};
+    QString name;
+    for (int i = 0; i < m_model->rowCount(); ++i) {
+        const auto &app = m_model->appAt(i);
+        if (!steamGame(app.id))
+            continue;
+        if (!name.isEmpty())
+            return tr("\n\nRunning games won't be ended, but they may stop working without Steam. Save your progress first if you can.");
+        name = app.name;
+    }
+    return name.isEmpty() ? QString()
+        : tr("\n\n%1 won't be ended, but it may stop working without Steam. Save your progress first if you can.").arg(name);
+}
+
+void AboutWindow::confirmEndTask(const QString &name, std::shared_ptr<const EndTargets> targets, const QString &id)
 {
     auto *confirm = new QMessageBox(QMessageBox::Warning, tr("End Task"), QString(),
                                     QMessageBox::Cancel, this);
@@ -2559,7 +2950,7 @@ void AboutWindow::confirmEndTask(const QString &name, std::shared_ptr<const EndT
     confirm->setOption(QMessageBox::Option::DontUseNativeDialog);
     confirm->setAttribute(Qt::WA_DeleteOnClose);
     confirm->setTextFormat(Qt::PlainText);
-    confirm->setText(tr("End %1?\n\nAll verified instances will be forced to quit. Unsaved work may be lost.").arg(name));
+    confirm->setText(tr("End %1?\n\nAll verified instances will be forced to quit. Unsaved work may be lost.").arg(name) + gameWarning(id));
     auto *end = confirm->addButton(tr("End Task"), QMessageBox::DestructiveRole);
     confirm->setDefaultButton(QMessageBox::Cancel);
     connect(confirm, &QDialog::finished, this, [this, confirm, end, targets] {

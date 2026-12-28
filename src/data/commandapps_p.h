@@ -1,0 +1,63 @@
+// SPDX-FileCopyrightText: 2026 orlfman
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#pragma once
+
+#include "systemdata.h"
+#include "disk/diskmounts.h"
+
+#include <vector>
+
+namespace About
+{
+// Only present when the display owner is in a login scope. All access is
+// serialized by MemoryCollector. No command or private arguments retained.
+class CommandApps
+{
+public:
+    static bool isShell(const QString &exe);
+    bool refresh(const SystemPaths &paths);
+    void add(const QString &id, const QString &word, bool candidate, const QSet<QString> &shells);
+    void finishIndex();
+    QString owner(const QDir &process, const QString &exe, bool denied, bool login = false);
+
+private:
+    struct Stamp {
+        QByteArray path;
+        quint64 device = 0, inode = 0;
+        qint64 size = 0, seconds = 0, nanos = 0;
+        bool absent = false; // Only a definite miss allows PATH search to continue.
+        bool operator==(const Stamp &) const = default;
+    };
+    struct Links {
+        QList<QByteArray> folders;
+        bool file = false;
+        int accessError = 0;
+    };
+    Stamp resolve(const QByteArray &path, QByteArray *contents = nullptr,
+                  Links *links = nullptr) const;
+    struct Source {
+        QString id, word;
+        bool candidate = false, identifies = false;
+        QString file{}, bundle{};
+        bool script = false, readable = false, python = false, shell = false, resolved = false;
+    };
+    struct Watch {
+        QByteArray path;
+        Stamp stamp;
+        QStringList ids;
+    };
+    void watch(const QByteArray &path, const QString &id, const Stamp *stamp = nullptr);
+    void read(Source &source);
+    void rebuild();
+    QString lookup(const QString &path) const;
+    QString program(const QString &word, const QString &id = {});
+    DiskMountWatch m_watch;
+    QList<QByteArray> m_blocked;
+    bool m_ready = false;
+    std::vector<Watch> m_stamps;
+    std::vector<Source> m_sources;
+    QHash<QString, QString> m_direct, m_python, m_shellScripts, m_electron;
+    QSet<QString> m_seen, m_dirty, m_shells;
+};
+}

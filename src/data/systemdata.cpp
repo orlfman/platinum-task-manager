@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "systemdata.h"
+#include "commandapps_p.h"
 #include "memory/memreaders_p.h"
 
 #include <KConfigGroup>
@@ -9,6 +10,7 @@
 #include <KOSRelease>
 #include <KShell>
 
+#include <QCoreApplication>
 #include <QDate>
 #include <QDir>
 #include <QDirIterator>
@@ -1484,6 +1486,24 @@ struct UnitApp {
     bool sandboxed = false, closed = false;
 };
 
+bool decimal(QStringView text)
+{
+    return !text.isEmpty() && std::ranges::all_of(text, [](QChar c) { return c >= u'0' && c <= u'9'; });
+}
+
+QString gameId(QStringView text, QStringView prefix)
+{
+    if (!text.startsWith(prefix))
+        return {};
+    const auto number = text.sliced(prefix.size());
+    return decimal(number) ? u"steam/"_s + number : QString();
+}
+
+bool steamReaper(QStringView path)
+{
+    return path.endsWith(u"/steamrt64/reaper") || path.endsWith(u"/ubuntu12_32/reaper");
+}
+
 UnitApp unitApp(const QString &path, const DesktopFiles &files)
 {
     const auto last = path.lastIndexOf(u'/');
@@ -1491,6 +1511,17 @@ UnitApp unitApp(const QString &path, const DesktopFiles &files)
     const auto slices = last < 0 ? QStringList() : path.first(last).split(u'/');
     if (excludedUnit(unit) || std::ranges::any_of(slices, excludedUnit)) {
         return {};
+    }
+    // A game is a closed unit. Neither a launcher inside nor a desktop
+    // file with the same suffix as its unit can change its identity.
+    if (unit.startsWith(u"app-steam-app") && unit.endsWith(u".scope")) {
+        const auto base = QStringView(unit).chopped(6);
+        const auto dash = base.lastIndexOf(u'-');
+        if (decimal(base.sliced(dash + 1))) {
+            const auto game = gameId(base.first(dash), u"app-steam-app");
+            if (!game.isEmpty())
+                return {game, true, true};
+        }
     }
     const bool sandboxed = unit.startsWith(u"app-flatpak-"_s) || unit.startsWith(u"snap."_s);
     if (genericChromiumScope(unit)) {
@@ -1584,13 +1615,12 @@ bool runtimeProgram(const QString &path)
 }
 
 struct DesktopProgram {
-    QString path;
-    bool identifies = false, plain = false; // As in DesktopEntry.
+    QString path, word;
+    bool identifies = false, plain = false, commandCandidate = false; // As in DesktopEntry.
 };
 
-DesktopProgram desktopExecutable(const KDesktopFile &file, const QSet<QString> &shells)
+qsizetype desktopProgramIndex(const QStringList &words)
 {
-    const auto words = KShell::splitArgs(file.desktopGroup().readEntry("Exec"));
     qsizetype at = 0;
     if (!words.isEmpty() && QFileInfo(words.front()).fileName() == u"env"_s) {
         for (++at; at < words.size(); ++at) {
@@ -1606,6 +1636,15 @@ DesktopProgram desktopExecutable(const KDesktopFile &file, const QSet<QString> &
             }
         }
     }
+    return at;
+}
+
+DesktopProgram desktopExecutable(const KDesktopFile &file, const QSet<QString> &shells, QString &shortcut)
+{
+    const auto words = KShell::splitArgs(file.desktopGroup().readEntry("Exec"));
+    if (words.size() == 2 && words.front() == u"steam")
+        shortcut = gameId(words.back(), u"steam://rungameid/");
+    const auto at = desktopProgramIndex(words);
     if (at >= words.size()) {
         return {};
     }
@@ -1625,13 +1664,15 @@ DesktopProgram desktopExecutable(const KDesktopFile &file, const QSet<QString> &
     const auto &exe = words[at];
     const auto absolute = QDir::isAbsolutePath(exe) ? exe : QStandardPaths::findExecutable(exe);
     if (absolute.isEmpty()) {
-        return {}; // A bare name would match a program in any folder.
+        // No legacy launcher. A program installed later can become an
+        // exact match when its PATH directory changes.
+        return {{}, exe, false, false, !runsOther};
     }
     const auto canonical = QFileInfo(absolute).canonicalFilePath();
     const auto program = canonical.isEmpty() ? absolute : canonical;
     // A login shell starts everything in a terminal, whether or not it has an
     // entry of its own. All snaps share one program.
-    return {program, !runsOther && !shells.contains(program) && program != u"/usr/bin/snap"_s && !runtimeProgram(program), plain};
+    return {program, exe, !runsOther && !shells.contains(program) && program != u"/usr/bin/snap"_s && !runtimeProgram(program), plain, !runsOther};
 }
 
 // Many packages start their program through a script that ends in exec. Nothing
@@ -1908,7 +1949,8 @@ void attributeProcesses(const auto &readOwner, const auto &startsProgram,
                 return QString();
             }
             if (known.contains(ancestor)) {
-                return id.isEmpty() ? known.value(ancestor) : id;
+                const auto app = known.value(ancestor);
+                return id.isEmpty() && !steamGame(app) ? app : id;
             }
             seen.insert(ancestor);
             const auto identity = identityFor(ancestor);
@@ -2136,8 +2178,54 @@ std::optional<MemoryCollector::FileStamp> MemoryCollector::desktopFileStamp(cons
                      qint64(st.st_size), quint64(st.st_ino), quint64(st.st_dev)};
 }
 
-bool MemoryCollector::desktopFilesChanged() const
+// Only subtract targets and add warnings for existing rows. Discovery
+// still requires the exact identifying desktop entry named "steam".
+bool steamClientId(QStringView id)
 {
+    return !id.compare(u"steam", Qt::CaseInsensitive)
+        || !id.compare(u"com.valvesoftware.Steam", Qt::CaseInsensitive)
+        || !id.compare(u"steam_steam", Qt::CaseInsensitive);
+}
+
+QString steamWindow(QStringView name)
+{
+    return gameId(name, u"steam_app_");
+}
+
+bool MemoryCollector::steamClient(const QString &exe) const
+{
+    if (!exe.endsWith(u"/steamrt64/steam") && !exe.endsWith(u"/ubuntu12_32/steam"))
+        return false;
+    const auto entry = m_entries.constFind(u"steam"_s);
+    return entry != m_entries.cend() && entry->identifies && !entry->name.isEmpty()
+        && !m_launchers.contains(exe) && !m_wrapperDirs.contains(QFileInfo(exe).path());
+}
+
+bool commandRuntime(const QString &path)
+{
+    return runtimeProgram(path);
+}
+
+bool commandScope(const QString &scope, const QString &session)
+{
+    return !session.isEmpty() && (scope == session || genericChromiumScope(scope.section(u'/', -1)));
+}
+
+bool MemoryCollector::desktopFilesChanged()
+{
+    if (!m_paths.waylandSocket.isEmpty())
+        resolveSession();
+    if (!m_paths.sessionScope.isEmpty()) {
+        if (!m_commands) {
+            m_commands = std::make_unique<CommandApps>();
+            m_indexValid = false;
+        }
+        if (m_commands->refresh(m_paths)) {
+            m_pendingDesktopChange = true;
+            for (auto &identity : m_processIdentities)
+                identity.byCommand.reset();
+        }
+    }
     if (!m_filesLoaded) {
         return true;
     }
@@ -2257,6 +2345,8 @@ void MemoryCollector::refreshDesktopFiles()
         m_desktopWatchFd = -1;
         m_desktopWatchIds.clear();
     }
+    if (m_commands)
+        m_pendingDesktopChange = true;
     m_filesLoaded = true;
     m_indexValid = false;
 }
@@ -2281,8 +2371,11 @@ void MemoryCollector::refreshDesktopEntry(const QString &id, const QByteArray &n
             if (!m_loginShells) {
                 m_loginShells = loginShells(m_paths.path(u"etc/shells"_s));
             }
-            const auto program = desktopExecutable(file, *m_loginShells);
+            const auto program = desktopExecutable(file, *m_loginShells, entry.shortcut);
             entry.exe = program.path;
+            entry.word = program.word;
+            entry.startupClass = file.desktopGroup().readEntry("StartupWMClass");
+            entry.commandCandidate = program.commandCandidate;
             entry.identifies = program.identifies;
             entry.plain = program.plain;
             entry.target = entry.exe.isEmpty() ? QString() : startScriptTarget(entry.exe);
@@ -2308,6 +2401,9 @@ bool MemoryCollector::ensureProcessIndex(std::stop_token stop)
     if (m_indexValid) {
         return true;
     }
+    // In-place shortcut edits can invalidate the index without a directory refresh.
+    m_pendingDesktopChange |= !m_games.empty();
+    m_games.clear();
     m_launchers.clear();
     m_wrapperDirs.clear();
     // Of several entries for one program, the only plain one is the program's
@@ -2323,6 +2419,8 @@ bool MemoryCollector::ensureProcessIndex(std::stop_token stop)
             return false;
         }
         const auto &entry = it.value();
+        if (m_commands && !entry.word.isEmpty())
+            m_commands->add(it.key(), entry.word, entry.commandCandidate, *m_loginShells);
         if (!entry.identifies || (!entry.plain && plain.value(entry.exe).size() == 1)) {
             continue;
         }
@@ -2333,8 +2431,11 @@ bool MemoryCollector::ensureProcessIndex(std::stop_token stop)
             m_wrapperDirs[entry.wrapperDir].insert(it.key());
         }
     }
+    if (m_commands)
+        m_commands->finishIndex();
     m_indexValid = true;
     for (auto &identity : m_processIdentities) {
+        identity.byCommand.reset();
         identity.launcher.reset();
     }
     return true;
@@ -2518,18 +2619,31 @@ std::optional<MemoryCollector::ScopeCpuTime> MemoryCollector::readScopeCpu(const
 
 MemoryCollector::CachedProcessIdentity &MemoryCollector::processIdentity(
     const QString &pid, const QDir &process, quint64 startTime, size_t nameHash, const QString *currentExe,
-    ProcessIdentities *own)
+    ProcessIdentities *own, bool denied)
 {
     auto &identities = own ? *own : m_processIdentities;
     auto found = identities.find(pid);
     // exec normally changes comm. Action verification also checks the link
     // even when two different executables happen to have the same comm.
     if (found != identities.end() && found->startTime == startTime && found->nameHash == nameHash
-        && (!currentExe || found->executable == *currentExe)) {
+        && (!currentExe || (found->executable == *currentExe && found->denied == denied))) {
         return *found;
     }
-    return *identities.insert(pid, {startTime, nameHash, currentExe ? *currentExe : processExe(process),
-                                    {}, {}, {}, {}});
+    const auto exe = currentExe ? *currentExe : processExe(process, &denied);
+    return *identities.insert(pid, {startTime, nameHash, exe, {}, {}, {}, {}, denied});
+}
+
+QString MemoryCollector::commandOwner(CachedProcessIdentity &identity, const QDir &process, bool login)
+{
+    if (login && !identity.denied && steamClient(identity.executable))
+        return u"steam"_s;
+    // A cached login-scope shell cannot follow its PID into a Chromium unit.
+    if (identity.byCommand && identity.loginCommand != login)
+        identity.byCommand.reset();
+    identity.loginCommand = login;
+    if (!identity.byCommand)
+        identity.byCommand = m_commands->owner(process, identity.executable, identity.denied, login);
+    return *identity.byCommand;
 }
 
 const QString &MemoryCollector::identityLauncher(CachedProcessIdentity &identity)
@@ -2546,6 +2660,7 @@ struct MemoryCollector::AppAttribution {
         uint parent = 0;
         const QString *executable = nullptr;
         const QByteArray *mountNamespace = nullptr;
+        bool denied = false;
     };
     ProcessGroups groups;
     QSet<QString> unmatched, excluded;
@@ -2561,9 +2676,8 @@ struct MemoryCollector::AppAttribution {
     QHash<uint, QString> startedIn;
 };
 
-// Whether a process that hides its executable could be another app than the
-// row's. It can choose argv[0] and comm itself, so they only ever count against
-// it, and one of them naming only other launchers is enough.
+// The existing negative identity check also applies to a positive command
+// match. A conflict with another launcher can still veto a target.
 bool MemoryCollector::startsProgram(const QString &app, const QString &executable) const
 {
     const auto entry = m_entries.constFind(app);
@@ -2657,6 +2771,44 @@ QString MemoryCollector::controlExecutable(const DesktopEntry &entry, const QStr
     return host.isEmpty() || (nameSpace ? *nameSpace : mountNamespace(process)) == host ? executable : QString();
 }
 
+// Only requested by the picker, on its worker. A missing key is unknown,
+// an empty value ambiguous. Reserve the empty key for the selected group.
+QHash<QString, QString> MemoryCollector::windowNames(const QString &row)
+{
+    const std::lock_guard lock(m_collectionMutex);
+    if (desktopFilesChanged())
+        refreshDesktopFiles();
+    ensureProcessIndex({});
+    QHash<QString, QString> names;
+    if (steamGame(row))
+        names.insert({}, row);
+    for (auto it = m_entries.cbegin(); it != m_entries.cend(); ++it) {
+        if (it->name.isEmpty())
+            continue;
+        const auto &id = it.key();
+        const auto &path = it->exe;
+        // A shared runner or a browser's web app is a distinct entry
+        // even when its executable is also an app in its own right.
+        const auto group = it->identifies && !path.isEmpty() && !path.endsWith(u"/snap") ? path : id;
+        if (id == row)
+            names.insert({}, group);
+        // Use the same snapshot as attribution. Reopening every launcher
+        // here would block other collectors for the duration of that I/O.
+        for (const auto &alias : {id, id.section(u'.', -1), it->startupClass,
+                                  it->shortcut.isEmpty() ? it->word.section(u'/', -1) : QString(),
+                                  it->shortcut.isEmpty() ? path.section(u'/', -1) : QString()}) {
+            if (alias.isEmpty())
+                continue;
+            const auto key = alias.toCaseFolded();
+            if (names.value(key, group) == group)
+                names.insert(key, group);
+            else
+                names.insert(key, {});
+        }
+    }
+    return names;
+}
+
 QSet<QString> MemoryCollector::scopedControlPids(const QString &app, const QHash<QString, QString> &targetScopes)
 {
     if (app.isEmpty() || targetScopes.isEmpty())
@@ -2667,8 +2819,6 @@ QSet<QString> MemoryCollector::scopedControlPids(const QString &app, const QHash
     if (!ensureProcessIndex({}))
         return {};
 
-    if (!m_paths.waylandSocket.isEmpty())
-        resolveSession();
     const auto &session = m_paths.sessionScope;
     const auto slice = u"/user.slice/user-%1.slice/user@%1.service/app.slice/"_s.arg(m_paths.uid);
     const auto cgroupRoot = m_paths.path(u"sys/fs/cgroup"_s);
@@ -2716,7 +2866,7 @@ QSet<QString> MemoryCollector::scopedControlPids(const QString &app, const QHash
     QSet<QString> provedParents;
     const auto checkUnit = [&](const QString &scope, const QSet<QString> &pids, bool login) {
         const auto [id, sandboxed, closed] = login ? UnitApp{QString()} : unitApp(scope.sliced(slice.size()), m_files);
-        if (!id || (!id->isEmpty() && m_entries.value(*id).name.isEmpty()))
+        if (!id || (!id->isEmpty() && !steamGame(*id) && m_entries.value(*id).name.isEmpty()))
             return;
         const auto path = cgroupRoot + scope;
         QSet<QString> members;
@@ -2734,6 +2884,8 @@ QSet<QString> MemoryCollector::scopedControlPids(const QString &app, const QHash
             bool sameMount;
             QString program{};
         };
+        const bool commands = m_commands && commandScope(scope, session);
+        ProcessIdentities fresh;
         QHash<QString, std::optional<Identity>> observed;
         const auto identityFor = [&](const QString &pid) -> std::optional<Identity> {
             if (const auto cached = observed.constFind(pid); cached != observed.cend())
@@ -2752,10 +2904,14 @@ QSet<QString> MemoryCollector::scopedControlPids(const QString &app, const QHash
                     // Without an identity it and its children are left alone.
                     // Its mount namespace is hidden too.
                     if (!commandNamesOtherApp(process, app))
-                        identity = Identity{parent, {}, true};
+                        identity = Identity{parent, commands ? m_commands->owner(process, {}, true) : QString(), true};
                 } else if (sample && !executable.isEmpty() && !nameSpace.isEmpty() && !hostMount.isEmpty()) {
-                    auto &cached = processIdentity(pid, process, sample->startTime, sample->nameHash, &executable);
-                    identity = Identity{parent, launcherInUnit(cached, *id), nameSpace == hostMount, executable};
+                    auto &cached = processIdentity(pid, process, sample->startTime, sample->nameHash, &executable,
+                                                   commands ? &fresh : nullptr);
+                    auto owner = launcherInUnit(cached, *id);
+                    if (commands && owner.isEmpty() && nameSpace == hostMount)
+                        owner = commandOwner(cached, process, login);
+                    identity = Identity{parent, owner, nameSpace == hostMount, executable};
                 }
             }
             observed.insert(pid, identity);
@@ -2779,8 +2935,14 @@ QSet<QString> MemoryCollector::scopedControlPids(const QString &app, const QHash
                     || !identityFor(pid))
                     continue;
             }
+            // A stale unit or an earlier launcher match cannot overrule
+            // the fresh Steam ancestry check, including for an outside parent.
+            if ((steamClientId(app) || steamGame(app))
+                && (!rows().groups.value(app).contains(pid) || rows().scopes.value(pid) != scope
+                    || rows().excluded.contains(pid)))
+                continue;
             if (sandboxed) {
-                if (*id == app)
+                if (*id == app && (!steamGame(app) || processInScope(QDir(proc.filePath(pid)), scope)))
                     accept();
                 continue;
             }
@@ -2877,14 +3039,22 @@ void MemoryCollector::resolveSession()
         scope = QString::fromLatin1(prefix) + unit;
     }
     m_paths.sessionScope = scope;
+    if (!scope.isEmpty())
+        m_paths.sessionPeer = QString::number(pid);
 }
 
-QString MemoryCollector::sessionDirectory()
+QString MemoryCollector::sessionScope()
 {
     const std::lock_guard lock(m_collectionMutex);
     if (!m_paths.waylandSocket.isEmpty())
         resolveSession();
-    return m_paths.sessionScope.isEmpty() ? QString() : m_paths.path(u"sys/fs/cgroup"_s) + m_paths.sessionScope;
+    return m_paths.sessionScope;
+}
+
+QString MemoryCollector::sessionDirectory()
+{
+    const auto scope = sessionScope();
+    return scope.isEmpty() ? QString() : m_paths.path(u"sys/fs/cgroup"_s) + scope;
 }
 
 bool MemoryCollector::ordinarySessionApp(int pid)
@@ -2935,8 +3105,6 @@ bool MemoryCollector::readAppInventory(AppAttribution &data, std::stop_token sto
     cgroupRoot = paths.path(u"sys/fs/cgroup"_s);
     cgroupApps(QDir(userManager.filePath(u"app.slice"_s)), m_files, groups, unmatched, excluded,
                scopes, appScopes, cgroupRoot);
-    if (!paths.waylandSocket.isEmpty())
-        resolveSession();
     if (!paths.sessionScope.isEmpty()) {
         collectUnit(cgroupRoot + paths.sessionScope, paths.sessionScope, UnitApp{QString()}, groups,
                     unmatched, excluded, scopes, appScopes);
@@ -2948,7 +3116,7 @@ bool MemoryCollector::readAppInventory(AppAttribution &data, std::stop_token sto
     }
     for (auto it = groups.begin(); it != groups.end();) {
         const auto entry = m_entries.constFind(it.key());
-        if (it->isEmpty() || entry == m_entries.cend() || entry->name.isEmpty()) {
+        if (it->isEmpty() || (!steamGame(it.key()) && (entry == m_entries.cend() || entry->name.isEmpty()))) {
             excluded.unite(*it);
             it = groups.erase(it);
         } else {
@@ -2984,7 +3152,7 @@ bool MemoryCollector::resolveAppAttribution(AppAttribution &data, std::stop_toke
     const auto identityFor = [&](const QString &pid, const QDir &process, const AppAttribution::Sample &sample)
         -> CachedProcessIdentity & {
         return processIdentity(pid, process, sample.cpu->startTime, sample.cpu->nameHash, sample.executable,
-                               data.fresh ? &*data.fresh : nullptr);
+                               data.fresh ? &*data.fresh : nullptr, sample.denied);
     };
     const auto hostMount = [&]() -> const QByteArray & {
         if (data.captured && data.hostMount) {
@@ -3198,7 +3366,13 @@ bool MemoryCollector::resolveAppAttribution(AppAttribution &data, std::stop_toke
             }
             // A path in another mount namespace isn't a launcher here.
             auto app = sandboxed ? QString() : identityLauncher(identity);
-            if (!app.isEmpty() && !sameMount(identity, process, sample) && !noNamespaces()) {
+            if (app.isEmpty() && !sandboxed && m_commands && !excluded.contains(pid)
+                && commandScope(scopes.value(pid), paths.sessionScope)) {
+                const bool login = scopes.value(pid) == paths.sessionScope;
+                app = commandOwner(identity, process, login);
+            }
+            if (!app.isEmpty() && !identity.denied && !sameMount(identity, process, sample)
+                && (!noNamespaces() || app == u"steam" || CommandApps::isShell(identity.executable))) {
                 app.clear();
             }
             return {parent, app, sandboxed ? QString() : startedIn.value(pid.toUInt()), identity.executable,
@@ -3208,11 +3382,100 @@ bool MemoryCollector::resolveAppAttribution(AppAttribution &data, std::stop_toke
         attributeProcesses(readOwner, starts, unmatched, excluded, groups, stop);
     }
 
+    // Each parent chain is checked once per inventory, never shared
+    // between signals. A provisional false result also breaks cycles.
+    QSet<QString> visited, safe, compositors;
+    QList<QString> chain;
+    const auto trace = [&](QString pid) {
+        chain.clear();
+        while (pid != u"1") {
+            if (stop.stop_requested() || excluded.contains(pid))
+                return false;
+            if (visited.contains(pid))
+                return safe.contains(pid);
+            visited.insert(pid);
+            chain.append(pid);
+            const QDir process(proc.filePath(pid));
+            uint parent = 0;
+            const auto unit = scopes.constFind(pid);
+            if (unit == scopes.cend()) {
+                // A helper outside app.slice can lead back to reaper.
+                // An omitted member of a monitored unit is a gap.
+                const auto file = readFile(process.filePath(u"cgroup"_s));
+                const auto path = file ? file->trimmed() : QByteArray();
+                if (!path.startsWith("0::/") || path.contains('\n') || path.contains("/app.slice/")
+                    || (!paths.sessionScope.isEmpty() && (path == "0::" + paths.sessionScope.toUtf8()
+                        || path.startsWith("0::" + paths.sessionScope.toUtf8() + '/')))
+                    || !processStatSample<true>(process, m_readBuffer, &parent))
+                    return false;
+                bool denied = false;
+                const auto exe = processExe(process, &denied);
+                // The user manager adopts detached launchers. Its exe
+                // can be private even to the user. It is never a target.
+                if (denied && parent == 1) {
+                    const auto uid = QByteArray::number(paths.uid);
+                    return path == "0::/user.slice/user-" + uid + ".slice/user@" + uid + ".service/init.scope"
+                        && QFileInfo(process.path()).ownerId() == paths.uid
+                        && readFile(process.filePath(u"comm"_s)) == "systemd\n"_ba;
+                }
+                if (exe.isEmpty() || steamReaper(exe))
+                    return false;
+            } else {
+                if (steamGame(appScopes.constFind(*unit)->app))
+                    return false;
+                const auto &sample = sampleFor(pid, process);
+                if (!sample.cpu)
+                    return false;
+                const auto &identity = identityFor(pid, process, sample);
+                if (steamReaper(identity.executable))
+                    return false;
+                if (pid == paths.sessionPeer && *unit == paths.sessionScope)
+                    return true;
+                parent = sample.parent;
+                if (identity.executable.isEmpty()) {
+                    // KWin can hide its executable while its wrapper owns the
+                    // Wayland socket. This proves ancestry only, never a target.
+                    const auto &peer = paths.sessionPeer;
+                    if (!identity.denied || *unit != paths.sessionScope || peer.isEmpty()
+                        || QString::number(parent) != peer || scopes.value(peer) != *unit
+                        || QFileInfo(process.path()).ownerId() != paths.uid
+                        || readFile(process.filePath(u"comm"_s)) != "kwin_wayland\n"_ba
+                        || !processInScope(process, *unit))
+                        return false;
+                    const QDir wrapper(proc.filePath(peer));
+                    if (QFileInfo(wrapper.path()).ownerId() != paths.uid || !processInScope(wrapper, *unit)
+                        || processExe(wrapper) != u"/usr/bin/kwin_wayland_wrapper")
+                        return false;
+                    compositors.insert(pid);
+                }
+            }
+            if (!parent)
+                return false;
+            pid = QString::number(parent);
+        }
+        return true;
+    };
+    for (auto group = groups.begin(); group != groups.end(); ++group) {
+        if (!steamClientId(group.key()))
+            continue;
+        group->removeIf([&](const QString &pid) {
+            if (pid != paths.sessionPeer && trace(pid)) {
+                for (const auto &member : std::as_const(chain))
+                    safe.insert(member);
+                if (!compositors.contains(pid))
+                    return false;
+            }
+            if (auto scope = appScopes.find(scopes.value(pid)); scope != appScopes.end())
+                scope->reassigned = true;
+            return true;
+        });
+    }
     return !stop.stop_requested();
 }
 
 void MemoryCollector::pruneProcessIdentities(const AppAttribution &data)
 {
+    std::erase_if(m_games, [&](const Game &game) { return !data.groups.contains(game.id); });
     const auto &attributionSamples = data.samples;
     m_processIdentities.removeIf([&](QHash<QString, CachedProcessIdentity>::iterator entry) {
         const auto sample = attributionSamples.constFind(entry.key());
@@ -3223,10 +3486,84 @@ void MemoryCollector::pruneProcessIdentities(const AppAttribution &data)
 bool MemoryCollector::refreshProcessDesktopFiles()
 {
     const std::lock_guard lock(m_collectionMutex);
-    if (!desktopFilesChanged())
-        return false;
-    refreshDesktopFiles();
-    return true;
+    const bool changed = desktopFilesChanged();
+    if (changed)
+        refreshDesktopFiles();
+    else if (!m_desktopWatchesComplete && !m_games.empty())
+        ensureProcessIndex({});
+    return std::exchange(m_pendingDesktopChange, false) || changed;
+}
+
+// Only the two pages need a display label. Never consult the wrapper's
+// arguments to authorize an action or open any path supplied by the game.
+const MemoryCollector::DesktopEntry *MemoryCollector::displayEntry(const QString &id, const AppAttribution &data)
+{
+    if (!steamGame(id)) {
+        const auto entry = m_entries.constFind(id);
+        return entry == m_entries.cend() || entry->name.isEmpty() ? nullptr : &*entry;
+    }
+    QString unit;
+    for (auto it = data.appScopes.cbegin(); it != data.appScopes.cend(); ++it) {
+        if (it->app == id && !it->pids.isEmpty() && (unit.isEmpty() || it.key() < unit))
+            unit = it.key();
+    }
+    if (unit.isEmpty())
+        return nullptr;
+    const auto pid = unit.chopped(6).section(u'-', -1);
+    const QDir process(m_paths.path(u"proc/"_s + pid));
+    const bool member = data.scopes.value(pid) == unit && !data.excluded.contains(pid);
+    const auto sample = member ? data.samples.constFind(pid) : data.samples.cend();
+    const auto stat = sample != data.samples.cend() ? sample->cpu
+        : member && !data.captured ? processStatSample<true>(process, m_readBuffer) : std::nullopt;
+    const auto start = stat ? stat->startTime : 0;
+    auto found = std::ranges::find(m_games, id, &Game::id);
+    if (found != m_games.end() && found->unit == unit && found->start == start)
+        return &found->entry;
+    auto &game = found == m_games.end() ? m_games.emplace_back() : *found;
+    game = {id, unit, start, {}};
+    QString first;
+    for (auto it = m_entries.cbegin(); it != m_entries.cend(); ++it) {
+        if (it->shortcut == id && !it->name.isEmpty() && (first.isEmpty() || it.key() < first))
+            first = it.key();
+    }
+    auto &entry = game.entry;
+    if (!first.isEmpty()) {
+        const auto shortcut = m_entries.constFind(first);
+        entry.name = shortcut->name;
+        entry.icon = shortcut->icon;
+        return &entry;
+    }
+    entry.icon = m_entries.value(u"steam"_s).icon;
+    if (entry.icon.isEmpty())
+        entry.icon = u"steam"_s;
+    entry.name = QCoreApplication::translate("MemoryCollector", "Steam game %1").arg(id.sliced(6));
+    if (!stat || QFileInfo(process.path()).ownerId() != m_paths.uid || !processInScope(process, unit)
+        || !steamReaper(processExe(process)))
+        return &entry;
+    const auto command = readFileCapped(process.filePath(u"cmdline"_s), 65536);
+    if (!command || command->size() == 65536 || !command->endsWith('\0'))
+        return &entry;
+    const auto words = command->split('\0');
+    constexpr QByteArrayView marker("/steamapps/common/");
+    for (auto it = words.crbegin(); it != words.crend(); ++it) {
+        const auto at = it->lastIndexOf(marker);
+        if (!it->startsWith('/') || at < 0)
+            continue;
+        const auto begin = at + marker.size();
+        const auto end = it->indexOf('/', begin);
+        if (end < 0)
+            continue;
+        auto folder = QString::fromUtf8(it->sliced(begin, end - begin));
+        folder.removeIf([](QChar c) {
+            return c.category() == QChar::Other_Control || c.category() == QChar::Other_Format
+                || c.category() == QChar::Separator_Line || c.category() == QChar::Separator_Paragraph;
+        });
+        folder = folder.trimmed();
+        if (!folder.isEmpty() && folder.size() <= 100)
+            entry.name = folder;
+        break;
+    }
+    return &entry;
 }
 
 QHash<uint, QString> MemoryCollector::readProcessOwners(std::stop_token stop, const QList<OwnerProcess> *capture,
@@ -3252,7 +3589,7 @@ QHash<uint, QString> MemoryCollector::readProcessOwners(std::stop_token stop, co
             AppAttribution::Sample sample;
             if (!process.terminal) {
                 sample = {ProcessStatSample{process.startTime, 0, process.nameHash}, process.parent,
-                          &process.executable, &process.mountNamespace};
+                          &process.executable, &process.mountNamespace, process.denied};
             }
             data.samples.insert(QString::number(process.pid), sample);
         }
@@ -3262,8 +3599,8 @@ QHash<uint, QString> MemoryCollector::readProcessOwners(std::stop_token stop, co
     }
     QHash<uint, QString> owners;
     for (auto group = data.groups.cbegin(); group != data.groups.cend(); ++group) {
-        const auto entry = m_entries.constFind(group.key());
-        if (entry == m_entries.cend() || entry->name.isEmpty()) {
+        const auto *entry = displayEntry(group.key(), data);
+        if (!entry) {
             continue;
         }
         for (const auto &pid : *group) {
@@ -3396,8 +3733,8 @@ MemorySnapshot MemoryCollector::read(const QString &prettyName, std::stop_token 
     bool partial = false, approximate = false;
     for (auto group = groups.cbegin(); group != groups.cend(); ++group) {
         // Use the same metadata that was used for attribution.
-        const auto entry = m_entries.constFind(group.key());
-        if (group->isEmpty() || entry == m_entries.cend() || entry->name.isEmpty()) {
+        const auto *entry = displayEntry(group.key(), attribution);
+        if (group->isEmpty() || !entry) {
             continue;
         }
         AppMemory row{group.key(), entry->name, entry->icon, std::nullopt, std::nullopt, false, {}, {}, {}};
