@@ -26,28 +26,28 @@ work is finished or dropped. What is planned for later is in
 
 | Entry | What's left |
 | --- | --- |
-| [2026-12-28 · The user accepts the cost of #686](docs/changelog/2026/12/28.md#2026-12-28-claude-code-claude-opus-56--the-user-accepts-the-cost-of-686) | Fixes for #682, #685 and #686 finished, not installed yet. #683 and #684 wait for the user. |
+| [2026-12-28 · The user accepts the cost of the filter (#684)](docs/changelog/2026/12/28.md#2026-12-28-claude-code-claude-opus-56--the-user-accepts-the-cost-of-the-filter-684) | #683, #684 and #687 not installed yet. |
 
 ## Recent sessions
 
 | Entry | Outcome |
 | --- | --- |
+| [2026-12-28 · The user accepts the cost of the filter (#684)](docs/changelog/2026/12/28.md#2026-12-28-claude-code-claude-opus-56--the-user-accepts-the-cost-of-the-filter-684) | #684 closed. Full command line and filter finished. |
+| [2026-12-28 · Screen check of the command line and the filter (#683, #684)](docs/changelog/2026/12/28.md#2026-12-28-claude-code-claude-opus-56--screen-check-of-the-command-line-and-the-filter-683-684) | The user confirmed both on screen, #683 closed. |
+| [2026-12-28 · The user records the filter and the command line dialog (#683, #684)](docs/changelog/2026/12/28.md#2026-12-28-claude-code-claude-opus-56--the-user-records-the-filter-and-the-command-line-dialog-683-684) | The filter works on screen. A command line over 512 characters is still to be seen. |
+| [2026-12-28 · Independent command line boundary recheck (#683, #687)](docs/changelog/2026/12/28.md#2026-12-28-codex-gpt-6--independent-command-line-boundary-recheck-683-687) | #687 verified, the dialog and filter await user review. |
+| [2026-12-28 · Broken characters at the command line limit (#683, #687)](docs/changelog/2026/12/28.md#2026-12-28-claude-code-claude-opus-56--broken-characters-at-the-command-line-limit-683-687) | Broken characters at the limit show again, only cut ones are dropped. |
+| [2026-12-28 · Independent Processes dialog and filter check (#683, #684, #687)](docs/changelog/2026/12/28.md#2026-12-28-codex-gpt-6--independent-processes-dialog-and-filter-check-683-684-687) | Application filtering passed, malformed command text at the limit needs a fix (#687). |
+| [2026-12-28 · Full command line and filter by application (#683, #684)](docs/changelog/2026/12/28.md#2026-12-28-claude-code-claude-opus-56--full-command-line-and-filter-by-application-683-684) | Command lines are shown up to 4 KiB, the filter finds application names. |
+| [2026-12-28 · Processes command line and filter review (#683, #684)](docs/changelog/2026/12/28.md#2026-12-28-codex-gpt-6--processes-command-line-and-filter-review-683-684) | Both proposals reviewed and awaiting the user. |
+| [2026-12-28 · Processes fixes installed (#682, #685, #686)](docs/changelog/2026/12/28.md#2026-12-28-claude-code-claude-opus-56--processes-fixes-installed-682-685-686) | The user installed `2605498`, the files match the build. |
 | [2026-12-28 · The user accepts the cost of #686](docs/changelog/2026/12/28.md#2026-12-28-claude-code-claude-opus-56--the-user-accepts-the-cost-of-686) | #686 closed. Nothing is left before the commit. |
-| [2026-12-28 · Tracing the unchanged Processes update (#686)](docs/changelog/2026/12/28.md#2026-12-28-codex-gpt-6--tracing-the-unchanged-processes-update-686) | Confirmed six extra instructions per unchanged row in this build. Cost decision pending. |
-| [2026-12-28 · Where the remaining cost of #686 comes from](docs/changelog/2026/12/28.md#2026-12-28-claude-code-claude-opus-56--where-the-remaining-cost-of-686-comes-from) | Six instructions per row for the right order, the rest is code placement. |
-| [2026-12-28 · Independent recheck of repeated rounding (#686)](docs/changelog/2026/12/28.md#2026-12-28-codex-gpt-6--independent-recheck-of-repeated-rounding-686) | #686 passed the code check. The user decides on the small remaining cost. |
-| [2026-12-28 · Screen check of the Processes order (#682, #685)](docs/changelog/2026/12/28.md#2026-12-28-claude-code-claude-opus-56--screen-check-of-the-processes-order-682-685) | The order is right on screen, #682 and #685 closed. |
-| [2026-12-28 · Repeated rounding on Processes (#686)](docs/changelog/2026/12/28.md#2026-12-28-claude-code-claude-opus-56--repeated-rounding-on-processes-686) | Invisible CPU changes no longer cost anything afterwards. |
-| [2026-12-28 · Independent recheck of Processes order (#682, #685, #686)](docs/changelog/2026/12/28.md#2026-12-28-codex-gpt-6--independent-recheck-of-processes-order-682-685-686) | #682 and #685 passed code checks and await the user. #686 remains open after a hidden change. |
-| [2026-12-28 · Order on Processes after mixed updates (#682, #685, #686)](docs/changelog/2026/12/28.md#2026-12-28-claude-code-claude-opus-56--order-on-processes-after-mixed-updates-682-685-686) | Codex's findings confirmed and fixed. The order is right on every column. |
-| [2026-12-28 · Processes CPU sort recheck (#682)](docs/changelog/2026/12/28.md#2026-12-28-codex-gpt-6--processes-cpu-sort-recheck-682) | #682 reopened after a mixed update reversed ties. Wrong CPU order and a small cost on unchanged samples recorded. |
-| [2026-12-28 · CPU order on Processes, command line length and filter (#682 to #684)](docs/changelog/2026/12/28.md#2026-12-28-claude-code-claude-opus-56--cpu-order-on-processes-command-line-length-and-filter-682-to-684) | Rows with the same CPU number no longer swap places. Two choices for the user. |
 
 ## Days
 
 | Day | Entries | What happened |
 | --- | ---: | --- |
-| [2026-12-28](docs/changelog/2026/12/28.md) | 10 | Processes order fixed, verified and seen on screen (#682, #685). Repeated rounding fixed, remaining cost traced and accepted (#686). |
+| [2026-12-28](docs/changelog/2026/12/28.md) | 19 | Processes order fixed, verified and seen on screen (#682, #685). Repeated rounding fixed, remaining cost traced and accepted (#686). Installed. Full command line and filter by application built, audited, seen on screen and accepted (#683, #684, #687). |
 | [2026-12-27](docs/changelog/2026/12/27.md) | 31 | LXQt fixes through #667 rechecked. Built the starts plan and Steam game rows (#668–#675) and fixed six self-audit findings. Gemini's independent audit verified #671–#678, moved #679 to User decision, opened #680–#681 and reopened #668. Both new issues fixed and rechecked. Cost accepted, installed and tried on Plasma and LXQt. |
 | [2026-12-26](docs/changelog/2026/12/26.md) | 14 | LXQt trial, gaps plan and approval. Part A stopped on #653. Part B pending. |
 | [2026-12-25](docs/changelog/2026/12/25.md) | 58 | Changelog split into daily files, `PLAN.md` shortened. Supported desktops decided: Plasma, then LXQt, Wayland and systemd only. Login sessions through `libsystemd`. Close says so when it can't see windows. Cancel is the real default on Plasma in every question that ends something. Desktop header and nonblocking messages built; #627–#629 fixed and verified. LXQt apps planned (#606, #630), audited (#631–#636), rechecked, built with #637, and independently audited (#637 verified). #638 and #639 verified twice. |

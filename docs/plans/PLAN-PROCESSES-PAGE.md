@@ -61,7 +61,8 @@ lock anything here.
    - Hovering a process name shows only its program's file path.
    - Right-click → **Show Command Line** opens it in a small dialog:
      - read with a bounded read (at most 4 KiB);
-     - shown up to 512 characters, then elided;
+     - shown in full, with "…" where the read limit was reached (since 2026-12-28, #683,
+       before that up to 512 characters);
      - invalid UTF-8 replaced, and control and bidirectional characters
        stripped;
      - selectable, so it can be copied;
@@ -79,7 +80,8 @@ lock anything here.
     pages are indexed or shortcuts wired (section 7).
 - **Filter box** above the list, with "Filter processes" as its
   placeholder.
-  - It matches the name, case-insensitively, or an exact PID.
+  - It matches the name or, since 2026-12-28 (#684), the application name,
+    both case-insensitively, or an exact PID.
   - Filtering never re-reads anything.
   - **`Ctrl+F`** focuses it, only on the Processes page.
   - **Esc** clears it only while it has focus, and never takes Esc from

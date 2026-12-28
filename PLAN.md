@@ -2,9 +2,9 @@
 
 ## Status
 
-**Order on Processes finished, 2026-12-28 (Claude Code, Claude Opus 5.6).** [Decision](docs/audits/2026/12/28.md#2026-12-28-claude-code-claude-opus-56--the-user-accepts-the-cost-of-686) · [Entry](docs/changelog/2026/12/28.md#2026-12-28-claude-code-claude-opus-56--the-user-accepts-the-cost-of-686) · [Current findings](AUDIT.md)
-Both order fixes (#682, #685) are verified and seen on screen. #686 is fixed, and the user accepted its small remaining cost.
-Not installed yet.
+**Full command line and filter by application finished, 2026-12-28 (Claude Code, Claude Opus 5.6).** [Decision](docs/audits/2026/12/28.md#2026-12-28-claude-code-claude-opus-56--the-user-accepts-the-cost-of-the-filter-684) · [Entry](docs/changelog/2026/12/28.md#2026-12-28-claude-code-claude-opus-56--the-user-accepts-the-cost-of-the-filter-684) · [Current findings](AUDIT.md)
+Verified, seen on screen and accepted by the user (#683, #684, #687, decision 50).
+Not installed yet, the installed version is `2605498`.
 
 ### Claims
 
@@ -34,8 +34,6 @@ findings from then are settled, #439 is verified in the index, and the screensho
   Preferences window and Intel's xe driver have no
   [current baseline](docs/PERFORMANCE.md#current-baselines).
 - **Tag a first release.**
-- **Command line dialog (#683):** show everything that was read (up to 4 KiB) instead of 512 characters?
-- **Processes filter (#684):** match the application name too?
 
 ### Later
 
@@ -457,3 +455,7 @@ in [Next work](#next-work). The state of every plan is in the
 49. 2026-12-27 (user) approved [the fourth LXQt starts plan](docs/plans/PLAN-LXQT-STARTS.md),
     including Steam game rows during the feature freeze. Close on a game row
     only asks windows to close and never sends SIGTERM. End Task stays separate.
+50. 2026-12-28 (user), during the feature freeze: Show Command Line shows all
+    that was read, up to 4 KiB, instead of 512 characters (#683), and the
+    filter on Processes also matches the application name (#684). Case doesn't
+    matter, PIDs stay exact.

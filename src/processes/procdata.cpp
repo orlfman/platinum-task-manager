@@ -37,7 +37,6 @@ using namespace std::literals;
 using Detail::Fd;
 
 constexpr size_t CommandLineLimit = 4096;
-constexpr qsizetype DialogLimit = 512;
 constexpr int DirectoryFlags = O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC;
 
 QByteArray mountNamespaceAt(int directory, const char *path)
@@ -873,6 +872,28 @@ std::optional<QByteArray> processCommandFingerprint(int directory)
 
 namespace
 {
+// How many bytes at the end begin a UTF-8 character that isn't complete. Bytes
+// that can't begin one don't count, they are shown as wrong (#687).
+int cutCharacter(QByteArrayView text)
+{
+    for (int count = 1; count <= 3 && count <= text.size(); ++count) {
+        const auto lead = uchar(text[text.size() - count]);
+        if ((lead & 0xc0) == 0x80)
+            continue;
+        const int length = lead >= 0xc2 && lead <= 0xdf ? 2 : lead >= 0xe0 && lead <= 0xef ? 3
+            : lead >= 0xf0 && lead <= 0xf4 ? 4 : 0;
+        if (count >= length)
+            return 0;
+        // Too long a form, a surrogate or beyond Unicode.
+        const auto second = count > 1 ? uchar(text[text.size() - count + 1]) : uchar(0);
+        if (count > 1 && ((lead == 0xe0 && second < 0xa0) || (lead == 0xed && second > 0x9f)
+                          || (lead == 0xf0 && second < 0x90) || (lead == 0xf4 && second > 0x8f)))
+            return 0;
+        return count;
+    }
+    return 0;
+}
+
 bool commandLineMatches(int directory, uint uid, ProcessIdentity identity)
 {
     if (!ownsDirectory(directory, uid))
@@ -914,37 +935,22 @@ std::optional<QString> ProcessCollector::readCommandLine(const QByteArray &root,
         return std::nullopt;
 
     const bool hitBound = size == ssize_t(sizeof(buffer));
+    if (hitBound)
+        size -= cutCharacter({buffer, size});
     while (size && buffer[size - 1] == '\0') {
         --size;
     }
     const auto decoded = QString::fromUtf8(buffer, size);
     QString text;
-    text.reserve(DialogLimit + 1);
-    qsizetype count = 0;
-    qsizetype lastStart = 0;
-    for (qsizetype i = 0; i < decoded.size(); ++i) {
-        const auto c = decoded[i];
-        if (!c.isNull() && (c.category() == QChar::Other_Control || isBidiControl(c.unicode()))) {
-            continue;
-        }
-        if (count == DialogLimit) {
-            text.truncate(lastStart);
-            text += u'\u2026';
-            return text;
-        }
-        ++count;
-        lastStart = text.size();
-        text += c.isNull() ? QChar(u' ') : c;
-        if (c.isHighSurrogate() && i + 1 < decoded.size() && decoded[i + 1].isLowSurrogate()) {
-            text += decoded[++i];
-        }
+    text.reserve(decoded.size() + 1);
+    for (const auto c : decoded) {
+        if (c.isNull())
+            text += u' ';
+        else if (c.category() != QChar::Other_Control && !isBidiControl(c.unicode()))
+            text += c;
     }
-    if (hitBound) {
-        if (count == DialogLimit) {
-            text.truncate(lastStart);
-        }
+    if (hitBound)
         text += u'\u2026';
-    }
     return text;
 }
 }

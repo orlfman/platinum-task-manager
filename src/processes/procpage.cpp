@@ -437,7 +437,8 @@ private:
     bool filterAcceptsRow(int source, const QModelIndex &) const override
     {
         const auto &row = m_model->entry(source).row;
-        return m_query.isEmpty() || row.identity.pid == m_pid || row.name.contains(m_query, Qt::CaseInsensitive);
+        return m_query.isEmpty() || row.identity.pid == m_pid || row.name.contains(m_query, Qt::CaseInsensitive)
+            || row.appName.contains(m_query, Qt::CaseInsensitive);
     }
 
     bool lessThan(const QModelIndex &left, const QModelIndex &right) const override

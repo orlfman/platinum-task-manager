@@ -928,17 +928,52 @@ private Q_SLOTS:
         f.command(2, QByteArray(9000, 'q'));
         f.access.reads.clear();
         text = collector.readCommandLine(selected);
-        QVERIFY(text && text->size() == 512 && text->endsWith(u'\u2026'));
+        // All that was read, and a mark that there may be more (#683).
+        QVERIFY(text && *text == u"q"_s.repeated(4096) + u'\u2026');
         QCOMPARE(f.access.commandReadBytes, 4096);
         QCOMPARE(f.access.reads.value("2/cmdline"), 1);
 
         const auto glyph = u"\U0001f42d"_s;
-        f.command(2, glyph.repeated(512).toUtf8());
+        f.command(2, glyph.repeated(1023).toUtf8());
         text = collector.readCommandLine(selected);
-        QVERIFY(text && *text == glyph.repeated(512));
-        f.command(2, glyph.repeated(513).toUtf8());
+        QVERIFY(text && *text == glyph.repeated(1023));
+        f.command(2, glyph.repeated(1025).toUtf8());
         text = collector.readCommandLine(selected);
-        QVERIFY(text && *text == glyph.repeated(511) + u'\u2026');
+        QVERIFY(text && *text == glyph.repeated(1024) + u'\u2026');
+        f.command(2, QByteArray(4095, 'q'));
+        text = collector.readCommandLine(selected);
+        QVERIFY(text && *text == u"q"_s.repeated(4095));
+        // The limit can fall inside a character of two, three or four bytes.
+        for (const auto &letter : {u"\u00e9"_s, u"\u20ac"_s, glyph}) {
+            const auto bytes = letter.toUtf8();
+            for (qsizetype kept = 1; kept < bytes.size(); ++kept) {
+                f.command(2, QByteArray(4096 - kept, 'q') + bytes + "tail");
+                text = collector.readCommandLine(selected);
+                QVERIFY(text && *text == u"q"_s.repeated(4096 - kept) + u'\u2026');
+            }
+        }
+        // Half a character that the process itself wrote still shows.
+        f.command(2, "word\xf0\x9f");
+        text = collector.readCommandLine(selected);
+        QVERIFY(text && text->startsWith(u"word\ufffd"_s) && !text->endsWith(u'\u2026'));
+        // At the limit, too, if it isn't the limit that cut it (#687): the argument
+        // ends there, or no character starts with these bytes.
+        for (const auto &[tail, shown] : std::initializer_list<std::pair<QByteArray, int>>{
+                 {"\xc3\0"_ba, 1}, {"\xf0\x9f\0\0"_ba, 2}, {"\xe2\0"_ba, 1}, {"\xff"_ba, 1}, {"\xc1"_ba, 1},
+                 {"\xf0\x80"_ba, 2}, {"\xe0\x80"_ba, 2}, {"\xed\xa0"_ba, 2}, {"\xf4\x90"_ba, 2}, {"\xf5"_ba, 1}}) {
+            const auto whole = 4096 - tail.size();
+            f.command(2, QByteArray(whole, 'q') + tail + "tail");
+            text = collector.readCommandLine(selected);
+            QVERIFY(text && text->startsWith(u"q"_s.repeated(whole) + u'\ufffd') && text->endsWith(u"\ufffd\u2026"_s));
+            QVERIFY(text->size() > whole + 1 && text->size() <= whole + shown + 1);
+        }
+        // Terminators at the limit are cut off, removed characters don't hide the mark.
+        f.command(2, QByteArray(4090, 'q') + QByteArray(20, '\0'));
+        text = collector.readCommandLine(selected);
+        QVERIFY(text && *text == u"q"_s.repeated(4090) + u'\u2026');
+        f.command(2, QByteArray(9000, '\n'));
+        text = collector.readCommandLine(selected);
+        QVERIFY(text && *text == u"\u2026"_s);
         f.access.failures["2/cmdline"] = EACCES;
         QVERIFY(!collector.readCommandLine(selected));
         f.access.failures.clear();

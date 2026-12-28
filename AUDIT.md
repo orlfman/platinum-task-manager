@@ -4,7 +4,7 @@
 
 Last updated 2026-12-28
 
-Next finding number #687
+Next finding number #688
 
 ## Current counts
 
@@ -12,15 +12,13 @@ Next finding number #687
 | --- | ---: | ---: | ---: | ---: | ---: |
 | P1 | 0 | 0 | 0 | 0 | 0 |
 | P2 | 1 | 0 | 0 | 0 | 0 |
-| P3 | 0 | 0 | 0 | 2 | 0 |
+| P3 | 0 | 0 | 0 | 0 | 0 |
 
 ## Active findings
 
 | ID | Priority | State | Area | Remaining work or decision | Latest report |
 | --- | --- | --- | --- | --- | --- |
 | [#654](docs/audits/INDEX.md#finding-654) | P2 | Open | Apps | Existing on every desktop, to be planned later | [12/26 L331](docs/audits/2026/12/26.md#2026-12-26-claude-code-claude-opus-56--old-script-reads-stay-in-the-lxqt-gaps-plan-653) |
-| [#683](docs/audits/INDEX.md#finding-683) | P3 | User decision | Processes | Show everything that was read, up to 4 KiB? | [12/28 L7](docs/audits/2026/12/28.md#2026-12-28-claude-code-claude-opus-56--cpu-order-on-processes-command-line-length-and-filter-682-to-684) |
-| [#684](docs/audits/INDEX.md#finding-684) | P3 | User decision | Processes | Match the application name too? | [12/28 L9](docs/audits/2026/12/28.md#2026-12-28-claude-code-claude-opus-56--cpu-order-on-processes-command-line-length-and-filter-682-to-684) |
 
 ## Reservations
 
@@ -36,8 +34,8 @@ Next finding number #687
 
 | Report | Outcome |
 | --- | --- |
-| [2026-12-28 · The user accepts the cost of #686](docs/audits/2026/12/28.md#2026-12-28-claude-code-claude-opus-56--the-user-accepts-the-cost-of-686) | #686 closed. |
-| [2026-12-28 · Tracing the unchanged Processes update (#686)](docs/audits/2026/12/28.md#2026-12-28-codex-gpt-6--tracing-the-unchanged-processes-update-686) | Confirmed six extra instructions per unchanged row in this build. Cost decision pending. |
-| [2026-12-28 · Independent recheck of repeated rounding (#686)](docs/audits/2026/12/28.md#2026-12-28-codex-gpt-6--independent-recheck-of-repeated-rounding-686) | #686 passed the code check. The user decides on the small remaining cost. |
-| [2026-12-28 · Screen check of the Processes order (#682, #685)](docs/audits/2026/12/28.md#2026-12-28-claude-code-claude-opus-56--screen-check-of-the-processes-order-682-685) | Both closed after the user recorded the page. |
-| [2026-12-28 · Repeated rounding on Processes (#686)](docs/audits/2026/12/28.md#2026-12-28-claude-code-claude-opus-56--repeated-rounding-on-processes-686) | Confirmed and fixed. Awaits an independent check. |
+| [2026-12-28 · The user accepts the cost of the filter (#684)](docs/audits/2026/12/28.md#2026-12-28-claude-code-claude-opus-56--the-user-accepts-the-cost-of-the-filter-684) | #684 closed. Only #654 is left, for later. |
+| [2026-12-28 · Screen check of the command line and the filter (#683, #684)](docs/audits/2026/12/28.md#2026-12-28-claude-code-claude-opus-56--screen-check-of-the-command-line-and-the-filter-683-684) | Both work on screen, #683 closed. The cost of #684 awaits the user. |
+| [2026-12-28 · Independent command line boundary recheck (#683, #687)](docs/audits/2026/12/28.md#2026-12-28-codex-gpt-6--independent-command-line-boundary-recheck-683-687) | #687 verified, the dialog and filter await user review. |
+| [2026-12-28 · Broken characters at the command line limit (#683, #687)](docs/audits/2026/12/28.md#2026-12-28-claude-code-claude-opus-56--broken-characters-at-the-command-line-limit-683-687) | #687 confirmed and fixed, awaits an independent check. |
+| [2026-12-28 · Independent Processes dialog and filter check (#683, #684, #687)](docs/audits/2026/12/28.md#2026-12-28-codex-gpt-6--independent-processes-dialog-and-filter-check-683-684-687) | Application filtering passed, malformed command text at the limit needs a fix (#687). |

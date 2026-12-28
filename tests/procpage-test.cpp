@@ -773,7 +773,7 @@ private Q_SLOTS:
             auto *edit = view.page.findChild<QPlainTextEdit *>();
             QVERIFY(edit->isReadOnly());
             QCOMPARE(edit->toPlainText(), attempt ? u"fresh value"_s
-                                                 : u"demo word"_s + QString(502, u'a') + u'…');
+                                                 : u"demo word"_s + QString(4083, u'a') + u'…');
             QCOMPARE(trackedReads.load(), attempt + 1);
             edit->selectAll();
             QVERIFY(edit->textCursor().hasSelection());
@@ -1106,22 +1106,22 @@ private Q_SLOTS:
     void orderMatchesFullSort_data()
     {
         QTest::addColumn<int>("column");
-        QTest::addColumn<bool>("filtered");
+        QTest::addColumn<QString>("filter");
         for (int column = 0; column < 7; ++column) {
-            QTest::addRow("%d", column) << column << false;
-            QTest::addRow("%d-filter", column) << column << true;
+            QTest::addRow("%d", column) << column << QString();
+            QTest::addRow("%d-name", column) << column << u"beta"_s;
+            QTest::addRow("%d-application", column) << column << u"APP 1"_s;
         }
     }
 
     void orderMatchesFullSort()
     {
         QFETCH(int, column);
-        QFETCH(bool, filtered);
+        QFETCH(QString, filter);
         for (const auto direction : {Qt::AscendingOrder, Qt::DescendingOrder}) {
             View view;
             view.table->sortByColumn(column, direction);
-            if (filtered)
-                view.filter->setText(u"beta"_s);
+            view.filter->setText(filter);
             quint32 seed = 685;
             const auto pick = [&seed](quint32 count) {
                 seed = seed * 1664525u + 1013904223u;
@@ -1162,6 +1162,48 @@ private Q_SLOTS:
                 QVERIFY2(shown == view.pids(), qPrintable(u"step %1"_s.arg(step)));
             }
         }
+    }
+
+    // The filter finds the application a process belongs to as well (#684).
+    void filterByApplication()
+    {
+        View view;
+        view.page.show();
+        auto sample = rows();
+        view.page.applySample(sample);
+        const auto found = [&view](const QString &query) {
+            view.filter->setText(query);
+            return view.pids();
+        };
+        for (const auto &query : {u"Studio"_s, u"sTUDIO"_s, u"  studio "_s, u"tudi"_s})
+            QCOMPARE(found(query), QList<uint>{11});
+        QCOMPARE(found(u"ta"_s), QList<uint>{33}); // By its own name, as before.
+        QCOMPARE(found(u"a"_s).size(), 4);
+        QCOMPARE(found(u"/fixture"_s), QList<uint>{}); // Paths and states aren't searched.
+        QCOMPARE(found(u"Sleeping"_s), QList<uint>{});
+        // PIDs stay exact, but a number can be part of a name.
+        QCOMPARE(found(u"2"_s), QList<uint>{});
+        sample[2].appName = u"Editor 22"_s;
+        view.page.applySample(sample);
+        QCOMPARE(found(u"22"_s), (QList<uint>{22, 33}));
+
+        // Labels come and go while the filter is on, and the selection with them.
+        QCOMPARE(found(u"editor"_s), QList<uint>{33});
+        view.table->selectRow(0);
+        const auto selected = [&view] { return view.table->selectionModel()->selectedRows().size(); };
+        QCOMPARE(selected(), 1);
+        sample[3].appName = u"Editor"_s;
+        view.page.applySample(sample);
+        QCOMPARE(view.pids(), (QList<uint>{33, 44}));
+        QCOMPARE(selected(), 1);
+        sample[2].appName.clear();
+        view.page.applySample(sample);
+        QCOMPARE(view.pids(), QList<uint>{44});
+        QCOMPARE(selected(), 0);
+        sample[3].appName = u"Other"_s;
+        view.page.applySample(sample);
+        QCOMPARE(view.pids(), QList<uint>{});
+        QVERIFY(view.page.findChild<QLabel *>(u"processEmpty"_s)->isVisible());
     }
 
     void values()
