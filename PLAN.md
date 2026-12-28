@@ -4,7 +4,7 @@
 
 **Full command line and filter by application finished, 2026-12-28 (Claude Code, Claude Opus 5.6).** [Decision](docs/audits/2026/12/28.md#2026-12-28-claude-code-claude-opus-56--the-user-accepts-the-cost-of-the-filter-684) · [Entry](docs/changelog/2026/12/28.md#2026-12-28-claude-code-claude-opus-56--the-user-accepts-the-cost-of-the-filter-684) · [Current findings](AUDIT.md)
 Verified, seen on screen and accepted by the user (#683, #684, #687, decision 50).
-Not installed yet, the installed version is `2605498`.
+Committed as `5716959` and [installed by the user](docs/changelog/2026/12/28.md#2026-12-28-claude-code-claude-opus-56--full-command-line-and-filter-installed-683-684-687).
 
 ### Claims
 
