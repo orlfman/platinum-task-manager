@@ -17,9 +17,17 @@ class CommandApps
 public:
     static bool isShell(const QString &exe);
     bool refresh(const SystemPaths &paths);
-    void add(const QString &id, const QString &word, bool candidate, const QSet<QString> &shells);
+    // For an action: the next index reads every program again. Only the claims
+    // from files that can't be read any more stay. They never allow anything.
+    void readAgain();
+    // One index: begin, add every entry, finish. It may be given up in between.
+    void beginIndex(const QSet<QString> &shells);
+    void add(const QString &id, const QString &word, bool candidate);
     void finishIndex();
-    QString owner(const QDir &process, const QString &exe, bool denied, bool login = false);
+    // The app that a command line names, or an empty ID. Nothing at all if a claim
+    // from a file that can't be read any more stands against it: then it's not
+    // known whose the process is, and what started it is no answer (#705).
+    std::optional<QString> owner(const QDir &process, const QString &exe, bool denied, bool login = false);
 
 private:
     struct Stamp {
@@ -58,6 +66,7 @@ private:
     std::vector<Watch> m_stamps;
     std::vector<Source> m_sources;
     QHash<QString, QString> m_direct, m_python, m_shellScripts, m_electron;
+    QSet<QString> m_oldClaims; // Files and bundles in them.
     QSet<QString> m_seen, m_dirty, m_shells;
 };
 }

@@ -38,6 +38,7 @@ set(PTM_HELPER_PATH "${CMAKE_INSTALL_FULL_LIBEXECDIR}/platinum-task-manager-help
 add_library(about-system-data STATIC
     src/data/systemdata.cpp
     src/data/commandapps.cpp
+    src/data/programwatch.cpp
     src/cpu/cpudata.cpp
     src/cpu/clockcounters.cpp
     src/gpu/gpudata.cpp
@@ -171,7 +172,8 @@ if(BUILD_TESTING)
     add_test(NAME gpu-helper COMMAND gpu-helper-test)
     add_executable(about-system-data-test tests/systemdata-test.cpp src/processes/appcontrol.cpp)
     target_link_libraries(about-system-data-test PRIVATE about-system-data Qt6::Test)
-    target_link_options(about-system-data-test PRIVATE "LINKER:--wrap=readlink,--wrap=inotify_init1")
+    target_link_options(about-system-data-test PRIVATE
+        "LINKER:--wrap=readlink,--wrap=inotify_init1,--wrap=_ZN5About11CommandApps3addERK7QStringS3_b")
     add_test(NAME about-system-data COMMAND about-system-data-test)
 
     add_executable(memory-data-test tests/memdata-test.cpp)

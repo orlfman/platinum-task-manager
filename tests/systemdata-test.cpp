@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2026 orlfman
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+#include "data/commandapps_p.h"
+#include "data/programwatch_p.h"
 #include "data/systemdata.h"
 #include "processes/appcontrol.h"
 #include "cpu/cpudata.h"
@@ -133,6 +135,21 @@ const QByteArray SwapHeader = "Filename\tType\tSize\tUsed\tPriority\n";
 
 static bool exhaustWatches = false;
 extern "C" int __real_inotify_init1(int);
+// Cancels a reading while the index of command lines is being built.
+static std::stop_source stopIndex;
+static int stopAfterAdding = 0;
+namespace About
+{
+extern void realAdd(CommandApps *, const QString &, const QString &, bool) __asm__("__real__ZN5About11CommandApps3addERK7QStringS3_b");
+void wrapAdd(CommandApps *, const QString &, const QString &, bool) __asm__("__wrap__ZN5About11CommandApps3addERK7QStringS3_b");
+void wrapAdd(CommandApps *apps, const QString &id, const QString &word, bool candidate)
+{
+    realAdd(apps, id, word, candidate);
+    if (stopAfterAdding && !--stopAfterAdding)
+        stopIndex.request_stop();
+}
+}
+
 extern "C" int __wrap_inotify_init1(int flags)
 {
     if (exhaustWatches) {
@@ -209,6 +226,24 @@ private Q_SLOTS:
     void commandLimits();
     void commandScopeMoves();
     void commandMountGuard();
+    void changedStart_data();
+    void changedStart();
+    void changedShells();
+    void changedShellsInLogin();
+    void actionAfterLastEntry_data();
+    void actionAfterLastEntry();
+    void cancelledIndex();
+    void oldClaimAndParent_data();
+    void oldClaimAndParent();
+    void brokenCommandPath_data();
+    void brokenCommandPath();
+    void actionsMatchNew_data();
+    void actionsMatchNew();
+    void actionsReadAgain_data();
+    void actionsReadAgain();
+    void processesSeeOnce();
+    void programWatch();
+    void releasedWatches();
     void scriptOnOverlay_data();
     void scriptOnOverlay();
     void commandOwners();
@@ -1585,6 +1620,831 @@ void SystemDataTest::commandScopeMoves()
     QVERIFY(collector.scopedControlPids(u"script"_s, {{u"45"_s, f.session}}).isEmpty());
 }
 
+// What an entry starts can change without the entry itself (#651). A collector
+// that has been running has to say the same as a new one.
+void SystemDataTest::changedStart_data()
+{
+    QTest::addColumn<QByteArray>("kind");
+    QTest::addColumn<bool>("login");
+    QTest::addColumn<bool>("watches");
+    for (const auto *kind : {"edited", "replaced", "deleted", "second-script", "link", "folder-link", "path", "script-path",
+                             "created", "mode", "path-folder", "relative", "path-dots",
+                             "dots-forgotten", "relative-link",
+                             "folder-swapped", "folder-recreated", "twice"}) {
+        for (const bool login : {false, true})
+            QTest::addRow("%s-%s", kind, login ? "login" : "plasma") << QByteArray(kind) << login << true;
+        QTest::addRow("%s-no-watches", kind) << QByteArray(kind) << false << false;
+    }
+}
+
+void SystemDataTest::changedStart()
+{
+    QFETCH(QByteArray, kind);
+    QFETCH(bool, login);
+    QFETCH(bool, watches);
+    CommandFixture f;
+    if (!login)
+        f.paths.sessionScope.clear();
+    const auto unit = f.slice + u"app-mail@1.service"_s;
+    const auto usr = QFile::encodeName(f.dir.filePath(u"usr"_s));
+    const auto browser = usr + "/lib/browser";
+    const auto runs = [&](const char *program) { return "#!/bin/sh\nexec " + usr + "/lib/" + program + " \"$@\"\n"; };
+    const auto put = [&](const QString &path, const QByteArray &text, bool replace = false) {
+        const auto full = f.dir.filePath(path);
+        if (replace) {
+            f.file(path + u".new"_s, text);
+            QFile::setPermissions(full + u".new"_s, QFile::permissions(full + u".new"_s) | QFile::ExeOwner | QFile::ExeUser);
+            QCOMPARE(::rename(QFile::encodeName(full + u".new"_s).constData(), QFile::encodeName(full).constData()), 0);
+        } else {
+            f.file(path, text);
+            QFile::setPermissions(full, QFile::permissions(full) | QFile::ExeOwner | QFile::ExeUser);
+        }
+    };
+    const auto link = [&](const QByteArray &target, const QString &path) {
+        const auto full = QFile::encodeName(f.dir.filePath(path));
+        ::unlink(full.constData());
+        QCOMPARE(::symlink(target.constData(), full.constData()), 0);
+    };
+    put(u"usr/lib/browser"_s, "binary");
+    put(u"usr/lib/other"_s, "binary");
+    put(u"usr/bin/mail"_s, runs("browser"));
+    put(u"usr/share/new/mail"_s, runs("other"));
+    if (kind != "path-folder")
+        put(u"usr/early/keep"_s, "binary");
+    const auto oldPath = qgetenv("PATH");
+    const auto restore = qScopeGuard([&] { qputenv("PATH", oldPath); exhaustWatches = false; });
+    qputenv("PATH", usr + "/early:" + usr + "/bin:" + oldPath);
+    auto exec = usr + "/bin/mail";
+    if (kind == "second-script") {
+        put(u"usr/bin/mail"_s, "#!/bin/sh\nexec " + usr + "/bin/mail2 \"$@\"\n");
+        put(u"usr/bin/mail2"_s, runs("browser"));
+    } else if (kind == "link") {
+        link("mail", u"usr/bin/mail-link"_s);
+        exec = usr + "/bin/mail-link";
+    } else if (kind == "folder-link") {
+        link("bin", u"usr/current"_s);
+        exec = usr + "/current/mail";
+    } else if (kind == "path" || kind == "mode" || kind == "path-folder") {
+        exec = "mail";
+        if (kind == "mode") {
+            put(u"usr/early/mail"_s, runs("other"));
+            QFile::setPermissions(f.dir.filePath(u"usr/early/mail"_s), QFile::ReadOwner | QFile::WriteOwner);
+        }
+    } else if (kind == "relative") {
+        // Not in the specification, but Qt looks for it in PATH.
+        qputenv("PATH", usr + "/early:" + usr + ':' + oldPath);
+        exec = "bin/mail";
+    } else if (kind == "dots-forgotten") {
+        // The folder before ".." decides where that leads (#697).
+        put(u"usr/via/keep"_s, "binary");
+        put(u"usr/share/bin/mail"_s, runs("other"));
+        exec = usr + "/via/../bin/mail";
+        f.desktop(u"unrelated"_s, "Unrelated", "Exec=" + usr + "/lib/other\n");
+    } else if (kind == "relative-link") {
+        // Qt follows the link to look for the file, but starts the shortened path (#698).
+        put(u"usr/early/mail"_s, runs("other"));
+        put(u"usr/else/deep/keep"_s, "binary");
+        link("../else/deep", u"usr/early/sub"_s);
+        put(u"usr/bin/sub/keep"_s, "binary");
+        exec = "sub/../mail";
+    } else if (kind == "path-dots") {
+        // Qt shortens the text, it doesn't follow the folders.
+        link("share/new", u"usr/elsewhere"_s);
+        qputenv("PATH", usr + "/missing/../early:" + usr + "/elsewhere/../bin:" + oldPath);
+        exec = "mail";
+    } else if (kind == "script-path") {
+        put(u"usr/bin/mail"_s, "#!/bin/sh\nexec start-mail \"$@\"\n");
+        link("../lib/browser", u"usr/bin/start-mail"_s);
+    } else if (kind == "created") {
+        QFile::remove(f.dir.filePath(u"usr/bin/mail"_s));
+    }
+    f.desktop(u"mail"_s, "Mail", "Exec=" + exec + " --class=Mail %U\n");
+    f.desktop(u"browser"_s, "Browser", "Exec=" + browser + " %U\n");
+    f.add(10, browser, browser + "\0--class=Mail\0"_ba, false, 1, unit);
+
+    struct Answer {
+        QString processes, applications;
+        bool mail, browser;
+        bool operator==(const Answer &) const = default;
+    };
+    const auto ask = [&](MemoryCollector &apps, bool actionsFirst) {
+        Answer answer{};
+        const auto pages = [&] {
+            answer.processes = apps.readProcessOwners().value(10);
+            for (const auto &row : apps.read(u"System"_s).apps) {
+                if (row.pids.contains(u"10"_s))
+                    answer.applications = row.id;
+            }
+        };
+        const auto actions = [&] {
+            answer.mail = apps.scopedControlPids(u"mail"_s, {{u"10"_s, unit}}).contains(u"10"_s);
+            answer.browser = apps.scopedControlPids(u"browser"_s, {{u"10"_s, unit}}).contains(u"10"_s);
+        };
+        actionsFirst ? (actions(), pages()) : (pages(), actions());
+        return answer;
+    };
+    exhaustWatches = !watches;
+    MemoryCollector first(f.paths), second(f.paths);
+    const auto before = ask(first, false);
+    QVERIFY(ask(second, true) == before);
+    const bool created = kind == "created";
+    QCOMPARE(before.processes, created ? u"browser"_s : u"mail"_s);
+
+    if (kind == "edited") {
+        put(u"usr/bin/mail"_s, runs("other"));
+    } else if (kind == "replaced") {
+        put(u"usr/bin/mail"_s, runs("other"), true);
+    } else if (kind == "deleted") {
+        QVERIFY(QFile::remove(f.dir.filePath(u"usr/bin/mail"_s)));
+    } else if (kind == "second-script") {
+        put(u"usr/bin/mail2"_s, runs("other"));
+    } else if (kind == "link") {
+        link("../share/new/mail", u"usr/bin/mail-link"_s);
+    } else if (kind == "folder-link") {
+        link("share/new", u"usr/current"_s);
+    } else if (kind == "path" || kind == "path-folder") {
+        put(u"usr/early/mail"_s, runs("other"));
+    } else if (kind == "relative") {
+        put(u"usr/early/bin/mail"_s, runs("other"));
+    } else if (kind == "dots-forgotten") {
+        QVERIFY(QFile::remove(f.dir.filePath(u"usr/share/applications/unrelated.desktop"_s)));
+        QVERIFY(ask(first, false) == before);
+        QVERIFY(ask(second, true) == before);
+        QVERIFY(QDir(f.dir.filePath(u"usr/via"_s)).removeRecursively());
+        link("share/new", u"usr/via"_s);
+    } else if (kind == "relative-link") {
+        put(u"usr/else/mail"_s, "binary");
+    } else if (kind == "path-dots") {
+        put(u"usr/early/mail"_s, runs("other"));
+    } else if (kind == "script-path") {
+        link("../lib/other", u"usr/early/start-mail"_s);
+    } else if (created) {
+        put(u"usr/bin/mail"_s, runs("browser"));
+    } else if (kind == "mode") {
+        QFile::setPermissions(f.dir.filePath(u"usr/early/mail"_s), QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner | QFile::ReadUser | QFile::ExeUser);
+    }
+    if (kind.startsWith("folder-") && kind != "folder-link") {
+        // As an update of a package with a folder of its own.
+        const auto bin = f.dir.filePath(u"usr/bin"_s);
+        if (kind == "folder-swapped") {
+            put(u"usr/bin.new/mail"_s, runs("other"));
+            QCOMPARE(::rename(QFile::encodeName(bin).constData(), (QFile::encodeName(bin) + ".old").constData()), 0);
+            QCOMPARE(::rename((QFile::encodeName(bin) + ".new").constData(), QFile::encodeName(bin).constData()), 0);
+        } else {
+            QVERIFY(QDir(bin).removeRecursively());
+            QVERIFY(ask(first, false).processes == u"browser"_s);
+            put(u"usr/bin/mail"_s, runs("browser"));
+            QVERIFY(ask(first, false) == before);
+            put(u"usr/bin/mail"_s, runs("other"));
+        }
+    } else if (kind == "twice") {
+        put(u"usr/bin/mail"_s, runs("other"));
+        QVERIFY(ask(first, false).processes == u"browser"_s);
+        put(u"usr/bin/mail"_s, runs("browser"));
+        QVERIFY(ask(first, false) == before);
+        put(u"usr/bin/mail"_s, runs("other"));
+    }
+    MemoryCollector cold(f.paths);
+    const auto after = ask(cold, false);
+    QCOMPARE(after.processes, created ? u"mail"_s : u"browser"_s);
+    QCOMPARE(after.applications, after.processes);
+    QCOMPARE(after.mail, created);
+    QCOMPARE(after.browser, !created);
+    QVERIFY(ask(first, false) == after);
+    QVERIFY(ask(second, true) == after);
+}
+
+// Entries come and go for as long as the window is open. What was watched for
+// them has to go as well, but not what another entry still needs.
+void SystemDataTest::releasedWatches()
+{
+    CommandFixture f;
+    f.paths.sessionScope.clear();
+    const auto root = QFile::encodeName(f.dir.path());
+    const auto watches = [] {
+        qsizetype count = 0;
+        for (const auto &fd : QDir(u"/proc/self/fdinfo"_s).entryList(QDir::Files)) {
+            QFile info(u"/proc/self/fdinfo/"_s + fd);
+            if (info.open(QIODevice::ReadOnly))
+                count += info.readAll().count("inotify wd:");
+        }
+        return count;
+    };
+    MemoryCollector apps(f.paths);
+    apps.windowNames({});
+    const auto before = watches();
+    f.file(u"own/lib/first"_s, "#!/bin/sh\nexec " + root + "/own/lib/program\n");
+    f.file(u"own/lib/second"_s, "#!/bin/sh\nexec " + root + "/own/lib/program\n");
+    f.file(u"own/lib/program"_s, "binary");
+    f.file(u"own/lib/other"_s, "binary");
+    qsizetype with = 0;
+    for (int round = 0; round < 20; ++round) {
+        f.desktop(u"first"_s, "First", "Exec=" + root + "/own/lib/first\n");
+        f.desktop(u"second"_s, "Second", "Exec=" + root + "/own/lib/second\n");
+        apps.windowNames({});
+        QVERIFY(watches() > before);
+        if (!round)
+            with = watches();
+        QCOMPARE(watches(), with);
+        // The folder is still watched for the one that stays.
+        QVERIFY(QFile::remove(f.dir.filePath(u"usr/share/applications/first.desktop"_s)));
+        f.desktop(u"rival"_s, "Rival", "Exec=" + root + "/own/lib/program %U\n");
+        if (!round)
+            f.add(10, root + "/own/lib/program", root + "/own/lib/program\0"_ba, false, 1, f.slice + u"app-second@1.service"_s);
+        QCOMPARE(apps.readProcessOwners().value(10), u"second"_s);
+        f.file(u"own/lib/second"_s, "#!/bin/sh\nexec " + root + "/own/lib/other\n");
+        QCOMPARE(apps.readProcessOwners().value(10), u"rival"_s);
+        f.file(u"own/lib/second"_s, "#!/bin/sh\nexec " + root + "/own/lib/program\n");
+        for (const auto &id : {u"second"_s, u"rival"_s})
+            QVERIFY(QFile::remove(f.dir.filePath(u"usr/share/applications/%1.desktop"_s.arg(id))));
+        apps.windowNames({});
+        QCOMPARE(watches(), before);
+    }
+    // Also when every program has a folder of its own.
+    for (int round = 0; round < 20; ++round) {
+        f.file(u"trees/%1/lib/program"_s.arg(round), "binary");
+        f.desktop(u"first"_s, "First", "Exec=" + root + "/trees/" + QByteArray::number(round) + "/lib/program\n");
+        apps.windowNames({});
+        QVERIFY(watches() > before);
+        QVERIFY(QFile::remove(f.dir.filePath(u"usr/share/applications/first.desktop"_s)));
+        apps.windowNames({});
+        QCOMPARE(watches(), before);
+    }
+}
+
+// A program that becomes a login shell no longer names an app, and back.
+void SystemDataTest::changedShells()
+{
+    CommandFixture f;
+    f.paths.sessionScope.clear();
+    const auto tool = f.bin + "vault";
+    f.file(u"etc/shells"_s, "/bin/sh\n");
+    f.desktop(u"other"_s, "Other", "Exec=/bin/true\n");
+    const auto unit = f.slice + u"app-other@1.service"_s;
+    f.add(10, tool, tool, false, 1, unit);
+    MemoryCollector apps(f.paths);
+    QCOMPARE(apps.readProcessOwners().value(10), u"safe"_s);
+    f.file(u"etc/shells"_s, "/bin/sh\n" + tool + '\n');
+    QCOMPARE(apps.readProcessOwners().value(10), u"other"_s);
+    f.file(u"etc/shells"_s, "/bin/sh\n");
+    QCOMPARE(apps.readProcessOwners().value(10), u"safe"_s);
+}
+
+// The same for command lines in the login scope, which have an index of their own (#701).
+void SystemDataTest::changedShellsInLogin()
+{
+    CommandFixture f;
+    const auto tool = f.bin + "tool";
+    f.file(u"etc/shells"_s, "/bin/sh\n");
+    f.add(20, "/bin/python3", "python3\0"_ba + tool + '\0');
+    MemoryCollector apps(f.paths);
+    const auto same = [&](const QString &owner) {
+        MemoryCollector cold(f.paths);
+        for (auto *collector : {&apps, &cold}) {
+            QCOMPARE(collector->readProcessOwners().value(20), owner);
+            QCOMPARE(collector->scopedControlPids(u"script"_s, {{u"20"_s, f.session}}).contains(u"20"_s), !owner.isEmpty());
+        }
+    };
+    same(u"script"_s);
+    f.file(u"etc/shells"_s, "/bin/sh\n" + tool + '\n');
+    same({});
+    f.file(u"etc/shells"_s, "/bin/sh\n");
+    same(u"script"_s);
+}
+
+// Without a single entry the login shells can still be remembered (#702).
+void SystemDataTest::actionAfterLastEntry_data()
+{
+    QTest::addColumn<bool>("renamed");
+    QTest::newRow("renamed") << true;
+    QTest::newRow("gone-and-back") << false;
+}
+
+void SystemDataTest::actionAfterLastEntry()
+{
+    QFETCH(bool, renamed);
+    CommandFixture f;
+    const auto tool = f.bin + "tool";
+    const auto entry = [&](const QString &id) { return f.dir.filePath(u"usr/share/applications/%1.desktop"_s.arg(id)); };
+    for (const auto &id : {u"safe"_s, u"bundle"_s})
+        QVERIFY(QFile::remove(entry(id)));
+    f.file(u"etc/shells"_s, "/bin/sh\n");
+    QCOMPARE(::link(QFile::encodeName(f.dir.filePath(u"etc/shells"_s)).constData(),
+                    QFile::encodeName(f.dir.filePath(u"second-name"_s)).constData()), 0);
+    f.add(20, "/bin/python3", "python3\0"_ba + tool + '\0');
+    MemoryCollector apps(f.paths);
+    QCOMPARE(apps.readProcessOwners().value(20), u"script"_s);
+    const auto id = renamed ? u"other"_s : u"script"_s;
+    if (renamed) {
+        QVERIFY(QFile::rename(entry(u"script"_s), entry(id)));
+    } else {
+        QVERIFY(QFile::rename(entry(id), f.dir.filePath(u"hidden"_s)));
+        apps.windowNames({});
+        QVERIFY(QFile::rename(f.dir.filePath(u"hidden"_s), entry(id)));
+    }
+    f.file(u"second-name"_s, "/bin/sh\n" + tool + '\n');
+    for (int i = 0; i < 2; ++i)
+        QVERIFY(apps.scopedControlPids(id, {{u"20"_s, f.session}}).isEmpty());
+    f.file(u"second-name"_s, "/bin/sh\n");
+    QVERIFY(apps.scopedControlPids(id, {{u"20"_s, f.session}}).contains(u"20"_s));
+}
+
+// A reading can be cancelled while the index is built. The next one starts anew (#703).
+void SystemDataTest::cancelledIndex()
+{
+    CommandFixture f;
+    const auto tool = QFile::decodeName(f.bin + "tool"), rival = QFile::decodeName(f.bin + "rival");
+    QCOMPARE(::symlink("tool", QFile::encodeName(rival).constData()), 0);
+    f.add(20, "/bin/python3", "python3\0"_ba + QFile::encodeName(tool) + '\0');
+    const QDir process(f.dir.filePath(u"proc/20"_s));
+    CommandApps apps;
+    apps.refresh(f.paths);
+    const auto owner = [&] { return apps.owner(process, u"/bin/python3"_s, false, true); };
+    const auto build = [&](const QSet<QString> &shells, const QStringList &ids, bool finish) {
+        apps.beginIndex(shells);
+        for (const auto &id : ids)
+            apps.add(id, id == u"rival" ? rival : tool, true);
+        if (finish)
+            apps.finishIndex();
+    };
+    build({}, {u"script"_s}, true);
+    QCOMPARE(owner(), u"script"_s);
+    build({}, {u"script"_s}, false);
+    build({tool}, {u"script"_s}, true); // It has become a login shell.
+    QCOMPARE(owner(), QString());
+    build({}, {u"script"_s, u"rival"_s}, false);
+    build({}, {u"script"_s}, true); // The rival is gone.
+    QCOMPARE(owner(), u"script"_s);
+}
+
+// A claim from a file that can't be read any more keeps a process from its app.
+// It must not hand it to the app that started it either (#705).
+void SystemDataTest::oldClaimAndParent_data()
+{
+    QTest::addColumn<QByteArray>("kind");
+    QTest::addColumn<bool>("outside");
+    for (const auto *kind : {"python", "electron", "shell"}) {
+        QTest::addRow("%s", kind) << QByteArray(kind) << false;
+        QTest::addRow("%s-outside-parent", kind) << QByteArray(kind) << true;
+    }
+}
+
+void SystemDataTest::oldClaimAndParent()
+{
+    QFETCH(QByteArray, kind);
+    QFETCH(bool, outside);
+    CommandFixture f;
+    const auto root = QFile::encodeName(f.dir.path());
+    const auto put = [&](const QString &path, const QByteArray &text) {
+        f.file(path, text);
+        QFile::setPermissions(f.dir.filePath(path), QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+    };
+    const auto unit = f.slice + u"app-parent@1.service"_s;
+    put(u"lib/parent"_s, "binary");
+    f.desktop(u"parent"_s, "Parent", "Exec=" + root + "/lib/parent %U\n");
+    const bool electron = kind == "electron";
+    if (electron) {
+        put(u"new/start"_s, f.start);
+        put(u"new/rival"_s, f.start);
+    } else {
+        put(u"new/start"_s, kind == "python" ? "#!/usr/bin/python3\n" : "#!/bin/sh\n");
+        QVERIFY(QDir(f.dir.path()).mkdir(u"new/via"_s));
+    }
+    for (const auto &id : {u"script"_s, u"bundle"_s, u"safe"_s})
+        QVERIFY(QFile::remove(f.dir.filePath(u"usr/share/applications/%1.desktop"_s.arg(id))));
+    f.desktop(u"child"_s, "Child", "Exec=" + root + "/new/start %U\n");
+    f.add(30, root + "/lib/parent", root + "/lib/parent\0"_ba, false, 1, outside ? unit : f.session);
+    const auto program = electron ? "/lib/electron"_ba : kind == "python" ? "/bin/python3"_ba : "/bin/sh"_ba;
+    QVERIFY(QDir(f.dir.path()).mkpath(u"proc/31"_s));
+    QCOMPARE(::symlink("/", (root + "/proc/31/root").constData()), 0);
+    f.add(31, program, program + '\0' + (electron ? f.bundle : root + "/new/start") + '\0', false, 30, f.session);
+    f.add(32, root + "/lib/helper", root + "/lib/helper\0"_ba, false, 31, f.session); // Goes where 31 goes.
+
+    MemoryCollector apps(f.paths);
+    const QHash<QString, QString> scopes{{u"30"_s, outside ? unit : f.session}, {u"31"_s, f.session}, {u"32"_s, f.session}};
+    const auto owned = [&](MemoryCollector &collector, const QString &parent, const QString &child, const QSet<QString> &forParent,
+                           const QSet<QString> &forChild) {
+        const auto owners = collector.readProcessOwners();
+        QCOMPARE(owners.value(30), parent);
+        QCOMPARE(owners.value(31), child);
+        QCOMPARE(owners.value(32), child);
+        for (int i = 0; i < 2; ++i) {
+            QCOMPARE(collector.scopedControlPids(u"parent"_s, scopes), forParent);
+            QCOMPARE(collector.scopedControlPids(u"child"_s, scopes), forChild);
+        }
+    };
+    const QSet<QString> all{u"30"_s, u"31"_s, u"32"_s}, own{u"30"_s}, below{u"31"_s, u"32"_s};
+    owned(apps, u"parent"_s, u"child"_s, own, below);
+    // While two entries really share the program, it belongs to what started it.
+    f.desktop(u"rival"_s, "Rival", "Exec=" + root + (electron ? "/new/rival %U\n" : "/new/via/../start %U\n"));
+    owned(apps, u"parent"_s, u"parent"_s, all, {});
+    if (electron)
+        QCOMPARE(::chmod((root + "/new/rival").constData(), 0111), 0);
+    else
+        QCOMPARE(::rmdir((root + "/new/via").constData()), 0);
+    owned(apps, u"parent"_s, QString(), own, {});
+    QVERIFY(QFile::remove(f.dir.filePath(u"usr/share/applications/rival.desktop"_s)));
+    owned(apps, u"parent"_s, u"child"_s, own, below);
+}
+
+// The script itself can stay as it is while the way to it breaks (#704).
+void SystemDataTest::brokenCommandPath_data()
+{
+    QTest::addColumn<QByteArray>("kind");
+    for (const auto *kind : {"dots-removed", "dots-linked", "dots-closed", "link-to-dots", "link-retargeted", "folder-link"})
+        QTest::newRow(kind) << QByteArray(kind);
+}
+
+void SystemDataTest::brokenCommandPath()
+{
+    QFETCH(QByteArray, kind);
+    CommandFixture f;
+    const auto root = QFile::encodeName(f.dir.path());
+    const auto put = [&](const QString &path) {
+        f.file(path, "#!/usr/bin/python3\n");
+        QFile::setPermissions(f.dir.filePath(path), QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+    };
+    const auto link = [&](const char *target, const char *path) {
+        ::unlink((root + path).constData());
+        QCOMPARE(::symlink(target, (root + path).constData()), 0);
+    };
+    put(u"new/bin/vault"_s);
+    put(u"new/else/bin/vault"_s);
+    QVERIFY(QDir(f.dir.path()).mkdir(u"new/via"_s));
+    const auto via = root + "/new/via";
+    const auto dots = kind.startsWith("dots") || kind == "link-to-dots";
+    auto exec = dots ? root + "/new/via/../bin/vault" : root + "/new/start";
+    if (kind == "link-to-dots") {
+        QVERIFY(QDir(f.dir.path()).mkdir(u"links"_s));
+        link("../new/via/../bin/vault", "/links/start");
+        exec = root + "/links/start";
+    } else if (kind == "link-retargeted") {
+        link("bin/vault", "/new/start");
+    } else if (kind == "folder-link") {
+        link("bin", "/new/current");
+        exec = root + "/new/current/vault";
+    }
+    f.desktop(u"script"_s, "Script", "Exec=" + exec + " %U\n");
+    f.add(20, "/bin/python3", "python3\0"_ba + root + "/new/bin/vault" + '\0');
+    MemoryCollector apps(f.paths);
+    const auto allowed = [&](MemoryCollector &collector) {
+        return collector.scopedControlPids(u"script"_s, {{u"20"_s, f.session}}).contains(u"20"_s);
+    };
+    QVERIFY(allowed(apps));
+    const auto closed = qScopeGuard([&] { ::chmod(via.constData(), 0700); });
+    if (kind == "dots-removed" || kind == "link-to-dots") {
+        QCOMPARE(::rmdir(via.constData()), 0);
+    } else if (kind == "dots-linked") {
+        QCOMPARE(::rmdir(via.constData()), 0);
+        QVERIFY(QDir(f.dir.path()).mkdir(u"new/else/deep"_s));
+        link("else/deep", "/new/via");
+    } else if (kind == "dots-closed") {
+        QCOMPARE(::chmod(via.constData(), 0), 0);
+    } else if (kind == "link-retargeted") {
+        link("else/bin/vault", "/new/start");
+    } else {
+        link("else/bin", "/new/current");
+    }
+    // The pages first, which rely on what they have seen.
+    QVERIFY(apps.readProcessOwners().isEmpty());
+    MemoryCollector fresh(f.paths);
+    QVERIFY(!allowed(fresh));
+    QVERIFY(!allowed(apps));
+    QVERIFY(!allowed(apps));
+}
+
+// Whatever happened before, an action may only do what it could do right after a
+// start. Files change under both of their names, entries come, go and change
+// their ID, readings are cancelled halfway, and others look in between.
+void SystemDataTest::actionsMatchNew_data()
+{
+    QTest::addColumn<bool>("login");
+    QTest::addColumn<bool>("watches");
+    QTest::addColumn<bool>("rivals");
+    QTest::newRow("plasma") << false << true << false;
+    QTest::newRow("plasma-no-watches") << false << false << false;
+    QTest::newRow("login") << true << true << false;
+    QTest::newRow("login-no-watches") << true << false << false;
+    QTest::newRow("rivals") << true << true << true;
+    QTest::newRow("rivals-no-watches") << true << false << true;
+}
+
+void SystemDataTest::actionsMatchNew()
+{
+    QFETCH(bool, rivals);
+    QFETCH(bool, login);
+    QFETCH(bool, watches);
+    CommandFixture f;
+    if (!login)
+        f.paths.sessionScope.clear();
+    exhaustWatches = !watches;
+    const auto restore = qScopeGuard([] { exhaustWatches = false; stopAfterAdding = 0; });
+    const auto root = QFile::encodeName(f.dir.path());
+    for (const auto &id : {u"safe"_s, u"script"_s, u"bundle"_s})
+        QVERIFY(QFile::remove(f.dir.filePath(u"usr/share/applications/%1.desktop"_s.arg(id))));
+    // Few things, each of which decides: what the start script starts, whether
+    // it's a login shell, and which entries use it.
+    const auto start = root + "/bin/start";
+    const auto unit = f.slice + u"app-mail@1.service"_s, steam = f.slice + u"app-steam@1.service"_s;
+    f.file(u"lib/browser"_s, "binary");
+    f.file(u"lib/other"_s, "binary");
+    f.add(10, root + "/lib/browser", root + "/lib/browser\0"_ba, false, 1, unit);
+    f.add(11, root + "/lib/browser", root + "/lib/browser\0"_ba, false, 1, steam);
+    // With rivals two entries can name the script, and an app has started it.
+    f.file(u"lib/parent"_s, "binary");
+    if (rivals)
+        f.desktop(u"parent"_s, "Parent", "Exec=" + root + "/lib/parent %U\n");
+    f.add(30, root + "/lib/parent", root + "/lib/parent\0"_ba, false, 1, f.session);
+    f.add(20, "/bin/python3", "python3\0"_ba + start + '\0', false, rivals ? 30 : 1, f.session);
+    const QHash<QString, QString> scopes{{u"10"_s, unit}, {u"11"_s, steam}, {u"20"_s, f.session}, {u"30"_s, f.session}};
+    const auto entry = [](const QString &id) { return u"usr/share/applications/%1.desktop"_s.arg(id); };
+    f.desktop(u"browser"_s, "Browser", "Exec=" + root + "/lib/browser %U\n");
+
+    quint32 seed = qEnvironmentVariableIsSet("PTM_SEED") ? qEnvironmentVariableIntValue("PTM_SEED") : 703; // For runs by hand.
+    const int steps = qEnvironmentVariableIsSet("PTM_STEPS") ? qEnvironmentVariableIntValue("PTM_STEPS") : 400;
+    const auto pick = [&seed](quint32 count) {
+        seed = seed * 1664525u + 1013904223u;
+        return (seed >> 16) % count;
+    };
+    // Each file has a second name. A change below that one is never reported.
+    const auto write = [&](const QString &path, const QByteArray &text) {
+        const auto second = u"names/"_s + QString(path).replace(u'/', u'-');
+        if (!QFile::exists(f.dir.filePath(path))) {
+            f.file(path, text);
+            f.file(second, {});
+            QVERIFY(QFile::remove(f.dir.filePath(second)));
+            QCOMPARE(::link(QFile::encodeName(f.dir.filePath(path)).constData(), QFile::encodeName(f.dir.filePath(second)).constData()), 0);
+        } else {
+            f.file(pick(2) ? path : second, text);
+        }
+    };
+    const auto writeScript = [&] {
+        const auto kind = pick(login ? 4 : 2);
+        write(u"bin/start"_s, kind == 0 ? "#!/bin/sh\nexec " + root + "/lib/other\n"
+                             : kind == 1 ? "#!/bin/sh\nexec " + root + "/lib/browser\n" : "#!/usr/bin/python3\n"_ba);
+        QFile::setPermissions(QFile::decodeName(start), QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+    };
+    const auto writeShells = [&] { write(u"etc/shells"_s, "/bin/sh\n" + (pick(2) ? start + '\n' : QByteArray())); };
+    // One of these at a time with a login scope, or they would be rivals.
+    const QStringList ids = login ? QStringList{u"tool"_s, u"renamed"_s} : QStringList{u"mail"_s, u"steam"_s};
+    // Several ways to the same script. Each can break without a change of it.
+    const auto link = [&](const char *target, const char *path) {
+        ::unlink((root + path).constData());
+        QCOMPARE(::symlink(target, (root + path).constData()), 0);
+    };
+    QVERIFY(QDir(f.dir.path()).mkdir(u"via"_s));
+    link("bin/start", "/link");
+    link("bin", "/folder");
+    f.file(u"lib/start"_s, "binary");
+    const std::array<QByteArray, 6> ways{start, start, root + "/via/../bin/start", root + "/link", root + "/folder/start", root + "/lib/other"};
+    const auto writeEntry = [&](const QString &id) {
+        write(entry(id), "[Desktop Entry]\nType=Application\nName=App\nExec=" + ways[pick(ways.size())] + '\n');
+    };
+    const auto changeWay = [&] {
+        switch (pick(3)) {
+        case 0:
+            if (::rmdir((root + "/via").constData()) != 0)
+                QCOMPARE(::mkdir((root + "/via").constData(), 0700), 0);
+            break;
+        case 1: pick(2) ? link("bin/start", "/link") : link("lib/other", "/link"); break;
+        case 2: pick(2) ? link("bin", "/folder") : link("lib", "/folder"); break;
+        }
+    };
+    writeScript();
+    writeShells();
+    if (login && !rivals)
+        writeEntry(ids[0]);
+    else
+        for (const auto &id : ids)
+            writeEntry(id);
+
+    MemoryCollector apps(f.paths);
+    const auto look = [&] {
+        switch (pick(5)) {
+        case 0: apps.windowNames({}); break;
+        case 1: apps.readProcessOwners(); break;
+        case 2: apps.refreshProcessDesktopFiles(); break;
+        case 3: apps.read(u"System"_s); break;
+        case 4:
+            stopIndex = {};
+            stopAfterAdding = 1 + int(pick(2));
+            apps.readProcessOwners(stopIndex.get_token());
+            stopAfterAdding = 0;
+            break;
+        }
+    };
+    const auto move = [&](const QString &from, const QString &to) {
+        return QFile::rename(f.dir.filePath(from), f.dir.filePath(to));
+    };
+    int answers[2]{};
+    for (int step = 0; step < steps; ++step) {
+        for (int rounds = pick(4); rounds >= 0; --rounds) {
+            switch (pick(6)) {
+            case 5: changeWay(); break;
+            case 0: writeScript(); break;
+            case 1: writeShells(); break;
+            case 2:
+                for (const auto &id : ids) {
+                    if (QFile::exists(f.dir.filePath(entry(id))))
+                        writeEntry(id);
+                }
+                break;
+            case 3: // Away for a moment, all of them.
+                for (const auto &id : ids + QStringList{u"browser"_s})
+                    move(entry(id), u"away-"_s + id);
+                look();
+                if (pick(2)) // Also an action without a single entry.
+                    QVERIFY(apps.scopedControlPids(ids[pick(ids.size())], scopes).isEmpty());
+                if (rivals && pick(2)) { // Or only one of them is gone for good.
+                    QFile::remove(f.dir.filePath(u"away-"_s + ids[1]));
+                    writeEntry(ids[1]);
+                }
+                for (const auto &id : ids + QStringList{u"browser"_s})
+                    move(u"away-"_s + id, entry(id));
+                break;
+            case 4:
+                if (login && !rivals) {
+                    const bool first = QFile::exists(f.dir.filePath(entry(ids[0])));
+                    QVERIFY(move(entry(ids[first ? 0 : 1]), entry(ids[first ? 1 : 0])));
+                    move(u"names/"_s + entry(ids[first ? 0 : 1]).replace(u'/', u'-'), u"names/"_s + entry(ids[first ? 1 : 0]).replace(u'/', u'-'));
+                }
+                break;
+            }
+            if (pick(3))
+                look();
+        }
+        MemoryCollector fresh(f.paths);
+        // One at a time: a check reads everything, which would hide what the
+        // next one gets wrong. Steam's own second check is the exception.
+        auto id = ids[pick(ids.size())];
+        if (rivals)
+            id = pick(2) ? u"parent"_s : id;
+        else if (login)
+            id = QFile::exists(f.dir.filePath(entry(ids[0]))) ? ids[0] : ids[1];
+        const auto now = apps.scopedControlPids(id, scopes), right = fresh.scopedControlPids(id, scopes);
+        // A claim from a file that is gone may take something away.
+        QVERIFY2(rivals ? right.contains(now) : now == right,
+                 qPrintable(u"step %1, %2: %3 instead of %4"_s.arg(step).arg(id, QStringList(now.values()).join(u' '),
+                                                                             QStringList(right.values()).join(u' '))));
+        ++answers[now.contains(u"20"_s) || (!rivals && !now.isEmpty())];
+    }
+    // It has to go both ways often enough to say something.
+    QVERIFY2(std::min(answers[0], answers[1]) > steps / 12, qPrintable(u"%1 no, %2 yes"_s.arg(answers[0]).arg(answers[1])));
+}
+
+// Not every change is reported: a file can have a second name, and network
+// drives say nothing. The pages may be late then, but never an action (#699).
+void SystemDataTest::actionsReadAgain_data()
+{
+    QTest::addColumn<bool>("entry");
+    QTest::addColumn<QString>("id");
+    for (const auto &id : {u"mail"_s, u"steam"_s}) {
+        QTest::addRow("entry-%s", qPrintable(id)) << true << id;
+        QTest::addRow("script-%s", qPrintable(id)) << false << id;
+    }
+}
+
+void SystemDataTest::actionsReadAgain()
+{
+    QFETCH(bool, entry);
+    QFETCH(QString, id);
+    CommandFixture f;
+    f.paths.sessionScope.clear();
+    const auto root = QFile::encodeName(f.dir.path());
+    const auto unit = f.slice + u"app-%1@1.service"_s.arg(id);
+    const auto starts = [&](const char *program) { return "#!/bin/sh\nexec " + root + "/lib/" + program + "\n"; };
+    const auto text = [&](const char *script) {
+        return "[Desktop Entry]\nType=Application\nName=App\nExec=" + root + "/lib/" + script + " --app %U\n";
+    };
+    f.file(u"lib/browser"_s, "binary");
+    f.file(u"lib/other"_s, "binary");
+    f.file(u"lib/first"_s, starts("browser"));
+    f.file(u"lib/second"_s, starts("other"));
+    f.file(u"usr/share/applications/%1.desktop"_s.arg(id), text("first"));
+    f.desktop(u"browser"_s, "Browser", "Exec=" + root + "/lib/browser %U\n");
+    f.add(10, root + "/lib/browser", root + "/lib/browser\0"_ba, false, 1, unit);
+    const auto file = root + (entry ? "/usr/share/applications/" + id.toLatin1() + ".desktop" : "/lib/first"_ba);
+    QCOMPARE(::link(file.constData(), (root + "/second-name").constData()), 0);
+    MemoryCollector apps(f.paths);
+    const auto allowed = [&](const QString &app) { return apps.scopedControlPids(app, {{u"10"_s, unit}}).contains(u"10"_s); };
+    for (int round = 0; round < 3; ++round) {
+        f.file(u"second-name"_s, entry ? text("first") : starts("browser"));
+        QVERIFY(allowed(id));
+        QVERIFY(!allowed(u"browser"_s));
+        f.file(u"second-name"_s, entry ? text("second") : starts("other"));
+        QVERIFY(!allowed(id));
+        QVERIFY(!allowed(id));
+        QVERIFY(allowed(u"browser"_s));
+        QCOMPARE(apps.readProcessOwners().value(10), u"browser"_s); // Now the pages know as well.
+    }
+    // Reading again without finding anything new is no change for Processes.
+    apps.refreshProcessDesktopFiles();
+    QVERIFY(!allowed(id));
+    QVERIFY(!apps.refreshProcessDesktopFiles());
+}
+
+// One change of a script that two entries use is one change, and without
+// watches Processes looks itself (#695).
+void SystemDataTest::processesSeeOnce()
+{
+    for (const bool watches : {true, false}) {
+        CommandFixture f;
+        f.paths.sessionScope.clear();
+        exhaustWatches = !watches;
+        const auto restore = qScopeGuard([] { exhaustWatches = false; });
+        const auto script = f.bin + "run";
+        f.desktop(u"one"_s, "One", "Exec=" + script + " --one %U\n");
+        f.desktop(u"two"_s, "Two", "Exec=" + script + " --two %U\n");
+        MemoryCollector apps(f.paths);
+        apps.refreshProcessDesktopFiles();
+        apps.windowNames({});
+        apps.refreshProcessDesktopFiles();
+        QVERIFY(!apps.refreshProcessDesktopFiles());
+        f.file(u"bin/run"_s, "#!/bin/sh\nexec " + f.bin + "vault\n");
+        QVERIFY(apps.refreshProcessDesktopFiles());
+        apps.windowNames({});
+        QVERIFY(!apps.refreshProcessDesktopFiles());
+        QVERIFY(!apps.refreshProcessDesktopFiles());
+        f.desktop(u"one"_s, "New", "Exec=" + script + " --one %U\n");
+        QVERIFY(apps.refreshProcessDesktopFiles());
+        apps.windowNames({});
+        QVERIFY(!apps.refreshProcessDesktopFiles());
+    }
+}
+
+// What can't be tried with whole entries: PATH as Qt reads it, and more changes
+// than the kernel keeps.
+void SystemDataTest::programWatch()
+{
+    QTemporaryDir dir;
+    const auto oldPath = qgetenv("PATH");
+    const auto restore = qScopeGuard([&] { qputenv("PATH", oldPath); });
+    const auto watches = [] {
+        qsizetype count = 0;
+        for (const auto &fd : QDir(u"/proc/self/fdinfo"_s).entryList(QDir::Files)) {
+            QFile info(u"/proc/self/fdinfo/"_s + fd);
+            if (info.open(QIODevice::ReadOnly))
+                count += info.readAll().count("inotify wd:");
+        }
+        return count;
+    };
+    const auto before = watches();
+    {
+        ProgramWatch root;
+        qputenv("PATH", "/");
+        root.search(u"no-such-program"_s, u"a"_s);
+        QCOMPARE(watches(), before + 1);
+    }
+    {
+        ProgramWatch standard; // Without PATH Qt takes the one of the system.
+        qunsetenv("PATH");
+        QVERIFY(!QStandardPaths::findExecutable(u"sh"_s).isEmpty());
+        standard.search(u"sh"_s, u"a"_s);
+        QVERIFY(watches() > before + 1);
+    }
+    qputenv("PATH", {});
+    QVERIFY(QStandardPaths::findExecutable(u"sh"_s).isEmpty());
+    {
+        // Linux follows 40 links. The one to the folder of PATH counts, so Qt
+        // can't start the first program and takes the second.
+        const auto base = QFile::encodeName(dir.path());
+        for (const char *folder : {"/first", "/second"})
+            QCOMPARE(::mkdir((base + folder).constData(), 0700), 0);
+        QCOMPARE(::symlink("first", (base + "/link").constData()), 0);
+        const auto program = [](const QByteArray &path) {
+            QFile file(QFile::decodeName(path));
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            file.setPermissions(QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+        };
+        program(base + "/first/40");
+        for (int i = 0; i < 40; ++i)
+            QCOMPARE(::symlink(QByteArray::number(i + 1).constData(), (base + "/first/" + (i ? QByteArray::number(i) : "tool"_ba)).constData()), 0);
+        program(base + "/second/tool");
+        qputenv("PATH", base + "/link:" + base + "/second");
+        QCOMPARE(QStandardPaths::findExecutable(u"tool"_s), dir.filePath(u"second/tool"_s));
+        ProgramWatch links;
+        links.search(u"tool"_s, u"a"_s);
+        QVERIFY(links.changed().isEmpty());
+        program(base + "/second/tool");
+        QVERIFY(links.changed().contains(u"a"_s));
+    }
+    QFile file(QStringLiteral("/proc/sys/fs/inotify/max_queued_events"));
+    QVERIFY(file.open(QIODevice::ReadOnly));
+    const int limit = file.readAll().trimmed().toInt();
+    if (limit > 100'000)
+        QSKIP("This kernel keeps too many events");
+    ProgramWatch watch;
+    watch.follow(dir.filePath(u"program"_s), u"a"_s);
+    QVERIFY(watch.changed().isEmpty());
+    const auto names = std::array{QFile::encodeName(dir.filePath(u"x"_s)), QFile::encodeName(dir.filePath(u"y"_s))};
+    for (int i = 0; i <= limit; ++i) {
+        const int fd = ::open(names[i % 2].constData(), O_CREAT | O_WRONLY | O_CLOEXEC, 0600);
+        QVERIFY(fd >= 0);
+        ::close(fd);
+    }
+    QVERIFY(watch.changed().contains(QString())); // Everything is read again, with new watches (#700).
+}
+
 void SystemDataTest::scriptOnOverlay_data()
 {
     QTest::addColumn<bool>("overlay");
@@ -1656,8 +2516,11 @@ void SystemDataTest::commandMountGuard()
         QCOMPARE(::read(fd, events, sizeof(events)), baseline);
         f.file(u"bin/tool"_s, "#!/usr/bin/python3\n");
         QVERIFY(collector.readProcessOwners().isEmpty());
-        QVERIFY(collector.scopedControlPids(u"bundle"_s, {{u"20"_s, f.session}}).isEmpty());
         pollfd watch{fd, POLLIN, 0};
+        QCOMPARE(::poll(&watch, 1, 0), 0);
+        // An action reads the entries again, but no more than without commands.
+        QVERIFY(collector.scopedControlPids(u"bundle"_s, {{u"20"_s, f.session}}).isEmpty());
+        QCOMPARE(::read(fd, events, sizeof(events)), baseline);
         QCOMPARE(::poll(&watch, 1, 0), 0);
     }
 }

@@ -1248,6 +1248,39 @@ private Q_SLOTS:
         }
     }
 
+    // Applications, an action or the window list can be the first to see a change
+    // of an entry. Processes still has to show it (#695).
+    void changeSeenByOthers()
+    {
+        CgroupFixture f;
+        f.group(f.slice, "");
+        f.group(f.editor, "21\n");
+        f.process(21);
+        const auto entry = [&](const QByteArray &name) {
+            f.write(u"data/applications/editor.desktop"_s, "[Desktop Entry]\nType=Application\nName=" + name + "\nExec=/fixture/editor\n");
+        };
+        entry("First");
+        MemoryCollector apps(f.system());
+        ProcessCollector collector(f.paths);
+        const auto name = [&] { return row(collector.sample({}, Sweep::Cached, CpuUpdate::Keep, &apps), 21).appName; };
+        QCOMPARE(name(), u"First"_s);
+        entry("Second");
+        apps.scopedControlPids(u"editor"_s, {{u"21"_s, u"/unit"_s}});
+        QCOMPARE(name(), u"Second"_s);
+        entry("Third");
+        apps.read(u"System"_s);
+        QCOMPARE(name(), u"Third"_s);
+        entry("Fourth");
+        apps.windowNames(u"editor"_s);
+        apps.read(u"System"_s);
+        QCOMPARE(name(), u"Fourth"_s);
+        const auto reads = collector.ownershipReads();
+        QCOMPARE(name(), u"Fourth"_s);
+        apps.read(u"System"_s);
+        QCOMPARE(name(), u"Fourth"_s);
+        QCOMPARE(collector.ownershipReads(), reads); // Nothing new, nothing read.
+    }
+
     void ownershipNewAndRecreatedScopes()
     {
         CgroupFixture f;
@@ -1256,6 +1289,7 @@ private Q_SLOTS:
         f.process(22);
         MemoryCollector apps(f.system());
         apps.refreshProcessDesktopFiles();
+        apps.windowNames({}); // Its watches for programs don't count here (#651).
         const auto before = inotifyCounts();
         {
             ProcessCollector collector(f.paths);
@@ -1354,6 +1388,7 @@ private Q_SLOTS:
         f.process(21);
         MemoryCollector apps(f.system());
         apps.refreshProcessDesktopFiles();
+        apps.windowNames({}); // Its watches for programs don't count here (#651).
         const auto before = inotifyCounts();
         ProcessCollector collector(f.paths);
         const auto tick = [&] { return collector.sample({}, Sweep::Cached, CpuUpdate::Keep, &apps); };
@@ -1407,6 +1442,7 @@ private Q_SLOTS:
             probe.addFailure = QFile::encodeName(f.paths.appSlice);
         MemoryCollector apps(f.system());
         apps.refreshProcessDesktopFiles();
+        apps.windowNames({}); // Its watches for programs don't count here (#651).
         const auto before = inotifyCounts();
         ProcessCollector collector(f.paths);
         const auto tick = [&] { return collector.sample({}, Sweep::Cached, CpuUpdate::Keep, &apps); };
@@ -1465,6 +1501,7 @@ private Q_SLOTS:
         probe.addFailure = QFile::encodeName(f.dir.filePath(f.editor + u"/cgroup.procs"_s));
         MemoryCollector apps(f.system());
         apps.refreshProcessDesktopFiles();
+        apps.windowNames({}); // Its watches for programs don't count here (#651).
         const auto before = inotifyCounts();
         ProcessCollector collector(f.paths);
         const auto tick = [&](bool refresh = false) {
@@ -1507,6 +1544,7 @@ private Q_SLOTS:
         probe.openError = ENOENT;
         MemoryCollector apps(f.system());
         apps.refreshProcessDesktopFiles();
+        apps.windowNames({}); // Its watches for programs don't count here (#651).
         const auto before = inotifyCounts();
         ProcessCollector collector(f.paths);
         for (int tick = 0; tick < 3; ++tick) {
@@ -1535,6 +1573,7 @@ private Q_SLOTS:
         f.process(21);
         MemoryCollector apps(f.system());
         apps.refreshProcessDesktopFiles();
+        apps.windowNames({}); // Its watches for programs don't count here (#651).
         const auto before = inotifyCounts();
         ProcessCollector collector(f.paths);
         const auto tick = [&] { return collector.sample({}, Sweep::Cached, CpuUpdate::Keep, &apps); };
@@ -1592,6 +1631,7 @@ private Q_SLOTS:
         f.process(21);
         MemoryCollector apps(f.system());
         apps.refreshProcessDesktopFiles();
+        apps.windowNames({}); // Its watches for programs don't count here (#651).
         const auto before = inotifyCounts();
         ProcessCollector collector(f.paths);
         const auto tick = [&] { return collector.sample({}, Sweep::Cached, CpuUpdate::Keep, &apps); };
@@ -1636,6 +1676,7 @@ private Q_SLOTS:
         }
         MemoryCollector apps(f.system());
         apps.refreshProcessDesktopFiles();
+        apps.windowNames({}); // Its watches for programs don't count here (#651).
         const auto before = inotifyCounts();
         const auto expected = qMakePair(before.first + int(systemd), before.second + int(systemd));
         ProcessCollector collector(f.paths);

@@ -180,6 +180,8 @@ CommandApps::Stamp CommandApps::resolve(const QByteArray &path, QByteArray *cont
         if (word.isEmpty() || word == ".")
             continue;
         if (word == "..") {
+            if (followed && !name.isEmpty())
+                followed->folders.append(name + '/'); // It has to be there, too (#704).
             name.truncate(std::max<qsizetype>(0, name.lastIndexOf('/')));
         } else {
             name += '/' + word;
@@ -348,10 +350,23 @@ void CommandApps::read(Source &source)
         source.bundle = QFile::decodeName(target.path);
 }
 
-void CommandApps::add(const QString &id, const QString &word, bool candidate, const QSet<QString> &shells)
+void CommandApps::readAgain()
 {
-    if (m_seen.isEmpty())
+    for (const auto &source : m_sources)
+        m_dirty.insert(source.id);
+}
+
+void CommandApps::beginIndex(const QSet<QString> &shells)
+{
+    m_seen.clear(); // Of one that was given up (#703).
+    if (m_shells != shells) {
         m_shells = shells;
+        readAgain(); // Which script is an app depends on them (#701).
+    }
+}
+
+void CommandApps::add(const QString &id, const QString &word, bool candidate)
+{
     m_seen.insert(id);
     for (auto &source : m_sources) {
         if (source.id != id)
@@ -391,6 +406,7 @@ void CommandApps::rebuild()
     m_python.clear();
     m_shellScripts.clear();
     m_electron.clear();
+    m_oldClaims.clear();
     std::erase_if(m_stamps, [this](Watch &item) {
         item.ids.removeIf([this](const QString &id) { return m_dirty.contains(id); });
         return item.ids.isEmpty();
@@ -404,7 +420,12 @@ void CommandApps::rebuild()
         if (source.python)
             claim(m_python, source.file, source.id);
         claim(m_electron, source.bundle, source.resolved ? source.id : QString());
+        if (!source.readable)
+            m_oldClaims.insert(source.file);
+        if (!source.resolved)
+            m_oldClaims.insert(source.bundle);
     }
+    m_oldClaims.remove(QString());
     m_dirty.clear();
 }
 
@@ -413,18 +434,25 @@ bool CommandApps::isShell(const QString &exe)
     return shell(QStringView(exe).sliced(exe.lastIndexOf(u'/') + 1));
 }
 
-QString CommandApps::owner(const QDir &process, const QString &exe, bool denied, bool login)
+std::optional<QString> CommandApps::owner(const QDir &process, const QString &exe, bool denied, bool login)
 {
     const auto name = exe.section(u'/', -1);
     const bool script = login && !denied && shell(name);
     if (!m_ready || (!denied && !script && !python(name) && !electron(name)))
-        return {};
+        return QString();
+    const auto known = [this](const QHash<QString, QString> &index, const QString &file) -> std::optional<QString> {
+        if (m_oldClaims.contains(file))
+            return std::nullopt;
+        const auto id = index.value(file);
+        // A script can also be the program of another entry.
+        return &index == &m_electron || m_direct.value(file) == id ? id : QString();
+    };
     QFile cmd(process.filePath(u"cmdline"_s));
     if (!cmd.open(QIODevice::ReadOnly))
-        return {};
+        return QString();
     const auto bytes = cmd.read(4096);
     if (cmd.error() != QFileDevice::NoError || !bytes.endsWith('\0') || bytes.startsWith('\0'))
-        return {};
+        return QString();
     // Electron can replace argv separators with spaces and pad with zeros.
     // Only the kernel's exact executable prefix gives a known boundary.
     // Another space could be part of an option value or a longer bundle
@@ -436,60 +464,56 @@ QString CommandApps::owner(const QDir &process, const QString &exe, bool denied,
         if (!joined.contains('\0')) {
             const auto prefix = QFile::encodeName(exe) + ' ';
             if (bytes.size() == 4096 || !joined.startsWith(prefix))
-                return {};
+                return QString();
             const auto bundle = joined.sliced(prefix.size());
             if (!bundle.startsWith('/') || bundle.contains(' '))
-                return {};
-            return m_electron.value(lookup(QFile::decodeName(bundle.toByteArray())));
+                return QString();
+            return known(m_electron, lookup(QFile::decodeName(bundle.toByteArray())));
         }
     }
     const auto words = bytes.chopped(1).split('\0');
     if (script) {
         if (words.size() < 2 || words.front().startsWith('-') || !words[1].startsWith('/'))
-            return {};
+            return QString();
         // A chroot can share the host mount namespace but resolve the
         // very same absolute argument to a different script.
         struct stat host{}, root{};
         if (::stat("/", &host) || ::stat(QFile::encodeName(process.filePath(u"root"_s)), &root)
             || host.st_dev != root.st_dev || host.st_ino != root.st_ino)
-            return {};
-        const auto file = lookup(QFile::decodeName(words[1]));
-        const auto id = m_shellScripts.value(file);
-        return m_direct.value(file) == id ? id : QString();
+            return QString();
+        return known(m_shellScripts, lookup(QFile::decodeName(words[1])));
     }
     auto programPath = exe;
     if (denied) {
         const auto &first = words.front();
         QFile comm(process.filePath(u"comm"_s));
         if (first.startsWith("/proc/") || !comm.open(QIODevice::ReadOnly))
-            return {};
+            return QString();
         auto name = comm.read(17);
         if (name.endsWith('\n'))
             name.chop(1);
         if (name.isEmpty() || name != first.mid(first.lastIndexOf('/') + 1, 15))
-            return {};
+            return QString();
         programPath = lookup(program(QFile::decodeName(first)));
         // A hidden interpreter can put the script itself in argv[0].
         // Never give that script a second chance as a direct executable.
         if (programPath.isEmpty() || m_shellScripts.contains(programPath))
-            return {};
+            return QString();
     }
     const auto runtime = programPath.section(u'/', -1);
     if (words.size() >= 2 && python(runtime)) {
-        const auto file = lookup(QFile::decodeName(words[1]));
-        const auto id = m_python.value(file);
-        return m_direct.value(file) == id ? id : QString();
+        return known(m_python, lookup(QFile::decodeName(words[1])));
     }
     if (!electron(runtime))
-        return denied && !commandRuntime(programPath) ? m_direct.value(programPath) : QString();
+        return denied && !commandRuntime(programPath) ? known(m_direct, programPath) : QString();
     // An unseen tail might contain --type=.
     if (bytes.size() == 4096)
-        return {};
+        return QString();
     QString file;
     for (qsizetype i = 1; i < words.size(); ++i) {
         const auto &word = words[i];
         if (word.startsWith("--type="))
-            return {};
+            return QString();
         if (!file.isEmpty())
             continue;
         if (word.startsWith('/')) {
@@ -499,8 +523,8 @@ QString CommandApps::owner(const QDir &process, const QString &exe, bool denied,
         if (word.startsWith("--require=") || !word.startsWith("--")
             || !(word.indexOf('=') > 2 || word.startsWith("--enable-") || word.startsWith("--disable-")
                  || word.startsWith("--no-") || word.startsWith("--ozone-")))
-            return {};
+            return QString();
     }
-    return m_electron.value(lookup(file));
+    return known(m_electron, lookup(file));
 }
 }

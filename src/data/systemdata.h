@@ -155,6 +155,7 @@ QString steamWindow(QStringView name);
 bool commandRuntime(const QString &path);
 bool commandScope(const QString &scope, const QString &session);
 
+class ProgramWatch;
 class MemoryCollector
 {
 public:
@@ -229,6 +230,7 @@ private:
         bool identifies = false; // The program alone can name this app.
         bool plain = false; // It starts without options.
         bool commandCandidate = false; // Recheck the program itself after a link or PATH change.
+        bool operator==(const DesktopEntry &) const = default;
     };
 
     struct WatchedDir {
@@ -271,6 +273,7 @@ private:
         bool denied = false;
         std::optional<QString> byCommand{};
         bool loginCommand = false;
+        bool oldClaim = false; // See CommandApps::owner().
     };
     using ProcessIdentities = QHash<QString, CachedProcessIdentity>;
 
@@ -282,14 +285,15 @@ private:
     };
 
     static std::optional<FileStamp> desktopFileStamp(const QByteArray &nativePath);
-    bool desktopFilesChanged();
+    bool desktopFilesChanged(bool lookAtPrograms = false);
     void refreshDesktopFiles();
     void refreshDesktopEntry(const QString &id, const QByteArray &nativePath);
-    bool ensureProcessIndex(std::stop_token stop);
+    bool ensureProcessIndex(std::stop_token stop, bool look = false);
+    bool readEntriesForAction(const QString &app);
     CachedProcessIdentity &processIdentity(const QString &pid, const QDir &process, quint64 startTime,
                                            size_t nameHash, const QString *currentExe = nullptr,
                                            ProcessIdentities *own = nullptr, bool denied = false);
-    QString commandOwner(CachedProcessIdentity &identity, const QDir &process, bool login);
+    std::optional<QString> commandOwner(CachedProcessIdentity &identity, const QDir &process, bool login);
     const DesktopEntry *displayEntry(const QString &id, const AppAttribution &data);
     bool steamClient(const QString &exe) const;
     const QString &identityLauncher(CachedProcessIdentity &identity);
@@ -331,7 +335,10 @@ private:
     QHash<QString, ScopeCpuTime> m_previousScopeCpu;
     std::chrono::steady_clock::time_point m_previousSample;
     std::unique_ptr<CommandApps> m_commands;
-    bool m_pendingDesktopChange = false;
+    std::unique_ptr<ProgramWatch> m_programs;
+    std::optional<std::chrono::steady_clock::time_point> m_steamRead;
+    quint64 m_desktopVersion = 0; // Counts every change of an entry.
+    std::optional<quint64> m_processVersion; // The one that Processes has.
     bool m_filesLoaded = false;
     bool m_desktopWatchesComplete = false;
     bool m_indexValid = false;
