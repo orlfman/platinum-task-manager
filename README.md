@@ -1,6 +1,6 @@
 # Platinum Task Manager
 
-A simple task manager for Linux, made for KDE Plasma.
+A simple task manager for Linux, made for KDE Plasma. It also works on LXQt.
 
 ![The Applications page](screenshots/applications.png)
 
@@ -14,13 +14,9 @@ heavy or cluttered, so I made my own. It should barely show up in its own list.
   card.
 - **Applications:** Lists your open apps with their CPU and memory use.
   Right-click an app to close it, or end it if it's stuck.
-  On labwc, check the list of windows before you choose Close Selected.
-  If the app keeps running, save your work before choosing Ask to Quit.
-  If Platinum can't see which windows are open, Close Application stops
-  and tells you. Save your work before using End Task.
-  When a Steam game has its own row, Close Application only asks its
-  windows to close. Save your progress before quitting Steam. Some games
-  stop working without it.
+- **Steam games:** Each running Steam game gets its own row with its name, CPU
+  and memory use, so you can close a game without touching Steam, or end it if
+  it hangs.
 - **Processes:** Shows all of your running processes with a search filter.
   Right-click one to quit it, end it, or see its command line.
 - **CPU:** Live usage graph, plus a view of every core.
@@ -148,6 +144,19 @@ the old launcher doesn't hide the new version:
 
 ## Good to know
 
+- **Supported desktops:** KDE Plasma and LXQt, both on Wayland and with systemd.
+  X11 sessions and other desktops aren't supported. On LXQt you still need
+  the packages listed under Installing, including `plasma-workspace`.
+- **Close or end:** Close Application asks an app's windows to close, so the app
+  can still ask you to save. End Task stops the app right away, and anything
+  you haven't saved is lost. If Platinum can't see which windows are open,
+  it tells you instead of guessing.
+- **Closing Steam games:** For a game, Close Application only ever asks its
+  windows to close. Ending Steam leaves your games running, but some stop
+  working without it, so save your progress first.
+- **LXQt with labwc:** labwc doesn't say which app a window belongs to, so
+  Close Application shows you a list to pick from. If the app is still running
+  afterwards, perhaps in the system tray, you can ask it to quit.
 - **Background graphs & power:** Graphs keep the last two minutes of history by
   default, while leaving sleeping drives and GPUs alone. If you want even less
   background activity, you can turn off background recording per page (or when
