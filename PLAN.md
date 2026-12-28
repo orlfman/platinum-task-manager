@@ -2,9 +2,9 @@
 
 ## Status
 
-**Old claims and parents, 2026-12-28 (Claude Code, Claude Opus 5.6).** [Audit](docs/audits/2026/12/28.md#2026-12-28-claude-code-claude-opus-56--old-claims-no-longer-hand-a-process-to-its-parent-705) · [Measurements](docs/performance/2026/12/28.md#2026-12-28-claude-code-claude-opus-56--old-claims-no-longer-hand-a-process-to-its-parent-705) · [Entry](docs/changelog/2026/12/28.md#2026-12-28-claude-code-claude-opus-56--old-claims-no-longer-hand-a-process-to-its-parent-705) · [Current findings](AUDIT.md)
-Fixed Codex's finding #705. #704 is verified by Gemini and Codex. Release and sanitizer tests pass.
-The user [accepted the cost](docs/changelog/2026/12/28.md#2026-12-28-claude-code-claude-opus-56--the-user-accepts-the-check-before-actions-699). Not installed yet, #705 needs an independent check. Then rewrite the [drive plan](docs/plans/PLAN-NETWORK-DRIVES.md) (#654). The version installed is `5716959`.
+**Start script fixes finished, 2026-12-28 (Claude Code, Claude Opus 5.6).** [Last audit](docs/audits/2026/12/28.md#2026-12-28-antigravity-gemini-neon--independent-recheck-of-705-651-and-699-44777d4) · [Entry](docs/changelog/2026/12/28.md#2026-12-28-claude-code-claude-opus-56--the-user-tries-the-installed-version-651-699) · [Current findings](AUDIT.md)
+Fixes for #651, #695 and #697 to #705 verified, installed (`4560e3f`) and tried by the user on Plasma.
+Next: #694, then rewrite the [drive plan](docs/plans/PLAN-NETWORK-DRIVES.md) (#654).
 
 ### Claims
 
@@ -22,7 +22,7 @@ The user [accepted the cost](docs/changelog/2026/12/28.md#2026-12-28-claude-code
 
 The feature freeze continues (decision 44). See the [register](AUDIT.md) for open findings and rechecks.
 
-- **Changed start scripts (#651, #699, #705):** installation, and an independent check of #705.
+- **Signals of one batch (#694):** ownership is checked once per batch. Check it before each signal, or accept the short gap.
 - **Drives that don't answer (#654):** rewrite the [plan](docs/plans/PLAN-NETWORK-DRIVES.md) after that.
 
 ### For the user to decide
