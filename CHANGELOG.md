@@ -26,12 +26,13 @@ work is finished or dropped. What is planned for later is in
 
 | Entry | What's left |
 | --- | --- |
-| [2026-12-28 · The user accepts step 1 of the drive plan (#730)](docs/changelog/2026/12/28.md#2026-12-28-claude-code-claude-opus-56--the-user-accepts-step-1-of-the-drive-plan-730) | Step 1 of the drive plan not installed yet. A look on the real desktop. |
 
 ## Recent sessions
 
 | Entry | Outcome |
 | --- | --- |
+| [2026-12-28 · The user tries step 1 of the drive plan](docs/changelog/2026/12/28.md#2026-12-28-claude-code-claude-opus-56--the-user-tries-step-1-of-the-drive-plan) | It works on the real desktop. |
+| [2026-12-28 · Step 1 of the drive plan installed](docs/changelog/2026/12/28.md#2026-12-28-claude-code-claude-opus-56--step-1-of-the-drive-plan-installed) | The user installed `61bce3a`, the files match the build. |
 | [2026-12-28 · The user accepts step 1 of the drive plan (#730)](docs/changelog/2026/12/28.md#2026-12-28-claude-code-claude-opus-56--the-user-accepts-step-1-of-the-drive-plan-730) | Costs accepted, committed. |
 | [2026-12-28 · Independent review of step 1 (#723, #724, #728, #729)](docs/changelog/2026/12/28.md#2026-12-28-antigravity-gemini-neon--independent-review-of-step-1-723-724-728-729) | Verified #723, #724 and #728; one non-blocking P3 (#729); ready to commit. |
 | [2026-12-28 · Copies and retries are conclusive or nothing (#723, #724, #728)](docs/changelog/2026/12/28.md#2026-12-28-claude-code-claude-opus-56--copies-and-retries-are-conclusive-or-nothing-723-724-728) | Three rare cases fixed. |
@@ -40,14 +41,12 @@ work is finished or dropped. What is planned for later is in
 | [2026-12-28 · Independent recheck of step 1 fixes](docs/changelog/2026/12/28.md#2026-12-28-codex-gpt-6--independent-recheck-of-step-1-fixes) | Six fixes verified, three incomplete and one new false alarm on healthy storage. |
 | [2026-12-28 · Codex's findings on step 1 fixed (#714 to #726)](docs/changelog/2026/12/28.md#2026-12-28-claude-code-claude-opus-56--codexs-findings-on-step-1-fixed-714-to-726) | Nine findings fixed. As fast as before step 1. |
 | [2026-12-28 · Independent review of drive error handling in step 1](docs/changelog/2026/12/28.md#2026-12-28-codex-gpt-6--independent-review-of-drive-error-handling-in-step-1) | Step 1 still allows incorrect app assignments and actions after a read error. |
-| [2026-12-28 · Drive errors never count as missing files (step 1)](docs/changelog/2026/12/28.md#2026-12-28-claude-code-claude-opus-56--drive-errors-never-count-as-missing-files-step-1) | Complete app information or none, and actions are refused without it. |
-| [2026-12-28 · Codex's review of step 1 checked, one rule for errors (#714 to #721)](docs/changelog/2026/12/28.md#2026-12-28-claude-code-claude-opus-56--codexs-review-of-step-1-checked-one-rule-for-errors-714-to-721) | One rule for errors instead of several. Nothing built. |
 
 ## Days
 
 | Day | Entries | What happened |
 | --- | ---: | --- |
-| [2026-12-28](docs/changelog/2026/12/28.md) | 64 | Processes order fixed, verified and seen on screen (#682, #685). Repeated rounding fixed, remaining cost traced and accepted (#686). Installed. Full command line and filter by application built, audited, seen on screen and accepted (#683, #684, #687). Installed. #654 reproduced, its plan audited and to be rewritten. Changed start scripts noticed and entries read fresh before actions (#651, #695, #697 to #705), all verified in code. Installed and tried by the user. A script that changes while an action reads is noticed (#706), not installed. A look between two signals built and taken back (#708, #709), the remaining gap accepted (#694, #707, #710). Plan for dead drives written and audited (#654, #711 to #721). Its first step built, audited, corrected and verified (#714 to #728; non-blocking P3 #729), uncommitted. |
+| [2026-12-28](docs/changelog/2026/12/28.md) | 66 | Processes order fixed, verified and seen on screen (#682, #685). Repeated rounding fixed, remaining cost traced and accepted (#686). Installed. Full command line and filter by application built, audited, seen on screen and accepted (#683, #684, #687). Installed. #654 reproduced, its plan audited and to be rewritten. Changed start scripts noticed and entries read fresh before actions (#651, #695, #697 to #705), all verified in code. Installed and tried by the user. A script that changes while an action reads is noticed (#706), not installed. A look between two signals built and taken back (#708, #709), the remaining gap accepted (#694, #707, #710). Plan for dead drives written and audited (#654, #711 to #721). Its first step built, audited, corrected and verified (#714 to #728; #729 and #730 left). Installed and tried by the user. |
 | [2026-12-27](docs/changelog/2026/12/27.md) | 31 | LXQt fixes through #667 rechecked. Built the starts plan and Steam game rows (#668–#675) and fixed six self-audit findings. Gemini's independent audit verified #671–#678, moved #679 to User decision, opened #680–#681 and reopened #668. Both new issues fixed and rechecked. Cost accepted, installed and tried on Plasma and LXQt. |
 | [2026-12-26](docs/changelog/2026/12/26.md) | 14 | LXQt trial, gaps plan and approval. Part A stopped on #653. Part B pending. |
 | [2026-12-25](docs/changelog/2026/12/25.md) | 58 | Changelog split into daily files, `PLAN.md` shortened. Supported desktops decided: Plasma, then LXQt, Wayland and systemd only. Login sessions through `libsystemd`. Close says so when it can't see windows. Cancel is the real default on Plasma in every question that ends something. Desktop header and nonblocking messages built; #627–#629 fixed and verified. LXQt apps planned (#606, #630), audited (#631–#636), rechecked, built with #637, and independently audited (#637 verified). #638 and #639 verified twice. |

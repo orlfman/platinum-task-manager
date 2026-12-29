@@ -4,7 +4,7 @@
 
 **Step 1 of the drive plan accepted, 2026-12-28 (Claude Code, Claude Opus 5.6).** [Audit](docs/audits/2026/12/28.md#2026-12-28-claude-code-claude-opus-56--the-user-accepts-step-1-of-the-drive-plan-730) · [Measurements](docs/performance/2026/12/28.md#2026-12-28-claude-code-claude-opus-56--copies-and-retries-are-conclusive-or-nothing-723-724-728) · [Entry](docs/changelog/2026/12/28.md#2026-12-28-claude-code-claude-opus-56--the-user-accepts-step-1-of-the-drive-plan-730) · [Plan](docs/plans/PLAN-NETWORK-DRIVES.md) · [Current findings](AUDIT.md)
 Codex and Gemini verified all blocking findings on step 1 (#714, #715, #717, #719 to #728). The user accepted its cost. The check before an action takes 1.93 instead of 4.90 ms.
-Next: installation and a look on the real desktop. Then #729 and #730. The version installed is `4560e3f`, which has #711, #714 and #715.
+[Installed by the user](docs/changelog/2026/12/28.md#2026-12-28-claude-code-claude-opus-56--step-1-of-the-drive-plan-installed) (`61bce3a`). [Tried by the user](docs/changelog/2026/12/28.md#2026-12-28-claude-code-claude-opus-56--the-user-tries-step-1-of-the-drive-plan) on Plasma. Next: #729 and #730, then step 2. #711 is still in the installed version.
 
 ### Claims
 
