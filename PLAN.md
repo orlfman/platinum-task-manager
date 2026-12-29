@@ -2,9 +2,9 @@
 
 ## Status
 
-**Start script fixes finished, 2026-12-28 (Claude Code, Claude Opus 5.6).** [Last audit](docs/audits/2026/12/28.md#2026-12-28-antigravity-gemini-neon--independent-recheck-of-705-651-and-699-44777d4) · [Entry](docs/changelog/2026/12/28.md#2026-12-28-claude-code-claude-opus-56--the-user-tries-the-installed-version-651-699) · [Current findings](AUDIT.md)
-Fixes for #651, #695 and #697 to #705 verified, installed (`4560e3f`) and tried by the user on Plasma.
-Next: #694, then rewrite the [drive plan](docs/plans/PLAN-NETWORK-DRIVES.md) (#654).
+**Changes during a signal batch accepted, 2026-12-28 (user with Claude Code, Claude Opus 5.6).** [Audit](docs/audits/2026/12/28.md#2026-12-28-user-with-claude-code-claude-opus-56--changes-during-a-signal-batch-accepted-694-707) · [Entry](docs/changelog/2026/12/28.md#2026-12-28-user-with-claude-code-claude-opus-56--changes-during-a-signal-batch-accepted-694-707) · [Current findings](AUDIT.md)
+Decision 51 covers #694 and #707. The fix for #706 is verified but not installed. The version installed is `4560e3f`.
+Next: rewrite the [drive plan](docs/plans/PLAN-NETWORK-DRIVES.md) (#654).
 
 ### Claims
 
@@ -22,8 +22,7 @@ Next: #694, then rewrite the [drive plan](docs/plans/PLAN-NETWORK-DRIVES.md) (#6
 
 The feature freeze continues (decision 44). See the [register](AUDIT.md) for open findings and rechecks.
 
-- **Signals of one batch (#694):** ownership is checked once per batch. Check it before each signal, or accept the short gap.
-- **Drives that don't answer (#654):** rewrite the [plan](docs/plans/PLAN-NETWORK-DRIVES.md) after that.
+- **Drives that don't answer (#654):** rewrite the [plan](docs/plans/PLAN-NETWORK-DRIVES.md).
 
 ### For the user to decide
 
@@ -461,3 +460,8 @@ in [Next work](#next-work). The state of every plan is in the
     that was read, up to 4 KiB, instead of 512 characters (#683), and the
     filter on Processes also matches the application name (#684). Case doesn't
     matter, PIDs stay exact.
+51. 2026-12-28 (user): ownership is checked once per signal batch. That a menu
+    entry, start script or link in a command changes after the check and isn't
+    noticed is [accepted](docs/audits/2026/12/28.md#2026-12-28-user-with-claude-code-claude-opus-56--changes-during-a-signal-batch-accepted-694-707)
+    (#694, #707, both stay P1), without a promised time. Look at it again if a
+    wrong process is ever ended in real use, or if the delivery changes.

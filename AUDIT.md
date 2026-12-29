@@ -4,13 +4,13 @@
 
 Last updated 2026-12-28
 
-Next finding number #706
+Next finding number #711
 
 ## Current counts
 
 | Priority | Open | Plan recheck | Code recheck | User decision | Needs reconciliation |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| P1 | 8 | 0 | 0 | 0 | 0 |
+| P1 | 7 | 0 | 0 | 0 | 0 |
 | P2 | 1 | 0 | 0 | 0 | 0 |
 | P3 | 0 | 0 | 0 | 0 | 0 |
 
@@ -25,7 +25,6 @@ Next finding number #706
 | [#691](docs/audits/INDEX.md#finding-691) | P1 | Open | Apps | Part of the new plan | [12/28 L227](docs/audits/2026/12/28.md#2026-12-28-codex-gpt-6--independent-drive-plan-audit-654) |
 | [#692](docs/audits/INDEX.md#finding-692) | P2 | Open | Apps | Part of the new plan | [12/28 L231](docs/audits/2026/12/28.md#2026-12-28-codex-gpt-6--independent-drive-plan-audit-654) |
 | [#693](docs/audits/INDEX.md#finding-693) | P1 | Open | Apps | Part of the new plan | [12/28 L233](docs/audits/2026/12/28.md#2026-12-28-codex-gpt-6--independent-drive-plan-audit-654) |
-| [#694](docs/audits/INDEX.md#finding-694) | P1 | Open | App control | Check before each signal, or accept the short gap | [12/28 L248](docs/audits/2026/12/28.md#2026-12-28-codex-gpt-6--independent-drive-plan-audit-654) |
 | [#696](docs/audits/INDEX.md#finding-696) | P1 | Open | Apps | Part of the new plan | [12/28 L267](docs/audits/2026/12/28.md#2026-12-28-codex-gpt-6--independent-drive-plan-audit-654) |
 
 ## Reservations
@@ -42,8 +41,8 @@ Next finding number #706
 
 | Report | Outcome |
 | --- | --- |
-| [2026-12-28 · Independent recheck of #705, #651 and #699 (44777d4)](docs/audits/2026/12/28.md#2026-12-28-antigravity-gemini-neon--independent-recheck-of-705-651-and-699-44777d4) | #705, #651 and #699 verified in code. No new findings. |
-| [2026-12-28 · Old claims no longer hand a process to its parent (#705)](docs/audits/2026/12/28.md#2026-12-28-claude-code-claude-opus-56--old-claims-no-longer-hand-a-process-to-its-parent-705) | Fixed. It was also in the installed version. Awaits an independent check. |
-| [2026-12-28 · Login rivals and parent ownership](docs/audits/2026/12/28.md#2026-12-28-codex-gpt-6--login-rivals-and-parent-ownership) | #704 verified. A retained rival lets a parent claim a login child (#705). |
-| [2026-12-28 · Independent recheck of #704, #651 and #699](docs/audits/2026/12/28.md#2026-12-28-antigravity-gemini-neon--independent-recheck-of-704-651-and-699) | #704 and #651 verified in code; #699 awaits only the user's OK on ~5–6 ms per action check. |
-| [2026-12-28 · Command lines are read fresh before actions, too (#704)](docs/audits/2026/12/28.md#2026-12-28-claude-code-claude-opus-56--command-lines-are-read-fresh-before-actions-too-704) | Fixed. An action trusts nothing from before but vetoes. Awaits an independent check. |
+| [2026-12-28 · Changes during a signal batch accepted (#694, #707)](docs/audits/2026/12/28.md#2026-12-28-user-with-claude-code-claude-opus-56--changes-during-a-signal-batch-accepted-694-707) | #694 and #707 accepted at P1, with their limits and when to look again. |
+| [2026-12-28 · Batch timing plan recheck](docs/audits/2026/12/28.md#2026-12-28-codex-gpt-6--batch-timing-plan-recheck) | #710 verified in plan. #694 and #707 remain reproducible. No new findings. |
+| [2026-12-28 · No time limit for the signals of a batch (#710)](docs/audits/2026/12/28.md#2026-12-28-claude-code-claude-opus-56--no-time-limit-for-the-signals-of-a-batch-710) | Plan corrected. The user decides on #694 and #707. |
+| [2026-12-28 · Signal rollback recheck](docs/audits/2026/12/28.md#2026-12-28-codex-gpt-6--signal-rollback-recheck) | #706, #708 and #709 verified. #694 and #707 remain reproducible. No 0.25 ms bound (#710). |
+| [2026-12-28 · The look between signals is taken back (#694, #707)](docs/audits/2026/12/28.md#2026-12-28-claude-code-claude-opus-56--the-look-between-signals-is-taken-back-694-707) | Codex's findings confirmed. The fix for #694 is taken back, because it made the gap longer. The user decides. |

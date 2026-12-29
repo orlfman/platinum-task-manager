@@ -714,7 +714,7 @@ Jump to [#1](#finding-1) · [#100](#finding-100) · [#200](#finding-200) · [#30
 | <a id="finding-691"></a>#691 | P1 | Apps | LXQt command lookups can wait for a new mount or another root | Open | [12/28 L227](2026/12/28.md#2026-12-28-codex-gpt-6--independent-drive-plan-audit-654) | [12/28 L227](2026/12/28.md#2026-12-28-codex-gpt-6--independent-drive-plan-audit-654) |
 | <a id="finding-692"></a>#692 | P2 | Apps | A blocked folder or lookup holds up everything behind it in the plan | Open | [12/28 L231](2026/12/28.md#2026-12-28-codex-gpt-6--independent-drive-plan-audit-654) | [12/28 L231](2026/12/28.md#2026-12-28-codex-gpt-6--independent-drive-plan-audit-654) |
 | <a id="finding-693"></a>#693 | P1 | Apps | Keeping unknown processes with their unit assigns the wrong app in the plan | Open | [12/28 L233](2026/12/28.md#2026-12-28-codex-gpt-6--independent-drive-plan-audit-654) | [12/28 L233](2026/12/28.md#2026-12-28-codex-gpt-6--independent-drive-plan-audit-654) |
-| <a id="finding-694"></a>#694 | P1 | App control | Ownership is not checked again between the signals of a batch | Open | [12/28 L248](2026/12/28.md#2026-12-28-codex-gpt-6--independent-drive-plan-audit-654) | [12/28 L248](2026/12/28.md#2026-12-28-codex-gpt-6--independent-drive-plan-audit-654) |
+| <a id="finding-694"></a>#694 | P1 | App control | Ownership is not checked again between the signals of a batch | Accepted | [12/28 L248](2026/12/28.md#2026-12-28-codex-gpt-6--independent-drive-plan-audit-654) | [12/28 L731](2026/12/28.md#2026-12-28-user-with-claude-code-claude-opus-56--changes-during-a-signal-batch-accepted-694-707) |
 | <a id="finding-695"></a>#695 | P2 | Processes | Processes can miss an entry change that an action has read | Verified in code | [12/28 L261](2026/12/28.md#2026-12-28-codex-gpt-6--independent-drive-plan-audit-654) | [12/28 L402](2026/12/28.md#2026-12-28-antigravity-gemini-neon--independent-recheck-of-fresh-action-reads-and-697-to-701-651-695-697-to-701) |
 | <a id="finding-696"></a>#696 | P1 | Apps | Wait limits and the end of the reader are not defined in the plan | Open | [12/28 L267](2026/12/28.md#2026-12-28-codex-gpt-6--independent-drive-plan-audit-654) | [12/28 L267](2026/12/28.md#2026-12-28-codex-gpt-6--independent-drive-plan-audit-654) |
 | <a id="finding-697"></a>#697 | P1 | Apps | `ProgramWatch::forget()` drops an intermediate directory before `..` when another entry is forgotten | Verified in code | [12/28 L341](2026/12/28.md#2026-12-28-antigravity-gemini-neon--independent-review-of-changed-start-scripts-and-missed-entry-changes-651-695-697-to-701) | [12/28 L447](2026/12/28.md#2026-12-28-codex-gpt-6--action-checks-after-a-reset-or-cancellation) |
@@ -726,6 +726,11 @@ Jump to [#1](#finding-1) · [#100](#finding-100) · [#200](#finding-200) · [#30
 | <a id="finding-703"></a>#703 | P1 | App control | Cancelled login index rebuild carries partial membership into the next action | Verified in code | [12/28 L445](2026/12/28.md#2026-12-28-codex-gpt-6--action-checks-after-a-reset-or-cancellation) | [12/28 L483](2026/12/28.md#2026-12-28-codex-gpt-6--login-command-paths-after-the-reset-fixes) |
 | <a id="finding-704"></a>#704 | P1 | App control | Cached command still authorizes a login PID after a directory before `..` disappears | Verified in code | [12/28 L485](2026/12/28.md#2026-12-28-codex-gpt-6--login-command-paths-after-the-reset-fixes) | [12/28 L564](2026/12/28.md#2026-12-28-codex-gpt-6--login-rivals-and-parent-ownership) |
 | <a id="finding-705"></a>#705 | P1 | App control | Retained rival lets a parent claim a login child after the rival breaks | Verified in code | [12/28 L566](2026/12/28.md#2026-12-28-codex-gpt-6--login-rivals-and-parent-ownership) | [12/28 L603](2026/12/28.md#2026-12-28-antigravity-gemini-neon--independent-recheck-of-705-651-and-699-44777d4) |
+| <a id="finding-706"></a>#706 | P3 | Processes | A script that changes while an action reads can go unnoticed | Verified in code | [12/28 L637](2026/12/28.md#2026-12-28-claude-code-claude-opus-56--entry-changes-between-two-signals-694) | [12/28 L693](2026/12/28.md#2026-12-28-codex-gpt-6--signal-rollback-recheck) |
+| <a id="finding-707"></a>#707 | P1 | App control | A process argument link can switch owners between signals | Accepted | [12/28 L649](2026/12/28.md#2026-12-28-codex-gpt-6--independent-signal-batch-review) | [12/28 L733](2026/12/28.md#2026-12-28-user-with-claude-code-claude-opus-56--changes-during-a-signal-batch-accepted-694-707) |
+| <a id="finding-708"></a>#708 | P2 | App control | An unchanged launcher can cause a skipped helper | Verified in code | [12/28 L651](2026/12/28.md#2026-12-28-codex-gpt-6--independent-signal-batch-review) | [12/28 L689](2026/12/28.md#2026-12-28-codex-gpt-6--signal-rollback-recheck) |
+| <a id="finding-709"></a>#709 | P2 | App control | The batch saves the version from before attribution | Verified in code | [12/28 L653](2026/12/28.md#2026-12-28-codex-gpt-6--independent-signal-batch-review) | [12/28 L691](2026/12/28.md#2026-12-28-codex-gpt-6--signal-rollback-recheck) |
+| <a id="finding-710"></a>#710 | P2 | App control | A batch median is presented as an upper bound | Verified in plan | [12/28 L695](2026/12/28.md#2026-12-28-codex-gpt-6--signal-rollback-recheck) | [12/28 L719](2026/12/28.md#2026-12-28-codex-gpt-6--batch-timing-plan-recheck) |
 
 ## Calendar
 
@@ -762,7 +767,7 @@ ranges. Its last row covers only the original prefix of December 23.
 | [2026-12-25](2026/12/25.md) | 49 |
 | [2026-12-26](2026/12/26.md) | 14 |
 | [2026-12-27](2026/12/27.md) | 26 |
-| [2026-12-28](2026/12/28.md) | 34 |
+| [2026-12-28](2026/12/28.md) | 41 |
 
 ### Reports without a Platinum ID in the original log
 

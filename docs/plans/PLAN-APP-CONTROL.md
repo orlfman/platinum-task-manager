@@ -196,7 +196,17 @@ names an app, or has proof of such a unit as below.
   answer by themselves. The processes of the row are only the upper limit on what
   can get a signal. This happens once per batch of signals. Between two signals
   it would be wrong, because ending the first process removes the proof for
-  the others (#545).
+  the others (#545). So a menu entry, a start script or a link in a
+  command that changes after the check isn't noticed, and the remaining signals
+  can reach a process that now belongs to another app (#694, #707). Medians from
+  the first to the last signal were 0.1–0.25 ms for 18 to 24 processes and
+  0.4–0.5 ms for 100. That is no limit: the worker can be delayed at any point
+  ([measurements](../performance/2026/12/28.md#2026-12-28-codex-gpt-6--signal-rollback-recheck), #710). A look
+  for changed entries in between missed some changes and skipped helpers, and
+  was taken back. The user [accepted this](../audits/2026/12/28.md#2026-12-28-user-with-claude-code-claude-opus-56--changes-during-a-signal-batch-accepted-694-707):
+  the targets are bound before the check, so a changed file doesn't change what
+  they are. Only one that starts itself again in place could have become another
+  app's.
 - **ChatGPT, with or without Chromium installed:** every process in the
   table lands in ChatGPT's row, main process, `codex` and `node`
   included. Chromium's row, if there is one, holds only Chromium's own
