@@ -4,28 +4,32 @@
 
 Last updated 2026-12-28
 
-Next finding number #711
+Next finding number #731
 
 ## Current counts
 
 | Priority | Open | Plan recheck | Code recheck | User decision | Needs reconciliation |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| P1 | 7 | 0 | 0 | 0 | 0 |
-| P2 | 1 | 0 | 0 | 0 | 0 |
-| P3 | 0 | 0 | 0 | 0 | 0 |
+| P1 | 0 | 9 | 0 | 0 | 0 |
+| P2 | 1 | 1 | 0 | 0 | 0 |
+| P3 | 1 | 0 | 0 | 0 | 0 |
 
 ## Active findings
 
 | ID | Priority | State | Area | Remaining work or decision | Latest report |
 | --- | --- | --- | --- | --- | --- |
-| [#654](docs/audits/INDEX.md#finding-654) | P1 | Open | Apps | Rewrite the [plan](docs/plans/PLAN-NETWORK-DRIVES.md) after its audit | [12/28 L215](docs/audits/2026/12/28.md#2026-12-28-codex-gpt-6--independent-drive-plan-audit-654) |
-| [#688](docs/audits/INDEX.md#finding-688) | P1 | Open | Startup | Part of the new plan | [12/28 L219](docs/audits/2026/12/28.md#2026-12-28-codex-gpt-6--independent-drive-plan-audit-654) |
-| [#689](docs/audits/INDEX.md#finding-689) | P1 | Open | UI | Part of the new plan | [12/28 L221](docs/audits/2026/12/28.md#2026-12-28-codex-gpt-6--independent-drive-plan-audit-654) |
-| [#690](docs/audits/INDEX.md#finding-690) | P1 | Open | App control | Part of the new plan | [12/28 L223](docs/audits/2026/12/28.md#2026-12-28-codex-gpt-6--independent-drive-plan-audit-654) |
-| [#691](docs/audits/INDEX.md#finding-691) | P1 | Open | Apps | Part of the new plan | [12/28 L227](docs/audits/2026/12/28.md#2026-12-28-codex-gpt-6--independent-drive-plan-audit-654) |
-| [#692](docs/audits/INDEX.md#finding-692) | P2 | Open | Apps | Part of the new plan | [12/28 L231](docs/audits/2026/12/28.md#2026-12-28-codex-gpt-6--independent-drive-plan-audit-654) |
-| [#693](docs/audits/INDEX.md#finding-693) | P1 | Open | Apps | Part of the new plan | [12/28 L233](docs/audits/2026/12/28.md#2026-12-28-codex-gpt-6--independent-drive-plan-audit-654) |
-| [#696](docs/audits/INDEX.md#finding-696) | P1 | Open | Apps | Part of the new plan | [12/28 L267](docs/audits/2026/12/28.md#2026-12-28-codex-gpt-6--independent-drive-plan-audit-654) |
+| [#654](docs/audits/INDEX.md#finding-654) | P1 | Plan recheck | Apps | Independent audit of the corrected [plan](docs/plans/PLAN-NETWORK-DRIVES.md), then step 3 | [12/28 L847](docs/audits/2026/12/28.md#2026-12-28-claude-code-claude-opus-56--geminis-plan-audit-checked-and-the-plan-corrected-715-to-718) |
+| [#688](docs/audits/INDEX.md#finding-688) | P1 | Plan recheck | Startup | Independent audit of the corrected [plan](docs/plans/PLAN-NETWORK-DRIVES.md), then step 2 | [12/28 L849](docs/audits/2026/12/28.md#2026-12-28-claude-code-claude-opus-56--geminis-plan-audit-checked-and-the-plan-corrected-715-to-718) |
+| [#689](docs/audits/INDEX.md#finding-689) | P1 | Plan recheck | UI | Independent audit of the corrected [plan](docs/plans/PLAN-NETWORK-DRIVES.md), then step 2 | [12/28 L851](docs/audits/2026/12/28.md#2026-12-28-claude-code-claude-opus-56--geminis-plan-audit-checked-and-the-plan-corrected-715-to-718) |
+| [#690](docs/audits/INDEX.md#finding-690) | P1 | Plan recheck | App control | Step 3 of the [plan](docs/plans/PLAN-NETWORK-DRIVES.md). Its part of step 1 is built | [12/28 L941](docs/audits/2026/12/28.md#2026-12-28-claude-code-claude-opus-56--drive-errors-never-count-as-missing-files-step-1) |
+| [#691](docs/audits/INDEX.md#finding-691) | P1 | Plan recheck | Apps | Independent audit of the corrected [plan](docs/plans/PLAN-NETWORK-DRIVES.md), then step 3 | [12/28 L855](docs/audits/2026/12/28.md#2026-12-28-claude-code-claude-opus-56--geminis-plan-audit-checked-and-the-plan-corrected-715-to-718) |
+| [#696](docs/audits/INDEX.md#finding-696) | P1 | Plan recheck | Apps | Independent audit of the corrected [plan](docs/plans/PLAN-NETWORK-DRIVES.md), then step 3 | [12/28 L857](docs/audits/2026/12/28.md#2026-12-28-claude-code-claude-opus-56--geminis-plan-audit-checked-and-the-plan-corrected-715-to-718) |
+| [#711](docs/audits/INDEX.md#finding-711) | P1 | Plan recheck | UI | Independent audit of the corrected [plan](docs/plans/PLAN-NETWORK-DRIVES.md), then step 2, in the installed version | [12/28 L859](docs/audits/2026/12/28.md#2026-12-28-claude-code-claude-opus-56--geminis-plan-audit-checked-and-the-plan-corrected-715-to-718) |
+| [#712](docs/audits/INDEX.md#finding-712) | P1 | Plan recheck | App control | Independent audit of the corrected [plan](docs/plans/PLAN-NETWORK-DRIVES.md), then step 3 | [12/28 L845](docs/audits/2026/12/28.md#2026-12-28-claude-code-claude-opus-56--geminis-plan-audit-checked-and-the-plan-corrected-715-to-718) |
+| [#716](docs/audits/INDEX.md#finding-716) | P1 | Plan recheck | UI | Independent audit of the corrected [plan](docs/plans/PLAN-NETWORK-DRIVES.md), then step 2 | [12/28 L839](docs/audits/2026/12/28.md#2026-12-28-claude-code-claude-opus-56--geminis-plan-audit-checked-and-the-plan-corrected-715-to-718) |
+| [#718](docs/audits/INDEX.md#finding-718) | P2 | Plan recheck | Applications | Independent audit of the corrected [plan](docs/plans/PLAN-NETWORK-DRIVES.md), then step 3 | [12/28 L843](docs/audits/2026/12/28.md#2026-12-28-claude-code-claude-opus-56--geminis-plan-audit-checked-and-the-plan-corrected-715-to-718) |
+| [#729](docs/audits/INDEX.md#finding-729) | P3 | Open | Apps | Update `m_unreadable` from failing retries in `repeatLookups()` (not blocking step 1 commit) | [12/28 L1134](docs/audits/2026/12/28.md#2026-12-28-antigravity-gemini-neon--independent-review-of-step-1-723-724-728-729) |
+| [#730](docs/audits/INDEX.md#finding-730) | P2 | Open | Apps | Try the next folder for temporary files when writing fails | [12/28 L1152](docs/audits/2026/12/28.md#2026-12-28-claude-code-claude-opus-56--the-user-accepts-step-1-of-the-drive-plan-730) |
 
 ## Reservations
 
@@ -41,8 +45,8 @@ Next finding number #711
 
 | Report | Outcome |
 | --- | --- |
-| [2026-12-28 · Changes during a signal batch accepted (#694, #707)](docs/audits/2026/12/28.md#2026-12-28-user-with-claude-code-claude-opus-56--changes-during-a-signal-batch-accepted-694-707) | #694 and #707 accepted at P1, with their limits and when to look again. |
-| [2026-12-28 · Batch timing plan recheck](docs/audits/2026/12/28.md#2026-12-28-codex-gpt-6--batch-timing-plan-recheck) | #710 verified in plan. #694 and #707 remain reproducible. No new findings. |
-| [2026-12-28 · No time limit for the signals of a batch (#710)](docs/audits/2026/12/28.md#2026-12-28-claude-code-claude-opus-56--no-time-limit-for-the-signals-of-a-batch-710) | Plan corrected. The user decides on #694 and #707. |
-| [2026-12-28 · Signal rollback recheck](docs/audits/2026/12/28.md#2026-12-28-codex-gpt-6--signal-rollback-recheck) | #706, #708 and #709 verified. #694 and #707 remain reproducible. No 0.25 ms bound (#710). |
-| [2026-12-28 · The look between signals is taken back (#694, #707)](docs/audits/2026/12/28.md#2026-12-28-claude-code-claude-opus-56--the-look-between-signals-is-taken-back-694-707) | Codex's findings confirmed. The fix for #694 is taken back, because it made the gap longer. The user decides. |
+| [2026-12-28 · The user accepts step 1 of the drive plan (#730)](docs/audits/2026/12/28.md#2026-12-28-claude-code-claude-opus-56--the-user-accepts-step-1-of-the-drive-plan-730) | Step 1 accepted. #730 opened, for after the commit. |
+| [2026-12-28 · Independent review of step 1 (#723, #724, #728, #729)](docs/audits/2026/12/28.md#2026-12-28-antigravity-gemini-neon--independent-review-of-step-1-723-724-728-729) | #723, #724 and #728 verified; new non-blocking P3 #729. Ready to commit. |
+| [2026-12-28 · Copies and retries are conclusive or nothing (#723, #724, #728)](docs/audits/2026/12/28.md#2026-12-28-claude-code-claude-opus-56--copies-and-retries-are-conclusive-or-nothing-723-724-728) | All three right and fixed. Awaits an independent check. |
+| [2026-12-28 · Independent check of menu copies and process retries](docs/audits/2026/12/28.md#2026-12-28-codex-gpt-6--independent-check-of-menu-copies-and-process-retries) | #725 and #727 verified. #723 and #724 open. New #728. Hold step 1. |
+| [2026-12-28 · Menu entries are read once, and failed lookups repeated (#723 to #725, #727)](docs/audits/2026/12/28.md#2026-12-28-claude-code-claude-opus-56--menu-entries-are-read-once-and-failed-lookups-repeated-723-to-725-727) | All four right and fixed at their cause. Awaits an independent check. |

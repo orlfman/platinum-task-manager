@@ -2,9 +2,9 @@
 
 ## Status
 
-**Changes during a signal batch accepted, 2026-12-28 (user with Claude Code, Claude Opus 5.6).** [Audit](docs/audits/2026/12/28.md#2026-12-28-user-with-claude-code-claude-opus-56--changes-during-a-signal-batch-accepted-694-707) · [Entry](docs/changelog/2026/12/28.md#2026-12-28-user-with-claude-code-claude-opus-56--changes-during-a-signal-batch-accepted-694-707) · [Current findings](AUDIT.md)
-Decision 51 covers #694 and #707. The fix for #706 is verified but not installed. The version installed is `4560e3f`.
-Next: rewrite the [drive plan](docs/plans/PLAN-NETWORK-DRIVES.md) (#654).
+**Step 1 of the drive plan accepted, 2026-12-28 (Claude Code, Claude Opus 5.6).** [Audit](docs/audits/2026/12/28.md#2026-12-28-claude-code-claude-opus-56--the-user-accepts-step-1-of-the-drive-plan-730) · [Measurements](docs/performance/2026/12/28.md#2026-12-28-claude-code-claude-opus-56--copies-and-retries-are-conclusive-or-nothing-723-724-728) · [Entry](docs/changelog/2026/12/28.md#2026-12-28-claude-code-claude-opus-56--the-user-accepts-step-1-of-the-drive-plan-730) · [Plan](docs/plans/PLAN-NETWORK-DRIVES.md) · [Current findings](AUDIT.md)
+Codex and Gemini verified all blocking findings on step 1 (#714, #715, #717, #719 to #728). The user accepted its cost. The check before an action takes 1.93 instead of 4.90 ms.
+Next: installation and a look on the real desktop. Then #729 and #730. The version installed is `4560e3f`, which has #711, #714 and #715.
 
 ### Claims
 
@@ -22,7 +22,8 @@ Next: rewrite the [drive plan](docs/plans/PLAN-NETWORK-DRIVES.md) (#654).
 
 The feature freeze continues (decision 44). See the [register](AUDIT.md) for open findings and rechecks.
 
-- **Drives that don't answer (#654):** rewrite the [plan](docs/plans/PLAN-NETWORK-DRIVES.md).
+- **Small points of step 1:** #730 and #729, and leave out the work before a check whose result is thrown away.
+- **Drives that don't answer (#654):** steps 2 and 3 of the [plan](docs/plans/PLAN-NETWORK-DRIVES.md), each with an audit of its code. Step 2 fixes #711.
 
 ### For the user to decide
 
@@ -34,7 +35,6 @@ findings from then are settled, #439 is verified in the index, and the screensho
   Preferences window and Intel's xe driver have no
   [current baseline](docs/PERFORMANCE.md#current-baselines).
 - **Tag a first release.**
-- **Drives that don't answer (#654):** refuse actions while the owner of a process can't be checked? Codex recommends it, too.
 
 ### Later
 
