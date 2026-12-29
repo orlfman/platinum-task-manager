@@ -749,8 +749,10 @@ Jump to [#1](#finding-1) · [#100](#finding-100) · [#200](#finding-200) · [#30
 | <a id="finding-726"></a>#726 | P2 | Tests | The new fault fixtures and failure diagnostics use invalid arguments | Verified in code | [12/28 L981](2026/12/28.md#2026-12-28-codex-gpt-6--independent-review-of-drive-error-handling-in-step-1) | [12/28 L1054](2026/12/28.md#2026-12-28-codex-gpt-6--independent-recheck-of-step-1-fixes) |
 | <a id="finding-727"></a>#727 | P2 | Apps | A readable menu file with legacy text disables unrelated actions | Verified in code | [12/28 L1040](2026/12/28.md#2026-12-28-codex-gpt-6--independent-recheck-of-step-1-fixes) | [12/28 L1097](2026/12/28.md#2026-12-28-codex-gpt-6--independent-check-of-menu-copies-and-process-retries) |
 | <a id="finding-728"></a>#728 | P1 | Apps | The 16 MiB cutoff can hide a visibility key and allow an action | Verified in code | [12/28 L1093](2026/12/28.md#2026-12-28-codex-gpt-6--independent-check-of-menu-copies-and-process-retries) | [12/28 L1132](2026/12/28.md#2026-12-28-antigravity-gemini-neon--independent-review-of-step-1-723-724-728-729) |
-| <a id="finding-729"></a>#729 | P3 | Apps | Stale file named in refusal dialog while a process lookup stays unresolved | Open | [12/28 L1134](2026/12/28.md#2026-12-28-antigravity-gemini-neon--independent-review-of-step-1-723-724-728-729) | [12/28 L1134](2026/12/28.md#2026-12-28-antigravity-gemini-neon--independent-review-of-step-1-723-724-728-729) |
-| <a id="finding-730"></a>#730 | P2 | Apps | A full runtime folder leaves menu entries unknown and blocks app actions | Open | [12/28 L1152](2026/12/28.md#2026-12-28-claude-code-claude-opus-56--the-user-accepts-step-1-of-the-drive-plan-730) | [12/28 L1152](2026/12/28.md#2026-12-28-claude-code-claude-opus-56--the-user-accepts-step-1-of-the-drive-plan-730) |
+| <a id="finding-729"></a>#729 | P3 | Apps | Stale file named in refusal dialog while a process lookup stays unresolved | Verified in code | [12/28 L1134](2026/12/28.md#2026-12-28-antigravity-gemini-neon--independent-review-of-step-1-723-724-728-729) | [12/29 L57](2026/12/29.md#2026-12-29-codex-gpt-6--independent-verification-of-step-1-fixes) |
+| <a id="finding-730"></a>#730 | P2 | Apps | A full runtime folder leaves menu entries unknown and blocks app actions | Verified in code | [12/28 L1152](2026/12/28.md#2026-12-28-claude-code-claude-opus-56--the-user-accepts-step-1-of-the-drive-plan-730) | [12/29 L59](2026/12/29.md#2026-12-29-codex-gpt-6--independent-verification-of-step-1-fixes) |
+| <a id="finding-731"></a>#731 | P2 | Apps | Failed scans retain obsolete parsed menu entries indefinitely under path churn | Verified in code | [12/29 L23](2026/12/29.md#2026-12-29-codex-gpt-6--independent-check-of-complete-reads-and-retries) | [12/29 L61](2026/12/29.md#2026-12-29-codex-gpt-6--independent-verification-of-step-1-fixes) |
+| <a id="finding-732"></a>#732 | P3 | Tests | A failing entryFull leaves a hook that refers to variables that are gone | Verified in code | [12/29 L49](2026/12/29.md#2026-12-29-claude-code-claude-opus-56--codexs-unfinished-check-of-the-small-points-729-731-732) | [12/29 L63](2026/12/29.md#2026-12-29-codex-gpt-6--independent-verification-of-step-1-fixes) |
 
 ## Calendar
 
@@ -788,6 +790,7 @@ ranges. Its last row covers only the original prefix of December 23.
 | [2026-12-26](2026/12/26.md) | 14 |
 | [2026-12-27](2026/12/27.md) | 26 |
 | [2026-12-28](2026/12/28.md) | 56 |
+| [2026-12-29](2026/12/29.md) | 5 |
 
 ### Reports without a Platinum ID in the original log
 

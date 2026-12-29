@@ -16,7 +16,7 @@ shows what is unfinished, the newest sessions and what happened on each day.
   daily file. For line numbers use the revision of the note, or
   `git show ae3e583:CHANGELOG.md`, the last one before the split.
 
-Last updated 2026-12-28
+Last updated 2026-12-29
 
 ## Unfinished work
 
@@ -26,26 +26,28 @@ work is finished or dropped. What is planned for later is in
 
 | Entry | What's left |
 | --- | --- |
+| [2026-12-29 · Independent verification of step 1 fixes](docs/changelog/2026/12/29.md#2026-12-29-codex-gpt-6--independent-verification-of-step-1-fixes) | Installation pending. |
 
 ## Recent sessions
 
 | Entry | Outcome |
 | --- | --- |
+| [2026-12-29 · Independent verification of step 1 fixes](docs/changelog/2026/12/29.md#2026-12-29-codex-gpt-6--independent-verification-of-step-1-fixes) | Verified #729 through #732. No new findings. |
+| [2026-12-29 · Codex's unfinished check of the small points (#729, #731, #732)](docs/changelog/2026/12/29.md#2026-12-29-claude-code-claude-opus-56--codexs-unfinished-check-of-the-small-points-729-731-732) | A mistake in a test fixed, nothing in the program. |
+| [2026-12-29 · The remembered entries stay limited, and the right file is named (#729, #731)](docs/changelog/2026/12/29.md#2026-12-29-claude-code-claude-opus-56--the-remembered-entries-stay-limited-and-the-right-file-is-named-729-731) | Two mistakes of the change before fixed. |
+| [2026-12-29 · Independent check of complete reads and retries](docs/changelog/2026/12/29.md#2026-12-29-codex-gpt-6--independent-check-of-complete-reads-and-retries) | Full runtime folder handled. Two recovery issues remain. |
+| [2026-12-29 · Small points of step 1 (#729, #730)](docs/changelog/2026/12/29.md#2026-12-29-claude-code-claude-opus-56--small-points-of-step-1-729-730) | A full runtime folder no longer blocks app actions. |
 | [2026-12-28 · The user tries step 1 of the drive plan](docs/changelog/2026/12/28.md#2026-12-28-claude-code-claude-opus-56--the-user-tries-step-1-of-the-drive-plan) | It works on the real desktop. |
 | [2026-12-28 · Step 1 of the drive plan installed](docs/changelog/2026/12/28.md#2026-12-28-claude-code-claude-opus-56--step-1-of-the-drive-plan-installed) | The user installed `61bce3a`, the files match the build. |
 | [2026-12-28 · The user accepts step 1 of the drive plan (#730)](docs/changelog/2026/12/28.md#2026-12-28-claude-code-claude-opus-56--the-user-accepts-step-1-of-the-drive-plan-730) | Costs accepted, committed. |
 | [2026-12-28 · Independent review of step 1 (#723, #724, #728, #729)](docs/changelog/2026/12/28.md#2026-12-28-antigravity-gemini-neon--independent-review-of-step-1-723-724-728-729) | Verified #723, #724 and #728; one non-blocking P3 (#729); ready to commit. |
 | [2026-12-28 · Copies and retries are conclusive or nothing (#723, #724, #728)](docs/changelog/2026/12/28.md#2026-12-28-claude-code-claude-opus-56--copies-and-retries-are-conclusive-or-nothing-723-724-728) | Three rare cases fixed. |
-| [2026-12-28 · Independent check of menu copies and process retries](docs/changelog/2026/12/28.md#2026-12-28-codex-gpt-6--independent-check-of-menu-copies-and-process-retries) | Two fixes verified, two incomplete and one new regression on healthy storage. |
-| [2026-12-28 · Menu entries are read once, and failed lookups repeated (#723 to #725, #727)](docs/changelog/2026/12/28.md#2026-12-28-claude-code-claude-opus-56--menu-entries-are-read-once-and-failed-lookups-repeated-723-to-725-727) | Four points fixed. The check before an action takes 60% less time. |
-| [2026-12-28 · Independent recheck of step 1 fixes](docs/changelog/2026/12/28.md#2026-12-28-codex-gpt-6--independent-recheck-of-step-1-fixes) | Six fixes verified, three incomplete and one new false alarm on healthy storage. |
-| [2026-12-28 · Codex's findings on step 1 fixed (#714 to #726)](docs/changelog/2026/12/28.md#2026-12-28-claude-code-claude-opus-56--codexs-findings-on-step-1-fixed-714-to-726) | Nine findings fixed. As fast as before step 1. |
-| [2026-12-28 · Independent review of drive error handling in step 1](docs/changelog/2026/12/28.md#2026-12-28-codex-gpt-6--independent-review-of-drive-error-handling-in-step-1) | Step 1 still allows incorrect app assignments and actions after a read error. |
 
 ## Days
 
 | Day | Entries | What happened |
 | --- | ---: | --- |
+| [2026-12-29](docs/changelog/2026/12/29.md) | 5 | Step 1 fixes verified (#729 through #732). |
 | [2026-12-28](docs/changelog/2026/12/28.md) | 66 | Processes order fixed, verified and seen on screen (#682, #685). Repeated rounding fixed, remaining cost traced and accepted (#686). Installed. Full command line and filter by application built, audited, seen on screen and accepted (#683, #684, #687). Installed. #654 reproduced, its plan audited and to be rewritten. Changed start scripts noticed and entries read fresh before actions (#651, #695, #697 to #705), all verified in code. Installed and tried by the user. A script that changes while an action reads is noticed (#706), not installed. A look between two signals built and taken back (#708, #709), the remaining gap accepted (#694, #707, #710). Plan for dead drives written and audited (#654, #711 to #721). Its first step built, audited, corrected and verified (#714 to #728; #729 and #730 left). Installed and tried by the user. |
 | [2026-12-27](docs/changelog/2026/12/27.md) | 31 | LXQt fixes through #667 rechecked. Built the starts plan and Steam game rows (#668–#675) and fixed six self-audit findings. Gemini's independent audit verified #671–#678, moved #679 to User decision, opened #680–#681 and reopened #668. Both new issues fixed and rechecked. Cost accepted, installed and tried on Plasma and LXQt. |
 | [2026-12-26](docs/changelog/2026/12/26.md) | 14 | LXQt trial, gaps plan and approval. Part A stopped on #653. Part B pending. |

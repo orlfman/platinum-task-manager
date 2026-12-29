@@ -2,9 +2,8 @@
 
 ## Status
 
-**Step 1 of the drive plan accepted, 2026-12-28 (Claude Code, Claude Opus 5.6).** [Audit](docs/audits/2026/12/28.md#2026-12-28-claude-code-claude-opus-56--the-user-accepts-step-1-of-the-drive-plan-730) · [Measurements](docs/performance/2026/12/28.md#2026-12-28-claude-code-claude-opus-56--copies-and-retries-are-conclusive-or-nothing-723-724-728) · [Entry](docs/changelog/2026/12/28.md#2026-12-28-claude-code-claude-opus-56--the-user-accepts-step-1-of-the-drive-plan-730) · [Plan](docs/plans/PLAN-NETWORK-DRIVES.md) · [Current findings](AUDIT.md)
-Codex and Gemini verified all blocking findings on step 1 (#714, #715, #717, #719 to #728). The user accepted its cost. The check before an action takes 1.93 instead of 4.90 ms.
-[Installed by the user](docs/changelog/2026/12/28.md#2026-12-28-claude-code-claude-opus-56--step-1-of-the-drive-plan-installed) (`61bce3a`). [Tried by the user](docs/changelog/2026/12/28.md#2026-12-28-claude-code-claude-opus-56--the-user-tries-step-1-of-the-drive-plan) on Plasma. Next: #729 and #730, then step 2. #711 is still in the installed version.
+**Step 1 fixes verified, 2026-12-29 (Codex, GPT-6).** [Audit](docs/audits/2026/12/29.md#2026-12-29-codex-gpt-6--independent-verification-of-step-1-fixes) · [Measurements](docs/performance/2026/12/29.md#2026-12-29-claude-code-claude-opus-56--the-remembered-entries-stay-limited-and-the-right-file-is-named-729-731) · [Entry](docs/changelog/2026/12/29.md#2026-12-29-codex-gpt-6--independent-verification-of-step-1-fixes) · [Current findings](AUDIT.md)
+Verified #729 through #732. No new findings. Release and sanitizer suites passed with native process actions skipped. The fixes are committed on the user's OK and not installed. The user tried the earlier step 1 installation (`61bce3a`). #711 remains. Stop before step 2 as requested.
 
 ### Claims
 
@@ -22,7 +21,7 @@ Codex and Gemini verified all blocking findings on step 1 (#714, #715, #717, #71
 
 The feature freeze continues (decision 44). See the [register](AUDIT.md) for open findings and rechecks.
 
-- **Small points of step 1:** #730 and #729, and leave out the work before a check whose result is thrown away.
+- **Step 1 fixes (#729 through #732)** await installation.
 - **Drives that don't answer (#654):** steps 2 and 3 of the [plan](docs/plans/PLAN-NETWORK-DRIVES.md), each with an audit of its code. Step 2 fixes #711.
 
 ### For the user to decide
