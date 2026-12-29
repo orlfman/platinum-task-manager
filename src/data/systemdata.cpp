@@ -2863,6 +2863,7 @@ bool MemoryCollector::readEntriesForAction(const QString &app)
     const auto files = m_files;
     const auto entries = m_entries;
     auto games = m_games;
+    const auto claims = m_commands ? m_commands->claims() : CommandApps::Claims();
     m_programs = std::make_unique<ProgramWatch>();
     m_loginShells.reset();
     m_entries.clear();
@@ -2871,7 +2872,7 @@ bool MemoryCollector::readEntriesForAction(const QString &app)
     refreshDesktopFiles();
     if (!ensureProcessIndex({}))
         return false;
-    if (m_files == files && m_entries == entries) {
+    if (m_files == files && m_entries == entries && (!m_commands || m_commands->claims() == claims)) {
         // Nothing new for the pages.
         m_desktopVersion = version;
         m_games = std::move(games);

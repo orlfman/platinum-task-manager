@@ -6,6 +6,7 @@
 #include "systemdata.h"
 #include "disk/diskmounts.h"
 
+#include <tuple>
 #include <vector>
 
 namespace About
@@ -24,6 +25,10 @@ public:
     void beginIndex(const QSet<QString> &shells);
     void add(const QString &id, const QString &word, bool candidate);
     void finishIndex();
+    // What the index says. Reading again can change it although no entry differs.
+    using Claims = std::tuple<QHash<QString, QString>, QHash<QString, QString>, QHash<QString, QString>,
+                              QHash<QString, QString>, QSet<QString>>;
+    Claims claims() const { return {m_direct, m_python, m_shellScripts, m_electron, m_oldClaims}; }
     // The app that a command line names, or an empty ID. Nothing at all if a claim
     // from a file that can't be read any more stands against it: then it's not
     // known whose the process is, and what started it is no answer (#705).

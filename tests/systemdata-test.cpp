@@ -134,6 +134,7 @@ const QByteArray SwapHeader = "Filename\tType\tSize\tUsed\tPriority\n";
 }
 
 static bool exhaustWatches = false;
+static std::function<void()> onProgramWatch; // Before a new one starts to look.
 extern "C" int __real_inotify_init1(int);
 // Cancels a reading while the index of command lines is being built.
 static std::stop_source stopIndex;
@@ -152,6 +153,8 @@ void wrapAdd(CommandApps *apps, const QString &id, const QString &word, bool can
 
 extern "C" int __wrap_inotify_init1(int flags)
 {
+    if (onProgramWatch)
+        onProgramWatch();
     if (exhaustWatches) {
         errno = EMFILE;
         return -1;
@@ -286,6 +289,9 @@ private Q_SLOTS:
     void terminalTabs_data();
     void terminalTabs();
     void entryChangesDuringAction();
+    void proofLostBetweenSignals_data();
+    void proofLostBetweenSignals();
+    void claimChangesDuringAction();
     void terminalScope();
     void steamService();
     void sandboxedScopes();
@@ -4049,6 +4055,81 @@ void SystemDataTest::entryChangesDuringAction()
     onReadlink = {};
     QVERIFY(changed);
     QCOMPARE(owner(), u"editor"_s);
+}
+
+void SystemDataTest::proofLostBetweenSignals_data()
+{
+    QTest::addColumn<bool>("login");
+    QTest::addColumn<int>("number");
+    for (const bool login : {false, true}) {
+        for (const int number : {SIGTERM, SIGKILL})
+            QTest::addRow("%s-%d", login ? "login" : "plasma", number) << login << number;
+    }
+}
+
+// Ownership is checked once, before the first signal. A process that ends can
+// take the proof for its children with it (#545), so a check between two
+// signals would leave them running. Here they lose it after any first signal.
+void SystemDataTest::proofLostBetweenSignals()
+{
+    QFETCH(bool, login);
+    QFETCH(int, number);
+    CommandFixture f;
+    if (!login)
+        f.paths.sessionScope.clear();
+    f.file(u"bin/browser"_s, "binary");
+    f.file(u"bin/helper"_s, "binary");
+    f.desktop(u"browser"_s, "Browser", "Exec=" + f.bin + "browser %U\n");
+    const auto unit = login ? f.session : f.slice + u"app-missing-9.scope"_s;
+    f.add(10, f.bin + "browser", f.bin + "browser\0"_ba, false, 1, unit);
+    f.add(11, f.bin + "helper", f.bin + "helper\0"_ba, false, 10, unit);
+    f.add(12, f.bin + "helper", f.bin + "helper\0"_ba, false, 10, unit);
+    const auto apps = std::make_shared<MemoryCollector>(f.paths);
+    AppMemory row;
+    row.id = u"browser"_s;
+    for (const auto &pid : {u"10"_s, u"11"_s, u"12"_s}) {
+        QCOMPARE(apps->readProcessOwners().value(pid.toUInt()), row.id);
+        row.pids.insert(pid);
+        row.scopes.insert(pid, unit);
+    }
+    int sent = 0;
+    const auto targets = f.prepare(row, apps, sent, [&] {
+        for (const int child : {11, 12})
+            f.stat(child, 1, 0, 10, "helper");
+        QVERIFY(!apps->readProcessOwners().contains(11)); // Not its app's any more.
+        f.desktop(u"new"_s, "New", "Exec=" + f.bin + "vault --new\n");
+    });
+    QCOMPARE(endTargetCount(*targets), 3);
+    QCOMPARE(signalTargets(*targets, number).ended, 3);
+    QCOMPARE(sent, 3);
+}
+
+// A script that changes while an action reads can give a program to another app
+// without any difference in the entries. Nobody else may miss that.
+void SystemDataTest::claimChangesDuringAction()
+{
+    CommandFixture f;
+    const auto other = f.bin + "other.asar";
+    f.file(u"bin/other.asar"_s, "data");
+    f.file(u"bin/electron39"_s, "binary");
+    f.add(20, f.bin + "electron39", f.bin + "electron39\0"_ba + f.bundle + '\0');
+    MemoryCollector apps(f.paths);
+    apps.refreshProcessDesktopFiles();
+    QCOMPARE(apps.readProcessOwners().value(20), u"bundle"_s);
+    apps.refreshProcessDesktopFiles();
+    QVERIFY(!apps.refreshProcessDesktopFiles());
+    apps.scopedControlPids(u"safe"_s, {{u"20"_s, f.session}});
+    QVERIFY(!apps.refreshProcessDesktopFiles()); // Nothing has changed.
+    bool changed = false;
+    onProgramWatch = [&] {
+        if (!std::exchange(changed, true))
+            f.file(u"bin/run"_s, "#!/bin/sh\nexec electron39 " + other + " \"$@\"\n");
+    };
+    const auto reset = qScopeGuard([] { onProgramWatch = {}; });
+    apps.scopedControlPids(u"safe"_s, {{u"20"_s, f.session}});
+    QVERIFY(changed);
+    QVERIFY(apps.refreshProcessDesktopFiles());
+    QVERIFY(apps.readProcessOwners().value(20).isEmpty());
 }
 
 void SystemDataTest::terminalScope()
