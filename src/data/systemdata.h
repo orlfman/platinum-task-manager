@@ -317,12 +317,16 @@ private:
         QString process; // Its folder in /proc.
         LookupKind kind;
         std::function<void(Evidence &)> again;
+        QString file; // Which one can't be read.
     };
     template<class Lookup>
     auto processLookup(const QString &process, LookupKind kind, Lookup lookup, std::function<void(Evidence &)> again);
     void repeatLookups(); // Before every update and check.
     std::optional<QString> readCommandOwner(const QDir &process, const QString &exe, bool denied, bool login = false);
     void dropEntries();
+    // The login scope of the display, and what is needed only with one. True if
+    // that is new.
+    bool updateSession();
     bool desktopFilesChanged(bool lookAtPrograms = false);
     void refreshDesktopFiles();
     void refreshDesktopEntry(const QString &id, const QByteArray &nativePath);

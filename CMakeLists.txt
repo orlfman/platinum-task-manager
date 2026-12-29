@@ -177,7 +177,7 @@ if(BUILD_TESTING)
         "LINKER:--wrap=readlink,--wrap=inotify_init1,--wrap=_ZN5About11CommandApps3addERK7QStringS3_b"
         "LINKER:--wrap=stat,--wrap=lstat,--wrap=open,--wrap=openat,--wrap=opendir,--wrap=readdir,--wrap=realpath"
         "LINKER:--wrap=access,--wrap=read,--wrap=fstat,--wrap=faccessat,--wrap=readlinkat,--wrap=_ZNSt6chrono3_V212steady_clock3nowEv"
-        "LINKER:--wrap=_ZN12KDesktopFileC1ERK7QString")
+        "LINKER:--wrap=_ZN12KDesktopFileC1ERK7QString,--wrap=_ZN11QFileDevice5flushEv")
     add_test(NAME about-system-data COMMAND about-system-data-test)
 
     add_executable(memory-data-test tests/memdata-test.cpp)

@@ -187,16 +187,6 @@ EntryText EntryParser::parse(const QByteArray &path, const QByteArray &text, Evi
     if (const auto known = m_known.constFind(path);
         known != m_known.cend() && known->size == text.size() && known->hashes == hashes)
         return known->entry;
-    if (!m_copy) {
-        // In memory, if possible.
-        for (const auto &folder : {QStandardPaths::writableLocation(QStandardPaths::RuntimeLocation), QDir::tempPath()}) {
-            auto copy = std::make_unique<QTemporaryFile>(folder + QStringLiteral("/platinum-task-manager-XXXXXX.desktop"));
-            if (!folder.isEmpty() && copy->open()) {
-                m_copy = std::move(copy);
-                break;
-            }
-        }
-    }
     // KConfig doesn't say either if it could read the copy. So that has one more
     // group at its end. Whoever knows its key has read everything before it.
     constexpr auto lastGroup = "Platinum Task Manager";
@@ -207,7 +197,22 @@ EntryText EntryParser::parse(const QByteArray &path, const QByteArray &text, Evi
         m_copy.reset(); // The next one gets a new copy.
         return EntryText();
     };
-    if (!m_copy || !m_copy->resize(0) || !m_copy->seek(0) || m_copy->write(copied) != copied.size() || !m_copy->flush())
+    const auto write = [&] {
+        return m_copy->resize(0) && m_copy->seek(0) && m_copy->write(copied) == copied.size() && m_copy->flush();
+    };
+    if (!m_copy || !write()) {
+        m_copy.reset();
+        // In memory, if there is room (#730).
+        for (const auto &folder : {QStandardPaths::writableLocation(QStandardPaths::RuntimeLocation), QDir::tempPath()}) {
+            if (folder.isEmpty())
+                continue;
+            m_copy = std::make_unique<QTemporaryFile>(folder + QStringLiteral("/platinum-task-manager-XXXXXX.desktop"));
+            if (m_copy->open() && write())
+                break;
+            m_copy.reset();
+        }
+    }
+    if (!m_copy)
         return failed();
     const KDesktopFile file(m_copy->fileName());
     if (!file.group(QString::fromLatin1(lastGroup)).hasKey(lastKey.constData()))

@@ -2211,21 +2211,25 @@ bool commandScope(const QString &scope, const QString &session)
 
 using FileStat = struct stat;
 
-bool MemoryCollector::desktopFilesChanged(bool lookAtPrograms)
+bool MemoryCollector::updateSession()
 {
     if (!m_paths.waylandSocket.isEmpty())
         resolveSession();
-    if (!m_paths.sessionScope.isEmpty()) {
-        if (!m_commands) {
-            m_commands = std::make_unique<CommandApps>();
-            m_commands->report(*m_entryEvidence);
-            m_indexValid = false;
-        }
-        if (m_commands->refresh(m_paths)) {
-            ++m_desktopVersion;
-            for (auto &identity : m_processIdentities)
-                identity.byCommand.reset();
-        }
+    if (m_paths.sessionScope.isEmpty() || m_commands)
+        return false;
+    m_commands = std::make_unique<CommandApps>();
+    m_commands->report(*m_entryEvidence);
+    m_indexValid = false;
+    return true;
+}
+
+bool MemoryCollector::desktopFilesChanged(bool lookAtPrograms)
+{
+    updateSession();
+    if (m_commands && !m_paths.sessionScope.isEmpty() && m_commands->refresh(m_paths)) {
+        ++m_desktopVersion;
+        for (auto &identity : m_processIdentities)
+            identity.byCommand.reset();
     }
     if (!m_filesLoaded) {
         return true;
@@ -2691,7 +2695,7 @@ auto MemoryCollector::processLookup(const QString &process, LookupKind kind, Loo
         m_steamRead.reset(); // Steam's short check needs a complete one before it.
         const auto known = [&](const UnknownLookup &other) { return other.kind == kind && other.process == process; };
         if (std::ranges::none_of(m_unknownLookups, known))
-            m_unknownLookups.push_back({process, kind, std::move(again)});
+            m_unknownLookups.push_back({process, kind, std::move(again), evidence.file()});
     }
     return result;
 }
@@ -2944,28 +2948,26 @@ bool MemoryCollector::refreshEntries(std::stop_token stop, bool look, bool fresh
     const bool again = m_retryEntries.has_value();
     if (again && !fresh && std::chrono::steady_clock::now() < *m_retryEntries) {
         // The login scope and the mounts to avoid are about now.
-        if (!m_paths.waylandSocket.isEmpty())
-            resolveSession();
-        if (!m_paths.sessionScope.isEmpty()) {
-            if (!m_commands) {
-                m_commands = std::make_unique<CommandApps>();
-                m_commands->report(*m_entryEvidence);
-                dropEntries();
-            }
-            if (m_commands->refreshMounts(m_paths)) {
-                for (auto &identity : m_processIdentities)
-                    identity.byCommand.reset();
-            }
+        if (updateSession())
+            dropEntries();
+        if (m_commands && m_commands->refreshMounts(m_paths)) {
+            for (auto &identity : m_processIdentities)
+                identity.byCommand.reset();
         }
         return m_complete != nullptr;
     }
     m_entryEvidence->clear();
-    bool changed = desktopFilesChanged(look);
+    bool changed = false;
     std::vector<Game> games;
-    if (fresh || again) {
+    if (!fresh && !again) {
+        changed = desktopFilesChanged(look);
+    } else {
         // Whatever is remembered, also about files that nobody reports (#699).
+        // Looking for changes first would be for nothing. Only the mounts to avoid
+        // have to be known before anything is read.
+        if (m_commands)
+            m_commands->refreshMounts(m_paths);
         games = m_games;
-        m_entryEvidence->clear();
         m_programs = std::make_unique<ProgramWatch>(m_entryEvidence.get());
         m_loginShells.reset();
         m_entries.clear();
@@ -2977,7 +2979,7 @@ bool MemoryCollector::refreshEntries(std::stop_token stop, bool look, bool fresh
         refreshDesktopFiles();
     const bool finished = ensureProcessIndex(stop, look);
     m_parser->closeCopy();
-    m_parser->keep(m_files);
+    m_parser->keep(m_files); // Also after an error, which can last (#731).
     if (m_entryEvidence->failed()) {
         dropEntries();
         // It may be about a file that no entry needs any more. Only a reading
@@ -3013,7 +3015,7 @@ bool MemoryCollector::refreshEntries(std::stop_token stop, bool look, bool fresh
 void MemoryCollector::repeatLookups()
 {
     m_processEvidence->clear();
-    std::erase_if(m_unknownLookups, [](const UnknownLookup &lookup) {
+    std::erase_if(m_unknownLookups, [](UnknownLookup &lookup) {
         // In /proc, so it doesn't wait. A process that has ended has no program
         // any more. If that can't be told, the lookup would find nothing either,
         // which says nothing.
@@ -3029,6 +3031,8 @@ void MemoryCollector::repeatLookups()
         }
         Evidence evidence;
         lookup.again(evidence);
+        if (evidence.failed())
+            lookup.file = evidence.file();
         return !evidence.failed();
     });
 }
@@ -3041,8 +3045,13 @@ bool MemoryCollector::finishRead(bool page)
     const std::lock_guard lock(m_stateMutex);
     if (!known)
         ++m_ticket;
+    // One of those that are left. The last one can have recovered (#729).
     if (m_processEvidence->failed())
         m_unreadable = m_processEvidence->file();
+    else if (!m_unknownLookups.empty())
+        m_unreadable = m_unknownLookups.front().file;
+    else if (m_retryEntries)
+        m_unreadable = m_entryEvidence->file();
     m_available = known && !m_retryEntries && m_unknownLookups.empty();
     if (page) {
         m_appInfo = {!known ? AppInfo::Missing : m_retryEntries ? AppInfo::Old : AppInfo::Current,

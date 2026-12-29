@@ -293,6 +293,15 @@ extern std::chrono::steady_clock::time_point realNow() __asm__("__real__ZNSt6chr
 std::chrono::steady_clock::time_point wrapNow() __asm__("__wrap__ZNSt6chrono3_V212steady_clock3nowEv");
 std::chrono::steady_clock::time_point wrapNow() { return realNow() + clockOffset; }
 
+// A folder without any room. A file can be made there, but nothing written.
+static QByteArray fullFolder;
+extern bool realFlush(QFileDevice *) __asm__("__real__ZN11QFileDevice5flushEv");
+bool wrapFlush(QFileDevice *) __asm__("__wrap__ZN11QFileDevice5flushEv");
+bool wrapFlush(QFileDevice *file)
+{
+    return (fullFolder.isEmpty() || !QFile::encodeName(file->fileName()).startsWith(fullFolder)) && realFlush(file);
+}
+
 extern void realDesktopFile(KDesktopFile *, const QString &) __asm__("__real__ZN12KDesktopFileC1ERK7QString");
 void wrapDesktopFile(KDesktopFile *, const QString &) __asm__("__wrap__ZN12KDesktopFileC1ERK7QString");
 void wrapDesktopFile(KDesktopFile *file, const QString &path)
@@ -458,7 +467,11 @@ private Q_SLOTS:
     void driveDuringAction();
     void entryTexts();
     void entryCopy();
+    void entryFull();
     void entrySize();
+    void driveFileName();
+    void driveMounted();
+    void driveForgets();
     void terminalScope();
     void steamService();
     void sandboxedScopes();
@@ -5237,6 +5250,139 @@ void SystemDataTest::entryTexts()
     MemoryCollector apps(f.paths);
     QVERIFY(apps.scopedControlPids(u"mail"_s, f.scopes));
     QVERIFY(apps.ticket());
+}
+
+// Without room in the first folder the copy goes to the next one (#730).
+void SystemDataTest::entryFull()
+{
+    QTemporaryDir run, temp;
+    const auto oldRun = qgetenv("XDG_RUNTIME_DIR"), oldTemp = qgetenv("TMPDIR");
+    DriveFixture f(false);
+    const auto restore = qScopeGuard([&] {
+        fullFolder.clear();
+        oldRun.isNull() ? qunsetenv("XDG_RUNTIME_DIR") : qputenv("XDG_RUNTIME_DIR", oldRun);
+        oldTemp.isNull() ? qunsetenv("TMPDIR") : qputenv("TMPDIR", oldTemp);
+    });
+    qputenv("XDG_RUNTIME_DIR", QFile::encodeName(run.path()));
+    qputenv("TMPDIR", QFile::encodeName(temp.path()));
+    const auto folder = QFile::encodeName(run.path());
+    for (const bool warm : {false, true}) { // Full from the start, or later.
+        fullFolder = warm ? QByteArray() : folder;
+        MemoryCollector apps(f.paths);
+        QCOMPARE(apps.readProcessOwners().value(10), u"mail"_s);
+        fullFolder = folder;
+        for (int i = 0; i < 2; ++i) {
+            f.desktop(u"new"_s, "New", "Exec=/none" + QByteArray::number(i + 2 * warm) + '\n');
+            QVERIFY(apps.scopedControlPids(u"mail"_s, f.scopes).value().contains(u"10"_s));
+            QVERIFY(apps.ticket());
+        }
+        // It gets full while several entries are read.
+        fullFolder.clear();
+        int copies = 0;
+        const auto reset = qScopeGuard([] { onCopy = {}; }); // Also when a check fails.
+        onCopy = [&](const char *) {
+            if (++copies == 1)
+                fullFolder = folder;
+        };
+        for (const auto &id : {u"new"_s, u"newer"_s, u"newest"_s})
+            f.desktop(id, "New", "Exec=/several" + QByteArray::number(warm) + '\n');
+        QVERIFY(apps.scopedControlPids(u"mail"_s, f.scopes));
+        onCopy = {};
+        QCOMPARE(copies, 3);
+        fullFolder = "/"; // Nowhere is room.
+        f.desktop(u"new"_s, "New", "Exec=/other" + QByteArray::number(warm) + '\n');
+        QVERIFY(!apps.scopedControlPids(u"mail"_s, f.scopes));
+        fullFolder.clear();
+        QVERIFY(apps.scopedControlPids(u"mail"_s, f.scopes));
+        QVERIFY(QDir(run.path()).isEmpty() && QDir(temp.path()).isEmpty());
+    }
+}
+
+// The message names a file that can't be read now, not one that has recovered (#729).
+void SystemDataTest::driveFileName()
+{
+    DriveFixture f(false);
+    const auto unit = f.slice + u"app-browser@1.service"_s;
+    f.add(20, f.root + "/lib/browser", f.root + "/lib/browser\0"_ba, false, 1, unit);
+    for (const int pid : {21, 22}) {
+        f.file(u"far/launch%1"_s.arg(pid), "binary");
+        f.add(pid, "/x/launch", f.root + "/far/launch" + QByteArray::number(pid) + '\0', true, 20, unit);
+    }
+    MemoryCollector apps(f.paths);
+    const QHash<QString, QString> both{{u"21"_s, unit}, {u"22"_s, unit}};
+    QVERIFY(apps.scopedControlPids(u"browser"_s, both));
+    f.fail("/far");
+    QVERIFY(!apps.scopedControlPids(u"browser"_s, both));
+    for (const auto *left : {"/far/launch22", "/far/launch21"}) {
+        // An entry fails as well for a moment, and its name was the last.
+        fault.path = f.root;
+        QVERIFY(!apps.scopedControlPids(u"mail"_s, f.scopes));
+        fault.path = f.root + "/far";
+        QVERIFY(!apps.scopedControlPids(u"mail"_s, f.scopes));
+        QVERIFY2(apps.unreadableFile().contains(u"/far/launch"_s), qPrintable(apps.unreadableFile()));
+        if (left == QByteArrayView("/far/launch21"))
+            break;
+        fault.path = f.root + left; // Only one of the two is left.
+        QVERIFY(!apps.scopedControlPids(u"mail"_s, f.scopes));
+        QCOMPARE(apps.unreadableFile(), QFile::decodeName(f.root + left));
+    }
+    // By now one of them names another file.
+    f.file(u"proc/21/cmdline"_s, f.root + "/far/launch3" + '\0');
+    f.file(u"proc/22/cmdline"_s, f.root + "/far/launch3" + '\0');
+    QVERIFY(!apps.scopedControlPids(u"mail"_s, f.scopes));
+    QCOMPARE(apps.unreadableFile(), f.dir.filePath(u"far/launch3"_s));
+    // Now an entry fails, too, and it's the one that stays.
+    const auto entry = f.root + "/usr/share/applications/mail.desktop";
+    fault.path = f.root;
+    QVERIFY(!apps.scopedControlPids(u"mail"_s, f.scopes));
+    QVERIFY(!apps.windowNames({})); // Looks at the processes again, not at the entries.
+    fault.path = entry;
+    for (int i = 0; i < 3; ++i) { // Entries aren't read again at once.
+        QVERIFY(!apps.windowNames({}));
+        QVERIFY(!apps.ticket());
+        QVERIFY2(!apps.unreadableFile().contains(u"/far/"_s), qPrintable(apps.unreadableFile()));
+    }
+    QVERIFY(!apps.scopedControlPids(u"mail"_s, f.scopes));
+    QCOMPARE(apps.unreadableFile(), QFile::decodeName(entry));
+}
+
+// While one entry can't be read, others come and go. What was known about those
+// that have gone isn't kept forever (#731).
+void SystemDataTest::driveForgets()
+{
+    DriveFixture f(false);
+    MemoryCollector apps(f.paths);
+    QVERIFY(apps.scopedControlPids(u"mail"_s, f.scopes));
+    const auto name = [](int i) { return u"passing%1"_s.arg(i); };
+    const auto file = [&](int i) { return f.dir.filePath(u"usr/share/applications/%1.desktop"_s.arg(name(i))); };
+    int parsed = 0;
+    const auto reset = qScopeGuard([] { onCopy = {}; });
+    onCopy = [&](const char *) { ++parsed; };
+    f.fail("/net/start", Fault::Open);
+    for (int i = 0; i < 150; ++i) {
+        f.desktop(name(i), "Passing", "Exec=/none\n");
+        QVERIFY(!apps.scopedControlPids(u"mail"_s, f.scopes));
+        QVERIFY(QFile::remove(file(i)));
+    }
+    QCOMPARE(parsed, 150); // Each of them once.
+    f.desktop(name(0), "Passing", "Exec=/none\n");
+    QVERIFY(!apps.scopedControlPids(u"mail"_s, f.scopes));
+    QVERIFY(parsed > 150); // And the first one again.
+}
+
+// A drive that has been mounted since is known before an action reads anything.
+void SystemDataTest::driveMounted()
+{
+    DriveFixture f(true);
+    addScript(f, "python3.14");
+    QVERIFY(QFile::link(u"tool"_s, f.dir.filePath(u"bin/also"_s)));
+    f.desktop(u"script"_s, "Script", "Exec=" + f.bin + "also\n");
+    MemoryCollector apps(f.paths);
+    QCOMPARE(apps.readProcessOwners().value(21), u"script"_s);
+    f.file(u"proc/self/mountinfo"_s, "11 1 0:1 / / rw - ext4 /dev/a rw\n12 11 0:4 / " + f.bin.chopped(1) + " rw - nfs server rw\n");
+    f.fail("/bin/also", Fault::Link); // Only the lookup of commands follows it this way.
+    QVERIFY(apps.scopedControlPids(u"script"_s, {{u"21"_s, f.session}}).value().isEmpty());
+    QCOMPARE(fault.met, 0);
 }
 
 // What comes last can decide, too. So an entry is read to its end or not at all (#728).
