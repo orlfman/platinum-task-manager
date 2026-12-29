@@ -3,6 +3,7 @@
 
 #include "systemdata.h"
 #include "commandapps_p.h"
+#include "evidence_p.h"
 #include "memory/memreaders_p.h"
 #include "programwatch_p.h"
 
@@ -31,6 +32,7 @@
 #include <cerrno>
 #include <charconv>
 #include <cstring>
+#include <dirent.h>
 #include <fcntl.h>
 #include <limits>
 #include <linux/limits.h>
@@ -1384,19 +1386,6 @@ struct AppScope {
 };
 using AppScopes = QHash<QString, AppScope>;
 
-bool visibleApp(const KDesktopFile &file, const QStringList &desktops)
-{
-    const auto group = file.desktopGroup();
-    if (!file.hasApplicationType() || file.readName().isEmpty()
-        || group.readEntry("Hidden", false) || group.readEntry("NoDisplay", false)) {
-        return false;
-    }
-    const auto only = group.readXdgListEntry("OnlyShowIn");
-    const auto exclude = group.readXdgListEntry("NotShowIn");
-    return (only.isEmpty() || std::ranges::any_of(desktops, [&](const auto &name) { return only.contains(name); }))
-        && std::ranges::none_of(desktops, [&](const auto &name) { return exclude.contains(name); });
-}
-
 bool excludedUnit(const QString &unit)
 {
     return unit.startsWith(u"app-dbus"_s);
@@ -1640,10 +1629,10 @@ qsizetype desktopProgramIndex(const QStringList &words)
     return at;
 }
 
-DesktopProgram desktopExecutable(const KDesktopFile &file, const QSet<QString> &shells, QString &shortcut,
-                                 ProgramWatch &watch, const QString &id)
+DesktopProgram desktopExecutable(const QString &exec, const QSet<QString> &shells, QString &shortcut,
+                                 ProgramWatch &watch, Evidence &evidence, const QString &id)
 {
-    const auto words = KShell::splitArgs(file.desktopGroup().readEntry("Exec"));
+    const auto words = KShell::splitArgs(exec);
     if (words.size() == 2 && words.front() == u"steam")
         shortcut = gameId(words.back(), u"steam://rungameid/");
     const auto at = desktopProgramIndex(words);
@@ -1664,14 +1653,14 @@ DesktopProgram desktopExecutable(const KDesktopFile &file, const QSet<QString> &
         runsOther |= !word->startsWith(u'-') || word->contains(u'/') || word->startsWith(u"--app=") || word->startsWith(u"--app-id=");
     }
     const auto &exe = words[at];
-    watch.search(exe, id);
-    const auto absolute = QDir::isAbsolutePath(exe) ? exe : QStandardPaths::findExecutable(exe);
+    const auto found = watch.search(exe, id);
+    const auto absolute = QDir::isAbsolutePath(exe) ? exe : found;
     if (absolute.isEmpty()) {
         // No legacy launcher. A program installed later can become an
         // exact match when its PATH directory changes.
         return {{}, exe, false, false, !runsOther};
     }
-    const auto canonical = QFileInfo(absolute).canonicalFilePath();
+    const auto canonical = evidence.resolve(absolute);
     const auto program = canonical.isEmpty() ? absolute : canonical;
     // A login shell starts everything in a terminal, whether or not it has an
     // entry of its own. All snaps share one program.
@@ -1680,37 +1669,39 @@ DesktopProgram desktopExecutable(const KDesktopFile &file, const QSet<QString> &
 
 // Many packages start their program through a script that ends in exec. Nothing
 // is run here. A path below a variable is looked for next to the script.
-QString startScriptTarget(const QString &script, ProgramWatch &watch, const QString &id, int depth = 3)
+QString startScriptTarget(const QString &script, ProgramWatch &watch, Evidence &evidence, const QString &id, int depth = 3)
 {
     watch.follow(script, id);
-    QFile file(script);
-    if (!depth || !file.open(QIODevice::ReadOnly) || file.peek(2) != "#!" || !file.readLine(256).trimmed().endsWith("sh")) {
+    const auto text = depth ? evidence.read(script, 256 + 16 * 1024) : std::nullopt;
+    if (!text || !text->startsWith("#!"))
         return {};
-    }
+    const auto line = text->first(std::min<qsizetype>({256, text->size(), text->indexOf('\n') + 1 ? text->indexOf('\n') + 1 : 256}));
+    if (!line.trimmed().endsWith("sh"))
+        return {};
     static const QRegularExpression exec(uR"re(^\s*exec\s+(?:-a\s+(?:"[^"\n]*"|\S+)\s+)?(?:"([^"\n]+)"|([^\s"]+)))re"_s,
                                          QRegularExpression::MultilineOption);
     static const QRegularExpression below(uR"(^\$(?:\w+|\{\w+\})/([^$]+)$)"_s);
     QString target;
-    for (auto found = exec.globalMatch(QString::fromUtf8(file.read(16 * 1024))); found.hasNext();) {
+    for (auto found = exec.globalMatch(QString::fromUtf8(text->sliced(line.size()).left(16 * 1024))); found.hasNext();) {
         const auto match = found.next();
         const auto word = match.captured(1) + match.captured(2);
         const auto beside = below.match(word);
         const auto path = beside.hasMatch() ? QFileInfo(script).dir().filePath(beside.captured(1))
             : word.contains(u'$') ? QString()
-            : word.contains(u'/') ? word : (watch.search(word, id), QStandardPaths::findExecutable(word));
+            : word.contains(u'/') ? word : watch.search(word, id);
         watch.follow(path, id);
-        if (QDir::isAbsolutePath(path) && QFileInfo(path).isFile()) {
-            target = QFileInfo(path).canonicalFilePath(); // The last one counts.
+        if (QDir::isAbsolutePath(path) && evidence.regular(path)) {
+            target = evidence.resolve(path); // The last one counts.
         }
     }
-    const auto next = target.isEmpty() ? QString() : startScriptTarget(target, watch, id, depth - 1);
+    const auto next = target.isEmpty() ? QString() : startScriptTarget(target, watch, evidence, id, depth - 1);
     return next.isEmpty() ? target : next;
 }
 
 // The program that a command line names, and the word after it. A process can
 // rewrite its command into one string with spaces and leave zeros behind. The
 // path can have spaces too, so the shortest one that is a file counts.
-std::pair<QByteArray, QByteArray> commandStart(QByteArray command, const QByteArray &known = {})
+std::pair<QByteArray, QByteArray> commandStart(QByteArray command, Evidence &evidence, const QByteArray &known = {})
 {
     while (command.endsWith('\0'))
         command.chop(1);
@@ -1721,7 +1712,7 @@ std::pair<QByteArray, QByteArray> commandStart(QByteArray command, const QByteAr
         constexpr int maxSpaces = 16; // Text can follow instead of a path.
         auto at = end;
         for (int spaces = 0; end >= 0 && spaces <= maxSpaces; ++spaces) {
-            if (QFileInfo(QFile::decodeName(at < 0 ? command : command.first(at))).isFile()) {
+            if (evidence.regular(QFile::decodeName(at < 0 ? command : command.first(at)))) {
                 end = at;
                 break;
             }
@@ -1738,21 +1729,21 @@ std::pair<QByteArray, QByteArray> commandStart(QByteArray command, const QByteAr
 
 // Chromium names the kind of every helper in the first option. Its command line
 // stays readable. No app's first process has one.
-bool chromiumHelperCommand(const QByteArray &command, const QString &program)
+bool chromiumHelperCommand(const QByteArray &command, const QString &program, Evidence &evidence)
 {
-    const auto option = commandStart(command, QFile::encodeName(program)).second;
+    const auto option = commandStart(command, evidence, QFile::encodeName(program)).second;
     return option == "--type=zygote" || option == "--type=utility" || option == "--type=gpu-process" || option == "--type=renderer";
 }
 
-QSet<QString> loginShells(const QString &path, ProgramWatch &watch)
+QSet<QString> loginShells(const QString &path, ProgramWatch &watch, Evidence &evidence)
 {
     QSet<QString> shells;
     watch.follow(path, {});
-    if (const auto list = readFile(path)) {
+    if (const auto list = evidence.readAll(path, 1024 * 1024)) {
         for (const auto &line : list->split('\n')) {
             if (line.startsWith('/')) {
                 watch.follow(QFile::decodeName(line.trimmed()), {});
-                if (const auto shell = QFileInfo(QFile::decodeName(line.trimmed())).canonicalFilePath(); !shell.isEmpty()) {
+                if (const auto shell = evidence.resolve(QFile::decodeName(line.trimmed())); !shell.isEmpty()) {
                     shells.insert(shell);
                 }
             }
@@ -1872,7 +1863,7 @@ QByteArray mountNamespace(const QDir &process)
     return size > 0 && size < ssize_t(sizeof(target)) ? QByteArray(target, size) : QByteArray();
 }
 
-QString wrapperDirectory(const QString &exe, const QString &root)
+QString wrapperDirectory(const QString &exe, const QString &root, Evidence &evidence)
 {
     const auto folder = QFileInfo(exe).path();
     const auto dir = root != u"/"_s && folder.startsWith(root) ? folder.sliced(root.size()) : folder;
@@ -1883,8 +1874,7 @@ QString wrapperDirectory(const QString &exe, const QString &root)
         || QFileInfo(dir).fileName() == u"bin"_s) {
         return {};
     }
-    QFile file(exe);
-    return file.open(QIODevice::ReadOnly) && file.read(2) == "#!" ? folder : QString();
+    return evidence.read(exe, 2) == "#!"_ba ? folder : QString();
 }
 
 using IdsByPath = QHash<QString, QSet<QString>>;
@@ -2176,10 +2166,11 @@ MemorySnapshot readMemory(const SystemPaths &paths, const QString &prettyName, s
 
 std::optional<MemoryCollector::FileStamp> MemoryCollector::desktopFileStamp(const QByteArray &nativePath)
 {
-    struct stat st {};
-    if (nativePath.isEmpty() || ::stat(nativePath.constData(), &st) != 0 || !S_ISREG(st.st_mode)) {
+    const auto info = nativePath.isEmpty() ? std::nullopt : m_entryEvidence->look(nativePath);
+    if (!info || !S_ISREG(info->st_mode)) {
         return std::nullopt;
     }
+    const auto &st = *info;
     return FileStamp{qint64(st.st_mtim.tv_sec), qint64(st.st_mtim.tv_nsec),
                      qint64(st.st_ctim.tv_sec), qint64(st.st_ctim.tv_nsec),
                      qint64(st.st_size), quint64(st.st_ino), quint64(st.st_dev)};
@@ -2218,6 +2209,8 @@ bool commandScope(const QString &scope, const QString &session)
     return !session.isEmpty() && (scope == session || genericChromiumScope(scope.section(u'/', -1)));
 }
 
+using FileStat = struct stat;
+
 bool MemoryCollector::desktopFilesChanged(bool lookAtPrograms)
 {
     if (!m_paths.waylandSocket.isEmpty())
@@ -2225,6 +2218,7 @@ bool MemoryCollector::desktopFilesChanged(bool lookAtPrograms)
     if (!m_paths.sessionScope.isEmpty()) {
         if (!m_commands) {
             m_commands = std::make_unique<CommandApps>();
+            m_commands->report(*m_entryEvidence);
             m_indexValid = false;
         }
         if (m_commands->refresh(m_paths)) {
@@ -2241,7 +2235,7 @@ bool MemoryCollector::desktopFilesChanged(bool lookAtPrograms)
     for (const auto &id : programs) {
         changed = true;
         if (id.isEmpty()) { // A folder of many programs, or the login shells.
-            m_programs = std::make_unique<ProgramWatch>();
+            m_programs = std::make_unique<ProgramWatch>(m_entryEvidence.get());
             m_loginShells.reset();
             m_entries.clear();
         } else if (const auto entry = m_entries.find(id); entry != m_entries.end()) {
@@ -2249,8 +2243,9 @@ bool MemoryCollector::desktopFilesChanged(bool lookAtPrograms)
         }
     }
     for (const auto &dir : m_watchedDirs) {
-        struct stat st {};
-        const bool exists = ::stat(dir.nativePath.constData(), &st) == 0 && S_ISDIR(st.st_mode);
+        const auto info = m_entryEvidence->look(dir.nativePath);
+        const bool exists = info && S_ISDIR(info->st_mode);
+        const auto st = info.value_or(FileStat{});
         if (exists != dir.exists || (exists
             && (qint64(st.st_mtim.tv_sec) != dir.mtimeSec || qint64(st.st_mtim.tv_nsec) != dir.mtimeNsec
                 || qint64(st.st_ctim.tv_sec) != dir.ctimeSec || qint64(st.st_ctim.tv_nsec) != dir.ctimeNsec
@@ -2297,8 +2292,9 @@ void MemoryCollector::refreshDesktopFiles()
     QSet<int> watches;
     const auto watchDir = [&](const QString &path) {
         const QByteArray native = QFile::encodeName(path);
-        struct stat st {};
-        const bool exists = ::stat(native.constData(), &st) == 0 && S_ISDIR(st.st_mode);
+        const auto info = m_entryEvidence->look(native);
+        const bool exists = info && S_ISDIR(info->st_mode);
+        const auto st = info.value_or(FileStat{});
         m_watchedDirs.append({native, exists,
                               exists ? qint64(st.st_mtim.tv_sec) : 0,
                               exists ? qint64(st.st_mtim.tv_nsec) : 0,
@@ -2321,31 +2317,36 @@ void MemoryCollector::refreshDesktopFiles()
         if (!watchDir(applications.path())) {
             continue;
         }
-        QDirIterator subdirs(applications.path(), QDir::Dirs | QDir::NoDotAndDotDot | QDir::NoSymLinks,
-                             QDirIterator::Subdirectories);
-        while (subdirs.hasNext()) {
-            watchDir(subdirs.next());
-        }
-        // System includes dangling symlinks. Their targets can change elsewhere
-        // without changing any of the applications directory timestamps.
-        QDirIterator it(applications.path(), {u"*.desktop"_s}, QDir::Files | QDir::System, QDirIterator::Subdirectories);
-        while (it.hasNext()) {
-            const auto info = it.nextFileInfo();
-            const auto path = info.filePath();
-            const bool hasFile = info.isFile();
-            const auto nativePath = QFile::encodeName(path);
-            if (info.isSymLink()) {
-                m_watchedLinks.append({nativePath, desktopFileStamp(nativePath)});
-            }
-            if (!hasFile) {
-                continue;
-            }
-            auto id = applications.relativeFilePath(path);
-            id.chop(QStringView(u".desktop").size());
-            id.replace(u'/', u'-');
-            if (!id.isEmpty() && !m_files.contains(id)) {
-                m_files.insert(id, nativePath);
-            }
+        const auto top = QFile::encodeName(applications.path());
+        QList<QByteArray> folders{top};
+        for (qsizetype i = 0; i < folders.size(); ++i) {
+            const auto folder = folders.at(i);
+            // Its own watch comes before the list, so that no change falls in between.
+            if (i)
+                watchDir(QFile::decodeName(folder));
+            m_entryEvidence->list(folder, [&](const QByteArray &name, unsigned char type) {
+                if (name.startsWith('.'))
+                    return;
+                const auto nativePath = folder + '/' + name;
+                if (type == DT_DIR) {
+                    folders.append(nativePath);
+                    return;
+                }
+                constexpr QByteArrayView suffix(".desktop");
+                if (name.size() < suffix.size() || name.last(suffix.size()).compare(suffix, Qt::CaseInsensitive) != 0)
+                    return;
+                // Also dangling links. Their targets can change elsewhere without
+                // changing any of the applications directory timestamps.
+                const auto stamp = type == DT_REG ? std::nullopt : desktopFileStamp(nativePath);
+                if (type == DT_LNK)
+                    m_watchedLinks.append({nativePath, stamp});
+                if (type != DT_REG && !stamp)
+                    return;
+                auto id = QFile::decodeName(nativePath.sliced(top.size() + 1).chopped(suffix.size()));
+                id.replace(u'/', u'-');
+                if (!id.isEmpty() && !m_files.contains(id))
+                    m_files.insert(id, nativePath);
+            });
         }
     }
     for (auto it = m_entries.begin(); it != m_entries.end();) {
@@ -2388,25 +2389,26 @@ void MemoryCollector::refreshDesktopEntry(const QString &id, const QByteArray &n
         return;
     }
     if (entry.nativePath != nativePath || entry.stamp != *stamp) {
-        const KDesktopFile file(QFile::decodeName(nativePath));
+        const auto text = m_entryEvidence->readAll(QFile::decodeName(nativePath), 16 * 1024 * 1024);
+        const auto parsed = text ? m_parser->parse(nativePath, *text, *m_entryEvidence) : EntryText();
         if (!entry.nativePath.isEmpty())
             m_programs->forget(id);
         entry = {nativePath, *stamp, {}, {}, {}, {}};
-        if (visibleApp(file, m_paths.desktops)) {
-            entry.name = file.readName();
-            entry.icon = file.readIcon();
+        if (parsed.visible) {
+            entry.name = parsed.name;
+            entry.icon = parsed.icon;
             if (!m_loginShells) {
-                m_loginShells = loginShells(m_paths.path(u"etc/shells"_s), *m_programs);
+                m_loginShells = loginShells(m_paths.path(u"etc/shells"_s), *m_programs, *m_entryEvidence);
             }
-            const auto program = desktopExecutable(file, *m_loginShells, entry.shortcut, *m_programs, id);
+            const auto program = desktopExecutable(parsed.exec, *m_loginShells, entry.shortcut, *m_programs, *m_entryEvidence, id);
             entry.exe = program.path;
             entry.word = program.word;
-            entry.startupClass = file.desktopGroup().readEntry("StartupWMClass");
+            entry.startupClass = parsed.startupClass;
             entry.commandCandidate = program.commandCandidate;
             entry.identifies = program.identifies;
             entry.plain = program.plain;
-            entry.target = entry.exe.isEmpty() ? QString() : startScriptTarget(entry.exe, *m_programs, id);
-            entry.wrapperDir = wrapperDirectory(entry.exe, QFileInfo(m_paths.root).canonicalFilePath());
+            entry.target = entry.exe.isEmpty() ? QString() : startScriptTarget(entry.exe, *m_programs, *m_entryEvidence, id);
+            entry.wrapperDir = wrapperDirectory(entry.exe, QFileInfo(m_paths.root).canonicalFilePath(), *m_entryEvidence);
         }
         entryChanged();
     }
@@ -2562,9 +2564,21 @@ MemorySnapshot MemoryReaders::readApplications()
 
 MemoryCollector::MemoryCollector(SystemPaths paths)
     : m_paths(std::move(paths))
-    , m_programs(std::make_unique<ProgramWatch>())
+    , m_parser(std::make_unique<EntryParser>(m_paths.desktops))
+    , m_entryEvidence(std::make_unique<Evidence>())
+    , m_processEvidence(std::make_unique<Evidence>())
 {
+    m_programs = std::make_unique<ProgramWatch>(m_entryEvidence.get());
 }
+
+struct MemoryCollector::CompleteEntries {
+    QMap<QString, QByteArray> files;
+    QHash<QString, DesktopEntry> entries;
+    QHash<QString, QSet<QString>> launchers, wrapperDirs;
+    std::optional<QSet<QString>> loginShells;
+    std::shared_ptr<const CommandApps::State> commands; // Only with a login scope.
+    quint64 version = 0;
+};
 
 MemoryReaders &MemoryCollector::memoryReaders()
 {
@@ -2664,6 +2678,42 @@ MemoryCollector::CachedProcessIdentity &MemoryCollector::processIdentity(
     return *identities.insert(pid, {startTime, nameHash, exe, {}, {}, {}, {}, denied});
 }
 
+// Looks up something that a process names. After an error, "again" does the very
+// same with what the process is by then. Until that works, nothing is certain,
+// whatever else can be read (#723).
+template<class Lookup>
+auto MemoryCollector::processLookup(const QString &process, LookupKind kind, Lookup lookup, std::function<void(Evidence &)> again)
+{
+    Evidence evidence;
+    auto result = lookup(evidence);
+    if (evidence.failed()) {
+        m_processEvidence->fail(QFile::encodeName(evidence.file()));
+        m_steamRead.reset(); // Steam's short check needs a complete one before it.
+        const auto known = [&](const UnknownLookup &other) { return other.kind == kind && other.process == process; };
+        if (std::ranges::none_of(m_unknownLookups, known))
+            m_unknownLookups.push_back({process, kind, std::move(again)});
+    }
+    return result;
+}
+
+std::optional<QString> MemoryCollector::readCommandOwner(const QDir &process, const QString &exe, bool denied, bool login)
+{
+    const auto ask = [this](const QString &path, const QString &exe, bool denied, bool login, Evidence &evidence) {
+        m_commands->report(evidence);
+        auto owner = m_commands->owner(QDir(path), exe, denied, login);
+        m_commands->report(*m_entryEvidence);
+        return owner;
+    };
+    const auto path = process.path();
+    return processLookup(path, login ? LookupKind::LoginOwner : LookupKind::Owner,
+        [&](Evidence &evidence) { return ask(path, exe, denied, login, evidence); },
+        [=](Evidence &evidence) {
+            bool denied = false;
+            const auto exe = processExe(QDir(path), &denied);
+            ask(path, exe, denied, login, evidence);
+        });
+}
+
 std::optional<QString> MemoryCollector::commandOwner(CachedProcessIdentity &identity, const QDir &process, bool login)
 {
     if (login && !identity.denied && steamClient(identity.executable))
@@ -2673,7 +2723,9 @@ std::optional<QString> MemoryCollector::commandOwner(CachedProcessIdentity &iden
         identity.byCommand.reset();
     identity.loginCommand = login;
     if (!identity.byCommand) {
-        const auto owner = m_commands->owner(process, identity.executable, identity.denied, login);
+        const auto owner = readCommandOwner(process, identity.executable, identity.denied, login);
+        if (m_processEvidence->failed())
+            return std::nullopt; // Nothing to remember. The update has no result.
         identity.byCommand = owner.value_or(QString());
         identity.oldClaim = !owner;
     }
@@ -2731,7 +2783,18 @@ QString MemoryCollector::launcherInUnit(CachedProcessIdentity &identity, const Q
     return !owner.isEmpty() && owner != unitApp && startsProgram(unitApp, identity.executable) ? unitApp : owner;
 }
 
-bool MemoryCollector::commandNamesOtherApp(const QDir &process, const QString &rowApp) const
+// The program that a command names, resolved like the launchers in desktopExecutable().
+static QString namedProgram(const QByteArray &command, Evidence &evidence)
+{
+    const auto program = QFile::decodeName(commandStart(command, evidence).first);
+    // Chromium starts its helpers as /proc/self/exe, which would be this app here.
+    if (program.startsWith(u"/proc/"_s))
+        return {};
+    const auto resolved = QDir::isAbsolutePath(program) ? evidence.resolve(program) : QString();
+    return resolved.isEmpty() ? program : resolved;
+}
+
+bool MemoryCollector::commandNamesOtherApp(const QDir &process, const QString &rowApp)
 {
     const auto command = readFileCapped(process.filePath(u"cmdline"_s), 4096);
     auto comm = readFile(process.filePath(u"comm"_s));
@@ -2739,17 +2802,16 @@ bool MemoryCollector::commandNamesOtherApp(const QDir &process, const QString &r
         comm->chop(1);
     if (!command || !comm || comm->isEmpty())
         return true;
-    auto program = QFile::decodeName(commandStart(*command).first);
-    // Chromium starts its helpers as /proc/self/exe, which would be this app here.
-    if (program.startsWith(u"/proc/"_s))
-        program.clear();
+    const auto path = process.path();
+    const auto program = processLookup(path, LookupKind::Program,
+        [&](Evidence &evidence) { return namedProgram(*command, evidence); },
+        [path](Evidence &evidence) {
+            namedProgram(readFileCapped(QDir(path).filePath(u"cmdline"_s), 4096).value_or(QByteArray()), evidence);
+        });
 
     // A full path that is a launcher decides. Its file name could match others.
     QSet<QString> byProgram, byComm;
     if (QDir::isAbsolutePath(program)) {
-        // Resolved like the launchers in desktopExecutable().
-        if (const auto resolved = QFileInfo(program).canonicalFilePath(); !resolved.isEmpty())
-            program = resolved;
         byProgram = m_launchers.value(program);
         if (byProgram.isEmpty()) {
             if (const auto owner = launcherOwner(program, m_launchers, m_wrapperDirs); !owner.isEmpty())
@@ -2807,12 +2869,13 @@ QString MemoryCollector::controlExecutable(const DesktopEntry &entry, const QStr
 
 // Only requested by the picker, on its worker. A missing key is unknown,
 // an empty value ambiguous. Reserve the empty key for the selected group.
-QHash<QString, QString> MemoryCollector::windowNames(const QString &row)
+std::optional<QHash<QString, QString>> MemoryCollector::windowNames(const QString &row)
 {
     const std::lock_guard lock(m_collectionMutex);
-    if (desktopFilesChanged())
-        refreshDesktopFiles();
-    ensureProcessIndex({});
+    repeatLookups();
+    refreshEntries({});
+    if (!finishRead(false) || m_retryEntries || !m_unknownLookups.empty())
+        return std::nullopt;
     QHash<QString, QString> names;
     if (steamGame(row))
         names.insert({}, row);
@@ -2843,52 +2906,197 @@ QHash<QString, QString> MemoryCollector::windowNames(const QString &row)
     return names;
 }
 
+// A list with an error isn't used, not even the rest of it: a missing entry can
+// be a rival of any other (#714). So everything goes back to the last complete
+// one, and the next try starts from nothing.
+void MemoryCollector::dropEntries()
+{
+    // Without the claims of command lines, a login scope would look different.
+    if (m_complete && m_commands && !m_complete->commands)
+        m_complete.reset();
+    if (m_complete) {
+        m_files = m_complete->files;
+        m_entries = m_complete->entries;
+        m_launchers = m_complete->launchers;
+        m_wrapperDirs = m_complete->wrapperDirs;
+        m_loginShells = m_complete->loginShells;
+        if (m_commands)
+            m_commands->restore(*m_complete->commands);
+        m_desktopVersion = m_complete->version;
+    } else {
+        m_files.clear();
+        m_entries.clear();
+        m_launchers.clear();
+        m_wrapperDirs.clear();
+        ++m_desktopVersion;
+    }
+    m_games.clear();
+    m_indexValid = m_complete != nullptr;
+    for (auto &identity : m_processIdentities) {
+        identity.byCommand.reset();
+        identity.launcher.reset();
+    }
+}
+
+bool MemoryCollector::refreshEntries(std::stop_token stop, bool look, bool fresh)
+{
+    constexpr auto Retry = std::chrono::seconds(30);
+    const bool again = m_retryEntries.has_value();
+    if (again && !fresh && std::chrono::steady_clock::now() < *m_retryEntries) {
+        // The login scope and the mounts to avoid are about now.
+        if (!m_paths.waylandSocket.isEmpty())
+            resolveSession();
+        if (!m_paths.sessionScope.isEmpty()) {
+            if (!m_commands) {
+                m_commands = std::make_unique<CommandApps>();
+                m_commands->report(*m_entryEvidence);
+                dropEntries();
+            }
+            if (m_commands->refreshMounts(m_paths)) {
+                for (auto &identity : m_processIdentities)
+                    identity.byCommand.reset();
+            }
+        }
+        return m_complete != nullptr;
+    }
+    m_entryEvidence->clear();
+    bool changed = desktopFilesChanged(look);
+    std::vector<Game> games;
+    if (fresh || again) {
+        // Whatever is remembered, also about files that nobody reports (#699).
+        games = m_games;
+        m_entryEvidence->clear();
+        m_programs = std::make_unique<ProgramWatch>(m_entryEvidence.get());
+        m_loginShells.reset();
+        m_entries.clear();
+        if (m_commands)
+            m_commands->readAgain();
+        changed = true;
+    }
+    if (changed)
+        refreshDesktopFiles();
+    const bool finished = ensureProcessIndex(stop, look);
+    m_parser->closeCopy();
+    m_parser->keep(m_files);
+    if (m_entryEvidence->failed()) {
+        dropEntries();
+        // It may be about a file that no entry needs any more. Only a reading
+        // of everything can tell.
+        if (finished && !fresh && !again)
+            return refreshEntries(stop, false, true);
+        m_steamRead.reset();
+        m_retryEntries = std::chrono::steady_clock::now() + Retry;
+        const std::lock_guard lock(m_stateMutex);
+        ++m_ticket;
+        m_available = false;
+        m_unreadable = m_entryEvidence->file();
+        return finished && m_complete;
+    }
+    if (!finished)
+        return false;
+    m_retryEntries.reset();
+    const auto sameClaims = [&] {
+        return m_commands ? m_complete->commands && m_complete->commands->claims == m_commands->claims() : !m_complete->commands;
+    };
+    if ((fresh || again) && m_complete && m_complete->files == m_files && m_complete->entries == m_entries && sameClaims()) {
+        // Nothing new for the pages.
+        m_desktopVersion = m_complete->version;
+        m_games = std::move(games);
+    } else if (!m_complete || m_complete->version != m_desktopVersion) {
+        m_complete = std::make_unique<CompleteEntries>(
+            CompleteEntries{m_files, m_entries, m_launchers, m_wrapperDirs, m_loginShells,
+                            m_commands ? m_commands->save() : nullptr, m_desktopVersion});
+    }
+    return true;
+}
+
+void MemoryCollector::repeatLookups()
+{
+    m_processEvidence->clear();
+    std::erase_if(m_unknownLookups, [](const UnknownLookup &lookup) {
+        // In /proc, so it doesn't wait. A process that has ended has no program
+        // any more. If that can't be told, the lookup would find nothing either,
+        // which says nothing.
+        char program[1];
+        const auto link = QFile::encodeName(lookup.process + u"/exe"_s);
+        if (uninterrupted([&] { return ::readlink(link.constData(), program, sizeof(program)); }) < 0 && errno != EACCES && errno != EPERM)
+            return errno == ENOENT || errno == ESRCH;
+        // The same goes for what the lookup needs to know about the process.
+        for (const auto &name : {u"/cmdline"_s, u"/comm"_s}) {
+            QFile file(lookup.process + name);
+            if (!file.open(QIODevice::ReadOnly | QIODevice::Unbuffered) || (file.read(1), file.error() != QFileDevice::NoError))
+                return false;
+        }
+        Evidence evidence;
+        lookup.again(evidence);
+        return !evidence.failed();
+    });
+}
+
+// At the end of every update and check. An error about one process counts for
+// all of them, because it can change the app of others (#719).
+bool MemoryCollector::finishRead(bool page)
+{
+    const bool known = (m_complete || !m_retryEntries) && !m_processEvidence->failed();
+    const std::lock_guard lock(m_stateMutex);
+    if (!known)
+        ++m_ticket;
+    if (m_processEvidence->failed())
+        m_unreadable = m_processEvidence->file();
+    m_available = known && !m_retryEntries && m_unknownLookups.empty();
+    if (page) {
+        m_appInfo = {!known ? AppInfo::Missing : m_retryEntries ? AppInfo::Old : AppInfo::Current,
+                     m_processEvidence->failed() ? m_processEvidence->file() : m_retryEntries ? m_entryEvidence->file() : QString()};
+    }
+    return known;
+}
+
+std::optional<quint64> MemoryCollector::ticket() const
+{
+    const std::lock_guard lock(m_stateMutex);
+    return m_available ? std::optional(m_ticket) : std::nullopt;
+}
+
+QString MemoryCollector::unreadableFile() const
+{
+    const std::lock_guard lock(m_stateMutex);
+    return m_unreadable;
+}
+
+AppInfo MemoryCollector::appInfo() const
+{
+    const std::lock_guard lock(m_stateMutex);
+    return m_appInfo;
+}
+
 // The pages may miss a change that nobody reports. An action may not, so it
 // reads every entry and what it starts again, whatever is remembered (#699).
 bool MemoryCollector::readEntriesForAction(const QString &app)
 {
     // Steam asks again before every signal. Compare the files then.
     const auto now = std::chrono::steady_clock::now();
-    const bool again = steamClientId(app) && m_steamRead && now - *m_steamRead < std::chrono::seconds(1);
+    const bool again = steamClientId(app) && !m_retryEntries && m_steamRead && now - *m_steamRead < std::chrono::seconds(1);
     // Only a collector that has never read anything has nothing to forget. One
     // without entries can still remember the login shells (#702).
-    const bool first = !m_filesLoaded;
-    if (desktopFilesChanged(again))
-        refreshDesktopFiles();
-    if (first || again)
-        return ensureProcessIndex({}, again);
-    if (!ensureProcessIndex({}))
+    const bool fresh = m_filesLoaded && !again;
+    if (!refreshEntries({}, again, fresh) || m_retryEntries)
         return false;
-    const auto version = m_desktopVersion;
-    const auto files = m_files;
-    const auto entries = m_entries;
-    auto games = m_games;
-    const auto claims = m_commands ? m_commands->claims() : CommandApps::Claims();
-    m_programs = std::make_unique<ProgramWatch>();
-    m_loginShells.reset();
-    m_entries.clear();
-    if (m_commands)
-        m_commands->readAgain();
-    refreshDesktopFiles();
-    if (!ensureProcessIndex({}))
-        return false;
-    if (m_files == files && m_entries == entries && (!m_commands || m_commands->claims() == claims)) {
-        // Nothing new for the pages.
-        m_desktopVersion = version;
-        m_games = std::move(games);
-    }
-    if (steamClientId(app))
+    if (steamClientId(app) && fresh)
         m_steamRead = now;
     return true;
 }
 
-QSet<QString> MemoryCollector::scopedControlPids(const QString &app, const QHash<QString, QString> &targetScopes)
+std::optional<QSet<QString>> MemoryCollector::scopedControlPids(const QString &app, const QHash<QString, QString> &targetScopes,
+                                                                quint64 *ticket)
 {
     if (app.isEmpty() || targetScopes.isEmpty())
-        return {};
+        return QSet<QString>();
     const std::lock_guard lock(m_collectionMutex);
-    if (!readEntriesForAction(app))
-        return {};
+    repeatLookups();
+    if (!readEntriesForAction(app) || !m_unknownLookups.empty()) {
+        finishRead(false);
+        return std::nullopt;
+    }
 
     const auto &session = m_paths.sessionScope;
     const auto slice = u"/user.slice/user-%1.slice/user@%1.service/app.slice/"_s.arg(m_paths.uid);
@@ -2974,7 +3182,7 @@ QSet<QString> MemoryCollector::scopedControlPids(const QString &app, const QHash
                 if (sample && denied) {
                     // Without an identity it and its children are left alone.
                     // Its mount namespace is hidden too.
-                    const auto owner = commands ? m_commands->owner(process, {}, true) : QString();
+                    const auto owner = commands ? readCommandOwner(process, {}, true) : QString();
                     if (owner && !commandNamesOtherApp(process, app))
                         identity = Identity{parent, *owner, true};
                 } else if (sample && !executable.isEmpty() && !nameSpace.isEmpty() && !hostMount.isEmpty()) {
@@ -3079,6 +3287,13 @@ QSet<QString> MemoryCollector::scopedControlPids(const QString &app, const QHash
     // already checked. A duplicate disqualifies the PID in either order.
     if (current)
         verified.subtract(current->excluded);
+    // Also an error that only the last look has met.
+    if (!finishRead(false) || m_retryEntries)
+        return std::nullopt;
+    if (ticket) {
+        const std::lock_guard state(m_stateMutex);
+        *ticket = m_ticket;
+    }
     return verified;
 }
 
@@ -3147,22 +3362,23 @@ bool MemoryCollector::ordinarySessionApp(int pid)
     AppAttribution data;
     data.fresh.emplace();
     const auto key = QString::number(pid);
+    // Only something certain may weaken the warning.
+    const auto known = [&] { return !check.m_retryEntries && !check.m_processEvidence->failed(); };
     if (!check.readAppInventory(data, {}) || data.excluded.contains(key)
         || data.scopes.value(key) != paths.sessionScope || !check.resolveAppAttribution(data, {})
         || !processInScope(QDir(paths.path(u"proc/"_s + key)), paths.sessionScope))
         return false;
     for (auto group = data.groups.cbegin(); group != data.groups.cend(); ++group) {
         if (group->contains(key))
-            return !paths.drawsDesktop(group.key());
+            return known() && !paths.drawsDesktop(group.key());
     }
     return false;
 }
 
 bool MemoryCollector::readAppInventory(AppAttribution &data, std::stop_token stop)
 {
-    if (desktopFilesChanged()) {
-        refreshDesktopFiles();
-    }
+    if (!refreshEntries(stop))
+        return false;
 
     const auto &paths = m_paths;
     const QDir userManager(paths.path(u"sys/fs/cgroup/user.slice/user-%1.slice/user@%1.service"_s.arg(paths.uid)));
@@ -3184,9 +3400,6 @@ bool MemoryCollector::readAppInventory(AppAttribution &data, std::stop_token sto
     }
     needsProcessIndex = !unmatched.isEmpty()
         || std::ranges::any_of(appScopes, [](const AppScope &scope) { return !scope.app.isEmpty(); });
-    if (needsProcessIndex && !ensureProcessIndex(stop)) {
-        return false;
-    }
     for (auto it = groups.begin(); it != groups.end();) {
         const auto entry = m_entries.constFind(it.key());
         if (it->isEmpty() || (!steamGame(it.key()) && (entry == m_entries.cend() || entry->name.isEmpty()))) {
@@ -3297,7 +3510,13 @@ bool MemoryCollector::resolveAppAttribution(AppAttribution &data, std::stop_toke
     // Read again each time, because a helper looks like its main process until it
     // runs its own command, and a hidden one shows no other change.
     const auto chromiumHelper = [&](const QString &pid) {
-        return chromiumHelperCommand(readFileCapped(QDir(proc.filePath(pid)).filePath(u"cmdline"_s), 4096).value_or(QByteArray()), programOf(pid));
+        const auto isHelper = [](const QString &path, const QString &program, Evidence &evidence) {
+            return chromiumHelperCommand(readFileCapped(QDir(path).filePath(u"cmdline"_s), 4096).value_or(QByteArray()), program, evidence);
+        };
+        const auto path = proc.filePath(pid);
+        return processLookup(path, LookupKind::Helper,
+            [&](Evidence &evidence) { return isHelper(path, programOf(pid), evidence); },
+            [=](Evidence &evidence) { isHelper(path, processExe(QDir(path)), evidence); });
     };
 
     // A process that moved has no launcher when several apps share its program,
@@ -3563,14 +3782,15 @@ void MemoryCollector::pruneProcessIdentities(const AppAttribution &data)
 bool MemoryCollector::refreshProcessDesktopFiles()
 {
     const std::lock_guard lock(m_collectionMutex);
-    const bool changed = desktopFilesChanged();
-    if (changed)
-        refreshDesktopFiles();
-    else if (!m_desktopWatchesComplete)
-        ensureProcessIndex({});
+    const auto before = m_desktopVersion;
+    refreshEntries({});
+    if (!m_ownersMissing) {
+        repeatLookups();
+        m_ownersMissing = !finishRead(true);
+    }
     // Whoever saw it first, Processes hasn't yet (#695).
     const auto shown = std::exchange(m_processVersion, m_desktopVersion);
-    return changed || (shown && *shown != m_desktopVersion);
+    return m_ownersMissing || shown.value_or(before) != m_desktopVersion;
 }
 
 // Only the two pages need a display label. Never consult the wrapper's
@@ -3657,8 +3877,15 @@ QHash<uint, QString> MemoryCollector::readProcessOwners(std::stop_token stop, co
         m_readBuffer.reserve(4096);
     }
     AppAttribution data;
-    if (!readAppInventory(data, stop)) {
+    repeatLookups();
+    const auto missing = [&]() -> QHash<uint, QString> {
+        // Also an update that was stopped can have met an error.
+        if (!stop.stop_requested() || m_processEvidence->failed())
+            m_ownersMissing = !finishRead(true);
         return {};
+    };
+    if (!readAppInventory(data, stop)) {
+        return missing();
     }
     if (capture) {
         data.captured = true;
@@ -3673,8 +3900,8 @@ QHash<uint, QString> MemoryCollector::readProcessOwners(std::stop_token stop, co
             data.samples.insert(QString::number(process.pid), sample);
         }
     }
-    if (!resolveAppAttribution(data, stop)) {
-        return {};
+    if (!resolveAppAttribution(data, stop) || m_processEvidence->failed()) {
+        return missing();
     }
     QHash<uint, QString> owners;
     for (auto group = data.groups.cbegin(); group != data.groups.cend(); ++group) {
@@ -3697,6 +3924,7 @@ QHash<uint, QString> MemoryCollector::readProcessOwners(std::stop_token stop, co
         return {};
     }
     pruneProcessIdentities(data);
+    m_ownersMissing = !finishRead(true);
     return owners;
 }
 
@@ -3718,8 +3946,20 @@ MemorySnapshot MemoryCollector::read(const QString &prettyName, std::stop_token 
     }
     MemorySnapshot result = memoryReaders().readApplications();
     AppAttribution attribution;
+    repeatLookups();
+    // Everything but the apps doesn't depend on their files.
+    const auto withoutApps = [&]() -> MemorySnapshot {
+        if (!stop.stop_requested() || m_processEvidence->failed())
+            finishRead(true);
+        if (stop.stop_requested())
+            return {};
+        result.appsKnown = false;
+        return result;
+    };
     if (!readAppInventory(attribution, stop)) {
-        return {};
+        if (sharedCpu && !stop.stop_requested())
+            sharedCpu(stop);
+        return withoutApps();
     }
 
     // Take CPU snapshots together, before any PSS page walks. Keep the same
@@ -3731,8 +3971,8 @@ MemorySnapshot MemoryCollector::read(const QString &prettyName, std::stop_token 
     const auto systemCpuSample = sharedCpu ? sharedCpu(stop) : readSystemCpu();
     const auto interval = !resetCpuBaseline && systemCpuSample && m_previousSystemCpu
         ? cpuInterval(*m_previousSystemCpu, *systemCpuSample) : std::nullopt;
-    if (!resolveAppAttribution(attribution, stop)) {
-        return {};
+    if (!resolveAppAttribution(attribution, stop) || m_processEvidence->failed()) {
+        return withoutApps();
     }
     const QDir proc(paths.path(u"proc"_s));
     const auto &groups = attribution.groups;
@@ -3986,6 +4226,7 @@ MemorySnapshot MemoryCollector::read(const QString &prettyName, std::stop_token 
     m_previousSystemCpu = systemCpuSample;
     m_previousCpuBootTicks = bootTicks;
     m_previousSample = sampleStarted;
+    finishRead(true);
     return result;
 }
 }

@@ -143,6 +143,7 @@ private:
         std::optional<CpuSampleTime> usageSample;
         bool usageInterrupted = false;
         bool preserveAppCpu = false;
+        AppInfo appInfo; // On Applications and Processes.
     };
 
     struct ElidedLabel {
@@ -172,6 +173,10 @@ private:
     bool canControlApplication(const QString &id) const;
     const AppMemory *selectedApplication() const;
     struct CloseRequest;
+    // Ends the request and says so if app information isn't complete any more.
+    bool closeRefused(CloseRequest *request);
+    void showAppsUnavailable(const QString &title);
+    void showAppInfo(const AppInfo &info);
     QModelIndexList applicationWindows(const QSet<int> &pids) const;
     QModelIndexList unverifiedWindows(const CloseRequest &request) const;
     void closeSelectedApplication();
@@ -503,6 +508,8 @@ private:
     QLabel *m_available;
     QLabel *m_swap;
     QTreeView *m_apps;
+    QLabel *m_appsNotice = nullptr;
+    AppInfo m_appInfo;
     ApplicationMemoryModel *m_model;
 };
 }

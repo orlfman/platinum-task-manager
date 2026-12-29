@@ -3,6 +3,8 @@
 
 #pragma once
 
+#include "evidence_p.h"
+
 #include <QByteArray>
 #include <QList>
 #include <QSet>
@@ -20,7 +22,8 @@ namespace About
 class ProgramWatch
 {
 public:
-    ProgramWatch() = default;
+    // Errors on the way go to evidence, which has to live longer.
+    explicit ProgramWatch(Evidence *evidence = nullptr) : m_evidence(evidence ? evidence : &m_own) {}
     ~ProgramWatch();
     ProgramWatch(const ProgramWatch &) = delete;
     ProgramWatch &operator=(const ProgramWatch &) = delete;
@@ -29,8 +32,9 @@ public:
     // Remembers every name on the way to it, also of links and what is missing.
     // Returns where it leads (/ is empty), or nothing if something is missing.
     std::optional<QByteArray> follow(const QString &path, const QString &id);
-    // The same for every place where PATH could find a program.
-    void search(const QString &program, const QString &id);
+    // The same for every place where PATH could find a program. Returns the
+    // first one, as QStandardPaths::findExecutable() does.
+    QString search(const QString &program, const QString &id);
     void forget(const QString &id);
     // Whose files may have changed since the last call. An empty ID means
     // everyone's, and that a new watch has to be made. Not every filesystem
@@ -56,8 +60,10 @@ private:
         std::vector<Name> names; // Sorted. Most folders have one or two.
     };
     void report(const Name &name);
-    static std::optional<Stamp> stamp(const QByteArray &path);
+    std::optional<Stamp> stamp(const QByteArray &path);
     std::optional<Stamp> remember(const QByteArray &folder, const QByteArray &name, const QString &id, bool last);
+    Evidence m_own;
+    Evidence *m_evidence;
     int m_fd = -1;
     bool m_started = false;
     std::vector<Folder> m_folders; // Sorted by path. Several can share a watch.

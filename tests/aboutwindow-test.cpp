@@ -14100,7 +14100,7 @@ private Q_SLOTS:
         using Match = About::ForeignClose;
         const auto match = [&](int i) { return picker.match(tasks.find(i)->index()); };
         for (const auto &id : {u"steam"_s, u"steam/42"_s, u"steam_app_42"_s}) {
-            picker.names = collector.windowNames(id);
+            picker.names = collector.windowNames(id).value();
             QCOMPARE(match(1), id == u"steam" ? Match::Selected : Match::Other);
             QCOMPARE(match(2), id == u"steam/42" ? Match::Selected : Match::Other);
             QCOMPARE(match(3), Match::Other);
@@ -14327,7 +14327,7 @@ private Q_SLOTS:
         QObject tasksHolder;
         tasks.create(&tasksHolder);
         picker.appRole = tasks.appId;
-        picker.names = collector.windowNames(u"org.test.Draw"_s);
+        picker.names = collector.windowNames(u"org.test.Draw"_s).value();
         using Match = About::ForeignClose;
         const auto add = [&](int n, const QString &name, int parent = 0) {
             tasks.foreign(n, name, parent);
@@ -14346,17 +14346,17 @@ private Q_SLOTS:
         QCOMPARE(add(11, {}, 9), Match::Other);
         QCOMPARE(add(12, {}), Match::Unknown);
         QCOMPARE(add(13, u"missing"_s, 8), Match::Selected);
-        picker.names = collector.windowNames(u"flat1"_s);
+        picker.names = collector.windowNames(u"flat1"_s).value();
         QCOMPARE(add(14, u"flatpak"_s), Match::Ambiguous);
         QCOMPARE(add(15, u"flat2"_s), Match::Other);
         QCOMPARE(add(16, u"flat1"_s), Match::Selected);
-        picker.names = collector.windowNames(u"browser"_s);
+        picker.names = collector.windowNames(u"browser"_s).value();
         QCOMPARE(add(17, u"crx_mail"_s), Match::Other);
         QCOMPARE(add(18, u"web"_s), Match::Ambiguous);
-        picker.names = collector.windowNames(u"mail"_s);
+        picker.names = collector.windowNames(u"mail"_s).value();
         QCOMPARE(add(19, u"BrowserMain"_s), Match::Other);
         QCOMPARE(add(20, u"crx_mail"_s), Match::Selected);
-        picker.names = collector.windowNames(u"jailed-a"_s);
+        picker.names = collector.windowNames(u"jailed-a"_s).value();
         QCOMPARE(add(21, u"AppB"_s), Match::Other);
         QCOMPARE(add(22, u"runner"_s), Match::Ambiguous);
         QCOMPARE(add(23, u"AppA"_s), Match::Selected);
@@ -14412,6 +14412,167 @@ private Q_SLOTS:
         QTRY_VERIFY(!window.m_endingTask && !window.findChild<QMessageBox *>());
         checkCloseReleased(window, tasks, f);
         QVERIFY(f.sent.isEmpty());
+    }
+
+    void actionsWithoutAppInfo_data()
+    {
+        QTest::addColumn<QString>("action");
+        QTest::addColumn<bool>("recovered");
+        for (const auto *name : {"kwin", "labwc", "labwc-quit", "labwc-skipped", "end-task", "steam"}) {
+            for (const bool recovered : {false, true})
+                QTest::addRow("%s-%s", name, recovered ? "recovered" : "gone") << QString::fromLatin1(name) << recovered;
+        }
+    }
+
+    // App information goes away at the first, second, third … time that an action
+    // asks for it, for good or only for a moment. From then on no window is closed
+    // and nothing gets a signal (#712, #720).
+    void actionsWithoutAppInfo()
+    {
+        QFETCH(QString, action);
+        QFETCH(bool, recovered);
+        const bool end = action == u"end-task", foreign = action.startsWith(u"labwc");
+        const auto id = action == u"steam" ? u"steam"_s : u"editor"_s;
+        // With a new number at the first question it's simply a new action.
+        const int start = recovered ? 1 : 0;
+        // Its answer starts a new End Task, which may work after a moment. So the
+        // moment is while the question is open.
+        const bool asking = recovered && action == u"labwc-skipped";
+        int last = asking ? 1000 : start;
+        bool finished = false;
+        while (!finished && last < start + 40 + 1000 * asking) {
+            EndTaskFixture f;
+            f.process(41001);
+            f.process(41002);
+            auto app = closeRow(id, {41001, 41002});
+            if (action == u"labwc-skipped") { // One that can't be verified. The answer is a new End Task.
+                f.process(41003);
+                app.pids.insert(u"41003"_s);
+            }
+            f.app(id, 41001, "Test", "Exec=/usr/bin/test-program\n");
+            TestWindowTasks tasks;
+            tasks.list = foreign ? TestWindowTasks::Foreign : TestWindowTasks::KWin;
+            tasks.onCreate = [&] {
+                if (action == u"labwc") {
+                    tasks.foreign(1, id);
+                    tasks.foreign(2, id);
+                } else if (!foreign && !end) {
+                    tasks.add(41001, id);
+                    tasks.add(41002, id);
+                }
+            };
+            std::atomic_int asked = 0, done = -1;
+            std::atomic_bool changed = false;
+            const auto touched = [&] { return int(tasks.closed.size() + f.sent.size()); };
+            f.source.ticket = [&]() -> std::optional<quint64> {
+                if (++asked <= last && !changed)
+                    return 1;
+                if (done < 0)
+                    done = touched();
+                return recovered ? std::optional<quint64>(2) : std::nullopt;
+            };
+            Window window(f.paths);
+            window.m_taskPlugin = &tasks;
+            window.m_endTaskSource = std::make_shared<About::EndTaskSource>(f.source);
+            publishCloseRows(window, {app});
+            selectCloseRow(window, app.name);
+            if (end)
+                window.endApplication(id);
+            else
+                window.m_closeApplication->trigger();
+            QString message;
+            bool advanced = false;
+            QDeadlineTimer deadline(6000);
+            while (!deadline.hasExpired() && message.isEmpty()) {
+                QTest::qWait(1);
+                if (auto *choices = window.findChild<QListWidget *>(u"closeChoices"_s); choices && choices->window()->isVisible()) {
+                    window.findChild<QPushButton *>(u"closeSelected"_s)->click();
+                    continue;
+                }
+                if (auto *box = window.findChild<QMessageBox *>(); box && box->isVisible()) {
+                    QAbstractButton *accept = nullptr;
+                    for (auto *button : box->buttons()) {
+                        if (box->buttonRole(button) == QMessageBox::DestructiveRole)
+                            accept = button;
+                    }
+                    if (accept) {
+                        changed = asking;
+                        accept->click();
+                    }
+                    else
+                        message = box->text();
+                    continue;
+                }
+                auto *request = window.m_closes.value(id);
+                if (request && tasks.closed.size() == 2 && tasks.model && !std::exchange(advanced, true)) {
+                    for (const auto &closed : QStringList(tasks.closed))
+                        tasks.remove(closed.toInt());
+                    if (window.m_closes.value(id) == request)
+                        window.advanceClose(request); // Doesn't wait for the timer.
+                }
+                if (window.m_closes.isEmpty() && !window.m_endingTask && !window.findChild<QMessageBox *>()
+                    && (done >= 0 || !f.sent.isEmpty()))
+                    break;
+            }
+            const auto text = u"%1, question %2: %3"_s.arg(action).arg(last + 1).arg(message).toUtf8();
+            const auto *where = text.constData();
+            QVERIFY2(!deadline.hasExpired(), where);
+            finished = done < 0;
+            if (finished) {
+                QCOMPARE(f.sent.size(), 2);
+            } else {
+                QVERIFY2(message.contains(u"can't be verified"_s), where);
+                QVERIFY2(touched() == done, where);
+            }
+            for (auto *box : window.findChildren<QMessageBox *>())
+                box->reject();
+            QTRY_VERIFY(window.m_closes.isEmpty() && !window.m_endingTask);
+            ++last;
+            if (asking) {
+                QVERIFY(!finished);
+                return;
+            }
+        }
+        QVERIFY(finished);
+        QVERIFY2(last >= (end ? 4 : 6), qPrintable(QString::number(last)));
+    }
+
+    // Without app information the last rows stay, and the page says why.
+    void appsNotice()
+    {
+        EndTaskFixture f;
+        const auto app = closeRow(u"editor"_s, {41001});
+        Window window(f.paths);
+        publishCloseRows(window, {app}, 1000);
+        QCOMPARE(window.m_apps->model()->rowCount(), 1);
+        QVERIFY(!window.m_appsNotice->isVisible());
+        const auto update = [&](About::AppInfo::State state, bool known, QList<About::AppMemory> apps, quint64 total) {
+            Window::Refresh refresh{};
+            refresh.task.page = Window::Page::Applications;
+            refresh.memory.emplace().apps = std::move(apps);
+            refresh.memory->appsKnown = known;
+            refresh.memory->total = total;
+            refresh.appInfo = {state, state == About::AppInfo::Current ? QString() : u"/mnt/nas/"_s + QString(200, u'x') + u"/start.sh"_s};
+            window.applyResult(refresh);
+        };
+        update(About::AppInfo::Missing, false, {}, 2000);
+        QCOMPARE(window.m_apps->model()->rowCount(), 1);
+        QVERIFY(window.m_total->text().startsWith(u'2')); // The rest goes on.
+        QVERIFY(window.m_appsNotice->isVisible());
+        QVERIFY(window.m_appsNotice->text().contains(u"can't be read"_s) && window.m_appsNotice->text().endsWith(u"start.sh"_s));
+        QVERIFY(window.m_appsNotice->toolTip().contains(QString(200, u'x')));
+        const int width = window.minimumWidth();
+        QVERIFY(window.m_appsNotice->minimumSizeHint().width() <= width);
+        window.selectPage(Window::Page::Processes); // Made only now.
+        auto *notice = window.m_processPage->findChild<QLabel *>(u"processNotice"_s);
+        QVERIFY(notice && notice->text().startsWith(u"App names"_s) && !notice->isHidden());
+        window.selectPage(Window::Page::Applications);
+        update(About::AppInfo::Old, true, {app, closeRow(u"other"_s, {41002})}, 2000);
+        QCOMPARE(window.m_apps->model()->rowCount(), 2);
+        QVERIFY(window.m_appsNotice->text().contains(u"out of date"_s));
+        update(About::AppInfo::Current, true, {app}, 2000);
+        QVERIFY(!window.m_appsNotice->isVisible());
+        QVERIFY(notice->isHidden());
     }
 
     void foreignActions_data()

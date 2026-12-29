@@ -136,6 +136,7 @@ struct MemorySnapshot {
     // A missing value means the swap table was unreadable.
     std::optional<SwapDevices> swaps;
     QList<AppMemory> apps;
+    bool appsKnown = true; // Without it apps is empty, but that says nothing.
     std::optional<quint64> free; // MemFree, for the Memory history fallback.
 };
 
@@ -156,6 +157,19 @@ bool commandRuntime(const QString &path);
 bool commandScope(const QString &scope, const QString &session);
 
 class ProgramWatch;
+class Evidence;
+class EntryParser;
+// What is known about the installed apps, for the pages.
+struct AppInfo {
+    enum State {
+        Current,
+        Old, // A file can't be read. The apps are from the last complete list.
+        Missing, // There is no list, or an update without an answer.
+    } state = Current;
+    QString file; // The first one that can't be read.
+    bool operator==(const AppInfo &) const = default;
+};
+
 class MemoryCollector
 {
 public:
@@ -195,8 +209,17 @@ public:
     QHash<uint, QString> readProcessOwners(std::stop_token stop = {}, const QList<OwnerProcess> *capture = nullptr,
                                           const QByteArray *hostMount = nullptr,
                                           QHash<QString, ProcessApplication> *applications = nullptr);
-    QHash<QString, QString> windowNames(const QString &row);
-    QSet<QString> scopedControlPids(const QString &app, const QHash<QString, QString> &targetScopes);
+    // Both are empty if a file that decides about apps can't be read (#714).
+    std::optional<QHash<QString, QString>> windowNames(const QString &row);
+    // The ticket is the one that belongs to the answer. Asking for it later could
+    // give the number after an error that has gone again (#720).
+    std::optional<QSet<QString>> scopedControlPids(const QString &app, const QHash<QString, QString> &targetScopes,
+                                                   quint64 *ticket = nullptr);
+    // The same number as before means that app information has been complete all
+    // the time. Nothing while it isn't. Never waits.
+    std::optional<quint64> ticket() const;
+    AppInfo appInfo() const; // Of the last update of a page. Never waits.
+    QString unreadableFile() const; // Why the last number was taken away.
 
 private:
     void resolveSession();
@@ -284,7 +307,22 @@ private:
         QString app;
     };
 
-    static std::optional<FileStamp> desktopFileStamp(const QByteArray &nativePath);
+    std::optional<FileStamp> desktopFileStamp(const QByteArray &nativePath);
+    // Reads what has changed, or everything. A list with an error is dropped, and
+    // the last complete one stays. False without any, or when told to stop.
+    bool refreshEntries(std::stop_token stop, bool look = false, bool fresh = false);
+    bool finishRead(bool page); // True if nothing was unknown.
+    enum class LookupKind { Owner, LoginOwner, Program, Helper };
+    struct UnknownLookup {
+        QString process; // Its folder in /proc.
+        LookupKind kind;
+        std::function<void(Evidence &)> again;
+    };
+    template<class Lookup>
+    auto processLookup(const QString &process, LookupKind kind, Lookup lookup, std::function<void(Evidence &)> again);
+    void repeatLookups(); // Before every update and check.
+    std::optional<QString> readCommandOwner(const QDir &process, const QString &exe, bool denied, bool login = false);
+    void dropEntries();
     bool desktopFilesChanged(bool lookAtPrograms = false);
     void refreshDesktopFiles();
     void refreshDesktopEntry(const QString &id, const QByteArray &nativePath);
@@ -302,7 +340,7 @@ private:
     const QByteArray &selfMountNamespace();
     QString controlExecutable(const DesktopEntry &entry, const QString &executable, const QDir &process,
                               const std::optional<QByteArray> &nameSpace = {});
-    bool commandNamesOtherApp(const QDir &process, const QString &rowApp) const;
+    bool commandNamesOtherApp(const QDir &process, const QString &rowApp);
     std::optional<SystemCpuSample> readSystemCpu();
     std::optional<ScopeCpuTime> readScopeCpu(const QString &path);
 
@@ -339,6 +377,20 @@ private:
     std::optional<std::chrono::steady_clock::time_point> m_steamRead;
     quint64 m_desktopVersion = 0; // Counts every change of an entry.
     std::optional<quint64> m_processVersion; // The one that Processes has.
+    // The last list without any error. The other members can be half read.
+    struct CompleteEntries;
+    std::unique_ptr<CompleteEntries> m_complete;
+    // Errors about entries, and about the paths that processes name.
+    std::unique_ptr<EntryParser> m_parser;
+    std::unique_ptr<Evidence> m_entryEvidence, m_processEvidence;
+    std::optional<std::chrono::steady_clock::time_point> m_retryEntries; // Only after an error.
+    std::vector<UnknownLookup> m_unknownLookups; // Empty on a healthy system.
+    bool m_ownersMissing = false; // Processes has to ask again.
+    mutable std::mutex m_stateMutex; // Only for these four. Never held while reading.
+    quint64 m_ticket = 0;
+    bool m_available = true;
+    AppInfo m_appInfo;
+    QString m_unreadable;
     bool m_filesLoaded = false;
     bool m_desktopWatchesComplete = false;
     bool m_indexValid = false;

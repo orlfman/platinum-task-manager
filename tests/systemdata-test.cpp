@@ -7,18 +7,25 @@
 #include "processes/appcontrol.h"
 #include "cpu/cpudata.h"
 
+#include <KConfigGroup>
+#include <KDesktopFile>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QRandomGenerator>
 #include <QTemporaryDir>
 #include <QRegularExpression>
 #include <QtTest>
 
 #include <algorithm>
 #include <csignal>
+#include <cstdarg>
+#include <cstdlib>
 #include <cstring>
+#include <dirent.h>
 #include <fcntl.h>
 #include <functional>
+#include <linux/limits.h>
 #include <poll.h>
 #include <string_view>
 #include <sys/eventfd.h>
@@ -162,10 +169,144 @@ extern "C" int __wrap_inotify_init1(int flags)
     return __real_inotify_init1(flags);
 }
 
+// A drive that gives an error for one path and everything below it. Our own
+// calls get it, those of Qt and KConfig don't.
+static std::function<void()> onFault;
+static std::function<void(QByteArrayView)> onStat;
+static std::function<void(const char *)> onCopy; // Before KConfig reads it.
+static struct Fault {
+    // Every look at it, only opening it, after a part has been read, or only one
+    // call on a descriptor of it.
+    enum Kind { Any, Open, Read, Stat, Access, Link };
+    QByteArray path;
+    int error = 0;
+    Kind kind = Any;
+    int met = 0;
+    int times = -1; // How often it fails before it's gone.
+    bool exact = false;
+    bool hits(QByteArrayView file, Kind now)
+    {
+        if (!error || !times || now != kind || !file.startsWith(path)
+            || (file.size() > path.size() && (exact || file[path.size()] != '/')))
+            return false;
+        ++met;
+        --times;
+        if (onFault)
+            onFault();
+        errno = error;
+        return true;
+    }
+    // Opening is also a look.
+    bool opens(QByteArrayView file) { return hits(file, Any) || hits(file, Open); }
+} fault;
+static QHash<void *, std::pair<QByteArray, int>> openFolders;
+static std::chrono::nanoseconds clockOffset{};
+extern "C" {
+ssize_t __real_readlink(const char *, char *, size_t);
+int __real_stat(const char *, struct stat *);
+int __real_lstat(const char *, struct stat *);
+int __real_open(const char *, int, ...);
+int __real_openat(int, const char *, int, ...);
+DIR *__real_opendir(const char *);
+dirent *__real_readdir(DIR *);
+char *__real_realpath(const char *, char *);
+int __real_access(const char *, int);
+ssize_t __real_read(int, void *, size_t);
+int __wrap_stat(const char *path, struct stat *info)
+{
+    const int result = fault.hits(path, Fault::Any) ? -1 : __real_stat(path, info);
+    if (onStat)
+        onStat(path);
+    return result;
+}
+int __wrap_lstat(const char *path, struct stat *info) { return fault.hits(path, Fault::Any) ? -1 : __real_lstat(path, info); }
+int __wrap_access(const char *path, int mode) { return fault.hits(path, Fault::Any) ? -1 : __real_access(path, mode); }
+char *__wrap_realpath(const char *path, char *to) { return fault.hits(path, Fault::Any) ? nullptr : __real_realpath(path, to); }
+static QByteArray fdPath(int fd)
+{
+    char target[PATH_MAX];
+    const auto size = __real_readlink(("/proc/self/fd/" + QByteArray::number(fd)).constData(), target, sizeof(target));
+    return QByteArray(target, std::max<ssize_t>(size, 0));
+}
+int __wrap_open(const char *path, int flags, ...)
+{
+    va_list rest;
+    va_start(rest, flags);
+    const int mode = flags & O_CREAT || (flags & O_TMPFILE) == O_TMPFILE ? va_arg(rest, int) : 0;
+    va_end(rest);
+    // Our code looks first and then opens the same file for reading.
+    constexpr QByteArrayView own("/proc/self/fd/");
+    if (fault.error && QByteArrayView(path).startsWith(own))
+        return fault.hits(fdPath(atoi(path + own.size())), Fault::Open) ? -1 : __real_open(path, flags, mode);
+    if (fault.hits(path, Fault::Any) || (!(flags & O_PATH) && fault.hits(path, Fault::Open)))
+        return -1;
+    return __real_open(path, flags, mode);
+}
+int __real_fstat(int, struct stat *);
+int __real_faccessat(int, const char *, int, int);
+ssize_t __real_readlinkat(int, const char *, char *, size_t);
+int __wrap_fstat(int fd, struct stat *info)
+{
+    return fault.error && fault.kind == Fault::Stat && fault.hits(fdPath(fd), Fault::Stat) ? -1 : __real_fstat(fd, info);
+}
+int __wrap_faccessat(int fd, const char *path, int mode, int flags)
+{
+    return fault.error && fault.kind == Fault::Access && fault.hits(fdPath(fd), Fault::Access) ? -1 : __real_faccessat(fd, path, mode, flags);
+}
+ssize_t __wrap_readlinkat(int fd, const char *path, char *target, size_t size)
+{
+    return fault.error && fault.kind == Fault::Link && fault.hits(fdPath(fd), Fault::Link) ? -1 : __real_readlinkat(fd, path, target, size);
+}
+int __wrap_openat(int folder, const char *path, int flags, ...)
+{
+    va_list rest;
+    va_start(rest, flags);
+    const int mode = flags & O_CREAT || (flags & O_TMPFILE) == O_TMPFILE ? va_arg(rest, int) : 0;
+    va_end(rest);
+    if (fault.error && fault.hits(*path == '/' ? QByteArray(path) : fdPath(folder) + '/' + path, Fault::Any))
+        return -1;
+    return __real_openat(folder, path, flags, mode);
+}
+ssize_t __wrap_read(int fd, void *buffer, size_t size)
+{
+    if (fault.error && fault.kind == Fault::Read && ::lseek(fd, 0, SEEK_CUR) > 0 && fault.hits(fdPath(fd), Fault::Read))
+        return -1;
+    return __real_read(fd, buffer, fault.error && fault.kind == Fault::Read && fdPath(fd) == fault.path ? 1 : size);
+}
+DIR *__wrap_opendir(const char *path)
+{
+    if (fault.opens(path))
+        return nullptr;
+    auto *dir = __real_opendir(path);
+    if (dir && fault.error)
+        openFolders.insert(dir, {path, 0});
+    return dir;
+}
+dirent *__wrap_readdir(DIR *dir)
+{
+    if (const auto open = openFolders.find(dir); open != openFolders.end() && ++open->second > 3 && fault.hits(open->first, Fault::Read))
+        return nullptr;
+    return __real_readdir(dir);
+}
+}
+extern std::chrono::steady_clock::time_point realNow() __asm__("__real__ZNSt6chrono3_V212steady_clock3nowEv");
+std::chrono::steady_clock::time_point wrapNow() __asm__("__wrap__ZNSt6chrono3_V212steady_clock3nowEv");
+std::chrono::steady_clock::time_point wrapNow() { return realNow() + clockOffset; }
+
+extern void realDesktopFile(KDesktopFile *, const QString &) __asm__("__real__ZN12KDesktopFileC1ERK7QString");
+void wrapDesktopFile(KDesktopFile *, const QString &) __asm__("__wrap__ZN12KDesktopFileC1ERK7QString");
+void wrapDesktopFile(KDesktopFile *file, const QString &path)
+{
+    if (onCopy)
+        onCopy(QFile::encodeName(path).constData());
+    realDesktopFile(file, path);
+}
+
 std::function<void(std::string_view)> onReadlink;
-extern "C" ssize_t __real_readlink(const char *, char *, size_t);
 extern "C" ssize_t __wrap_readlink(const char *path, char *target, size_t size)
 {
+    if (fault.hits(path, Fault::Any))
+        return -1;
     if (attributionReads) {
         const std::string_view file(path);
         if (file.ends_with("/exe")) {
@@ -292,6 +433,32 @@ private Q_SLOTS:
     void proofLostBetweenSignals_data();
     void proofLostBetweenSignals();
     void claimChangesDuringAction();
+    void driveErrors_data();
+    void driveErrors();
+    void driveMissing_data();
+    void driveMissing();
+    void driveRetry();
+    void driveProcess_data();
+    void driveProcess();
+    void driveDuringCheck();
+    void driveWarning();
+    void driveCommands_data();
+    void driveCommands();
+    void driveInterrupted_data();
+    void driveInterrupted();
+    void driveRollback();
+    void driveOtherProcess_data();
+    void driveOtherProcess();
+    void driveTwoProcesses();
+    void drivePrepareGap();
+    void driveSteam();
+    void drivePipe();
+    void driveUnused();
+    void driveDuringAction_data();
+    void driveDuringAction();
+    void entryTexts();
+    void entryCopy();
+    void entrySize();
     void terminalScope();
     void steamService();
     void sandboxedScopes();
@@ -816,6 +983,7 @@ struct CommandFixture : Fixture {
     const QByteArray bundle = bin + "bundle.asar";
     const QByteArray start = "#!/bin/sh\nexec electron39 " + bundle + " \"$@\"\n";
     QMap<QString, QByteArray> members;
+    std::function<void()> onAttribution; // After each check, before its answer is used.
     CommandFixture()
     {
         paths.sessionScope = session;
@@ -850,7 +1018,13 @@ struct CommandFixture : Fixture {
                 onSend();
             return 0;
         };
-        source.attributedPids = [apps](const auto &id, const auto &scopes) { return apps->scopedControlPids(id, scopes); };
+        source.attributedPids = [apps, this](const auto &id, const auto &scopes) {
+            auto answer = attributionOf(*apps, id, scopes);
+            if (onAttribution)
+                onAttribution();
+            return answer;
+        };
+        source.ticket = [apps] { return apps->ticket(); };
         return prepareEndTask(row, {}, source);
     }
 
@@ -935,7 +1109,7 @@ void SystemDataTest::shellStarts()
     QVERIFY(!owner.contains(22));
     QCOMPARE(owner.value(23), u"safe"_s);
     const QSet<QString> expected{u"20"_s, u"21"_s};
-    QCOMPARE(apps->scopedControlPids(u"paint"_s, {{u"20"_s, scope},{u"21"_s, scope},{u"23"_s, scope}}),
+    QCOMPARE(apps->scopedControlPids(u"paint"_s, {{u"20"_s, scope},{u"21"_s, scope},{u"23"_s, scope}}).value(),
              valid ? expected : QSet<QString>());
     if (!valid) return;
     const auto row = std::ranges::find(rows, u"paint"_s, &AppMemory::id);
@@ -1011,7 +1185,7 @@ void SystemDataTest::steamBoundaries()
     const auto row = std::ranges::find(rows, app, &AppMemory::id);
     if (kind == "lookalike") {
         QVERIFY(row == rows.end());
-        QVERIFY(apps->scopedControlPids(app, {{u"20"_s, scope}}).isEmpty());
+        QVERIFY(apps->scopedControlPids(app, {{u"20"_s, scope}}).value().isEmpty());
         return;
     }
     QVERIFY(row != rows.end());
@@ -1020,7 +1194,7 @@ void SystemDataTest::steamBoundaries()
         // check and no second walk within a single inventory.
         QCOMPARE(visits, 1);
         visits = 0;
-        QCOMPARE(apps->scopedControlPids(app, row->scopes), expected);
+        QCOMPARE(apps->scopedControlPids(app, row->scopes).value(), expected);
         QCOMPARE(visits, 1);
     }
     // Even a stale row must lose the game before preparation.
@@ -1180,7 +1354,7 @@ void SystemDataTest::steamStarts()
             targets.insert(QString::number(pid), scope);
     }
     const QSet<QString> expected{u"20"_s, u"21"_s};
-    QCOMPARE(apps->scopedControlPids(u"steam"_s, targets), valid ? expected : QSet<QString>());
+    QCOMPARE(apps->scopedControlPids(u"steam"_s, targets).value(), valid ? expected : QSet<QString>());
     if (!valid) return;
     QCOMPARE(owners.value(33), u"safe"_s);
     const auto row = std::ranges::find(rows, u"steam"_s, &AppMemory::id);
@@ -1292,7 +1466,7 @@ void SystemDataTest::steamGame()
     const auto row = std::ranges::find(rows, id, &AppMemory::id);
     if (kind == "letters" || kind == "no-pid" || kind == "slice") {
         QVERIFY(row == rows.end());
-        QVERIFY(apps->scopedControlPids(id, {{u"30"_s, unit}}).isEmpty());
+        QVERIFY(apps->scopedControlPids(id, {{u"30"_s, unit}}).value().isEmpty());
         return;
     }
     QVERIFY(row != rows.end());
@@ -1309,13 +1483,13 @@ void SystemDataTest::steamGame()
     QCOMPARE(row->pids, game);
     const QHash<QString, QString> scopes{{u"20"_s, client}, {u"30"_s, unit}, {u"31"_s, unit}};
     const QSet<QString> clientPids = kind == "no-client" ? QSet<QString>() : QSet<QString>{u"20"_s};
-    QCOMPARE(apps->scopedControlPids(steam, scopes), clientPids);
+    QCOMPARE(apps->scopedControlPids(steam, scopes).value(), clientPids);
     EndTaskSource source;
     source.uid = f.paths.uid;
     source.procRoot = f.dir.filePath(u"proc"_s);
     source.desktop.apps = apps;
     QCOMPARE(desktopCritical(31, source), DesktopCritical::None);
-    QCOMPARE(apps->scopedControlPids(id, scopes), game);
+    QCOMPARE(apps->scopedControlPids(id, scopes).value(), game);
     QCOMPARE(::read(watch, buffer, sizeof(buffer)), -1);
     int sent = 0;
     const auto prepared = f.prepare(*row, apps, sent);
@@ -1328,7 +1502,7 @@ void SystemDataTest::steamGame()
     f.file(u"sys/fs/cgroup"_s + client + u"/cgroup.procs"_s, {});
     f.stat(30, 1);
     QCOMPARE(apps->readProcessOwners().value(31), id);
-    QCOMPARE(apps->scopedControlPids(id, scopes), game);
+    QCOMPARE(apps->scopedControlPids(id, scopes).value(), game);
     QCOMPARE(::read(watch, buffer, sizeof(buffer)), -1);
 }
 
@@ -1448,10 +1622,10 @@ void SystemDataTest::commandRecheck()
     QCOMPARE(fresh == row.id, valid);
     if (change == "separate-path") {
         QCOMPARE(fresh, u"second"_s);
-        QVERIFY(apps->scopedControlPids(fresh, row.scopes).contains(u"20"_s));
+        QVERIFY(apps->scopedControlPids(fresh, row.scopes).value().contains(u"20"_s));
     } else if (change.startsWith("joined") && !valid) {
         QVERIFY(fresh.isEmpty());
-        QVERIFY(apps->scopedControlPids(u"second"_s, row.scopes).isEmpty());
+        QVERIFY(apps->scopedControlPids(u"second"_s, row.scopes).value().isEmpty());
     }
     f.verifyProcessOwners(*apps, apps->read(u"System"_s).apps);
 }
@@ -1470,7 +1644,7 @@ void SystemDataTest::hiddenPath()
     f.file(u"proc/self/mountinfo"_s, "11 1 0:1 / / rw - ext4 /dev/a rw\n12 11 0:4 / "_ba
            + first + " rw - overlay overlay rw\n");
     QVERIFY(!apps.readProcessOwners().contains(20));
-    QVERIFY(apps.scopedControlPids(u"safe"_s, {{u"20"_s, f.session}}).isEmpty());
+    QVERIFY(apps.scopedControlPids(u"safe"_s, {{u"20"_s, f.session}}).value().isEmpty());
 }
 
 void SystemDataTest::largeScript()
@@ -1483,8 +1657,8 @@ void SystemDataTest::largeScript()
     f.file(u"bin/run"_s, f.start + QByteArray(17000, ' ') + "exec other\n");
     MemoryCollector apps(f.paths);
     QCOMPARE(apps.readProcessOwners(), (QHash<uint, QString>{{20, u"script"_s}}));
-    QVERIFY(apps.scopedControlPids(u"script"_s, {{u"20"_s, f.session}}).contains(u"20"_s));
-    QVERIFY(apps.scopedControlPids(u"bundle"_s, {{u"21"_s, f.session}}).isEmpty());
+    QVERIFY(apps.scopedControlPids(u"script"_s, {{u"20"_s, f.session}}).value().contains(u"20"_s));
+    QVERIFY(apps.scopedControlPids(u"bundle"_s, {{u"21"_s, f.session}}).value().isEmpty());
     f.file(u"bin/tool"_s, "#!/usr/bin/python3" + QByteArray(17000, ' ') + '\n');
     QVERIFY(apps.readProcessOwners().isEmpty());
 }
@@ -1500,7 +1674,7 @@ void SystemDataTest::unreadableScript()
         QCOMPARE(::chmod((f.bin + "tool").constData(), mode), 0);
         QVERIFY(apps.refreshProcessDesktopFiles());
         QVERIFY(apps.readProcessOwners().isEmpty());
-        QVERIFY(apps.scopedControlPids(u"script"_s, {{u"20"_s, f.session}}).isEmpty());
+        QVERIFY(apps.scopedControlPids(u"script"_s, {{u"20"_s, f.session}}).value().isEmpty());
         QVERIFY(!apps.refreshProcessDesktopFiles());
         QVERIFY(!apps.refreshProcessDesktopFiles());
     }
@@ -1535,12 +1709,12 @@ void SystemDataTest::changedLauncher()
     // Losing access to the same program must keep its veto.
     QVERIFY(QFile::remove(f.dir.filePath(u"bin/second"_s)));
     QVERIFY(apps.readProcessOwners().isEmpty());
-    QVERIFY(apps.scopedControlPids(id, {{u"20"_s, f.session}}).isEmpty());
+    QVERIFY(apps.scopedControlPids(id, {{u"20"_s, f.session}}).value().isEmpty());
     // Changing the program in the entry retires that veto.
     f.desktop(u"rival"_s, "Rival", "Exec=" + f.bin + "missing\n");
     QCOMPARE(apps.readProcessOwners().value(20), id);
     QCOMPARE(apps.readProcessOwners(), MemoryCollector(f.paths).readProcessOwners());
-    QVERIFY(apps.scopedControlPids(id, {{u"20"_s, f.session}}).contains(u"20"_s));
+    QVERIFY(apps.scopedControlPids(id, {{u"20"_s, f.session}}).value().contains(u"20"_s));
 }
 
 void SystemDataTest::scriptInterpreter()
@@ -1552,7 +1726,7 @@ void SystemDataTest::scriptInterpreter()
         f.file(u"bin/tool"_s, QByteArray(line) + '\n');
         const bool expected = !QByteArrayView(line).contains("/bin/sh");
         QCOMPARE(apps.readProcessOwners().value(20) == u"script", expected);
-        QCOMPARE(apps.scopedControlPids(u"script"_s, {{u"20"_s, f.session}}).contains(u"20"_s), expected);
+        QCOMPARE(apps.scopedControlPids(u"script"_s, {{u"20"_s, f.session}}).value().contains(u"20"_s), expected);
     }
 }
 
@@ -1576,16 +1750,16 @@ void SystemDataTest::commandLimits()
     f.add(20, "/bin/python3", "python3\0"_ba + f.bin + "tool\0"_ba);
     MemoryCollector collector(f.paths);
     QCOMPARE(collector.readProcessOwners(), (QHash<uint, QString>{{10, u"safe"_s}, {13, u"editor"_s}, {20, u"script"_s}}));
-    QVERIFY(collector.scopedControlPids(u"safe"_s, {{u"10"_s, f.session}}).contains(u"10"_s));
+    QVERIFY(collector.scopedControlPids(u"safe"_s, {{u"10"_s, f.session}}).value().contains(u"10"_s));
     f.desktop(u"safe"_s, "Profile", "Exec=" + f.bin + "vault --app-id=mail\n");
     f.desktop(u"editor"_s, "Editor", "Exec=" + exe + "\nNoDisplay=true\n");
     f.desktop(u"another"_s, "Another", "Exec=" + f.bin + "tool\n");
     QVERIFY(collector.readProcessOwners().isEmpty());
-    QVERIFY(collector.scopedControlPids(u"safe"_s, {{u"10"_s, f.session}}).isEmpty());
+    QVERIFY(collector.scopedControlPids(u"safe"_s, {{u"10"_s, f.session}}).value().isEmpty());
     f.desktop(u"another"_s, "Another", "Exec=" + f.bin + "tool\nNoDisplay=true\n");
     QCOMPARE(collector.readProcessOwners().value(20), u"script"_s);
     f.file(u"proc/20/cmdline"_s, "python3\0"_ba + f.bin + "tool");
-    QVERIFY(collector.scopedControlPids(u"script"_s, {{u"20"_s, f.session}}).isEmpty());
+    QVERIFY(collector.scopedControlPids(u"script"_s, {{u"20"_s, f.session}}).value().isEmpty());
 }
 
 void SystemDataTest::commandScopeMoves()
@@ -1613,7 +1787,7 @@ void SystemDataTest::commandScopeMoves()
             QVERIFY(inotify_add_watch(fd, QFile::encodeName(f.dir.filePath(path)).constData(), IN_OPEN) >= 0);
         MemoryCollector collector(normal);
         QVERIFY(!collector.readProcessOwners().contains(40));
-        QVERIFY(collector.scopedControlPids(u"script"_s, {{u"40"_s, f.chromium}}).isEmpty());
+        QVERIFY(collector.scopedControlPids(u"script"_s, {{u"40"_s, f.chromium}}).value().isEmpty());
         pollfd watch{fd, POLLIN, 0};
         QCOMPARE(::poll(&watch, 1, 0), 0);
     }
@@ -1623,7 +1797,7 @@ void SystemDataTest::commandScopeMoves()
     f.file(u"sys/fs/cgroup"_s + named + u"/cgroup.procs"_s, "41\n45\n");
     f.file(u"proc/45/cgroup"_s, "0::" + named.toUtf8() + '\n');
     QCOMPARE(collector.readProcessOwners().value(45), u"safe"_s);
-    QVERIFY(collector.scopedControlPids(u"script"_s, {{u"45"_s, f.session}}).isEmpty());
+    QVERIFY(collector.scopedControlPids(u"script"_s, {{u"45"_s, f.session}}).value().isEmpty());
 }
 
 // What an entry starts can change without the entry itself (#651). A collector
@@ -1743,8 +1917,8 @@ void SystemDataTest::changedStart()
             }
         };
         const auto actions = [&] {
-            answer.mail = apps.scopedControlPids(u"mail"_s, {{u"10"_s, unit}}).contains(u"10"_s);
-            answer.browser = apps.scopedControlPids(u"browser"_s, {{u"10"_s, unit}}).contains(u"10"_s);
+            answer.mail = apps.scopedControlPids(u"mail"_s, {{u"10"_s, unit}}).value().contains(u"10"_s);
+            answer.browser = apps.scopedControlPids(u"browser"_s, {{u"10"_s, unit}}).value().contains(u"10"_s);
         };
         actionsFirst ? (actions(), pages()) : (pages(), actions());
         return answer;
@@ -1908,7 +2082,7 @@ void SystemDataTest::changedShellsInLogin()
         MemoryCollector cold(f.paths);
         for (auto *collector : {&apps, &cold}) {
             QCOMPARE(collector->readProcessOwners().value(20), owner);
-            QCOMPARE(collector->scopedControlPids(u"script"_s, {{u"20"_s, f.session}}).contains(u"20"_s), !owner.isEmpty());
+            QCOMPARE(collector->scopedControlPids(u"script"_s, {{u"20"_s, f.session}}).value().contains(u"20"_s), !owner.isEmpty());
         }
     };
     same(u"script"_s);
@@ -1950,9 +2124,9 @@ void SystemDataTest::actionAfterLastEntry()
     }
     f.file(u"second-name"_s, "/bin/sh\n" + tool + '\n');
     for (int i = 0; i < 2; ++i)
-        QVERIFY(apps.scopedControlPids(id, {{u"20"_s, f.session}}).isEmpty());
+        QVERIFY(apps.scopedControlPids(id, {{u"20"_s, f.session}}).value().isEmpty());
     f.file(u"second-name"_s, "/bin/sh\n");
-    QVERIFY(apps.scopedControlPids(id, {{u"20"_s, f.session}}).contains(u"20"_s));
+    QVERIFY(apps.scopedControlPids(id, {{u"20"_s, f.session}}).value().contains(u"20"_s));
 }
 
 // A reading can be cancelled while the index is built. The next one starts anew (#703).
@@ -2035,8 +2209,8 @@ void SystemDataTest::oldClaimAndParent()
         QCOMPARE(owners.value(31), child);
         QCOMPARE(owners.value(32), child);
         for (int i = 0; i < 2; ++i) {
-            QCOMPARE(collector.scopedControlPids(u"parent"_s, scopes), forParent);
-            QCOMPARE(collector.scopedControlPids(u"child"_s, scopes), forChild);
+            QCOMPARE(collector.scopedControlPids(u"parent"_s, scopes).value(), forParent);
+            QCOMPARE(collector.scopedControlPids(u"child"_s, scopes).value(), forChild);
         }
     };
     const QSet<QString> all{u"30"_s, u"31"_s, u"32"_s}, own{u"30"_s}, below{u"31"_s, u"32"_s};
@@ -2094,7 +2268,7 @@ void SystemDataTest::brokenCommandPath()
     f.add(20, "/bin/python3", "python3\0"_ba + root + "/new/bin/vault" + '\0');
     MemoryCollector apps(f.paths);
     const auto allowed = [&](MemoryCollector &collector) {
-        return collector.scopedControlPids(u"script"_s, {{u"20"_s, f.session}}).contains(u"20"_s);
+        return collector.scopedControlPids(u"script"_s, {{u"20"_s, f.session}}).value().contains(u"20"_s);
     };
     QVERIFY(allowed(apps));
     const auto closed = qScopeGuard([&] { ::chmod(via.constData(), 0700); });
@@ -2242,7 +2416,8 @@ void SystemDataTest::actionsMatchNew()
     const auto move = [&](const QString &from, const QString &to) {
         return QFile::rename(f.dir.filePath(from), f.dir.filePath(to));
     };
-    int answers[2]{};
+    int answers[2]{}, errors = 0;
+    const auto healthy = qScopeGuard([] { fault = {}; });
     for (int step = 0; step < steps; ++step) {
         for (int rounds = pick(4); rounds >= 0; --rounds) {
             switch (pick(6)) {
@@ -2260,7 +2435,7 @@ void SystemDataTest::actionsMatchNew()
                     move(entry(id), u"away-"_s + id);
                 look();
                 if (pick(2)) // Also an action without a single entry.
-                    QVERIFY(apps.scopedControlPids(ids[pick(ids.size())], scopes).isEmpty());
+                    QVERIFY(apps.scopedControlPids(ids[pick(ids.size())], scopes).value().isEmpty());
                 if (rivals && pick(2)) { // Or only one of them is gone for good.
                     QFile::remove(f.dir.filePath(u"away-"_s + ids[1]));
                     writeEntry(ids[1]);
@@ -2279,6 +2454,20 @@ void SystemDataTest::actionsMatchNew()
             if (pick(3))
                 look();
         }
+        if (!pick(5)) { // The drive gives errors for a while.
+            const std::array<const char *, 5> places{"/bin/start", "/lib", "/etc/shells", "/usr/share/applications", "/usr/share/applications/browser.desktop"};
+            fault = {root + places[pick(places.size())], EIO, Fault::Kind(pick(3))};
+            // An error only counts where a new collector meets it, too: not in what
+            // no entry needs any more. Steam's second check doesn't read contents.
+            const auto id = ids[fault.kind == Fault::Any ? pick(ids.size()) : 0];
+            const auto refused = apps.scopedControlPids(id, scopes), right = MemoryCollector(f.paths).scopedControlPids(id, scopes);
+            QVERIFY2(refused.has_value() == right.has_value(), qPrintable(u"step %1, %2: %3 instead of %4, %5"_s.arg(step).arg(id).arg(refused.has_value()).arg(right.has_value())
+                                                                               .arg(QString::fromUtf8(fault.path))));
+            if (pick(2))
+                look();
+            fault = {};
+            errors += !refused;
+        }
         MemoryCollector fresh(f.paths);
         // One at a time: a check reads everything, which would hide what the
         // next one gets wrong. Steam's own second check is the exception.
@@ -2287,13 +2476,14 @@ void SystemDataTest::actionsMatchNew()
             id = pick(2) ? u"parent"_s : id;
         else if (login)
             id = QFile::exists(f.dir.filePath(entry(ids[0]))) ? ids[0] : ids[1];
-        const auto now = apps.scopedControlPids(id, scopes), right = fresh.scopedControlPids(id, scopes);
+        const auto now = apps.scopedControlPids(id, scopes).value(), right = fresh.scopedControlPids(id, scopes).value();
         // A claim from a file that is gone may take something away.
         QVERIFY2(rivals ? right.contains(now) : now == right,
                  qPrintable(u"step %1, %2: %3 instead of %4"_s.arg(step).arg(id, QStringList(now.values()).join(u' '),
                                                                              QStringList(right.values()).join(u' '))));
         ++answers[now.contains(u"20"_s) || (!rivals && !now.isEmpty())];
     }
+    QVERIFY(errors > steps / 20);
     // It has to go both ways often enough to say something.
     QVERIFY2(std::min(answers[0], answers[1]) > steps / 12, qPrintable(u"%1 no, %2 yes"_s.arg(answers[0]).arg(answers[1])));
 }
@@ -2332,7 +2522,7 @@ void SystemDataTest::actionsReadAgain()
     const auto file = root + (entry ? "/usr/share/applications/" + id.toLatin1() + ".desktop" : "/lib/first"_ba);
     QCOMPARE(::link(file.constData(), (root + "/second-name").constData()), 0);
     MemoryCollector apps(f.paths);
-    const auto allowed = [&](const QString &app) { return apps.scopedControlPids(app, {{u"10"_s, unit}}).contains(u"10"_s); };
+    const auto allowed = [&](const QString &app) { return apps.scopedControlPids(app, {{u"10"_s, unit}}).value().contains(u"10"_s); };
     for (int round = 0; round < 3; ++round) {
         f.file(u"second-name"_s, entry ? text("first") : starts("browser"));
         QVERIFY(allowed(id));
@@ -2488,7 +2678,7 @@ void SystemDataTest::scriptOnOverlay()
     QCOMPARE(owners, QStringList{expected});
     const auto check = [&] {
         for (const auto &id : {u"mail"_s, u"browser"_s})
-            QCOMPARE(collector.scopedControlPids(id, {{u"10"_s, unit}}).contains(u"10"_s), id == expected);
+            QCOMPARE(collector.scopedControlPids(id, {{u"10"_s, unit}}).value().contains(u"10"_s), id == expected);
     };
     check();
     // A script update during confirmation cannot change a named unit's proof.
@@ -2510,7 +2700,7 @@ void SystemDataTest::commandMountGuard()
     // Count the legacy script reads on a desktop without command lookup.
     auto normal = f.paths;
     normal.sessionScope.clear();
-    MemoryCollector(normal).scopedControlPids(u"bundle"_s, {{u"20"_s, f.session}});
+    MemoryCollector(normal).scopedControlPids(u"bundle"_s, {{u"20"_s, f.session}}).value();
     char events[4096];
     const auto baseline = ::read(fd, events, sizeof(events));
     QVERIFY(baseline >= ssize_t(2 * sizeof(inotify_event)));
@@ -2525,7 +2715,7 @@ void SystemDataTest::commandMountGuard()
         pollfd watch{fd, POLLIN, 0};
         QCOMPARE(::poll(&watch, 1, 0), 0);
         // An action reads the entries again, but no more than without commands.
-        QVERIFY(collector.scopedControlPids(u"bundle"_s, {{u"20"_s, f.session}}).isEmpty());
+        QVERIFY(collector.scopedControlPids(u"bundle"_s, {{u"20"_s, f.session}}).value().isEmpty());
         QCOMPARE(::read(fd, events, sizeof(events)), baseline);
         QCOMPARE(::poll(&watch, 1, 0), 0);
     }
@@ -2549,14 +2739,14 @@ void SystemDataTest::commandOwners()
     f.verifyProcessOwners(collector, apps);
     for (const auto &row : apps) {
         if (!row.id.isEmpty())
-            QCOMPARE(collector.scopedControlPids(row.id, row.scopes), row.pids);
+            QCOMPARE(collector.scopedControlPids(row.id, row.scopes).value(), row.pids);
     }
     for (int pid : {10, 20, 31})
         QVERIFY(collector.ordinarySessionApp(pid));
     f.file(u"proc/20/cmdline"_s, "python3\0other.py\0"_ba);
-    QVERIFY(collector.scopedControlPids(u"script"_s, {{u"20"_s, f.session}}).isEmpty());
+    QVERIFY(collector.scopedControlPids(u"script"_s, {{u"20"_s, f.session}}).value().isEmpty());
     f.file(u"proc/30/cmdline"_s, "/lib/electron\0/other.asar\0"_ba);
-    QVERIFY(collector.scopedControlPids(u"bundle"_s, {{u"32"_s, f.session}}).isEmpty());
+    QVERIFY(collector.scopedControlPids(u"bundle"_s, {{u"32"_s, f.session}}).value().isEmpty());
 }
 
 void SystemDataTest::commandRules_data()
@@ -2627,8 +2817,8 @@ void SystemDataTest::commandRules()
     const auto apps = collector.read(u"System"_s).apps;
     f.verifyProcessOwners(collector, apps);
     QCOMPARE(collector.readProcessOwners().value(20), owner);
-    QCOMPARE(collector.scopedControlPids(u"script"_s, {{u"20"_s, f.session}}).contains(u"20"_s), owner == u"script");
-    QCOMPARE(collector.scopedControlPids(u"bundle"_s, {{u"20"_s, f.session}}).contains(u"20"_s), owner == u"bundle");
+    QCOMPARE(collector.scopedControlPids(u"script"_s, {{u"20"_s, f.session}}).value().contains(u"20"_s), owner == u"script");
+    QCOMPARE(collector.scopedControlPids(u"bundle"_s, {{u"20"_s, f.session}}).value().contains(u"20"_s), owner == u"bundle");
 }
 
 void SystemDataTest::scriptInPath()
@@ -2643,8 +2833,8 @@ void SystemDataTest::scriptInPath()
     QCOMPARE(::chmod((f.bin + "tool").constData(), 0755), 0);
     f.add(20, "/lib/python3", "python3\0"_ba + f.bin + "tool\0"_ba);
     MemoryCollector collector(f.paths);
-    const auto eligible = [&] { return collector.scopedControlPids(u"script"_s, {{u"20"_s, f.session}}).contains(u"20"_s); };
-    const auto pending = [&] { return collector.scopedControlPids(u"pending"_s, {{u"21"_s, f.session}}).contains(u"21"_s); };
+    const auto eligible = [&] { return collector.scopedControlPids(u"script"_s, {{u"20"_s, f.session}}).value().contains(u"20"_s); };
+    const auto pending = [&] { return collector.scopedControlPids(u"pending"_s, {{u"21"_s, f.session}}).value().contains(u"21"_s); };
     f.add(21, "/lib/python3", "python3\0"_ba + f.bin + "pending\0"_ba);
     QVERIFY(!pending());
     f.file(u"bin/pending"_s, "#!/usr/bin/python3\n");
@@ -2678,7 +2868,7 @@ void SystemDataTest::scriptChanges()
     f.add(20, "/lib/electron", "electron\0"_ba + f.bundle + '\0');
     MemoryCollector collector(f.paths);
     const auto check = [&](bool match) {
-        QCOMPARE(!collector.scopedControlPids(u"bundle"_s, {{u"20"_s, f.session}}).isEmpty(), match);
+        QCOMPARE(!collector.scopedControlPids(u"bundle"_s, {{u"20"_s, f.session}}).value().isEmpty(), match);
         QCOMPARE(collector.readProcessOwners().value(20) == u"bundle", match);
     };
     check(true);
@@ -2716,19 +2906,19 @@ void SystemDataTest::windowNameCache()
     Fixture f;
     f.desktop(u"script"_s, "Script", "Exec=/opt/tool\nStartupWMClass=EarlyName\n");
     MemoryCollector apps(f.paths);
-    QVERIFY(!apps.windowNames(u"script"_s).value(u"earlyname"_s).isEmpty());
+    QVERIFY(!apps.windowNames(u"script"_s).value().value(u"earlyname"_s).isEmpty());
     const int fd = ::inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
     QVERIFY(fd >= 0);
     const auto done = qScopeGuard([fd] { ::close(fd); });
     const auto file = QFile::encodeName(f.dir.filePath(u"usr/share/applications/script.desktop"_s));
     QVERIFY(::inotify_add_watch(fd, file.constData(), IN_OPEN) >= 0);
-    const auto names = apps.windowNames(u"script"_s);
+    const auto names = apps.windowNames(u"script"_s).value();
     QVERIFY(!names.value(u"earlyname"_s).isEmpty());
     QCOMPARE(names.value(u"tool"_s), names.value(u"earlyname"_s));
     pollfd watch{fd, POLLIN, 0};
     QCOMPARE(::poll(&watch, 1, 0), 0);
     f.desktop(u"script"_s, "Script", "Exec=/opt/tool\nStartupWMClass=Renamed\n");
-    const auto changed = apps.windowNames(u"script"_s);
+    const auto changed = apps.windowNames(u"script"_s).value();
     QVERIFY(!changed.contains(u"earlyname"_s));
     QCOMPARE(changed.value(u"renamed"_s), names.value(u"earlyname"_s));
 }
@@ -2824,11 +3014,11 @@ void SystemDataTest::sessionInventory()
     QCOMPARE(collector.readProcessOwners(), expected);
     for (int i : {8, 9, 10}) {
         const auto other = base + u"session-%1.scope"_s.arg(i);
-        QVERIFY(collector.scopedControlPids(u"htop"_s, {{QString::number(80 + i), other}}).isEmpty());
+        QVERIFY(collector.scopedControlPids(u"htop"_s, {{QString::number(80 + i), other}}).value().isEmpty());
     }
     for (const auto &row : apps) {
         if (!row.id.isEmpty())
-            QCOMPARE(collector.scopedControlPids(row.id, row.scopes), row.pids);
+            QCOMPARE(collector.scopedControlPids(row.id, row.scopes).value(), row.pids);
         QCOMPARE(row.pids.size(), row.scopes.size());
         for (const auto &pid : row.pids)
             QCOMPARE(expected.take(pid.toUInt()), row.id);
@@ -2869,11 +3059,11 @@ void SystemDataTest::duplicateUnits()
                 for (const auto &row : apps)
                     QVERIFY(!row.pids.contains(u"42"_s));
                 QVERIFY(!collector.readProcessOwners().contains(42));
-                QVERIFY(collector.scopedControlPids(u"editor"_s, {{u"42"_s, {}}}).isEmpty());
+                QVERIFY(collector.scopedControlPids(u"editor"_s, {{u"42"_s, {}}}).value().isEmpty());
                 // A previous selection can still name an unnamed unit. The
                 // fresh inventory used for that action sees the move too.
                 if (!other.contains(u"app-editor"))
-                    QVERIFY(collector.scopedControlPids(u"editor"_s, {{u"42"_s, other}}).isEmpty());
+                    QVERIFY(collector.scopedControlPids(u"editor"_s, {{u"42"_s, other}}).value().isEmpty());
             }
             write(second, {});
             const QHash<uint, QString> both{{42, u"editor"_s}, {43, u"editor"_s}};
@@ -3149,8 +3339,8 @@ void SystemDataTest::scopedControlPids()
     named.remove(u"40"_s);
     named.remove(u"41"_s);
     const QSet<QString> inNamed{u"11"_s, u"12"_s, u"20"_s};
-    QCOMPARE(collector.scopedControlPids(editor->id, named), inNamed);
-    QCOMPARE(collector.scopedControlPids(u"terminal"_s, {{u"13"_s, prefix + unit}}), QSet<QString>{u"13"_s});
+    QCOMPARE(collector.scopedControlPids(editor->id, named).value(), inNamed);
+    QCOMPARE(collector.scopedControlPids(u"terminal"_s, {{u"13"_s, prefix + unit}}).value(), QSet<QString>{u"13"_s});
     char buffer[4096];
     QCOMPARE(read(events, buffer, sizeof(buffer)), -1);
     QCOMPARE(errno, EAGAIN);
@@ -3159,7 +3349,7 @@ void SystemDataTest::scopedControlPids()
     const auto closeNever = qScopeGuard([&] { close(never); });
     for (int i : {0, 1, 3})
         QVERIFY(inotify_add_watch(never, QFile::encodeName(f.dir.filePath(unwatchedByControl[i])).constData(), IN_OPEN) >= 0);
-    QCOMPARE(collector.scopedControlPids(editor->id, editor->scopes), attributed);
+    QCOMPARE(collector.scopedControlPids(editor->id, editor->scopes).value(), attributed);
 
     // exec keeps the cached start time and comm here, but it now places
     // the parent and its helper in a different row of the same unit.
@@ -3167,13 +3357,13 @@ void SystemDataTest::scopedControlPids()
     QVERIFY(QFile::remove(link));
     QVERIFY(QFile::link(u"/fixture/rival"_s, link));
     const QSet<QString> survivors{u"20"_s, u"40"_s, u"41"_s};
-    QCOMPARE(collector.scopedControlPids(editor->id, editor->scopes), survivors);
+    QCOMPARE(collector.scopedControlPids(editor->id, editor->scopes).value(), survivors);
     const QSet<QString> moved{u"11"_s, u"12"_s};
-    QCOMPARE(collector.scopedControlPids(u"rival"_s, {{u"11"_s, prefix + unit}, {u"12"_s, prefix + unit}}), moved);
+    QCOMPARE(collector.scopedControlPids(u"rival"_s, {{u"11"_s, prefix + unit}, {u"12"_s, prefix + unit}}).value(), moved);
 
     f.file(u"proc/20/cgroup"_s, "0::" + (prefix + unrelated).toUtf8() + '\n');
     const QSet<QString> unmoved{u"40"_s, u"41"_s};
-    QCOMPARE(collector.scopedControlPids(editor->id, editor->scopes), unmoved);
+    QCOMPARE(collector.scopedControlPids(editor->id, editor->scopes).value(), unmoved);
     QCOMPARE(read(never, buffer, sizeof(buffer)), -1);
     QCOMPARE(errno, EAGAIN);
 }
@@ -3247,7 +3437,7 @@ void SystemDataTest::scopedControlLocked()
     const auto apps = collector.read(u"System"_s).apps;
     const auto control = [&](const QString &id) {
         const auto row = std::ranges::find(apps, id, &AppMemory::id);
-        return row == apps.end() ? QSet<QString>{u"no row"_s} : collector.scopedControlPids(id, row->scopes);
+        return row == apps.end() ? QSet<QString>{u"no row"_s} : collector.scopedControlPids(id, row->scopes).value();
     };
     const auto terminal = std::ranges::find(apps, u"terminal"_s, &AppMemory::id);
     QVERIFY(terminal != apps.end());
@@ -3262,7 +3452,7 @@ void SystemDataTest::scopedControlLocked()
         named.insert(QString::number(pid), prefix + unmatched);
     for (const int pid : {80, 81, 82})
         named.insert(QString::number(pid), prefix + unnamed);
-    QCOMPARE(collector.scopedControlPids(u"rival"_s, named), QSet<QString>{});
+    QCOMPARE(collector.scopedControlPids(u"rival"_s, named).value(), QSet<QString>{});
 }
 
 void SystemDataTest::movedMainProcess_data()
@@ -3337,7 +3527,7 @@ void SystemDataTest::movedMainProcess()
     };
     const auto control = [&](const QString &id) {
         const auto row = std::ranges::find(apps, id, &AppMemory::id);
-        return row == apps.end() ? QSet<QString>{} : collector.scopedControlPids(id, row->scopes);
+        return row == apps.end() ? QSet<QString>{} : collector.scopedControlPids(id, row->scopes).value();
     };
     const QSet<QString> vaultPids{u"100"_s, u"101"_s, u"102"_s, u"103"_s, u"301"_s, u"501"_s};
     const QSet<QString> started{u"104"_s, u"105"_s};
@@ -3364,14 +3554,14 @@ void SystemDataTest::movedMainProcess()
     // The proof is read again before an action, not taken from the row. So it
     // doesn't matter which of the app's processes are asked about.
     const QString moved = prefix + chromium(100);
-    QCOMPARE(collector.scopedControlPids(u"vault"_s, {{u"100"_s, moved}}), QSet<QString>{u"100"_s});
-    QCOMPARE(collector.scopedControlPids(u"notes"_s, {{u"100"_s, moved}, {u"201"_s, prefix + notes}}), QSet<QString>{u"201"_s});
-    QCOMPARE(collector.scopedControlPids(u"rival"_s, {{u"400"_s, prefix + chromium(400)}, {u"401"_s, prefix + u"app-rival-401.scope"_s}}),
+    QCOMPARE(collector.scopedControlPids(u"vault"_s, {{u"100"_s, moved}}).value(), QSet<QString>{u"100"_s});
+    QCOMPARE(collector.scopedControlPids(u"notes"_s, {{u"100"_s, moved}, {u"201"_s, prefix + notes}}).value(), QSet<QString>{u"201"_s});
+    QCOMPARE(collector.scopedControlPids(u"rival"_s, {{u"400"_s, prefix + chromium(400)}, {u"401"_s, prefix + u"app-rival-401.scope"_s}}).value(),
              QSet<QString>{u"401"_s});
     QCOMPARE(collector.scopedControlPids(u"vault"_s, {{u"300"_s, prefix + u"app-org.chromium.Chromium-1300.scope"_s},
-                                                      {u"301"_s, prefix + vault}}), QSet<QString>{u"301"_s});
+                                                      {u"301"_s, prefix + vault}}).value(), QSet<QString>{u"301"_s});
     f.file(u"proc/101/cgroup"_s, "0::" + (prefix + notes).toUtf8() + '\n');
-    QCOMPARE(collector.scopedControlPids(u"vault"_s, {{u"100"_s, moved}, {u"101"_s, prefix + vault}, {u"102"_s, prefix + vault}}),
+    QCOMPARE(collector.scopedControlPids(u"vault"_s, {{u"100"_s, moved}, {u"101"_s, prefix + vault}, {u"102"_s, prefix + vault}}).value(),
              QSet<QString>{});
 }
 
@@ -3396,7 +3586,7 @@ void SystemDataTest::movedWithoutLaunchers()
     QVERIFY(vault != apps.end());
     const QSet<QString> all{u"100"_s, u"101"_s, u"102"_s};
     QCOMPARE(vault->pids, all);
-    QCOMPARE(collector.scopedControlPids(vault->id, vault->scopes), all);
+    QCOMPARE(collector.scopedControlPids(vault->id, vault->scopes).value(), all);
 }
 
 // A process that is just ending can still show its parent and its program.
@@ -3481,7 +3671,7 @@ void SystemDataTest::generalPrograms()
     QVERIFY(terminal != apps.end());
     const auto all = own ? QSet<QString>{u"10"_s} : QSet<QString>{u"10"_s, u"11"_s, u"12"_s};
     QCOMPARE(terminal->pids, all);
-    QCOMPARE(collector.scopedControlPids(terminal->id, terminal->scopes), all);
+    QCOMPARE(collector.scopedControlPids(terminal->id, terminal->scopes).value(), all);
     QCOMPARE(std::ranges::find(apps, u"tool"_s, &AppMemory::id) != apps.end(), own);
 }
 
@@ -3561,7 +3751,7 @@ void SystemDataTest::unitMadeForChild()
     QCOMPARE(row->pids, own);
     auto asked = row->scopes;
     asked.insert(u"100"_s, prefix + moved);
-    QCOMPARE(collector.scopedControlPids(row->id, asked), own);
+    QCOMPARE(collector.scopedControlPids(row->id, asked).value(), own);
 }
 
 // Started from a terminal, a helper stays in the terminal's unit but belongs to
@@ -3595,10 +3785,10 @@ void SystemDataTest::helperOfOtherApp()
     const QSet<QString> shell{u"90"_s}, own{u"100"_s, u"101"_s};
     QCOMPARE(terminal->pids, shell);
     QCOMPARE(vault->pids, own);
-    QCOMPARE(collector.scopedControlPids(vault->id, vault->scopes), own);
+    QCOMPARE(collector.scopedControlPids(vault->id, vault->scopes).value(), own);
     auto asked = terminal->scopes;
     asked.insert(u"100"_s, prefix + moved);
-    QCOMPARE(collector.scopedControlPids(terminal->id, asked), shell);
+    QCOMPARE(collector.scopedControlPids(terminal->id, asked).value(), shell);
 }
 
 void SystemDataTest::helperBeforeExec_data()
@@ -3699,7 +3889,7 @@ void SystemDataTest::joinedCommandOfOtherApp()
     const auto vault = std::ranges::find(apps, u"vault"_s, &AppMemory::id);
     QVERIFY(vault != apps.end());
     const QSet<QString> expected{u"100"_s, u"102"_s};
-    QCOMPARE(collector.scopedControlPids(vault->id, vault->scopes), expected);
+    QCOMPARE(collector.scopedControlPids(vault->id, vault->scopes).value(), expected);
 }
 
 void SystemDataTest::sharedProgram_data()
@@ -3764,7 +3954,7 @@ void SystemDataTest::sharedProgram()
         QCOMPARE(row->pids, pids);
         auto asked = row->scopes;
         asked.insert(u"300"_s, prefix + separate);
-        QCOMPARE(collector.scopedControlPids(id, asked), pids);
+        QCOMPARE(collector.scopedControlPids(id, asked).value(), pids);
     }
     if (!hidden)
         f.verifyProcessOwners(apps);
@@ -3791,7 +3981,7 @@ void SystemDataTest::runtimeBelowOtherApp()
     QVERIFY(browser != apps.end());
     const QSet<QString> expected{u"11"_s, u"12"_s};
     QCOMPARE(browser->pids, expected);
-    QCOMPARE(collector.scopedControlPids(browser->id, browser->scopes), expected);
+    QCOMPARE(collector.scopedControlPids(browser->id, browser->scopes).value(), expected);
 }
 
 void SystemDataTest::startScripts_data()
@@ -3853,7 +4043,7 @@ void SystemDataTest::startScripts()
         const QSet<QString> both{u"10"_s, u"11"_s};
         QCOMPARE(mail != apps.end() && mail->pids == both, own || hidden);
         // Hidden ones stay in the unit's row, but only a match makes them targets.
-        QCOMPARE(collector.scopedControlPids(u"mail"_s, {{u"10"_s, prefix + unit}, {u"11"_s, prefix + unit}}), own ? both : QSet<QString>{});
+        QCOMPARE(collector.scopedControlPids(u"mail"_s, {{u"10"_s, prefix + unit}, {u"11"_s, prefix + unit}}).value(), own ? both : QSet<QString>{});
     }
 }
 
@@ -3900,7 +4090,7 @@ void SystemDataTest::severalEntries()
     QCOMPARE(ownerOf(u"20"_s), last); // In its own unit each one counts.
     const auto terminal = std::ranges::find(apps, u"terminal"_s, &AppMemory::id);
     QVERIFY(terminal != apps.end());
-    QCOMPARE(collector.scopedControlPids(u"terminal"_s, {{u"10"_s, prefix + u"app-terminal-10.scope"_s}, {u"11"_s, prefix + u"app-terminal-10.scope"_s}}).contains(u"11"_s),
+    QCOMPARE(collector.scopedControlPids(u"terminal"_s, {{u"10"_s, prefix + u"app-terminal-10.scope"_s}, {u"11"_s, prefix + u"app-terminal-10.scope"_s}}).value().contains(u"11"_s),
              owner == u"terminal");
 }
 
@@ -3941,7 +4131,7 @@ void SystemDataTest::sameFolder()
         const auto row = std::ranges::find(apps, id, &AppMemory::id);
         QVERIFY2(row != apps.end(), qPrintable(id));
         QCOMPARE(row->pids, pids);
-        QCOMPARE(collector.scopedControlPids(id, row->scopes), pids);
+        QCOMPARE(collector.scopedControlPids(id, row->scopes).value(), pids);
     }
     f.verifyProcessOwners(apps);
 }
@@ -4013,7 +4203,7 @@ void SystemDataTest::terminalTabs()
         QHash<QString, QString> every;
         for (const int pid : {10, 11, 12, 13})
             every.insert(QString::number(pid), prefix + (pid == 10 ? server : tab));
-        QCOMPARE(collector.scopedControlPids(id, every), QSet(control.cbegin(), control.cend()));
+        QCOMPARE(collector.scopedControlPids(id, every).value(), QSet(control.cbegin(), control.cend()));
     };
     check(u"term"_s, terminal, targets);
     const auto own = browser ? QStringList{u"12"_s, u"13"_s} : QStringList{};
@@ -4130,6 +4320,968 @@ void SystemDataTest::claimChangesDuringAction()
     QVERIFY(changed);
     QVERIFY(apps.refreshProcessDesktopFiles());
     QVERIFY(apps.readProcessOwners().value(20).isEmpty());
+}
+
+namespace
+{
+// Mail starts Browser's program through a script. Only the script and the entry
+// say that process 10 is Mail's.
+struct DriveFixture : CommandFixture {
+    const QByteArray root = QFile::encodeName(dir.path());
+    const QString unit = slice + u"app-mail@1.service"_s;
+    const QHash<QString, QString> scopes{{u"10"_s, unit}};
+    const QByteArray oldPath = qgetenv("PATH");
+    explicit DriveFixture(bool login)
+    {
+        if (!login)
+            paths.sessionScope.clear();
+        qputenv("PATH", root + "/net/bin:" + root + "/lib");
+        file(u"lib/browser"_s, "binary");
+        for (const auto &path : {u"lib/browser"_s, u"net/bin/unused"_s, u"lib/tool"_s, u"net/start"_s, u"usr/share/applications/sub/more.desktop"_s, u"net/linked.desktop"_s})
+            file(path, path.endsWith(u"desktop") ? "[Desktop Entry]\nType=Application\nName=More\nExec=/none\n"_ba : "binary"_ba);
+        file(u"net/start"_s, "#!/bin/sh\nexec " + root + "/lib/browser \"$@\"\n");
+        for (const auto *path : {"/lib/browser", "/lib/tool", "/net/start", "/net/bin/unused"})
+            ::chmod((root + path).constData(), 0755);
+        file(u"etc/shells"_s, "/bin/sh\n/bin/bash\n");
+        desktop(u"mail"_s, "Mail", "Exec=" + root + "/net/start %U\n");
+        desktop(u"browser"_s, "Browser", "Exec=" + root + "/lib/browser %U\n");
+        desktop(u"tool"_s, "Tool", "Exec=tool\n");
+        QFile::link(dir.filePath(u"net/linked.desktop"_s), dir.filePath(u"usr/share/applications/linked.desktop"_s));
+        add(10, root + "/lib/browser", root + "/lib/browser\0"_ba, false, 1, unit);
+    }
+    ~DriveFixture()
+    {
+        qputenv("PATH", oldPath);
+        fault = {};
+        openFolders.clear();
+        clockOffset = {};
+    }
+    void fail(const char *path, Fault::Kind kind = Fault::Any, int error = EIO) { fault = {root + path, error, kind}; }
+};
+}
+
+void SystemDataTest::driveErrors_data()
+{
+    QTest::addColumn<QByteArray>("path");
+    QTest::addColumn<int>("kind");
+    QTest::addColumn<int>("error");
+    QTest::addColumn<bool>("login");
+    QTest::addColumn<bool>("warm");
+    const std::tuple<const char *, const char *, Fault::Kind> cases[]{
+        {"script", "/net/start", Fault::Any}, {"script-open", "/net/start", Fault::Open}, {"script-read", "/net/start", Fault::Read},
+        {"entry", "/usr/share/applications/mail.desktop", Fault::Any}, {"entry-open", "/usr/share/applications/mail.desktop", Fault::Open},
+        {"entry-read", "/usr/share/applications/mail.desktop", Fault::Read}, {"folder", "/usr/share/applications", Fault::Any},
+        {"folder-open", "/usr/share/applications", Fault::Open}, {"folder-read", "/usr/share/applications", Fault::Read},
+        {"below-open", "/usr/share/applications/sub", Fault::Open}, {"link", "/usr/share/applications/linked.desktop", Fault::Any},
+        {"program", "/lib/browser", Fault::Any}, {"path", "/net/bin", Fault::Any}, {"path-program", "/lib/tool", Fault::Any},
+        {"shells", "/etc/shells", Fault::Open}, {"shells-read", "/etc/shells", Fault::Read}, {"drive", "/net", Fault::Any}};
+    for (const auto &[name, path, kind] : cases) {
+        for (const int error : {EIO, ENOTCONN, ESTALE, ENXIO, ENODEV}) {
+            for (const bool login : {false, true}) {
+                for (const bool warm : {false, true})
+                    QTest::addRow("%s-%d-%s-%s", name, error, login ? "login" : "plasma", warm ? "warm" : "cold")
+                        << QByteArray(path) << int(kind) << error << login << warm;
+            }
+        }
+    }
+}
+
+// An error is never the same as a missing file (#714, #715). No app may get the
+// process of another one, and nothing may be ended.
+void SystemDataTest::driveErrors()
+{
+    QFETCH(QByteArray, path);
+    QFETCH(int, kind);
+    QFETCH(int, error);
+    QFETCH(bool, login);
+    QFETCH(bool, warm);
+    DriveFixture f(login);
+    const auto apps = std::make_shared<MemoryCollector>(f.paths);
+    if (warm) {
+        QCOMPARE(apps->readProcessOwners().value(10), u"mail"_s);
+        QCOMPARE(apps->appInfo(), AppInfo());
+        QVERIFY(apps->ticket());
+    }
+    f.fail(path, Fault::Kind(kind), error);
+    for (const auto &app : {u"browser"_s, u"mail"_s, u"tool"_s, u"steam"_s})
+        QVERIFY2(!apps->scopedControlPids(app, f.scopes), qPrintable(app));
+    QVERIFY(fault.met > 0);
+    QVERIFY(!apps->ticket());
+    QVERIFY(apps->unreadableFile().startsWith(QFile::decodeName(f.root + path)));
+    QVERIFY(!apps->windowNames(u"mail"_s));
+    // The pages keep the last complete list, or have nothing at all.
+    QCOMPARE(apps->readProcessOwners().value(10), warm ? u"mail"_s : QString());
+    QCOMPARE(apps->appInfo().state, warm ? AppInfo::Old : AppInfo::Missing);
+    QVERIFY(!apps->appInfo().file.isEmpty());
+    f.file(u"proc/meminfo"_s, "MemTotal: 1000 kB\nMemAvailable: 500 kB\n");
+    const auto page = apps->read(u"System"_s);
+    QCOMPARE(page.appsKnown, warm);
+    QCOMPARE(page.total, 1000);
+    QVERIFY(std::ranges::none_of(page.apps, [&](const AppMemory &app) { return app.id == u"browser" && app.pids.contains(u"10"_s); }));
+    QVERIFY(!apps->ticket());
+    AppMemory row;
+    row.id = u"browser"_s;
+    row.pids.insert(u"10"_s);
+    row.scopes = f.scopes;
+    int sent = 0;
+    const auto targets = f.prepare(row, apps, sent);
+    QCOMPARE(endTargetCount(*targets), 0);
+    QVERIFY(!targetsAvailable(*targets));
+    // The drive is back, and no file has another stamp. The next action sees it.
+    fault = {};
+    QVERIFY(apps->scopedControlPids(u"browser"_s, f.scopes).value().isEmpty());
+    QVERIFY(apps->scopedControlPids(u"mail"_s, f.scopes).value().contains(u"10"_s));
+    QVERIFY(apps->ticket());
+    QCOMPARE(apps->readProcessOwners().value(10), u"mail"_s);
+    QCOMPARE(apps->appInfo(), AppInfo());
+    QVERIFY(apps->read(u"System"_s).appsKnown);
+}
+
+void SystemDataTest::driveMissing_data()
+{
+    QTest::addColumn<QByteArray>("path");
+    QTest::addColumn<int>("error");
+    for (const auto *path : {"/net/start", "/net/bin", "/usr/share/applications/sub", "/usr/share/applications/linked.desktop", "/etc/shells"}) {
+        for (const int error : {ENOENT, ENOTDIR, ELOOP, ENAMETOOLONG, EACCES, EPERM})
+            QTest::addRow("%s-%d", path, error) << QByteArray(path) << error;
+    }
+}
+
+// These happen on healthy computers and must not block anything (#717).
+void SystemDataTest::driveMissing()
+{
+    QFETCH(QByteArray, path);
+    QFETCH(int, error);
+    DriveFixture f(false);
+    f.fail(path, Fault::Any, error);
+    MemoryCollector apps(f.paths);
+    QVERIFY(!apps.readProcessOwners().isEmpty());
+    QCOMPARE(apps.appInfo(), AppInfo());
+    QVERIFY(apps.scopedControlPids(u"browser"_s, f.scopes));
+    QVERIFY(apps.ticket());
+}
+
+// Nobody tells that a drive is back. The pages look again after a while.
+void SystemDataTest::driveRetry()
+{
+    for (const bool warm : {false, true}) {
+        DriveFixture f(false);
+        MemoryCollector apps(f.paths);
+        if (warm) {
+            apps.refreshProcessDesktopFiles();
+            QCOMPARE(apps.readProcessOwners().value(10), u"mail"_s);
+            QVERIFY(!apps.refreshProcessDesktopFiles());
+        }
+        f.fail("/net/start", Fault::Open);
+        f.desktop(u"new"_s, "New", "Exec=/none\n"); // So that the script is read again.
+        ::utimensat(AT_FDCWD, (f.root + "/net/start").constData(), nullptr, 0);
+        for (int i = 0; i < 3; ++i) {
+            QCOMPARE(apps.refreshProcessDesktopFiles(), !warm); // Without names it has to ask each time.
+            apps.readProcessOwners();
+        }
+        QCOMPARE(apps.readProcessOwners().value(10), warm ? u"mail"_s : QString());
+        QCOMPARE(apps.appInfo().state, warm ? AppInfo::Old : AppInfo::Missing);
+        fault.met = 0;
+        clockOffset += std::chrono::seconds(29);
+        apps.readProcessOwners();
+        QCOMPARE(fault.met, 0); // Not at every update.
+        clockOffset += std::chrono::seconds(2);
+        apps.readProcessOwners();
+        QVERIFY(fault.met > 0);
+        fault = {};
+        apps.readProcessOwners();
+        QCOMPARE(apps.appInfo().state, warm ? AppInfo::Old : AppInfo::Missing);
+        clockOffset += std::chrono::seconds(31);
+        QVERIFY(apps.refreshProcessDesktopFiles()); // Processes notices it without any other change.
+        QCOMPARE(apps.readProcessOwners().value(10), u"mail"_s);
+        QCOMPARE(apps.appInfo(), AppInfo());
+        QVERIFY(apps.ticket());
+        QVERIFY(!apps.refreshProcessDesktopFiles());
+    }
+}
+
+void SystemDataTest::driveProcess_data()
+{
+    QTest::addColumn<QByteArray>("kind");
+    for (const auto *kind : {"hidden", "joined", "helper", "rivals", "root"})
+        QTest::newRow(kind) << QByteArray(kind);
+}
+
+// The path that a process names is on the drive, and every entry is local. The
+// error of one process can change the app of its parent (#719).
+void SystemDataTest::driveProcess()
+{
+    QFETCH(QByteArray, kind);
+    const bool root = kind == "root";
+    DriveFixture f(root);
+    const auto moved = f.slice + u"app-org.chromium.Chromium-20.scope"_s;
+    QString app = u"terminal"_s, expected, pid = u"21"_s, scope = f.unit;
+    f.desktop(u"terminal"_s, "Terminal", "Exec=" + f.root + "/lib/terminal\n");
+    f.file(u"lib/terminal"_s, "binary");
+    f.file(u"net/my tool"_s, "binary");
+    f.file(u"net/launch"_s, "binary");
+    if (kind == "hidden" || kind == "joined") {
+        // A hidden process in Terminal's unit. Only its path says that it's Tool.
+        scope = f.slice + u"app-terminal@1.service"_s;
+        f.add(20, f.root + "/lib/terminal", f.root + "/lib/terminal\0"_ba, false, 1, scope);
+        QVERIFY(QFile::remove(f.dir.filePath(u"net/launch"_s)) && QFile::remove(f.dir.filePath(u"net/my tool"_s)));
+        QVERIFY(QFile::link(f.dir.filePath(u"lib/tool"_s), f.dir.filePath(u"net/launch"_s)));
+        QVERIFY(QFile::link(f.dir.filePath(u"lib/tool"_s), f.dir.filePath(u"net/my tool"_s)));
+        f.add(21, "/x/launch", f.root + (kind == "joined" ? "/net/my tool --flag\0"_ba : "/net/launch\0--flag\0"_ba), true, 20, scope);
+    } else if (root) {
+        // In a login scope a script belongs to its entry only with our own root.
+        app = u"terminal"_s;
+        expected = u"script"_s;
+        scope = f.session;
+        f.add(20, f.root + "/lib/terminal", f.root + "/lib/terminal\0"_ba, false, 1, scope);
+        f.file(u"bin/tool"_s, "#!/bin/sh\n");
+        f.file(u"bin/sh"_s, "shell");
+        f.add(21, f.bin + "sh", "sh\0"_ba + f.bin + "tool" + '\0', false, 20, scope);
+        QVERIFY(QFile::link(u"/"_s, f.dir.filePath(u"proc/21/root"_s)));
+    } else {
+        // The main process moved. Its helper's command says where it was started.
+        app = expected = u"mail"_s;
+        pid = u"20"_s;
+        scope = moved;
+        const auto helper = f.root + "/net/my tool --type=zygote\0"_ba;
+        f.add(20, f.root + "/net/my tool", f.root + "/net/my tool\0"_ba, false, 1, moved);
+        f.desktop(u"mail"_s, "Mail", "Exec=" + f.root + "/net/start %U\n");
+        f.file(u"net/start"_s, "#!/bin/sh\nexec '" + f.root + "/net/my tool'\n");
+        f.add(21, f.root + "/net/my tool", helper, false, 20, f.unit);
+        if (kind == "rivals")
+            f.add(22, f.root + "/net/my tool", helper, false, 20, f.slice + u"app-tool@1.service"_s);
+    }
+    MemoryCollector apps(f.paths);
+    const QHash<QString, QString> scopes{{pid, scope}};
+    const auto owner = apps.readProcessOwners().value(pid.toUInt());
+    const auto allowed = apps.scopedControlPids(app, scopes).value();
+    if (kind == "hidden" || kind == "joined" || root)
+        QVERIFY(allowed.isEmpty());
+    const auto path = root ? "/proc/21/root"_ba : kind == "hidden" ? "/net/launch"_ba : "/net/my tool"_ba;
+    f.fail(path.constData(), Fault::Any, ENOTCONN);
+    QVERIFY(!apps.scopedControlPids(app, scopes));
+    QVERIFY(fault.met > 0);
+    QVERIFY(!apps.ticket());
+    MemoryCollector fresh(f.paths);
+    QVERIFY(!fresh.scopedControlPids(app, scopes));
+    // Whatever an update shows, it's the same as before or nothing.
+    const auto shown = apps.readProcessOwners().value(pid.toUInt());
+    QVERIFY2(shown == owner || shown.isEmpty(), qPrintable(shown));
+    if (apps.appInfo().state == AppInfo::Missing) {
+        // The next update is right again, also without an action. Nothing of
+        // the one with the error is remembered.
+        QVERIFY(apps.refreshProcessDesktopFiles());
+        fault = {};
+        apps.refreshProcessDesktopFiles();
+        QCOMPARE(apps.readProcessOwners().value(pid.toUInt()), owner);
+        QVERIFY(apps.ticket());
+    }
+    QVERIFY(!root || shown.isEmpty());
+    fault = {};
+    QCOMPARE(apps.scopedControlPids(app, scopes).value(), allowed);
+    QCOMPARE(apps.readProcessOwners().value(pid.toUInt()), owner);
+    if (!expected.isEmpty() && kind != "rivals" && kind != "helper")
+        QCOMPARE(owner, expected);
+    QCOMPARE(apps.appInfo(), AppInfo());
+}
+
+// The check builds the rows only when it needs them, after some processes have
+// already been approved. An error there counts, too.
+void SystemDataTest::driveDuringCheck()
+{
+    DriveFixture f(false);
+    const auto other = f.slice + u"app-missing-9.scope"_s;
+    f.add(30, f.root + "/lib/tool", f.root + "/lib/tool\0"_ba, false, 1, other);
+    MemoryCollector apps(f.paths);
+    auto scopes = f.scopes;
+    scopes.insert(u"30"_s, other);
+    QVERIFY(apps.scopedControlPids(u"tool"_s, scopes).value().contains(u"30"_s));
+    const auto reset = qScopeGuard([] { onReadlink = {}; });
+    onReadlink = [&](std::string_view path) {
+        if (!path.ends_with("/30/exe") || fault.error)
+            return;
+        f.fail("/net/start", Fault::Open);
+        f.desktop(u"late"_s, "Late", "Exec=" + f.root + "/net/start --late\n"); // A new entry is read by the rows.
+    };
+    QVERIFY(!apps.scopedControlPids(u"tool"_s, scopes));
+    QVERIFY(fault.met > 0);
+    QVERIFY(!apps.ticket());
+}
+
+// Only something certain may weaken the warning of End Process.
+void SystemDataTest::driveWarning()
+{
+    DriveFixture f(true);
+    f.add(40, f.root + "/lib/tool", f.root + "/lib/tool\0"_ba);
+    MemoryCollector apps(f.paths);
+    QVERIFY(apps.ordinarySessionApp(40));
+    for (const auto *path : {"/net/start", "/usr/share/applications", "/usr/share/applications/browser.desktop"}) {
+        f.fail(path, Fault::Open);
+        QVERIFY2(!apps.ordinarySessionApp(40), path);
+        fault = {};
+        QVERIFY(apps.ordinarySessionApp(40));
+    }
+    // Also with an error about another process.
+    f.file(u"bin/sh"_s, "shell");
+    f.file(u"bin/tool"_s, "#!/bin/sh\n");
+    f.add(41, f.bin + "sh", "sh\0"_ba + f.bin + "tool" + '\0');
+    QVERIFY(QFile::link(u"/"_s, f.dir.filePath(u"proc/41/root"_s)));
+    QVERIFY(apps.ordinarySessionApp(40));
+    f.fail("/proc/41/root", Fault::Any, ENOTCONN);
+    QVERIFY(!apps.ordinarySessionApp(40));
+}
+
+namespace
+{
+// On LXQt a script belongs to its entry, not to the app that started it.
+void addScript(DriveFixture &f, const QByteArray &program = "sh")
+{
+    f.add(20, f.bin + "vault", f.bin + "vault\0"_ba);
+    f.file(u"bin/sh"_s, "shell");
+    if (program == "sh")
+        f.file(u"bin/tool"_s, "#!/bin/sh\n");
+    f.add(21, f.bin + program, program + '\0' + f.bin + "tool" + '\0', false, 20);
+    if (!QFile::link(u"/"_s, f.dir.filePath(u"proc/21/root"_s)))
+        qFatal("fixture");
+}
+AppMemory rowOf(const QString &id, const QString &pid, const QString &scope)
+{
+    AppMemory row;
+    row.id = id;
+    row.pids.insert(pid);
+    row.scopes.insert(pid, scope);
+    return row;
+}
+}
+
+void SystemDataTest::driveCommands_data()
+{
+    QTest::addColumn<QByteArray>("path");
+    QTest::addColumn<int>("kind");
+    QTest::addColumn<QByteArray>("program");
+    QTest::newRow("stat") << "/bin/tool"_ba << int(Fault::Stat) << "python3.14"_ba;
+    QTest::newRow("any") << "/bin/tool"_ba << int(Fault::Any) << "python3.14"_ba;
+    QTest::newRow("folder") << "/bin"_ba << int(Fault::Stat) << "python3.14"_ba;
+    QTest::newRow("link") << "/bin/also"_ba << int(Fault::Link) << "python3.14"_ba;
+    QTest::newRow("access") << "/lib/named"_ba << int(Fault::Access) << "python3.14"_ba;
+    QTest::newRow("host-root") << "/"_ba << int(Fault::Any) << "sh"_ba;
+    QTest::newRow("hidden") << "/bin/other"_ba << int(Fault::Any) << "python3.14"_ba;
+}
+
+// Every call that decides about a command, both ways of looking at a path, and
+// the last look at a hidden process (#715).
+void SystemDataTest::driveCommands()
+{
+    QFETCH(QByteArray, path);
+    QFETCH(int, kind);
+    QFETCH(QByteArray, program);
+    const bool hidden = path == "/bin/other", root = path == "/";
+    // The fast way only works on the mount of the root folder.
+    struct stat top{}, there{};
+    const auto old = qgetenv("TMPDIR");
+    const auto restore = qScopeGuard([&] { old.isNull() ? qunsetenv("TMPDIR") : qputenv("TMPDIR", old); });
+    const bool possible = ::stat("/", &top) == 0 && ::stat("/var/tmp", &there) == 0 && top.st_dev == there.st_dev;
+    for (const bool fast : {false, true}) {
+        if (fast && !possible)
+            continue;
+        if (fast)
+            qputenv("TMPDIR", "/var/tmp");
+        DriveFixture f(true);
+        addScript(f, program);
+        QString owner = u"script"_s;
+        if (path == "/bin/also") { // Named through a link.
+            QVERIFY(QFile::link(u"tool"_s, f.dir.filePath(u"bin/also"_s)));
+            f.file(u"proc/21/cmdline"_s, program + '\0' + f.bin + "also" + '\0');
+        } else if (path == "/lib/named") { // Found in PATH.
+            f.file(u"lib/named"_s, "#!/usr/bin/python3\n");
+            ::chmod((f.root + "/lib/named").constData(), 0755);
+            f.desktop(u"named"_s, "Named", "Exec=named\n");
+            f.file(u"proc/21/cmdline"_s, program + '\0' + f.root + "/lib/named" + '\0');
+            owner = u"named"_s;
+        } else if (hidden) {
+            f.file(u"bin/other"_s, "text");
+            f.file(u"proc/21/locked"_s, {});
+            f.file(u"proc/21/cmdline"_s, f.bin + program + '\0' + f.bin + "other" + '\0');
+            owner = u"safe"_s;
+        }
+        const auto apps = std::make_shared<MemoryCollector>(f.paths);
+        QCOMPARE(apps->readProcessOwners().value(21), owner);
+        int reads = 0;
+        const auto breakIt = [&] {
+            fault = {root ? path : f.root + path, EIO, hidden && fast ? Fault::Stat : Fault::Kind(kind)};
+            fault.exact = true;
+        };
+        const auto reset = qScopeGuard([] { onReadlink = {}; });
+        if (hidden) { // Only the last look at it.
+            onReadlink = [&](std::string_view file) {
+                if (file.ends_with("/21/exe") && ++reads == 2)
+                    breakIt();
+            };
+        } else {
+            breakIt();
+        }
+        const auto allowed = apps->scopedControlPids(u"safe"_s, {{u"21"_s, f.session}});
+        QVERIFY2(fault.met > 0, fast ? "fast" : "slow");
+        QVERIFY(!allowed);
+        QVERIFY(!apps->ticket());
+        onReadlink = {};
+        if (!hidden) {
+            MemoryCollector fresh(f.paths);
+            QVERIFY(!fresh.readProcessOwners().contains(21));
+            QVERIFY(!fresh.ticket());
+        }
+        int sent = 0;
+        endTask(*f.prepare(rowOf(u"safe"_s, u"21"_s, f.session), apps, sent));
+        QCOMPARE(sent, 0);
+        fault = {};
+        QCOMPARE(apps->scopedControlPids(u"safe"_s, {{u"21"_s, f.session}}).value().size(), int(hidden));
+        QCOMPARE(apps->readProcessOwners().value(21), owner);
+    }
+}
+
+void SystemDataTest::driveInterrupted_data()
+{
+    QTest::addColumn<QByteArray>("path");
+    QTest::addColumn<int>("kind");
+    for (const auto *path : {"/net/start", "/usr/share/applications", "/usr/share/applications/mail.desktop",
+                             "/usr/share/applications/linked.desktop", "/etc/shells", "/bin/tool", "/proc/21/root"}) {
+        for (const auto &[name, kind] : {std::pair{"any", Fault::Any}, {"open", Fault::Open}, {"read", Fault::Read}, {"stat", Fault::Stat}})
+            QTest::addRow("%s-%s", path, name) << QByteArray(path) << int(kind);
+    }
+}
+
+// A signal can interrupt any call. That's no error of a drive (#717).
+void SystemDataTest::driveInterrupted()
+{
+    QFETCH(QByteArray, path);
+    QFETCH(int, kind);
+    DriveFixture f(true);
+    addScript(f);
+    const auto expected = MemoryCollector(f.paths).readProcessOwners();
+    for (int skipped = 0; skipped < 12; ++skipped) { // Each of the calls once.
+        MemoryCollector apps(f.paths);
+        f.fail(path, Fault::Kind(kind), EINTR);
+        fault.times = 1 + skipped; // Several times in a row, too.
+        QCOMPARE(apps.readProcessOwners(), expected);
+        QVERIFY(apps.ticket());
+        QCOMPARE(apps.scopedControlPids(u"mail"_s, f.scopes).value().size(), 1);
+        fault = {};
+    }
+}
+
+// A failed reading must not forget which file a rival had. Afterwards it's still
+// a veto, as without the error (#722).
+void SystemDataTest::driveRollback()
+{
+    for (const bool broken : {false, true}) {
+        DriveFixture f(true);
+        f.add(21, f.bin + "python3.14", "python3\0"_ba + f.bin + "tool" + '\0');
+        QVERIFY(QFile::link(u"tool"_s, f.dir.filePath(u"bin/also"_s)));
+        f.desktop(u"rival"_s, "Other", "Exec=" + f.bin + "also\n", u"user-data"_s);
+        const auto apps = std::make_shared<MemoryCollector>(f.paths);
+        QVERIFY(!apps->readProcessOwners().contains(21)); // Two entries, so nobody's.
+        if (broken) {
+            f.fail("/user-data/applications", Fault::Any);
+            QVERIFY(!apps->scopedControlPids(u"script"_s, {{u"21"_s, f.session}}));
+            QVERIFY(fault.met > 0);
+            fault = {};
+        }
+        QVERIFY(QFile::remove(f.dir.filePath(u"bin/also"_s)));
+        for (int i = 0; i < 3; ++i) {
+            int sent = 0;
+            endTask(*f.prepare(rowOf(u"script"_s, u"21"_s, f.session), apps, sent));
+            QCOMPARE(sent, 0);
+            QVERIFY(!apps->readProcessOwners().contains(21));
+        }
+    }
+}
+
+void SystemDataTest::driveOtherProcess_data()
+{
+    QTest::addColumn<QByteArray>("end");
+    QTest::addColumn<bool>("action");
+    QTest::addColumn<QByteArray>("lookup");
+    for (const auto *lookup : {"root", "stat", "helper", "hidden"}) {
+        for (const auto *end : {"back", "ended"}) {
+            for (const bool action : {false, true}) {
+                if (action || qstrcmp(lookup, "hidden") != 0) // Pages don't look at that one.
+                    QTest::addRow("%s-%s-%s", lookup, end, action ? "action" : "page") << QByteArray(end) << action << QByteArray(lookup);
+            }
+        }
+    }
+}
+
+// Mail's own unit says enough about its process. But as long as another one
+// can't be looked at, nothing is ended at all (#723).
+void SystemDataTest::driveOtherProcess()
+{
+    QFETCH(QByteArray, end);
+    QFETCH(bool, action);
+    QFETCH(QByteArray, lookup);
+    if (::getuid() == 0)
+        QSKIP("Nothing is unreadable for root");
+    // Looking at a file the fast way needs the mount of the root folder.
+    const auto old = qgetenv("TMPDIR");
+    const auto restore = qScopeGuard([&] { old.isNull() ? qunsetenv("TMPDIR") : qputenv("TMPDIR", old); });
+    if (lookup == "stat")
+        qputenv("TMPDIR", "/var/tmp");
+    DriveFixture f(true);
+    if (lookup == "stat" || lookup == "root")
+        addScript(f, lookup == "stat" ? "python3.14" : "sh");
+    QString app = u"safe"_s, scope = f.session;
+    QByteArray path = "/proc/21/root";
+    auto kind = Fault::Any;
+    if (lookup == "stat") { // A file that no entry names. Looking at its name works.
+        f.file(u"bin/other"_s, "text");
+        f.file(u"proc/21/cmdline"_s, "python3\0"_ba + f.bin + "other" + '\0');
+        path = "/bin/other";
+        kind = Fault::Stat;
+    } else if (lookup == "helper") {
+        app = u"browser"_s;
+        scope = f.slice + u"app-org.chromium.Chromium-20.scope"_s;
+        f.file(u"net/my tool"_s, "binary");
+        f.add(20, f.root + "/net/my tool", f.root + "/net/my tool\0"_ba, false, 1, scope);
+        f.add(21, f.root + "/net/my tool", f.root + "/net/my tool --type=zygote\0"_ba, false, 20, f.slice + u"app-browser@1.service"_s);
+        path = "/net/my tool";
+    } else if (lookup == "hidden") {
+        app = u"browser"_s;
+        scope = f.slice + u"app-browser@1.service"_s;
+        f.file(u"net/launch"_s, "binary");
+        f.add(20, f.root + "/lib/browser", f.root + "/lib/browser\0"_ba, false, 1, scope);
+        f.add(21, "/x/launch", f.root + "/net/launch\0"_ba, true, 20, scope);
+        path = "/net/launch";
+    }
+    const QString pid = lookup == "helper" ? u"20"_s : u"21"_s;
+    const auto apps = std::make_shared<MemoryCollector>(f.paths);
+    const auto tryMail = [&] {
+        int sent = 0;
+        const auto targets = f.prepare(rowOf(u"mail"_s, u"10"_s, f.unit), apps, sent);
+        const bool available = targetsAvailable(*targets);
+        endTask(*targets);
+        return std::pair(available, sent);
+    };
+    QCOMPARE(tryMail(), std::pair(true, 1));
+    f.fail(path.constData(), kind, ENOTCONN);
+    if (action)
+        QVERIFY(!apps->scopedControlPids(app, {{pid, scope}}));
+    else
+        QVERIFY(apps->readProcessOwners().isEmpty());
+    if (lookup == "stat" && !fault.met)
+        QSKIP("Not on the mount of the root folder");
+    QVERIFY(fault.met > 0);
+    QVERIFY(!apps->ticket());
+    for (int i = 0; i < 2; ++i) {
+        const int met = fault.met;
+        QCOMPARE(tryMail(), std::pair(false, 0));
+        QVERIFY(fault.met > met); // By trying the same again.
+        QVERIFY(!apps->scopedControlPids(u"mail"_s, f.scopes));
+        QVERIFY(!apps->windowNames(u"mail"_s));
+        apps->refreshProcessDesktopFiles();
+        QVERIFY(!apps->ticket());
+    }
+    // A lookup that doesn't even get to the file says nothing.
+    for (const auto &name : {u"cmdline"_s, u"comm"_s}) {
+        const auto needed = QFile::encodeName(f.dir.filePath(u"proc/21/"_s + name));
+        QCOMPARE(::chmod(needed.constData(), 0), 0);
+        QCOMPARE(tryMail(), std::pair(false, 0));
+        QCOMPARE(::chmod(needed.constData(), 0600), 0);
+    }
+    // An update that is stopped while it meets the error doesn't hide it either.
+    const auto reset = qScopeGuard([] { onFault = {}; });
+    for (const bool applications : {false, true}) {
+        if (lookup == "hidden")
+            break;
+        MemoryCollector fresh(f.paths);
+        std::stop_source stop;
+        onFault = [&] { stop.request_stop(); };
+        const int met = fault.met;
+        if (applications)
+            fresh.read(u"System"_s, stop.get_token());
+        else
+            fresh.readProcessOwners(stop.get_token());
+        onFault = {};
+        QVERIFY(fault.met > met && stop.stop_requested());
+        QVERIFY(!fresh.ticket());
+    }
+    if (end == "back")
+        fault = {};
+    else {
+        // Its folder can't be looked at for a moment. That's not the end of it.
+        if (lookup == "root") {
+            const auto before = std::exchange(fault, {f.root + "/proc/21", EIO, Fault::Any});
+            QCOMPARE(tryMail(), std::pair(false, 0));
+            fault = before;
+        }
+        QVERIFY(QDir(f.dir.filePath(u"proc/21"_s)).removeRecursively());
+    }
+    QCOMPARE(tryMail(), std::pair(true, 1));
+    apps->readProcessOwners();
+    QVERIFY(apps->ticket());
+    QCOMPARE(apps->appInfo(), AppInfo());
+}
+
+// Two processes with an error. That one of them can be looked at again says
+// nothing about the other.
+void SystemDataTest::driveTwoProcesses()
+{
+    DriveFixture f(false);
+    const auto unit = f.slice + u"app-browser@1.service"_s;
+    f.add(20, f.root + "/lib/browser", f.root + "/lib/browser\0"_ba, false, 1, unit);
+    const auto locked = [&](int pid) {
+        f.file(u"far/launch%1"_s.arg(pid), "binary");
+        f.add(pid, "/x/launch", f.root + "/far/launch" + QByteArray::number(pid) + '\0', true, 20, unit);
+    };
+    locked(21);
+    locked(22);
+    MemoryCollector apps(f.paths);
+    const auto check = [&](int pid) { return apps.scopedControlPids(u"browser"_s, {{QString::number(pid), unit}}).has_value(); };
+    QVERIFY(check(21) && check(22));
+    f.fail("/far");
+    QVERIFY(!check(21));
+    // The first one is known to be unknown, so the second needs another check.
+    fault.path = f.root + "/far/launch22";
+    QVERIFY(!check(22));
+    QVERIFY(!apps.ticket());
+    QVERIFY(!check(20) && !apps.scopedControlPids(u"mail"_s, f.scopes));
+    fault.path = f.root + "/far/launch21"; // Now only the first.
+    QVERIFY(check(20));
+    QVERIFY(!check(21));
+    QVERIFY(!check(20));
+    // Both in one check. Each of them alone is enough to go on refusing.
+    for (const auto *left : {"/far/launch21", "/far/launch22"}) {
+        fault = {};
+        QVERIFY(check(20)); // Otherwise the next check refuses before it looks at both.
+        f.fail("/far");
+        QVERIFY(!apps.scopedControlPids(u"browser"_s, {{u"21"_s, unit}, {u"22"_s, unit}}));
+        fault.path = f.root + left;
+        QVERIFY2(!check(20), left);
+    }
+    fault = {};
+    QVERIFY(check(20) && check(21) && check(22));
+    QVERIFY(apps.ticket());
+}
+
+// An error between the check and the question for its number (#720).
+void SystemDataTest::drivePrepareGap()
+{
+    DriveFixture f(false);
+    const auto apps = std::make_shared<MemoryCollector>(f.paths);
+    quint64 first = 0, later = 0;
+    QVERIFY(apps->scopedControlPids(u"mail"_s, f.scopes, &first));
+    QCOMPARE(apps->ticket(), first);
+    f.fail("/net/start", Fault::Open);
+    QVERIFY(!apps->scopedControlPids(u"mail"_s, f.scopes, &later));
+    fault = {};
+    QVERIFY(apps->scopedControlPids(u"mail"_s, f.scopes, &later));
+    QVERIFY(first != later);
+    // The drive fails and is back between the check and what is done with it.
+    const auto row = rowOf(u"mail"_s, u"10"_s, f.unit);
+    for (const int after : {1, 2}) {
+        int delivered = 0, seen = 0;
+        f.onAttribution = [&] {
+            if (++seen != after)
+                return;
+            f.fail("/net/start", Fault::Open);
+            QVERIFY(!apps->scopedControlPids(u"mail"_s, f.scopes));
+            fault = {};
+            QVERIFY(apps->scopedControlPids(u"mail"_s, f.scopes));
+        };
+        const auto prepared = f.prepare(row, apps, delivered);
+        QCOMPARE(targetsAvailable(*prepared), after == 2);
+        QVERIFY(endTask(*prepared).unavailable || after == 1);
+        QCOMPARE(delivered, 0);
+    }
+    f.onAttribution = {};
+    // The numbers of preparing, of each further check and of now have to agree.
+    int sent = 0, checks = 0, other = 0;
+    f.file(u"proc/10/environ"_s, {});
+    EndTaskSource source;
+    source.procRoot = f.dir.filePath(u"proc"_s);
+    source.uid = f.paths.uid;
+    source.graphicalSessions = [] { return 1; };
+    source.openPidfd = [](int) { return eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK); };
+    source.sendSignal = [&](int, int) { return ++sent, 0; };
+    source.ticket = [&] { return std::optional<quint64>(5); };
+    source.attributedPids = [&](const QString &, const auto &) {
+        return Attribution({u"10"_s}, checks++ == other ? 4 : 5);
+    };
+    QVERIFY(!targetsAvailable(*prepareEndTask(row, {}, source)));
+    checks = 0;
+    other = 1;
+    auto targets = prepareEndTask(row, {}, source);
+    QVERIFY(targetsAvailable(*targets));
+    QVERIFY(recheckWindowPids(*targets).isEmpty());
+    checks = 1;
+    QVERIFY(endTask(*targets).unavailable);
+    QCOMPARE(sent, 0);
+    checks = 2;
+    QCOMPARE(endTask(*targets).ended, 1);
+}
+
+// Steam's second check within a second only compares stamps. It needs a complete
+// check before it, whatever failed in between.
+void SystemDataTest::driveSteam()
+{
+    for (const bool process : {false, true}) {
+        DriveFixture f(true);
+        addScript(f);
+        f.file(u"bin/steam"_s, "binary");
+        f.desktop(u"steam"_s, "Steam", "Exec=" + f.bin + "steam\n");
+        const auto unit = f.slice + u"app-steam@1.service"_s;
+        f.add(22, f.bin + "steam", f.bin + "steam\0"_ba, false, 1, unit);
+        const QHash<QString, QString> scopes{{u"22"_s, unit}};
+        MemoryCollector apps(f.paths);
+        apps.readProcessOwners();
+        QCOMPARE(apps.scopedControlPids(u"steam"_s, scopes).value().size(), 1);
+        if (process) {
+            f.fail("/proc/21/root");
+            apps.readProcessOwners();
+        } else {
+            f.fail("/net/start", Fault::Open);
+            QVERIFY(!apps.scopedControlPids(u"mail"_s, f.scopes));
+        }
+        QVERIFY(!apps.ticket());
+        fault = {};
+        QVERIFY(apps.scopedControlPids(u"mail"_s, f.scopes));
+        f.fail("/net/start", Fault::Open);
+        QVERIFY(!apps.scopedControlPids(u"steam"_s, scopes));
+        QVERIFY(fault.met > 0);
+    }
+}
+
+// An error of a file that no entry uses any more says nothing.
+void SystemDataTest::driveUnused()
+{
+    for (const auto &app : {QString(), u"mail"_s, u"steam"_s}) {
+        DriveFixture f(false);
+        MemoryCollector apps(f.paths);
+        QCOMPARE(apps.readProcessOwners().value(10), u"mail"_s);
+        QVERIFY(apps.scopedControlPids(u"steam"_s, f.scopes)); // The next one is the short check.
+        f.desktop(u"mail"_s, "Mail", "Exec=" + f.root + "/lib/tool\n");
+        f.fail("/net/start");
+        if (app.isEmpty())
+            apps.readProcessOwners();
+        else
+            QVERIFY2(apps.scopedControlPids(app, f.scopes), qPrintable(app));
+        QVERIFY(apps.ticket());
+        QCOMPARE(apps.readProcessOwners().value(10), u"browser"_s);
+        QCOMPARE(apps.appInfo(), AppInfo());
+    }
+}
+
+// Nothing but a regular file is ever opened for reading (#725).
+void SystemDataTest::drivePipe()
+{
+    DriveFixture f(false);
+    const auto pipe = f.root + "/net/pipe";
+    QCOMPARE(::mkfifo(pipe.constData(), 0700), 0);
+    f.desktop(u"pipe"_s, "Pipe", "Exec=" + pipe + "\n");
+    const int watch = ::inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
+    const auto close = qScopeGuard([&] { ::close(watch); });
+    QVERIFY(::inotify_add_watch(watch, pipe.constData(), IN_OPEN) >= 0);
+    MemoryCollector apps(f.paths);
+    QCOMPARE(apps.readProcessOwners().value(10), u"mail"_s);
+    QVERIFY(apps.scopedControlPids(u"mail"_s, f.scopes));
+    QVERIFY(apps.ticket());
+    char events[256];
+    QCOMPARE(::read(watch, events, sizeof(events)), -1);
+    QCOMPARE(errno, EAGAIN);
+    // Also when it takes the place of a menu entry right after a look at it.
+    const auto entry = f.root + "/usr/share/applications/mail.desktop";
+    f.desktop(u"mail"_s, "Mail", "Exec=" + f.root + "/net/start %F\n");
+    bool replaced = false;
+    onStat = [&](QByteArrayView path) {
+        if (path != entry || std::exchange(replaced, true))
+            return;
+        QVERIFY(::unlink(entry.constData()) == 0 && ::mkfifo(entry.constData(), 0600) == 0);
+        QVERIFY(::inotify_add_watch(watch, entry.constData(), IN_OPEN) >= 0);
+    };
+    const auto reset = qScopeGuard([] { onStat = {}; });
+    apps.scopedControlPids(u"mail"_s, f.scopes);
+    QVERIFY(replaced);
+    QCOMPARE(::read(watch, events, sizeof(events)), -1);
+    QVERIFY(apps.ticket());
+}
+
+void SystemDataTest::driveDuringAction_data()
+{
+    QTest::addColumn<int>("number");
+    QTest::addColumn<bool>("recovered");
+    QTest::addColumn<int>("when");
+    for (const int number : {SIGTERM, SIGKILL}) {
+        for (const bool recovered : {false, true}) {
+            for (const auto &[name, when] : {std::pair{"before", 0}, {"between", 1}, {"identity", 2}})
+                QTest::addRow("%d-%s-%s", number, recovered ? "recovered" : "gone", name) << number << recovered << when;
+        }
+    }
+}
+
+// An action doesn't survive an error, even if the drive is back by the time that
+// the question is answered (#712, #720).
+void SystemDataTest::driveDuringAction()
+{
+    QFETCH(int, number);
+    QFETCH(bool, recovered);
+    QFETCH(int, when);
+    const bool between = when == 1;
+    DriveFixture f(false);
+    f.add(11, f.root + "/lib/browser", f.root + "/lib/browser\0"_ba, false, 10, f.unit);
+    const auto apps = std::make_shared<MemoryCollector>(f.paths);
+    AppMemory row;
+    row.id = u"mail"_s;
+    for (const auto &pid : {u"10"_s, u"11"_s}) {
+        row.pids.insert(pid);
+        row.scopes.insert(pid, f.unit);
+    }
+    const auto breakDrive = [&] {
+        f.fail("/net/start", Fault::Open);
+        f.desktop(u"new"_s, "New", "Exec=" + f.root + "/net/start --new\n");
+        apps->readProcessOwners(); // A page meets it.
+        QVERIFY(fault.met > 0);
+        if (recovered) {
+            fault = {};
+            clockOffset += std::chrono::seconds(31);
+            apps->readProcessOwners();
+            QVERIFY(apps->ticket());
+        }
+    };
+    int sent = 0;
+    const auto targets = f.prepare(row, apps, sent, [&] {
+        if (between && sent == 1)
+            breakDrive();
+    });
+    QCOMPARE(endTargetCount(*targets), 2);
+    QVERIFY(targetsAvailable(*targets));
+    QCOMPARE(recheckWindowPids(*targets).size(), 2);
+    if (when == 2) { // While the first process is looked at for the last time.
+        int looks = 0;
+        onReadlink = [&](std::string_view path) {
+            // Once for its app and once for its program.
+            if (path.ends_with("/exe") && ++looks == 3)
+                breakDrive();
+        };
+        const auto reset = qScopeGuard([] { onReadlink = {}; });
+        const auto result = signalTargets(*targets, number);
+        QVERIFY(looks >= 3);
+        QVERIFY(result.unavailable);
+        QCOMPARE(sent, 0);
+        return;
+    }
+    if (!between) {
+        breakDrive();
+        QVERIFY(!targetsAvailable(*targets));
+        QVERIFY(recheckWindowPids(*targets).isEmpty());
+    }
+    const auto result = signalTargets(*targets, number);
+    QVERIFY(result.unavailable);
+    QCOMPARE(sent, int(between));
+    QCOMPARE(result.ended, int(between));
+    // A new action can work at once.
+    fault = {};
+    sent = 0;
+    const auto next = f.prepare(row, apps, sent);
+    QCOMPARE(signalTargets(*next, number).ended, 2);
+}
+
+// The parser gets a copy of what was read. It has to understand it like the file
+// itself, whatever is in it, and never look at the file (#724, #727).
+void SystemDataTest::entryTexts()
+{
+    DriveFixture f(false);
+    const auto path = f.root + "/entry.desktop";
+    const auto check = [&](const QByteArray &text) {
+        f.file(u"entry.desktop"_s, text);
+        const KDesktopFile file(QFile::decodeName(path));
+        const auto group = file.desktopGroup();
+        Evidence evidence;
+        const auto read = evidence.read(QFile::decodeName(path), 16 * 1024 * 1024);
+        QVERIFY(read && *read == text);
+        EntryParser parser({u"KDE"_s});
+        ::unlink(path.constData()); // From here on there is only the copy.
+        for (int again = 0; again < 2; ++again) {
+            const auto entry = parser.parse(path, *read, evidence);
+            QVERIFY(!evidence.failed());
+            QCOMPARE(entry.name, file.readName());
+            QCOMPARE(entry.icon, file.readIcon());
+            QCOMPARE(entry.exec, group.readEntry("Exec"));
+            QCOMPARE(entry.startupClass, group.readEntry("StartupWMClass"));
+            QCOMPARE(entry.visible, text.contains("=Application") && !file.readName().isEmpty() && !text.contains("Hidden=true")
+                                        && !text.contains("NoDisplay=true") && !text.contains("=LXQt") && !text.contains("NotShowIn=KDE"));
+        }
+        // Another text at the same place is another entry.
+        QCOMPARE(parser.parse(path, "[Desktop Entry]\nType=Application\nName=Else\nExec=else\n", evidence).exec, u"else"_s);
+        // Even with the same length.
+        QCOMPARE(parser.parse(path, "[Desktop Entry]\nType=Application\nName=Else\nExec=elsa\n", evidence).exec, u"elsa"_s);
+        // The copy can't be read any more. That says nothing about the entry, and is forgotten.
+        const auto other = "[Desktop Entry]\nType=Application\nName=Other\nExec=other\n"_ba;
+        onCopy = [](const char *copy) { ::unlink(copy); };
+        QVERIFY(!parser.parse(path, other, evidence).visible);
+        onCopy = {};
+        QVERIFY(evidence.failed());
+        evidence.clear();
+        QCOMPARE(parser.parse(path, other, evidence).exec, u"other"_s);
+        QVERIFY(!evidence.failed());
+        parser.closeCopy();
+    };
+    const auto reset = qScopeGuard([] { onCopy = {}; });
+    const auto begin = "[Desktop Entry]\nType=Application\nName=A\n"_ba;
+    for (const auto *end : {"Exec=/some/path/start %U", "Exec=/some\\s%U", "Exec=sh -c \"a\\\\sb\"", "Exec=a\\x20b", "Exec[$e]=$HOME/start",
+                            "Exec=a\nComment=Caf\xe9", "Name=Caf\xe9\nExec=a", "Name[de]=B\nName[en_US]=C\nExec=a", "Hidden=true", "NoDisplay=true",
+                            "OnlyShowIn=LXQt;", "OnlyShowIn=GNOME;KDE;", "NotShowIn=KDE;", "StartupWMClass=x\nIcon=y", "Exec=a\r\nIcon=b\r", "", "\\", "=", "Exec"})
+        check(begin + end + '\n');
+    for (const auto &text : {""_ba, "[Other]\nA=1\n"_ba, "[Desktop Entry]\nType=Link\nName=A\n"_ba, "[Desktop Entry]\nType=Application\n"_ba,
+                             "\xef\xbb\xbf[Desktop Entry]\nType=Application\nName=A\n"_ba, begin + "Exec=a"_ba, begin + QByteArray(100000, 'x') + '\n'})
+        check(text);
+    // The text of an old encoding is no error of a drive.
+    f.desktop(u"old"_s, "Old", "Exec=/none\nComment=Caf\xe9\n");
+    MemoryCollector apps(f.paths);
+    QVERIFY(apps.scopedControlPids(u"mail"_s, f.scopes));
+    QVERIFY(apps.ticket());
+}
+
+// What comes last can decide, too. So an entry is read to its end or not at all (#728).
+void SystemDataTest::entrySize()
+{
+    constexpr qsizetype most = 16 * 1024 * 1024;
+    for (const auto *last : {"Hidden=true\n", "Exec=/none\n"}) {
+        for (const qsizetype size : {most - 1, most, most + 1, most + 5000}) {
+            DriveFixture f(false);
+            auto text = "[Desktop Entry]\nType=Application\nName=Mail\nExec=" + f.root + "/net/start\n#";
+            text += QByteArray(size - text.size() - qsizetype(qstrlen(last)) - 1, 'x') + '\n' + last;
+            QCOMPARE(text.size(), size);
+            f.file(u"usr/share/applications/mail.desktop"_s, text);
+            MemoryCollector apps(f.paths);
+            const auto allowed = apps.scopedControlPids(u"mail"_s, f.scopes);
+            QCOMPARE(allowed.has_value(), size <= most);
+            QVERIFY(!allowed || allowed->isEmpty()); // Never without what comes last.
+            QCOMPARE(apps.ticket().has_value(), size <= most);
+            if (size > most)
+                QVERIFY(apps.unreadableFile().endsWith(u"mail.desktop"_s));
+        }
+    }
+}
+
+// Without a place for the copy nothing is known. Otherwise it leaves nothing behind.
+void SystemDataTest::entryCopy()
+{
+    DriveFixture f(false);
+    QTemporaryDir run;
+    const auto oldRun = qgetenv("XDG_RUNTIME_DIR"), oldTemp = qgetenv("TMPDIR");
+    const auto restore = qScopeGuard([&] {
+        oldRun.isNull() ? qunsetenv("XDG_RUNTIME_DIR") : qputenv("XDG_RUNTIME_DIR", oldRun);
+        oldTemp.isNull() ? qunsetenv("TMPDIR") : qputenv("TMPDIR", oldTemp);
+    });
+    QVERIFY(QFile::setPermissions(run.path(), QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+    qputenv("XDG_RUNTIME_DIR", QFile::encodeName(run.path()));
+    MemoryCollector apps(f.paths);
+    QCOMPARE(apps.readProcessOwners().value(10), u"mail"_s);
+    QVERIFY(QDir(run.path()).isEmpty());
+    qputenv("TMPDIR", "/nowhere");
+    qputenv("XDG_RUNTIME_DIR", "/proc/nowhere");
+    QVERIFY(apps.scopedControlPids(u"mail"_s, f.scopes)); // Same texts, so no copy.
+    f.desktop(u"new"_s, "New", "Exec=/none\n");
+    QVERIFY(!apps.scopedControlPids(u"mail"_s, f.scopes));
+    QVERIFY(!apps.ticket());
 }
 
 void SystemDataTest::terminalScope()

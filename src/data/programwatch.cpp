@@ -5,7 +5,6 @@
 
 #include <QDir>
 #include <QFile>
-#include <QFileInfo>
 
 #include <algorithm>
 #include <cerrno>
@@ -28,8 +27,10 @@ ProgramWatch::~ProgramWatch()
 std::optional<ProgramWatch::Stamp> ProgramWatch::stamp(const QByteArray &path)
 {
     struct stat st{};
-    if (::lstat(path.constData(), &st) != 0)
+    if (uninterrupted([&] { return ::lstat(path.constData(), &st); }) != 0) {
+        m_evidence->check(errno, path);
         return std::nullopt;
+    }
     // The contents of a folder have names of their own.
     if (S_ISDIR(st.st_mode))
         return Stamp{st.st_dev, st.st_ino, 0, 0, 0, st.st_mode};
@@ -100,7 +101,14 @@ std::optional<QByteArray> ProgramWatch::follow(const QString &path, const QStrin
             return std::nullopt;
         if (S_ISLNK(found->mode)) {
             char target[PATH_MAX];
-            const auto size = ::readlink((folder + '/' + part).constData(), target, sizeof(target));
+            const auto link = folder + '/' + part;
+            const auto size = uninterrupted([&] { return ::readlink(link.constData(), target, sizeof(target)); });
+            if (size < 0 && errno == EINVAL && ++links <= 40) {
+                parts.prepend(part); // Replaced by a file just now. Look again.
+                continue;
+            }
+            if (size < 0)
+                m_evidence->check(errno, link);
             if (size <= 0 || size == sizeof(target) || ++links > 40)
                 return std::nullopt;
             if (*target == '/')
@@ -113,17 +121,13 @@ std::optional<QByteArray> ProgramWatch::follow(const QString &path, const QStrin
     return folder;
 }
 
-// Like QStandardPaths::findExecutable(), which takes the first one.
-void ProgramWatch::search(const QString &program, const QString &id)
+// Like QStandardPaths::findExecutable(), which hides errors.
+QString ProgramWatch::search(const QString &program, const QString &id)
 {
     if (program.isEmpty() || program.startsWith(u'/')) {
         follow(program, id);
-        return;
+        return m_evidence->executable(program) ? QDir::cleanPath(program) : QString();
     }
-    const auto executable = [](const QString &path) {
-        const QFileInfo file(path);
-        return file.isFile() && file.isExecutable();
-    };
     // Qt removes ".." from the text, whatever the folder before it is.
     const auto absolute = [](const QString &path) { return QDir::cleanPath(QDir::current().absoluteFilePath(path)); };
     const auto folders = [&] {
@@ -145,17 +149,19 @@ void ProgramWatch::search(const QString &program, const QString &id)
             const auto path = folder + u'/' + program;
             follow(path, id);
             follow(QDir::cleanPath(path), id);
-            if (executable(path))
-                return;
+            if (m_evidence->executable(path))
+                return QDir::cleanPath(path);
         }
-        return;
+        return {};
     }
     if (!m_search) {
         // Every search depends on these, so a change of one is everyone's.
         m_search.emplace();
         for (const auto &folder : folders()) {
             const auto path = follow(folder, {});
-            if (path && QFileInfo(folder).isDir())
+            if (!path)
+                continue;
+            if (const auto info = m_evidence->look(QFile::encodeName(folder)); info && S_ISDIR(info->st_mode))
                 m_search->push_back({folder, *path});
         }
     }
@@ -166,9 +172,10 @@ void ProgramWatch::search(const QString &program, const QString &id)
             continue;
         if (S_ISLNK(found->mode))
             follow(QFile::decodeName(folder.target + '/' + name), id);
-        if (executable(folder.path + u'/' + program))
-            return;
+        if (const auto path = folder.path + u'/' + program; m_evidence->executable(path))
+            return QDir::cleanPath(path);
     }
+    return {};
 }
 
 void ProgramWatch::forget(const QString &id)

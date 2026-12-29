@@ -92,9 +92,8 @@ void claim(QHash<QString, QString> &index, const QString &path, const QString &i
 }
 }
 
-bool CommandApps::refresh(const SystemPaths &paths)
+bool CommandApps::refreshMounts(const SystemPaths &paths)
 {
-    bool reset = false;
     if (!m_ready || paths.root != u"/" || m_watch.changed()) {
         const auto list = readDiskMounts(paths, &m_watch);
         QList<QByteArray> blocked;
@@ -110,9 +109,15 @@ bool CommandApps::refresh(const SystemPaths &paths)
         if (ready != m_ready || blocked != m_blocked) {
             m_ready = ready;
             m_blocked = std::move(blocked);
-            reset = true;
+            return true;
         }
     }
+    return false;
+}
+
+bool CommandApps::refresh(const SystemPaths &paths)
+{
+    const bool reset = refreshMounts(paths);
     for (const auto &item : m_stamps) {
         if (reset || resolve(item.path) != item.stamp) {
             for (const auto &id : item.ids)
@@ -138,8 +143,11 @@ CommandApps::Stamp CommandApps::resolve(const QByteArray &path, QByteArray *cont
     // For PATH, test the already checked file descriptor. Reopening the
     // name could follow a different link or cross into a blocked mount.
     const auto stamp = [&](const QByteArray &name, int fd, const struct stat &st) -> Stamp {
-        if (followed && !contents && ::faccessat(fd, "", X_OK, AT_EMPTY_PATH) != 0)
+        if (followed && !contents && uninterrupted([&] { return ::faccessat(fd, "", X_OK, AT_EMPTY_PATH); }) != 0) {
             followed->accessError = errno;
+            if (errno != EINVAL && errno != ENOSYS) // A kernel before 5.8.
+                m_evidence->check(errno, name);
+        }
         return {name, st.st_dev, st.st_ino, st.st_size, st.st_ctim.tv_sec, st.st_ctim.tv_nsec};
     };
     // Most updates only check plain paths on the root mount. Ask the
@@ -159,10 +167,13 @@ CommandApps::Stamp CommandApps::resolve(const QByteArray &path, QByteArray *cont
         open_how how{};
         how.flags = O_PATH | O_CLOEXEC;
         how.resolve = RESOLVE_NO_SYMLINKS | RESOLVE_NO_XDEV;
-        const int fd = int(::syscall(SYS_openat2, AT_FDCWD, path.constData(), &how, sizeof(how)));
+        const int fd = int(uninterrupted([&] { return ::syscall(SYS_openat2, AT_FDCWD, path.constData(), &how, sizeof(how)); }));
         if (fd >= 0) {
             struct stat st{};
-            const bool valid = ::fstat(fd, &st) == 0 && (folder ? S_ISDIR(st.st_mode) : S_ISREG(st.st_mode));
+            const bool known = uninterrupted([&] { return ::fstat(fd, &st); }) == 0;
+            if (!known)
+                m_evidence->fail(path);
+            const bool valid = known && (folder ? S_ISDIR(st.st_mode) : S_ISREG(st.st_mode));
             const auto result = valid ? stamp(path, fd, st) : Stamp{};
             ::close(fd);
             return result;
@@ -189,11 +200,14 @@ CommandApps::Stamp CommandApps::resolve(const QByteArray &path, QByteArray *cont
         if (blocked(name) || name == "/proc" || name.size() >= PATH_MAX)
             return {};
         const auto component = directory < 0 ? '/' + word : word;
-        const int fd = ::openat(directory, component.constData(), O_PATH | O_NOFOLLOW | O_CLOEXEC);
-        if (fd < 0)
+        const int fd = uninterrupted([&] { return ::openat(directory, component.constData(), O_PATH | O_NOFOLLOW | O_CLOEXEC); });
+        if (fd < 0) {
+            m_evidence->check(errno, name);
             return errno == ENOENT ? missing : Stamp{};
+        }
         struct stat st{};
-        if (::fstat(fd, &st) != 0) {
+        if (uninterrupted([&] { return ::fstat(fd, &st); }) != 0) {
+            m_evidence->fail(name);
             ::close(fd);
             return {};
         }
@@ -203,7 +217,9 @@ CommandApps::Stamp CommandApps::resolve(const QByteArray &path, QByteArray *cont
                 followed->folders.append(name.first(name.lastIndexOf('/') + 1));
             }
             char link[PATH_MAX];
-            const auto size = ::readlinkat(fd, "", link, sizeof(link));
+            const auto size = uninterrupted([&] { return ::readlinkat(fd, "", link, sizeof(link)); });
+            if (size < 0)
+                m_evidence->check(errno, name);
             ::close(fd);
             if (size <= 0 || size == sizeof(link) || ++links > 40)
                 return {};
@@ -229,26 +245,24 @@ CommandApps::Stamp CommandApps::resolve(const QByteArray &path, QByteArray *cont
         if (!parts.isEmpty() || !S_ISREG(st.st_mode))
             return {};
         if (contents) {
-            QFile file(u"/proc/self/fd/%1"_s.arg(fd));
             // Keep the metadata even when access is denied. A null result
             // means unreadable, an empty one means no usable script.
-            if (!file.open(QIODevice::ReadOnly | QIODevice::Unbuffered))
+            const auto text = m_evidence->read(fd, name, st.st_size > 16384 ? 256 : 16385);
+            if (!text)
                 return stamp(name, fd, st);
             *contents = "";
             if (st.st_size > 16384) {
                 // A complete interpreter line is enough for Python. Never
                 // pass a partial wrapper body to the Electron rule.
-                const auto header = file.read(256);
-                if (header.size() != 256 || file.error() != QFileDevice::NoError)
+                if (text->size() != 256)
                     return {};
-                const auto newline = header.indexOf('\n');
-                if (newline >= 0 && header.startsWith("#!"))
-                    *contents = header.first(newline + 1);
-            } else if (file.peek(2) == "#!") {
-                const auto text = file.read(16385);
-                if (text.size() != st.st_size || file.error() != QFileDevice::NoError)
+                const auto newline = text->indexOf('\n');
+                if (newline >= 0 && text->startsWith("#!"))
+                    *contents = text->first(newline + 1);
+            } else if (text->startsWith("#!")) {
+                if (text->size() != st.st_size)
                     return {};
-                *contents = text;
+                *contents = *text;
             }
         }
         return stamp(name, fd, st);
@@ -348,6 +362,23 @@ void CommandApps::read(Source &source)
     source.resolved = !target.path.isEmpty();
     if (source.resolved)
         source.bundle = QFile::decodeName(target.path);
+}
+
+std::shared_ptr<const CommandApps::State> CommandApps::save() const
+{
+    return std::make_shared<const State>(State{m_sources, m_shells, claims()});
+}
+
+void CommandApps::restore(const State &state)
+{
+    m_sources = state.sources;
+    m_shells = state.shells;
+    std::tie(m_direct, m_python, m_shellScripts, m_electron, m_oldClaims) = state.claims;
+    // What was half read isn't watched. Everything is read again the next time.
+    m_stamps.clear();
+    m_seen.clear();
+    m_dirty.clear();
+    readAgain();
 }
 
 void CommandApps::readAgain()
@@ -478,8 +509,17 @@ std::optional<QString> CommandApps::owner(const QDir &process, const QString &ex
         // A chroot can share the host mount namespace but resolve the
         // very same absolute argument to a different script.
         struct stat host{}, root{};
-        if (::stat("/", &host) || ::stat(QFile::encodeName(process.filePath(u"root"_s)), &root)
-            || host.st_dev != root.st_dev || host.st_ino != root.st_ino)
+        const auto link = QFile::encodeName(process.filePath(u"root"_s));
+        if (uninterrupted([&] { return ::stat("/", &host); })) {
+            m_evidence->fail("/");
+            return QString();
+        }
+        if (uninterrupted([&] { return ::stat(link.constData(), &root); })) {
+            if (errno != ESRCH) // It has ended.
+                m_evidence->check(errno, link);
+            return QString();
+        }
+        if (host.st_dev != root.st_dev || host.st_ino != root.st_ino)
             return QString();
         return known(m_shellScripts, lookup(QFile::decodeName(words[1])));
     }

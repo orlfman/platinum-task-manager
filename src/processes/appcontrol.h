@@ -40,6 +40,13 @@ struct DesktopCriticalSource {
 
 enum class DesktopCritical { None, Manager, SessionSlice, SessionScope, BackgroundService, SessionBus, Windowing };
 
+// The processes that belong to an app, and the ticket of that answer.
+struct Attribution {
+    Attribution(QSet<QString> pids, std::optional<quint64> ticket = {}) : pids(std::move(pids)), ticket(ticket) {}
+    QSet<QString> pids;
+    std::optional<quint64> ticket; // Without it the source is asked.
+};
+
 struct EndTaskSource {
     QString procRoot;
     uint uid = 0;
@@ -47,7 +54,10 @@ struct EndTaskSource {
     std::function<int(int pid)> openPidfd;
     std::function<int(int fd, int signal)> sendSignal;
     // Scoped PIDs can change rows without leaving a shared unit.
-    std::function<QSet<QString>(const QString &id, const QHash<QString, QString> &scopes)> attributedPids;
+    // Nothing means that it isn't known, because a file can't be read (#714).
+    std::function<std::optional<Attribution>(const QString &id, const QHash<QString, QString> &scopes)> attributedPids;
+    // The same number as before means that app information has been complete all the time.
+    std::function<std::optional<quint64>()> ticket{};
     DesktopCriticalSource desktop{};
 };
 
@@ -72,6 +82,7 @@ struct EndResult {
     int ended = 0;
     int failed = 0;
     EndSkips skipped;
+    bool unavailable = false; // It stopped, because app information isn't complete any more.
 };
 
 // Close can be cancelled while the worker rechecks process identity.
@@ -91,6 +102,8 @@ private:
 GraphicalDisplays graphicalDisplays(const QByteArray &environment);
 GraphicalDisplays currentGraphicalDisplays();
 int graphicalSessionCount(const LoginSessions &sessions, uint uid);
+// What the collector knows about the owner of these processes, with its ticket.
+std::optional<Attribution> attributionOf(MemoryCollector &collector, const QString &id, const QHash<QString, QString> &scopes);
 EndTaskSource systemEndTaskSource(const SystemPaths &paths, std::shared_ptr<MemoryCollector> collector = {});
 
 std::shared_ptr<const EndTargets> prepareEndTask(const AppMemory &app, const GraphicalDisplays &displays,
@@ -100,6 +113,9 @@ ProcessPreparation prepareProcess(ProcessIdentity identity, const EndTaskSource 
 ProcessActionResult actOnProcess(const PreparedProcess &process, int number, SignalGuard &guard);
 
 int endTargetCount(const EndTargets &targets);
+// Whether app information was complete when they were prepared, and all the time
+// since. Every step of an action asks this first. It never waits.
+bool targetsAvailable(const EndTargets &targets);
 EndSkips endTargetSkips(const EndTargets &targets);
 QSet<int> otherTargetPids(const EndTargets &targets);
 bool needsWindowRecheck(const EndTargets &targets);

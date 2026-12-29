@@ -3,9 +3,11 @@
 
 #pragma once
 
+#include "evidence_p.h"
 #include "systemdata.h"
 #include "disk/diskmounts.h"
 
+#include <memory>
 #include <tuple>
 #include <vector>
 
@@ -17,7 +19,11 @@ class CommandApps
 {
 public:
     static bool isShell(const QString &exe);
+    // Where errors go from here on. It has to live longer.
+    void report(Evidence &evidence) { m_evidence = &evidence; }
     bool refresh(const SystemPaths &paths);
+    // Only which mounts to avoid, while the claims stay as they are.
+    bool refreshMounts(const SystemPaths &paths);
     // For an action: the next index reads every program again. Only the claims
     // from files that can't be read any more stay. They never allow anything.
     void readAgain();
@@ -29,6 +35,11 @@ public:
     using Claims = std::tuple<QHash<QString, QString>, QHash<QString, QString>, QHash<QString, QString>,
                               QHash<QString, QString>, QSet<QString>>;
     Claims claims() const { return {m_direct, m_python, m_shellScripts, m_electron, m_oldClaims}; }
+    // All that a later reading depends on, also which files an entry had before
+    // it became unreadable. Those claims are still vetoes (#722).
+    struct State;
+    std::shared_ptr<const State> save() const;
+    void restore(const State &state);
     // The app that a command line names, or an empty ID. Nothing at all if a claim
     // from a file that can't be read any more stands against it: then it's not
     // known whose the process is, and what started it is no answer (#705).
@@ -65,6 +76,8 @@ private:
     void rebuild();
     QString lookup(const QString &path) const;
     QString program(const QString &word, const QString &id = {});
+    Evidence m_own;
+    Evidence *m_evidence = &m_own;
     DiskMountWatch m_watch;
     QList<QByteArray> m_blocked;
     bool m_ready = false;
@@ -73,5 +86,11 @@ private:
     QHash<QString, QString> m_direct, m_python, m_shellScripts, m_electron;
     QSet<QString> m_oldClaims; // Files and bundles in them.
     QSet<QString> m_seen, m_dirty, m_shells;
+};
+
+struct CommandApps::State {
+    std::vector<Source> sources;
+    QSet<QString> shells;
+    Claims claims;
 };
 }

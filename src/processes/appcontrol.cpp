@@ -16,6 +16,7 @@
 #include <fcntl.h>
 #include <poll.h>
 #include <sys/stat.h>
+#include <sys/sysmacros.h>
 #include <sys/syscall.h>
 #include <unistd.h>
 #include <utility>
@@ -195,13 +196,25 @@ struct ExecutableFingerprint {
     bool operator==(const ExecutableFingerprint &) const = default;
 };
 
+// Which file a process runs. The kernel knows that for a running program, so
+// don't ask the drive, which may not answer (#690).
+bool programIdentity(int directory, const char *link, struct stat &info)
+{
+    struct statx file{};
+    if (::statx(directory, link, AT_STATX_DONT_SYNC, STATX_INO, &file) != 0 || !(file.stx_mask & STATX_INO))
+        return false;
+    info.st_dev = makedev(file.stx_dev_major, file.stx_dev_minor);
+    info.st_ino = file.stx_ino;
+    return true;
+}
+
 std::optional<ExecutableFingerprint> processFingerprint(int directory, const QByteArray &comm)
 {
     char path[PATH_MAX];
     const auto size = readlinkat(directory, "exe", path, sizeof(path));
     if (size >= 0) {
         struct stat info{};
-        if (size == 0 || size == ssize_t(sizeof(path)) || fstatat(directory, "exe", &info, 0) != 0)
+        if (size == 0 || size == ssize_t(sizeof(path)) || !programIdentity(directory, "exe", info))
             return {};
         return ExecutableFingerprint{QByteArray(path, size), info.st_dev, info.st_ino, {}, {}};
     }
@@ -242,7 +255,7 @@ std::optional<ExecutableFingerprint> processExecutable(const QDir &process, uint
     const auto size = readlink(link.constData(), target, sizeof(target));
     if (size >= 0) {
         struct stat info{};
-        if (size == 0 || size == ssize_t(sizeof(target)) || stat(link.constData(), &info) != 0)
+        if (size == 0 || size == ssize_t(sizeof(target)) || !programIdentity(AT_FDCWD, link.constData(), info))
             return {};
         ExecutableFingerprint result{QByteArray(target, size), info.st_dev, info.st_ino, {}, {}};
         if (commands && commandRuntime(normalizedProcessExe(QFile::decodeName(result.path)))) {
@@ -350,6 +363,8 @@ struct EndTargets {
     EndSkips skipped;
     std::function<int(int, int)> sendSignal;
     decltype(EndTaskSource::attributedPids) attributedPids;
+    decltype(EndTaskSource::ticket) ticketSource;
+    std::optional<quint64> ticket = 0; // Nothing if it wasn't available.
     QHash<QString, QString> scopes;
     bool recheck = false;
     QString appId;
@@ -409,6 +424,13 @@ int graphicalSessionCount(const LoginSessions &sessions, uint uid)
     return sessions.ids(uid) == ids ? count : -1;
 }
 
+std::optional<Attribution> attributionOf(MemoryCollector &collector, const QString &id, const QHash<QString, QString> &scopes)
+{
+    quint64 ticket = 0;
+    auto pids = collector.scopedControlPids(id, scopes, &ticket);
+    return pids ? std::optional(Attribution(std::move(*pids), ticket)) : std::nullopt;
+}
+
 EndTaskSource systemEndTaskSource(const SystemPaths &paths, std::shared_ptr<MemoryCollector> collector)
 {
     if (paths.root != u"/"_s)
@@ -420,9 +442,8 @@ EndTaskSource systemEndTaskSource(const SystemPaths &paths, std::shared_ptr<Memo
         [] { return graphicalSessionCount(systemLoginSessions(), getuid()); },
         [](int pid) { return int(syscall(SYS_pidfd_open, pid, 0)); },
         [](int fd, int signal) { return int(syscall(SYS_pidfd_send_signal, fd, signal, nullptr, 0)); },
-        [collector](const QString &id, const QHash<QString, QString> &scopes) {
-            return collector->scopedControlPids(id, scopes);
-        },
+        [collector](const QString &id, const QHash<QString, QString> &scopes) { return attributionOf(*collector, id, scopes); },
+        [collector] { return collector->ticket(); },
         {systemLoginSessions().session, u"/sys/fs/cgroup"_s, currentDesktopPeers, std::move(collector)}
     };
 }
@@ -607,6 +628,7 @@ std::shared_ptr<const EndTargets> prepareEndTask(const AppMemory &app, const Gra
     result->recheck = steamClientId(app.id) || steamGame(app.id);
     result->sendSignal = source.sendSignal;
     result->attributedPids = source.attributedPids;
+    result->ticketSource = source.ticket;
     const QDir proc(source.procRoot);
     std::vector<std::unique_ptr<Target>> candidates;
     QHash<QString, QString> candidateScopes;
@@ -638,14 +660,22 @@ std::shared_ptr<const EndTargets> prepareEndTask(const AppMemory &app, const Gra
     // Bind the PIDs before checking attribution. The executable must remain
     // the same through verification, including any ownership changes within a unit.
     const auto attributed = !candidateScopes.isEmpty() && source.attributedPids
-        ? source.attributedPids(app.id, candidateScopes) : QSet<QString>();
+        ? source.attributedPids(app.id, candidateScopes) : Attribution({});
+    if (attributed && attributed->ticket)
+        result->ticket = attributed->ticket;
+    else if (source.ticket)
+        result->ticket = source.ticket();
+    if (!attributed)
+        result->ticket.reset();
+    if (!result->ticket)
+        return result;
     const auto self = QString::number(getpid());
     for (auto &target : candidates) {
         if (stop.stop_requested())
             return {};
         const auto pid = target->process.dirName();
         const auto exe = app.controlExecutables.constFind(pid);
-        const bool member = (!source.attributedPids || attributed.contains(pid))
+        const bool member = (!source.attributedPids || attributed->pids.contains(pid))
             && (!target->scope.isEmpty()
                 || (exe != app.controlExecutables.cend()
                     && normalizedProcessExe(QFile::decodeName(target->executable->path)) == *exe));
@@ -673,6 +703,11 @@ int endTargetCount(const EndTargets &targets)
     return int(targets.processes.size()) + bool(targets.self);
 }
 
+bool targetsAvailable(const EndTargets &targets)
+{
+    return targets.ticket && (!targets.ticketSource || targets.ticketSource() == targets.ticket);
+}
+
 EndSkips endTargetSkips(const EndTargets &targets)
 {
     return targets.skipped;
@@ -695,16 +730,19 @@ bool needsWindowRecheck(const EndTargets &targets)
 QSet<int> recheckWindowPids(const EndTargets &targets)
 {
     const auto members = targets.attributedPids ? targets.attributedPids(targets.appId, targets.scopes)
-                                                : QSet<QString>();
+                                                : Attribution({});
+    if (!members || (members->ticket && members->ticket != targets.ticket))
+        return {};
     auto sessions = targets.sessionCount;
     QSet<int> result;
     for (const auto &target : targets.processes) {
-        if ((!targets.attributedPids || members.contains(target->process.dirName()))
+        if ((!targets.attributedPids || members->pids.contains(target->process.dirName()))
             && target->matchesSession(targets.displays, sessions)
             && target->matchesIdentity(targets.uid))
             result.insert(target->pid);
     }
-    return result;
+    // An error can have come up while the processes were looked at.
+    return targetsAvailable(targets) ? result : QSet<int>();
 }
 
 bool isLiveTarget(const EndTargets &targets, int pid)
@@ -737,10 +775,10 @@ EndResult signalTargets(const EndTargets &targets, int number, SignalGuard *guar
     // Games can still be saving once the last window has gone.
     if (number == SIGTERM && steamGame(targets.appId))
         return result;
-    std::optional<QSet<QString>> attributed;
+    std::optional<Attribution> attributed;
     auto sessionCount = targets.sessionCount;
     const auto signal = [&](const Target &target) {
-        if ((guard && guard->cancelled()) || !target.handle.alive())
+        if (result.unavailable || (guard && guard->cancelled()) || !target.handle.alive())
             return;
         if (targets.attributedPids && steamClientId(targets.appId)) {
             // A process can move below reaper even between two sends.
@@ -748,12 +786,19 @@ EndResult signalTargets(const EndTargets &targets, int number, SignalGuard *guar
         } else if (targets.attributedPids && !attributed) {
             attributed = targets.attributedPids(targets.appId, targets.scopes);
         }
-        if (attributed && !attributed->contains(target.process.dirName())) {
+        // A new answer after an error doesn't belong to this action either.
+        if (targets.attributedPids && (!attributed || (attributed->ticket && attributed->ticket != targets.ticket))) {
+            result.unavailable = true;
+        } else if (attributed && !attributed->pids.contains(target.process.dirName())) {
             ++result.skipped.identity;
         } else if (!target.matchesSession(targets.displays, sessionCount)) {
             ++result.skipped.session;
         } else if (!target.matchesIdentity(targets.uid)) {
             ++result.skipped.identity;
+        } else if (!targetsAvailable(targets)) {
+            // Last, because an error can have come up while the process was looked
+            // at. After this comes nothing but the signal.
+            result.unavailable = true;
         } else {
             const int error = guard ? guard->deliver(targets.sendSignal, target.handle.fd, number)
                                     : (targets.sendSignal(target.handle.fd, number) == 0 ? 0 : errno);

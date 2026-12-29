@@ -29,6 +29,7 @@ public:
     ~ProcessPage() override;
     void setActions(std::function<EndTaskSource()> source, std::function<void()> quit);
     void applySample(const QList<ProcessRow> &rows);
+    void setNotice(const QString &text, const QString &tip); // Above the table. Hidden without text.
     void clearCpu();
     void focusFilter();
     void reloadIcons();
@@ -67,6 +68,7 @@ private:
     QLineEdit *m_filter;
     QTableView *m_table;
     QLabel *m_empty;
+    QLabel *m_notice = nullptr;
     std::optional<ProcessIdentity> m_selected;
     std::function<EndTaskSource()> m_actionSource;
     std::function<void()> m_quit;

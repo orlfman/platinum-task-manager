@@ -578,6 +578,12 @@ ProcessPage::ProcessPage(QWidget *parent) : QWidget(parent), m_model(new Process
     find->setContext(Qt::WindowShortcut);
     connect(find, &QShortcut::activated, this, &ProcessPage::focusFilter);
     layout->addWidget(m_filter);
+    m_notice = new QLabel(this);
+    m_notice->setObjectName(u"processNotice"_s);
+    m_notice->setTextFormat(Qt::PlainText);
+    m_notice->setWordWrap(true);
+    m_notice->hide();
+    layout->addWidget(m_notice);
     m_table->setObjectName(u"processTable"_s);
     m_table->setAccessibleName(tr("Processes"));
     m_table->setItemDelegate(new ProcessDelegate(m_table));
@@ -677,6 +683,13 @@ void ProcessPage::openMenu(const QPoint &anchor)
                                            uid = m_action->source.uid, id = row->identity] {
         return ProcessCollector::commandLineAvailable(root, uid, id);
     }));
+}
+
+void ProcessPage::setNotice(const QString &text, const QString &tip)
+{
+    m_notice->setText(text);
+    m_notice->setToolTip(tip);
+    m_notice->setVisible(!text.isEmpty());
 }
 
 void ProcessPage::showMenu(const QPoint &anchor, bool readable)

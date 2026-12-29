@@ -135,7 +135,7 @@ In the table, an unqualified stem denotes its .cpp and .h pair.
 | `src/processes/` | `procdata`, `procpage`, `appcontrol` (target checks), `loginsessions` (logind lookups), `windowtasks` (KWin and wlr lists, see PROTOCOL.md) |
 | `src/preferences/` | `preferences`, `prefwidgets` (cards, status pills and switches), `interval.h` (shared rates), `clocksettings` (all saved app settings), `privaction`, `privlauncher`, `privlauncher_prod.cpp` (production app only) |
 | `src/helper/` | `helpermain.cpp`, `privhelper` (system changes), `privprotocol` (shared protocol) |
-| `src/data/` | `systemdata` (system information, Applications and PSS), `commandapps` (login scope and Chromium commands), `programwatch` (changes of the files that menu entries start), `samplefile_p.h` (shared reader) |
+| `src/data/` | `systemdata` (system information, Applications and PSS), `commandapps` (login scope and Chromium commands), `programwatch` (changes of the files that menu entries start), `evidence` (reads files that decide about apps, and tells errors from missing files), `samplefile_p.h` (shared reader) |
 | `src/ui/` | `detaillabel_p.h` (shortening label), `graphcolors_p.h`, `graphhover_p.h`, `historyring.h`, `labeltips_p.h`, `linegraph_p.h` (Network and Disk graphs), `memorysize_p.h`, `temperaturecolors_p.h` |
 
 Keep the meminfo and swap readers declared in `memory/memreaders_p.h`
