@@ -135,8 +135,8 @@ In the table, an unqualified stem denotes its .cpp and .h pair.
 | `src/processes/` | `procdata`, `procpage`, `appcontrol` (target checks), `loginsessions` (logind lookups), `windowtasks` (KWin and wlr lists, see PROTOCOL.md) |
 | `src/preferences/` | `preferences`, `prefwidgets` (cards, status pills and switches), `interval.h` (shared rates), `clocksettings` (all saved app settings), `privaction`, `privlauncher`, `privlauncher_prod.cpp` (production app only) |
 | `src/helper/` | `helpermain.cpp`, `privhelper` (system changes), `privprotocol` (shared protocol) |
-| `src/data/` | `systemdata` (system information, Applications and PSS), `commandapps` (login scope and Chromium commands), `programwatch` (changes of the files that menu entries start), `evidence` (reads files that decide about apps, and tells errors from missing files), `samplefile_p.h` (shared reader) |
-| `src/ui/` | `detaillabel_p.h` (shortening label), `graphcolors_p.h`, `graphhover_p.h`, `historyring.h`, `labeltips_p.h`, `linegraph_p.h` (Network and Disk graphs), `memorysize_p.h`, `temperaturecolors_p.h` |
+| `src/data/` | `systemdata` (system information, Applications and PSS), `commandapps` (login scope and Chromium commands), `programwatch` (changes of the files that menu entries start), `evidence` (reads files that decide about apps, and tells errors from missing files), `detached` (every thread that nobody waits for, counted for the end of the program), `samplefile_p.h` (shared reader) |
+| `src/ui/` | `iconfiles` (icons with a full path, read on a thread), `detaillabel_p.h` (shortening label), `graphcolors_p.h`, `graphhover_p.h`, `historyring.h`, `labeltips_p.h`, `linegraph_p.h` (Network and Disk graphs), `memorysize_p.h`, `temperaturecolors_p.h` |
 
 Keep the meminfo and swap readers declared in `memory/memreaders_p.h`
 implemented in `data/systemdata.cpp` so the short read path stays with
@@ -151,7 +151,8 @@ from `cpu/cpudata.h`. Folder names do not imply separate build targets.
   screenshot fixtures, `fixtures/clock-replay/`, `fixtures/screen-*.json` (offscreen screens for the
   150% and small screen runs), `private-gui-session.sh`,
   fake GPU and pkexec helpers, the test launcher, quit probe, install and
-  preview checks, and `lsan.supp`. Window tests and tools link
+  preview checks, `hang.h` (a folder that doesn't answer), `closing-test.sh` with `closing-preload.cpp`
+  (how the real program ends), and `lsan.supp`. Window tests and tools link
   `tests/privlauncher_test.cpp` in place of the production launcher.
 - `tools/` holds sample, clock and resize benchmarks plus page mockups and
   presets (`PTM_BENCHMARKS=ON`), `idle-cpu.sh`, `precise-clocks-live.py`
@@ -497,6 +498,9 @@ These are requirements, not suggestions. They serve the primary goal.
   allocate or touch the filesystem per event.
 - **Nothing on the GUI thread that touches the filesystem.** Collect on a
   worker; hand the GUI a finished snapshot. Never block painting on a read.
+- **Anything that can wait for a drive runs through `Detached`** (`data/detached_p.h`), never through
+  `QtConcurrent` or a `std::thread` of its own, or the program can't end. The app list and the checks
+  of actions follow with step 3 of `docs/plans/PLAN-NETWORK-DRIVES.md`.
 - **Do no work nobody sees.** Pause sampling while hidden, minimized, or not
   exposed (already done; keep it working for every new view). Collect only
   what the visible tabs and columns need. Expensive sources (per-process

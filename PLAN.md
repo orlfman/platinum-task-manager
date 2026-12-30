@@ -2,8 +2,8 @@
 
 ## Status
 
-**Step 1 fixes verified, 2026-12-29 (Codex, GPT-6).** [Audit](docs/audits/2026/12/29.md#2026-12-29-codex-gpt-6--independent-verification-of-step-1-fixes) · [Measurements](docs/performance/2026/12/29.md#2026-12-29-claude-code-claude-opus-56--the-remembered-entries-stay-limited-and-the-right-file-is-named-729-731) · [Entry](docs/changelog/2026/12/29.md#2026-12-29-codex-gpt-6--independent-verification-of-step-1-fixes) · [Current findings](AUDIT.md)
-Verified #729 through #732. No new findings. Release and sanitizer suites passed with native process actions skipped. The fixes are committed on the user's OK and not installed. The user tried the earlier step 1 installation (`61bce3a`). #711 remains. Stop before step 2 as requested.
+**Step 2 of the drive plan committed, 2026-12-29 (Claude Code, Claude Opus 5.6).** [Entry](docs/changelog/2026/12/29.md#2026-12-29-claude-code-claude-opus-56--step-2-of-the-drive-plan-committed) · [Verification](docs/audits/2026/12/29.md#2026-12-29-codex-gpt-6--verified-mixed-dpi-icon-file-order) · [Current findings](AUDIT.md)
+Closing, the start, icons with a full path and screenshots no longer wait for a drive that doesn't answer (`43b284e`). Verified by Gemini and Codex, and the user has seen the messages for screenshots. Not installed yet. If the app list itself waits for the drive, closing still leaves a process behind until step 3.
 
 ### Claims
 
@@ -21,8 +21,8 @@ Verified #729 through #732. No new findings. Release and sanitizer suites passed
 
 The feature freeze continues (decision 44). See the [register](AUDIT.md) for open findings and rechecks.
 
-- **Step 1 fixes (#729 through #732)** await installation.
-- **Drives that don't answer (#654):** steps 2 and 3 of the [plan](docs/plans/PLAN-NETWORK-DRIVES.md), each with an audit of its code. Step 2 fixes #711.
+- **Installation** of step 2 (`43b284e`) with the step 1 fixes (#729 through #732, `54bb581`), then the user's look at it.
+- **Drives that don't answer (#654):** step 3 of the [plan](docs/plans/PLAN-NETWORK-DRIVES.md), with an audit of its code. #654 is closed after it.
 
 ### For the user to decide
 
@@ -464,3 +464,7 @@ in [Next work](#next-work). The state of every plan is in the
     noticed is [accepted](docs/audits/2026/12/28.md#2026-12-28-user-with-claude-code-claude-opus-56--changes-during-a-signal-batch-accepted-694-707)
     (#694, #707, both stay P1), without a promised time. Look at it again if a
     wrong process is ever ended in real use, or if the delivery changes.
+
+52. 2026-12-29 (user, [#745](docs/audits/2026/12/29.md#2026-12-29-claude-code-claude-opus-56--the-user-accepts-two-differences-of-icon-files-745)): for icon files with a full path,
+    an `icon@2x.png` with another picture but as many pixels as `icon.png` isn't
+    shown, and `icon@2x.9.png` isn't looked for. Qt does both.

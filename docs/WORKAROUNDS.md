@@ -98,10 +98,22 @@ A colour scheme can change while the window is inactive, and nothing is sent whe
 
 #### A finished task can stay in memory — W, silent
 Qt may keep the function of a `QtConcurrent` task after its result has arrived.
-- **Here:** `AboutWindow::saveScreenshot()` moves the picture into a local variable, so it's freed at once. `Capture` (`app/screenshot.cpp`) does the same with its end of the pipe, which has to be closed before the result is reported.
+- **Here:** `Capture` (`app/screenshot.cpp`) moves its end of the pipe into a local variable, because it has to be closed before the result is reported. `AboutWindow::saveScreenshot()` doesn't need it any more, its thread isn't one of Qt's.
 - **Checked:** no version recorded. **If it changes:** nothing.
-- **Check again:** before removing either of the two moves, try it without that one, on a screenshot that uses the pipe. Right: the pipe's end closes before the result is reported, and the picture is freed when the saving ends. Keep each move until that's certain. With the moves in place this shows nothing.
+- **Check again:** before removing the move, try it without, on a screenshot that uses the pipe. Right: the pipe's end closes before the result is reported. Keep it until that's certain. With the move in place this shows nothing.
 - **Can go when:** Qt frees the function with its result.
+
+#### The end of the program waits for Qt's threads — W, silent
+`~QCoreApplication()` waits without a limit for everything that `QtConcurrent` still runs, also for one that is stuck on a drive that doesn't answer.
+- **Here:** what can wait for a drive runs through `Detached::start()` or `run()` (`data/detached_p.h`): screenshots, icon files, the desktop's version and Disk. `main()` ends with `_exit()` if one is still busy. Whether a thread has ended is asked with `pthread_tryjoin_np()`, because Qt cleans up after the last code of ours has run (#737). **Not yet** for the app list and the checks of actions, which come with step 3 of the [plan](plans/PLAN-NETWORK-DRIVES.md).
+- **Checked:** live with FUSE, Qt 6.12.1, 2026-12-29 (#711, #716). Tests: `closing`, `closesWhileScreenshotHangs`, `detachedThreads`.
+- **If it changes:** nothing. **Can go when:** Qt can leave such a thread behind safely.
+
+#### Qt reads icon files on the window's thread — W, silent
+`QIcon` reads a file with a full path when it's made or first drawn, and `QIcon::fromTheme()` does the same if it gets a path.
+- **Here:** `IconFiles` (`ui/iconfiles.cpp`) reads, decodes and scales them on a thread of its own, for `ApplicationMemoryModel::loadIcon()` (`app/aboutwindow.cpp`) and `ProcessModel::ensureIcon()` (`processes/procpage.cpp`). Like `QIcon`, it goes by the content of the file and only then by its ending (#739), converts before scaling (#740), chooses among several sizes by area (#744), never enlarges a file itself, and if a file is missing, damaged or too small for a larger scale, it also takes a larger one like `icon@2x.png`, first the one for this scale, then the one with the highest scale up to that of any screen. `QIcon` gets both, or the larger one alone if there is no other, each larger one with its scale, because it takes the size of the icon from the first one (#745). Qt's switch `QT_HIGHDPI_DISABLE_2X_IMAGE_LOADING` counts here too. Of one size in an `.ico` file it takes the one with the most colours (#741). `icoBits()` reads that number from the file, because Qt keeps it in a private note. It relies on `QIcon` finding the scale itself from a picture that is as large as needed, so the picture says nothing about it.
+- **Checked:** live, Qt 6.12.1, 2026-12-29: 139 PNG, SVG and ICO files at 100, 150 and 200 % have the same pixels, apart from four comparisons with pictures that aren't square, for which Qt chooses once more when it paints. If the first picture of an `.ico` file is damaged, Qt shows none and we show the next. If `icon@2x.png` has no more pixels than `icon.png`, Qt still takes it and we use `icon.png`. Qt puts `@2x` before `.9.` in a name, we don't. Both accepted by the user (decision 52). The rules are from the source of Qt 6.12.1 (`qicon.cpp`, `qicohandler.cpp`). Tests: `iconPixels`, `iconFormats` and `iconSizes` compare with the real `QIcon`, and `iconForScale`, `iconForScaleDetails`, `iconFiles`, `iconFileScale`, `iconOnDeadDrive`.
+- **If it changes:** icons of the wrong size, softer, or missing. **Can go when:** Qt loads them elsewhere. Icons by name are still read by Qt on the window's thread.
 
 #### The menu goes before its action runs — W
 Qt hides a menu first and runs the chosen action afterwards.
@@ -311,8 +323,8 @@ Its headers are public, but its interface isn't promised, and `CMakeLists.txt` a
 - **If it changes:** old contents or the menu in the picture.
 
 #### Plasma's version — A
-- **Here:** `plasmaVersion()` (`data/systemdata.cpp`), only in a Plasma session: a key in the session's `.desktop` file, else the words of `plasmashell --version`.
-- **Checked:** no version recorded. Test: `distro`. **If it changes:** the header says KDE Plasma without a version.
+- **Here:** `plasmaVersion()` (`data/systemdata.cpp`), only in a Plasma session: a key in the session's `.desktop` file, else the words of `plasmashell --version`, which is looked for in `PATH`. `desktopVersion()` runs on a detached thread.
+- **Checked:** no version recorded. Tests: `distro`, `desktopVersionOnDeadDrive`. **If it changes:** the header says KDE Plasma without a version.
 
 #### LXQt's version — A
 The version of LXQt is that of its library `liblxqt`, and the library's file has it in its name.
@@ -617,7 +629,7 @@ Nothing announces a change of `queue/iostats`, and the counters just stand still
 - **Can go when:** never for disks on the SCSI layer.
 
 #### A program that hangs can't be ended — W
-- **Here:** `Stuck`, `runDiskTool()`, `startTool()` (`disk/diskpools.cpp`). Two separate things: `clone()`, because `posix_spawn()` can't tie a child to our end, and limits on how long we wait, with a list of those that are stuck in the kernel.
+- **Here:** `Stuck`, `runDiskTool()`, `startTool()` (`disk/diskpools.cpp`). While one is stuck, a thread waits for it, and `main()` then ends with `_exit()`. Two separate things: `clone()`, because `posix_spawn()` can't tie a child to our end, and limits on how long we wait, with a list of those that are stuck in the kernel.
 - **Checked:** live in a virtual machine. Tests: `diskTools`, `diskToolsEnd`. **Can go when:** `clone()`, when the C library offers it. The limits and the list stay.
 - **If it changes:** if killed programs always end, the list of stuck ones stays empty.
 
