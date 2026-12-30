@@ -19,6 +19,7 @@
 #include <QFont>
 #include <QFutureWatcher>
 #include <QModelIndex>
+#include <QPointer>
 #include <QWidget>
 
 #include <memory>
@@ -29,6 +30,7 @@ class QGridLayout;
 class QGroupBox;
 class QLabel;
 class QMenu;
+class QMessageBox;
 class QShowEvent;
 class QSocketNotifier;
 class QSizeGrip;
@@ -167,6 +169,7 @@ private:
     void closeOverlay(bool restoreFocus = true);
     void toggleShareMetric();
     void headerClicked(int section);
+    void showDesktop();
     void takeScreenshot();
     void saveScreenshot(QImage image, const QString &prefix);
     void updateApplicationActions();
@@ -275,6 +278,8 @@ private:
     std::function<std::unique_ptr<DiskScanner>(DiskScanner::Publish)> m_makeDiskScanner;
     std::function<std::unique_ptr<DiskWatcher>()> m_makeDiskWatcher;
     std::optional<MachineInfo> m_machine;
+    QFutureWatcher<QString> m_desktopVersion; // Can come before or after the machine.
+    std::stop_source m_desktopStop;
     bool m_machineUiPending = false;
     bool m_appHardwareApplied = false;
     std::stop_source m_stop;
@@ -470,6 +475,9 @@ private:
     bool m_quitAfterPrivAction = false;
     QAction *m_screenshotAction = nullptr;
     bool m_screenshotInFlight = false;
+    QFuture<void> m_screenshotSaving;
+    QTimer *m_screenshotPatience = nullptr; // Exists while one is being saved.
+    QPointer<QMessageBox> m_screenshotNotice; // That it isn't saved yet.
     const Screenshot::Source *m_screenshotSource = nullptr; // Private-bus fixtures only.
     std::unique_ptr<QObject> m_screenshotCapture;
     QString m_taskPluginPathForTest;

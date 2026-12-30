@@ -6,6 +6,8 @@
 #include <sys/stat.h>
 #include "processes/appcontrol.h"
 #include "cpu/cpupage.h"
+#include "data/detached_p.h"
+#include "ui/iconfiles.h"
 #include "ui/labeltips_p.h"
 #include "ui/memorysize_p.h"
 #include "disk/diskpage.h"
@@ -48,6 +50,7 @@
 #include <QLocale>
 #include <QStackedWidget>
 #include <QToolButton>
+#include <QSaveFile>
 #include <QScopedValueRollback>
 #include <QShortcut>
 #include <QStyleOptionToolButton>
@@ -70,6 +73,7 @@
 
 #include <algorithm>
 #include <mutex>
+#include <chrono>
 #include <cmath>
 #include <csignal>
 #include <limits>
@@ -79,19 +83,21 @@
 #include <unistd.h>
 
 using namespace Qt::StringLiterals;
+using namespace std::chrono_literals;
 
 namespace About
 {
 namespace
 {
 // A message with only OK. It doesn't run an event loop of its own.
-void openMessage(QWidget *parent, QMessageBox::Icon icon, const QString &title, const QString &text)
+QMessageBox *openMessage(QWidget *parent, QMessageBox::Icon icon, const QString &title, const QString &text)
 {
     auto *message = new QMessageBox(icon, title, QString(), QMessageBox::Ok, parent);
     message->setTextFormat(Qt::PlainText);
     message->setText(text);
     message->setAttribute(Qt::WA_DeleteOnClose);
     message->open();
+    return message;
 }
 
 constexpr int IconSize = 16;
@@ -413,14 +419,11 @@ public:
                     changed.insert(icon.key());
                 }
             }
-            for (int row = 0; row < rowCount(); ++row) {
-                if (changed.contains(m_rows[row].app.icon)) {
-                    const auto cell = index(row, Application);
-                    Q_EMIT dataChanged(cell, cell, {Qt::DecorationRole});
-                }
-            }
+            iconsChanged(changed);
         });
     }
+
+    void setIconScale(qreal scale) { m_files.setScale(scale, m_icons); }
 
     int rowCount(const QModelIndex &parent = {}) const override { return parent.isValid() ? 0 : int(m_rows.size()); }
     int columnCount(const QModelIndex &parent = {}) const override { return parent.isValid() ? 0 : ColumnCount; }
@@ -613,6 +616,10 @@ public:
                 icons.insert(row.icon, m_icons.contains(row.icon) ? m_icons.value(row.icon) : loadIcon(row.icon));
             }
         }
+        for (auto icon = m_icons.cbegin(); icon != m_icons.cend(); ++icon) {
+            if (IconFiles::isFile(icon.key()) && !icons.contains(icon.key()))
+                m_files.forget(icon.key());
+        }
         m_icons = std::move(icons);
         // Order the sample by the current sort; the pass below then moves
         // existing rows into place, which keeps selection and scrolling.
@@ -802,18 +809,40 @@ private:
         return marked(app) ? approximateText(*app.kib) : app.kib ? readableSize(*app.kib) : unavailableText();
     }
 
-    CachedIcon loadIcon(const QString &name) const
+    // A file shows the general icon until it's there, see showFile().
+    CachedIcon loadIcon(const QString &name)
     {
-        if (name.startsWith(u'/') || name.startsWith(u":/"_s)) {
+        if (name.startsWith(u":/"_s)) {
             const QIcon image(name);
             if (!image.isNull()) {
                 return {image, false};
             }
         }
-        if (name.isEmpty() || name.startsWith(u'/')) {
+        if (IconFiles::isFile(name)) {
+            m_files.load(name);
+        }
+        if (name.isEmpty() || IconFiles::isFile(name)) {
             return {m_fallbackIcon, true};
         }
         return {QIcon::fromTheme(name, m_fallbackIcon), true};
+    }
+
+    void showFile(const QString &path, const QIcon &icon)
+    {
+        if (const auto cached = m_icons.find(path); cached != m_icons.end()) {
+            *cached = {icon, false};
+            iconsChanged({path});
+        }
+    }
+
+    void iconsChanged(const QSet<QString> &names)
+    {
+        for (int row = 0; row < rowCount(); ++row) {
+            if (names.contains(m_rows[row].app.icon)) {
+                const auto cell = index(row, Application);
+                Q_EMIT dataChanged(cell, cell, {Qt::DecorationRole});
+            }
+        }
     }
 
     std::optional<double> shareValue(const Row &entry) const
@@ -832,6 +861,7 @@ private:
 
     QIcon m_fallbackIcon = QIcon::fromTheme(u"application-x-executable"_s);
     QHash<QString, CachedIcon> m_icons;
+    IconFiles m_files{IconSize, [this](const QString &path, const QIcon &icon) { showFile(path, icon); }};
     bool m_iconReloadPending = false;
     ShareMetric m_shareMetric = ShareMetric::Ram;
     bool m_cpuMeasuring = false;
@@ -1550,6 +1580,19 @@ AboutWindow::AboutWindow(SystemPaths paths)
     setFocus(Qt::OtherFocusReason);
 
     connect(&m_watcher, &QFutureWatcher<Refresh>::finished, this, &AboutWindow::updateDisplay);
+    // On a thread that nobody waits for: PATH can have a folder on a drive that
+    // doesn't answer.
+    if (!desktopName(m_paths).isEmpty()) {
+        connect(&m_desktopVersion, &QFutureWatcherBase::finished, this, [this] {
+            if (m_machine && !m_machineUiPending) {
+                showDesktop();
+                scheduleLayout(false); // The label itself (#743).
+            }
+        });
+        m_desktopVersion.setFuture(Detached::run("ptm-desktop", [paths = m_paths, stop = m_desktopStop.get_token()] {
+            return desktopVersion(paths, stop);
+        }));
+    }
     m_timer = new QTimer(this);
     m_timer->setInterval(MemoryCollector::SampleInterval);
     connect(m_timer, &QTimer::timeout, this, &AboutWindow::refresh);
@@ -1936,8 +1979,22 @@ void AboutWindow::toggleShareMetric()
     m_toggleShareMetric->setText(toCpu ? tr("Show Share of RAM") : tr("Show Share of CPU"));
 }
 
+// The kernel and the desktop. Its version is added when it's known.
+void AboutWindow::showDesktop()
+{
+    const auto kernel = m_machine->kernelRelease.isEmpty() ? tr("Linux") : tr("Linux %1").arg(m_machine->kernelRelease);
+    auto desktop = desktopName(m_paths);
+    if (m_desktopVersion.future().resultCount())
+        desktop = (desktop + u' ' + m_desktopVersion.result()).trimmed();
+    m_systemText = desktop.isEmpty() ? kernel : tr("%1   •   %2").arg(kernel, desktop);
+    m_system->setToolTip(textTooltip(m_systemText));
+    setElidedText(m_system, m_systemText);
+}
+
 void AboutWindow::takeScreenshot()
 {
+    if (m_screenshotPatience && !m_screenshotNotice)
+        m_screenshotNotice = openMessage(this, QMessageBox::Information, tr("Take Screenshot"), tr("The last screenshot is still being saved."));
     if (m_screenshotInFlight)
         return;
     m_screenshotInFlight = true;
@@ -1952,47 +2009,60 @@ void AboutWindow::takeScreenshot()
 
 void AboutWindow::saveScreenshot(QImage image, const QString &prefix)
 {
-    const auto directory = QStandardPaths::writableLocation(QStandardPaths::PicturesLocation);
-    using SaveResult = std::pair<QString, QString>;
+    struct SaveResult { QString path, directory, error; };
     auto *watcher = new QFutureWatcher<SaveResult>(this);
-    connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher, directory] {
-        const auto [path, error] = watcher->result();
+    m_screenshotPatience = new QTimer(watcher);
+    m_screenshotPatience->setObjectName(u"screenshotPatience"_s);
+    m_screenshotPatience->setSingleShot(true);
+    connect(m_screenshotPatience, &QTimer::timeout, this, [this] {
+        if (isHidden())
+            return;
+        if (m_screenshotNotice)
+            m_screenshotNotice->close();
+        m_screenshotNotice = openMessage(this, QMessageBox::Information, tr("Take Screenshot"),
+            tr("The screenshot isn't saved yet. Maybe the drive with your Pictures folder doesn't answer."));
+    });
+    m_screenshotPatience->start(10s);
+    connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher] {
+        const auto [path, directory, error] = watcher->future().resultCount() ? watcher->result() : SaveResult{{}, {}, tr("The system can't start another thread.")};
+        delete std::exchange(m_screenshotPatience, nullptr);
+        if (m_screenshotNotice)
+            m_screenshotNotice->close();
         watcher->deleteLater();
         m_screenshotCapture.reset();
         m_screenshotInFlight = false;
+        if (isHidden())
+            return; // Closed meanwhile (#738).
         openMessage(this, error.isEmpty() ? QMessageBox::Information : QMessageBox::Warning, tr("Take Screenshot"),
                     error.isEmpty() ? tr("Saved screenshot to %1").arg(path)
+                    : directory.isEmpty() ? tr("Could not save a screenshot.\n%1").arg(error)
                                     : tr("Could not save a screenshot in %1.\n%2").arg(directory, error));
     });
-    watcher->setFuture(QtConcurrent::run([image = std::move(image), directory, prefix]() mutable -> SaveResult {
-        // Release the PNG source as soon as encoding ends, even if Qt keeps
-        // the runnable alive until sometime after publishing its result.
-        auto source = std::exchange(image, {});
+    // On a thread that nobody waits for, also not Qt when the program ends (#711).
+    const auto saving = Detached::run("ptm-screenshot", [image = std::move(image), prefix]() -> SaveResult {
+        // Qt reads a file for this, which can also be on such a drive (#742).
+        const auto directory = QStandardPaths::writableLocation(QStandardPaths::PicturesLocation);
         if (directory.isEmpty()) {
-            return {{}, tr("The Pictures directory is unavailable.")};
+            return {{}, directory, tr("The Pictures directory is unavailable.")};
         }
         if (!QDir().mkpath(directory)) {
-            return {{}, tr("The Pictures directory could not be created.")};
+            return {{}, directory, tr("The Pictures directory could not be created.")};
         }
-        QFile file(QDir(directory).filePath(prefix + QUuid::createUuid().toString(QUuid::WithoutBraces) + u".png"_s));
-        if (!file.open(QIODevice::WriteOnly | QIODevice::NewOnly)) {
-            return {{}, file.errorString()};
+        // It gets its name when it's complete. The program can end before that (#735).
+        QSaveFile file(QDir(directory).filePath(prefix + QUuid::createUuid().toString(QUuid::WithoutBraces) + u".png"_s));
+        if (!file.open(QIODevice::WriteOnly)) {
+            return {{}, directory, file.errorString()};
         }
-        if (!source.save(&file, "PNG") || !file.flush()) {
-            const auto error = file.error() == QFileDevice::NoError ? tr("PNG encoding failed.") : file.errorString();
-            file.close();
-            QFile::remove(file.fileName());
-            return {{}, error};
+        if (!image.save(&file, "PNG") && file.error() == QFileDevice::NoError) {
+            return {{}, directory, tr("PNG encoding failed.")};
         }
-        const auto path = file.fileName();
-        file.close();
-        if (file.error() != QFileDevice::NoError) {
-            const auto error = file.errorString();
-            QFile::remove(path);
-            return {{}, error};
+        if (!file.commit()) {
+            return {{}, directory, file.errorString()};
         }
-        return {path, {}};
-    }));
+        return {file.fileName(), directory, {}};
+    });
+    m_screenshotSaving = QFuture<void>(saving);
+    watcher->setFuture(saving);
 }
 
 bool AboutWindow::canControlApplication(const QString &id) const
@@ -3097,7 +3167,12 @@ AboutWindow::~AboutWindow()
         m_applicationMenu->hide();
     // Never waits, even for a disk that doesn't answer.
     m_diskScanner.reset();
+    m_desktopStop.request_stop();
     m_stop.request_stop();
+    // main() would soon cut it off, and a healthy but slow drive wouldn't get
+    // the picture. The window is hidden by now.
+    for (QDeadlineTimer limit(2s); m_screenshotSaving.isRunning() && !limit.hasExpired();)
+        QThread::msleep(2);
     m_watcher.waitForFinished();
     // The event loop may already have stopped, so the per-process kill
     // timers cannot enforce a shared shutdown deadline here.
@@ -3165,6 +3240,7 @@ bool AboutWindow::event(QEvent *ev)
     case QEvent::ApplicationFontChange:
     case QEvent::DevicePixelRatioChange:
         scheduleLayout();
+        m_model->setIconScale(devicePixelRatioF());
         break;
     case QEvent::StyleChange:
         scheduleLayout();
@@ -3513,7 +3589,8 @@ void AboutWindow::scanDisks()
     m_diskLastScan = cpuHistoryTimeMs();
     if (!m_diskScanner) {
         m_diskLists = std::make_shared<DiskLists>();
-        // Runs on the scan thread, which can't outlive this window's scanner.
+        // Runs on the scan thread. That can outlive this window's scanner, but
+        // then it doesn't call this any more.
         const auto publish = [this, lists = m_diskLists](const DiskInventory &inventory) {
             const std::scoped_lock lock(lists->mutex);
             if (lists->waiting.isEmpty())
@@ -5119,14 +5196,9 @@ void AboutWindow::applyResult(Refresh &result)
     if (std::exchange(m_machineUiPending, false)) {
         if (m_gpuPage)
             m_gpuPage->showCards();
-        const auto kernel = m_machine->kernelRelease.isEmpty() ? tr("Linux")
-                                                               : tr("Linux %1").arg(m_machine->kernelRelease);
-        m_systemText = m_machine->desktop.isEmpty() ? kernel
-            : tr("%1   •   %2").arg(kernel, m_machine->desktop);
         m_banner->setToolTip(textTooltip(m_machine->bannerName));
-        m_system->setToolTip(textTooltip(m_systemText));
         m_bannerDirty = true;
-        setElidedText(m_system, m_systemText);
+        showDesktop();
         if (m_machine->cpuThreads && *m_machine->cpuThreads > 0
             && *m_machine->cpuThreads != m_cpuColumns) {
             m_cpuColumns = *m_machine->cpuThreads;
@@ -5238,6 +5310,7 @@ void AboutWindow::applyResult(Refresh &result)
     const QPersistentModelIndex previous = selected.isEmpty() ? QModelIndex() : selected.front();
     if (!immediate)
         m_model->setCpuMeasuring(false);
+    m_model->setIconScale(devicePixelRatioF()); // The first one can differ from that of a new window.
     m_model->update(std::move(result.memory->apps), memory.total, result.preserveAppCpu);
     if (firstAppHardware && atOpeningSize) {
         const int neededHeight = targetHeightForFourRows();

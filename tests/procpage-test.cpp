@@ -1,8 +1,12 @@
 // SPDX-FileCopyrightText: 2026 orlfman
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+#include "hang.h"
+#include "data/detached_p.h"
 #include "processes/procpage.h"
+#include "ui/iconfiles.h"
 
+#include <QBuffer>
 #include <QContextMenuEvent>
 #include <QFile>
 #include <QFontDatabase>
@@ -10,6 +14,7 @@
 #include <QScrollBar>
 #include <QMenu>
 #include <QMessageBox>
+#include <QPainter>
 #include <QPlainTextEdit>
 #include <QProcess>
 #include <QPushButton>
@@ -36,6 +41,7 @@
 
 using namespace About;
 using namespace Qt::StringLiterals;
+using namespace std::chrono_literals;
 
 static std::atomic<ino_t> trackedInode{0};
 static std::atomic_int trackedReads{0};
@@ -1646,6 +1652,509 @@ private Q_SLOTS:
         if (qEnvironmentVariable("QT_SCALE_FACTOR") == u"1.5"_s)
             QCOMPARE(view.page.devicePixelRatioF(), 1.5);
     }
+
+    // An icon with a full path is on a drive that doesn't answer (#689).
+    void iconFiles()
+    {
+        QTemporaryDir dir;
+        const auto oldSearchPaths = QIcon::themeSearchPaths();
+        const auto oldTheme = QIcon::themeName();
+        const auto restoreTheme = qScopeGuard([&] {
+            QIcon::setThemeSearchPaths(oldSearchPaths);
+            QIcon::setThemeName(oldTheme);
+        });
+        const auto write = [&](const QString &name, const QByteArray &bytes) {
+            const auto path = dir.filePath(name);
+            QFile file(path);
+            QVERIFY(QDir().mkpath(QFileInfo(path).absolutePath()) && file.open(QFile::WriteOnly) && file.write(bytes) == bytes.size());
+        };
+        const auto picture = [&](const QString &name, QColor color, int side) {
+            QVERIFY(QDir().mkpath(QFileInfo(dir.filePath(name)).absolutePath()));
+            QImage image(side, side, QImage::Format_ARGB32);
+            image.fill(color);
+            QVERIFY(image.save(dir.filePath(name)));
+        };
+        for (const auto &[theme, color] : {std::pair(u"first"_s, QColor(Qt::red)), std::pair(u"second"_s, QColor(Qt::blue))}) {
+            write(theme + u"/index.theme"_s, "[Icon Theme]\nName=Test\nDirectories=16x16/apps\n"
+                                             "[16x16/apps]\nSize=16\nType=Fixed\nContext=Applications\n");
+            picture(theme + u"/16x16/apps/application-x-executable.png"_s, color, 16);
+        }
+        QIcon::setThemeSearchPaths({dir.path()});
+        QIcon::setThemeName(u"first"_s);
+        const auto net = dir.filePath(u"net"_s);
+        picture(u"net/large.png"_s, Qt::yellow, 256);
+        write(u"net/drawing.svg"_s, "<svg xmlns='http://www.w3.org/2000/svg' width='8' height='8'><rect width='8' height='8' fill='#00ff00'/></svg>");
+        write(u"net/broken.png"_s, "no picture");
+        QCOMPARE(::mkfifo(QFile::encodeName(net + u"/pipe.png"_s).constData(), 0600), 0);
+        picture(u"net/huge.png"_s, Qt::cyan, 16);
+        {
+            QFile file(net + u"/huge.png"_s); // A picture, but more than 4 MiB.
+            QVERIFY(file.open(QFile::Append) && file.resize((4 << 20) + 1));
+        }
+        QList<ProcessRow> list;
+        const QStringList files{u"large.png"_s, u"drawing.svg"_s, u"broken.png"_s, u"pipe.png"_s, u"huge.png"_s, u"missing.png"_s, u"large.png"_s};
+        for (const auto &file : files) {
+            ProcessRow row = rows().first();
+            row.identity = {uint(100 + list.size()), 1};
+            row.appId = row.appName = u"app"_s;
+            row.appIcon = net + u'/' + file;
+            list << row;
+        }
+        const QColor general(Qt::red), otherGeneral(Qt::blue);
+        const auto icon = [](const View &view, int row) { return view.proxy->index(row, 0).data(Qt::DecorationRole).value<QIcon>(); };
+        const auto color = [&](const View &view, int row) {
+            const auto image = icon(view, row).pixmap(16).toImage();
+            return image.isNull() ? QColor() : image.pixelColor(image.rect().center());
+        };
+        Hang hang(net);
+        {
+            auto gone = std::make_unique<View>();
+            gone->page.applySample(list);
+            QTRY_COMPARE(hang.waiting(), 1);
+            gone.reset(); // The page can go meanwhile.
+            View view;
+            view.table->sortByColumn(1, Qt::AscendingOrder);
+            view.page.resize(600, 400);
+            view.page.show();
+            view.page.applySample(list);
+            view.page.applySample(list);
+            for (int row = 0; row < files.size(); ++row)
+                QCOMPARE(color(view, row), general);
+            view.page.grab();
+            QCOMPARE(hang.waiting(), 1); // One thread for everything.
+            QSignalSpy changes(view.proxy, &QAbstractItemModel::dataChanged);
+            hang.release();
+            QTRY_COMPARE(color(view, 0), QColor(Qt::yellow));
+            QCOMPARE(color(view, 6), QColor(Qt::yellow));
+            QTRY_COMPARE(color(view, 1), QColor(Qt::green));
+            const auto pixels = QSize(16, 16) * view.page.devicePixelRatioF();
+            const auto shown = [&](int row) { return icon(view, row).pixmap(QSize(16, 16), view.page.devicePixelRatioF()); };
+            QCOMPARE(shown(0).size(), pixels);
+            QCOMPARE(shown(1).size(), pixels); // Drawn as large as needed.
+            QVERIFY(!changes.isEmpty());
+
+            // A new theme only changes the general icon of the others.
+            const auto key = icon(view, 0).cacheKey();
+            QIcon::setThemeName(u"second"_s);
+            view.page.reloadIcons();
+            for (int row : {2, 3, 4, 5})
+                QCOMPARE(color(view, row), otherGeneral);
+            QCOMPARE(icon(view, 0).cacheKey(), key); // Until it has been read again.
+            QTRY_VERIFY(icon(view, 0).cacheKey() != key);
+            QCOMPARE(color(view, 0), QColor(Qt::yellow));
+            // The same scale reads nothing again. The queue is done with the last failure.
+            QTRY_VERIFY(Detached::finished(0ms));
+            QEvent same(QEvent::DevicePixelRatioChange);
+            QCoreApplication::sendEvent(&view.page, &same);
+            QVERIFY(Detached::finished(0ms));
+            view.page.applySample(list);
+            QVERIFY(Detached::finished(0ms));
+        }
+        QVERIFY(hang.onMain().isEmpty());
+    }
+
+    // Another scale: the old picture stays until the new one is there, and what
+    // was still on its way for the old one doesn't count.
+    void iconFileScale()
+    {
+        QTemporaryDir dir;
+        QImage image(256, 256, QImage::Format_ARGB32);
+        image.fill(Qt::yellow);
+        const auto path = dir.filePath(u"icon.png"_s);
+        QVERIFY(image.save(path));
+        QList<int> sizes;
+        IconFiles files(16, [&](const QString &, const QIcon &icon) { sizes << icon.availableSizes().first().width(); });
+        const QHash<QString, int> icons{{path, 0}, {u"by-name"_s, 0}};
+        files.setScale(1, icons);
+        QVERIFY(Detached::finished(0ms));
+        files.load(path);
+        QTRY_COMPARE(sizes, QList<int>{16});
+        files.setScale(1.5, icons);
+        QTRY_COMPARE(sizes, (QList<int>{16, 24}));
+        {
+            Hang hang(dir.path());
+            files.load(path); // For 1.5.
+            QTRY_COMPARE(hang.waiting(), 1);
+            files.setScale(2, icons);
+            files.load(path);
+        }
+        QTRY_VERIFY(Detached::finished(0ms));
+        QTest::qWait(20);
+        QCOMPARE(sizes, (QList<int>{16, 24, 32}));
+    }
+
+    // Two apps can use the same path one after the other (#733).
+    void iconPathUsedAgain()
+    {
+        QTemporaryDir dir;
+        const auto path = dir.filePath(u"icon.png"_s);
+        const auto save = [&](QColor color) {
+            QImage image(16, 16, QImage::Format_ARGB32);
+            image.fill(color);
+            QVERIFY(image.save(path));
+        };
+        const auto row = [&](uint pid, const QString &file) {
+            auto result = rows().first();
+            result.identity = {pid, 1};
+            result.appIcon = file;
+            return result;
+        };
+        View view;
+        const auto color = [&] {
+            const auto image = view.proxy->index(0, 0).data(Qt::DecorationRole).value<QIcon>().pixmap(16).toImage();
+            return image.isNull() ? QColor() : image.pixelColor(8, 8);
+        };
+        save(Qt::red);
+        view.page.applySample({row(100, path)});
+        QTRY_COMPARE(color(), QColor(Qt::red));
+        view.page.applySample({});
+        save(Qt::blue);
+        view.page.applySample({row(101, path)});
+        QTRY_COMPARE(color(), QColor(Qt::blue));
+        // As long as a row has it, a new theme reads it again.
+        save(Qt::green);
+        view.page.reloadIcons();
+        QCOMPARE(color(), QColor(Qt::blue));
+        QTRY_COMPARE(color(), QColor(Qt::green));
+        // It was read for the first app, and arrives when the second one is there.
+        view.page.applySample({});
+        save(Qt::red);
+        view.page.applySample({row(102, path)});
+        QVERIFY(Detached::finished(5s)); // Its picture waits for the event loop.
+        view.page.applySample({});
+        save(Qt::blue);
+        QList<QColor> seen;
+        connect(view.proxy, &QAbstractItemModel::dataChanged, &view.page, [&] { seen << color(); });
+        view.page.applySample({row(103, path)});
+        QTRY_VERIFY(!seen.isEmpty());
+        QCOMPARE(seen, QList<QColor>{Qt::blue});
+        // It arrives while no row has it.
+        view.page.applySample({});
+        save(Qt::red);
+        view.page.applySample({row(104, path)});
+        view.page.applySample({});
+        QVERIFY(Detached::finished(5s));
+        QTest::qWait(20);
+        save(Qt::green);
+        view.page.applySample({row(105, path)});
+        QTRY_COMPARE(color(), QColor(Qt::green));
+        // A process can get another app.
+        view.page.applySample({row(105, u"by-name"_s)});
+        save(Qt::red);
+        view.page.applySample({row(105, path)});
+        QTRY_COMPARE(color(), QColor(Qt::red));
+    }
+
+    // Nothing is read any more for rows that have gone meanwhile.
+    void iconsOfGoneRows()
+    {
+        QTemporaryDir dir;
+        QList<QString> read;
+        IconFiles files(16, [&](const QString &path, const QIcon &) { read << path; });
+        const auto file = [&](int i) { return dir.filePath(QString::number(i) + u".png"_s); };
+        for (int i = 0; i < 4; ++i) {
+            QImage image(16, 16, QImage::Format_ARGB32);
+            image.fill(Qt::red);
+            QVERIFY(image.save(file(i)));
+        }
+        {
+            Hang hang(dir.path());
+            for (int i = 0; i < 4; ++i)
+                files.load(file(i));
+            QTRY_COMPARE(hang.waiting(), 1);
+            for (int i = 0; i < 3; ++i)
+                files.forget(file(i)); // The first is being read.
+            hang.release();
+            QVERIFY(Detached::finished(5s));
+            QCOMPARE(hang.visits(), 2);
+        }
+        QTRY_COMPARE(read, QList<QString>{file(3)});
+        QTest::qWait(20);
+        QCOMPARE(read.size(), 1);
+    }
+
+    // Every file that QIcon can read, whatever its ending says (#739).
+    void iconFormats_data()
+    {
+        QTest::addColumn<QString>("name");
+        QTest::addColumn<QByteArray>("bytes");
+        QByteArray png;
+        QBuffer buffer(&png);
+        QImage image(16, 16, QImage::Format_ARGB32);
+        image.fill(Qt::green);
+        QVERIFY(buffer.open(QIODevice::WriteOnly) && image.save(&buffer, "PNG"));
+        for (const auto &name : {u"icon.png"_s, u"icon.ico"_s, u"icon.jpg"_s, u"icon.xpm"_s, u"ICON.PNG"_s, u"icon"_s})
+            QTest::addRow("png as %s", qPrintable(name)) << name << png;
+        const QByteArray svg = "<svg xmlns='http://www.w3.org/2000/svg' width='8' height='8'><rect width='8' height='8' fill='#00ff00'/></svg>";
+        QTest::newRow("svg") << u"icon.svg"_s << svg;
+        QTest::newRow("svg as png") << u"icon.png"_s << svg;
+        QTest::newRow("svg after a comment") << u"icon.svg"_s << "<!-- a licence -->\n" + svg;
+        // Only its ending says what it is.
+        QTest::newRow("svg with a prefix") << u"icon.svg"_s
+            << QByteArray("<s:svg xmlns:s='http://www.w3.org/2000/svg' width='8' height='8'><s:rect width='8' height='8' fill='#00ff00'/></s:svg>");
+    }
+
+    void iconFormats()
+    {
+        QFETCH(QString, name);
+        QFETCH(QByteArray, bytes);
+        QTemporaryDir dir;
+        QFile file(dir.filePath(name));
+        QVERIFY(file.open(QFile::WriteOnly) && file.write(bytes) == bytes.size());
+        file.close();
+        QCOMPARE(QIcon(file.fileName()).pixmap(16).toImage().pixelColor(8, 8), QColor(Qt::green));
+        QIcon got;
+        IconFiles files(16, [&](const QString &, const QIcon &icon) { got = icon; });
+        files.load(file.fileName());
+        QVERIFY(Detached::finished(5s));
+        QCoreApplication::processEvents();
+        QCOMPARE(got.pixmap(16).toImage().pixelColor(8, 8), QColor(Qt::green));
+    }
+
+    // Of several pictures in a file, the one that QIcon takes (#741, #744).
+    void iconSizes_data()
+    {
+        struct Picture { int width, height; QRgb color; int bits; enum { Png, Dib, Damaged } kind = Png; };
+        const auto ico = [](std::initializer_list<Picture> all) {
+            QByteArray directory("\0\0\1\0", 4), pictures;
+            const auto number = [](QByteArray &to, qsizetype value, int size) {
+                for (int i = 0; i < size; ++i)
+                    to += char(value >> (8 * i));
+            };
+            number(directory, qsizetype(all.size()), 2);
+            for (const auto &picture : all) {
+                QByteArray bytes("no picture");
+                if (picture.kind == Picture::Png) {
+                    bytes.clear();
+                    QBuffer buffer(&bytes);
+                    QImage image(picture.width, picture.height, QImage::Format_ARGB32);
+                    image.fill(picture.color);
+                    buffer.open(QIODevice::WriteOnly);
+                    image.save(&buffer, "PNG");
+                } else if (picture.kind == Picture::Dib) { // Only this header has the bits.
+                    bytes.clear();
+                    for (const auto &[value, size] : {std::pair(40, 4), {picture.width, 4}, {picture.height * 2, 4}, {1, 2}, {picture.bits, 2}})
+                        number(bytes, value, size);
+                    bytes.resize(40, '\0');
+                    QByteArray row;
+                    for (int x = 0; x < picture.width; ++x)
+                        number(row, picture.color, picture.bits / 8);
+                    row.resize((row.size() + 3) / 4 * 4, '\0');
+                    bytes += row.repeated(picture.height) + QByteArray((picture.width + 31) / 32 * 4 * picture.height, '\0');
+                }
+                number(directory, picture.width, 1);
+                number(directory, picture.height, 1);
+                number(directory, 1 << 16, 4);
+                number(directory, picture.kind == Picture::Dib ? 0 : picture.bits, 2);
+                number(directory, bytes.size(), 4);
+                number(directory, 6 + 16 * qsizetype(all.size()) + pictures.size(), 4);
+                pictures += bytes;
+            }
+            return directory + pictures;
+        };
+        QTest::addColumn<QByteArray>("file");
+        QTest::addColumn<qreal>("scale");
+        QTest::addColumn<QColor>("expected");
+        const QRgb red = qRgb(255, 0, 0), green = qRgb(0, 255, 0), blue = qRgb(0, 0, 255), cyan = qRgb(0, 255, 255), yellow = qRgb(255, 255, 0);
+        const auto old = ico({{32, 32, red, 4}, {16, 16, red, 4}, {48, 48, cyan, 32}, {24, 24, yellow, 8},
+                              {24, 24, red, 4}, {32, 32, green, 8}, {16, 16, blue, 8}, {16, 16, red, 8}});
+        QTest::newRow("colours, 100 %") << old << 1. << QColor(blue);
+        QTest::newRow("colours, 150 %") << old << 1.5 << QColor(yellow);
+        QTest::newRow("colours, 200 %") << old << 2. << QColor(green);
+        QTest::newRow("colours, 250 %") << old << 2.5 << QColor(cyan);
+        QTest::newRow("colours, 400 %") << old << 4. << QColor(cyan);
+        QTest::newRow("colours only in the picture") << ico({{16, 16, red, 24, Picture::Dib}, {16, 16, green, 32, Picture::Dib}}) << 1. << QColor(green);
+        QTest::newRow("same width") << ico({{16, 8, red, 32}, {16, 16, green, 32}}) << 1. << QColor(green);
+        QTest::newRow("narrow") << ico({{12, 32, red, 32}, {18, 18, green, 32}}) << 1. << QColor(green);
+        QTest::newRow("same area") << ico({{16, 24, red, 32}, {24, 16, green, 32}}) << 1. << QColor(green);
+        QTest::newRow("120 %") << ico({{19, 19, red, 32}, {20, 20, green, 32}}) << 1.2 << QColor(red);
+        QTest::newRow("a damaged one") << ico({{8, 8, red, 32}, {12, 12, red, 32, Picture::Damaged}, {16, 16, green, 32}}) << 1. << QColor(green);
+        // Shorter than its directory says. Must not read behind its end.
+        const auto whole = ico({{16, 16, green, 32}, {32, 32, green, 32}});
+        for (int size : {0, 5, 6, 13, 21, 22, 27, 37, 38, 60})
+            QTest::addRow("%d bytes", size) << whole.first(size) << 1. << QColor();
+    }
+
+    void iconSizes()
+    {
+        QFETCH(QByteArray, file);
+        QFETCH(qreal, scale);
+        QFETCH(QColor, expected);
+        QTemporaryDir dir;
+        const auto path = dir.filePath(u"icon.ico"_s);
+        QFile out(path);
+        QVERIFY(out.open(QFile::WriteOnly) && out.write(file) == file.size());
+        out.close();
+        QIcon got;
+        IconFiles files(16, [&](const QString &, const QIcon &icon) { got = icon; });
+        files.setScale(scale, QHash<QString, int>());
+        files.load(path);
+        QVERIFY(Detached::finished(5s));
+        QCoreApplication::processEvents();
+        const auto center = [&](const QIcon &icon) {
+            const auto image = icon.pixmap(QSize(16, 16), scale).toImage();
+            return image.isNull() ? QColor() : QColor::fromRgb(image.pixel(image.rect().center()));
+        };
+        QCOMPARE(center(QIcon(path)), expected);
+        QCOMPARE(center(got), expected);
+    }
+
+    // icon@2x.png beside icon.png is for larger scales, like with QIcon (#745).
+    void iconForScale_data()
+    {
+        QTest::addColumn<QList<int>>("sides"); // Of icon.png, icon@2x.png and so on. 0: none, -1: damaged.
+        QTest::addColumn<qreal>("scale");
+        QTest::addColumn<int>("shown"); // Which of them.
+        QTest::addColumn<int>("pixels"); // How large it's painted.
+        const QList<int> usual{16, 32, 48}, two{16, 32, 0};
+        // Like Qt, also for the scale of another screen, which can only be larger here.
+        const qreal screens = qApp->devicePixelRatio();
+        QTest::newRow("100 %") << usual << 1. << 0 << 16;
+        QTest::newRow("150 %") << usual << 1.5 << 1 << 24;
+        QTest::newRow("200 %") << usual << 2. << 1 << 32;
+        QTest::newRow("250 %") << usual << 2.5 << 2 << 40;
+        QTest::newRow("300 %") << usual << 3. << 2 << 48;
+        QTest::newRow("300 %, only 2x") << two << 3. << 1 << 48;
+        QTest::newRow("large enough") << QList<int>{128, 256, 0} << 2. << 0 << 32;
+        QTest::newRow("small icon, 100 %") << QList<int>{8, 16, 0} << 1. << 0 << 8;
+        QTest::newRow("only 3x, 150 %") << QList<int>{16, 0, 48} << 1.5 << (screens > 2 ? 2 : 0) << 24;
+        // None for this screen: the largest for another one, not a smaller file.
+        QTest::newRow("a gap, 250 %") << QList<int>{16, 32, 0, 64} << 2.5 << (screens > 3 ? 3 : 1) << 40;
+        QTest::newRow("a gap, 150 %") << QList<int>{16, 0, 48, 64} << 1.5 << (screens > 3 ? 3 : screens > 2 ? 2 : 0) << 24;
+        QTest::newRow("only the larger file") << QList<int>{0, 32, 0} << 2. << 1 << 32;
+        if (screens > 1)
+            QTest::newRow("only the larger file, 100 % beside another screen") << QList<int>{0, 32, 0} << 1. << 1 << 16;
+        QTest::newRow("damaged") << QList<int>{-1, 32, 0} << 2. << 1 << 32;
+        QTest::newRow("damaged 3x") << QList<int>{16, 32, -1} << 3. << 1 << 48;
+        QTest::newRow("small icon, 150 %") << QList<int>{8, 16, 0} << 1.5 << 1 << 12;
+        QTest::newRow("small icon") << QList<int>{8, 16, 0} << 2. << 1 << 16; // Stays small.
+        QTest::newRow("2x is smaller") << QList<int>{16, 8, 0} << 2. << 0 << 32;
+        QTest::newRow("2x is as large") << QList<int>{32, 32, 0} << 2. << 0 << 32;
+    }
+
+    void iconForScale()
+    {
+        QFETCH(QList<int>, sides);
+        QFETCH(qreal, scale);
+        QFETCH(int, shown);
+        QFETCH(int, pixels);
+        const QList<QColor> colors{Qt::red, Qt::green, Qt::blue, Qt::magenta};
+        QTemporaryDir dir;
+        for (int i = 0; i < sides.size(); ++i) {
+            if (!sides[i])
+                continue;
+            const auto name = dir.filePath(i ? u"icon@%1x.png"_s.arg(i + 1) : u"icon.png"_s);
+            if (sides[i] < 0) {
+                QFile file(name);
+                QVERIFY(file.open(QFile::WriteOnly) && file.write("no picture") > 0);
+                continue;
+            }
+            QImage image(sides[i], sides[i], QImage::Format_ARGB32);
+            image.fill(colors[i]);
+            QVERIFY(image.save(name));
+        }
+        const auto path = dir.filePath(u"icon.png"_s);
+        QIcon got;
+        IconFiles files(16, [&](const QString &, const QIcon &icon) { got = icon; });
+        files.setScale(scale, QHash<QString, int>());
+        files.load(path);
+        QVERIFY(Detached::finished(5s));
+        QCoreApplication::processEvents();
+        // Painted like in a table: color and size.
+        const auto painted = [&](const QIcon &icon) {
+            QPixmap target(QSize(32, 32) * scale);
+            target.setDevicePixelRatio(scale);
+            target.fill(Qt::white);
+            QPainter painter(&target);
+            icon.paint(&painter, QRect(0, 0, 16, 16), Qt::AlignLeft | Qt::AlignTop);
+            painter.end();
+            const auto image = target.toImage();
+            int size = 0;
+            while (size < image.width() && image.pixelColor(size, 2) != QColor(Qt::white))
+                ++size;
+            return std::pair(image.pixelColor(2, 2), size);
+        };
+        QCOMPARE(painted(got), std::pair(colors[shown], pixels));
+        if (scale != qApp->devicePixelRatio())
+            return;
+        // And in the real table, whose style asks the icon for its size first.
+        View view;
+        view.page.resize(600, 300);
+        view.page.show();
+        auto row = rows().first();
+        row.appIcon = path;
+        view.page.applySample({row});
+        const auto painting = [&] {
+            const auto image = view.table->viewport()->grab().toImage();
+            int count = 0;
+            for (int y = 0; y < image.height(); ++y) {
+                for (int x = 0; x < image.width(); ++x)
+                    count += image.pixelColor(x, y) == colors[shown];
+            }
+            return count;
+        };
+        QTRY_COMPARE(painting(), pixels * pixels);
+    }
+
+    void iconForScaleDetails()
+    {
+        QTemporaryDir dir;
+        const auto path = dir.filePath(u"icon.png"_s);
+        QImage small(11, 11, QImage::Format_ARGB32), large(53, 53, QImage::Format_ARGB32);
+        small.fill(Qt::red);
+        for (int y = 0; y < 53; ++y) {
+            for (int x = 0; x < 53; ++x)
+                large.setPixelColor(x, y, QColor((x * 53) % 256, (y * 97) % 256, 200, (x * y * 31) % 256));
+        }
+        QVERIFY(small.save(path) && large.save(dir.filePath(u"icon@2x.png"_s)));
+        QIcon got;
+        IconFiles files(16, [&](const QString &, const QIcon &icon) { got = icon; });
+        const auto load = [&] {
+            files.setScale(2, QHash<QString, int>());
+            files.load(path);
+            QVERIFY(Detached::finished(5s));
+            QCoreApplication::processEvents();
+        };
+        load();
+        // Scaled once, to the size of the icon and not to that of the column.
+        const auto expected = large.convertToFormat(QImage::Format_ARGB32_Premultiplied).scaled(22, 22, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+        const auto image = got.pixmap(QSize(11, 11), 2).toImage().convertToFormat(QImage::Format_ARGB32_Premultiplied);
+        QCOMPARE(image.size(), expected.size());
+        for (int y = 0; y < 22; ++y) {
+            for (int x = 0; x < 22; ++x)
+                QCOMPARE(image.pixel(x, y), expected.pixel(x, y));
+        }
+        // Qt's switch for these files.
+        qputenv("QT_HIGHDPI_DISABLE_2X_IMAGE_LOADING", "1");
+        const auto restore = qScopeGuard([] { qunsetenv("QT_HIGHDPI_DISABLE_2X_IMAGE_LOADING"); });
+        load();
+        QCOMPARE(got.pixmap(QSize(11, 11), 2).toImage().pixelColor(5, 5), QColor(Qt::red));
+    }
+
+    // The same pixels as from QIcon, also where it's half transparent (#740).
+    void iconPixels()
+    {
+        QTemporaryDir dir;
+        const auto path = dir.filePath(u"icon.png"_s);
+        QImage image(48, 48, QImage::Format_ARGB32);
+        for (int y = 0; y < 48; ++y) {
+            for (int x = 0; x < 48; ++x)
+                image.setPixelColor(x, y, QColor((x * 53) % 256, (y * 97) % 256, 200, (x * y * 31) % 256));
+        }
+        QVERIFY(image.save(path));
+        for (const qreal scale : {1., 1.5, 2.}) {
+            QIcon got;
+            IconFiles files(16, [&](const QString &, const QIcon &icon) { got = icon; });
+            files.setScale(scale, QHash<QString, int>());
+            files.load(path);
+            QVERIFY(Detached::finished(5s));
+            QCoreApplication::processEvents();
+            const auto pixels = [&](const QIcon &icon) {
+                return icon.pixmap(QSize(16, 16), scale).toImage().convertToFormat(QImage::Format_ARGB32_Premultiplied);
+            };
+            QCOMPARE(pixels(got), pixels(QIcon(path)));
+        }
+    }
 };
 
 int main(int argc, char **argv)
@@ -1660,6 +2169,7 @@ int main(int argc, char **argv)
         for (;;)
             pause();
     }
+    qunsetenv("QT_HIGHDPI_DISABLE_2X_IMAGE_LOADING"); // Tested on its own.
     QApplication app(argc, argv);
     ProcessPageTest test;
     return QTest::qExec(&test, argc, argv);

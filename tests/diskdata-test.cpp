@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 orlfman
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+#include "data/detached_p.h"
 #include "disk/diskpools.h"
 #include "disk/diskscanner.h"
 
@@ -14,6 +15,7 @@
 #include <thread>
 #include <condition_variable>
 #include <mutex>
+#include <pthread.h>
 #include <fcntl.h>
 #include <sys/resource.h>
 #include <sys/stat.h>
@@ -463,6 +465,8 @@ private Q_SLOTS:
     void exactPercent();
     void detailsExpire();
     void scannerPublishes();
+    void detachedThreads();
+    void scannerCounted();
     void scannerStuck();
     void scannerStuckNeighbour();
     void scannerRetries();
@@ -2312,6 +2316,73 @@ void DiskDataTest::scannerRestarts_data()
     QTest::newRow("never") << 0;
     QTest::newRow("while it waits") << 1;
     QTest::newRow("afterwards") << 2;
+}
+
+// main() may only tear anything down once no thread is left, with all it owned.
+void DiskDataTest::detachedThreads()
+{
+    using namespace std::chrono_literals;
+    QVERIFY(Detached::finished(5s)); // Those of the tests before.
+    QElapsedTimer elapsed;
+    QSemaphore started, go;
+    std::atomic<bool> gone = false;
+    // Slow to destroy: the thread is still busy then.
+    std::shared_ptr<int> owned(new int(1), [&](int *value) { QThread::msleep(100); delete value; gone = true; });
+    QVERIFY(Detached::start("ptm-test", [&, mine = std::move(owned)] {
+        started.release();
+        go.acquire();
+    }));
+    QVERIFY(started.tryAcquire(1, 5000));
+    elapsed.start();
+    QVERIFY(!Detached::finished(50ms));
+    QVERIFY(elapsed.elapsed() >= 49);
+    auto second = Detached::run("ptm-test", [] { return 7; });
+    second.waitForFinished();
+    QCOMPARE(second.result(), 7);
+    QVERIFY(!Detached::finished(50ms));
+    go.release();
+    QVERIFY(Detached::finished(5s));
+    QVERIFY(gone);
+
+    // Also what libraries keep for the thread. Qt cleans up after all others (#737).
+    static std::atomic<bool> cleaned;
+    cleaned = false;
+    pthread_key_t key;
+    QCOMPARE(::pthread_key_create(&key, [](void *) { QThread::msleep(100); cleaned = true; }), 0);
+    QVERIFY(Detached::start("ptm-test", [key] { ::pthread_setspecific(key, &cleaned); }));
+    QVERIFY(Detached::finished(5s));
+    QVERIFY(cleaned);
+    ::pthread_key_delete(key);
+}
+
+// The thread for the disks is one of them (#716).
+void DiskDataTest::scannerCounted()
+{
+    using namespace std::chrono_literals;
+    QVERIFY(Detached::finished(5s));
+    MountFixture f;
+    f.sata(u"sda"_s, u"0000:01:00.0"_s);
+    auto gate = std::make_shared<std::pair<QSemaphore, QSemaphore>>();
+    DiskSources sources;
+    sources.queue = [gate](const QByteArray &, const char *) -> std::optional<QByteArray> {
+        gate->first.release();
+        gate->second.acquire();
+        return "0";
+    };
+    auto scanner = std::make_unique<DiskScanner>([](const DiskInventory &) {}, f.paths, sources);
+    scanner->scan();
+    QVERIFY(gate->first.tryAcquire(1, 3000));
+    scanner.reset();
+    QVERIFY(!Detached::finished(50ms)); // Its disk doesn't answer.
+    gate->second.release(100);
+    QVERIFY(Detached::finished(5s));
+    // One that only sleeps ends when it's told to.
+    std::atomic<int> lists = 0;
+    scanner = std::make_unique<DiskScanner>([&](const DiskInventory &) { ++lists; }, f.paths);
+    scanner->scan();
+    QTRY_VERIFY(lists > 0);
+    scanner.reset();
+    QVERIFY(Detached::finished(5s));
 }
 
 void DiskDataTest::scannerRestarts()

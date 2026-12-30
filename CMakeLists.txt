@@ -40,6 +40,7 @@ add_library(about-system-data STATIC
     src/data/commandapps.cpp
     src/data/programwatch.cpp
     src/data/evidence.cpp
+    src/data/detached.cpp
     src/cpu/cpudata.cpp
     src/cpu/clockcounters.cpp
     src/gpu/gpudata.cpp
@@ -90,6 +91,7 @@ target_link_libraries(ptm-screenshot PUBLIC Qt6::DBus PRIVATE Qt6::Concurrent Qt
 set(ptm_window_sources
     src/app/aboutwindow.cpp
     src/app/foreignclose.cpp
+    src/ui/iconfiles.cpp
     src/preferences/clocksettings.cpp
     src/preferences/preferences.cpp
     src/preferences/prefwidgets.cpp
@@ -233,7 +235,7 @@ if(BUILD_TESTING)
     add_test(NAME about-window COMMAND ${ptm_gui_session} $<TARGET_FILE:about-window-test> -platform offscreen)
     add_test(NAME about-window-cpu-150 COMMAND ${ptm_gui_session} $<TARGET_FILE:about-window-test>
         -platform "offscreen:configfile=${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/screen-150.json"
-        hiddenActions recordSwitches recordOwnPage recordHiddenSwitches recordPausedPages recordResetNotKept recordInFlight recordSwitchedTwice recordMemoryReturn recordWithoutCard recordFastRestore recordIntervalInFlight recordLateSettings recordGpuCards restoreIntel restoreNetwork intervalSettings recordSettings intervalDefaultMenu preciseSettings preciseCounters preciseLifecycle preciseAvailability cpuSplitAcrossSeeds cpuPowerErrorFits cpuPrivilegesChanged preferences preferencesMinimumHeight preferencesLayout preferencesHiddenFontChange preferencesOneSize preferencesSpareHeight preferencesIcons preferencesLateIcons preferencesTextHeights preferencesRecord preferencesRecordSaves preferencesWideState preferencesSwitchStates preferencesSwitchActions)
+        iconOnDeadDrive hiddenActions recordSwitches recordOwnPage recordHiddenSwitches recordPausedPages recordResetNotKept recordInFlight recordSwitchedTwice recordMemoryReturn recordWithoutCard recordFastRestore recordIntervalInFlight recordLateSettings recordGpuCards restoreIntel restoreNetwork intervalSettings recordSettings intervalDefaultMenu preciseSettings preciseCounters preciseLifecycle preciseAvailability cpuSplitAcrossSeeds cpuPowerErrorFits cpuPrivilegesChanged preferences preferencesMinimumHeight preferencesLayout preferencesHiddenFontChange preferencesOneSize preferencesSpareHeight preferencesIcons preferencesLateIcons preferencesTextHeights preferencesRecord preferencesRecordSaves preferencesWideState preferencesSwitchStates preferencesSwitchActions)
     set_tests_properties(about-window-cpu-150 PROPERTIES ENVIRONMENT_MODIFICATION "QT_SCALE_FACTOR=set:1.5")
     # Shorter than either Preferences tab, so the window is held to the screen.
     add_test(NAME about-window-small-screen COMMAND ${ptm_gui_session} $<TARGET_FILE:about-window-test>
@@ -244,12 +246,16 @@ if(BUILD_TESTING)
     target_link_libraries(memory-page-test PRIVATE about-system-data Qt6::Test Qt6::Widgets)
     add_test(NAME memory-page COMMAND ${ptm_gui_session} $<TARGET_FILE:memory-page-test> -platform offscreen)
 
-    add_executable(process-page-test tests/procpage-test.cpp src/processes/procpage.cpp src/processes/appcontrol.cpp)
+    add_executable(process-page-test tests/procpage-test.cpp src/ui/iconfiles.cpp src/processes/procpage.cpp src/processes/appcontrol.cpp)
     target_link_libraries(process-page-test PRIVATE about-system-data Qt6::Test Qt6::Widgets Qt6::Concurrent)
     target_link_options(process-page-test PRIVATE "LINKER:--wrap=readlinkat,--wrap=fstat,--wrap=read")
     add_test(NAME process-page COMMAND ${ptm_gui_session} $<TARGET_FILE:process-page-test> -platform offscreen)
     add_test(NAME process-page-150 COMMAND ${ptm_gui_session} $<TARGET_FILE:process-page-test> -platform offscreen)
     set_tests_properties(process-page-150 PROPERTIES ENVIRONMENT_MODIFICATION "QT_SCALE_FACTOR=set:1.5")
+    # Icon files for the scale of another, larger screen.
+    add_test(NAME process-page-icons-400 COMMAND ${ptm_gui_session} $<TARGET_FILE:process-page-test> -platform offscreen
+        iconForScale iconForScaleDetails iconSizes iconFiles)
+    set_tests_properties(process-page-icons-400 PROPERTIES ENVIRONMENT_MODIFICATION "QT_SCALE_FACTOR=set:4")
 
     add_executable(network-page-test tests/netpage-test.cpp src/network/netpage.cpp)
     target_include_directories(network-page-test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
@@ -280,12 +286,18 @@ if(BUILD_TESTING)
     add_test(NAME cpu-page COMMAND ${ptm_gui_session} $<TARGET_FILE:cpu-page-test> -platform offscreen)
     add_test(NAME cpu-page-150 COMMAND ${ptm_gui_session} $<TARGET_FILE:cpu-page-test> -platform offscreen)
     set_tests_properties(cpu-page-150 PROPERTIES ENVIRONMENT_MODIFICATION "QT_SCALE_FACTOR=set:1.5")
+    # How main() ends, tried with the real program.
+    add_library(closing-preload MODULE tests/closing-preload.cpp)
+    target_link_libraries(closing-preload PRIVATE Qt6::Widgets)
+    add_test(NAME closing COMMAND ${ptm_gui_session} /bin/bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/closing-test.sh"
+        $<TARGET_FILE:platinum-task-manager> $<TARGET_FILE:closing-preload>)
+    set_tests_properties(closing PROPERTIES TIMEOUT 120)
     add_test(NAME preview-plasma COMMAND /bin/bash
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/preview-plasma-test.sh"
         "${CMAKE_CURRENT_SOURCE_DIR}/tools/preview-plasma.sh")
     set_tests_properties(preview-plasma PROPERTIES TIMEOUT 10)
     # Leak checking stays on in sanitizer builds; see tests/lsan.supp.
-    set_tests_properties(about-system-data memory-data network-data disk-data process-data login-sessions cpu-data gpu-data about-window about-window-cpu-150 about-window-small-screen memory-page process-page process-page-150 network-page network-page-150 disk-page disk-page-150 gpu-page gpu-page-150 cpu-page cpu-page-150 PROPERTIES
+    set_tests_properties(about-system-data memory-data network-data disk-data process-data login-sessions cpu-data gpu-data about-window about-window-cpu-150 about-window-small-screen memory-page process-page process-page-150 process-page-icons-400 network-page network-page-150 disk-page disk-page-150 gpu-page gpu-page-150 cpu-page cpu-page-150 closing PROPERTIES
         ENVIRONMENT "LSAN_OPTIONS=suppressions=${CMAKE_CURRENT_SOURCE_DIR}/tests/lsan.supp:print_suppressions=1")
 endif()
 

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "procpage.h"
+#include "ui/iconfiles.h"
 #include "ui/memorysize_p.h"
 
 #include <QApplication>
@@ -44,6 +45,7 @@ namespace About
 {
 namespace
 {
+constexpr int IconSize = 16;
 enum Column { Name, Pid, Status, Cpu, Memory, Threads, Application, ColumnCount };
 constexpr std::array numericColumns{Pid, Cpu, Memory, Threads};
 
@@ -161,6 +163,7 @@ public:
             if (pos < rowCount() && (next == m_incoming.end()
                 || identityLess(m_rows[pos].row.identity, (*next)->identity))) {
                 beginRemoveRows({}, pos, pos);
+                m_filesDropped |= IconFiles::isFile(m_rows[pos].row.appIcon);
                 m_rows.erase(m_rows.begin() + pos);
                 endRemoveRows();
             } else if (pos == rowCount() || identityLess((*next)->identity, m_rows[pos].row.identity)) {
@@ -202,6 +205,27 @@ public:
             endInsertRows();
         }
         m_incoming.clear();
+        if (std::exchange(m_filesDropped, false))
+            forgetFiles();
+    }
+
+    // Another app can use the same path later, with another picture (#733).
+    // Only looked at when a row has lost its file (#746).
+    void forgetFiles()
+    {
+        QSet<QString> used;
+        for (const auto &entry : m_rows) {
+            if (IconFiles::isFile(entry.row.appIcon))
+                used.insert(entry.row.appIcon);
+        }
+        m_icons.removeIf([&](const auto &icon) {
+            const auto &path = icon.key();
+            if (!IconFiles::isFile(path) || used.contains(path))
+                return false;
+            m_missing.remove(path);
+            m_files.forget(path);
+            return true;
+        });
     }
 
     void clearCpu()
@@ -235,12 +259,17 @@ public:
 
     void reloadIcons()
     {
-        m_icons.clear();
+        // Files are read again. Until then their pictures stay.
+        m_icons.removeIf([this](const auto &icon) { return !IconFiles::isFile(icon.key()) || m_missing.contains(icon.key()); });
+        for (auto icon = m_icons.cbegin(); icon != m_icons.cend(); ++icon)
+            m_files.load(icon.key());
         for (const auto &entry : m_rows)
             ensureIcon(entry.row.appIcon);
         if (!m_rows.empty())
             Q_EMIT dataChanged(index(0, Name), index(rowCount() - 1, Name), {Qt::DecorationRole});
     }
+
+    void setIconScale(qreal scale) { m_files.setScale(scale, m_icons); }
 
     void reformat(const QLocale &locale, const QFont &font)
     {
@@ -276,8 +305,25 @@ private:
 
     void ensureIcon(const QString &name)
     {
-        if (!name.isEmpty() && !m_icons.contains(name))
-            m_icons.insert(name, QIcon::fromTheme(name));
+        if (name.isEmpty() || m_icons.contains(name))
+            return;
+        if (IconFiles::isFile(name)) {
+            m_missing.insert(name);
+            m_files.load(name);
+        }
+        m_icons.insert(name, QIcon::fromTheme(IconFiles::isFile(name) ? u"application-x-executable"_s : name));
+    }
+
+    void showFile(const QString &path, const QIcon &icon)
+    {
+        m_missing.remove(path);
+        m_icons.insert(path, icon);
+        const auto shows = [&](const Entry &entry) { return entry.row.appIcon == path; };
+        const auto first = std::ranges::find_if(m_rows, shows);
+        if (first == m_rows.end())
+            return;
+        const auto last = std::find_if(m_rows.rbegin(), m_rows.rend(), shows).base() - 1;
+        Q_EMIT dataChanged(index(int(first - m_rows.begin()), Name), index(int(last - m_rows.begin()), Name), {Qt::DecorationRole});
     }
 
     const QString &status(char state)
@@ -354,6 +400,7 @@ private:
         const bool memory = !memoryEqual(old.memory, row.memory);
         const bool app = old.appName != row.appName || old.appIcon != row.appIcon;
         const bool cpu = old.cpuPercent != row.cpuPercent;
+        m_filesDropped |= app && IconFiles::isFile(old.appIcon);
         if (!(name || path || state || threads || memory || app || cpu))
             return 0;
         entry.row = row;
@@ -399,6 +446,9 @@ private:
     std::array<QString, 6> m_reasons;
     QString m_dash, m_unavailable, m_approximateRss, m_oldKernelRss;
     QHash<QString, QIcon> m_icons;
+    QSet<QString> m_missing; // Files that show the general icon.
+    bool m_filesDropped = false;
+    IconFiles m_files{IconSize, [this](const QString &path, const QIcon &icon) { showFile(path, icon); }};
     struct CpuDisplay { QString text; int width; };
     QHash<int, CpuDisplay> m_cpuDisplay;
     QLocale m_locale;
@@ -593,7 +643,7 @@ ProcessPage::ProcessPage(QWidget *parent) : QWidget(parent), m_model(new Process
     m_table->setEditTriggers(QAbstractItemView::NoEditTriggers);
     m_table->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     m_table->setShowGrid(false);
-    m_table->setIconSize({16, 16});
+    m_table->setIconSize({IconSize, IconSize});
     m_table->setWordWrap(false);
     m_table->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Ignored);
     m_table->verticalHeader()->hide();
@@ -921,6 +971,7 @@ void ProcessPage::hideEvent(QHideEvent *event)
 void ProcessPage::applySample(const QList<ProcessRow> &rows)
 {
     const QScopedValueRollback guard(m_restoring, true);
+    m_model->setIconScale(devicePixelRatioF()); // The first one can differ from that of a new page.
     m_model->apply(rows, m_proxy->sortColumn());
     restoreSelection();
     if (m_action)
@@ -942,6 +993,13 @@ void ProcessPage::clearCpu()
 void ProcessPage::focusFilter()
 {
     m_filter->setFocus(Qt::ShortcutFocusReason);
+}
+
+bool ProcessPage::event(QEvent *event)
+{
+    if (event->type() == QEvent::DevicePixelRatioChange)
+        m_model->setIconScale(devicePixelRatioF());
+    return QWidget::event(event);
 }
 
 void ProcessPage::reloadIcons()

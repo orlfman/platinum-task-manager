@@ -21,6 +21,8 @@
 #include <QAbstractItemView>
 #include "processes/procpage.h"
 #include "network-fixture.h"
+#include "data/detached_p.h"
+#include "hang.h"
 #include "screenshot-fixture.h"
 #include "processes/windowtasks.h"
 #include "app/foreignclose_p.h"
@@ -16792,7 +16794,7 @@ private Q_SLOTS:
         const auto color = [&](int row) { return decoration(row).pixmap(16).toImage().pixelColor(8, 8); };
         QCOMPARE(color(0), QColor(Qt::red));
         QCOMPARE(color(1), QColor(Qt::red));
-        QCOMPARE(color(2), QColor(Qt::yellow));
+        QTRY_COMPARE(color(2), QColor(Qt::yellow));
 
         const auto checkRailIcons = [&](QColor expected) {
             auto *list = window.findChild<QListWidget *>();
@@ -16837,6 +16839,315 @@ private Q_SLOTS:
         checkRailIcons(Qt::blue);
         QCOMPARE(color(1), QColor(Qt::green));
         QCOMPARE(decoration(2).cacheKey(), fileKey);
+    }
+
+    // Drives that don't answer, steps of docs/plans/PLAN-NETWORK-DRIVES.md 3.5 to 3.7.
+    void screenshotOnDeadDrive()
+    {
+        Fixture fixture;
+        const auto originalConfig = qgetenv("XDG_CONFIG_HOME");
+        const auto restore = qScopeGuard([&] { qputenv("XDG_CONFIG_HOME", originalConfig); });
+        qputenv("XDG_CONFIG_HOME", QFile::encodeName(fixture.dir.path()));
+        const auto net = fixture.dir.filePath(u"net"_s);
+        QVERIFY(QDir().mkpath(net));
+        fixture.write(u"user-dirs.dirs"_s, "XDG_PICTURES_DIR=\"" + QFile::encodeName(net + u"/Pictures"_s) + "\"\n");
+        const auto box = [](const Window &window) -> QMessageBox * {
+            for (auto *message : window.findChildren<QMessageBox *>())
+                if (message->isVisible())
+                    return message;
+            return nullptr;
+        };
+        Hang hang(net);
+        {
+            Window window(fixture.paths);
+            window.show();
+            window.takeScreenshot();
+            QTRY_COMPARE(hang.waiting(), 1);
+            // Nothing of Qt's waits for it, so quitting doesn't either (#711).
+            QVERIFY(QThreadPool::globalInstance()->waitForDone(2000));
+            // One at a time.
+            window.takeScreenshot();
+            QTRY_VERIFY(box(window));
+            QCOMPARE(box(window)->text(), u"The last screenshot is still being saved."_s);
+            box(window)->accept();
+            QTRY_VERIFY(!box(window));
+            QCOMPARE(hang.waiting(), 1);
+            // Told once that it takes long.
+            const QPointer patience = window.findChild<QTimer *>(u"screenshotPatience"_s);
+            QVERIFY(patience && patience->isActive() && patience->isSingleShot());
+            QCOMPARE(patience->interval(), 10000);
+            patience->start(1);
+            QTRY_VERIFY(box(window));
+            QVERIFY(box(window)->text().startsWith(u"The screenshot isn't saved yet."_s));
+            QTest::qWait(20);
+            QCOMPARE(window.findChildren<QMessageBox *>().size(), 1);
+            // The result takes the place of the message.
+            hang.release();
+            QTRY_VERIFY(box(window) && box(window)->text().startsWith(u"Saved screenshot to "_s + net));
+            QTRY_COMPARE(window.findChildren<QMessageBox *>().size(), 1);
+            QVERIFY(!patience);
+            box(window)->accept();
+        }
+        QCOMPARE(QDir(net + u"/Pictures"_s).entryList(QDir::Files).size(), 1);
+        QVERIFY(hang.onMain().isEmpty());
+    }
+
+    // The file that names the Pictures folder can be on such a drive, too (#742).
+    void screenshotWithDeadSettings()
+    {
+        Fixture fixture;
+        const auto originalConfig = qgetenv("XDG_CONFIG_HOME");
+        const auto restore = qScopeGuard([&] { qputenv("XDG_CONFIG_HOME", originalConfig); });
+        qputenv("XDG_CONFIG_HOME", QFile::encodeName(fixture.dir.path()));
+        const auto pictures = fixture.dir.filePath(u"Pictures"_s);
+        fixture.write(u"user-dirs.dirs"_s, "XDG_PICTURES_DIR=\"" + QFile::encodeName(pictures) + "\"\n");
+        Hang hang(fixture.dir.filePath(u"user-dirs.dirs"_s));
+        Window window(fixture.paths);
+        window.show();
+        window.takeScreenshot();
+        QTRY_COMPARE(hang.waiting(), 1);
+        hang.release();
+        QTRY_VERIFY(!window.findChildren<QMessageBox *>().isEmpty());
+        QVERIFY(window.findChild<QMessageBox *>()->text().startsWith(u"Saved screenshot to "_s + pictures));
+        QVERIFY(hang.onMain().isEmpty());
+    }
+
+    // What finishes after closing shows nothing and touches nothing of the window.
+    void closesWhileScreenshotHangs()
+    {
+        Fixture fixture;
+        const auto originalConfig = qgetenv("XDG_CONFIG_HOME");
+        const auto restore = qScopeGuard([&] { qputenv("XDG_CONFIG_HOME", originalConfig); });
+        qputenv("XDG_CONFIG_HOME", QFile::encodeName(fixture.dir.path()));
+        const auto net = fixture.dir.filePath(u"net"_s);
+        QVERIFY(QDir().mkpath(net));
+        fixture.write(u"user-dirs.dirs"_s, "XDG_PICTURES_DIR=\"" + QFile::encodeName(net + u"/Pictures"_s) + "\"\n");
+        Hang hang(net);
+        auto window = std::make_unique<Window>(fixture.paths);
+        window->show();
+        window->takeScreenshot();
+        QTRY_COMPARE(hang.waiting(), 1);
+        QElapsedTimer elapsed;
+        elapsed.start();
+        window.reset();
+        QVERIFY(elapsed.elapsed() < 3000); // Two seconds for a slow drive.
+        QVERIFY(QThreadPool::globalInstance()->waitForDone(1000));
+        QCOMPARE(hang.waiting(), 1);
+        hang.release();
+        QTRY_COMPARE(QDir(net + u"/Pictures"_s).entryList(QDir::Files).size(), 1);
+        QCoreApplication::processEvents();
+        for (auto *widget : QApplication::topLevelWidgets())
+            QVERIFY(!qobject_cast<QMessageBox *>(widget));
+    }
+
+    // It ends when the window is closed but still there (#738).
+    void screenshotEndsAfterClosing()
+    {
+        Fixture fixture;
+        const auto originalConfig = qgetenv("XDG_CONFIG_HOME");
+        const auto restore = qScopeGuard([&] { qputenv("XDG_CONFIG_HOME", originalConfig); });
+        qputenv("XDG_CONFIG_HOME", QFile::encodeName(fixture.dir.path()));
+        const auto net = fixture.dir.filePath(u"net"_s);
+        QVERIFY(QDir().mkpath(net));
+        fixture.write(u"user-dirs.dirs"_s, "XDG_PICTURES_DIR=\"" + QFile::encodeName(net + u"/Pictures"_s) + "\"\n");
+        Hang hang(net);
+        Window window(fixture.paths);
+        window.show();
+        window.takeScreenshot();
+        QTRY_COMPARE(hang.waiting(), 1);
+        window.close();
+        hang.release();
+        QTRY_VERIFY(!window.m_screenshotInFlight);
+        QCOMPARE(QDir(net + u"/Pictures"_s).entryList(QDir::Files).size(), 1);
+        QVERIFY(window.findChildren<QMessageBox *>().isEmpty());
+    }
+
+    // Closing gives the screenshot some time, but not something else that hangs (#734).
+    void closesWhenOnlyTheScreenshotIsDone()
+    {
+        Fixture fixture;
+        const auto originalConfig = qgetenv("XDG_CONFIG_HOME");
+        const auto restore = qScopeGuard([&] { qputenv("XDG_CONFIG_HOME", originalConfig); });
+        qputenv("XDG_CONFIG_HOME", QFile::encodeName(fixture.dir.path()));
+        fixture.write(u"user-dirs.dirs"_s, "XDG_PICTURES_DIR=\"" + QFile::encodeName(fixture.dir.filePath(u"Pictures"_s)) + "\"\n");
+        const auto net = fixture.dir.filePath(u"net"_s);
+        QVERIFY(QDir().mkpath(net + u"/wayland-sessions"_s));
+        auto paths = fixture.paths;
+        paths.dataDirs = {net};
+        Hang hang(net + u"/wayland-sessions"_s);
+        auto window = std::make_unique<Window>(paths);
+        window->show();
+        QTRY_COMPARE(hang.waiting(), 1);
+        window->takeScreenshot();
+        QElapsedTimer elapsed;
+        elapsed.start();
+        window.reset();
+        QVERIFY(elapsed.elapsed() < 1500);
+        QCOMPARE(QDir(fixture.dir.filePath(u"Pictures"_s)).entryList(QDir::Files).size(), 1);
+    }
+
+    // The folders for the version of the desktop don't answer (#688).
+    void desktopVersionOnDeadDrive()
+    {
+        Fixture fixture;
+        fixture.write(u"proc/sys/kernel/osrelease"_s, "7.0.1-test\n");
+        fixture.write(u"net/wayland-sessions/plasma.desktop"_s,
+                      "[Desktop Entry]\nName=Plasma\nX-KDE-PluginInfo-Version=6.8.3\n");
+        const auto net = fixture.dir.filePath(u"net"_s);
+        auto paths = fixture.paths;
+        // Only the version is looked for there. The menu entries come with step 3.
+        paths.dataDirs = {net};
+        const auto folder = net + u"/wayland-sessions"_s;
+        {
+            Hang hang(folder);
+            {
+                Window window(paths);
+                window.show();
+                QTRY_COMPARE(window.m_systemText, u"Linux 7.0.1-test   •   KDE Plasma"_s);
+                QTRY_COMPARE(hang.waiting(), 1);
+                window.resize(900, 550);
+                window.setPageInterval(Window::Page::Applications, Window::PageInterval::Paused);
+                QTRY_VERIFY(!window.m_refreshActive && !window.m_layoutPending);
+                QTRY_COMPARE(window.m_system->text(), window.m_systemText);
+                hang.release();
+                QTRY_COMPARE(window.m_systemText, u"Linux 7.0.1-test   •   KDE Plasma 6.8.3"_s);
+                QCOMPARE(plainTooltip(window.m_system->toolTip()), window.m_systemText.simplified());
+                // And on the label itself, without anything else that happens (#743).
+                QTRY_VERIFY(window.m_system->text().contains(u"6.8.3"_s));
+            }
+            QVERIFY(hang.onMain().isEmpty());
+        }
+        Hang hang(folder);
+        auto window = std::make_unique<Window>(paths);
+        window->show();
+        QTRY_COMPARE(hang.waiting(), 1);
+        QElapsedTimer elapsed;
+        elapsed.start();
+        window.reset();
+        QVERIFY(elapsed.elapsed() < 1000);
+        QVERIFY(hang.onMain().isEmpty());
+    }
+
+    // plasmashell is looked for in PATH, but not by the window's thread (#688).
+    void startWithDeadPathFolder()
+    {
+        QTemporaryDir dir;
+        const auto original = qgetenv("PATH");
+        const auto restore = qScopeGuard([&] { qputenv("PATH", original); });
+        qputenv("PATH", QFile::encodeName(dir.path()) + ':' + original);
+        Hang hang(dir.path());
+        const auto paths = About::systemPaths();
+        QVERIFY(!paths.dataDirs.isEmpty());
+        QVERIFY(hang.onMain().isEmpty());
+        QCOMPARE(hang.waiting(), 0);
+    }
+
+    // An icon with a full path is on a drive that doesn't answer (#689).
+    void iconOnDeadDrive()
+    {
+        Fixture fixture;
+        const auto oldSearchPaths = QIcon::themeSearchPaths();
+        const auto oldTheme = QIcon::themeName();
+        const auto restoreTheme = qScopeGuard([&] {
+            QIcon::setThemeSearchPaths(oldSearchPaths);
+            QIcon::setThemeName(oldTheme);
+        });
+        const auto picture = [&](const QString &path, QColor color, int side) {
+            const auto file = fixture.dir.filePath(path);
+            QVERIFY(QDir().mkpath(QFileInfo(file).absolutePath()));
+            QImage image(side, side, QImage::Format_ARGB32);
+            image.fill(color);
+            QVERIFY(image.save(file));
+        };
+        fixture.write(u"first/index.theme"_s, "[Icon Theme]\nName=Test\nDirectories=16x16/apps\n"
+                                              "[16x16/apps]\nSize=16\nType=Fixed\nContext=Applications\n");
+        picture(u"first/16x16/apps/application-x-executable.png"_s, Qt::red, 16);
+        picture(u"net/large.png"_s, Qt::yellow, 256);
+        picture(u"net/small.png"_s, Qt::green, 8);
+        QIcon::setThemeSearchPaths({fixture.dir.path()});
+        QIcon::setThemeName(u"first"_s);
+        const auto net = fixture.dir.filePath(u"net"_s);
+        fixture.app(u"large"_s, 100, "A Large", "Icon=" + QFile::encodeName(net) + "/large.png\n");
+        fixture.app(u"small"_s, 101, "B Small", "Icon=" + QFile::encodeName(net) + "/small.png\n");
+        for (int pid : {100, 101})
+            fixture.pss(pid, 128);
+        const auto color = [](const Window &window, int row) {
+            const auto icon = window.m_apps->model()->index(row, 0).data(Qt::DecorationRole).value<QIcon>();
+            const auto image = icon.pixmap(16).toImage();
+            return image.isNull() ? QColor() : image.pixelColor(image.rect().center());
+        };
+        Hang hang(net);
+        {
+            Window window(fixture.paths);
+            window.show();
+            QTRY_COMPARE(window.m_apps->model()->rowCount(), 3);
+            QTRY_COMPARE(hang.waiting(), 1); // One after another.
+            QCOMPARE(color(window, 0), QColor(Qt::red));
+            QCOMPARE(color(window, 1), QColor(Qt::red));
+            window.grab();
+            hang.release();
+            QTRY_COMPARE(color(window, 0), QColor(Qt::yellow));
+            QTRY_COMPARE(color(window, 1), QColor(Qt::green));
+            // As large as it's drawn, and never larger than it is.
+            const auto shown = [&](int row) {
+                return window.m_apps->model()->index(row, 0).data(Qt::DecorationRole).value<QIcon>().pixmap(QSize(16, 16), window.devicePixelRatioF());
+            };
+            QCOMPARE(shown(0).size(), QSize(16, 16) * window.devicePixelRatioF());
+            QCOMPARE(shown(0).deviceIndependentSize(), QSizeF(16, 16));
+            QCOMPARE(shown(1).size(), QSize(8, 8));
+            window.grab();
+        }
+        QVERIFY(hang.onMain().isEmpty());
+    }
+
+    // Two apps can use the same path one after the other (#733).
+    void iconPathUsedAgain()
+    {
+        Fixture fixture;
+        auto path = fixture.dir.filePath(u"icon.png"_s);
+        const auto save = [&](QColor color) {
+            QImage image(16, 16, QImage::Format_ARGB32);
+            image.fill(color);
+            QVERIFY(image.save(path));
+        };
+        Window window(fixture.paths);
+        const auto apply = [&](const QString &id) {
+            Window::Refresh result{};
+            result.memory.emplace();
+            if (!id.isEmpty()) {
+                About::AppMemory row;
+                row.id = row.name = id;
+                row.icon = path;
+                row.pids.insert(u"101"_s);
+                result.memory->apps << row;
+            }
+            window.applyResult(result);
+        };
+        auto *model = window.m_apps->model();
+        QList<QColor> seen;
+        connect(model, &QAbstractItemModel::dataChanged, &window, [&](const QModelIndex &, const QModelIndex &, const QList<int> &roles) {
+            if (roles == QList<int>{Qt::DecorationRole})
+                seen << model->index(0, 0).data(Qt::DecorationRole).value<QIcon>().pixmap(16).toImage().pixelColor(8, 8);
+        });
+        save(Qt::red);
+        apply(u"first"_s);
+        QVERIFY(About::Detached::finished(std::chrono::seconds(5))); // Its picture waits for the event loop.
+        apply({});
+        save(Qt::blue);
+        apply(u"second"_s);
+        QTRY_VERIFY(!seen.isEmpty());
+        QCOMPARE(seen, QList<QColor>{Qt::blue});
+        // Nothing is read any more for rows that have gone meanwhile.
+        Hang hang(fixture.dir.path());
+        for (int i = 0; i < 4; ++i) {
+            path = fixture.dir.filePath(QString::number(i) + u".png"_s);
+            apply(u"app"_s);
+            QTRY_COMPARE(hang.waiting(), 1);
+        }
+        apply({});
+        hang.release();
+        QVERIFY(About::Detached::finished(std::chrono::seconds(5)));
+        QCOMPARE(hang.visits(), 1);
     }
 
     void headerNamesDesktop_data()
@@ -16949,6 +17260,8 @@ private Q_SLOTS:
         elapsed.start();
         window.reset();
         QVERIFY(elapsed.elapsed() < 800);
+        // Told to end, or it would go on for half a second.
+        QVERIFY(About::Detached::finished(std::chrono::milliseconds(300)));
         QVERIFY(!QFileInfo::exists(procPath));
     }
 

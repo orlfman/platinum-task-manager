@@ -1995,11 +1995,15 @@ QString plasmaVersion(const SystemPaths &paths, std::stop_token stop)
             }
         }
     }
-    if (paths.plasmaShell.isEmpty() || stop.stop_requested()) {
+    if (stop.stop_requested()) {
+        return {};
+    }
+    const auto shell = QStandardPaths::findExecutable(paths.plasmaShell);
+    if (shell.isEmpty() || stop.stop_requested()) {
         return {};
     }
     QProcess process;
-    process.start(paths.plasmaShell, {u"--version"_s});
+    process.start(shell, {u"--version"_s});
     QElapsedTimer elapsed;
     elapsed.start();
     while (process.state() != QProcess::NotRunning && !stop.stop_requested() && elapsed.elapsed() < 500) {
@@ -2039,19 +2043,23 @@ QString lxqtVersion(const SystemPaths &paths)
     }
     return {};
 }
+}
 
-// The desktop of this session, whatever else is installed. LXQt on KWin calls
-// itself LXQt:kwin_wayland.
-QString desktopName(const SystemPaths &paths, std::stop_token stop)
+QString desktopName(const SystemPaths &paths)
 {
     for (const auto &desktop : paths.desktops) {
         if (desktop == u"KDE")
-            return (u"KDE Plasma "_s + plasmaVersion(paths, stop)).trimmed();
+            return u"KDE Plasma"_s;
         if (desktop == u"LXQt")
-            return (u"LXQt "_s + lxqtVersion(paths)).trimmed();
+            return desktop;
     }
     return {};
 }
+
+QString desktopVersion(const SystemPaths &paths, std::stop_token stop)
+{
+    const auto name = desktopName(paths);
+    return name.isEmpty() ? name : name == u"LXQt" ? lxqtVersion(paths) : plasmaVersion(paths, stop);
 }
 
 int unixSocketPeer(const QByteArray &address, bool abstract, std::optional<uint> uid)
@@ -2114,7 +2122,7 @@ SystemPaths systemPaths()
     paths.dataDirs.removeDuplicates();
     paths.desktops = qEnvironmentVariable("XDG_CURRENT_DESKTOP").split(u':', Qt::SkipEmptyParts);
     paths.uid = getuid();
-    paths.plasmaShell = QStandardPaths::findExecutable(u"plasmashell"_s);
+    paths.plasmaShell = u"plasmashell"_s; // Looked for by desktopVersion().
     return paths;
 }
 
@@ -2152,7 +2160,6 @@ MachineInfo readMachineInfo(const SystemPaths &paths, std::stop_token stop)
     }
     result.kernelRelease = QString::fromLatin1(readFile(paths.path(u"proc/sys/kernel/osrelease"_s))
                                                   .value_or(QByteArray()).trimmed());
-    result.desktop = desktopName(paths, stop);
     readCpu(paths, result, stop);
     result.gpus = readGpus(paths, stop);
     return result;

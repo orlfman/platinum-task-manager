@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "aboutwindow.h"
+#include "data/detached_p.h"
 #include "processes/appcontrol.h"
 
 #include <KWindowSystem>
@@ -12,6 +13,9 @@
 #include <QDBusConnectionInterface>
 #include <QDBusMessage>
 #include <QWindow>
+
+#include <chrono>
+#include <unistd.h>
 
 using namespace Qt::StringLiterals;
 
@@ -104,32 +108,42 @@ int main(int argc, char *argv[])
         }
     }
 
-    auto paths = About::systemPaths();
-    paths.waylandSocket = About::currentGraphicalDisplays().wayland;
-    About::AboutWindow window(std::move(paths));
     QObject::connect(&app, &QCoreApplication::aboutToQuit, &activation, [&] {
+        // Before anything that can take long, so that Platinum can be started again.
         if (bus.isConnected()) {
             bus.unregisterService(service);
             bus.unregisterObject(ObjectPath);
         }
     });
-    QObject::connect(&activation, &Activation::requested, &window, [&](const QString &token) {
-        if (window.isMinimized()) {
-            window.setWindowState(window.windowState() & ~Qt::WindowMinimized);
-        }
-        window.show();
-        if (!KWindowSystem::isPlatformWayland()) {
-            window.raise();
-            window.activateWindow();
-        } else if (!token.isEmpty()) {
-            if (auto *handle = window.windowHandle()) {
-                KWindowSystem::setCurrentXdgActivationToken(token);
-                KWindowSystem::activateWindow(handle);
+    int status = 0;
+    {
+        auto paths = About::systemPaths();
+        paths.waylandSocket = About::currentGraphicalDisplays().wayland;
+        About::AboutWindow window(std::move(paths));
+        QObject::connect(&activation, &Activation::requested, &window, [&](const QString &token) {
+            if (window.isMinimized()) {
+                window.setWindowState(window.windowState() & ~Qt::WindowMinimized);
             }
-        }
-    });
-    window.show();
-    return app.exec();
+            window.show();
+            if (!KWindowSystem::isPlatformWayland()) {
+                window.raise();
+                window.activateWindow();
+            } else if (!token.isEmpty()) {
+                if (auto *handle = window.windowHandle()) {
+                    KWindowSystem::setCurrentXdgActivationToken(token);
+                    KWindowSystem::activateWindow(handle);
+                }
+            }
+        });
+        window.show();
+        status = app.exec();
+    }
+    // The window has told its threads to end. One that's still busy may be
+    // stuck on a drive that doesn't answer, and nothing may be torn down under it.
+    if (!About::Detached::finished(std::chrono::milliseconds(100))) {
+        ::_exit(status);
+    }
+    return status;
 }
 
 #include "main.moc"

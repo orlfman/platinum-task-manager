@@ -3,14 +3,12 @@
 
 #include "diskscanner.h"
 #include "diskpools.h"
+#include "data/detached_p.h"
 
 #include <algorithm>
 #include <condition_variable>
 #include <mutex>
-#include <pthread.h>
 #include <set>
-#include <system_error>
-#include <thread>
 #include <time.h>
 
 namespace About
@@ -546,16 +544,9 @@ void DiskScanner::start()
     if (m_started)
         return;
     // The thread owns what it uses. Detached, because a disk that doesn't
-    // answer would otherwise hold up the window.
-    try {
-        std::thread([shared = m_shared] {
-            ::pthread_setname_np(::pthread_self(), "ptm-disks");
-            run(shared);
-        }).detach();
-        m_started = true;
-    } catch (const std::system_error &) {
-        // No thread to be had. The next request tries again.
-    }
+    // answer would otherwise hold up the window. Without a thread to be had
+    // the next request tries again.
+    m_started = Detached::start("ptm-disks", [shared = m_shared] { run(shared); });
 }
 
 void DiskScanner::scanOnce(Shared &shared, bool &complete)

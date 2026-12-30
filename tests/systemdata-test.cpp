@@ -48,6 +48,12 @@ struct AttributionReads {
 
 AttributionReads *attributionReads = nullptr;
 
+// As in the header of the window.
+QString desktop(const SystemPaths &paths, std::stop_token stop = {})
+{
+    return (desktopName(paths) + u' ' + desktopVersion(paths, stop)).trimmed();
+}
+
 struct Fixture {
     QTemporaryDir dir;
     SystemPaths paths;
@@ -795,7 +801,7 @@ void SystemDataTest::distro()
     QCOMPARE(result.bannerName, expectedBanner);
     QCOMPARE(result.prettyName, expectedPretty);
     QCOMPARE(result.kernelRelease, u"7.0.1-test"_s);
-    QCOMPARE(result.desktop, u"KDE Plasma 6.8.3"_s);
+    QCOMPARE(desktop(fixture.paths), u"KDE Plasma 6.8.3"_s);
     fixture.file(u"etc/os-release"_s, "NAME=Local\nPRETTY_NAME=Local\n");
     QCOMPARE(readMachineInfo(fixture.paths).bannerName, u"Local"_s);
 }
@@ -5929,7 +5935,7 @@ void SystemDataTest::desktopOfSession()
         QVERIFY(QDir().mkpath(fixture.dir.filePath(directory)));
         QVERIFY(QFile::link(parts[1], fixture.dir.filePath(parts[0])));
     }
-    QCOMPARE(readMachineInfo(fixture.paths).desktop, expected);
+    QCOMPARE(desktop(fixture.paths), expected);
 }
 
 void SystemDataTest::cancelVersion()
@@ -5947,7 +5953,7 @@ void SystemDataTest::cancelVersion()
         if (cancel) {
             cancelThread = std::jthread([&] { std::this_thread::sleep_for(80ms); stop.request_stop(); });
         }
-        QCOMPARE(readMachineInfo(fixture.paths, stop.get_token()).desktop, u"KDE Plasma"_s);
+        QCOMPARE(desktop(fixture.paths, stop.get_token()), u"KDE Plasma"_s);
         QVERIFY(elapsed.elapsed() < (cancel ? 800 : 1000));
     }
 }
@@ -5971,7 +5977,7 @@ void SystemDataTest::plasmaFallback()
     fixture.file(path, "#!/bin/sh\n[ \"$1\" = --version ] && printf 'plasmashell 6.8.3\\n'\n");
     fixture.paths.plasmaShell = fixture.dir.filePath(path);
     QVERIFY(QFile::setPermissions(fixture.paths.plasmaShell, QFileDevice::ReadOwner | QFileDevice::ExeOwner));
-    QCOMPARE(readMachineInfo(fixture.paths).desktop, u"KDE Plasma 6.8.3"_s);
+    QCOMPARE(desktop(fixture.paths), u"KDE Plasma 6.8.3"_s);
 }
 
 void SystemDataTest::cpuModel()

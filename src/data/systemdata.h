@@ -28,7 +28,7 @@ struct SystemPaths {
     QStringList dataDirs;
     QStringList desktops;
     uint uid = 0;
-    QString plasmaShell;
+    QString plasmaShell; // Its path, or a name to look for in PATH.
     QByteArray waylandSocket{}; // Supplied by the application, consumed once on the worker.
     QString sessionPeer{}; // Wayland socket owner at session discovery.
     QString sessionScope{}; // Absolute cgroup path of the display owner, empty on standard Plasma.
@@ -86,7 +86,6 @@ struct MachineInfo {
     QString bannerName;
     QString prettyName;
     QString kernelRelease;
-    QString desktop; // Name and version of KDE Plasma or LXQt, empty for others.
     QString cpuModel;
     QString cpuRawModel;
     std::optional<int> cpuCores;
@@ -146,6 +145,12 @@ bool processInScope(const QDir &process, const QString &scope);
 SystemPaths systemPaths();
 std::optional<QSet<int>> readCpuMask(const QString &path);
 MachineInfo readMachineInfo(const SystemPaths &paths, std::stop_token stop = {});
+// The desktop of this session, whatever else is installed: KDE Plasma or LXQt,
+// empty for others. LXQt on KWin calls itself LXQt:kwin_wayland.
+QString desktopName(const SystemPaths &paths);
+// Its version, or empty. Looks into PATH and other folders that can be on a
+// drive that doesn't answer, so it's for a thread that nobody waits for.
+QString desktopVersion(const SystemPaths &paths, std::stop_token stop = {});
 MemorySnapshot readMemory(const SystemPaths &paths, const QString &prettyName, std::stop_token stop = {});
 
 class MemoryReaders;

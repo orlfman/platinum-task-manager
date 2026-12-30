@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "diskpools.h"
+#include "data/detached_p.h"
 #include "data/samplefile_p.h"
 
 #include <algorithm>
@@ -14,7 +15,6 @@
 #include <pthread.h>
 #include <sched.h>
 #include <memory>
-#include <system_error>
 #include <sys/prctl.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -65,17 +65,14 @@ struct Stuck {
     void add(const QByteArray &purpose, pid_t pid)
     {
         const std::scoped_lock lock(mutex);
-        tools[purpose] = 0;
-        // Sleeps until it has gone, whether anybody asks again or not.
-        try {
-            std::thread([this, purpose, pid] {
-                while (::waitpid(pid, nullptr, 0) < 0 && errno == EINTR) { }
-                const std::scoped_lock lock(mutex);
-                tools.erase(purpose);
-            }).detach();
-        } catch (const std::system_error &) {
-            tools[purpose] = pid; // No thread to be had. The next question looks after it.
-        }
+        // Sleeps until it has gone, whether anybody asks again or not. Without
+        // a thread to be had the next question looks after it.
+        const bool waits = Detached::start("ptm-tool", [this, purpose, pid] {
+            while (::waitpid(pid, nullptr, 0) < 0 && errno == EINTR) { }
+            const std::scoped_lock lock(mutex);
+            tools.erase(purpose);
+        });
+        tools[purpose] = waits ? 0 : pid;
     }
 };
 Stuck &stuck()
