@@ -26,12 +26,12 @@ work is finished or dropped. What is planned for later is in
 
 | Entry | What's left |
 | --- | --- |
-| [2026-12-29 · Step 2 of the drive plan committed](docs/changelog/2026/12/29.md#2026-12-29-claude-code-claude-opus-56--step-2-of-the-drive-plan-committed) | Installation of `43b284e`, with the step 1 fixes in `54bb581`. |
 
 ## Recent sessions
 
 | Entry | Outcome |
 | --- | --- |
+| [2026-12-29 · Step 2 of the drive plan installed](docs/changelog/2026/12/29.md#2026-12-29-claude-code-claude-opus-56--step-2-of-the-drive-plan-installed) | The user installed `43b284e` with `54bb581`: "It works". |
 | [2026-12-29 · Step 2 of the drive plan committed](docs/changelog/2026/12/29.md#2026-12-29-claude-code-claude-opus-56--step-2-of-the-drive-plan-committed) | `43b284e`, pushed. |
 | [2026-12-29 · Verified the Step 2 icon correction](docs/changelog/2026/12/29.md#2026-12-29-codex-gpt-6--verified-the-step-2-icon-correction) | Verified #745 and measured the cost of successful cold loads in the changed cases. |
 | [2026-12-29 · The user sees the messages for screenshots](docs/changelog/2026/12/29.md#2026-12-29-claude-code-claude-opus-56--the-user-sees-the-messages-for-screenshots) | "messages look good". |
@@ -41,13 +41,12 @@ work is finished or dropped. What is planned for later is in
 | [2026-12-29 · Larger icon files that are used again, and what is left (#745)](docs/changelog/2026/12/29.md#2026-12-29-claude-code-claude-opus-56--larger-icon-files-that-are-used-again-and-what-is-left-745) | Files like `icon@2x.png` are used as before step 2, apart from two unusual cases. |
 | [2026-12-29 · Rechecked high-DPI file icons](docs/changelog/2026/12/29.md#2026-12-29-codex-gpt-6--rechecked-high-dpi-file-icons) | The small-icon size is fixed. #745 remains open for high-DPI sibling fallback and selection. |
 | [2026-12-29 · The size of icons with a larger file beside them (#745)](docs/changelog/2026/12/29.md#2026-12-29-claude-code-claude-opus-56--the-size-of-icons-with-a-larger-file-beside-them-745) | The last open finding of step 2 fixed. |
-| [2026-12-29 · Rechecked the six Step 2 fixes](docs/changelog/2026/12/29.md#2026-12-29-codex-gpt-6--rechecked-the-six-step-2-fixes) | Verified five fixes. #745 remains open for high-DPI icon selection and size. |
 
 ## Days
 
 | Day | Entries | What happened |
 | --- | ---: | --- |
-| [2026-12-29](docs/changelog/2026/12/29.md) | 21 | Step 1 fixes verified (#729 through #732). Step 2 of the drive plan built, audited by Gemini and Codex in several rounds, corrected (#733 to #746), seen on screen and committed. |
+| [2026-12-29](docs/changelog/2026/12/29.md) | 22 | Step 1 fixes verified (#729 through #732). Step 2 of the drive plan built, audited by Gemini and Codex in several rounds, corrected (#733 to #746), committed and installed. |
 | [2026-12-28](docs/changelog/2026/12/28.md) | 66 | Processes order fixed, verified and seen on screen (#682, #685). Repeated rounding fixed, remaining cost traced and accepted (#686). Installed. Full command line and filter by application built, audited, seen on screen and accepted (#683, #684, #687). Installed. #654 reproduced, its plan audited and to be rewritten. Changed start scripts noticed and entries read fresh before actions (#651, #695, #697 to #705), all verified in code. Installed and tried by the user. A script that changes while an action reads is noticed (#706), not installed. A look between two signals built and taken back (#708, #709), the remaining gap accepted (#694, #707, #710). Plan for dead drives written and audited (#654, #711 to #721). Its first step built, audited, corrected and verified (#714 to #728; #729 and #730 left). Installed and tried by the user. |
 | [2026-12-27](docs/changelog/2026/12/27.md) | 31 | LXQt fixes through #667 rechecked. Built the starts plan and Steam game rows (#668–#675) and fixed six self-audit findings. Gemini's independent audit verified #671–#678, moved #679 to User decision, opened #680–#681 and reopened #668. Both new issues fixed and rechecked. Cost accepted, installed and tried on Plasma and LXQt. |
 | [2026-12-26](docs/changelog/2026/12/26.md) | 14 | LXQt trial, gaps plan and approval. Part A stopped on #653. Part B pending. |

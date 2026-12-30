@@ -2,8 +2,8 @@
 
 ## Status
 
-**Step 2 of the drive plan committed, 2026-12-29 (Claude Code, Claude Opus 5.6).** [Entry](docs/changelog/2026/12/29.md#2026-12-29-claude-code-claude-opus-56--step-2-of-the-drive-plan-committed) · [Verification](docs/audits/2026/12/29.md#2026-12-29-codex-gpt-6--verified-mixed-dpi-icon-file-order) · [Current findings](AUDIT.md)
-Closing, the start, icons with a full path and screenshots no longer wait for a drive that doesn't answer (`43b284e`). Verified by Gemini and Codex, and the user has seen the messages for screenshots. Not installed yet. If the app list itself waits for the drive, closing still leaves a process behind until step 3.
+**Step 2 of the drive plan installed, 2026-12-29 (Claude Code, Claude Opus 5.6).** [Entry](docs/changelog/2026/12/29.md#2026-12-29-claude-code-claude-opus-56--step-2-of-the-drive-plan-installed) · [Verification](docs/audits/2026/12/29.md#2026-12-29-codex-gpt-6--verified-mixed-dpi-icon-file-order) · [Current findings](AUDIT.md)
+Closing, the start, icons with a full path and screenshots no longer wait for a drive that doesn't answer (`43b284e`). Verified by Gemini and Codex, and the user has seen the messages for screenshots. Installed with the step 1 fixes, and the user says: "It works". If the app list itself waits for the drive, closing still leaves a process behind until step 3.
 
 ### Claims
 
@@ -21,7 +21,6 @@ Closing, the start, icons with a full path and screenshots no longer wait for a 
 
 The feature freeze continues (decision 44). See the [register](AUDIT.md) for open findings and rechecks.
 
-- **Installation** of step 2 (`43b284e`) with the step 1 fixes (#729 through #732, `54bb581`), then the user's look at it.
 - **Drives that don't answer (#654):** step 3 of the [plan](docs/plans/PLAN-NETWORK-DRIVES.md), with an audit of its code. #654 is closed after it.
 
 ### For the user to decide
