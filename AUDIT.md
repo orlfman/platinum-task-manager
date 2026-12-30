@@ -4,26 +4,21 @@
 
 Last updated 2026-12-29
 
-Next finding number #747
+Next finding number #759
 
 ## Current counts
 
 | Priority | Open | Plan recheck | Code recheck | User decision | Needs reconciliation |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| P1 | 0 | 5 | 0 | 0 | 0 |
-| P2 | 0 | 1 | 0 | 0 | 0 |
+| P1 | 1 | 0 | 0 | 0 | 0 |
+| P2 | 0 | 0 | 0 | 0 | 0 |
 | P3 | 0 | 0 | 0 | 0 | 0 |
 
 ## Active findings
 
 | ID | Priority | State | Area | Remaining work or decision | Latest report |
 | --- | --- | --- | --- | --- | --- |
-| [#654](docs/audits/INDEX.md#finding-654) | P1 | Plan recheck | Apps | Independent audit of the corrected [plan](docs/plans/PLAN-NETWORK-DRIVES.md), then step 3 | [12/28 L847](docs/audits/2026/12/28.md#2026-12-28-claude-code-claude-opus-56--geminis-plan-audit-checked-and-the-plan-corrected-715-to-718) |
-| [#690](docs/audits/INDEX.md#finding-690) | P1 | Plan recheck | App control | Step 3 of the [plan](docs/plans/PLAN-NETWORK-DRIVES.md). Its part of step 1 is built | [12/28 L941](docs/audits/2026/12/28.md#2026-12-28-claude-code-claude-opus-56--drive-errors-never-count-as-missing-files-step-1) |
-| [#691](docs/audits/INDEX.md#finding-691) | P1 | Plan recheck | Apps | Independent audit of the corrected [plan](docs/plans/PLAN-NETWORK-DRIVES.md), then step 3 | [12/28 L855](docs/audits/2026/12/28.md#2026-12-28-claude-code-claude-opus-56--geminis-plan-audit-checked-and-the-plan-corrected-715-to-718) |
-| [#696](docs/audits/INDEX.md#finding-696) | P1 | Plan recheck | Apps | Closing part verified in code; wait limits and `AppReader` remain for step 3 of the [plan](docs/plans/PLAN-NETWORK-DRIVES.md) | [12/29 L209](docs/audits/2026/12/29.md#2026-12-29-codex-gpt-6--independent-review-of-network-drive-step-2) |
-| [#712](docs/audits/INDEX.md#finding-712) | P1 | Plan recheck | App control | Independent audit of the corrected [plan](docs/plans/PLAN-NETWORK-DRIVES.md), then step 3 | [12/28 L845](docs/audits/2026/12/28.md#2026-12-28-claude-code-claude-opus-56--geminis-plan-audit-checked-and-the-plan-corrected-715-to-718) |
-| [#718](docs/audits/INDEX.md#finding-718) | P2 | Plan recheck | Applications | Independent audit of the corrected [plan](docs/plans/PLAN-NETWORK-DRIVES.md), then step 3 | [12/28 L843](docs/audits/2026/12/28.md#2026-12-28-claude-code-claude-opus-56--geminis-plan-audit-checked-and-the-plan-corrected-715-to-718) |
+| [#654](docs/audits/INDEX.md#finding-654) | P1 | Open | Apps | Implement Step 3 and independently audit the code | [12/29 L587](docs/audits/2026/12/29.md#2026-12-29-codex-gpt-6--independent-recheck-of-the-latest-step-3-corrections) |
 
 ## Reservations
 
@@ -39,8 +34,8 @@ Next finding number #747
 
 | Report | Outcome |
 | --- | --- |
-| [2026-12-29 · Verified mixed-DPI icon file order](docs/audits/2026/12/29.md#2026-12-29-codex-gpt-6--verified-mixed-dpi-icon-file-order) | Verified #745. Both tables choose and paint the expected file on mixed-DPI screens. |
-| [2026-12-29 · The order of larger icon files on mixed screens (#745)](docs/audits/2026/12/29.md#2026-12-29-claude-code-claude-opus-56--the-order-of-larger-icon-files-on-mixed-screens-745) | Fixed. Awaits an independent check. |
-| [2026-12-29 · Independent check of four high-DPI icon fixes](docs/audits/2026/12/29.md#2026-12-29-codex-gpt-6--independent-check-of-four-high-dpi-icon-fixes) | Three fixes verified. Mixed-DPI fallback works, with an open file-order case in #745. |
-| [2026-12-29 · The user accepts two differences of icon files (#745)](docs/audits/2026/12/29.md#2026-12-29-claude-code-claude-opus-56--the-user-accepts-two-differences-of-icon-files-745) | Accepted. The four other fixes await an independent check. |
-| [2026-12-29 · Larger icon files that are used again, and what is left (#745)](docs/audits/2026/12/29.md#2026-12-29-claude-code-claude-opus-56--larger-icon-files-that-are-used-again-and-what-is-left-745) | Four differences fixed, two for the user to decide. |
+| [2026-12-29 · Independent recheck of #754 and #756 in the Step 3 plan](docs/audits/2026/12/29.md#2026-12-29-codex-gpt-6--independent-recheck-of-754-and-756-in-the-step-3-plan) | #754 and #756 verified in plan. No new findings. |
+| [2026-12-29 · The last two gaps in the plan for step 3 corrected (#754, #756)](docs/audits/2026/12/29.md#2026-12-29-claude-code-claude-opus-56--the-last-two-gaps-in-the-plan-for-step-3-corrected-754-756) | Both right and corrected in the plan. Await a recheck. |
+| [2026-12-29 · Independent recheck of the latest Step 3 corrections](docs/audits/2026/12/29.md#2026-12-29-codex-gpt-6--independent-recheck-of-the-latest-step-3-corrections) | Six corrections verified in plan. #754 and #756 remain open. No new findings. |
+| [2026-12-29 · Codex's recheck of step 3 checked, recovery and signals simplified](docs/audits/2026/12/29.md#2026-12-29-claude-code-claude-opus-56--codexs-recheck-of-step-3-checked-recovery-and-signals-simplified) | All eight right and corrected in the plan. Awaits a recheck. |
+| [2026-12-29 · Independent recheck of the corrected Step 3 drive plan](docs/audits/2026/12/29.md#2026-12-29-codex-gpt-6--independent-recheck-of-the-corrected-step-3-drive-plan) | Seven corrections verified in plan. Five stay open, with three new findings (#756 to #758). |

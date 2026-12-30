@@ -2,8 +2,8 @@
 
 ## Status
 
-**Step 2 of the drive plan installed, 2026-12-29 (Claude Code, Claude Opus 5.6).** [Entry](docs/changelog/2026/12/29.md#2026-12-29-claude-code-claude-opus-56--step-2-of-the-drive-plan-installed) · [Verification](docs/audits/2026/12/29.md#2026-12-29-codex-gpt-6--verified-mixed-dpi-icon-file-order) · [Current findings](AUDIT.md)
-Closing, the start, icons with a full path and screenshots no longer wait for a drive that doesn't answer (`43b284e`). Verified by Gemini and Codex, and the user has seen the messages for screenshots. Installed with the step 1 fixes, and the user says: "It works". If the app list itself waits for the drive, closing still leaves a process behind until step 3.
+**The plan for step 3 is verified, 2026-12-29 (Claude Code, Claude Opus 5.6).** [Entry](docs/changelog/2026/12/29.md#2026-12-29-claude-code-claude-opus-56--the-plan-for-step-3-is-verified) · [Report](docs/audits/2026/12/29.md#2026-12-29-codex-gpt-6--independent-recheck-of-754-and-756-in-the-step-3-plan) · [Current findings](AUDIT.md)
+The plan for step 3 is verified by Codex and ready to be built. Nothing of it is built. Steps 1 and 2 are installed. Until step 3 is built, a drive that blocks the app list can hold the old process after closing.
 
 ### Claims
 
@@ -21,7 +21,7 @@ Closing, the start, icons with a full path and screenshots no longer wait for a 
 
 The feature freeze continues (decision 44). See the [register](AUDIT.md) for open findings and rechecks.
 
-- **Drives that don't answer (#654):** step 3 of the [plan](docs/plans/PLAN-NETWORK-DRIVES.md), with an audit of its code. #654 is closed after it.
+- **Drives that don't answer (#654):** build step 3 of the [verified plan](docs/plans/PLAN-NETWORK-DRIVES.md), then an independent audit of the code. #654 is closed after verification.
 
 ### For the user to decide
 
@@ -467,3 +467,7 @@ in [Next work](#next-work). The state of every plan is in the
 52. 2026-12-29 (user, [#745](docs/audits/2026/12/29.md#2026-12-29-claude-code-claude-opus-56--the-user-accepts-two-differences-of-icon-files-745)): for icon files with a full path,
     an `icon@2x.png` with another picture but as many pixels as `icon.png` isn't
     shown, and `icon@2x.9.png` isn't looked for. Qt does both.
+53. 2026-12-29 (user, [#753](docs/changelog/2026/12/29.md#2026-12-29-claude-code-claude-opus-56--the-user-accepts-that-processes-can-pause-753)): if a process is stuck on
+   a drive that doesn't answer in a way that blocks reading it, Processes keeps its
+   last rows and says that they aren't updating. Graphs, actions and closing go on.
+   Leaving out only that process isn't worth a thread for each one.
