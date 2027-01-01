@@ -132,10 +132,10 @@ In the table, an unqualified stem denotes its .cpp and .h pair.
 | `src/memory/` | `memdata`, `mempage`, `memreaders_p.h` (shared memory readers) |
 | `src/network/` | `netdata`, `nethistory` (window-owned adapters and histories), `netpage`, `netlink_p.h` (netlink parsing) |
 | `src/disk/` | `diskdata` (local disks, counters and udev watcher), `diskmounts` (which mount is on which disk, what may be asked for space, temperature), `diskpools` (ZFS pools, through `zpool` and `zfs`), `diskscanner` (the thread for everything that can wait for a disk), `diskhistory` (disks, graphs, details and selection for the window's life), `diskpage` |
-| `src/processes/` | `procdata`, `procpage`, `appcontrol` (target checks), `loginsessions` (logind lookups), `windowtasks` (KWin and wlr lists, see PROTOCOL.md) |
+| `src/processes/` | `procdata` (processes, and `ProcessNames` for their apps), `procreader` (the thread for them), `procpage`, `appcontrol` (target checks, and `SignalGuard`, which every signal goes through), `actionjobs` (the threads of actions), `loginsessions` (logind lookups), `windowtasks` (KWin and wlr lists, see PROTOCOL.md) |
 | `src/preferences/` | `preferences`, `prefwidgets` (cards, status pills and switches), `interval.h` (shared rates), `clocksettings` (all saved app settings), `privaction`, `privlauncher`, `privlauncher_prod.cpp` (production app only) |
 | `src/helper/` | `helpermain.cpp`, `privhelper` (system changes), `privprotocol` (shared protocol) |
-| `src/data/` | `systemdata` (system information, Applications and PSS), `commandapps` (login scope and Chromium commands), `programwatch` (changes of the files that menu entries start), `evidence` (reads files that decide about apps, and tells errors from missing files), `detached` (every thread that nobody waits for, counted for the end of the program), `samplefile_p.h` (shared reader) |
+| `src/data/` | `systemdata` (system information, Applications and PSS), `commandapps` (login scope and Chromium commands), `programwatch` (changes of the files that menu entries start), `evidence` (reads files that decide about apps, and tells errors from missing files), `detached` (every thread that nobody waits for, counted for the end of the program), `stallreader` (one thread for requests, which notices when it's stuck), `appreader` (the only way to `MemoryCollector` for the window and actions), `progress_p.h` (what reading code tells that thread), `limits_p.h` (all time limits), `samplefile_p.h` (shared reader) |
 | `src/ui/` | `iconfiles` (icons with a full path, read on a thread), `detaillabel_p.h` (shortening label), `graphcolors_p.h`, `graphhover_p.h`, `historyring.h`, `labeltips_p.h`, `linegraph_p.h` (Network and Disk graphs), `memorysize_p.h`, `temperaturecolors_p.h` |
 
 Keep the meminfo and swap readers declared in `memory/memreaders_p.h`
@@ -151,7 +151,8 @@ from `cpu/cpudata.h`. Folder names do not imply separate build targets.
   screenshot fixtures, `fixtures/clock-replay/`, `fixtures/screen-*.json` (offscreen screens for the
   150% and small screen runs), `private-gui-session.sh`,
   fake GPU and pkexec helpers, the test launcher, quit probe, install and
-  preview checks, `hang.h` (a folder that doesn't answer), `closing-test.sh` with `closing-preload.cpp`
+  preview checks, `hang.h` (a folder that doesn't answer), `barrier.h` (one kind of read that doesn't, also from open files),
+  `namedprocesses.h` (rows with their apps on one thread), `closing-test.sh` with `closing-preload.cpp`
   (how the real program ends), and `lsan.supp`. Window tests and tools link
   `tests/privlauncher_test.cpp` in place of the production launcher.
 - `tools/` holds sample, clock and resize benchmarks plus page mockups and
@@ -499,8 +500,10 @@ These are requirements, not suggestions. They serve the primary goal.
 - **Nothing on the GUI thread that touches the filesystem.** Collect on a
   worker; hand the GUI a finished snapshot. Never block painting on a read.
 - **Anything that can wait for a drive runs through `Detached`** (`data/detached_p.h`), never through
-  `QtConcurrent` or a `std::thread` of its own, or the program can't end. The app list and the checks
-  of actions follow with step 3 of `docs/plans/PLAN-NETWORK-DRIVES.md`.
+  `QtConcurrent` or a `std::thread` of its own, or the program can't end. Ask for apps through
+  `AppReader` and for processes through `ProcessReader`, and give each step of an action to `ActionJobs`.
+  Every wait has a limit from `limits_p.h`. Before every single access that can
+  wait, a new read on these threads asks `Evidence::begin()` whether to go on (`Progress` for `/proc`). See `docs/plans/PLAN-NETWORK-DRIVES.md`.
 - **Do no work nobody sees.** Pause sampling while hidden, minimized, or not
   exposed (already done; keep it working for every new view). Collect only
   what the visible tabs and columns need. Expensive sources (per-process

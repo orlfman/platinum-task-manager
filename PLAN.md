@@ -2,8 +2,8 @@
 
 ## Status
 
-**The plan for step 3 is verified, 2026-12-29 (Claude Code, Claude Opus 5.6).** [Entry](docs/changelog/2026/12/29.md#2026-12-29-claude-code-claude-opus-56--the-plan-for-step-3-is-verified) · [Report](docs/audits/2026/12/29.md#2026-12-29-codex-gpt-6--independent-recheck-of-754-and-756-in-the-step-3-plan) · [Current findings](AUDIT.md)
-The plan for step 3 is verified by Codex and ready to be built. Nothing of it is built. Steps 1 and 2 are installed. Until step 3 is built, a drive that blocks the app list can hold the old process after closing.
+**Independent recheck of the #774 fix, 2026-12-31 (Antigravity, Gemini Neon).** [Entry](docs/changelog/2026/12/31.md#2026-12-31-antigravity-gemini-neon--independent-recheck-of-the-774-fix) · [Audit](docs/audits/2026/12/31.md#2026-12-31-antigravity-gemini-neon--independent-recheck-of-the-774-fix) · [Current findings](AUDIT.md)
+Verified #774 in both Release and leak-checked ASan/UBSan across both update orders with the replaced process, non-read stalls, normal End Task and full suites (28 targets, 216 window functions each). No new findings; #654 awaits installation and user screen review. Cost accepted (decision 54). Step 3 is committed and not installed; steps 1 and 2 are installed.
 
 ### Claims
 
@@ -21,7 +21,7 @@ The plan for step 3 is verified by Codex and ready to be built. Nothing of it is
 
 The feature freeze continues (decision 44). See the [register](AUDIT.md) for open findings and rechecks.
 
-- **Drives that don't answer (#654):** build step 3 of the [verified plan](docs/plans/PLAN-NETWORK-DRIVES.md), then an independent audit of the code. #654 is closed after verification.
+- **Drives that don't answer (#654)** — All Step 3 code findings through #774 are verified and the cost is accepted (decision 54); install on the user's word. Keep #654 active until the user has reviewed step 3 on screen.
 
 ### For the user to decide
 
@@ -471,3 +471,6 @@ in [Next work](#next-work). The state of every plan is in the
    a drive that doesn't answer in a way that blocks reading it, Processes keeps its
    last rows and says that they aren't updating. Graphs, actions and closing go on.
    Leaving out only that process isn't worth a thread for each one.
+54. 2026-12-31 (user, [#654](docs/changelog/2026/12/31.md#2026-12-31-claude-code-claude-opus-56--the-user-accepts-the-cost-of-step-3-654)): the cost of step 3 for
+   drives that don't answer is accepted: up to about 0.3 ms more CPU for an update of
+   Processes, about 0.5 to 1 ms until it shows, and about 0.4 MB of memory.
