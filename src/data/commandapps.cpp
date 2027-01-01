@@ -182,8 +182,22 @@ CommandApps::Stamp CommandApps::resolve(const QByteArray &path, QByteArray *cont
             ::close(fd);
             return result;
         }
-        if (errno == ENOENT)
+        switch (errno) {
+        case ENOENT:
             return missing;
+        case EXDEV:
+        case EINVAL:
+        case ENOSYS: // A kernel before 5.6.
+        case E2BIG:
+        case EAGAIN:
+            break;
+        default:
+            // The walk would meet an error, too, but may not begin any more (#777).
+            if (!Evidence::absent(errno)) {
+                m_evidence->fail(path);
+                return {};
+            }
+        }
     }
     QByteArray name;
     auto parts = path.split('/');

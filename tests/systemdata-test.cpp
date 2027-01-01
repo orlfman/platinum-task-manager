@@ -30,10 +30,12 @@
 #include <functional>
 #include <future>
 #include <linux/limits.h>
+#include <linux/openat2.h>
 #include <poll.h>
 #include <string_view>
 #include <sys/eventfd.h>
 #include <sys/inotify.h>
+#include <sys/syscall.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/un.h>
@@ -197,8 +199,8 @@ static std::function<void(QByteArrayView)> onStat;
 static std::function<void(const char *)> onCopy; // Before KConfig reads it.
 static struct Fault {
     // Every look at it, only opening it, after a part has been read, or only one
-    // call on a descriptor of it.
-    enum Kind { Any, Open, Read, Stat, Access, Link };
+    // call on a descriptor of it. Next is the call that comes next, wherever it is.
+    enum Kind { Any, Open, Read, Stat, Access, Link, Next };
     QByteArray path;
     int error = 0;
     Kind kind = Any;
@@ -210,8 +212,10 @@ static struct Fault {
     {
         if (seen && file.startsWith(path))
             seen->insert(file.toByteArray());
-        if (!error || !times || now != kind || !file.startsWith(path)
-            || (file.size() > path.size() && (exact || file[path.size()] != '/')))
+        if (!error || !times)
+            return false;
+        if (kind != Next && (now != kind || !file.startsWith(path)
+                             || (file.size() > path.size() && (exact || file[path.size()] != '/'))))
             return false;
         ++met;
         --times;
@@ -222,6 +226,7 @@ static struct Fault {
     }
     // Opening is also a look.
     bool opens(QByteArrayView file) { return hits(file, Any) || hits(file, Open); }
+    bool on(Kind now) const { return error && (kind == now || kind == Next); }
 } fault;
 static QHash<void *, std::pair<QByteArray, int>> openFolders;
 static std::chrono::nanoseconds clockOffset{};
@@ -271,15 +276,15 @@ int __real_faccessat(int, const char *, int, int);
 ssize_t __real_readlinkat(int, const char *, char *, size_t);
 int __wrap_fstat(int fd, struct stat *info)
 {
-    return fault.error && fault.kind == Fault::Stat && fault.hits(fdPath(fd), Fault::Stat) ? -1 : __real_fstat(fd, info);
+    return fault.on(Fault::Stat) && fault.hits(fdPath(fd), Fault::Stat) ? -1 : __real_fstat(fd, info);
 }
 int __wrap_faccessat(int fd, const char *path, int mode, int flags)
 {
-    return fault.error && fault.kind == Fault::Access && fault.hits(fdPath(fd), Fault::Access) ? -1 : __real_faccessat(fd, path, mode, flags);
+    return fault.on(Fault::Access) && fault.hits(fdPath(fd), Fault::Access) ? -1 : __real_faccessat(fd, path, mode, flags);
 }
 ssize_t __wrap_readlinkat(int fd, const char *path, char *target, size_t size)
 {
-    return fault.error && fault.kind == Fault::Link && fault.hits(fdPath(fd), Fault::Link) ? -1 : __real_readlinkat(fd, path, target, size);
+    return fault.on(Fault::Link) && fault.hits(fdPath(fd), Fault::Link) ? -1 : __real_readlinkat(fd, path, target, size);
 }
 int __wrap_openat(int folder, const char *path, int flags, ...)
 {
@@ -293,7 +298,7 @@ int __wrap_openat(int folder, const char *path, int flags, ...)
 }
 ssize_t __wrap_read(int fd, void *buffer, size_t size)
 {
-    if (fault.error && fault.kind == Fault::Read && ::lseek(fd, 0, SEEK_CUR) > 0 && fault.hits(fdPath(fd), Fault::Read))
+    if (fault.on(Fault::Read) && (fault.kind == Fault::Next || ::lseek(fd, 0, SEEK_CUR) > 0) && fault.hits(fdPath(fd), Fault::Read))
         return -1;
     return __real_read(fd, buffer, fault.error && fault.kind == Fault::Read && fdPath(fd) == fault.path ? 1 : size);
 }
@@ -308,9 +313,45 @@ DIR *__wrap_opendir(const char *path)
 }
 dirent *__wrap_readdir(DIR *dir)
 {
+    if (fault.kind == Fault::Next && fault.hits({}, Fault::Read))
+        return nullptr;
     if (const auto open = openFolders.find(dir); open != openFolders.end() && ++open->second > 3 && fault.hits(open->first, Fault::Read))
         return nullptr;
     return __real_readdir(dir);
+}
+}
+// Tests are in /tmp, which can be a mount of its own. With this it looks like one with /.
+static bool oneMount = false;
+static int noWatch = 0; // Why there isn't any.
+extern "C" {
+int __real_inotify_add_watch(int, const char *, uint32_t);
+int __wrap_inotify_add_watch(int fd, const char *path, uint32_t events)
+{
+    if (noWatch) {
+        errno = noWatch;
+        return -1;
+    }
+    return fault.hits(path, Fault::Any) ? -1 : __real_inotify_add_watch(fd, path, events);
+}
+long __real_syscall(long, ...);
+long __wrap_syscall(long number, ...)
+{
+    va_list rest;
+    va_start(rest, number);
+    long values[6];
+    for (auto &value : values)
+        value = va_arg(rest, long);
+    va_end(rest);
+    if (number == SYS_openat2) {
+        const auto *path = reinterpret_cast<const char *>(values[1]);
+        if (fault.hits(path, Fault::Any))
+            return -1;
+        auto how = *reinterpret_cast<const open_how *>(values[2]);
+        if (oneMount)
+            how.resolve &= ~quint64(RESOLVE_NO_XDEV);
+        return __real_syscall(number, values[0], path, &how, sizeof(how));
+    }
+    return __real_syscall(number, values[0], values[1], values[2], values[3], values[4], values[5]);
 }
 }
 extern std::chrono::steady_clock::time_point realNow() __asm__("__real__ZNSt6chrono3_V212steady_clock3nowEv");
@@ -506,6 +547,15 @@ private Q_SLOTS:
     void stallBeforeSignal_data();
     void stallBeforeSignal();
     void stallOfWarning();
+    void errorInWarning_data();
+    void errorInWarning();
+    void actionGivenUp_data();
+    void actionGivenUp();
+    void givenUpAfterError();
+    void noRoomForWatches_data();
+    void noRoomForWatches();
+    void errorWhileGivenUp_data();
+    void errorWhileGivenUp();
     void readsOnlyWhileWanted();
     void terminalScope();
     void steamService();
@@ -7180,6 +7230,13 @@ struct Asking {
         QVERIFY(!answer.get());
         QVERIFY(!apps.ticket());
     }
+    // Until the thread has nothing to do any more, however much it would read.
+    void idle()
+    {
+        for (int i = 0; i < 50000 && apps.reader().now().busy; ++i)
+            std::this_thread::sleep_for(100us);
+        QVERIFY(!apps.reader().now().busy);
+    }
     // The first update after the read has come back starts the check.
     void recover()
     {
@@ -7326,10 +7383,8 @@ void SystemDataTest::leaveAtEveryRead()
         fault.path = f.root;
         fault.seen = &seen;
         barrier.open();
-        // Until the thread has nothing to do any more, however much it would read.
-        for (int i = 0; i < 50000 && reader.reader().now().busy; ++i)
-            std::this_thread::sleep_for(100us);
-        QVERIFY(!reader.reader().now().busy && !reader.reader().available());
+        ask.idle();
+        QVERIFY(!reader.reader().available());
         QVERIFY2(barrier.visits() == visits, qPrintable(u"after read %1"_s.arg(reads)));
         seen.removeIf([&](const QByteArray &path) {
             return path.startsWith(f.root + "/proc/") && !path.endsWith("/cmdline") && !path.endsWith("/root");
@@ -7404,7 +7459,7 @@ void SystemDataTest::stallAndReusedPid()
         f.fail("/net", Fault::Any, ENOTCONN); // Whoever asks for the old path meets this.
         const int visits = barrier.visits();
         barrier.open();
-        QTest::qWait(20);
+        ask.idle();
         fault = {};
         ask.recover();
         QCOMPARE(barrier.visits(), visits);
@@ -7517,6 +7572,332 @@ void SystemDataTest::stallOfWarning()
     ask.recover();
     QVERIFY(barrier.visits() > visits);
     QCOMPARE(reader.ordinarySessionApp(ask.wait(), 40), std::optional(true));
+}
+
+void SystemDataTest::errorInWarning_data()
+{
+    QTest::addColumn<bool>("recovered");
+    QTest::addColumn<int>("number");
+    for (const bool recovered : {false, true}) {
+        for (const int number : {SIGTERM, SIGKILL})
+            QTest::addRow("%s-%d", recovered ? "recovered" : "failing", number) << recovered << number;
+    }
+}
+
+// The warning for a process on Processes meets an error while an action on
+// Applications is open. That ends the action, also if the file can be read again
+// by then (#775).
+void SystemDataTest::errorInWarning()
+{
+    QFETCH(bool, recovered);
+    QFETCH(int, number);
+    DriveFixture f(true);
+    f.add(40, f.root + "/lib/tool", f.root + "/lib/tool\0"_ba);
+    f.add(41, f.root + "/lib/unknown", f.root + "/lib/unknown\0"_ba);
+    const auto apps = std::make_shared<MemoryCollector>(f.paths);
+    AppMemory row;
+    row.id = u"mail"_s;
+    row.pids.insert(u"10"_s);
+    row.scopes.insert(u"10"_s, f.unit);
+    int sent = 0, gates = 0;
+    f.beforeGate = [&](AppReader &reader) {
+        if (++gates > 1)
+            return;
+        Asking ask{reader, {}};
+        const auto ticket = reader.ticket();
+        QVERIFY(ticket);
+        // Any answer, and none because its time is over, say nothing about a file.
+        QCOMPARE(reader.ordinarySessionApp(ask.wait(), 40), std::optional(true));
+        QCOMPARE(reader.ordinarySessionApp(ask.wait(), 41), std::optional(false));
+        QCOMPARE(reader.ordinarySessionApp({Limits::now()}, 40), std::nullopt);
+        QCOMPARE(reader.ticket(), ticket);
+        f.fail("/net/start", Fault::Open);
+        QCOMPARE(reader.ordinarySessionApp(ask.wait(), 40), std::nullopt);
+        QVERIFY(fault.met > 0);
+        if (recovered) {
+            fault = {};
+            QCOMPARE(reader.ordinarySessionApp(ask.wait(), 40), std::optional(true));
+        }
+        QVERIFY(reader.ticket() != ticket);
+    };
+    const auto targets = f.prepare(row, apps, sent);
+    QCOMPARE(endTargetCount(*targets), 1);
+    const auto result = signalTargets(*targets, number);
+    QCOMPARE(gates, 1);
+    QVERIFY(result.unavailable && !targetsAvailable(*targets));
+    QCOMPARE(sent, 0);
+    fault = {};
+    const auto next = f.prepare(row, apps, sent); // A new one can.
+    QCOMPARE(signalTargets(*next, number).ended, 1);
+    QCOMPARE(sent, 1);
+}
+
+void SystemDataTest::actionGivenUp_data()
+{
+    QTest::addColumn<int>("kind");
+    QTest::newRow("targets") << 0;
+    QTest::newRow("warning") << 1;
+    QTest::newRow("windows") << 2;
+}
+
+// An action is over before each single read of its question, one after another. Not
+// one more is begun, so none of them can get stuck for everybody else. It isn't an
+// error either, and nothing half read is used afterwards (#776).
+void SystemDataTest::actionGivenUp()
+{
+    QFETCH(int, kind);
+    DriveFixture f(true);
+    f.add(22, "/x/launch", f.root + "/net/start\0--flag\0"_ba, true, 1, f.session);
+    f.add(40, f.root + "/lib/tool", f.root + "/lib/tool\0"_ba);
+    auto scopes = f.scopes;
+    scopes.insert(u"22"_s, f.session);
+    AppReader reader(f.paths);
+    Asking ask{reader, {}};
+    const auto owners = ask.owners(f.paths);
+    QVERIFY(owners.value);
+    const auto allowed = reader.scopedControlPids(u"mail"_s, scopes);
+    QVERIFY(allowed && !allowed->isEmpty());
+    const auto question = [&](const Limits::Wait &wait) -> bool {
+        const Limits::Step step(wait);
+        return kind == 0 ? reader.scopedControlPids(u"mail"_s, scopes).has_value()
+            : kind == 1 ? reader.ordinarySessionApp(wait, 40).has_value() : reader.windowNames(u"mail"_s).has_value();
+    };
+    int reads = 0;
+    for (;; ++reads) {
+        const auto ticket = reader.ticket();
+        QVERIFY(ticket);
+        const auto version = reader.version(ask.wait()).value;
+        QVERIFY(version);
+        // Every third time an entry has changed, which the action is the first to see.
+        const bool changed = reads % 3 == 2;
+        const auto name = "Mail " + QByteArray::number(reads);
+        if (changed)
+            f.desktop(u"mail"_s, name, "Exec=" + f.root + "/net/start %U\n");
+        std::stop_source action;
+        {
+            Barrier barrier({}, {}, reads);
+            auto answer = std::async(std::launch::async, [&] { return question({Limits::now() + 1s, action.get_token()}); });
+            while (!barrier.waiting() && answer.wait_for(0s) != std::future_status::ready)
+                std::this_thread::sleep_for(100us);
+            if (!barrier.waiting()) {
+                QVERIFY(answer.get());
+                break;
+            }
+            if (reads % 2)
+                action.request_stop();
+            else
+                ask.moved(1100ms); // Its time is over, and that of the reader isn't.
+            QCOMPARE(answer.wait_for(5s), std::future_status::ready);
+            QVERIFY(!answer.get());
+            const int visits = barrier.visits();
+            barrier.open();
+            ask.idle();
+            QVERIFY2(barrier.visits() == visits, qPrintable(u"after read %1"_s.arg(reads)));
+        }
+        QCOMPARE(reader.ticket(), ticket);
+        QVERIFY(reader.unreadableFile().isEmpty());
+        // The page goes on with the right list, and sees what has changed.
+        const auto after = ask.owners(f.paths);
+        QCOMPARE(after.info, AppInfo());
+        QVERIFY(after.value);
+        QCOMPARE(after.value->apps, owners.value->apps);
+        QCOMPARE(after.value->version != *version, changed);
+        if (changed)
+            QCOMPARE(after.value->names.value(u"mail"_s).name, QString::fromUtf8(name));
+    }
+    QVERIFY2(reads > (kind == 2 ? 0 : 40), qPrintable(QString::number(reads)));
+    QCOMPARE(reader.reader().stalls(), 0u);
+    QCOMPARE(reader.scopedControlPids(u"mail"_s, scopes), allowed);
+
+    // The read that had begun is another matter: if that doesn't come back, it's stuck.
+    std::stop_source action;
+    {
+        Barrier barrier({});
+        auto answer = std::async(std::launch::async, [&] { return question({Limits::now() + 1s, action.get_token()}); });
+        QVERIFY(barrier.reached());
+        action.request_stop();
+        QCOMPARE(answer.wait_for(5s), std::future_status::ready);
+        QVERIFY(!answer.get() && reader.ticket());
+        ask.moved(2100ms);
+        QVERIFY(!reader.ticket());
+        QCOMPARE(reader.reader().stalls(), 1u);
+        barrier.open();
+        ask.recover();
+    }
+    QCOMPARE(ask.owners(f.paths).value->apps, owners.value->apps);
+}
+
+// What an earlier error blocks stays blocked, whenever an action is given up (#776).
+void SystemDataTest::givenUpAfterError()
+{
+    DriveFixture f(true);
+    addHidden(f);
+    AppReader reader(f.paths);
+    Asking ask{reader, {}};
+    const QHash<QString, QString> scopes{{u"21"_s, f.slice + u"app-terminal@1.service"_s}};
+    const auto allowed = reader.scopedControlPids(u"terminal"_s, scopes);
+    QVERIFY(allowed && ask.owners(f.paths).value);
+    // First one that a process names, then one of an entry.
+    for (const char *path : {"/net/launch", "/net/start"}) {
+        f.fail(path);
+        QVERIFY(!reader.scopedControlPids(u"terminal"_s, scopes) && !reader.ticket());
+        const auto file = f.dir.filePath(QString::fromLatin1(path + 1));
+        QCOMPARE(reader.unreadableFile(), file);
+        const auto info = ask.owners(f.paths).info;
+        int reads = 0;
+        for (;; ++reads) {
+            std::stop_source action;
+            Barrier barrier({}, {}, reads);
+            auto answer = std::async(std::launch::async, [&] {
+                const Limits::Step step({Limits::now() + 1s, action.get_token()});
+                return reader.scopedControlPids(u"terminal"_s, scopes).has_value();
+            });
+            while (!barrier.waiting() && answer.wait_for(0s) != std::future_status::ready)
+                std::this_thread::sleep_for(100us);
+            QVERIFY(barrier.waiting() || !answer.get());
+            if (!barrier.waiting())
+                break;
+            action.request_stop();
+            QVERIFY(!answer.get());
+            barrier.open();
+            ask.idle();
+            QVERIFY2(!reader.ticket(), qPrintable(u"%1, after read %2"_s.arg(file).arg(reads)));
+            QCOMPARE(reader.unreadableFile(), file);
+        }
+        QVERIFY2(reads > 3, qPrintable(QString::number(reads)));
+        QCOMPARE(ask.owners(f.paths).info, info);
+        fault = {};
+        QCOMPARE(reader.scopedControlPids(u"terminal"_s, scopes), allowed);
+        QVERIFY(reader.ticket());
+    }
+}
+
+void SystemDataTest::noRoomForWatches_data()
+{
+    QTest::addColumn<int>("reason");
+    QTest::newRow("all taken") << ENOSPC;
+    QTest::newRow("no memory") << ENOMEM;
+    QTest::newRow("not allowed") << EACCES;
+}
+
+// A healthy computer can have no watch left for us. That is no error of a folder, and
+// changes are still seen (#777).
+void SystemDataTest::noRoomForWatches()
+{
+    QFETCH(int, reason);
+    noWatch = reason;
+    const auto back = qScopeGuard([] { noWatch = 0; });
+    DriveFixture f(false);
+    AppReader reader(f.paths);
+    Asking ask{reader, {}};
+    const auto owners = ask.owners(f.paths);
+    QCOMPARE(owners.info, AppInfo());
+    QVERIFY(owners.value && owners.value->apps.contains(10));
+    QVERIFY(reader.ticket() && reader.scopedControlPids(u"mail"_s, f.scopes));
+    f.desktop(u"mail"_s, "Letters", "Exec=" + f.root + "/net/start %U\n");
+    QCOMPARE(ask.owners(f.paths).value->names.value(u"mail"_s).name, u"Letters"_s);
+    QCOMPARE(ask.owners(f.paths).info, AppInfo());
+}
+
+void SystemDataTest::errorWhileGivenUp_data()
+{
+    QTest::addColumn<int>("kind");
+    QTest::addColumn<bool>("one");
+    for (const bool one : {false, true}) {
+        const char *where = one ? ", one mount" : "";
+        QTest::addRow("targets%s", where) << 0 << one;
+        QTest::addRow("warning%s", where) << 1 << one;
+        QTest::addRow("windows%s", where) << 2 << one;
+    }
+}
+
+// An action is over while one of its calls is still going on, and that one gives an
+// error. Whichever call it is, the error has been met and counts for every action
+// that is open. No other call may be needed to find out (#777).
+void SystemDataTest::errorWhileGivenUp()
+{
+    QFETCH(int, kind);
+    QFETCH(bool, one);
+    oneMount = one;
+    const auto back = qScopeGuard([] { oneMount = false; });
+    DriveFixture f(true);
+    // Programs and commands that need every way to look at a file.
+    f.file(u"bin/tool"_s, "#!/bin/sh\n");
+    f.file(u"bin/sh"_s, "shell");
+    f.add(21, f.bin + "sh", "sh\0"_ba + f.bin + "tool" + '\0', false, 1, f.session);
+    QVERIFY(QFile::link(u"/"_s, f.dir.filePath(u"proc/21/root"_s)));
+    f.add(22, "/x/launch", f.root + "/net/start\0--flag\0"_ba, true, 1, f.session);
+    f.add(40, f.root + "/lib/tool", f.root + "/lib/tool\0"_ba);
+    QVERIFY(QFile::link(f.dir.filePath(u"lib/tool"_s), f.dir.filePath(u"net/bin/other"_s)));
+    f.desktop(u"other"_s, "Other", "Exec=other\n");
+    auto scopes = f.scopes;
+    scopes.insert(u"22"_s, f.session);
+    AppReader reader(f.paths);
+    Asking ask{reader, {}};
+    const auto owners = ask.owners(f.paths);
+    QVERIFY(owners.value);
+    const auto allowed = reader.scopedControlPids(u"mail"_s, scopes);
+    QVERIFY(allowed && !allowed->isEmpty());
+    const auto question = [&](const Limits::Wait &wait) -> bool {
+        const Limits::Step step(wait);
+        return kind == 0 ? reader.scopedControlPids(u"mail"_s, scopes).has_value()
+            : kind == 1 ? reader.ordinarySessionApp(wait, 40).has_value() : reader.windowNames(u"mail"_s).has_value();
+    };
+    QSet<QByteArray> met;
+    for (int call = 0;; ++call) {
+        const auto ticket = reader.ticket();
+        QVERIFY(ticket);
+        if (kind == 2) { // It only reads what has changed.
+            f.desktop(u"mail"_s, "Mail " + QByteArray::number(call), "Exec=" + f.root + "/net/start %U\n");
+            f.desktop(u"other"_s, "Other " + QByteArray::number(call), "Exec=other\n");
+        }
+        QByteArray held;
+        int errors = 0;
+        {
+            std::stop_source action;
+            Barrier barrier({}, {}, call);
+            auto answer = std::async(std::launch::async, [&] { return question({Limits::now() + 5s, action.get_token()}); });
+            while (!barrier.waiting() && answer.wait_for(0s) != std::future_status::ready)
+                std::this_thread::sleep_for(100us);
+            if (!barrier.waiting()) {
+                QVERIFY(answer.get());
+                break;
+            }
+            held = barrier.held();
+            action.request_stop();
+            QVERIFY(!answer.get());
+            const auto what = held.first(held.indexOf(' '));
+            if (what != "command") { // That is about a process, and never an error of a file.
+                fault.error = EIO;
+                fault.kind = Fault::Next;
+                fault.times = 1;
+            }
+            barrier.open();
+            ask.idle();
+            errors = std::exchange(fault, {}).met;
+            if (errors)
+                met.insert(what);
+            // All the others are made right after they say so. This one can need a walk first.
+            QVERIFY2(errors || what == "command" || what == "follow", held.constData());
+        }
+        if (errors) {
+            QVERIFY2(reader.ticket() != ticket, held.constData());
+            QVERIFY2(reader.ticket() || !reader.unreadableFile().isEmpty(), held.constData());
+        } else {
+            QCOMPARE(reader.ticket(), ticket);
+        }
+        // A new action can, and the page has the right apps.
+        QCOMPARE(reader.scopedControlPids(u"mail"_s, scopes), allowed);
+        const auto after = ask.owners(f.paths);
+        QCOMPARE(after.info, AppInfo());
+        QCOMPARE(after.value->apps, owners.value->apps);
+    }
+    QCOMPARE(reader.reader().stalls(), 0u);
+    auto expected = QSet<QByteArray>{"follow", "link", "look", "open", "read", "status", "watch", "list", "names"};
+    if (kind == 2) // No folder has changed. And it looks at the folders of links, not at the links.
+        expected -= {"list", "names", "link"};
+    expected -= met;
+    QVERIFY2(expected.isEmpty(), QByteArrayList(expected.values()).join(' ').constData());
 }
 
 // The CPU function belongs to the window. It never runs after giving up.

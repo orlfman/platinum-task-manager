@@ -61,7 +61,7 @@ std::optional<ProgramWatch::Stamp> ProgramWatch::remember(const QByteArray &fold
     auto known = std::ranges::lower_bound(m_folders, folder, {}, &Folder::path);
     if (known == m_folders.end() || known->path != folder) {
         // Without a watch, changed() looks at the names itself.
-        const int watch = m_fd < 0 || !m_evidence->begin("watch", folder) ? -1 : ::inotify_add_watch(m_fd, folder.isEmpty() ? "/" : folder.constData(),
+        const int watch = m_fd < 0 ? -1 : m_evidence->watch(m_fd, folder.isEmpty() ? "/"_ba : folder,
             IN_CREATE | IN_DELETE | IN_MOVED_FROM | IN_MOVED_TO | IN_CLOSE_WRITE | IN_ATTRIB | IN_DELETE_SELF | IN_MOVE_SELF
                 | IN_ONLYDIR);
         known = m_folders.insert(known, {folder, watch, {}});

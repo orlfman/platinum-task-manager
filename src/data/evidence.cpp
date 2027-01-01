@@ -20,6 +20,7 @@
 #include <dirent.h>
 #include <fcntl.h>
 #include <memory>
+#include <sys/inotify.h>
 #include <unistd.h>
 
 namespace About
@@ -41,6 +42,11 @@ bool Evidence::begin(const char *what, const QByteArray &path)
     Progress::made(); // What came before is done.
     if (Progress::abandoned()) {
         fail(path);
+        return false;
+    }
+    if (Progress::Question::over()) {
+        m_dropped |= !m_failed;
+        m_failed = true;
         return false;
     }
     Progress::about(what, path.constData());
@@ -173,6 +179,19 @@ std::optional<QByteArray> Evidence::readAll(const QString &path, qsizetype most)
         return std::nullopt;
     }
     return bytes;
+}
+
+int Evidence::watch(int inotify, const QByteArray &folder, uint32_t events)
+{
+    const Access access(*this, "watch", folder);
+    if (!access)
+        return -1;
+    const int watch = uninterrupted([&] { return ::inotify_add_watch(inotify, folder.constData(), events); });
+    // Whoever gets none looks at the folder next and would meet the error, too. But
+    // that may not begin any more (#777).
+    if (watch < 0 && errno != ENOSPC && errno != ENOMEM)
+        check(errno, folder);
+    return watch;
 }
 
 void Evidence::list(const QByteArray &folder, const std::function<void(const QByteArray &, unsigned char)> &found)

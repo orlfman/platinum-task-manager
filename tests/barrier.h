@@ -67,6 +67,12 @@ public:
         const std::scoped_lock lock(state().mutex);
         return state().waiting;
     }
+    // What the last one that had to wait is about to read, and where.
+    QByteArray held() const
+    {
+        const std::scoped_lock lock(state().mutex);
+        return state().held;
+    }
     int visits() const // Open or not.
     {
         const std::scoped_lock lock(state().mutex);
@@ -88,6 +94,7 @@ private:
         if (all.skip-- > 0 || !all.closed)
             return;
         ++all.waiting;
+        all.held = QByteArray(what) + ' ' + path;
         all.changed.notify_all();
         all.changed.wait(lock, [&] { return !all.closed; });
         --all.waiting;
@@ -97,7 +104,7 @@ private:
     struct State {
         std::mutex mutex;
         std::condition_variable changed;
-        QByteArray what, path;
+        QByteArray what, path, held;
         int skip = 0, waiting = 0, visits = 0;
         bool closed = false, onMain = false;
     };

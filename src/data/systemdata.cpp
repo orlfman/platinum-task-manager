@@ -2315,8 +2315,7 @@ void MemoryCollector::refreshDesktopFiles()
                               exists ? quint64(st.st_ino) : 0,
                               exists ? quint64(st.st_nlink) : 0});
         if (exists && m_desktopWatchesComplete) {
-            const int watch = !m_entryEvidence->begin("watch", native) ? -1 : ::inotify_add_watch(m_desktopWatchFd, native.constData(),
-                                                  IN_CLOSE_WRITE | IN_ATTRIB | IN_ONLYDIR);
+            const int watch = m_entryEvidence->watch(m_desktopWatchFd, native, IN_CLOSE_WRITE | IN_ATTRIB | IN_ONLYDIR);
             m_desktopWatchesComplete = watch >= 0;
             if (watch >= 0) {
                 watches.insert(watch);
@@ -2698,7 +2697,9 @@ auto MemoryCollector::processLookup(const QString &process, LookupKind kind, Loo
 {
     Evidence evidence;
     auto result = lookup(evidence);
-    if (evidence.failed()) {
+    if (evidence.dropped() && !m_processEvidence->failed())
+        *m_processEvidence = evidence;
+    if (evidence.error()) {
         m_processEvidence->fail(QFile::encodeName(evidence.file()));
         m_steamRead.reset(); // Steam's short check needs a complete one before it.
         const auto known = [&](const UnknownLookup &other) { return other.kind == kind && other.process == process; };
@@ -2799,7 +2800,7 @@ QString MemoryCollector::launcherInUnit(CachedProcessIdentity &identity, const Q
 static std::optional<QByteArray> readCommand(const QDir &process, qsizetype most)
 {
     Progress::made();
-    if (Progress::abandoned())
+    if (Progress::over())
         return std::nullopt;
     const auto path = process.filePath(u"cmdline"_s);
     if (Progress::beforeRead)
@@ -2900,7 +2901,7 @@ std::optional<QHash<QString, QString>> MemoryCollector::windowNames(const QStrin
     const std::lock_guard lock(m_collectionMutex);
     repeatLookups();
     refreshEntries({});
-    if (!finishRead(false) || m_retryEntries || !m_unknownLookups.empty())
+    if (!finishRead(false) || m_retryEntries || !m_unknownLookups.empty() || Progress::over())
         return std::nullopt;
     QHash<QString, QString> names;
     if (steamGame(row))
@@ -2968,6 +2969,7 @@ bool MemoryCollector::refreshEntries(std::stop_token stop, bool look, bool fresh
 {
     constexpr auto Retry = std::chrono::seconds(30);
     const bool again = m_retryEntries.has_value();
+    fresh |= std::exchange(m_readAnew, false);
     if (again && !fresh && std::chrono::steady_clock::now() < *m_retryEntries) {
         // The login scope and the mounts to avoid are about now.
         if (updateSession())
@@ -2978,7 +2980,7 @@ bool MemoryCollector::refreshEntries(std::stop_token stop, bool look, bool fresh
         }
         return m_complete != nullptr;
     }
-    m_entryEvidence->clear();
+    const auto before = std::exchange(*m_entryEvidence, {});
     bool changed = false;
     std::vector<Game> games;
     if (!fresh && !again) {
@@ -3002,6 +3004,19 @@ bool MemoryCollector::refreshEntries(std::stop_token stop, bool look, bool fresh
     const bool finished = ensureProcessIndex(stop, look);
     m_parser->closeCopy();
     m_parser->keep(m_files); // Also after an error, which can last (#731).
+    if (m_entryEvidence->dropped()) {
+        // All stays as it was, also an earlier error. What has changed since is seen
+        // by whoever reads next, because that is everything.
+        *m_entryEvidence = before;
+        dropEntries();
+        m_steamRead.reset();
+        m_readAnew = true;
+        if (before.error()) { // It was about to find out whether that one still matters.
+            const std::lock_guard lock(m_stateMutex);
+            ++m_ticket;
+        }
+        return false;
+    }
     if (m_entryEvidence->failed()) {
         dropEntries();
         // It may be about a file that no entry needs any more. Only a reading
@@ -3038,7 +3053,7 @@ void MemoryCollector::repeatLookups(std::stop_token stop)
 {
     m_processEvidence->clear();
     std::erase_if(m_unknownLookups, [&](UnknownLookup &lookup) {
-        if (stop.stop_requested() || Progress::abandoned())
+        if (stop.stop_requested() || Progress::over())
             return false;
         // In /proc, so it doesn't wait. A process that has ended has no program
         // any more. If that can't be told, the lookup would find nothing either,
@@ -3050,17 +3065,19 @@ void MemoryCollector::repeatLookups(std::stop_token stop)
         // The same goes for what the lookup needs to know about the process.
         for (const auto &name : {u"/cmdline"_s, u"/comm"_s}) {
             Progress::made();
-            if (Progress::abandoned())
+            if (Progress::over())
                 return false;
             QFile file(lookup.process + name);
+            Progress::about("command", QFile::encodeName(file.fileName()).constData());
             if (!file.open(QIODevice::ReadOnly | QIODevice::Unbuffered) || (file.read(1), file.error() != QFileDevice::NoError))
                 return false;
         }
         Evidence evidence;
         lookup.again(evidence);
-        if (evidence.failed())
+        if (evidence.error())
             lookup.file = evidence.file();
-        return !evidence.failed();
+        // A command that wasn't read any more looks like one that names nothing.
+        return !evidence.failed() && !Progress::over();
     });
 }
 
@@ -3068,12 +3085,13 @@ void MemoryCollector::repeatLookups(std::stop_token stop)
 // all of them, because it can change the app of others (#719).
 bool MemoryCollector::finishRead(bool page)
 {
-    const bool known = (m_complete || !m_retryEntries) && !m_processEvidence->failed();
+    const bool known = (m_complete || !m_retryEntries) && !m_processEvidence->error();
+    m_readAnew |= m_processEvidence->dropped(); // It can have remembered a part.
     const std::lock_guard lock(m_stateMutex);
     if (!known)
         ++m_ticket;
     // One of those that are left. The last one can have recovered (#729).
-    if (m_processEvidence->failed())
+    if (m_processEvidence->error())
         m_unreadable = m_processEvidence->file();
     else if (!m_unknownLookups.empty())
         m_unreadable = m_unknownLookups.front().file;
@@ -3082,7 +3100,7 @@ bool MemoryCollector::finishRead(bool page)
     m_available = known && !m_retryEntries && m_unknownLookups.empty();
     if (page) {
         m_appInfo = {!known ? AppInfo::Missing : m_retryEntries ? AppInfo::Old : AppInfo::Current,
-                     m_processEvidence->failed() ? m_processEvidence->file() : m_retryEntries ? m_entryEvidence->file() : QString()};
+                     m_processEvidence->error() ? m_processEvidence->file() : m_retryEntries ? m_entryEvidence->file() : QString()};
     }
     return known;
 }
@@ -3340,7 +3358,7 @@ std::optional<QSet<QString>> MemoryCollector::scopedControlPids(const QString &a
     if (current)
         verified.subtract(current->excluded);
     // Also an error that only the last look has met.
-    if (!finishRead(false) || m_retryEntries)
+    if (!finishRead(false) || m_retryEntries || Progress::over())
         return std::nullopt;
     if (ticket) {
         const std::lock_guard state(m_stateMutex);
@@ -3415,7 +3433,14 @@ std::optional<bool> MemoryCollector::ordinarySessionApp(int pid)
     data.fresh.emplace();
     const auto key = QString::number(pid);
     // Only something certain may weaken the warning.
-    const auto known = [&] { return !check.m_retryEntries && !check.m_processEvidence->failed(); };
+    const auto known = [&] { return !check.m_retryEntries && !check.m_processEvidence->failed() && !Progress::over(); };
+    // An error that it meets counts for the actions that are open, like one of ours (#775).
+    const auto count = qScopeGuard([&] {
+        if (check.m_ticket || check.m_processEvidence->error()) {
+            const std::lock_guard lock(m_stateMutex);
+            ++m_ticket;
+        }
+    });
     if (!check.readAppInventory(data, {}))
         return std::nullopt;
     if (data.excluded.contains(key) || data.scopes.value(key) != paths.sessionScope)

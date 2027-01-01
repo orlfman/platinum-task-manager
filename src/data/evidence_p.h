@@ -11,6 +11,7 @@
 
 #include <array>
 #include <cerrno>
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -49,8 +50,11 @@ public:
     void fail(const QByteArray &path);
     void check(int error, const QByteArray &path) { if (!absent(error)) fail(path); }
     bool failed() const { return m_failed; }
+    // Only because the action that asked is over. That says nothing about any file (#776).
+    bool dropped() const { return m_dropped; }
+    bool error() const { return m_failed && !m_dropped; }
     QString file() const { return m_file; } // The first one.
-    void clear() { m_failed = false; m_file.clear(); }
+    void clear() { *this = {}; }
 
     // Before every single access that can wait for a drive. After a stall, or when
     // nobody wants the result any more, it says no: the answer couldn't be used, and
@@ -67,12 +71,15 @@ public:
     std::optional<QByteArray> readAll(const QString &path, qsizetype most);
     // The same as read() for a descriptor from O_PATH, which stays open.
     std::optional<QByteArray> read(int file, const QByteArray &name, qsizetype most);
+    // Has a folder watched for changes, or gives -1. That all watches are taken is no error.
+    int watch(int inotify, const QByteArray &folder, uint32_t events);
     // Every name in it, to the end.
     void list(const QByteArray &folder, const std::function<void(const QByteArray &name, unsigned char type)> &found);
 
 private:
     class Access;
     bool m_failed = false;
+    bool m_dropped = false; // Before any error. Nothing is read after it.
     QString m_file;
 };
 

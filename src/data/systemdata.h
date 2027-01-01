@@ -409,6 +409,7 @@ private:
     std::unique_ptr<EntryParser> m_parser;
     std::unique_ptr<Evidence> m_entryEvidence, m_processEvidence;
     std::optional<std::chrono::steady_clock::time_point> m_retryEntries; // Only after an error.
+    bool m_readAnew = false; // The last reading was for an action that is over (#776).
     std::vector<UnknownLookup> m_unknownLookups; // Empty on a healthy system.
     mutable std::mutex m_stateMutex; // Only for these four. Never held while reading.
     quint64 m_ticket = 0;

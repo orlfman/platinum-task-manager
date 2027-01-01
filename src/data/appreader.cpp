@@ -3,6 +3,8 @@
 
 #include "appreader.h"
 
+#include "progress_p.h"
+
 namespace About
 {
 using Task = StallReader::Task;
@@ -93,7 +95,10 @@ std::optional<QString> AppReader::sessionScope()
 
 std::optional<QHash<QString, QString>> AppReader::windowNames(const QString &row)
 {
-    const auto ask = [apps = m_apps, row](const Task &) { return apps->windowNames(row); };
+    const auto ask = [apps = m_apps, row](const Task &task) {
+        const Progress::Question question(task.stop);
+        return apps->windowNames(row);
+    };
     return m_reader.ask<std::optional<QHash<QString, QString>>>(Limits::Step::wait(), ask, check(ask)).value_or(std::nullopt);
 }
 
@@ -101,7 +106,8 @@ std::optional<QSet<QString>> AppReader::scopedControlPids(const QString &app, co
                                                           quint64 *ticket)
 {
     using Known = std::pair<std::optional<QSet<QString>>, quint64>;
-    const auto ask = [apps = m_apps, app, targetScopes](const Task &) {
+    const auto ask = [apps = m_apps, app, targetScopes](const Task &task) {
+        const Progress::Question question(task.stop);
         Known known;
         known.first = apps->scopedControlPids(app, targetScopes, &known.second);
         return known;
@@ -118,7 +124,10 @@ std::optional<QSet<QString>> AppReader::scopedControlPids(const QString &app, co
 
 std::optional<bool> AppReader::ordinarySessionApp(const Wait &wait, int pid)
 {
-    const auto ask = [apps = m_apps, pid](const Task &) { return apps->ordinarySessionApp(pid); };
+    const auto ask = [apps = m_apps, pid](const Task &task) {
+        const Progress::Question question(task.stop);
+        return apps->ordinarySessionApp(pid);
+    };
     return m_reader.ask<std::optional<bool>>(wait, ask, check(ask)).value_or(std::nullopt);
 }
 
