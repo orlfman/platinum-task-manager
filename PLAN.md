@@ -2,8 +2,8 @@
 
 ## Status
 
-**Independent recheck of the #774 fix, 2026-12-31 (Antigravity, Gemini Neon).** [Entry](docs/changelog/2026/12/31.md#2026-12-31-antigravity-gemini-neon--independent-recheck-of-the-774-fix) · [Audit](docs/audits/2026/12/31.md#2026-12-31-antigravity-gemini-neon--independent-recheck-of-the-774-fix) · [Current findings](AUDIT.md)
-Verified #774 in both Release and leak-checked ASan/UBSan across both update orders with the replaced process, non-read stalls, normal End Task and full suites (28 targets, 216 window functions each). No new findings; #654 awaits installation and user screen review. Cost accepted (decision 54). Step 3 is committed and not installed; steps 1 and 2 are installed.
+**The user has tried step 3, #654 closed, 2026-12-31 (Claude Code, Claude Opus 5.6).** [Entry](docs/changelog/2026/12/31.md#2026-12-31-claude-code-claude-opus-56--the-user-has-tried-step-3-654-closed) · [Audit](docs/audits/2026/12/31.md#2026-12-31-user-with-claude-code-claude-opus-56--drives-that-dont-answer-seen-by-the-user-and-closed-654) · [Current findings](AUDIT.md)
+All three steps for drives that don't answer are installed, verified and seen by the user. No finding is open.
 
 ### Claims
 
@@ -20,8 +20,6 @@ Verified #774 in both Release and leak-checked ASan/UBSan across both update ord
 ## Next work
 
 The feature freeze continues (decision 44). See the [register](AUDIT.md) for open findings and rechecks.
-
-- **Drives that don't answer (#654)** — All Step 3 code findings through #774 are verified and the cost is accepted (decision 54); install on the user's word. Keep #654 active until the user has reviewed step 3 on screen.
 
 ### For the user to decide
 

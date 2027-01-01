@@ -674,7 +674,7 @@ Jump to [#1](#finding-1) · [#100](#finding-100) · [#200](#finding-200) · [#30
 | <a id="finding-651"></a>#651 | P1 | Apps | A changed launch script can leave stale ownership evidence | Verified in code | [12/26 L161](2026/12/26.md#2026-12-26-codex-gpt-6--lxqt-gaps-plan-recheck-third-version) | [12/28 L605](2026/12/28.md#2026-12-28-antigravity-gemini-neon--independent-recheck-of-705-651-and-699-44777d4) |
 | <a id="finding-652"></a>#652 | P1 | Apps | Repeated script checks can block sampling, actions and shutdown | Verified in plan | [12/26 L221](2026/12/26.md#2026-12-26-codex-gpt-6--lxqt-gaps-plan-recheck-fourth-version) | [12/26 L295](2026/12/26.md#2026-12-26-codex-gpt-6--lxqt-gaps-overlay-exclusion) |
 | <a id="finding-653"></a>#653 | P1 | App control | Skipping a launcher script can authorize the wrong app | Verified in code | [12/26 L301](2026/12/26.md#2026-12-26-codex-gpt-6--lxqt-part-a-stopped-on-script-ownership) | [12/27 L103](2026/12/27.md#2026-12-27-antigravity-gemini-neon--independent-audit-of-lxqt-gaps-implementation) |
-| <a id="finding-654"></a>#654 | P1 | Apps | Reading an entry can wait for a network drive that does not answer | User decision | [12/26 L331](2026/12/26.md#2026-12-26-claude-code-claude-opus-56--old-script-reads-stay-in-the-lxqt-gaps-plan-653) | [12/31 L311](2026/12/31.md#2026-12-31-antigravity-gemini-neon--independent-recheck-of-the-774-fix) |
+| <a id="finding-654"></a>#654 | P1 | Apps | Reading an entry can wait for a network drive that does not answer | Verified in code | [12/26 L331](2026/12/26.md#2026-12-26-claude-code-claude-opus-56--old-script-reads-stay-in-the-lxqt-gaps-plan-653) | [12/31 L329](2026/12/31.md#2026-12-31-user-with-claude-code-claude-opus-56--drives-that-dont-answer-seen-by-the-user-and-closed-654) |
 | <a id="finding-655"></a>#655 | P1 | App control | Blocked PATH candidate lets a later program authorize a target | Verified in code | [12/27 L50](2026/12/27.md#2026-12-27-codex-gpt-6--lxqt-implementation-audit) | [12/27 L105](2026/12/27.md#2026-12-27-antigravity-gemini-neon--independent-audit-of-lxqt-gaps-implementation) |
 | <a id="finding-656"></a>#656 | P1 | App control | Shell text can falsely identify an Electron app | Verified in code | [12/27 L52](2026/12/27.md#2026-12-27-codex-gpt-6--lxqt-implementation-audit) | [12/27 L107](2026/12/27.md#2026-12-27-antigravity-gemini-neon--independent-audit-of-lxqt-gaps-implementation) |
 | <a id="finding-657"></a>#657 | P1 | App control | In-place script changes leave rival ownership stale | Verified in code | [12/27 L54](2026/12/27.md#2026-12-27-codex-gpt-6--lxqt-implementation-audit) | [12/27 L530](2026/12/27.md#2026-12-27-claude-code-claude-opus-56--the-user-accepts-the-cost-of-lxqt-and-steam-657-679) |
@@ -833,7 +833,7 @@ ranges. Its last row covers only the original prefix of December 23.
 | [2026-12-27](2026/12/27.md) | 26 |
 | [2026-12-28](2026/12/28.md) | 56 |
 | [2026-12-29](2026/12/29.md) | 29 |
-| [2026-12-31](2026/12/31.md) | 10 |
+| [2026-12-31](2026/12/31.md) | 11 |
 
 ### Reports without a Platinum ID in the original log
 
