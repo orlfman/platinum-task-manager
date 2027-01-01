@@ -6,6 +6,7 @@
 #include "evidence_p.h"
 #include "memory/memreaders_p.h"
 #include "programwatch_p.h"
+#include "progress_p.h"
 
 #include <KConfigGroup>
 #include <KDesktopFile>
@@ -2314,7 +2315,7 @@ void MemoryCollector::refreshDesktopFiles()
                               exists ? quint64(st.st_ino) : 0,
                               exists ? quint64(st.st_nlink) : 0});
         if (exists && m_desktopWatchesComplete) {
-            const int watch = ::inotify_add_watch(m_desktopWatchFd, native.constData(),
+            const int watch = !m_entryEvidence->begin("watch", native) ? -1 : ::inotify_add_watch(m_desktopWatchFd, native.constData(),
                                                   IN_CLOSE_WRITE | IN_ATTRIB | IN_ONLYDIR);
             m_desktopWatchesComplete = watch >= 0;
             if (watch >= 0) {
@@ -2794,6 +2795,20 @@ QString MemoryCollector::launcherInUnit(CachedProcessIdentity &identity, const Q
     return !owner.isEmpty() && owner != unitApp && startsProgram(unitApp, identity.executable) ? unitApp : owner;
 }
 
+// The command of a process. It can wait like its memory (#753).
+static std::optional<QByteArray> readCommand(const QDir &process, qsizetype most)
+{
+    Progress::made();
+    if (Progress::abandoned())
+        return std::nullopt;
+    const auto path = process.filePath(u"cmdline"_s);
+    if (Progress::beforeRead)
+        Progress::about("command", QFile::encodeName(path).constData());
+    auto command = readFileCapped(path, most);
+    Progress::made();
+    return command;
+}
+
 // The program that a command names, resolved like the launchers in desktopExecutable().
 static QString namedProgram(const QByteArray &command, Evidence &evidence)
 {
@@ -2807,7 +2822,7 @@ static QString namedProgram(const QByteArray &command, Evidence &evidence)
 
 bool MemoryCollector::commandNamesOtherApp(const QDir &process, const QString &rowApp)
 {
-    const auto command = readFileCapped(process.filePath(u"cmdline"_s), 4096);
+    const auto command = readCommand(process, 4096);
     auto comm = readFile(process.filePath(u"comm"_s));
     if (comm && comm->endsWith('\n'))
         comm->chop(1);
@@ -2817,7 +2832,7 @@ bool MemoryCollector::commandNamesOtherApp(const QDir &process, const QString &r
     const auto program = processLookup(path, LookupKind::Program,
         [&](Evidence &evidence) { return namedProgram(*command, evidence); },
         [path](Evidence &evidence) {
-            namedProgram(readFileCapped(QDir(path).filePath(u"cmdline"_s), 4096).value_or(QByteArray()), evidence);
+            namedProgram(readCommand(QDir(path), 4096).value_or(QByteArray()), evidence);
         });
 
     // A full path that is a launcher decides. Its file name could match others.
@@ -3019,10 +3034,12 @@ bool MemoryCollector::refreshEntries(std::stop_token stop, bool look, bool fresh
     return true;
 }
 
-void MemoryCollector::repeatLookups()
+void MemoryCollector::repeatLookups(std::stop_token stop)
 {
     m_processEvidence->clear();
-    std::erase_if(m_unknownLookups, [](UnknownLookup &lookup) {
+    std::erase_if(m_unknownLookups, [&](UnknownLookup &lookup) {
+        if (stop.stop_requested() || Progress::abandoned())
+            return false;
         // In /proc, so it doesn't wait. A process that has ended has no program
         // any more. If that can't be told, the lookup would find nothing either,
         // which says nothing.
@@ -3032,6 +3049,9 @@ void MemoryCollector::repeatLookups()
             return errno == ENOENT || errno == ESRCH;
         // The same goes for what the lookup needs to know about the process.
         for (const auto &name : {u"/cmdline"_s, u"/comm"_s}) {
+            Progress::made();
+            if (Progress::abandoned())
+                return false;
             QFile file(lookup.process + name);
             if (!file.open(QIODevice::ReadOnly | QIODevice::Unbuffered) || (file.read(1), file.error() != QFileDevice::NoError))
                 return false;
@@ -3073,10 +3093,26 @@ std::optional<quint64> MemoryCollector::ticket() const
     return m_available ? std::optional(m_ticket) : std::nullopt;
 }
 
+quint64 MemoryCollector::number() const
+{
+    const std::lock_guard lock(m_stateMutex);
+    return m_ticket;
+}
+
+bool MemoryCollector::whileTicket(quint64 ticket, const std::function<void()> &work) const
+{
+    const std::lock_guard lock(m_stateMutex);
+    if (!m_available || m_ticket != ticket)
+        return false;
+    work();
+    return true;
+}
+
 QString MemoryCollector::unreadableFile() const
 {
     const std::lock_guard lock(m_stateMutex);
-    return m_unreadable;
+    // One from an earlier error can be read again (#769).
+    return m_available ? QString() : m_unreadable;
 }
 
 AppInfo MemoryCollector::appInfo() const
@@ -3361,7 +3397,7 @@ QString MemoryCollector::sessionDirectory()
     return scope.isEmpty() ? QString() : m_paths.path(u"sys/fs/cgroup"_s) + scope;
 }
 
-bool MemoryCollector::ordinarySessionApp(int pid)
+std::optional<bool> MemoryCollector::ordinarySessionApp(int pid)
 {
     SystemPaths paths;
     {
@@ -3380,13 +3416,17 @@ bool MemoryCollector::ordinarySessionApp(int pid)
     const auto key = QString::number(pid);
     // Only something certain may weaken the warning.
     const auto known = [&] { return !check.m_retryEntries && !check.m_processEvidence->failed(); };
-    if (!check.readAppInventory(data, {}) || data.excluded.contains(key)
-        || data.scopes.value(key) != paths.sessionScope || !check.resolveAppAttribution(data, {})
-        || !processInScope(QDir(paths.path(u"proc/"_s + key)), paths.sessionScope))
+    if (!check.readAppInventory(data, {}))
+        return std::nullopt;
+    if (data.excluded.contains(key) || data.scopes.value(key) != paths.sessionScope)
+        return known() ? std::optional(false) : std::nullopt;
+    if (!check.resolveAppAttribution(data, {}) || !known())
+        return std::nullopt;
+    if (!processInScope(QDir(paths.path(u"proc/"_s + key)), paths.sessionScope))
         return false;
     for (auto group = data.groups.cbegin(); group != data.groups.cend(); ++group) {
         if (group->contains(key))
-            return known() && !paths.drawsDesktop(group.key());
+            return !paths.drawsDesktop(group.key());
     }
     return false;
 }
@@ -3449,6 +3489,7 @@ bool MemoryCollector::resolveAppAttribution(AppAttribution &data, std::stop_toke
         }
         AppAttribution::Sample sample;
         sample.cpu = processStatSample(process, m_readBuffer, &sample.parent);
+        Progress::made();
         return *attributionSamples.insert(pid, sample);
     };
     const auto identityFor = [&](const QString &pid, const QDir &process, const AppAttribution::Sample &sample)
@@ -3527,7 +3568,7 @@ bool MemoryCollector::resolveAppAttribution(AppAttribution &data, std::stop_toke
     // runs its own command, and a hidden one shows no other change.
     const auto chromiumHelper = [&](const QString &pid) {
         const auto isHelper = [](const QString &path, const QString &program, Evidence &evidence) {
-            return chromiumHelperCommand(readFileCapped(QDir(path).filePath(u"cmdline"_s), 4096).value_or(QByteArray()), program, evidence);
+            return chromiumHelperCommand(readCommand(QDir(path), 4096).value_or(QByteArray()), program, evidence);
         };
         const auto path = proc.filePath(pid);
         return processLookup(path, LookupKind::Helper,
@@ -3795,18 +3836,37 @@ void MemoryCollector::pruneProcessIdentities(const AppAttribution &data)
     });
 }
 
-bool MemoryCollector::refreshProcessDesktopFiles()
+quint64 MemoryCollector::refreshList()
 {
     const std::lock_guard lock(m_collectionMutex);
-    const auto before = m_desktopVersion;
     refreshEntries({});
-    if (!m_ownersMissing) {
-        repeatLookups();
-        m_ownersMissing = !finishRead(true);
-    }
-    // Whoever saw it first, Processes hasn't yet (#695).
-    const auto shown = std::exchange(m_processVersion, m_desktopVersion);
-    return m_ownersMissing || shown.value_or(before) != m_desktopVersion;
+    repeatLookups();
+    finishRead(true);
+    return m_desktopVersion;
+}
+
+void MemoryCollector::forgetCpu()
+{
+    const std::lock_guard lock(m_collectionMutex);
+    m_previousCpu.clear();
+    m_previousScopeCpu.clear();
+    m_previousSystemCpu.reset();
+    ++m_cpuSeries;
+}
+
+void MemoryCollector::readAgain(std::stop_token stop)
+{
+    const std::lock_guard lock(m_collectionMutex);
+    m_processIdentities.clear();
+    m_games.clear();
+    m_recentPss.clear();
+    m_mountNamespace.reset();
+    m_steamRead.reset();
+    repeatLookups(stop);
+    if (!m_filesLoaded)
+        m_retryEntries.reset(); // Or it would still wait.
+    refreshEntries(stop, false, m_filesLoaded);
+    finishRead(false);
 }
 
 // Only the two pages need a display label. Never consult the wrapper's
@@ -3855,7 +3915,7 @@ const MemoryCollector::DesktopEntry *MemoryCollector::displayEntry(const QString
     if (!stat || QFileInfo(process.path()).ownerId() != m_paths.uid || !processInScope(process, unit)
         || !steamReaper(processExe(process)))
         return &entry;
-    const auto command = readFileCapped(process.filePath(u"cmdline"_s), 65536);
+    const auto command = readCommand(process, 65536);
     if (!command || command->size() == 65536 || !command->endsWith('\0'))
         return &entry;
     const auto words = command->split('\0');
@@ -3897,7 +3957,7 @@ QHash<uint, QString> MemoryCollector::readProcessOwners(std::stop_token stop, co
     const auto missing = [&]() -> QHash<uint, QString> {
         // Also an update that was stopped can have met an error.
         if (!stop.stop_requested() || m_processEvidence->failed())
-            m_ownersMissing = !finishRead(true);
+            finishRead(true);
         return {};
     };
     if (!readAppInventory(data, stop)) {
@@ -3940,7 +4000,7 @@ QHash<uint, QString> MemoryCollector::readProcessOwners(std::stop_token stop, co
         return {};
     }
     pruneProcessIdentities(data);
-    m_ownersMissing = !finishRead(true);
+    finishRead(true);
     return owners;
 }
 
@@ -3961,6 +4021,7 @@ MemorySnapshot MemoryCollector::read(const QString &prettyName, std::stop_token 
         m_readBuffer.reserve(4096);
     }
     MemorySnapshot result = memoryReaders().readApplications();
+    result.cpuSeries = m_cpuSeries;
     AppAttribution attribution;
     repeatLookups();
     // Everything but the apps doesn't depend on their files.
@@ -4135,7 +4196,11 @@ MemorySnapshot MemoryCollector::read(const QString &prettyName, std::stop_token 
             }
             const QDir process(paths.path(u"proc/"_s + pid));
             const auto path = process.filePath(u"smaps_rollup"_s);
+            // Can wait for a drive that the process waits for (#753).
+            if (Progress::beforeRead)
+                Progress::about("memory", QFile::encodeName(path).constData());
             const auto pss = readFileInto(path, m_readBuffer) ? parsePss(m_readBuffer) : PssReading{};
+            Progress::made();
             std::optional<ResidentKib> hidden;
             if (!pss.pss && refusesReading(path) && readFileInto(process.filePath(u"statm"_s), m_readBuffer)) {
                 hidden = parseStatm(m_readBuffer);

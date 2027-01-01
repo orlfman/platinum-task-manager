@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include "data/appreader.h"
 #include "data/systemdata.h"
 #include "preferences/clocksettings.h"
 #include "cpu/cpudata.h"
@@ -12,7 +13,9 @@
 #include "disk/diskscanner.h"
 #include "network/nethistory.h"
 #include "gpu/gpuhistory.h"
+#include "processes/actionjobs.h"
 #include "processes/procdata.h"
+#include "processes/procreader.h"
 
 #include <QDeadlineTimer>
 #include <QFile>
@@ -122,6 +125,7 @@ private:
         std::stop_token diskStop; // Stopping the network leaves the disks alone.
         MemoryCollector::PssMode pssMode = MemoryCollector::PssMode::Scheduled;
         std::stop_token stop;
+        std::stop_token pageStop;
     };
     struct MemoryHistoryReading {
         CpuSampleTime time;
@@ -146,6 +150,7 @@ private:
         bool usageInterrupted = false;
         bool preserveAppCpu = false;
         AppInfo appInfo; // On Applications and Processes.
+        bool processesStalled = false;
     };
 
     struct ElidedLabel {
@@ -178,8 +183,12 @@ private:
     struct CloseRequest;
     // Ends the request and says so if app information isn't complete any more.
     bool closeRefused(CloseRequest *request);
-    void showAppsUnavailable(const QString &title);
+    void showAppsUnavailable(const QString &title, SignalGuard::Sent sent = {});
     void showAppInfo(const AppInfo &info);
+    void showProcessNotice();
+    void showStepLate(const QString &title, SignalGuard::Sent sent);
+    // Ends the request if the step takes too long.
+    template<class Work, class Done> void closeStep(CloseRequest *request, Work work, Done done);
     QModelIndexList applicationWindows(const QSet<int> &pids) const;
     QModelIndexList unverifiedWindows(const CloseRequest &request) const;
     void closeSelectedApplication();
@@ -200,6 +209,7 @@ private:
     QString gameWarning(const QString &id) const;
     void cancelClose(const QString &id);
     void cancelAllCloses();
+    void cancelEndTask();
     PrivAction *ensurePrivAction();
     void deferQuitForPrivAction();
     void quit();
@@ -242,6 +252,7 @@ private:
     void updateClockPreferences();
     bool serveCounterStop();
     void dispatchSample(SampleTask task, bool readCores = false);
+    void addProcessNames(Refresh &result, ProcessReader::Sample sample, Limits::Wait wait, bool again);
     Refresh collect(SampleTask task, bool needMachine, bool readCores, const QString &prettyName);
     void updateCpuPage(CpuSnapshot *sample, bool regular);
     void updateCoreTemperatureSensors(const CpuSnapshot &sample);
@@ -261,13 +272,18 @@ private:
     void updateDisplay();
 
     const SystemPaths m_paths;
-    std::shared_ptr<MemoryCollector> m_collector;
+    // Their threads read what can wait for a drive. Actions keep the first one alive.
+    const std::shared_ptr<AppReader> m_appReader;
+    std::unique_ptr<ProcessReader> m_processReader;
+    std::stop_source m_pageStop;
     // Accessed by the serialized worker tasks.
     std::unique_ptr<CpuCollector> m_cpuCollector;
     std::unique_ptr<MemoryPageCollector> m_memoryCollector;
-    std::unique_ptr<ProcessCollector> m_processCollector;
+    std::unique_ptr<ProcessNames> m_processNames;
+    std::unique_ptr<MemoryReaders> m_memoryReaders;
     ProcessCollector::Sweep m_processSweep = ProcessCollector::Sweep::Full;
     std::optional<CpuSampleTime> m_processSampleTime;
+    bool m_processStuck = false; // In the last update of Processes.
     struct NetworkCapture;
     std::unique_ptr<NetworkCapture> m_networkCapture;
     // The factory hooks are used only by transport fixtures.
@@ -302,6 +318,7 @@ private:
     bool m_hasCoreTemperatureSensors = false;
     bool m_regularSamplePending = false;
     bool m_refreshPssOnNextSample = true;
+    quint64 m_appCpuSeries = 0; // Of the CPU figures in the table.
     bool m_immediateSamplePending = true;
     bool m_resetPowerOnNextSample = false;
     bool m_resetUsageOnNextSample = false;
@@ -349,6 +366,7 @@ private:
     void refreshGpu();
     void drainSamples();
     void applyResult(Refresh &result);
+    void applyProcesses(const Refresh &result);
     struct Graphs {
         bool cpu, memory, disk, network, gpu;
         bool diskWatch; // Finding disks, also while there is none to record.
@@ -492,6 +510,10 @@ private:
     std::optional<std::stop_source> m_closeSignals;
     std::function<void()> m_quitForTest;
     bool m_endingTask = false;
+    std::shared_ptr<SignalGuard> m_endGuard;
+    QPointer<QObject> m_endStep; // End Task waits for one of these two.
+    QPointer<QMessageBox> m_endQuestion;
+    ActionJobs m_applicationJobs{2}; // End Task takes over from Close, and Close from an earlier one.
     std::shared_ptr<const EndTaskSource> m_endTaskSource; // Fixture tests only.
     QTimer *m_timer = nullptr;
     QLabel *m_penguin;
@@ -518,6 +540,7 @@ private:
     QTreeView *m_apps;
     QLabel *m_appsNotice = nullptr;
     AppInfo m_appInfo;
+    bool m_processesStalled = false;
     ApplicationMemoryModel *m_model;
 };
 }

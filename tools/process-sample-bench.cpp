@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "processes/procdata.h"
+#include "tests/namedprocesses.h"
 #include "sample-bench_p.h"
 
 #include <QCoreApplication>
@@ -182,7 +183,7 @@ int main(int argc, char **argv)
     };
     using Sweep = ProcessCollector::Sweep;
     using Cpu = ProcessCollector::CpuUpdate;
-    ProcessCollector collector;
+    NamedProcesses collector;
     MemoryCollector apps(systemPaths());
     Measure cold, full, even, odd, coldAttribution, attribution, combinedEven, combinedOdd, invalidatedEven, invalidatedOdd;
     for (int i = 0; i < samples; ++i) {

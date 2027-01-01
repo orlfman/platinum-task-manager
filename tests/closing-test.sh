@@ -8,7 +8,7 @@ set -euo pipefail
 app=$1 preload=$2
 scratch=$PTM_TEST_BUS_DIR
 export XDG_CURRENT_DESKTOP=KDE QT_QPA_PLATFORM=offscreen HOME="$scratch/home"
-mkdir -p "$HOME" "$scratch"/net/{wayland-sessions,Pictures}
+mkdir -p "$HOME" "$scratch"/net/{wayland-sessions,Pictures,applications}
 printf '[Desktop Entry]\nName=Plasma\nX-KDE-PluginInfo-Version=6.8.3\n' > "$scratch/net/wayland-sessions/plasma.desktop"
 printf 'XDG_PICTURES_DIR="%s/net/Pictures"\n' "$scratch" > "$XDG_CONFIG_HOME/user-dirs.dirs"
 # A sanitizer's library has to come first.
@@ -24,7 +24,7 @@ run() { # name, end: normal, early or either, environment
     local expected=$'closing\ntorn down'
     [[ $end == early ]] && expected=closing
     # 100 ms for a thread that's stuck, and some for a slow computer.
-    if [[ $name == version* ]] && ((now - start > 700000)); then
+    if [[ $name == version* || $name == "menu folder" ]] && ((now - start > 700000)); then
         echo "FAIL: $name takes too long"
         failed=1
     fi
@@ -37,11 +37,18 @@ run() { # name, end: normal, early or either, environment
 failed=0
 run "nothing busy" normal
 run "version of the desktop" early PTM_CLOSE_HANG="$scratch/net/wayland-sessions"
+# The app list. Closing before anybody has noticed the stall, and after it. The
+# next start has the name of the service again (it would only activate the first).
+for page in "" 1; do
+    run "menu folder${page:+, noticed}" early PTM_CLOSE_HANG="$scratch/net/applications" PTM_CLOSE_LATER="$page"
+    run "started again" normal
+done
 run "screenshot" early PTM_CLOSE_HANG="$scratch/net/Pictures" PTM_CLOSE_SCREENSHOT=1
 [[ -z $(ls "$scratch/net/Pictures") ]] || { echo "FAIL: a picture that was never saved"; failed=1; }
 # Fast enough for a normal end or not. It must not crash.
 for ms in 1 10 30 100; do
     run "the drive comes back after $ms ms" either PTM_CLOSE_HANG="$scratch/net/wayland-sessions" PTM_CLOSE_RELEASE=$ms
+    run "the menu folder comes back after $ms ms" either PTM_CLOSE_HANG="$scratch/net/applications" PTM_CLOSE_RELEASE=$ms
 done
 # A slow but healthy drive still gets the whole picture.
 run "slow screenshot" normal PTM_CLOSE_HANG="$scratch/net/Pictures" PTM_CLOSE_SCREENSHOT=1 PTM_CLOSE_RELEASE=400

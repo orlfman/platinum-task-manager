@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "programwatch_p.h"
+#include "progress_p.h"
 
 #include <QDir>
 #include <QFile>
@@ -26,9 +27,14 @@ ProgramWatch::~ProgramWatch()
 
 std::optional<ProgramWatch::Stamp> ProgramWatch::stamp(const QByteArray &path)
 {
+    if (!m_evidence->begin("look", path))
+        return std::nullopt;
     struct stat st{};
-    if (uninterrupted([&] { return ::lstat(path.constData(), &st); }) != 0) {
-        m_evidence->check(errno, path);
+    const int result = uninterrupted([&] { return ::lstat(path.constData(), &st); });
+    const int error = errno;
+    Progress::made();
+    if (result != 0) {
+        m_evidence->check(error, path);
         return std::nullopt;
     }
     // The contents of a folder have names of their own.
@@ -55,7 +61,7 @@ std::optional<ProgramWatch::Stamp> ProgramWatch::remember(const QByteArray &fold
     auto known = std::ranges::lower_bound(m_folders, folder, {}, &Folder::path);
     if (known == m_folders.end() || known->path != folder) {
         // Without a watch, changed() looks at the names itself.
-        const int watch = m_fd < 0 ? -1 : ::inotify_add_watch(m_fd, folder.isEmpty() ? "/" : folder.constData(),
+        const int watch = m_fd < 0 || !m_evidence->begin("watch", folder) ? -1 : ::inotify_add_watch(m_fd, folder.isEmpty() ? "/" : folder.constData(),
             IN_CREATE | IN_DELETE | IN_MOVED_FROM | IN_MOVED_TO | IN_CLOSE_WRITE | IN_ATTRIB | IN_DELETE_SELF | IN_MOVE_SELF
                 | IN_ONLYDIR);
         known = m_folders.insert(known, {folder, watch, {}});
@@ -102,6 +108,8 @@ std::optional<QByteArray> ProgramWatch::follow(const QString &path, const QStrin
         if (S_ISLNK(found->mode)) {
             char target[PATH_MAX];
             const auto link = folder + '/' + part;
+            if (!m_evidence->begin("follow", link))
+                return std::nullopt;
             const auto size = uninterrupted([&] { return ::readlink(link.constData(), target, sizeof(target)); });
             if (size < 0 && errno == EINVAL && ++links <= 40) {
                 parts.prepend(part); // Replaced by a file just now. Look again.

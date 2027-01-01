@@ -2,12 +2,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "procdata.h"
+#include "data/progress_p.h"
 #include "data/samplefile_p.h"
-
-#include <QCryptographicHash>
 #include "data/systemdata.h"
 
 #include <QCoreApplication>
+#include <QCryptographicHash>
 #include <QFile>
 #include <QFileInfo>
 
@@ -166,16 +166,18 @@ bool ownsDirectory(int directory, uint uid, ino_t *inode = nullptr)
     return true;
 }
 
-struct ScannedProcess {
-    uint pid;
-    ino_t inode;
-    StatSample stat;
-};
-
 ssize_t readCommandBytes(int directory, char (&buffer)[CommandLineLimit])
 {
     const Fd file{::openat(directory, "cmdline", O_RDONLY | O_CLOEXEC)};
-    return file.value < 0 ? -1 : ::read(file.value, buffer, sizeof(buffer));
+    if (file.value < 0)
+        return -1;
+    // The same goes for this as for smaps_rollup below.
+    Progress::about("command", "");
+    const auto size = ::read(file.value, buffer, sizeof(buffer));
+    const int error = errno;
+    Progress::made();
+    errno = error;
+    return size;
 }
 
 std::string_view basename(std::string_view path)
@@ -332,7 +334,13 @@ ProcessPaths::ProcessPaths()
 {
 }
 
-struct ProcessCollector::Ownership {
+struct ProcessCollector::ScannedProcess {
+    uint pid;
+    ino_t inode;
+    StatSample stat;
+};
+
+struct ProcessNames::Ownership {
     enum class CgroupChange { None, Modified, Topology };
 
     QHash<uint, quint64> identities;
@@ -344,6 +352,8 @@ struct ProcessCollector::Ownership {
     bool dirty = true;
     bool rebuildWatches;
     std::optional<std::chrono::steady_clock::time_point> lastWatchFailure;
+    ProcessNames::Version version;
+    ProcessCollector::Changes changes;
 
     explicit Ownership(bool watchEnabled) : rebuildWatches(watchEnabled) {}
 
@@ -474,23 +484,9 @@ struct ProcessCollector::Ownership {
     }
 };
 
-ProcessCollector::ProcessCollector(ProcessPaths paths) : m_paths(std::move(paths))
-{
-    static_assert(!std::is_copy_constructible_v<Ownership>);
-    static_assert(!std::is_copy_assignable_v<Ownership>);
-}
+ProcessCollector::ProcessCollector(ProcessPaths paths) : m_paths(std::move(paths)) {}
 
 ProcessCollector::~ProcessCollector() = default;
-
-quint64 ProcessCollector::ownershipReads() const
-{
-    return m_ownership ? m_ownership->reads : 0;
-}
-
-quint64 ProcessCollector::watchRebuilds() const
-{
-    return m_ownership ? m_ownership->rebuilds : 0;
-}
 
 ProcessCpuCapture ProcessCollector::captureCpu(std::optional<CpuTicks> system) const
 {
@@ -532,7 +528,7 @@ void ProcessCollector::assignSweepHalves()
 }
 
 std::optional<QList<ProcessRow>> ProcessCollector::sample(const ProcessCpuCapture &cpu, Sweep sweep, CpuUpdate update,
-                                                        MemoryCollector *apps, std::stop_token stop, bool refreshOwners)
+                                                          std::stop_token stop)
 {
     if (stop.stop_requested() || (sweep != Sweep::Full && sweep != Sweep::Cached && sweep != m_nextHalf)) {
         return std::nullopt;
@@ -575,6 +571,7 @@ std::optional<QList<ProcessRow>> ProcessCollector::sample(const ProcessCpuCaptur
         if (const auto stat = readStat(directory.value)) {
             scanned.append({pid, inode, *stat});
         }
+        Progress::made();
     }
 
     if (sweep == Sweep::Full || sweep == Sweep::Even) {
@@ -601,7 +598,6 @@ std::optional<QList<ProcessRow>> ProcessCollector::sample(const ProcessCpuCaptur
     const auto total = update == CpuUpdate::Regular ? totalCpuDelta(m_previousCpu.system, cpu.system) : std::nullopt;
     const auto sampleNumber = ++m_sampleNumber;
     std::optional<bool> rollupUnavailable;
-    bool programChanged = false;
     QList<ProcessRow> rows;
     rows.reserve(scanned.size());
     for (auto &process : scanned) {
@@ -639,6 +635,9 @@ std::optional<QList<ProcessRow>> ProcessCollector::sample(const ProcessCpuCaptur
                     if (!lastRollup) {
                         lastRollup = m_paths.rollupClock();
                     }
+                    // The kernel takes the lock of the process for this. One that maps a
+                    // file on a dead drive can hold it (#753).
+                    Progress::about("memory", pidName);
                     pss = pssKib(rollup.value, error);
                     const auto finished = m_paths.rollupClock();
                     rollupTime = std::chrono::duration_cast<std::chrono::nanoseconds>(finished - *lastRollup);
@@ -648,6 +647,9 @@ std::optional<QList<ProcessRow>> ProcessCollector::sample(const ProcessCpuCaptur
                 }
             }
         }
+        // The next read can wait as well. What the cache says stays true.
+        if (stop.stop_requested())
+            return std::nullopt;
         ProcessName resolved;
         if (refreshName) {
             resolved = readName(directory.value, stat);
@@ -702,16 +704,17 @@ std::optional<QList<ProcessRow>> ProcessCollector::sample(const ProcessCpuCaptur
             }
         }
 
+        Progress::made();
         cache.pss = pss;
         if (pss && rollupTime.count() > 0) {
             cache.rollupTime = rollupTime;
         }
         cache.memoryAttempted = true;
         if (refreshName) {
-            // The owner depends on the program, not on the name.
-            programChanged |= sameProcess && !isTerminal && !cache.terminal && cache.programPath != resolved.path;
-            if (!m_paths.sessionScope.isEmpty())
-                programChanged |= sameProcess && (cache.nameHash != stat.nameHash || cache.denied != resolved.denied);
+            // Counted right away, because the cache changes even if this sample
+            // is stopped. The owner depends on the program, not on the name.
+            m_changes.programs += sameProcess && !isTerminal && !cache.terminal && cache.programPath != resolved.path;
+            m_changes.names += sameProcess && (cache.nameHash != stat.nameHash || cache.denied != resolved.denied);
             cache.denied = resolved.denied;
             cache.nameHash = stat.nameHash;
             cache.terminal = isTerminal;
@@ -742,90 +745,6 @@ std::optional<QList<ProcessRow>> ProcessCollector::sample(const ProcessCpuCaptur
         rows.append(ProcessRow{{process.pid, stat.startTime}, cache.name, cache.programPath, stat.state,
                                stat.threads, percent, memory, {}});
     }
-    if (apps && !stop.stop_requested()) {
-        if (!m_ownership)
-            m_ownership = std::make_unique<Ownership>(!m_paths.appSlice.isEmpty());
-        auto &ownership = *m_ownership;
-        const bool desktopChanged = apps->refreshProcessDesktopFiles();
-        const auto change = ownership.cgroupsChanged(m_paths.cgroupWatch);
-        const bool unhealthy = ownership.lastWatchFailure.has_value();
-        std::chrono::steady_clock::time_point now;
-        ownership.rebuildWatches |= change == Ownership::CgroupChange::Topology
-            || (refreshOwners && !m_paths.appSlice.isEmpty());
-        if (unhealthy) {
-            now = m_paths.watchClock();
-            ownership.rebuildWatches = refreshOwners
-                || (now >= *ownership.lastWatchFailure && now - *ownership.lastWatchFailure >= 30s);
-        }
-        ownership.dirty |= programChanged || refreshOwners || desktopChanged || ownership.rebuildWatches || unhealthy
-            || change != Ownership::CgroupChange::None
-            || rows.size() != ownership.identities.size()
-            || std::ranges::any_of(std::as_const(rows), [&](const ProcessRow &row) {
-                const auto it = ownership.identities.constFind(row.identity.pid);
-                return it == ownership.identities.cend() || *it != row.identity.startTime;
-            });
-        if (ownership.dirty) {
-            if (ownership.rebuildWatches) {
-                ownership.rebuildWatches = false;
-                if (ownership.watchCgroups(m_paths))
-                    ownership.lastWatchFailure.reset();
-                else
-                    ownership.lastWatchFailure = unhealthy ? now : m_paths.watchClock();
-            }
-            QList<MemoryCollector::OwnerProcess> attribution;
-            attribution.reserve(rows.size());
-            auto source = scanned.cbegin();
-            for (const auto &row : std::as_const(rows)) {
-                if (stop.stop_requested())
-                    return std::nullopt;
-                while (source->pid != row.identity.pid)
-                    ++source;
-                QByteArray nameSpace;
-                if (!terminalProcess(row.state) && !row.programPath.isEmpty()) {
-                    // Match the directory captured by the walk before and after
-                    // reading the link. No process file is opened for attribution.
-                    char path[std::numeric_limits<uint>::digits10 + sizeof("/ns/mnt") + 1];
-                    const auto end = std::to_chars(path, path + sizeof(path), source->pid).ptr;
-                    *end = '\0';
-                    struct stat info{};
-                    const auto stillOwned = [&] {
-                        return ::fstatat(fd, path, &info, AT_SYMLINK_NOFOLLOW) == 0
-                            && info.st_ino == source->inode && info.st_uid == m_paths.uid;
-                    };
-                    if (stillOwned()) {
-                        std::memcpy(end, "/ns/mnt", sizeof("/ns/mnt"));
-                        nameSpace = mountNamespaceAt(fd, path);
-                        *end = '\0';
-                        if (!stillOwned())
-                            nameSpace.clear();
-                    }
-                }
-                attribution.append(MemoryCollector::OwnerProcess{source->pid, source->stat.parent,
-                    source->stat.startTime, source->stat.nameHash, row.programPath, terminalProcess(row.state), nameSpace,
-                    m_cache.constFind(source->pid)->denied});
-            }
-            const auto hostMount = mountNamespaceAt(fd, "self/ns/mnt");
-            QHash<QString, MemoryCollector::ProcessApplication> applications;
-            ++ownership.reads;
-            auto owners = apps->readProcessOwners(stop, &attribution, &hostMount, &applications);
-            if (stop.stop_requested())
-                return std::nullopt;
-            ownership.owners = std::move(owners);
-            ownership.applications = std::move(applications);
-            ownership.identities.clear();
-            ownership.identities.reserve(rows.size());
-            for (const auto &row : std::as_const(rows))
-                ownership.identities.insert(row.identity.pid, row.identity.startTime);
-            ownership.dirty = false;
-        }
-        for (auto &row : rows) {
-            row.appId = ownership.owners.value(row.identity.pid);
-            if (const auto app = ownership.applications.constFind(row.appId); app != ownership.applications.cend()) {
-                row.appName = app->name;
-                row.appIcon = app->icon;
-            }
-        }
-    }
     if (stop.stop_requested()) {
         return std::nullopt;
     }
@@ -845,7 +764,149 @@ std::optional<QList<ProcessRow>> ProcessCollector::sample(const ProcessCpuCaptur
     m_cache.removeIf([sampleNumber](auto entry) { return entry.value().seen != sampleNumber; });
     if (sweep != Sweep::Cached)
         m_nextHalf = sweep == Sweep::Even ? Sweep::Odd : Sweep::Even;
+    m_scanned.swap(scanned);
     return rows;
+}
+
+void ProcessCollector::forget()
+{
+    m_cache.clear();
+    m_scanned.clear();
+    m_previousCpu = {};
+    m_nextHalf = Sweep::Even;
+    // Nobody can tell any more whether a process runs the same program as before,
+    // so its app has to be found again (#759).
+    ++m_changes.programs;
+    ++m_changes.names;
+}
+
+std::optional<OwnerCapture> ProcessCollector::ownerCapture(std::stop_token stop) const
+{
+    const Fd root{::open(m_paths.root.constData(), DirectoryFlags)};
+    if (root.value < 0)
+        return std::nullopt;
+    OwnerCapture result;
+    result.processes.reserve(m_scanned.size());
+    for (const auto &source : m_scanned) {
+        if (stop.stop_requested())
+            return std::nullopt;
+        const auto cached = m_cache.constFind(source.pid);
+        // Only those that got a row.
+        if (cached == m_cache.cend() || cached->startTime != source.stat.startTime)
+            continue;
+        QByteArray nameSpace;
+        if (!cached->terminal && !cached->programPath.isEmpty()) {
+            // Match the directory captured by the walk before and after
+            // reading the link. No process file is opened for attribution.
+            char path[std::numeric_limits<uint>::digits10 + sizeof("/ns/mnt") + 1];
+            const auto end = std::to_chars(path, path + sizeof(path), source.pid).ptr;
+            *end = '\0';
+            struct stat info{};
+            const auto stillOwned = [&] {
+                return ::fstatat(root.value, path, &info, AT_SYMLINK_NOFOLLOW) == 0
+                    && info.st_ino == source.inode && info.st_uid == m_paths.uid;
+            };
+            if (stillOwned()) {
+                std::memcpy(end, "/ns/mnt", sizeof("/ns/mnt"));
+                nameSpace = mountNamespaceAt(root.value, path);
+                *end = '\0';
+                if (!stillOwned())
+                    nameSpace.clear();
+            }
+        }
+        result.processes.append({source.pid, source.stat.parent, source.stat.startTime, source.stat.nameHash,
+                                 cached->programPath, cached->terminal, nameSpace, cached->denied});
+        Progress::made();
+    }
+    result.hostMount = mountNamespaceAt(root.value, "self/ns/mnt");
+    return result;
+}
+
+ProcessNames::ProcessNames(ProcessPaths paths) : m_paths(std::move(paths)), m_sessionKnown(!m_paths.sessionScope.isEmpty())
+{
+    static_assert(!std::is_copy_constructible_v<Ownership>);
+    static_assert(!std::is_copy_assignable_v<Ownership>);
+}
+
+ProcessNames::~ProcessNames() = default;
+
+quint64 ProcessNames::ownershipReads() const
+{
+    return m_ownership ? m_ownership->reads : 0;
+}
+
+quint64 ProcessNames::watchRebuilds() const
+{
+    return m_ownership ? m_ownership->rebuilds : 0;
+}
+
+void ProcessNames::apply(QList<ProcessRow> &rows, ProcessCollector::Changes changes, const Source &source, bool again)
+{
+    if (!m_ownership)
+        m_ownership = std::make_unique<Ownership>(!m_paths.appSlice.isEmpty());
+    auto &ownership = *m_ownership;
+    if (!m_sessionKnown && source.session) {
+        if (auto folder = source.session()) {
+            m_sessionKnown = true;
+            m_paths.sessionScope = std::move(*folder);
+            if (!m_paths.sessionScope.isEmpty()) {
+                ownership.dirty = true;
+                ownership.rebuildWatches |= !m_paths.appSlice.isEmpty();
+            }
+        }
+    }
+    const auto version = source.version();
+    const auto change = ownership.cgroupsChanged(m_paths.cgroupWatch);
+    const bool unhealthy = ownership.lastWatchFailure.has_value();
+    std::chrono::steady_clock::time_point now;
+    ownership.rebuildWatches |= change == Ownership::CgroupChange::Topology || (again && !m_paths.appSlice.isEmpty());
+    if (unhealthy) {
+        now = m_paths.watchClock();
+        ownership.rebuildWatches = again
+            || (now >= *ownership.lastWatchFailure && now - *ownership.lastWatchFailure >= 30s);
+    }
+    const bool programs = changes.programs != ownership.changes.programs
+        || (!m_paths.sessionScope.isEmpty() && changes.names != ownership.changes.names);
+    ownership.dirty |= programs || again || !version || version != ownership.version || ownership.rebuildWatches || unhealthy
+        || change != Ownership::CgroupChange::None
+        || rows.size() != ownership.identities.size()
+        || std::ranges::any_of(std::as_const(rows), [&](const ProcessRow &row) {
+            const auto it = ownership.identities.constFind(row.identity.pid);
+            return it == ownership.identities.cend() || *it != row.identity.startTime;
+        });
+    // It stays out of date until there is an answer.
+    if (!version)
+        return;
+    if (ownership.dirty) {
+        if (ownership.rebuildWatches) {
+            ownership.rebuildWatches = false;
+            if (ownership.watchCgroups(m_paths))
+                ownership.lastWatchFailure.reset();
+            else
+                ownership.lastWatchFailure = unhealthy ? now : m_paths.watchClock();
+        }
+        ++ownership.reads;
+        auto processes = source.processes();
+        auto owners = processes ? source.owners(std::move(*processes)) : std::nullopt;
+        if (!owners)
+            return;
+        ownership.owners = std::move(owners->apps);
+        ownership.applications = std::move(owners->names);
+        ownership.version = owners->version;
+        ownership.changes = changes;
+        ownership.identities.clear();
+        ownership.identities.reserve(rows.size());
+        for (const auto &row : std::as_const(rows))
+            ownership.identities.insert(row.identity.pid, row.identity.startTime);
+        ownership.dirty = false;
+    }
+    for (auto &row : rows) {
+        row.appId = ownership.owners.value(row.identity.pid);
+        if (const auto app = ownership.applications.constFind(row.appId); app != ownership.applications.cend()) {
+            row.appName = app->name;
+            row.appIcon = app->icon;
+        }
+    }
 }
 
 bool terminalProcess(char state)

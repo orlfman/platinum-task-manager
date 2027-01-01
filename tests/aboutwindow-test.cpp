@@ -22,6 +22,7 @@
 #include "processes/procpage.h"
 #include "network-fixture.h"
 #include "data/detached_p.h"
+#include "barrier.h"
 #include "hang.h"
 #include "screenshot-fixture.h"
 #include "processes/windowtasks.h"
@@ -280,6 +281,7 @@ extern "C" ssize_t __wrap_readlink(const char *path, char *target, size_t size)
     return __real_readlink(path, target, size);
 }
 
+static std::function<void()> onNamespace; // Before the mount namespace of a process is read.
 extern "C" ssize_t __real_readlinkat(int directory, const char *name, char *target, size_t size);
 extern "C" ssize_t __wrap_readlinkat(int directory, const char *name, char *target, size_t size)
 {
@@ -287,6 +289,8 @@ extern "C" ssize_t __wrap_readlinkat(int directory, const char *name, char *targ
         errno = EACCES;
         return -1;
     }
+    if (onNamespace && QByteArrayView(name).endsWith("/ns/mnt"))
+        onNamespace();
     return __real_readlinkat(directory, name, target, size);
 }
 
@@ -423,20 +427,23 @@ struct EndTaskFixture : Fixture {
         [this] { ++sessionReads; return sessions; },
         [this](int pid) {
             const int fd = eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK);
+            const std::scoped_lock lock(mutex); // Two actions can be here at once.
             if (fd >= 0)
                 handles.insert(fd, pid);
             return fd;
         },
         [this](int fd, int signal) {
+            const std::scoped_lock lock(mutex);
             sent.append({handles.value(fd), signal});
             return 0;
         },
         {}
     };
+    std::mutex mutex;
     QHash<int, int> handles;
     QList<std::pair<int, int>> sent;
     int sessions = 1;
-    int sessionReads = 0;
+    std::atomic_int sessionReads = 0;
 
     void process(int pid, const QByteArray &scope = {}, const QByteArray &environment = {},
                  const QString &executable = u"/usr/bin/sleep"_s)
@@ -499,6 +506,32 @@ QString plainTooltip(const QString &html)
     QTextDocument document;
     document.setHtml(html);
     return document.toPlainText();
+}
+
+#ifdef __SANITIZE_THREAD__
+constexpr bool ThreadSanitizer = true; // It has a thread of its own with the name of the program.
+#else
+constexpr bool ThreadSanitizer = false;
+#endif
+
+// Whether no step of an action is running any more, without delivering a result.
+bool stepsDone()
+{
+    for (int i = 0; i < 1000; ++i) {
+        bool running = false;
+        for (const auto &task : QDir(u"/proc/self/task"_s).entryList(QDir::Dirs | QDir::NoDotAndDotDot)) {
+            QFile comm(u"/proc/self/task/"_s + task + u"/comm"_s);
+            if (!comm.open(QIODevice::ReadOnly))
+                continue;
+            // One that has just begun still has the name of the program.
+            const auto name = comm.readAll();
+            running |= name == "ptm-action\n" || (name == "about-window-te\n" && task != QString::number(getpid()) && !ThreadSanitizer);
+        }
+        if (!running)
+            return true;
+        QTest::qSleep(5);
+    }
+    return false;
 }
 
 void requestContextMenu(QTreeView *tree, const QPoint &pos,
@@ -977,7 +1010,7 @@ private Q_SLOTS:
         window.activateWindow();
         QVERIFY(QTest::qWaitForWindowActive(&window));
         QTRY_VERIFY(window.m_machine && !window.m_refreshActive);
-        QVERIFY(!window.m_processPage && !window.m_processCollector);
+        QVERIFY(!window.m_processPage && !window.m_processReader);
         const int floor = window.minimumWidth();
         auto *rail = window.findChild<QListWidget *>();
         const QStringList names{u"Applications"_s, u"Processes"_s, u"CPU"_s, u"Memory"_s, u"Disk"_s, u"Network"_s, u"GPU"_s};
@@ -1102,7 +1135,7 @@ private Q_SLOTS:
             QTRY_VERIFY(!window.m_refreshActive);
             QCOMPARE(trace.walks, 0);
         }
-        QVERIFY(!window.m_processCollector && !window.m_processPage);
+        QVERIFY(!window.m_processReader && !window.m_processPage);
         trace.calls.clear();
         trace.freshRollups = 0; // Applications had one fixture rollup of its own.
         window.selectPage(Page::Processes);
@@ -1112,7 +1145,7 @@ private Q_SLOTS:
         const int firstPss = trace.calls.indexOf(u"rollup"_s);
         QCOMPARE(trace.calls.mid(2, firstPss - 2).count(u"process"_s), 4);
         QCOMPARE(trace.freshRollups, 4);
-        QCOMPARE(window.m_processCollector->ownershipReads(), 1u);
+        QCOMPARE(window.m_processNames->ownershipReads(), 1u);
         const auto appsReads = window.steadyStateCounters().memoryReadRequests;
         auto *table = window.m_processPage->findChild<QTableView *>();
         QCOMPARE(table->model()->rowCount(), 4);
@@ -1134,7 +1167,7 @@ private Q_SLOTS:
         tick(110);
         const int firstHalf = trace.freshRollups;
         QVERIFY(firstHalf > 0 && firstHalf < 4);
-        QCOMPARE(window.m_processCollector->ownershipReads(), 1u);
+        QCOMPARE(window.m_processNames->ownershipReads(), 1u);
         QCOMPARE(table->model()->index(0, 3).data().toString(), u"0.0%"_s);
         const auto sweep = window.m_processSweep;
         const auto readCount = trace.walks;
@@ -1167,14 +1200,14 @@ private Q_SLOTS:
 
         tick(120);
         QCOMPARE(trace.freshRollups + firstHalf, 4);
-        QCOMPARE(window.m_processCollector->ownershipReads(), 1u);
+        QCOMPARE(window.m_processNames->ownershipReads(), 1u);
         QCOMPARE(window.m_memoryHistory.size(), points + 2);
         QCOMPARE(window.m_cpuHistory.size(), cpuPoints + 2);
         QCOMPARE(window.steadyStateCounters().memoryReadRequests, appsReads);
 
         proc(22, 15);
         tick(130);
-        QCOMPARE(window.m_processCollector->ownershipReads(), 2u);
+        QCOMPARE(window.m_processNames->ownershipReads(), 2u);
         trace.freshRollups = 0;
         window.hide();
         QVERIFY(!window.m_samplingCadence);
@@ -1186,7 +1219,7 @@ private Q_SLOTS:
         window.show();
         QTRY_VERIFY(!window.m_refreshActive && window.m_samplingCadence);
         QCOMPARE(trace.freshRollups, 4);
-        QCOMPARE(window.m_processCollector->ownershipReads(), 2u);
+        QCOMPARE(window.m_processNames->ownershipReads(), 2u);
         QCOMPARE(table->model()->index(0, 3).data().toString(), u"—"_s);
         tick(140);
         QVERIFY(window.m_memoryHistory.last().breakBefore && window.m_cpuHistory.last().breakBefore);
@@ -1210,7 +1243,7 @@ private Q_SLOTS:
         QCOMPARE(trace.walks, walks);
         window.selectPage(Page::Processes);
         QTRY_VERIFY(!window.m_refreshActive);
-        QCOMPARE(window.m_processCollector->ownershipReads(), 3u);
+        QCOMPARE(window.m_processNames->ownershipReads(), 3u);
     }
 
     void networkNavigation()
@@ -2544,7 +2577,7 @@ private Q_SLOTS:
             QCOMPARE(w.m_memoryHistory.size(), 1);
             QCOMPARE(bool(w.m_networkCapture), page != Page::Network);
             QVERIFY(!w.m_networkWatcher && !w.m_networkNotifier);
-            QVERIFY(!w.m_memoryCollector && !w.m_gpuCollector && !w.m_processCollector);
+            QVERIFY(!w.m_memoryCollector && !w.m_gpuCollector && !w.m_processReader);
             QCOMPARE(w.m_networkResyncPending, page == Page::Network);
             QVERIFY(w.m_gpuPending);
             if (w.m_cpuPage)
@@ -6902,7 +6935,7 @@ private Q_SLOTS:
         window.m_cpuCollector = std::make_unique<About::CpuCollector>(fixture.paths, *window.m_machine,
                                                                      [&now] { return now; });
         window.m_memoryCollector = std::make_unique<About::MemoryPageCollector>(
-            window.m_collector->memoryReaders(),
+            *window.m_memoryReaders,
             [](const About::SystemPaths &) { return About::MemoryProperties{}; },
             [&now] { return now.boottime; },
             [&](const QString &) -> About::MemoryPageCollector::DimmReading {
@@ -7641,7 +7674,7 @@ private Q_SLOTS:
         window.m_cpuCollector = std::make_unique<About::CpuCollector>(fixture.paths, *window.m_machine,
                                                                      [&now] { return now; });
         window.m_memoryCollector = std::make_unique<About::MemoryPageCollector>(
-            window.m_collector->memoryReaders(),
+            *window.m_memoryReaders,
             [](const About::SystemPaths &) { return About::MemoryProperties{}; },
             [&now] { return now.boottime; },
             [&](const QString &) -> About::MemoryPageCollector::DimmReading {
@@ -7736,7 +7769,7 @@ private Q_SLOTS:
         window.m_cpuCollector = std::make_unique<About::CpuCollector>(fixture.paths, *window.m_machine,
                                                                      [&now] { return now; });
         window.m_memoryCollector = std::make_unique<About::MemoryPageCollector>(
-            window.m_collector->memoryReaders(),
+            *window.m_memoryReaders,
             [](const About::SystemPaths &) { return About::MemoryProperties{}; },
             [&now] { return now.boottime; },
             [&](const QString &) -> About::MemoryPageCollector::DimmReading {
@@ -13756,7 +13789,7 @@ private Q_SLOTS:
         const auto result = About::endTask(*prepared);
         QCOMPARE(result.ended, allow ? 2 : 0);
         QCOMPARE(result.skipped.session, allow ? 0 : 2);
-        QCOMPARE(f.sessionReads, reads);
+        QCOMPARE(f.sessionReads.load(), reads);
     }
 
     void endTaskLogindState()
@@ -14004,7 +14037,7 @@ private Q_SLOTS:
         QTest::keyClick(confirm, Qt::Key_Return);
         QTRY_VERIFY(!window.findChild<QMessageBox *>());
         QVERIFY(window.m_endTask->isEnabled());
-        QCOMPARE(f.sessionReads, 1);
+        QCOMPARE(f.sessionReads.load(), 1);
         QVERIFY(f.sent.isEmpty());
     }
 
@@ -14395,7 +14428,7 @@ private Q_SLOTS:
         window.m_closeApplication->trigger();
         // Finish the worker without delivering its queued result. End Task
         // starts before the plugin has identified the window list.
-        QVERIFY(QThreadPool::globalInstance()->waitForDone(5000));
+        QVERIFY(stepsDone());
         QVERIFY(window.m_closes.contains(app.id) && !window.m_tasks);
         window.endApplication(other.id);
         QTRY_VERIFY(window.findChild<QMessageBox *>());
@@ -14413,6 +14446,685 @@ private Q_SLOTS:
         box->reject();
         QTRY_VERIFY(!window.m_endingTask && !window.findChild<QMessageBox *>());
         checkCloseReleased(window, tasks, f);
+        QVERIFY(f.sent.isEmpty());
+    }
+
+private:
+    // Short times for the window, which can't move its own timers.
+    struct ShortLimits {
+        const About::Limits::Values before = About::Limits::values;
+        explicit ShortLimits(std::chrono::milliseconds whole = std::chrono::milliseconds(1000)) { About::Limits::values = {std::chrono::milliseconds(150), whole, std::chrono::milliseconds(300), whole / 2, whole / 2}; }
+        ~ShortLimits() { About::Limits::values = before; }
+    };
+
+    // An app with two processes, and all that the pages read about them.
+    struct StallFixture : EndTaskFixture {
+        int busy = 100;
+        StallFixture()
+        {
+            write(u"proc/meminfo"_s, "MemTotal: 1000 kB\nMemFree: 300 kB\nMemAvailable: 400 kB\n");
+            write(u"proc/swaps"_s, "Filename Type Size Used Priority\n");
+            tick();
+            for (int pid : {20, 21}) {
+                const auto unit = u"/user.slice/user-%1.slice/user@%1.service/app.slice/app-editor-123.scope"_s.arg(paths.uid);
+                process(pid, unit.toUtf8());
+                command(pid, "editor", "editor\0"_ba, paths.uid);
+                pss(pid, 100);
+            }
+            app(u"editor"_s, 20, "Editor", "Exec=/usr/bin/sleep\n");
+            write(u"sys/fs/cgroup/user.slice/user-%1.slice/user@%1.service/app.slice/app-editor-123.scope/cgroup.procs"_s.arg(paths.uid), "20\n21\n");
+        }
+        void tick()
+        {
+            busy += 10;
+            const auto line = QByteArray::number(busy) + " 0 0 " + QByteArray::number(busy * 9) + '\n';
+            write(u"proc/stat"_s, "cpu " + line + "cpu0 " + line + "intr 0\n");
+        }
+        // So that all entries are looked at again.
+        void newEntry(const QString &id) { write(u"usr/share/applications/"_s + id + u".desktop"_s, "[Desktop Entry]\nType=Application\nName=New\nExec=/none\n"); }
+    };
+
+    static void update(Window &window, StallFixture &f)
+    {
+        f.tick();
+        window.refresh();
+        QTRY_VERIFY(!window.m_refreshActive && !window.m_immediateSamplePending);
+    }
+    // As many updates as the check after a stall needs.
+    static bool updatesUntil(Window &window, StallFixture &f, const std::function<bool()> &done)
+    {
+        for (int i = 0; i < 100 && !done(); ++i) {
+            update(window, f);
+            QTest::qWait(10);
+        }
+        return done();
+    }
+
+private Q_SLOTS:
+    void stalledApplications_data()
+    {
+        QTest::addColumn<bool>("warm");
+        QTest::newRow("from the start") << false;
+        QTest::newRow("later") << true;
+    }
+
+    // Everything but the apps goes on, and the last rows stay (#654, #713, #718).
+    void stalledApplications()
+    {
+        QFETCH(bool, warm);
+        const ShortLimits limits;
+        StallFixture f;
+        Barrier barrier("list", "/usr/share/applications");
+        if (warm)
+            barrier.open();
+        Window window(f.paths);
+        window.m_timer->disconnect(&window);
+        window.m_endTaskSource = std::make_shared<About::EndTaskSource>(f.source);
+        window.show();
+        QTRY_VERIFY(window.m_machine && window.m_precise && !window.m_refreshActive && !window.m_immediateSamplePending);
+        if (warm) {
+            QCOMPARE(window.m_apps->model()->rowCount(), 2);
+            selectCloseRow(window, u"Editor"_s);
+            QVERIFY(window.m_endTask->isEnabled() && !window.m_appsNotice->isVisible());
+            barrier.close();
+            f.newEntry(u"new"_s);
+            update(window, f);
+        }
+        QVERIFY(barrier.reached());
+        QCOMPARE(window.m_total->text(), u"1.0 MB"_s);
+        QVERIFY(window.m_available->text() != u"Unavailable"_s && window.m_available->text() != u"Reading…"_s);
+        QVERIFY(window.m_swap->text() != u"Reading…"_s);
+        QVERIFY(window.m_appsNotice->isVisible() && window.m_appsNotice->text().contains(u"right now"));
+        QVERIFY(window.m_appsNotice->toolTip().isEmpty());
+        QCOMPARE(window.m_apps->model()->rowCount(), warm ? 2 : 0);
+        QVERIFY(!window.m_endTask->isEnabled() && !window.m_closeApplication->isEnabled());
+        QVERIFY(!window.m_tasks);
+        if (warm) {
+            window.m_apps->setFocus();
+            QTest::keyClick(window.m_apps, Qt::Key_Delete);
+            window.endApplication(u"editor"_s);
+            QVERIFY(!window.m_endingTask && !window.findChild<QMessageBox *>());
+        }
+        // The graphs have no gap from now on, and nothing piles up.
+        const auto cpu = window.m_cpuHistory.size(), memory = window.m_memoryHistory.size();
+        QElapsedTimer time;
+        time.start();
+        for (int i = 0; i < 3; ++i)
+            update(window, f);
+        QVERIFY(time.elapsed() < 600);
+        QCOMPARE(window.m_cpuHistory.size(), cpu + 3);
+        QCOMPARE(window.m_memoryHistory.size(), memory + 3);
+        for (int i = 0; i < 3; ++i) {
+            window.selectPage(Window::Page::Memory);
+            window.selectPage(Window::Page::Processes);
+            window.selectPage(Window::Page::Applications);
+            QTRY_VERIFY(!window.m_refreshActive && !window.m_immediateSamplePending);
+        }
+        QCOMPARE(barrier.waiting(), 1);
+        const int visits = barrier.visits();
+        barrier.open();
+        QTest::qWait(50);
+        QCOMPARE(barrier.visits(), visits); // Nobody has asked.
+        QVERIFY(updatesUntil(window, f, [&] { return !window.m_appsNotice->isVisible(); }));
+        QCOMPARE(window.m_apps->model()->rowCount(), 2);
+        selectCloseRow(window, u"Editor"_s);
+        QVERIFY(window.m_endTask->isEnabled());
+    }
+
+    void cpuAfterStall_data()
+    {
+        QTest::addColumn<bool>("leave");
+        QTest::addColumn<int>("action");
+        QTest::newRow("stay") << false << 0;
+        QTest::newRow("leave and return") << true << 0;
+        QTest::newRow("after an action") << false << 1;
+        QTest::newRow("after an action, one result lost") << false << 2;
+    }
+
+    // The first update after a stall has no CPU figures, and doesn't measure from
+    // the check, whose result is thrown away (#771). The update after an action
+    // otherwise keeps the figures in the table, but not those from before (#774).
+    void cpuAfterStall()
+    {
+        QFETCH(bool, leave);
+        QFETCH(int, action);
+        const ShortLimits limits;
+        StallFixture f;
+        Window window(f.paths);
+        window.m_timer->disconnect(&window);
+        window.show();
+        QTRY_VERIFY(window.m_machine && window.m_precise && !window.m_refreshActive && !window.m_immediateSamplePending);
+        const auto cpu = [&] {
+            const auto *model = window.m_apps->model();
+            for (int row = 0; row < model->rowCount(); ++row) {
+                QStringList cells;
+                for (int col = 0; col < model->columnCount(); ++col)
+                    cells += model->index(row, col).data().toString();
+                if (cells.contains(u"Editor"_s))
+                    return cells.contains(u"—"_s) ? u"—"_s : cells.value(cells.indexOf(QRegularExpression(u".*%"_s)));
+            }
+            return QString();
+        };
+        QCOMPARE(cpu(), u"—"_s);
+        update(window, f);
+        QCOMPARE(cpu(), u"0.0%"_s);
+        {
+            Barrier barrier("list", "/usr/share/applications");
+            f.newEntry(u"new"_s);
+            update(window, f);
+            QVERIFY(barrier.reached());
+            QVERIFY(window.m_appsNotice->isVisible() && !window.m_refreshPssOnNextSample);
+            if (leave) {
+                window.selectPage(Window::Page::Memory);
+                window.selectPage(Window::Page::Applications);
+                QTRY_VERIFY(!window.m_refreshActive && !window.m_immediateSamplePending);
+                // It had no apps, so the next one still has to begin anew.
+                QVERIFY(window.m_appsNotice->isVisible() && window.m_refreshPssOnNextSample);
+            }
+        }
+        const auto refresh = [&] {
+            f.tick();
+            window.restartSampling(false);
+            QTRY_VERIFY(!window.m_refreshActive && !window.m_immediateSamplePending);
+        };
+        if (action) {
+            // An update starts the check. The next one is that of the action.
+            for (int i = 0; i < 100 && !window.m_appReader->reader().available(); ++i) {
+                QTest::qWait(10);
+                if (!window.m_appReader->reader().now().busy && !window.m_appReader->reader().available())
+                    update(window, f);
+            }
+            QVERIFY(window.m_appReader->reader().available() && window.m_appsNotice->isVisible());
+            QCOMPARE(cpu(), u"0.0%"_s);
+            if (action == 2) {
+                using namespace std::chrono_literals;
+                QVERIFY(window.m_appReader->read({About::Limits::now() + 1s}, {}, About::MemoryCollector::PssMode::Scheduled, {}).value);
+                // So the next one measures from there, with half of what was busy.
+                f.write(u"proc/20/stat"_s, "20 (editor) S 1 1 1" + QByteArray(" 0").repeated(7) + " 5" + QByteArray(" 0").repeated(7) + " 77 0 0\n");
+            }
+            refresh();
+            QVERIFY(!window.m_appsNotice->isVisible());
+        } else {
+            QVERIFY(updatesUntil(window, f, [&] { return !window.m_appsNotice->isVisible(); }));
+        }
+        const auto first = action == 2 ? u"5.0%"_s : u"—"_s;
+        QCOMPARE(cpu(), first);
+        if (action) { // Another one keeps what is there.
+            refresh();
+            QCOMPARE(cpu(), first);
+        }
+        QVERIFY(!window.m_refreshPssOnNextSample);
+        update(window, f);
+        QCOMPARE(cpu(), u"0.0%"_s);
+        refresh();
+        QCOMPARE(cpu(), u"0.0%"_s);
+    }
+
+    void endTaskWhileClosing_data()
+    {
+        QTest::addColumn<int>("step");
+        QTest::addColumn<bool>("later");
+        for (const bool later : {false, true}) {
+            const char *how = later ? "after Preferences" : "close";
+            QTest::addRow("preparing-%s", how) << 0 << later;
+            QTest::addRow("question-%s", how) << 1 << later;
+            QTest::addRow("sending-%s", how) << 2 << later;
+        }
+    }
+
+    // Once the window closes, or hides until Preferences is done, End Task asks
+    // nothing and ends nothing more (#772).
+    void endTaskWhileClosing()
+    {
+        QFETCH(int, step);
+        QFETCH(bool, later);
+        StallFixture f;
+        // The session is asked for while preparing, and a program before each signal.
+        Barrier barrier("program");
+        if (step != 0)
+            barrier.open();
+        f.source.sendSignal = [&, send = f.source.sendSignal](int fd, int number) {
+            barrier.close();
+            return send(fd, number);
+        };
+        const auto join = qScopeGuard([&] {
+            barrier.open();
+            QVERIFY(stepsDone());
+        });
+        Window window(f.paths);
+        window.m_timer->disconnect(&window);
+        window.m_endTaskSource = std::make_shared<About::EndTaskSource>(f.source);
+        const auto app = closeRow(u"editor"_s, {20, 21});
+        publishCloseRows(window, {app});
+        window.endApplication(app.id);
+        if (step != 0) {
+            QTRY_VERIFY(window.findChild<QMessageBox *>());
+            auto *question = window.findChild<QMessageBox *>();
+            for (auto *button : question->buttons()) {
+                if (step == 2 && question->buttonRole(button) == QMessageBox::DestructiveRole)
+                    button->click();
+            }
+        }
+        if (step != 1)
+            QVERIFY(barrier.reached());
+        const auto guard = window.m_endGuard;
+        if (later) {
+            window.ensurePrivAction();
+            window.deferQuitForPrivAction();
+        } else {
+            window.close();
+        }
+        QVERIFY(guard->cancelled() && !window.m_endingTask);
+        barrier.open();
+        QVERIFY(stepsDone());
+        QTest::qWait(30);
+        QVERIFY(!window.findChild<QMessageBox *>());
+        QCOMPARE(f.sent.size(), step == 2 ? 1 : 0);
+    }
+
+    // The list of apps answers in time, but then the processes don't. The names are
+    // gone, and the page says so (#773).
+    void namesOutOfTime()
+    {
+        const auto before = About::Limits::values;
+        const auto back = qScopeGuard([&] {
+            onNamespace = {};
+            About::Limits::values = before;
+        });
+        using namespace std::chrono_literals;
+        About::Limits::values = {2000ms, 4000ms, 300ms, 1000ms, 1000ms};
+        StallFixture f;
+        Window window(f.paths);
+        window.m_timer->disconnect(&window);
+        window.show();
+        QTRY_VERIFY(window.m_machine && window.m_precise && !window.m_refreshActive && !window.m_immediateSamplePending);
+        window.selectPage(Window::Page::Processes);
+        QTRY_VERIFY(!window.m_refreshActive && !window.m_immediateSamplePending);
+        auto *notice = window.m_processPage->findChild<QLabel *>(u"processNotice"_s);
+        QVERIFY(!notice->isVisible());
+        QCOMPARE(window.m_appInfo.state, About::AppInfo::Current);
+        std::atomic_int asked = 0;
+        onNamespace = [&] {
+            if (!asked++)
+                moveClock(1100ms); // Too late for names, and no stall.
+        };
+        f.newEntry(u"new"_s);
+        update(window, f);
+        QVERIFY(asked);
+        QVERIFY(window.m_processReader->reader().available() && !window.m_processesStalled);
+        QVERIFY(notice->isVisible() && notice->text().contains(u"names"));
+        update(window, f);
+        QVERIFY(!notice->isVisible());
+        QCOMPARE(window.m_appInfo.state, About::AppInfo::Current);
+    }
+
+    // Hidden, or on another page, nothing is read for a check (#752).
+    void stallWhileHidden()
+    {
+        const ShortLimits limits;
+        StallFixture f;
+        Barrier barrier("list", "/usr/share/applications");
+        Window window(f.paths);
+        window.m_timer->disconnect(&window);
+        window.show();
+        QTRY_VERIFY(window.m_machine && window.m_precise && !window.m_refreshActive && !window.m_immediateSamplePending);
+        QVERIFY(barrier.reached());
+        for (const bool graphs : {true, false}) {
+            if (!graphs)
+                window.applySettings({false, window.m_defaultInterval, {false, false, false, false, false, false}});
+            window.hide();
+            QTRY_VERIFY(!window.m_refreshActive);
+            barrier.open();
+            const int visits = barrier.visits();
+            for (int i = 0; i < 3 && window.recording(); ++i)
+                update(window, f);
+            QTest::qWait(30);
+            QCOMPARE(barrier.visits(), visits);
+            window.show();
+            QTRY_VERIFY(!window.m_refreshActive);
+            if (graphs) { // The check begins, and waits again.
+                barrier.close();
+                QVERIFY(updatesUntil(window, f, [&] { return barrier.waiting() == 1; }));
+                QTest::qWait(200);
+                QVERIFY(!window.m_appReader->reader().available());
+            }
+        }
+        QVERIFY(updatesUntil(window, f, [&] { return !window.m_appsNotice->isVisible(); }));
+    }
+
+    // Names cost no rows, and a process that doesn't answer costs no graphs (#753, #756).
+    void stalledProcesses()
+    {
+        const ShortLimits limits;
+        StallFixture f;
+        Window window(f.paths);
+        window.m_timer->disconnect(&window);
+        window.show();
+        QTRY_VERIFY(window.m_machine && window.m_precise && !window.m_refreshActive && !window.m_immediateSamplePending);
+        window.selectPage(Window::Page::Processes);
+        QTRY_VERIFY(!window.m_refreshActive && !window.m_immediateSamplePending);
+        auto *table = window.m_processPage->findChild<QTableView *>();
+        auto *notice = window.m_processPage->findChild<QLabel *>(u"processNotice"_s);
+        const auto names = [&] {
+            int count = 0;
+            for (int row = 0; row < table->model()->rowCount(); ++row) {
+                for (int col = 0; col < table->model()->columnCount(); ++col)
+                    count += table->model()->index(row, col).data().toString() == u"Editor";
+            }
+            return count;
+        };
+        QCOMPARE(table->model()->rowCount(), 2);
+        QCOMPARE(names(), 2);
+        QVERIFY(!notice->isVisible());
+        {
+            Barrier barrier("list", "/usr/share/applications");
+            f.newEntry(u"new"_s);
+            update(window, f);
+            QVERIFY(barrier.reached());
+            QCOMPARE(table->model()->rowCount(), 2);
+            QCOMPARE(names(), 0);
+            QVERIFY(notice->isVisible() && notice->text().contains(u"names"));
+            // The page goes on: a process that ends goes away.
+            QVERIFY(QDir(f.dir.filePath(u"proc/21"_s)).removeRecursively());
+            update(window, f);
+            QCOMPARE(table->model()->rowCount(), 1);
+            barrier.open();
+            QVERIFY(updatesUntil(window, f, [&] { return names() == 1; }));
+            QVERIFY(!notice->isVisible());
+        }
+        {
+            Barrier barrier("memory", "20");
+            QVERIFY(updatesUntil(window, f, [&] { return barrier.waiting() == 1; }));
+            QVERIFY(notice->isVisible() && notice->text().contains(u"doesn't answer"));
+            QCOMPARE(table->model()->rowCount(), 1);
+            QCOMPARE(names(), 1);
+            const auto points = window.m_cpuHistory.size();
+            for (int i = 0; i < 3; ++i)
+                update(window, f);
+            QCOMPARE(window.m_cpuHistory.size(), points + 3);
+            QVERIFY(window.m_appReader->ticket());
+            f.newEntry(u"other"_s);
+            barrier.open();
+            QVERIFY(updatesUntil(window, f, [&] { return !notice->isVisible(); }));
+        }
+        QCOMPARE(names(), 1);
+    }
+
+    // The first signal is out when the check of the next process gets stuck (#758).
+    void endTaskGetsStuck()
+    {
+        const ShortLimits limits(std::chrono::milliseconds(500));
+        StallFixture f;
+        Barrier barrier("program");
+        barrier.open();
+        f.source.sendSignal = [&](int fd, int number) {
+            f.sent.append({f.handles.value(fd), number});
+            barrier.close();
+            return 0;
+        };
+        Window window(f.paths);
+        window.m_timer->disconnect(&window);
+        window.m_endTaskSource = std::make_shared<About::EndTaskSource>(f.source);
+        window.show();
+        QTRY_VERIFY(window.m_apps->model()->rowCount() == 2 && !window.m_refreshActive && !window.m_immediateSamplePending);
+        window.endApplication(u"editor"_s);
+        const auto box = [&] {
+            for (auto *message : window.findChildren<QMessageBox *>()) {
+                if (message->isVisible())
+                    return message;
+            }
+            return static_cast<QMessageBox *>(nullptr);
+        };
+        QTRY_VERIFY(box());
+        for (auto *button : box()->buttons()) {
+            if (box()->buttonRole(button) == QMessageBox::DestructiveRole)
+                button->click();
+        }
+        QVERIFY(barrier.reached());
+        QTRY_VERIFY(box() && box()->text().contains(u"can't be verified"));
+        QVERIFY2(box()->text().startsWith(u"Termination requested for 1 "), qPrintable(box()->text()));
+        box()->accept();
+        QTRY_VERIFY(!box());
+        QVERIFY(!window.m_endingTask);
+        // Again: this app has a check that is stuck.
+        window.endApplication(u"editor"_s);
+        QTRY_VERIFY_WITH_TIMEOUT(box(), 200);
+        QVERIFY(box()->text().contains(u"can't be verified"));
+        box()->accept();
+        barrier.open();
+        QTest::qWait(50);
+        QCOMPARE(f.sent.size(), 1);
+    }
+
+    // A stall comes and goes while the question of End Task is open (#712).
+    void stallDuringQuestion()
+    {
+        const ShortLimits limits;
+        StallFixture f;
+        Window window(f.paths);
+        window.m_timer->disconnect(&window);
+        f.source.ticket = [&] { return window.m_appReader->ticket(); };
+        f.source.whileTicket = [&](quint64 ticket, const auto &send) { return window.m_appReader->whileTicket(ticket, send); };
+        window.m_endTaskSource = std::make_shared<About::EndTaskSource>(f.source);
+        window.show();
+        QTRY_VERIFY(window.m_apps->model()->rowCount() == 2 && !window.m_refreshActive && !window.m_immediateSamplePending);
+        window.endApplication(u"editor"_s);
+        QTRY_VERIFY(window.findChild<QMessageBox *>());
+        QPointer<QMessageBox> question = window.findChild<QMessageBox *>();
+        {
+            Barrier barrier("list", "/usr/share/applications");
+            f.newEntry(u"new"_s);
+            update(window, f);
+            QVERIFY(barrier.reached());
+            QVERIFY(question && question->isVisible());
+        }
+        QVERIFY(updatesUntil(window, f, [&] { return window.m_appReader->ticket().has_value(); }));
+        for (auto *button : question->buttons()) {
+            if (question->buttonRole(button) == QMessageBox::DestructiveRole)
+                button->click();
+        }
+        QTRY_VERIFY(!question);
+        auto *message = window.findChild<QMessageBox *>();
+        QVERIFY(message && message->text().contains(u"can't be verified right now"));
+        QVERIFY(f.sent.isEmpty() && !window.m_endingTask);
+        message->accept();
+    }
+
+    void stallBetweenPrograms_data()
+    {
+        QTest::addColumn<bool>("sameName");
+        QTest::newRow("same") << true;
+        QTest::newRow("other") << false;
+    }
+
+    // A process runs another program after its memory was waited for. It has the
+    // same number, start and unit, and the page stays open (#759).
+    void stallBetweenPrograms()
+    {
+        QFETCH(bool, sameName);
+        const ShortLimits limits;
+        StallFixture f;
+        const auto unit = u"/user.slice/user-%1.slice/user@%1.service/app.slice/app-editor-123.scope"_s.arg(f.paths.uid).toUtf8();
+        f.app(u"viewer"_s, 30, "Viewer", "Exec=/usr/bin/true\n");
+        for (const auto &pid : {u"self"_s, u"20"_s, u"21"_s}) {
+            const auto folder = f.dir.filePath(u"proc/%1/ns"_s.arg(pid));
+            QVERIFY(QDir().mkpath(folder));
+            QCOMPARE(::symlink("mnt:[1]", QFile::encodeName(folder + u"/mnt"_s).constData()), 0);
+        }
+        Window window(f.paths);
+        window.m_timer->disconnect(&window);
+        window.show();
+        QTRY_VERIFY(window.m_machine && window.m_precise && !window.m_refreshActive && !window.m_immediateSamplePending);
+        window.selectPage(Window::Page::Processes);
+        QTRY_VERIFY(!window.m_refreshActive && !window.m_immediateSamplePending);
+        auto *notice = window.m_processPage->findChild<QLabel *>(u"processNotice"_s);
+        const auto app = [&](uint pid) {
+            const auto rows = window.m_watcher.result().processes.value_or(QList<About::ProcessRow>());
+            const auto row = std::ranges::find(rows, pid, [](const auto &row) { return row.identity.pid; });
+            return row == rows.end() ? QString() : row->appName;
+        };
+        QCOMPARE(app(21), u"Editor"_s);
+        {
+            Barrier barrier("memory", "21");
+            QVERIFY(updatesUntil(window, f, [&] { return barrier.waiting() == 1; }));
+            f.process(21, unit, {}, u"/usr/bin/true"_s);
+            if (!sameName)
+                f.command(21, "true", "true\0"_ba, f.paths.uid);
+        }
+        QVERIFY(updatesUntil(window, f, [&] { return !notice->isVisible(); }));
+        QCOMPARE(app(21), u"Viewer"_s);
+        QCOMPARE(app(20), u"Editor"_s);
+    }
+
+    void stallWhilePreparing_data()
+    {
+        QTest::addColumn<bool>("end");
+        QTest::newRow("Close") << false;
+        QTest::newRow("End Task") << true;
+    }
+
+    // An action that has begun before a stall ends with it (#760).
+    void stallWhilePreparing()
+    {
+        QFETCH(bool, end);
+        const ShortLimits limits(std::chrono::milliseconds(4000));
+        StallFixture f;
+        QSemaphore entered, go;
+        std::atomic_bool hold = true;
+        const auto open = f.source.openPidfd;
+        f.source.openPidfd = [&, open](int pid) {
+            if (hold.exchange(false)) {
+                entered.release();
+                go.acquire();
+            }
+            return open(pid);
+        };
+        TestWindowTasks tasks;
+        Window window(f.paths);
+        window.m_timer->disconnect(&window);
+        f.source.stalls = [&] { return window.m_appReader->reader().stalls(); };
+        f.source.ticket = [&] { return window.m_appReader->ticket(); };
+        window.m_taskPlugin = &tasks;
+        window.m_endTaskSource = std::make_shared<About::EndTaskSource>(f.source);
+        window.show();
+        QTRY_VERIFY(window.m_apps->model()->rowCount() == 2 && !window.m_refreshActive && !window.m_immediateSamplePending);
+        selectCloseRow(window, u"Editor"_s);
+        if (end)
+            window.endApplication(u"editor"_s);
+        else
+            window.m_closeApplication->trigger();
+        QVERIFY(entered.tryAcquire(1, 5000));
+        {
+            Barrier barrier("list", "/usr/share/applications");
+            f.newEntry(u"new"_s);
+            update(window, f);
+            QVERIFY(barrier.reached());
+        }
+        QVERIFY(updatesUntil(window, f, [&] { return window.m_appReader->ticket().has_value(); }));
+        go.release();
+        QTRY_VERIFY(window.findChild<QMessageBox *>());
+        QVERIFY(window.findChild<QMessageBox *>()->text().contains(u"can't be verified"));
+        QVERIFY(!window.findChild<QMessageBox *>()->text().contains(u"file")); // All can be read (#769).
+        window.findChild<QMessageBox *>()->accept();
+        QTRY_VERIFY(window.m_closes.isEmpty() && !window.m_endingTask);
+        QVERIFY(f.sent.isEmpty() && tasks.closed.isEmpty());
+    }
+
+    // The update after an action says as much as any other (#767).
+    void noticeAfterAction_data()
+    {
+        QTest::addColumn<QByteArray>("what");
+        QTest::newRow("names") << "list"_ba;
+        QTest::newRow("processes") << "memory"_ba;
+    }
+    void noticeAfterAction()
+    {
+        QFETCH(QByteArray, what);
+        const ShortLimits limits;
+        StallFixture f;
+        Window window(f.paths);
+        window.m_timer->disconnect(&window);
+        window.show();
+        QTRY_VERIFY(window.m_machine && window.m_precise && !window.m_refreshActive && !window.m_immediateSamplePending);
+        window.selectPage(Window::Page::Processes);
+        QTRY_VERIFY(!window.m_refreshActive && !window.m_immediateSamplePending);
+        auto *notice = window.m_processPage->findChild<QLabel *>(u"processNotice"_s);
+        const auto refresh = [&] {
+            window.refreshProcessesAfterAction();
+            QTRY_VERIFY(!window.m_refreshActive);
+        };
+        Barrier barrier(what);
+        f.newEntry(u"new"_s);
+        f.process(22); // Its memory isn't known yet, so this update reads it, too.
+        f.command(22, "new", "new\0"_ba, f.paths.uid);
+        f.pss(22, 5);
+        refresh();
+        QVERIFY(barrier.reached());
+        QVERIFY(notice->isVisible() && notice->text().contains(u"right now"));
+        barrier.open();
+        for (int i = 0; i < 100 && notice->isVisible(); ++i) {
+            refresh();
+            QTest::qWait(10);
+        }
+        QVERIFY(!notice->isVisible());
+    }
+
+    void closeWhileStuck_data()
+    {
+        QTest::addColumn<QString>("who");
+        for (const auto *who : {"apps", "names", "processes", "end-task", "close", "process-action"})
+            QTest::newRow(who) << QString::fromLatin1(who);
+    }
+
+    // The window never waits for a thread that is stuck, and none of them uses
+    // anything of it when it comes back (#654, #690).
+    void closeWhileStuck()
+    {
+        QFETCH(QString, who);
+        const bool action = who == u"end-task" || who == u"close" || who == u"process-action";
+        StallFixture f;
+        const auto what = action ? "program"_ba : who == u"processes" ? "memory"_ba : "list"_ba;
+        Barrier barrier(what);
+        barrier.open();
+        auto window = std::make_unique<Window>(f.paths);
+        window->m_timer->disconnect(window.get());
+        window->m_endTaskSource = std::make_shared<About::EndTaskSource>(f.source);
+        window->show();
+        QTRY_VERIFY(window->m_apps->model()->rowCount() == 2 && !window->m_refreshActive && !window->m_immediateSamplePending);
+        if (who == u"names" || who == u"processes" || who == u"process-action") {
+            window->selectPage(Window::Page::Processes);
+            QTRY_VERIFY(!window->m_refreshActive && !window->m_immediateSamplePending);
+        }
+        barrier.close();
+        if (action) {
+            if (who == u"end-task") {
+                window->endApplication(u"editor"_s);
+            } else if (who == u"close") {
+                selectCloseRow(*window, u"Editor"_s);
+                window->m_closeApplication->trigger();
+            } else {
+                auto *table = window->m_processPage->findChild<QTableView *>();
+                table->setFocus();
+                table->selectRow(0);
+                QTest::keyClick(table, Qt::Key_Delete);
+            }
+            QVERIFY(barrier.reached());
+        } else {
+            f.newEntry(u"new"_s);
+            for (int i = 0; i < 2 && !barrier.waiting(); ++i) {
+                f.tick();
+                window->refresh();
+                QTest::qWait(100);
+            }
+            QCOMPARE(barrier.waiting(), 1);
+        }
+        QElapsedTimer time;
+        time.start();
+        window.reset();
+        QVERIFY2(time.elapsed() < 500, qPrintable(QString::number(time.elapsed())));
+        QVERIFY(!About::Detached::finished(std::chrono::milliseconds(1)));
+        barrier.open();
+        QTRY_VERIFY(About::Detached::finished(std::chrono::milliseconds(1)));
         QVERIFY(f.sent.isEmpty());
     }
 
@@ -14525,6 +15237,8 @@ private Q_SLOTS:
             } else {
                 QVERIFY2(message.contains(u"can't be verified"_s), where);
                 QVERIFY2(touched() == done, where);
+                // Whatever has gone out is said (#765).
+                QCOMPARE(message.contains(u"Termination requested for %1 "_s.arg(f.sent.size())), !f.sent.isEmpty());
             }
             for (auto *box : window.findChildren<QMessageBox *>())
                 box->reject();
@@ -14806,7 +15520,7 @@ private Q_SLOTS:
         auto app = closeRow(u"terminal"_s, {41001});
         app.scopes.insert(u"41001"_s, f.paths.sessionScope);
         f.process(41001, f.paths.sessionScope.toUtf8());
-        f.source.desktop.apps = std::make_shared<About::MemoryCollector>(f.paths);
+        f.source.desktop.apps = std::make_shared<About::AppReader>(f.paths);
         std::atomic_bool moved = false;
         f.source.attributedPids = [&](const QString &, const auto &) {
             return moved.load() ? QSet<QString>{} : app.pids;
@@ -14837,7 +15551,7 @@ private Q_SLOTS:
         f.write(u"python3.14"_s, "binary");
         f.process(41001, f.paths.sessionScope.toUtf8(), {}, exe);
         f.command(41001, "python3.14", "python3\0/opt/first\0"_ba, f.paths.uid);
-        f.source.desktop.apps = std::make_shared<About::MemoryCollector>(f.paths);
+        f.source.desktop.apps = std::make_shared<About::AppReader>(f.paths);
         int checks = 0;
         f.source.attributedPids = [&](const QString &, const auto &) {
             if (++checks == 2)
@@ -15041,7 +15755,7 @@ private Q_SLOTS:
         };
         const auto join = qScopeGuard([&] {
             resume.release();
-            QThreadPool::globalInstance()->waitForDone();
+            QVERIFY(stepsDone());
         });
         TestWindowTasks tasks;
         tasks.includeOwnWindow = false;
@@ -15069,19 +15783,22 @@ private Q_SLOTS:
         QTRY_VERIFY(!tasks.model);
         window.findChild<QMessageBox *>()->reject();
         QTRY_VERIFY(!window.findChild<QMessageBox *>());
-        resume.release();
+        resume.release(10); // Also for the look before the signal.
         QTRY_COMPARE(tasks.creations, 2);
         if (works) {
             QTRY_COMPARE(tasks.closed, QStringList{u"41001"_s});
             QVERIFY(elapsed.elapsed() >= 100 && elapsed.elapsed() < 800);
-            window.cancelClose(a.id);
+            // It goes on to the end, with its signal (#770).
+            tasks.remove(41001);
+            QTRY_VERIFY(window.m_closes.isEmpty());
+            QCOMPARE(fixture.sent, (QList<std::pair<int, int>>{{41001, SIGTERM}}));
         } else {
             QTRY_VERIFY(window.findChild<QMessageBox *>());
             QVERIFY(elapsed.elapsed() >= 1000);
             QVERIFY(tasks.closed.isEmpty());
         }
         checkCloseReleased(window, tasks, fixture);
-        QVERIFY(fixture.sent.isEmpty());
+        QCOMPARE(fixture.sent.size(), int(works));
     }
 
     void closePluginRetry()
@@ -15115,7 +15832,7 @@ private Q_SLOTS:
     {
         QTest::addColumn<QString>("action");
         for (const char *action : {"cancel", "return", "escape", "close", "cancel-confirm", "return-confirm", "confirm", "gone",
-                                   "selection", "page", "ending", "multiple", "wrong-root", "busy-on-click"})
+                                   "selection", "page", "ending", "multiple", "wrong-root", "busy-on-click", "stalled"})
             QTest::newRow(action) << QString::fromLatin1(action);
     }
 
@@ -15167,7 +15884,7 @@ private Q_SLOTS:
                 QTRY_VERIFY(findBox(u"End Task"_s));
             } else {
                 window.m_closeApplication->trigger();
-                QThreadPool::globalInstance()->waitForDone();
+                QVERIFY(stepsDone());
                 QCoreApplication::sendPostedEvents(nullptr, QEvent::FutureCallOut);
                 QCOMPARE(window.m_closes.size(), 2);
             }
@@ -15215,11 +15932,17 @@ private Q_SLOTS:
                 window.m_endTaskSource = wrong;
             } else if (action == u"busy-on-click"_s) {
                 window.m_endingTask = true;
+            } else if (action == u"stalled"_s) {
+                window.showAppInfo({About::AppInfo::Stalled, {}});
             }
             destructive(box)->click();
             if (action == u"busy-on-click"_s) {
                 QVERIFY(window.m_endingTask);
                 window.m_endingTask = false;
+            } else if (action == u"stalled"_s) { // The button says why it does nothing.
+                auto *message = findBox(u"End Task"_s);
+                QVERIFY(message && message->text().contains(u"can't be verified right now"));
+                message->accept();
             } else if (action != u"gone"_s && action != u"wrong-root"_s) {
                 QTRY_VERIFY(findBox(u"End Task"_s));
                 auto *confirm = findBox(u"End Task"_s);
@@ -15685,7 +16408,7 @@ private Q_SLOTS:
         // Release even if an assertion fails while the worker is parked.
         const auto join = qScopeGuard([&] {
             proceed.release();
-            QThreadPool::globalInstance()->waitForDone();
+            QVERIFY(stepsDone());
         });
         TestWindowTasks tasks;
         if (stage == 2)
@@ -15732,7 +16455,7 @@ private Q_SLOTS:
             window.reset();
         }
         proceed.release();
-        QThreadPool::globalInstance()->waitForDone();
+        QVERIFY(stepsDone());
         QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
         QVERIFY(!tasks.model);
         QVERIFY(fixture.sent.isEmpty());

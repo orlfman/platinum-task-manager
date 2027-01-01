@@ -2,6 +2,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "processes/procdata.h"
+#include "barrier.h"
+#include "namedprocesses.h"
+#include "processes/procreader.h"
+#include "data/detached_p.h"
 #include "data/samplefile_p.h"
 
 #include <QDir>
@@ -15,6 +19,7 @@
 #include <cstring>
 #include <fcntl.h>
 #include <functional>
+#include <future>
 #include <limits>
 #include <optional>
 #include <string_view>
@@ -995,7 +1000,7 @@ private Q_SLOTS:
         f.write(u"sys/fs/cgroup/user.slice/user-%1.slice/user@%1.service/app.slice/app-unknown-2.scope/cgroup.procs"_s
                     .arg(f.paths.uid), "2\n3\n");
         MemoryCollector apps(appPaths);
-        ProcessCollector collector(f.paths);
+        NamedProcesses collector(f.paths);
         auto rows = collector.sample({}, Sweep::Full, CpuUpdate::Seed, &apps);
         QCOMPARE(row(rows, 2).appId, u"editor"_s);
         QVERIFY(row(rows, 3).appId.isEmpty());
@@ -1006,6 +1011,167 @@ private Q_SLOTS:
         QCOMPARE(row(rows, 2).appId, u"editor"_s);
         QCOMPARE(f.access.opens.value("2/stat"), 1);
         QCOMPARE(f.access.exeReads, 0);
+    }
+
+    void stuckProcess_data()
+    {
+        QTest::addColumn<QByteArray>("what");
+        QTest::addColumn<QByteArray>("path");
+        QTest::newRow("memory") << "memory"_ba << "3"_ba;
+        QTest::newRow("command") << "command"_ba << QByteArray();
+    }
+
+    // One process waits for a drive, and with it whoever looks at it (#753).
+    void stuckProcess()
+    {
+        QFETCH(QByteArray, what);
+        QFETCH(QByteArray, path);
+        Fixture f;
+        f.process(2);
+        f.process(3);
+        for (uint pid : {2, 3})
+            f.write(u"%1/cmdline"_s.arg(pid), "fixture\0"_ba);
+        ProcessReader reader(f.paths);
+        std::stop_source page, caller;
+        const auto wait = [&] { return ProcessReader::Wait{Limits::now() + Limits::values.whole, caller.get_token(), page.get_token()}; };
+        const auto seed = [&] { return reader.sample(wait(), reader.captureCpu(systemCpu(100)), Sweep::Full, CpuUpdate::Seed); };
+        const auto moved = [&](std::chrono::milliseconds by) {
+            moveClock(by);
+            reader.reader().clockMoved();
+        };
+        const auto first = seed();
+        QVERIFY(!first.stalled);
+        QCOMPARE(first.sample->rows.size(), 2);
+        QCOMPARE(reader.ownerCapture(wait())->processes.size(), 2);
+        f.stat(3, 'S', 11); // Another process with that number, so everything of it is read.
+        {
+            Barrier barrier(what, path);
+            auto answer = std::async(std::launch::async, seed);
+            QVERIFY(barrier.reached());
+            moved(2100ms);
+            QCOMPARE(answer.wait_for(5s), std::future_status::ready);
+            QVERIFY(answer.get().stalled);
+            QVERIFY(seed().stalled && !reader.ownerCapture(wait()));
+            // It comes back, and what it read then is remembered. The check meets it again (#754).
+            const int visits = barrier.visits();
+            barrier.open();
+            QTest::qWait(20);
+            barrier.close();
+            QVERIFY(seed().stalled);
+            QVERIFY(barrier.reached());
+            QVERIFY(barrier.visits() > visits);
+            moved(2100ms);
+            QVERIFY(!reader.reader().available());
+            QCOMPARE(reader.reader().stalls(), 2u);
+            barrier.open();
+            QTest::qWait(20);
+            QVERIFY(seed().stalled);
+            QTest::qWait(20);
+            QVERIFY(!reader.reader().available()); // After a check that stalled comes a pause.
+            moved(31s);
+            QVERIFY(seed().stalled);
+            QVERIFY(QTest::qWaitFor([&] { return reader.reader().available(); }, 5000));
+        }
+        // New baselines, so no value covers the wait.
+        const auto back = seed();
+        QCOMPARE(back.sample->rows.size(), 2);
+        QVERIFY(!row(back.sample->rows, 2).cpuPercent);
+        // Any of them can run another program by now (#759).
+        QVERIFY(back.sample->changes.programs > first.sample->changes.programs);
+        f.stat(2, 'S', 10, 14, 2);
+        const auto next = reader.sample(wait(), reader.captureCpu(systemCpu(200)), Sweep::Even, CpuUpdate::Regular);
+        QCOMPARE(row(next.sample->rows, 2).cpuPercent, 10.);
+        // A page switch doesn't wait for anything.
+        Barrier barrier("memory", "2");
+        auto answer = std::async(std::launch::async, seed);
+        QVERIFY(barrier.reached());
+        caller.request_stop();
+        QCOMPARE(answer.wait_for(5s), std::future_status::ready);
+        QVERIFY(answer.get().stalled && reader.reader().available());
+        reader.close();
+        barrier.open();
+        QVERIFY(Detached::finished(5s)); // It uses the fixture.
+    }
+
+    // The page is left while the check reads the first process. Neither its command
+    // nor another process is read after that (#763).
+    void leaveDuringCheck()
+    {
+        Fixture f;
+        for (uint pid : {2, 3}) {
+            f.process(pid);
+            f.write(u"%1/cmdline"_s.arg(pid), "fixture\0"_ba);
+        }
+        ProcessReader reader(f.paths);
+        std::stop_source page;
+        const auto sample = [&] {
+            return reader.sample({Limits::now() + Limits::values.whole, {}, page.get_token()}, {}, Sweep::Full, CpuUpdate::Seed);
+        };
+        {
+            Barrier barrier("memory");
+            auto answer = std::async(std::launch::async, sample);
+            QVERIFY(barrier.reached());
+            moveClock(2100ms);
+            reader.reader().clockMoved();
+            QVERIFY(answer.get().stalled);
+            barrier.open();
+            QTest::qWait(20);
+        }
+        {
+            Barrier barrier({}); // Every read.
+            QVERIFY(sample().stalled);
+            QVERIFY(barrier.reached());
+            page.request_stop();
+            const int visits = barrier.visits();
+            barrier.open();
+            QTest::qWait(30);
+            QCOMPARE(barrier.visits(), visits);
+        }
+        page = std::stop_source();
+        QVERIFY(sample().stalled);
+        QVERIFY(QTest::qWaitFor([&] { return reader.reader().available(); }, 5000));
+        reader.close();
+        QVERIFY(Detached::finished(5s));
+    }
+
+    // A list of apps that can't be read costs the names, never the rows (#756).
+    void rowsWithoutNames()
+    {
+        Fixture f;
+        f.process(2);
+        ProcessCollector processes(f.paths);
+        ProcessNames names(f.paths);
+        std::optional<ProcessNames::Version> version;
+        bool answers = false;
+        int asked = 0;
+        const ProcessNames::Source source{
+            [&] { return version; }, [] { return std::optional<QString>(QString()); }, [&] { return processes.ownerCapture(); },
+            [&](const OwnerCapture &) -> std::optional<ProcessNames::Owners> {
+                ++asked;
+                return answers ? std::optional(ProcessNames::Owners{{{2, u"editor"_s}}, {{u"editor"_s, {u"Editor"_s, {}}}}, *version}) : std::nullopt;
+            }};
+        const auto update = [&] {
+            auto rows = processes.sample({}, Sweep::Cached, CpuUpdate::Keep);
+            names.apply(*rows, processes.changes(), source);
+            return rows->front().appName;
+        };
+        QCOMPARE(update(), QString());
+        QCOMPARE(asked, 0);
+        version = {1, 1};
+        QCOMPARE(update(), QString());
+        answers = true;
+        QCOMPARE(update(), u"Editor"_s); // Asked again, although nothing has changed.
+        QCOMPARE(update(), u"Editor"_s);
+        QCOMPARE(asked, 2);
+        version.reset();
+        QCOMPARE(update(), QString());
+        version = {1, 1};
+        QCOMPARE(update(), u"Editor"_s);
+        QCOMPARE(asked, 3);
+        // A stall that has come and gone, with the same list (#748).
+        version = {1, 2};
+        QCOMPARE(update(), u"Editor"_s);
+        QCOMPARE(asked, 4);
     }
 
     void capturedAttributionReadsNoProcessFiles()
@@ -1085,7 +1251,7 @@ private Q_SLOTS:
         f.command(25, "/usr/lib/electron43/electron --type=renderer "_ba + bundle + '\0');
         MemoryCollector apps(paths);
         f.paths.sessionScope = apps.sessionDirectory();
-        ProcessCollector collector(f.paths);
+        NamedProcesses collector(f.paths);
         const auto tick = [&] { return collector.sample({}, Sweep::Cached, CpuUpdate::Keep, &apps); };
         const auto initial = tick();
         QCOMPARE(row(initial, 21).appId, u"vault"_s);
@@ -1117,7 +1283,7 @@ private Q_SLOTS:
         f.process(23);
         MemoryCollector apps(paths);
         f.paths.sessionScope = apps.sessionDirectory();
-        ProcessCollector collector(f.paths);
+        NamedProcesses collector(f.paths);
         const auto tick = [&] { return collector.sample({}, Sweep::Cached, CpuUpdate::Keep, &apps); };
         QVERIFY(tick());
         f.process(21);
@@ -1164,7 +1330,7 @@ private Q_SLOTS:
         f.write(desktop, "[Desktop Entry]\nType=Application\nName=Editor\nExec=/fixture/editor\n");
         f.process(21);
         MemoryCollector apps(paths);
-        ProcessCollector collector(f.paths);
+        NamedProcesses collector(f.paths);
         auto rows = collector.sample({}, Sweep::Full, CpuUpdate::Seed, &apps);
         QCOMPARE(collector.ownershipReads(), 1u);
         QCOMPARE(row(rows, 21).appName, u"Editor"_s);
@@ -1211,7 +1377,7 @@ private Q_SLOTS:
         mount(u"21"_s);
         program("/fixture/editor/client", 1000);
         MemoryCollector apps(paths);
-        ProcessCollector collector(f.paths);
+        NamedProcesses collector(f.paths);
         QCOMPARE(row(collector.sample({}, Sweep::Full, CpuUpdate::Seed, &apps), 21).appName, u"editor"_s);
         const auto reads = collector.ownershipReads();
         program("/fixture/editor/client", 1000, "renamed");
@@ -1231,7 +1397,7 @@ private Q_SLOTS:
         f.group(f.editor, "21\n");
         f.process(21);
         MemoryCollector apps(f.system());
-        ProcessCollector collector(f.paths);
+        NamedProcesses collector(f.paths);
         const auto tick = [&] { return collector.sample({}, Sweep::Cached, CpuUpdate::Keep, &apps); };
         QCOMPARE(row(tick(), 21).appId, u"editor"_s);
         QCOMPARE(collector.watchRebuilds(), 1u);
@@ -1261,7 +1427,7 @@ private Q_SLOTS:
         };
         entry("First");
         MemoryCollector apps(f.system());
-        ProcessCollector collector(f.paths);
+        NamedProcesses collector(f.paths);
         const auto name = [&] { return row(collector.sample({}, Sweep::Cached, CpuUpdate::Keep, &apps), 21).appName; };
         QCOMPARE(name(), u"First"_s);
         entry("Second");
@@ -1288,11 +1454,11 @@ private Q_SLOTS:
         f.process(21);
         f.process(22);
         MemoryCollector apps(f.system());
-        apps.refreshProcessDesktopFiles();
+        apps.refreshList();
         apps.windowNames({}); // Its watches for programs don't count here (#651).
         const auto before = inotifyCounts();
         {
-            ProcessCollector collector(f.paths);
+            NamedProcesses collector(f.paths);
             const auto tick = [&] { return collector.sample({}, Sweep::Cached, CpuUpdate::Keep, &apps); };
             QVERIFY(row(tick(), 21).appId.isEmpty());
             QCOMPARE(inotifyCounts(), qMakePair(before.first + 1, before.second + 4));
@@ -1334,7 +1500,7 @@ private Q_SLOTS:
         f.process(21);
         QVERIFY(QFile::link(f.dir.filePath(nested), f.dir.filePath(f.slice + u"/symlink"_s)));
         MemoryCollector apps(f.system());
-        ProcessCollector collector(f.paths);
+        NamedProcesses collector(f.paths);
         QCOMPARE(row(collector.sample({}, Sweep::Full, CpuUpdate::Seed, &apps), 21).appId, u"editor"_s);
         QVERIFY(probe.watchedBeforeOpen);
         QVERIFY(probe.directoryFlags);
@@ -1354,7 +1520,7 @@ private Q_SLOTS:
         for (uint pid = 21; pid <= 23; ++pid)
             f.process(pid);
         MemoryCollector apps(f.system());
-        ProcessCollector collector(f.paths);
+        NamedProcesses collector(f.paths);
         const auto tick = [&] { return collector.sample({}, Sweep::Cached, CpuUpdate::Keep, &apps); };
         QCOMPARE(row(tick(), 21).appId, u"editor"_s);
         QCOMPARE(collector.watchRebuilds(), 1u);
@@ -1387,10 +1553,10 @@ private Q_SLOTS:
         f.group(f.editor, "21\n");
         f.process(21);
         MemoryCollector apps(f.system());
-        apps.refreshProcessDesktopFiles();
+        apps.refreshList();
         apps.windowNames({}); // Its watches for programs don't count here (#651).
         const auto before = inotifyCounts();
-        ProcessCollector collector(f.paths);
+        NamedProcesses collector(f.paths);
         const auto tick = [&] { return collector.sample({}, Sweep::Cached, CpuUpdate::Keep, &apps); };
         QCOMPARE(row(tick(), 21).appId, u"editor"_s);
         QCOMPARE(collector.ownershipReads(), 1u);
@@ -1441,10 +1607,10 @@ private Q_SLOTS:
         else
             probe.addFailure = QFile::encodeName(f.paths.appSlice);
         MemoryCollector apps(f.system());
-        apps.refreshProcessDesktopFiles();
+        apps.refreshList();
         apps.windowNames({}); // Its watches for programs don't count here (#651).
         const auto before = inotifyCounts();
-        ProcessCollector collector(f.paths);
+        NamedProcesses collector(f.paths);
         const auto tick = [&] { return collector.sample({}, Sweep::Cached, CpuUpdate::Keep, &apps); };
         QCOMPARE(row(tick(), 21).appId, u"editor"_s);
         QCOMPARE(collector.watchRebuilds(), 1u);
@@ -1500,10 +1666,10 @@ private Q_SLOTS:
         f.process(21);
         probe.addFailure = QFile::encodeName(f.dir.filePath(f.editor + u"/cgroup.procs"_s));
         MemoryCollector apps(f.system());
-        apps.refreshProcessDesktopFiles();
+        apps.refreshList();
         apps.windowNames({}); // Its watches for programs don't count here (#651).
         const auto before = inotifyCounts();
-        ProcessCollector collector(f.paths);
+        NamedProcesses collector(f.paths);
         const auto tick = [&](bool refresh = false) {
             return collector.sample({}, Sweep::Cached, CpuUpdate::Keep, &apps, {}, refresh);
         };
@@ -1543,10 +1709,10 @@ private Q_SLOTS:
         probe.openFailure = QFile::encodeName(f.dir.filePath(f.editor));
         probe.openError = ENOENT;
         MemoryCollector apps(f.system());
-        apps.refreshProcessDesktopFiles();
+        apps.refreshList();
         apps.windowNames({}); // Its watches for programs don't count here (#651).
         const auto before = inotifyCounts();
-        ProcessCollector collector(f.paths);
+        NamedProcesses collector(f.paths);
         for (int tick = 0; tick < 3; ++tick) {
             QCOMPARE(row(collector.sample({}, Sweep::Cached, CpuUpdate::Keep, &apps), 21).appId, u"editor"_s);
             QCOMPARE(collector.ownershipReads(), 1u);
@@ -1572,10 +1738,10 @@ private Q_SLOTS:
         f.group(f.editor, "21\n");
         f.process(21);
         MemoryCollector apps(f.system());
-        apps.refreshProcessDesktopFiles();
+        apps.refreshList();
         apps.windowNames({}); // Its watches for programs don't count here (#651).
         const auto before = inotifyCounts();
-        ProcessCollector collector(f.paths);
+        NamedProcesses collector(f.paths);
         const auto tick = [&] { return collector.sample({}, Sweep::Cached, CpuUpdate::Keep, &apps); };
         QCOMPARE(row(tick(), 21).appId, u"editor"_s);
         probe.interruptRead = true;
@@ -1630,10 +1796,10 @@ private Q_SLOTS:
         f.group(f.editor, "21\n");
         f.process(21);
         MemoryCollector apps(f.system());
-        apps.refreshProcessDesktopFiles();
+        apps.refreshList();
         apps.windowNames({}); // Its watches for programs don't count here (#651).
         const auto before = inotifyCounts();
-        ProcessCollector collector(f.paths);
+        NamedProcesses collector(f.paths);
         const auto tick = [&] { return collector.sample({}, Sweep::Cached, CpuUpdate::Keep, &apps); };
         QCOMPARE(row(tick(), 21).appId, u"editor"_s);
         QCOMPARE(collector.watchRebuilds(), 1u);
@@ -1675,11 +1841,11 @@ private Q_SLOTS:
             f.exe(21, "/fixture/editor");
         }
         MemoryCollector apps(f.system());
-        apps.refreshProcessDesktopFiles();
+        apps.refreshList();
         apps.windowNames({}); // Its watches for programs don't count here (#651).
         const auto before = inotifyCounts();
         const auto expected = qMakePair(before.first + int(systemd), before.second + int(systemd));
-        ProcessCollector collector(f.paths);
+        NamedProcesses collector(f.paths);
         const auto tick = [&] { return collector.sample({}, Sweep::Cached, CpuUpdate::Keep, &apps); };
         for (int i = 0; i < 4; ++i) {
             QCOMPARE(row(tick(), 21).appId, QString());
@@ -1706,7 +1872,7 @@ private Q_SLOTS:
         f.group(f.editor, "21\n");
         f.process(21);
         MemoryCollector apps(f.system());
-        ProcessCollector collector(f.paths);
+        NamedProcesses collector(f.paths);
         const auto tick = [&](bool refresh = false) {
             return collector.sample({}, Sweep::Cached, CpuUpdate::Keep, &apps, {}, refresh);
         };

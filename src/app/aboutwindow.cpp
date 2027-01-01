@@ -1410,7 +1410,8 @@ struct AboutWindow::NetworkCapture {
 
 AboutWindow::AboutWindow(SystemPaths paths)
     : m_paths(std::move(paths))
-    , m_collector(std::make_shared<MemoryCollector>(m_paths))
+    , m_appReader(std::make_shared<AppReader>(m_paths))
+    , m_memoryReaders(std::make_unique<MemoryReaders>(m_paths))
 {
     m_clockPolicy.capable = effectivePerfCapability();
     m_clockSettings = std::make_unique<ClockSettings>(m_paths.root);
@@ -1644,12 +1645,12 @@ void AboutWindow::selectPage(Page page)
             if (!m_processPage) {
                 m_processPage = new ProcessPage;
                 m_processPage->setActions([this] {
-                    return m_endTaskSource ? *m_endTaskSource : systemEndTaskSource(m_paths, m_collector);
+                    return m_endTaskSource ? *m_endTaskSource : systemEndTaskSource(m_paths, m_appReader);
                 }, [this] { quit(); });
                 connect(m_processPage, &ProcessPage::actionRefreshRequested, this, &AboutWindow::refreshProcessesAfterAction);
                 connect(KIconLoader::global(), &KIconLoader::iconChanged, m_processPage, &ProcessPage::reloadIcons);
                 m_pages->addWidget(m_processPage);
-                showAppInfo(std::exchange(m_appInfo, {})); // It may be there already.
+                showProcessNotice(); // There may be something to say already.
             }
             selected = m_processPage;
             m_processEntryPending = true;
@@ -2067,7 +2068,8 @@ void AboutWindow::saveScreenshot(QImage image, const QString &prefix)
 
 bool AboutWindow::canControlApplication(const QString &id) const
 {
-    return !id.isEmpty() && (m_paths.root == u"/"_s
+    // The rows of a stall are old, and every action would be refused.
+    return !id.isEmpty() && m_appInfo.state != AppInfo::Stalled && (m_paths.root == u"/"_s
         || (m_endTaskSource && m_endTaskSource->procRoot == m_paths.path(u"proc"_s)));
 }
 
@@ -2100,7 +2102,6 @@ struct AboutWindow::CloseRequest : QObject {
     QString name;
     int asked = 0; // Only requests actually sent to the compositor.
     Stage stage = Stage::Preparing;
-    std::stop_source preparation;
     QTimer timer;
     std::shared_ptr<const EndTargets> targets;
     QSet<int> pids;
@@ -2113,7 +2114,7 @@ struct AboutWindow::CloseRequest : QObject {
     };
     std::vector<PendingWindow> pending;
     std::shared_ptr<SignalGuard> guard;
-    QFutureWatcherBase *worker = nullptr;
+    QObject *worker = nullptr; // The step that looks at processes.
 };
 
 QModelIndexList AboutWindow::applicationWindows(const QSet<int> &pids) const
@@ -2153,6 +2154,8 @@ QModelIndexList AboutWindow::unverifiedWindows(const CloseRequest &request) cons
 
 void AboutWindow::updateApplicationActions()
 {
+    if (!m_endTask)
+        return;
     const bool enabled = m_samplingCadence && !m_endingTask && selectedApplication();
     m_endTask->setEnabled(enabled);
     m_closeApplication->setEnabled(enabled);
@@ -2256,9 +2259,11 @@ bool AboutWindow::ownWindowListed() const
 void AboutWindow::windowListLost(bool pluginFailure)
 {
     using Stage = CloseRequest::Stage;
-    if (m_closeSignals) {
-        m_closeSignals->request_stop();
-        m_closeSignals.reset();
+    // All of them before anything else. One that is still being prepared goes on, so
+    // it has to be able to send something later (#770).
+    for (const auto *request : std::as_const(m_closes)) {
+        if (request->stage != Stage::Preparing)
+            request->guard->cancel();
     }
     int stopped = 0;
     bool ownRow = false, asked = false, signalling = false;
@@ -2308,7 +2313,11 @@ void AboutWindow::windowListLost(bool pluginFailure)
         message->setDefaultButton(cancel);
         message->setEscapeButton(cancel);
         connect(message, &QDialog::finished, this, [this, message, end, appId] {
-            if (message->clickedButton() == end)
+            if (message->clickedButton() != end)
+                return;
+            if (m_appInfo.state == AppInfo::Stalled) // Since the question came up.
+                showAppsUnavailable(tr("End Task"));
+            else
                 endApplication(appId);
         });
     } else {
@@ -2409,14 +2418,16 @@ void AboutWindow::closeSelectedApplication()
     auto *request = new CloseRequest(this, app->id, ownRow);
     request->serial = ++m_closeSerial;
     m_closes.insert(request->id, request);
+    if (!m_closeSignals)
+        m_closeSignals.emplace();
+    request->guard = std::make_shared<SignalGuard>(m_closeSignals->get_token());
     connect(&request->timer, &QTimer::timeout, request, [this, request] { advanceClose(request); });
-    auto *watcher = new QFutureWatcher<std::shared_ptr<const EndTargets>>(request);
-    request->worker = watcher;
-    connect(watcher, &QFutureWatcherBase::finished, request, [this, watcher, request, name = app->name, row = app->pids] {
-        auto targets = watcher->result();
-        request->worker = nullptr;
-        watcher->deleteLater();
-        // A cancelled preparation is disconnected before its result can arrive.
+    const auto displays = currentGraphicalDisplays();
+    const auto source = m_endTaskSource ? *m_endTaskSource : systemEndTaskSource(m_paths, m_appReader);
+    closeStep(request, [app = *app, displays, source, stop = request->guard->stop()] {
+        return prepareEndTask(app, displays, source, stop);
+    }, [this, request, name = app->name, row = app->pids](std::shared_ptr<const EndTargets> targets) {
+        // Nothing only after a cancelled preparation, which has no result.
         Q_ASSERT(targets);
         request->targets = targets;
         if (closeRefused(request))
@@ -2438,9 +2449,6 @@ void AboutWindow::closeSelectedApplication()
         else if (!m_closeSettleTimer)
             startClosingWindows(request);
     });
-    const auto displays = currentGraphicalDisplays();
-    const auto source = m_endTaskSource ? *m_endTaskSource : systemEndTaskSource(m_paths, m_collector);
-    watcher->setFuture(QtConcurrent::run(prepareEndTask, *app, displays, source, request->preparation.get_token()));
 }
 
 void AboutWindow::startClosingWindows(CloseRequest *request)
@@ -2454,12 +2462,8 @@ void AboutWindow::startClosingWindows(CloseRequest *request)
     }
     if (request->stage == Stage::Settling && needsWindowRecheck(*request->targets)) {
         request->stage = Stage::Checking;
-        auto *watcher = new QFutureWatcher<QSet<int>>(request);
-        request->worker = watcher;
-        connect(watcher, &QFutureWatcherBase::finished, request, [this, request, watcher] {
-            const auto kept = watcher->result();
-            request->worker = nullptr;
-            watcher->deleteLater();
+        closeStep(request, [targets = request->targets] { return recheckWindowPids(*targets); },
+                  [this, request](const QSet<int> &kept) {
             if (closeRefused(request))
                 return;
             request->unverified.unite(request->pids - kept);
@@ -2470,7 +2474,6 @@ void AboutWindow::startClosingWindows(CloseRequest *request)
             }
             startClosingWindows(request);
         });
-        watcher->setFuture(QtConcurrent::run([targets = request->targets] { return recheckWindowPids(*targets); }));
         return;
     }
     if (!ownWindowListed()) {
@@ -2549,12 +2552,9 @@ void AboutWindow::checkSteamWindow(CloseRequest *request)
         cancelClose(id);
         return;
     }
-    auto *watcher = new QFutureWatcher<QSet<int>>(request);
-    request->worker = watcher;
-    connect(watcher, &QFutureWatcherBase::finished, request, [this, watcher, request, next, id] {
-        const bool verified = watcher->result().contains(next.pid);
-        request->worker = nullptr;
-        watcher->deleteLater();
+    closeStep(request, [targets = request->targets] { return recheckWindowPids(*targets); },
+              [this, request, next, id](const QSet<int> &kept) {
+        const bool verified = kept.contains(next.pid);
         const auto &window = next.index;
         if (request->stage != CloseRequest::Stage::Windows || closeRefused(request))
             return;
@@ -2572,9 +2572,6 @@ void AboutWindow::checkSteamWindow(CloseRequest *request)
         if (m_closes.value(id) == request)
             checkSteamWindow(request);
     });
-    watcher->setFuture(QtConcurrent::run([targets = request->targets] {
-        return recheckWindowPids(*targets);
-    }));
 }
 
 void AboutWindow::preparePicker(CloseRequest *request)
@@ -2591,20 +2588,18 @@ void AboutWindow::preparePicker(CloseRequest *request)
     request->stage = CloseRequest::Stage::Checking;
     request->foreign = std::make_unique<ForeignClose>();
     request->foreign->appRole = m_taskPlugin->appId;
-    auto *watcher = new QFutureWatcher<std::optional<QHash<QString, QString>>>(request);
-    request->worker = watcher;
-    connect(watcher, &QFutureWatcherBase::finished, request, [this, request, watcher] {
-        request->worker = nullptr;
-        watcher->deleteLater();
-        const auto names = watcher->result();
+    closeStep(request, [apps = m_appReader, id = request->id] { return apps->windowNames(id); },
+              [this, request](const std::optional<QHash<QString, QString>> &names) {
         if (closeRefused(request))
             return;
-        request->foreign->names = names.value_or(QHash<QString, QString>());
+        if (!names) { // The reader was busy with others for too long.
+            cancelClose(request->id);
+            showAppsUnavailable(tr("Close Application"));
+            return;
+        }
+        request->foreign->names = *names;
         showPicker(request);
     });
-    watcher->setFuture(QtConcurrent::run([collector = m_collector, id = request->id] {
-        return collector->windowNames(id);
-    }));
 }
 
 void AboutWindow::noGameWindows(CloseRequest *request)
@@ -2712,11 +2707,15 @@ void AboutWindow::offerQuit(CloseRequest *request)
     // us offer a signal to the checked subset instead of a separate End Task.
     request->stage = CloseRequest::Stage::Offering;
     const auto root = m_endTaskSource ? m_endTaskSource->procRoot : m_paths.path(u"proc"_s);
-    auto *watcher = new QFutureWatcher<bool>(request);
-    request->worker = watcher;
-    connect(watcher, &QFutureWatcherBase::finished, request, [this, request, watcher] {
-        request->worker = nullptr;
-        watcher->deleteLater();
+    closeStep(request, [root, skipped = request->unverified] {
+        for (int pid : skipped) {
+            const auto path = QFile::encodeName(QDir(root).filePath(QString::number(pid)));
+            struct stat st{};
+            if (::stat(path.constData(), &st) == 0 || (errno != ENOENT && errno != ESRCH))
+                return true;
+        }
+        return false;
+    }, [this, request](bool skipped) {
         if (closeRefused(request))
             return;
         const auto id = request->id;
@@ -2731,7 +2730,6 @@ void AboutWindow::offerQuit(CloseRequest *request)
                 return;
             }
         }
-        const bool skipped = watcher->result();
         auto *message = new QMessageBox(QMessageBox::Warning, tr("Close Application"), QString(),
                                         QMessageBox::NoButton, this);
         request->foreign->question = message;
@@ -2769,15 +2767,6 @@ void AboutWindow::offerQuit(CloseRequest *request)
         message->open();
         cancel->setFocus();
     });
-    watcher->setFuture(QtConcurrent::run([root, skipped = request->unverified] {
-        for (int pid : skipped) {
-            const auto path = QFile::encodeName(QDir(root).filePath(QString::number(pid)));
-            struct stat st{};
-            if (::stat(path.constData(), &st) == 0 || (errno != ENOENT && errno != ESRCH))
-                return true;
-        }
-        return false;
-    }));
 }
 
 void AboutWindow::advanceClose(CloseRequest *request)
@@ -2863,20 +2852,55 @@ void AboutWindow::signalClose(CloseRequest *request)
         return;
     }
     request->stage = CloseRequest::Stage::Signalling;
-    if (!m_closeSignals)
-        m_closeSignals.emplace();
-    request->guard = std::make_shared<SignalGuard>(m_closeSignals->get_token());
-    auto *watcher = new QFutureWatcher<EndResult>(request);
-    request->worker = watcher;
-    connect(watcher, &QFutureWatcherBase::finished, request, [this, request, watcher] {
-        const bool unavailable = watcher->result().unavailable;
-        cancelClose(request->id);
-        if (unavailable)
-            showAppsUnavailable(tr("Close Application"));
-    });
-    watcher->setFuture(QtConcurrent::run([targets = request->targets, guard = request->guard] {
+    closeStep(request, [targets = request->targets, guard = request->guard] {
         return signalTargets(*targets, SIGTERM, guard.get());
-    }));
+    }, [this, request](const EndResult &result) {
+        cancelClose(request->id);
+        if (result.unavailable)
+            showAppsUnavailable(tr("Close Application"), {result.ended, result.failed});
+    });
+}
+
+template<class Work, class Done> void AboutWindow::closeStep(CloseRequest *request, Work work, Done done)
+{
+    request->worker = m_applicationJobs.start(request, request->id, request->guard, std::move(work),
+                                              [this, request, done = std::move(done)](auto result) {
+        request->worker = nullptr;
+        if (result) {
+            done(std::move(*result));
+            return;
+        }
+        // The program of a process or its command didn't come in time, or there is no
+        // place for another step.
+        const bool own = request->ownRow;
+        const auto sent = request->guard->sent();
+        cancelClose(request->id);
+        if (own)
+            quit();
+        else
+            showStepLate(tr("Close Application"), sent);
+    });
+}
+
+namespace
+{
+// What a batch has done before it stopped, or nothing.
+QString sentText(SignalGuard::Sent sent)
+{
+    QString text;
+    if (sent.ended)
+        text += AboutWindow::tr("Termination requested for %1 processes.").arg(sent.ended) + u'\n';
+    if (sent.failed)
+        text += AboutWindow::tr("Could not end %1 processes.").arg(sent.failed) + u'\n';
+    return text;
+}
+}
+
+// After a step that took too long. What has gone out by then is known (#758).
+void AboutWindow::showStepLate(const QString &title, SignalGuard::Sent sent)
+{
+    openMessage(this, QMessageBox::Warning, title, sentText(sent) + (sent.ended || sent.failed
+        ? tr("The others can't be verified right now.") : tr("The app's processes can't be verified right now.")));
 }
 
 void AboutWindow::cancelClose(const QString &id)
@@ -2884,17 +2908,12 @@ void AboutWindow::cancelClose(const QString &id)
     auto *request = m_closes.take(id);
     if (!request)
         return;
-    if (request->guard)
-        request->guard->cancel();
+    request->guard->cancel();
     if (request->foreign)
         request->foreign->dismiss();
-    request->preparation.request_stop();
     request->timer.stop();
     request->targets.reset();
-    if (request->worker) {
-        request->worker->disconnect(request);
-        request->worker->deleteLater();
-    }
+    delete std::exchange(request->worker, nullptr); // It may be stuck. Nobody waits for it.
     request->deleteLater();
 
     if (m_closes.isEmpty()) {
@@ -2909,6 +2928,19 @@ void AboutWindow::cancelAllCloses()
         m_closeSignals->request_stop();
     for (const auto &id : m_closes.keys())
         cancelClose(id);
+}
+
+// For a window that closes or hides for good. Whatever End Task is doing, it asks
+// nothing and sends nothing after that (#772).
+void AboutWindow::cancelEndTask()
+{
+    if (!m_endingTask)
+        return;
+    m_endGuard->cancel();
+    delete m_endStep; // It may be stuck. Nobody waits for it.
+    delete m_endQuestion;
+    m_endingTask = false;
+    updateApplicationActions();
 }
 
 PrivAction *AboutWindow::ensurePrivAction()
@@ -2944,6 +2976,7 @@ PrivAction *AboutWindow::ensurePrivAction()
 void AboutWindow::deferQuitForPrivAction()
 {
     cancelAllCloses();
+    cancelEndTask();
     m_quitAfterPrivAction = true;
     m_openForSampling = false;
     updateSampling();
@@ -2975,6 +3008,7 @@ void AboutWindow::closeEvent(QCloseEvent *event)
     m_openForSampling = false;
     updateSampling();
     cancelAllCloses();
+    cancelEndTask();
     if (m_preferences)
         m_preferences->close();
     QWidget::closeEvent(event);
@@ -3009,11 +3043,13 @@ QString shortPath(const QString &path)
 }
 }
 
-void AboutWindow::showAppsUnavailable(const QString &title)
+// Also in the middle of a batch (#765).
+void AboutWindow::showAppsUnavailable(const QString &title, SignalGuard::Sent sent)
 {
-    const auto file = shortPath(m_collector->unreadableFile());
+    const auto file = shortPath(m_appReader->unreadableFile());
     openMessage(this, QMessageBox::Warning, title,
-                (file.isEmpty() ? tr("The app's processes can't be verified right now.")
+                sentText(sent) + (file.isEmpty() ? (sent.ended || sent.failed ? tr("The others can't be verified right now.")
+                                                                              : tr("The app's processes can't be verified right now."))
                                 : tr("The app's processes can't be verified right now, because this file can't be read:\n%1").arg(file))
                     + u"\n\n"_s + tr("You can still end a single process on the Processes page."));
 }
@@ -3025,15 +3061,30 @@ void AboutWindow::showAppInfo(const AppInfo &info)
     m_appInfo = info;
     const auto file = shortPath(info.file);
     const auto apps = info.state == AppInfo::Current ? QString()
+        : info.state == AppInfo::Stalled ? tr("Running apps can't be shown or updated right now, because information about installed apps isn't available.")
         : info.state == AppInfo::Old ? tr("The list of installed apps may be out of date. This file can't be read: %1").arg(file)
         : tr("Running apps can't be shown or updated. This file can't be read: %1").arg(file);
     m_appsNotice->setText(apps);
-    m_appsNotice->setToolTip(apps.isEmpty() ? QString() : textTooltip(info.file));
+    m_appsNotice->setToolTip(info.file.isEmpty() ? QString() : textTooltip(info.file));
     m_appsNotice->setVisible(!apps.isEmpty());
-    if (m_processPage)
-        m_processPage->setNotice(info.state == AppInfo::Missing ? tr("App names can't be shown. This file can't be read: %1").arg(file) : apps,
-                                 m_appsNotice->toolTip());
+    showProcessNotice();
+    updateApplicationActions();
     scheduleLayout(false);
+}
+
+void AboutWindow::showProcessNotice()
+{
+    if (!m_processPage)
+        return;
+    if (m_processesStalled) // Then nothing is said about names, which come after them.
+        m_processPage->setNotice(tr("The list of processes can't be updated right now, because one of them doesn't answer."), {});
+    else if (m_appInfo.state == AppInfo::Stalled)
+        m_processPage->setNotice(tr("App names can't be shown right now."), {});
+    else if (m_appInfo.state == AppInfo::Missing)
+        m_processPage->setNotice(tr("App names can't be shown. This file can't be read: %1").arg(shortPath(m_appInfo.file)),
+                                 m_appsNotice->toolTip());
+    else
+        m_processPage->setNotice(m_appsNotice->text(), m_appsNotice->toolTip());
 }
 
 void AboutWindow::showNoVerifiedTargets(const QString &title, const QString &name, const EndTargets &targets)
@@ -3066,13 +3117,20 @@ void AboutWindow::endApplication(const QString &id)
     else
         cancelClose(id);
     const auto displays = currentGraphicalDisplays();
-    const auto source = m_endTaskSource ? *m_endTaskSource : systemEndTaskSource(m_paths, m_collector);
+    const auto source = m_endTaskSource ? *m_endTaskSource : systemEndTaskSource(m_paths, m_appReader);
     m_endingTask = true;
+    m_endGuard = std::make_shared<SignalGuard>(std::stop_token{});
     updateApplicationActions();
-    auto *watcher = new QFutureWatcher<std::shared_ptr<const EndTargets>>(this);
-    connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher, name = app->name, id] {
-        const auto targets = watcher->result();
-        watcher->deleteLater();
+    m_endStep = m_applicationJobs.start(this, id, m_endGuard, [app = *app, displays, source, stop = m_endGuard->stop()] {
+        return prepareEndTask(app, displays, source, stop);
+    }, [this, name = app->name, id](std::optional<std::shared_ptr<const EndTargets>> prepared) {
+        if (!prepared || !*prepared) {
+            m_endingTask = false;
+            updateApplicationActions();
+            showStepLate(tr("End Task"), {});
+            return;
+        }
+        const auto &targets = *prepared;
         const bool available = targetsAvailable(*targets);
         if (available && endTargetCount(*targets)) {
             confirmEndTask(name, targets, id);
@@ -3085,7 +3143,6 @@ void AboutWindow::endApplication(const QString &id)
         m_endingTask = false;
         updateApplicationActions();
     });
-    watcher->setFuture(QtConcurrent::run(prepareEndTask, *app, displays, source, std::stop_token{}));
 }
 
 QString AboutWindow::gameWarning(const QString &id) const
@@ -3109,6 +3166,7 @@ void AboutWindow::confirmEndTask(const QString &name, std::shared_ptr<const EndT
 {
     auto *confirm = new QMessageBox(QMessageBox::Warning, tr("End Task"), QString(),
                                     QMessageBox::Cancel, this);
+    m_endQuestion = confirm;
     // KDE's native dialog loses the Cancel default and focuses End Task (#624).
     confirm->setOption(QMessageBox::Option::DontUseNativeDialog);
     confirm->setAttribute(Qt::WA_DeleteOnClose);
@@ -3116,7 +3174,7 @@ void AboutWindow::confirmEndTask(const QString &name, std::shared_ptr<const EndT
     confirm->setText(tr("End %1?\n\nAll verified instances will be forced to quit. Unsaved work may be lost.").arg(name) + gameWarning(id));
     auto *end = confirm->addButton(tr("End Task"), QMessageBox::DestructiveRole);
     confirm->setDefaultButton(QMessageBox::Cancel);
-    connect(confirm, &QDialog::finished, this, [this, confirm, end, targets] {
+    connect(confirm, &QDialog::finished, this, [this, confirm, end, targets, id] {
         const bool refused = confirm->clickedButton() == end && !targetsAvailable(*targets);
         if (confirm->clickedButton() != end || refused) {
             m_endingTask = false;
@@ -3125,16 +3183,20 @@ void AboutWindow::confirmEndTask(const QString &name, std::shared_ptr<const EndT
                 showAppsUnavailable(tr("End Task"));
             return;
         }
-        auto *watcher = new QFutureWatcher<EndResult>(this);
-        connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher] {
-            const auto result = watcher->result();
-            watcher->deleteLater();
+        m_endGuard = std::make_shared<SignalGuard>(std::stop_token{});
+        m_endStep = m_applicationJobs.start(this, id, m_endGuard, [targets, guard = m_endGuard] { return endTask(*targets, guard.get()); },
+                                            [this](const std::optional<EndResult> &ended) {
             m_endingTask = false;
             updateApplicationActions();
             if (m_page == Page::Applications)
                 restartSampling(/*refreshPss=*/false);
+            if (!ended) {
+                showStepLate(tr("End Task"), m_endGuard->sent());
+                return;
+            }
+            const auto &result = *ended;
             if (result.unavailable) {
-                showAppsUnavailable(tr("End Task"));
+                showAppsUnavailable(tr("End Task"), {result.ended, result.failed});
             } else if (result.failed || result.skipped.total()) {
                 auto text = result.failed
                     ? tr("Termination requested for %1 processes. Could not end %2 processes.").arg(result.ended).arg(result.failed)
@@ -3149,7 +3211,6 @@ void AboutWindow::confirmEndTask(const QString &name, std::shared_ptr<const EndT
                             tr("The verified processes have already exited."));
             }
         });
-        watcher->setFuture(QtConcurrent::run([targets] { return endTask(*targets); }));
     });
     confirm->open();
 }
@@ -3157,7 +3218,17 @@ void AboutWindow::confirmEndTask(const QString &name, std::shared_ptr<const EndT
 AboutWindow::~AboutWindow()
 {
     m_screenshotCapture.reset();
+    // First the actions, so that none goes on because its question to a reader ends
+    // without an answer. Neither they nor the readers are waited for.
     cancelAllCloses();
+    if (m_endGuard)
+        m_endGuard->cancel();
+    if (m_processPage)
+        m_processPage->cancelAction();
+    m_pageStop.request_stop();
+    m_appReader->close();
+    if (m_processReader)
+        m_processReader->close();
     // QWidget::~QWidget() clears focus while closing the window, after this
     // destructor finishes; disconnect before focusChanged can touch *this (#57).
     disconnect(m_overlayFocus);
@@ -3429,6 +3500,11 @@ void AboutWindow::updateSampling(bool pageChanged)
         // record. The running timer and the shown page stay as they are.
         syncGraphs();
         return;
+    }
+    // The check after a stall ends with the page that wanted it.
+    if (pageChanged || !cadence) {
+        m_pageStop.request_stop();
+        m_pageStop = std::stop_source();
     }
     const bool wasPageSampling = m_samplingCadence.has_value();
     const bool wasRecording = recording();
@@ -4347,9 +4423,18 @@ void AboutWindow::dispatchSample(SampleTask task, bool readCores)
 {
     m_refreshActive = true;
     m_stoppedInTask = {};
+    if (task.page == Page::Processes && !task.background && !m_processReader) {
+        ProcessPaths paths;
+        paths.root = QFile::encodeName(m_paths.path(u"proc"_s));
+        paths.uid = m_paths.uid;
+        paths.appSlice = m_paths.path(u"sys/fs/cgroup/user.slice/user-%1.slice/user@%1.service/app.slice"_s.arg(paths.uid));
+        m_processNames = std::make_unique<ProcessNames>(paths);
+        m_processReader = std::make_unique<ProcessReader>(std::move(paths));
+    }
     m_stop = std::stop_source();
     if (task.kind != SampleKind::StopCounters)
         task.stop = m_stop.get_token();
+    task.pageStop = m_pageStop.get_token();
     task.precise = m_countersWanted && task.page == Page::Cpu && !task.background;
     task.clockGeneration = m_clockGeneration;
     if (task.precise)
@@ -4386,6 +4471,36 @@ void AboutWindow::dispatchSample(SampleTask task, bool readCores)
     }));
 }
 
+// The names come after the rows, and only get what is left of the time. A list
+// of apps that is slow or stuck never costs the rows (#756).
+void AboutWindow::addProcessNames(Refresh &result, ProcessReader::Sample sample, Limits::Wait wait, bool again)
+{
+    result.processes = std::move(sample.rows);
+    wait.until = std::min(wait.until, Limits::now() + Limits::values.names);
+    const auto version = [](const AppReader::Version &version) { return ProcessNames::Version{version.list, version.number}; };
+    m_processNames->apply(*result.processes, sample.changes, {
+        [&]() -> std::optional<ProcessNames::Version> {
+            auto answer = m_appReader->version(wait);
+            result.appInfo = std::move(answer.info);
+            return answer.value ? std::optional(version(*answer.value)) : std::nullopt;
+        },
+        [&] { return m_appReader->sessionDirectory(wait); },
+        [&] {
+            auto processes = m_processReader->ownerCapture(wait);
+            if (!processes) // The rows have no names then, so the page has to say so (#773).
+                result.appInfo = {AppInfo::Stalled, {}};
+            return processes;
+        },
+        [&](OwnerCapture processes) -> std::optional<ProcessNames::Owners> {
+            auto answer = m_appReader->owners(wait, std::move(processes));
+            result.appInfo = std::move(answer.info);
+            if (!answer.value)
+                return std::nullopt;
+            return ProcessNames::Owners{std::move(answer.value->apps), std::move(answer.value->names), version(answer.value->version)};
+        },
+    }, again);
+}
+
 AboutWindow::Refresh AboutWindow::collect(SampleTask task, bool needMachine, bool readCores, const QString &prettyName)
 {
     Refresh result{};
@@ -4400,6 +4515,7 @@ AboutWindow::Refresh AboutWindow::collect(SampleTask task, bool needMachine, boo
         return result;
     }
     const auto &stop = task.stop;
+    const Limits::Wait wait{Limits::now() + Limits::values.whole, stop, task.pageStop};
     // The disks answer from memory, a network driver may not. So they come first
     // with a time of their own, and each can be stopped without the other.
     if (task.diskCadence && !task.diskStop.stop_requested()) {
@@ -4460,7 +4576,7 @@ AboutWindow::Refresh AboutWindow::collect(SampleTask task, bool needMachine, boo
     };
     const auto readMeminfo = [&] {
         if (task.memoryGraph)
-            meminfo = m_collector->memoryReaders().readMeminfo();
+            meminfo = m_memoryReaders->readMeminfo();
     };
     if (task.background || task.deferDevices) {
         if (!captureUsage())
@@ -4469,44 +4585,65 @@ AboutWindow::Refresh AboutWindow::collect(SampleTask task, bool needMachine, boo
         finishUsage();
     } else if (task.page == Page::Applications) {
         const QString &systemName = result.machine ? result.machine->prettyName : prettyName;
-        result.memory = m_collector->read(systemName, stop, task.pssMode, [this](std::stop_token token) {
+        auto apps = m_appReader->read(wait, systemName, task.pssMode, [this](std::stop_token token) {
             return m_cpuCollector->captureStat(token);
         });
-        result.appInfo = m_collector->appInfo();
+        if (stop.stop_requested())
+            return result;
+        result.appInfo = std::move(apps.info);
+        if (apps.value) {
+            result.memory = std::move(apps.value);
+        } else {
+            // Nothing else on the page depends on the apps (#713, #718). A reading of
+            // the CPU from before the wait is replaced.
+            result.memory = m_memoryReaders->readApplications();
+            result.memory->appsKnown = false;
+            m_cpuCollector->captureStat(stop);
+        }
         cpu = m_cpuCollector->finishCapturedUsage(stop, part, task.cadence);
         result.preserveAppCpu = seed && task.pssMode == MemoryCollector::PssMode::Scheduled;
         meminfo = {result.memory->total, result.memory->free, result.memory->available};
     } else if (task.page == Page::Processes) {
         using Sweep = ProcessCollector::Sweep;
         using CpuUpdate = ProcessCollector::CpuUpdate;
-        if (!m_processCollector) {
-            ProcessPaths paths;
-            paths.root = QFile::encodeName(m_paths.path(u"proc"_s));
-            paths.uid = m_paths.uid;
-            paths.sessionScope = m_collector->sessionDirectory();
-            paths.appSlice = m_paths.path(u"sys/fs/cgroup/user.slice/user-%1.slice/user@%1.service/app.slice"_s.arg(paths.uid));
-            m_processCollector = std::make_unique<ProcessCollector>(std::move(paths));
-        }
         if (task.kind == SampleKind::ProcessKeep) {
-            result.processes = m_processCollector->sample({}, Sweep::Cached, CpuUpdate::Keep, m_collector.get(), stop);
+            auto answer = m_processReader->sample(wait, {}, Sweep::Cached, CpuUpdate::Keep);
+            if (answer.sample)
+                addProcessNames(result, std::move(*answer.sample), wait, false);
+            result.processesStalled = answer.stalled && !stop.stop_requested();
+            if (result.processesStalled) {
+                m_processStuck = true;
+                m_processSweep = Sweep::Full;
+            }
             return result;
         }
         const auto stat = m_cpuCollector->captureStat(stop);
         if (stop.stop_requested())
             return result;
-        const auto captured = m_processCollector->captureCpu(stat);
+        const auto captured = m_processReader->captureCpu(stat);
         readMeminfo();
-        seed |= m_processSweep == Sweep::Full || (m_processSampleTime && cpuSuspendedSince(*m_processSampleTime));
-        const auto sweep = seed ? Sweep::Full : m_processSweep;
-        result.processes = m_processCollector->sample(captured, sweep, seed ? CpuUpdate::Seed : CpuUpdate::Regular,
-                                                       m_collector.get(), stop, task.processEntry);
-        result.appInfo = m_collector->appInfo();
-        if (!result.processes || stop.stop_requested()) {
+        const bool fresh = seed || m_processSweep == Sweep::Full || (m_processSampleTime && cpuSuspendedSince(*m_processSampleTime));
+        // While a process doesn't answer only the processes begin anew. The graph
+        // goes on with every update.
+        if (!m_processStuck)
+            seed = fresh;
+        const auto sweep = fresh ? Sweep::Full : m_processSweep;
+        auto answer = m_processReader->sample(wait, captured, sweep, fresh ? CpuUpdate::Seed : CpuUpdate::Regular);
+        if (answer.sample)
+            addProcessNames(result, std::move(*answer.sample), wait, task.processEntry);
+        if (!result.processes || stop.stop_requested())
             m_processSweep = Sweep::Full;
+        if ((!result.processes && !answer.stalled) || stop.stop_requested())
             return result;
+        // A process that doesn't answer keeps the rows, not the graphs. Their
+        // readings are made again, because these are from before the wait.
+        result.processesStalled = m_processStuck = answer.stalled;
+        if (answer.stalled) {
+            m_cpuCollector->captureStat(stop);
+            readMeminfo();
         }
         cpu = m_cpuCollector->finishCapturedUsage(stop, seed ? CpuSamplePart::UsageBaseline : part, task.cadence);
-        if (cpu) {
+        if (cpu && result.processes) {
             m_processSampleTime = cpu->sampleTime;
             m_processSweep = sweep == Sweep::Even ? Sweep::Odd : Sweep::Even;
         }
@@ -4516,7 +4653,7 @@ AboutWindow::Refresh AboutWindow::collect(SampleTask task, bool needMachine, boo
         if (!captureUsage())
             return result;
         if (!m_memoryCollector)
-            m_memoryCollector = std::make_unique<MemoryPageCollector>(m_collector->memoryReaders());
+            m_memoryCollector = std::make_unique<MemoryPageCollector>(*m_memoryReaders);
         if (task.reopenMemory)
             m_memoryCollector->reopen();
         if (const auto *memory = m_memoryCollector->sample(stop)) {
@@ -5066,6 +5203,17 @@ void AboutWindow::updateDisplay()
     drainSamples();
 }
 
+// The rows and what is said about them, also after an action (#767).
+void AboutWindow::applyProcesses(const Refresh &result)
+{
+    if (std::exchange(m_processesStalled, result.processesStalled) != result.processesStalled)
+        showProcessNotice();
+    if (!result.processes)
+        return;
+    showAppInfo(result.appInfo);
+    m_processPage->applySample(*result.processes);
+}
+
 void AboutWindow::applyResult(Refresh &result)
 {
     const auto &task = result.task;
@@ -5100,8 +5248,8 @@ void AboutWindow::applyResult(Refresh &result)
         || (!hiddenResult && ((task.precise && task.clockGeneration != m_clockGeneration)
                               || task.background != m_background));
     if (task.kind == SampleKind::ProcessKeep) {
-        if (!stale && result.processes)
-            m_processPage->applySample(*result.processes);
+        if (!stale)
+            applyProcesses(result);
         return;
     }
     if (task.kind == SampleKind::CoreTemperatures) {
@@ -5131,7 +5279,8 @@ void AboutWindow::applyResult(Refresh &result)
         if (task.resetPower)
             m_resetPowerOnNextSample = false;
     }
-    if (task.pssMode == MemoryCollector::PssMode::Refresh && result.memory)
+    // Without apps nothing was refreshed, so the next update still has to (#771).
+    if (task.pssMode == MemoryCollector::PssMode::Refresh && result.memory && result.memory->appsKnown)
         m_refreshPssOnNextSample = false;
     if (result.machine) {
         ++m_counters.machineInfoTransfers;
@@ -5209,10 +5358,9 @@ void AboutWindow::applyResult(Refresh &result)
         }
         textChanged = true;
     }
-    if (result.processes) {
-        m_processEntryPending = false;
-        showAppInfo(result.appInfo);
-        m_processPage->applySample(*result.processes);
+    if (task.page == Page::Processes) {
+        m_processEntryPending &= !result.processes;
+        applyProcesses(result);
     }
     if (result.gpu)
         applyGpu(*result.gpu, task.gpuVisit, task.cadence.count(), true, task.due, task.started);
@@ -5311,7 +5459,9 @@ void AboutWindow::applyResult(Refresh &result)
     if (!immediate)
         m_model->setCpuMeasuring(false);
     m_model->setIconScale(devicePixelRatioF()); // The first one can differ from that of a new window.
-    m_model->update(std::move(result.memory->apps), memory.total, result.preserveAppCpu);
+    // After a stall there are no figures to keep, whichever update comes first (#774).
+    const bool sameSeries = std::exchange(m_appCpuSeries, memory.cpuSeries) == memory.cpuSeries;
+    m_model->update(std::move(result.memory->apps), memory.total, result.preserveAppCpu && sameSeries);
     if (firstAppHardware && atOpeningSize) {
         const int neededHeight = targetHeightForFourRows();
         if (neededHeight > height()) {

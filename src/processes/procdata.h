@@ -4,6 +4,7 @@
 #pragma once
 
 #include "cpu/cpudata.h"
+#include "data/systemdata.h"
 
 #include <QHash>
 #include <QList>
@@ -19,8 +20,6 @@
 
 namespace About
 {
-class MemoryCollector;
-
 enum class ProcessMemorySource { Hidden, Pss, Rss };
 enum class ProcessMemoryReason { None, AccessDenied, NoAddressSpace, RollupUnavailable, ReadFailed, AwaitingSweep };
 
@@ -99,13 +98,21 @@ public:
 
     explicit ProcessCollector(ProcessPaths paths = {});
     ~ProcessCollector();
-    ProcessCpuCapture captureCpu(std::optional<CpuTicks> system) const;
+    ProcessCpuCapture captureCpu(std::optional<CpuTicks> system) const; // On any thread.
+    // Without the names of the apps, which ProcessNames adds.
     std::optional<QList<ProcessRow>> sample(const ProcessCpuCapture &cpu, Sweep sweep,
-                                            CpuUpdate update = CpuUpdate::Regular,
-                                            MemoryCollector *apps = nullptr, std::stop_token stop = {},
-                                            bool refreshOwners = false);
-    quint64 ownershipReads() const;
-    quint64 watchRebuilds() const;
+                                            CpuUpdate update = CpuUpdate::Regular, std::stop_token stop = {});
+    // Counts what can change the app of a process that goes on: its program, and
+    // with a login scope also its name and whether it hides.
+    struct Changes {
+        quint64 programs = 0, names = 0;
+        bool operator==(const Changes &) const = default;
+    };
+    Changes changes() const { return m_changes; }
+    // What is needed to find the apps of the last sample's processes.
+    std::optional<OwnerCapture> ownerCapture(std::stop_token stop = {}) const;
+    // After a stall, so that nothing which is remembered lets a read be skipped.
+    void forget();
 
     // For the on-demand dialog. The caller owns the result and its lifetime.
     std::optional<QString> readCommandLine(ProcessIdentity identity) const;
@@ -135,15 +142,54 @@ private:
         double nanoseconds;
     };
 
+    struct ScannedProcess;
+
     void assignSweepHalves();
 
-    struct Ownership;
-    std::unique_ptr<Ownership> m_ownership;
     ProcessPaths m_paths;
+    QList<ScannedProcess> m_scanned; // Of the last complete sample.
+    Changes m_changes;
     QHash<uint, CachedProcess> m_cache;
     QList<SweepWeight> m_sweepWeights;
     Sweep m_nextHalf = Sweep::Even;
     ProcessCpuCapture m_previousCpu;
     quint64 m_sampleNumber = 0;
+};
+
+// The apps of the processes on Processes. It keeps what it has found until
+// something can have changed it, so most updates only ask for the version of
+// the list. It belongs to the worker of the window and never reads for itself
+// what could wait for a drive.
+class ProcessNames
+{
+public:
+    explicit ProcessNames(ProcessPaths paths);
+    ~ProcessNames();
+
+    struct Version {
+        quint64 list = 0, number = 0;
+        bool operator==(const Version &) const = default;
+    };
+    struct Owners {
+        QHash<uint, QString> apps;
+        QHash<QString, MemoryCollector::ProcessApplication> names;
+        Version version;
+    };
+    // Without an answer the rows stay without names, and the next update asks again.
+    struct Source {
+        std::function<std::optional<Version>()> version;
+        std::function<std::optional<QString>()> session; // The folder of the login scope, or empty.
+        std::function<std::optional<OwnerCapture>()> processes;
+        std::function<std::optional<Owners>(OwnerCapture)> owners;
+    };
+    void apply(QList<ProcessRow> &rows, ProcessCollector::Changes changes, const Source &source, bool again = false);
+    quint64 ownershipReads() const;
+    quint64 watchRebuilds() const;
+
+private:
+    struct Ownership;
+    ProcessPaths m_paths;
+    bool m_sessionKnown;
+    std::unique_ptr<Ownership> m_ownership;
 };
 }

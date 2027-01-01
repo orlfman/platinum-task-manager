@@ -17,6 +17,8 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <dirent.h>
+#include <dlfcn.h>
 #include <thread>
 
 namespace
@@ -25,6 +27,19 @@ Hang *hang = nullptr; // Never destroyed. It would wait.
 std::atomic<bool> half = false;
 
 void say(const char *text);
+}
+
+// A menu folder, which the app list reads with these.
+extern "C" int stat(const char *path, struct stat *info) noexcept
+{
+    Hang::visit(path);
+    return int(::syscall(SYS_newfstatat, AT_FDCWD, path, info, 0));
+}
+extern "C" DIR *opendir(const char *path)
+{
+    Hang::visit(path);
+    static const auto next = reinterpret_cast<DIR *(*)(const char *)>(::dlsym(RTLD_NEXT, "opendir"));
+    return next(path);
 }
 
 // The drive stops answering in the middle of a picture.
@@ -91,7 +106,10 @@ void begin()
     if (qEnvironmentVariableIsSet("PTM_CLOSE_HALF"))
         when([] { return half.load(); }, [window] { close(window); });
     else if (hang)
-        when([] { return hang->waiting() == 1; }, [window] { close(window); });
+        when([] { return hang->waiting() == 1; }, [window] {
+            // Or only when the page has said that it can't be updated.
+            QTimer::singleShot(qEnvironmentVariableIntValue("PTM_CLOSE_LATER") * 2500, qApp, [window] { close(window); });
+        });
     else
         QTimer::singleShot(300, qApp, [window] { close(window); });
 }

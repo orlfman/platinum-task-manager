@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "commandapps_p.h"
+#include "progress_p.h"
 
 #include <QDir>
 #include <QFile>
@@ -138,12 +139,15 @@ CommandApps::Stamp CommandApps::resolve(const QByteArray &path, QByteArray *cont
 {
     if (!m_ready || !path.startsWith('/') || path.size() >= PATH_MAX || path.contains('\0'))
         return {};
+    if (!m_evidence->begin("follow", path))
+        return {};
+    const auto done = qScopeGuard(Progress::made);
     Stamp missing;
     missing.absent = true;
     // For PATH, test the already checked file descriptor. Reopening the
     // name could follow a different link or cross into a blocked mount.
     const auto stamp = [&](const QByteArray &name, int fd, const struct stat &st) -> Stamp {
-        if (followed && !contents && uninterrupted([&] { return ::faccessat(fd, "", X_OK, AT_EMPTY_PATH); }) != 0) {
+        if (followed && !contents && m_evidence->begin("look", name) && uninterrupted([&] { return ::faccessat(fd, "", X_OK, AT_EMPTY_PATH); }) != 0) {
             followed->accessError = errno;
             if (errno != EINVAL && errno != ENOSYS) // A kernel before 5.8.
                 m_evidence->check(errno, name);
@@ -170,7 +174,7 @@ CommandApps::Stamp CommandApps::resolve(const QByteArray &path, QByteArray *cont
         const int fd = int(uninterrupted([&] { return ::syscall(SYS_openat2, AT_FDCWD, path.constData(), &how, sizeof(how)); }));
         if (fd >= 0) {
             struct stat st{};
-            const bool known = uninterrupted([&] { return ::fstat(fd, &st); }) == 0;
+            const bool known = m_evidence->begin("status", path) && uninterrupted([&] { return ::fstat(fd, &st); }) == 0;
             if (!known)
                 m_evidence->fail(path);
             const bool valid = known && (folder ? S_ISDIR(st.st_mode) : S_ISREG(st.st_mode));
@@ -199,6 +203,8 @@ CommandApps::Stamp CommandApps::resolve(const QByteArray &path, QByteArray *cont
         }
         if (blocked(name) || name == "/proc" || name.size() >= PATH_MAX)
             return {};
+        if (!m_evidence->begin("open", name))
+            return {};
         const auto component = directory < 0 ? '/' + word : word;
         const int fd = uninterrupted([&] { return ::openat(directory, component.constData(), O_PATH | O_NOFOLLOW | O_CLOEXEC); });
         if (fd < 0) {
@@ -206,7 +212,7 @@ CommandApps::Stamp CommandApps::resolve(const QByteArray &path, QByteArray *cont
             return errno == ENOENT ? missing : Stamp{};
         }
         struct stat st{};
-        if (uninterrupted([&] { return ::fstat(fd, &st); }) != 0) {
+        if (!m_evidence->begin("status", name) || uninterrupted([&] { return ::fstat(fd, &st); }) != 0) {
             m_evidence->fail(name);
             ::close(fd);
             return {};
@@ -217,7 +223,8 @@ CommandApps::Stamp CommandApps::resolve(const QByteArray &path, QByteArray *cont
                 followed->folders.append(name.first(name.lastIndexOf('/') + 1));
             }
             char link[PATH_MAX];
-            const auto size = uninterrupted([&] { return ::readlinkat(fd, "", link, sizeof(link)); });
+            const auto size = !m_evidence->begin("link", name) ? 0
+                : uninterrupted([&] { return ::readlinkat(fd, "", link, sizeof(link)); });
             if (size < 0)
                 m_evidence->check(errno, name);
             ::close(fd);
@@ -479,7 +486,7 @@ std::optional<QString> CommandApps::owner(const QDir &process, const QString &ex
         return &index == &m_electron || m_direct.value(file) == id ? id : QString();
     };
     QFile cmd(process.filePath(u"cmdline"_s));
-    if (!cmd.open(QIODevice::ReadOnly))
+    if (!m_evidence->begin("command", QFile::encodeName(cmd.fileName())) || !cmd.open(QIODevice::ReadOnly))
         return QString();
     const auto bytes = cmd.read(4096);
     if (cmd.error() != QFileDevice::NoError || !bytes.endsWith('\0') || bytes.startsWith('\0'))
@@ -514,9 +521,14 @@ std::optional<QString> CommandApps::owner(const QDir &process, const QString &ex
             m_evidence->fail("/");
             return QString();
         }
-        if (uninterrupted([&] { return ::stat(link.constData(), &root); })) {
-            if (errno != ESRCH) // It has ended.
-                m_evidence->check(errno, link);
+        if (!m_evidence->begin("follow", link))
+            return QString();
+        const int result = uninterrupted([&] { return ::stat(link.constData(), &root); });
+        const int error = errno;
+        Progress::made();
+        if (result) {
+            if (error != ESRCH) // It has ended.
+                m_evidence->check(error, link);
             return QString();
         }
         if (host.st_dev != root.st_dev || host.st_ino != root.st_ino)

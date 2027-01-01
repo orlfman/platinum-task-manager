@@ -3,6 +3,8 @@
 
 #include "evidence_p.h"
 
+#include "progress_p.h"
+
 #include <KConfigGroup>
 #include <KDesktopFile>
 
@@ -34,8 +36,34 @@ void Evidence::fail(const QByteArray &path)
     m_failed = true;
 }
 
+bool Evidence::begin(const char *what, const QByteArray &path)
+{
+    Progress::made(); // What came before is done.
+    if (Progress::abandoned()) {
+        fail(path);
+        return false;
+    }
+    Progress::about(what, path.constData());
+    return true;
+}
+
+// The end of the last access of a function counts as progress, too.
+class Evidence::Access
+{
+public:
+    Access(Evidence &evidence, const char *what, const QByteArray &path) : m_allowed(evidence.begin(what, path)) {}
+    ~Access() { Progress::made(); }
+    explicit operator bool() const { return m_allowed; }
+
+private:
+    const bool m_allowed;
+};
+
 std::optional<struct stat> Evidence::look(const QByteArray &path)
 {
+    const Access access(*this, "look", path);
+    if (!access)
+        return std::nullopt;
     struct stat info{};
     if (uninterrupted([&] { return ::stat(path.constData(), &info); }) == 0)
         return info;
@@ -54,6 +82,9 @@ bool Evidence::executable(const QString &path)
     if (!regular(path))
         return false;
     const auto native = QFile::encodeName(path);
+    const Access access(*this, "look", native);
+    if (!access)
+        return false;
     if (uninterrupted([&] { return ::access(native.constData(), X_OK); }) == 0)
         return true;
     check(errno, native);
@@ -63,6 +94,9 @@ bool Evidence::executable(const QString &path)
 QString Evidence::resolve(const QString &path)
 {
     const auto native = QFile::encodeName(path);
+    const Access access(*this, "follow", native);
+    if (!access)
+        return {};
     const std::unique_ptr<char, decltype(&std::free)> real(
         uninterrupted([&] { return ::realpath(native.constData(), nullptr); }), &std::free);
     if (real)
@@ -74,6 +108,9 @@ QString Evidence::resolve(const QString &path)
 std::optional<QByteArray> Evidence::read(const QString &path, qsizetype most)
 {
     const auto native = QFile::encodeName(path);
+    const Access access(*this, "open", native);
+    if (!access)
+        return std::nullopt;
     // Only looks at it. A pipe or device isn't opened by that.
     const int file = uninterrupted([&] { return ::open(native.constData(), O_PATH | O_CLOEXEC); });
     if (file < 0) {
@@ -87,12 +124,17 @@ std::optional<QByteArray> Evidence::read(const QString &path, qsizetype most)
 
 std::optional<QByteArray> Evidence::read(int file, const QByteArray &name, qsizetype most)
 {
+    const Access access(*this, "status", name);
+    if (!access)
+        return std::nullopt;
     struct stat info{};
     if (uninterrupted([&] { return ::fstat(file, &info); }) != 0) {
         fail(name);
         return std::nullopt;
     }
     if (!S_ISREG(info.st_mode))
+        return std::nullopt;
+    if (!begin("open", name))
         return std::nullopt;
     // The very same file, whatever the name leads to by now.
     const auto link = "/proc/self/fd/" + QByteArray::number(file);
@@ -107,6 +149,10 @@ std::optional<QByteArray> Evidence::read(int file, const QByteArray &name, qsize
     while (count > 0 && size < most) {
         if (size == bytes.size()) // It has grown.
             bytes.resize(std::min(most, size + 4096));
+        if (!begin("read", name)) {
+            count = -1; // The rest isn't known.
+            break;
+        }
         count = uninterrupted([&] { return ::read(fd, bytes.data() + size, size_t(bytes.size() - size)); });
         size += std::max<ssize_t>(count, 0);
     }
@@ -131,6 +177,9 @@ std::optional<QByteArray> Evidence::readAll(const QString &path, qsizetype most)
 
 void Evidence::list(const QByteArray &folder, const std::function<void(const QByteArray &, unsigned char)> &found)
 {
+    const Access access(*this, "list", folder);
+    if (!access)
+        return;
     struct Close {
         void operator()(DIR *dir) const { ::closedir(dir); }
     };
@@ -140,6 +189,8 @@ void Evidence::list(const QByteArray &folder, const std::function<void(const QBy
         return;
     }
     for (;;) {
+        if (!begin("names", folder))
+            return;
         const auto *entry = uninterrupted([&] {
             errno = 0;
             return ::readdir(dir.get());
@@ -153,6 +204,8 @@ void Evidence::list(const QByteArray &folder, const std::function<void(const QBy
         if (type == DT_UNKNOWN) { // Not every filesystem says it.
             struct stat info{};
             const auto path = folder + '/' + name;
+            if (!begin("status", path))
+                return;
             if (uninterrupted([&] { return ::lstat(path.constData(), &info); }) == 0)
                 type = IFTODT(info.st_mode);
             else

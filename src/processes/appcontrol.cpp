@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "appcontrol.h"
+#include "data/progress_p.h"
 
 #include <QDir>
 #include <QFileInfo>
@@ -200,6 +201,7 @@ struct ExecutableFingerprint {
 // don't ask the drive, which may not answer (#690).
 bool programIdentity(int directory, const char *link, struct stat &info)
 {
+    Progress::about("program", link);
     struct statx file{};
     if (::statx(directory, link, AT_STATX_DONT_SYNC, STATX_INO, &file) != 0 || !(file.stx_mask & STATX_INO))
         return false;
@@ -364,6 +366,7 @@ struct EndTargets {
     std::function<int(int, int)> sendSignal;
     decltype(EndTaskSource::attributedPids) attributedPids;
     decltype(EndTaskSource::ticket) ticketSource;
+    decltype(EndTaskSource::whileTicket) whileTicket;
     std::optional<quint64> ticket = 0; // Nothing if it wasn't available.
     QHash<QString, QString> scopes;
     bool recheck = false;
@@ -424,27 +427,29 @@ int graphicalSessionCount(const LoginSessions &sessions, uint uid)
     return sessions.ids(uid) == ids ? count : -1;
 }
 
-std::optional<Attribution> attributionOf(MemoryCollector &collector, const QString &id, const QHash<QString, QString> &scopes)
+std::optional<Attribution> attributionOf(AppReader &apps, const QString &id, const QHash<QString, QString> &scopes)
 {
     quint64 ticket = 0;
-    auto pids = collector.scopedControlPids(id, scopes, &ticket);
+    auto pids = apps.scopedControlPids(id, scopes, &ticket);
     return pids ? std::optional(Attribution(std::move(*pids), ticket)) : std::nullopt;
 }
 
-EndTaskSource systemEndTaskSource(const SystemPaths &paths, std::shared_ptr<MemoryCollector> collector)
+EndTaskSource systemEndTaskSource(const SystemPaths &paths, std::shared_ptr<AppReader> apps)
 {
     if (paths.root != u"/"_s)
         return {};
-    if (!collector)
-        collector = std::make_shared<MemoryCollector>(paths);
+    if (!apps)
+        apps = std::make_shared<AppReader>(paths);
     return {
         u"/proc"_s, getuid(),
         [] { return graphicalSessionCount(systemLoginSessions(), getuid()); },
         [](int pid) { return int(syscall(SYS_pidfd_open, pid, 0)); },
         [](int fd, int signal) { return int(syscall(SYS_pidfd_send_signal, fd, signal, nullptr, 0)); },
-        [collector](const QString &id, const QHash<QString, QString> &scopes) { return attributionOf(*collector, id, scopes); },
-        [collector] { return collector->ticket(); },
-        {systemLoginSessions().session, u"/sys/fs/cgroup"_s, currentDesktopPeers, std::move(collector)}
+        [apps](const QString &id, const QHash<QString, QString> &scopes) { return attributionOf(*apps, id, scopes); },
+        [apps] { return apps->ticket(); },
+        [apps] { return apps->reader().stalls(); },
+        [apps](quint64 ticket, const std::function<void()> &send) { return apps->whileTicket(ticket, send); },
+        {systemLoginSessions().session, u"/sys/fs/cgroup"_s, currentDesktopPeers, std::move(apps)}
     };
 }
 
@@ -499,9 +504,14 @@ DesktopCritical desktopCritical(int pid, const EndTaskSource &source)
                         if (peers.windowServers.isEmpty()
                             || windowingProcess(pid, QFile::encodeName(source.procRoot), source.uid, peers))
                             return DesktopCritical::SessionScope;
-                        if (source.desktop.apps && source.desktop.apps->ordinarySessionApp(pid))
-                            return DesktopCritical::None;
-                        return DesktopCritical::SessionScope;
+                        if (!source.desktop.apps)
+                            return DesktopCritical::SessionScope;
+                        // Only for the warning, so it leaves time for the rest of the step.
+                        auto wait = Limits::Step::wait();
+                        wait.until = std::min(wait.until, Limits::now() + Limits::values.warning);
+                        const auto ordinary = source.desktop.apps->ordinarySessionApp(wait, pid);
+                        return !ordinary ? DesktopCritical::Unknown
+                            : *ordinary ? DesktopCritical::None : DesktopCritical::SessionScope;
                     }
                 }
             }
@@ -588,7 +598,7 @@ ProcessPreparation prepareProcess(ProcessIdentity identity, const EndTaskSource 
     return {ProcessActionResult::Ready, target, target->critical};
 }
 
-ProcessActionResult actOnProcess(const PreparedProcess &process, int number, SignalGuard &guard)
+ProcessActionResult actOnProcess(const PreparedProcess &process, int number, SignalGuard &guard, bool warned)
 {
     if (guard.cancelled())
         return ProcessActionResult::Cancelled;
@@ -598,9 +608,14 @@ ProcessActionResult actOnProcess(const PreparedProcess &process, int number, Sig
         return ProcessActionResult::Exited;
     // An ordinary process can move into a protected group while its dialog
     // is open. Require a fresh action if it now needs the stronger warning.
-    if (process.critical == DesktopCritical::None
-        && desktopCritical(int(process.identity.pid), process.source) != DesktopCritical::None) {
-        return process.handle.liveness() == ESRCH ? ProcessActionResult::Exited : ProcessActionResult::Unverified;
+    if (process.critical == DesktopCritical::None && !warned) {
+        const auto critical = desktopCritical(int(process.identity.pid), process.source);
+        if (critical != DesktopCritical::None && process.handle.liveness() == ESRCH)
+            return ProcessActionResult::Exited;
+        if (critical == DesktopCritical::Unknown)
+            return ProcessActionResult::AskAgain;
+        if (critical != DesktopCritical::None)
+            return ProcessActionResult::Unverified;
     }
     const auto status = process.verify();
     if (status != ProcessActionResult::Ready)
@@ -608,7 +623,7 @@ ProcessActionResult actOnProcess(const PreparedProcess &process, int number, Sig
     if (int(process.identity.pid) == getpid() && number == SIGTERM)
         return ProcessActionResult::Ready; // The GUI performs normal Quit.
     const int error = guard.deliver(process.source.sendSignal, process.handle.fd, number);
-    if (error == ECANCELED)
+    if (error == SignalGuard::Cancelled)
         return ProcessActionResult::Cancelled;
     if (error == ESRCH)
         return ProcessActionResult::Exited;
@@ -629,10 +644,20 @@ std::shared_ptr<const EndTargets> prepareEndTask(const AppMemory &app, const Gra
     result->sendSignal = source.sendSignal;
     result->attributedPids = source.attributedPids;
     result->ticketSource = source.ticket;
+    result->whileTicket = source.whileTicket;
+    // An action from before a stall doesn't go on after it, not even with an answer
+    // that is newer than both (#760). An error that is gone since is no obstacle:
+    // the answer has read everything anew.
+    const auto stalls = source.stalls ? source.stalls() : 0;
     const QDir proc(source.procRoot);
     std::vector<std::unique_ptr<Target>> candidates;
     QHash<QString, QString> candidateScopes;
-    const auto session = source.desktop.apps ? source.desktop.apps->sessionScope() : QString();
+    const auto scope = source.desktop.apps ? source.desktop.apps->sessionScope() : QString();
+    if (!scope) {
+        result->ticket.reset();
+        return result;
+    }
+    const auto &session = *scope;
     for (const auto &text : app.pids) {
         if (stop.stop_requested())
             return {};
@@ -665,7 +690,7 @@ std::shared_ptr<const EndTargets> prepareEndTask(const AppMemory &app, const Gra
         result->ticket = attributed->ticket;
     else if (source.ticket)
         result->ticket = source.ticket();
-    if (!attributed)
+    if (!attributed || (source.stalls && source.stalls() != stalls))
         result->ticket.reset();
     if (!result->ticket)
         return result;
@@ -754,31 +779,51 @@ bool isLiveTarget(const EndTargets &targets, int pid)
 
 void SignalGuard::cancel()
 {
-    m_cancelled.store(true);
+    m_stop.request_stop();
     // Wait only for a send already committed to the kernel, never for /proc
     // reads or attribution. The worker checks again while holding this lock.
     const std::lock_guard lock(m_delivery);
 }
 
-int SignalGuard::deliver(const std::function<int(int, int)> &send, int fd, int number)
+int SignalGuard::deliver(const std::function<int(int, int)> &send, int fd, int number, const WhileTicket &whileTicket)
 {
     const std::lock_guard lock(m_delivery);
-    if (cancelled())
-        return ECANCELED;
-    return send(fd, number) == 0 ? 0 : errno;
+    // Always this lock before that of the ticket. Nothing in here waits for a drive.
+    int result = Cancelled;
+    const auto deliver = [&] {
+        if (cancelled() || late())
+            return;
+        result = send(fd, number) == 0 ? 0 : errno;
+        m_sent.ended += result == 0;
+        m_sent.failed += result != 0 && result != ESRCH;
+    };
+    if (!whileTicket)
+        deliver();
+    else if (!cancelled() && !late() && !whileTicket(deliver))
+        result = OtherTicket;
+    return result;
+}
+
+SignalGuard::Sent SignalGuard::sent() const
+{
+    const std::lock_guard lock(m_delivery);
+    return m_sent;
 }
 
 EndResult signalTargets(const EndTargets &targets, int number, SignalGuard *guard)
 {
     EndResult result;
     result.skipped = targets.skipped;
+    SignalGuard always({});
+    if (!guard)
+        guard = &always;
     // Games can still be saving once the last window has gone.
     if (number == SIGTERM && steamGame(targets.appId))
         return result;
     std::optional<Attribution> attributed;
     auto sessionCount = targets.sessionCount;
     const auto signal = [&](const Target &target) {
-        if (result.unavailable || (guard && guard->cancelled()) || !target.handle.alive())
+        if (result.unavailable || guard->cancelled() || guard->late() || !target.handle.alive())
             return;
         if (targets.attributedPids && steamClientId(targets.appId)) {
             // A process can move below reaper even between two sends.
@@ -795,21 +840,27 @@ EndResult signalTargets(const EndTargets &targets, int number, SignalGuard *guar
             ++result.skipped.session;
         } else if (!target.matchesIdentity(targets.uid)) {
             ++result.skipped.identity;
-        } else if (!targetsAvailable(targets)) {
-            // Last, because an error can have come up while the process was looked
-            // at. After this comes nothing but the signal.
-            result.unavailable = true;
         } else {
-            const int error = guard ? guard->deliver(targets.sendSignal, target.handle.fd, number)
-                                    : (targets.sendSignal(target.handle.fd, number) == 0 ? 0 : errno);
+            // Last, because an error or a stall can have come up while the process was
+            // looked at.
+            const int error = guard->deliver(targets.sendSignal, target.handle.fd, number, [&](const std::function<void()> &send) {
+                if (targets.whileTicket)
+                    return targets.ticket && targets.whileTicket(*targets.ticket, send);
+                if (!targetsAvailable(targets))
+                    return false;
+                send();
+                return true;
+            });
             if (!error)
                 ++result.ended;
-            else if (error != ESRCH && error != ECANCELED)
+            else if (error == SignalGuard::OtherTicket)
+                result.unavailable = true;
+            else if (error != ESRCH && error != SignalGuard::Cancelled)
                 ++result.failed;
         }
     };
     if (number == SIGTERM) {
-        if (guard && guard->cancelled())
+        if (guard->cancelled())
             return result;
         // Read parent links before sending anything. A parent may exit and
         // reparent its children as soon as it receives SIGTERM.
@@ -849,8 +900,8 @@ EndResult signalTargets(const EndTargets &targets, int number, SignalGuard *guar
     return result;
 }
 
-EndResult endTask(const EndTargets &targets)
+EndResult endTask(const EndTargets &targets, SignalGuard *guard)
 {
-    return signalTargets(targets, SIGKILL);
+    return signalTargets(targets, SIGKILL, guard);
 }
 }

@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 orlfman
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+#include "barrier.h"
 #include "hang.h"
 #include "data/detached_p.h"
 #include "processes/procpage.h"
@@ -37,6 +38,7 @@
 #include <sys/eventfd.h>
 #include <sys/prctl.h>
 #include <sys/stat.h>
+#include <thread>
 #include <unistd.h>
 
 using namespace About;
@@ -138,6 +140,7 @@ struct ActionFixture {
     int openError = 0;
     int sendError = 0;
     QSemaphore *holdOpen = nullptr;
+    std::mutex mutex;
 
     ActionFixture()
     {
@@ -155,11 +158,13 @@ struct ActionFixture {
                 return -1;
             }
             const int fd = eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK);
+            const std::scoped_lock lock(mutex); // Two actions can be here at once.
             if (fd >= 0)
                 handles[pid] = fd;
             return fd;
         };
         source.sendSignal = [this](int fd, int number) {
+            const std::scoped_lock lock(mutex);
             signalsSent.append({handles.key(fd), number});
             if (!sendError)
                 return 0;
@@ -168,6 +173,13 @@ struct ActionFixture {
         };
         write(u"image"_s, "fake executable");
         write(u"image2"_s, "second fake executable");
+    }
+
+    // While an action may still be sending.
+    QList<QPair<int, int>> sentSoFar()
+    {
+        const std::scoped_lock lock(mutex);
+        return signalsSent;
     }
 
     void write(const QString &path, const QByteArray &bytes)
@@ -262,6 +274,16 @@ void rightClick(QTableView *table, int row)
     QContextMenuEvent event(QContextMenuEvent::Mouse, local, table->viewport()->mapToGlobal(local));
     QApplication::sendEvent(table->viewport(), &event);
 }
+
+// Short times for the window, which can't move its own timers.
+struct ShortLimits {
+    const Limits::Values before = Limits::values;
+    ShortLimits(std::chrono::milliseconds whole, std::chrono::milliseconds idle = 100ms)
+    {
+        Limits::values = {idle, whole, 300ms, whole / 2, whole / 2};
+    }
+    ~ShortLimits() { Limits::values = before; }
+};
 
 void acceptDestructive(QMessageBox *confirm)
 {
@@ -502,8 +524,8 @@ private Q_SLOTS:
         f.write(u"sys/fs/cgroup"_s + scope + u"/cgroup.procs"_s, members);
         f.image(22, u"kcalc"_s);
         auto &apps = f.source.desktop.apps;
-        apps = std::make_shared<MemoryCollector>(paths);
-        QCOMPARE(apps->readProcessOwners().value(22), u"kcalc"_s);
+        apps = std::make_shared<AppReader>(paths);
+        QCOMPARE(MemoryCollector(paths).readProcessOwners().value(22), u"kcalc"_s);
         QCOMPARE(desktopCritical(22, f.source), DesktopCritical::None);
         for (int pid : {20, 21, 23, 24, 25, 26})
             QVERIFY(desktopCritical(pid, f.source) != DesktopCritical::None);
@@ -524,10 +546,10 @@ private Q_SLOTS:
         QVERIFY(desktopCritical(22, f.source) != DesktopCritical::None);
         QVERIFY(desktopCritical(27, f.source) != DesktopCritical::None);
         paths.desktops = {"KDE"};
-        apps = std::make_shared<MemoryCollector>(paths);
+        apps = std::make_shared<AppReader>(paths);
         QCOMPARE(desktopCritical(22, f.source), DesktopCritical::None);
         paths.desktops = {"LXQt"};
-        apps = std::make_shared<MemoryCollector>(paths);
+        apps = std::make_shared<AppReader>(paths);
         View view;
         view.page.setActions([&] { return f.source; }, {});
         view.page.resize(600, 320);
@@ -546,6 +568,314 @@ private Q_SLOTS:
         QVERIFY(confirm->informativeText().contains(u"end or break your desktop session"));
         confirm->button(QMessageBox::Cancel)->click();
         QVERIFY(f.signalsSent.isEmpty());
+
+        // A stall begins after an ordinary app was prepared. Nothing is sent before
+        // the stronger question, and nothing without a yes to that (#751).
+        f.image(22, u"kcalc"_s);
+        for (const bool yes : {false, true}) {
+            for (const bool ask : {true, false}) {
+                f.signalsSent.clear();
+                apps = std::make_shared<AppReader>(paths);
+                const ShortLimits limits(2s);
+                std::unique_ptr<Barrier> barrier;
+                rightClick(view.table, view.pids().indexOf(22));
+                QTRY_VERIFY(visibleMenu(view.page));
+                menu = visibleMenu(view.page);
+                menu->setActiveAction(menu->actions()[ask ? 0 : 1]);
+                if (ask) // It has no first question. The second look is the one before the signal.
+                    barrier = std::make_unique<Barrier>("list", "/data/applications", 1);
+                QTest::keyClick(menu, Qt::Key_Return);
+                if (!ask) {
+                    QTRY_VERIFY(visibleMessage(view.page));
+                    QVERIFY(!visibleMessage(view.page)->informativeText().contains(u"desktop session"));
+                    barrier = std::make_unique<Barrier>("list", "/data/applications");
+                    acceptDestructive(visibleMessage(view.page));
+                }
+                QVERIFY(barrier->reached());
+                QTRY_VERIFY(visibleMessage(view.page));
+                QVERIFY(visibleMessage(view.page)->informativeText().contains(u"end or break your desktop session"));
+                QVERIFY(f.signalsSent.isEmpty());
+                if (yes)
+                    acceptDestructive(visibleMessage(view.page));
+                else
+                    visibleMessage(view.page)->button(QMessageBox::Cancel)->click();
+                if (yes)
+                    QTRY_COMPARE(f.sentSoFar(), (QList{qMakePair(22, ask ? SIGTERM : SIGKILL)}));
+                QTest::qWait(30);
+                QCOMPARE(f.signalsSent.size(), yes ? 1 : 0);
+                QVERIFY(!visibleMessage(view.page, u"processActionError"_s));
+                barrier.reset();
+                // Its thread still looks at the limits, which are about to change.
+                QTRY_VERIFY(!apps->reader().now().busy);
+                apps->close();
+            }
+        }
+    }
+
+    void stuckCheck_data()
+    {
+        QTest::addColumn<bool>("ask");
+        QTest::addColumn<bool>("prepared");
+        QTest::addColumn<bool>("windowLate");
+        for (const bool ask : {false, true}) {
+            for (const bool prepared : {false, true}) {
+                for (const bool late : {false, true})
+                    QTest::addRow("%s-%s%s", ask ? "ask" : "end", prepared ? "signal" : "prepare", late ? "-late" : "") << ask << prepared << late;
+            }
+        }
+    }
+
+    // The program of a process is on a drive that doesn't answer (#690).
+    void stuckCheck()
+    {
+        QFETCH(bool, ask);
+        QFETCH(bool, prepared);
+        QFETCH(bool, windowLate);
+        ActionFixture fixture;
+        fixture.process({22, 40});
+        fixture.process({33, 50});
+        const ShortLimits limits(300ms);
+        View view;
+        view.page.setActions([&] { return fixture.source; }, {});
+        view.page.resize(600, 320);
+        view.page.applySample(rows());
+        view.page.show();
+        const auto begin = [&](uint pid) {
+            rightClick(view.table, view.pids().indexOf(pid));
+            QTRY_VERIFY(visibleMenu(view.page));
+            auto *menu = visibleMenu(view.page);
+            menu->setActiveAction(menu->actions()[ask ? 0 : 1]);
+            QTest::keyClick(menu, Qt::Key_Return);
+        };
+        const auto refused = [&] { return visibleMessage(view.page, u"processActionError"_s); };
+        {
+            Barrier barrier("program", {}, ask && prepared ? 1 : 0);
+            if (!ask && prepared) {
+                barrier.open();
+                begin(22);
+                QTRY_VERIFY(visibleMessage(view.page));
+                barrier.close();
+                acceptDestructive(visibleMessage(view.page));
+            } else {
+                begin(22);
+            }
+            QVERIFY(barrier.reached());
+            if (windowLate) {
+                // It comes back after the time, but before the window has noticed.
+                std::thread drive([&] {
+                    std::this_thread::sleep_for(400ms);
+                    barrier.open();
+                });
+                std::this_thread::sleep_for(500ms);
+                drive.join();
+            }
+            QTRY_VERIFY(refused());
+            QVERIFY(!visibleMessage(view.page));
+            refused()->accept();
+            if (!windowLate) {
+                // The same process again is refused at once. Another one isn't.
+                begin(22);
+                QTRY_VERIFY_WITH_TIMEOUT(refused(), 200);
+                QCOMPARE(barrier.waiting(), 1);
+                refused()->accept();
+            }
+            barrier.open();
+        }
+        QTest::qWait(50);
+        QVERIFY(fixture.signalsSent.isEmpty());
+        QVERIFY(!visibleMessage(view.page) && !refused());
+        // All is free again.
+        begin(22);
+        if (!ask) {
+            QTRY_VERIFY(visibleMessage(view.page));
+            acceptDestructive(visibleMessage(view.page));
+        }
+        QTRY_COMPARE(fixture.sentSoFar().size(), 1);
+    }
+
+    // Eight stuck checks at most, whatever they are about (#757).
+    void stuckChecksLimited()
+    {
+        ActionFixture fixture;
+        QList<ProcessRow> sample;
+        for (uint pid = 101; pid <= 109; ++pid) {
+            fixture.process({pid, 40});
+            sample.append({{pid, 40}, u"Row"_s, {}, 'S', 1, 1.0, pss(10), {}, {}, {}});
+        }
+        const ShortLimits limits(60ms);
+        View view;
+        view.page.setActions([&] { return fixture.source; }, {});
+        view.page.resize(600, 600);
+        view.page.applySample(sample);
+        view.page.show();
+        const auto end = [&](uint pid) {
+            view.page.activateWindow();
+            view.table->setFocus();
+            QTRY_VERIFY(view.table->hasFocus());
+            view.table->selectRow(view.pids().indexOf(pid));
+            QTest::keyClick(view.table, Qt::Key_Delete);
+        };
+        const auto refused = [&] { return visibleMessage(view.page, u"processActionError"_s); };
+        {
+            Barrier barrier("program");
+            for (uint pid = 101; pid <= 109; ++pid) {
+                end(pid);
+                QTRY_VERIFY(refused());
+                refused()->accept();
+                QCOMPARE(barrier.waiting(), std::min(int(pid) - 100, 8));
+            }
+            ActionJobs other; // Of the other page.
+            bool ran = false;
+            QObject owner;
+            other.start(&owner, u"app"_s, std::make_shared<SignalGuard>(std::stop_token{}), [] { return 1; }, [&](auto result) { ran = result == 1; });
+            QTRY_VERIFY(ran);
+        }
+        QTest::qWait(50);
+        QVERIFY(fixture.signalsSent.isEmpty());
+        Limits::values.whole = 5s;
+        end(109);
+        QTRY_VERIFY(visibleMessage(view.page));
+        visibleMessage(view.page)->button(QMessageBox::Cancel)->click();
+    }
+
+    // Cancelling and trying again doesn't pile up steps for one process (#766).
+    void stuckCheckRepeated()
+    {
+        ActionFixture fixture;
+        fixture.process({22, 40});
+        fixture.process({33, 50});
+        View view;
+        view.page.setActions([&] { return fixture.source; }, {});
+        view.page.resize(600, 320);
+        view.page.applySample(rows());
+        view.page.show();
+        const auto end = [&](uint pid) {
+            view.page.activateWindow();
+            view.table->setFocus();
+            QTRY_VERIFY(view.table->hasFocus());
+            view.table->selectRow(view.pids().indexOf(pid)); // Cancels the one before.
+            QTest::keyClick(view.table, Qt::Key_Delete);
+        };
+        const auto refused = [&] { return visibleMessage(view.page, u"processActionError"_s); };
+        Barrier barrier("program");
+        end(22);
+        QVERIFY(barrier.reached());
+        for (int i = 0; i < 9; ++i) {
+            view.table->selectRow(view.pids().indexOf(44));
+            end(22);
+            QTRY_VERIFY(refused());
+            refused()->accept();
+            QTRY_VERIFY(!refused());
+        }
+        QCOMPARE(barrier.waiting(), 1);
+        end(33); // Another process has its place.
+        QVERIFY(barrier.reached(2));
+        barrier.open();
+        QTRY_VERIFY(visibleMessage(view.page));
+        QVERIFY(visibleMessage(view.page)->text().contains(u"PID 33"));
+        visibleMessage(view.page)->button(QMessageBox::Cancel)->click();
+        QVERIFY(fixture.signalsSent.isEmpty());
+    }
+
+    // The filter only finds the app's name, which a stall takes away (#751).
+    void filterWithoutNames()
+    {
+        ActionFixture fixture;
+        fixture.process({33, 50});
+        View view;
+        view.page.setActions([&] { return fixture.source; }, {});
+        view.page.resize(600, 320);
+        view.page.applySample(rows());
+        view.page.show();
+        view.filter->setText(u"Editor"_s);
+        QCOMPARE(view.pids(), QList<uint>{33});
+        auto nameless = rows();
+        for (auto &row : nameless)
+            row.appId = row.appName = QString();
+        rightClick(view.table, 0);
+        QTRY_VERIFY(visibleMenu(view.page));
+        auto *menu = visibleMenu(view.page);
+        view.page.applySample(nameless);
+        QVERIFY(view.pids().isEmpty());
+        QVERIFY(visibleMenu(view.page));
+        menu->setActiveAction(menu->actions()[1]);
+        QTest::keyClick(menu, Qt::Key_Return);
+        QTRY_VERIFY(visibleMessage(view.page));
+        QVERIFY(visibleMessage(view.page)->text().contains(u"PID 33"));
+        view.page.applySample(nameless);
+        QVERIFY(visibleMessage(view.page));
+        visibleMessage(view.page)->button(QMessageBox::Cancel)->click();
+        QTRY_VERIFY(!visibleMessage(view.page));
+        // Ask to Quit has no question otherwise. Without its row it has one (#764).
+        for (const bool yes : {false, true}) {
+            view.page.applySample(rows());
+            rightClick(view.table, 0);
+            QTRY_VERIFY(visibleMenu(view.page));
+            menu = visibleMenu(view.page);
+            QCOMPARE(menu->actions().size(), 3);
+            view.page.applySample(nameless);
+            view.page.applySample(nameless);
+            QCOMPARE(menu->actions().size(), 5); // Once, below the commands.
+            QCOMPARE(menu->actions().last()->text(), u"Beta (PID 33)"_s);
+            QVERIFY(!menu->actions().last()->isEnabled());
+            menu->setActiveAction(menu->actions()[0]);
+            QTest::keyClick(menu, Qt::Key_Return);
+            QTRY_VERIFY(visibleMessage(view.page));
+            QVERIFY(visibleMessage(view.page)->text().contains(u"Beta (PID 33) to quit"));
+            QVERIFY(!visibleMessage(view.page)->informativeText().contains(u"forced"));
+            QVERIFY(fixture.signalsSent.isEmpty());
+            if (yes)
+                acceptDestructive(visibleMessage(view.page));
+            else
+                visibleMessage(view.page)->button(QMessageBox::Cancel)->click();
+            QTRY_VERIFY(!visibleMessage(view.page));
+        }
+        QTRY_COMPARE(fixture.sentSoFar(), (QList{qMakePair(33, SIGTERM)}));
+        QTest::qWait(20);
+        // The row goes away before the menu is there, with the mouse and the keys.
+        for (const bool keys : {false, true}) {
+            view.page.applySample(rows());
+            if (keys) {
+                view.page.activateWindow();
+                view.table->setFocus();
+                QTRY_VERIFY(view.table->hasFocus());
+                view.table->selectRow(0);
+                QTest::keyClick(view.table, Qt::Key_F10, Qt::ShiftModifier);
+            } else {
+                rightClick(view.table, 0);
+                QCoreApplication::sendPostedEvents(&view.page); // It opens later.
+                QCoreApplication::sendPostedEvents(view.table);
+                QCoreApplication::sendPostedEvents(view.table->viewport());
+            }
+            QVERIFY(!visibleMenu(view.page));
+            view.page.applySample(nameless);
+            QTRY_VERIFY(visibleMenu(view.page));
+            menu = visibleMenu(view.page);
+            QCOMPARE(menu->actions().size(), 5);
+            QCOMPARE(menu->actions().last()->text(), u"Beta (PID 33)"_s);
+            QTest::keyClick(menu, Qt::Key_Escape);
+            QTRY_VERIFY(!visibleMenu(view.page));
+            QTest::qWait(10);
+        }
+        fixture.signalsSent.clear();
+        view.page.applySample(rows());
+        rightClick(view.table, 0);
+        QTRY_VERIFY(visibleMenu(view.page));
+        menu = visibleMenu(view.page);
+        menu->setActiveAction(menu->actions()[1]);
+        QTest::keyClick(menu, Qt::Key_Return);
+        QTRY_VERIFY(visibleMessage(view.page));
+        // Another process with that number, or another filter, still ends it.
+        view.filter->setText(u"nothing"_s);
+        QTRY_VERIFY(!visibleMessage(view.page));
+        view.filter->setText(u"Editor"_s);
+        view.page.applySample(rows());
+        rightClick(view.table, 0);
+        QTRY_VERIFY(visibleMenu(view.page));
+        nameless[2].identity.startTime++;
+        view.page.applySample(nameless);
+        QTRY_VERIFY(!visibleMenu(view.page));
+        QVERIFY(fixture.signalsSent.isEmpty());
     }
 
     void processMenuAndConfirm()
@@ -705,6 +1035,7 @@ private Q_SLOTS:
         QTRY_VERIFY(!visibleMessage(view.page));
         QVERIFY(fixture.signalsSent.isEmpty());
 
+        view.page.applySample(sample);
         QSemaphore release;
         fixture.holdOpen = &release;
         select(33);
@@ -713,12 +1044,14 @@ private Q_SLOTS:
         QTRY_VERIFY(view.table->hasFocus());
         QTest::keyClick(view.table, Qt::Key_Delete);
         QTRY_COMPARE(fixture.opens.load(), 3);
+        // A step that is stuck doesn't hold up the next action, and shows nothing.
         select(22);
         QTest::keyClick(view.table, Qt::Key_Delete);
-        release.release();
+        QTRY_COMPARE(fixture.opens.load(), 4);
+        release.release(2);
+        QTRY_VERIFY(visibleMessage(view.page));
         QTest::qWait(80);
-        QCOMPARE(fixture.opens.load(), 3);
-        QVERIFY(!visibleMessage(view.page));
+        QVERIFY(visibleMessage(view.page)->text().contains(u"22"_s));
         QVERIFY(fixture.signalsSent.isEmpty());
     }
 

@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include "actionjobs.h"
 #include "appcontrol.h"
 
 #include <QWidget>
@@ -29,6 +30,7 @@ public:
     ~ProcessPage() override;
     void setActions(std::function<EndTaskSource()> source, std::function<void()> quit);
     void applySample(const QList<ProcessRow> &rows);
+    void cancelAction();
     void setNotice(const QString &text, const QString &tip); // Above the table. Hidden without text.
     void clearCpu();
     void focusFilter();
@@ -49,15 +51,18 @@ private:
     struct ActionState;
 
     const ProcessRow *selectedRow() const;
+    bool shown(ProcessIdentity identity) const; // Not hidden by the filter.
     void openMenu(const QPoint &anchor);
     void showMenu(const QPoint &anchor, bool readable);
+    void nameMenu();
     void startAction(Action action, bool fromMenu = false);
-    void confirmAction(const ProcessPreparation &prepared, const QString &title);
-    void deliverAction(std::shared_ptr<const PreparedProcess> prepared, Action action);
+    void confirmAction(std::shared_ptr<const PreparedProcess> target, DesktopCritical critical);
+    void deliverAction(std::shared_ptr<const PreparedProcess> prepared, Action action, bool warned = false);
+    // One step of the action that looks at the process. Without a result it took too long.
+    template<class Work, class Done> void runStep(Work work, Done done);
     void showCommandLine(QString text);
     void finishAction(ProcessActionResult result = ProcessActionResult::Cancelled);
-    void validateActionTarget();
-    void cancelAction();
+    void validateActionTarget(bool byUser);
 
     void restoreSelection();
     void fitColumns(bool resizing = false);
@@ -74,6 +79,7 @@ private:
     std::function<EndTaskSource()> m_actionSource;
     std::function<void()> m_quit;
     std::unique_ptr<ActionState> m_action;
+    ActionJobs m_jobs;
     bool m_restoring = false;
     bool m_fitting = false;
     std::array<int, 7> m_numericWidths{};

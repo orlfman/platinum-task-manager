@@ -1,6 +1,9 @@
 // SPDX-FileCopyrightText: 2026 orlfman
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+#include "barrier.h"
+#include "processes/procdata.h"
+#include "data/detached_p.h"
 #include "data/commandapps_p.h"
 #include "data/programwatch_p.h"
 #include "data/systemdata.h"
@@ -25,6 +28,7 @@
 #include <dirent.h>
 #include <fcntl.h>
 #include <functional>
+#include <future>
 #include <linux/limits.h>
 #include <poll.h>
 #include <string_view>
@@ -37,6 +41,7 @@
 #include <unistd.h>
 
 using namespace Qt::StringLiterals;
+using namespace std::chrono_literals;
 using namespace About;
 
 namespace
@@ -52,6 +57,16 @@ AttributionReads *attributionReads = nullptr;
 QString desktop(const SystemPaths &paths, std::stop_token stop = {})
 {
     return (desktopName(paths) + u' ' + desktopVersion(paths, stop)).trimmed();
+}
+
+// Whether Processes would ask for the owners again: something is new since the
+// last time, or there was no answer then.
+bool listChanged(MemoryCollector &apps)
+{
+    static QHash<const MemoryCollector *, quint64> seen;
+    const bool missing = apps.appInfo().state == AppInfo::Missing;
+    const auto before = seen.value(&apps, apps.listVersion());
+    return seen.insert(&apps, apps.refreshList()).value() != before || missing;
 }
 
 struct Fixture {
@@ -101,7 +116,7 @@ struct Fixture {
     {
         file(u"proc/%1/stat"_s.arg(pid), QByteArray::number(pid) + " (" + name + ") S " + QByteArray::number(parent)
              + QByteArray(" 0").repeated(9) + ' ' + QByteArray::number(ticks) + " 0"
-             + QByteArray(" 0").repeated(6) + ' ' + QByteArray::number(startTime) + '\n');
+             + QByteArray(" 0").repeated(6) + ' ' + QByteArray::number(startTime) + QByteArray(" 0").repeated(10) + '\n');
     }
 
     void mount(const QString &pid, const char *ns = "mnt:[1]")
@@ -190,8 +205,11 @@ static struct Fault {
     int met = 0;
     int times = -1; // How often it fails before it's gone.
     bool exact = false;
+    QSet<QByteArray> *seen = nullptr; // Every file that is looked at, with or without an error.
     bool hits(QByteArrayView file, Kind now)
     {
+        if (seen && file.startsWith(path))
+            seen->insert(file.toByteArray());
         if (!error || !times || now != kind || !file.startsWith(path)
             || (file.size() > path.size() && (exact || file[path.size()] != '/')))
             return false;
@@ -478,6 +496,17 @@ private Q_SLOTS:
     void driveFileName();
     void driveMounted();
     void driveForgets();
+    void stalls_data();
+    void stalls();
+    void leaveAtEveryRead();
+    void stallThenError();
+    void noFileAfterRecovery();
+    void stallAndReusedPid();
+    void stallWhilePreparing();
+    void stallBeforeSignal_data();
+    void stallBeforeSignal();
+    void stallOfWarning();
+    void readsOnlyWhileWanted();
     void terminalScope();
     void steamService();
     void sandboxedScopes();
@@ -1020,6 +1049,9 @@ struct CommandFixture : Fixture {
         desktop(u"bundle"_s, "Bundle", "Exec=" + bin + "run %u\n");
     }
 
+    std::function<void(AppReader &)> beforeGate; // After every check of a process.
+    std::function<void(AppReader &)> onOpen; // After an action has begun, before it asks about apps.
+
     std::shared_ptr<const EndTargets> prepare(const AppMemory &row, const std::shared_ptr<MemoryCollector> &apps, int &sent,
                                               std::function<void()> onSend = {})
     {
@@ -1028,22 +1060,35 @@ struct CommandFixture : Fixture {
         EndTaskSource source;
         source.procRoot = dir.filePath(u"proc"_s);
         source.uid = paths.uid;
-        source.desktop.apps = apps;
+        const auto reader = std::make_shared<AppReader>(apps);
+        source.desktop.apps = reader;
         source.graphicalSessions = [] { return 1; };
-        source.openPidfd = [](int) { return eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK); };
-        source.sendSignal = [&sent, onSend](int, int) {
+        source.openPidfd = [reader, this](int) {
+            if (onOpen)
+                onOpen(*reader);
+            return eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK);
+        };
+        source.stalls = [reader] { return reader->reader().stalls(); };
+        source.sendSignal = [&sent](int, int) {
             ++sent;
-            if (onSend)
-                onSend();
             return 0;
         };
-        source.attributedPids = [apps, this](const auto &id, const auto &scopes) {
-            auto answer = attributionOf(*apps, id, scopes);
+        source.attributedPids = [reader, this](const auto &id, const auto &scopes) {
+            auto answer = attributionOf(*reader, id, scopes);
             if (onAttribution)
                 onAttribution();
             return answer;
         };
-        source.ticket = [apps] { return apps->ticket(); };
+        source.ticket = [reader] { return reader->ticket(); };
+        // What happens after a signal comes after the gate, which nothing may read in.
+        source.whileTicket = [reader, onSend, this](quint64 ticket, const auto &send) {
+            if (beforeGate)
+                beforeGate(*reader);
+            const bool done = reader->whileTicket(ticket, send);
+            if (done && onSend)
+                onSend();
+            return done;
+        };
         return prepareEndTask(row, {}, source);
     }
 
@@ -1422,13 +1467,13 @@ void SystemDataTest::steamShortcutWithoutWatches()
         return row == rows.end() ? QString() : row->name;
     };
     QCOMPARE(name(), u"First"_s);
-    QVERIFY(!apps.refreshProcessDesktopFiles());
+    QVERIFY(!listChanged(apps));
     f.desktop(u"game"_s, "Edited", shortcut);
     QCOMPARE(name(), u"Edited"_s);
-    QVERIFY(apps.refreshProcessDesktopFiles());
-    QVERIFY(!apps.refreshProcessDesktopFiles());
+    QVERIFY(listChanged(apps));
+    QVERIFY(!listChanged(apps));
     f.desktop(u"game"_s, "Other", "Exec=steam steam://rungameid/43\n");
-    QVERIFY(apps.refreshProcessDesktopFiles());
+    QVERIFY(listChanged(apps));
     QHash<QString, MemoryCollector::ProcessApplication> labels;
     QCOMPARE(apps.readProcessOwners({}, nullptr, nullptr, &labels).value(30), id);
     QCOMPARE(labels.value(id).name, u"Steam game 42"_s);
@@ -1506,7 +1551,7 @@ void SystemDataTest::steamGame()
     EndTaskSource source;
     source.uid = f.paths.uid;
     source.procRoot = f.dir.filePath(u"proc"_s);
-    source.desktop.apps = apps;
+    source.desktop.apps = std::make_shared<AppReader>(apps);
     QCOMPARE(desktopCritical(31, source), DesktopCritical::None);
     QCOMPARE(apps->scopedControlPids(id, scopes).value(), game);
     QCOMPARE(::read(watch, buffer, sizeof(buffer)), -1);
@@ -1606,7 +1651,7 @@ void SystemDataTest::commandRecheck()
     EndTaskSource source;
     source.procRoot = f.dir.filePath(u"proc"_s);
     source.uid = f.paths.uid;
-    source.desktop.apps = apps;
+    source.desktop.apps = std::make_shared<AppReader>(apps);
     source.graphicalSessions = [] { return 1; };
     source.openPidfd = [](int) { return eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK); };
     int sent = 0;
@@ -1688,19 +1733,19 @@ void SystemDataTest::unreadableScript()
     f.add(20, "/bin/python3", "python3\0"_ba + f.bin + "tool\0"_ba);
     MemoryCollector apps(f.paths);
     QCOMPARE(apps.readProcessOwners().value(20), u"script"_s);
-    apps.refreshProcessDesktopFiles();
+    listChanged(apps);
     for (const auto mode : {0000, 0111}) {
         QCOMPARE(::chmod((f.bin + "tool").constData(), mode), 0);
-        QVERIFY(apps.refreshProcessDesktopFiles());
+        QVERIFY(listChanged(apps));
         QVERIFY(apps.readProcessOwners().isEmpty());
         QVERIFY(apps.scopedControlPids(u"script"_s, {{u"20"_s, f.session}}).value().isEmpty());
-        QVERIFY(!apps.refreshProcessDesktopFiles());
-        QVERIFY(!apps.refreshProcessDesktopFiles());
+        QVERIFY(!listChanged(apps));
+        QVERIFY(!listChanged(apps));
     }
     QCOMPARE(::chmod((f.bin + "tool").constData(), 0755), 0);
-    QVERIFY(apps.refreshProcessDesktopFiles());
+    QVERIFY(listChanged(apps));
     QCOMPARE(apps.readProcessOwners().value(20), u"script"_s);
-    QVERIFY(!apps.refreshProcessDesktopFiles());
+    QVERIFY(!listChanged(apps));
 }
 
 void SystemDataTest::changedLauncher_data()
@@ -2422,7 +2467,7 @@ void SystemDataTest::actionsMatchNew()
         switch (pick(5)) {
         case 0: apps.windowNames({}); break;
         case 1: apps.readProcessOwners(); break;
-        case 2: apps.refreshProcessDesktopFiles(); break;
+        case 2: listChanged(apps); break;
         case 3: apps.read(u"System"_s); break;
         case 4:
             stopIndex = {};
@@ -2553,9 +2598,9 @@ void SystemDataTest::actionsReadAgain()
         QCOMPARE(apps.readProcessOwners().value(10), u"browser"_s); // Now the pages know as well.
     }
     // Reading again without finding anything new is no change for Processes.
-    apps.refreshProcessDesktopFiles();
+    listChanged(apps);
     QVERIFY(!allowed(id));
-    QVERIFY(!apps.refreshProcessDesktopFiles());
+    QVERIFY(!listChanged(apps));
 }
 
 // One change of a script that two entries use is one change, and without
@@ -2571,19 +2616,19 @@ void SystemDataTest::processesSeeOnce()
         f.desktop(u"one"_s, "One", "Exec=" + script + " --one %U\n");
         f.desktop(u"two"_s, "Two", "Exec=" + script + " --two %U\n");
         MemoryCollector apps(f.paths);
-        apps.refreshProcessDesktopFiles();
+        listChanged(apps);
         apps.windowNames({});
-        apps.refreshProcessDesktopFiles();
-        QVERIFY(!apps.refreshProcessDesktopFiles());
+        listChanged(apps);
+        QVERIFY(!listChanged(apps));
         f.file(u"bin/run"_s, "#!/bin/sh\nexec " + f.bin + "vault\n");
-        QVERIFY(apps.refreshProcessDesktopFiles());
+        QVERIFY(listChanged(apps));
         apps.windowNames({});
-        QVERIFY(!apps.refreshProcessDesktopFiles());
-        QVERIFY(!apps.refreshProcessDesktopFiles());
+        QVERIFY(!listChanged(apps));
+        QVERIFY(!listChanged(apps));
         f.desktop(u"one"_s, "New", "Exec=" + script + " --one %U\n");
-        QVERIFY(apps.refreshProcessDesktopFiles());
+        QVERIFY(listChanged(apps));
         apps.windowNames({});
-        QVERIFY(!apps.refreshProcessDesktopFiles());
+        QVERIFY(!listChanged(apps));
     }
 }
 
@@ -2761,7 +2806,7 @@ void SystemDataTest::commandOwners()
             QCOMPARE(collector.scopedControlPids(row.id, row.scopes).value(), row.pids);
     }
     for (int pid : {10, 20, 31})
-        QVERIFY(collector.ordinarySessionApp(pid));
+        QCOMPARE(collector.ordinarySessionApp(pid), true);
     f.file(u"proc/20/cmdline"_s, "python3\0other.py\0"_ba);
     QVERIFY(collector.scopedControlPids(u"script"_s, {{u"20"_s, f.session}}).value().isEmpty());
     f.file(u"proc/30/cmdline"_s, "/lib/electron\0/other.asar\0"_ba);
@@ -4323,12 +4368,12 @@ void SystemDataTest::claimChangesDuringAction()
     f.file(u"bin/electron39"_s, "binary");
     f.add(20, f.bin + "electron39", f.bin + "electron39\0"_ba + f.bundle + '\0');
     MemoryCollector apps(f.paths);
-    apps.refreshProcessDesktopFiles();
+    listChanged(apps);
     QCOMPARE(apps.readProcessOwners().value(20), u"bundle"_s);
-    apps.refreshProcessDesktopFiles();
-    QVERIFY(!apps.refreshProcessDesktopFiles());
+    listChanged(apps);
+    QVERIFY(!listChanged(apps));
     apps.scopedControlPids(u"safe"_s, {{u"20"_s, f.session}});
-    QVERIFY(!apps.refreshProcessDesktopFiles()); // Nothing has changed.
+    QVERIFY(!listChanged(apps)); // Nothing has changed.
     bool changed = false;
     onProgramWatch = [&] {
         if (!std::exchange(changed, true))
@@ -4337,7 +4382,7 @@ void SystemDataTest::claimChangesDuringAction()
     const auto reset = qScopeGuard([] { onProgramWatch = {}; });
     apps.scopedControlPids(u"safe"_s, {{u"20"_s, f.session}});
     QVERIFY(changed);
-    QVERIFY(apps.refreshProcessDesktopFiles());
+    QVERIFY(listChanged(apps));
     QVERIFY(apps.readProcessOwners().value(20).isEmpty());
 }
 
@@ -4370,6 +4415,8 @@ struct DriveFixture : CommandFixture {
     }
     ~DriveFixture()
     {
+        // The thread of a reader that is gone can still be in its last read.
+        QVERIFY(About::Detached::finished(5s));
         qputenv("PATH", oldPath);
         fault = {};
         openFolders.clear();
@@ -4487,15 +4534,15 @@ void SystemDataTest::driveRetry()
         DriveFixture f(false);
         MemoryCollector apps(f.paths);
         if (warm) {
-            apps.refreshProcessDesktopFiles();
+            listChanged(apps);
             QCOMPARE(apps.readProcessOwners().value(10), u"mail"_s);
-            QVERIFY(!apps.refreshProcessDesktopFiles());
+            QVERIFY(!listChanged(apps));
         }
         f.fail("/net/start", Fault::Open);
         f.desktop(u"new"_s, "New", "Exec=/none\n"); // So that the script is read again.
         ::utimensat(AT_FDCWD, (f.root + "/net/start").constData(), nullptr, 0);
         for (int i = 0; i < 3; ++i) {
-            QCOMPARE(apps.refreshProcessDesktopFiles(), !warm); // Without names it has to ask each time.
+            QCOMPARE(listChanged(apps), !warm); // Without names it has to ask each time.
             apps.readProcessOwners();
         }
         QCOMPARE(apps.readProcessOwners().value(10), warm ? u"mail"_s : QString());
@@ -4511,11 +4558,11 @@ void SystemDataTest::driveRetry()
         apps.readProcessOwners();
         QCOMPARE(apps.appInfo().state, warm ? AppInfo::Old : AppInfo::Missing);
         clockOffset += std::chrono::seconds(31);
-        QVERIFY(apps.refreshProcessDesktopFiles()); // Processes notices it without any other change.
+        QVERIFY(listChanged(apps)); // Processes notices it without any other change.
         QCOMPARE(apps.readProcessOwners().value(10), u"mail"_s);
         QCOMPARE(apps.appInfo(), AppInfo());
         QVERIFY(apps.ticket());
-        QVERIFY(!apps.refreshProcessDesktopFiles());
+        QVERIFY(!listChanged(apps));
     }
 }
 
@@ -4589,9 +4636,9 @@ void SystemDataTest::driveProcess()
     if (apps.appInfo().state == AppInfo::Missing) {
         // The next update is right again, also without an action. Nothing of
         // the one with the error is remembered.
-        QVERIFY(apps.refreshProcessDesktopFiles());
+        QVERIFY(listChanged(apps));
         fault = {};
-        apps.refreshProcessDesktopFiles();
+        listChanged(apps);
         QCOMPARE(apps.readProcessOwners().value(pid.toUInt()), owner);
         QVERIFY(apps.ticket());
     }
@@ -4633,21 +4680,21 @@ void SystemDataTest::driveWarning()
     DriveFixture f(true);
     f.add(40, f.root + "/lib/tool", f.root + "/lib/tool\0"_ba);
     MemoryCollector apps(f.paths);
-    QVERIFY(apps.ordinarySessionApp(40));
+    QCOMPARE(apps.ordinarySessionApp(40), true);
     for (const auto *path : {"/net/start", "/usr/share/applications", "/usr/share/applications/browser.desktop"}) {
         f.fail(path, Fault::Open);
-        QVERIFY2(!apps.ordinarySessionApp(40), path);
+        QVERIFY2(!apps.ordinarySessionApp(40).has_value(), path);
         fault = {};
-        QVERIFY(apps.ordinarySessionApp(40));
+        QCOMPARE(apps.ordinarySessionApp(40), true);
     }
     // Also with an error about another process.
     f.file(u"bin/sh"_s, "shell");
     f.file(u"bin/tool"_s, "#!/bin/sh\n");
     f.add(41, f.bin + "sh", "sh\0"_ba + f.bin + "tool" + '\0');
     QVERIFY(QFile::link(u"/"_s, f.dir.filePath(u"proc/41/root"_s)));
-    QVERIFY(apps.ordinarySessionApp(40));
+    QCOMPARE(apps.ordinarySessionApp(40), true);
     f.fail("/proc/41/root", Fault::Any, ENOTCONN);
-    QVERIFY(!apps.ordinarySessionApp(40));
+    QVERIFY(!apps.ordinarySessionApp(40).has_value());
 }
 
 namespace
@@ -4895,7 +4942,7 @@ void SystemDataTest::driveOtherProcess()
         QVERIFY(fault.met > met); // By trying the same again.
         QVERIFY(!apps->scopedControlPids(u"mail"_s, f.scopes));
         QVERIFY(!apps->windowNames(u"mail"_s));
-        apps->refreshProcessDesktopFiles();
+        listChanged(*apps);
         QVERIFY(!apps->ticket());
     }
     // A lookup that doesn't even get to the file says nothing.
@@ -7105,6 +7152,392 @@ void SystemDataTest::appCpuSampleBeforePss()
     const auto next = read();
     QCOMPARE(cpu(next, {}), 0.0);
     QCOMPARE(cpu(next, u"worker"_s), 30.0);
+}
+
+namespace
+{
+// A page and an action that ask an AppReader, with a drive that stops answering.
+struct Asking {
+    AppReader &apps;
+    std::stop_source page;
+
+    AppReader::Wait wait() { return {Limits::now() + Limits::values.whole, {}, page.get_token()}; }
+    void moved(std::chrono::milliseconds by)
+    {
+        moveClock(by);
+        apps.reader().clockMoved();
+    }
+    // Runs until the barrier holds it up for more than two seconds. The question
+    // is one that reads everything anew.
+    void stall(const Barrier &barrier, const QString &app, const QHash<QString, QString> &scopes)
+    {
+        auto answer = std::async(std::launch::async, [&] { return apps.scopedControlPids(app, scopes); });
+        QVERIFY(barrier.reached());
+        moved(1900ms);
+        QVERIFY(apps.ticket() || !barrier.waiting());
+        moved(200ms);
+        QCOMPARE(answer.wait_for(5s), std::future_status::ready);
+        QVERIFY(!answer.get());
+        QVERIFY(!apps.ticket());
+    }
+    // The first update after the read has come back starts the check.
+    void recover()
+    {
+        QTest::qWait(20);
+        QVERIFY(!apps.ticket());
+        QVERIFY(!apps.version(wait()).value);
+        QVERIFY(QTest::qWaitFor([&] { return apps.reader().available(); }, 5000));
+    }
+    AppReader::Answer<AppReader::Owners> owners(const SystemPaths &paths)
+    {
+        // As Processes gives them.
+        OwnerCapture capture;
+        ProcessPaths process;
+        process.root = QFile::encodeName(paths.path(u"proc"_s));
+        ProcessCollector collector(process);
+        if (collector.sample({}, ProcessCollector::Sweep::Full))
+            capture = collector.ownerCapture().value();
+        return apps.owners(wait(), capture);
+    }
+};
+
+// Tool hides in Terminal's unit. Only the path in its command tells whose it is.
+void addHidden(DriveFixture &f, const QByteArray &path = "/net/launch")
+{
+    const auto scope = f.slice + u"app-terminal@1.service"_s;
+    f.desktop(u"terminal"_s, "Terminal", "Exec=" + f.root + "/lib/terminal\n");
+    f.file(u"lib/terminal"_s, "binary");
+    QFile::link(f.dir.filePath(u"lib/tool"_s), f.dir.filePath(QFile::decodeName(path.sliced(1))));
+    f.add(20, f.root + "/lib/terminal", f.root + "/lib/terminal\0"_ba, false, 1, scope);
+    f.add(21, "/x/launch", f.root + path + "\0--flag\0"_ba, true, 20, scope);
+}
+}
+
+void SystemDataTest::stalls_data()
+{
+    QTest::addColumn<QByteArray>("what");
+    QTest::addColumn<QByteArray>("path");
+    QTest::addColumn<int>("kind");
+    QTest::newRow("script") << "read"_ba << "/net/start"_ba << 0;
+    QTest::newRow("entry") << "open"_ba << "/applications/mail.desktop"_ba << 0;
+    QTest::newRow("folder") << "list"_ba << "/usr/share/applications"_ba << 0;
+    QTest::newRow("PATH") << "look"_ba << "/net/bin"_ba << 0;
+    QTest::newRow("command") << "follow"_ba << "/net/launch"_ba << 1;
+    QTest::newRow("root") << "follow"_ba << "/21/root"_ba << 2;
+}
+
+// Whatever it is that waits: nobody waits longer than two seconds, there is no
+// app information meanwhile, and all is back after it with another ticket.
+void SystemDataTest::stalls()
+{
+    QFETCH(QByteArray, what);
+    QFETCH(QByteArray, path);
+    QFETCH(int, kind);
+    DriveFixture f(kind == 2);
+    QString app = u"mail"_s;
+    auto scopes = f.scopes;
+    if (kind == 1) {
+        addHidden(f);
+        app = u"terminal"_s;
+        scopes = {{u"21"_s, f.slice + u"app-terminal@1.service"_s}};
+    } else if (kind == 2) {
+        f.file(u"bin/tool"_s, "#!/bin/sh\n");
+        f.file(u"bin/sh"_s, "shell");
+        f.add(21, f.bin + "sh", "sh\0"_ba + f.bin + "tool" + '\0', false, 1, f.session);
+        QVERIFY(QFile::link(u"/"_s, f.dir.filePath(u"proc/21/root"_s)));
+        app = u"script"_s;
+        scopes = {{u"21"_s, f.session}};
+    }
+    AppReader reader(f.paths);
+    Asking ask{reader, {}};
+    const auto allowed = reader.scopedControlPids(app, scopes);
+    QVERIFY(allowed);
+    const auto owners = ask.owners(f.paths);
+    QVERIFY(owners.value && !owners.value->apps.isEmpty());
+    const auto version = ask.apps.version(ask.wait()).value;
+    QCOMPARE(version, std::optional(owners.value->version));
+    const auto ticket = reader.ticket();
+    QVERIFY(ticket);
+    {
+        Barrier barrier(what, path);
+        ask.stall(barrier, app, scopes);
+        // All at once now, and no message names a file.
+        QElapsedTimer time;
+        time.start();
+        QCOMPARE(ask.owners(f.paths).info, (AppInfo{AppInfo::Stalled, {}}));
+        QCOMPARE(reader.version(ask.wait()).info.state, AppInfo::Stalled);
+        QVERIFY(!reader.windowNames(app) && !reader.sessionScope() && !reader.ordinarySessionApp(ask.wait(), 10));
+        QVERIFY(reader.unreadableFile().isEmpty());
+        QVERIFY(time.elapsed() < 1000);
+        QCOMPARE(barrier.waiting(), 1); // One stuck thread, whoever asks.
+        const int visits = barrier.visits();
+        barrier.open();
+        ask.recover();
+        QVERIFY(barrier.visits() > visits); // The check has met it again.
+    }
+    QVERIFY(reader.ticket() && reader.ticket() != ticket);
+    // Processes sees that it has to ask again, although no entry has changed.
+    const auto after = reader.version(ask.wait());
+    QVERIFY(after.value && after.value != version);
+    QCOMPARE(after.info, AppInfo());
+    QCOMPARE(ask.owners(f.paths).value->apps, owners.value->apps);
+    QCOMPARE(reader.scopedControlPids(app, scopes), allowed);
+}
+
+// The page is left before each single read of the check, one after another. Not
+// one more is begun, whatever kind it would be (#763).
+void SystemDataTest::leaveAtEveryRead()
+{
+    DriveFixture f(true);
+    f.file(u"bin/tool"_s, "#!/bin/sh\n");
+    f.file(u"bin/sh"_s, "shell");
+    f.add(21, f.bin + "sh", "sh\0"_ba + f.bin + "tool" + '\0', false, 1, f.session);
+    QVERIFY(QFile::link(u"/"_s, f.dir.filePath(u"proc/21/root"_s)));
+    f.add(22, "/x/launch", f.root + "/net/start\0--flag\0"_ba, true, 1, f.session);
+    AppReader reader(f.paths);
+    Asking ask{reader, {}};
+    QVERIFY(ask.owners(f.paths).value);
+    {
+        // The check asks this again, too. It looks at a hidden process, whose command
+        // is read twice, with its program in between.
+        auto scopes = f.scopes;
+        scopes.insert(u"22"_s, f.session);
+        Barrier barrier("read", "/net/start");
+        ask.stall(barrier, u"mail"_s, scopes);
+    }
+    QTest::qWait(20);
+    int reads = 0;
+    for (;; ++reads) {
+        ask.page = std::stop_source();
+        Barrier barrier({}, {}, reads);
+        // Either it gets there, or the check has fewer reads than that.
+        QVERIFY(QTest::qWaitFor([&] {
+            if (barrier.waiting() || reader.reader().available())
+                return true;
+            reader.version(ask.wait()); // The one before can still be ending.
+            return false;
+        }, 5000));
+        if (!barrier.waiting())
+            break;
+        ask.page.request_stop();
+        const int visits = barrier.visits();
+        // Also an access that says nothing. Except for a command or a root, /proc never waits.
+        QSet<QByteArray> seen;
+        fault.path = f.root;
+        fault.seen = &seen;
+        barrier.open();
+        // Until the thread has nothing to do any more, however much it would read.
+        for (int i = 0; i < 50000 && reader.reader().now().busy; ++i)
+            std::this_thread::sleep_for(100us);
+        QVERIFY(!reader.reader().now().busy && !reader.reader().available());
+        QVERIFY2(barrier.visits() == visits, qPrintable(u"after read %1"_s.arg(reads)));
+        seen.removeIf([&](const QByteArray &path) {
+            return path.startsWith(f.root + "/proc/") && !path.endsWith("/cmdline") && !path.endsWith("/root");
+        });
+        QVERIFY2(seen.size() <= 1, qPrintable(u"after read %1: "_s.arg(reads) + QString::fromUtf8(QByteArrayList(seen.values()).join(' '))));
+        fault = {};
+    }
+    QVERIFY2(reads > 50, qPrintable(QString::number(reads)));
+    QCOMPARE(reader.reader().stalls(), 1u);
+    QCOMPARE(ask.owners(f.paths).info, AppInfo());
+}
+
+// A message only names a file that can't be read now (#750, #769).
+void SystemDataTest::noFileAfterRecovery()
+{
+    DriveFixture f(false);
+    AppReader reader(f.paths);
+    Asking ask{reader, {}};
+    QVERIFY(ask.owners(f.paths).value && reader.unreadableFile().isEmpty());
+    f.fail("/net/start", Fault::Open);
+    QVERIFY(!reader.scopedControlPids(u"mail"_s, f.scopes));
+    QCOMPARE(reader.unreadableFile(), f.dir.filePath(u"net/start"_s));
+    fault = {};
+    QVERIFY(reader.scopedControlPids(u"mail"_s, f.scopes));
+    QVERIFY(reader.ticket() && reader.unreadableFile().isEmpty());
+    {
+        Barrier barrier("list", "/usr/share/applications");
+        ask.stall(barrier, u"mail"_s, f.scopes);
+        barrier.open();
+        ask.recover();
+    }
+    QVERIFY(reader.ticket() && reader.unreadableFile().isEmpty());
+}
+
+// The drive comes back with an error. That has rules and a message of its own.
+void SystemDataTest::stallThenError()
+{
+    DriveFixture f(false);
+    AppReader reader(f.paths);
+    Asking ask{reader, {}};
+    QVERIFY(ask.owners(f.paths).value);
+    {
+        Barrier barrier("read", "/net/start");
+        ask.stall(barrier, u"mail"_s, f.scopes);
+        f.fail("/net/start", Fault::Open);
+        barrier.open();
+        ask.recover();
+    }
+    const auto answer = ask.owners(f.paths);
+    QCOMPARE(answer.info, (AppInfo{AppInfo::Old, f.dir.filePath(u"net/start"_s)}));
+    QVERIFY(answer.value && !reader.ticket());
+    QCOMPARE(reader.unreadableFile(), f.dir.filePath(u"net/start"_s));
+}
+
+// The check reads the processes as they are now. One with the number of another
+// that waited leaves no error behind (#747).
+void SystemDataTest::stallAndReusedPid()
+{
+    DriveFixture f(false);
+    addHidden(f);
+    AppReader reader(f.paths);
+    Asking ask{reader, {}};
+    const auto scope = f.slice + u"app-terminal@1.service"_s;
+    QVERIFY(ask.owners(f.paths).value);
+    {
+        Barrier barrier("follow", "/net/launch");
+        ask.stall(barrier, u"terminal"_s, {{u"21"_s, scope}});
+        QVERIFY(QDir(f.dir.filePath(u"proc/21"_s)).removeRecursively());
+        f.add(21, f.root + "/lib/tool", f.root + "/lib/tool\0"_ba, false, 1, f.slice + u"app-tool@1.service"_s);
+        f.file(u"sys/fs/cgroup"_s + scope + u"/cgroup.procs"_s, "20\n");
+        f.stat(21, 1, 0, 99, "tool");
+        f.fail("/net", Fault::Any, ENOTCONN); // Whoever asks for the old path meets this.
+        const int visits = barrier.visits();
+        barrier.open();
+        QTest::qWait(20);
+        fault = {};
+        ask.recover();
+        QCOMPARE(barrier.visits(), visits);
+    }
+    QVERIFY(reader.ticket());
+    const auto owners = ask.owners(f.paths);
+    QCOMPARE(owners.value->apps.value(21), u"tool"_s);
+    QCOMPARE(owners.info, AppInfo());
+}
+
+// A stall comes and goes after an action has begun, but before it asks about
+// apps. The answer is newer than the stall, the action isn't (#760).
+void SystemDataTest::stallWhilePreparing()
+{
+    DriveFixture f(false);
+    const auto apps = std::make_shared<MemoryCollector>(f.paths);
+    AppMemory row;
+    row.id = u"mail"_s;
+    row.pids.insert(u"10"_s);
+    row.scopes.insert(u"10"_s, f.unit);
+    int sent = 0;
+    f.onOpen = [&](AppReader &reader) {
+        Barrier barrier("read", "/net/start");
+        Asking ask{reader, {}};
+        ask.stall(barrier, u"mail"_s, f.scopes);
+        barrier.open();
+        ask.recover();
+        QVERIFY(reader.ticket());
+    };
+    const auto targets = f.prepare(row, apps, sent);
+    QVERIFY(!targetsAvailable(*targets));
+    QCOMPARE(signalTargets(*targets, SIGKILL).ended, 0);
+    QCOMPARE(sent, 0);
+    f.onOpen = {};
+    const auto next = f.prepare(row, apps, sent); // A new one can.
+    QVERIFY(targetsAvailable(*next));
+    QCOMPARE(signalTargets(*next, SIGKILL).ended, 1);
+}
+
+void SystemDataTest::stallBeforeSignal_data()
+{
+    QTest::addColumn<bool>("recovered");
+    QTest::addColumn<int>("number");
+    for (const bool recovered : {false, true}) {
+        for (const int number : {SIGTERM, SIGKILL})
+            QTest::addRow("%s-%d", recovered ? "recovered" : "stuck", number) << recovered << number;
+    }
+}
+
+// Between the last check of a process and its signal (#712).
+void SystemDataTest::stallBeforeSignal()
+{
+    QFETCH(bool, recovered);
+    QFETCH(int, number);
+    DriveFixture f(false);
+    f.add(11, f.root + "/lib/browser", f.root + "/lib/browser\0"_ba, false, 10, f.unit);
+    const auto apps = std::make_shared<MemoryCollector>(f.paths);
+    AppMemory row;
+    row.id = u"mail"_s;
+    for (const auto &pid : {u"10"_s, u"11"_s}) {
+        row.pids.insert(pid);
+        row.scopes.insert(pid, f.unit);
+    }
+    int sent = 0, gates = 0;
+    std::unique_ptr<Barrier> barrier;
+    f.beforeGate = [&](AppReader &reader) {
+        if (++gates != 2)
+            return;
+        barrier = std::make_unique<Barrier>("read", "/net/start");
+        Asking ask{reader, {}};
+        ask.stall(*barrier, u"mail"_s, f.scopes);
+        if (recovered) {
+            barrier->open();
+            ask.recover();
+            QVERIFY(reader.ticket());
+        }
+    };
+    const auto targets = f.prepare(row, apps, sent);
+    QCOMPARE(endTargetCount(*targets), 2);
+    SignalGuard guard({});
+    const auto result = signalTargets(*targets, number, &guard);
+    QCOMPARE(gates, 2);
+    QVERIFY(result.unavailable && !targetsAvailable(*targets));
+    QCOMPARE(sent, 1);
+    QCOMPARE(guard.sent().ended, 1);
+    f.beforeGate = {};
+    barrier.reset();
+    QVERIFY(signalTargets(*targets, number).unavailable); // A new action can start, not this one.
+    QCOMPARE(sent, 1);
+}
+
+// "Not available" isn't "no". It has a collector of its own, which counts, too.
+void SystemDataTest::stallOfWarning()
+{
+    DriveFixture f(true);
+    f.add(40, f.root + "/lib/tool", f.root + "/lib/tool\0"_ba);
+    f.add(41, f.root + "/lib/unknown", f.root + "/lib/unknown\0"_ba);
+    AppReader reader(f.paths);
+    Asking ask{reader, {}};
+    QCOMPARE(reader.ordinarySessionApp(ask.wait(), 40), std::optional(true));
+    QCOMPARE(reader.ordinarySessionApp(ask.wait(), 41), std::optional(false));
+    Barrier barrier("read", "/net/start");
+    auto answer = std::async(std::launch::async, [&] { return reader.ordinarySessionApp(ask.wait(), 40); });
+    QVERIFY(barrier.reached());
+    ask.moved(2100ms);
+    QCOMPARE(answer.wait_for(5s), std::future_status::ready);
+    QCOMPARE(answer.get(), std::nullopt);
+    const int visits = barrier.visits();
+    barrier.open();
+    ask.recover();
+    QVERIFY(barrier.visits() > visits);
+    QCOMPARE(reader.ordinarySessionApp(ask.wait(), 40), std::optional(true));
+}
+
+// The CPU function belongs to the window. It never runs after giving up.
+void SystemDataTest::readsOnlyWhileWanted()
+{
+    DriveFixture f(false);
+    AppReader reader(f.paths);
+    Asking ask{reader, {}};
+    std::atomic_int reads = 0;
+    const auto cpu = [&](std::stop_token) -> std::optional<MemoryCollector::SystemCpuSample> { ++reads; return std::nullopt; };
+    Barrier barrier("list", "/usr/share/applications");
+    auto answer = std::async(std::launch::async, [&] { return reader.read(ask.wait(), {}, MemoryCollector::PssMode::Refresh, cpu); });
+    QVERIFY(barrier.reached());
+    ask.moved(2100ms);
+    QCOMPARE(answer.wait_for(5s), std::future_status::ready);
+    QCOMPARE(answer.get().info.state, AppInfo::Stalled);
+    barrier.open();
+    ask.recover();
+    QCOMPARE(reads.load(), 0);
+    QVERIFY(reader.read(ask.wait(), {}, MemoryCollector::PssMode::Refresh, cpu).value);
+    QCOMPARE(reads.load(), 1);
 }
 
 QTEST_GUILESS_MAIN(SystemDataTest)

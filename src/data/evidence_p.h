@@ -52,6 +52,11 @@ public:
     QString file() const { return m_file; } // The first one.
     void clear() { m_failed = false; m_file.clear(); }
 
+    // Before every single access that can wait for a drive. After a stall, or when
+    // nobody wants the result any more, it says no: the answer couldn't be used, and
+    // so the whole reading isn't known (#763).
+    bool begin(const char *what, const QByteArray &path);
+
     std::optional<struct stat> look(const QByteArray &path); // Follows links.
     bool regular(const QString &path);
     bool executable(const QString &path);
@@ -66,6 +71,7 @@ public:
     void list(const QByteArray &folder, const std::function<void(const QByteArray &name, unsigned char type)> &found);
 
 private:
+    class Access;
     bool m_failed = false;
     QString m_file;
 };

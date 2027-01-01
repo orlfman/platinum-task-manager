@@ -10,14 +10,12 @@
 #include <QContextMenuEvent>
 #include <QDialogButtonBox>
 #include <QFile>
-#include <QFutureWatcher>
 #include <QMenu>
 #include <QMessageBox>
 #include <QPointer>
 #include <QPushButton>
 #include <QPlainTextEdit>
 #include <QTimer>
-#include <QtConcurrentRun>
 #include <QHeaderView>
 #include <QKeyEvent>
 #include <QLabel>
@@ -36,6 +34,7 @@
 #include <array>
 #include <cmath>
 #include <csignal>
+#include <tuple>
 #include <unistd.h>
 #include <vector>
 
@@ -607,8 +606,10 @@ struct ProcessPage::ActionState {
     std::shared_ptr<SignalGuard> guard = std::make_shared<SignalGuard>(std::stop_token{});
     QPointer<QMenu> menu;
     QPointer<QDialog> dialog;
-    bool working = false;
+    std::unique_ptr<QObject> job; // Of the step that is running.
+    bool working() const { return bool(job); }
     bool wasTerminal = false;
+    bool menuNamed = false;
     Action action = Action::EndProcess;
 };
 
@@ -664,7 +665,7 @@ ProcessPage::ProcessPage(QWidget *parent) : QWidget(parent), m_model(new Process
         const QScopedValueRollback guard(m_restoring, true);
         static_cast<ProcessProxy *>(m_proxy)->setQuery(query);
         restoreSelection();
-        validateActionTarget();
+        validateActionTarget(true);
         updateEmptyState();
     });
     connect(m_table->selectionModel(), &QItemSelectionModel::selectionChanged, this, [this] {
@@ -675,7 +676,7 @@ ProcessPage::ProcessPage(QWidget *parent) : QWidget(parent), m_model(new Process
             m_selected = m_model->entry(m_proxy->mapToSource(selected.first()).row()).row.identity;
         else
             m_selected.reset();
-        validateActionTarget();
+        validateActionTarget(true);
     });
     // A tight window has room for the arrow only where it is.
     connect(m_table->horizontalHeader(), &QHeaderView::sortIndicatorChanged, this, [this] { fitColumns(); });
@@ -689,6 +690,15 @@ ProcessPage::~ProcessPage()
 {
     if (m_action)
         m_action->guard->cancel();
+}
+
+template<class Work, class Done> void ProcessPage::runStep(Work work, Done done)
+{
+    m_action->job.reset(m_jobs.start(this, QString::number(m_action->identity.pid), m_action->guard, std::move(work),
+                                     [this, done = std::move(done)](auto result) {
+        std::ignore = m_action->job.release(); // It deletes itself.
+        done(std::move(result));
+    }));
 }
 
 void ProcessPage::setActions(std::function<EndTaskSource()> source, std::function<void()> quit)
@@ -707,6 +717,12 @@ const ProcessRow *ProcessPage::selectedRow() const
     return &m_model->entry(row).row;
 }
 
+bool ProcessPage::shown(ProcessIdentity identity) const
+{
+    const int row = m_model->find(identity);
+    return row >= 0 && m_proxy->mapFromSource(m_model->index(row, Name)).isValid();
+}
+
 void ProcessPage::openMenu(const QPoint &anchor)
 {
     const auto *row = selectedRow();
@@ -718,21 +734,13 @@ void ProcessPage::openMenu(const QPoint &anchor)
         showMenu(anchor, false);
         return;
     }
-    m_action->working = true;
-    auto *watcher = new QFutureWatcher<bool>(this);
-    connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher, anchor] {
-        const bool readable = watcher->result();
-        watcher->deleteLater();
-        m_action->working = false;
-        if (m_action->guard->cancelled())
-            finishAction();
-        else
-            showMenu(anchor, readable);
-    });
-    watcher->setFuture(QtConcurrent::run([root = QFile::encodeName(m_action->source.procRoot),
-                                           uid = m_action->source.uid, id = row->identity] {
+    runStep([root = QFile::encodeName(m_action->source.procRoot), uid = m_action->source.uid, id = row->identity] {
         return ProcessCollector::commandLineAvailable(root, uid, id);
-    }));
+    }, [this, anchor](std::optional<bool> readable) {
+        if (!readable) // The menu shows anyway. Whatever is chosen begins with a check of its own.
+            m_action->guard = std::make_shared<SignalGuard>(std::stop_token{});
+        showMenu(anchor, readable.value_or(false));
+    });
 }
 
 void ProcessPage::setNotice(const QString &text, const QString &tip)
@@ -778,23 +786,38 @@ void ProcessPage::showMenu(const QPoint &anchor, bool readable)
         QTimer::singleShot(0, menu, [this, menu] {
             if (m_action && m_action->menu == menu) {
                 m_action->menu = nullptr;
-                if (!m_action->working && !m_action->dialog)
+                if (!m_action->working() && !m_action->dialog)
                     finishAction();
             }
             menu->deleteLater();
         });
     });
+    nameMenu(); // The row can have gone while the command was looked at.
     menu->popup(anchor);
+}
+
+// Without a row on screen the menu has to say which process it's for (#764).
+void ProcessPage::nameMenu()
+{
+    if (!m_action || !m_action->menu || m_action->menuNamed || shown(m_action->identity))
+        return;
+    // At the end, so that no command moves away under the pointer.
+    m_action->menuNamed = true;
+    m_action->menu->addSeparator();
+    m_action->menu->addAction(tr("%1 (PID %2)").arg(m_action->name, QString::number(m_action->identity.pid)))->setEnabled(false);
 }
 
 void ProcessPage::startAction(Action action, bool fromMenu)
 {
-    const auto *row = selectedRow();
+    // A menu stays with the process it was opened for, even if the filter hides it
+    // because app names can't be shown any more (#751).
+    const int pinned = fromMenu && m_action ? m_model->find(m_action->identity) : -1;
+    const auto *row = pinned >= 0 ? &m_model->entry(pinned).row : selectedRow();
     if (!row || !isVisible() || !m_actionSource || terminalProcess(row->state)
         || (action != Action::CommandLine && row->identity.pid <= 1))
         return;
     if (m_action) {
-        if (!fromMenu || !m_action->menu || m_action->working || m_action->dialog
+        if (!fromMenu || !m_action->menu || m_action->working() || m_action->dialog
             || m_action->guard->cancelled() || m_action->identity != row->identity)
             return;
     } else {
@@ -803,51 +826,38 @@ void ProcessPage::startAction(Action action, bool fromMenu)
             return;
         m_action = std::make_unique<ActionState>(*row, m_actionSource());
     }
-    m_action->working = true;
     m_action->action = action;
     if (m_action->menu)
         m_action->menu->hide();
 
     if (action == Action::CommandLine) {
-        auto *watcher = new QFutureWatcher<std::optional<QString>>(this);
-        connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher] {
-            auto text = watcher->future().takeResult();
-            watcher->deleteLater();
-            m_action->working = false;
-            if (m_action->guard->cancelled())
-                finishAction();
-            else if (!text)
-                finishAction(ProcessActionResult::Unverified);
-            else
-                showCommandLine(std::move(*text));
-        });
-        watcher->setFuture(QtConcurrent::run([root = QFile::encodeName(m_action->source.procRoot),
-                                               uid = m_action->source.uid, id = m_action->identity] {
+        runStep([root = QFile::encodeName(m_action->source.procRoot), uid = m_action->source.uid, id = m_action->identity] {
             return ProcessCollector::readCommandLine(root, uid, id);
-        }));
+        }, [this](std::optional<std::optional<QString>> text) {
+            if (text && *text)
+                showCommandLine(std::move(**text));
+            else
+                finishAction(ProcessActionResult::Unverified);
+        });
         return;
     }
-    auto *watcher = new QFutureWatcher<ProcessPreparation>(this);
-    connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher, action] {
-        const auto prepared = watcher->future().takeResult();
-        watcher->deleteLater();
-        m_action->working = false;
-        if (m_action->guard->cancelled())
-            finishAction();
-        else if (prepared.result != ProcessActionResult::Ready)
+    runStep([source = m_action->source, id = m_action->identity, guard = m_action->guard] {
+        return prepareProcess(id, source, *guard);
+    }, [this, action](const std::optional<ProcessPreparation> &result) {
+        const auto prepared = result.value_or(ProcessPreparation());
+        if (prepared.result != ProcessActionResult::Ready)
             finishAction(prepared.result);
-        else if (action == Action::AskToQuit && prepared.critical == DesktopCritical::None)
+        // Without a row on screen nothing but the question says which one it is (#764).
+        else if (action == Action::AskToQuit && prepared.critical == DesktopCritical::None && shown(m_action->identity))
             deliverAction(prepared.target, action);
         else
-            confirmAction(prepared, action == Action::AskToQuit ? tr("Ask to Quit") : tr("End Process"));
+            confirmAction(prepared.target, prepared.critical);
     });
-    watcher->setFuture(QtConcurrent::run([source = m_action->source, id = m_action->identity, guard = m_action->guard] {
-        return prepareProcess(id, source, *guard);
-    }));
 }
 
-void ProcessPage::confirmAction(const ProcessPreparation &prepared, const QString &title)
+void ProcessPage::confirmAction(std::shared_ptr<const PreparedProcess> target, DesktopCritical critical)
 {
+    const auto title = m_action->action == Action::AskToQuit ? tr("Ask to Quit") : tr("End Process");
     auto *confirm = new QMessageBox(QMessageBox::Warning, title, QString(), QMessageBox::Cancel, this);
     confirm->setObjectName(u"processConfirmation"_s);
     // KDE's native dialog loses the Cancel default and focuses the other button (#625).
@@ -857,39 +867,39 @@ void ProcessPage::confirmAction(const ProcessPreparation &prepared, const QStrin
     const auto question = m_action->action == Action::AskToQuit ? tr("Ask %1 (PID %2) to quit?")
                                                                : tr("End %1 (PID %2)?");
     confirm->setText(question.arg(m_action->name, QString::number(m_action->identity.pid)));
-    confirm->setInformativeText(prepared.critical == DesktopCritical::None
-        ? tr("The process will be forced to quit. Unsaved work may be lost.")
+    confirm->setInformativeText(critical == DesktopCritical::None
+        ? m_action->action == Action::AskToQuit ? tr("Unsaved work may be lost.")
+                                                : tr("The process will be forced to quit. Unsaved work may be lost.")
         : tr("This will end or break your desktop session. Unsaved work in every app may be lost."));
     auto *button = confirm->addButton(title, QMessageBox::DestructiveRole);
     confirm->setDefaultButton(QMessageBox::Cancel);
     m_action->dialog = confirm;
-    connect(confirm, &QDialog::finished, this, [this, confirm, button, target = prepared.target] {
+    connect(confirm, &QDialog::finished, this, [this, confirm, button, target = std::move(target), critical] {
         m_action->dialog = nullptr;
         if (confirm->clickedButton() == button && !m_action->guard->cancelled())
-            deliverAction(target, m_action->action);
+            deliverAction(target, m_action->action, critical != DesktopCritical::None);
         else
             finishAction();
     });
     confirm->open();
 }
 
-void ProcessPage::deliverAction(std::shared_ptr<const PreparedProcess> prepared, Action action)
+void ProcessPage::deliverAction(std::shared_ptr<const PreparedProcess> prepared, Action action, bool warned)
 {
-    m_action->working = true;
-    auto *watcher = new QFutureWatcher<ProcessActionResult>(this);
-    connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher, action] {
-        const auto result = watcher->result();
-        watcher->deleteLater();
-        m_action->working = false;
-        const bool quit = result == ProcessActionResult::Ready && !m_action->guard->cancelled()
+    runStep([prepared, guard = m_action->guard, action, warned] {
+        return actOnProcess(*prepared, action == Action::AskToQuit ? SIGTERM : SIGKILL, *guard, warned);
+    }, [this, prepared, action](std::optional<ProcessActionResult> late) {
+        const auto result = late.value_or(ProcessActionResult::Unverified);
+        if (result == ProcessActionResult::AskAgain) {
+            confirmAction(prepared, DesktopCritical::Unknown);
+            return;
+        }
+        const bool quit = result == ProcessActionResult::Ready
             && action == Action::AskToQuit && m_action->identity.pid == uint(getpid());
         finishAction(result);
         if (quit && m_quit)
             m_quit();
     });
-    watcher->setFuture(QtConcurrent::run([prepared = std::move(prepared), guard = m_action->guard, action] {
-        return actOnProcess(*prepared, action == Action::AskToQuit ? SIGTERM : SIGKILL, *guard);
-    }));
 }
 
 void ProcessPage::showCommandLine(QString text)
@@ -921,9 +931,11 @@ void ProcessPage::showCommandLine(QString text)
 void ProcessPage::finishAction(ProcessActionResult result)
 {
     const auto action = m_action->action;
-    const bool cancelled = m_action->guard->cancelled();
+    // The signal can have gone out in the very last moment of a step that took too long.
+    if (result == ProcessActionResult::Unverified && m_action->guard->sent().ended)
+        result = ProcessActionResult::Ready;
     m_action.reset();
-    if (cancelled || result == ProcessActionResult::Cancelled)
+    if (result == ProcessActionResult::Cancelled)
         return;
     if (result == ProcessActionResult::Exited || (result == ProcessActionResult::Ready && action != Action::CommandLine))
         Q_EMIT actionRefreshRequested();
@@ -940,11 +952,14 @@ void ProcessPage::finishAction(ProcessActionResult result)
     message->open();
 }
 
-void ProcessPage::validateActionTarget()
+void ProcessPage::validateActionTarget(bool byUser)
 {
     if (!m_action)
         return;
-    const auto *row = selectedRow();
+    // An update only ends the action if the process is gone or another one now. A
+    // filter can hide its row just because app names can't be shown (#751).
+    const int found = m_model->find(m_action->identity);
+    const auto *row = byUser ? selectedRow() : found >= 0 ? &m_model->entry(found).row : nullptr;
     if (!row || row->identity != m_action->identity || terminalProcess(row->state) != m_action->wasTerminal)
         cancelAction();
 }
@@ -956,9 +971,10 @@ void ProcessPage::cancelAction()
     m_action->guard->cancel();
     if (m_action->menu)
         m_action->menu->hide();
+    m_action->job.reset(); // It may be stuck. Nobody waits for it.
     if (m_action->dialog)
         m_action->dialog->reject();
-    else if (!m_action->working)
+    else
         finishAction();
 }
 
@@ -974,8 +990,8 @@ void ProcessPage::applySample(const QList<ProcessRow> &rows)
     m_model->setIconScale(devicePixelRatioF()); // The first one can differ from that of a new page.
     m_model->apply(rows, m_proxy->sortColumn());
     restoreSelection();
-    if (m_action)
-        validateActionTarget();
+    validateActionTarget(false);
+    nameMenu();
     updateEmptyState();
     m_numericWidths = m_model->numericWidths();
     fitColumns();

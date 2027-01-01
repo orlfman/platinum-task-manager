@@ -135,6 +135,7 @@ struct MemorySnapshot {
     // A missing value means the swap table was unreadable.
     std::optional<SwapDevices> swaps;
     QList<AppMemory> apps;
+    quint64 cpuSeries = 0; // Another one after a stall. Older CPU figures say nothing then.
     bool appsKnown = true; // Without it apps is empty, but that says nothing.
     std::optional<quint64> free; // MemFree, for the Memory history fallback.
 };
@@ -170,11 +171,16 @@ struct AppInfo {
         Current,
         Old, // A file can't be read. The apps are from the last complete list.
         Missing, // There is no list, or an update without an answer.
+        Stalled, // Something doesn't answer. No file, because nobody knows which.
     } state = Current;
     QString file; // The first one that can't be read.
     bool operator==(const AppInfo &) const = default;
 };
 
+class MemoryCollector;
+struct OwnerCapture;
+
+// Not for the window or an action, which ask through an AppReader.
 class MemoryCollector
 {
 public:
@@ -204,11 +210,17 @@ public:
     struct ProcessApplication {
         QString name, icon;
     };
-    // Consume pending desktop changes without losing the inventory invalidation.
-    bool refreshProcessDesktopFiles();
+    // Looks for changed entries and says which version of the list that is. The
+    // collector can't know what a page has, because an answer can come too late (#748).
+    quint64 refreshList();
+    quint64 listVersion() const { return m_desktopVersion; } // On the same thread only.
     QString sessionDirectory();
     QString sessionScope();
-    bool ordinarySessionApp(int pid);
+    // Nothing if it can't be told.
+    std::optional<bool> ordinarySessionApp(int pid);
+    // After a stall: forgets everything about processes, and reads all entries anew.
+    void readAgain(std::stop_token stop);
+    void forgetCpu(); // The next update has no CPU figures, like the first one.
     // Applications attribution without memory, swap or CPU sampling. A capture
     // limits ownership to its verified processes and supplies their stat and exe.
     QHash<uint, QString> readProcessOwners(std::stop_token stop = {}, const QList<OwnerProcess> *capture = nullptr,
@@ -223,8 +235,12 @@ public:
     // The same number as before means that app information has been complete all
     // the time. Nothing while it isn't. Never waits.
     std::optional<quint64> ticket() const;
+    // Changes with every reading or check without a result, whether or not there is a ticket.
+    quint64 number() const;
+    // Runs it if the ticket is still that one, before any other can be given. It must not wait.
+    bool whileTicket(quint64 ticket, const std::function<void()> &work) const;
     AppInfo appInfo() const; // Of the last update of a page. Never waits.
-    QString unreadableFile() const; // Why the last number was taken away.
+    QString unreadableFile() const; // Why there is no ticket. Empty with one.
 
 private:
     void resolveSession();
@@ -326,7 +342,7 @@ private:
     };
     template<class Lookup>
     auto processLookup(const QString &process, LookupKind kind, Lookup lookup, std::function<void(Evidence &)> again);
-    void repeatLookups(); // Before every update and check.
+    void repeatLookups(std::stop_token stop = {}); // Before every update and check.
     std::optional<QString> readCommandOwner(const QDir &process, const QString &exe, bool denied, bool login = false);
     void dropEntries();
     // The login scope of the display, and what is needed only with one. True if
@@ -375,6 +391,7 @@ private:
     int m_desktopWatchFd = -1;
     QHash<QString, CachedPss> m_recentPss;
     std::optional<SystemCpuSample> m_previousSystemCpu;
+    quint64 m_cpuSeries = 0;
     std::optional<quint64> m_previousCpuBootTicks;
     QHash<QString, CachedCpuTime> m_previousCpu;
     QHash<QString, CachedProcessIdentity> m_processIdentities;
@@ -385,7 +402,6 @@ private:
     std::unique_ptr<ProgramWatch> m_programs;
     std::optional<std::chrono::steady_clock::time_point> m_steamRead;
     quint64 m_desktopVersion = 0; // Counts every change of an entry.
-    std::optional<quint64> m_processVersion; // The one that Processes has.
     // The last list without any error. The other members can be half read.
     struct CompleteEntries;
     std::unique_ptr<CompleteEntries> m_complete;
@@ -394,7 +410,6 @@ private:
     std::unique_ptr<Evidence> m_entryEvidence, m_processEvidence;
     std::optional<std::chrono::steady_clock::time_point> m_retryEntries; // Only after an error.
     std::vector<UnknownLookup> m_unknownLookups; // Empty on a healthy system.
-    bool m_ownersMissing = false; // Processes has to ask again.
     mutable std::mutex m_stateMutex; // Only for these four. Never held while reading.
     quint64 m_ticket = 0;
     bool m_available = true;
@@ -403,5 +418,11 @@ private:
     bool m_filesLoaded = false;
     bool m_desktopWatchesComplete = false;
     bool m_indexValid = false;
+};
+
+// The processes that Processes shows, with what is needed to find their apps.
+struct OwnerCapture {
+    QList<MemoryCollector::OwnerProcess> processes;
+    QByteArray hostMount;
 };
 }

@@ -41,6 +41,8 @@ add_library(about-system-data STATIC
     src/data/programwatch.cpp
     src/data/evidence.cpp
     src/data/detached.cpp
+    src/data/stallreader.cpp
+    src/data/appreader.cpp
     src/cpu/cpudata.cpp
     src/cpu/clockcounters.cpp
     src/gpu/gpudata.cpp
@@ -55,7 +57,8 @@ add_library(about-system-data STATIC
     src/disk/diskpools.cpp
     src/disk/diskscanner.cpp
     src/processes/loginsessions.cpp
-    src/processes/procdata.cpp)
+    src/processes/procdata.cpp
+    src/processes/procreader.cpp)
 target_include_directories(about-system-data PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
 set(PTM_KDE_LIBEXECDIR "" CACHE PATH "Absolute directory containing KDE GPU helpers")
 target_sources(about-system-data PRIVATE src/gpu/gpuhelper.cpp)
@@ -103,6 +106,7 @@ set(ptm_window_sources
     src/network/netpage.cpp
     src/gpu/gpupage.cpp
     src/processes/procpage.cpp
+    src/processes/actionjobs.cpp
     src/processes/appcontrol.cpp)
 add_executable(platinum-task-manager src/app/main.cpp src/preferences/privlauncher_prod.cpp ${ptm_window_sources})
 target_link_libraries(platinum-task-manager PRIVATE about-system-data ptm-screenshot
@@ -188,6 +192,10 @@ if(BUILD_TESTING)
     target_link_options(memory-data-test PRIVATE "LINKER:--wrap=open")
     add_test(NAME memory-data COMMAND memory-data-test)
 
+    add_executable(stall-reader-test tests/stallreader-test.cpp)
+    target_link_libraries(stall-reader-test PRIVATE about-system-data Qt6::Test)
+    add_test(NAME stall-reader COMMAND stall-reader-test)
+
     add_executable(process-data-test tests/procdata-test.cpp)
     target_link_libraries(process-data-test PRIVATE about-system-data Qt6::Test)
     target_link_options(process-data-test PRIVATE "LINKER:--wrap=openat,--wrap=fstatat,--wrap=fstat,--wrap=close,--wrap=read,--wrap=readlinkat,--wrap=readlink")
@@ -246,7 +254,7 @@ if(BUILD_TESTING)
     target_link_libraries(memory-page-test PRIVATE about-system-data Qt6::Test Qt6::Widgets)
     add_test(NAME memory-page COMMAND ${ptm_gui_session} $<TARGET_FILE:memory-page-test> -platform offscreen)
 
-    add_executable(process-page-test tests/procpage-test.cpp src/ui/iconfiles.cpp src/processes/procpage.cpp src/processes/appcontrol.cpp)
+    add_executable(process-page-test tests/procpage-test.cpp src/ui/iconfiles.cpp src/processes/procpage.cpp src/processes/actionjobs.cpp src/processes/appcontrol.cpp)
     target_link_libraries(process-page-test PRIVATE about-system-data Qt6::Test Qt6::Widgets Qt6::Concurrent)
     target_link_options(process-page-test PRIVATE "LINKER:--wrap=readlinkat,--wrap=fstat,--wrap=read")
     add_test(NAME process-page COMMAND ${ptm_gui_session} $<TARGET_FILE:process-page-test> -platform offscreen)
@@ -297,13 +305,14 @@ if(BUILD_TESTING)
         "${CMAKE_CURRENT_SOURCE_DIR}/tools/preview-plasma.sh")
     set_tests_properties(preview-plasma PROPERTIES TIMEOUT 10)
     # Leak checking stays on in sanitizer builds; see tests/lsan.supp.
-    set_tests_properties(about-system-data memory-data network-data disk-data process-data login-sessions cpu-data gpu-data about-window about-window-cpu-150 about-window-small-screen memory-page process-page process-page-150 process-page-icons-400 network-page network-page-150 disk-page disk-page-150 gpu-page gpu-page-150 cpu-page cpu-page-150 closing PROPERTIES
+    set_tests_properties(about-system-data stall-reader memory-data network-data disk-data process-data login-sessions cpu-data gpu-data about-window about-window-cpu-150 about-window-small-screen memory-page process-page process-page-150 process-page-icons-400 network-page network-page-150 disk-page disk-page-150 gpu-page gpu-page-150 cpu-page cpu-page-150 closing PROPERTIES
         ENVIRONMENT "LSAN_OPTIONS=suppressions=${CMAKE_CURRENT_SOURCE_DIR}/tests/lsan.supp:print_suppressions=1")
 endif()
 
 option(PTM_BENCHMARKS "Build benchmarks in tools/" OFF)
 if(PTM_BENCHMARKS)
     add_executable(ptm-process-sample-bench tools/process-sample-bench.cpp)
+    target_include_directories(ptm-process-sample-bench PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
     target_link_libraries(ptm-process-sample-bench PRIVATE about-system-data)
     target_link_options(ptm-process-sample-bench PRIVATE "LINKER:--wrap=openat,--wrap=read,--wrap=close,--wrap=readdir,--wrap=readlinkat,--wrap=readlink")
     add_executable(ptm-network-sample-bench tools/network-sample-bench.cpp)
