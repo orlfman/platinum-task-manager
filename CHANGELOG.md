@@ -26,12 +26,13 @@ work is finished or dropped. What is planned for later is in
 
 | Entry | What's left |
 | --- | --- |
-| [2026-12-31 · Independent recheck of drive errors during cancellation (#777)](docs/changelog/2026/12/31.md#2026-12-31-codex-gpt-6--independent-recheck-of-drive-errors-during-cancellation-777) | The fixes of #775 through #777 are committed. Their installation and a short look by the user remain for #654. |
 
 ## Recent sessions
 
 | Entry | Outcome |
 | --- | --- |
+| [2026-12-31 · The user has looked at the fixes, #654 closed again](docs/changelog/2026/12/31.md#2026-12-31-claude-code-claude-opus-56--the-user-has-looked-at-the-fixes-654-closed-again) | "All looks fine". No finding is open. |
+| [2026-12-31 · The fixes of #775 to #777 installed](docs/changelog/2026/12/31.md#2026-12-31-claude-code-claude-opus-56--the-fixes-of-775-to-777-installed) | All files match the build. The user looks at it next. |
 | [2026-12-31 · Independent recheck of drive errors during cancellation (#777)](docs/changelog/2026/12/31.md#2026-12-31-codex-gpt-6--independent-recheck-of-drive-errors-during-cancellation-777) | Verified #777 and rechecked #775 and #776 together with no new findings. |
 | [2026-12-31 · An error that is met counts, also when the action is over by then (#777)](docs/changelog/2026/12/31.md#2026-12-31-claude-code-claude-opus-56--an-error-that-is-met-counts-also-when-the-action-is-over-by-then-777) | Fixed, with two more places and a test for every call. |
 | [2026-12-31 · Independent recheck of the #775 and #776 fixes](docs/changelog/2026/12/31.md#2026-12-31-antigravity-gemini-neon--independent-recheck-of-the-775-and-776-fixes) | Verified #775 and #776; reopened #654 for #777 (`SYS_openat2` error in `CommandApps::resolve()` mistaken for a given-up action). |
@@ -40,14 +41,12 @@ work is finished or dropped. What is planned for later is in
 | [2026-12-31 · The user has tried step 3, #654 closed](docs/changelog/2026/12/31.md#2026-12-31-claude-code-claude-opus-56--the-user-has-tried-step-3-654-closed) | Both pages and all four actions work on the real desktop. |
 | [2026-12-31 · Step 3 of the drive plan installed](docs/changelog/2026/12/31.md#2026-12-31-claude-code-claude-opus-56--step-3-of-the-drive-plan-installed) | All files match the build. The user looks at it next. |
 | [2026-12-31 · Independent recheck of the #774 fix](docs/changelog/2026/12/31.md#2026-12-31-antigravity-gemini-neon--independent-recheck-of-the-774-fix) | Verified #774 in both update orders with replaced process; no new findings. #654 awaits commit, installation and screen review. |
-| [2026-12-31 · No CPU figures from before a stall after End Task (#774)](docs/changelog/2026/12/31.md#2026-12-31-claude-code-claude-opus-56--no-cpu-figures-from-before-a-stall-after-end-task-774) | Fixed, with a test. |
-| [2026-12-31 · Independent recheck of Step 3 fixes 770 through 773](docs/changelog/2026/12/31.md#2026-12-31-codex-gpt-6--independent-recheck-of-step-3-fixes-770-through-773) | Verified #770 through #773 and found stale CPU percentages after recovery when End Task refreshes first (#774). |
 
 ## Days
 
 | Day | Entries | What happened |
 | --- | ---: | --- |
-| [2026-12-31](docs/changelog/2026/12/31.md) | 18 | Verified #759 through #774. Cost accepted (decision 54). Step 3 committed, installed and tried by the user. Closed #654, then reopened it for #775 through #777. All three fixes verified in code and committed, not installed yet. |
+| [2026-12-31](docs/changelog/2026/12/31.md) | 20 | Verified #759 through #774. Cost accepted (decision 54). Step 3 committed, installed and tried by the user. Closed #654, then reopened it for #775 through #777. All three fixes verified in code, committed, installed and seen by the user, #654 closed again. |
 | [2026-12-29](docs/changelog/2026/12/29.md) | 31 | Step 1 fixes verified (#729 through #732). Step 2 of the drive plan built, audited by Gemini and Codex in several rounds, corrected (#733 to #746), committed and installed. Step 3 reviewed and corrected, then corrected in four rounds of audits and verified (#747 to #758), then built. |
 | [2026-12-28](docs/changelog/2026/12/28.md) | 66 | Processes order fixed, verified and seen on screen (#682, #685). Repeated rounding fixed, remaining cost traced and accepted (#686). Installed. Full command line and filter by application built, audited, seen on screen and accepted (#683, #684, #687). Installed. #654 reproduced, its plan audited and to be rewritten. Changed start scripts noticed and entries read fresh before actions (#651, #695, #697 to #705), all verified in code. Installed and tried by the user. A script that changes while an action reads is noticed (#706), not installed. A look between two signals built and taken back (#708, #709), the remaining gap accepted (#694, #707, #710). Plan for dead drives written and audited (#654, #711 to #721). Its first step built, audited, corrected and verified (#714 to #728; #729 and #730 left). Installed and tried by the user. |
 | [2026-12-27](docs/changelog/2026/12/27.md) | 31 | LXQt fixes through #667 rechecked. Built the starts plan and Steam game rows (#668–#675) and fixed six self-audit findings. Gemini's independent audit verified #671–#678, moved #679 to User decision, opened #680–#681 and reopened #668. Both new issues fixed and rechecked. Cost accepted, installed and tried on Plasma and LXQt. |

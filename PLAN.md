@@ -2,8 +2,8 @@
 
 ## Status
 
-**Independent recheck of drive errors during cancellation (#777), 2026-12-31 (Codex, GPT-6).** [Entry](docs/changelog/2026/12/31.md#2026-12-31-codex-gpt-6--independent-recheck-of-drive-errors-during-cancellation-777) · [Audit](docs/audits/2026/12/31.md#2026-12-31-codex-gpt-6--independent-recheck-of-drive-errors-during-cancellation-777) · [Current findings](AUDIT.md)
-All three drive steps are installed. The later fixes of #775 through #777 are independently verified and committed, and wait for their installation.
+**The user has looked at the fixes, #654 closed again, 2026-12-31 (Claude Code, Claude Opus 5.6).** [Entry](docs/changelog/2026/12/31.md#2026-12-31-claude-code-claude-opus-56--the-user-has-looked-at-the-fixes-654-closed-again) · [Audit](docs/audits/2026/12/31.md#2026-12-31-user-with-claude-code-claude-opus-56--the-fixes-of-775-to-777-seen-by-the-user-654-closed) · [Current findings](AUDIT.md)
+All three steps for drives that don't answer and their later fixes are installed, verified and seen by the user. No finding is open.
 
 ### Claims
 
@@ -20,8 +20,6 @@ All three drive steps are installed. The later fixes of #775 through #777 are in
 ## Next work
 
 The feature freeze continues (decision 44). See the [register](AUDIT.md) for open findings and rechecks.
-
-- **Drives that don't answer (#654)** — Install the committed and [verified fixes of #775 through #777](docs/audits/2026/12/31.md#2026-12-31-codex-gpt-6--independent-recheck-of-drive-errors-during-cancellation-777) together, then close #654 after the user's look.
 
 ### For the user to decide
 
