@@ -46,6 +46,9 @@ now or later, is on that thread.
 - A request owns copies of its inputs and its result. If the caller has given up, the result is thrown away. It never counts later.
 - **Nothing piles up (#696).** Every caller waits for its answer, so there is one request per caller at most: the window's worker, and each open action. If a caller gives up,
   its request is taken out of the queue, or told to stop if it runs already. `close()` empties the queue.
+  The question of an action then ends before its next read (#776), because nobody else has any use for it. That isn't an error, so nothing half read is kept, no action ends because of it, and the next reading reads everything anew.
+  An error that the last call still meets counts as always. So every call notes its own error and never leaves it to the next one (#777).
+  An update of a page whose time is over goes on in the background, or one of a slow drive would never get done.
 - **The collector doesn't remember what Processes has (#748)**, because it can't know whether an answer arrived. Each answer about owners carries the version of the app list and the number of 3.4,
   and the window's worker keeps both for the owners that Processes shows (3.9). It asks for them again if the check for changed entries names another version or number. The number is needed for a stall that began and ended
   between two updates, for example during an action: the list can be the same then, but not what the processes name. Names, whether they are available, and both values are stored together or not at all. "Not available", from either
@@ -128,6 +131,7 @@ now or later, is on that thread.
   `ordinarySessionApp()` says "not available" apart from "no", and `desktopCritical()` passes that on as a value of its own. If a process was ordinary when the action was prepared and that can't be
   told any more right before the signal, nothing is sent and the question comes again with the stronger warning (#751). After a yes to that, only the process itself is checked again.
   If an ordinary process is known to be protected right before the signal, the action ends as unverified, as today.
+  An error that this question meets makes a new number like any other, although it has a collector of its own (#775).
 - **An answer that the user is about to give isn't taken away by a stall (#751).** With a filter that only matches the app's name, the empty column hides the row, and today that closes the menu or the question.
   An update therefore ends an action only if the process has ended or is another one now, not because its row is hidden. Menu and question keep the process they were opened for, and name it. If the user changes the filter so that
   the row goes away, the action ends as today.

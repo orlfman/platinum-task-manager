@@ -53,7 +53,7 @@ A plan says why something works the way it does. The states are from
 | [Apps on LXQt](plans/PLAN-LXQT-APPS.md) | Login scope, safe actions, desktop warnings and duplicate PIDs (#606, #630, #637) | Built and audited (`6d266b3`), user trial pending |
 | [Missing apps on LXQt, Close on labwc](plans/PLAN-LXQT-GAPS.md) | Apps known by their command, and labwc's window list (#640, #641) | Both parts built over `bf558aa`, audited and tried on LXQt in part ([handoff](handoffs/HANDOFF-LXQT-GAPS.md)) |
 | [Paint.NET, Steam and tray apps on LXQt](plans/PLAN-LXQT-STARTS.md) | Shell launchers, Steam and its games, and the question for tray apps on labwc (#668 to #679) | Built and narrowed after self-audit, awaiting independent review and user trials |
-| [Drives that don't answer](plans/PLAN-NETWORK-DRIVES.md) | Menu entries on a drive whose server is gone (#654) | All three steps built, audited, installed and seen by the user, #654 closed |
+| [Drives that don't answer](plans/PLAN-NETWORK-DRIVES.md) | Menu entries on a drive whose server is gone (#654) | All three steps installed and tried by the user. [Later fixes of #775 through #777](audits/2026/12/31.md#2026-12-31-codex-gpt-6--independent-recheck-of-drive-errors-during-cancellation-777) verified in code and committed, not installed yet |
 | [Close without a window list](plans/PLAN-CLOSE-WINDOW-LIST.md) | Close when it can't see any windows (#603, #607) | Built |
 | [libsystemd](plans/PLAN-LIBSYSTEMD.md) | Session counts and login scope warnings through libsystemd (#609) | Built |
 | [Memory of hidden apps](plans/PLAN-HIDDEN-APP-MEMORY.md) | An approximate figure for apps that hide themselves | Built |
